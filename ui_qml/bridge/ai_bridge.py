@@ -268,18 +268,20 @@ class AiBridge(QObject):
             self.statusTextChanged.emit()
             return
         try:
-            self._refresh_appraisal(hangar_id)
+            # 库存行只取一次：appraisal 与 investment 都要用同一份，各取一次等于白查一遍库。
+            rows = inventory_manager.get_inventory_rows(hangar_id)
+            self._refresh_appraisal(rows)
             self._refresh_startable(hangar_id)
             self._refresh_blueprints(hangar_id)
-            self._refresh_investment(hangar_id)
+            self._refresh_investment(rows)
             self._status_text = ""
         except Exception as exc:
             log.exception("AI 面板刷新失败")
             self._status_text = f"刷新失败（{type(exc).__name__}），看日志"
         self.statusTextChanged.emit()
 
-    def _refresh_appraisal(self, hangar_id: int) -> None:
-        rows = inventory_manager.get_inventory_rows(hangar_id)
+    def _refresh_appraisal(self, rows: list[dict[str, Any]]) -> None:
+        """按已取好的库存行算盘点（避免与 investment 各查一次库）。"""
         from domain.ai_metrics import AppraisalRow
 
         result = appraise(
@@ -343,11 +345,11 @@ class AiBridge(QObject):
         }
         self.blueprintsChanged.emit()
 
-    def _refresh_investment(self, hangar_id: int) -> None:
+    def _refresh_investment(self, rows: list[dict[str, Any]]) -> None:
+        """按已取好的库存行给投资建议；排序在副本上做，不改调用方的列表。"""
         from domain.ai_metrics import competitiveness, score_investment
 
-        rows = inventory_manager.get_inventory_rows(hangar_id)
-        rows.sort(key=lambda row: -((row.get("unit_price") or 0.0) * int(row.get("quantity") or 0)))
+        rows = sorted(rows, key=lambda row: -((row.get("unit_price") or 0.0) * int(row.get("quantity") or 0)))
         out: list[dict[str, Any]] = []
         for row in rows[:10]:
             price = row.get("unit_price")
@@ -419,6 +421,11 @@ class AiBridge(QObject):
 
     def _append(self, message: dict[str, Any]) -> None:
         self._messages.append(message)
+        # 与落盘同一口径：内存里也不留超过 MAX_MESSAGES 条。只靠落盘裁剪的话，
+        # 长会话的 UI 列表会无限增长（每轮问答两条，几百轮就是上千条字典）。
+        overflow = len(self._messages) - ai_chat_store.MAX_MESSAGES
+        if overflow > 0:
+            del self._messages[:overflow]
         self.messagesChanged.emit()
         try:
             ai_chat_store.append_message(message)
@@ -448,6 +455,12 @@ class AiBridge(QObject):
         self._finish_chat(None)
 
     def _finish_chat(self, payload: dict[str, Any] | None) -> None:
+        # 回收本轮 worker：每次 send() 都新造一个 QThread 并挂成桥的子对象，
+        # 不摘的话它们会一直活到关窗（聊 50 轮就是 50 个线程对象）。
+        # 这里在信号回调（主线程）里，deleteLater 安全。
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.deleteLater()
         self._busy = False
         self.busyChanged.emit()
         self._status_text = ""
