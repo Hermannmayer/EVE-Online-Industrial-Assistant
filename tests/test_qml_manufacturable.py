@@ -808,6 +808,7 @@ def test_sort_toggles_direction_on_the_same_column(qapp):
         dlg.deleteLater()
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_click_cell_selects_and_copies(qapp):
     dlg = _dialog()
     try:
@@ -825,6 +826,7 @@ def test_click_cell_selects_and_copies(qapp):
         dlg.deleteLater()
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_copy_selection_and_copy_all(qapp):
     dlg = _dialog()
     try:
@@ -874,6 +876,7 @@ def test_copy_name_and_blueprint_name(qapp):
         dlg.deleteLater()
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_copy_blueprint_name_without_a_blueprint_hints(qapp):
     """没有制造蓝图的行：给提示，**不**把空串写进剪贴板。"""
     dlg = _dialog()

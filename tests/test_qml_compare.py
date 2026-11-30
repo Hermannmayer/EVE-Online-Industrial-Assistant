@@ -438,6 +438,7 @@ def test_cells_reuse_the_widgets_model(qapp):
     assert model.data(profit_idx0, Qt.ItemDataRole.UserRole + 1) == model.data(profit_idx0, Qt.ItemDataRole.DisplayRole)
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_row_info_and_copy(qapp):
     dlg = _dialog(initial_items=[{"type_id": 2001, "name": "渡鸦级"}])
     try:

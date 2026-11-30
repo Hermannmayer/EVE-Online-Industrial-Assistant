@@ -503,6 +503,7 @@ def test_sort_toggles_direction_on_the_same_column(qapp):
         dlg.deleteLater()
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_row_info_and_clipboard(qapp):
     dlg = _dialog()
     try:
@@ -526,6 +527,7 @@ def test_row_info_and_clipboard(qapp):
         dlg.deleteLater()
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_click_cell_selects_and_copies(qapp):
     dlg = _dialog()
     try:

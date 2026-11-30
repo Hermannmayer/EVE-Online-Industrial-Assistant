@@ -95,6 +95,7 @@ faulthandler_timeout = 120
 markers = [
     "fast: 纯计算/轻服务测试（-m fast）",
     "ui: marks tests as UI tests (deselect with '-m \"not ui\"')",
+    "xdist_group: 同组用例锁到同一个 xdist worker（剪贴板等系统级单例必须同组）",
 ]
 
 # ─────────────────────────────────────────────────────────────

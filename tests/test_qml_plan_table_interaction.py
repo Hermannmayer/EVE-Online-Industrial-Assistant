@@ -192,6 +192,7 @@ def qt_warnings():
         qInstallMessageHandler(previous)
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_load_and_interact_without_qml_warnings(qt_warnings, qapp):
     """加载 + 点选 + 右键全流程不许有任何 QML 告警。
 

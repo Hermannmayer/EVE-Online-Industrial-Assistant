@@ -39,6 +39,16 @@
 | `pytestqt/plugin.py::_process_events` ← `pytest_runtest_setup` | Qt 侧卡在事件循环，通常是 QML 宿主构造/析构的时序问题 | 降低 worker 数复跑确认；串行能过就说明是并发时序，不是用例写错 |
 | 只有 `execnet/gateway_base.py::serve` | worker 空闲在等命令 | 问题在控制器或别的 worker，不是这个 worker |
 
+**两种分发的实测差异（2026-11-30）**：
+
+| 分发 | 结果 |
+|---|---|
+| `--dist loadfile` `-n 3` | **238s 跑完**，未卡死（4 个失败：2 个剪贴板、1 个噪声、1 个待查） |
+| `--dist loadgroup` `-n 3` | **卡死**（2 次 faulthandler 超时）—— 把 16 个剪贴板用例压到一个 worker，反而拉长了该 worker 的 QML 操作序列，更容易撞 UUID 析构死锁 |
+| `--dist loadfile` `-n 4` | 三次里两次卡死 |
+
+结论：**Qt 档并行用 `--dist loadfile` + `-n 3`，不要用 `loadgroup`**。
+
 2026-11-30 实测：ui 档 `-n 4 --dist loadfile` 三次里两次卡死，转储都停在
 `processEvents` ← `pytest_runtest_setup`，事故点前一个用例是 `test_qml_industry_shell.py` 的
 QML 外壳用例，超时的下一个用例是 `test_blueprint_bulk_plan.py` 的纯逻辑用例。

@@ -292,6 +292,7 @@ def test_make_cost_cell_renders_value_or_dash():
     assert [r["cells"][5]["text"] for r in procure_rows(ROWS)] == ["3.50", "—", "55,000,000.00"]
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_make_cost_column_is_sorted_and_wired_to_the_service(qapp, make_dlg):
     """自制成本列：控制器把服务算出的值写进行里、表头能按它排、`—` 那格不复制任何东西。
 
@@ -410,6 +411,7 @@ def test_empty_rows_hides_tables(qapp, make_dlg):
 # ═══════════════════════════════════════════════════
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_double_click_copies_clicked_column(qapp, make_dlg):
     """双击哪列复制哪列：名称列→物品名，数量列→整数，价差/总价→两位小数（均无千分位）。
     用 setText spy 断言，规避全量跑时系统剪贴板读回被前置测试扰动的偶发。"""
@@ -428,6 +430,7 @@ def test_double_click_copies_clicked_column(qapp, make_dlg):
         assert m_set.call_args.args[0] == "渡鸦级"
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_copying_a_one_sided_spread_does_not_copy_a_fake_zero(qapp, make_dlg):
     """单边挂单时价差是「算不出」而不是 0：那一格不该复制出 `0.00`。
 
@@ -443,6 +446,7 @@ def test_copying_a_one_sided_spread_does_not_copy_a_fake_zero(qapp, make_dlg):
     assert "0.00" not in copy_cell_text(ROWS[1], 3)
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_copy_actions_use_status_hint_not_popup(qapp, make_dlg):
     """右键「复制数量」与工具栏「复制到剪贴板」走底部提示，不弹模态框。"""
     dlg = make_dlg()
@@ -461,6 +465,7 @@ def test_copy_actions_use_status_hint_not_popup(qapp, make_dlg):
 # ═══════════════════════════════════════════════════
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_copy_button_only_buy(qapp, make_dlg):
     dlg = make_dlg()
     clip = QGuiApplication.clipboard()
@@ -479,6 +484,7 @@ def test_copy_button_only_buy(qapp, make_dlg):
     assert "三钛合金* 1000" in lines
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_copy_button_when_no_buy_rows(qapp, make_dlg):
     """需采购为空时按钮不复制已备足行。"""
     rows = [dict(r) for r in ROWS if r["type_id"] == 2001]
@@ -495,6 +501,7 @@ def test_copy_button_when_no_buy_rows(qapp, make_dlg):
 # ═══════════════════════════════════════════════════
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_deleted_row_not_copied_after_recalculate(qapp, make_dlg):
     """删除的行不得被轮询重算放回来，否则「复制到剪贴板」会带上已删条目。"""
     dlg = make_dlg()

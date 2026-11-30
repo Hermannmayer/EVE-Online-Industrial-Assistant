@@ -784,6 +784,7 @@ def test_blueprint_requirements_empty_states(monkeypatch, qapp):
             dialog.deleteLater()
 
 
+@pytest.mark.xdist_group("clipboard")
 def test_summary_table_double_click_copies_the_cell(blueprint_requirements_factory):
     """双击任一格 → 复制该格文字（「所需蓝图清单」等只读汇总表的统一行为）。
 

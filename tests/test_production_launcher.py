@@ -375,6 +375,7 @@ class TestProductionLauncher:
         finally:
             w.close()
 
+    @pytest.mark.xdist_group("clipboard")
     def test_copy_blueprint_writes_clipboard(self, qapp, monkeypatch):
         """复制蓝图名进剪贴板（原向导测试删除后由本例接管该覆盖）。"""
         from types import SimpleNamespace
