@@ -118,3 +118,21 @@ def press_move_release(
     got = read_current()
     want = row if expect is None else expect
     assert got == want, f"内容移动 {delta} 行后，当前行应仍是按下那一刻的第 {row} 行（期望 {want}），实得 {got}"
+
+
+#: 并发跑测时 Qt **自己**打的、与被测 QML 无关的噪音。
+#:
+#: Windows 剪贴板是系统级单例：多个 pytest worker 同时读写时会互相抢，
+#: Qt 的 QWindowsClipboard 于是打 `Retrying to obtain clipboard.` /
+#: `OleSetClipboard: Failed to set mime data ...`。这些不是被测页面的告警，
+#: 断言「QML 无告警」时必须剔掉，否则并行的环境噪音会把无关用例判红。
+_ENVIRONMENT_NOISE = (
+    "Retrying to obtain clipboard",
+    "OleSetClipboard: Failed to set mime data",
+)
+
+
+def our_warnings(messages: list[str]) -> list[str]:
+    """从捕获到的 Qt 消息里剔掉环境噪音，只留下能归因到本仓 QML/代码的告警。"""
+    return [m for m in messages if not any(n in m for n in _ENVIRONMENT_NOISE)]
+

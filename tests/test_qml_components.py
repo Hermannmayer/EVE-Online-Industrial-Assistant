@@ -26,6 +26,7 @@ from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQuickControls2 import QQuickStyle
 
+from tests.qml_click import our_warnings
 from tests.qml_click import spin as _spin
 from ui_qml.bridge import theme_singleton
 from ui_qml.icon_provider import PROVIDER_ID, PhosphorIconProvider
@@ -131,7 +132,8 @@ def test_components_load_and_interact_without_warnings(qapp, qml_warnings, make_
     make_qml(_PROBE, "_probe_components.qml")
     _spin()  # 让窗口完成 polish（原生样式的告警只在这一步之后才可能出现）
 
-    assert not qml_warnings, "QML 组件产生了 Qt 告警：\n" + "\n".join(dict.fromkeys(qml_warnings))
+    left = our_warnings(qml_warnings)
+    assert not left, "QML 组件产生了 Qt 告警：\n" + "\n".join(dict.fromkeys(left))
 
 
 #: 标签栏宽度探针：同一个窄容器里放裸 `TabBar`（对照组）与 `FTabBar`（被测）

@@ -36,6 +36,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 import ui_qml.theme.registry as theme
+from tests.qml_click import our_warnings
 from tests.qml_click import spin as _spin
 from tests.qml_click import wait_until as _wait_until
 from ui_qml.host import PageHost
@@ -227,7 +228,8 @@ def test_load_and_interact_without_qml_warnings(qt_warnings, qapp):
         widget.dispose()
         _spin(60)
 
-    assert not qt_warnings, "QML 产生了告警：\n" + "\n".join(dict.fromkeys(qt_warnings))
+    left = our_warnings(qt_warnings)
+    assert not left, "QML 产生了告警：\n" + "\n".join(dict.fromkeys(left))
 
 
 # ════════════════════════════════════════════════════════════

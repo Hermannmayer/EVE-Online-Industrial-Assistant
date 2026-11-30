@@ -17,6 +17,7 @@ from typing import Any, cast
 
 from PySide6.QtCore import QObject, QtMsgType, qInstallMessageHandler
 
+from tests.qml_click import our_warnings
 from tests.qml_click import spin as _spin
 
 __all__ = ["assert_page_loads_quietly", "page_host"]
@@ -68,5 +69,6 @@ def assert_page_loads_quietly(host: Any, bridge: Any, *, key: str, size: tuple[i
     finally:
         qInstallMessageHandler(previous)
 
-    assert not caught, "QML 产生了告警：\n" + "\n".join(dict.fromkeys(caught))
+    left = our_warnings(caught)
+    assert not left, "QML 产生了告警：\n" + "\n".join(dict.fromkeys(left))
     return cast(QObject, root)

@@ -24,6 +24,7 @@ import pytest
 from PySide6.QtCore import QtMsgType, qInstallMessageHandler
 from PySide6.QtWidgets import QDialog
 
+from tests.qml_click import our_warnings
 from tests.qml_click import spin as _spin
 from ui_qml.bridge import message_dialog as md
 from ui_qml.bridge.message_dialog import KIND_INFO, KIND_QUESTION, KIND_WARN, FMessageDialog, MessageBridge
@@ -58,7 +59,8 @@ def _loads_and_quiet(make_dialog, label: str) -> None:
     finally:
         qInstallMessageHandler(previous)
 
-    assert not caught, f"{label} 产生了 QML 告警：\n" + "\n".join(dict.fromkeys(caught))
+    left = our_warnings(caught)
+    assert not left, f"{label} 产生了 QML 告警：\n" + "\n".join(dict.fromkeys(left))
 
 
 # ── 1. 三种形态都能干净加载 ──────────────────────────────────

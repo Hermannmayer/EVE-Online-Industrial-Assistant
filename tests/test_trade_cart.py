@@ -237,7 +237,7 @@ def test_cart_window_loads_without_warnings(cart, qapp):
 
     from PySide6.QtCore import QtMsgType, qInstallMessageHandler
 
-    from tests.qml_click import spin
+    from tests.qml_click import our_warnings, spin
 
     cart.add(_row())
     caught: list[str] = []
@@ -258,4 +258,5 @@ def test_cart_window_loads_without_warnings(cart, qapp):
         spin(60)
         qInstallMessageHandler(previous)
 
-    assert not caught, "购物车窗口产生了 QML 告警：\n" + "\n".join(dict.fromkeys(caught))
+    left = our_warnings(caught)
+    assert not left, "购物车窗口产生了 QML 告警：\n" + "\n".join(dict.fromkeys(left))

@@ -17,6 +17,7 @@ import pytest
 from PySide6.QtCore import QtMsgType, qInstallMessageHandler
 from PySide6.QtQuick import QQuickWindow
 
+from tests.qml_click import our_warnings
 from tests.qml_click import spin as _spin
 from ui_qml.splash_window import SplashScreen
 
@@ -70,7 +71,8 @@ def _assert_loads_and_quiet(make_splash, label: str) -> None:
     finally:
         qInstallMessageHandler(previous)
 
-    assert not caught, f"{label} 产生了 QML 告警：\n" + "\n".join(dict.fromkeys(caught))
+    left = our_warnings(caught)
+    assert not left, f"{label} 产生了 QML 告警：\n" + "\n".join(dict.fromkeys(left))
 
 
 def test_splash_loads_without_warnings(qapp):

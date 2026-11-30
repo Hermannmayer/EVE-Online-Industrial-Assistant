@@ -22,6 +22,7 @@ from PySide6.QtTest import QTest
 
 import ui_qml.theme.registry as theme
 from tests.clipboard_wait import wait_for_clipboard
+from tests.qml_click import our_warnings
 from tests.qml_click import spin as _spin
 
 pytestmark = pytest.mark.ui
@@ -63,7 +64,8 @@ def _assert_loads_and_quiet(make_dialog, label: str) -> None:
     finally:
         qInstallMessageHandler(previous)
 
-    assert not caught, f"{label} 产生了 QML 告警：\n" + "\n".join(dict.fromkeys(caught))
+    left = our_warnings(caught)
+    assert not left, f"{label} 产生了 QML 告警：\n" + "\n".join(dict.fromkeys(left))
 
 
 # ── 「每个对话框都要干净加载」合并成**一条参数化** ──────────────────────
