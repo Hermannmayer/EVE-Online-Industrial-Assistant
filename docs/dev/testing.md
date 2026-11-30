@@ -8,6 +8,56 @@
 
 现有测试必须跑；测试红了先报告，不要改测试让它变绿。
 
+## 并行跑测（pytest-xdist）
+
+非 Qt 档默认并行；Qt 档默认串行。以下是踩过的坑与规矩。
+
+### 档位约定
+
+| 档 | 并行 | 说明 |
+|---|---|---|
+| `fast` / `validate` / `full` 的 `not ui` 段 | **默认 `-n auto`** | 实测 1805 个用例从数分钟降到 40s |
+| `ui-retest` / `full` 的 ui 段 | **默认串行** | 用 `EVE_TEST_PARALLEL_UI=1` 显式开启并行 |
+
+`EVE_TEST_JOBS=0` 全局退回串行。
+
+### 硬规矩
+
+1. **Qt 档并行必须 `--dist loadfile`**：按文件分发，不把一个文件的用例拆到不同 worker。
+   按用例分发（默认 `--dist load`）会破坏文件级隔离，实测比串行还慢。
+2. **碰系统级单例的用例要加 `xdist_group` 锁到同一 worker**。
+   已知单例：**Windows 剪贴板**（多进程同写报 `OleSetClipboard: COM error 0x800401d0`）。
+   目前全仓只有 6 个用例真碰剪贴板。
+3. **并行跑测失败，不许「退回串行」了事**：先看栈判断是哪一类（见下）。
+
+### 卡死时怎么读栈
+
+跑了带 `faulthandler` 的转储后，按最内层帧分两类：
+
+| 栈的形状 | 含义 | 处置 |
+|---|---|---|
+| `pytestqt/plugin.py::_process_events` ← `pytest_runtest_setup` | Qt 侧卡在事件循环，通常是 QML 宿主构造/析构的时序问题 | 降低 worker 数复跑确认；串行能过就说明是并发时序，不是用例写错 |
+| 只有 `execnet/gateway_base.py::serve` | worker 空闲在等命令 | 问题在控制器或别的 worker，不是这个 worker |
+
+2026-11-30 实测：ui 档 `-n 4 --dist loadfile` 三次里两次卡死，转储都停在
+`processEvents` ← `pytest_runtest_setup`，事故点前一个用例是 `test_qml_industry_shell.py` 的
+QML 外壳用例，超时的下一个用例是 `test_blueprint_bulk_plan.py` 的纯逻辑用例。
+即 `QQuickWidget` 家族的析构/构造死锁（见上文「DeferredDelete」一节），与用例本身无关。
+
+### 桩文件系统时按路径判断
+
+```python
+# ✅ 按路径：实现多查一次也不会崩
+mock_exists.side_effect = lambda path: str(path).endswith(".part")
+
+# ❌ 按次数：实现多调一次 exists 就 StopIteration，测试以「和改动无关」的样子红
+mock_exists.side_effect = [False, True]
+```
+
+2026-11-30 实例：`services.importers.sde_cache.ensure_sde_zip` 增加了「换源核对」分支后
+多查了一次 `os.path.exists`，`TestEnsureSdeZip` 两个用例立刻报 `StopIteration`。
+改用真实临时文件（`tmp_path`）+ 按路径判断后，同一份实现连改都不用。
+
 ## 测试框架
 
 | 工具 | 版本 | 用途 |

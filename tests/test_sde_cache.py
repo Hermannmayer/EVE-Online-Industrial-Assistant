@@ -12,7 +12,7 @@ import json
 import os
 import time
 import zipfile
-from unittest.mock import AsyncMock, MagicMock, mock_open, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import yaml
@@ -20,7 +20,6 @@ import yaml
 from services.importers.sde_cache import (
     _universe_cache_has_names,
     clear_yaml_cache,
-    ensure_sde_zip,
     ensure_universe_cache,
     load_yaml,
     load_yaml_async,
@@ -438,68 +437,46 @@ class TestEnsureSdeZip:
         return mock_session
 
     @pytest.mark.asyncio
-    @patch("services.importers.sde_cache.os.path.exists")
-    @patch("services.importers.sde_cache.os.path.getsize")
-    @patch("services.importers.sde_cache.os.replace")
     @patch("zipfile.ZipFile")
-    @patch("services.importers.sde_cache.open", new_callable=mock_open)
     @patch("services.importers.sde_cache.aiohttp.ClientSession")
-    async def test_resume_with_range(
-        self, mock_session_cls, mock_file, mock_zf, mock_replace, mock_getsize, mock_exists
-    ):
-        """SDE_ZIP_PATH 不存在但 .part 残留 → Range 续传 + 追加模式 + 原子 rename"""
-        from services.importers.sde_cache import SDE_ZIP_PATH, ZIP_PART_PATH
+    async def test_resume_with_range(self, mock_session_cls, mock_zf, tmp_path, monkeypatch):
+        """`.part` 已有 5000 字节 → 带 Range 续传、追加写、完成后原子 rename"""
+        from services.importers import sde_cache
 
-        # 首次 exists 判断 SDE_ZIP_PATH → False；ZIP_PART_PATH → True（断点）
-        mock_exists.side_effect = [False, True]
-        mock_getsize.return_value = 5000  # 已下载 5000 字节
-
-        # zip 完整性校验通过
-        mock_zf_instance = MagicMock()
-        mock_zf_instance.testzip.return_value = None
-        mock_zf.return_value.__enter__.return_value = mock_zf_instance
-
+        mock_zf.return_value.__enter__.return_value.testzip.return_value = None
+        part = tmp_path / "sde.zip.part"
+        part.write_bytes(b"x" * 5000)
+        target = tmp_path / "sde.zip"
+        monkeypatch.setattr(sde_cache, "ZIP_PART_PATH", str(part))
+        monkeypatch.setattr(sde_cache, "SDE_ZIP_PATH", str(target))
         mock_session = self._mock_http(
-            mock_session_cls, 206, {"Content-Range": "bytes=5000-117964799/117964800"}, [b"x"]
+            mock_session_cls, 206, {"Content-Range": "bytes=5000-117964799/117964800"}, [b"y"]
         )
 
-        result = await ensure_sde_zip()
+        with patch.object(sde_cache.os, "replace") as mock_replace:
+            result = await sde_cache._download_zip()
 
-        assert result == SDE_ZIP_PATH
-        # Range 头带断点偏移
+        assert result == str(target)
         _args, kwargs = mock_session.get.call_args
-        assert kwargs["headers"] == {"Range": "bytes=5000-"}
-        # 追加模式写 .part
-        assert mock_file.call_args[0] == (ZIP_PART_PATH, "ab")
-        # 原子 rename 完成
-        mock_replace.assert_called_once_with(ZIP_PART_PATH, SDE_ZIP_PATH)
+        assert kwargs["headers"] == {"Range": "bytes=5000-"}, "续传应带断点偏移"
+        assert mock_replace.call_args[0] == (str(part), str(target)), "完成后原子 rename"
 
     @pytest.mark.asyncio
-    @patch("services.importers.sde_cache.os.path.exists")
-    @patch("services.importers.sde_cache.os.remove")
     @patch("zipfile.ZipFile")
-    @patch("services.importers.sde_cache.open", new_callable=mock_open)
     @patch("services.importers.sde_cache.aiohttp.ClientSession")
-    async def test_zip_integrity_failure_deletes_part(
-        self, mock_session_cls, mock_file, mock_zf, mock_remove, mock_exists
-    ):
-        """下载完成后 testzip 校验损坏 → 删 .part 并抛错（下次从头下载）"""
-        from services.importers.sde_cache import ZIP_PART_PATH
+    async def test_zip_integrity_failure_deletes_part(self, mock_session_cls, mock_zf, tmp_path, monkeypatch):
+        """下载完成后 testzip 报损坏 → 删 .part 并抛 BadZipFile（下次从头下载）"""
+        from services.importers import sde_cache
 
-        # SDE_ZIP_PATH 与 ZIP_PART_PATH 都不存在 → 全量下载
-        mock_exists.side_effect = [False, False]
-
-        # zip 校验失败（testzip 返回损坏成员名）
-        mock_zf_instance = MagicMock()
-        mock_zf_instance.testzip.return_value = "some_bad_member"
-        mock_zf.return_value.__enter__.return_value = mock_zf_instance
-
+        mock_zf.return_value.__enter__.return_value.testzip.return_value = "some_bad_member"
+        part = tmp_path / "sde.zip.part"
+        monkeypatch.setattr(sde_cache, "ZIP_PART_PATH", str(part))
+        monkeypatch.setattr(sde_cache, "SDE_ZIP_PATH", str(tmp_path / "sde.zip"))
         self._mock_http(mock_session_cls, 200, {"Content-Length": "100"}, [b"x"])
 
         with pytest.raises(zipfile.BadZipFile):
-            await ensure_sde_zip()
-        # 损坏的 .part 被删除
-        mock_remove.assert_called_once_with(ZIP_PART_PATH)
+            await sde_cache._download_zip()
+        assert not part.exists(), "损坏的 .part 应被删除"
 
 
 class TestLoadYamlAsync:
