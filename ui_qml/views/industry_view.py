@@ -97,11 +97,6 @@ class IndustryPage(QObject):
     `_plan_table_widget` 以 `headless=True` 构造 —— 它只作业务控制器，
     表格本身由 `IndustryPage.qml` 里的 `PlanTablePane` 渲染。
 
-    批次 7.4：本类**不再是页面控件**，只是**控制器**（基类 `QWidget` → `QObject`）。
-    渲染面由外壳决定（QML 外壳经 `ui_qml.registry.build_qml_page` 把 `IndustryPage.qml`
-    实例化成 `Item`），桥与钩子实现由 `ui_qml/industry_page.py::industry_spec` 组装。
-    所以 `super().__init__()` 收的 `parent` 只用于**对象树寿命**，不再当窗口父 ——
-    任何「拿 self 当 QWidget 父」的调用（`QMessageBox(self, …)` 之类）都不再成立。
     """
 
     def __init__(self, main_window):
@@ -258,9 +253,8 @@ class IndustryPage(QObject):
         材料倍率与仓库页（导入预览 / 批量设置成本价）是**同一个** settings.json 字段，
         在那边改完回到本页时，工具栏旋钮不能还停在旧值。
 
-        批次 7.4 起本类是 `QObject`，**没有 `showEvent` 可依赖** —— 唯一唤醒路径是
-        `ui_qml/shell_window.py::navigate_to` 里的 `on_shown` 钩子分发（外壳按名 `getattr` 探测）。
-        名字改了或删了都是**静默失效**：切回工业页时旋钮停在旧值，且没有任何报错。
+        本钩子按名 getattr 探测，改名即静默失效（切回本页时旋钮停在旧值且不报错）。
+
         """
         self._bridge.reloadPriceSettings()
 

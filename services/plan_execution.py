@@ -1261,8 +1261,6 @@ def _improve_bound_bpo_level(
     研究只能作用于蓝图原本（BPO）—— 基于蓝图拷贝不能再研究；作用对象是原本本身，
     上限 ME 10 / TE 20（`create_research_plan` 侧已夹紧）。
 
-    以前这条分支缺失（`OUTPUT_IMPROVED_BPO` 零消费方），研究行会掉进「普通成品入库」
-    分支，把蓝图当物品塞进 `inventory_items`：等级不提升、还多出幻影库存。
     """
     from services.plan_job_kinds import ACTIVITY_RESEARCH_ME, ACTIVITY_RESEARCH_TE
 
