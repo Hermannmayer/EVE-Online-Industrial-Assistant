@@ -51,6 +51,19 @@ Item {
 
     //: 用户点了绘图区（`index` 是该 x 的序号，与 `xLabels` 一一对应）
     signal pointClicked(int index)
+    //: 可视窗口变了（滚轮缩放 / 拖拽平移）—— 页面据此显示「复位」与区间提示
+    signal viewChanged(int from, int to)
+    //: Shift + 拖拽选出一段区间（含端点下标）
+    signal rangeSelected(int from, int to)
+
+    //: 是否允许滚轮缩放 / 左键拖拽平移 / Shift+左键拖拽选区（大盘主图开启）
+    property bool zoomable: false
+    //: 可视窗口的起止下标（含端点）；默认全量。缩放与平移只改这两个值
+    property int viewFrom: 0
+    property int viewTo: -1
+    //: 拖选区间（-1 = 没选）；松手时发 `rangeSelected`，选中态由调用方决定要不要留
+    property int selectFrom: -1
+    property int selectTo: -1
     //: 图表左上角的补充说明（例如「基期 2026-03-04 = 100」）；空则不画
     property string baseNote: ""
     //: 被点掉的线（存 `label`；组件内部状态，不落盘）
@@ -135,7 +148,8 @@ Item {
         const rows = chart.visibleSeries
         for (let i = 0; i < rows.length; ++i) {
             const vs = chart.valuesOf(rows[i])
-            for (let j = 0; j < vs.length; ++j) {
+            // 只按**可视窗口内**的值定轴范围：放大某一段后，轴要跟着放大（否则细节还是压在中间）
+            for (let j = chart._from; j <= chart._to && j < vs.length; ++j) {
                 if (vs[j] < lo)
                     lo = vs[j]
                 if (vs[j] > hi)
@@ -183,29 +197,33 @@ Item {
         return v.toFixed(2)
     }
 
-    //: 一条线的归一化像素点（x 序号 → 绘图区宽度均匀铺开）
+    //: 一条线在**可视窗口内**的像素点（x 序号 → 绘图区宽度均匀铺开）
     function pixelsOf(row, axis) {
         const points = []
         const vs = chart.valuesOf(row)
         if (vs.length === 0)
             return points
-        const span = vs.length > 1 ? vs.length - 1 : 1
-        for (let i = 0; i < vs.length; ++i) {
-            const px = span === 0 ? 0 : (i / span) * chart.plotW
+        for (let i = chart._from; i <= chart._to && i < vs.length; ++i) {
+            const px = chart.xOf(i)
             const py = (1 - (vs[i] - axis.lo) / Math.max(1e-9, axis.hi - axis.lo)) * chart.plotH
             points.push(Qt.point(px, py))
         }
         return points
     }
 
-    //: 采样横轴标签（最多 6 个，别把 180 个日期都画出来）
+    //: 采样横轴标签（最多 6 个，别把 180 个日期都画出来）；**只在可视窗口内采样**
     function xTickIndexes(count) {
         const out = []
         if (count <= 0)
             return out
-        const want = Math.min(6, count)
+        const from = chart._from
+        const to = Math.min(chart._to, count - 1)
+        const n = to - from + 1
+        if (n <= 0)
+            return out
+        const want = Math.min(6, n)
         for (let k = 0; k < want; ++k)
-            out.push(Math.round(k * (count - 1) / Math.max(1, want - 1)))
+            out.push(from + Math.round(k * (n - 1) / Math.max(1, want - 1)))
         const uniq = []
         for (let i = 0; i < out.length; ++i) {
             if (uniq.indexOf(out[i]) < 0)
@@ -224,7 +242,8 @@ Item {
         let best = Number.POSITIVE_INFINITY
         for (let i = 0; i < rows.length; ++i) {
             const vs = chart.valuesOf(rows[i])
-            if (chart.activeIndex < 0 || chart.activeIndex >= vs.length)
+            if (chart.activeIndex < chart._from || chart.activeIndex > chart._to
+                || chart.activeIndex >= vs.length)
                 continue
             const y = (1 - (vs[chart.activeIndex] - chart._axis.lo)
                        / Math.max(1e-9, chart._axis.hi - chart._axis.lo)) * chart.plotH
@@ -241,6 +260,48 @@ Item {
                 n = Math.max(n, rows[i].points.length)
         }
         return n
+    }
+    readonly property int _lastIndex: Math.max(0, chart._pointCount - 1)
+    //: 实际生效的可视窗口：先夹到合法范围，再保证 from <= to
+    readonly property int _from: Math.max(0, Math.min(chart.viewFrom, chart._lastIndex))
+    readonly property int _to: chart.viewTo < 0
+                                ? chart._lastIndex
+                                : Math.max(chart._from, Math.min(chart.viewTo, chart._lastIndex))
+    readonly property int _span: Math.max(1, chart._to - chart._from)
+    //: 是否处于缩放/平移态（页面据此显示「复位」）
+    readonly property bool zoomed: chart._from > 0 || chart._to < chart._lastIndex
+
+    //: 序号 → 绘图区 x 像素（只画窗口内的点；越界给窗外坐标，由调用方 clip 兜底）
+    function xOf(index) {
+        return ((index - chart._from) / Math.max(1, chart._span)) * chart.plotW
+    }
+
+    //: 绘图区 x 像素 → 序号（夹在窗口内，点击/悬停共用）
+    function indexAt(x) {
+        const ratio = Math.max(0, Math.min(1, x / Math.max(1, chart.plotW)))
+        return Math.round(chart._from + ratio * chart._span)
+    }
+
+    //: 设一个新的可视窗口（`count` 是窗口内点数）：两端夹住，最短 7 个点
+    function applyView(start, count) {
+        const n = Math.max(7, Math.min(Math.max(1, chart._pointCount), Math.round(count)))
+        const s = Math.max(0, Math.min(chart._lastIndex - n + 1, Math.round(start)))
+        chart.viewFrom = s
+        chart.viewTo = s + n - 1
+        chart.viewChanged(chart.viewFrom, chart.viewTo)
+    }
+
+    //: 回到全量（页面「复位」按钮调它）
+    function resetView() {
+        chart.viewFrom = 0
+        chart.viewTo = -1
+        chart.viewChanged(0, chart._lastIndex)
+    }
+
+    //: 清掉拖选高亮（页面关掉区间统计时调）
+    function clearSelection() {
+        chart.selectFrom = -1
+        chart.selectTo = -1
     }
 
     Rectangle {
@@ -325,13 +386,11 @@ Item {
             id: plotHover
             enabled: chart.hasData
             onPointChanged: {
-                const n = chart._pointCount
-                if (n <= 1 || plotBox.width <= 0) {
+                if (chart._pointCount <= 1 || plotBox.width <= 0) {
                     chart.hoverIndex = -1
                     return
                 }
-                const ratio = Math.max(0, Math.min(1, point.position.x / plotBox.width))
-                chart.hoverIndex = Math.round(ratio * (n - 1))
+                chart.hoverIndex = chart.indexAt(point.position.x)
             }
             onHoveredChanged: if (!hovered)
                 chart.hoverIndex = -1
@@ -345,11 +404,108 @@ Item {
             enabled: chart.hasData && chart.interactive
             cursorShape: chart.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
             onTapped: (eventPoint) => {
-                const n = chart._pointCount
-                if (n <= 0 || plotBox.width <= 0)
+                if (chart._pointCount <= 0 || plotBox.width <= 0)
                     return
-                const ratio = Math.max(0, Math.min(1, eventPoint.position.x / plotBox.width))
-                chart.pointClicked(Math.round(ratio * (n - 1)))
+                chart.pointClicked(chart.indexAt(eventPoint.position.x))
+            }
+        }
+
+        /* ── 缩放 / 平移 / 拖选（只有 `zoomable` 的图表启用）────────
+         * 滚轮 = 以光标为中心缩放；左键拖 = 平移时间窗；Shift + 左键拖 = 拖选区间。
+         * 两个 DragHandler 靠 `acceptedModifiers` 互斥（NoModifier / ShiftModifier 各认一种）。
+         * `grabPermissions` 必须放行「从 Flickable 手里抢」：本组件常挂在整页 Flickable 里，
+         * 不放行时按下稍微一动，页面就滚走了（`FChartStage` 的拖拽条踩过同一个坑）。 */
+
+        // 拖选高亮（松手后保留，直到页面消费或下一次点击）
+        Rectangle {
+            objectName: "flineSelection"
+
+            visible: chart.selectFrom >= 0 && chart.selectTo >= 0
+            x: Math.min(chart.xOf(chart.selectFrom), chart.xOf(chart.selectTo))
+            width: Math.max(1, Math.abs(chart.xOf(chart.selectTo) - chart.xOf(chart.selectFrom)))
+            height: plotBox.height
+            color: Theme.primary
+            opacity: 0.15
+        }
+
+        WheelHandler {
+            objectName: "flineZoomWheel"
+
+            enabled: chart.zoomable && chart.hasData
+            acceptedModifiers: Qt.NoModifier
+            onWheel: (event) => {
+                const count = chart._pointCount
+                if (count <= 1)
+                    return
+                const cur = chart._to - chart._from + 1
+                const ratio = Math.max(0, Math.min(1, event.position.x / Math.max(1, chart.plotW)))
+                const target = Math.max(7, Math.min(count,
+                                                 Math.round(cur * (event.angleDelta.y > 0 ? 0.8 : 1.25))))
+                if (target === cur)
+                    return
+                // 光标下的那一天尽量不动：以它为锚缩放，别让用户想看的点跑掉
+                chart.applyView(chart._from + ratio * (cur - 1) - ratio * (target - 1), target)
+            }
+        }
+
+        DragHandler {
+            objectName: "flinePanHandler"
+
+            enabled: chart.zoomable && chart.hasData
+            acceptedModifiers: Qt.NoModifier
+            acceptedButtons: Qt.LeftButton
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            property int baseFrom: 0
+            property int baseSpan: 1
+
+            onActiveChanged: {
+                if (active) {
+                    baseFrom = chart._from
+                    baseSpan = chart._span
+                } else {
+                    chart.viewChanged(chart.viewFrom, chart.viewTo)
+                }
+            }
+
+            onTranslationChanged: {
+                if (!active || chart._pointCount <= 7)
+                    return
+                const dx = translation.x
+                if (Math.abs(dx) < 1)
+                    return
+                // 按「拖动像素 / 图宽」换算成点数；从按下时的窗口算，避免累积误差
+                const shift = Math.round(-dx / Math.max(1, chart.plotW) * baseSpan)
+                const start = Math.max(0, Math.min(chart._lastIndex - baseSpan + 1,
+                                                    baseFrom + shift))
+                chart.viewFrom = start
+                chart.viewTo = start + baseSpan - 1
+            }
+        }
+
+        DragHandler {
+            objectName: "flineSelectHandler"
+
+            enabled: chart.zoomable && chart.hasData
+            acceptedModifiers: Qt.ShiftModifier
+            acceptedButtons: Qt.LeftButton
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            property int anchor: -1
+
+            onActiveChanged: {
+                if (active) {
+                    anchor = chart.indexAt(centroid.position.x)
+                    chart.selectFrom = anchor
+                    chart.selectTo = anchor
+                } else if (chart.selectFrom >= 0 && chart.selectTo >= 0) {
+                    chart.rangeSelected(Math.min(chart.selectFrom, chart.selectTo),
+                                        Math.max(chart.selectFrom, chart.selectTo))
+                }
+            }
+
+            onTranslationChanged: {
+                if (!active)
+                    return
+                chart.selectTo = chart.indexAt(centroid.position.x)
             }
         }
 
@@ -357,12 +513,14 @@ Item {
         Rectangle {
             objectName: "flineCrosshair"
             // 钉住的那条更实：悬停是「看一眼」，钉住是「我正在看这一天」
-            visible: chart.activeIndex >= 0 && chart._pointCount > 1
+            // 只在可视窗口内画：缩放到某一段后，窗口外的下标不该留下一条跑到图外的竖线
+            visible: chart._pointCount > 1 && chart.activeIndex >= chart._from
+                     && chart.activeIndex <= chart._to
             width: chart.pinnedIndex >= 0 ? 2 : 1
             height: plotBox.height
             color: chart.pinnedIndex >= 0 ? Theme.primary : Theme.textSecondary
             opacity: chart.pinnedIndex >= 0 ? 1.0 : 0.7
-            x: chart._pointCount > 1 ? (chart.activeIndex / (chart._pointCount - 1)) * plotBox.width : 0
+            x: chart.xOf(chart.activeIndex)
         }
 
         // 该 x 上的点（每条可见线一个圆点，方便看出「值落在哪」）
@@ -374,14 +532,15 @@ Item {
 
                 readonly property var _vals: chart.valuesOf(modelData)
 
-                visible: chart.activeIndex >= 0 && chart.activeIndex < _vals.length
+                visible: chart.activeIndex >= chart._from && chart.activeIndex <= chart._to
+                         && chart.activeIndex < _vals.length
                 width: chart.pinnedIndex >= 0 ? Math.round(9 * Theme.fontScale) : Math.round(7 * Theme.fontScale)
                 height: width
                 radius: width / 2
                 color: modelData.color
                 border.width: chart.pinnedIndex >= 0 ? 2 : 0
                 border.color: Theme.textBright
-                x: (chart._pointCount > 1 ? (chart.activeIndex / (chart._pointCount - 1)) * plotBox.width : 0) - width / 2
+                x: chart.xOf(chart.activeIndex) - width / 2
                 y: (1 - (_vals[chart.activeIndex] - chart._axis.lo) / Math.max(1e-9, chart._axis.hi - chart._axis.lo))
                    * plotBox.height - height / 2
             }
@@ -395,7 +554,8 @@ Item {
 
         objectName: "flineHoverTip"
         // 钉住时常驻（鼠标移开也不消失）；没钉住就还是悬停气泡
-        visible: chart.activeIndex >= 0 && chart.hasData
+        visible: chart.hasData && chart.activeIndex >= chart._from
+                 && chart.activeIndex <= chart._to
         z: 10
         width: Math.min(hoverCol.implicitWidth + 2 * Math.round(8 * Theme.fontScale), chart.width - 8)
         height: hoverCol.implicitHeight + 2 * Math.round(6 * Theme.fontScale)
@@ -404,10 +564,7 @@ Item {
         border.width: 1
         border.color: Theme.border
         // 贴着竖线右侧；靠近右边界时翻到左侧；上下的 4px 只是别贴边
-        x: Math.max(4, Math.min(chart.padL + (chart._pointCount > 1
-                                              ? (chart.activeIndex / (chart._pointCount - 1)) * chart.plotW
-                                              : 0) + 10,
-                                chart.width - width - 4))
+        x: Math.max(4, Math.min(chart.padL + chart.xOf(chart.activeIndex) + 10, chart.width - width - 4))
         // 跟着最高那条线走：上方放不下就翻到锚点下方，避免被上边界夹住后压住峰值
         y: {
             const above = chart.padT + chart._tipAnchorY - height - 10
@@ -503,8 +660,7 @@ Item {
             required property int index
             readonly property bool _first: index === 0
             readonly property bool _last: index === (chart.xTickIndexes(chart._pointCount).length - 1)
-            x: chart.padL + (chart._pointCount > 1 ? (modelData / (chart._pointCount - 1)) * chart.plotW : 0)
-               - (_first ? 0 : (_last ? width : width / 2))
+            x: chart.padL + chart.xOf(modelData) - (_first ? 0 : (_last ? width : width / 2))
             y: chart.padT + chart.plotH + Theme.spacingXs
             text: (chart.xLabels && chart.xLabels.length > modelData) ? chart.xLabels[modelData] : ""
             color: modelData === chart.activeIndex ? Theme.textPrimary : Theme.textSecondary

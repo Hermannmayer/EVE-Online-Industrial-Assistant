@@ -1727,6 +1727,58 @@ class MarketPulseBridge(QObject):
             )
         return {"date": date, "shortDate": _short_date(date), "rows": rows}
 
+    @Slot(int, int, result=dict)
+    def rangeStats(self, fromIndex: int, toIndex: int) -> dict:
+        """主图上框选一段 → 区间统计（起止日期 + 各指数的涨跌 / 最高 / 最低 / 波动幅度）。
+
+        口径（与 `pointDetail` 同一套序列）：
+          * 数据用**当前显示窗口**的 `_series`，日期取与点一一对应的 `_series_dates`；
+          * 区间统计用**原始点位**，不是 7 日均线 —— 均线是平滑结果，拿它算最高/最低
+            会把波动抹平（与 `pointDetail` 只报原始点位同一条理由）；
+          * `days` 是区间内的**交易日个数**（`to − from + 1`），不是日历天；
+          * 涨跌 = (末点 / 首点 − 1) × 100，首点为 0 或区间内不足 2 点 → `—`；
+          * 波动幅度 = (最高 − 最低) / 最低，最低为 0 → `—`。
+
+        下标先夹到 `[0, len-1]` 并保证 `from <= to`（越界/反向不报错，按最近的有效端点算）；
+        完全没有序列（没加载/空态）才返回 `{"ok": False, "rows": []}`。
+        """
+        if not self._series or not self._series_dates:
+            return {"ok": False, "rows": []}
+        last = len(self._series_dates) - 1
+        start = max(0, min(last, fromIndex))
+        end = max(0, min(last, toIndex))
+        if start > end:
+            start, end = end, start
+        rows: list[dict] = []
+        for line in self._series:
+            points = list(line.get("points") or [])[start : end + 1]
+            values = [value for value in (_as_float(point.get("y")) for point in points) if value is not None]
+            high = max(values) if values else None
+            low = min(values) if values else None
+            # 末点对首点：`back` 取整段长度；不足 2 点时 `_change_at` 自己返回 None
+            chg = _change_at(points, len(points) - 1, len(points) - 1)
+            # 波动幅度看最高/最低的相对差：首末涨跌为 0 的一段也可能上下大幅震荡
+            spread = None if high is None or low is None or low == 0 else (high - low) / low
+            rows.append(
+                {
+                    "key": str(line.get("key") or ""),
+                    "label": str(line.get("label") or line.get("key") or ""),
+                    "token": str(line.get("token") or ""),
+                    "chgText": _pct(chg),
+                    "chgToken": _chg_token(chg),
+                    "highText": _num(high),
+                    "lowText": _num(low),
+                    "rangeText": _share(spread),
+                }
+            )
+        return {
+            "ok": True,
+            "fromDate": str(self._series_dates[start]),
+            "toDate": str(self._series_dates[end]),
+            "days": end - start + 1,
+            "rows": rows,
+        }
+
     @Slot(int)
     def setChartHeight(self, height: int) -> None:
         """记住主图高度（拖动松手时调一次；拖动过程中别写盘）。"""

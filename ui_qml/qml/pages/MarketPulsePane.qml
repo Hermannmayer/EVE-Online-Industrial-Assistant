@@ -48,6 +48,8 @@ Item {
     property int pinnedIndex: -1
     //: 钉住那天的明细（桥 `pointDetail()` 的结果；空 dict = 没有可显示的）
     property var pinnedDetail: ({})
+    //: 拖选区间的统计结果（桥 `rangeStats()` 的结果；ok=false 表示没选/没数据）
+    property var rangeDetail: ({})
     //: 物品走势放大态（覆盖整页的查看视图，Esc 退出）
     property bool itemChartExpanded: false
 
@@ -115,6 +117,22 @@ Item {
         }
         page.pinnedIndex = index
         page.pinnedDetail = page.pulse ? page.pulse.pointDetail(index) : ({})
+    }
+
+    /* Shift+拖选一段 → 区间统计。桥算数据、页面只画；两种底部条（钉住 / 区间）
+     * 只留一个 —— 同时显示会把「这一天」和「这一段」混成一条，读起来更容易错。 */
+    function showRangeStats(from, to) {
+        if (!page.pulse)
+            return
+        page.rangeDetail = page.pulse.rangeStats(from, to)
+        page.pinnedIndex = -1
+        page.pinnedDetail = ({})
+    }
+
+    function clearRangeStats() {
+        page.rangeDetail = ({})
+        if (pulseChart)
+            pulseChart.clearSelection()
     }
 
     //: 拖动松手才落盘（拖动过程每像素写一次设置文件没有意义）
@@ -681,11 +699,22 @@ Item {
                             Layout.fillWidth: true
                         }
 
+                        // 滚轮很容易缩放过头：给一个明确的「复位缩放」出口
+                        FButton {
+                            objectName: "chartResetViewButton"
+                            compact: true
+                            visible: pulseChart.zoomed
+                            text: qsTr("复位缩放")
+                            onClicked: pulseChart.resetView()
+                        }
+
                         // 钉住的提示与取消：钉住之后必须能一眼看出「怎么退出去」
                         Text {
                             objectName: "pinHintText"
                             visible: page.pinnedIndex >= 0
-                            text: qsTr("已钉住 %1 · Esc 取消").arg(page.pinnedDetail.date || "")
+                            text: page.pinnedDetail.date
+                                  ? qsTr("已钉住 %1 · Esc 取消").arg(page.pinnedDetail.date)
+                                  : qsTr("已钉住 · Esc 取消")
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: page.fntSmall
@@ -693,6 +722,8 @@ Item {
                     }
 
                     FLineChart {
+                        id: pulseChart
+
                         objectName: "pulseChart"
                         anchors.left: parent.left
                         anchors.right: parent.right
@@ -709,6 +740,9 @@ Item {
                         interactive: true
                         pinnedIndex: page.pinnedIndex
                         onPointClicked: (index) => page.togglePin(index)
+                        // 滚轮缩放 / 左键拖拽平移 / Shift+左键拖选（出手成区间统计）
+                        zoomable: true
+                        onRangeSelected: (from, to) => page.showRangeStats(from, to)
                     }
 
                     /* 钉住那天的明细：日期 + 各指数的点位与 1/7/30 日涨跌。
@@ -723,7 +757,8 @@ Item {
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         height: visible ? pinContent.implicitHeight + 2 * page.pad : 0
-                        visible: page.pinnedIndex >= 0 && page.pinnedDetail.rows !== undefined
+                        // 两种底部条共用这一块：钉住某天（明细）或拖选一段（区间统计）
+                        visible: page.pinnedIndex >= 0 || page.rangeDetail.ok === true
                         color: Theme.bgSurfaceLight
                         border.width: 1
                         border.color: Theme.border
@@ -743,7 +778,13 @@ Item {
 
                                 Text {
                                     objectName: "pinDetailDate"
-                                    text: page.pinnedDetail.date ? page.pinnedDetail.date : ""
+                                    // 区间模式优先：拖选后用户要看的是「这一段」，不是被清掉的那一天
+                                    text: page.rangeDetail.ok === true
+                                          ? qsTr("区间 %1 ~ %2（%3 个交易日）")
+                                                .arg(page.rangeDetail.fromDate)
+                                                .arg(page.rangeDetail.toDate)
+                                                .arg(page.rangeDetail.days)
+                                          : (page.pinnedDetail.date ? page.pinnedDetail.date : "")
                                     color: Theme.textBright
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
@@ -751,7 +792,9 @@ Item {
                                 }
 
                                 Text {
-                                    text: qsTr("（当天各指数点位 · 再点同一天或按 Esc 取消）")
+                                    text: page.rangeDetail.ok === true
+                                          ? qsTr("（区间涨跌 · 最高 / 最低 / 波动幅度 · Esc 关闭）")
+                                          : qsTr("（当天各指数点位 · 再点同一天或按 Esc 取消）")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
@@ -763,6 +806,7 @@ Item {
                             }
 
                             Row {
+                                visible: page.pinnedIndex >= 0
                                 width: pinContent.width
                                 spacing: page.pad
 
@@ -841,6 +885,59 @@ Item {
                                                 color: page.tokenColor(modelData.chg30Token)
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: page.fntSmall
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row {
+                                    visible: page.rangeDetail.ok === true
+                                    width: pinContent.width
+                                    spacing: page.pad
+
+                                    Repeater {
+                                        model: (page.rangeDetail && page.rangeDetail.rows) ? page.rangeDetail.rows : []
+
+                                        Column {
+                                            required property var modelData
+
+                                            width: Math.max(80, (pinContent.width - 4 * page.pad) / 5)
+                                            spacing: 1
+
+                                            TapHandler {
+                                                objectName: "rangeDetailPick"
+                                                enabled: page.pulse !== null && modelData.key !== undefined
+                                                cursorShape: Qt.PointingHandCursor
+                                                onTapped: if (page.pulse)
+                                                    page.pulse.selectIndex(modelData.key)
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                text: modelData.label
+                                                color: Theme.textSecondary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                text: modelData.chgText
+                                                color: page.tokenColor(modelData.chgToken)
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntBase
+                                                font.bold: true
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                text: qsTr("高 %1 · 低 %2 · 波 %3")
+                                                      .arg(modelData.highText).arg(modelData.lowText).arg(modelData.rangeText)
+                                                color: Theme.textSecondary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                                elide: Text.ElideRight
                                             }
                                         }
                                     }
@@ -1804,10 +1901,12 @@ Item {
     /* Esc 退出：放大视图优先于取消钉住（按键时用户看到的是放大视图）。 */
     Shortcut {
         sequence: "Esc"
-        enabled: page.itemChartExpanded || page.pinnedIndex >= 0
+        enabled: page.itemChartExpanded || page.pinnedIndex >= 0 || page.rangeDetail.ok === true
         onActivated: {
             if (page.itemChartExpanded) {
                 page.itemChartExpanded = false
+            } else if (page.rangeDetail.ok === true) {
+                page.clearRangeStats()
             } else if (page.pinnedIndex >= 0) {
                 page.togglePin(page.pinnedIndex)
             }

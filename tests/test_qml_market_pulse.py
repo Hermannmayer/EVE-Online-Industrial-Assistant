@@ -636,6 +636,20 @@ def test_click_chart_pins_and_shows_detail(pulse_page):
     assert wait_until(lambda: root.property("pinnedIndex") == -1, 2000), "再点同一天没有取消钉住"
     assert not bool(strip.property("visible")), "取消后明细条应当隐藏"
 
+    # 同一块底部条还要能承载「区间统计」：rangeDetail 有数据时就该出现（标题切成区间文案）
+    root.setProperty(
+        "rangeDetail",
+        {
+            "ok": True,
+            "fromDate": "2026-09-02",
+            "toDate": "2026-09-05",
+            "days": 4,
+            "rows": [],
+        },
+    )
+    spin(120)
+    assert bool(strip.property("visible")), "有区间统计时底部条应当出现"
+
 
 # ════════════════════════════════════════════════════════════
 #  持久化缓存策略（用户口径：数据不要求实时性，看趋势即可）
