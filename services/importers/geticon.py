@@ -114,6 +114,7 @@ async def download_icon_for_group(
     type_ids: list[int],
     semaphore: asyncio.Semaphore,
     progress: list,
+    count: int | None = None,
 ) -> bool:
     """为同一 iconID 的一组 type_id 下载/复制图标（组内只下载一次）。
 
@@ -125,6 +126,9 @@ async def download_icon_for_group(
     """
     representative = type_ids[0]
     dest_path = ICON_CACHE_DIR / f"{representative}.png"
+    # 进度按「这组实际缺文件的数量」加，不是整组长度：组代表已有 png 时只是复制，
+    # 把整组都记成「已处理」会让进度跑得比真实缺口快（界面上看到的总数也会虚高）。
+    step = len(type_ids) if count is None else max(0, int(count))
     noicon_path = ICON_CACHE_DIR / f"{representative}.noicon"
 
     # 检查代表 type_id 的缓存状态；命中时补齐组内缺失的复制文件
@@ -134,10 +138,10 @@ async def download_icon_for_group(
             dup_path = ICON_CACHE_DIR / f"{dup_tid}.png"
             if not dup_path.exists():
                 dup_path.write_bytes(icon_data)
-        progress[0] += len(type_ids)
+        progress[0] += step
         return True
     if noicon_path.exists():
-        progress[0] += len(type_ids)
+        progress[0] += step
         return False
 
     # 下载代表 type_id 的图标（100 并发 + 瞬态错误最多重试 3 次）
@@ -155,14 +159,14 @@ async def download_icon_for_group(
                             if not dup_path.exists():
                                 dup_path.write_bytes(icon_data)
                         progress[1] += 1
-                        progress[0] += len(type_ids)
+                        progress[0] += step
                         return True
                     if resp.status in (400, 404):
                         # 确定性失败（EVE Image Server 对无图标/被拒 type 返回 400 或 404）：
                         # 永久标记 noicon，重试不会改变结果
                         for dup_tid in type_ids:
                             (ICON_CACHE_DIR / f"{dup_tid}.noicon").touch()
-                        progress[0] += len(type_ids)
+                        progress[0] += step
                         return False
                     if resp.status == 429:
                         retry_after = resp.headers.get("Retry-After", "30")
@@ -185,19 +189,68 @@ async def download_icon_for_group(
     return False
 
 
-async def download_all(session: aiohttp.ClientSession, type_ids: list, progress_cb=None):
-    """批量下载所有图标（按 iconID 去重，相同图标只下载一次）"""
-    semaphore = asyncio.Semaphore(CONCURRENCY)
-    progress: list = [0, 0]  # [total, new_downloads]
+def _cached_names() -> set[str]:
+    """缓存目录里现有的文件名（一次 scandir）。
 
-    # 构建 iconID 分组
+    2 万个 type 逐个 `Path.exists()` 在 Windows 上要几秒（每次都要走一遍 Win32 属性查询）；
+    目录名集合一次读出来，后面的「这组还要不要处理」就是纯内存判断。
+    """
+    try:
+        with os.scandir(ICON_CACHE_DIR) as entries:
+            return {entry.name for entry in entries if entry.is_file()}
+    except OSError:
+        # 吞的是「目录不存在/不可读」：当作全都没有，下载函数会自己建文件或失败
+        return set()
+
+
+def _pending_groups(icon_groups: dict[int, list[int]], names: set[str]) -> list[tuple[int, list[int], int]]:
+    """只留还有文件缺失的组，并带上「这组缺几个 type 的文件」。
+
+    组代表已有 png 但组内还缺复制件的组**仍然保留**：`download_icon_for_group` 遇到这种组
+    会直接把已有的 PNG 复制过去，不发请求（补复制也必须走到，否则那些 type 永远缺图标）。
+    返回值里的第三个元素用于进度计数：只算真正缺文件的 type，不能按整组长度算。
+    """
+    pending: list[tuple[int, list[int], int]] = []
+    for icon_id, tids in icon_groups.items():
+        missing = sum(1 for tid in tids if f"{tid}.png" not in names and f"{tid}.noicon" not in names)
+        if missing:
+            pending.append((icon_id, tids, missing))
+    return pending
+
+
+async def download_all(session: aiohttp.ClientSession, type_ids: list, progress_cb=None):
+    """批量下载图标（按 iconID 去重，相同图标只下载一次，**已缓存的整组跳过**）。
+
+    用户报过「本来只缺 3000 个，下载一部分后像在全部重新下载」：老实现把全部
+    `type_ids`（约 2 万，含大量已缓存的）都塞进队列，进度也按全部计数 —— 已缓存的
+    虽然不发请求，但进度条从 0 走到 2 万，界面上就是「又从头下了一遍」。
+    现在先按缓存目录挑出缺失组，进度只按缺失数走。
+    """
+    semaphore = asyncio.Semaphore(CONCURRENCY)
+    progress: list = [0, 0]  # [已处理 type 数, 新下载图标数]
+
+    # 构建 iconID 分组，再按缓存目录筛掉已完成的组
     type_icon_map = _load_type_icon_map()
     icon_groups = _build_icon_groups(type_ids, type_icon_map)
+    pending = _pending_groups(icon_groups, _cached_names())
+    total = sum(missing for _icon_id, _tids, missing in pending)
+    missing_by_icon = {icon_id: missing for icon_id, _tids, missing in pending}
+    items = [(icon_id, tids) for icon_id, tids, _missing in pending]
 
-    total = len(type_ids)
-    log.info(f"总计={total}, 按 iconID 分组后共 {len(icon_groups)} 个唯一图标")
+    log.info(
+        "候选=%d，按 iconID 分组 %d 组；已缓存/已标记 %d 组，本次待处理 %d 组 / %d 个 type",
+        len(type_ids),
+        len(icon_groups),
+        len(icon_groups) - len(items),
+        len(items),
+        total,
+    )
 
-    items = list(icon_groups.items())
+    if not items:
+        if progress_cb:
+            progress_cb(100, "图标已全部就绪")
+        log.info("图标缓存已完整，无需下载")
+        return
 
     # 后台轮询共享进度并上报（不侵入单个下载函数）
     async def _monitor():
@@ -218,7 +271,7 @@ async def download_all(session: aiohttp.ClientSession, type_ids: list, progress_
         for i in range(0, len(items), batch_size):
             await asyncio.gather(
                 *[
-                    download_icon_for_group(session, icon_id, tids, semaphore, progress)
+                    download_icon_for_group(session, icon_id, tids, semaphore, progress, count=missing_by_icon[icon_id])
                     for icon_id, tids in items[i : i + batch_size]
                 ]
             )
@@ -233,7 +286,13 @@ async def download_all(session: aiohttp.ClientSession, type_ids: list, progress_
     if progress_cb:
         progress_cb(100, f"图标 {total}/{total}")
 
-    log.info(f"完成! 总计 {total}, 新下载 {progress[1]} 个图标（{len(icon_groups)} 组）")
+    log.info(
+        "完成! 本次处理 %d 个 type / %d 组，新下载 %d 个图标（全量 %d 组）",
+        total,
+        len(items),
+        progress[1],
+        len(icon_groups),
+    )
 
 
 async def main(progress_cb=None):
@@ -256,7 +315,7 @@ async def main(progress_cb=None):
         log.error("没有需要下载图标的物品")
         return
 
-    log.info(f"需处理物品数: {len(type_ids)}")
+    log.info(f"候选物品数: {len(type_ids)}（已缓存的组在 download_all 里筛掉，不重复处理）")
 
     async with aiohttp.ClientSession(
         headers={"Accept": "image/png", "User-Agent": "EveDataCrawler/1.0"},
