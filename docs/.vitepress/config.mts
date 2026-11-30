@@ -61,6 +61,7 @@ export default withMermaid(
             text: '开发者',
             items: [
               { text: '开发环境', link: '/dev/setup' },
+              { text: '任务导航', link: '/dev/task-nav' },
               { text: '架构说明', link: '/dev/architecture' },
               { text: '界面结构规范图', link: '/dev/ui-blueprint' },
               { text: '功能链路速查', link: '/dev/flows' },

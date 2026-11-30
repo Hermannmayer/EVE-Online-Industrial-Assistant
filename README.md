@@ -514,8 +514,7 @@ EVE-Online-Industrial-Assistant/
 │
 ├── pyproject.toml           # 项目配置 + 依赖声明（uv 管理）
 ├── uv.lock                  # 依赖锁文件
-├── CHANGELOG.md             # 更新日志
-└── CLAUDE.md                # 项目约束与开发规约
+└── CHANGELOG.md             # 更新日志
 ```
 
 ### 常用命令
@@ -544,7 +543,7 @@ scripts/run_tests.sh full       # 上面两档合起来（最耗时，时机由�
 ```
 
 `validate` 与 `ui-retest` 互斥、并集等于 `full`。档位耗时随机器负载波动较大，
-别按固定秒数做计划；具体规则见 [CLAUDE.md](CLAUDE.md) 的「测试边界」。
+别按固定秒数做计划；分档说明见 [docs/dev/testing.md](docs/dev/testing.md)。
 
 ### 打包
 
@@ -562,7 +561,7 @@ python build_release.py --skip-zip  # 只出目录，不压缩
   - 使用手册：`docs/user/`（界面总览、工业制造、库存管理、精炼、BOM 等）
   - 开发文档：`docs/dev/`（架构、数据格式、功能链路、schema 迁移、界面结构规范）
   - API 参考：`docs/api/`（函数级文档，由脚本生成）
-- **项目约束与开发规约**：[CLAUDE.md](CLAUDE.md)
+- **开发规约与任务导航**：[docs/dev/task-nav.md](docs/dev/task-nav.md)
 - **功能清单**：[docs/dev/feature-inventory.md](docs/dev/feature-inventory.md) ——
   逐功能列出「能做什么 → 对应代码入口」，用于维护本 README 与核对文案不夸大。
 

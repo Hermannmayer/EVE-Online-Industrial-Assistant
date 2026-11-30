@@ -23,7 +23,7 @@ import QtQuick.Layouts
  * 点击只发 `toggleRequested()`，由桥改属性、再回来驱动动画。否则「按钮里一个状态、
  * 桥里一个状态」，收起/展开迟早对不上。
  *
- * 配色/字号/间距一律走 `Theme.*` token（CLAUDE.md 铁律），本文件零颜色字面量。
+ * 配色/字号/间距一律走 `Theme.*` token（见 docs/dev/task-nav.md 的「铁律」），本文件零颜色字面量。
  */
 Rectangle {
     id: root

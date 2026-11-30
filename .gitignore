@@ -120,3 +120,7 @@ data/market_monitor_cache_*.json
 
 # 一次性审计产物（不随仓库分发）
 audit/
+
+# AI 指令文件（本地维护，不入库）
+/CLAUDE.md
+/AGENTS.md

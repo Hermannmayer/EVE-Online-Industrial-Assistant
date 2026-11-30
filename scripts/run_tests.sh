@@ -7,7 +7,7 @@
 # target    只跑 git 变更相关测试文件       视变更量  开发循环默认；纯文档/配置变更直接跳过
 # full      validate + ui-retest 两阶段     最慢  仅提交前，**时机由用户定**
 #
-# 不给固定秒数：耗时随机器负载波动极大（ui 段实测 221s ~ 445s）。权威说明见 CLAUDE.md「测试边界」。
+# 不给固定秒数：耗时随机器负载波动极大（ui 段实测 221s ~ 445s）。分档说明见 docs/dev/testing.md。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

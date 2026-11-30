@@ -1,6 +1,6 @@
 """`domain/ai_metrics.py` 的回归用例。
 
-按 `CLAUDE.md` 测试判定表：纯计算 / 有分支与数值 → **必须写**。这里只覆盖
+按 `docs/dev/testing.md` 的口径：纯计算 / 有分支与数值写成测试。这里只覆盖
 「算错了看不出来」的部分，不测 dataclass 的 `repr` 这类框架行为。
 
 重点守三条口径不变量（模块 docstring 里写了）：

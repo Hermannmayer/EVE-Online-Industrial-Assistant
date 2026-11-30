@@ -22,7 +22,7 @@ import "../components"
  * 业务一律不在这里：发送只发 `sendRequested(text)`，清空/配置/关闭各发一个信号，
  * 由 `ui_qml/bridge/ai_bridge.py` 转给服务层。本组件不认识任何桥。
  *
- * 配色/字号/间距一律走 `Theme.*` token（CLAUDE.md 铁律），本文件零颜色字面量；
+ * 配色/字号/间距一律走 `Theme.*` token（见 docs/dev/task-nav.md 的「铁律」），本文件零颜色字面量；
  * 图标走 `image://phosphor` 供应器（`ShellIconButton` 同一套），不用 emoji 字形。
  */
 Rectangle {
