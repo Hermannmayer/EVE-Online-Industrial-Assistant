@@ -26,6 +26,7 @@ from datetime import date, timedelta
 import pytest
 
 from tests.clipboard_wait import wait_for_copy
+from tests.qml_click import area_of, spin, wait_until
 from tests.qml_page_load import assert_page_loads_quietly, page_host
 
 pytestmark = pytest.mark.ui
@@ -536,6 +537,8 @@ def test_point_detail_and_item_history(qapp, stubs, monkeypatch):
     detail = bridge.pointDetail(5)
     assert detail["date"] == "2026-09-06" and detail["shortDate"] == "09-06"
     assert [row["label"] for row in detail["rows"]] == ["矿物指数 (MPI)", "初级投入品 (PPPI)"]
+    # 明细条点某一列要能反选指数：行上必须带 key（与卡片/成员表同一套 key）
+    assert [row["key"] for row in detail["rows"]] == ["mpi", "pppi"]
     first = detail["rows"][0]
     assert first["valueText"] == "103.00"
     assert first["chg1Text"] == "+0.49%"  # 103.0 / 102.5 − 1
@@ -593,6 +596,45 @@ def test_page_loads_and_is_quiet(pulse_page):
     """
     host, bridge = pulse_page
     assert_page_loads_quietly(host, bridge, key="pulse", size=(1280, 720))
+
+
+def test_click_chart_pins_and_shows_detail(pulse_page):
+    """点图上任意位置 → 钉住并弹出明细条；再点同一天 → 取消。
+
+    这是一条**真实交互链**：TapHandler → 页面 togglePin → 桥 pointDetail → 明细条可见。
+    只测桥（数据对不对）或只测加载（有没有告警）都覆盖不到「点了没反应」这类缺陷 ——
+    这正是本页最容易出、又最难看出来的问题。
+    """
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    host, bridge = pulse_page
+    root = assert_page_loads_quietly(host, bridge, key="pulse", size=(1280, 720))
+    host.resize(1280, 720)
+    host.show()
+    spin(250)
+    assert wait_until(lambda: bool(bridge.series), 3000), "桥没把指数序列铺进来"
+    spin(150)
+
+    chart = area_of(root, "pulseChart")
+    assert chart.property("interactive") is True, "主图没开 interactive，点击不会发信号"
+    center = chart.mapToItem(None, chart.width() / 2.0, chart.height() / 2.0)
+    pt = QPoint(int(center.x()), int(center.y()))
+
+    QTest.mouseClick(host, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pt)
+    spin(120)
+    assert wait_until(lambda: root.property("pinnedIndex") >= 0, 2000), "点了图却没钉住"
+
+    strip = area_of(root, "pinDetailStrip")
+    assert wait_until(lambda: bool(strip.property("visible")), 2000), "钉住后明细条没出现"
+    detail = root.property("pinnedDetail")
+    assert detail and detail.get("rows"), "明细条没有拿到 pointDetail 的数据"
+
+    # 再点同一天 = 取消（用户口径：点一下选中、再点一下退出）
+    QTest.mouseClick(host, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pt)
+    spin(120)
+    assert wait_until(lambda: root.property("pinnedIndex") == -1, 2000), "再点同一天没有取消钉住"
+    assert not bool(strip.property("visible")), "取消后明细条应当隐藏"
 
 
 # ════════════════════════════════════════════════════════════

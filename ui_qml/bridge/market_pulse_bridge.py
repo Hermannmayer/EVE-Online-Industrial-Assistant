@@ -1713,6 +1713,7 @@ class MarketPulseBridge(QObject):
             chg30 = _change_at(points, idx, 30)
             rows.append(
                 {
+                    "key": str(line.get("key") or ""),
                     "label": str(line.get("label") or line.get("key") or ""),
                     "token": str(line.get("token") or ""),
                     "valueText": _num(value),

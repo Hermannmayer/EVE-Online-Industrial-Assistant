@@ -775,6 +775,16 @@ Item {
                                         width: Math.max(80, (pinContent.width - 4 * page.pad) / 5)
                                         spacing: 1
 
+                                        // 点这一列 = 选中该指数（成员表跟着切）；用 TapHandler 而不是
+                                        // MouseArea：位置器（Row）里的 anchors 会被静默忽略。
+                                        TapHandler {
+                                            objectName: "pinDetailPick"
+                                            enabled: page.pulse !== null && modelData.key !== undefined
+                                            cursorShape: Qt.PointingHandCursor
+                                            onTapped: if (page.pulse)
+                                                page.pulse.selectIndex(modelData.key)
+                                        }
+
                                         Text {
                                             width: parent.width
                                             text: modelData.label
@@ -1683,6 +1693,24 @@ Item {
                         Layout.fillHeight: true
                     }
                 }
+            }
+        }
+    }
+
+    /* 钉住的位置会随数据变短：180 天时钉在第 120 天，切到「近 7 天」后那个序号根本不存在，
+     * 竖线会画到图外、明细条还停在旧日期。数据一变就按新长度校正（越界就取消钉住）。 */
+    Connections {
+        target: page.pulse
+
+        function onDataChanged() {
+            if (page.pinnedIndex < 0 || !page.pulse)
+                return
+            const count = page.pulse.xLabels.length
+            if (page.pinnedIndex >= count) {
+                page.pinnedIndex = -1
+                page.pinnedDetail = ({})
+            } else {
+                page.pinnedDetail = page.pulse.pointDetail(page.pinnedIndex)
             }
         }
     }
