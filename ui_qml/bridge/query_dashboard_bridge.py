@@ -1,50 +1,6 @@
-"""物品查询页 · 空闲态仪表盘的桥（第 3 步）。
+"""物品查询页空闲态仪表盘的桥。
 
-四块内容，全部同步取数（**构造期不起任何线程**，硬约束见
-`ui_qml/bridge/query_bridge.py:221-237`：桥一旦生命周期短，线程还没结束进程就退不出去）：
-
-1. **产线详情** `occupancyByChar` —— **每人物一块，块内制造/科研/反应各一行**。
-   块尾给「待下线 N」（该人物该线型的 `status=='ready'` 计划数）与「空 N」（剩余产线）。
-   聚合走 `services.char_capacity.char_line_usage`、块数据走 `ui_qml.bridge.occupancy`
-   （工业页「人物占用情况」对话框渲染同一块面板，两边共用一份；口径不同 ——
-   仪表盘只算**正在生产**，那个对话框算**已规划**）。
-   另有 `occupancyRows` 保留 `launcher_bridge.occupancyRows` 的同形状输出（共用契约）。
-
-2. **资产折线图** `assetPlot` / `assetSeries` / `reloadAssets()` —— 数据源
-   `services.asset_snapshot_service`（5 条线，含「运行中产线价值」）。
-   几何全部复用 `ui_qml/bridge/price_chart_bridge.py` 的纯函数
-   （`nice_range` / `axis_values` / `map_values` / `pick_indices`），与 `plot_model` 同口径：
-   x 按**下标均分**，y 用**筛选后可见线**的合并最值，下界**不贴 0**
-   （资产不从 0 起，贴 0 会把波动压平）。颜色在 **Python 侧**算好（过
-   `ensure_contrast`）随 `series[].color` 一起下发 —— QML 不准自己读 `Theme` 取折线色。
-
-3. **资产表** `assetSummaryRows` —— 5 行「最新值 + 相对区间首点的变化量/百分比」。
-
-4. **挂单列表** `buyOrderRows` / `sellOrderRows`（**买单、卖单各一张表**，各带笔数）/
-   `readOrders` —— 读游戏内「钱包 → 订单 → 导出」写出的本地文件
-   （`Documents\\EVE\\logs\\Marketlogs\\`，**目录固定不设自定义**），解析走
-   `services.order_export`，落 `user.db.open_orders`（`INSERT OR REPLACE`，order_id
-   主键 → 重复导入幂等）。
-   **全量展示、不截断**（行数由 `open_orders` 决定，表格自己滚动）；每张表按自己挂单的最优价排
-   （卖升 / 买降），「位次」列改为**与本地行情最优价比**的全市场判定（用户 2026-10-17 报障：
-   原实现只是角色自己挂单内部排名，不是游戏市场首位）：优于→首位、同价→并列最优、
-   劣于→不在首位（带最优价与行情时间）、无行情/过期→无法判定；行内标红只用于「不在首位」。
-   默认吃本地 `market_prices`/`market_volume_snapshots` 缓存；「刷新行情」按钮才实时拉 ESI
-   （显式动作，不随页面打开自动请求）。
-
-   **导入后弹「订单变动」确认框**（`ui_qml.bridge.order_change_bridge`）：列出本次
-   消失 / 数量变少的订单，逐条选「买到了 / 卖完了」（默认）或「手动撤销」；
-   点应用后由 `applyOrderChanges` 增减钱包余额（卖出 +、买入 −，**不扣税费**）、
-   落 `order_events` 台账、清掉已结束的挂单、回写资产快照。
-
-刷新生命周期：**本桥不自建定时器**。QML 空闲态可见时调一次 `refresh()`，另有一个只在
-可见时运行的 60s `Timer` 也调它 —— 因此 `refresh()` 必须幂等且便宜：先算一份
-「计划字段集 + 机库库存 + 角色技能 + 快照/挂单行数 + 本桥本地状态」的指纹，
-**指纹没变就直接返回，不重算、不发 `changed`**（照抄 `industry_view.py` 的材料状态刷新思路）。
-
-**数据一律 `Property`，动作才是 `Slot`**：QML 的绑定不追踪 Slot 内部的属性读取，
-把 `occupancyByChar` / `assetPlot` 这类数据写成 Slot 调用，面板就不会随 `changed` 刷新
-（本仓既有教训，见 `query_bridge.py` 的 `sortColumn` 注释）。
+四块内容、刷新指纹与「数据用 Property 不用 Slot」的约束见 docs/dev/implementation-notes.md。
 """
 
 from __future__ import annotations

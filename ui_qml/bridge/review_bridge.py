@@ -1,49 +1,6 @@
-"""剪贴板导入审阅链路的 QML 版（阶段 4b-3）。
+"""剪贴板导入审阅链路的 QML 版。
 
-对照旧 Widgets 版审阅对话框，一次迁三样：
-
-- `ImportReviewDialog`  → `ImportReviewBridge` + `ImportReviewQmlDialog`
-- `ImportChangeDialog`  → `ImportChangeBridge` + `ImportChangeQmlDialog`（复用汇总表骨架）
-- `run_clipboard_import` → 同名同签名的编排函数（换的只是对话框实现）
-
-外加原文件里 `_add_from_hangar` 现搭的那个「选择要移动的物品」QDialog —— 它是
-「来自其他机库」右键项的第二级弹出，不迁就会从 QML 对话框里冒出一个纯 Widgets 窗口，
-所以一并做成 `HangarPickBridge` + `HangarPickQmlDialog`。
-
-**业务逻辑只有一份**：增减计算 `compute_row_delta`、导入前后对比 `compute_import_diff`、
-剪贴板解析 `parse_clipboard`、落库 `apply_inventory_import`、市价取数 `market_repo` —— 全部
-调用既有 services，桥只负责「取数 + 整形成 QML 能画的行/状态」。原类留在原文件里不动，
-等调用点由主流程切过来后随该文件一并删除。
-
-与原版的**刻意差异**（其余逐条对齐）：
-- 预览表的**勾选态不重建行模型**（2026-09-27）：勾选只改行字典里的 `checked` 位 + 打一次
-  `checkRevisionChanged` 心跳，统计行走 `statusChanged`；`stateChanged` 留给真正改了行结构
-  的路径（装载 / 切模式 / 改「最终」/ 删行）。原实现每次勾选都发 `stateChanged`，而它正是
-  `rows` 的通知信号 → QML 的行区 `Repeater` 整体重建、正在处理信号的 delegate 被同步销毁。
-  详见 `ImportReviewBridge` 的类 docstring（含探针实测数字）。
-- 表格列宽由「ResizeToContents + 最小宽」改为固定宽 + 名称列吃满 —— QML 这边
-  表格是自绘的，没有 QHeaderView 的自动量宽；列宽单点放在桥的 `columns` 里便于断言。
-- 「变化」列在有值时是 `FSpinBox`：输入不出非法值。原版是可编辑单元格，非数字
-  在 `_on_final_changed` 里被 `except ValueError: return` 吞掉（保持原值不变），
-  这里等价于「根本输入不进去」。
-- 「来自其他机库」子菜单与它前面的分隔线**恒显示**：`FMenu` 没有「不可见即压高度」
-  的兄弟组件（`FMenuItem` / `FMenuSeparator` 才有），空列表时是一个空子菜单。
-  原版是无其他机库时整块不出现（`get_hangars()` 只排除目标机库，实际基本非空）。
-- 4 处消息框改走 `FMessageDialog`（自绘 QML，批次 7.1）：
-  「没有勾选」「N 行未匹配」「无物品」「无价格数据」。前两条**尤其不能**改成桥的
-  `error` 通道 —— 原版是弹完继续 `accept()`／`return`，走 error 通道会在
-  「确定导入」关窗后无人看见。
-- **导入链路的耗时活全部移到后台线程**（2026-10-03，用户报「库存修正导致整个软件卡死」）：
-  解析剪贴板 / 整库快照 / 整仓卖价 / 落库 / 导入后快照与差异对比走
-  `ui_qml/workers/inventory_import_worker.py` 的两个 QThread（`_wait_worker` 用嵌套
-  `QEventLoop` 等结果、忙碌光标做非阻塞反馈）。主线程只弹预览/汇总两个对话框；
-  `run_clipboard_import` 的**返回时机**与改动前一致（两个现成调用方都在它返回后刷新列表，
-  且它们不在本任务的写范围里）。
-- **预览默认只显示有变更的行**（2026-10-03，用户报「几百行里看不出哪几行变了」）：
-  `_all_rows` 是提交真源（勾选/改值/汇总/`get_import_data`/`get_sync_targets` 全按它），
-  `_rows` 只是**可见视图**（`setOnlyChanged` + `_row_changed`）；未匹配行与跨机库移动行
-  恒显示。行号类操作（勾选/改值/右键/删除/搜索匹配）走可见下标，靠行上的 `itemIndex`
-  映射回 `_items`。
+与旧 Widgets 版的对照、刻意差异与后台线程口径见 docs/dev/implementation-notes.md。
 """
 
 from __future__ import annotations

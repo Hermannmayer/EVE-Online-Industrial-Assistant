@@ -189,54 +189,9 @@ def plan_net_runs(demand: int, output_per_run: int, available: int, parallels: i
 
 
 def _finalize_runs(node: dict, stocks: dict[int, dict[int, int]]) -> None:
-    """把本轮收齐的 demand 折算成 runs（**每条产线的流程数**）+ 顺带定并行数，净口径不多造。
+    """把本轮收齐的 demand 折算成 runs（每条产线的流程数），并定并行数。
 
-    口径六条缺一不可，下面每条错法都实测过：
-
-    1. **扣的是「首个引用母项机库」里这个成品自己的库存**（`first_mother.mat_hangar_id`，按母项 id
-       取的快照 `stocks`），不是原材料库存 —— 原材料库存由下游 `plan_aggregator.aggregate_procurement`
-       / `plan_execution.check_materials` 扣一次。
-    2. **库存按 `per_run` 整批取整**：`available // per_run` 表示这堆库存能顶掉几个「线·轮」。
-       直接拿 `available` 当轮数是量纲混用（上一轮就是这么错的：6 件库存被当成 6 轮）。
-    3. **先扣再摊并行数**。`runs` 的语义是「每条产线的流程数」（`services/char_capacity.py:3`），
-       整批产出 = `runs × parallels × per_run`。所以毛需求先表达成「线·轮」数
-       `total_runs = ceil(demand / per_run)`，减去库存顶掉的线·轮得到净需求 `remaining_lines`，
-       **再**拿净需求去定并行数与每条线的轮数。
-
-       ⚠️ 三种写法都是错的，别再退回去：
-       - `ceil(demand/(parallels*per_run)) - covered`（先除再扣）→ 扣的量和被减的量纲不一致，
-         实测 18 需 / 6 有 / 3 线 会算出 `3×0`，把其实缺的 12 个当成不用生产；
-       - `total_runs - covered_lines` 直接当 `runs`（不摊 parallels）→ parallels > 1 时整批产出
-         被放大 parallels 倍，实测同例会排 12 轮 → 3×12=36 个，比「净需求 12」多造 24 个；
-       - 沿用既有 `parallels` 不寻优 → 实测同例 `5×3 = 15`，仍比净需求 12 多造 3 个。
-    4. `covered_lines` 夹取 `min(..., total_runs)`：库存大于需求时算不出负的 covered 反向多排。
-    5. `demand > 0` 时 `runs` 至少 1（有需求就得开工，库存再够也排一轮）；
-       `demand <= 0` 直接 0 —— 凭空排一轮产出和「3×0」是同一类错。
-
-    **并行数寻优（`remaining_lines > 0` 就做 —— 不看 `covered_lines` 是否 > 0；只有 `parallels > 1` 才循环）**：
-    触发条件只看净需求：没有库存的下子项同样会把 `4×5` 多出来的 2 个留着（用户报的正是它），
-    必须一起修。在「不超过用户既有 `parallels`」的范围内试 `p = 1..parallels`，`r = ceil(remaining_lines / p)`：
-
-    - **「多几个」的容忍度 = 一轮的整批产量 `parallels × per_run`（件）**：先排除超出容忍度的候选
-      （数学上永远有候选落在里面：`p*r - remaining_lines < p ≤ parallels`，所以这是保险分支）；
-    - 容忍度内的候选里取**每条线轮数最少**（`r` 小 = 工期短），同轮数才比超出件数，
-      最后才比并行数（`-p` 小 = 并行数大的优先：尽量用上用户已有的线，但绝不超过它）。
-
-    实测（`per_run=1`）：
-    - `net=12, parallels=5` → `P=4, runs=3`（`4×3=12` 零多余；`P=5` 是 `5×3=15` 多 3，被同轮数下的件数次键淘汰）
-    - `net=13, parallels=5` → `P=5, runs=3`（`5×3=15`，多 2 ≤ 一轮整批 5 件）—— **不是** `P=1, runs=13`：
-      后者虽零多余，却把 13 轮压在一条线上、工期 13 倍，与用户「零多余 **+** 少轮次」的诉求相反；
-      反过来也不越过用户既有并行数去多占线
-    - `net=12, parallels=3` → `P=3, runs=4`（`3×4=12`）；`net=1360, parallels=1` → `1×1360`（单线不走循环）
-    - `net<=0`（库存全顶住）→ **保留用户既有 `parallels`**，只把 `runs` 钉成 1
-
-    **为什么这次不会重复计库存**：`runs` 在这里已经吃掉了成品库存，于是下游看到的 `demand` 与
-    排产出的量都是**净需求**（342：2040 需 − 680 有 → 排 `1×1360`，采购表里那 680 件不再出现在 need 里）。
-    下游不会再扣同一份库存：`aggregate_procurement` 只对 `blueprint_materials` 里的**原材料**扣库存，
-    而子项成品的 type_id 早就被 `self_made_type_ids` 排除在待采购之外 —— 同一份库存只扣一次。
-
-    算法本体在 `plan_net_runs`（纯函数，两个并行对话框共用同一口径）；这里只负责取 `stocks` 口径的
-    库存快照并把结果写回节点。
+    净口径六条、三种错法的实测反例与并行数寻优表见 docs/dev/implementation-notes.md。
     """
     demand = int(node.get("demand") or 0)
     if demand <= 0:

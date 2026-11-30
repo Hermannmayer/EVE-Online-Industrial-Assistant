@@ -1,44 +1,6 @@
-"""构建**完全合成**的演示数据集 —— 公开 README 截图专用，零账号数据。
+"""构建完全合成的演示数据集，公开 README 截图专用，零账号数据。
 
-用户要求（原话）：「软件的数据最好由你自己生成。不要用我开发环境里的数据，
-那是我账号的数据，我怕泄露。」本脚本就是这条要求的实现。
-
-────────────────────────────────────────────────────────────────
-数据来源红线（本脚本**只做**这三件事）
-────────────────────────────────────────────────────────────────
-
-① 整文件复制**公共 SDE 派生库**：`database/reference.db`、`database/blueprint.db`
-   —— 这两份是 CCP 公开 SDE 的导入结果，不含任何用户数据（item/蓝图/星系/空间站…）。
-
-② 从 `sqlite_master` 读**建表 DDL**（`user.db` / `market.db` / `items.db`）——
-   只跑 `SELECT ... FROM sqlite_master`，**绝不 SELECT 任何数据行**。
-   代码层面有硬闸门：`_schema_only()` 会拒绝执行任何不以 `SELECT` 开头、
-   或不含 `sqlite_master` 的语句；`_SOURCE_USER_ROWS_READ` 计数器全程为 0。
-
-③ 复制公共图标缓存 `data/caches/icons/<type_id>.png` 里**被演示数据用到的几十个**
-   （不整目录复制 67 MB）。
-
-绝不复制用户真实 `database/`、`data/` 目录；`scripts/shell_snapshot.py --real` 的
-`_isolate_app_root()` 会整目录复制它们（那是给开发者本机看界面的），**公开截图不能用**。
-
-演示根里的人物/机库/军团名全部虚构：`演示角色` / `Demo Trader` / `演示总仓` /
-`演示物流公司`…；价格用固定随机种子 + BOM 推导生成，**不可能**与真实账号数据重合。
-
-────────────────────────────────────────────────────────────────
-用法
-────────────────────────────────────────────────────────────────
-
-    .venv/Scripts/python.exe scripts/build_demo_data.py            # 建 → 自检（67 项）
-    .venv/Scripts/python.exe scripts/build_demo_data.py --shots    # 再拍 12 张页面图
-    .venv/Scripts/python.exe scripts/build_demo_data.py --shell    # 交互式起外壳（打印 7/7）
-    .venv/Scripts/python.exe scripts/build_demo_data.py --check-only
-    .venv/Scripts/python.exe scripts/build_demo_data.py --root D:\\demo --anchor-date 2026-10-11
-
-演示根默认 `%TEMP%/eve-demo-root/`。数据字典见 `docs/dev/demo-data.md`。
-
-**不要用裸 `Main.py` 起演示根**：`StartupCheckWorker` 的 `icons` 就绪判定要求图标缓存
-覆盖全集 80%（18,616 个），而整目录复制 67 MB 图标缓存是本任务明令禁止的 → 启动链会
-认为「未初始化」并先弹**联网初始化向导**。`--shell` 直接构造 `ShellWindow`，绕开那条链。
+数据来源红线（三条）、硬闸门与用法见 docs/dev/implementation-notes.md 的「演示数据集」。
 """
 
 from __future__ import annotations
