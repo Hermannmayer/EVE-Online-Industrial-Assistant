@@ -490,25 +490,7 @@ def _attach_group_make_costs(rows: list[dict], service, *, price_type: str, mat_
 def _attach_make_costs(rows: list[dict]) -> list[dict]:
     """给每行补「自己造一件」的成本 → 派生字段 `make_cost`（算不出 → `None`，界面显示 `—`）。
 
-    口径就是 `ScoringService.manufacturing_unit_costs`（料钱 + 作业费 + 研究费 ÷ 单轮产出，
-    **剔除**经纪费/改单费/销售税，取用户手上最好的那张蓝图的 ME/TE）。**制造产物与反应产物都会给数**；
-    `—` 只表示「既没有制造配方、也没有反应配方」（矿物、数据核心、解码器、
-    科研行产物是蓝图本身）。helper 不返回的 type 保持 `None`，**绝不填 0**
-    （0 与「算不出」在界面上必须能区分）。
-
-    两遍：第一遍按 (材料 Hub, 材料机库) 分组批量算全部行；第二遍把**拆解母项**按同组
-    自制件的自制单件成本折算（见 `_attach_group_make_costs`）。
-
-    挂点：**只挂计划大表的 `load_plans`**，不放 `_fetch_rows` —— 后者还被产线小助手的
-    **5s 轮询**（`load_plans_for_wizard`）调用，而 helper 里反应那条链路**没有 TTL 缓存**
-    （制造那条有 30 分钟缓存，实测二次 0.002s）。计划大表这边由 30s 心跳只在
-    「库存/价格指纹变了」时触发一次 `load_plans`，不会每轮重算。
-
-    参数按「本行自己的口径」取：材料 Hub 用计划行的 `mat_hub`，作业费/设施用它的
-    `mat_hangar_id`（设施成本倍率 / 改件 / 星系 SCI / 设施税由 helper 自己解析），
-    价格类型与材料倍率用工具栏那份全局设置（`get_price_settings`）—— 与同行的
-    「成本」列同一套价格口径。`char_config` 不传：技能只影响作业**时间**，
-    对单件成本的影响远小于价格波动，避免为它把角色配置解析拉进加载路径。
+    完整说明见 docs/dev/module-notes.md 的 services/plan_service.py :: _attach_make_costs 一节。
     """
     if not rows:
         return rows

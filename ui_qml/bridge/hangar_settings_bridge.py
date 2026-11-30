@@ -423,24 +423,7 @@ class HangarSettingsBridge(DialogBridge):
     def setRigChecked(self, type_id: int, checked: bool) -> None:
         """勾选 / 取消一个改件；同制造类别互斥（原 `_on_rig_toggled` 的等价物）。
 
-        用 `type_id` 而不是「组号 + 行号」：QML 那边嵌套 `Repeater` 的组号容易在模型
-        重建后错位，而 type_id 是稳定标识。
-
-        **只打心跳，不改 `rigGroups` 的形状、不发 `editorChanged`**（2026-09-27，照
-        `ui_qml/bridge/blueprint_picker_bridge.py` 的「勾选态与数据分离 + 心跳」手法）：
-
-        `editorChanged` 是 `rigGroups` 的通知信号。发它的那一刻，内层 `Repeater`
-        （`model: rigGroup.modelData.items`）会被重建 —— 而这次调用**正是从那个复选框自己的
-        `onToggled` 里进来的**，于是 delegate 在自己的 QML 信号处理器里被同步销毁，落进
-        `pickSystem()` 上面记的那个 qFatal 家族（`Object … destroyed while one of its QML
-        signal handlers is in progress`）；现在没炸只是因为这条路径上没有嵌套事件循环
-        （`exec()`）兜着，属于侥幸，不是安全。
-
-        也没选「推迟到本轮派发之后再换模型」（`self._defer(self.editorChanged.emit)`）：
-        那样只把销毁挪出处理器，模型照样每次勾选重建 —— 用户点的那一格仍会被销毁重建
-        （探针实测：改前一次点击把三个改件复选框全换了对象），纯属把问题推后一次派发。
-        分离之后勾选只改 `cfg["rig_ids"]`：装载 / 换设施 / 换机库仍走 `editorChanged`
-        （那时该重建），勾选走心跳 + `isRigChecked()` 回读。
+        完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/hangar_settings_bridge.py :: setRigChecked 一节。
         """
         cfg = self._current_config()
         if cfg is None:

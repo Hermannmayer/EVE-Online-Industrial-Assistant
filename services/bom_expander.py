@@ -264,27 +264,9 @@ def expand_bom(
     max_depth: int = 5,
     char_config: dict | None = None,
 ) -> dict:
-    """
-    递归展开 BOM 树，返回完整的材料层级结构。
+    """递归展开 BOM 树，返回完整的材料层级结构。
 
-    Args:
-        type_id: 目标成品 type_id
-        quantity: 需要多少个成品
-        bp_me: 顶层蓝图 ME 等级 (0-10)
-        price_hub: 价格查询的贸易中心 (Jita, Amarr, ...)
-        price_type: 价格类型 'buy' / 'sell'
-        max_depth: 最大递归深度（防呆，默认 5 层足够覆盖 T3）
-        char_config: 角色配置（预留，暂未使用）
-
-    Returns:
-        {
-            "tree": BomNode,                  # 根节点（成品）
-            "full_cost": float,               # 总材料成本（含所有中间产品）
-            "leaf_only_cost": float,          # 只买原料的成本（不造中间产品）
-            "depth": int,                     # 实际最大展开深度
-            "raw_materials": [...],           # 所有叶子节点
-            "intermediates": [...],           # 所有中间产品
-        }
+    完整说明见 docs/dev/module-notes.md 的 services/bom_expander.py :: expand_bom 一节。
     """
     result: dict[str, Any] = {
         "tree": None,
@@ -428,25 +410,7 @@ def reverse_lookup(
 ) -> list[dict]:
     """库存 → 可开工蓝图反查。
 
-    与 ~~expand_bom~~ 的分工：那个是「从成品往下拆」，这个是「从库存往上找」——
-    方向相反，**不复用**（递归展开会把上千张图全展开，没必要）。
-
-    只反查**用户拥有**的蓝图（~~user_blueprints~~）：没有图就开不了工，
-    把全部 1,368 张列出来只是噪声。
-
-    材料用量按蓝图 ME 折算（~~domain.ai_metrics.apply_me~~），
-    可跑次数取「库存 ÷ 单次用量」的最小值（~~domain.ai_metrics.runs_possible~~）——
-    这两个口径都在 domain 里，**不要在这里重算**。
-
-    Args:
-        stock: ~~{type_id: 数量}~~，来自 ~~inventory_manager.get_hangar_stock~~。
-        activity: 蓝图活动；默认 ~~manufacturing~~（反应是 ~~reaction~~）。
-        limit: 返回条数上限（按可跑次数降序取前 N）。
-
-    Returns:
-        每项 ~~{product_type_id, product_name, blueprint_type_id, me_level, runs,
-        missing: [(type_id, short)], material_count}~~，按 ~~runs~~ 降序、
-        ~~product_name~~ 升序（同分时稳定，便于复现）。
+    完整说明见 docs/dev/module-notes.md 的 services/bom_expander.py :: reverse_lookup 一节。
     """
     if not stock:
         return []

@@ -182,24 +182,7 @@ def material_rows(
 def refine_rows(result: Mapping[str, Any]) -> list[dict]:
     """`RefineWorker.result_signal` 的载荷 → **每个产出材料一行**的扁平列表。
 
-    入参 `{"items": [{"input_name", "input_qty", "yield_rate", "output",
-    "input_value", "output_value", "profit", "margin_pct"}], ...}`。
-
-    ⚠️ **`output` 的实际形状是 list，不是 dict**（与原设计稿的 `{材料名: 数量}`
-    假设不同，以 `services/refining_service.py:72-89` 的实现为准）：
-    `[{"type_id", "name", "qty", "price", "total"}]` —— 每个精炼产出材料一个 dict。
-    本函数按这个真实形状遍历。
-
-    每行返回：
-      `{"name", "qtyText", "sourceName", "yieldText", "valueText",
-        "profitText", "profitPos"}`
-
-    - `name` / `qtyText` / `valueText`：该产出材料的名、量、价值（`output[].total`）。
-    - `sourceName` / `yieldText`：来源投入材料的名字与产率（百分比，一位小数）。
-    - `profitText` / `profitPos`：**投入项级**的精炼利润（`refining_service` 只在
-      item 级算 profit，不按产出拆分），千分位两位小数带正负号；
-      `profitPos` 为利润是否非负（供 QML 选红/绿）。同一投入项的多个产出行
-      会共享同一个利润值 —— 这是平坦 schema 的已知取舍，汇总读 `refine_total_rows`。
+    完整说明见 docs/dev/module-notes.md 的 ui_qml/models/query_detail_model.py :: refine_rows 一节。
     """
     rows: list[dict] = []
     for item in (result or {}).get("items") or []:

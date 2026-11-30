@@ -106,30 +106,7 @@ def calc_refining_yield(
 ) -> float:
     """计算精炼产出率 (0.0~1.0)
 
-    各项**乘性**叠加（互相独立相乘），依据是客户端技能描述：
-        产率 = 基础 × (1 + 3%×提炼学概论) × (1 + 2%×提炼效率理论)
-                   × (1 + 2%×矿石专精) × (1 + 插件加成) × (1+安全系数) × (1+rig 加成)
-
-    - NPC 空间站基础 = **50%**，与 EVEWiki 产率表逐格吻合：
-      概论V = 57.50%、概论V+效率理论V = 63.25%、再加矿石专精V = 69.57%，上限 70%。
-    - 玩家 Upwell 结构基础按 `REPROCESSING_STRUCTURE_BASE`（Citadel/工程复合体 50%、
-      Athanor 51%、Tatara 52%），上限 90.6%（完美精炼）。
-    - ``security_mult`` / ``rig_mult`` 由调用方按结构所在安全区与装配的 rig 提供
-      （官方公式里的 security 与 rig 项；具体格值来源存疑，见审计 01-15）。
-
-    Args:
-        skills: 角色技能字典，含 "提炼学概论"、"提炼效率理论"
-        is_player_facility: 是否在玩家设施（NPC站 vs Upwell结构）
-        station_base: 自定义设施基础率（覆盖默认）
-        structure_type: Upwell 结构类型 key（citadel/engineering_complex/athanor/tatara），
-            仅 is_player_facility=True 时生效；None → Tatara 52%（向后兼容）
-        security_mult: 安全区加成（0.0 = 不计，高安 rig 场景通常给小数比例）
-        rig_mult: 结构 rig 精炼加成（0.0 = 不计）
-        implant_bonus: 植入体精炼插件加成（0.0~1.0 的比例）
-        ore_skill_level: 对应矿石专精技能的等级（0-5）
-
-    Returns:
-        精炼产出率（例：0.6325 = 63.25%）
+    完整说明见 docs/dev/module-notes.md 的 core/eve_formulas.py :: calc_refining_yield 一节。
     """
     skills = skills or {}
     if station_base is not None:

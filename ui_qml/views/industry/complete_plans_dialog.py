@@ -42,31 +42,7 @@ def complete_plans(
 ) -> dict:
     """把一批 ready 计划下线到指定机库。
 
-    hangar_id > 0 → 入库该机库；否则置 NULL（不自动入库，跳过入库仍完成）。
-    每条计划先更新 deposit_hangar_id 再调用 complete_plan（幂等）。
-    update_hangar=False → **不动**计划的产出机库，沿用库里已存的：采购页「一键完成」
-    走这条（它不选机库，入库目标仍是计划自己配的那个）。
-    allow_bp_short: 蓝图流程不足时是否放行（与 `start_plan` 成对使用）。
-    hangar_ids: **逐条**产出机库 id（与 `plans` 同序）。批量入口传它 —— 每行在对话框里
-    各自选一个机库。不给（None）时沿用 `hangar_id` 覆盖全批，**既有调用方语义不变**。
-
-    发明行先弹 InventionOutcomeDialog 回填**成功产线数**（用户取消 → 该行不完成）。
-    ⚠️ validate 档测试在**没有 QApplication** 的情况下直调本函数时必须传
-    `ask_outcome=False`，否则弹窗会崩或挂死。
-
-    批量返回的发明行**只弹一次对话框**（`_ask_invention_outcomes`）：N 条各弹一次
-    的话 10 条发明要点 20 次「确认 + 关闭」。N ≥ 2 走列表对话框；N == 1 仍走单条
-    对话框（计划表单行下线 / 小助手的形态不变）。用户取消 → 只跳过这批发明行
-    （`skipped`），**非发明行照常完成**（整批中止是行为倒退）。
-    Returns: {"completed": int, "deposited": int, "removed": int, "failed": [...],
-              "skipped": [...], "failed_reasons": [...], "shortfalls": [...], "notices": [...]}
-    ``removed``：母项下线时被顺带清理掉的已完成子项行数（见
-    `plan_execution.remove_completed_children`）；非母项恒为 0。
-    ``failed`` 只有产品名（调用方原样展示），``failed_reasons`` 带 `complete_plan`
-    的拒绝原因——只报名字等于没说，用户无从判断是流程不足还是未回填发明产出。
-    ``shortfalls``：**成功**下线但落库了尝试流程缺口的行（`bp_attempt_short>0`），
-    形如 `[{name, gap}]`；`notices`：成功行里 `complete_plan` 的提示消息（此前被丢弃）。
-    批量入口必须把这两项展示给用户，否则「扣料按声明、流程按实际」的缺口无人知晓。
+    完整说明见 docs/dev/module-notes.md 的 ui_qml/views/industry/complete_plans_dialog.py :: complete_plans 一节。
     """
     completed = 0
     deposited = 0

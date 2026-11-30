@@ -169,24 +169,7 @@ def calculate_personal_margin(
 ) -> float:
     """计算考虑库存成本的个人利润率（%）。
 
-    与市场利润率同口径：仅把材料成本替换为库存成本
-    （库存不足部分按材料市场 unit_price 补齐），安装费/经纪人费/销售税与市场列完全一致。
-    无库存时返回值与 result 的市场 margin 在 2 位小数内严格相等。
-
-    Args:
-        result: calculate_plan_metrics() 的返回 dict
-                （需含 revenue_per_run / fees_per_run / materials / margin）
-        inv_map: get_inventory_cost_map() 的返回 {type_id: (总数量, 加权平均成本)}
-        runs / parallels: 流程数 / 并行数
-        cost_overrides: 可选 {type_id: `SubitemCost`}——拆解母项的同组自制件
-                        **单件制造价 + 覆盖数量**（见 `SubitemCost`）；覆盖不到的部分
-                        仍走库存/市价，不能按 0 成本计。
-
-    Returns:
-        个人利润率（%），round 到 2 位小数。异常或无效输入回退 result 的市场 margin。
-
-    精度契约：必须读未取整的 revenue_per_run / fees_per_run，
-    禁用已 round 的 revenue / fees，否则"无库存=市场列"的严格相等会被破坏。
+    完整说明见 docs/dev/module-notes.md 的 services/plan_metrics.py :: calculate_personal_margin 一节。
     """
     try:
         total_mult = max(runs, 1) * max(parallels, 1)
@@ -272,24 +255,7 @@ def mother_subitem_cost_map(
 ) -> dict[int, SubitemCost]:
     """母项同组更深子项的自制成本映射 {子项 product_type_id: `SubitemCost`}。
 
-    子项制造价 = child_manufacturing_cost（材料 + 作业费×runs×parallels），
-    是**个人（自制/库存）口径**成本；市场口径不在这里，仍由调用方留存的 `market_margin` 表示。
-    供批量重算 / 单条编辑复用：母项材料表中命中子项的行由市场价换成制造价。
-    制造价为 0 的子项（0 轮产线，见 child_manufacturing_cost）**不进映射** ——
-    否则「自制件成本 0 ISK」会被当成真实成本写进母项；剔除后
-    `adjust_mother_metrics` 走 else 分支，该行回退市价。
-
-    **子项行被删除后的回退（审计 03-11）**：子项行存在时优先用现算；某类型现算缺失时，
-    从母项的 `subitem_cost_snapshot`（删除前固化的单件成本 + 覆盖数量）回退 ——
-    否则母项成本会回退买入市价、偏高，利润凭空消失。现算优先于 snapshot
-    （重新排产了子线 → 用新成本）。
-    非母项（无 group）返回空 dict。
-
-    映射值给的是**单件**制造价（整线制造价 ÷ 子项产出量）与子项产线**实际产出的数量**：
-    子项产线排的是净需求（扣掉库存），产出量常小于母项需求，缺口得由消费方按
-    库存/市价补齐（见 `SubitemCost` 的说明）。`output_qty_by_plan` 是
-    `{子项 plan_id: 产出量}`，不去查库（本模块是纯函数）—— 取不到时
-    `covered_qty=None`，消费方退回「整线覆盖全部需求」的旧口径。
+    完整说明见 docs/dev/module-notes.md 的 services/plan_metrics.py :: mother_subitem_cost_map 一节。
     """
     gid = mother.get("group_id") or mother.get("group_number")
     if not gid:
@@ -331,25 +297,7 @@ def adjust_mother_metrics(
 ) -> tuple[float, float, float, dict[int, SubitemCost]]:
     """把拆解母项的自制子项按其制造价计入成本，其余材料仍按市场价。
 
-    **口径**：本函数产出的是**个人（自制/库存）口径**的 material_cost / profit / margin
-    （自制子项按自己的制造价，不按买入市价）。**市场口径不在返回值里** ——
-    调用方必须在调用前留存调整前的 `margin`，写进 `market_margin` 列；
-    调整后的 margin 与个人利润率（`calculate_personal_margin`）才是同一口径。
-
-    子项只覆盖了 `min(需求, 子项产出量)` 件，**缺口按市价**补齐
-    （子项产线排的是净需求，差的那些在库存里/要买 —— 当成 0 成本会让母项成本偏低）。
-
-    Args:
-        metrics: calculate_plan_metrics() 对母项返回的 dict
-                 （须含 materials/revenue/fees，materials 为每轮量）。
-        sub_cost_map: `{子项 product_type_id: SubitemCost}`（见 mother_subitem_cost_map）。
-                制造价为 0 的子项已被剔除，这里的行会回退市价。
-        total_mult: runs × parallels。
-
-    Returns:
-        (调整后 material_cost, 调整后 profit, 调整后 margin, cost_overrides)。
-        cost_overrides 供 calculate_personal_margin 的个人利润率计算使用。
-        不修改入参 metrics。
+    完整说明见 docs/dev/module-notes.md 的 services/plan_metrics.py :: adjust_mother_metrics 一节。
     """
     revenue = metrics.get("revenue", 0) or 0
     fees = metrics.get("fees", 0) or 0
@@ -471,29 +419,7 @@ def invention_plan_cost(
 ) -> dict:
     """发明作业成本（期望值口径）。
 
-    每次「尝试」消耗: 数据核心材料 + 解码器(可选) + 输入 T1 BPC 的 1 个授权流程。
-    成功时产出 T2 BPC: 流程数 = base_runs + 解码器修正。
-
-    参数:
-        base_probability: SDE 基础成功率
-        materials: 数据核心材料 [(type_id, 基础量)]（一次尝试的量）
-        prices: {type_id: 单价}（adjusted_price 优先，缺失用 sell_price）
-        sci: 设施星系该活动的成本指数
-        decryptor: 解码器（None = 不使用）
-        base_runs: 产出 BPC 的基础流程数（SDE = invention 行的 blueprint_products.quantity）
-        output_runs_needed: 需要的 T2 BPC 总流程数（由 base_runs 反推尝试次数时用）
-        attempts_override: 直接给定的尝试次数（计划行的「每线尝试次数 × 并行作业数」）。
-            为 None 时才按 `output_runs_needed` 反推 —— 「每流程研究成本」这类
-            估算场景没有并行概念，保持反推；计划评分走 override。
-        input_bpc_cost_per_run: 输入 T1 BPC 的每流程成本（0 = 未配置，不计入）
-        success_rate_override: 用户手填的预期成功率（None = 按技能算）
-        actual_output_runs: 完成后手填的**实际**产出流程（None = 未回填，用期望值）
-        job_value: 官方安装费基数（2%×EIV(T2 制造投入)×尝试次数）；None → 旧口径兜底
-
-    返回:
-        {success_rate, runs_per_bpc, attempts, material_cost, fee, input_bpc_cost,
-         total_cost, output_runs, expected_runs, max_output_runs, bpc_unit_cost,
-         is_actual, materials}
+    完整说明见 docs/dev/module-notes.md 的 services/plan_metrics.py :: invention_plan_cost 一节。
     """
     rate = (
         float(success_rate_override)

@@ -213,24 +213,7 @@ def calc_job_cost_fees(
 ) -> dict[str, float]:
     """计算制造安装费（加法结构）。
 
-    公式: job_cost = EIV × (SCI × SB + FT + SCC + AT)
-
-    参数:
-        eiv: Estimated Item Value（所有材料 adjusted_price × 基础数量）
-        sci: 系统成本指数（System Cost Index）
-        structure_mult: 设施加成系数（NPC ≈1.1, Upwell <1=折扣）
-        facility_tax: 设施税率（NPC 0.25% = 0.0025）
-        scc: SCC surcharge（固定 4% = 0.04，Viridian 引入）
-        alpha_tax: Alpha 账号额外税（0.25% = 0.0025, Omega=0）
-
-    返回:
-        {
-            "system_cost": float,    # SCI × SB 部分
-            "facility_tax": float,   # FT 部分
-            "scc": float,            # SCC 部分（固定 4%）
-            "alpha_tax": float,      # Alpha 税（如有）
-            "total_fee": float,      # 安装费总和
-        }
+    完整说明见 docs/dev/module-notes.md 的 domain/formulas.py :: calc_job_cost_fees 一节。
     """
     system_cost = eiv * sci * structure_mult
     facility = eiv * facility_tax
@@ -261,24 +244,7 @@ def calc_production_time(
 ) -> float:
     """计算实际制造时间（秒）。
 
-    公式:
-        bp_mod = Π(1 - 0.01 × 蓝图所需技能等级)      ← 客户端文案：机械工程学等每级 -1%
-        skill_mod = (1 - 0.04 × industry) × (1 - 0.03 × adv_industry)
-        actual_time = base_time × skill_mod × bp_mod × (1 - 0.01 × TE) × structure_time_mod
-
-    参数:
-        base_time: 蓝图基础制造时间（秒）
-        industry_skill: 工业理论等级（0-5）
-        adv_industry_skill: 高级工业理论等级（0-5）
-        te_level: TE 研究等级（0-20）
-        structure_time_mod: 工程站时间减免（NPC=1.0, Raitaru=0.85 等）
-        required_skill_levels: 该蓝图**制造活动所需且带 `1982 manufactureTimePerLevel`**
-            的技能角色等级列表（如机械工程学 L5；过滤后由调用方传入，白名单见
-            `BP_TIME_SKILL_TYPE_IDS`）。SDE 技能描述原文：「每升一级，所有需要机械工程学
-            技能的物品的生产时间减少 1%」。None/空 → 不计该项（保持旧调用方行为）。
-
-    返回:
-        实际时间（秒）
+    完整说明见 docs/dev/module-notes.md 的 domain/formulas.py :: calc_production_time 一节。
     """
     skill_mod = (1.0 - INDUSTRY_SKILL_MULT * max(0, industry_skill)) * (
         1.0 - ADV_INDUSTRY_SKILL_MULT * max(0, adv_industry_skill)

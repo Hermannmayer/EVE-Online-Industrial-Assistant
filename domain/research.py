@@ -255,25 +255,7 @@ def science_job_time(
 ) -> float:
     """科学作业实际时长（秒）。
 
-    公式（与 calc_production_time 同形，技能按活动归属）:
-        time = base_time × (1 − 0.03×高级工业理论) × 活动技能系数 × 结构系数
-
-    技能系数按活动取（依据客户端 SDE 技能描述，见文件头常量注释）：
-        所有活动    → × (1 − 0.03×高级工业理论)（3388「所有制造和研究时间」）
-        拷贝        → × (1 − 0.05×科学原理)
-        TE 研究     → × (1 − 0.05×研究概论)
-        ME 研究     → × (1 − 0.05×冶金学)
-        发明        → 除 3388 外无专属技能（无技能文案单独提发明时长）
-
-    `adv_industry_skill` 默认 0（不传即不计，与本函数其余技能参数同口径）；
-    调用方按项目既有口径从角色配置取，缺失时与制造侧同样兜底 5
-    （见 `services/scoring_service._calculate_research_metrics` 与 `domain/scoring.py`）。
-
-    ⚠️ 不吃蓝图 TE：Wiki「Copy time is also NOT affected by the level of TE on the BPO」，
-    发明时长同理（输入 BPC 的 ME/TE/Runs 都不改发明作业时长）。
-
-    注意: base_time 对 research_material/research_time 是**首级**时长；等级越高越长
-    （收益递减）。本函数不做逐级累加，调用方需知这是首级近似。
+    完整说明见 docs/dev/module-notes.md 的 domain/research.py :: science_job_time 一节。
     """
     from domain.formulas import (
         ADV_INDUSTRY_SKILL_MULT,

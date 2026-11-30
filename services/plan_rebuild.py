@@ -142,24 +142,7 @@ def _accumulate(
 def plan_net_runs(demand: int, output_per_run: int, available: int, parallels: int) -> tuple[int, int, int]:
     """净需求 → `(并行数, 每条线轮数, 净需求线·轮数)`。**排产口径的唯一真源**。
 
-    从 `_finalize_runs` 原样抽出，`_finalize_runs` 与两个并行对话框（「子项调整（并行配置）」
-    /「子项大规模产线并行」）共用它 —— 那两处原先按**毛需求**算，会把已经排好的
-    `4×3=12` 改回 `5×4=20`（多造 8 个）。
-
-    `available` 是**这个成品自己**在母项材料机库里的库存（调用方按各自口径取；见
-    `_finalize_runs` 第 1 条）。口径六条（细节与实测错法见 `_finalize_runs` docstring）：
-
-    1. 毛需求换算成「线·轮」：`total_runs = ceil(demand / output_per_run)`；
-    2. 库存**按 `output_per_run` 整批取整**、并夹取到 `total_runs`：
-       `covered = min(available // output_per_run, total_runs)`；
-    3. 净需求 `remaining = total_runs - covered`；
-    4. `remaining <= 0`（库存全顶住）→ 并行数原样，轮数 1（有需求就开一轮）；
-    5. `parallels == 1` → 不寻优，轮数 = `remaining`；
-    6. 否则在 `p = 1..parallels` 里寻优：容忍度 = 一轮整批产量 `parallels × output_per_run`（件），
-       容忍度内先取**轮数最少**（工期短），同轮数比超出件数，最后取并行数大的（绝不超过用户既有并行数）。
-    7. `demand <= 0` → 轮数 0、并行数原样返回（不对无需求的行做任何寻优）。
-
-    第三项 `remaining` 供「子项大规模产线并行」当需求权重（它只分配并行数，要的是净线·轮数）。
+    完整说明见 docs/dev/module-notes.md 的 services/plan_rebuild.py :: plan_net_runs 一节。
     """
     demand = int(demand or 0)
     if demand <= 0:
@@ -209,25 +192,7 @@ def compute_child_forest(
 ) -> dict[int, dict]:
     """全局需求传播 → {type_id: node}。
 
-    共享组件跨母项/跨层级需求自动累加为一行；`existing_parallels` 是用户既有并行产线数，
-    作为 `_finalize_runs` 里并行数寻优的**上界**（用户不设就按 1 条线排）。
-    `stocks` 是按母项 id 索引的「该母项制造机库」库存快照，用于把成品库存折进 runs
-    （净口径、并行数寻优与「为什么不重复计」见 `_finalize_runs`）。
-
-    迭代形态：**每轮先把需求累齐，再定稿 runs，最后才拿 runs 去展开下级；每个节点每轮只展开一次。**
-    这是这套传播的命门，两个坑都出在违反它的时候：
-
-    - **别在累需求的过程中折算 runs**。曾经的写法是每个母项各展开一遍，节点一收到需求就
-      立刻算 runs 并用它展开下级 —— 共享中间件于是被展开两次：第一次按第一个母项的**部分**
-      需求算出的 runs，第二次按收齐后的 runs。下级的 demand 直接翻倍（实测 60 被算成 80）。
-    - **别用短路写递归**。曾经的 `changed = changed or _propagate(...)` 在本节点 runs 有变化时
-      根本不往下走 —— 而「正在变」恰恰是最该往下走的时候。多母项共享中间件时每轮都在变，
-      于是 level≥2 永远进不了 `nodes`；更糟的是 `prune` 按「type 不在 nodes 里」判孤儿，
-      会把**已经存在**的孙项行当孤儿删掉（先单母项拆解出孙项、再加第二个母项、再拆解一次 → 孙项消失）。
-
-    每轮从母项出发重置 demand；迭代到所有节点的 runs 都不再变（或达 `_MAX_ROUNDS`）为止，
-    跨层共享需要 2-3 轮。BOM 是严格 DAG（材料总是更低层级），故按 `sub_level` 由浅到深展开
-    每轮每个节点恰好一次就够，不需要额外的环检测。
+    完整说明见 docs/dev/module-notes.md 的 services/plan_rebuild.py :: compute_child_forest 一节。
     """
     nodes: dict[int, dict] = {}
 
@@ -292,25 +257,7 @@ def compute_child_forest(
 def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: set[int] | None = None) -> dict:
     """按母项当前需求同步子项（增量，默认不创建/不删除——避免误删子项被自动加回）。
 
-    create: True 时按需生成缺失的子项产线（右键「母项拆解」用；普通编辑联动不创建，
-           以免用户手动删掉的子产线被自动重建）。
-    prune:  True 时删除需求归零/不再被引用的旧子项（删母项收缩用；普通编辑联动不动手删，
-            避免意外砍掉用户在用的子产线）。
-    mother_ids: 限定**写入**范围的母项 id（右键「母项拆解」那条对话框传它：只许动它选中
-           的母项）。传了以后只有**这些母项引用得到**的子项行会被创建/更新/清理，别的组
-           没被引用的行一行都不动。
-           ⚠️ 但**共享件例外**：作用域判定看的是 `source_mother_ids` 与作用域的交集
-           （`_in_scope`），所以被作用域外母项也引用的共享行**会被一并改写**
-           （runs/demand/source_mother_ids 都要含所有引用者，只按本组算会把别的组的需求削掉）。
-           「别的组一行都不动」只对**不共享**的行成立。
-           这正是用户报的「拆解一条母项，全库计划都被自动拆解」的修复点：以前不带作用域时，
-           全库缺失的中间件都会被补建。
-           需求传播仍按**全库**活跃母项算：共享件的 demand 必须是所有引用者之和，只按本组
-           算会把共享行算小、把别的组的产线需求削掉。默认 None = 全库重放（编辑母项后的
-           自动联动、删行收缩等）。
-
-    返回 {"created": n, "updated": n, "deleted": n}。
-    create/prune 均为 False 时仅更新已存在子项的现有需求（幂等）。
+    完整说明见 docs/dev/module-notes.md 的 services/plan_rebuild.py :: rebuild_children 一节。
     """
     db = get_container().db
     repo = get_container().plan_repo

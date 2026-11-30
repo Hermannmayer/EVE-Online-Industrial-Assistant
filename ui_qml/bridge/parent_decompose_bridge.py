@@ -302,29 +302,7 @@ class ParentDecomposeBridge(DialogBridge):
     def _remove_planning_discarded(self, removed_types: set[int], *, mother_ids: set[int]) -> int:
         """删除被用户在预览中移除的组件对应的子项产线（含同组子孙）。返回删除行数。
 
-        作用域**只限本次对话框的那条母项（那一组）**，三条硬约束：
-
-        1. 只删本次对话框母项引用的行（`source_mother_ids` 与作用域有交集；老行没有来源
-           记录时按本次分配的组号兜底）；
-        2. **别的活跃母项还引用着的共享行不删** —— 引用式合并下跨组共享件就是同一行，
-           删了就是让在产计划凭空缺件；
-        3. 只删 `pending` 行 —— 在产（in_progress/running）、待下线（ready）、已完成
-           （completed/done）的产线任何情况下都不许被动。
-
-        ⚠️ **回归背景（2026-09-28，用户报告 P0）**：「对未开始的母项做递归拆解，在弹窗里
-        移除不需要新建的子项 → 全库所有生产计划（含在产）都被自动拆解母项」。原先这里只拿到
-        一组 `type_id`，`collect_removed_child_ids` 按 `product_type_id` **全库**命中，于是把
-        别的组引用的同一组件行（引用式合并后本就是同一行）一起删了；同时 `accept()` 里那次
-        **全库** `rebuild_children(create=True, prune=True)` 又把别组缺失的子项行补建了回来。
-        两处现在都收敛到本次对话框的母项作用域。
-
-        （更早的 2026-09-28 回归：这里不看 `status`，把 `in_progress/running` 的子项与其它
-        一律 `delete_many` —— 下一次 `rebuild_children(create=True)` 又按需求补建一条
-        `pending` 行，而那条新行对**已经扣减过的库存**必然显示「材料不足」。）
-
-        ⚠️ **已知残留（不在本次修复范围）**：被移除的组件若同时被作用域外的活跃母项引用，
-        这一行会保留下来，但它的 `demand` 仍是全库之和（含本次母项那份）。「A 改外购、
-        B 继续自制」在同一行里表达不出来，属引用式合并的既有口径 —— 保数据优先。
+        完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/parent_decompose_bridge.py :: _remove_planning_discarded 一节。
         """
         removed_types = {t for t in removed_types if t}
         if not removed_types:

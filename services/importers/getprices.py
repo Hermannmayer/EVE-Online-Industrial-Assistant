@@ -487,27 +487,8 @@ async def _pending_history_tasks(
     region_ids: list[int], type_ids: set[int], cutoff: datetime
 ) -> list[tuple[int, int, str | None]]:
     """算出本轮要拉的 `(region_id, type_id)`：没有记录、或记录早于 TTL 的才算；
-    再按「该区域**有挂单** ∪ **已有历史**」丢掉注定返回空的组合（BL-013）。
 
-    每个区域一条 `GROUP BY` 读最新 `fetched_at`（不是 5554 条单查）。
-    表不存在时先按 `PRICE_HISTORY_DDL` 建表（与 `services/price_history.py` 同一份 DDL）
-    —— 没建表就等于全部待拉。
-
-    过滤判据（`market_prices` 与 `price_history` 同库，且每轮订单更新都会重写，所以「有挂单」是即时的）：
-
-    - **有挂单**：`market_prices` 同一 `(type_id, region_id)` 的
-      `buy_volume + sell_volume > 0`。ESI 的 `/markets/{region}/history/` **只返回有成交的日子**，
-      该区域连挂单都没有的 type 必然返回空 —— 实测（2026-10-11 真实库，脚本复算）：
-      贸易中心候选 5553 个 type × 5 个中心 = **27765** 条请求里 **7283 条（26%）** 是这种
-      注定空响应的组合，过滤后 **20482** 条（Jita 4865 / Amarr 4559 / Dodixie 4194 /
-      Rens 3774 / Hek 2231）。若按旧口径把 PLEX 也算进候选集，就是 27770 → 7288 条。
-    - **已有历史**：`price_history` 里已有该 `(type_id, region_id)` 的任意一行（**不看 TTL**）。
-      这一支必须保留：`market_prices` 每个区域都被整表重写，一次订单拉取失败、或某个 type
-      临时无人挂单，就会把已有序列误判成「无挂单」丢掉。代价实测只有 14~285 个/区域
-      （Jita 14 / Amarr 112 / Dodixie 216 / Hek 232 / Rens 285），换来的是「一条序列都不丢」。
-    - 该区域**一条有量的挂单记录都没有**时退回「不过滤」：那是**订单簿证据缺失**
-      （全新库只跑过 `fetch_baseline_only`，`/markets/prices/` 写进来的 volume 恒 0；
-      或整轮订单拉取失败），不是「这个区域真没市场」。拿它当判据会把整轮历史拉取静默清空。
+    完整说明见 docs/dev/module-notes.md 的 services/importers/getprices.py :: _pending_history_tasks 一节。
     """
     pending: list[tuple[int, int, str | None]] = []
     filtered_out = 0
@@ -642,35 +623,7 @@ async def fetch_and_save_histories(
 ) -> int:
     """按 TTL 增量拉取「产物 ∪ 材料」+「PLEX 全域」的市场历史，写入 market.db.price_history。
 
-    「日订单量 / 日成交量」两列的数据从这条通道来 —— 与实时订单同属**唯一**的
-    「更新价格」入口（`main`），页面不自己拉 ESI：
-
-    - 候选 type_id（两路求并，去重）：
-      1. blueprint.db 的 manufacturing | reaction 全部产物（实测 4797 + 111）
-      2. 被 `blueprint_materials`（activity IN manufacturing/reaction）当材料的 type
-         （实测 1646 —— 材料走势与大盘指数靠它们，单看产物会全漏）
-      —— 实测并集 **5553** 个 type。
-    - **PLEX（`PLEX_TYPE_ID`）单独一个任务**，走官方 Global PLEX Market region
-      （`PLEX_REGION_ID`，官方名 `GPMR-01`）—— 它自 2025-07-07 起全服统一交易，
-      4 个贸易中心的历史对它**恒返回空**（实测 2026-10-11 都是 `[]`），
-      混进上面的候选集只会每个中心多发一次注定空的请求。
-    - 区域：**本次更新勾了哪些中心就拉哪些**（用户口径：「同步哪些市场的数据，就自动把
-      成交量一块拉过来」）。读端各自显式传 `region_id`：可制造物品窗口按 Jita
-      （`HISTORY_REGION_ID`）、贸易页按它当前选的起点/终点。
-    - 增量过滤：`(type_id, region_id)` 的最新 `fetched_at` 在 `HISTORY_TTL_SECONDS` 内就跳过
-      （PLEX 任务同样走这条 TTL，不另立机制），TTL 全命中时本轮 0 请求
-    - 前置过滤：只发「该区域**有挂单** ∪ **已有历史**」的 `(region_id, type_id)`，
-      丢掉注定空响应的组合（见 `_pending_history_tasks`）
-    - 失败隔离：单条 404/超时/异常只 `log.warning` 跳过，不写缓存，既不中断本批也不影响整次价格更新
-    - 每 `(type_id, region_id)` 只保留 `HISTORY_KEEP_DAYS` 内的行（写前裁剪）
-
-    ⚠️ 请求量 = type 数 × 勾选的中心数（5553 × N）+ PLEX 1 条：**Jita 单中心 ≈ 4.6 分钟**
-    （全局限流 20 req/s）；5 个中心齐勾 **≈ 23 分钟**，且升级后的第一轮 TTL 全未命中、
-    必然跑满这个量（前置过滤能砍掉其中约 26%，见 `_pending_history_tasks`）。
-    12h TTL 只摊平后续轮次，首次代价用户该知道。
-
-    Returns:
-        实际写入的历史行数。
+    完整说明见 docs/dev/module-notes.md 的 services/importers/getprices.py :: fetch_and_save_histories 一节。
     """
     region_ids = [rid for _, rid in regions]
     if not region_ids:

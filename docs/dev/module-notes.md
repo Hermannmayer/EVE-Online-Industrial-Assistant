@@ -890,3 +890,678 @@ ESI 钱包余额 + 未结挂单：一次拉**全部已绑定角色**。
 ``review_bridge._wait_worker`` 用嵌套 ``QEventLoop`` 等 worker 结束（不是
 ``processEvents()`` 硬撑）—— UI 仍能重绘/响应定时器，只是本函数要到整个导入流程结束才返回，
 调用方语义与改动前一字不差。
+
+---
+
+# 函数级说明
+
+从函数 / 类 docstring 中迁出的成体系说明。代码里只留一句话摘要与本节指针。
+
+## core/eve_formulas.py :: calc_refining_yield
+
+计算精炼产出率 (0.0~1.0)
+
+    各项**乘性**叠加（互相独立相乘），依据是客户端技能描述：
+        产率 = 基础 × (1 + 3%×提炼学概论) × (1 + 2%×提炼效率理论)
+                   × (1 + 2%×矿石专精) × (1 + 插件加成) × (1+安全系数) × (1+rig 加成)
+
+    - NPC 空间站基础 = **50%**，与 EVEWiki 产率表逐格吻合：
+      概论V = 57.50%、概论V+效率理论V = 63.25%、再加矿石专精V = 69.57%，上限 70%。
+    - 玩家 Upwell 结构基础按 `REPROCESSING_STRUCTURE_BASE`（Citadel/工程复合体 50%、
+      Athanor 51%、Tatara 52%），上限 90.6%（完美精炼）。
+    - ``security_mult`` / ``rig_mult`` 由调用方按结构所在安全区与装配的 rig 提供
+      （官方公式里的 security 与 rig 项；具体格值来源存疑，见审计 01-15）。
+
+    Args:
+        skills: 角色技能字典，含 "提炼学概论"、"提炼效率理论"
+        is_player_facility: 是否在玩家设施（NPC站 vs Upwell结构）
+        station_base: 自定义设施基础率（覆盖默认）
+        structure_type: Upwell 结构类型 key（citadel/engineering_complex/athanor/tatara），
+            仅 is_player_facility=True 时生效；None → Tatara 52%（向后兼容）
+        security_mult: 安全区加成（0.0 = 不计，高安 rig 场景通常给小数比例）
+        rig_mult: 结构 rig 精炼加成（0.0 = 不计）
+        implant_bonus: 植入体精炼插件加成（0.0~1.0 的比例）
+        ore_skill_level: 对应矿石专精技能的等级（0-5）
+
+    Returns:
+        精炼产出率（例：0.6325 = 63.25%）
+
+## domain/formulas.py :: calc_job_cost_fees
+
+计算制造安装费（加法结构）。
+
+    公式: job_cost = EIV × (SCI × SB + FT + SCC + AT)
+
+    参数:
+        eiv: Estimated Item Value（所有材料 adjusted_price × 基础数量）
+        sci: 系统成本指数（System Cost Index）
+        structure_mult: 设施加成系数（NPC ≈1.1, Upwell <1=折扣）
+        facility_tax: 设施税率（NPC 0.25% = 0.0025）
+        scc: SCC surcharge（固定 4% = 0.04，Viridian 引入）
+        alpha_tax: Alpha 账号额外税（0.25% = 0.0025, Omega=0）
+
+    返回:
+        {
+            "system_cost": float,    # SCI × SB 部分
+            "facility_tax": float,   # FT 部分
+            "scc": float,            # SCC 部分（固定 4%）
+            "alpha_tax": float,      # Alpha 税（如有）
+            "total_fee": float,      # 安装费总和
+        }
+
+## domain/formulas.py :: calc_production_time
+
+计算实际制造时间（秒）。
+
+    公式:
+        bp_mod = Π(1 - 0.01 × 蓝图所需技能等级)      ← 客户端文案：机械工程学等每级 -1%
+        skill_mod = (1 - 0.04 × industry) × (1 - 0.03 × adv_industry)
+        actual_time = base_time × skill_mod × bp_mod × (1 - 0.01 × TE) × structure_time_mod
+
+    参数:
+        base_time: 蓝图基础制造时间（秒）
+        industry_skill: 工业理论等级（0-5）
+        adv_industry_skill: 高级工业理论等级（0-5）
+        te_level: TE 研究等级（0-20）
+        structure_time_mod: 工程站时间减免（NPC=1.0, Raitaru=0.85 等）
+        required_skill_levels: 该蓝图**制造活动所需且带 `1982 manufactureTimePerLevel`**
+            的技能角色等级列表（如机械工程学 L5；过滤后由调用方传入，白名单见
+            `BP_TIME_SKILL_TYPE_IDS`）。SDE 技能描述原文：「每升一级，所有需要机械工程学
+            技能的物品的生产时间减少 1%」。None/空 → 不计该项（保持旧调用方行为）。
+
+    返回:
+        实际时间（秒）
+
+## domain/research.py :: science_job_time
+
+科学作业实际时长（秒）。
+
+    公式（与 calc_production_time 同形，技能按活动归属）:
+        time = base_time × (1 − 0.03×高级工业理论) × 活动技能系数 × 结构系数
+
+    技能系数按活动取（依据客户端 SDE 技能描述，见文件头常量注释）：
+        所有活动    → × (1 − 0.03×高级工业理论)（3388「所有制造和研究时间」）
+        拷贝        → × (1 − 0.05×科学原理)
+        TE 研究     → × (1 − 0.05×研究概论)
+        ME 研究     → × (1 − 0.05×冶金学)
+        发明        → 除 3388 外无专属技能（无技能文案单独提发明时长）
+
+    `adv_industry_skill` 默认 0（不传即不计，与本函数其余技能参数同口径）；
+    调用方按项目既有口径从角色配置取，缺失时与制造侧同样兜底 5
+    （见 `services/scoring_service._calculate_research_metrics` 与 `domain/scoring.py`）。
+
+    ⚠️ 不吃蓝图 TE：Wiki「Copy time is also NOT affected by the level of TE on the BPO」，
+    发明时长同理（输入 BPC 的 ME/TE/Runs 都不改发明作业时长）。
+
+    注意: base_time 对 research_material/research_time 是**首级**时长；等级越高越长
+    （收益递减）。本函数不做逐级累加，调用方需知这是首级近似。
+
+## services/bom_expander.py :: expand_bom
+
+递归展开 BOM 树，返回完整的材料层级结构。
+
+    Args:
+        type_id: 目标成品 type_id
+        quantity: 需要多少个成品
+        bp_me: 顶层蓝图 ME 等级 (0-10)
+        price_hub: 价格查询的贸易中心 (Jita, Amarr, ...)
+        price_type: 价格类型 'buy' / 'sell'
+        max_depth: 最大递归深度（防呆，默认 5 层足够覆盖 T3）
+        char_config: 角色配置（预留，暂未使用）
+
+    Returns:
+        {
+            "tree": BomNode,                  # 根节点（成品）
+            "full_cost": float,               # 总材料成本（含所有中间产品）
+            "leaf_only_cost": float,          # 只买原料的成本（不造中间产品）
+            "depth": int,                     # 实际最大展开深度
+            "raw_materials": [...],           # 所有叶子节点
+            "intermediates": [...],           # 所有中间产品
+        }
+
+## services/bom_expander.py :: reverse_lookup
+
+库存 → 可开工蓝图反查。
+
+    与 ~~expand_bom~~ 的分工：那个是「从成品往下拆」，这个是「从库存往上找」——
+    方向相反，**不复用**（递归展开会把上千张图全展开，没必要）。
+
+    只反查**用户拥有**的蓝图（~~user_blueprints~~）：没有图就开不了工，
+    把全部 1,368 张列出来只是噪声。
+
+    材料用量按蓝图 ME 折算（~~domain.ai_metrics.apply_me~~），
+    可跑次数取「库存 ÷ 单次用量」的最小值（~~domain.ai_metrics.runs_possible~~）——
+    这两个口径都在 domain 里，**不要在这里重算**。
+
+    Args:
+        stock: ~~{type_id: 数量}~~，来自 ~~inventory_manager.get_hangar_stock~~。
+        activity: 蓝图活动；默认 ~~manufacturing~~（反应是 ~~reaction~~）。
+        limit: 返回条数上限（按可跑次数降序取前 N）。
+
+    Returns:
+        每项 ~~{product_type_id, product_name, blueprint_type_id, me_level, runs,
+        missing: [(type_id, short)], material_count}~~，按 ~~runs~~ 降序、
+        ~~product_name~~ 升序（同分时稳定，便于复现）。
+
+## services/importers/getprices.py :: _pending_history_tasks
+
+算出本轮要拉的 `(region_id, type_id)`：没有记录、或记录早于 TTL 的才算；
+    再按「该区域**有挂单** ∪ **已有历史**」丢掉注定返回空的组合（BL-013）。
+
+    每个区域一条 `GROUP BY` 读最新 `fetched_at`（不是 5554 条单查）。
+    表不存在时先按 `PRICE_HISTORY_DDL` 建表（与 `services/price_history.py` 同一份 DDL）
+    —— 没建表就等于全部待拉。
+
+    过滤判据（`market_prices` 与 `price_history` 同库，且每轮订单更新都会重写，所以「有挂单」是即时的）：
+
+    - **有挂单**：`market_prices` 同一 `(type_id, region_id)` 的
+      `buy_volume + sell_volume > 0`。ESI 的 `/markets/{region}/history/` **只返回有成交的日子**，
+      该区域连挂单都没有的 type 必然返回空 —— 实测（2026-10-11 真实库，脚本复算）：
+      贸易中心候选 5553 个 type × 5 个中心 = **27765** 条请求里 **7283 条（26%）** 是这种
+      注定空响应的组合，过滤后 **20482** 条（Jita 4865 / Amarr 4559 / Dodixie 4194 /
+      Rens 3774 / Hek 2231）。若按旧口径把 PLEX 也算进候选集，就是 27770 → 7288 条。
+    - **已有历史**：`price_history` 里已有该 `(type_id, region_id)` 的任意一行（**不看 TTL**）。
+      这一支必须保留：`market_prices` 每个区域都被整表重写，一次订单拉取失败、或某个 type
+      临时无人挂单，就会把已有序列误判成「无挂单」丢掉。代价实测只有 14~285 个/区域
+      （Jita 14 / Amarr 112 / Dodixie 216 / Hek 232 / Rens 285），换来的是「一条序列都不丢」。
+    - 该区域**一条有量的挂单记录都没有**时退回「不过滤」：那是**订单簿证据缺失**
+      （全新库只跑过 `fetch_baseline_only`，`/markets/prices/` 写进来的 volume 恒 0；
+      或整轮订单拉取失败），不是「这个区域真没市场」。拿它当判据会把整轮历史拉取静默清空。
+
+## services/importers/getprices.py :: fetch_and_save_histories
+
+按 TTL 增量拉取「产物 ∪ 材料」+「PLEX 全域」的市场历史，写入 market.db.price_history。
+
+    「日订单量 / 日成交量」两列的数据从这条通道来 —— 与实时订单同属**唯一**的
+    「更新价格」入口（`main`），页面不自己拉 ESI：
+
+    - 候选 type_id（两路求并，去重）：
+      1. blueprint.db 的 manufacturing | reaction 全部产物（实测 4797 + 111）
+      2. 被 `blueprint_materials`（activity IN manufacturing/reaction）当材料的 type
+         （实测 1646 —— 材料走势与大盘指数靠它们，单看产物会全漏）
+      —— 实测并集 **5553** 个 type。
+    - **PLEX（`PLEX_TYPE_ID`）单独一个任务**，走官方 Global PLEX Market region
+      （`PLEX_REGION_ID`，官方名 `GPMR-01`）—— 它自 2025-07-07 起全服统一交易，
+      4 个贸易中心的历史对它**恒返回空**（实测 2026-10-11 都是 `[]`），
+      混进上面的候选集只会每个中心多发一次注定空的请求。
+    - 区域：**本次更新勾了哪些中心就拉哪些**（用户口径：「同步哪些市场的数据，就自动把
+      成交量一块拉过来」）。读端各自显式传 `region_id`：可制造物品窗口按 Jita
+      （`HISTORY_REGION_ID`）、贸易页按它当前选的起点/终点。
+    - 增量过滤：`(type_id, region_id)` 的最新 `fetched_at` 在 `HISTORY_TTL_SECONDS` 内就跳过
+      （PLEX 任务同样走这条 TTL，不另立机制），TTL 全命中时本轮 0 请求
+    - 前置过滤：只发「该区域**有挂单** ∪ **已有历史**」的 `(region_id, type_id)`，
+      丢掉注定空响应的组合（见 `_pending_history_tasks`）
+    - 失败隔离：单条 404/超时/异常只 `log.warning` 跳过，不写缓存，既不中断本批也不影响整次价格更新
+    - 每 `(type_id, region_id)` 只保留 `HISTORY_KEEP_DAYS` 内的行（写前裁剪）
+
+    ⚠️ 请求量 = type 数 × 勾选的中心数（5553 × N）+ PLEX 1 条：**Jita 单中心 ≈ 4.6 分钟**
+    （全局限流 20 req/s）；5 个中心齐勾 **≈ 23 分钟**，且升级后的第一轮 TTL 全未命中、
+    必然跑满这个量（前置过滤能砍掉其中约 26%，见 `_pending_history_tasks`）。
+    12h TTL 只摊平后续轮次，首次代价用户该知道。
+
+    Returns:
+        实际写入的历史行数。
+
+## services/inventory_manager.py :: get_production_state_flags
+
+批量取「这个产物现在处于什么状态」：`{product_type_id: {标记…}}`。
+
+    供可制造物品窗口的「库存 / 状态」下拉使用（用户要求并进一个下拉，不新开筛选），
+    一次算清这几件事（键见 `STATE_*`）：
+
+    - `no_blueprint`：**我们没有任何**该产物的制造/反应蓝图（该产物在 SDE 里可制造，指的是自持情况）；
+    - `bpo`：持有该产物的**原图**（`user_blueprints.is_bpo = 1`）且该蓝图有拷贝活动 → 待拷贝；
+    - `bpc_inventable`：持有该产物的**拷贝**（`is_bpo = 0`、可用流程 `quantity × runs > 0`），
+      且该蓝图在 SDE 里**可作发明输入**（`blueprint_products.activity='invention'`）→ 待发明；
+    - `stocked`：仓库里有该产物（与仓库页状态列同一口径，复用 `_stocked_type_ids`）；
+    - `in_plan`：该产物在一条**在跑**的生产计划里（`_RUNNING_PLAN_STATUSES`，待排不算）。
+
+    ⚠️ 关联口径四处讲究：
+    1. 蓝图 → 产物走 `bp.blueprint_products`（`activity IN ('manufacturing','reaction')`），**不是**按
+       `user_blueprints.product_type_id`（那张表没有这一列，桥是另外补的）。反应产物只有 `reaction`
+       行 —— 只认 `manufacturing` 会把它们全判成「无蓝图」（与 `blueprint_repository` 的口径一致）。
+    2. 在跑计划按 `production_plans.product_type_id` 关联（该列由 `insert_plan` 写入）；
+       **不能**用 `blueprint_type_id`（从不写、全 NULL，见 `get_blueprint_status_map` 的告诫）。
+       科研作业（`is_science`：拷贝/发明/ME-TE 研究）的 `product_type_id` 是**蓝图**，必须排掉，
+       否则「正在拷贝某蓝图」会被算成「正在制造该物品」。
+    3. 「能不能拷」= `blueprint_activities` 有 `activity='copying'` 行。库里**没有**「剩余可拷贝次数」
+       字段（原图 `runs` 恒 0；`max_production_limit` 是单次拷贝的流程上限，不是消耗计数），
+       所以「待拷贝」只能到这一步。
+    4. 「能不能发明」= 该蓝图有 `activity='invention'` 的产物行（发明作业的输入是这张 T1/T2 蓝图，
+       产物是上一级蓝图）。两张判定集合都按**全表一次**取，避免逐行单点查的 N+1。
+
+## services/inventory_manager.py :: get_blueprint_status_map
+
+批量取蓝图「状态」列显示串，返回 `{user_blueprints.id: 显示串}`。
+
+    入参是 `get_blueprints()` 的行（读 `id` / `blueprint_type_id` / `product_type_id`
+    三个键；后两个由桥补全）。按**蓝图行**打标 —— 正在被作业占用的往往是具体那一份
+    BPC，同型号的其它份不该跟着显示「正在制造」（与「（占用中）」同粒度）。
+
+    蓝图表 1300+ 行，**必须批量**：一次 `connect("user", "bp")` 内 3 条
+    `SELECT ... WHERE ... IN (...)`：
+
+    1. `inventory_items`（全部机库合计，不限当前机库）→ 库中有成品
+    2. `open_orders`（买单卖单都算）→ 有挂单
+    3. `production_plans LEFT JOIN plan_blueprint_bindings`
+       （`COALESCE(b.blueprint_id, pp.assigned_blueprint_id)`，与 `plan_service`
+       的绑定口径同一套）→ 正在发明 / 拷贝 / 制造
+
+    ⚠️ 第 3 条**不能**按 `production_plans.blueprint_type_id` 关联：那一列
+    `insert_plan`/`insert_plans_batch` 从不写，真实库里全为 NULL（2026-10 实测），
+    照它关联「正在*」恒空。
+
+    `activity` 为空的历史行再走一次 `plan_category.load_category_map` 蓝图反查
+    （`plan_service._enrich_rows` 的既有口径，不写第二套）—— 实测当前库 0 行走这里。
+
+## services/plan_aggregator.py :: expand_blueprint_requirements
+
+收集每个生产计划**真正要消耗的那张蓝图**（不递归展开 BOM 子项）。
+
+    用户的生产模式是每项计划只制造自己的成品，
+    子项材料直接购买成品，不会自己造子项的蓝图。
+
+    各活动要的是哪张蓝图（语义真源 `services.plan_job_kinds`）：
+    - 制造 → 该产物的制造蓝图（口径未变）
+    - 反应 → 该产物的反应蓝图（反应产物的蓝图挂在 `activity='reaction'` 行上）
+    - 拷贝     → 被拷贝的那张 BPO
+    - 发明     → T1 输入蓝图（由发明产物那张蓝图反查）
+    - ME/TE 研究 → 被研究的那张 BPO
+
+    ⚠️ 科研行的 `product_type_id` 是**蓝图**不是物品，按「产物反查制造蓝图」查不到；
+    以前又因为调用方没把 `activity` 传进来（`is_science(None)` 归一到制造）导致整行静默
+    丢弃 —— 这就是「发明/拷贝的前置蓝图整表不显示」（2026-10-02 修）。
+
+    Args:
+        conn: 已 ATTACH user/ref/bp/mkt 的数据库连接
+        plans: 计划列表，每项需含 product_type_id, runs, parallels；
+               科研行还需 activity（拷贝行另需 id 以解析绑定的 BPO）
+        me_level: 默认材料等级（各计划不同时从 plan 中取）
+
+    Returns:
+        {blueprint_type_id: {"name": str, "needed_runs": int, "source": str}}
+        `source` 是「用途/来源」列文案（制造蓝图 / 被拷贝蓝图 / 发明输入 / 被研究蓝图）；
+        发明输入不是蓝图时带「（遗物）」括注（T3 发明的输入是古遗物，见
+        `_invention_input_suffix`）
+
+## services/plan_aggregator.py :: aggregate_procurement
+
+聚合「备料中」计划的待采购材料并扣库存 → (rows, total_cost, total_volume)。
+
+    Args:
+        conn: 已 ATTACH user/ref/bp/mkt 的数据库连接
+        plans: 计划列表（需含 product_type_id / runs / parallels / me_level）。
+               `runs=0` 的产线按 0 轮算 —— 一个都不产出，也就不贡献任何需求（见 `_plan_total_runs`）
+        hangar_id: 非 None 时全部需求统一扣该机库库存（采购弹窗模式）；
+                   None 时按各计划 mat_hangar_id 分组各自扣减（统计条模式），
+                   计划无 mat_hangar_id 用 default_hangar_id 兜底
+        default_hangar_id: 统计条模式下无 mat_hangar_id 计划的后备机库
+        region_id: 市场价 region_id
+        price_type: "sell" / "buy"
+        price_mult: 价格调整系数（工具栏「材料/成品倍率」，模拟跨区运费/溢价）。
+                    乘在单价上，`total == to_buy * price` 自洽；非正数回落到 1.0
+        self_made: 由子项产线自制、**不该买**的产物 id 集合，见 `self_made_type_ids`。
+                   传 None 时退化成「从 `plans` 现算」—— 那只在调用方传了**全量计划**
+                   时才正确（两个真实调用方都传的是筛过的「备料中」计划，必须显式传这个参数）
+
+    Returns:
+        (rows, total_cost, total_volume)
+        rows: [{type_id, name, zh_name, en_name, need, owned, to_buy, price, total, volume, spread}]
+              spread = (卖价 − 买价) × to_buy（按需采购量换算的金额差），单边无挂单时为 None（详见 `_spread`）
+
+## services/plan_execution.py :: complete_plan
+
+ready/in_progress/running → completed：入库产出 + 消耗绑定 BPC。
+
+    **pending 不能完成**：材料只在启动时扣减，允许 pending→completed 会凭空入库
+    （实测：pending 直接完成 → 库存 +4、T1 BPC 各扣 2 流程、状态 completed，见 03-2）。
+    完成前置白名单 = `PLAN_LOCKED_STATUSES`（在产 + 待下线），其余返回 code=not_started。
+
+    按 activity 分派产出口径（见 services.plan_job_kinds.output_kind）：
+      - manufacturing / reaction → 物品入 inventory_items；
+      - copying                  → 产出的 BPC 入 user_blueprints（不消耗原图流程）；
+      - invention                → **必须先回填 actual_output_runs**（成功流程数 / 0=失败），
+                                   成功的 T2 BPC 入 user_blueprints，并消耗 T1 BPC 流程；
+                                   声明尝试数 = runs×parallels 必须与实际可用流程守恒（03-3）。
+      - researching_*_efficiency → 只提升蓝图等级（等级仍由用户手动维护，本轮不回写）。
+
+    conn: 可选注入的用户库连接（UI 已持有事务时传入）；None 时自开。
+    产出入库 / BPC 消耗 / 状态更新在同一连接同一事务内完成；
+    **统一用 SAVEPOINT**：注入连接时失败只回滚本次完成，不会把调用方的半成品事务留在
+    「status=completed 但没入库/没扣流程」的脏状态（03-9）。
+    已 completed 的计划幂等返回（不重复入库）。
+    allow_bp_short: 蓝图流程不足时是否放行（与 `start_plan` 成对使用 ——
+    只放开启动的话，强制启动的计划将永远无法下线）。发明强制完成时把缺口写进
+    `bp_attempt_short` 审计列（声明尝试数 − 实际可用流程），不做静默少扣。
+    **母项结束时顺带清理其名下已无归属的已完成子项行**（同事务，见
+    `remove_completed_children`）—— 子项自身完成不删自己，因为母项的「市场」口径成本
+    依赖同组子项行存在（见 `services.plan_metrics.mother_subitem_cost_map`）。
+    Returns: {"ok": bool, "message": str, "deposited": int, "removed": int, "code"?: str}
+    removed = 本次清理掉的子项行数（非母项恒为 0）
+    code 取值: not_started（未启动）/ need_outcome（发明未回填产出）/
+              need_blueprint（科研未绑输入蓝图）/ blueprint_short（发明声明尝试数不守恒）
+
+## services/plan_metrics.py :: calculate_personal_margin
+
+计算考虑库存成本的个人利润率（%）。
+
+    与市场利润率同口径：仅把材料成本替换为库存成本
+    （库存不足部分按材料市场 unit_price 补齐），安装费/经纪人费/销售税与市场列完全一致。
+    无库存时返回值与 result 的市场 margin 在 2 位小数内严格相等。
+
+    Args:
+        result: calculate_plan_metrics() 的返回 dict
+                （需含 revenue_per_run / fees_per_run / materials / margin）
+        inv_map: get_inventory_cost_map() 的返回 {type_id: (总数量, 加权平均成本)}
+        runs / parallels: 流程数 / 并行数
+        cost_overrides: 可选 {type_id: `SubitemCost`}——拆解母项的同组自制件
+                        **单件制造价 + 覆盖数量**（见 `SubitemCost`）；覆盖不到的部分
+                        仍走库存/市价，不能按 0 成本计。
+
+    Returns:
+        个人利润率（%），round 到 2 位小数。异常或无效输入回退 result 的市场 margin。
+
+    精度契约：必须读未取整的 revenue_per_run / fees_per_run，
+    禁用已 round 的 revenue / fees，否则"无库存=市场列"的严格相等会被破坏。
+
+## services/plan_metrics.py :: mother_subitem_cost_map
+
+母项同组更深子项的自制成本映射 {子项 product_type_id: `SubitemCost`}。
+
+    子项制造价 = child_manufacturing_cost（材料 + 作业费×runs×parallels），
+    是**个人（自制/库存）口径**成本；市场口径不在这里，仍由调用方留存的 `market_margin` 表示。
+    供批量重算 / 单条编辑复用：母项材料表中命中子项的行由市场价换成制造价。
+    制造价为 0 的子项（0 轮产线，见 child_manufacturing_cost）**不进映射** ——
+    否则「自制件成本 0 ISK」会被当成真实成本写进母项；剔除后
+    `adjust_mother_metrics` 走 else 分支，该行回退市价。
+
+    **子项行被删除后的回退（审计 03-11）**：子项行存在时优先用现算；某类型现算缺失时，
+    从母项的 `subitem_cost_snapshot`（删除前固化的单件成本 + 覆盖数量）回退 ——
+    否则母项成本会回退买入市价、偏高，利润凭空消失。现算优先于 snapshot
+    （重新排产了子线 → 用新成本）。
+    非母项（无 group）返回空 dict。
+
+    映射值给的是**单件**制造价（整线制造价 ÷ 子项产出量）与子项产线**实际产出的数量**：
+    子项产线排的是净需求（扣掉库存），产出量常小于母项需求，缺口得由消费方按
+    库存/市价补齐（见 `SubitemCost` 的说明）。`output_qty_by_plan` 是
+    `{子项 plan_id: 产出量}`，不去查库（本模块是纯函数）—— 取不到时
+    `covered_qty=None`，消费方退回「整线覆盖全部需求」的旧口径。
+
+## services/plan_metrics.py :: adjust_mother_metrics
+
+把拆解母项的自制子项按其制造价计入成本，其余材料仍按市场价。
+
+    **口径**：本函数产出的是**个人（自制/库存）口径**的 material_cost / profit / margin
+    （自制子项按自己的制造价，不按买入市价）。**市场口径不在返回值里** ——
+    调用方必须在调用前留存调整前的 `margin`，写进 `market_margin` 列；
+    调整后的 margin 与个人利润率（`calculate_personal_margin`）才是同一口径。
+
+    子项只覆盖了 `min(需求, 子项产出量)` 件，**缺口按市价**补齐
+    （子项产线排的是净需求，差的那些在库存里/要买 —— 当成 0 成本会让母项成本偏低）。
+
+    Args:
+        metrics: calculate_plan_metrics() 对母项返回的 dict
+                 （须含 materials/revenue/fees，materials 为每轮量）。
+        sub_cost_map: `{子项 product_type_id: SubitemCost}`（见 mother_subitem_cost_map）。
+                制造价为 0 的子项已被剔除，这里的行会回退市价。
+        total_mult: runs × parallels。
+
+    Returns:
+        (调整后 material_cost, 调整后 profit, 调整后 margin, cost_overrides)。
+        cost_overrides 供 calculate_personal_margin 的个人利润率计算使用。
+        不修改入参 metrics。
+
+## services/plan_metrics.py :: invention_plan_cost
+
+发明作业成本（期望值口径）。
+
+    每次「尝试」消耗: 数据核心材料 + 解码器(可选) + 输入 T1 BPC 的 1 个授权流程。
+    成功时产出 T2 BPC: 流程数 = base_runs + 解码器修正。
+
+    参数:
+        base_probability: SDE 基础成功率
+        materials: 数据核心材料 [(type_id, 基础量)]（一次尝试的量）
+        prices: {type_id: 单价}（adjusted_price 优先，缺失用 sell_price）
+        sci: 设施星系该活动的成本指数
+        decryptor: 解码器（None = 不使用）
+        base_runs: 产出 BPC 的基础流程数（SDE = invention 行的 blueprint_products.quantity）
+        output_runs_needed: 需要的 T2 BPC 总流程数（由 base_runs 反推尝试次数时用）
+        attempts_override: 直接给定的尝试次数（计划行的「每线尝试次数 × 并行作业数」）。
+            为 None 时才按 `output_runs_needed` 反推 —— 「每流程研究成本」这类
+            估算场景没有并行概念，保持反推；计划评分走 override。
+        input_bpc_cost_per_run: 输入 T1 BPC 的每流程成本（0 = 未配置，不计入）
+        success_rate_override: 用户手填的预期成功率（None = 按技能算）
+        actual_output_runs: 完成后手填的**实际**产出流程（None = 未回填，用期望值）
+        job_value: 官方安装费基数（2%×EIV(T2 制造投入)×尝试次数）；None → 旧口径兜底
+
+    返回:
+        {success_rate, runs_per_bpc, attempts, material_cost, fee, input_bpc_cost,
+         total_cost, output_runs, expected_runs, max_output_runs, bpc_unit_cost,
+         is_actual, materials}
+
+## services/plan_rebuild.py :: plan_net_runs
+
+净需求 → `(并行数, 每条线轮数, 净需求线·轮数)`。**排产口径的唯一真源**。
+
+    从 `_finalize_runs` 原样抽出，`_finalize_runs` 与两个并行对话框（「子项调整（并行配置）」
+    /「子项大规模产线并行」）共用它 —— 那两处原先按**毛需求**算，会把已经排好的
+    `4×3=12` 改回 `5×4=20`（多造 8 个）。
+
+    `available` 是**这个成品自己**在母项材料机库里的库存（调用方按各自口径取；见
+    `_finalize_runs` 第 1 条）。口径六条（细节与实测错法见 `_finalize_runs` docstring）：
+
+    1. 毛需求换算成「线·轮」：`total_runs = ceil(demand / output_per_run)`；
+    2. 库存**按 `output_per_run` 整批取整**、并夹取到 `total_runs`：
+       `covered = min(available // output_per_run, total_runs)`；
+    3. 净需求 `remaining = total_runs - covered`；
+    4. `remaining <= 0`（库存全顶住）→ 并行数原样，轮数 1（有需求就开一轮）；
+    5. `parallels == 1` → 不寻优，轮数 = `remaining`；
+    6. 否则在 `p = 1..parallels` 里寻优：容忍度 = 一轮整批产量 `parallels × output_per_run`（件），
+       容忍度内先取**轮数最少**（工期短），同轮数比超出件数，最后取并行数大的（绝不超过用户既有并行数）。
+    7. `demand <= 0` → 轮数 0、并行数原样返回（不对无需求的行做任何寻优）。
+
+    第三项 `remaining` 供「子项大规模产线并行」当需求权重（它只分配并行数，要的是净线·轮数）。
+
+## services/plan_rebuild.py :: compute_child_forest
+
+全局需求传播 → {type_id: node}。
+
+    共享组件跨母项/跨层级需求自动累加为一行；`existing_parallels` 是用户既有并行产线数，
+    作为 `_finalize_runs` 里并行数寻优的**上界**（用户不设就按 1 条线排）。
+    `stocks` 是按母项 id 索引的「该母项制造机库」库存快照，用于把成品库存折进 runs
+    （净口径、并行数寻优与「为什么不重复计」见 `_finalize_runs`）。
+
+    迭代形态：**每轮先把需求累齐，再定稿 runs，最后才拿 runs 去展开下级；每个节点每轮只展开一次。**
+    这是这套传播的命门，两个坑都出在违反它的时候：
+
+    - **别在累需求的过程中折算 runs**。曾经的写法是每个母项各展开一遍，节点一收到需求就
+      立刻算 runs 并用它展开下级 —— 共享中间件于是被展开两次：第一次按第一个母项的**部分**
+      需求算出的 runs，第二次按收齐后的 runs。下级的 demand 直接翻倍（实测 60 被算成 80）。
+    - **别用短路写递归**。曾经的 `changed = changed or _propagate(...)` 在本节点 runs 有变化时
+      根本不往下走 —— 而「正在变」恰恰是最该往下走的时候。多母项共享中间件时每轮都在变，
+      于是 level≥2 永远进不了 `nodes`；更糟的是 `prune` 按「type 不在 nodes 里」判孤儿，
+      会把**已经存在**的孙项行当孤儿删掉（先单母项拆解出孙项、再加第二个母项、再拆解一次 → 孙项消失）。
+
+    每轮从母项出发重置 demand；迭代到所有节点的 runs 都不再变（或达 `_MAX_ROUNDS`）为止，
+    跨层共享需要 2-3 轮。BOM 是严格 DAG（材料总是更低层级），故按 `sub_level` 由浅到深展开
+    每轮每个节点恰好一次就够，不需要额外的环检测。
+
+## services/plan_rebuild.py :: rebuild_children
+
+按母项当前需求同步子项（增量，默认不创建/不删除——避免误删子项被自动加回）。
+
+    create: True 时按需生成缺失的子项产线（右键「母项拆解」用；普通编辑联动不创建，
+           以免用户手动删掉的子产线被自动重建）。
+    prune:  True 时删除需求归零/不再被引用的旧子项（删母项收缩用；普通编辑联动不动手删，
+            避免意外砍掉用户在用的子产线）。
+    mother_ids: 限定**写入**范围的母项 id（右键「母项拆解」那条对话框传它：只许动它选中
+           的母项）。传了以后只有**这些母项引用得到**的子项行会被创建/更新/清理，别的组
+           没被引用的行一行都不动。
+           ⚠️ 但**共享件例外**：作用域判定看的是 `source_mother_ids` 与作用域的交集
+           （`_in_scope`），所以被作用域外母项也引用的共享行**会被一并改写**
+           （runs/demand/source_mother_ids 都要含所有引用者，只按本组算会把别的组的需求削掉）。
+           「别的组一行都不动」只对**不共享**的行成立。
+           这正是用户报的「拆解一条母项，全库计划都被自动拆解」的修复点：以前不带作用域时，
+           全库缺失的中间件都会被补建。
+           需求传播仍按**全库**活跃母项算：共享件的 demand 必须是所有引用者之和，只按本组
+           算会把共享行算小、把别的组的产线需求削掉。默认 None = 全库重放（编辑母项后的
+           自动联动、删行收缩等）。
+
+    返回 {"created": n, "updated": n, "deleted": n}。
+    create/prune 均为 False 时仅更新已存在子项的现有需求（幂等）。
+
+## services/plan_service.py :: _attach_make_costs
+
+给每行补「自己造一件」的成本 → 派生字段 `make_cost`（算不出 → `None`，界面显示 `—`）。
+
+    口径就是 `ScoringService.manufacturing_unit_costs`（料钱 + 作业费 + 研究费 ÷ 单轮产出，
+    **剔除**经纪费/改单费/销售税，取用户手上最好的那张蓝图的 ME/TE）。**制造产物与反应产物都会给数**；
+    `—` 只表示「既没有制造配方、也没有反应配方」（矿物、数据核心、解码器、
+    科研行产物是蓝图本身）。helper 不返回的 type 保持 `None`，**绝不填 0**
+    （0 与「算不出」在界面上必须能区分）。
+
+    两遍：第一遍按 (材料 Hub, 材料机库) 分组批量算全部行；第二遍把**拆解母项**按同组
+    自制件的自制单件成本折算（见 `_attach_group_make_costs`）。
+
+    挂点：**只挂计划大表的 `load_plans`**，不放 `_fetch_rows` —— 后者还被产线小助手的
+    **5s 轮询**（`load_plans_for_wizard`）调用，而 helper 里反应那条链路**没有 TTL 缓存**
+    （制造那条有 30 分钟缓存，实测二次 0.002s）。计划大表这边由 30s 心跳只在
+    「库存/价格指纹变了」时触发一次 `load_plans`，不会每轮重算。
+
+    参数按「本行自己的口径」取：材料 Hub 用计划行的 `mat_hub`，作业费/设施用它的
+    `mat_hangar_id`（设施成本倍率 / 改件 / 星系 SCI / 设施税由 helper 自己解析），
+    价格类型与材料倍率用工具栏那份全局设置（`get_price_settings`）—— 与同行的
+    「成本」列同一套价格口径。`char_config` 不传：技能只影响作业**时间**，
+    对单件成本的影响远小于价格波动，避免为它把角色配置解析拉进加载路径。
+
+## services/price_history.py :: get_history_summary
+
+读本地缓存，算「最近 `days` 个**日历天**的平均订单量 / 成交量」→ `{type_id: {...}}`。
+
+    载荷：`{"oc": 平均 order_count | None, "vol": 平均 volume | None,
+    "days": 窗口内有记录的天数, "last": 最新记录日期, "stale": 本地历史是否整段早于窗口}`。
+
+    ⚠️ **必须按日历天，不能按「最近 `days` 条记录」**：ESI 的
+    `/markets/{region_id}/history/` **只返回有成交的日子**（日期是跳的），冷门物品那 7 条
+    能横跨好几个月 —— 「近 7 日平均」于是变成「上次活跃那几天平均」。实测 `屹立白蚁 II`
+    （type 47128）最新记录 2026-07-17、最近 7 条横跨 2026-05-14 ~ 07-17，算出 21.6/天，
+    而它已经两个多月没成交（用户报的正是这条）。
+
+    窗口内**没有记录的日子按 0 计入**（ESI 不返回那天 = 那天成交 0），所以分母恒为 `days`
+    —— 算出来就是「最近这些天真能卖多少」。
+
+    查不到的 type **不出现在返回值里**（调用方 `.get(id)` → `None` → 表格显示 `—`）：
+    这里**不用 0 冒充「查不到」**。
+
+    「本地没拉过」与「物品真没成交」必须分开（靠 `fetched_at`）：
+
+    - 最近 `days` 天内**拉过**这份历史（`fetched_at` 在窗口内）→ 没记录就是**真的 0 成交**，
+      照实给 `0`；
+    - 最后一次拉取也早于窗口 → 本地这份数据过期，给 `stale=True` + `oc`/`vol` = `None`
+      （显示 `—`，状态行提示去「更新价格」），**不拿 0 冒充「没人买」**。
+
+    `today` 只为测试注入；缺省取本机当天。
+
+## ui_qml/bridge/hangar_settings_bridge.py :: setRigChecked
+
+勾选 / 取消一个改件；同制造类别互斥（原 `_on_rig_toggled` 的等价物）。
+
+        用 `type_id` 而不是「组号 + 行号」：QML 那边嵌套 `Repeater` 的组号容易在模型
+        重建后错位，而 type_id 是稳定标识。
+
+        **只打心跳，不改 `rigGroups` 的形状、不发 `editorChanged`**（2026-09-27，照
+        `ui_qml/bridge/blueprint_picker_bridge.py` 的「勾选态与数据分离 + 心跳」手法）：
+
+        `editorChanged` 是 `rigGroups` 的通知信号。发它的那一刻，内层 `Repeater`
+        （`model: rigGroup.modelData.items`）会被重建 —— 而这次调用**正是从那个复选框自己的
+        `onToggled` 里进来的**，于是 delegate 在自己的 QML 信号处理器里被同步销毁，落进
+        `pickSystem()` 上面记的那个 qFatal 家族（`Object … destroyed while one of its QML
+        signal handlers is in progress`）；现在没炸只是因为这条路径上没有嵌套事件循环
+        （`exec()`）兜着，属于侥幸，不是安全。
+
+        也没选「推迟到本轮派发之后再换模型」（`self._defer(self.editorChanged.emit)`）：
+        那样只把销毁挪出处理器，模型照样每次勾选重建 —— 用户点的那一格仍会被销毁重建
+        （探针实测：改前一次点击把三个改件复选框全换了对象），纯属把问题推后一次派发。
+        分离之后勾选只改 `cfg["rig_ids"]`：装载 / 换设施 / 换机库仍走 `editorChanged`
+        （那时该重建），勾选走心跳 + `isRigChecked()` 回读。
+
+## ui_qml/bridge/parent_decompose_bridge.py :: _remove_planning_discarded
+
+删除被用户在预览中移除的组件对应的子项产线（含同组子孙）。返回删除行数。
+
+        作用域**只限本次对话框的那条母项（那一组）**，三条硬约束：
+
+        1. 只删本次对话框母项引用的行（`source_mother_ids` 与作用域有交集；老行没有来源
+           记录时按本次分配的组号兜底）；
+        2. **别的活跃母项还引用着的共享行不删** —— 引用式合并下跨组共享件就是同一行，
+           删了就是让在产计划凭空缺件；
+        3. 只删 `pending` 行 —— 在产（in_progress/running）、待下线（ready）、已完成
+           （completed/done）的产线任何情况下都不许被动。
+
+        ⚠️ **回归背景（2026-09-28，用户报告 P0）**：「对未开始的母项做递归拆解，在弹窗里
+        移除不需要新建的子项 → 全库所有生产计划（含在产）都被自动拆解母项」。原先这里只拿到
+        一组 `type_id`，`collect_removed_child_ids` 按 `product_type_id` **全库**命中，于是把
+        别的组引用的同一组件行（引用式合并后本就是同一行）一起删了；同时 `accept()` 里那次
+        **全库** `rebuild_children(create=True, prune=True)` 又把别组缺失的子项行补建了回来。
+        两处现在都收敛到本次对话框的母项作用域。
+
+        （更早的 2026-09-28 回归：这里不看 `status`，把 `in_progress/running` 的子项与其它
+        一律 `delete_many` —— 下一次 `rebuild_children(create=True)` 又按需求补建一条
+        `pending` 行，而那条新行对**已经扣减过的库存**必然显示「材料不足」。）
+
+        ⚠️ **已知残留（不在本次修复范围）**：被移除的组件若同时被作用域外的活跃母项引用，
+        这一行会保留下来，但它的 `demand` 仍是全库之和（含本次母项那份）。「A 改外购、
+        B 继续自制」在同一行里表达不出来，属引用式合并的既有口径 —— 保数据优先。
+
+## ui_qml/models/query_detail_model.py :: refine_rows
+
+`RefineWorker.result_signal` 的载荷 → **每个产出材料一行**的扁平列表。
+
+    入参 `{"items": [{"input_name", "input_qty", "yield_rate", "output",
+    "input_value", "output_value", "profit", "margin_pct"}], ...}`。
+
+    ⚠️ **`output` 的实际形状是 list，不是 dict**（与原设计稿的 `{材料名: 数量}`
+    假设不同，以 `services/refining_service.py:72-89` 的实现为准）：
+    `[{"type_id", "name", "qty", "price", "total"}]` —— 每个精炼产出材料一个 dict。
+    本函数按这个真实形状遍历。
+
+    每行返回：
+      `{"name", "qtyText", "sourceName", "yieldText", "valueText",
+        "profitText", "profitPos"}`
+
+    - `name` / `qtyText` / `valueText`：该产出材料的名、量、价值（`output[].total`）。
+    - `sourceName` / `yieldText`：来源投入材料的名字与产率（百分比，一位小数）。
+    - `profitText` / `profitPos`：**投入项级**的精炼利润（`refining_service` 只在
+      item 级算 profit，不按产出拆分），千分位两位小数带正负号；
+      `profitPos` 为利润是否非负（供 QML 选红/绿）。同一投入项的多个产出行
+      会共享同一个利润值 —— 这是平坦 schema 的已知取舍，汇总读 `refine_total_rows`。
+
+## ui_qml/views/industry/complete_plans_dialog.py :: complete_plans
+
+把一批 ready 计划下线到指定机库。
+
+    hangar_id > 0 → 入库该机库；否则置 NULL（不自动入库，跳过入库仍完成）。
+    每条计划先更新 deposit_hangar_id 再调用 complete_plan（幂等）。
+    update_hangar=False → **不动**计划的产出机库，沿用库里已存的：采购页「一键完成」
+    走这条（它不选机库，入库目标仍是计划自己配的那个）。
+    allow_bp_short: 蓝图流程不足时是否放行（与 `start_plan` 成对使用）。
+    hangar_ids: **逐条**产出机库 id（与 `plans` 同序）。批量入口传它 —— 每行在对话框里
+    各自选一个机库。不给（None）时沿用 `hangar_id` 覆盖全批，**既有调用方语义不变**。
+
+    发明行先弹 InventionOutcomeDialog 回填**成功产线数**（用户取消 → 该行不完成）。
+    ⚠️ validate 档测试在**没有 QApplication** 的情况下直调本函数时必须传
+    `ask_outcome=False`，否则弹窗会崩或挂死。
+
+    批量返回的发明行**只弹一次对话框**（`_ask_invention_outcomes`）：N 条各弹一次
+    的话 10 条发明要点 20 次「确认 + 关闭」。N ≥ 2 走列表对话框；N == 1 仍走单条
+    对话框（计划表单行下线 / 小助手的形态不变）。用户取消 → 只跳过这批发明行
+    （`skipped`），**非发明行照常完成**（整批中止是行为倒退）。
+    Returns: {"completed": int, "deposited": int, "removed": int, "failed": [...],
+              "skipped": [...], "failed_reasons": [...], "shortfalls": [...], "notices": [...]}
+    ``removed``：母项下线时被顺带清理掉的已完成子项行数（见
+    `plan_execution.remove_completed_children`）；非母项恒为 0。
+    ``failed`` 只有产品名（调用方原样展示），``failed_reasons`` 带 `complete_plan`
+    的拒绝原因——只报名字等于没说，用户无从判断是流程不足还是未回填发明产出。
+    ``shortfalls``：**成功**下线但落库了尝试流程缺口的行（`bp_attempt_short>0`），
+    形如 `[{name, gap}]`；`notices`：成功行里 `complete_plan` 的提示消息（此前被丢弃）。
+    批量入口必须把这两项展示给用户，否则「扣料按声明、流程按实际」的缺口无人知晓。

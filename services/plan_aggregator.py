@@ -223,31 +223,7 @@ def expand_blueprint_requirements(
 ) -> dict[int, dict[str, Any]]:
     """收集每个生产计划**真正要消耗的那张蓝图**（不递归展开 BOM 子项）。
 
-    用户的生产模式是每项计划只制造自己的成品，
-    子项材料直接购买成品，不会自己造子项的蓝图。
-
-    各活动要的是哪张蓝图（语义真源 `services.plan_job_kinds`）：
-    - 制造 → 该产物的制造蓝图（口径未变）
-    - 反应 → 该产物的反应蓝图（反应产物的蓝图挂在 `activity='reaction'` 行上）
-    - 拷贝     → 被拷贝的那张 BPO
-    - 发明     → T1 输入蓝图（由发明产物那张蓝图反查）
-    - ME/TE 研究 → 被研究的那张 BPO
-
-    ⚠️ 科研行的 `product_type_id` 是**蓝图**不是物品，按「产物反查制造蓝图」查不到；
-    以前又因为调用方没把 `activity` 传进来（`is_science(None)` 归一到制造）导致整行静默
-    丢弃 —— 这就是「发明/拷贝的前置蓝图整表不显示」（2026-10-02 修）。
-
-    Args:
-        conn: 已 ATTACH user/ref/bp/mkt 的数据库连接
-        plans: 计划列表，每项需含 product_type_id, runs, parallels；
-               科研行还需 activity（拷贝行另需 id 以解析绑定的 BPO）
-        me_level: 默认材料等级（各计划不同时从 plan 中取）
-
-    Returns:
-        {blueprint_type_id: {"name": str, "needed_runs": int, "source": str}}
-        `source` 是「用途/来源」列文案（制造蓝图 / 被拷贝蓝图 / 发明输入 / 被研究蓝图）；
-        发明输入不是蓝图时带「（遗物）」括注（T3 发明的输入是古遗物，见
-        `_invention_input_suffix`）
+    完整说明见 docs/dev/module-notes.md 的 services/plan_aggregator.py :: expand_blueprint_requirements 一节。
     """
     needed: dict[int, dict[str, Any]] = {}
 
@@ -702,26 +678,7 @@ def aggregate_procurement(
 ) -> tuple[list[dict], float, float]:
     """聚合「备料中」计划的待采购材料并扣库存 → (rows, total_cost, total_volume)。
 
-    Args:
-        conn: 已 ATTACH user/ref/bp/mkt 的数据库连接
-        plans: 计划列表（需含 product_type_id / runs / parallels / me_level）。
-               `runs=0` 的产线按 0 轮算 —— 一个都不产出，也就不贡献任何需求（见 `_plan_total_runs`）
-        hangar_id: 非 None 时全部需求统一扣该机库库存（采购弹窗模式）；
-                   None 时按各计划 mat_hangar_id 分组各自扣减（统计条模式），
-                   计划无 mat_hangar_id 用 default_hangar_id 兜底
-        default_hangar_id: 统计条模式下无 mat_hangar_id 计划的后备机库
-        region_id: 市场价 region_id
-        price_type: "sell" / "buy"
-        price_mult: 价格调整系数（工具栏「材料/成品倍率」，模拟跨区运费/溢价）。
-                    乘在单价上，`total == to_buy * price` 自洽；非正数回落到 1.0
-        self_made: 由子项产线自制、**不该买**的产物 id 集合，见 `self_made_type_ids`。
-                   传 None 时退化成「从 `plans` 现算」—— 那只在调用方传了**全量计划**
-                   时才正确（两个真实调用方都传的是筛过的「备料中」计划，必须显式传这个参数）
-
-    Returns:
-        (rows, total_cost, total_volume)
-        rows: [{type_id, name, zh_name, en_name, need, owned, to_buy, price, total, volume, spread}]
-              spread = (卖价 − 买价) × to_buy（按需采购量换算的金额差），单边无挂单时为 None（详见 `_spread`）
+    完整说明见 docs/dev/module-notes.md 的 services/plan_aggregator.py :: aggregate_procurement 一节。
     """
     mult = float(price_mult or 1.0)
     if mult <= 0:

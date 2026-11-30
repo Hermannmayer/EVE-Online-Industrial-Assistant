@@ -1430,33 +1430,7 @@ def complete_plan(
 ) -> dict:
     """ready/in_progress/running → completed：入库产出 + 消耗绑定 BPC。
 
-    **pending 不能完成**：材料只在启动时扣减，允许 pending→completed 会凭空入库
-    （实测：pending 直接完成 → 库存 +4、T1 BPC 各扣 2 流程、状态 completed，见 03-2）。
-    完成前置白名单 = `PLAN_LOCKED_STATUSES`（在产 + 待下线），其余返回 code=not_started。
-
-    按 activity 分派产出口径（见 services.plan_job_kinds.output_kind）：
-      - manufacturing / reaction → 物品入 inventory_items；
-      - copying                  → 产出的 BPC 入 user_blueprints（不消耗原图流程）；
-      - invention                → **必须先回填 actual_output_runs**（成功流程数 / 0=失败），
-                                   成功的 T2 BPC 入 user_blueprints，并消耗 T1 BPC 流程；
-                                   声明尝试数 = runs×parallels 必须与实际可用流程守恒（03-3）。
-      - researching_*_efficiency → 只提升蓝图等级（等级仍由用户手动维护，本轮不回写）。
-
-    conn: 可选注入的用户库连接（UI 已持有事务时传入）；None 时自开。
-    产出入库 / BPC 消耗 / 状态更新在同一连接同一事务内完成；
-    **统一用 SAVEPOINT**：注入连接时失败只回滚本次完成，不会把调用方的半成品事务留在
-    「status=completed 但没入库/没扣流程」的脏状态（03-9）。
-    已 completed 的计划幂等返回（不重复入库）。
-    allow_bp_short: 蓝图流程不足时是否放行（与 `start_plan` 成对使用 ——
-    只放开启动的话，强制启动的计划将永远无法下线）。发明强制完成时把缺口写进
-    `bp_attempt_short` 审计列（声明尝试数 − 实际可用流程），不做静默少扣。
-    **母项结束时顺带清理其名下已无归属的已完成子项行**（同事务，见
-    `remove_completed_children`）—— 子项自身完成不删自己，因为母项的「市场」口径成本
-    依赖同组子项行存在（见 `services.plan_metrics.mother_subitem_cost_map`）。
-    Returns: {"ok": bool, "message": str, "deposited": int, "removed": int, "code"?: str}
-    removed = 本次清理掉的子项行数（非母项恒为 0）
-    code 取值: not_started（未启动）/ need_outcome（发明未回填产出）/
-              need_blueprint（科研未绑输入蓝图）/ blueprint_short（发明声明尝试数不守恒）
+    完整说明见 docs/dev/module-notes.md 的 services/plan_execution.py :: complete_plan 一节。
     """
     plan_id = plan.get("id")
     if not plan_id:
