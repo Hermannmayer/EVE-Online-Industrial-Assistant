@@ -1,25 +1,6 @@
 """批量对比对话框的桥（阶段 4b）。
 
-对照旧 Widgets 版。
-
-**计算一行都没搬过来**：对比仍走 `compare_chart.CompareWorker`（后台线程，
-按模式调 `scoring_service`），物品搜索仍走 `compare_chart.search_items`，
-表格的展示规则仍走 `compare_models.CompareTableModel`（经 `CompareQmlModel`
-补命名角色）。支撑模块一个字没动，桥只做「界面状态 ↔ 属性/槽」。
-
-三处需要留意的接线：
-
-1. **后台线程必须在关窗前收尾**。`QmlDialog._stop_bridge` 会调 `stop()`，
-   里面 `cancel()` + `wait()`。不收尾的后果是硬崩：线程是桥的子对象，
-   桥随对话框销毁时 `QThread` 若仍在运行，Qt 直接 `abort()`
-   （本仓实测：退出码 127、一行日志都没有）。
-2. **「查看物品」弹的是本次一并迁走的 `MfgQmlDialog` / `TradeQmlDialog`**，
-   parent 用 `DialogBridge.host_widget()` —— 不能自己存宿主引用（环引用会先
-   没掉 C++ 窗口，详见 `dialog_host` 里的说明）。
-3. **导出文件走 `ui_qml.file_dialogs.get_save_filename`**：它内部仍是原生
-   `QFileDialog`（操作系统文件选择器，不参与本应用主题，且保持同步语义），
-   与 `all_items_bridge` / `manufacturable_items_bridge` 的导出收敛到同一入口；
-   parent 取 `host_widget()`。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/compare_bridge.py 一节。
 """
 
 from __future__ import annotations

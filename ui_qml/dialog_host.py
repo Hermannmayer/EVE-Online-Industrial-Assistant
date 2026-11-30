@@ -1,23 +1,6 @@
 """QML 对话框宿主 —— 把 QML 页面当 `QDialog` 用。
 
-阶段 4 要把 44 个对话框逐步迁到 QML，但**调用方全是既有 Python**，形态是：
-
-    dlg = XxxDialog(self, data)
-    if dlg.exec():
-        result = dlg.get_xxx()
-
-所以不能只写一个 QML `Dialog`（那只在 QML 树里有效）。这里用
-`QDialog` 包一层 `PageHost`：窗口行为（模态、居中、焦点、Esc 关闭）交给 QDialog，
-内容交给 QML。调用方的 `exec()` / `result()` 一行都不用改。
-
-QML 侧通过桥发 `accepted` / `rejected` 信号（见 `DialogBridge`），宿主把它们接到
-`QDialog.accept/reject` 上 —— 迁移期的统一契约。
-
-**属主窗口（transient parent）**：外壳与工具窗是 `QWindow`（`QQuickWindow`），
-`QDialog` 的 parent 参数只收 `QWidget`，于是这里过去一律降级成 `None` —— 对话框就成了
-**无主**窗口。后果是「父窗置顶时，无主对话框排在普通层被它盖住，而对话框是应用级
-模态、父窗又点不了」——互相锁死。现在统一把属主挂到 `windowHandle().setTransientParent()`：
-有 QWidget 父就用它，没有就退到「当前活动窗口」这个 `QWindow`（外壳/工具窗都在其中）。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/dialog_host.py 一节。
 """
 
 from __future__ import annotations

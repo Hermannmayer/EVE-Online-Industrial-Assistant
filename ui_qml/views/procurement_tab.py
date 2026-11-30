@@ -1,24 +1,6 @@
 """采购小助手 —— **控制器**（渲染已整体交给 QML）。
 
-对照改造前：本类原本是「QDialog + 满屏 Widgets 控件」。阶段 4b 把渲染交给
-`ui_qml/qml/pages/ProcurementWindow.qml`（经 `ProcurementBridge` 转发），
-本类退化为**控制器 + QQuickWidget 宿主**；批次 7.4 再把宿主也交出去 —— QML 根
-从 `Item` 换成 `Window`，本类从 `QDialog` 退成 **`QObject`**，与
-`production_launcher` 同款（那是阶段 2c 就定下的非模态工具窗终态）。
-
-因此**业务一行未改**，改的只是「谁来画」：聚合采购需求、删除/手改的回放、
-轮询同步、置顶、完成所有，全部留在本类。
-
-非模态独立工具窗：可置顶悬浮于游戏之上，不影响主界面操作。
-计划/库存变化由 10s 轮询同步（见 `window_visibility_changed`）；本窗入库/下线后发
-`plans_changed` 通知主界面刷新。
-
-批次 7.4：QML 根从 `Item` 换成 `Window`，本类从 `QDialog` 退成 **`QObject`** ——
-窗口语义（标题 / 尺寸 / 顶层 / 关闭 / Esc / 显示隐藏事件）由 QML 的 `Window` 自持，
-Python 侧只在 `show()` / `raise_()` / `activateWindow()` 上转发（调用方一行未改）。
-
-纯函数（名称解析 / 分区 / 复制文本 / 行装配）在 `ui_qml.bridge.procurement_bridge` 里，
-桥与本类共用同一份；本模块把它们再导出，方便既有调用方与测试。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/views/procurement_tab.py 一节。
 """
 
 from __future__ import annotations

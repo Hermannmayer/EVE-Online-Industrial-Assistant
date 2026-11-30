@@ -1,28 +1,6 @@
 """制造 / 贸易评分设置对话框的桥（阶段 4b）。
 
-对照旧 Widgets 版的 `MfgDlg` / `TradeDlg`。
-两个对话框都是「一组下拉 + 一两个数值 → 点确定 → 调用方读 `get()`」的形状，
-桥只负责把控件状态搬进属性、把 `get()` 的返回结构原样保留。
-
-**一个桥服务两个对话框**（`kind` 决定字段与 `get()` 的形状），与
-`input_dialog.py` 一份桥服务四种输入形态同一个套路。这不只是为了省行数 ——
-**必须**如此：拆成「共用基类 + 子类」时，子类的 Property 一旦拿父类的信号当
-`notify`，QML 引擎会在 `setSource` 时直接段错误（实测 PySide6 6.11.1：
-两层结构 + `@Property(int, notify=Base.stateChanged)` → `access violation`，
-`python -X faulthandler` 定位到 `PageHost.setSource`）。信号与属性声明在
-**同一个类**里则一切正常 —— 全仓其它桥都是这个写法。
-
-**同文件的 `ScoreW` 不过桥**：它是 `BaseBatchScoreWorker` 的后台线程，没有一行 UI，
-业务实现也只有那一份。原文件按约定不删，`ScoreW` 继续从
-`ui_qml/workers/score_worker.py` 导入。
-
-两处对齐 Widgets 版的细节（都容易被「顺手改对」而改错）：
-
-1. **下拉框找不到值就退回第 0 项**：原版用 `QComboBox.setCurrentText()`，
-   非可编辑下拉框遇到不存在的文本**不会**新增条目、也不会改当前项，
-   于是停在初始的 index 0。`_combo_index()` 复刻了这个语义。
-2. **`get()` 返回的 char 现查现判**：原版在 `get()` 里重新取一次人物列表，
-   不在列表里就返回 "main"。这里照做（列表可能已被设置页改动）。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/score_dialogs_bridge.py 一节。
 """
 
 from __future__ import annotations

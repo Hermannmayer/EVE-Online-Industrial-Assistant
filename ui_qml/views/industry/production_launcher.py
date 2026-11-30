@@ -1,26 +1,6 @@
 """产线启动小助手 v3 — 可置顶悬浮的紧凑工具窗。
 
-竖分四区（编号 L1–L4，详见 `docs/dev/ui-blueprint.md`）：
-
-- **L1 工具条** `#launcher_toolbar` —— 线型/人物筛选 + 筛选激活指示 + 置顶（固定单行）
-- **L2 占用面板** `#launcher_occupancy` —— 每角色一行产线占用，可折叠，≤4 行不滚动
-- **L3 产线列表** `#launcher_list` —— 主工作区，行卡片，动作槽位固定宽（不跳动）
-- **L4 详情/执行面板** `#launcher_bottom` —— 未选中为紧凑单行；选中后给参数摘要 + 执行人物 + 启动
-
-实时刷新：1s 内存 tick（运行中行剩余时长）+ 5s DB 轮询（计划增删改自动同步）。
-
-设计依据（间距/字号/图标/配色/披露层级）见 `docs/dev/ui-blueprint.md`；
-配色可访问性契约在 `domain/theme_contrast.py::CONTRAST_CONTRACT`，
-由 `tests/test_theme_registry.py` 对全部主题断言。
-
-渲染已整体迁到 QML（`ui_qml/qml/pages/LauncherWindow.qml`，阶段 2c）：本类现在只作
-**headless 控制器**——算数据、给 `launcher_bridge` 供值，自己不再画任何东西。
-零星的 `QColor` 用法是给 QML 传色值（QML 要 `#rrggbb` 字符串），不是自绘。
-
-批次 7.4 起**连窗口外壳也交出去了**：QML 根从 `Item` 换成 `Window`，本类从 `QWidget`
-退成 `QObject` —— 不再有 `QVBoxLayout(self)` + `root.addWidget(host)`，窗口语义
-（标题 / 尺寸 / 驻留 / 关闭 / 显示事件）由 QML 的 `Window` 自持，Python 侧只在
-`show()` / `raise_()` / `activateWindow()` 上做转发（调用方 `industry_view.py` 一行未改）。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/views/industry/production_launcher.py 一节。
 """
 
 from __future__ import annotations

@@ -1,23 +1,6 @@
 """QML 启动画面 —— 顶替 Widgets 版启动画面。
 
-**这是全应用第一个 QML 面**，比别的 QML 面多一条硬要求：**它坏掉等于启动时什么都不显示**，
-而此刻 `qInstallMessageHandler` 还没装、日志 handler 也未必已经可用。所以本模块的加载
-路径自带兜底（`SplashScreen.__init__` 捕获异常 → `_FallbackSplash`，并往 stderr 打一行），
-而不是像别处那样「加载失败就抛给调用方」。
-
-窗口语义逐项对应原 QWidget（`qml/shell/Splash.qml` 里是 QML 侧那一半）：
-
-    setFixedSize(360,470)              → Window 的 minimum*/maximum*
-    FramelessWindowHint|StaysOnTopHint → Window 的 flags
-    WA_TranslucentBackground + 自绘圆角 → Window 的 `color: "transparent"` + 面板 Rectangle 的 radius
-                                           （QML 没有窗口圆角，圆角只能靠矩形自己画）
-    windowOpacity 淡出                  → 仍由这里的 `QPropertyAnimation(window, b"opacity")` 驱动
-    30ms 旋转定时器                      → QML 的 Timer（30ms / +5°，数值逐项对齐）
-
-**为什么是 `QQmlEngine` + `QQmlComponent` 而不是 `QQuickView`**：根元素是 `Window`
-（窗口语义在 QML 里声明），而 `QQuickView` 的根必须是 `Item`；`QQmlComponent`
-还能直接给出 `errors()` 文本，兜底分支要靠它写日志 —— `QQmlApplicationEngine.load()`
-失败时只有一句 stderr，拿不到结构化错误。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/splash_window.py 一节。
 """
 
 from __future__ import annotations

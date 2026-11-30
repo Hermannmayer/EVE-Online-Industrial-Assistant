@@ -1,28 +1,6 @@
 """蓝图产物 → 结构改装件（rig）适用类别映射（纯函数，无 DB / Qt / 缓存）。
 
-背景（审计 01-13 剩余缺口）：`services.hangar_industry_config` 已有 `RIG_GROUP_MAP`
-（组号 → (尺寸, 制造类别 key, 效果)），但「某个制造蓝图该吃哪一类改件」此前没有映射——
-只能按活动过滤，装备改件会加到舰船制造上。本模块把 SDE `item.category_id` /
-`item.group_id` 映射到 `RIG_GROUP_MAP` 的 `category_key`。
-
-数据依据（2026-10-17 只读核对）：
-- `database/reference.db` 的 `item` 表：`category_id` + `group_id`（50,219 行全量；
-  `category` 表在本地库的 `en_name/zh_name` 是空串，故用 `data/sde.zip → fsd/categories.yaml`
-  取类别名：6=Ship / 7=Module / 8=Charge / 17=Commodity / 18=Drone / 20=Implant /
-  22=Deployable / 23=Starbase / 32=Subsystem / 65=Structure / 66=Structure Module /
-  87=Fighter）。
-- 各 rig 组的适用对象取自 ESI `universe/types/{type_id}/` 的 `description` 原文
-  （2026-10-17 21:09 +0800 抓取；例：Group 1824 M-Set Basic Small Ship "frigates,
-  destroyers and shuttles"；1830 Advanced Small "Tech 2 frigates, Tech 2 and Tech 3
-  destroyers"；1840 Structure "structure components, structure modules, structure rigs,
-  Upwell structures, starbase structures and fuel blocks"；1867 XL Equipment and
-  Consumable 覆盖 modules/rigs/deployables/implants/cargo containers；1868 XL Ship
-  "any ship"；1869 XL Structure and Component 覆盖 components/structures/modules/
-  starbase structures/fuel blocks）。
-- 舰船/组件按 `group_id` 精确映射（group id 来自 `reference.db` 实测；`meta_group_id`
-  列在本地库全为 NULL，无法用于 Tech I/II 划分，故不做猜测，未列出的组一律返回 None）。
-
-**保守原则**：映射不到 → 返回 None（不加成），绝不猜。未覆盖清单见模块末尾注释。
+完整说明见 docs/dev/module-notes.md 的 domain/rigs.py 一节。
 """
 
 from __future__ import annotations

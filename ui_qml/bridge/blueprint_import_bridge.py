@@ -1,30 +1,6 @@
 """蓝图粘贴导入的两个对话框的桥（阶段 4b）：导入预览 / 导入完成变动汇总。
 
-对照旧 Widgets 版。两个宿主都保持
-原 API（构造 → `exec()` → 读 accessor），所以调用点只换类名：
-
-    dlg = BlueprintImportReviewQmlDialog(diff, label, parent, default_mode="full",
-                                         filtered_note=..., unresolved_note=...)
-    if dlg.exec() == QDialog.DialogCode.Accepted:
-        apply_blueprint_diff(dlg.get_applied_rows(), hangar_id, dlg.mode())
-
-**业务判定已随之搬进来**：差异分类（`attr_text` / `runs_differ` / `default_checked`）
-与变动汇总文案（`build_summary`）原先是那个 Widgets 类的静态方法/实例方法，
-现为本模块顶部的模块级纯函数 —— **逻辑一字未改**，只是从类里挪出来；
-不挪的话删不掉 Widgets 版（桥会在 import 期就依赖它）。
-本模块只把它们**整形**成 QML 的视图模型（每格一个文本 + 可选的颜色 token），不重写判定。
-
-**没有后台线程**：解析剪贴板是既有 `_BlueprintImportWorker` 的活，由调用方自己起并保活
-（见 `blueprint_actions.paste_blueprints` 的 `_import_worker`），对话框只吃算好的 diff。
-所以这两个桥不需要 `stop()`（`QmlDialog._stop_bridge` 探不到 `stop` 就什么也不做）。
-
-**逐行勾选不重建行模型**（2026-09-27，照 `ui_qml/bridge/blueprint_picker_bridge.py` 的手法）：
-勾选只改勾选态（`_checked_state`）并打一次 `checkRevisionChanged` 心跳，底部统计行走
-`statusChanged` —— **两条都不碰 `rows`**。原先 `toggleCheck()` 直接 `_rebuild()` +
-`contentChanged`，而 QML 的 `model` 是普通 var 列表（不是 `QAbstractItemModel`）→
-`ListView` 整体重建 → **滚动位置回顶**：滑到中段取消/勾选一行，列表直接跳回最顶端。
-`rows` 因此仍归 `contentChanged` 管，但 `_rebuild()` 只留给**真正改行结构**的路径：
-切导入模式、改「最终」数量（原 `_snapshot_state` / `setFinal` 的语义）。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/blueprint_import_bridge.py 一节。
 """
 
 from __future__ import annotations

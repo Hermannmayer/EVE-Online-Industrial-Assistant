@@ -1,24 +1,6 @@
-"""
-gen_api_docs.py — 函数级 API 文档自动生成。
+"""gen_api_docs.py — 函数级 API 文档自动生成。
 
-用 Python `ast` 遍历指定目录下的模块，提取每个 class / def / async def 的
-「签名 + docstring + 所在行号」，输出 markdown 到 `docs/api/<模块路径>.md`。
-无 docstring 的函数标注 ⚠️ 待补 docstring（倒逼补文档）。
-
-覆盖范围（分级）：
-  - 一级（全函数）：`core/`、`services/`
-  - 二级（模块级概览 + 全函数）：`ui_qml/models/`、`ui_qml/workers/`
-  - `ui_qml/views/` 不逐文件生成，在 dev/api-reference.md 手动列模块概览
-
-注：表格模型与取数线程原先在 Widgets 层（models / workers），
-QML 迁移时随「共享层搬出」迁到 `ui_qml/` 下（两套 UI 共用），扫描目录随之更新；
-残留的 Widgets 视图控制器也已迁到 `ui_qml/views/`。
-
-用法：
-    python scripts/gen_api_docs.py            # 生成/更新
-    python scripts/gen_api_docs.py --check    # 只检查文档是否过期（本地/测试用）
-
-CI（docs.yml）在构建文档站前运行本脚本重新生成 API 页，保证与代码同源。
+完整说明见 docs/dev/module-notes.md 的 scripts/gen_api_docs.py 一节。
 """
 
 from __future__ import annotations

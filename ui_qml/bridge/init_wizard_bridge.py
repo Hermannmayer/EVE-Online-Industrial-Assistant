@@ -1,25 +1,6 @@
 """数据初始化向导的桥（阶段 4d）。
 
-对照旧 Widgets 版：逐项检查 / 下载 SDE 与 ESI 数据，
-每步一个状态图标 + 进度 + 失败重试 / 非关键步骤跳过，底部总进度 + 已用时间，
-auto 模式（启动场景）全部就绪即自动关窗、有缺失即自动开跑。
-
-**检查 / 下载逻辑一行都不重写**：直接复用 `services.init_service`（步骤表 `STEPS`、
-就绪判定 `get_missing_steps`）与 `ui_qml.workers.init_workers.InitServiceWorker`
-（QThread）。迁移期只保留这一份业务实现，桥只做「状态映射 + 控件态 + 线程收尾」。
-
-三处与原版不同（都有原因，逐条见下）：
-- 原版的 `_StepRow`（QWidget）不单独建文件，改成 QML 列表里的一行 delegate；每行的
-  computed 字段（图标 / 颜色 / 进度条可见性 / 两个按钮的可见性）由桥的纯函数
-  `step_row()` 算好，与 Widgets 版逐条对齐 —— 颜色按主题 token 解析成字符串，QML 只画。
-- 原版用 emoji 字符串 **且** 另存了一份 `_step_status` 映射做判断；这里只留后者作唯一
-  事实来源，emoji 由它派生，避免「图标被别处改过就和状态对不上」。
-- 「后台运行 / 最小化」按钮原来是 `self.hide()`。QML 页面拿不到宿主窗口，桥改发
-  `hideRequested`，由宿主 `InitWizardQmlDialog` 接到自己的 `hide()` 上。
-
-关窗语义（原 `closeEvent` / `reject` 的「运行中不关窗」）落在宿主类里：QML 侧 Esc
-走的是 `QDialog.reject`，不经过桥，所以必须在宿主拦；桥里同样拦一次（QML 的「关闭」
-按钮走 `requestClose()` → `reject()`）。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/init_wizard_bridge.py 一节。
 """
 
 from __future__ import annotations

@@ -1,23 +1,6 @@
-"""
-版本一致性校验 — CI 阻断脚本。
+"""版本一致性校验 — CI 阻断脚本。
 
-校验规则（dev 态 / 发版态）：
-  1. `core/version.py` 的 `__version__` 必须等于 `CHANGELOG.md` 中最新版本段
-     （`<!-- version list -->` 之后的第一个 `## vX.Y.Z` 标题）。
-  2. `pyproject.toml` 的 `[project].version` 必须等于 `__version__`。
-  3. 发版态（HEAD 恰好指向一个 `vX.Y.Z` tag）额外要求 `__version__`
-     与该 git tag 完全一致。
-
-用法：
-    python scripts/check_version.py
-退出码：
-    0 = 通过
-    1 = 不一致（CI 会 fail，阻断合并）
-
-⚠️ 第 2 条是 2026-09-26 补的：此前只校验 version.py 与 CHANGELOG，而
-`[tool.semantic_release].version_toml` 的点号路径写错（`pyproject.toml:version`
-—— dotty 路径查不到 `[project] version`），PSR 会**静默跳过**它，
-于是 pyproject / uv.lock 长期停在 0.24.2 而 version.py 已到 0.25.0，没有任何检查发现。
+完整说明见 docs/dev/module-notes.md 的 scripts/check_version.py 一节。
 """
 
 from __future__ import annotations

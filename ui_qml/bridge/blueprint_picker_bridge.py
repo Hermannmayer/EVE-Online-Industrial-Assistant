@@ -1,30 +1,6 @@
 """绑定库存蓝图对话框的桥（阶段 4）。
 
-对照旧 Widgets 版：
-一条产线（parallels 之一）独占一张库存蓝图，勾选 parallels 张可用蓝图，
-每张可用流程 ≥ runs。
-
-**勾选阶段不落库，点「完成」才写**（2026-09-27 改）。原实现是「勾选即实时落库」：
-每次勾选都全量替换写库 + `_rebuild()` 换掉整个行模型，而 QML 那边 `model` 是普通
-var 列表（不是 `QAbstractItemModel`）→ `ListView` 整体重建、**滚动位置回顶**。
-用户实测：滑到中段勾第一格，列表直接跳回最顶端，于是「多选」根本没法用。
-
-现在的分工：
-
-- **行数据是常量**（`rows`，`constant=True`）：只有装载时算一次，勾选永远不碰它；
-- **勾选态单独承载**：`checkedIndexes` / `isChecked()` + `checkRevisionChanged` 心跳，
-  QML 的复选框按心跳回读（超需回滚、右键批量勾选都能同步过去）；
-- **写库只发生在 `accept()`**（「完成」）：「取消 / 点 X」不写任何东西。
-
-其余行为与原版逐条对齐：
-
-- 绑定状态以 DB 为权威（`plan_execution.get_plan_binding_state`），不信任传入的 plan dict；
-- 被其他活跃计划占用的行禁勾选；自己已绑定的行不算占用，默认勾选；
-- 满额（已勾 = 需求）后再勾会**回滚并提示**，不做静默截断；
-- 写入失败（竞态：刚被别的计划占用）→ 按 DB 现状还原勾选 + 红字提示，且**不关窗**。
-
-差异：原版用 `QMessageBox` 弹确认/警告，这里改成桥的提示文案（页面已经是 QML）；
-「完成」时绑定不足也改成本地两步确认（`pendingClose`），不弹原生框。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/blueprint_picker_bridge.py 一节。
 """
 
 from __future__ import annotations

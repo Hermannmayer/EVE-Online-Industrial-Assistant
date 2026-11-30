@@ -1,37 +1,6 @@
 """可制造物品浏览器的桥。
 
-工具栏（刷新计算 + 内联的「中心 / 人物 / 设施税」+ 最右「置顶」）→ 筛选行（搜索 +
-类别 + 库存 + 日销量 + 利润率下限 + 状态）→ 3px 进度条 → 左树右表。
-
-**取数与评分一行都不在这里实现**：分类树走 `MfgTreeW`，物品/搜索走
-`ui_qml/workers/all_items_workers`，评分走 `ui_qml/workers/score_worker.ScoreW`，
-表格展示与排序仍走 `ui_qml/models/all_items_models` 的 `AModel` / `Proxy`。
-本桥只做状态搬运与筛选。
-
-与本仓其它窗口对齐的三处「统一逻辑」（用户要求）：
-
-1. **置顶是 `FCheckBox`、靠在最右**（同 `AllItemsDialog.qml` / `ProcurementWindow.qml`），
-   并且走全仓共享的 `ui_qml/pin_utils.apply_window_pin`（Win32 `SetWindowPos`，
-   不重建窗口、不闪）—— 不再抄第二份 `setWindowFlags` 版本。
-2. **设置项内联在窗口里**（中心 / 人物 / 设施税，同贸易页把「从/到中心 + 买卖价类型」
-   直接铺在工具栏），没有二级「设置」对话框。内联控件的回写必须用
-   `onActivated / onValueModified` 主动调 slot，**不能写成 `currentIndex:
-   model.indexOf(...)` 那种属性绑定**（用户的选择会被绑定立刻冲回去，见
-   `FPriceSourceRow.qml` 的说明）。
-3. **列宽按内容实测**（`QFontMetrics`，先例 `plan_table_bridge.autofitWidths`），
-   末列不再吃满剩余宽度 —— 这个窗口是覆盖在游戏上的，越窄越好。
-
-新增的两列「日订单量 / 日成交量」取自 `market.db.price_history` 的近 7 日聚合
-（`services.price_history.get_history_summary`）：**本窗口零 ESI 请求**，数据由主界面
-右上角的「更新价格」统一拉取（见 `docs/dev/flows.md`）。
-
-三处需要留意的接线：
-
-1. **后台线程必须在关窗前收尾**（`stop()` → `drop_worker`）。
-2. **分类树点击有 200ms 防抖**：`selectTreeNode` 只记下标并起表，真正的加载在
-   `_on_tree_delayed()`。展开箭头即时生效，不走防抖。
-3. **换 ItemsW 前先断开旧 worker 的 `done`**，否则很快地点两棵树时先发出的结果会
-   覆盖后一次的数据。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/manufacturable_items_bridge.py 一节。
 """
 
 from __future__ import annotations

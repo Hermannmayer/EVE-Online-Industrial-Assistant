@@ -1,24 +1,6 @@
 """QML 外壳快照 —— 批次 6.1 的验证手段。**离屏与真窗口两种模式**。
 
-渲染 `ui_qml.shell_window.ShellWindow`（整页 QML 外壳）到 PNG，并打印关键区域信息。
-
-**为什么要单独一个脚本**：`scripts/ui_snapshot.py` 走的是 `MainWindow`
-（Widgets 外壳）——批次 6.1 之后主窗口是 QML，那个工具只能拍到回退路径。
-两者都要留着：一个验证新外壳，一个验证回退。
-
-两种模式各有不可替代之处：
-- **离屏（默认）**：不弹窗、不抢焦点、不受单实例锁影响，可反复执行；但
-  `QT_QPA_PLATFORM=offscreen` 下 **`QFontDatabase.families()` 是 0 个字体**，
-  文字全渲染成方框 —— 只能验结构/配色/布局。
-- **`--real`**：真窗口 + 真字体 + 真 DWM 毛玻璃，是**唯一**能确认字形与合成效果的方式。
-  两种模式都默认使用**隔离的应用根目录**（复制 database/ 与 data/ 到临时目录，退出时删除），
-  绝不会写用户真实的设置与数据库；确需对真实数据出图时显式加 `--no-isolate`。
-
-用法：
-    python scripts/shell_snapshot.py                    # 离屏 → .claude/ui-snapshots/shell.png
-    python scripts/shell_snapshot.py --size 1600x1000
-    python scripts/shell_snapshot.py --page industry    # 只切到某页再拍
-    python scripts/shell_snapshot.py --real             # 真窗口截图（隔离数据目录）
+完整说明见 docs/dev/module-notes.md 的 scripts/shell_snapshot.py 一节。
 """
 
 from __future__ import annotations

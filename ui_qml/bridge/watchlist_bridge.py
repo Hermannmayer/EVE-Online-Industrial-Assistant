@@ -1,33 +1,6 @@
 """关注（价格监控）Tab 的 bridge —— QML 与 `services.watchlist_manager` 之间的唯一通道。
 
-对应的 Widgets 版实现已随 QML 迁移删除。
-
-页面结构（见 `docs/dev/market-monitor-plan.md` 4.2）：**左窄列表 + 右详情**。
-本桥提供两块数据：
-
-1. 列表侧：`model` / `columns` / `sortOptions` / `sortIndex`（排序 + 既有增删改阈值）；
-2. 详情侧：`detail`（价格对比表）+ `priceSeries` / `volumeSeries` / `chartLabels`（主物品折线）
-   + `materialRows` / `materialSeries`（勾选「显示制造材料」后的 BOM 展开与归一化折线）。
-
-**折线的时间粒度**（`rangeLabels` / `rangeIndex` / `setRangeIndex`）：近 7/30/90/180 天，
-默认 180。切粒度**只切已装配好的点**（`chart_points` 的交易日切尾 + 材料序列切尾），
-不重读 DB、不发 ESI —— 用户口径：「如果我想看近 7 日或者近 30 天的，这个时间粒度没有筛选」。
-粒度状态由本桥自己持有（与 `market_pulse_bridge` 同构但互不相干，**不 import 它的常量**）。
-
-**阈值设置改在 QML 里做**：原版为它内联了一个 `QDialog`（`_set_threshold`），
-迁到 QML 后由页面里的小弹层 + `setThreshold(row, kind, value)` 承担 ——
-比让 QML 去调一个 Widgets 对话框干净，也少一个阶段 4 的对话框。
-值 ≤ 0 表示清除该阈值（与原版 `value if value > 0 else None` 一致）。
-
-**口径（贯穿本文件，UI 上要标出来）**：
-
-- 「当前 / 加入时」= **挂单价**（`market_prices.sell_price` / `watchlist_items.added_price`）；
-- 「30/90/180 天前」= **成交均价**（`price_history.average`）——
-  这两列口径不同，涨跌幅只作参照，页面上有说明文字；
-- 制造材料只有 **挂单价**（`market_volume_snapshots.sell_price`，每次「更新价格」写一条当日快照），
-  材料折线与材料表都用它，本物品在材料图里也用同一口径，好让归一化后的相对走势可比。
-
-**缺数据一律 `—`，不用 0 冒充**（0 在挂单价里的含义是「没有挂单」）。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/watchlist_bridge.py 一节。
 """
 
 from __future__ import annotations

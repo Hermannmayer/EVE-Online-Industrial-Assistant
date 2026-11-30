@@ -1,23 +1,6 @@
 """「挂单建议」对话框的桥与 QML 宿主。
 
-入口在「可制造物品」窗口的右键菜单：`ManufacturableItemsBridge.showMarketAdvice(row)`
-→ 构造本模块的 `MarketAdviceQmlDialog(type_id, name, host_widget())` → `show()`。
-
-三处与同仓其它对话框一致的选择：
-
-1. **只读查看器 → `modeless=True` + `show()`**（没有返回值要给调用方，也不该阻塞父窗）——
-   与同一座桥里双击行开的「制造材料」（`all_items_bridge.MatQmlDialog`）同一形态。
-2. **同步取数、不开 QThread**：`get_trade_advice` 只读本地 `market.db` 的三张表
-   （`market_prices` / `price_history` / `market_volume_snapshots`），没有网络请求；
-   需要打 ESI 的那种才必须开线程。
-3. **颜色只给 token 名**（`ACCENT_GREEN` / `ACCENT_YELLOW` / `PRIMARY` / `TEXT_SECONDARY`），
-   QML 侧翻成 `Theme.*`（本仓惯例，见 `ImportReviewDialog.qml` 的 `tokenColor`）——
-   桥里出现 hex 就是违反铁律。
-
-**展示字段与大盘页 `advicePanel` 同款**（同一份服务、同一套措辞：verdict 标题 + 关键数字 +
-买/卖建议 + 依据 + 口径 +「规则推导，不构成投资建议」），但映射函数是本模块**自己的一份**：
-`market_pulse_bridge._advice_view` 是桥内私有函数，不跨模块 import。两处口径一起改时改两处；
-真要收口就该提到共享模块（那时两处调用方就都齐了），本轮没做，理由见交付说明。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/market_advice_bridge.py 一节。
 """
 
 from __future__ import annotations

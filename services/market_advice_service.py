@@ -1,29 +1,6 @@
 """交易建议 —— 单个物品「挂单还是吃单」的只读判定（纯计算 + 只读查询）。
 
-数据源与口径（三张表都在 `market.db`）：
-
-- `market_prices`：每个 `(type_id, region_id)` 一行**挂单价** —— `buy_price` 是最高买单价、
-  `sell_price` 是最低卖单价。同一 key 有多行时取 `fetch_time` 最新的一行（与市场浏览器同口径）。
-- `price_history`：日级**成交**数据。`dayVolume` = 近 7 个**日历天**（`[今天 - 6, 今天]`）的
-  `volume` 之和 ÷ 7，窗口内没有记录的日子按 0 成交计入分母；窗口里**一条记录都没有** → `None`
-  （「没记录」不等于「0 成交」，不拿 0 冒充）。
-- `market_volume_snapshots`：每日快照，`orderVolume` 取该物品**最新一天**的 `sell_volume`
-  （卖单挂单量）。没有快照行 → `None`；快照里的 0 是真的「队列为空」，照实回 0。
-
-费率**不在这里发明**：默认值取自 `core.eve_formulas.BROKER_FEE_BASE` / `SALES_TAX_BASE`，
-且只走参数 —— 本模块**不读角色设置**，保持纯函数式。物品名走
-`services.name_resolver.resolve_item_name`（terminology 覆盖 → `ref.item.zh_name` → type_id）。
-
-判定顺序：`no_data` → `avoid_thin` → `two_sided` / `take_orders`；修正项见
-`TREND_DOWN_PCT` / `TREND_UP_PCT` / `TURN_DAYS_WARN`。
-
-**两处口径收口**（规则原文没写死，这里取更保守的一侧）：
-
-1. 「拿不到买价 / 卖价」按**任一侧**缺价执行：只有卖价没有买价时算不出价差，给半边的吃单
-   建议只会误导 → 一律 `no_data`，`reasons` 写明缺的是哪一侧。价格缺行与价格为 0 同义
-   （0 不是可成交的价），字段回 `None` 而不是 0。
-2. `trend_30d` 修正只加在**可操作**的三个 verdict 上：`no_data` 的两条建议是规则 1 的固定
-   文案「先跑一次『更新价格』」，往后面接「尽快出手」是自相矛盾的。
+完整说明见 docs/dev/module-notes.md 的 services/market_advice_service.py 一节。
 """
 
 from __future__ import annotations

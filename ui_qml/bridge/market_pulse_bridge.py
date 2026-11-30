@@ -1,38 +1,6 @@
 """市场大盘 bridge —— QML 与「指数 / 异动 / BOM 传导链」三个服务之间的唯一通道。
 
-页面规格来自 `docs/dev/market-monitor-plan.md` §4.1（大盘 Tab）：
-指数卡 ×5 → 主图（五条基期=100 的指数折线 + 7 日均线开关）→ 量价/广度 →
-篮子成员表 → 异动榜两区（合格成分 / 全市场）→ 数据状态行。
-
-**点任意物品行**（篮子成员表 / 异动榜两区）都在右侧抽屉看 `get_transmission_chain`
-的逐级传导表 + `get_trade_advice` 的挂单建议；行上**右键**出菜单：复制名称 /
-加入关注列表 / 加入制造列表（后两项的结果都写进页面状态栏 `statusText`，不静默失败）。
-三个入口共用同一个抽屉装配函数 `_open_detail()`，行数据统一由 `_row_of()` 取。
-
-**本页只读本地 `market.db`，不发起任何 ESI 请求** —— 唯一的例外是顶部「刷新指数」，
-它走 `IndexRefreshWorker`（QThread）重算 `market_index_daily` 物化表。
-
-## 后端契约怎么接
-
-`services.market_index_service` / `market_movers_service` / `market_chain_service`
-全部**惰性 import**，且集中在本模块的三个取值函数里：
-
-  * 惰性：模块级 import 会把 services 整条业务链拖进外壳启动路径
-    （与 `ui_qml/registry.py` 的懒导入同一理由）；
-  * 集中成 `_index_service()` / `_movers_service()` / `_chain_service()`：
-    测试 monkeypatch 这三个函数就换掉了整个后端，**不必等那几个服务落地**
-    （本页与它们在并行开发）。
-
-## 标尺口径（格式化一律在桥里做，QML 只画不判断）
-
-  * `chg*` 一律按**百分点**给（服务返回 1.25 = +1.25%）；
-  * `weight` / `cost_share` 一律按 **0–1 份额**给（0.25 = 25%，指数的单成分上限就是 25%）；
-  * 缺值一律 `—`，**绝不用 0 冒充**「没数据」；
-  * 颜色只给 token 名（`ACCENT_GREEN` / `ACCENT_RED` / `TEXT_SECONDARY`），
-    QML 侧翻成 `Theme.*`（本仓惯例，见 `qml/dialogs/ImportReviewDialog.qml` 的 `tokenColor`）。
-    这样切主题不必让桥重算，也不会被「hex 字面量」的铁律绊住。
-
-**涨跌配色照本仓既有口径**（`trade_rank_model` / `query_detail_model`）：涨=绿、跌=红。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/market_pulse_bridge.py 一节。
 """
 
 from __future__ import annotations

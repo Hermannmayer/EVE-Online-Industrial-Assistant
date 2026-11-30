@@ -1,27 +1,6 @@
 """消息对话框 —— `QMessageBox` 的 QML 替代（批次 7.1）。
 
-原先桥层里散着 20+ 处 `QMessageBox.information/warning/question`：它们弹的是
-**原生 Qt 窗口**，样式完全不跟主题，而且是「从 QML 页面里冒出一个 Widgets 窗口」
-里最扎眼的一类。本模块把它收敛成一套自绘的 QML 对话框。
-
-静态方法刻意**照抄 `QMessageBox` 的签名与返回值形状**，所以调用方只需要把
-`QMessageBox.information(parent, title, text)` 换成
-`FMessageDialog.information(parent, title, text)`，其余一行不改：
-
-    QMessageBox.information(p, "提示", "已加入制造列表")   → FMessageDialog.information(p, ...)
-    QMessageBox.warning(p, "提示", "读取失败")             → FMessageDialog.warning(p, ...)
-    QMessageBox.about(p, "关于", text)                     → FMessageDialog.about(p, ...)
-    reply = QMessageBox.question(p, "确认", text, Yes|No)  → if FMessageDialog.question(p, ...)
-
-`question` 是唯一形状有变的：原版返回 `StandardButton`、调用方普遍写成
-`if reply != QMessageBox.StandardButton.Yes: return`，这里直接返回 `bool`，
-调用方塌成一行 `if not FMessageDialog.question(...): return`。**语义不变**：
-取消（Esc / 关闭按钮 /「否」）一律是 `False`。
-
-⚠️ 两处**故意不换**：
-- `Main.py` 的崩溃兜底弹窗 —— 它在 `sys.excepthook` 里，此刻 QML 引擎完全可能
-  就是坏掉的那一个，把最后的用户可见兜底面换成 QML 等于让崩溃路径依赖崩溃源；
-- `ui_qml/file_dialogs.py` 的原生保存框 —— 那是平台惯例且保持同步语义。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/message_dialog.py 一节。
 """
 
 from __future__ import annotations

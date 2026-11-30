@@ -1,30 +1,6 @@
 """全物品浏览器 + 制造材料明细的桥（阶段 4b）。
 
-对照旧 Widgets 版两个对话框：
-- 全物品浏览器（含左树 + 表格 + 评分模式切换 + 导出）
-- 同文件 `MatDlg`（双击物品行弹出的「制造材料」明细）
-
-**取数、筛选、评分、排序、导出格式一行都没搬过来**：
-分类树走 `ui_qml.workers.all_items_workers.TreeW`，物品/搜索走同文件的 `ItemsW` /
-`SearchItemsW`，评分走 `ui_qml/workers/score_worker.py`（`BaseBatchScoreWorker`
-的后台线程，零 UI，继续用原类），类别筛选仍是 `blueprint_repo` 的那几个 product_ids 查询，
-表格展示与排序仍是 `ui_qml/models/all_items_models.py` 的 `AModel` / `Proxy`
-（经 `ui_qml/models/all_items_qml_model.py` 补命名角色）。桥只做「界面状态 ↔ 属性/槽」。
-
-四处需要留意的接线：
-
-1. **后台线程必须在关窗前收尾**。`QmlDialog._stop_bridge` 会调 `stop()`。
-   不收尾的后果是硬崩：线程是桥的子对象，桥随对话框销毁时 `QThread` 若仍在运行，
-   Qt 直接 `qFatal` 中止进程（本仓实测：退出码 127、一行日志都没有）。
-   注意三个 worker 的 `run()` **不检查中断标志**，`wait()` 可能超时 ——
-   所以这里用 `drop_worker()` 统一兜底（超时就把线程摘出对话树保活）。
-2. **二级弹窗的 parent 一律走 `DialogBridge.host_widget()`**，不自己存宿主引用
-   （环引用会先没掉 C++ 窗口，详见 `ui_qml/dialog_host.py`）。
-3. **`_show_m` / `_show_t` 换列**：切模式会换一整套列（基础列 + 制造列 / 贸易列），
-   列定义仍是那三个常量，只是买价/卖价两列的标题带上区域名。
-4. **表格没有 Qt 的选中模型**：QML `TableView` 用的是 `FTableClickArea` 派发的行号，
-   所以「当前行」由桥自己记（`_selected_row`）—— 原版靠 `selectionModel().selectedRows()`
-   的地方（批量对比）改读它。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/all_items_bridge.py 一节。
 """
 
 from __future__ import annotations

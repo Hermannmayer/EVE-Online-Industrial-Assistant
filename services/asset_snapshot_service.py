@@ -1,29 +1,6 @@
 """物品查询页空闲态仪表盘 —— 资产快照采集/查询与钱包余额读写。
 
-纯服务层（无 Qt）。资产折线图的数据源，5 条线取数来源如下（勿再猜）：
-
-- ``inventory``（库存材料金额）= 遍历全部机库求和
-  ``inventory_manager.get_total_value(hangar_id, price_type="sell")["market_total"]``
-  —— **卖单价立不住的行已剔除**（判据 `domain/market_depth.sell_price_reliable`；
-  极薄单边品种里一笔离谱卖单就是「最低卖价」，会把库存估成几百亿）。
-- ``orders``（挂单金额）= ``SELECT SUM(price * volume_remain) FROM open_orders``
-- ``line_value``（运行中产线价值）= **只取制造中产线**（``category=='manufacturing'`` 且
-  ``status IN ('in_progress','running')``）的材料占用 × **卖单价**，见 ``_line_value()``。
-  与「仓库管理」里的「规划占用」**口径不同**：那个只算命中的库存物料，
-  这里算计划的**完整材料需求**（缺料也算进去）。
-- ``wallet``（钱包余额）= ``get_wallet_balance()``（settings.json，用户手填 + 订单变动自动增减）
-- ``total``（总资产）= ``inventory + orders + line_value + wallet``
-
-每天一行（``asset_snapshots.snap_date`` 唯一），当天重复记录覆盖不累积。
-日期一律由 **SQLite 侧** ``date('now','localtime')`` 决定（与
-``schema_migrations.price_snapshots.snapshot_time`` 同源），不混用 Python 的
-``date.today()`` —— 二者跨时区/跨零点会给出不同日期，而 upsert 冲突键正是这一列。
-
-基线表（``asset_snapshots`` / ``open_orders`` / ``order_events``）既由 schema 迁移创建给
-存量库（v16→v17 建前两张表，v17→v18 加 ``line_value`` 列并建 ``order_events``），
-也在本模块入口 ``CREATE TABLE IF NOT EXISTS`` 兜底给测试/新库 —— 复用
-``inventory_manager.SCHEMA`` 的既有约定，两边都用 ``IF NOT EXISTS``，重复执行幂等。
-``ALTER TABLE`` 不在此处，仍只走迁移。
+完整说明见 docs/dev/module-notes.md 的 services/asset_snapshot_service.py 一节。
 """
 
 from __future__ import annotations

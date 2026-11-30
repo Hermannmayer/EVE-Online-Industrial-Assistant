@@ -1,31 +1,6 @@
 """查看核算（成本明细）对话框的桥（阶段 4）。
 
-对照旧 Widgets 版：
-左边材料清单（6 列），右边三块「标签: 值」明细（制造作业费 / 市场费用 / 汇总）。
-
-计算口径：统一走 `scoring_service().calculate_plan_metrics()`（与主表
-批量重算同一条路径）。**对话框整块是个人口径**（同组自制子项按自制价，缺口按市价/库存），
-市场口径只以「调整前的 margin」出现在两处标注里 —— 两个数挨着显示，不能看起来像同一个。
-
-拆解母项时自制子项按制造价计入成本而非市场买入价（`_compute_subitem_costs`，含嵌套拆解的
-自底向上算法），映射值走 `plan_metrics.SubitemCost` 契约（**单件制造价 + 子项自己的产出量**）：
-
-- 单件制造价 = 子项整线制造价 ÷ 子项产出量（`runs × parallels × 每轮产出`，每轮产出按该计划的
-  activity 查配方）。子项产线排的是**净需求**（库存已被扣掉），产出量常小于母项需求，
-  于是**缺口按市价补齐** —— 旧口径把整线价当成「覆盖全部需求」，等于把缺口算成 0 成本。
-- **制造价为 0 的子项（0 轮产线）不进映射**、该行回退市价 —— 与主表批量重算那条路径对齐。
-- 同一汇总框里的 `ISK/h` 必须与调整后的利润同口径（直接用 `profit / hours` 重算），
-  不再取市场口径的 `metrics["iskph"]`（实测利润为个人口径、ISK/h 取市场口径时符号相反）。
-
-与原版的两处差异：
-
-- 原版在 `showEvent` 里加载（延迟到显示时算），这里构造即加载——QML 桥没有
-  showEvent，而原版的 showEvent 也在首帧之前跑，用户感知一致。
-- 原版三个 `QGroupBox` + `QFormLayout` 换成三块 `FSection` + `FFieldList`；
-  「按活动类型决定哪些行可见」在 Widgets 版是 `setVisible`，这里直接**不进列表**。
-
-加载失败仍按原版兜底：不抛异常（原版注释：showEvent 里未捕获异常会崩事件循环），
-而是把错误文案写进状态栏。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/bridge/cost_breakdown_bridge.py 一节。
 """
 
 from __future__ import annotations

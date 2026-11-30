@@ -1,39 +1,7 @@
 #!/usr/bin/env python
-"""
-new_worktree.py — 建 worktree，并把本地运行数据接过来（默认与主工作区活共享）
+"""new_worktree.py — 建 worktree，并把本地运行数据接过来（默认与主工作区活共享）
 
-用法：
-    python scripts/new_worktree.py <名字>               # 从 main 建 worktree-<名字>，数据活共享主工作区
-    python scripts/new_worktree.py <名字> --base <ref>  # 指定基点（默认 main）
-    python scripts/new_worktree.py <名字> --isolated    # 数据全复制不共享（测 schema 迁移/破坏性实验用）
-    python scripts/new_worktree.py attach [路径]        # 给已存在的 worktree 补共享（默认当前目录）
-    python scripts/new_worktree.py attach --relink      # 把已分叉的 data/ 条目挪开并重新链接回主工作区
-    python scripts/new_worktree.py detach [路径]        # 摘掉指向主工作区的链接（删 worktree 前必跑）
-    python scripts/new_worktree.py status               # 看各 worktree 的数据共享状态
-    python scripts/new_worktree.py hook-create          # Claude Code WorktreeCreate 钩子入口（stdin JSON）
-    python scripts/new_worktree.py hook-remove          # Claude Code WorktreeRemove 钩子入口（stdin JSON）
-
-为什么需要它：
-    `data/` 约 700MB 的 SDE 导入产物（universe_data.json / typeIDs.* / sde.zip）和
-    `database/` 约 65MB 的库文件都被 .gitignore 排除，新 worktree 里一律不存在。
-    而 `database/user.db` 装的是挂机、库存、生产计划、技能这类**不可重建的生产数据** ——
-    复制一份到 worktree，两边立刻就分叉，编辑过的东西要重新录一遍。
-
-做法（默认：活共享）：
-    1. git worktree add .claude/worktrees/<名字> -b worktree-<名字> <基点>
-    2. data/ 里未被 git 跟踪的条目 → 硬链接回主工作区（目录用 junction）
-       —— 主工作区写的是这几个 JSON（原地写），硬链接两边同步；大缓存只读，复制纯浪费
-    3. database/ → **junction 指向主工作区**，两边共用同一份 user.db
-       —— 这是与「复制一份」的关键差别：数据永远一致，不用同步、不会分叉。
-          SQLite 侧是正常的多进程 WAL 用法（各连接 PRAGMA journal_mode=WAL + busy_timeout=30s），
-          同一目录同一套 -wal/-shm，不会出现「两个进程各持一套 WAL 写同一个库」的损坏场景。
-    4. 打印后续步骤（uv sync --dev）
-
-**活共享的代价**：worktree 里跑 app / 跑脚本，写的就是主工作区那套生产数据。
-要测 schema 迁移或破坏性操作，用 `--isolated` 建独立副本（或 `python dev.py --fresh`）。
-
-⚠️ 删 worktree 之前必须先 `detach`（Claude Code 建的 worktree 走 WorktreeRemove 钩子自动摘）：
-   Windows 递归删除可能顺着 junction/data/caches 把主工作区的数据一起删掉。
+完整说明见 docs/dev/module-notes.md 的 scripts/new_worktree.py 一节。
 """
 
 from __future__ import annotations

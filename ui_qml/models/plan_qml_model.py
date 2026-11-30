@@ -1,26 +1,6 @@
 """`PlanTableModel` → QML 可消费形式。
 
-与 `estimate_qml_model` 同一套适配思路（QML 只认命名角色、渲染不了 `QPixmap`），
-但生产计划表有 19 列且每列的渲染方式都不同，因此这里**不按列开角色**，而是把
-Widgets 版 delegate 的展示职责折成几个「按索引取值」的角色：
-
-| 角色 | 说明 |
-|---|---|
-| `text` | 该单元格的显示文本（等价 `DisplayRole`，逐列计算） |
-| `fg` | 该单元格的前景色，空串 = 用默认色 |
-| `bg` | 该单元格的底色（类别染色），空串 = 无 |
-| `iconUrl` | 该单元格的图标（`file://` URL），空串 = 无 |
-| `iconColor` | SVG 图标的染色值 |
-| `checked` | 备料勾选列的勾选态 |
-| … | 见 `ROLE_NAMES` |
-
-关键点：角色名是固定的，但 `data()` 拿得到完整 index，**列信息在取值时才算**，
-所以一个 `text` 角色就能覆盖 19 列，QML delegate 里不必写 19 路 switch。
-
-颜色以**已解析的 hex 字符串**返回而非 token 名：QML 侧拿 token 名字符串做属性查表
-（`Theme[name]`）无法参与依赖追踪，主题切换时不会重绘；改为表在主题变更时调
-`refresh_colors()` 统一补发 `dataChanged`（见 `PlanTable._on_theme_changed`）。
-hex 本身仍全部来自 `ui_qml.theme.registry`，不违反「配色只在 theme」的铁律。
+完整说明见 docs/dev/module-notes.md 的 ui_qml/models/plan_qml_model.py 一节。
 """
 
 from __future__ import annotations
