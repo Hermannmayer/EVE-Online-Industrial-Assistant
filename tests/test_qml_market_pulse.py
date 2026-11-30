@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import time
+from datetime import date, timedelta
 
 import pytest
 
@@ -507,6 +508,67 @@ def test_bridge_assembles_cards_chart_movers_and_chain(qapp, stubs):
     assert all(len(line["points"]) <= 30 for line in bridge.series)
     assert len(stubs.index.calls) == calls_after_shown  # 切粒度不重读
     assert "30 个交易日" in bridge.baseNote
+
+
+# ════════════════════════════════════════════════════════════
+#  点图表 → 明细 / 点物品 → 走势（用户口径：「点击可以查看详细的数据」）
+# ════════════════════════════════════════════════════════════
+
+
+def test_point_detail_and_item_history(qapp, stubs, monkeypatch):
+    """钉住某天 → 点位与 1/7/30 日涨跌；点物品行 → 抽屉里的成交均价走势。
+
+    明细与走势都是「看得见才算」的东西：这里断言的是桥算出来的口径（日期对齐、
+    涨跌百分比、缺数据给 `—`），几何与外观交给截图核对（判定表：纯样式不写测试）。
+    """
+    import ui_qml.bridge.market_pulse_bridge as mpb
+    from ui_qml.bridge.market_pulse_bridge import MarketPulseBridge
+
+    # 200 天真实日期：才能区分「近 30 / 90 / 180 / 全部」四档切片
+    start = date(2026, 1, 1)
+    history = [((start + timedelta(days=day)).isoformat(), 10.0 + day, 100 * day) for day in range(200)]
+    monkeypatch.setattr("services.price_history.read_history", lambda type_id, region_id: list(history))
+
+    bridge = MarketPulseBridge(None)
+    bridge._on_loaded(mpb._load_payload(bridge._region_id()))
+
+    # ── 明细：7 个点，index=5 → 2026-09-06、点位 103.00 ──
+    detail = bridge.pointDetail(5)
+    assert detail["date"] == "2026-09-06" and detail["shortDate"] == "09-06"
+    assert [row["label"] for row in detail["rows"]] == ["矿物指数 (MPI)", "初级投入品 (PPPI)"]
+    first = detail["rows"][0]
+    assert first["valueText"] == "103.00"
+    assert first["chg1Text"] == "+0.49%"  # 103.0 / 102.5 − 1
+    assert first["chg1Token"] == "ACCENT_GREEN"
+    # 不足 7 个点 → 7 日/30 日给 `—`（不是 0，也不用当前值冒充）
+    assert (first["chg7Text"], first["chg7Token"]) == ("—", "TEXT_SECONDARY")
+    assert first["chg30Text"] == "—"
+    # 越界不抛：日期为空、没有行
+    assert bridge.pointDetail(999)["rows"] == []
+    assert bridge.pointDetail(-1) == {}
+
+    # ── 抽屉走势：点成员行时顺便读该物品的历史，默认「近 90 天」──
+    bridge.openMember(0)  # 三钛合金
+    assert bridge.itemHistory[0]["label"] == "成交均价"
+    assert len(bridge.itemHistory[0]["points"]) == 90
+    assert bridge.itemHistory[0]["points"][0] == {"x": 0, "y": 120.0}  # 第 111 天：10 + 110
+    assert len(bridge.itemVolume[0]["points"]) == 90
+    assert len(bridge.itemHistoryLabels) == 90
+    assert "90 个交易日" in bridge.itemHistoryNote
+    # 切粒度只切点、不重读库（读库次数由替身自己记，这里只验切片结果）
+    bridge.setItemHistoryRange(0)
+    assert bridge.itemHistoryRangeIndex == 0 and len(bridge.itemHistory[0]["points"]) == 30
+    bridge.setItemHistoryRange(2)
+    assert len(bridge.itemHistory[0]["points"]) == 180
+    bridge.setItemHistoryRange(3)
+    assert len(bridge.itemHistory[0]["points"]) == 200
+
+    # ── 主图高度：没拖过 = 0（页面按视口算默认），拖过就落盘并夹在合法区间 ──
+    assert bridge.chartHeight == 0
+    bridge.setChartHeight(520)
+    assert bridge.chartHeight == 520
+    bridge.setChartHeight(99999)
+    assert bridge.chartHeight == 1400
 
 
 # ════════════════════════════════════════════════════════════

@@ -61,7 +61,7 @@
 | 估价 `estimate` | — | 顶部输入区 | ✅ `QTableView` | 底部汇总栏 | — |
 | 物品查询 `query` | — | ✅ `#query_toolbar` | ✅ 两态：仪表盘 / 结果表 + 详情面板 | ✅ `#query_status` | — |
 | 市场贸易 `trade` | — | ✅ `#tradeToolbar` | ✅ 排行表 + `#rankEmpty` 空态 | ✅ `#statusText` + `#cartSummary` | ✅ `#cartButton` |
-| 市场监控 `watchlist` | — | ✅ 大盘页自带（7 日均线开关 + 刷新指数） | ✅ **两块内容**：大盘（默认）/ 关注物品，分段页签切换 | ✅ 大盘页脚数据概况 | — |
+| 市场监控 `watchlist` | — | ✅ 大盘页自带（7 日均线开关 + 刷新指数） | ✅ **两块内容**：大盘（默认）/ 关注物品，分段页签切换。大盘主图是可**拖高的图表舞台**（`FChartStage`：默认视口 55%、底部拖拽条、「放大」到视口 92%）；点图**钉住某一天**出明细条（`#pinDetailStrip`，五个指数的点位与 1/7/30 日涨跌）；点成员/异动行在右抽屉看**该物品价格走势**（`#itemPriceChart`，「放大」进整页查看视图 `#itemChartOverlay`） | ✅ 大盘页脚数据概况 | — |
 | 合同市场 `contract` | — | ✅ 页面工具栏 | ✅ `FTabBar` + 三个页签 | ✅ 状态条 | — |
 | 仓库管理 `storage` | — | — | ✅ `QTabWidget` | — | — |
 

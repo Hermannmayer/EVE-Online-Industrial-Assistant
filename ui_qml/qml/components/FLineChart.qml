@@ -15,6 +15,12 @@ import QtQuick.Shapes
  * （历史记录：原价格走势图对话框的头部注释；见 `AssetChartPanel.qml` 的说明）。这里用
  * `Shape + ShapePath + PathPolyline` 画线、`Rectangle` 画网格、`Text` 画轴。
 
+ * 交互（调用方开关）：
+ *   - `legendClickable`：点图例显示/隐藏那条线（组件内部状态）；
+ *   - `interactive`：点绘图区发 `pointClicked(index)`，由调用方决定钉住哪一天；
+ *   - `pinnedIndex`：钉住后十字线/圆点/读数气泡常驻，鼠标移开也不消失（Esc 取消由调用方接）。
+ *   **点击/钉住只发信号、只读属性** —— 组件不自己改 `pinnedIndex`，页面才能把明细条与图对齐。
+ *
  * 用法：
  *   FLineChart {
  *       series: [{ label: "矿物指数 (MPI)", color: Theme.primary,
@@ -38,6 +44,13 @@ Item {
     property bool showLegend: true
     //: 图例可否点击切换显隐（默认可以 —— 线一多就没法看，用户要求「点名字显示/隐藏那条线」）
     property bool legendClickable: true
+    //: 是否响应点击（点击绘图区发 `pointClicked`；「钉住/取消」由调用方通过 `pinnedIndex` 控制）
+    property bool interactive: false
+    //: 钉住的 x 序号（-1 = 没钉住）。钉住后十字线与读数气泡常驻，且**优先于悬停**
+    property int pinnedIndex: -1
+
+    //: 用户点了绘图区（`index` 是该 x 的序号，与 `xLabels` 一一对应）
+    signal pointClicked(int index)
     //: 图表左上角的补充说明（例如「基期 2026-03-04 = 100」）；空则不画
     property string baseNote: ""
     //: 被点掉的线（存 `label`；组件内部状态，不落盘）
@@ -69,6 +82,9 @@ Item {
         }
         return false
     }
+
+    //: 当前高亮的 x 序号：**钉住优先于悬停**（钉住后鼠标移开，竖线与读数仍要留着）
+    readonly property int activeIndex: chart.pinnedIndex >= 0 ? chart.pinnedIndex : chart.hoverIndex
 
     //: 图例被点掉之后**实际参与绘制**的线（轴范围也跟着它走，否则隐藏的线会把尺度带偏）
     readonly property var visibleSeries: {
@@ -200,6 +216,23 @@ Item {
 
     readonly property var _range: valueRange()
     readonly property var _axis: axisFor(_range.lo, _range.hi, 4)
+
+    //: 读数气泡的锚点 y（该 x 上**最高**那条线的像素 y）—— 气泡跟着它走，
+    //: 别像原实现那样固定卡在顶部：线一多，顶部气泡正好盖住最想看的峰值段。
+    readonly property real _tipAnchorY: {
+        const rows = chart.visibleSeries
+        let best = Number.POSITIVE_INFINITY
+        for (let i = 0; i < rows.length; ++i) {
+            const vs = chart.valuesOf(rows[i])
+            if (chart.activeIndex < 0 || chart.activeIndex >= vs.length)
+                continue
+            const y = (1 - (vs[chart.activeIndex] - chart._axis.lo)
+                       / Math.max(1e-9, chart._axis.hi - chart._axis.lo)) * chart.plotH
+            if (y < best)
+                best = y
+        }
+        return isFinite(best) ? best : 0
+    }
     readonly property int _pointCount: {
         const rows = chart.series || []
         let n = 0
@@ -304,33 +337,52 @@ Item {
                 chart.hoverIndex = -1
         }
 
+        /* 点击 → 只发信号。**组件不自己改 `pinnedIndex`**：「再点一次取消」「明细条要跟着出现」
+         * 都是页面级语义，组件替它决定就会和页面的明细状态各说各话。
+         * 下标算法与上面的 HoverHandler 逐字一致 —— 否则会出现「悬停高亮 A、点击却选中 B」。 */
+        TapHandler {
+            objectName: "flinePlotTap"
+            enabled: chart.hasData && chart.interactive
+            cursorShape: chart.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onTapped: (eventPoint) => {
+                const n = chart._pointCount
+                if (n <= 0 || plotBox.width <= 0)
+                    return
+                const ratio = Math.max(0, Math.min(1, eventPoint.position.x / plotBox.width))
+                chart.pointClicked(Math.round(ratio * (n - 1)))
+            }
+        }
+
         // 竖线（十字线的竖边）
         Rectangle {
             objectName: "flineCrosshair"
-            visible: chart.hoverIndex >= 0 && chart._pointCount > 1
-            width: 1
+            // 钉住的那条更实：悬停是「看一眼」，钉住是「我正在看这一天」
+            visible: chart.activeIndex >= 0 && chart._pointCount > 1
+            width: chart.pinnedIndex >= 0 ? 2 : 1
             height: plotBox.height
-            color: Theme.textSecondary
-            opacity: 0.7
-            x: chart._pointCount > 1 ? (chart.hoverIndex / (chart._pointCount - 1)) * plotBox.width : 0
+            color: chart.pinnedIndex >= 0 ? Theme.primary : Theme.textSecondary
+            opacity: chart.pinnedIndex >= 0 ? 1.0 : 0.7
+            x: chart._pointCount > 1 ? (chart.activeIndex / (chart._pointCount - 1)) * plotBox.width : 0
         }
 
         // 该 x 上的点（每条可见线一个圆点，方便看出「值落在哪」）
         Repeater {
-            model: chart.hoverIndex >= 0 ? chart.visibleSeries : []
+            model: chart.activeIndex >= 0 ? chart.visibleSeries : []
 
             Rectangle {
                 required property var modelData
 
                 readonly property var _vals: chart.valuesOf(modelData)
 
-                visible: chart.hoverIndex >= 0 && chart.hoverIndex < _vals.length
-                width: Math.round(7 * Theme.fontScale)
+                visible: chart.activeIndex >= 0 && chart.activeIndex < _vals.length
+                width: chart.pinnedIndex >= 0 ? Math.round(9 * Theme.fontScale) : Math.round(7 * Theme.fontScale)
                 height: width
                 radius: width / 2
                 color: modelData.color
-                x: (chart._pointCount > 1 ? (chart.hoverIndex / (chart._pointCount - 1)) * plotBox.width : 0) - width / 2
-                y: (1 - (_vals[chart.hoverIndex] - chart._axis.lo) / Math.max(1e-9, chart._axis.hi - chart._axis.lo))
+                border.width: chart.pinnedIndex >= 0 ? 2 : 0
+                border.color: Theme.textBright
+                x: (chart._pointCount > 1 ? (chart.activeIndex / (chart._pointCount - 1)) * plotBox.width : 0) - width / 2
+                y: (1 - (_vals[chart.activeIndex] - chart._axis.lo) / Math.max(1e-9, chart._axis.hi - chart._axis.lo))
                    * plotBox.height - height / 2
             }
         }
@@ -342,7 +394,8 @@ Item {
         id: hoverTip
 
         objectName: "flineHoverTip"
-        visible: chart.hoverIndex >= 0 && chart.hasData
+        // 钉住时常驻（鼠标移开也不消失）；没钉住就还是悬停气泡
+        visible: chart.activeIndex >= 0 && chart.hasData
         z: 10
         width: Math.min(hoverCol.implicitWidth + 2 * Math.round(8 * Theme.fontScale), chart.width - 8)
         height: hoverCol.implicitHeight + 2 * Math.round(6 * Theme.fontScale)
@@ -352,10 +405,16 @@ Item {
         border.color: Theme.border
         // 贴着竖线右侧；靠近右边界时翻到左侧；上下的 4px 只是别贴边
         x: Math.max(4, Math.min(chart.padL + (chart._pointCount > 1
-                                              ? (chart.hoverIndex / (chart._pointCount - 1)) * chart.plotW
+                                              ? (chart.activeIndex / (chart._pointCount - 1)) * chart.plotW
                                               : 0) + 10,
                                 chart.width - width - 4))
-        y: Math.max(4, chart.padT + 6)
+        // 跟着最高那条线走：上方放不下就翻到锚点下方，避免被上边界夹住后压住峰值
+        y: {
+            const above = chart.padT + chart._tipAnchorY - height - 10
+            if (above >= 4)
+                return above
+            return Math.min(chart.padT + chart._tipAnchorY + 12, chart.height - height - 4)
+        }
 
         Column {
             id: hoverCol
@@ -363,8 +422,9 @@ Item {
             spacing: 2
 
             Text {
-                text: (chart.xLabels && chart.hoverIndex >= 0 && chart.xLabels.length > chart.hoverIndex)
-                      ? chart.xLabels[chart.hoverIndex] : ""
+                text: (chart.xLabels && chart.activeIndex >= 0 && chart.xLabels.length > chart.activeIndex)
+                      ? chart.xLabels[chart.activeIndex] + (chart.pinnedIndex >= 0 ? "  " + qsTr("已钉住") : "")
+                      : ""
                 color: Theme.textBright
                 font.family: Theme.fontFamily
                 font.pixelSize: chart.fntSmall
@@ -378,11 +438,11 @@ Item {
                     required property var modelData
 
                     readonly property var _vals: chart.valuesOf(modelData)
-                    readonly property real _shown: (chart.hoverIndex >= 0 && chart.hoverIndex < _vals.length)
-                                                   ? _vals[chart.hoverIndex] : 0
-                    readonly property real _raw: (modelData.points && chart.hoverIndex >= 0
-                                                  && chart.hoverIndex < modelData.points.length)
-                                                 ? modelData.points[chart.hoverIndex].y : 0
+                    readonly property real _shown: (chart.activeIndex >= 0 && chart.activeIndex < _vals.length)
+                                                   ? _vals[chart.activeIndex] : 0
+                    readonly property real _raw: (modelData.points && chart.activeIndex >= 0
+                                                  && chart.activeIndex < modelData.points.length)
+                                                 ? modelData.points[chart.activeIndex].y : 0
 
                     spacing: 4
 
@@ -434,7 +494,9 @@ Item {
      * 标签原本写在 `y: plotBox.height + …`（即绘图区下方），会被整条裁掉，
      * 于是用户「看不到横轴的日期」。这里挪到根 Item 上，x 仍与竖线对齐。 */
     Repeater {
-        model: (chart.hasData && chart.hoverIndex < 0) ? chart.xTickIndexes(chart._pointCount) : []
+        // 悬停/钉住时**也保留横轴日期**：原实现一悬停整排日期就消失（用户看到的就是「日期没了」），
+        // 只把当前高亮那一天加亮 —— 读数气泡本来就只有那一天，不必把整排都藏起来。
+        model: chart.hasData ? chart.xTickIndexes(chart._pointCount) : []
 
         Text {
             required property var modelData
@@ -445,7 +507,8 @@ Item {
                - (_first ? 0 : (_last ? width : width / 2))
             y: chart.padT + chart.plotH + Theme.spacingXs
             text: (chart.xLabels && chart.xLabels.length > modelData) ? chart.xLabels[modelData] : ""
-            color: Theme.textSecondary
+            color: modelData === chart.activeIndex ? Theme.textPrimary : Theme.textSecondary
+            font.bold: modelData === chart.activeIndex
             font.family: Theme.fontFamily
             font.pixelSize: chart.fntSmall
         }

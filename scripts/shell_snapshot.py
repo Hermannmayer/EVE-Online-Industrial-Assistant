@@ -147,6 +147,19 @@ def _isolate_geometry_file() -> str:
     return path
 
 
+def _settle(ms: int) -> None:
+    """切页后再多等一段（毫秒）——给后台读库/首帧用。
+
+    必须复用 [_spin] 的「空转事件循环」而不是 `time.sleep`：睡的时候 QML 的布局与
+    重绘也一起停了，醒来拿到的还是旧帧（大盘页读库约 11 秒，实测差这一口）。
+    """
+    remaining = max(0, int(ms))
+    while remaining > 0:
+        step = min(100, remaining)
+        _spin(step)
+        remaining -= step
+
+
 def _spin(ms: int) -> None:
     """跑一小段事件循环（页面加载、布局、定时器都要它）。"""
     loop = QEventLoop()
@@ -165,6 +178,12 @@ def main() -> int:
     )
     parser.add_argument("--out", default="", help="输出 PNG 路径")
     parser.add_argument("--real", action="store_true", help="真窗口截图（隔离数据目录）")
+    parser.add_argument(
+        "--settle-ms",
+        type=int,
+        default=0,
+        help="切页后再等这么多毫秒（大盘页要后台读十几秒库，拍真实数据时传 15000）",
+    )
     parser.add_argument(
         "--opaque",
         action="store_true",
@@ -253,6 +272,7 @@ def main() -> int:
             return 2
         if args.real:
             _spin(600)
+            _settle(args.settle_ms)
             from PySide6.QtGui import QGuiApplication
 
             # 与上面「抓两份」同一套口径：`image` 要窗口**自己的帧缓冲**
@@ -268,6 +288,7 @@ def main() -> int:
             extra = screen.grabWindow(int(win.winId())) if screen is not None else None
         else:
             _spin(800)
+            _settle(args.settle_ms)
             image = win.grabWindow()
 
     if args.search:

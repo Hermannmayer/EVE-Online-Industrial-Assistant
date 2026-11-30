@@ -464,6 +464,67 @@ def _write_settings(payload: dict) -> None:
 _CACHE_MAX_AGE_S = 24 * 3600
 
 
+#: 抽屉里物品走势的时间粒度（与主图 RANGE_OPTIONS 分开：price_history 是逐日数据，
+#: 这里按自然日切；0 = 全部）
+ITEM_RANGE_DAYS = (30, 90, 180, 0)
+ITEM_RANGE_LABELS = ("近 30 天", "近 90 天", "近 180 天", "全部")
+DEFAULT_ITEM_RANGE_INDEX = 1
+
+#: 主图高度（px）：0 = 还没拖过，由页面按视口算默认值
+_CHART_HEIGHT_MIN = 260
+_CHART_HEIGHT_MAX = 1400
+
+
+def _clamp_item_range_index(raw: Any) -> int:
+    """物品走势粒度下标 → 合法值（越界/缺失退回默认）。"""
+    try:
+        index = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_ITEM_RANGE_INDEX
+    return index if 0 <= index < len(ITEM_RANGE_DAYS) else DEFAULT_ITEM_RANGE_INDEX
+
+
+def _clamp_chart_height(raw: Any) -> int:
+    """主图高度（px）→ 0（没拖过）或拖动范围内的合法值（脏设置不让图撑爆页面）。"""
+    if raw is None:
+        return 0
+    try:
+        height = int(float(raw))
+    except (TypeError, ValueError):
+        return 0
+    if height <= 0:
+        return 0
+    return max(_CHART_HEIGHT_MIN, min(_CHART_HEIGHT_MAX, height))
+
+
+def _change_at(points: list[dict], index: int, back: int) -> float | None:
+    """第 index 个点相对 back 个点前的涨跌（百分点）；越界/前值为 0 → None。"""
+    if back <= 0 or index < back or index >= len(points):
+        return None
+    now = _as_float(points[index].get("y"))
+    before = _as_float(points[index - back].get("y"))
+    if now is None or before is None or before == 0:
+        return None
+    return (now / before - 1.0) * 100.0
+
+
+def _longest_dates(raw_series: list[dict]) -> list[str]:
+    """切片后最长那条序列的完整日期（与 _series_views 的 x 序号一一对应）。
+
+    五条指数同源但长短可能不一（某条早期缺历史）；横轴标签本来就取最长那条，
+    明细条必须用同一条的日期，否则「点第 N 个点」会标错日子。
+    """
+    best: list[str] = []
+    for item in raw_series or []:
+        points = sorted(
+            (p for p in (item.get("points") or []) if _as_float(p.get("value")) is not None),
+            key=lambda p: str(p.get("date") or ""),
+        )
+        if len(points) > len(best):
+            best = [str(p.get("date") or "") for p in points]
+    return best
+
+
 def _clamp_range_index(raw: Any) -> int:
     """设置文件里的粒度下标 → 合法下标（越界/缺失退回默认）。"""
     try:
@@ -1021,6 +1082,8 @@ class MarketPulseBridge(QObject):
     refreshStateChanged = Signal()
     detailChanged = Signal()
     guideChanged = Signal()
+    #: 只给 chartHeight 用：拖高度不该让整页数据绑定（卡片/成员表/异动）跟着重算
+    chartChanged = Signal()
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -1067,6 +1130,8 @@ class MarketPulseBridge(QObject):
         self._range_index = _clamp_range_index(_read_settings().get("range_index"))
         self._range_days = RANGE_OPTIONS[self._range_index]
         self._series_raw: list[dict] = []
+        #: 当前显示窗口的完整日期（与 _series 的点一一对应；明细条要报「哪一天」）
+        self._series_dates: list[str] = []
         self._base_note = ""
 
         # 持久化缓存 = **默认数据源**（用户口径 2026-10-17：「数据不要求实时性，只是看大盘趋势」）：
@@ -1081,6 +1146,18 @@ class MarketPulseBridge(QObject):
         self._detail_status = ""
         self._detail_rows: list[dict] = []
         self._advice: dict = dict(_EMPTY_ADVICE)
+
+        #: 抽屉顶部的物品走势（点成员/异动行时读 price_history，单 type ≤180 行）
+        self._item_raw: list[tuple[str, float, int]] = []
+        self._item_history: list[dict] = []
+        self._item_volume: list[dict] = []
+        self._item_labels: list[str] = []
+        self._item_note = ""
+        self._item_name = ""
+        self._item_range_index = _clamp_item_range_index(_read_settings().get("item_range_index"))
+
+        #: 主图高度（px）：0 = 还没拖过，由页面按视口算默认值
+        self._chart_height = _clamp_chart_height(_read_settings().get("chart_height"))
 
     # ── 指数卡 / 主图 ────────────────────────────────────────
 
@@ -1099,6 +1176,8 @@ class MarketPulseBridge(QObject):
     rangeIndex = Property(int, lambda self: self._range_index, notify=dataChanged)
     #: 图上要写出来的基期说明（「基期 2026-03-04 = 100 · 当前显示最近 180 个交易日」）
     baseNote = Property(str, lambda self: self._base_note, notify=dataChanged)
+    #: 主图高度（px）：0 = 没拖过，页面按视口算默认；拖动松手后落盘，下次打开沿用
+    chartHeight = Property(int, lambda self: self._chart_height, notify=chartChanged)
 
     @Slot(str)
     def selectIndex(self, key: str) -> None:
@@ -1165,6 +1244,15 @@ class MarketPulseBridge(QObject):
     #: 挂单/卖单建议（点异动行时装配；空 dict = 还没点或读失败）：
     #: `{verdict, title, token, buyAdvice, sellAdvice, reasons, caliber, metrics}`
     advice = Property(dict, lambda self: self._advice, notify=detailChanged)
+
+    #: 抽屉顶部的物品走势（点成员/异动行时装配）：成交均价与成交量是两条独立序列
+    #: （FLineChart 只有一根 y 轴，价格与成交量量级差几个数量级，叠在一起就看不见了）
+    itemHistory = Property(list, lambda self: self._item_history, notify=detailChanged)
+    itemVolume = Property(list, lambda self: self._item_volume, notify=detailChanged)
+    itemHistoryLabels = Property(list, lambda self: self._item_labels, notify=detailChanged)
+    itemHistoryNote = Property(str, lambda self: self._item_note, notify=detailChanged)
+    itemHistoryRangeLabels = Property(list, lambda self: list(ITEM_RANGE_LABELS), notify=detailChanged)
+    itemHistoryRangeIndex = Property(int, lambda self: self._item_range_index, notify=detailChanged)
 
     # ═══════════════════════════════════════════════════════
     #  取数
@@ -1309,6 +1397,8 @@ class MarketPulseBridge(QObject):
                 points = points[-days:]
             sliced.append({**item, "points": points})
         self._series, self._ma7, self._x_labels = _series_views(sliced)
+        # 明细条要「点哪一天就报哪一天」：MM-DD 标签不够，另存一份完整日期（与 x 序号对齐）
+        self._series_dates = _longest_dates(sliced)
         # 基期说明：图上必须自己写出「100 从哪天开始」（用户问过），再补当前粒度
         base = min((card["baseDate"] for card in self._cards if card.get("baseDate") not in ("", _DASH)), default="")
         if base:
@@ -1432,6 +1522,8 @@ class MarketPulseBridge(QObject):
         self._detail_rows = [_chain_view(row_) for row_ in raw]
         self._detail_status = _detail_note(raw)
         self._advice = self._load_advice(type_id)
+        # 走势图与传导链共用同一个抽屉：点开任意物品行都要能看「它自己」的价格曲线
+        self._load_item_history(type_id, name)
         self.detailChanged.emit()
 
     # ── 行右键菜单 ──────────────────────────────────────────
@@ -1598,6 +1690,102 @@ class MarketPulseBridge(QObject):
             chg = _as_float(card.get("chg30"))
             line["note"] = card.get("valueText", _DASH) + ("" if chg is None else f" · 30日 {_pct(chg)}")
         self.dataChanged.emit()
+
+    @Slot(int, result=dict)
+    def pointDetail(self, index: int) -> dict:
+        """主图上钉住第 index 天 → 明细条的数据（日期 + 各指数的点位与 1/7/30 日涨跌）。
+
+        口径：点位是**指数自身**（基期=100）的值；涨跌按同一序列的前第 N 个点算百分比。
+        开了「7 日均线」也只报原始点位 —— 均线是平滑结果，拿它当「那一天的真实值」会骗人。
+        """
+        idx = int(index)
+        if idx < 0 or not self._series:
+            return {}
+        date = self._series_dates[idx] if idx < len(self._series_dates) else ""
+        rows: list[dict] = []
+        for line in self._series:
+            points = line.get("points") or []
+            if idx >= len(points):
+                continue
+            value = _as_float(points[idx].get("y"))
+            chg1 = _change_at(points, idx, 1)
+            chg7 = _change_at(points, idx, 7)
+            chg30 = _change_at(points, idx, 30)
+            rows.append(
+                {
+                    "label": str(line.get("label") or line.get("key") or ""),
+                    "token": str(line.get("token") or ""),
+                    "valueText": _num(value),
+                    "chg1Text": _pct(chg1),
+                    "chg1Token": _chg_token(chg1),
+                    "chg7Text": _pct(chg7),
+                    "chg7Token": _chg_token(chg7),
+                    "chg30Text": _pct(chg30),
+                    "chg30Token": _chg_token(chg30),
+                }
+            )
+        return {"date": date, "shortDate": _short_date(date), "rows": rows}
+
+    @Slot(int)
+    def setChartHeight(self, height: int) -> None:
+        """记住主图高度（拖动松手时调一次；拖动过程中别写盘）。"""
+        value = _clamp_chart_height(height)
+        if value == self._chart_height:
+            return
+        self._chart_height = value
+        try:
+            settings = _read_settings()
+            settings["chart_height"] = value
+            _write_settings(settings)
+        except Exception:
+            # 吞的是「写设置文件」失败（磁盘只读/路径不可用）：下次打开回默认高度，不该影响用图
+            log.exception("保存图表高度失败（下次打开恢复默认高度）")
+        self.chartChanged.emit()
+
+    @Slot(int)
+    def setItemHistoryRange(self, index: int) -> None:
+        """切抽屉里物品走势的时间粒度（只切已读到的点，不重读库）。"""
+        idx = max(0, min(len(ITEM_RANGE_DAYS) - 1, int(index)))
+        if idx == self._item_range_index:
+            return
+        self._item_range_index = idx
+        try:
+            settings = _read_settings()
+            settings["item_range_index"] = idx
+            _write_settings(settings)
+        except Exception:
+            log.exception("保存物品走势粒度失败")
+        self._rebuild_item_history()
+        self.detailChanged.emit()
+
+    def _load_item_history(self, type_id: int, name: str) -> None:
+        """读一次该物品的 price_history（单 type ≤180 行，毫秒级，不必开线程）。"""
+        self._item_name = str(name)
+        try:
+            from services.price_history import read_history
+
+            self._item_raw = list(read_history(int(type_id), self._region_id()) or [])
+        except Exception:
+            # 吞的是 sqlite3.Error / ImportError：走势图退化成空态，传导链与建议照常显示
+            log.exception("读取物品成交历史失败：%s", name)
+            self._item_raw = []
+        self._rebuild_item_history()
+
+    def _rebuild_item_history(self) -> None:
+        """按当前粒度切物品走势的点（与主图 _rebuild_series 同构）。"""
+        days = ITEM_RANGE_DAYS[self._item_range_index]
+        rows = self._item_raw[-days:] if days > 0 else list(self._item_raw)
+        prices = [{"x": i, "y": float(avg)} for i, (_day, avg, _vol) in enumerate(rows)]
+        volumes = [{"x": i, "y": float(vol)} for i, (_day, _avg, vol) in enumerate(rows)]
+        self._item_history = [{"label": "成交均价", "token": "PRIMARY", "points": prices, "note": ""}] if prices else []
+        self._item_volume = (
+            [{"label": "成交量", "token": "ACCENT_CYAN", "points": volumes, "note": ""}] if volumes else []
+        )
+        self._item_labels = [_short_date(day) for day, _avg, _vol in rows]
+        if rows:
+            self._item_note = f"{self._item_name} · 成交均价 · 最近 {len(rows)} 个交易日"
+        else:
+            self._item_note = f"{self._item_name}：本地没有成交历史（先在顶栏「更新价格」）"
 
     @Slot()
     def refreshIndex(self) -> None:
