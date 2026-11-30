@@ -797,6 +797,20 @@
   （两处都是函数内 import，patch 源模块即生效，不动生产代码）。
 - 复验：`pytest tests/test_qt_noise.py -q` → 3 passed；CI 以下一轮 run 为准。
 
+## BL-046 大盘/关注页注释引用的 `docs/dev/market-monitor-plan.md` 不存在
+
+- 类型：缺陷
+- 状态：open
+- 证据：
+  - 4 处代码注释引用该文件：`ui_qml/bridge/market_pulse_bridge.py:3`、`ui_qml/bridge/watchlist_bridge.py:5`、
+    `ui_qml/qml/pages/MarketPulsePane.qml:6`、`ui_qml/qml/pages/WatchlistPage.qml:24`（写的是「§4.1 / 4.2」）。
+  - 2026-11-30 实测 `ls docs/dev/market-monitor-plan.md` → `No such file or directory`；
+    `ls docs/dev/` 的 17 个 md 里没有它。
+- 影响：后续维护者按注释去读页面规格会扑空，「计划 §4.1」这类引用失去依据；
+  也解释了为什么本页行为只能从桥与 QML 的头部注释反推。
+- 下一步（需用户决策）：补回该文档，或把 4 处引用改指向现有文档（`docs/dev/ui-blueprint.md` 的区域表 + 桥的 docstring）。
+  纯文档改动，按判定表不补测试。
+
 
 
 

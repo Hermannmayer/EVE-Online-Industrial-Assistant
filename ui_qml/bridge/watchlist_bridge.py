@@ -362,16 +362,15 @@ def _market_db():
 
 
 def read_history(type_id: int, region_id: int) -> list[tuple[str, float, int]]:
-    """`price_history` 的 `(date, average, volume)` 升序；表不存在 / 查不到 → `[]`。"""
-    with _market_db().connect("mkt") as conn:
-        # 只读路径不做 DDL：表还没建（从没更新过价格）就是没有数据
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='price_history'").fetchone():
-            return []
-        rows = conn.execute(
-            "SELECT date, average, volume FROM price_history WHERE type_id = ? AND region_id = ? ORDER BY date",
-            (int(type_id), int(region_id)),
-        ).fetchall()
-    return [(str(r[0]), float(r[1] or 0.0), int(r[2] or 0)) for r in rows]
+    """`price_history` 的 `(date, average, volume)` 升序；表不存在 / 查不到 → `[]`。
+
+    实现已抽到 `services.price_history.read_history`（供后续大盘桥复用同一份 SQL），
+    这里保留同名包装：本文件的调用点与测试都按 `watchlist_bridge.read_history` 引用/打桩。
+    函数内惰性 import，不改变本模块的模块级 import 图。
+    """
+    from services.price_history import read_history as _read
+
+    return _read(type_id, region_id)
 
 
 def read_snapshots(

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import aiohttp
 import pytest
 
-from services.importers.geticon import ICON_SIZE, download_all, download_icon
+from services.importers.geticon import ICON_SIZE, _pending_groups, download_all, download_icon
 
 
 class TestDownloadIconCacheHit:
@@ -270,3 +270,68 @@ class TestDownloadAllFilter:
         assert (tmp_path / "5.png").exists(), "type_id 5 应被下载"
         assert (tmp_path / "1.png").read_bytes() == b"", "type_id 1 不应被覆盖"
         assert not (tmp_path / "3.png").exists(), "type_id 3 不应有 .png（有 .noicon）"
+
+
+class TestDownloadAllOnlyMissing:
+    """download_all — 只处理缺失组（修「本来只缺 3000，看起来却在全部重下」）
+
+    老实现把全部 type_ids（约 2 万，含大量已缓存的）都放进队列、进度也按全部计数，
+    已缓存的虽然不发请求但进度从 0 走到 2 万 —— 界面上就是「又从头下了一遍」。
+    """
+
+    @pytest.mark.asyncio
+    async def test_all_cached_skips_queue_entirely(self, tmp_path):
+        """全部已缓存 → 一个请求都不发，并且直接上报「已全部就绪」。"""
+        (tmp_path / "1.png").touch()
+        (tmp_path / "3.noicon").touch()
+        session = MagicMock()
+        messages: list[tuple[int, str]] = []
+
+        with (
+            patch("services.importers.geticon.ICON_CACHE_DIR", tmp_path),
+            patch("services.importers.geticon.log"),
+            patch("services.importers.geticon._load_type_icon_map", return_value={}),
+        ):
+            await download_all(session, [1, 3], progress_cb=lambda pct, msg: messages.append((pct, msg)))
+
+        session.get.assert_not_called()
+        assert messages[-1] == (100, "图标已全部就绪")
+
+    @pytest.mark.asyncio
+    async def test_progress_counts_only_missing_types(self, tmp_path):
+        """5 个里缺 2 个 → 进度是「图标 2/2」，不是 5 —— 用户看到的总数就是缺失数。"""
+        (tmp_path / "1.png").touch()
+        (tmp_path / "3.noicon").touch()
+        (tmp_path / "5.png").touch()
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.read = AsyncMock(return_value=b"png")
+        mock_cm = MagicMock()
+        mock_cm.__aenter__ = AsyncMock(return_value=mock_resp)
+        mock_cm.__aexit__ = AsyncMock(return_value=False)
+        session = MagicMock()
+        session.get = MagicMock(return_value=mock_cm)
+        messages: list[tuple[int, str]] = []
+
+        with (
+            patch("services.importers.geticon.ICON_CACHE_DIR", tmp_path),
+            patch("services.importers.geticon.log"),
+            patch("services.importers.geticon._load_type_icon_map", return_value={}),
+        ):
+            await download_all(session, [1, 2, 3, 4, 5], progress_cb=lambda pct, msg: messages.append((pct, msg)))
+
+        assert messages[-1] == (100, "图标 2/2")
+        assert session.get.call_count == 2, "只有 2 和 4 缺，别去请求已缓存的 1/3/5"
+
+
+def test_pending_groups_keeps_group_with_missing_duplicate(tmp_path):
+    """组代表有 png、但组内还有 type 缺复制件时，这组仍要处理（补复制不发请求）。"""
+    (tmp_path / "100.png").touch()
+    (tmp_path / "300.noicon").touch()
+    names = {path.name for path in tmp_path.iterdir()}
+    groups = {500: [100, 101], 600: [200], 700: [300]}
+
+    pending = _pending_groups(groups, names)
+
+    # 第三个元素是「这组缺几个文件」：500 组缺 101 一个，600 组缺 200 一个
+    assert [(icon_id, missing) for icon_id, _tids, missing in pending] == [(500, 1), (600, 1)]

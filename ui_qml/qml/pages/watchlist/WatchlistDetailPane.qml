@@ -19,13 +19,17 @@ import "../../components"
 
    **缺数据一律显示 `—`**（桥给的就是 `—`，本组件不做 0 兜底）。
 
-   两条有意为之的选择，写在这里免得后人「优化」回去：
+   三条有意为之的选择，写在这里免得后人「优化」回去：
 
    - **成交量另开一个面板**，不叠在价格图上：`FLineChart` 只有一根 y 轴（`normalize` 又是
      全图开关），价格（个位数 ~ 上亿）与成交量（可到上千万）差 5~6 个数量级，叠在一起
      必然有一条被压成直线。
    - 内容用 `Flickable + Column`，**不用 `ScrollView`**：ScrollView 会把子项宽度与内容的
      implicitWidth 绑成环（见 `TradeCartWindow.qml` 的同款说明），整块内容会塌成隐式宽度。
+   - **三张图各套一层 `FChartStage`，放大走面板内覆盖层**：用户口径「那些折线图太窄了」，
+     高度写死多少都只是把问题推给下一个屏幕，所以三张图都能自己拖。放大不新开窗口 ——
+     详情面板本身就是一块矩形，覆盖层 `anchors.fill` 它即可，`expandedChart` 记
+     「放大的是哪张」，三张图共用一块覆盖层（各写一份就是三份会漂移的几何）。
 */
 
 Item {
@@ -40,6 +44,22 @@ Item {
     readonly property int rowH: Math.max(24, Math.round(12 * Theme.fontScale) + 12)
     readonly property int headerH: Math.max(24, fntSmall + 14)
     readonly property int pad: Theme.spacingSm
+
+    /* ── 三张折线图的高度（只在页面内存里，不落设置）────────────────
+       用户口径「那些折线图太窄了」：原来是写死的 170 / 130 / 200，宽度撑满详情面板后
+       宽高比到了 3~4:1，就是一条横带。默认值多给一截，并且让用户自己拖 —— 屏幕尺寸与
+       全局字号因人而异，替所有人挑一个「够高」的值只是把问题推给下一个人。
+       ⚠️ 默认值必须**高于** `chartMinHeight`：低于下限时第一下拖动会先跳一下才跟手。 */
+    property int priceChartHeight: Math.round(260 * Theme.fontScale)
+    property int volumeChartHeight: Math.round(190 * Theme.fontScale)
+    property int materialChartHeight: Math.round(260 * Theme.fontScale)
+    //: 拖高下限：再矮时 `FLineChart` 的固定开销（轴标签 22 + 图例两行约 38）会把绘图区挤没
+    readonly property int chartMinHeight: Math.round(160 * Theme.fontScale)
+    //: 拖高上限：拖过一屏只是把下面的对比表推出几屏，收益递减（长图靠滚动看，不靠无限拖）
+    readonly property int chartMaxHeight: Math.round(720 * Theme.fontScale)
+
+    //: 当前放大的图（"" = 没放大）：三张图共用一块覆盖层，靠它区分放大的是哪张
+    property string expandedChart: ""
 
     readonly property var detail: pane.watch ? pane.watch.detail : null
     readonly property bool hasDetail: !!(pane.detail && pane.detail.valid)
@@ -79,14 +99,63 @@ Item {
         return value > 0 ? Theme.accentGreen : Theme.accentRed
     }
 
+    /* 放大覆盖层用：`expandedChart` 决定它画哪一份 series。三条分支都收在这里，
+       覆盖层里就不会出现第二套「放大的是哪张」的判断（两处判断迟早会漂成两套）。 */
+    function chartLabel(key) {
+        switch (key) {
+        case "price":
+            return qsTr("成交均价")
+        case "volume":
+            return qsTr("成交量")
+        case "material":
+            return qsTr("制造材料走势")
+        }
+        return ""
+    }
+
+    function expandedTitle() {
+        const label = pane.chartLabel(pane.expandedChart)
+        const name = (pane.detail && pane.detail.valid) ? pane.detail.name : ""
+        // 覆盖层盖住了面板头（物品名）—— 标题里带上名字，否则放大后不知道在看谁
+        return name ? qsTr("%1 · %2").arg(name).arg(label) : label
+    }
+
+    function expandedSeries() {
+        switch (pane.expandedChart) {
+        case "price":
+            return pane.priceSeries
+        case "volume":
+            return pane.volumeSeries
+        case "material":
+            return pane.materialSeries
+        }
+        return []
+    }
+
+    function expandedNormalize() {
+        return pane.expandedChart === "material"
+    }
+
+    function expandedBaseNote() {
+        if (!pane.watch)
+            return ""
+        return pane.expandedChart === "material" ? pane.watch.materialBaseNote : pane.watch.baseNote
+    }
+
+    function expandedEmptyText() {
+        return pane.expandedChart === "material"
+                ? qsTr("本地没有材料挂单快照（先「更新价格」）")
+                : qsTr("本地没有成交历史（先「更新价格」）")
+    }
+
     //: 右详情里的阈值按钮 → 由页面弹弹层（弹层目标行 = 当前选中行）
     signal thresholdRequested(string kind)
 
     /* 折线图的**时间粒度**分段按钮（近 7/30/90/180 天）—— 主物品价格图、成交量图、材料
        叠加图各一排，但共用桥上同一份状态（`watch.rangeIndex`）：点任意一排，三张图一起切。
        样式照 `MarketPulsePane.qml` 的 `rangeBar`（选中填主色 + 文字反白，其余描边透明底）。
-       ⚠️ 本组件在 `FPanel` 之外（`Flickable + Column`），`Layout.*` 只对 `RowLayout` 生效，
-       实例上仍要自己给 `width: parent.width`。 */
+       ⚠️ `Layout.*` 只在这个 `RowLayout` **内部**生效；实例塞进 `FChartStage` 的普通
+       `Item` 之后没有布局系统，宽度要用 anchors 给（原来是 `width: parent.width`）。 */
     component RangeBar: RowLayout {
         id: rangeBar
 
@@ -387,47 +456,86 @@ Item {
             //  2. 主物品折线：成交均价 + 成交量（**两个面板**，理由见文件头）
             // ═══════════════════════════════════════════════════
 
-            Text {
-                text: qsTr("成交均价")
-                color: Theme.textPrimary
-                font.family: Theme.fontFamily
-                font.pixelSize: pane.fntBase
-                font.bold: true
-            }
-            RangeBar {
-                objectName: "priceRangeBar"
+            /* 每张图各套一层 `FChartStage`（标题行含「放大」+ 底部 8px 拖高条）。
+               高度真源是舞台自己的 `stageHeight`：拖动时组件逐帧写它，页面属性只在
+               初始值（`Component.onCompleted`）与松手（`onHeightEdited`）两处进出。
+               反过来把 `stageHeight` 绑到页面属性，第一次拖动就会把那条绑定打断，之后
+               页面再改高度就传不进去（`FChartStage` 文件头记过这个坑）。
+               ⚠️ 子项塞在舞台的普通 `Item` 里，`Layout.*` 会被静默忽略，必须用 anchors
+               定位（与 `MarketPulsePane` 主图同款）。 */
+            FChartStage {
+                id: priceStage
+
+                objectName: "priceChartStage"
                 width: parent.width
-            }
-            FLineChart {
-                objectName: "priceChart"
-                width: parent.width
-                height: Math.round(170 * Theme.fontScale)
-                series: pane.priceSeries
-                xLabels: pane.chartLabels
-                // 这两条线是绝对值（没开 normalize）→ 图上如实写口径 + 当前粒度
-                baseNote: pane.watch ? pane.watch.baseNote : ""
-                emptyText: qsTr("本地没有成交历史（先「更新价格」）")
+                height: priceStage.stageHeight
+                minHeight: pane.chartMinHeight
+                maxHeight: pane.chartMaxHeight
+                title: pane.chartLabel("price")
+                Component.onCompleted: priceStage.stageHeight = pane.priceChartHeight
+                onHeightEdited: (height) => pane.priceChartHeight = height
+                onExpandRequested: pane.expandedChart = "price"
+
+                /* 时间粒度照旧在图的上面：标题被舞台拿走了，这排按钮就跟着图一起进来
+                   （`RowLayout` 在普通 `Item` 里不会自己铺开，宽度要锚点给）。 */
+                RangeBar {
+                    id: priceRange
+
+                    objectName: "priceRangeBar"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                }
+
+                FLineChart {
+                    objectName: "priceChart"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: priceRange.bottom
+                    anchors.topMargin: Math.round(4 * Theme.fontScale)
+                    anchors.bottom: parent.bottom
+                    series: pane.priceSeries
+                    xLabels: pane.chartLabels
+                    // 这两条线是绝对值（没开 normalize）→ 图上如实写口径 + 当前粒度
+                    baseNote: pane.watch ? pane.watch.baseNote : ""
+                    emptyText: qsTr("本地没有成交历史（先「更新价格」）")
+                }
             }
 
-            Text {
-                text: qsTr("成交量")
-                color: Theme.textPrimary
-                font.family: Theme.fontFamily
-                font.pixelSize: pane.fntBase
-                font.bold: true
-            }
-            RangeBar {
-                objectName: "volumeRangeBar"
+            FChartStage {
+                id: volumeStage
+
+                objectName: "volumeChartStage"
                 width: parent.width
-            }
-            FLineChart {
-                objectName: "volumeChart"
-                width: parent.width
-                height: Math.round(130 * Theme.fontScale)
-                series: pane.volumeSeries
-                xLabels: pane.chartLabels
-                baseNote: pane.watch ? pane.watch.baseNote : ""
-                emptyText: qsTr("本地没有成交历史（先「更新价格」）")
+                height: volumeStage.stageHeight
+                minHeight: pane.chartMinHeight
+                maxHeight: pane.chartMaxHeight
+                title: pane.chartLabel("volume")
+                Component.onCompleted: volumeStage.stageHeight = pane.volumeChartHeight
+                onHeightEdited: (height) => pane.volumeChartHeight = height
+                onExpandRequested: pane.expandedChart = "volume"
+
+                RangeBar {
+                    id: volumeRange
+
+                    objectName: "volumeRangeBar"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                }
+
+                FLineChart {
+                    objectName: "volumeChart"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: volumeRange.bottom
+                    anchors.topMargin: Math.round(4 * Theme.fontScale)
+                    anchors.bottom: parent.bottom
+                    series: pane.volumeSeries
+                    xLabels: pane.chartLabels
+                    baseNote: pane.watch ? pane.watch.baseNote : ""
+                    emptyText: qsTr("本地没有成交历史（先「更新价格」）")
+                }
             }
 
             // ═══════════════════════════════════════════════════
@@ -452,24 +560,48 @@ Item {
                 wrapMode: Text.WordWrap
             }
 
-            RangeBar {
-                objectName: "materialRangeBar"
-                width: parent.width
-                visible: pane.showMaterials
-            }
-
-            /* 子项折线：`normalize: true` → 每条线按**自己的首点**归一到 100（见 FLineChart.valuesOf）。
+            /* 材料图同样走舞台：只有两张能放大/拖高时，第三张的行为就成了例外，
+               用户点它上面那块空白会以为坏了。整块（含那排粒度按钮）由 `showMaterials` 控制。
+               子项折线：`normalize: true` → 每条线按**自己的首点**归一到 100（见 FLineChart.valuesOf），
                绝对值在下面的材料表里。 */
-            FLineChart {
-                objectName: "materialChart"
+            FChartStage {
+                id: materialStage
+
+                objectName: "materialChartStage"
                 width: parent.width
-                height: Math.round(200 * Theme.fontScale)
+                height: materialStage.stageHeight
                 visible: pane.showMaterials
-                normalize: true
-                series: pane.materialSeries
-                // 归一化的基期是「每条线自己的首个显示点」，不是「加入时」价 —— 别写错
-                baseNote: pane.watch ? pane.watch.materialBaseNote : ""
-                emptyText: qsTr("本地没有材料挂单快照（先「更新价格」）")
+                minHeight: pane.chartMinHeight
+                maxHeight: pane.chartMaxHeight
+                title: pane.chartLabel("material")
+                Component.onCompleted: materialStage.stageHeight = pane.materialChartHeight
+                onHeightEdited: (height) => pane.materialChartHeight = height
+                onExpandRequested: pane.expandedChart = "material"
+
+                /* 可见性由整个舞台管（`visible: pane.showMaterials`）：同一个状态只在
+                   一处判断 —— 两处各写一遍，改一处就会剩半块什么都没有的舞台。 */
+                RangeBar {
+                    id: materialRange
+
+                    objectName: "materialRangeBar"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                }
+
+                FLineChart {
+                    objectName: "materialChart"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: materialRange.bottom
+                    anchors.topMargin: Math.round(4 * Theme.fontScale)
+                    anchors.bottom: parent.bottom
+                    normalize: true
+                    series: pane.materialSeries
+                    // 归一化的基期是「每条线自己的首个显示点」，不是「加入时」价 —— 别写错
+                    baseNote: pane.watch ? pane.watch.materialBaseNote : ""
+                    emptyText: qsTr("本地没有材料挂单快照（先「更新价格」）")
+                }
             }
 
             Column {
@@ -564,5 +696,84 @@ Item {
                 height: pane.pad
             }
         }
+    }
+
+    /* ── 放大视图：三张图共用一块覆盖层 ──────────────────────────
+       `FChartStage` 的「放大」不发独立窗口：详情面板本身就是一块矩形，覆盖层
+       `anchors.fill` 它即可（`MarketPulsePane` 的物品走势放大用的是同一做法 ——
+       不引入第二套窗口生命周期）。`expandedChart` 记「放大的是哪张」，所以三张图
+       只多这一块覆盖层和一张 FLineChart；每张图各写一份就是三份会漂移的几何。 */
+    Rectangle {
+        id: chartOverlay
+
+        objectName: "watchChartOverlay"
+        anchors.fill: parent
+        z: 50
+        visible: pane.expandedChart !== ""
+        // 与面板（bgSurface）不同的另一层色，一眼能看出「现在不是普通面板」
+        color: Theme.bgDark
+
+        /* 吞掉点击：覆盖层只是画在上面，不铺这层时它下面的 Flickable 仍会跟着滚。 */
+        MouseArea {
+            anchors.fill: parent
+        }
+
+        RowLayout {
+            id: overlayHeader
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: pane.pad
+            anchors.rightMargin: pane.pad
+            anchors.topMargin: pane.pad
+            spacing: pane.pad
+
+            Text {
+                objectName: "watchChartOverlayTitle"
+                Layout.fillWidth: true
+                text: pane.expandedTitle()
+                color: Theme.textBright
+                font.family: Theme.fontFamily
+                font.pixelSize: pane.fntTitle
+                font.bold: true
+                elide: Text.ElideRight
+            }
+
+            FButton {
+                objectName: "watchChartOverlayBack"
+                text: qsTr("返回")
+                onClicked: pane.expandedChart = ""
+            }
+        }
+
+        /* 大图与面板里那张**同一份 series** —— 覆盖层不另取数，桥也不用知道有放大这件事。 */
+        FLineChart {
+            objectName: "watchChartOverlayChart"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: overlayHeader.bottom
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: pane.pad
+            anchors.rightMargin: pane.pad
+            anchors.topMargin: pane.pad
+            anchors.bottomMargin: pane.pad
+            series: pane.expandedSeries()
+            xLabels: pane.chartLabels
+            normalize: pane.expandedNormalize()
+            baseNote: pane.expandedBaseNote()
+            emptyText: pane.expandedEmptyText()
+        }
+    }
+
+    /* Esc 退出放大。`Keys.onEscapePressed` 要焦点才收得到（覆盖层里没有输入控件，
+       拿不到焦点），所以用 `Shortcut`（WindowShortcut，不管焦点在哪）；
+       `enabled` 只在放大时打开，否则会把别处的 Esc 吃掉。
+       ⚠️ 用字面量 "Escape"，不用 `StandardKey.Cancel`：后者是多绑定标准键，`sequence:`
+       只绑其中一条，Qt 每次加载会刷一行告警（见 `ProcurementWindow.qml` 同款说明）。 */
+    Shortcut {
+        sequence: "Escape"
+        enabled: pane.expandedChart !== ""
+        onActivated: pane.expandedChart = ""
     }
 }

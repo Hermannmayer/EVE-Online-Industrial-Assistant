@@ -21,10 +21,12 @@
 from __future__ import annotations
 
 import time
+from datetime import date, timedelta
 
 import pytest
 
 from tests.clipboard_wait import wait_for_copy
+from tests.qml_click import area_of, spin, wait_until
 from tests.qml_page_load import assert_page_loads_quietly, page_host
 
 pytestmark = pytest.mark.ui
@@ -510,6 +512,69 @@ def test_bridge_assembles_cards_chart_movers_and_chain(qapp, stubs):
 
 
 # ════════════════════════════════════════════════════════════
+#  点图表 → 明细 / 点物品 → 走势（用户口径：「点击可以查看详细的数据」）
+# ════════════════════════════════════════════════════════════
+
+
+def test_point_detail_and_item_history(qapp, stubs, monkeypatch):
+    """钉住某天 → 点位与 1/7/30 日涨跌；点物品行 → 抽屉里的成交均价走势。
+
+    明细与走势都是「看得见才算」的东西：这里断言的是桥算出来的口径（日期对齐、
+    涨跌百分比、缺数据给 `—`），几何与外观交给截图核对（判定表：纯样式不写测试）。
+    """
+    import ui_qml.bridge.market_pulse_bridge as mpb
+    from ui_qml.bridge.market_pulse_bridge import MarketPulseBridge
+
+    # 200 天真实日期：才能区分「近 30 / 90 / 180 / 全部」四档切片
+    start = date(2026, 1, 1)
+    history = [((start + timedelta(days=day)).isoformat(), 10.0 + day, 100 * day) for day in range(200)]
+    monkeypatch.setattr("services.price_history.read_history", lambda type_id, region_id: list(history))
+
+    bridge = MarketPulseBridge(None)
+    bridge._on_loaded(mpb._load_payload(bridge._region_id()))
+
+    # ── 明细：7 个点，index=5 → 2026-09-06、点位 103.00 ──
+    detail = bridge.pointDetail(5)
+    assert detail["date"] == "2026-09-06" and detail["shortDate"] == "09-06"
+    assert [row["label"] for row in detail["rows"]] == ["矿物指数 (MPI)", "初级投入品 (PPPI)"]
+    # 明细条点某一列要能反选指数：行上必须带 key（与卡片/成员表同一套 key）
+    assert [row["key"] for row in detail["rows"]] == ["mpi", "pppi"]
+    first = detail["rows"][0]
+    assert first["valueText"] == "103.00"
+    assert first["chg1Text"] == "+0.49%"  # 103.0 / 102.5 − 1
+    assert first["chg1Token"] == "ACCENT_GREEN"
+    # 不足 7 个点 → 7 日/30 日给 `—`（不是 0，也不用当前值冒充）
+    assert (first["chg7Text"], first["chg7Token"]) == ("—", "TEXT_SECONDARY")
+    assert first["chg30Text"] == "—"
+    # 越界不抛：日期为空、没有行
+    assert bridge.pointDetail(999)["rows"] == []
+    assert bridge.pointDetail(-1) == {}
+
+    # ── 抽屉走势：点成员行时顺便读该物品的历史，默认「近 90 天」──
+    bridge.openMember(0)  # 三钛合金
+    assert bridge.itemHistory[0]["label"] == "成交均价"
+    assert len(bridge.itemHistory[0]["points"]) == 90
+    assert bridge.itemHistory[0]["points"][0] == {"x": 0, "y": 120.0}  # 第 111 天：10 + 110
+    assert len(bridge.itemVolume[0]["points"]) == 90
+    assert len(bridge.itemHistoryLabels) == 90
+    assert "90 个交易日" in bridge.itemHistoryNote
+    # 切粒度只切点、不重读库（读库次数由替身自己记，这里只验切片结果）
+    bridge.setItemHistoryRange(0)
+    assert bridge.itemHistoryRangeIndex == 0 and len(bridge.itemHistory[0]["points"]) == 30
+    bridge.setItemHistoryRange(2)
+    assert len(bridge.itemHistory[0]["points"]) == 180
+    bridge.setItemHistoryRange(3)
+    assert len(bridge.itemHistory[0]["points"]) == 200
+
+    # ── 主图高度：没拖过 = 0（页面按视口算默认），拖过就落盘并夹在合法区间 ──
+    assert bridge.chartHeight == 0
+    bridge.setChartHeight(520)
+    assert bridge.chartHeight == 520
+    bridge.setChartHeight(99999)
+    assert bridge.chartHeight == 1400
+
+
+# ════════════════════════════════════════════════════════════
 #  页面层
 # ════════════════════════════════════════════════════════════
 
@@ -531,6 +596,59 @@ def test_page_loads_and_is_quiet(pulse_page):
     """
     host, bridge = pulse_page
     assert_page_loads_quietly(host, bridge, key="pulse", size=(1280, 720))
+
+
+def test_click_chart_pins_and_shows_detail(pulse_page):
+    """点图上任意位置 → 钉住并弹出明细条；再点同一天 → 取消。
+
+    这是一条**真实交互链**：TapHandler → 页面 togglePin → 桥 pointDetail → 明细条可见。
+    只测桥（数据对不对）或只测加载（有没有告警）都覆盖不到「点了没反应」这类缺陷 ——
+    这正是本页最容易出、又最难看出来的问题。
+    """
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    host, bridge = pulse_page
+    root = assert_page_loads_quietly(host, bridge, key="pulse", size=(1280, 720))
+    host.resize(1280, 720)
+    host.show()
+    spin(250)
+    assert wait_until(lambda: bool(bridge.series), 3000), "桥没把指数序列铺进来"
+    spin(150)
+
+    chart = area_of(root, "pulseChart")
+    assert chart.property("interactive") is True, "主图没开 interactive，点击不会发信号"
+    center = chart.mapToItem(None, chart.width() / 2.0, chart.height() / 2.0)
+    pt = QPoint(int(center.x()), int(center.y()))
+
+    QTest.mouseClick(host, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pt)
+    spin(120)
+    assert wait_until(lambda: root.property("pinnedIndex") >= 0, 2000), "点了图却没钉住"
+
+    strip = area_of(root, "pinDetailStrip")
+    assert wait_until(lambda: bool(strip.property("visible")), 2000), "钉住后明细条没出现"
+    detail = root.property("pinnedDetail")
+    assert detail and detail.get("rows"), "明细条没有拿到 pointDetail 的数据"
+
+    # 再点同一天 = 取消（用户口径：点一下选中、再点一下退出）
+    QTest.mouseClick(host, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pt)
+    spin(120)
+    assert wait_until(lambda: root.property("pinnedIndex") == -1, 2000), "再点同一天没有取消钉住"
+    assert not bool(strip.property("visible")), "取消后明细条应当隐藏"
+
+    # 同一块底部条还要能承载「区间统计」：rangeDetail 有数据时就该出现（标题切成区间文案）
+    root.setProperty(
+        "rangeDetail",
+        {
+            "ok": True,
+            "fromDate": "2026-09-02",
+            "toDate": "2026-09-05",
+            "days": 4,
+            "rows": [],
+        },
+    )
+    spin(120)
+    assert bool(strip.property("visible")), "有区间统计时底部条应当出现"
 
 
 # ════════════════════════════════════════════════════════════

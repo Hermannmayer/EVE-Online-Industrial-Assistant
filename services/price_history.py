@@ -148,6 +148,25 @@ def get_cached_history(type_id: int, region_id: int = REGION_ID, _db=None) -> li
     return None
 
 
+def read_history(type_id: int, region_id: int, _db=None) -> list[tuple[str, float, int]]:
+    """`price_history` 的 `(date, average, volume)` 升序；表不存在 / 查不到 → `[]`。
+
+    给的是**全量**历史点（不裁窗口），调用方按日历天 / 交易日自己切。
+    `_db` 只供测试注入 DatabaseManager，缺省走本模块的 `get_db()`。
+    只读路径**不做 DDL**：表还没建（从没更新过价格）就是没有数据，不能顺手建表。
+    """
+    conn_mgr = _db or get_db()
+    with conn_mgr.connect("mkt") as conn:
+        # 只读路径不做 DDL：表还没建（从没更新过价格）就是没有数据
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='price_history'").fetchone():
+            return []
+        rows = conn.execute(
+            "SELECT date, average, volume FROM price_history WHERE type_id = ? AND region_id = ? ORDER BY date",
+            (int(type_id), int(region_id)),
+        ).fetchall()
+    return [(str(r[0]), float(r[1] or 0.0), int(r[2] or 0)) for r in rows]
+
+
 def save_cache(type_id: int, region_id: int, data: list[dict], _db=None) -> None:
     """Save price history to market.db cache"""
     conn_mgr = _db or get_db()

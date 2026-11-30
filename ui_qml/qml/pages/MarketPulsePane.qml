@@ -43,6 +43,23 @@ Item {
     readonly property int drawerW: Math.round(560 * Theme.fontScale)
     readonly property int indentW: Math.round(12 * Theme.fontScale)
 
+    // ── 图表舞台 / 钉住（页面本地状态：桥只管数据与持久化）──────
+    //: 钉住的 x 序号（-1 = 未钉住）；再点同一天取消
+    property int pinnedIndex: -1
+    //: 钉住那天的明细（桥 `pointDetail()` 的结果；空 dict = 没有可显示的）
+    property var pinnedDetail: ({})
+    //: 拖选区间的统计结果（桥 `rangeStats()` 的结果；ok=false 表示没选/没数据）
+    property var rangeDetail: ({})
+    //: 物品走势放大态（覆盖整页的查看视图，Esc 退出）
+    property bool itemChartExpanded: false
+
+    //: 主图高度：拖过就用桥里存的，没拖过按视口 55%（用户口径：「太窄了，就一长条」）
+    readonly property int chartPanelHeight: {
+        if (page.pulse && page.pulse.chartHeight > 0)
+            return page.pulse.chartHeight
+        return Math.max(Math.round(320 * Theme.fontScale), Math.round(pulseScroll.height * 0.55))
+    }
+
     /* 桥给的 token 名 → 主题色：颜色只在这里取，切主题自动跟着变
      * （同 `dialogs/ImportReviewDialog.qml` 的 `tokenColor`）。 */
     function tokenColor(token) {
@@ -85,6 +102,43 @@ Item {
             });
         }
         return out;
+    }
+
+    /* 点图上的某一天：第一次 = 钉住并拉明细，再点同一天 = 取消。
+     * 明细由桥算（格式化/口径都在桥里），页面只决定「钉住哪一天」——
+     * 两处各算一遍涨跌，迟早会与图上的数值对不上。 */
+    function togglePin(index) {
+        if (index < 0)
+            return
+        if (index === page.pinnedIndex) {
+            page.pinnedIndex = -1
+            page.pinnedDetail = ({})
+            return
+        }
+        page.pinnedIndex = index
+        page.pinnedDetail = page.pulse ? page.pulse.pointDetail(index) : ({})
+    }
+
+    /* Shift+拖选一段 → 区间统计。桥算数据、页面只画；两种底部条（钉住 / 区间）
+     * 只留一个 —— 同时显示会把「这一天」和「这一段」混成一条，读起来更容易错。 */
+    function showRangeStats(from, to) {
+        if (!page.pulse)
+            return
+        page.rangeDetail = page.pulse.rangeStats(from, to)
+        page.pinnedIndex = -1
+        page.pinnedDetail = ({})
+    }
+
+    function clearRangeStats() {
+        page.rangeDetail = ({})
+        if (pulseChart)
+            pulseChart.clearSelection()
+    }
+
+    //: 拖动松手才落盘（拖动过程每像素写一次设置文件没有意义）
+    function commitChartHeight(height) {
+        if (page.pulse)
+            page.pulse.setChartHeight(height)
     }
 
     // ── 三张表的列宽（单位 px，已按全局字号缩放）────────────────
@@ -565,18 +619,35 @@ Item {
                 }
 
                 // ── 2. 主图（五条指数折线）───────────────────────
-                FPanel {
+                /* 主图舞台：标题 + 时间粒度 + 折线 + 底部拖拽调高。
+                 * 高度来自 `chartPanelHeight`（拖过就沿用，否则视口 55%）——
+                 * 原来是固定 268px、宽度撑满，宽高比约 11:1，用户报「太窄了，就一长条」。
+                 * ⚠️ `FChartStage` 的子项塞在普通 `Item` 里，`Layout.*` 会被静默忽略 ——
+                 * 必须用 anchors 自己定位（与原 `FPanel` 的坑一致）。 */
+                FChartStage {
+                    id: chartStage
+
                     objectName: "chartPanel"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.round(268 * Theme.fontScale)
+                    // 高度以组件自己的 `stageHeight` 为准：拖动是逐帧改它，
+                    // 若这里绑页面的值，拖动过程高度不会跟手（松手才跳，stage-dev 实测过）。
+                    Layout.preferredHeight: chartStage.stageHeight
+                    minHeight: Math.round(240 * Theme.fontScale)
+                    maxHeight: Math.max(page.chartPanelHeight, Math.round(pulseScroll.height * 0.92))
                     title: page.pulse && page.pulse.showMa7
                            ? qsTr("五大指数 · 7 日均线（基期=100）")
                            : qsTr("五大指数（基期=100）")
+                    note: page.pulse ? page.pulse.baseNote : ""
+                    onHeightEdited: (height) => page.commitChartHeight(height)
+                    // 「放大」= 拉到视口 92%（不切页面态），再点「还原」回默认高度；
+                    // 两者都只是改高度，用户仍能看到上下文的其它区块。
+                    expanded: chartStage.stageHeight >= Math.round(pulseScroll.height * 0.85)
+                    onExpandRequested: page.commitChartHeight(Math.round(pulseScroll.height * 0.92))
+                    onCollapseRequested: page.commitChartHeight(Math.max(Math.round(320 * Theme.fontScale),
+                                                                         Math.round(pulseScroll.height * 0.55)))
 
                     /* 时间粒度：用户口径「我想看近 7 日或者近 30 天的，这个时间粒度没有筛选」。
-                     * 切粒度只切已加载的点（`setRangeIndex`），不重读库 → 瞬时。
-                     * ⚠️ `FPanel` 的子项塞在普通 `Item` 里，`Layout.*` 会被静默忽略 ——
-                     * 这里必须用 anchors 自己定位，图表再锚在它下面。 */
+                     * 切粒度只切已加载的点（`setRangeIndex`），不重读库 → 瞬时。 */
                     RowLayout {
                         id: rangeBar
 
@@ -627,21 +698,252 @@ Item {
                         Item {
                             Layout.fillWidth: true
                         }
+
+                        // 滚轮很容易缩放过头：给一个明确的「复位缩放」出口
+                        FButton {
+                            objectName: "chartResetViewButton"
+                            compact: true
+                            visible: pulseChart.zoomed
+                            text: qsTr("复位缩放")
+                            onClicked: pulseChart.resetView()
+                        }
+
+                        // 钉住的提示与取消：钉住之后必须能一眼看出「怎么退出去」
+                        Text {
+                            objectName: "pinHintText"
+                            visible: page.pinnedIndex >= 0
+                            text: page.pinnedDetail.date
+                                  ? qsTr("已钉住 %1 · Esc 取消").arg(page.pinnedDetail.date)
+                                  : qsTr("已钉住 · Esc 取消")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: page.fntSmall
+                        }
                     }
 
                     FLineChart {
+                        id: pulseChart
+
                         objectName: "pulseChart"
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: rangeBar.bottom
                         anchors.topMargin: 4
-                        anchors.bottom: parent.bottom
+                        // 明细条占住底部时图跟着让位（覆盖在数据上就是另一个「看不见值」的坑）
+                        anchors.bottom: pinStrip.visible ? pinStrip.top : parent.bottom
                         series: page.chartSeries(page.pulse ? page.pulse.displaySeries : [])
                         xLabels: page.pulse ? page.pulse.xLabels : []
                         normalize: true
                         // 图上写明基期是哪天（用户问过「100 是从什么日期开始的」）
                         baseNote: page.pulse ? page.pulse.baseNote : ""
                         emptyText: qsTr("暂无指数序列 —— 先在顶栏「更新价格」补历史，再点「刷新指数」")
+                        interactive: true
+                        pinnedIndex: page.pinnedIndex
+                        onPointClicked: (index) => page.togglePin(index)
+                        // 滚轮缩放 / 左键拖拽平移 / Shift+左键拖选（出手成区间统计）
+                        zoomable: true
+                        onRangeSelected: (from, to) => page.showRangeStats(from, to)
+                    }
+
+                    /* 钉住那天的明细：日期 + 各指数的点位与 1/7/30 日涨跌。
+                     * 用户口径：「点击可以查看详细的数据」。放图下而不是气泡里 ——
+                     * 五个指数并排才看得清，也不会盖住曲线。明细的计算全在桥里
+                     * （`pointDetail`），页面只画。 */
+                    Rectangle {
+                        id: pinStrip
+
+                        objectName: "pinDetailStrip"
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: visible ? pinContent.implicitHeight + 2 * page.pad : 0
+                        // 两种底部条共用这一块：钉住某天（明细）或拖选一段（区间统计）
+                        visible: page.pinnedIndex >= 0 || page.rangeDetail.ok === true
+                        color: Theme.bgSurfaceLight
+                        border.width: 1
+                        border.color: Theme.border
+                        radius: Theme.radiusSmall
+                        clip: true
+
+                        Column {
+                            id: pinContent
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: page.pad
+                            spacing: 2
+
+                            RowLayout {
+                                width: pinContent.width
+
+                                Text {
+                                    objectName: "pinDetailDate"
+                                    // 区间模式优先：拖选后用户要看的是「这一段」，不是被清掉的那一天
+                                    text: page.rangeDetail.ok === true
+                                          ? qsTr("区间 %1 ~ %2（%3 个交易日）")
+                                                .arg(page.rangeDetail.fromDate)
+                                                .arg(page.rangeDetail.toDate)
+                                                .arg(page.rangeDetail.days)
+                                          : (page.pinnedDetail.date ? page.pinnedDetail.date : "")
+                                    color: Theme.textBright
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    font.bold: true
+                                }
+
+                                Text {
+                                    text: page.rangeDetail.ok === true
+                                          ? qsTr("（区间涨跌 · 最高 / 最低 / 波动幅度 · Esc 关闭）")
+                                          : qsTr("（当天各指数点位 · 再点同一天或按 Esc 取消）")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                }
+
+                                Item {
+                                    Layout.fillWidth: true
+                                }
+                            }
+
+                            Row {
+                                visible: page.pinnedIndex >= 0
+                                width: pinContent.width
+                                spacing: page.pad
+
+                                Repeater {
+                                    model: (page.pinnedDetail && page.pinnedDetail.rows) ? page.pinnedDetail.rows : []
+
+                                    Column {
+                                        required property var modelData
+
+                                        width: Math.max(80, (pinContent.width - 4 * page.pad) / 5)
+                                        spacing: 1
+
+                                        // 点这一列 = 选中该指数（成员表跟着切）；用 TapHandler 而不是
+                                        // MouseArea：位置器（Row）里的 anchors 会被静默忽略。
+                                        TapHandler {
+                                            objectName: "pinDetailPick"
+                                            enabled: page.pulse !== null && modelData.key !== undefined
+                                            cursorShape: Qt.PointingHandCursor
+                                            onTapped: if (page.pulse)
+                                                page.pulse.selectIndex(modelData.key)
+                                        }
+
+                                        Text {
+                                            width: parent.width
+                                            text: modelData.label
+                                            color: Theme.textSecondary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: page.fntSmall
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            width: parent.width
+                                            text: modelData.valueText
+                                            color: page.tokenColor(modelData.token)
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: page.fntBase
+                                            font.bold: true
+                                        }
+
+                                        Row {
+                                            spacing: 3
+
+                                            Text {
+                                                text: qsTr("日")
+                                                color: Theme.textSecondary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                            }
+                                            Text {
+                                                text: modelData.chg1Text
+                                                color: page.tokenColor(modelData.chg1Token)
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                            }
+                                            Text {
+                                                text: qsTr("7日")
+                                                color: Theme.textSecondary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                            }
+                                            Text {
+                                                text: modelData.chg7Text
+                                                color: page.tokenColor(modelData.chg7Token)
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                            }
+                                            Text {
+                                                text: qsTr("30日")
+                                                color: Theme.textSecondary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                            }
+                                            Text {
+                                                text: modelData.chg30Text
+                                                color: page.tokenColor(modelData.chg30Token)
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row {
+                                    visible: page.rangeDetail.ok === true
+                                    width: pinContent.width
+                                    spacing: page.pad
+
+                                    Repeater {
+                                        model: (page.rangeDetail && page.rangeDetail.rows) ? page.rangeDetail.rows : []
+
+                                        Column {
+                                            required property var modelData
+
+                                            width: Math.max(80, (pinContent.width - 4 * page.pad) / 5)
+                                            spacing: 1
+
+                                            TapHandler {
+                                                objectName: "rangeDetailPick"
+                                                enabled: page.pulse !== null && modelData.key !== undefined
+                                                cursorShape: Qt.PointingHandCursor
+                                                onTapped: if (page.pulse)
+                                                    page.pulse.selectIndex(modelData.key)
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                text: modelData.label
+                                                color: Theme.textSecondary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                text: modelData.chgText
+                                                color: page.tokenColor(modelData.chgToken)
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntBase
+                                                font.bold: true
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                text: qsTr("高 %1 · 低 %2 · 波 %3")
+                                                      .arg(modelData.highText).arg(modelData.lowText).arg(modelData.rangeText)
+                                                color: Theme.textSecondary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntSmall
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1179,6 +1481,91 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
+                    /* ── 价格走势（点成员/异动行都能看「它自己」的曲线）──────
+                     * 数据在读传导链那一次顺便读（桥的 `_load_item_history`），不额外发请求；
+                     * 抽屉只有 560 宽，先给一张 150px 高的图，「放大」再进整页查看视图。 */
+                    FPanel {
+                        objectName: "itemChartPanel"
+                        Layout.fillWidth: true
+                        Layout.leftMargin: page.pad
+                        Layout.rightMargin: page.pad
+                        Layout.topMargin: page.pad
+                        implicitHeight: itemChartCol.implicitHeight + 2 * page.pad
+                        title: qsTr("价格走势")
+
+                        ColumnLayout {
+                            id: itemChartCol
+                            anchors.fill: parent
+                            anchors.margins: page.pad
+                            spacing: 4
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                Repeater {
+                                    model: page.pulse ? page.pulse.itemHistoryRangeLabels : []
+
+                                    Rectangle {
+                                        required property var modelData
+                                        required property int index
+
+                                        readonly property bool active: page.pulse
+                                                                     && page.pulse.itemHistoryRangeIndex === index
+
+                                        Layout.preferredWidth: itemRangeLabel.implicitWidth
+                                                               + 2 * Math.round(8 * Theme.fontScale)
+                                        Layout.preferredHeight: Math.round(20 * Theme.fontScale)
+                                        radius: Theme.radiusSmall
+                                        color: active ? Theme.primary
+                                                      : (itemRangeMouse.containsMouse ? Theme.bgHover : "transparent")
+                                        border.width: active ? 0 : 1
+                                        border.color: Theme.border
+
+                                        Text {
+                                            id: itemRangeLabel
+                                            anchors.centerIn: parent
+                                            text: modelData
+                                            color: active ? Theme.textOnPrimary : Theme.textSecondary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: page.fntSmall
+                                        }
+
+                                        MouseArea {
+                                            id: itemRangeMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: if (page.pulse)
+                                                page.pulse.setItemHistoryRange(index)
+                                        }
+                                    }
+                                }
+
+                                Item {
+                                    Layout.fillWidth: true
+                                }
+
+                                FButton {
+                                    objectName: "itemChartExpandButton"
+                                    compact: true
+                                    text: qsTr("放大")
+                                    onClicked: page.itemChartExpanded = true
+                                }
+                            }
+
+                            FLineChart {
+                                objectName: "itemPriceChart"
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Math.round(150 * Theme.fontScale)
+                                series: page.chartSeries(page.pulse ? page.pulse.itemHistory : [])
+                                xLabels: page.pulse ? page.pulse.itemHistoryLabels : []
+                                baseNote: page.pulse ? page.pulse.itemHistoryNote : ""
+                                emptyText: qsTr("本地没有成交历史（先在顶栏「更新价格」）")
+                            }
+                        }
+                    }
+
             /* ── 交易建议（挂单/卖单该怎么做）───────────────────────
              * 用户口径：「真给我来点挂单、卖单之类的建议」。这里给的是**规则推导**：
              * verdict + 两条具体建议价 + 关键数字（价差/来回费用/日均成交/队列天数）+ 依据，
@@ -1407,6 +1794,124 @@ Item {
         }
     }
 
+    /* 钉住的位置会随数据变短：180 天时钉在第 120 天，切到「近 7 天」后那个序号根本不存在，
+     * 竖线会画到图外、明细条还停在旧日期。数据一变就按新长度校正（越界就取消钉住）。 */
+    Connections {
+        target: page.pulse
+
+        function onDataChanged() {
+            if (page.pinnedIndex < 0 || !page.pulse)
+                return
+            const count = page.pulse.xLabels.length
+            if (page.pinnedIndex >= count) {
+                page.pinnedIndex = -1
+                page.pinnedDetail = ({})
+            } else {
+                page.pinnedDetail = page.pulse.pointDetail(page.pinnedIndex)
+            }
+        }
+    }
+
+    /* 舞台高度由页面统一管：拖动时组件自己写 `stageHeight`、放大/还原时页面写。
+     * 用 `Binding` 元素而不是普通属性绑定 —— 组件在第一次拖动时会给 `stageHeight`
+     * 赋值，普通绑定当场被 QML 断开，之后「放大/还原」改的高度就传不回去了
+     * （表现：按钮点了没反应，或下一次拖动从旧高度跳变）。 */
+    Binding {
+        target: chartStage
+        property: "stageHeight"
+        value: page.chartPanelHeight
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
+    /* ── 物品走势的「放大」查看视图 ─────────────────────────────
+     * 覆盖整个页面（含抽屉），Esc / 「返回大盘」退出。用户口径：
+     * 「抽屉里嵌走势图 + 放大按钮进整页」—— 不新开窗口，也不引入第二套窗口生命周期。 */
+    Rectangle {
+        id: itemChartOverlay
+
+        objectName: "itemChartOverlay"
+        anchors.fill: parent
+        visible: page.itemChartExpanded
+        z: 210
+        color: Theme.bgDark
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: page.pad
+            spacing: page.pad
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: page.pad
+
+                Text {
+                    Layout.fillWidth: true
+                    text: page.pulse ? page.pulse.detailTitle : ""
+                    color: Theme.textBright
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Math.round(15 * Theme.fontScale)
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    text: page.pulse ? page.pulse.itemHistoryNote : ""
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: page.fntSmall
+                }
+
+                FButton {
+                    objectName: "itemChartBackButton"
+                    compact: true
+                    text: qsTr("返回大盘")
+                    onClicked: page.itemChartExpanded = false
+                }
+            }
+
+            FLineChart {
+                objectName: "itemPriceChartLarge"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                series: page.chartSeries(page.pulse ? page.pulse.itemHistory : [])
+                xLabels: page.pulse ? page.pulse.itemHistoryLabels : []
+                baseNote: page.pulse ? page.pulse.itemHistoryNote : ""
+                emptyText: qsTr("本地没有成交历史（先在顶栏「更新价格」）")
+            }
+
+            Text {
+                text: qsTr("成交量")
+                color: Theme.textPrimary
+                font.family: Theme.fontFamily
+                font.pixelSize: page.fntBase
+                font.bold: true
+            }
+
+            FLineChart {
+                objectName: "itemVolumeChartLarge"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.round(160 * Theme.fontScale)
+                series: page.chartSeries(page.pulse ? page.pulse.itemVolume : [])
+                xLabels: page.pulse ? page.pulse.itemHistoryLabels : []
+                emptyText: qsTr("本地没有成交量历史（先在顶栏「更新价格」）")
+            }
+        }
+    }
+
+    /* Esc 退出：放大视图优先于取消钉住（按键时用户看到的是放大视图）。 */
+    Shortcut {
+        sequence: "Esc"
+        enabled: page.itemChartExpanded || page.pinnedIndex >= 0 || page.rangeDetail.ok === true
+        onActivated: {
+            if (page.itemChartExpanded) {
+                page.itemChartExpanded = false
+            } else if (page.rangeDetail.ok === true) {
+                page.clearRangeStats()
+            } else if (page.pinnedIndex >= 0) {
+                page.togglePin(page.pinnedIndex)
+            }
+        }
+    }
     /* ── 行右键菜单 ──────────────────────────────────────────
      * 成员表与异动榜两区**共用一份**：`section` + `row` 记下这一行的位置，
      * 三个动作都由桥按 (区, 行) 去取行数据（`_row_of`）—— 页面不自己缓存行内容，
