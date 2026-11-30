@@ -1,39 +1,6 @@
 import QtQuick
 
-/* 图表舞台 —— 大盘主图与物品走势共用的「大图」容器：标题 + 内容 + 底部拖高条 + 放大/还原。
-
- * 为什么要单独抽：`FPanel` 只负责「标题 + 一块内容」，高度由调用方写死；而大盘主图与
- * 物品走势都要求「图要够大、用户能自己拖高度、能一键放大」。拖拽逻辑若在两张页面上各写
- * 一份，就是两份会漂移的几何与两套边界值（与 `FLineChart` 抽出来的理由相同：骨架第二次
- * 出现就该收敛）。本组件只管舞台，**不碰图表** —— 图表由调用方塞进 `contentData`。
-
- * 用法（**高度真源是 `stageHeight`**；`Layout.preferredHeight` 必须绑它，拖拽才逐帧跟手）：
- *
- *     FChartStage {
- *         id: stage
- *         Layout.fillWidth: true
- *         Layout.preferredHeight: stage.stageHeight
- *         // 初始值 / 放大 / 还原都**命令式**写 stageHeight；不要写 `stageHeight: 某个页面属性`
- *         // —— 拖动时组件内部会赋值 stageHeight，那条外部绑定会被打断，之后页面再改高度就不同步。
- *         Component.onCompleted: stage.stageHeight = prefs.mainChartHeight
- *         onHeightEdited: (h) => prefs.mainChartHeight = h
- *         onExpandRequested: stage.stageHeight = Math.round(viewportHeight * 0.92)
- *         onCollapseRequested: stage.stageHeight = prefs.mainChartHeight
- *
- *         FLineChart { anchors.fill: parent; series: … }
- *     }
-
- * ⚠️ 拖拽条必须 `preventStealing: true`：本组件会被放进整页的 `Flickable`（内容区是一条
- * 纵向滚动），不写这一句时按下后稍微一动，Flickable 就把鼠标从拖拽条手里抢走 ——
- * 表现是「拖一下变成页面在滚，高度纹丝不动」。
-
- * ⚠️ 内部**不用** `Layout.*`：标题行/内容/拖拽条是锚点定位的，换成 `ColumnLayout` 后
- * 内容区的 `anchors.fill` 会被布局系统静默忽略（`FPanel` 头部记过同一个坑：整块图表
- * 塌成一条 20px 的线）。
-
- * ⚠️ 字号/间距一律乘 `Theme.fontScale`，**不要用 `Theme.fs()`**：它是 Slot，QML 的绑定
- * 不追踪 Slot 内部读到的属性，改全局字号后不会重算（见 `theme_bridge.fontScale` 注释）。
- */
+// 图表舞台。完整说明见 docs/dev/qml-notes.md。
 Item {
     id: root
 

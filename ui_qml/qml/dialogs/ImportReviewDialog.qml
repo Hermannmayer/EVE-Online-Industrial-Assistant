@@ -3,37 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
 
-/* 粘贴导入预览对话框（阶段 4b-3）。
- *
- * 对照原 Widgets 版：
- * 工具栏（导入模式 / 贸易中心 / 全选 / 材料倍率）+ 预览表 + 统计行 + 确定导入。
- *
- * 表格是**自绘**的（`FSummaryTable` 只能只读渲染，这里每行带复选框、可编辑数量、
- * 成本价控件），列标题与列宽都取自桥的 `columns`（width=0 的列吃满剩余），
- * 表头与行用同一组宽度，改列宽只需改桥里那一处。
- *
- * **行区用 Flickable + Column + Repeater，不用 ListView**：`FTableClickArea` 要求
- * 声明成 Flickable 的内联子项（Flickable 的 componentComplete 会把声明子项塞进
- * contentData，事件坐标才是内容坐标）。ListView 不这么做 —— 实测内联子项的 parent
- * 是 ListView 本体、尺寸按视口算，滚动后按 y 算出的行号全错。顺带：原版 QTableWidget
- * 也是「每行都建控件、不做虚拟化」，行数与开销与这里同量级。
- *
- * **行点击一律走 `FTableClickArea`**（不用 TapHandler，理由见该组件头部）；它声明在行
- * 之前并置 `z: -1`，行里除复选框与两个微调框外的区域都点得到它。选中语义（普通=只选它 /
- * Ctrl=切换 / Shift=从锚点连选区间）在桥的 `updateSelection` 里，修饰键也在 Python 侧读
- * （`FTableClickArea` 只发行列号）；QML 只持有 `selRows` / `selAnchor` 这两个 UI 状态，
- * 点一下就把它们原样带回桥、再把桥返回的新值写回。
- *
- * **勾选不重建行模型**（2026-09-27）：复选框点一下只调桥的 `setChecked`，桥改勾选态 + 打
- * `checkRevision` 心跳，复选框按心跳（以及 `Component.onCompleted`）回读 `isChecked(index)`。
- * 原先桥每次勾选都发 `stateChanged`，而它正是 `rows` 的通知信号 —— 行区 `Repeater` 整体重建
- * （探针实测：点一下 60/60 个行代理全换），而且是在**这个复选框自己的 `onToggled` 里**换掉
- * 的：正在处理信号的对象被同步销毁，下面那句回读会踩在已销毁的对象上（qFatal 家族，
- * 见 `ui_qml/bridge/hangar_settings_bridge.py` 里 `pickSystem` 那段记录）。全选 / 取消全选是
- * 批量，同样只走心跳。
- *
- * 与原版的差异见 `ui_qml/bridge/review_bridge.py` 的文件头。
- */
+// 粘贴导入预览对话框。完整说明见 docs/dev/qml-notes.md。
 
 FDialogFrame {
     id: frame

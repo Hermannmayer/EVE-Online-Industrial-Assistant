@@ -68,6 +68,7 @@ export default withMermaid(
               { text: '数据格式', link: '/dev/data' },
               { text: '大盘指数口径', link: '/dev/market-index' },
               { text: '实现说明附录', link: '/dev/implementation-notes' },
+              { text: 'QML 组件说明', link: '/dev/qml-notes' },
               { text: '数据库 ER 图', link: '/dev/database-er' },
               { text: '测试与规范', link: '/dev/testing' },
               { text: '版本管理', link: '/dev/versioning' },
