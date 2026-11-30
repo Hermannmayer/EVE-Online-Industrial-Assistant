@@ -2,15 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import "../components"
 
-/* AI 配置对话框（P3）—— 模型与密钥 / 用量。
- *
- * 为什么自包含而不是复用 `FDialogFrame`：那个框假设「有表格 + 选中 + 确定」，
- * 而这里是一组表单字段 + 三个动作（测试连接 / 预览 Prompt / 保存），
- * 硬套进去要给它加一堆 `visible: false` 的洞。
- *
- * **密钥不回显**：输入框是空的，占位提示显示已存的打码值（`sk-…abcd`）。
- * 留空 = 不改动已存密钥（见 `AiBridge.saveConfig` 的口径）。
- */
+// AI 配置对话框（P3）：模型与密钥 / 用量。
+// 密钥输入框不回显，留空表示不改动已存密钥。
 Rectangle {
     id: root
 

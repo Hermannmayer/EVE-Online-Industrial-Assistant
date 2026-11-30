@@ -2,15 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import "../components"
 
-/* 「从库存填充」挑选框（E：动作式）。
- *
- * 与「可开工」第三视图（P2）的区别：那是**看**榜单，这里是**做** —— 勾选后
- * 一次性落成 pending 计划行。两个入口共用 services.bom_expander.reverse_lookup，
- * 不另写一套口径。
- *
- * 整行可点（不依赖 FCheckBox 的 API）：一个方形指示块 + MouseArea，
- * 少一层组件依赖，样式也不会和表格行打架。
- */
+// 「从库存填充」挑选框（E）：勾选候选后一次性落成 pending 计划行。
+// 与可开工视图（P2）共用 services.bom_expander.reverse_lookup，不另写口径。
 Rectangle {
     id: root
 

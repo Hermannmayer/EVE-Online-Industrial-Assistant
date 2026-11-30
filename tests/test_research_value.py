@@ -1,7 +1,4 @@
-"""`domain/research_value.py` 的回归用例 —— 研究边际收益。
-
-纯计算，按测试判定表必须写。
-"""
+"""`domain/research_value.py` 的回归用例：研究边际收益。"""
 
 from __future__ import annotations
 

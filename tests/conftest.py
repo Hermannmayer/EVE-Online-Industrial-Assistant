@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication
 #  跑测账本：把「一次任务跑一次测试」变成一道可执行的门
 # ════════════════════════════════════════════════════════════════
 #
-# 约定（CLAUDE.md「测试边界」）原先只有散文，没有任何执行点 —— 同一档被跑第二遍、
+# 约定（docs/dev/testing.md「测试边界」）原先只有散文，没有任何执行点 —— 同一档被跑第二遍、
 # `--lf` 在没有失败项时退化成**整档**、两个整档同时对撞（实测两个 `-m ui` 一起卡在
 # QQuickWidget 死锁上白烧十几分钟），这些都只在「事后自述」里才看得见。这里补三道闸：
 #
@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QApplication
 #   2. 并发闸：已有整档在跑 → 拒绝再起整档（点名不同文件仍可并行）；
 #   3. `--lf` 空缓存：它会退化成整档跑 → 直接拒绝。
 #
-# CLAUDE.md 明文允许的例外**不受闸限制**：单文件（TDD 迭代）、`-k`、具体 node id、
+# 测试约定明文允许的例外**不受闸限制**：单文件（TDD 迭代）、`-k`、具体 node id、
 # 有失败项的 `--lf`。账本落在 `.pytest_cache/`（已 gitignore）。
 # 逃生：`EVE_TEST_RERUN=1` 放行重复闸；`EVE_TEST_LEDGER=0` 整关。
 # CI 每个 job 只跑一次 `pytest tests/`，不受影响。
@@ -70,7 +70,7 @@ def _run_key(config) -> str:
 
 
 def _is_narrow(config) -> bool:
-    """CLAUDE.md 明文允许的例外：单文件 TDD、`-k`、具体 node id、有失败项的 `--lf`。"""
+    """测试约定明文允许的例外：单文件 TDD、`-k`、具体 node id、有失败项的 `--lf`。"""
     if _opt(config, "lf") or _opt(config, "keyword"):
         return True
     targets = _targets(config)
@@ -118,7 +118,7 @@ def _hhmm(ts) -> str:
 def _refuse(reason: str) -> None:
     pytest.exit(
         f"\n[跑测账本] {reason}\n"
-        "  约定见 CLAUDE.md「测试边界」；逃生："
+        "  约定见 docs/dev/testing.md「测试边界」；逃生："
         "EVE_TEST_RERUN=1（放行重复闸）/ EVE_TEST_LEDGER=0（整关）\n",
         returncode=2,
     )

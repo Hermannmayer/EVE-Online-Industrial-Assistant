@@ -1,12 +1,6 @@
 """`domain/ai_metrics.py` 的回归用例。
 
-按 `docs/dev/testing.md` 的口径：纯计算 / 有分支与数值写成测试。这里只覆盖
-「算错了看不出来」的部分，不测 dataclass 的 `repr` 这类框架行为。
-
-重点守三条口径不变量（模块 docstring 里写了）：
-1. 卖价不可信的行**不进** `market_total`，但金额单独累计
-2. 缺口按 ME 折算后的用量算
-3. 「没有数据」是 `None` 不是 0
+守三条口径不变量：不可信行不进 market_total、缺口按 ME 折算、没有数据是 None 不是 0。
 """
 
 from __future__ import annotations
