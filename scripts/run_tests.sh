@@ -40,8 +40,10 @@ if [[ "$JOBS" != "0" ]]; then
   # 但同一配置连跑 3 次有 2 次卡死（faulthandler 显示 worker 停在 execnet 空转）。
   # 已知硬冲突：Windows 剪贴板是系统级单例，多进程同写会 OpenClipboard 失败
   # （COM 0x800401d0）；全仓只有 6 个用例真碰剪贴板。其余卡顿原因未定位。
+  # Qt 档并行：必须 loadfile + 少 worker。
+  # -n 4 三次两卡；-n 3 238s 跑完未卡；loadgroup 会卡（见 docs/dev/testing.md）。
   if [[ "$EVE_TEST_PARALLEL_UI" == "1" ]]; then
-    PARALLEL_UI=(-n "$JOBS" --dist loadfile)
+    PARALLEL_UI=(-n "${EVE_TEST_UI_JOBS:-3}" --dist loadfile)
   fi
 fi
 
