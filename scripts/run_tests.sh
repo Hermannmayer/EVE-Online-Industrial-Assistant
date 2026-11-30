@@ -26,14 +26,33 @@ fi
 
 MODE="${1:-validate}"
 
+# 非 Qt 档并行跑（实测 1805 个用例从数分钟降到 61s）。
+# **只用于 non-ui**：Qt/QML 用例并行时每个 worker 各建一次 QApplication + QML 引擎，
+# 实测比串行更慢（10 分钟没跑完），所以 ui 与 full 的 ui 段一律保持串行。
+# 想退回串行：EVE_TEST_JOBS=0（0 表示不传 -n）。
+JOBS="${EVE_TEST_JOBS:-auto}"
+PARALLEL=()
+PARALLEL_UI=()
+if [[ "$JOBS" != "0" ]]; then
+  PARALLEL=(-n "$JOBS")
+  # Qt 档并行**默认关闭**，显式设 EVE_TEST_PARALLEL_UI=1 才开。
+  # 依据（实测）：--dist loadfile 能把 1156 个 ui 用例从 221~445s 压到 81s，
+  # 但同一配置连跑 3 次有 2 次卡死（faulthandler 显示 worker 停在 execnet 空转）。
+  # 已知硬冲突：Windows 剪贴板是系统级单例，多进程同写会 OpenClipboard 失败
+  # （COM 0x800401d0）；全仓只有 6 个用例真碰剪贴板。其余卡顿原因未定位。
+  if [[ "$EVE_TEST_PARALLEL_UI" == "1" ]]; then
+    PARALLEL_UI=(-n "$JOBS" --dist loadfile)
+  fi
+fi
+
 case "$MODE" in
   fast)
     # 2026-10-17 用户拍板：fast 排除带 ui 标记的用例（历史上 122 条双标用例
     # 不依赖 qapp，但「fast = 纯计算/轻服务」语义应排除 ui；ui 用例由 ui-retest 覆盖）。
-    "$PY" -m pytest tests/ -q -s -m "fast and not ui" --maxfail=1
+    "$PY" -m pytest tests/ -q -s -m "fast and not ui" --maxfail=1 "${PARALLEL[@]}"
     ;;
   validate)
-    "$PY" -m pytest tests/ -q -s -m "not ui" --maxfail=5
+    "$PY" -m pytest tests/ -q -s -m "not ui" --maxfail=5 "${PARALLEL[@]}"
     ;;
   ui-retest)
     # ⚠️ `-s`（--capture=no）**必须带**，不是图省事：pytest 默认捕获 stdout/stderr，
@@ -43,12 +62,12 @@ case "$MODE" in
     # `tests/test_qml_shell.py` 240s 不返回；带上 `-s` 后同一份代码 **21.6s 跑完**。
     # 告警并没有丢：`test_qml_shell.py::test_shell_qml_loads_without_warnings` 自己
     # 临时装收集用的 message handler，那一条专门守「QML 加载无告警」。
-    "$PY" -m pytest tests/ -q -s -m ui --maxfail=1
+    "$PY" -m pytest tests/ -q -s -m ui --maxfail=1 "${PARALLEL_UI[@]}"
     ;;
   full)
     # 两阶段分离进程，杜绝 Qt 与 sqlite 混跑互扰
-    "$PY" -m pytest tests/ -q -s -m "not ui" --maxfail=1 \
-      && "$PY" -m pytest tests/ -q -s -m ui --maxfail=1
+    "$PY" -m pytest tests/ -q -s -m "not ui" --maxfail=1 "${PARALLEL[@]}" \
+      && "$PY" -m pytest tests/ -q -s -m ui --maxfail=1 "${PARALLEL_UI[@]}"
     ;;
   target)
     # 本次变更涉及的测试文件。
@@ -84,7 +103,7 @@ case "$MODE" in
     if [[ ${#files[@]} -eq 0 ]]; then
       if [[ "$lib_changed" -eq 1 ]]; then
         echo "库代码有变更但未匹配到测试文件，跑 validate 全量" >&2
-        "$PY" -m pytest tests/ -q -s -m "not ui" --maxfail=5
+        "$PY" -m pytest tests/ -q -s -m "not ui" --maxfail=5 "${PARALLEL[@]}"
       else
         echo "仅文档/配置/工具变更，无需跑测试" >&2
         exit 0

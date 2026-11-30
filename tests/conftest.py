@@ -229,6 +229,10 @@ def _enter_test_run_gate(config) -> None:
         _refuse_offscreen()
     if os.environ.get("EVE_TEST_LEDGER") == "0":
         return
+    # xdist worker 不参与账本：控制器进程已经登记过一次，每个 worker 再登记会被判
+    # 「同一档已经在跑」并 pytest.exit —— 实测会让整批 worker 以 exit 5 崩掉。
+    if hasattr(config, "workerinput"):
+        return
     key = _run_key(config)
     narrow = _is_narrow(config)
     whole = _is_whole(config)
