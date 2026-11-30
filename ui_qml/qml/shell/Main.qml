@@ -223,16 +223,49 @@ Item {
                     id: fab
                     objectName: "aiFab"
                     readonly property int fabSize: Math.round(52 * Theme.fontScale)
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    anchors.rightMargin: Theme.spacingLg
-                    anchors.bottomMargin: Theme.spacingLg
                     width: fabSize
                     height: fabSize
                     radius: fabSize / 2
                     color: ai.chatOpened ? Theme.bgSurfaceLight : Theme.primary
                     border.width: ai.chatOpened ? 1 : 0
                     border.color: Theme.border
+
+                    /* 可拖动：默认落在内容区右下角，按住可移到任意位置（避开遮挡）。
+                       位置夹在内容区内，窗口缩小或缩放变化时自动收回可视范围。
+                       点击与拖动的区分交给 MouseArea 的拖动阈值 —— 拖动后不再触发 clicked。 */
+                    property bool placed: false
+
+                    function clampPosition() {
+                        const maxX = Math.max(0, aiLayer.width - width);
+                        const maxY = Math.max(0, aiLayer.height - height);
+                        x = Math.max(0, Math.min(x, maxX));
+                        y = Math.max(0, Math.min(y, maxY));
+                    }
+
+                    /* 首次拿到有效尺寸才摆位：Component.onCompleted 时内容区往往还是 0×0，
+                       当场算会落成 (0,0)（左上角）。 */
+                    function placeDefaultIfNeeded() {
+                        if (placed || aiLayer.width <= width || aiLayer.height <= height)
+                            return;
+                        x = aiLayer.width - width - Theme.spacingLg;
+                        y = aiLayer.height - height - Theme.spacingLg;
+                        placed = true;
+                        clampPosition();
+                    }
+
+                    Component.onCompleted: placeDefaultIfNeeded()
+
+                    Connections {
+                        target: aiLayer
+                        function onWidthChanged() {
+                            fab.placeDefaultIfNeeded();
+                            fab.clampPosition();
+                        }
+                        function onHeightChanged() {
+                            fab.placeDefaultIfNeeded();
+                            fab.clampPosition();
+                        }
+                    }
 
                     Text {
                         anchors.centerIn: parent
@@ -245,7 +278,12 @@ Item {
 
                     MouseArea {
                         anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                        drag.target: fab
+                        drag.minimumX: 0
+                        drag.minimumY: 0
+                        drag.maximumX: Math.max(0, aiLayer.width - fab.width)
+                        drag.maximumY: Math.max(0, aiLayer.height - fab.height)
                         onClicked: ai.chatOpened ? ai.closeChat() : ai.openChat()
                     }
                 }
