@@ -1,12 +1,6 @@
-"""对话历史与用量统计（JSON 文件，**不建表**）。
+"""对话历史与用量统计，存 `data/ai_chat_history.json`，不建表。
 
-为什么不建表：`CLAUDE.md` 克制条款第 3 条 —— 只有 `user.db` 需要版本化迁移，
-对话历史是一次性数据，为它加一版 schema 迁移不划算（`docs/dev/ai-plan.md` 5.3 节）。
-
-存储位置 `data/ai_chat_history.json`（与 `settings.json` 同目录，跟着应用根走）。
-
-损坏处理：JSON 解析失败 → 把原文件改名备份（`.corrupt-<时间戳>`）后从空历史开始，
-**不静默丢数据**（用户还能找回）。
+损坏的 JSON 会先改名备份再从空历史开始，不静默丢数据。
 """
 
 from __future__ import annotations

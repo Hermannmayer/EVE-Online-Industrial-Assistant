@@ -2,29 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-/* AI 盘点抽屉（P1 / P1'，见 docs/dev/ai-plan.md 5.4 / 5.7、docs/dev/ui-blueprint.md 层次陷阱）。
- *
- * 仓库管理页底部那一条：**收起 40px 只留一行摘要，展开 300px 出结论与分类表**。
- * 「机库管理 / 蓝图管理」两个 Tab 共用本组件，只换内容（P1'），所以它**不认识机库、
- * 也不认识库存** —— 内容由调用方用默认属性塞进来：
- *
- *     FAiDrawer {
- *         title: "AI 盘点"
- *         summary: "总资产 128.4B · 6.2B 卖价不可信已剔除 · 可开工 17 条"
- *         expanded: bridge.drawerExpanded
- *         busy: bridge.busy
- *         onToggleRequested: bridge.toggleDrawer()
- *         onRefreshRequested: bridge.refreshAppraisal()
- *
- *         FSummaryTable { ... }        // 收进 content
- *     }
- *
- * **状态契约（与 ShellIconButton 同一条）**：本组件**不自己翻** `expanded` ——
- * 点击只发 `toggleRequested()`，由桥改属性、再回来驱动动画。否则「按钮里一个状态、
- * 桥里一个状态」，收起/展开迟早对不上。
- *
- * 配色/字号/间距一律走 `Theme.*` token（见 docs/dev/task-nav.md 的「铁律」），本文件零颜色字面量。
- */
+// AI 盘点抽屉（P1 / P1'）：收起 40px 只留摘要，展开 300px 出结论与分类表。
+// 不认识机库与库存，内容由默认属性注入；expanded 由调用方持有，点击只发 toggleRequested。
 Rectangle {
     id: root
 

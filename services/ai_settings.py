@@ -1,13 +1,7 @@
 """AI 配置与 API Key 存储。
 
-**密钥不落明文**：Windows 上用 DPAPI（`CryptProtectData`）绑定当前用户账户加密，
-密文以 base64 存进 `data/settings.json` 的 `ai.api_key_enc`。拷走文件到别的账户也解不开。
-
-非 Windows（CI / 纯 Linux 容器）降级为「base64 + 警告日志」—— **不抛异常**：
-配置页要能在任何平台打开，否则整个 AI 面板会因一个平台判断挂掉。
-
-价格单位是**人民币元 / 百万 token**。默认值只是参考价（2026-11 量级），用户可改；
-成本显示只用于「让用户知道在花多少」，**不做任何拦截**（见 `docs/dev/ai-plan.md` 8.3 节）。
+密钥经 DPAPI 绑定当前用户加密后写入 `data/settings.json` 的 `ai.api_key_enc`；
+非 Windows 降级为 base64 并记警告，不抛异常。价格单位为人民币元 / 百万 token。
 """
 
 from __future__ import annotations

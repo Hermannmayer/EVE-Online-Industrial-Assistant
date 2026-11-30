@@ -1,15 +1,7 @@
-"""AI 桥 —— QML 与 AI 服务层之间的**唯一**通道。
+"""AI 桥：QML 与 AI 服务层之间的唯一通道，在 shell_window.py 注册为全局 context property `ai`。
 
-注册方式：`shell_window.py` 里 `rootContext().setContextProperty("ai", AiBridge(self))`。
-做成**全局**而不是每页一个桥，因为悬浮钮（C1）在 `Main.qml`、抽屉（P1）在仓库页、
-可开工（P2）在工业页、投资建议（P3）在监控页 —— 四个页面共用一个实例才能共享
-「当前机库」这个上下文，否则用户在仓库页选了机库、切到工业页又要重选。
-
-线程模型：**LLM 调用必须在子线程**（`_ChatWorker`）。函数调用循环（最多 6 轮）
-跑在 worker 里，结果用信号回主线程更新 `messages` —— QML 属性只在主线程写。
-
-**只读**：本桥不提供任何写操作。用户在对话里说「帮我加到采购单」时，
-AI 只把清单写进 `messages`，落库仍由用户点界面按钮（第 5.4 节已定口径）。
+四个页面共用同一实例，以共享「当前机库」上下文。
+LLM 调用在子线程（`_ChatWorker`）跑函数调用循环，结果用信号回主线程更新属性。本桥不提供写操作。
 """
 
 from __future__ import annotations

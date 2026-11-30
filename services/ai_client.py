@@ -1,14 +1,6 @@
-"""OpenAI 兼容的聊天客户端（**只用标准库**）。
+"""OpenAI 兼容的聊天客户端，只用标准库。
 
-为什么不用 `httpx` / `requests`：这个客户端是 AI 链路唯一的出网点，依赖越少越好审计
-（`docs/dev/ai-plan.md` 7.5 节把「AI 层零网络」写成硬约束，唯一例外就是这里）。
-
-**这里不得出现 `esi.evetech.net`** —— 有一条静态测试守着
-（`tests/test_ai_client.py::test_no_esi_endpoint`）。本模块只认用户配置的 `base_url`。
-
-异常契约：对外只抛 `AiClientError`，消息是中文可读文案。底层异常（URLError / HTTPError /
-超时 / JSON 解析失败 / 缺字段）全部在 `chat()` 里收敛 —— 调用方（QML 桥）只要 `except
-AiClientError` 一处。
+对外只抛 `AiClientError`；底层异常在 `chat()` 内收敛。本模块不得出现 `esi.evetech.net`。
 """
 
 from __future__ import annotations

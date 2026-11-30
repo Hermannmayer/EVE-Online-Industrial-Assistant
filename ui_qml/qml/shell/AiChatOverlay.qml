@@ -4,27 +4,8 @@ import QtQuick.Layouts
 import QtQuick.Effects
 import "../components"
 
-/* AI 对话浮层（C2，见 docs/dev/ai-plan.md 5.3 / 5.6、docs/dev/ui-blueprint.md 层次陷阱）。
- *
- * **不是一个窗口**：它是 `shell/Main.qml` 里的一层 overlay（z 最高），
- * 所以没有任务栏图标、不会进 Alt+Tab、不会跑到别的窗口上面。
- *
- * 三块（ai-plan 5.3）+ 一条底栏：
- *   标题行  图标 + 「AI 助手」+ 只读徽章 + 清空 / 配置 / 关闭
- *   消息区  用户气泡右对齐浅底；AI 气泡左侧 3px 紫色强调条（计算中转黄）
- *   输入行  FTextField + 发送（主按钮）
- *   底栏    今日用量（左）· 状态（中）· 「只读 · 不联网」（右）
- *
- * **未配置 = 功能不可用**（ai-plan 5.5「出厂 = 未配置」）：消息区换成
- * 「先配置 API Key」+ 一个主按钮，输入行整行 `enabled: false`。
- * 不拿模板文案冒充结论 —— 那正是这一版方案要避免的。
- *
- * 业务一律不在这里：发送只发 `sendRequested(text)`，清空/配置/关闭各发一个信号，
- * 由 `ui_qml/bridge/ai_bridge.py` 转给服务层。本组件不认识任何桥。
- *
- * 配色/字号/间距一律走 `Theme.*` token（见 docs/dev/task-nav.md 的「铁律」），本文件零颜色字面量；
- * 图标走 `image://phosphor` 供应器（`ShellIconButton` 同一套），不用 emoji 字形。
- */
+// AI 对话浮层（C2）：Main.qml 里的一层 overlay，不是独立窗口。
+// 不含业务：所有动作只发信号，由 ui_qml/bridge/ai_bridge.py 转发。
 Rectangle {
     id: root
 

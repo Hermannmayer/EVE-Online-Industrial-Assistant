@@ -1,19 +1,8 @@
-"""AI 只读工具层 —— 模型能看到的**唯一**数据入口。
+"""AI 只读工具层：模型能看到的唯一数据入口。
 
-设计见 `docs/dev/ai-plan.md` 第 6 节。三条硬约束：
-
-1. **只读**：所有 handler 都是查询函数。`tests/test_ai_tools.py::test_handlers_are_readonly`
-   静态扫描本文件，出现 `INSERT` / `UPDATE` / `DELETE` / `DROP` / `commit` 即失败。
-2. **统一信封**：`call()` 返回 `{ok, data, meta{rows, truncated, source, as_of}}`。
-   `as_of` 必带 —— 模型据此说「价格是 X 分钟前的快照」，而不是假装实时。
-3. **参数先校验再进 handler**：JSON Schema 子集（type / required / enum / minimum / maximum），
-   非法参数直接拒绝，不让它落到 SQL。
-
-**为什么不让模型直接调 service**：现有 service 里躺着 `deduct_item` / `update_quantity` /
-`startPlans` 这些写函数，暴露给模型就是数据事故；而且它们的字段是面向表格的，
-模型看不懂。本模块是唯一的收口。
-
-**禁止 text2sql**：这里不提供任何「执行 SQL」的工具，架构上就不给这条路。
+`call()` 返回统一信封 `{ok, data, meta{rows, truncated, source, as_of}}`，`as_of` 必带。
+handler 必须只读（有静态测试扫描写 SQL）；参数先按 JSON Schema 校验再进 handler。
+本模块不提供任何执行 SQL 的工具。
 """
 
 from __future__ import annotations
