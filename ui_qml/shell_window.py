@@ -359,6 +359,13 @@ class ShellWindow(QQuickView):
         self.rootContext().setContextProperty(CONTEXT_NAME, theme_singleton())
         self.rootContext().setContextProperty("shell", self._bridge)
 
+        # AI 桥做成**全局** context property：悬浮钮（Main.qml）、盘点抽屉（仓库页）、
+        # 可开工（工业页）、投资建议（监控页）共用同一个实例，才能共享「当前机库」上下文。
+        from ui_qml.bridge.ai_bridge import AiBridge
+
+        self._ai_bridge = AiBridge(self)
+        self.rootContext().setContextProperty("ai", self._ai_bridge)
+
         # Phosphor 图标：外壳的引擎上注册一次（页面共用同一个引擎，不再是每页一个）
         self._icon_provider = PhosphorIconProvider()
         engine = self.engine()

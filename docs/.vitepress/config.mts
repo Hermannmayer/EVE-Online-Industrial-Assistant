@@ -71,6 +71,7 @@ export default withMermaid(
               { text: '贡献指南', link: '/dev/contribution' },
               { text: '决策记录', link: '/dev/decisions' },
               { text: '缺陷台账', link: '/dev/backlog' },
+              { text: 'AI 功能方案', link: '/dev/ai-plan' },
               { text: 'API 参考', link: '/dev/api-reference' },
               { text: '审计报告与待办', link: '/dev/audit-report' },
               { text: '术语表', link: '/dev/glossary' },

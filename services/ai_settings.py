@@ -1,0 +1,226 @@
+"""AI 配置与 API Key 存储。
+
+**密钥不落明文**：Windows 上用 DPAPI（`CryptProtectData`）绑定当前用户账户加密，
+密文以 base64 存进 `data/settings.json` 的 `ai.api_key_enc`。拷走文件到别的账户也解不开。
+
+非 Windows（CI / 纯 Linux 容器）降级为「base64 + 警告日志」—— **不抛异常**：
+配置页要能在任何平台打开，否则整个 AI 面板会因一个平台判断挂掉。
+
+价格单位是**人民币元 / 百万 token**。默认值只是参考价（2026-11 量级），用户可改；
+成本显示只用于「让用户知道在花多少」，**不做任何拦截**（见 `docs/dev/ai-plan.md` 8.3 节）。
+"""
+
+from __future__ import annotations
+
+import base64
+import ctypes
+import sys
+from ctypes import wintypes
+from dataclasses import asdict, dataclass
+
+from core.logger import log
+from services import user_settings
+
+__all__ = [
+    "DEFAULT_BASE_URL",
+    "DEFAULT_MODEL",
+    "AiConfig",
+    "decrypt_secret",
+    "encrypt_secret",
+    "is_configured",
+    "load_ai_config",
+    "mask_key",
+    "save_ai_config",
+]
+
+#: settings.json 里 AI 配置所在的键
+SETTINGS_KEY = "ai"
+
+DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
+DEFAULT_MODEL = "deepseek-chat"
+
+#: 参考价（元 / 百万 token）—— 可在配置页改
+DEFAULT_PRICE_IN = 1.0
+DEFAULT_PRICE_OUT = 4.0
+
+DEFAULT_MAX_TOKENS = 1200
+DEFAULT_TEMPERATURE = 0.3
+DEFAULT_TIMEOUT = 20.0
+
+
+@dataclass(frozen=True, slots=True)
+class AiConfig:
+    """一次对话需要的全部配置（不可变，改配置就换一个新实例）。"""
+
+    base_url: str = DEFAULT_BASE_URL
+    model: str = DEFAULT_MODEL
+    api_key: str = ""
+    max_tokens: int = DEFAULT_MAX_TOKENS
+    temperature: float = DEFAULT_TEMPERATURE
+    price_in: float = DEFAULT_PRICE_IN
+    price_out: float = DEFAULT_PRICE_OUT
+    timeout: float = DEFAULT_TIMEOUT
+
+    @property
+    def configured(self) -> bool:
+        """有 Key 才算配置好 —— 空 Key 调出去只会拿到 401。"""
+        return bool(self.api_key.strip())
+
+    def as_dict(self) -> dict:
+        """给 QML 的只读视图（**不含明文 Key**）。"""
+        data = asdict(self)
+        data["api_key"] = mask_key(self.api_key)
+        data["configured"] = self.configured
+        return data
+
+
+def mask_key(api_key: str) -> str:
+    """把 Key 打码成 `sk-…abcd`；短到没法打码时只回 4 个点。"""
+    text = (api_key or "").strip()
+    if not text:
+        return ""
+    if len(text) <= 8:
+        return "•" * len(text)
+    return f"{text[:3]}…{text[-4:]}"
+
+
+# ── DPAPI ──
+
+
+class _DataBlob(ctypes.Structure):
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def _win32_available() -> bool:
+    return sys.platform == "win32"
+
+
+def _protect(raw: bytes) -> bytes | None:
+    """Windows 上用当前用户凭据加密；失败返回 `None`（调用方降级）。"""
+    if not _win32_available():
+        return None
+    try:
+        blob_in = _DataBlob(len(raw), ctypes.cast(ctypes.create_string_buffer(raw), ctypes.POINTER(ctypes.c_char)))
+        blob_out = _DataBlob()
+        ok = ctypes.windll.crypt32.CryptProtectData(  # type: ignore[attr-defined]
+            ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)
+        )
+        if not ok:
+            return None
+        try:
+            return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(blob_out.pbData)  # type: ignore[attr-defined]
+    except (OSError, AttributeError, ValueError):
+        # 吞的是 ctypes 调用异常：DPAPI 不可用时必须降级，不能把配置页打挂
+        log.warning("DPAPI 加密失败，降级为 base64", exc_info=True)
+        return None
+
+
+def _unprotect(blob: bytes) -> bytes | None:
+    if not _win32_available():
+        return None
+    try:
+        blob_in = _DataBlob(len(blob), ctypes.cast(ctypes.create_string_buffer(blob), ctypes.POINTER(ctypes.c_char)))
+        blob_out = _DataBlob()
+        ok = ctypes.windll.crypt32.CryptUnprotectData(  # type: ignore[attr-defined]
+            ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)
+        )
+        if not ok:
+            return None
+        try:
+            return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(blob_out.pbData)  # type: ignore[attr-defined]
+    except (OSError, AttributeError, ValueError):
+        log.warning("DPAPI 解密失败", exc_info=True)
+        return None
+
+
+def encrypt_secret(plain: str) -> str:
+    """明文 → 可落盘的字符串（DPAPI 结果 base64；降级时 base64 明文并加前缀）。"""
+    raw = (plain or "").encode("utf-8")
+    if not raw:
+        return ""
+    protected = _protect(raw)
+    if protected is not None:
+        return "dpapi:" + base64.b64encode(protected).decode("ascii")
+    log.warning("AI 密钥以明文 base64 存储（当前平台不支持 DPAPI）")
+    return "b64:" + base64.b64encode(raw).decode("ascii")
+
+
+def decrypt_secret(token: str) -> str:
+    """落盘字符串 → 明文；认得的格式都解不开时返回空串（不让配置页炸）。"""
+    text = (token or "").strip()
+    if not text:
+        return ""
+    try:
+        if text.startswith("dpapi:"):
+            blob = base64.b64decode(text[len("dpapi:") :])
+            plain = _unprotect(blob)
+            return plain.decode("utf-8") if plain else ""
+        if text.startswith("b64:"):
+            return base64.b64decode(text[len("b64:") :]).decode("utf-8")
+        # 历史 / 手改数据：当成 base64 试一次
+        return base64.b64decode(text).decode("utf-8")
+    except (ValueError, UnicodeDecodeError, base64.binascii.Error):
+        log.warning("AI 密钥解码失败，按未配置处理", exc_info=True)
+        return ""
+
+
+# ── 读写 ──
+
+
+def _raw_section() -> dict:
+    data = user_settings.load_settings()
+    section = data.get(SETTINGS_KEY)
+    return section if isinstance(section, dict) else {}
+
+
+def load_ai_config() -> AiConfig:
+    """读配置。任何字段缺失/类型不对都回落到默认值，**不抛异常**。"""
+    section = _raw_section()
+
+    def _num(key: str, default: float) -> float:
+        try:
+            return float(section.get(key, default))
+        except (TypeError, ValueError):
+            return default
+
+    def _int(key: str, default: int) -> int:
+        try:
+            return int(section.get(key, default))
+        except (TypeError, ValueError):
+            return default
+
+    return AiConfig(
+        base_url=str(section.get("base_url") or DEFAULT_BASE_URL).rstrip("/"),
+        model=str(section.get("model") or DEFAULT_MODEL),
+        api_key=decrypt_secret(str(section.get("api_key_enc") or "")),
+        max_tokens=max(64, _int("max_tokens", DEFAULT_MAX_TOKENS)),
+        temperature=min(2.0, max(0.0, _num("temperature", DEFAULT_TEMPERATURE))),
+        price_in=max(0.0, _num("price_in", DEFAULT_PRICE_IN)),
+        price_out=max(0.0, _num("price_out", DEFAULT_PRICE_OUT)),
+        timeout=max(5.0, _num("timeout", DEFAULT_TIMEOUT)),
+    )
+
+
+def save_ai_config(config: AiConfig) -> None:
+    """写配置。只覆盖 `ai` 这一段，其它设置原样保留。"""
+    data = user_settings.load_settings()
+    data[SETTINGS_KEY] = {
+        "base_url": config.base_url.rstrip("/"),
+        "model": config.model,
+        "api_key_enc": encrypt_secret(config.api_key),
+        "max_tokens": int(config.max_tokens),
+        "temperature": float(config.temperature),
+        "price_in": float(config.price_in),
+        "price_out": float(config.price_out),
+        "timeout": float(config.timeout),
+    }
+    user_settings.save_settings(data)
+
+
+def is_configured() -> bool:
+    """是否已填 Key（QML 用它决定面板灰显与否）。"""
+    return load_ai_config().configured

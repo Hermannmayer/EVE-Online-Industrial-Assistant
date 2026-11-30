@@ -16,7 +16,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from PySide6.QtCore import QObject, QPoint, Qt, QtMsgType, Signal, qInstallMessageHandler
+from PySide6.QtCore import Property, QObject, QPoint, Qt, QtMsgType, Signal, Slot, qInstallMessageHandler
 from PySide6.QtGui import qAlpha
 from PySide6.QtTest import QTest
 
@@ -297,6 +297,85 @@ _LOADS_CASES: list[tuple[str, Any]] = [
     ("数据初始化向导", _case_init_wizard),
     ("挂单建议", _case_market_advice),
 ]
+
+
+def test_ai_settings_dialog_loads_without_warnings(qapp) -> None:
+    """AI 配置对话框（P3）：QML 能加载、桥到位、布局不给 Qt 刷告警。
+
+    它是**纯 QML 组件**（没有 Python 包装类），所以不进 `_LOADS_CASES` ——
+    那套契约要求 `ok()` / `resize()` / `deleteLater()`，本组件由调用方用
+    `opened` 属性开关。这里直接复用页面加载护栏，与其它页同一条判据。
+    """
+    from PySide6.QtCore import QObject
+
+    from tests.qml_page_load import assert_page_loads_quietly, page_host
+
+    bridge = QObject()
+    with page_host("dialogs/AiSettingsDialog.qml", bridge) as (host, _bridge):
+        root = assert_page_loads_quietly(host, bridge, key="aiBridge", size=(800, 600))
+        assert root.objectName() == "aiSettingsDialog"
+
+
+class _StubStartableFillBridge(QObject):
+    """「从库存填充」对话框的最小桥替身。
+
+    真桥是 `IndustryBridge`，它要一个 `IndustryPage` 控制器才能构造 ——
+    为了一条「QML 能不能加载」的用例拖进整个工业页不划算（与本文件里
+    `_StubAdviceService` 同一取舍）。
+    """
+
+    changed = Signal()
+
+    @Property(bool, notify=changed)
+    def startableFillOpen(self) -> bool:
+        return True
+
+    @Property(list, notify=changed)
+    def startableFillRows(self) -> list[dict]:
+        return [
+            {
+                "product_type_id": 12005,
+                "name": "Ishtar",
+                "blueprint_type_id": 12006,
+                "me_level": 10,
+                "te_level": 16,
+                "runs": 3,
+                "missing_count": 0,
+                "selected": True,
+            },
+            {
+                "product_type_id": 11567,
+                "name": "Vexor",
+                "blueprint_type_id": 11568,
+                "me_level": 2,
+                "te_level": 4,
+                "runs": 12,
+                "missing_count": 1,
+                "selected": False,
+            },
+        ]
+
+    @Property(str, notify=changed)
+    def startableFillSummary(self) -> str:
+        return "候选 2 条 · 已选 1 条"
+
+    @Slot(int)
+    def toggleStartableFillRow(self, row: int) -> None:
+        return None
+
+    @Slot(result=int)
+    def fillPlansFromStock(self) -> int:
+        return 0
+
+
+def test_startable_fill_dialog_loads_without_warnings(qapp) -> None:
+    """「从库存填充」（E）：勾选列表能加载、每行按 selected 画指示块、零告警。"""
+    from tests.qml_page_load import assert_page_loads_quietly, page_host
+
+    bridge = _StubStartableFillBridge()
+    with page_host("dialogs/StartableFillDialog.qml", bridge) as (host, _bridge):
+        root = assert_page_loads_quietly(host, bridge, key="hostBridge", size=(900, 700))
+        assert root.objectName() == "startableFillDialog"
 
 
 @pytest.mark.parametrize(("label", "case"), _LOADS_CASES, ids=[c[0] for c in _LOADS_CASES])

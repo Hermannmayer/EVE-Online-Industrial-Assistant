@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import "../components"
+import "../dialogs"
 
 /* 整页外壳（阶段 5 批次 6.1）—— 原 Widgets 主窗口的外框在迁移到 QML 外壳时删除。
 
@@ -184,6 +185,95 @@ Item {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
+            }
+
+            /* ── AI 悬浮钮（C1）+ 对话浮层（C2）──
+               挂在 body 里、锚到**内容区**右下角：跟随内容区而不是整个窗口，
+               标题栏/导航栏/状态栏都不会被压住。
+
+               浮层是一层 overlay（z 最高），**不是新窗口** —— 没有任务栏图标、
+               不会进 Alt+Tab、不会跑到别的窗口上面（第 5.3 节）。 */
+            Item {
+                id: aiLayer
+                anchors.fill: contentArea
+                z: 100
+
+                AiChatOverlay {
+                    id: chatOverlay
+                    objectName: "aiChatOverlay"
+                    visible: ai.chatOpened
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.spacingLg
+                    anchors.bottom: fab.top
+                    anchors.bottomMargin: Theme.spacingMd
+                    width: Math.round(baseWidth * Theme.fontScale)
+                    height: Math.round(baseHeight * Theme.fontScale)
+                    configured: ai.configured
+                    busy: ai.busy
+                    statusText: ai.statusText
+                    usageText: ai.usageText
+                    messages: ai.messages
+                    onSendRequested: text => ai.send(text)
+                    onClearRequested: ai.clearHistory()
+                    onSettingsRequested: ai.openSettings()
+                    onCloseRequested: ai.closeChat()
+                }
+
+                Rectangle {
+                    id: fab
+                    objectName: "aiFab"
+                    readonly property int fabSize: Math.round(52 * Theme.fontScale)
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.rightMargin: Theme.spacingLg
+                    anchors.bottomMargin: Theme.spacingLg
+                    width: fabSize
+                    height: fabSize
+                    radius: fabSize / 2
+                    color: ai.chatOpened ? Theme.bgSurfaceLight : Theme.primary
+                    border.width: ai.chatOpened ? 1 : 0
+                    border.color: Theme.border
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: ai.chatOpened ? "\u2715" : "AI"
+                        color: ai.chatOpened ? Theme.textPrimary : Theme.textOnPrimary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(ai.chatOpened ? 15 : 13)
+                        font.weight: Font.DemiBold
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: ai.chatOpened ? ai.closeChat() : ai.openChat()
+                    }
+                }
+
+                /* 未读角标：有历史消息且浮层收着时提示 */
+                Rectangle {
+                    objectName: "aiFabBadge"
+                    visible: !ai.chatOpened && ai.messages.length > 0
+                    width: Math.round(14 * Theme.fontScale)
+                    height: width
+                    radius: width / 2
+                    color: Theme.accentRed
+                    anchors.right: fab.right
+                    anchors.top: fab.top
+                    anchors.rightMargin: -2
+                    anchors.topMargin: -2
+                }
+
+                /* 配置对话框（P3）：铺满内容区、z 最高。**不自己改 opened** —— 
+                   关闭走 closeRequested → 桥的 settingsOpen，避免打断绑定。 */
+                AiSettingsDialog {
+                    objectName: "aiSettings"
+                    anchors.fill: parent
+                    z: 200
+                    aiBridge: ai
+                    opened: ai.settingsOpen
+                    onCloseRequested: ai.closeSettings()
+                }
             }
         }
 

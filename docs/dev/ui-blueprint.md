@@ -248,6 +248,30 @@ copying/invention 合并成「科研」，是为「技能决定的产线容量�
 - 自绘图形（占用方块、状态色条）一律经 `ensure_contrast()` 调到 ≥3:1 再使用：强调色是中间调，浅色主题下直接用不达标（实测 one-light 的绿仅 2.87）。
 - **禁止用 accent 作文字色**；小字（≤13px）禁用 `TEXT_SECONDARY`（在 `BG_HOVER` 上 0/10 主题达标）。
 
+## AI 面板（C / P 编号）
+
+> 2026-11-30 引入。**不做悬浮窗** —— 四个分析框各回各页，对话是主窗右下角一个悬浮钮。
+> 设计稿：`docs/public/mockups/ai-assistant.html`；方案：`docs/dev/ai-plan.md` 第 5 节。
+
+| # | 中文名 | 代码定位 | 说明 |
+|---|---|---|---|
+| C1 | AI 悬浮钮 | `ui_qml/qml/shell/Main.qml` · `#aiFab` | 内容区右下角 52×52 圆形；`z: 100`；跟随内容区，不压标题栏/状态栏 |
+| C2 | 对话浮层 | `ui_qml/qml/shell/AiChatOverlay.qml` · `#aiChatOverlay` | 420×520 overlay，锚在 FAB 上方；**不是窗口**（无任务栏图标、不进 Alt+Tab） |
+| P1 | 盘点抽屉 | `ui_qml/qml/components/FAiDrawer.qml` · `#aiDrawer` | 仓库页底部，两个 Tab 共用；收起 40px / 展开 300px |
+| P2 | 可开工视图 | `ui_qml/qml/pages/IndustryPage.qml` · `#startableView` | 工业页第三个视图（数据视图 / 甘特图 / 可开工） |
+| E1 | 从库存填充 | `IndustryPage.qml` · `#startableFillButton` + `dialogs/StartableFillDialog.qml` | 工具栏按钮 → 勾选框 → 批量落成计划行（与 P2 共用 `reverse_lookup`） |
+| P3 | 投资建议页签 | `ui_qml/qml/pages/MarketMonitorPage.qml` · `#investmentPane` | 市场监控页第三个分段页签 |
+
+**编号约定**：`C` = Chat（对话）、`P` = Panel（页内面板），与 L1–L4（产线小助手）、
+1–7（窗口级）、8–12（页面级）并列，**不混用**。
+
+**数据来源**：五个区域全部读同一个全局 context property `ai`
+（`ui_qml/bridge/ai_bridge.py`），由 `ui_qml/shell_window.py` 注入 ——
+不做成每页一个桥，否则用户在仓库页选了机库、切到工业页又要重选。
+
+**只读**：所有面板都不提供写操作；对话里 AI 只**列出**清单，落库由用户点按钮完成
+（`docs/dev/ai-plan.md` 第 5.4 节已定口径）。
+
 ## 沟通约定
 
 - **指位置**：用「区域名 + 相对位置」，例：`导航栏底部按钮组`、`页面工具栏右侧的视图切换`、`主工作区第三行`。

@@ -1,0 +1,572 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Effects
+import "../components"
+
+/* AI 对话浮层（C2，见 docs/dev/ai-plan.md 5.3 / 5.6、docs/dev/ui-blueprint.md 层次陷阱）。
+ *
+ * **不是一个窗口**：它是 `shell/Main.qml` 里的一层 overlay（z 最高），
+ * 所以没有任务栏图标、不会进 Alt+Tab、不会跑到别的窗口上面。
+ *
+ * 三块（ai-plan 5.3）+ 一条底栏：
+ *   标题行  图标 + 「AI 助手」+ 只读徽章 + 清空 / 配置 / 关闭
+ *   消息区  用户气泡右对齐浅底；AI 气泡左侧 3px 紫色强调条（计算中转黄）
+ *   输入行  FTextField + 发送（主按钮）
+ *   底栏    今日用量（左）· 状态（中）· 「只读 · 不联网」（右）
+ *
+ * **未配置 = 功能不可用**（ai-plan 5.5「出厂 = 未配置」）：消息区换成
+ * 「先配置 API Key」+ 一个主按钮，输入行整行 `enabled: false`。
+ * 不拿模板文案冒充结论 —— 那正是这一版方案要避免的。
+ *
+ * 业务一律不在这里：发送只发 `sendRequested(text)`，清空/配置/关闭各发一个信号，
+ * 由 `ui_qml/bridge/ai_bridge.py` 转给服务层。本组件不认识任何桥。
+ *
+ * 配色/字号/间距一律走 `Theme.*` token（CLAUDE.md 铁律），本文件零颜色字面量；
+ * 图标走 `image://phosphor` 供应器（`ShellIconButton` 同一套），不用 emoji 字形。
+ */
+Rectangle {
+    id: root
+
+    // ── 公开属性（桥按这几项接）───────────────────────────────
+    //: 浮层是否可见。**由调用方持有**（FAB / Esc / 点浮层外都改它）。
+    property bool opened: false
+    //: 是否已配置 API Key。false = 消息区给引导、输入行禁用。
+    property bool configured: false
+    //: 对话中（正在查工具）。禁用发送并改占位文案；消息级「计算中」看 `messages[i].pending`。
+    property bool busy: false
+    //: 状态行（如「正在查 inventory.stock（3/6 轮）」/「调用失败：401」）。空串则不占位。
+    property string statusText: ""
+    //: 今日用量（如「今日 37 次 · 62k tokens · ¥0.42」）。
+    property string usageText: ""
+    /* 消息数组，每项 `{role, text, meta, evidence, pending}`：
+     *   role     "user" | "ai"
+     *   text     正文（多行自动换行）
+     *   meta     工具痕迹（「调了 3 个工具 · 1.8k tokens · ¥0.01」），空串不画
+     *   evidence 证据 chip 文字数组（工具名），空数组不画
+     *   pending  计算中（左侧强调条转黄）
+     * 桥可以整体赋值（载入历史），也可以逐条 `appendMessage()`（流式）。 */
+    property var messages: []
+
+    // ── 公开方法 ─────────────────────────────────────────────
+    /* 追加一条消息并滚到底。**不原地 push** —— JS 数组改元素不通知视图，
+     * ListView 会停在上一条的位置（本仓 planList 踩过同一个坑）。 */
+    function appendMessage(m) {
+        if (!m)
+            return
+        root.messages = (root.messages || []).concat([m])
+    }
+
+    //: 发送后清空输入框（焦点留在框里，方便接着问）。
+    function clearInput() {
+        chatInput.text = ""
+    }
+
+    /* 滚到底。补一拍 `Qt.callLater`：`appendMessage` 返回时新 delegate 还没建好，
+     * 这一拍量到的 contentHeight 是旧的，直接滚会差一行。 */
+    function scrollToBottom() {
+        messageList.positionViewAtEnd()
+        Qt.callLater(messageList.positionViewAtEnd)
+    }
+
+    // ── 信号 ─────────────────────────────────────────────────
+    //: 点「发送」/ 输入框回车。`text` 已 trim 判空（空串不会发出来）。
+    signal sendRequested(string text)
+    //: 清空对话历史（标题行垃圾桶）。
+    signal clearRequested()
+    //: 去配置（未配置引导按钮 / 标题行齿轮）。
+    signal settingsRequested()
+    //: 关闭浮层（标题行 ✕）。
+    signal closeRequested()
+
+    // ── 几何 ─────────────────────────────────────────────────
+    //: ai-plan 5.3：420 × 520，随全局字号缩放（写死的话放大字号后文字会被裁）。
+    readonly property int baseWidth: 420
+    readonly property int baseHeight: 520
+
+    /* 首选尺寸给全（implicitWidth / implicitHeight）：浮层常被锚在悬浮钮上方，
+     * 但布局/窗口按 implicit 尺寸摆放时也要量得到 —— 只绑 width/height 的话
+     * 在外面看 implicit 是 0×0（QQuickView 的 SizeViewToRootObject 会缩成 0）。*/
+    implicitWidth: Math.round(root.baseWidth * Theme.fontScale)
+    implicitHeight: Math.round(root.baseHeight * Theme.fontScale)
+    width: root.implicitWidth
+    height: root.implicitHeight
+    radius: 12
+    color: Theme.bgDark
+    border.width: 1
+    border.color: Theme.border
+
+    //: 打开才占位置。opacity 只负责淡入（收起是瞬间的，不留半透明残影）。
+    visible: root.opened
+    opacity: root.opened ? 1.0 : 0.0
+
+    Behavior on opacity {
+        NumberAnimation {
+            duration: Theme.reducedMotion ? 0 : Theme.durationFast
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    /* 浮层阴影。与 FCard 同一套 MultiEffect 取值（卡片级 elevation 4 = 悬停档），
+     * 这里直接取最高档：它是**浮在页面之上**的一层，不浮起来就看不出层次。
+     * `autoPaddingEnabled` 必须开：不开的话阴影会被裁在 420×520 之内。 */
+    layer.enabled: true
+    layer.effect: MultiEffect {
+        shadowEnabled: true
+        shadowBlur: Theme.elevationBlur(4)
+        shadowVerticalOffset: Theme.elevationOffset(4)
+        shadowColor: Qt.rgba(0, 0, 0, Theme.elevationAlpha(4))
+        autoPaddingEnabled: true
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  标题行
+    // ═══════════════════════════════════════════════════════════
+
+    Rectangle {
+        id: header
+        objectName: "aiChatHeader"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        // 让出根矩形那 1px 描边，否则标题行的浅底会把上边框盖掉
+        anchors.top: parent.top
+        anchors.topMargin: root.border.width
+        height: Math.max(34, Math.round(36 * Theme.fontScale))
+        color: Theme.bgSurface
+        // 根不裁圆角形状，标题行得自己跟着圆（否则方角盖掉根的圆角）
+        topLeftRadius: root.radius - root.border.width
+        topRightRadius: root.radius - root.border.width
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Theme.spacingMd
+            anchors.rightMargin: Theme.spacingSm
+            spacing: Theme.spacingSm
+
+            // 图标（Phosphor 走供应器染色：QML 的 Image 拿原始 SVG 是不染色的）
+            Rectangle {
+                id: headerIcon
+                objectName: "aiChatIcon"
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: Math.round(22 * Theme.fontScale)
+                implicitHeight: implicitWidth
+                radius: Theme.radiusSmall
+                color: Theme.bgSurfaceLight
+
+                Image {
+                    anchors.centerIn: parent
+                    width: Math.round(14 * Theme.fontScale)
+                    height: width
+                    sourceSize.width: width
+                    sourceSize.height: height
+                    fillMode: Image.PreserveAspectFit
+                    /* `c` 必须 encodeURIComponent（`#` 会被当成 URL 片段分隔符，
+                     * 颜色静默退回默认值 —— 见 ShellIconButton 头部说明）。 */
+                    source: "image://phosphor/spiral?c="
+                            + encodeURIComponent(Theme.hex(Theme.accentCyan))
+                            + "&s=" + Math.round(14 * Theme.fontScale)
+                }
+            }
+
+            Text {
+                objectName: "aiChatTitle"
+                Layout.alignment: Qt.AlignVCenter
+                text: qsTr("AI 助手")
+                color: Theme.textBright
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(12)
+                font.weight: Font.DemiBold
+            }
+
+            /* 「只读」徽章：这是本浮层最重要的一条边界，写在标题行上。
+             * 不给它配色强调（accent 不作文字色，见 ui-blueprint 配色不变量），
+             * 靠底色块与正文区分。 */
+            Rectangle {
+                id: readOnlyBadge
+                objectName: "aiChatReadOnlyBadge"
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: readOnlyText.implicitWidth + 2 * Theme.spacingSm
+                implicitHeight: readOnlyText.implicitHeight + 4
+                radius: Theme.radiusSmall
+                color: Theme.bgSurfaceLight
+                border.width: 1
+                border.color: Theme.border
+
+                Text {
+                    id: readOnlyText
+                    anchors.centerIn: parent
+                    text: qsTr("只读")
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(10.5)
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            ShellIconButton {
+                objectName: "aiChatClear"
+                Layout.alignment: Qt.AlignVCenter
+                icon: "trash"
+                tooltip: qsTr("清空对话历史")
+                tint: Theme.textSecondary
+                onClicked: root.clearRequested()
+            }
+
+            ShellIconButton {
+                objectName: "aiChatSettings"
+                Layout.alignment: Qt.AlignVCenter
+                icon: "gear-six"
+                tooltip: qsTr("AI 设置（模型 / 密钥 / 用量）")
+                tint: Theme.textSecondary
+                onClicked: root.settingsRequested()
+            }
+
+            ShellIconButton {
+                objectName: "aiChatClose"
+                Layout.alignment: Qt.AlignVCenter
+                icon: "x"
+                tooltip: qsTr("关闭（Esc）")
+                tint: Theme.textSecondary
+                dangerHover: true
+                onClicked: root.closeRequested()
+            }
+        }
+
+        // 标题行底部分隔线
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: Theme.border
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  消息区
+    // ═══════════════════════════════════════════════════════════
+
+    Item {
+        id: body
+        objectName: "aiChatBody"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: header.bottom
+        anchors.bottom: inputRow.top
+        clip: true
+
+        ListView {
+            id: messageList
+            objectName: "aiChatMessages"
+            anchors.fill: parent
+            anchors.margins: Theme.spacingMd
+            visible: root.configured
+            clip: true
+            spacing: Theme.spacingSm
+            model: root.messages
+            boundsBehavior: Flickable.StopAtBounds
+
+            ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+            }
+
+            /* 换数组（载入历史 / 追加一条）后滚到底：对话窗的默认位置就是最新一条。 */
+            onCountChanged: root.scrollToBottom()
+
+            delegate: Item {
+                id: messageRow
+
+                required property int index
+                required property var modelData
+
+                readonly property bool isUser: messageRow.modelData.role === "user"
+                readonly property bool isPending: messageRow.modelData.pending === true
+                readonly property string metaText: messageRow.modelData.meta
+                                                   ? messageRow.modelData.meta : ""
+                readonly property var evidenceItems: messageRow.modelData.evidence
+                                                     ? messageRow.modelData.evidence : []
+
+                width: messageList.width
+                height: bubble.height
+
+                /* 气泡。用户右对齐靠**左边留白**（40px）而不是收缩到内容宽：
+                 * 收缩宽要自己量换行后的文字宽，窄窗口下会算出负宽度。 */
+                Rectangle {
+                    id: bubble
+                    anchors.left: parent.left
+                    anchors.leftMargin: messageRow.isUser ? Math.round(40 * Theme.fontScale) : 0
+                    anchors.right: parent.right
+                    anchors.rightMargin: messageRow.isUser ? 0 : Math.round(14 * Theme.fontScale)
+                    height: bubbleContent.implicitHeight + 2 * Theme.spacingSm
+                    radius: Theme.radiusSmall + 2
+                    color: messageRow.isUser ? Theme.bgSurfaceLight : Theme.bgSurface
+                    border.width: 1
+                    border.color: Theme.border
+
+                    /* AI 气泡左侧 3px 强调条（用户气泡没有）。计算中转黄 ——
+                     * 与 ai-plan 5.6「对话中」一态对应。 */
+                    Rectangle {
+                        id: bubbleAccent
+                        visible: !messageRow.isUser
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 3
+                        topLeftRadius: bubble.radius
+                        bottomLeftRadius: bubble.radius
+                        color: messageRow.isPending ? Theme.accentYellow : Theme.accentPurple
+                    }
+
+                    /* 用 ColumnLayout 而不是 Column：谁/工具痕迹那一行与正文都要
+                     * 「跟着气泡宽」，Column 不给孩子分配宽度（会溢出到气泡外）。 */
+                    ColumnLayout {
+                        id: bubbleContent
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.leftMargin: (messageRow.isUser ? 0 : bubbleAccent.width)
+                                          + Theme.spacingSm
+                        anchors.rightMargin: Theme.spacingSm
+                        anchors.topMargin: Theme.spacingSm
+                        spacing: Theme.spacingXs
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.spacingSm
+
+                            Text {
+                                objectName: "aiChatMessageWho" + messageRow.index
+                                text: messageRow.isUser ? qsTr("你") : qsTr("AI")
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(10.5)
+                            }
+
+                            // 工具痕迹（调了哪些、多少 token、多少钱）
+                            Text {
+                                objectName: "aiChatMessageMeta" + messageRow.index
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: messageRow.metaText
+                                color: Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(10.5)
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        // 正文
+                        Text {
+                            objectName: "aiChatMessageText" + messageRow.index
+                            Layout.fillWidth: true
+                            visible: text !== ""
+                            text: messageRow.modelData.text ? messageRow.modelData.text : ""
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                            wrapMode: Text.WordWrap
+                            lineHeight: 1.4
+                        }
+
+                        /* 证据 chip：Flow + Repeater（一行放不下自动折行）。
+                         * 点一下跳到对应页面那一行 —— 动作由桥接（本组件只画）。 */
+                        Flow {
+                            objectName: "aiChatEvidence" + messageRow.index
+                            Layout.fillWidth: true
+                            visible: messageRow.evidenceItems.length > 0
+                            spacing: Theme.spacingXs
+
+                            Repeater {
+                                model: messageRow.evidenceItems
+
+                                Rectangle {
+                                    required property var modelData
+
+                                    radius: Theme.radiusSmall
+                                    color: Theme.bgSurfaceLight
+                                    border.width: 1
+                                    border.color: Theme.accentCyan
+                                    implicitWidth: chipText.implicitWidth + 2 * Theme.spacingSm
+                                    implicitHeight: chipText.implicitHeight + 2
+
+                                    Text {
+                                        id: chipText
+                                        anchors.centerIn: parent
+                                        text: parent.modelData
+                                        color: Theme.accentCyan
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fs(10.5)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /* 空态：已配置但还没有对话 —— 给一句「能问什么」，不是一片空白。 */
+        Text {
+            objectName: "aiChatEmpty"
+            anchors.centerIn: parent
+            width: Math.max(120, parent.width - 2 * Theme.spacingLg)
+            visible: root.configured && messageList.count === 0
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: qsTr("问我库存、蓝图或行情——我只读本机 4 个数据库。")
+            color: Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fs(12)
+        }
+
+        /* 未配置：**明确引导，不给假结论**（ai-plan 5.5「出厂 = 未配置」）。 */
+        Column {
+            id: unconfiguredPane
+            objectName: "aiChatUnconfigured"
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 2 * Theme.spacingLg,
+                            Math.round(260 * Theme.fontScale))
+            spacing: Theme.spacingMd
+            visible: !root.configured
+
+            Text {
+                objectName: "aiChatUnconfiguredText"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: qsTr("先配置 API Key")
+                color: Theme.textPrimary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(13)
+            }
+
+            Item {
+                width: parent.width
+                height: configureButton.height
+
+                FButton {
+                    id: configureButton
+                    objectName: "aiChatConfigure"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    primary: true
+                    text: qsTr("去配置")
+                    onClicked: root.settingsRequested()
+                }
+            }
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  输入行
+    // ═══════════════════════════════════════════════════════════
+
+    RowLayout {
+        id: inputRow
+        objectName: "aiChatInputRow"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: statusBar.top
+        anchors.leftMargin: Theme.spacingMd
+        anchors.rightMargin: Theme.spacingMd
+        height: Math.max(32, chatInput.implicitHeight) + 2 * Theme.spacingSm
+        spacing: Theme.spacingSm
+        // 未配置时整行禁用（含发送）；发送另有一条「空串不发」的判据
+        enabled: root.configured
+
+        FTextField {
+            id: chatInput
+            objectName: "aiChatInput"
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            placeholderText: root.busy ? qsTr("正在查询…") : qsTr("再问点什么…")
+            // 回车 = 发送（与点按钮同一条路径）
+            onAccepted: if (chatInput.text.trim() !== "")
+                            root.sendRequested(chatInput.text)
+        }
+
+        FButton {
+            id: sendButton
+            objectName: "aiChatSend"
+            Layout.alignment: Qt.AlignVCenter
+            compact: true
+            primary: true
+            text: qsTr("发送")
+            // 空串不发、计算中不发（重复点只会多烧一次 token）
+            enabled: root.configured && !root.busy && chatInput.text.trim() !== ""
+            onClicked: root.sendRequested(chatInput.text)
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  底栏：今日用量 · 状态 · 「只读 · 不联网」
+    // ═══════════════════════════════════════════════════════════
+
+    Item {
+        id: statusBar
+        objectName: "aiChatStatusBar"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: root.border.width
+        height: Math.max(22, Theme.fs(11) + 10)
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 1
+            color: Theme.border
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Theme.spacingMd
+            anchors.rightMargin: Theme.spacingMd
+            spacing: Theme.spacingSm
+
+            Text {
+                objectName: "aiChatUsage"
+                Layout.alignment: Qt.AlignVCenter
+                visible: text !== ""
+                text: root.usageText
+                color: Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(11)
+                elide: Text.ElideRight
+            }
+
+            /* 状态行：正在查什么工具 / 第几轮 / 失败原因。空串时不占位。 */
+            Text {
+                objectName: "aiChatStatus"
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                visible: text !== ""
+                text: root.statusText
+                // 不用 accent 作文字色（ui-blueprint 配色不变量）：忙碌时提亮到正文色
+                color: root.busy ? Theme.textPrimary : Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(11)
+                elide: Text.ElideRight
+            }
+
+            //: 这一条是产品承诺，不是我随口加的：AI 层零网络（ai-plan 7.5）
+            Text {
+                objectName: "aiChatReadOnly"
+                Layout.alignment: Qt.AlignVCenter
+                text: qsTr("只读 · 不联网")
+                color: Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(11)
+            }
+        }
+    }
+
+    /* 打开时把焦点交给输入框（已配置的话）—— 不用点两下才能打字。 */
+    onOpenedChanged: {
+        if (root.opened && root.configured)
+            chatInput.forceActiveFocus()
+    }
+}

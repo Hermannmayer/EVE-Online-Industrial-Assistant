@@ -784,6 +784,92 @@ def apply_inventory_import(
     return added, moved
 
 
+def get_inventory_rows(hangar_id: int, *, region_id: int = 10000002) -> list[dict]:
+    """机库物品明细行 —— 名称 / 分类 / 卖价 / 可信度 / 近 7 日均量 / 卖单量。
+
+    **与 ~~get_total_value~~ 同一口径**（同一条 ~~sell_price_reliable~~ 判据、同一个 region），
+    供 AI 盘点抽屉与工具层 ~~analytics.appraise~~ 使用。~~tests/test_ai_metrics.py~~ 有一条
+    断言两者合计一致 —— 改这里的取价逻辑要一并看那边。
+
+    近 7 日均量口径与 ~~services/market_advice_service~~ 的 ~~HISTORY_DAYS~~ 同义：
+    ~~[今天 - 6, 今天]~~ 的 ~~volume~~ 之和 ÷ 7；窗口内**一条记录都没有** → ~~None~~
+    （「没记录」不等于「0 成交」）。
+
+    Returns:
+        每项 ~~{type_id, name, quantity, unit_price, reliable, category, cost_price,
+        day_volume, sell_volume}~~，按 ~~type_id~~ 聚合（同物品多行合并数量，
+        成本取数量加权平均）。
+    """
+    rows: list[dict] = []
+    with _default_db().connect("user", "mkt", "ref") as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT ii.type_id,
+                   SUM(ii.quantity) AS qty,
+                   SUM(ii.quantity * ii.cost_price) / NULLIF(SUM(ii.quantity), 0) AS cost,
+                   MIN(COALESCE(NULLIF(i.zh_name, ''), i.en_name,
+                                CAST(ii.type_id AS TEXT))) AS name,
+                   MIN(COALESCE(NULLIF(cat.zh_name, ''),
+                                NULLIF(i.zh_market_group_name, ''), '其他')) AS category,
+                   MIN(mp.sell_price) AS sell_price,
+                   MIN(mp.buy_price) AS buy_price,
+                   MIN(mp.buy_volume) AS buy_volume,
+                   MIN(mp.sell_volume) AS sell_volume
+            FROM inventory_items ii
+            LEFT JOIN ref.item i ON i.type_id = ii.type_id
+            LEFT JOIN ref.category cat ON cat.category_id = i.category_id
+            LEFT JOIN mkt.market_prices mp
+                   ON mp.type_id = ii.type_id AND mp.region_id = ?
+            WHERE ii.hangar_id = ? AND ii.quantity > 0
+            GROUP BY ii.type_id
+            ORDER BY ii.type_id
+            """,
+            (region_id, hangar_id),
+        )
+        raw = cursor.fetchall()
+        cursor.execute(
+            """
+            SELECT type_id, SUM(volume)
+            FROM mkt.price_history
+            WHERE region_id = ? AND date >= date('now', 'localtime', '-6 days')
+            GROUP BY type_id
+            """,
+            (region_id,),
+        )
+        volumes = {int(tid): float(total or 0) for tid, total in cursor.fetchall()}
+
+    for type_id, qty, cost, name, category, sell_price, buy_price, buy_volume, sell_volume in raw:
+        price = float(sell_price) if sell_price else None
+        credible = (
+            sell_price_reliable(
+                {
+                    "sell_price": sell_price,
+                    "buy_price": buy_price,
+                    "buy_volume": buy_volume,
+                    "sell_volume": sell_volume,
+                }
+            )
+            if price is not None
+            else None
+        )
+        rows.append(
+            {
+                "type_id": int(type_id),
+                "name": str(name or type_id),
+                "quantity": int(qty or 0),
+                "unit_price": price,
+                "reliable": credible,
+                "category": str(category or "其他"),
+                # 成本价为 0 与「没填成本」同义：都当作不知道，避免把倒挂刷成满屏
+                "cost_price": float(cost) if cost else None,
+                "day_volume": (volumes[int(type_id)] / 7.0) if int(type_id) in volumes else None,
+                "sell_volume": float(sell_volume) if sell_volume is not None else None,
+            }
+        )
+    return rows
+
+
 def get_total_value(hangar_id: int, price_type: str = "sell", discount: float = 0) -> dict:
     """机库估值合计。
 

@@ -248,6 +248,26 @@
 
 ---
 
+## 7.5 AI 功能（2026-11-30 落地）
+
+| 功能 | 用户能拿它干什么 | 代码入口（文件:方法） |
+|------|------------------|----------------------|
+| AI 悬浮钮 | 主窗右下角一个圆钮，点开对话浮层；`Ctrl+/` 亦可 | `ui_qml/qml/shell/Main.qml`（`#aiFab`）← `ui_qml/bridge/ai_bridge.py:AiBridge.openChat` |
+| 对话式助手 | 自然语言问「Ishtar 造一个能赚多少」，AI 调只读工具作答，每条带工具痕迹与证据 chip | `ui_qml/qml/shell/AiChatOverlay.qml` ← `AiBridge.send`（子线程跑 function calling，最多 6 轮） |
+| AI 盘点抽屉 | 仓库页底部：总资产 / 卖价不可信剔除 / 死钱占比 / 成本倒挂 | `ui_qml/qml/components/FAiDrawer.qml` ← `AiBridge.appraisalSummary` / `appraisalRows` |
+| 可开工视图 | 工业页第三个视图：库存能立刻开工的蓝图榜单（可跑次数 / 缺口 / 材料数） | `ui_qml/qml/pages/IndustryPage.qml`（`#startableView`）← `AiBridge.startableRows` |
+| 从库存填充 | 工业页工具栏「从库存填充」：勾选候选 → 批量生成 pending 计划行（只读榜单之外的**动作**入口） | `IndustryPage.qml`（`#startableFillButton`）+ `dialogs/StartableFillDialog.qml` ← `IndustryBridge.openStartableFill` / `fillPlansFromStock` |
+| 投资建议页签 | 监控页第三个分段：建仓 / 持有 / 清仓 三态 + 依据 | `ui_qml/qml/pages/MarketMonitorPage.qml`（`#investmentPane`）← `AiBridge.investmentRows` |
+| 只读工具层 | 16 个只读工具（JSON Schema 校验 + 统一信封 `{ok,data,meta{rows,truncated,source,as_of}}`），模型唯一的数据入口 | `services/ai_tools.py:TOOLS` / `call` |
+| 配置与密钥 | DPAPI 加密存 Key；用量只显示、**不做次数上限** | `services/ai_settings.py` / `services/ai_chat_store.py` |
+
+> **口径**：AI 层零网络 —— 五个面板全部只读本机 4 个 SQLite，**不直连 ESI**；
+> 估值复用 `domain.market_depth.sell_price_reliable`，与仓库页同一个数
+> （`tests/test_ai_metrics.py` 有一条断言守着）。
+> 设计稿 `docs/public/mockups/ai-assistant.html`，方案 `docs/dev/ai-plan.md`。
+
+---
+
 ## 8. 横切能力
 
 ### 8.1 本地数据与备份

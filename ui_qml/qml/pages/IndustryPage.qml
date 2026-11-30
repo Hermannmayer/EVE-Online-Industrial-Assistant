@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
+import "../dialogs"
 
 /* 工业制造页 —— 阶段 2b：整页骨架（5 区）。
  *
@@ -209,6 +210,14 @@ Item {
                 primary: page.industry ? page.industry.viewMode === "gantt" : false
                 onClicked: page.industry.setViewMode("gantt")
             }
+            /* 「可开工」是**第三个视图**而不是弹窗/侧栏：本页已有 5 区 + 20 列大表，
+               再挂常驻面板必挤；做成视图零冲突，切回来表格状态不变（第 5.8 节方向 A）。 */
+            FButton {
+                text: qsTr("可开工")
+                compact: true
+                primary: page.industry ? page.industry.viewMode === "startable" : false
+                onClicked: page.industry.setViewMode("startable")
+            }
 
             FComboBox {
                 id: filterCombo
@@ -229,12 +238,29 @@ Item {
                 onActivated: page.industry.setCategoryIndex(currentIndex)
             }
 
+            /* 「从库存填充」（E）：一键把能开工的候选落成计划行。
+               与「可开工」视图（A）共用同一个 reverse_lookup，不另起一套口径。 */
+            FButton {
+                objectName: "startableFillButton"
+                text: qsTr("从库存填充")
+                compact: true
+                onClicked: page.industry.openStartableFill()
+            }
+
             FButton {
                 text: qsTr("刷新")
                 compact: true
                 onClicked: page.industry.refreshPrices()
             }
         }
+    }
+
+    /* 挑选框（E）：整窗遮罩 + 勾选列表。挂在页面根上、z 最高。 */
+    StartableFillDialog {
+        objectName: "startableFill"
+        anchors.fill: parent
+        hostBridge: page.industry
+        onCloseRequested: page.industry.closeStartableFill()
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -273,6 +299,98 @@ Item {
             anchors.fill: parent
             visible: page.industry ? page.industry.viewMode === "data" : true
         }
+
+        /* ── 「可开工」视图（P2）：库存 → 蓝图反查 ──
+           「可跑」= min(库存 ÷ 单次用量)，已按蓝图 ME 折算；数据来自全局 AI 桥。 */
+        Item {
+            anchors.fill: parent
+            visible: page.industry ? page.industry.viewMode === "startable" : false
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Text {
+                        text: qsTr("产品"); Layout.fillWidth: true
+                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
+                    }
+                    Text {
+                        text: qsTr("可跑"); Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight
+                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
+                    }
+                    Text {
+                        text: qsTr("缺口"); Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight
+                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
+                    }
+                    Text {
+                        text: qsTr("材料数"); Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight
+                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
+                    }
+                }
+
+                ListView {
+                    id: startableView
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 1
+                    /* `ai` 是全局 context property；页面单独加载时不存在 —— 与仓库页同款兜底 */
+                    model: (typeof ai !== "undefined" && ai) ? ai.startableRows : []
+
+                    ScrollBar.vertical: ScrollBar {}
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: ListView.view.width
+                        height: 28
+                        color: rowHover.containsMouse ? Theme.bgHover : "transparent"
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            spacing: 8
+                            Text {
+                                text: modelData.name; Layout.fillWidth: true; elide: Text.ElideRight
+                                color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(12)
+                            }
+                            Text {
+                                text: modelData.runs; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight
+                                color: modelData.runs > 0 ? Theme.accentGreen : Theme.textSecondary
+                                font.family: Theme.fontFamily; font.pixelSize: Theme.fs(12)
+                            }
+                            Text {
+                                text: modelData.missing_count; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight
+                                color: modelData.missing_count > 0 ? Theme.accentYellow : Theme.accentGreen
+                                font.family: Theme.fontFamily; font.pixelSize: Theme.fs(12)
+                            }
+                            Text {
+                                text: modelData.material_count; Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight
+                                color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(12)
+                            }
+                        }
+
+                        MouseArea {
+                            id: rowHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                        }
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("共 %1 条候选 · 共享材料按 ISK/h 贪心序")
+                        .arg((typeof ai !== "undefined" && ai) ? ai.startableRows.length : 0)
+                    color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
+                }
+            }
+        }
+
 
         /* 甘特图 + 下方的「时间粒度」缩进条。
          * 甘特图**不再** `anchors.fill` —— 底部留一行给滑块，这就是用户要的

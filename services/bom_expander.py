@@ -15,10 +15,12 @@ BOM 递归展开 — 支持 T2/T3 产业链的完整材料树
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from core.container import get_container
+from domain.ai_metrics import MaterialNeed, apply_me, runs_possible
 from domain.formulas import calc_material_for_runs
 
 
@@ -408,6 +410,119 @@ def get_flat_materials(
         price_type=price_type,
     )
     return result["raw_materials"]  # type: ignore[no-any-return]
+
+
+# ════════════════════════════════════════════════════
+#  反向反查：库存 → 可开工蓝图（M2）
+# ════════════════════════════════════════════════════
+
+#: 反查结果默认上限（贪心序只需头部，全量没有意义）
+REVERSE_LOOKUP_LIMIT = 500
+
+
+def reverse_lookup(
+    stock: Mapping[int, int],
+    *,
+    activity: str = "manufacturing",
+    limit: int = REVERSE_LOOKUP_LIMIT,
+) -> list[dict]:
+    """库存 → 可开工蓝图反查。
+
+    与 ~~expand_bom~~ 的分工：那个是「从成品往下拆」，这个是「从库存往上找」——
+    方向相反，**不复用**（递归展开会把上千张图全展开，没必要）。
+
+    只反查**用户拥有**的蓝图（~~user_blueprints~~）：没有图就开不了工，
+    把全部 1,368 张列出来只是噪声。
+
+    材料用量按蓝图 ME 折算（~~domain.ai_metrics.apply_me~~），
+    可跑次数取「库存 ÷ 单次用量」的最小值（~~domain.ai_metrics.runs_possible~~）——
+    这两个口径都在 domain 里，**不要在这里重算**。
+
+    Args:
+        stock: ~~{type_id: 数量}~~，来自 ~~inventory_manager.get_hangar_stock~~。
+        activity: 蓝图活动；默认 ~~manufacturing~~（反应是 ~~reaction~~）。
+        limit: 返回条数上限（按可跑次数降序取前 N）。
+
+    Returns:
+        每项 ~~{product_type_id, product_name, blueprint_type_id, me_level, runs,
+        missing: [(type_id, short)], material_count}~~，按 ~~runs~~ 降序、
+        ~~product_name~~ 升序（同分时稳定，便于复现）。
+    """
+    if not stock:
+        return []
+
+    db = _default_db()
+    needed_ids: set[int] = set()
+    plans: dict[tuple[int, int], dict[str, object]] = {}
+
+    with db.connect("user", "bp", "ref") as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT ub.blueprint_type_id, ub.me_level, ub.te_level, p.product_type_id, p.quantity,
+                   m.material_type_id, m.quantity
+            FROM user_blueprints ub
+            JOIN bp.blueprint_products p
+              ON p.blueprint_type_id = ub.blueprint_type_id AND p.activity = ?
+            JOIN bp.blueprint_materials m
+              ON m.blueprint_type_id = ub.blueprint_type_id AND m.activity = ?
+            """,
+            (activity, activity),
+        )
+        rows = cursor.fetchall()
+        for bp_id, me_level, te_level, product_id, product_qty, material_id, material_qty in rows:
+            key = (int(bp_id), int(product_id))
+            plan = plans.setdefault(
+                key,
+                {
+                    "blueprint_type_id": int(bp_id),
+                    "product_type_id": int(product_id),
+                    "product_qty": int(product_qty or 1),
+                    "me_level": int(me_level or 0),
+                    "te_level": int(te_level or 0),
+                    "needs": [],
+                },
+            )
+            plan["needs"].append(MaterialNeed(type_id=int(material_id), per_run=int(material_qty)))
+            needed_ids.add(int(material_id))
+
+        names: dict[int, str] = {}
+        if needed_ids:
+            placeholders = ",".join("?" * len(needed_ids))
+            cursor.execute(
+                f"SELECT type_id, COALESCE(NULLIF(zh_name, ''), en_name, CAST(type_id AS TEXT))"
+                f" FROM ref.item WHERE type_id IN ({placeholders})",
+                tuple(needed_ids),
+            )
+            names = {int(tid): str(name) for tid, name in cursor.fetchall()}
+
+    out: list[dict] = []
+    for (bp_id, product_id), plan in plans.items():
+        needs = plan["needs"]
+        if not isinstance(needs, list) or not needs:
+            continue
+        me_level = int(plan["me_level"])  # type: ignore[arg-type]
+        runs = runs_possible(stock, needs, me_level=me_level)
+        missing = tuple(
+            (need.type_id, max(0, apply_me(need.per_run, me_level) - int(stock.get(need.type_id, 0))))
+            for need in needs
+            if apply_me(need.per_run, me_level) > int(stock.get(need.type_id, 0))
+        )
+        out.append(
+            {
+                "product_type_id": int(product_id),
+                "product_name": names.get(int(product_id), str(product_id)),
+                "blueprint_type_id": int(bp_id),
+                "me_level": me_level,
+                "te_level": int(plan["te_level"]),  # type: ignore[arg-type]
+                "runs": runs,
+                "missing": missing,
+                "material_count": len(needs),
+            }
+        )
+
+    out.sort(key=lambda row: (-int(row["runs"]), str(row["product_name"])))
+    return out[: max(1, int(limit))]
 
 
 def print_tree(node: BomNode, indent: int = 0) -> str:

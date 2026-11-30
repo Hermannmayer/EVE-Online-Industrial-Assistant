@@ -16,6 +16,7 @@ from typing import Any
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from core.constants import TRADE_HUBS
+from core.logger import log
 from services.char_capacity import LINE_TYPES, line_label
 from services.terminology import term
 from services.user_settings import get_price_settings, save_settings
@@ -65,6 +66,8 @@ class IndustryBridge(QObject):
     viewModeChanged = Signal()
     #: 甘特图数据变化
     ganttChanged = Signal()
+    #: 「从库存填充」候选列表 / 开关变化
+    startableFillChanged = Signal()
 
     def __init__(self, page: Any, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -83,6 +86,8 @@ class IndustryBridge(QObject):
         self._gantt_rows: list[dict] = []
         self._gantt_max_hours = 48
         self._gantt_axis_start_ms = 0.0
+        self._fill_open = False
+        self._fill_rows: list[dict] = []
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
         self._search_timer.timeout.connect(self._run_search)
@@ -156,7 +161,8 @@ class IndustryBridge(QObject):
 
     @Slot(str)
     def setViewMode(self, mode: str) -> None:
-        mode = "gantt" if mode == "gantt" else "data"
+        # 三态：数据视图 / 甘特图 / 可开工（AI 反查）。其它值一律落回 data。
+        mode = mode if mode in ("data", "gantt", "startable") else "data"
         if mode == self._view_mode:
             return
         self._view_mode = mode
@@ -168,6 +174,132 @@ class IndustryBridge(QObject):
     def statusVisible(self) -> bool:
         """甘特图模式下隐藏状态栏与功能按钮（与旧 `_on_view_changed` 一致）。"""
         return self._view_mode == "data"
+
+    # ── 从库存填充（E：动作式）────────────────────────────────
+    #
+    # 「可开工」有两个用法：**看**（P2 第三视图）和**做**（这里）。榜单是看、填充是做，
+    # 两个需求都存在，所以都做（docs/dev/ai-plan.md 第 5.8 节「A + E」）。
+    #
+    # 候选来自 services.bom_expander.reverse_lookup —— 与第三视图**同一个函数**，
+    # 不另写一套口径（否则同一份库存会给出两种「能开工」）。
+
+    @Property(bool, notify=startableFillChanged)
+    def startableFillOpen(self) -> bool:
+        return self._fill_open
+
+    @Property(list, notify=startableFillChanged)
+    def startableFillRows(self) -> list[dict]:
+        return self._fill_rows
+
+    @Property(str, notify=startableFillChanged)
+    def startableFillSummary(self) -> str:
+        total = len(self._fill_rows)
+        picked = sum(1 for row in self._fill_rows if row.get("selected"))
+        return f"候选 {total} 条 · 已选 {picked} 条"
+
+    @Slot()
+    def openStartableFill(self) -> None:
+        """算出「现在能开工」的候选并打开挑选框。
+
+        只列**能开工**的（runs ≥ 1）：这个入口的语义是「一键把能做的排上」，
+        把 runs=0 的也列出来会让用户误以为可以。
+        """
+        from services import inventory_manager
+        from services.bom_expander import reverse_lookup
+
+        hangar_id, _system = inventory_manager.get_default_mat_hangar_and_system()
+        if hangar_id is None:
+            log.info("从库存填充：还没有默认材料机库")
+            self._fill_rows = []
+            self._fill_open = True
+            self.startableFillChanged.emit()
+            return
+        stock = inventory_manager.get_hangar_stock(int(hangar_id))
+        rows = reverse_lookup(stock, limit=120)
+        self._fill_rows = [
+            {
+                "product_type_id": int(row["product_type_id"]),
+                "name": str(row["product_name"]),
+                "blueprint_type_id": int(row["blueprint_type_id"]),
+                "me_level": int(row["me_level"]),
+                "te_level": int(row.get("te_level") or 0),
+                "runs": int(row["runs"]),
+                "missing_count": len(row["missing"]),
+                "selected": int(row["runs"]) > 0,
+            }
+            for row in rows
+            if int(row["runs"]) > 0
+        ]
+        self._fill_open = True
+        self.startableFillChanged.emit()
+
+    @Slot()
+    def closeStartableFill(self) -> None:
+        if not self._fill_open:
+            return
+        self._fill_open = False
+        self.startableFillChanged.emit()
+
+    @Slot(int)
+    def toggleStartableFillRow(self, row: int) -> None:
+        index = int(row)
+        if not 0 <= index < len(self._fill_rows):
+            return
+        self._fill_rows[index]["selected"] = not bool(self._fill_rows[index].get("selected"))
+        self.startableFillChanged.emit()
+
+    @Slot(result=int)
+    def fillPlansFromStock(self) -> int:
+        """把勾选的候选落成 pending 计划行，返回成功条数。
+
+        落库走 `services.plan_service.insert_plan`（与「加入制造列表」同一条路径），
+        指标先留空 —— 页面刷新时会按当前价格重算，这里不重复实现评分。
+        """
+        from services import inventory_manager, user_settings
+        from services.plan_service import insert_plan
+
+        chosen = [row for row in self._fill_rows if row.get("selected") and int(row.get("runs") or 0) > 0]
+        if not chosen:
+            self._fill_open = False
+            self.startableFillChanged.emit()
+            return 0
+
+        hangar_id, solar_system_id = inventory_manager.get_default_mat_hangar_and_system()
+        deposit = user_settings.get_default_hangar_id("default_deposit_hangar_id")
+        settings = get_price_settings()
+        hub = str(settings.get("mat_hub") or "Jita")
+        created = 0
+        for row in chosen:
+            data = {
+                "runs": int(row["runs"]),
+                "parallels": 1,
+                "me": int(row["me_level"]),
+                "te": int(row["te_level"]),
+                "char": "",
+            }
+            try:
+                insert_plan(
+                    int(row["product_type_id"]),
+                    str(row["name"]),
+                    data,
+                    mat_hub=hub,
+                    sell_hub=hub,
+                    facility="",
+                    solar_system_id=solar_system_id,
+                    mat_hangar_id=hangar_id,
+                    deposit_hangar_id=deposit,
+                    metrics={},
+                )
+                created += 1
+            except Exception:
+                # 吞的是**单条 insert_plan 的落库异常**（约束冲突 / 库被锁）：
+                # 一条失败不该让整批回滚 —— 用户勾了 10 条，成果不该是 0。
+                log.exception("从库存填充：写入计划失败 type_id=%s", row.get("product_type_id"))
+        self._fill_open = False
+        self.startableFillChanged.emit()
+        if created:
+            self._page.load_plans()
+        return created
 
     # ── 蓝图导入 ──────────────────────────────────────────────
 

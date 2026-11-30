@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>EVE 商人助手 · AI 功能界面方案 v4</title>
+<style>
+  :root{
+    --bg-dark:#0f172a; --bg-surface:#1e293b; --bg-surface-light:#24334b; --bg-hover:#2b3a55;
+    --primary:#38bdf8; --green:#34d399; --red:#f472b6; --yellow:#fbbf24; --orange:#fb923c;
+    --purple:#c084fc; --cyan:#22d3ee; --text:#e2e8f0; --dim:#94a3b8; --line:#334155;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:36px 28px 80px;background:var(--bg-dark);color:var(--text);
+       font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif;font-size:14px;line-height:1.65}
+  .wrap{max-width:1240px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 6px;letter-spacing:.4px}
+  h2{font-size:15px;margin:46px 0 14px;color:var(--primary);letter-spacing:.5px;
+     border-left:3px solid var(--primary);padding-left:10px}
+  .sub{color:var(--dim);font-size:13px;margin:0 0 4px}
+  .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px}
+  .muted{color:var(--dim)}
+
+  /* ===== 窗口外壳 ===== */
+  .win{background:var(--bg-dark);border:1px solid var(--line);border-radius:10px;overflow:hidden;
+       box-shadow:0 20px 60px rgba(0,0,0,.5);position:relative}
+  .titlebar{height:32px;background:rgba(30,41,59,.9);display:flex;align-items:center;
+            padding:0 12px;font-size:12px;color:var(--dim);border-bottom:1px solid var(--line)}
+  .titlebar .dots{margin-left:auto;display:flex;gap:8px}
+  .titlebar .dots i{width:10px;height:10px;border-radius:50%;background:var(--bg-hover);display:block}
+  .toolbar{height:36px;background:rgba(30,41,59,.9);display:flex;align-items:center;
+           gap:8px;padding:0 12px;border-bottom:1px solid var(--line);font-size:12px}
+  .chip{border:1px solid var(--line);border-radius:6px;padding:2px 9px;color:var(--dim);background:var(--bg-surface-light)}
+  .spacer{flex:1}
+  .btn{border-radius:6px;padding:4px 12px;font-size:12.5px;border:1px solid var(--line);
+       background:var(--bg-hover);color:var(--text);white-space:nowrap}
+  .btn.primary{background:var(--primary);color:#0f172a;border-color:var(--primary);font-weight:700}
+  .btn.ai{border-color:rgba(192,132,252,.55);color:var(--purple);background:rgba(192,132,252,.12);font-weight:700}
+  .body{display:flex;min-height:430px;position:relative}
+  .nav{width:160px;flex:none;background:#131c2e;border-right:1px solid var(--line);padding:12px 8px;font-size:12.5px}
+  .nav .logo{height:32px;display:flex;align-items:center;justify-content:center;
+             color:var(--primary);font-weight:700;letter-spacing:1px;margin-bottom:12px}
+  .nav div.it{padding:6px 10px;border-radius:6px;color:var(--dim);margin-bottom:2px}
+  .nav div.it.on{background:var(--bg-surface-light);color:var(--text);box-shadow:inset 2px 0 0 var(--primary)}
+  .content{flex:1;padding:12px;display:flex;flex-direction:column;gap:8px;position:relative;min-width:0}
+  .statusbar{height:24px;background:var(--bg-surface);border-top:1px solid var(--line);
+             display:flex;align-items:center;padding:0 12px;font-size:11px;color:var(--dim)}
+
+  /* ===== 表格 ===== */
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{text-align:left;color:var(--dim);font-weight:400;padding:5px 6px;
+     border-bottom:1px solid var(--line);white-space:nowrap;font-size:11px;background:var(--bg-surface)}
+  td{padding:5px 6px;border-bottom:1px solid rgba(51,65,85,.45);white-space:nowrap}
+  td.r,th.r{text-align:right;font-family:Consolas,monospace}
+  tr.sel td{background:var(--bg-surface-light)}
+  .tblwrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg-dark)}
+
+  .badge{display:inline-block;font-size:10.5px;padding:0 7px;border-radius:9px;border:1px solid}
+  .b-green{color:var(--green);border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.1)}
+  .b-red{color:var(--red);border-color:rgba(244,114,182,.45);background:rgba(244,114,182,.1)}
+  .b-yellow{color:var(--yellow);border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.1)}
+  .b-cyan{color:var(--cyan);border-color:rgba(34,211,238,.45);background:rgba(34,211,238,.1)}
+  .b-dim{color:var(--dim);border-color:var(--line);background:rgba(148,163,184,.08)}
+
+  /* ===== FAB ===== */
+  .fab{position:absolute;right:20px;bottom:20px;width:52px;height:52px;border-radius:50%;
+       background:linear-gradient(145deg,#38bdf8,#22d3ee);color:#0f172a;display:flex;
+       align-items:center;justify-content:center;font-size:20px;font-weight:700;
+       box-shadow:0 8px 24px rgba(56,189,248,.45),0 0 0 1px rgba(56,189,248,.3);cursor:pointer;z-index:30}
+  .fab .dot{position:absolute;top:-2px;right:-2px;width:14px;height:14px;border-radius:50%;
+            background:var(--red);border:2px solid var(--bg-dark);font-size:9px;color:#0f172a;
+            display:flex;align-items:center;justify-content:center;font-weight:700}
+  .fab-label{position:absolute;right:78px;bottom:32px;font-size:11px;color:var(--dim);
+             background:var(--bg-surface);border:1px solid var(--line);border-radius:5px;padding:2px 8px;white-space:nowrap}
+
+  /* ===== 聊天浮层 ===== */
+  .chat{position:absolute;right:20px;bottom:84px;width:420px;height:520px;background:var(--bg-dark);
+        border:1px solid var(--line);border-radius:12px;box-shadow:0 24px 64px rgba(0,0,0,.65);
+        display:flex;flex-direction:column;overflow:hidden;z-index:40}
+  .chat .hd{display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--bg-surface);
+             border-bottom:1px solid var(--line);font-size:12.5px;font-weight:700}
+  .chat .hd .i{width:22px;height:22px;border-radius:5px;background:var(--bg-hover);
+               display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--cyan)}
+  .chat .bd{flex:1;overflow:auto;padding:12px}
+  .chat .ft{display:flex;gap:8px;padding:9px 12px;border-top:1px solid var(--line);background:var(--bg-surface)}
+  .chat .bar{display:flex;align-items:center;padding:5px 12px;border-top:1px solid var(--line);
+             background:var(--bg-surface);font-size:10.5px;color:var(--dim)}
+  .inp{flex:1;background:var(--bg-dark);border:1px solid var(--line);border-radius:6px;
+       padding:5px 9px;color:var(--dim);font-size:12px}
+  .msg{border-radius:8px;padding:9px 12px;margin-bottom:9px;font-size:12.5px;line-height:1.6}
+  .msg p{margin:0 0 5px}.msg p:last-child{margin:0}
+  .msg.user{background:var(--bg-surface-light);border:1px solid var(--line);margin-left:40px}
+  .msg.ai{background:var(--bg-surface);border:1px solid var(--line);border-left:3px solid var(--primary);margin-right:14px}
+  .msg .who{font-size:10.5px;color:var(--dim);margin-bottom:4px}
+  .msg .trace{color:var(--primary);font-family:Consolas,monospace;font-size:10px}
+  .msg.pending{border-left-color:var(--yellow)}
+  .evi{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
+  .evi span{font-size:10px;font-family:Consolas,monospace;color:var(--cyan);
+            border:1px solid rgba(34,211,238,.4);background:rgba(34,211,238,.08);border-radius:9px;padding:0 7px}
+
+  /* ===== 页内抽屉 ===== */
+  .drawer{border:1px solid var(--line);border-top:2px solid var(--purple);border-radius:8px;
+          background:var(--bg-surface);padding:0;overflow:hidden}
+  .drawer .dh{display:flex;align-items:center;gap:8px;padding:7px 11px;font-size:12px}
+  .drawer .dh b{font-weight:700}
+  .drawer .db{padding:4px 11px 11px}
+  .summary{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;padding:4px 0 9px}
+  .summary b{color:var(--green);font-family:Consolas,monospace}
+  .summary b.warn{color:var(--yellow)}
+
+  /* ===== 视图页签 ===== */
+  .viewtabs{display:flex;gap:4px}
+  .vt{font-size:12.5px;padding:4px 13px;border-radius:6px;color:var(--dim);border:1px solid transparent}
+  .vt.on{background:var(--bg-surface-light);color:var(--text);border-color:var(--line)}
+
+  /* ===== 说明卡 ===== */
+  .row2{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+  .card{background:var(--bg-surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  .card h3{margin:0 0 9px;font-size:13px;color:var(--primary);font-weight:700;letter-spacing:.3px}
+  .card p{margin:0 0 9px;font-size:12.5px;color:var(--dim);line-height:1.7}
+  .card p:last-child{margin:0}
+  .card b{color:var(--text);font-weight:700}
+  .note{font-size:11.5px;color:var(--dim);border-left:2px solid var(--yellow);padding-left:10px;margin-top:10px}
+  .kbd{display:inline-block;font-family:Consolas,monospace;font-size:10.5px;border:1px solid var(--line);
+       border-radius:4px;padding:0 5px;background:var(--bg-dark);color:var(--text)}
+
+  /* ---------- 线框图 ---------- */
+  .wires{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:18px}
+  .wire{background:var(--bg-dark);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .wire .wl{height:20px;background:var(--bg-surface);border-bottom:1px solid var(--line);
+            font-size:10.5px;color:var(--dim);display:flex;align-items:center;padding:0 7px}
+  .wire .wt{height:16px;background:rgba(30,41,59,.65);border-bottom:1px solid var(--line);
+            display:flex;align-items:center;padding:0 5px;gap:5px;font-size:9px;color:var(--dim)}
+  .wire .wc{height:118px;padding:6px;display:flex;flex-direction:column;gap:5px}
+  .wire .wb{background:var(--bg-surface-light);border-radius:3px;flex:1}
+  .wire .wai{background:rgba(192,132,252,.18);border:1px solid rgba(192,132,252,.65);
+              border-radius:3px;display:flex;align-items:center;justify-content:center;
+              font-size:10.5px;color:var(--purple);font-weight:700;text-align:center;padding:2px}
+  .wire .ws{height:12px;background:var(--bg-surface);border-top:1px solid var(--line)}
+  .wire .wa{height:15px;background:rgba(30,41,59,.65);border-top:1px solid var(--line);
+            display:flex;align-items:center;padding:0 5px;gap:4px}
+  .wire .wbtn{font-size:9.5px;border:1px solid var(--line);border-radius:2px;padding:0 5px;color:var(--dim)}
+  .wire .wbtn.hi{border-color:rgba(192,132,252,.7);color:var(--purple);background:rgba(192,132,252,.12)}
+  .wire .wv{display:flex;gap:3px;font-size:9.5px;color:var(--dim);padding-bottom:4px}
+  .wire .wv span{border:1px solid var(--line);border-radius:2px;padding:0 4px}
+  .wire .wv span.on{border-color:rgba(192,132,252,.7);color:var(--purple);background:rgba(192,132,252,.12)}
+  .wire .wrow{display:flex;gap:3px;flex:1}
+  .wcap{font-size:12px;color:var(--dim);line-height:1.7;margin-top:10px}
+  .wcap b{color:var(--text)}
+  .wcap .no{color:var(--red)}
+  .wcap .yes{color:var(--green)}
+  .wtag{display:inline-block;font-size:10px;padding:0 7px;border-radius:9px;
+        border:1px solid rgba(192,132,252,.5);color:var(--purple);background:rgba(192,132,252,.1);
+        font-family:Consolas,monospace;margin-bottom:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>EVE 商人助手 · AI 功能界面方案 <span style="color:var(--primary)">v4</span></h1>
+  <p class="sub">2026-11-30 三次评审 ｜ 架构变化：<b>砍掉 AI 悬浮窗</b>，四个分析框各自嵌进对应页面，对话拆成主窗口右下角一个悬浮钮</p>
+  <p class="sub mono" style="color:var(--dim)">配色取自 ui_qml/theme/registry.py 的 fluent-dark token ｜ 尺寸随 Theme.fontScale 缩放</p>
+
+  <!-- ============ ① 主窗口全景 ============ -->
+  <h2>① 主窗口全景（悬浮钮在内容区右下角）</h2>
+  <div class="win">
+    <div class="titlebar">EVE 商人助手<span class="dots"><i></i><i></i><i></i></span></div>
+    <div class="toolbar">
+      <span class="chip">区域: The Forge ▾</span>
+      <span class="chip">价格时效: 12 分钟前</span>
+      <span class="chip">自动更新 ●</span>
+      <span class="spacer"></span>
+      <span class="btn primary">更新价格</span>
+    </div>
+    <div class="body">
+      <div class="nav">
+        <div class="logo">LOGO</div>
+        <div class="it">物品查询</div>
+        <div class="it">估价</div>
+        <div class="it">工业制造</div>
+        <div class="it">市场贸易</div>
+        <div class="it">市场监控</div>
+        <div class="it">合同市场</div>
+        <div class="it on">仓库管理</div>
+      </div>
+      <div class="content">
+        <div style="display:flex;align-items:center;gap:8px">
+          <span style="font-size:12px;color:var(--dim)">机库:</span>
+          <span class="chip" style="min-width:180px">4 · Jita 主库 ▾</span>
+          <span class="spacer"></span>
+          <div class="viewtabs">
+            <span class="vt on">机库管理</span><span class="vt">蓝图管理</span>
+          </div>
+        </div>
+
+        <div class="tblwrap">
+          <table>
+            <tr><th>图标</th><th>名称</th><th class="r">数量</th><th class="r">成本价</th><th class="r">卖单价</th><th class="r">卖单总值</th><th>估值可信</th></tr>
+            <tr class="sel"><td>◈</td><td>Ishtar</td><td class="r">3</td><td class="r">242,500,000</td><td class="r">312,800,000</td><td class="r">938,400,000</td><td><span class="badge b-green">可信</span></td></tr>
+            <tr><td>◈</td><td>Vexor</td><td class="r">12</td><td class="r">18,400,000</td><td class="r">24,100,000</td><td class="r">289,200,000</td><td><span class="badge b-green">可信</span></td></tr>
+            <tr><td>◈</td><td>Photon Microprocessor</td><td class="r">1,204</td><td class="r">9,800</td><td class="r">11,200</td><td class="r">13,484,800</td><td><span class="badge b-green">可信</span></td></tr>
+            <tr><td>◈</td><td>Morphite</td><td class="r">640</td><td class="r">—</td><td class="r">12,400</td><td class="r">7,936,000</td><td><span class="badge b-yellow">⚠ 市价不可信</span></td></tr>
+          </table>
+        </div>
+
+        <!-- 页内 AI 抽屉（收起态） -->
+        <div class="drawer">
+          <div class="dh">
+            <span class="badge b-cyan">AI</span>
+            <b>盘点</b>
+            <span class="muted" style="font-size:11.5px">总资产 128.4B ISK · 6.2B 卖价不可信已剔除 · 可开工 17 条</span>
+            <span class="spacer"></span>
+            <span class="btn" style="padding:2px 9px;font-size:11.5px">展开 ⌃</span>
+          </div>
+        </div>
+
+        <div class="statusbar" style="border-radius:6px">按卖单价格: 1,249,020,800 ISK（1 项市价不可信，7,936,000 ISK 未计入）</div>
+
+        <!-- FAB -->
+        <div class="fab-label">问 AI <span class="kbd">Ctrl /</span></div>
+        <div class="fab">◈<div class="dot">3</div></div>
+      </div>
+    </div>
+    <div class="statusbar">就绪 · 本地库 4 个 · 价格 12 分钟前</div>
+  </div>
+
+  <div class="row2" style="margin-top:14px">
+    <div class="card" style="flex:1;min-width:300px">
+      <h3>为什么砍掉悬浮窗</h3>
+      <p><b>① 少一套窗口状态。</b>悬浮窗要自己管置顶、关闭、焦点、位置记忆，还要和主窗抢 z 序。做成页内面板，这些全消失。</p>
+      <p><b>② 结论和数据同屏。</b>看完「死钱占 41%」抬头就能看到是哪几行，不用在两个窗口之间对照。</p>
+      <p><b>③ 不再有「第五个页签」这种大杂烩。</b>盘点跟着仓库、可开工跟着工业、建议跟着大盘 —— 各回各家。</p>
+    </div>
+    <div class="card" style="flex:1;min-width:300px">
+      <h3>悬浮钮（FAB）规格</h3>
+      <p><b>位置</b>：内容区右下角，距右/下各 20px（× fontScale）。不压状态栏。</p>
+      <p><b>尺寸</b>：52×52 圆形；图标 20px；右上角未读角标 14px。</p>
+      <p><b>唤起</b>：点击；或 <span class="kbd">Ctrl /</span>；或任意页面右键「问 AI」带上下文打开。</p>
+      <p><b>收起</b>：<span class="kbd">Esc</span>；点浮层外空白；再点一次 FAB。</p>
+    </div>
+  </div>
+
+  <!-- ============ ② 对话浮层 ============ -->
+  <h2>② 对话浮层（点悬浮钮展开，420 × 520，浮在页面之上）</h2>
+  <div class="row2">
+    <div class="win" style="width:640px;flex:none">
+      <div class="titlebar">EVE 商人助手<span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="body" style="min-height:560px">
+        <div class="nav" style="filter:brightness(.55)">
+          <div class="logo">LOGO</div>
+          <div class="it">物品查询</div><div class="it">估价</div><div class="it">工业制造</div>
+          <div class="it">市场贸易</div><div class="it">市场监控</div><div class="it">合同市场</div>
+          <div class="it on">仓库管理</div>
+        </div>
+        <div class="content" style="background:rgba(15,23,42,.35)">
+          <div style="height:400px;display:flex;align-items:center;justify-content:center;color:#475569;font-size:12px">
+            ← 页面内容被浮层压暗（不是弹窗，不抢焦点）
+          </div>
+
+          <div class="chat">
+            <div class="hd">
+              <div class="i">◈</div>
+              AI 助手
+              <span class="badge b-dim">只读</span>
+              <span class="spacer"></span>
+              <span style="color:var(--dim);font-size:14px;font-weight:400">🗑</span>
+              <span style="color:var(--dim);font-size:14px;font-weight:400">⚙</span>
+              <span style="color:var(--dim);font-size:14px;font-weight:400">✕</span>
+            </div>
+            <div class="bd">
+              <div class="msg user"><div class="who">你</div><p>Ishtar 现在造一个能赚多少？材料我机库里有。</p></div>
+              <div class="msg ai">
+                <div class="who">AI <span class="trace">调了 3 个工具 · 1.8k tokens · ¥0.01</span></div>
+                <p>按你机库 4 的现有材料，Ishtar 可开工 <b>3 次</b>，单件毛利约 <b>412M ISK</b>，折合 <b>86.2M ISK/小时</b>。缺口只有 1 种料（Photon Microprocessor × 12），补料 18.4M。</p>
+                <p class="muted" style="font-size:11px">价格取自 12 分钟前的快照；按规则推导，不是投资建议。</p>
+                <div class="evi"><span>analytics.investment</span><span>market.price</span><span>inventory.stock</span></div>
+                <p style="margin-top:7px;font-size:11px;color:var(--cyan)">↗ 在「仓库管理」打开这一行</p>
+              </div>
+              <div class="msg ai pending">
+                <div class="who">AI <span class="trace">正在查 inventory.stock（3/6 轮）</span></div>
+                <p class="muted">▍</p>
+              </div>
+            </div>
+            <div class="ft"><span class="inp">再问点什么…</span><span class="btn primary">发送</span></div>
+            <div class="bar"><span>今日 37 次 · 62k tokens · ¥0.42</span><span class="spacer"></span><span>只读 · 不联网</span></div>
+          </div>
+
+          <div class="fab" style="background:var(--bg-surface);color:var(--cyan);box-shadow:0 0 0 1px var(--line)">✕</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="flex:1;min-width:320px">
+      <div class="card">
+        <h3>浮层的三条硬规矩</h3>
+        <p><b>① 不是窗口。</b>不新建 <span class="mono">QQuickView</span>，是 <span class="mono">Main.qml</span> 里的一层 overlay（<span class="mono">z</span> 最高）。所以没有任务栏图标、没有 Alt+Tab 条目、不会跑到别的窗口上面。</p>
+        <p><b>② 每条回答带三样</b>：结论（数字加粗）／工具痕迹（<span class="mono">调了 3 个工具 · 1.8k tokens</span>）／证据 chip（点一下跳到对应页面的那一行）。</p>
+        <p><b>③ 数据旧了要自己说。</b>「价格取自 12 分钟前的快照」—— 因为 <b>AI 层零网络</b>，它不能去 ESI 拉最新价。</p>
+        <div class="note">底部固定一行「只读 · 不联网」+ 今日用量。<b>不做次数上限</b>，用户自己看得到在花多少。</div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h3>五个典型问题（全走只读工具）</h3>
+        <table>
+          <tr><th>你问</th><th>模型会调</th></tr>
+          <tr><td>Ishtar 造一个能赚多少</td><td class="mono">analytics.investment</td></tr>
+          <tr><td>哪个机库的矿最多</td><td class="mono">inventory.stock</td></tr>
+          <tr><td>这张图还值得研究吗</td><td class="mono">analytics.blueprints</td></tr>
+          <tr><td>上个月为什么亏了</td><td class="mono">plan.metrics</td></tr>
+          <tr class="sel"><td>帮我加到采购单</td><td class="mono">只列清单，不落库</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ ③ 仓库页展开态 ============ -->
+  <h2>③ 仓库管理页 · AI 盘点抽屉（展开态，高 300px 可拖）</h2>
+  <div class="win">
+    <div class="titlebar">EVE 商人助手 · 仓库管理<span class="dots"><i></i><i></i><i></i></span></div>
+    <div class="body" style="min-height:470px">
+      <div class="nav">
+        <div class="logo">LOGO</div>
+        <div class="it">物品查询</div><div class="it">估价</div><div class="it">工业制造</div>
+        <div class="it">市场贸易</div><div class="it">市场监控</div><div class="it">合同市场</div>
+        <div class="it on">仓库管理</div>
+      </div>
+      <div class="content">
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="muted" style="font-size:12px">机库:</span>
+          <span class="chip" style="min-width:170px">4 · Jita 主库 ▾</span>
+          <span class="spacer"></span>
+          <div class="viewtabs"><span class="vt on">机库管理</span><span class="vt">蓝图管理</span></div>
+        </div>
+        <div class="tblwrap">
+          <table>
+            <tr><th>名称</th><th class="r">数量</th><th class="r">卖单价</th><th class="r">卖单总值</th><th>估值可信</th><th class="r">30 天</th></tr>
+            <tr class="sel"><td>Ishtar</td><td class="r">3</td><td class="r">312,800,000</td><td class="r">938,400,000</td><td><span class="badge b-green">可信</span></td><td class="r" style="color:var(--green)">+3.1%</td></tr>
+            <tr><td>Vexor</td><td class="r">12</td><td class="r">24,100,000</td><td class="r">289,200,000</td><td><span class="badge b-green">可信</span></td><td class="r" style="color:var(--green)">+1.4%</td></tr>
+            <tr><td>Photon Microprocessor</td><td class="r">1,204</td><td class="r">11,200</td><td class="r">13,484,800</td><td><span class="badge b-green">可信</span></td><td class="r" style="color:var(--red)">−5.7%</td></tr>
+          </table>
+        </div>
+
+        <div class="drawer" style="flex:1">
+          <div class="dh" style="border-bottom:1px solid var(--line)">
+            <span class="badge b-cyan">AI 盘点</span>
+            <b>结论</b>
+            <span class="muted" style="font-size:11px">2026-11-30 11:48 · 1.8s</span>
+            <span class="spacer"></span>
+            <span class="badge b-dim">刷新</span><span class="badge b-dim">收起 ⌄</span>
+          </div>
+          <div class="db">
+            <div class="summary">
+              <span>总资产 <b>128.4B</b></span>
+              <span>卖价不可信 <b class="warn">6.2B</b>（3 项）</span>
+              <span>可开工 <b>17</b> 条</span>
+              <span>死钱 <b class="warn">41%</b></span>
+              <span>成本倒挂 <b class="warn">4</b> 项</span>
+            </div>
+            <table>
+              <tr><th>分类</th><th class="r">项数</th><th class="r">估值</th><th class="r">占比</th><th>可信度</th><th class="r">30 天</th></tr>
+              <tr class="sel"><td>制造材料</td><td class="r">86</td><td class="r">54,120,000,000</td><td class="r">42.2%</td><td><span class="badge b-green">可信</span></td><td class="r" style="color:var(--green)">+3.1%</td></tr>
+              <tr><td>中间产物</td><td class="r">31</td><td class="r">38,900,000,000</td><td class="r">30.3%</td><td><span class="badge b-green">可信</span></td><td class="r" style="color:var(--green)">+1.4%</td></tr>
+              <tr><td>成品</td><td class="r">22</td><td class="r">21,300,000,000</td><td class="r">16.6%</td><td><span class="badge b-yellow">3 项薄单</span></td><td class="r" style="color:var(--red)">−5.7%</td></tr>
+            </table>
+            <div class="note">点任意一行 → 右侧「证据」小浮条显示：取价口径 <span class="mono">market_prices.sell_price</span>、可信判定 <span class="mono">sell_price_reliable → True</span>、30 天窗口。<b>全程不经过 LLM。</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ ④ 工业页 ============ -->
+  <h2>④ 工业制造页 · 「可开工」成为第三个视图（不与数据表抢地方）</h2>
+  <div class="win">
+    <div class="titlebar">EVE 商人助手 · 工业制造<span class="dots"><i></i><i></i><i></i></span></div>
+    <div class="body" style="min-height:400px">
+      <div class="nav">
+        <div class="logo">LOGO</div>
+        <div class="it">物品查询</div><div class="it">估价</div><div class="it on">工业制造</div>
+        <div class="it">市场贸易</div><div class="it">市场监控</div><div class="it">合同市场</div>
+        <div class="it">仓库管理</div>
+      </div>
+      <div class="content">
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="muted" style="font-size:12px">蓝图</span>
+          <span class="chip" style="min-width:150px;color:#64748b">粘贴蓝图名…</span>
+          <span class="btn primary" style="padding:2px 10px">添加</span>
+          <span class="spacer"></span>
+          <div class="viewtabs">
+            <span class="vt">数据视图</span><span class="vt">甘特图</span><span class="vt on" style="border-color:rgba(192,132,252,.5);color:var(--purple)">可开工</span>
+          </div>
+        </div>
+
+        <div class="summary" style="padding:2px 0">
+          <span>库存能立刻开工 <b>17</b> 条</span>
+          <span>缺料 <b class="warn">9</b> 条</span>
+          <span>共享材料冲突：按 ISK/h 贪心序</span>
+          <span class="spacer"></span>
+          <span class="mono" style="color:var(--dim)">反查 1,533 张图 · 105.7 ms</span>
+        </div>
+
+        <div class="tblwrap" style="flex:1">
+          <table>
+            <tr><th>产品</th><th class="r">可跑</th><th>缺口</th><th class="r">补料成本</th><th class="r">毛利</th><th class="r">ISK/h</th><th>建议</th></tr>
+            <tr class="sel"><td>Ishtar</td><td class="r">3</td><td><span class="badge b-green">无缺口</span></td><td class="r">—</td><td class="r" style="color:var(--green)">412M</td><td class="r">86.2M</td><td><span class="badge b-green">立刻开工</span></td></tr>
+            <tr><td>Vexor</td><td class="r">12</td><td><span class="badge b-yellow">缺 1 种</span></td><td class="r">18.4M</td><td class="r" style="color:var(--green)">96.1M</td><td class="r">41.7M</td><td><span class="badge b-yellow">补料可开</span></td></tr>
+            <tr><td>Hobgoblin II</td><td class="r">240</td><td><span class="badge b-green">无缺口</span></td><td class="r">—</td><td class="r" style="color:var(--green)">22.3M</td><td class="r">12.4M</td><td><span class="badge b-green">立刻开工</span></td></tr>
+            <tr><td>Raitaru</td><td class="r">0</td><td><span class="badge b-red">缺 7 种</span></td><td class="r">1.2B</td><td class="r">—</td><td class="r">—</td><td><span class="badge b-dim">缺口太大</span></td></tr>
+          </table>
+        </div>
+        <div class="note">「可跑次数」= min(库存 ÷ 单次用量)，已按蓝图 ME 折算；共享材料的产线互相抢料，榜单按贪心序给建议执行序。<b>这里是第三个视图，不是弹窗</b> —— 切过去就是全屏，切回来数据表状态不变。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ ⑤ 监控页 ============ -->
+  <h2>⑤ 「可开工」放哪？五个方向（线框对照）</h2>
+  <p class="sub" style="margin-bottom:14px">同一个功能，五种语义。紫色 = AI 区块。选之前先想清楚：它是
+    <b>「库存视角的候选榜单」</b>，还是<b>「计划表的智能填充」</b>？</p>
+
+  <div class="wires">
+
+    <div>
+      <div class="wire">
+        <div class="wl">工业制造</div>
+        <div class="wt"><span class="wbtn">蓝图</span><span class="wbtn">添加</span><span class="spacer"></span><span class="wbtn">刷新</span></div>
+        <div class="wc">
+          <div class="wv"><span>数据视图</span><span>甘特图</span><span class="on">可开工</span></div>
+          <div class="wai" style="flex:1">可开工榜单（全屏）</div>
+        </div>
+        <div class="ws"></div>
+        <div class="wa"><span class="wbtn">蓝图清单</span><span class="wbtn">材料汇总</span></div>
+      </div>
+      <div class="wcap">
+        <span class="wtag">A</span><br>
+        <b>第三视图</b>（当前方案）<br>
+        <span class="yes">✓</span> 零布局冲突；切回表格状态不变<br>
+        <span class="no">✗</span> 把「甘特图」挤到第二；「候选」和「已决定」混在一个视图轴上
+      </div>
+    </div>
+
+    <div>
+      <div class="wire">
+        <div class="wl">工业制造</div>
+        <div class="wt"><span class="wbtn">蓝图</span><span class="wbtn">添加</span><span class="spacer"></span><span class="wbtn">刷新</span></div>
+        <div class="wc">
+          <div class="wb" style="flex:3"></div>
+          <div class="wai" style="height:32px">可开工抽屉（300px，可拖）</div>
+        </div>
+        <div class="ws"></div>
+        <div class="wa"><span class="wbtn">蓝图清单</span><span class="wbtn">材料汇总</span></div>
+      </div>
+      <div class="wcap">
+        <span class="wtag">B</span><br>
+        <b>底部抽屉</b>（与仓库页 P1 同构）<br>
+        <span class="yes">✓</span> 与计划表同屏，能边看边挑；组件与仓库页复用<br>
+        <span class="no">✗</span> 20 列表格本就占地方，抽屉再吃 300px 会挤
+      </div>
+    </div>
+
+    <div>
+      <div class="wire">
+        <div class="wl">工业制造</div>
+        <div class="wt"><span class="wbtn">蓝图</span><span class="wbtn">添加</span><span class="spacer"></span><span class="wbtn">刷新</span></div>
+        <div class="wc">
+          <div class="wrow">
+            <div class="wb" style="flex:3"></div>
+            <div class="wai" style="flex:2">可开工分栏<br>（可拖宽）</div>
+          </div>
+        </div>
+        <div class="ws"></div>
+        <div class="wa"><span class="wbtn">蓝图清单</span><span class="wbtn">材料汇总</span></div>
+      </div>
+      <div class="wcap">
+        <span class="wtag">C</span><br>
+        <b>右侧可拖分栏</b><br>
+        <span class="yes">✓</span> 左右对照最直观；宽度自己调，可收起到 0<br>
+        <span class="no">✗</span> SplitView 会压窄 20 列表格，横向滚动变多
+      </div>
+    </div>
+
+    <div>
+      <div class="wire">
+        <div class="wl">仓库管理</div>
+        <div class="wt"><span class="wbtn">机库 4 · Jita 主库 ▾</span></div>
+        <div class="wc">
+          <div class="wv"><span>机库管理</span><span>蓝图管理</span><span class="on">可开工</span></div>
+          <div class="wai" style="flex:1">可开工榜单</div>
+        </div>
+        <div class="ws"></div>
+        <div class="wa"><span class="wbtn">批量删除</span><span class="wbtn">移库</span></div>
+      </div>
+      <div class="wcap">
+        <span class="wtag">D</span><br>
+        <b>仓库页第三 Tab</b>（从库存出发）<br>
+        <span class="yes">✓</span> 语义最顺：「我这堆料能变什么」；蓝图也在这一页<br>
+        <span class="no">✗</span> 挑完要跳到工业页才有「加入计划」；跨页漏斗
+      </div>
+    </div>
+
+    <div>
+      <div class="wire">
+        <div class="wl">工业制造</div>
+        <div class="wt"><span class="wbtn">蓝图</span><span class="wbtn hi">从库存填充</span><span class="spacer"></span><span class="wbtn">刷新</span></div>
+        <div class="wc" style="position:relative">
+          <div class="wb"></div>
+          <div class="wai" style="position:absolute;inset:6px;background:rgba(15,23,42,.94);justify-content:flex-start;padding:6px;font-size:9px;line-height:1.5">
+            挑选对话框<br>☑ Ishtar · 可跑 3<br>☑ Vexor · 可跑 12<br>［生成计划行］
+          </div>
+        </div>
+        <div class="ws"></div>
+        <div class="wa"><span class="wbtn">蓝图清单</span><span class="wbtn">材料汇总</span></div>
+      </div>
+      <div class="wcap">
+        <span class="wtag">E</span><br>
+        <b>动作式：从库存填充</b>（不设常驻榜单）<br>
+        <span class="yes">✓</span> 不占常驻空间；一步生成计划行<br>
+        <span class="no">✗</span> 看不到「为什么这家能开」；改主意要重来
+      </div>
+    </div>
+
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <h3>对照表（按实际用法选）</h3>
+    <table>
+      <tr><th>方向</th><th>语义</th><th class="r">布局冲突</th><th class="r">实现成本</th><th class="r">能对照计划表</th><th class="r">状态保持</th><th>适合谁</th></tr>
+      <tr class="sel"><td><b>A 第三视图</b></td><td>候选榜单</td><td class="r">无</td><td class="r">低</td><td class="r">✗</td><td class="r">切回即恢复</td><td>想全屏看榜、挑完再加计划</td></tr>
+      <tr><td><b>B 底部抽屉</b></td><td>候选榜单</td><td class="r">中</td><td class="r">低（组件复用）</td><td class="r">✓</td><td class="r">需记忆展开态</td><td>常开着边看边挑</td></tr>
+      <tr><td><b>C 右侧分栏</b></td><td>候选榜单</td><td class="r">中高</td><td class="r">中（SplitView）</td><td class="r">✓</td><td class="r">需存宽度</td><td>宽屏 + 双屏用户</td></tr>
+      <tr><td><b>D 仓库页 Tab</b></td><td>库存视角</td><td class="r">低</td><td class="r">低</td><td class="r">✗</td><td class="r">天然保持</td><td>把它当「库存价值」的一部分看</td></tr>
+      <tr><td><b>E 动作式</b></td><td>智能填充</td><td class="r">无</td><td class="r">中（对话框 + 批量落库）</td><td class="r">—</td><td class="r">不适用</td><td>只要结果、不想看榜</td></tr>
+    </table>
+  </div>
+
+  <div class="card" style="margin-top:14px;border-color:rgba(56,189,248,.45)">
+    <h3>我的建议：A + E 组合，别只做一个</h3>
+    <p><b>榜单是「看」，填充是「做」—— 两个需求都存在，而且不冲突。</b></p>
+    <p><b>① 主形态用 A（第三视图）</b>：全屏看榜，每行右侧给「加入计划」按钮，点了直接落到计划表。这样 A 的缺点（不能对照计划表）就被「点一下切回去」抵掉了。</p>
+    <p><b>② 再加一个 E 的入口</b>：工具栏「从库存填充」按钮，一键把「无缺口 + 利润率达标」的候选批量生成计划行，弹确认后落库。</p>
+    <p><b>③ D 作为补充</b>：仓库页「机库管理」Tab 里，每行右键「这张图现在能开几次」—— 轻量查询，不占版面。</p>
+    <div class="note">如果只能选一个：<b>选 A</b>。它实现最便宜（<span class="mono">_view_stack</span> 已有双态，加第三态只是改一个 <span class="mono">currentIndex</span>），
+      而且榜单才是这个功能的主体价值；E 是加速器，D 是便利贴。</div>
+  </div>
+
+  <h2>⑥ 市场监控页 · 「投资建议」成为第三个分段页签</h2>
+  <div class="win">
+    <div class="titlebar">EVE 商人助手 · 市场监控<span class="dots"><i></i><i></i><i></i></span></div>
+    <div class="body" style="min-height:360px">
+      <div class="nav">
+        <div class="logo">LOGO</div>
+        <div class="it">物品查询</div><div class="it">估价</div><div class="it">工业制造</div>
+        <div class="it">市场贸易</div><div class="it on">市场监控</div><div class="it">合同市场</div>
+        <div class="it">仓库管理</div>
+      </div>
+      <div class="content">
+        <div class="viewtabs">
+          <span class="vt">大盘</span><span class="vt">关注物品</span>
+          <span class="vt on" style="border-color:rgba(192,132,252,.5);color:var(--purple)">投资建议</span>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:2px 0 8px">
+          <div class="card" style="flex:1;min-width:150px;padding:10px 12px;border-left:3px solid var(--green)">
+            <div class="muted" style="font-size:11px">建仓</div><div style="font-size:18px;font-weight:700;color:var(--green)">7</div>
+            <div class="muted" style="font-size:11px">利润率 ≥15% 且成交稳定</div>
+          </div>
+          <div class="card" style="flex:1;min-width:150px;padding:10px 12px;border-left:3px solid var(--yellow)">
+            <div class="muted" style="font-size:11px">持有</div><div style="font-size:18px;font-weight:700;color:var(--yellow)">12</div>
+            <div class="muted" style="font-size:11px">价差在 2 倍费用之上</div>
+          </div>
+          <div class="card" style="flex:1;min-width:150px;padding:10px 12px;border-left:3px solid var(--red)">
+            <div class="muted" style="font-size:11px">清仓</div><div style="font-size:18px;font-weight:700;color:var(--red)">5</div>
+            <div class="muted" style="font-size:11px">卖侧极薄 / 挂单量远超日成交</div>
+          </div>
+        </div>
+        <div class="tblwrap" style="flex:1">
+          <table>
+            <tr><th>建议</th><th>物品</th><th class="r">利润率</th><th class="r">ISK/h</th><th class="r">日成交量</th><th class="r">挂单/日量</th><th>依据</th></tr>
+            <tr class="sel"><td><span class="badge b-green">建仓</span></td><td>Ishtar</td><td class="r">18.4%</td><td class="r">86.2M</td><td class="r">37</td><td class="r">0.8</td><td class="muted">成本未跟涨（+2.1% vs 成品 +9.4%）</td></tr>
+            <tr><td><span class="badge b-yellow">持有</span></td><td>Vexor</td><td class="r">11.2%</td><td class="r">41.7M</td><td class="r">210</td><td class="r">1.4</td><td class="muted">成交稳定，价差在 2 倍费用之上</td></tr>
+            <tr><td><span class="badge b-red">清仓</span></td><td>Drake</td><td class="r">−4.6%</td><td class="r">—</td><td class="r">6</td><td class="r">18.0</td><td class="muted">卖侧极薄，挂单量是日成交 18 倍</td></tr>
+          </table>
+        </div>
+        <div class="note">「挂单/日量」是竞争度：&gt;10 说明排队的人远多于买盘，进场就是接盘。<b>本页永远保留免责声明</b> —— 项目 <span class="mono">feature-inventory.md</span> 第 11 节明确禁止把「保证盈利 / 投资建议」写成宣传点。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ ⑥ 对照 ============ -->
+  <h2>⑦ 与 v3（悬浮窗）的取舍对照</h2>
+  <div class="row2">
+    <div class="card" style="flex:1;min-width:340px">
+      <h3>v3：一个悬浮窗装 5 个页签</h3>
+      <p>✗ 5 个互不相关的分析塞进一个窗，用户要来回切页签</p>
+      <p>✗ 要维护窗口置顶 / 关闭 / 位置记忆 / 焦点</p>
+      <p>✗ 结论与数据不同屏，看「死钱 41%」还得回去翻仓库表</p>
+      <p>✓ 实现成本低（一个 QQuickView）</p>
+    </div>
+    <div class="card" style="flex:1;min-width:340px;border-color:rgba(52,211,153,.4)">
+      <h3 style="color:var(--green)">v4：四页嵌入 + 一个悬浮钮（当前方案）</h3>
+      <p>✓ 结论贴着数据：盘点在仓库页、可开工在工业页、建议在监控页</p>
+      <p>✓ 少一整套窗口状态，只用 <span class="mono">Main.qml</span> 一层 overlay</p>
+      <p>✓ 对话独立成一个入口，随时能叫出来，但不挡路</p>
+      <p>✗ 要改 4 个页面的 QML（比重做一个窗多）</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h3>区域编号（写进 ui-blueprint.md）</h3>
+    <table>
+      <tr><th>编号</th><th>名称</th><th>位置</th><th>代码定位</th></tr>
+      <tr><td class="mono">C1</td><td>AI 悬浮钮</td><td>内容区右下角</td><td class="mono">shell/Main.qml · #aiFab</td></tr>
+      <tr><td class="mono">C2</td><td>对话浮层</td><td>FAB 上方 420×520</td><td class="mono">shell/AiChatOverlay.qml</td></tr>
+      <tr><td class="mono">P1</td><td>盘点抽屉</td><td>仓库页 · 两 Tab 共用底部</td><td class="mono">pages/storage/AiDrawer.qml</td></tr>
+      <tr><td class="mono">P2</td><td>可开工视图</td><td>工业页 · 第三视图</td><td class="mono">pages/IndustryPage.qml · #viewStack</td></tr>
+      <tr><td class="mono">P3</td><td>投资建议页签</td><td>监控页 · 第三分段</td><td class="mono">pages/MarketMonitorPage.qml</td></tr>
+    </table>
+  </div>
+
+</div>
+</body>
+</html>

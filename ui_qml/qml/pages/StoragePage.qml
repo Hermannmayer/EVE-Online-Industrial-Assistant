@@ -141,6 +141,13 @@ Item {
         bpProdPriceRow.applySettings(s.prod_hub || "", s.prod_price_type || "sell", s.prod_mult || 1.0)
     }
 
+    /* AI 桥是**全局** context property（shell_window 注入）。页面单独加载时
+       （测试 / 快照工具）它不存在 —— 用 `typeof` 兜一层，与 `MarketMonitorPage` 同款。
+       不做这一层的话，绑定会静默失败，界面只是「那一块空着」，不报错。 */
+    readonly property var aiBridge: (typeof ai !== "undefined") ? ai : null
+    readonly property var aiSummary: aiBridge ? aiBridge.appraisalSummary : []
+    readonly property var aiBlueprint: aiBridge ? aiBridge.blueprintSummary : ({})
+
     ColumnLayout {
         anchors.fill: parent
         spacing: page.gap
@@ -731,6 +738,67 @@ Item {
                     Item {
                         Layout.fillWidth: true
                     }
+                }
+            }
+        }
+
+        /* ── AI 盘点抽屉（P1 / P1'）──
+           两个 Tab 共用：收起时是一行摘要（40px），展开是 300px 的可拖面板。
+           **放底部**而不是右侧竖栏：仓库表已经 10 列，右侧再挂面板会把表压到横向滚动
+           （第 5.4 节已定口径）。 */
+        FAiDrawer {
+            objectName: "aiDrawer"
+            Layout.fillWidth: true
+            Layout.leftMargin: page.gap
+            Layout.rightMargin: page.gap
+            Layout.bottomMargin: page.gap
+            title: tabBar.currentIndex === 0 ? qsTr("AI 盘点") : qsTr("蓝图组合")
+            expanded: page.aiBridge ? page.aiBridge.drawerExpanded : false
+            busy: page.aiBridge ? page.aiBridge.busy : false
+            summary: {
+                if (tabBar.currentIndex !== 0) {
+                    const bp = page.aiBlueprint || ({});
+                    return qsTr("蓝图 %1 张 · 原图 %2 · 拷贝 %3 · 从未使用 %4")
+                        .arg(bp.total || 0).arg(bp.bpo || 0).arg(bp.bpc || 0).arg(bp.unused || 0);
+                }
+                const items = page.aiSummary;
+                if (!items || items.length === 0)
+                    return qsTr("还没有盘点结果 · 点刷新");
+                return items.map(function (item) {
+                    return item.label + " " + item.value;
+                }).join("  ·  ");
+            }
+            onToggleRequested: if (page.aiBridge) page.aiBridge.toggleDrawer()
+            onRefreshRequested: if (page.aiBridge) page.aiBridge.refresh()
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: page.gap
+
+                Repeater {
+                    model: page.aiSummary
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Text {
+                            text: modelData.label
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(10)
+                        }
+                        Text {
+                            text: modelData.value
+                            color: modelData.tone === "warn" ? Theme.accentYellow : Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(13)
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
                 }
             }
         }

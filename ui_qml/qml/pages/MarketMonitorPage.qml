@@ -61,7 +61,7 @@ Item {
                     spacing: 2
 
                     Repeater {
-                        model: [qsTr("大盘"), qsTr("关注物品")]
+                        model: [qsTr("大盘"), qsTr("关注物品"), qsTr("投资建议")]
 
                         Rectangle {
                             id: seg
@@ -125,6 +125,112 @@ Item {
                 // 关注页只在首次切过去时创建（`active` 由页签决定）
                 active: container.tabIndex === 1
                 source: "WatchlistPage.qml"
+            }
+
+            /* 「投资建议」（P3）—— 与大盘是同一类问题（「现在市场怎么样」），
+               只是换了口径，所以作为第三个分段页签（第 5.4 节）。
+               数据来自全局 AI 桥；**永远带免责声明**（feature-inventory 第 11 节）。 */
+            Item {
+                objectName: "investmentPane"
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: container.pad
+                    spacing: container.pad
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: container.pad
+                        Text {
+                            text: qsTr("建议"); Layout.preferredWidth: 56
+                            color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: container.fntBase
+                        }
+                        Text {
+                            text: qsTr("物品"); Layout.fillWidth: true
+                            color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: container.fntBase
+                        }
+                        Text {
+                            text: qsTr("利润率"); Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight
+                            color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: container.fntBase
+                        }
+                        Text {
+                            text: qsTr("挂单/日量"); Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight
+                            color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: container.fntBase
+                        }
+                        Text {
+                            text: qsTr("依据"); Layout.preferredWidth: 200
+                            color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: container.fntBase
+                        }
+                    }
+
+                    ListView {
+                        objectName: "investmentList"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 1
+                        /* `ai` 是全局 context property；页面单独加载时不存在 */
+                        model: (typeof ai !== "undefined" && ai) ? ai.investmentRows : []
+
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: ListView.view.width
+                            height: Math.round(30 * Theme.fontScale)
+                            color: invHover.containsMouse ? Theme.bgHover : "transparent"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 4
+                                anchors.rightMargin: 4
+                                spacing: container.pad
+
+                                Text {
+                                    text: modelData.label
+                                    Layout.preferredWidth: 56
+                                    color: modelData.verdict === "build" ? Theme.accentGreen
+                                         : (modelData.verdict === "dump" ? Theme.accentRed : Theme.accentYellow)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: container.fntBase
+                                    font.bold: true
+                                }
+                                Text {
+                                    text: modelData.name; Layout.fillWidth: true; elide: Text.ElideRight
+                                    color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: container.fntBase
+                                }
+                                Text {
+                                    text: modelData.margin === null || modelData.margin === undefined
+                                          ? "—" : (modelData.margin * 100).toFixed(1) + "%"
+                                    Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight
+                                    color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: container.fntBase
+                                }
+                                Text {
+                                    text: modelData.order_ratio === null || modelData.order_ratio === undefined
+                                          ? "—" : modelData.order_ratio.toFixed(1)
+                                    Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight
+                                    color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: container.fntBase
+                                }
+                                Text {
+                                    text: modelData.reason; Layout.preferredWidth: 200; elide: Text.ElideRight
+                                    color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
+                                }
+                            }
+
+                            MouseArea {
+                                id: invHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("按规则推导，不是预测、也不是投资建议。共 %1 条。")
+                              .arg((typeof ai !== "undefined" && ai) ? ai.investmentRows.length : 0)
+                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
+                    }
+                }
             }
         }
     }
