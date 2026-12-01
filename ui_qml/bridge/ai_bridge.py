@@ -501,6 +501,18 @@ class AiBridge(QObject):
     # ── 对话 ──
 
     @Slot()
+    def notifyConfigChanged(self) -> None:
+        """配置在别处改过（系统设置 → AI）时由那边调：重发通知让面板重算。
+
+        QML 的 `ai.configured` 绑定只在 `configuredChanged` 时才求值；设置页直接写
+        `services.ai_settings`，不经过本桥，所以必须补这一次通知 ——
+        否则保存成功、界面仍停在「还没配置 API Key」。
+        """
+        self._status_text = "" if ai_settings.is_configured() else "还没配置 API Key"
+        self.configuredChanged.emit()
+        self.statusTextChanged.emit()
+
+    @Slot()
     def openChat(self) -> None:
         self.chatOpened = True
         self._status_text = "" if ai_settings.is_configured() else "还没配置 API Key"

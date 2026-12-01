@@ -374,6 +374,10 @@ class SettingsBridge(DialogBridge):
             ai_settings.save_ai_config(config)
         except OSError:
             return False
+        # 通知 AI 面板重算：它读的是同一份配置，但没有理由自己知道这边刚写过
+        notify = getattr(getattr(self._mw, "_ai_bridge", None), "notifyConfigChanged", None)
+        if callable(notify):
+            notify()
         self.stateChanged.emit()
         return True
 
