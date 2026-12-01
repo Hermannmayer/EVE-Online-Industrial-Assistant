@@ -21,7 +21,9 @@ from services.ai_tools import call as call_tool
 __all__ = ["AiBridge"]
 
 #: 函数调用最多几轮（防死循环）
-MAX_TOOL_ROUNDS = 6
+#: 一轮对话里最多允许模型调几轮工具。原来 6 轮偏紧：问「能造什么」要查库存/蓝图/
+#: 行情/计划，正常就会超；超了整轮失败，用户看到的是「工具调用超过 6 轮，已中断」。
+MAX_TOOL_ROUNDS = 16
 
 #: 工具结果进 prompt 前的截断长度（字符）—— 防单次结果撑爆上下文
 MAX_TOOL_RESULT_CHARS = 8000
@@ -241,6 +243,42 @@ class AiBridge(QObject):
         self._pending_image = url
         self._pending_image_path = path
         self.pendingImageChanged.emit()
+        return ""
+
+    @Slot(result=str)
+    def pasteImage(self) -> str:
+        """把剪贴板里的图片直接作为附图（Ctrl+V）。返回空串表示成功。"""
+        from PySide6.QtCore import QBuffer, QIODevice
+        from PySide6.QtGui import QGuiApplication
+
+        from services import ai_image
+
+        if not ai_settings.load_ai_config().supports_image:
+            message = "当前模型未开启图片输入：系统设置 → AI → 勾选「支持图片」"
+            self._status_text = message
+            self.statusTextChanged.emit()
+            return message
+        clipboard = QGuiApplication.clipboard()
+        image = clipboard.image() if clipboard is not None else None
+        if image is None or image.isNull():
+            message = "剪贴板里没有图片"
+            self._status_text = message
+            self.statusTextChanged.emit()
+            return message
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        url = ai_image.from_bytes(bytes(buffer.data()))
+        if not url:
+            message = "这张图片读不了（超过 10 MB / 1600 万像素）"
+            self._status_text = message
+            self.statusTextChanged.emit()
+            return message
+        self._pending_image = url
+        self._pending_image_path = ""
+        self.pendingImageChanged.emit()
+        self._status_text = "已从剪贴板附图"
+        self.statusTextChanged.emit()
         return ""
 
     @Slot(str, result=str)

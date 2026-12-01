@@ -126,7 +126,22 @@ Item {
                     }
                 }
 
+                /* AI 助手入口：原来那个右下角悬浮钮已去掉（会挡住内容区）。
+                   放在「更新价格」左边，跟工具栏其余动作同一套样式。 */
                 ShellIconButton {
+                    objectName: "aiToolbarButton"
+                    anchors.right: priceButton.left
+                    anchors.rightMargin: Theme.spacingSm
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: shell.iconFile("star")
+                    label: ai.chatOpened ? "隐藏 AI" : "AI 助手"
+                    tooltip: ai.configured ? "AI 工业助手（只读）" : "AI 尚未配置：点开后在右上角齿轮里设置"
+                    tint: ai.chatOpened ? Theme.accentBlue : Theme.textPrimary
+                    onClicked: ai.chatOpened ? ai.closeChat() : ai.openChat()
+                }
+
+                ShellIconButton {
+                    id: priceButton
                     anchors.right: parent.right
                     anchors.rightMargin: root.chromeInset
                     anchors.verticalCenter: parent.verticalCenter
@@ -199,7 +214,8 @@ Item {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: Math.round(380 * Theme.fontScale)
+                /* 窄窗口按比例收窄，免得把内容区压到不可用 */
+                width: Math.round(Math.min(380 * Theme.fontScale, Math.max(300, body.width * 0.42)))
                 visible: ai.chatOpened
                 color: Theme.bgSurface
                 border.width: 1
@@ -225,6 +241,7 @@ Item {
                     onProposalApplyRequested: indices => ai.applyProposal(indices)
                     onAttachImageRequested: ai.pickImage("")
                     onClearImageRequested: ai.clearImage()
+                    onPasteImageRequested: ai.pasteImage()
                     onSendRequested: text => ai.send(text)
                     onClearRequested: ai.clearHistory()
                     onSettingsRequested: shell.openAiSettings()
@@ -232,106 +249,6 @@ Item {
                 }
             }
 
-            /* ── AI 悬浮钮（C1）+ 对话浮层（C2）──
-               挂在 body 里、锚到**内容区**右下角：跟随内容区而不是整个窗口，
-               标题栏/导航栏/状态栏都不会被压住。
-
-               浮层是一层 overlay（z 最高），**不是新窗口** —— 没有任务栏图标、
-               不会进 Alt+Tab、不会跑到别的窗口上面（第 5.3 节）。 */
-            Item {
-                id: aiLayer
-                anchors.fill: contentArea
-                z: 100
-
-                /* 对话本体已移到右侧停靠边栏（`aiDock`）；这里只剩悬浮钮与角标。 */
-                Rectangle {
-                    id: fab
-                    objectName: "aiFab"
-                    readonly property int fabSize: Math.round(52 * Theme.fontScale)
-                    /* 边栏展开时隐藏：它自带关闭按钮，两个关闭入口并排会打架。 */
-                    visible: !ai.chatOpened
-                    width: fabSize
-                    height: fabSize
-                    radius: fabSize / 2
-                    color: ai.chatOpened ? Theme.bgSurfaceLight : Theme.primary
-                    border.width: ai.chatOpened ? 1 : 0
-                    border.color: Theme.border
-
-                    /* 可拖动：默认落在内容区右下角，按住可移到任意位置（避开遮挡）。
-                       位置夹在内容区内，窗口缩小或缩放变化时自动收回可视范围。
-                       点击与拖动的区分交给 MouseArea 的拖动阈值 —— 拖动后不再触发 clicked。 */
-                    property bool placed: false
-
-                    function clampPosition() {
-                        const maxX = Math.max(0, aiLayer.width - width);
-                        const maxY = Math.max(0, aiLayer.height - height);
-                        x = Math.max(0, Math.min(x, maxX));
-                        y = Math.max(0, Math.min(y, maxY));
-                    }
-
-                    /* 首次拿到有效尺寸才摆位：Component.onCompleted 时内容区往往还是 0×0，
-                       当场算会落成 (0,0)（左上角）。 */
-                    function placeDefaultIfNeeded() {
-                        if (placed || aiLayer.width <= width || aiLayer.height <= height)
-                            return;
-                        x = aiLayer.width - width - Theme.spacingLg;
-                        y = aiLayer.height - height - Theme.spacingLg;
-                        placed = true;
-                        clampPosition();
-                    }
-
-                    Component.onCompleted: placeDefaultIfNeeded()
-
-                    Connections {
-                        target: aiLayer
-                        function onWidthChanged() {
-                            fab.placeDefaultIfNeeded();
-                            fab.clampPosition();
-                        }
-                        function onHeightChanged() {
-                            fab.placeDefaultIfNeeded();
-                            fab.clampPosition();
-                        }
-                    }
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: ai.chatOpened ? "\u2715" : "AI"
-                        color: ai.chatOpened ? Theme.textPrimary : Theme.textOnPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(ai.chatOpened ? 15 : 13)
-                        font.weight: Font.DemiBold
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                        drag.target: fab
-                        drag.minimumX: 0
-                        drag.minimumY: 0
-                        drag.maximumX: Math.max(0, aiLayer.width - fab.width)
-                        drag.maximumY: Math.max(0, aiLayer.height - fab.height)
-                        onClicked: ai.chatOpened ? ai.closeChat() : ai.openChat()
-                    }
-                }
-
-                /* 未读角标：有历史消息且浮层收着时提示 */
-                Rectangle {
-                    objectName: "aiFabBadge"
-                    visible: !ai.chatOpened && ai.messages.length > 0
-                    width: Math.round(14 * Theme.fontScale)
-                    height: width
-                    radius: width / 2
-                    color: Theme.accentRed
-                    anchors.right: fab.right
-                    anchors.top: fab.top
-                    anchors.rightMargin: -2
-                    anchors.topMargin: -2
-                }
-
-                /* AI 的配置**不在外壳里**：对话浮层右上角的齿轮直接跳到
-                   系统设置 → AI 页（`shell.openAiSettings()`），配置项只此一处。 */
-            }
         }
 
         Rectangle {

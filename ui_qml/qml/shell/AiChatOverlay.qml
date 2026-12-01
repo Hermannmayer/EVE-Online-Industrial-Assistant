@@ -22,6 +22,7 @@ Rectangle {
     property var proposal: ({})
     property string proposalNote: ""
     signal proposalApplyRequested(var indices)
+    signal pasteImageRequested()
     signal attachImageRequested()
     signal clearImageRequested()
 
@@ -580,6 +581,13 @@ Rectangle {
         }
     }
 
+    /* Ctrl+V 直接附图：剪贴板截图是最常见的输入方式，比点「附图」再选文件快得多。 */
+    Shortcut {
+        sequences: ["Ctrl+V", "Ctrl+Shift+V"]
+        enabled: root.imageSupported && root.configured
+        onActivated: root.pasteImageRequested()
+    }
+
     RowLayout {
         id: inputRow
         objectName: "aiChatInputRow"
@@ -630,8 +638,12 @@ Rectangle {
             Layout.alignment: Qt.AlignVCenter
             placeholderText: root.busy ? qsTr("正在查询…") : qsTr("再问点什么…")
             // 回车 = 发送（与点按钮同一条路径）
-            onAccepted: if (chatInput.text.trim() !== "")
-                            root.sendRequested(chatInput.text)
+            onAccepted: {
+                if (chatInput.text.trim() !== "") {
+                    root.sendRequested(chatInput.text)
+                    root.clearInput()
+                }
+            }
         }
 
         FButton {
@@ -643,7 +655,10 @@ Rectangle {
             text: qsTr("发送")
             // 空串不发、计算中不发（重复点只会多烧一次 token）
             enabled: root.configured && !root.busy && chatInput.text.trim() !== ""
-            onClicked: root.sendRequested(chatInput.text)
+            onClicked: {
+                root.sendRequested(chatInput.text)
+                root.clearInput()
+            }
         }
     }
 
