@@ -220,6 +220,9 @@ Item {
                     messages: ai.messages
                     imageSupported: ai.imageSupported
                     pendingImagePath: ai.pendingImagePath
+                    proposal: ai.lastProposal
+                    proposalNote: ai.proposalNote
+                    onProposalApplyRequested: indices => ai.applyProposal(indices)
                     onAttachImageRequested: ai.pickImage("")
                     onClearImageRequested: ai.clearImage()
                     onSendRequested: text => ai.send(text)

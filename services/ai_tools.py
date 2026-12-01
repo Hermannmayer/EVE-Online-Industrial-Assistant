@@ -319,6 +319,19 @@ def _h_analytics_startable(args: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _h_plan_propose_build(args: dict[str, Any]) -> dict[str, Any]:
+    """把「能造什么」包装成可应用的计划提案（**不写库**，写库只由用户点应用触发）。"""
+    from services import inventory_manager
+    from services.ai_proposals import build_proposal
+    from services.bom_expander import reverse_lookup
+
+    hangar_id = int(args["hangar_id"])
+    limit = max(1, min(20, int(args.get("limit") or 5)))
+    stock = inventory_manager.get_hangar_stock(hangar_id)
+    rows = reverse_lookup(stock, limit=limit)
+    return build_proposal(rows, hangar_id=hangar_id, limit=limit)
+
+
 def _h_analytics_blueprints(args: dict[str, Any]) -> dict[str, Any]:
     from services import inventory_manager, plan_service
 
@@ -512,6 +525,20 @@ TOOLS: dict[str, ToolSpec] = {
         params=_obj({"hangar_id": {"type": "integer", "minimum": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, ["hangar_id"]),
         handler=_h_analytics_startable,
         max_rows=50,
+        sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
+    ),
+    "plan.propose_build": ToolSpec(
+        name="plan.propose_build",
+        description=(
+            "生成「加入生产计划」的**提案**（不会真的写库）：按当前库存给出能开工的产品、"
+            "可跑轮次与缺口材料。用户说「能造什么 / 帮我排个计划」时用；"
+            "结果会渲染成可勾选卡片，用户点应用才落库。"
+        ),
+        params=_obj(
+            {"hangar_id": {"type": "integer", "minimum": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}},
+            ["hangar_id"],
+        ),
+        handler=_h_plan_propose_build,
         sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
     ),
     "analytics.blueprints": ToolSpec(

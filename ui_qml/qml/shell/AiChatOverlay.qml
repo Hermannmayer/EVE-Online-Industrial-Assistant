@@ -18,6 +18,10 @@ Rectangle {
     property bool imageSupported: false
     //: 待发送图片的本地路径（空串 = 没附图）
     property string pendingImagePath: ""
+    //: 最近一次计划提案（桥的 lastProposal）+ 应用结果回显
+    property var proposal: ({})
+    property string proposalNote: ""
+    signal proposalApplyRequested(var indices)
     signal attachImageRequested()
     signal clearImageRequested()
 
@@ -454,6 +458,123 @@ Rectangle {
     // ═══════════════════════════════════════════════════════════
     //  输入行
     // ═══════════════════════════════════════════════════════════
+
+    /* ── 计划提案卡片 ──
+       模型只能**提议**：这里的数字全部来自本地工具（库存/蓝图/行情），
+       勾选后点「应用」才真的落库；卡片本身就是那次确认，
+       所以不再弹二次对话框（用户 2026-12-01 拍板）。 */
+    Rectangle {
+        id: proposalCard
+        objectName: "aiProposalCard"
+        // !! 不能省：proposal 是空对象时整个表达式会得到 undefined，赋给 bool 会刷告警
+        visible: !!(root.proposal && root.proposal.items && root.proposal.items.length > 0)
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: inputRow.top
+        anchors.margins: Theme.spacingMd
+        anchors.bottomMargin: Theme.spacingSm
+        height: visible ? Math.min(260, proposalHeader.height + proposalList.contentHeight + proposalFooter.height + 3 * Theme.spacingSm) : 0
+        radius: Theme.radius
+        color: Theme.bgSurfaceLight
+        border.width: 1
+        border.color: Theme.border
+
+        property var items: root.proposal && root.proposal.items ? root.proposal.items : []
+        property var checked: ({})
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: Theme.spacingSm
+            spacing: Theme.spacingXs
+
+            RowLayout {
+                id: proposalHeader
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: root.proposal ? (root.proposal.title || "") : ""
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(12)
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                Text {
+                    text: root.proposal ? (root.proposal.summary || "") : ""
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(10)
+                }
+            }
+
+            ListView {
+                id: proposalList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: proposalCard.items
+                spacing: 2
+
+                delegate: RowLayout {
+                    width: proposalList.width
+                    spacing: Theme.spacingXs
+                    required property var modelData
+                    required property int index
+
+                    FCheckBox {
+                        checked: !!proposalCard.checked[index]
+                        onToggled: {
+                            const next = Object.assign({}, proposalCard.checked);
+                            next[index] = checked;
+                            proposalCard.checked = next;
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: modelData.name + "  ×" + modelData.runs
+                        color: Theme.textPrimary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(11)
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        text: modelData.missing_count > 0 ? qsTr("缺 %1").arg(modelData.missing_count) : qsTr("齐")
+                        color: modelData.missing_count > 0 ? Theme.textSecondary : Theme.accentGreen
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(10)
+                    }
+                }
+            }
+
+            RowLayout {
+                id: proposalFooter
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: root.proposalNote
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(10)
+                    elide: Text.ElideRight
+                }
+                FButton {
+                    objectName: "aiProposalApply"
+                    compact: true
+                    primary: true
+                    text: qsTr("应用")
+                    enabled: !root.busy && !root.proposalNote
+                    onClicked: {
+                        const picked = [];
+                        for (const key in proposalCard.checked) {
+                            if (proposalCard.checked[key])
+                                picked.push(parseInt(key));
+                        }
+                        root.proposalApplyRequested(picked);
+                    }
+                }
+            }
+        }
+    }
 
     RowLayout {
         id: inputRow

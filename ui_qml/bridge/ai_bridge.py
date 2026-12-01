@@ -72,6 +72,8 @@ class _ChatWorker(QThread):
         used: list[str] = []
         prompt_tokens = 0
         completion_tokens = 0
+        #: 本轮若调过提案工具，把它的 data 原样带回主线程（数字全来自本地查询）
+        proposal: dict[str, Any] | None = None
         try:
             for _ in range(MAX_TOOL_ROUNDS):
                 response = client.chat(messages, tools=tool_schemas())
@@ -84,6 +86,7 @@ class _ChatWorker(QThread):
                             "used_tools": used,
                             "prompt_tokens": prompt_tokens,
                             "completion_tokens": completion_tokens,
+                            "proposal": proposal,
                         }
                     )
                     return
@@ -98,6 +101,10 @@ class _ChatWorker(QThread):
                     name, args = _parse_tool_call(tool_call)
                     used.append(name)
                     result = call_tool(name, args)
+                    if name == "plan.propose_build" and isinstance(result, dict):
+                        data = result.get("data")
+                        if isinstance(data, dict) and data.get("kind") == "build":
+                            proposal = data
                     messages.append(
                         {
                             "role": "tool",
@@ -135,6 +142,7 @@ class AiBridge(QObject):
 
     chatOpenedChanged = Signal()
     pendingImageChanged = Signal()
+    proposalChanged = Signal()
     configuredChanged = Signal()
     busyChanged = Signal()
     statusTextChanged = Signal()
@@ -167,8 +175,48 @@ class AiBridge(QObject):
         #: 待发送的图片（data URL）与它的本地路径（QML 预览用）
         self._pending_image = ""
         self._pending_image_path = ""
+        #: 最近一次提案（只在本次会话里活着；应用后由 QML 置灰，不落盘）
+        self._last_proposal: dict[str, Any] = {}
+        self._applied_note = ""
 
     # ── 属性 ──
+
+    @Property("QVariantMap", notify=proposalChanged)
+    def lastProposal(self) -> dict[str, Any]:
+        """最近一次「计划提案」（空 dict = 没有）。数字全部来自本地工具，模型不参与计算。"""
+        return self._last_proposal
+
+    @Property(str, notify=proposalChanged)
+    def proposalNote(self) -> str:
+        """应用结果回显（如「已新增 3 条计划：#12 #13 #14」）。"""
+        return self._applied_note
+
+    @Slot("QVariantList", result=str)
+    def applyProposal(self, indices: list[Any]) -> str:
+        """把勾选的提案项落成 pending 计划 —— **本桥唯一的写库点**。
+
+        只在用户点「应用」时调用；提案本身从不自动落库。
+        """
+        from services import plan_service
+        from services.ai_proposals import plan_rows
+
+        rows = plan_rows(self._last_proposal, [int(i) for i in indices])
+        if not rows:
+            self._applied_note = "没有选中任何条目"
+            self.proposalChanged.emit()
+            return self._applied_note
+        try:
+            ids = plan_service.insert_plans_batch(rows, auto_bind=True)
+        except Exception as exc:
+            log.exception("应用 AI 提案失败")
+            self._applied_note = f"写入失败（{type(exc).__name__}），看日志"
+            self.proposalChanged.emit()
+            return self._applied_note
+        self._applied_note = f"已新增 {len(ids)} 条计划：" + " ".join(f"#{i}" for i in ids)
+        self.proposalChanged.emit()
+        self._status_text = self._applied_note
+        self.statusTextChanged.emit()
+        return self._applied_note
 
     @Property(str, notify=pendingImageChanged)
     def pendingImagePath(self) -> str:
@@ -516,6 +564,10 @@ class AiBridge(QObject):
         self._messages = [m for m in self._messages if not m.get("pending")]
         self.messagesChanged.emit()
         self._append(message)
+        if payload.get("proposal"):
+            self._last_proposal = payload["proposal"]
+            self._applied_note = ""
+            self.proposalChanged.emit()
         self._finish_chat(payload)
 
     @Slot(str)

@@ -103,8 +103,8 @@ def test_no_esi_endpoint_in_ai_chain() -> None:
 
 
 def test_tool_registry_matches_documented_count() -> None:
-    """方案第 6.4 节写的是 16 个工具，对不上就回来改文档。"""
-    assert len(ai_tools.TOOLS) == 16
+    """方案第 6.4 节写的是 17 个工具，对不上就回来改文档。"""
+    assert len(ai_tools.TOOLS) == 17
 
 
 def test_tool_names_are_unique_and_namespaced() -> None:
