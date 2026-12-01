@@ -218,6 +218,10 @@ Item {
                     statusText: ai.statusText
                     usageText: ai.usageText
                     messages: ai.messages
+                    imageSupported: ai.imageSupported
+                    pendingImagePath: ai.pendingImagePath
+                    onAttachImageRequested: ai.pickImage("")
+                    onClearImageRequested: ai.clearImage()
                     onSendRequested: text => ai.send(text)
                     onClearRequested: ai.clearHistory()
                     onSettingsRequested: shell.openAiSettings()

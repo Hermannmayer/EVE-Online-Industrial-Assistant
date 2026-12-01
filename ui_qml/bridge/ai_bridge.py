@@ -27,6 +27,34 @@ MAX_TOOL_ROUNDS = 6
 MAX_TOOL_RESULT_CHARS = 8000
 
 
+def _history_payload(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """把内部消息列表转成 API 的 messages。
+
+    带 `image`（data URL）的消息用**多模态 content 数组**：文本 + image_url 两块。
+    没有图片的保持纯字符串 content —— 这是 OpenAI 兼容端点的两种合法形态。
+    """
+    out: list[dict[str, Any]] = []
+    for message in messages:
+        if message.get("pending"):
+            continue
+        role = str(message.get("role") or "user")
+        text = str(message.get("text") or "")
+        image = message.get("image")
+        if image:
+            out.append(
+                {
+                    "role": role,
+                    "content": [
+                        {"type": "text", "text": text},
+                        {"type": "image_url", "image_url": {"url": str(image)}},
+                    ],
+                }
+            )
+        else:
+            out.append({"role": role, "content": text})
+    return out
+
+
 class _ChatWorker(QThread):
     """在子线程里跑「模型 → 工具 → 模型」的循环。"""
 
@@ -106,6 +134,7 @@ class AiBridge(QObject):
     """AI 面板 + 对话的全局面。"""
 
     chatOpenedChanged = Signal()
+    pendingImageChanged = Signal()
     configuredChanged = Signal()
     busyChanged = Signal()
     statusTextChanged = Signal()
@@ -135,8 +164,63 @@ class AiBridge(QObject):
         self._investment_rows: list[dict[str, Any]] = []
         self._worker: _ChatWorker | None = None
         self._loaded = False
+        #: 待发送的图片（data URL）与它的本地路径（QML 预览用）
+        self._pending_image = ""
+        self._pending_image_path = ""
 
     # ── 属性 ──
+
+    @Property(str, notify=pendingImageChanged)
+    def pendingImagePath(self) -> str:
+        """待发送图片的本地路径（空串 = 没有）。QML 用它做缩略图预览。"""
+        return self._pending_image_path
+
+    @Property(bool, notify=configuredChanged)
+    def imageSupported(self) -> bool:
+        """当前模型是否勾了「支持图片」。没勾时界面禁用附图按钮并给引导。"""
+        return ai_settings.load_ai_config().supports_image
+
+    @Slot(str, result=str)
+    def attachImage(self, path: str) -> str:
+        """把本地图片压成 data URL 备发。成功返回空串，失败返回中文原因。"""
+        from services import ai_image
+
+        if not ai_settings.load_ai_config().supports_image:
+            return "当前模型未开启图片输入：系统设置 → AI → 勾选「支持图片」，或换一个多模态模型"
+        url = ai_image.from_file(path or "")
+        if not url:
+            return "这张图片读不了（格式不支持，或超过 10 MB / 1600 万像素）"
+        self._pending_image = url
+        self._pending_image_path = path
+        self.pendingImageChanged.emit()
+        return ""
+
+    @Slot(str, result=str)
+    def pickImage(self, parent_hint: str = "") -> str:
+        """弹原生打开框选一张图并压好备发。返回空串表示成功（或用户取消）。"""
+        from PySide6.QtWidgets import QApplication
+
+        from ui_qml.file_dialogs import get_open_filename
+
+        parent = QApplication.activeWindow()
+        path = get_open_filename(parent, "选择要发给 AI 的图片", "图片 (*.png *.jpg *.jpeg *.webp *.gif)")
+        if not path:
+            return ""
+        error = self.attachImage(path)
+        if error:
+            # 失败要说话，否则用户以为按钮没反应
+            self._status_text = error
+            self.statusTextChanged.emit()
+            return error
+        self._status_text = ""
+        self.statusTextChanged.emit()
+        return ""
+
+    @Slot()
+    def clearImage(self) -> None:
+        self._pending_image = ""
+        self._pending_image_path = ""
+        self.pendingImageChanged.emit()
 
     @Property(bool, notify=chatOpenedChanged)
     def chatOpened(self) -> bool:
@@ -390,18 +474,17 @@ class AiBridge(QObject):
             self.statusTextChanged.emit()
             return
 
-        self._append({"role": "user", "text": content})
+        image = self._pending_image
+        self._append({"role": "user", "text": content, "image": image} if image else {"role": "user", "text": content})
+        if image:
+            self.clearImage()
         pending = {"role": "assistant", "text": "", "meta": "正在思考…", "pending": True}
         self._messages.append(pending)
         self.messagesChanged.emit()
 
         self._busy = True
         self.busyChanged.emit()
-        history = [
-            {"role": str(m.get("role") or "user"), "content": str(m.get("text") or "")}
-            for m in self._messages
-            if not m.get("pending")
-        ]
+        history = _history_payload(self._messages)
         self._worker = _ChatWorker(config, history, self)
         self._worker.finished_ok.connect(self._on_chat_ok)
         self._worker.failed.connect(self._on_chat_failed)
@@ -449,6 +532,10 @@ class AiBridge(QObject):
         worker, self._worker = self._worker, None
         if worker is not None:
             worker.deleteLater()
+        # 发完就把 base64 摘掉（图已经发出去，历史里只需留着路径做缩略图）：
+        # 一张图 ~200 KB，200 条历史全带 base64 就是几十 MB 常驻内存。
+        for message in self._messages:
+            message.pop("image", None)
         self._busy = False
         self.busyChanged.emit()
         self._status_text = ""

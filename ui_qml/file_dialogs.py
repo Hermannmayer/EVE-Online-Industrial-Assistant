@@ -11,7 +11,7 @@ QML 的 `FileDialog` 同样会用原生后端，但要改成 `accepted` 信号�
 
 from typing import Any
 
-__all__ = ["get_save_filename"]
+__all__ = ["get_open_filename", "get_save_filename"]
 
 
 def get_save_filename(parent: Any, default_name: str, file_filter: str) -> str:
@@ -19,4 +19,12 @@ def get_save_filename(parent: Any, default_name: str, file_filter: str) -> str:
     from PySide6.QtWidgets import QFileDialog
 
     path, _ = QFileDialog.getSaveFileName(parent, "导出", default_name, file_filter)
+    return path
+
+
+def get_open_filename(parent: Any, caption: str, file_filter: str) -> str:
+    """弹出打开文件对话框，返回路径（空字符串表示取消）"""
+    from PySide6.QtWidgets import QFileDialog
+
+    path, _ = QFileDialog.getOpenFileName(parent, caption, "", file_filter)
     return path

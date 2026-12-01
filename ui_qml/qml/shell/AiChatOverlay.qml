@@ -14,6 +14,13 @@ Rectangle {
     property bool opened: false
     //: 是否已配置 API Key。false = 消息区给引导、输入行禁用。
     property bool configured: false
+    //: 当前模型能否吃图片（设置里的「支持图片」）；false 时附图按钮禁用并给引导
+    property bool imageSupported: false
+    //: 待发送图片的本地路径（空串 = 没附图）
+    property string pendingImagePath: ""
+    signal attachImageRequested()
+    signal clearImageRequested()
+
     //: 对话中（正在查工具）。禁用发送并改占位文案；消息级「计算中」看 `messages[i].pending`。
     property bool busy: false
     //: 状态行（如「正在查 inventory.stock（3/6 轮）」/「调用失败：401」）。空串则不占位。
@@ -460,6 +467,36 @@ Rectangle {
         spacing: Theme.spacingSm
         // 未配置时整行禁用（含发送）；发送另有一条「空串不发」的判据
         enabled: root.configured
+
+        /* 附图：只在模型勾了「支持图片」时可用。缩略图用本地路径预览，
+           真正发出去的是压缩后的 data URL（桥里备好）。 */
+        FButton {
+            id: attachButton
+            objectName: "aiChatAttach"
+            Layout.alignment: Qt.AlignVCenter
+            compact: true
+            text: root.pendingImagePath !== "" ? qsTr("换图") : qsTr("附图")
+            enabled: root.configured && root.imageSupported && !root.busy
+            onClicked: root.attachImageRequested()
+        }
+
+        Image {
+            id: attachPreview
+            objectName: "aiChatAttachPreview"
+            Layout.alignment: Qt.AlignVCenter
+            visible: root.pendingImagePath !== ""
+            source: root.pendingImagePath !== "" ? "file:///" + root.pendingImagePath : ""
+            sourceSize.width: 28
+            sourceSize.height: 28
+            fillMode: Image.PreserveAspectCrop
+            width: 28
+            height: 28
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.clearImageRequested()
+            }
+        }
 
         FTextField {
             id: chatInput
