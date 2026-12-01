@@ -319,6 +319,39 @@ def _h_analytics_startable(args: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _h_market_analyze(args: dict[str, Any]) -> dict[str, Any]:
+    """单物品市场画像：趋势 / 波动 / 流动性 / 竞争度（算术在 services.ai_market）。"""
+    from services.ai_market import analyze
+
+    type_id = int(args["type_id"])
+    region_id = int(args.get("region_id") or JITA_RID)
+    days = max(3, min(90, int(args.get("days") or 30)))
+    with get_db().connect("mkt") as conn:
+        rows = conn.execute(
+            "SELECT date, average, volume, order_count FROM price_history"
+            " WHERE type_id = ? AND region_id = ? ORDER BY date DESC LIMIT ?",
+            (type_id, region_id, days),
+        ).fetchall()
+        current = conn.execute(
+            "SELECT sell_price, buy_price, sell_volume FROM market_prices"
+            " WHERE type_id = ? AND region_id = ? ORDER BY fetch_time DESC LIMIT 1",
+            (type_id, region_id),
+        ).fetchone()
+
+    history = [
+        {"date": row[0], "average": row[1], "volume": row[2], "order_count": row[3]} for row in reversed(rows)
+    ]
+    order_volume = float(current[2]) if (current and current[2]) else None
+    result = analyze(history, order_volume=order_volume, days=days)
+    result["type_id"] = type_id
+    result["region_id"] = region_id
+    result["name"] = _names([type_id]).get(type_id, str(type_id))
+    if current:
+        result["sell_price"] = current[0]
+        result["buy_price"] = current[1]
+    return result
+
+
 def _h_plan_propose_build(args: dict[str, Any]) -> dict[str, Any]:
     """把「能造什么」包装成可应用的计划提案（**不写库**，写库只由用户点应用触发）。"""
     from services import inventory_manager
@@ -406,6 +439,7 @@ def _margin_pct(row: dict[str, Any]) -> float | None:
 # ══════════════════════════════════════════════════════════════════
 
 _HANGAR_PARAM = {"type": "integer", "description": "机库 id；不传 = 全部机库", "minimum": 1}
+_REGION_PARAM = {"type": "integer", "description": f"星域 id；不传 = 吉他 {JITA_RID}", "minimum": 1}
 
 
 def _obj(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -526,6 +560,23 @@ TOOLS: dict[str, ToolSpec] = {
         handler=_h_analytics_startable,
         max_rows=50,
         sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
+    ),
+    "market.analyze": ToolSpec(
+        name="market.analyze",
+        description=(
+            "单物品市场画像：近 N 天趋势（最小二乘斜率）、波动率、日均成交量与流动性分档、"
+            "挂单量÷日成交的竞争度。用户问「这个东西行情怎么样 / 能不能囤」时用。"
+        ),
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "region_id": _REGION_PARAM,
+                "days": {"type": "integer", "minimum": 3, "maximum": 90},
+            },
+            ["type_id"],
+        ),
+        handler=_h_market_analyze,
+        sources=("mkt.price_history", "mkt.market_prices"),
     ),
     "plan.propose_build": ToolSpec(
         name="plan.propose_build",
