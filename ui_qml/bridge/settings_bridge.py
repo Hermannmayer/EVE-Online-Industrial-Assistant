@@ -23,7 +23,7 @@ from typing import Any
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtWidgets import QWidget
 
-from services import db_backup, user_settings
+from services import ai_chat_store, ai_settings, db_backup, user_settings
 from services.user_settings import BACKUP_KEEP_ALLOWED, BACKUP_KEEP_DEFAULT
 from ui_qml.dialog_host import DialogBridge, QmlDialog
 from ui_qml.file_dialogs import get_save_filename
@@ -130,9 +130,11 @@ class SettingsBridge(DialogBridge):
 
     stateChanged = Signal()
 
-    def __init__(self, main_window: Any = None) -> None:
+    def __init__(self, main_window: Any = None, *, initial_tab: int = 0) -> None:
         super().__init__()
         self.set_title("系统设置")
+        #: 打开时停在第几个标签（聊天浮层的齿轮直接落到「AI」页）。
+        self._initial_tab = max(0, int(initial_tab))
         self._mw_ref, self._mw_strong = _hold_host(main_window)
         self._themes = ThemeSelectorBridge(self)
         self._interval = 0
@@ -158,6 +160,11 @@ class SettingsBridge(DialogBridge):
         return self._themes
 
     # ── 表单字段 ──────────────────────────────────────────────
+
+    @Property(int, constant=True)
+    def initialTab(self) -> int:
+        """打开对话框时选中的标签下标（0 = 第一个）。"""
+        return self._initial_tab
 
     @Property(int, notify=stateChanged)
     def interval(self) -> int:
@@ -277,6 +284,71 @@ class SettingsBridge(DialogBridge):
 
     # ── 状态同步 ──────────────────────────────────────────────
 
+    # ── AI（设置页「AI」标签）──────────────────────────────────
+    #
+    # AI 配置**只在系统设置里做**，不再单独开一个对话框：背后仍是同一份
+    # `services.ai_settings`，调用点只此一处。表单值由 QML 持有（打开时用
+    # `loadAiConfig()` 回填），点「应用 / 确定」才落盘（`saveAiConfig`）。
+
+    @Property(str, notify=stateChanged)
+    def aiUsageText(self) -> str:
+        """今日用量文案（如「今日 37 次 · 62k tokens · ¥0.42」）。"""
+        return ai_chat_store.usage_text()
+
+    @Slot(result="QVariantMap")
+    def loadAiConfig(self) -> dict[str, Any]:
+        """读已存配置。`api_key` 是**打码值**，真密钥不回显。"""
+        return ai_settings.load_ai_config().as_dict()
+
+    @Slot(str, str, str, float, float, result=bool)
+    def saveAiConfig(self, base_url: str, model: str, api_key: str, price_in: float, price_out: float) -> bool:
+        """保存配置。`api_key` 传空串表示「不改动已存密钥」。成功返回 True。"""
+        current = ai_settings.load_ai_config()
+        config = ai_settings.AiConfig(
+            base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
+            model=(model or ai_settings.DEFAULT_MODEL).strip(),
+            api_key=api_key if api_key else current.api_key,
+            max_tokens=current.max_tokens,
+            temperature=current.temperature,
+            price_in=float(price_in),
+            price_out=float(price_out),
+            timeout=current.timeout,
+        )
+        try:
+            ai_settings.save_ai_config(config)
+        except OSError:
+            return False
+        self.stateChanged.emit()
+        return True
+
+    @Slot(str, str, str, result=str)
+    def testAiConnection(self, base_url: str, model: str, api_key: str) -> str:
+        """「测试连接」—— **不抛异常**，返回一句可显示的结果。"""
+        from services.ai_client import AiClient
+
+        current = ai_settings.load_ai_config()
+        config = ai_settings.AiConfig(
+            base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
+            model=(model or ai_settings.DEFAULT_MODEL).strip(),
+            api_key=api_key if api_key else current.api_key,
+            max_tokens=64,
+            temperature=0.0,
+            price_in=current.price_in,
+            price_out=current.price_out,
+            timeout=15.0,
+        )
+        ok, message = AiClient(config).test_connection()
+        return ("成功：" if ok else "失败：") + message
+
+    @Slot(result=str)
+    def previewAiPrompt(self) -> str:
+        """「预览将发送的 Prompt」—— 让用户亲眼看到发了什么。"""
+        from services.ai_tools import SYSTEM_PROMPT, tool_schemas
+
+        return SYSTEM_PROMPT + "\n\n## 可用工具\n" + "\n".join(
+            f"- {schema['function']['name']}：{schema['function']['description']}" for schema in tool_schemas()
+        )
+
     def reload_state(self) -> None:
         """从 main_window / theme 读当前设置（原 `_load_state`）。
 
@@ -367,8 +439,8 @@ class SettingsBridge(DialogBridge):
 class SettingsQmlDialog(QmlDialog):
     """QML 版系统设置。`SettingsDialog(main_window, parent)` 的调用方原样可用。"""
 
-    def __init__(self, main_window: Any, parent: Any = None) -> None:
-        bridge = SettingsBridge(main_window)
+    def __init__(self, main_window: Any, parent: Any = None, *, initial_tab: int = 0) -> None:
+        bridge = SettingsBridge(main_window, initial_tab=initial_tab)
         # 原版 `super().__init__(parent or main_window)`：没给 parent 就拿主窗口兜底（居中用）
         super().__init__(_QML_FILE, bridge, parent=parent or main_window, size=(560, 520))
         self._settings_bridge = bridge

@@ -44,6 +44,10 @@ __all__ = ["ShellWindow", "ShellWindowBridge"]
 
 _SHELL_QML = "shell/Main.qml"
 
+#: 系统设置里「AI」标签的下标（与 SettingsDialog.qml 的 TabButton 顺序一致）。
+#: AI 的全部配置项都只在系统设置里做，不再有独立的「AI 配置」对话框。
+_AI_SETTINGS_TAB = 4
+
 #: 「按下 vs 拖动」的判定阈值（px）。优先用系统 SM_CXDRAG/SM_CYDRAG，取不到才用这个兜底。
 _DRAG_THRESHOLD = 4
 
@@ -239,6 +243,14 @@ class ShellWindowBridge(QObject):
     @Slot()
     def openSysSettings(self) -> None:
         self._window.show_sys_settings()
+
+    @Slot()
+    def openAiSettings(self) -> None:
+        """直接落到系统设置的「AI」标签（聊天浮层的齿轮用这个）。
+
+        不再单独开「AI 配置」对话框：AI 的全部配置项都只在系统设置里做。
+        """
+        self._window.show_sys_settings(initial_tab=_AI_SETTINGS_TAB)
 
     @Slot()
     def openCharSettings(self) -> None:
@@ -1259,10 +1271,10 @@ class ShellWindow(QQuickView):
 
         CharSettingsQmlDialog(self).exec()
 
-    def show_sys_settings(self) -> None:
+    def show_sys_settings(self, initial_tab: int = 0) -> None:
         from ui_qml.bridge.settings_bridge import SettingsQmlDialog
 
-        SettingsQmlDialog(self, self).exec()
+        SettingsQmlDialog(self, self, initial_tab=initial_tab).exec()
 
     def show_hangar_settings(self) -> None:
         from ui_qml.bridge.hangar_settings_bridge import HangarSettingsQmlDialog

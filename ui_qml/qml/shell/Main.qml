@@ -218,7 +218,7 @@ Item {
                     messages: ai.messages
                     onSendRequested: text => ai.send(text)
                     onClearRequested: ai.clearHistory()
-                    onSettingsRequested: ai.openSettings()
+                    onSettingsRequested: shell.openAiSettings()
                     onCloseRequested: ai.closeChat()
                 }
 
@@ -305,16 +305,8 @@ Item {
                     anchors.topMargin: -2
                 }
 
-                /* 配置对话框（P3）：铺满内容区、z 最高。**不自己改 opened** —— 
-                   关闭走 closeRequested → 桥的 settingsOpen，避免打断绑定。 */
-                AiSettingsDialog {
-                    objectName: "aiSettings"
-                    anchors.fill: parent
-                    z: 200
-                    aiBridge: ai
-                    opened: ai.settingsOpen
-                    onCloseRequested: ai.closeSettings()
-                }
+                /* AI 的配置**不在外壳里**：对话浮层右上角的齿轮直接跳到
+                   系统设置 → AI 页（`shell.openAiSettings()`），配置项只此一处。 */
             }
         }
 

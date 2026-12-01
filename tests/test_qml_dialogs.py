@@ -301,23 +301,6 @@ _LOADS_CASES: list[tuple[str, Any]] = [
 ]
 
 
-def test_ai_settings_dialog_loads_without_warnings(qapp) -> None:
-    """AI 配置对话框（P3）：QML 能加载、桥到位、布局不给 Qt 刷告警。
-
-    它是**纯 QML 组件**（没有 Python 包装类），所以不进 `_LOADS_CASES` ——
-    那套契约要求 `ok()` / `resize()` / `deleteLater()`，本组件由调用方用
-    `opened` 属性开关。这里直接复用页面加载护栏，与其它页同一条判据。
-    """
-    from PySide6.QtCore import QObject
-
-    from tests.qml_page_load import assert_page_loads_quietly, page_host
-
-    bridge = QObject()
-    with page_host("dialogs/AiSettingsDialog.qml", bridge) as (host, _bridge):
-        root = assert_page_loads_quietly(host, bridge, key="aiBridge", size=(800, 600))
-        assert root.objectName() == "aiSettingsDialog"
-
-
 class _StubStartableFillBridge(QObject):
     """「从库存填充」对话框的最小桥替身。
 

@@ -22,8 +22,13 @@ FDialogFrame {
 
     dlg: frame.sb
     applyVisible: true
-    onApplyRequested: if (frame.sb)
-        frame.sb.apply()
+    // AI 的密钥/模型只在「应用 / 确定」时落盘（避免边输入边写盘）。
+    onApplyRequested: {
+        frame.saveAiFields()
+        if (frame.sb)
+            frame.sb.apply()
+    }
+    onAcceptRequested: frame.saveAiFields()
 
     /* 标签栏靠左收窄（与存储页同一处理）：铺满整行会让三个 TabButton 平分宽度、
      * 上半区看着一大片空。收窄之后必须用 `FTabBar`——普通 `TabBar` 把宽度等分给每个
@@ -34,6 +39,7 @@ FDialogFrame {
 
         FTabBar {
             id: tabBar
+            objectName: "settingsTabs"
 
             TabButton {
                 text: qsTr("ESI 与数据")
@@ -46,6 +52,9 @@ FDialogFrame {
             }
             TabButton {
                 text: qsTr("备份")
+            }
+            TabButton {
+                text: qsTr("AI")
             }
         }
 
@@ -329,6 +338,199 @@ FDialogFrame {
             Item {
                 Layout.fillHeight: true
             }
+        }
+
+        // ═══════════════════════════════════════════════════
+        //  Tab 5：AI
+        //
+        //  AI 的配置**只在这里做** —— 对话浮层右上角的齿轮也跳到本页，
+        //  不再单独开一个「AI 配置」对话框。表单值由 QML 持有，
+        //  打开本页时用 loadAiConfig() 回填，保存走「应用 / 确定」。
+        // ═══════════════════════════════════════════════════
+
+        ColumnLayout {
+            spacing: Theme.spacingMd
+
+            FSection {
+                title: qsTr("AI 模型与密钥")
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: Theme.spacingMd
+                    rowSpacing: Theme.spacingSm
+
+                    Text {
+                        text: qsTr("Base URL")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                    }
+                    FTextField {
+                        id: aiBaseUrlField
+                        objectName: "aiBaseUrl"
+                        Layout.fillWidth: true
+                        placeholderText: "https://api.deepseek.com/v1"
+                    }
+
+                    Text {
+                        text: qsTr("模型")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                    }
+                    FTextField {
+                        id: aiModelField
+                        objectName: "aiModel"
+                        Layout.fillWidth: true
+                        placeholderText: "deepseek-chat"
+                    }
+
+                    Text {
+                        text: qsTr("API Key")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                    }
+                    FTextField {
+                        id: aiKeyField
+                        objectName: "aiKey"
+                        Layout.fillWidth: true
+                        echoMode: TextInput.Password
+                        placeholderText: qsTr("留空 = 不改动已存密钥")
+                    }
+
+                    Text {
+                        text: qsTr("输入价 / 百万 token")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                    }
+                    FTextField {
+                        id: aiPriceInField
+                        objectName: "aiPriceIn"
+                        Layout.fillWidth: true
+                        placeholderText: "1.0"
+                    }
+
+                    Text {
+                        text: qsTr("输出价 / 百万 token")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                    }
+                    FTextField {
+                        id: aiPriceOutField
+                        objectName: "aiPriceOut"
+                        Layout.fillWidth: true
+                        placeholderText: "4.0"
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingSm
+
+                    FButton {
+                        objectName: "aiTestConnection"
+                        text: qsTr("测试连接")
+                        compact: true
+                        onClicked: {
+                            aiStatusLabel.text = qsTr("正在测试…")
+                            aiStatusLabel.text = frame.sb
+                                ? frame.sb.testAiConnection(aiBaseUrlField.text, aiModelField.text, aiKeyField.text)
+                                : qsTr("没有桥")
+                        }
+                    }
+                    FButton {
+                        objectName: "aiPreviewPrompt"
+                        text: qsTr("预览 Prompt")
+                        compact: true
+                        onClicked: aiStatusLabel.text = frame.sb
+                            ? frame.sb.previewAiPrompt().slice(0, 600)
+                            : ""
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+
+                    Text {
+                        text: frame.sb ? frame.sb.aiUsageText : ""
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(11)
+                    }
+                }
+
+                Text {
+                    id: aiStatusLabel
+                    objectName: "aiStatus"
+                    Layout.fillWidth: true
+                    text: ""
+                    wrapMode: Text.Wrap
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(11)
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("AI 只读：不会修改库存、计划或订单。密钥用 DPAPI 绑定当前 Windows 账户加密后存在 data/settings.json。")
+                    wrapMode: Text.Wrap
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(11)
+                }
+            }
+
+            Item {
+                Layout.fillHeight: true
+            }
+        }
+    }
+
+    /* 打开「AI」页时回填已存配置（密钥只给打码提示，输入框留空）。 */
+    function refreshAiFields() {
+        if (!frame.sb)
+            return;
+        const cfg = frame.sb.loadAiConfig();
+        aiBaseUrlField.text = cfg.base_url || "";
+        aiModelField.text = cfg.model || "";
+        aiKeyField.text = "";
+        aiKeyField.placeholderText = cfg.api_key
+            ? qsTr("已存 %1（留空 = 不改）").arg(cfg.api_key)
+            : qsTr("sk-…");
+        aiPriceInField.text = String(cfg.price_in || 1.0);
+        aiPriceOutField.text = String(cfg.price_out || 4.0);
+        aiStatusLabel.text = "";
+    }
+
+    /* 保存：由「应用 / 确定」触发（隐藏的 AI 页也要能存，所以不依赖当前标签）。 */
+    function saveAiFields() {
+        if (!frame.sb)
+            return;
+        frame.sb.saveAiConfig(
+            aiBaseUrlField.text,
+            aiModelField.text,
+            aiKeyField.text,
+            parseFloat(aiPriceInField.text) || 1.0,
+            parseFloat(aiPriceOutField.text) || 4.0,
+        );
+        aiKeyField.text = "";
+    }
+
+    Component.onCompleted: {
+        refreshAiFields()
+        if (frame.sb)
+            tabBar.currentIndex = frame.sb.initialTab
+    }
+
+    Connections {
+        target: tabBar
+        function onCurrentIndexChanged() {
+            if (tabBar.currentIndex === 4)
+                frame.refreshAiFields();
         }
     }
 }

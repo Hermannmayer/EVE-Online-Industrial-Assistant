@@ -37,6 +37,8 @@ Item {
     property string applyText: qsTr("应用")
 
     signal applyRequested()
+    /* 「确定」前的可选钩子：接了就在关闭前做最后一次落盘，不接则行为完全不变。 */
+    signal acceptRequested()
 
     /* 危险确认的「默认项」——对应 `QMessageBox` 构造里的 `defaultButton`。
      *
@@ -116,8 +118,11 @@ Item {
                 primary: true
                 visible: root.acceptVisible
                 enabled: root.acceptEnabled
-                onClicked: if (root.dlg)
-                    root.dlg.accept()
+                onClicked: {
+                    root.acceptRequested()
+                    if (root.dlg)
+                        root.dlg.accept()
+                }
             }
         }
     }

@@ -106,7 +106,6 @@ class AiBridge(QObject):
     """AI 面板 + 对话的全局面。"""
 
     chatOpenedChanged = Signal()
-    settingsOpenChanged = Signal()
     configuredChanged = Signal()
     busyChanged = Signal()
     statusTextChanged = Signal()
@@ -123,7 +122,6 @@ class AiBridge(QObject):
         super().__init__(parent)
         self._shell = shell
         self._chat_opened = False
-        self._settings_open = False
         self._busy = False
         self._status_text = ""
         self._messages: list[dict[str, Any]] = []
@@ -139,16 +137,6 @@ class AiBridge(QObject):
         self._loaded = False
 
     # ── 属性 ──
-
-    @Property(bool, notify=settingsOpenChanged)
-    def settingsOpen(self) -> bool:
-        return self._settings_open
-
-    @settingsOpen.setter
-    def settingsOpen(self, value: bool) -> None:
-        if bool(value) != self._settings_open:
-            self._settings_open = bool(value)
-            self.settingsOpenChanged.emit()
 
     @Property(bool, notify=chatOpenedChanged)
     def chatOpened(self) -> bool:
@@ -485,65 +473,7 @@ class AiBridge(QObject):
         ai_chat_store.clear()
 
     # ── 配置 ──
-
-    @Slot()
-    def openSettings(self) -> None:
-        self.settingsOpen = True
-        self.settingsRequested.emit()
-
-    @Slot()
-    def closeSettings(self) -> None:
-        self.settingsOpen = False
-
-    settingsRequested = Signal()
-
-    @Slot(result="QVariantMap")
-    def loadConfig(self) -> dict[str, Any]:
-        return ai_settings.load_ai_config().as_dict()
-
-    @Slot(str, str, str, float, float, result=bool)
-    def saveConfig(self, base_url: str, model: str, api_key: str, price_in: float, price_out: float) -> bool:
-        """保存配置。`api_key` 传空串表示「不改动已存密钥」。"""
-        current = ai_settings.load_ai_config()
-        config = ai_settings.AiConfig(
-            base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
-            model=(model or ai_settings.DEFAULT_MODEL).strip(),
-            api_key=api_key if api_key else current.api_key,
-            max_tokens=current.max_tokens,
-            temperature=current.temperature,
-            price_in=float(price_in),
-            price_out=float(price_out),
-            timeout=current.timeout,
-        )
-        try:
-            ai_settings.save_ai_config(config)
-        except OSError:
-            log.exception("保存 AI 配置失败")
-            return False
-        self.configuredChanged.emit()
-        return True
-
-    @Slot(str, str, str, result=str)
-    def testConnection(self, base_url: str, model: str, api_key: str) -> str:
-        """配置页的「测试连接」—— **不抛异常**，返回一句可显示的结果。"""
-        current = ai_settings.load_ai_config()
-        config = ai_settings.AiConfig(
-            base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
-            model=(model or ai_settings.DEFAULT_MODEL).strip(),
-            api_key=api_key if api_key else current.api_key,
-            max_tokens=64,
-            temperature=0.0,
-            price_in=current.price_in,
-            price_out=current.price_out,
-            timeout=15.0,
-        )
-        ok, message = AiClient(config).test_connection()
-        return ("成功：" if ok else "失败：") + message
-
-    @Slot(result=str)
-    def previewPrompt(self) -> str:
-        """「预览将发送的 Prompt」——让用户亲眼看到发了什么。"""
-        return SYSTEM_PROMPT + "\n\n## 可用工具\n" + "\n".join(
-            f"- {schema['function']['name']}：{schema['function']['description']}"
-            for schema in tool_schemas()
-        )
+    #
+    # AI 的全部配置项都在「系统设置 → AI」里做（SettingsBridge 承担，
+    # 背后是同一份 services.ai_settings）。本桥只回答「配没配」给面板用，
+    # 因此不再提供 loadConfig / saveConfig / testConnection / previewPrompt。

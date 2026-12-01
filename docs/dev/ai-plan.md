@@ -221,7 +221,7 @@ LLM 层     services/ai_client.py             ← OpenAI 兼容客户端（超�
 | `ui_qml/bridge/ai_bridge.py` | QML ↔ 服务（四个面板 + 对话共用一个桥） | 新增 |
 | `ui_qml/qml/shell/AiChatOverlay.qml` | C2 对话浮层（`Main.qml` 里的 overlay） | 新增 |
 | `ui_qml/qml/pages/storage/AiDrawer.qml` | P1 / P1' 盘点·蓝图抽屉 | 新增 |
-| `ui_qml/qml/dialogs/AiSettingsDialog.qml` | 配置对话框 | 新增 |
+| `ui_qml/qml/dialogs/SettingsDialog.qml`（AI 标签） | 配置页（并入系统设置） | 改 |
 | `services/inventory_manager.py` | `get_inventory_by_category()` | 改 |
 | `services/bom_expander.py` | `reverse_lookup()` | 改 |
 | `ui_qml/qml/shell/Main.qml` | 主工具栏加按钮 | 改 |
@@ -291,12 +291,16 @@ LLM 层     services/ai_client.py             ← OpenAI 兼容客户端（超�
 2. **展开**（300px，可拖）：摘要 + 分类表 + 证据浮条
 3. **全屏**（可选）：点「最大化」铺满工作区
 
-### 5.5 AI 配置对话框
+### 5.5 AI 配置（在系统设置里，不单独开对话框）
 
-从 C2 右上角 ⚙ 进入。四个页签：**模型与密钥 / 生成策略 / 数据边界 / 用量**。
+C2 右上角的 ⚙ 直接跳到 **系统设置 → AI 标签**（`shell.openAiSettings()`），
+AI 的全部配置项只在这一处，不再有独立的「AI 配置」对话框。
+
+配置页内容：**Base URL / 模型 / API Key / 输入价 / 输出价** + 测试连接 + 预览 Prompt + 今日用量。
 
 - 密钥走 **Windows DPAPI**（`CryptProtectData`），不落 `settings.json` 明文
 - 「预览将发送的 Prompt」—— 让用户亲眼看看到底把什么发出去了
+- 表单值由 QML 持有，点「应用 / 确定」才落盘（`FDialogFrame.acceptRequested` 钩子）
 - **出厂 = 未配置**：没填 Key 时四个面板与悬浮钮**全部灰显**，各给一条引导。
   不拿模板文案冒充结论 —— 这是「完全依靠 AI」的落地方式
 - **「用量」页签只显示、不拦截**：本次 / 今日 / 本月 token 与折算金额，单价可配
