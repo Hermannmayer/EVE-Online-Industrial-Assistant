@@ -438,7 +438,10 @@ Item {
                 if (count <= 1)
                     return
                 const cur = chart._to - chart._from + 1
-                const ratio = Math.max(0, Math.min(1, event.position.x / Math.max(1, chart.plotW)))
+                /* WheelEvent 没有 position 属性（只有 x / y）—— 写 event.position.x 会报
+                   "Cannot read property 'x' of undefined"。拖拽类处理器（DragHandler 的
+                   centroid、HoverHandler 的 point）才有 position。 */
+                const ratio = Math.max(0, Math.min(1, event.x / Math.max(1, chart.plotW)))
                 const target = Math.max(7, Math.min(count,
                                                  Math.round(cur * (event.angleDelta.y > 0 ? 0.8 : 1.25))))
                 if (target === cur)
