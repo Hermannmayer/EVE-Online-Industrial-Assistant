@@ -201,7 +201,10 @@ Item {
                 AiChatOverlay {
                     id: chatOverlay
                     objectName: "aiChatOverlay"
-                    visible: ai.chatOpened
+                    /* 传 `opened` 而不是 `visible`：组件的可见性由它自己按 opened 绑定，
+                       opacity 也挂在 opened 上。只传 visible 会得到「visible=true 但 opacity=0」
+                       —— 按钮已变 ✕、浮层却完全透明（2026-12-01 实测复现的正是这个）。 */
+                    opened: ai.chatOpened
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.spacingLg
                     anchors.bottom: fab.top
