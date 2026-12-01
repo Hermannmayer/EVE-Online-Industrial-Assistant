@@ -62,6 +62,8 @@ class _ChatWorker(QThread):
 
     finished_ok = Signal(dict)
     failed = Signal(str)
+    #: 进行中提示（"正在查 market.advice（3/16）"）—— 长任务时让用户知道在干什么
+    progress = Signal(str)
 
     def __init__(
         self,
@@ -92,11 +94,15 @@ class _ChatWorker(QThread):
         completion_tokens = 0
         #: 本轮若调过提案工具，把它的 data 原样带回主线程（数字全来自本地查询）
         proposal: dict[str, Any] | None = None
+        #: 累计的思考过程（多轮工具调用会分多次返回，拼起来给界面折叠展示）
+        reasoning_parts: list[str] = []
         try:
             for _ in range(MAX_TOOL_ROUNDS):
                 response = client.chat(messages, tools=tool_schemas())
                 prompt_tokens += response.usage.prompt_tokens
                 completion_tokens += response.usage.completion_tokens
+                if response.reasoning:
+                    reasoning_parts.append(response.reasoning)
                 if not response.tool_calls:
                     content = response.content.strip()
                     if not content and used:
@@ -113,6 +119,7 @@ class _ChatWorker(QThread):
                             "prompt_tokens": prompt_tokens,
                             "completion_tokens": completion_tokens,
                             "proposal": proposal,
+                            "reasoning": "\n\n".join(reasoning_parts),
                         }
                     )
                     return
@@ -126,6 +133,8 @@ class _ChatWorker(QThread):
                 for tool_call in response.tool_calls:
                     name, args = _parse_tool_call(tool_call)
                     used.append(name)
+                    # 让界面知道它正在干什么（否则长任务看着像卡死）
+                    self.progress.emit(f"正在查 {name}（第 {len(used)} 个工具）…")
                     result = call_tool(name, args)
                     if name == "plan.propose_build" and isinstance(result, dict):
                         data = result.get("data")
@@ -617,6 +626,7 @@ class AiBridge(QObject):
         self._worker = _ChatWorker(config, history, self, page_context=self._page_context)
         self._worker.finished_ok.connect(self._on_chat_ok)
         self._worker.failed.connect(self._on_chat_failed)
+        self._worker.progress.connect(self._on_progress)
         self._worker.start()
 
     def _append(self, message: dict[str, Any]) -> None:
@@ -632,6 +642,12 @@ class AiBridge(QObject):
         except OSError:
             log.debug("写对话历史失败", exc_info=True)
 
+    @Slot(str)
+    def _on_progress(self, text: str) -> None:
+        """子线程推来的进行中提示：写进状态行（不追加消息，免得刷屏）。"""
+        self._status_text = text
+        self.statusTextChanged.emit()
+
     @Slot(dict)
     def _on_chat_ok(self, payload: dict[str, Any]) -> None:
         used = payload.get("used_tools") or []
@@ -642,6 +658,10 @@ class AiBridge(QObject):
             "meta": meta,
             "evidence": used,
         }
+        reasoning = str(payload.get("reasoning") or "").strip()
+        if reasoning:
+            # 思考过程默认折叠（界面按 reasoning 非空渲染可展开块）
+            message["reasoning"] = reasoning
         self._messages = [m for m in self._messages if not m.get("pending")]
         self.messagesChanged.emit()
         self._append(message)

@@ -368,6 +368,40 @@ Rectangle {
                             lineHeight: 1.4
                         }
 
+                        /* 思考过程：**默认折叠**，点标题展开。模型不回 reasoning 就整块不出现。
+                           不折叠的话一屏全是推理，正文反而看不见。 */
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: (messageRow.modelData.reasoning || "") !== ""
+                            spacing: 2
+
+                            property bool shown: false
+
+                            Text {
+                                objectName: "aiChatReasoningToggle" + messageRow.index
+                                text: (parent.shown ? "▾ " : "▸ ") + qsTr("思考过程")
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(11)
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: parent.parent.shown = !parent.parent.shown
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                visible: parent.shown
+                                text: messageRow.modelData.reasoning || ""
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(11)
+                                wrapMode: Text.WordWrap
+                                lineHeight: 1.35
+                            }
+                        }
+
                         /* 证据 chip：Flow + Repeater（一行放不下自动折行）。
                          * 点一下跳到对应页面那一行 —— 动作由桥接（本组件只画）。 */
                         Flow {

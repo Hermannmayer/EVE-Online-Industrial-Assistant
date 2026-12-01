@@ -360,8 +360,9 @@ class SettingsBridge(DialogBridge):
             base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
             model=(model or ai_settings.DEFAULT_MODEL).strip(),
             api_key=api_key if api_key else current.api_key,
-            max_tokens=current.max_tokens,
-            temperature=current.temperature,
+            # 输出上限/温度交给用户配：不同模型差别很大，代码里预设具体值没有意义
+            max_tokens=max(64, int(extra.get("max_tokens", current.max_tokens))),
+            temperature=min(2.0, max(0.0, float(extra.get("temperature", current.temperature)))),
             price_in=float(price_in),
             price_out=float(price_out),
             timeout=current.timeout,

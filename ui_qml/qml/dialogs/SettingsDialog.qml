@@ -507,6 +507,34 @@ FDialogFrame {
                             : ""
                     }
 
+                    /* 输出上限与温度交给用户配：不同模型差别很大，代码里预设一个具体值没有意义，
+                       用户有权按自己用的模型调（2026-12-01 用户要求）。 */
+                    Text {
+                        text: qsTr("输出上限")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                    }
+                    FTextField {
+                        id: aiMaxTokensField
+                        objectName: "aiMaxTokens"
+                        Layout.fillWidth: true
+                        placeholderText: "4000"
+                    }
+
+                    Text {
+                        text: qsTr("温度")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                    }
+                    FTextField {
+                        id: aiTemperatureField
+                        objectName: "aiTemperature"
+                        Layout.fillWidth: true
+                        placeholderText: "0.3"
+                    }
+
                     Item {
                         Layout.fillWidth: true
                     }
@@ -569,6 +597,8 @@ FDialogFrame {
             : qsTr("sk-…");
         aiPriceInField.text = String(cfg.price_in || 1.0);
         aiPriceOutField.text = String(cfg.price_out || 4.0);
+        aiMaxTokensField.text = String(cfg.max_tokens || 4000);
+        aiTemperatureField.text = String(cfg.temperature != null ? cfg.temperature : 0.3);
         // 供应商下拉回到已存选项（index 找不到时保持 0，不炸）
         const list = frame.sb.aiProviders || [];
         for (let i = 0; i < list.length; ++i) {
@@ -594,6 +624,8 @@ FDialogFrame {
             {
                 "provider": aiProviderCombo.currentValue || "custom",
                 "models": frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels : [],
+                "max_tokens": parseInt(aiMaxTokensField.text) || 4000,
+                "temperature": parseFloat(aiTemperatureField.text),
             },
         );
         aiKeyField.text = "";

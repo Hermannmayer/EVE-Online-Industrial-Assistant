@@ -47,6 +47,8 @@ class AiResponse:
     """一次对话的返回。"""
 
     content: str = ""
+    #: 思考过程（DeepSeek / 部分推理模型的 `reasoning_content`）。空串 = 该模型不返回。
+    reasoning: str = ""
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     usage: AiUsage = field(default_factory=AiUsage)
     model: str = ""
@@ -200,6 +202,9 @@ class AiClient:
         usage_raw = data.get("usage") or {}
         return AiResponse(
             content=str(message.get("content") or ""),
+            # 各家字段名略有差异：OpenAI 兼容推理模型用 reasoning_content，
+            # 有的网关用 reasoning。都认，取不到就是空串（界面上就不显示折叠块）。
+            reasoning=str(message.get("reasoning_content") or message.get("reasoning") or ""),
             tool_calls=list(message.get("tool_calls") or []),
             usage=AiUsage(
                 prompt_tokens=_int_or_zero(usage_raw.get("prompt_tokens")),
