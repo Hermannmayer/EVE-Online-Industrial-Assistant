@@ -37,7 +37,9 @@ DEFAULT_MODEL = "deepseek-chat"
 DEFAULT_PRICE_IN = 1.0
 DEFAULT_PRICE_OUT = 4.0
 
-DEFAULT_MAX_TOKENS = 1200
+#: 单次输出上限。原来 1200 太小：模型先吐工具调用、再吐正文，预算常在工具段就烧完，
+#: 于是用户看到「调了 13 个工具 · 39046 tokens」+「（模型没有返回内容）」。
+DEFAULT_MAX_TOKENS = 4000
 DEFAULT_TEMPERATURE = 0.3
 DEFAULT_TIMEOUT = 20.0
 

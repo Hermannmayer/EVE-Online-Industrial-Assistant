@@ -63,14 +63,30 @@ class _ChatWorker(QThread):
     finished_ok = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, config: ai_settings.AiConfig, history: list[dict[str, Any]], parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        config: ai_settings.AiConfig,
+        history: list[dict[str, Any]],
+        parent: QObject | None = None,
+        *,
+        page_context: str = "",
+    ) -> None:
         super().__init__(parent)
         self._config = config
         self._history = history
+        self._page_context = page_context
 
     def run(self) -> None:
         client = AiClient(self._config)
-        messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}, *self._history]
+        system_prompt = SYSTEM_PROMPT
+        if self._page_context:
+            # 只拼进 system：不进对话历史，免得每轮都重复占 token
+            system_prompt += (
+                "\n\n## 用户当前所在页面\n"
+                f"{self._page_context}\n"
+                "优先结合这一页的数据回答；需要具体数字时照常用工具查，不要凭空猜。"
+            )
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *self._history]
         used: list[str] = []
         prompt_tokens = 0
         completion_tokens = 0
@@ -82,9 +98,17 @@ class _ChatWorker(QThread):
                 prompt_tokens += response.usage.prompt_tokens
                 completion_tokens += response.usage.completion_tokens
                 if not response.tool_calls:
+                    content = response.content.strip()
+                    if not content and used:
+                        # 工具是调了、正文是空的：多半是输出预算被工具段吃光
+                        content = (
+                            f"（本轮调了 {len(used)} 个工具，但模型没有给出正文。"
+                            "常见原因是单次输出预算被工具调用占满，或问题太宽。"
+                            "可以换个更具体的问题，或把模型换成输出上限更大的。）"
+                        )
                     self.finished_ok.emit(
                         {
-                            "content": response.content.strip(),
+                            "content": content,
                             "used_tools": used,
                             "prompt_tokens": prompt_tokens,
                             "completion_tokens": completion_tokens,
@@ -179,6 +203,8 @@ class AiBridge(QObject):
         self._pending_image_path = ""
         #: 最近一次提案（只在本次会话里活着；应用后由 QML 置灰，不落盘）
         self._last_proposal: dict[str, Any] = {}
+        #: 用户当前所在页面（由外壳在导航时推过来），发消息时拼进 system prompt
+        self._page_context = ""
         self._applied_note = ""
 
     # ── 属性 ──
@@ -538,6 +564,11 @@ class AiBridge(QObject):
 
     # ── 对话 ──
 
+    @Slot(str, str)
+    def setPageContext(self, page_key: str, page_title: str) -> None:
+        """记下用户当前所在页面；发消息时会拼进 system prompt（不进对话历史）。"""
+        self._page_context = f"{page_title or page_key}（key={page_key}）"
+
     @Slot()
     def notifyConfigChanged(self) -> None:
         """配置在别处改过（系统设置 → AI）时由那边调：重发通知让面板重算。
@@ -583,7 +614,7 @@ class AiBridge(QObject):
         self._busy = True
         self.busyChanged.emit()
         history = _history_payload(self._messages)
-        self._worker = _ChatWorker(config, history, self)
+        self._worker = _ChatWorker(config, history, self, page_context=self._page_context)
         self._worker.finished_ok.connect(self._on_chat_ok)
         self._worker.failed.connect(self._on_chat_failed)
         self._worker.start()

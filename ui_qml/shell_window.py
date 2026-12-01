@@ -768,6 +768,11 @@ class ShellWindow(QQuickView):
         if key not in self._pages:
             return False
         self._current_key = key
+        # 告诉 AI 用户现在在哪一页：它据此把回答落到这一页的数据上（不用用户口述）
+        notify = getattr(getattr(self, "_ai_bridge", None), "setPageContext", None)
+        if callable(notify):
+            page = self._pages.get(key)
+            notify(key, str(getattr(page, "title", "") or key))
         for pkey, page in self._pages.items():
             page.item.setVisible(pkey == key)
         hooks = self._pages[key].hooks

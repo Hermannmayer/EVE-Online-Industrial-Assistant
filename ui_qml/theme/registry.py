@@ -330,6 +330,7 @@ def apply_theme(theme_name: str) -> None:
     spec = THEME_REGISTRY.get(canonical)
     if not spec:
         return
+    # 原生 QMenu 不跟 QML 主题：每次换肤都重刷一次 QSS
 
     _current_theme = canonical
     for key, value in spec["colors"].items():
@@ -349,6 +350,8 @@ def apply_theme(theme_name: str) -> None:
 
     # 同步 QApplication 默认字体（字号缩放后需要重设）
     _apply_app_font()
+    # 原生 QMenu 不吃 QML token：每次换肤重刷一遍 QSS
+    apply_native_menu_style()
 
     # 通知监听器（过滤已失效的弱引用）
     dead = []
@@ -579,3 +582,46 @@ def restore_window_geometry(window):
             return
 
     window.setGeometry(*_center_on(screen, *_DEFAULT_WINDOW_SIZE))
+
+
+def native_menu_stylesheet() -> str:
+    """原生 QMenu 的 QSS（读当前主题的模块级 globals）。
+
+    QML 里的菜单都走 FMenu（自带主题），但 Python 侧还有一批 QMenu ——
+    它们是 QWidget，不吃 QML 的 Theme token，只看 QApplication 的样式表。
+    不套这份 QSS 就是系统默认灰白，与主题完全脱节（用户 2026-12-01 报障）。
+    """
+    return f"""
+QMenu {{
+    background-color: {BG_SURFACE};
+    color: {TEXT_PRIMARY};
+    border: 1px solid {BORDER};
+    padding: 4px;
+}}
+QMenu::item {{
+    padding: 5px 22px 5px 16px;
+    border-radius: {RADIUS_SMALL}px;
+}}
+QMenu::item:selected {{
+    background-color: {BG_HOVER};
+    color: {TEXT_BRIGHT};
+}}
+QMenu::item:disabled {{
+    color: {TEXT_SECONDARY};
+}}
+QMenu::separator {{
+    height: 1px;
+    background: {BORDER};
+    margin: 4px 8px;
+}}
+"""
+
+
+def apply_native_menu_style(app=None) -> None:
+    """把当前主题套到原生 QMenu 上。必须在 QApplication 建好之后调用。"""
+    from PySide6.QtWidgets import QApplication
+
+    target = app if app is not None else QApplication.instance()
+    if target is not None:
+        target.setStyleSheet(native_menu_stylesheet())
+
