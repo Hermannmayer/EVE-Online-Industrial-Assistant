@@ -19,6 +19,8 @@ FDialogFrame {
     id: frame
 
     readonly property var sb: typeof bridge !== "undefined" ? bridge : null
+    //: 本次「获取模型」拿到的候选（下拉的 model 绑它，避免每次改动都回查配置）
+    property var aiFetchedModels: []
 
     dlg: frame.sb
     applyVisible: true
@@ -361,6 +363,31 @@ FDialogFrame {
                     rowSpacing: Theme.spacingSm
 
                     Text {
+                        text: qsTr("供应商")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                    }
+                    FComboBox {
+                        id: aiProviderCombo
+                        objectName: "aiProvider"
+                        Layout.fillWidth: true
+                        textRole: "name"
+                        valueRole: "id"
+                        model: frame.sb ? frame.sb.aiProviders : []
+                        /* 选中即预填 Base URL（不覆盖用户已手改过的地址：只在地址为空或
+                           与上一个预设相同时才替换）。 */
+                        onActivated: {
+                            const p = (frame.sb ? frame.sb.aiProviders : [])[currentIndex];
+                            if (p && p.base_url)
+                                aiBaseUrlField.text = p.base_url;
+                            aiProvidersHint.text = p && !p.supports_model_list
+                                ? qsTr("该供应商不一定提供 OpenAI 兼容的 /models，获取可能失败")
+                                : "";
+                        }
+                    }
+
+                    Text {
                         text: qsTr("Base URL")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
@@ -378,6 +405,38 @@ FDialogFrame {
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fs(12)
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingSm
+
+                        FComboBox {
+                            id: aiModelCombo
+                            objectName: "aiModelCombo"
+                            Layout.fillWidth: true
+                            editable: true
+                            model: frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels
+                                                                     : (frame.sb ? frame.sb.aiModels : [])
+                            onActivated: aiModelField.text = currentText
+                            onEditTextChanged: if (currentText) aiModelField.text = currentText
+                        }
+                        FButton {
+                            objectName: "aiFetchModels"
+                            text: qsTr("获取模型")
+                            compact: true
+                            onClicked: {
+                                const r = frame.sb
+                                    ? frame.sb.fetchAiModels(aiBaseUrlField.text, aiKeyField.text)
+                                    : { ok: false, message: qsTr("没有桥") };
+                                aiStatusLabel.text = r.message;
+                                if (r.ok && r.models) {
+                                    aiModelCombo.model = r.models;
+                                    aiFetchedModels = r.models;
+                                    if (!aiModelField.text && r.models.length > 0)
+                                        aiModelField.text = r.models[0];
+                                }
+                            }
+                        }
                     }
                     FTextField {
                         id: aiModelField
@@ -464,6 +523,16 @@ FDialogFrame {
                 }
 
                 Text {
+                    id: aiProvidersHint
+                    Layout.fillWidth: true
+                    text: ""
+                    wrapMode: Text.Wrap
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(11)
+                }
+
+                Text {
                     id: aiStatusLabel
                     objectName: "aiStatus"
                     Layout.fillWidth: true
@@ -503,6 +572,15 @@ FDialogFrame {
             : qsTr("sk-…");
         aiPriceInField.text = String(cfg.price_in || 1.0);
         aiPriceOutField.text = String(cfg.price_out || 4.0);
+        // 供应商下拉回到已存选项（index 找不到时保持 0，不炸）
+        const list = frame.sb.aiProviders || [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id === cfg.provider) {
+                aiProviderCombo.currentIndex = i;
+                break;
+            }
+        }
+        frame.aiFetchedModels = cfg.models || [];
         aiStatusLabel.text = "";
     }
 
@@ -516,6 +594,10 @@ FDialogFrame {
             aiKeyField.text,
             parseFloat(aiPriceInField.text) || 1.0,
             parseFloat(aiPriceOutField.text) || 4.0,
+            {
+                "provider": aiProviderCombo.currentValue || "custom",
+                "models": frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels : [],
+            },
         );
         aiKeyField.text = "";
     }

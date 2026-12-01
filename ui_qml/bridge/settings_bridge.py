@@ -18,12 +18,14 @@ from __future__ import annotations
 
 import os
 import weakref
+from dataclasses import replace
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtWidgets import QWidget
 
 from services import ai_chat_store, ai_settings, db_backup, user_settings
+from services.ai_providers import AI_PROVIDERS
 from services.user_settings import BACKUP_KEEP_ALLOWED, BACKUP_KEEP_DEFAULT
 from ui_qml.dialog_host import DialogBridge, QmlDialog
 from ui_qml.file_dialogs import get_save_filename
@@ -300,10 +302,60 @@ class SettingsBridge(DialogBridge):
         """读已存配置。`api_key` 是**打码值**，真密钥不回显。"""
         return ai_settings.load_ai_config().as_dict()
 
-    @Slot(str, str, str, float, float, result=bool)
-    def saveAiConfig(self, base_url: str, model: str, api_key: str, price_in: float, price_out: float) -> bool:
-        """保存配置。`api_key` 传空串表示「不改动已存密钥」。成功返回 True。"""
+    @Property(list, constant=True)
+    def aiProviders(self) -> list[dict[str, Any]]:
+        """供应商预设（只预填 Base URL + 决定「获取模型」是否可用）。"""
+        return [
+            {
+                "id": item.id,
+                "name": item.name,
+                "base_url": item.base_url,
+                "supports_model_list": item.supports_model_list,
+                "custom": item.custom,
+            }
+            for item in AI_PROVIDERS
+        ]
+
+    @Property(list, notify=stateChanged)
+    def aiModels(self) -> list[str]:
+        """上次「获取模型」拉到的 id 列表（打开设置时用已存的候选回填下拉）。"""
+        return list(ai_settings.load_ai_config().models)
+
+    @Slot(str, str, result="QVariantMap")
+    def fetchAiModels(self, base_url: str, api_key: str) -> dict[str, Any]:
+        """「获取模型」：拉 `GET {base}/models`，**不抛异常**，返回 {ok, models, message}。"""
+        from services.ai_client import AiClient, AiClientError
+
         current = ai_settings.load_ai_config()
+        config = replace(
+            current,
+            base_url=(base_url or current.base_url).strip().rstrip("/"),
+            api_key=(api_key or current.api_key),
+            timeout=20.0,
+        )
+        try:
+            models = AiClient(config).list_models()
+        except AiClientError as exc:
+            return {"ok": False, "models": [], "message": str(exc)}
+        return {"ok": True, "models": models, "message": f"拿到 {len(models)} 个模型"}
+
+    @Slot(str, str, str, float, float, "QVariantMap", result=bool)
+    def saveAiConfig(
+        self,
+        base_url: str,
+        model: str,
+        api_key: str,
+        price_in: float,
+        price_out: float,
+        extra: dict[str, Any] | None = None,
+    ) -> bool:
+        """保存配置。`api_key` 传空串表示「不改动已存密钥」。
+
+        `extra` 可带 provider / models / supports_image / context_window
+        （模型能力由用户勾选 —— 各家能力接口不统一，自动获取只给 id）。
+        """
+        current = ai_settings.load_ai_config()
+        extra = extra or {}
         config = ai_settings.AiConfig(
             base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
             model=(model or ai_settings.DEFAULT_MODEL).strip(),
@@ -313,6 +365,10 @@ class SettingsBridge(DialogBridge):
             price_in=float(price_in),
             price_out=float(price_out),
             timeout=current.timeout,
+            provider=str(extra.get("provider") or current.provider),
+            models=[str(m) for m in (extra.get("models") or current.models)],
+            supports_image=bool(extra.get("supports_image", current.supports_image)),
+            context_window=int(extra.get("context_window", current.context_window)),
         )
         try:
             ai_settings.save_ai_config(config)

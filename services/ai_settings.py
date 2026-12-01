@@ -10,7 +10,7 @@ import base64
 import ctypes
 import sys
 from ctypes import wintypes
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 from core.logger import log
 from services import user_settings
@@ -54,6 +54,14 @@ class AiConfig:
     price_in: float = DEFAULT_PRICE_IN
     price_out: float = DEFAULT_PRICE_OUT
     timeout: float = DEFAULT_TIMEOUT
+    #: 供应商预设 id（见 `services.ai_providers`）；只用于回显与预填，运行期以 base_url 为准。
+    provider: str = "custom"
+    #: 上次「获取模型」拉到的 id 列表（**只是候选**，真正用的是 model）。
+    models: list[str] = field(default_factory=list)
+    #: 当前模型能否吃图片（多模态）。模型能力接口不统一，由用户在设置里勾选。
+    supports_image: bool = False
+    #: 上下文窗口（tokens），0 = 未知；仅用于提示，不参与计价。
+    context_window: int = 0
 
     @property
     def configured(self) -> bool:
@@ -196,6 +204,10 @@ def load_ai_config() -> AiConfig:
         price_in=max(0.0, _num("price_in", DEFAULT_PRICE_IN)),
         price_out=max(0.0, _num("price_out", DEFAULT_PRICE_OUT)),
         timeout=max(5.0, _num("timeout", DEFAULT_TIMEOUT)),
+        provider=str(section.get("provider") or "custom"),
+        models=[str(m) for m in (section.get("models") or []) if str(m).strip()],
+        supports_image=bool(section.get("supports_image")),
+        context_window=max(0, _int("context_window", 0)),
     )
 
 
@@ -211,6 +223,10 @@ def save_ai_config(config: AiConfig) -> None:
         "price_in": float(config.price_in),
         "price_out": float(config.price_out),
         "timeout": float(config.timeout),
+        "provider": config.provider,
+        "models": list(config.models),
+        "supports_image": bool(config.supports_image),
+        "context_window": int(config.context_window),
     }
     user_settings.save_settings(data)
 

@@ -129,8 +129,37 @@ class AiClient:
 
     # ── 内部 ──
 
+    def list_models(self, timeout: float = 20.0) -> list[str]:
+        """拉服务商支持的模型 id（OpenAI 兼容的 `GET {base_url}/models`）。
+
+        返回去重排序后的 id。拿不到时抛 `AiClientError`（中文可读）——最常见的原因是
+        base_url 不是标准 OpenAI 兼容端点（例如智谱的部分协议、或各家自建的网关）。
+        """
+        if not self._config.configured:
+            raise AiClientError("还没配置 API Key，先在设置里填一个")
+        url = f"{self._config.base_url.rstrip('/')}/models"
+        headers = {
+            "Authorization": f"Bearer {self._config.api_key}",
+            "User-Agent": "EVE-Industrial-Assistant/ai",
+        }
+        raw = self._request("GET", url, None, headers, timeout)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise AiClientError("模型列表不是 JSON，可能 Base URL 填错了") from exc
+        rows = data.get("data") if isinstance(data, dict) else None
+        models = sorted({str(row.get("id")) for row in rows or [] if isinstance(row, dict) and row.get("id")})
+        if not models:
+            raise AiClientError("服务商没有返回任何模型，可能不是标准 OpenAI 兼容端点（需要支持 GET /models）")
+        return models
+
     def _post(self, url: str, body: bytes, headers: dict[str, str], timeout: float) -> bytes:
-        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        return self._request("POST", url, body, headers, timeout)
+
+    def _request(
+        self, method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float
+    ) -> bytes:
+        request = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.read()
