@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-__all__ = ["build_proposal", "plan_rows", "summarize"]
+__all__ = ["build_proposal", "build_purchase_proposal", "plan_rows", "summarize"]
 
 
 def _item(row: dict[str, Any]) -> dict[str, Any]:
@@ -77,3 +77,45 @@ def plan_rows(proposal: dict[str, Any], indices: list[int], *, mat_hub: str = "J
             }
         )
     return rows
+
+
+def build_purchase_proposal(
+    product_name: str,
+    materials: list[dict[str, Any]],
+    *,
+    hangar_id: int,
+    budget_isk: float = 0.0,
+) -> dict[str, Any]:
+    r"""按材料缺口生成采购提案。
+
+    注意：**采购没有独立的表** —— 它由 \`aggregate_procurement\` 从生产计划派生。
+    所以这张清单是「照着买」的参考，它本身不可应用；要让它变成正式的待采购，
+    得先在工业页加计划（或用 plan.propose_build 提案）。
+    """
+    items: list[dict[str, Any]] = []
+    total = 0.0
+    for material in materials:
+        short = int(material.get("short") or 0)
+        if short <= 0:
+            continue
+        items.append(
+            {
+                "type_id": int(material.get("type_id") or 0),
+                "name": str(material.get("name") or ""),
+                "runs": short,
+                "material_count": 0,
+                "missing": [],
+                "missing_count": 0,
+                "note": f"缺 {short}",
+            }
+        )
+        total += float(material.get("subtotal") or 0.0)
+    return {
+        "kind": "purchase",
+        "hangar_id": int(hangar_id),
+        "title": f"采购清单（{product_name}）",
+        "summary": f"{len(items)} 种材料需采购，约 {total:,.0f} ISK",
+        "budget_isk": round(budget_isk or total, 2),
+        "items": items,
+    }
+

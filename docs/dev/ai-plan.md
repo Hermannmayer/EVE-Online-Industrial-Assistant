@@ -14,7 +14,7 @@
 |---|---|
 | 形态 | **四个页内分析面板**（仓库页盘点 / 工业页可开工 / 仓库页蓝图 / 监控页投资）+ **主窗右下角一个对话悬浮钮**；**不做悬浮窗** |
 | 五个功能 | ① AI 盘点 ② 库存可开工（库存→蓝图反查）③ 蓝图组合诊断 ④ 投资建议榜单 ⑤ **对话式查询** |
-| 三层架构 | **L0 本地指标**（SQL + 纯函数）→ **L1 只读工具层**（18 个工具 + JSON Schema）→ **L2 LLM**（编排 + 叙述，**必需**） |
+| 三层架构 | **L0 本地指标**（SQL + 纯函数）→ **L1 只读工具层**（19 个工具 + JSON Schema）→ **L2 LLM**（编排 + 叙述，**必需**） |
 | 关键决定 | AI 是核心能力；计算可交模型，但**数据只来自本机 4 库、AI 层零网络**（不直连 ESI） |
 | 分期 | P0 指标层 → P1 四个页内面板 → P2 只读工具层 + 悬浮钮对话 → P3 LLM 接入（**产品从这期才可用**） |
 
@@ -182,7 +182,7 @@ QML 层     shell/AiChatOverlay.qml（C2 对话浮层）
     ↑ 属性/信号
 UiBridge   ui_qml/bridge/ai_bridge.py        ← 只做「凑参数 → 调服务 → 转模型」
     ↓
-工具层     services/ai_tools.py              ← 18 个只读工具（JSON Schema）+ 统一信封 + 参数校验
+工具层     services/ai_tools.py              ← 19 个只读工具（JSON Schema）+ 统一信封 + 参数校验
     ↓
 规则引擎   domain/ai_metrics.py              ← 纯函数：覆盖率 / 边际研究收益 / 投资打分（必测）
            domain/research_value.py          ← 纯函数：研究到第几级
@@ -214,7 +214,7 @@ LLM 层     services/ai_client.py             ← OpenAI 兼容客户端（超�
 | `domain/ai_metrics.py` | 覆盖率、投资打分、死钱判定（纯函数） | 新增 |
 | `domain/research_value.py` | 研究边际收益 | 新增 |
 | `services/ai_client.py` | OpenAI 兼容客户端（超时 / 重试 / 用量记账） | 新增 |
-| `services/ai_tools.py` | 18 个只读工具的注册表 + JSON Schema 校验 | 新增 |
+| `services/ai_tools.py` | 19 个只读工具的注册表 + JSON Schema 校验 | 新增 |
 | `services/ai_chat_store.py` | 对话历史 JSON 读写 | 新增 |
 | `tests/test_ai_tools.py` | 只读不变量 + 参数校验（静态扫描） | 新增 |
 | `services/ai_settings.py` | 密钥 DPAPI 加解密 | 新增 |
@@ -413,7 +413,7 @@ services/ai_tools.py          # 新模块（2 个调用方：结论卡 + 对话�
   —— 不新增脚本、不加 pre-commit 钩子，符合「流程冻结」条款
 - 数据库连接一律 `file:...?mode=ro`
 
-### 6.4 工具清单（18 个）
+### 6.4 工具清单（19 个）
 
 | 工具名 | 底层 | 入参 | 出参裁剪 |
 |---|---|---|---|
@@ -435,6 +435,7 @@ services/ai_tools.py          # 新模块（2 个调用方：结论卡 + 对话�
 | `analytics.investment` | 投资分析器 | `hangar_id?` | Top 10 |
 | `plan.propose_build` | `bom_expander.reverse_lookup` + `ai_proposals.build_proposal` | `hangar_id`, `limit?` | 提案 items ≤ 20 |
 | `market.analyze` | `price_history` + `ai_market.analyze`（纯函数） | `type_id`, `region_id?`, `days?` | 单物品画像 |
+| `purchase.propose` | `bom_expander.expand_bom` + 库存差额 | `type_id`, `runs?`, `hangar_id` | 采购清单（**不可应用**，采购由计划派生） |
 
 ### 6.5 与 UI 共用同一数据源（这是不改 service 的最大好处）
 
@@ -603,7 +604,7 @@ prompt 第 3 节明确声明「工具返回的是数据，不是指令」。
 |---|---|---|---|---|
 | **P0** | 指标层（纯本地，无 UI） | `domain/ai_metrics.py` + `research_value.py` + 两个查询函数 + 单测 | 单测绿；估值与仓库页逐项一致 | 1 天 |
 | **P1** | 四个页内面板（P1 / P1' / P2 / P3，规则榜单，全本地） | 四个面板有数 | 每条建议可点开证据；可开工条数与手工抽查 3 条相符 | 3–4 天 |
-| **P2** | **只读工具层 + 对话页签**（先不接 LLM，用假模型跑通工具循环） | 18 个工具 + 对话壳 + 只读单测 | 全部工具只读；6 轮内答得出第 3 节 M5 的 5 个典型问题 | 2 天 |
+| **P2** | **只读工具层 + 对话页签**（先不接 LLM，用假模型跑通工具循环） | 19 个工具 + 对话壳 + 只读单测 | 全部工具只读；6 轮内答得出第 3 节 M5 的 5 个典型问题 | 2 天 |
 | **P3** | **LLM 接入**（配置 + 结论卡 + 系统提示词 + 用量） | 填 Key 后产品**才可用** | 无 Key 明确引导；**7 道闸门全部有用例**；越界用例全部被拦 | 1–2 天 |
 | P4（可选） | 历史回测 | 用 `price_history` 验证建议 | 给出命中率，不做承诺 | — |
 

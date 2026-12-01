@@ -406,6 +406,9 @@ FDialogFrame {
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fs(12)
                     }
+                    /* 「模型」这一格只放下拉 + 按钮：栅格是 2 列，一格塞两个控件会让
+                       后面所有字段整体错位半格（2026-12-01 截图复现，窗口还会被撑宽）。
+                       下拉本身 editable，直接当输入框用。 */
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Theme.spacingSm
@@ -417,9 +420,8 @@ FDialogFrame {
                             editable: true
                             model: frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels
                                                                      : (frame.sb ? frame.sb.aiModels : [])
-                            onActivated: aiModelField.text = currentText
-                            onEditTextChanged: if (currentText) aiModelField.text = currentText
                         }
+
                         FButton {
                             objectName: "aiFetchModels"
                             text: qsTr("获取模型")
@@ -432,18 +434,13 @@ FDialogFrame {
                                 if (r.ok && r.models) {
                                     aiModelCombo.model = r.models;
                                     aiFetchedModels = r.models;
-                                    if (!aiModelField.text && r.models.length > 0)
-                                        aiModelField.text = r.models[0];
+                                    if (!aiModelCombo.editText && r.models.length > 0)
+                                        aiModelCombo.editText = r.models[0];
                                 }
                             }
                         }
                     }
-                    FTextField {
-                        id: aiModelField
-                        objectName: "aiModel"
-                        Layout.fillWidth: true
-                        placeholderText: "deepseek-chat"
-                    }
+                    /* 模型输入已并入上面的可编辑下拉，这里不再单列一格。 */
 
                     Text {
                         text: qsTr("API Key")
@@ -497,7 +494,7 @@ FDialogFrame {
                         onClicked: {
                             aiStatusLabel.text = qsTr("正在测试…")
                             aiStatusLabel.text = frame.sb
-                                ? frame.sb.testAiConnection(aiBaseUrlField.text, aiModelField.text, aiKeyField.text)
+                                ? frame.sb.testAiConnection(aiBaseUrlField.text, aiModelCombo.editText, aiKeyField.text)
                                 : qsTr("没有桥")
                         }
                     }
@@ -565,7 +562,7 @@ FDialogFrame {
             return;
         const cfg = frame.sb.loadAiConfig();
         aiBaseUrlField.text = cfg.base_url || "";
-        aiModelField.text = cfg.model || "";
+        aiModelCombo.editText = cfg.model || "";
         aiKeyField.text = "";
         aiKeyField.placeholderText = cfg.api_key
             ? qsTr("已存 %1（留空 = 不改）").arg(cfg.api_key)
@@ -590,7 +587,7 @@ FDialogFrame {
             return;
         frame.sb.saveAiConfig(
             aiBaseUrlField.text,
-            aiModelField.text,
+            aiModelCombo.editText,
             aiKeyField.text,
             parseFloat(aiPriceInField.text) || 1.0,
             parseFloat(aiPriceOutField.text) || 4.0,

@@ -538,7 +538,9 @@ Rectangle {
                         elide: Text.ElideRight
                     }
                     Text {
-                        text: modelData.missing_count > 0 ? qsTr("缺 %1").arg(modelData.missing_count) : qsTr("齐")
+                        text: modelData.note
+                              ? modelData.note
+                              : (modelData.missing_count > 0 ? qsTr("缺 %1").arg(modelData.missing_count) : qsTr("齐"))
                         color: modelData.missing_count > 0 ? Theme.textSecondary : Theme.accentGreen
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fs(10)
@@ -562,6 +564,8 @@ Rectangle {
                     compact: true
                     primary: true
                     text: qsTr("应用")
+                    /* 采购提案不可应用：采购清单由计划派生，硬加会造出一份没有计划支撑的待采购 */
+                    visible: !root.proposal || root.proposal.kind !== "purchase"
                     enabled: !root.busy && !root.proposalNote
                     onClicked: {
                         const picked = [];

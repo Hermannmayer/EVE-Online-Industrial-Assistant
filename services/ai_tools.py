@@ -319,6 +319,36 @@ def _h_analytics_startable(args: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _h_purchase_propose(args: dict[str, Any]) -> dict[str, Any]:
+    """按 BOM 缺口生成采购清单提案（**不可应用**：采购由计划派生，见 ai_proposals 说明）。"""
+    from services import inventory_manager
+    from services.ai_proposals import build_purchase_proposal
+    from services.bom_expander import expand_bom
+
+    type_id = int(args["type_id"])
+    runs = max(1, int(args.get("runs") or 1))
+    hangar_id = int(args["hangar_id"])
+    result = expand_bom(type_id=type_id, quantity=runs)
+    stock = inventory_manager.get_hangar_stock(hangar_id)
+    materials = []
+    for item in result.get("raw_materials") or []:
+        material_id = int(item.get("type_id") or 0)
+        need = int(item.get("quantity") or 0)
+        have = int(stock.get(material_id) or 0) if isinstance(stock, dict) else 0
+        short = max(0, need - have)
+        subtotal = float(item.get("subtotal") or 0.0)
+        materials.append(
+            {
+                "type_id": material_id,
+                "name": str(item.get("name") or ""),
+                "short": short,
+                # 缺多少就买多少：按缺口占比折算金额
+                "subtotal": subtotal * (short / need) if need > 0 else 0.0,
+            }
+        )
+    return build_purchase_proposal(str(result.get("name") or ""), materials, hangar_id=hangar_id)
+
+
 def _h_market_analyze(args: dict[str, Any]) -> dict[str, Any]:
     """单物品市场画像：趋势 / 波动 / 流动性 / 竞争度（算术在 services.ai_market）。"""
     from services.ai_market import analyze
@@ -560,6 +590,23 @@ TOOLS: dict[str, ToolSpec] = {
         handler=_h_analytics_startable,
         max_rows=50,
         sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
+    ),
+    "purchase.propose": ToolSpec(
+        name="purchase.propose",
+        description=(
+            "按 BOM 与当前库存算出「照这个清单买」的采购提案（逐材料缺口与预估金额）。"
+            "注意采购由生产计划派生，这张清单不可直接应用。用户问「造 X 要买什么」时用。"
+        ),
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "runs": {"type": "integer", "minimum": 1, "maximum": 10000},
+                "hangar_id": {"type": "integer", "minimum": 1},
+            },
+            ["type_id", "hangar_id"],
+        ),
+        handler=_h_purchase_propose,
+        sources=("blueprint.db", "user.db.inventory_items"),
     ),
     "market.analyze": ToolSpec(
         name="market.analyze",
