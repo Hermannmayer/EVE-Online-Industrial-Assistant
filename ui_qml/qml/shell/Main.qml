@@ -178,13 +178,51 @@ Item {
                 width: 160
             }
 
-            // 内容区**不铺底**：页面自己画背景，Mica 从页面边缘透出来
+            // 内容区**不铺底**：页面自己画背景，Mica 从页面边缘透出来。
+            // AI 边栏展开时内容区让出宽度（**停靠而非遮挡** —— 页面表格很宽，
+            // 盖上去等于把数据藏起来）。
             Item {
                 id: contentArea
+                objectName: "contentArea"
                 anchors.left: navBackground.right
+                anchors.right: aiDock.visible ? aiDock.left : parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+            }
+
+            /* ── AI 对话边栏（右侧停靠）──
+               宽度固定，展开时压在 body 的右侧、把内容区挤窄；收起时整块不可见。
+               它**不是 overlay**，也不改 z：与页面同层，靠布局让位。 */
+            Rectangle {
+                id: aiDock
+                objectName: "aiDock"
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
+                width: Math.round(380 * Theme.fontScale)
+                visible: ai.chatOpened
+                color: Theme.bgSurface
+                border.width: 1
+                border.color: Theme.border
+
+                AiChatOverlay {
+                    id: chatOverlay
+                    objectName: "aiChatOverlay"
+                    /* 传 opened 而不是 visible：组件内部按 opened 绑 visible 与 opacity，
+                       只传 visible 会得到「visible=true 但 opacity=0」（透明浮层）。 */
+                    opened: ai.chatOpened
+                    docked: true
+                    anchors.fill: parent
+                    configured: ai.configured
+                    busy: ai.busy
+                    statusText: ai.statusText
+                    usageText: ai.usageText
+                    messages: ai.messages
+                    onSendRequested: text => ai.send(text)
+                    onClearRequested: ai.clearHistory()
+                    onSettingsRequested: shell.openAiSettings()
+                    onCloseRequested: ai.closeChat()
+                }
             }
 
             /* ── AI 悬浮钮（C1）+ 对话浮层（C2）──
@@ -198,34 +236,13 @@ Item {
                 anchors.fill: contentArea
                 z: 100
 
-                AiChatOverlay {
-                    id: chatOverlay
-                    objectName: "aiChatOverlay"
-                    /* 传 `opened` 而不是 `visible`：组件的可见性由它自己按 opened 绑定，
-                       opacity 也挂在 opened 上。只传 visible 会得到「visible=true 但 opacity=0」
-                       —— 按钮已变 ✕、浮层却完全透明（2026-12-01 实测复现的正是这个）。 */
-                    opened: ai.chatOpened
-                    anchors.right: parent.right
-                    anchors.rightMargin: Theme.spacingLg
-                    anchors.bottom: fab.top
-                    anchors.bottomMargin: Theme.spacingMd
-                    width: Math.round(baseWidth * Theme.fontScale)
-                    height: Math.round(baseHeight * Theme.fontScale)
-                    configured: ai.configured
-                    busy: ai.busy
-                    statusText: ai.statusText
-                    usageText: ai.usageText
-                    messages: ai.messages
-                    onSendRequested: text => ai.send(text)
-                    onClearRequested: ai.clearHistory()
-                    onSettingsRequested: shell.openAiSettings()
-                    onCloseRequested: ai.closeChat()
-                }
-
+                /* 对话本体已移到右侧停靠边栏（`aiDock`）；这里只剩悬浮钮与角标。 */
                 Rectangle {
                     id: fab
                     objectName: "aiFab"
                     readonly property int fabSize: Math.round(52 * Theme.fontScale)
+                    /* 边栏展开时隐藏：它自带关闭按钮，两个关闭入口并排会打架。 */
+                    visible: !ai.chatOpened
                     width: fabSize
                     height: fabSize
                     radius: fabSize / 2

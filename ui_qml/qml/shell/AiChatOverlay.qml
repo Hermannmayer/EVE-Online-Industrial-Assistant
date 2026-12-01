@@ -68,13 +68,17 @@ Rectangle {
     /* 首选尺寸给全（implicitWidth / implicitHeight）：浮层常被锚在悬浮钮上方，
      * 但布局/窗口按 implicit 尺寸摆放时也要量得到 —— 只绑 width/height 的话
      * 在外面看 implicit 是 0×0（QQuickView 的 SizeViewToRootObject 会缩成 0）。*/
+    /* 停靠形态（右侧边栏）：铺满宿主、无圆角无阴影无边框 —— 它是版面的一部分，
+       不是浮在页面上的卡片。悬浮形态保留原来的卡片外观。 */
+    property bool docked: false
+
     implicitWidth: Math.round(root.baseWidth * Theme.fontScale)
     implicitHeight: Math.round(root.baseHeight * Theme.fontScale)
-    width: root.implicitWidth
-    height: root.implicitHeight
-    radius: 12
-    color: Theme.bgDark
-    border.width: 1
+    width: root.docked && parent ? parent.width : root.implicitWidth
+    height: root.docked && parent ? parent.height : root.implicitHeight
+    radius: root.docked ? 0 : 12
+    color: root.docked ? Theme.bgSurface : Theme.bgDark
+    border.width: root.docked ? 1 : 1
     border.color: Theme.border
 
     //: 打开才占位置。opacity 只负责淡入（收起是瞬间的，不留半透明残影）。
@@ -91,7 +95,7 @@ Rectangle {
     /* 浮层阴影。与 FCard 同一套 MultiEffect 取值（卡片级 elevation 4 = 悬停档），
      * 这里直接取最高档：它是**浮在页面之上**的一层，不浮起来就看不出层次。
      * `autoPaddingEnabled` 必须开：不开的话阴影会被裁在 420×520 之内。 */
-    layer.enabled: true
+    layer.enabled: !root.docked
     layer.effect: MultiEffect {
         shadowEnabled: true
         shadowBlur: Theme.elevationBlur(4)
