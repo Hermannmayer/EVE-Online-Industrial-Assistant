@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Queries;
+using Eve.Domain.Planning;
 
 namespace Eve.Presentation.Inventory;
 
@@ -15,12 +16,15 @@ namespace Eve.Presentation.Inventory;
 public sealed partial class InventoryViewModel : ViewModelBase
 {
     private readonly IInventoryQuery? _query;
+    private readonly IPlannedUsageQuery? _plannedUsage;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">库存查询；null 表示数据库不可用。</param>
-    public InventoryViewModel(IInventoryQuery? query)
+    /// <param name="plannedUsage">规划占用查询；null 表示不可用（该三列显示「—」）。</param>
+    public InventoryViewModel(IInventoryQuery? query, IPlannedUsageQuery? plannedUsage = null)
     {
         _query = query;
+        _plannedUsage = plannedUsage;
         if (query is null)
         {
             StatusText = "数据库不可用：请检查数据目录下的 user.db / reference.db";
@@ -52,13 +56,32 @@ public sealed partial class InventoryViewModel : ViewModelBase
         try
         {
             var rows = _query.ListAll();
+
+            // 规划占用是独立查询：它失败不该让整张库存表空掉，退化成全 0 并提示。
+            IReadOnlyDictionary<int, long> usage;
+            try
+            {
+                usage = _plannedUsage?.GetPlannedUsage() ?? EmptyUsage;
+            }
+            catch (Exception ex) when (IsDatabaseFailure(ex))
+            {
+                usage = EmptyUsage;
+                StatusText = "规划占用读取失败，该三列按 0 显示：" + ex.Message;
+            }
+
             Rows.Clear();
             foreach (var row in rows)
             {
-                Rows.Add(new InventoryRowViewModel(row));
+                var planned = usage.TryGetValue(row.TypeId, out var value) ? value : 0;
+                Rows.Add(new InventoryRowViewModel(row, planned));
             }
 
-            StatusText = string.Create(CultureInfo.InvariantCulture, $"共 {rows.Count} 行库存（10 列）");
+            if (!StatusText.StartsWith("规划占用", StringComparison.Ordinal))
+            {
+                StatusText = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"共 {rows.Count} 行库存（10 列）· {usage.Count} 种材料有规划占用");
+            }
         }
         catch (InvalidOperationException ex)
         {
@@ -72,6 +95,8 @@ public sealed partial class InventoryViewModel : ViewModelBase
         }
     }
 
+    private static readonly IReadOnlyDictionary<int, long> EmptyUsage = new Dictionary<int, long>();
+
     private static bool IsDatabaseFailure(Exception exception)
         => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
 }
@@ -80,13 +105,16 @@ public sealed partial class InventoryViewModel : ViewModelBase
 public sealed class InventoryRowViewModel
 {
     private readonly InventoryRow _source;
+    private readonly long _plannedUsage;
 
     /// <summary>从查询行构造。</summary>
     /// <param name="source">查询行。</param>
-    public InventoryRowViewModel(InventoryRow source)
+    /// <param name="plannedUsage">该物品的规划占用；默认 0（未知）。</param>
+    public InventoryRowViewModel(InventoryRow source, long plannedUsage = 0)
     {
         ArgumentNullException.ThrowIfNull(source);
         _source = source;
+        _plannedUsage = plannedUsage;
     }
 
     /// <summary>v1 第 0 列：图标。</summary>
@@ -103,17 +131,45 @@ public sealed class InventoryRowViewModel
         ? "—"
         : _source.CostPrice.Value.ToString("#,##0.00", CultureInfo.InvariantCulture);
 
-    /// <summary>v1 第 4 列：规划占用（待 P5 计划链路）。</summary>
-    public static string PlannedUsageText => "—";
+    /// <summary>v1 第 4 列：规划占用 —— 未完工计划还需要这个物品的数量。</summary>
+    public string PlannedUsageText => _plannedUsage == 0
+        ? "—"
+        : _plannedUsage.ToString("#,##0", CultureInfo.InvariantCulture);
 
-    /// <summary>v1 第 5 列：规划剩余（待 P5）。</summary>
-    public static string PlannedRemainingText => "—";
+    /// <summary>v1 第 5 列：规划剩余 = 库存 − 规划占用（可为负，负表示不够）。</summary>
+    public string PlannedRemainingText
+    {
+        get
+        {
+            if (_plannedUsage == 0)
+            {
+                return "—";
+            }
 
-    /// <summary>v1 第 6 列：缺口（待 P5）。</summary>
-    public static string ShortfallText => "—";
+            var remaining = _source.Quantity - _plannedUsage;
+            return remaining.ToString("#,##0", CultureInfo.InvariantCulture);
+        }
+    }
 
-    /// <summary>v1 第 7 列：占用资金（待 P5）。</summary>
-    public static string LockedCapitalText => "—";
+    /// <summary>v1 第 6 列：缺口 = max(0, 规划占用 − 库存)。库存够时显示「-」。</summary>
+    public string ShortfallText
+    {
+        get
+        {
+            var gap = InventoryDerived.Gap(_plannedUsage, _source.Quantity);
+            return gap == 0 ? "-" : gap.ToString("#,##0", CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>v1 第 7 列：占用资金 = 单个成本记录 × 库存数量。</summary>
+    public string LockedCapitalText
+    {
+        get
+        {
+            var isk = InventoryDerived.LockedIsk(_source.CostPrice, _source.Quantity);
+            return isk <= 0 ? "—" : isk.ToString("#,##0", CultureInfo.InvariantCulture);
+        }
+    }
 
     /// <summary>v1 第 8 列：按卖单总价值（待 P5 市场估值）。</summary>
     public static string SellValueText => "—";

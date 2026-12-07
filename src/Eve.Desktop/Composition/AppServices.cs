@@ -53,6 +53,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IPlanQuery, SqlitePlanQuery>();
         services.AddSingleton<IPlanRepository, SqlitePlanRepository>();
         services.AddSingleton<IInventoryQuery, SqliteInventoryQuery>();
+        services.AddSingleton<IPlannedUsageQuery, SqlitePlannedUsageQuery>();
         services.AddSingleton<IClock, SystemClock>();
         services.AddLogging(builder =>
         {
@@ -71,7 +72,8 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IItemQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IPlanQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IPlanRepository>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IInventoryQuery>() : null),
+                readiness.AllPresent ? sp.GetRequiredService<IInventoryQuery>() : null,
+                readiness.AllPresent ? sp.GetRequiredService<IPlannedUsageQuery>() : null),
             initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 
