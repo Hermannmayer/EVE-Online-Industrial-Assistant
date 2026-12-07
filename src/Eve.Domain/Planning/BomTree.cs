@@ -12,7 +12,7 @@ namespace Eve.Domain.Planning;
 /// <param name="OutputQuantity">
 /// 单轮产出数量。为 0 时按 1 计（v1 `output_qty or 1` 的 Python 真值语义）；
 /// **负数原样保留**，本层不擅自修正 —— 正常数据不会有负产出，这里不学
-/// <see cref="Eve.Domain.Bom.BomExpander"/> 的「小于 1 一律按 1」，避免把两个口径混成一个。
+/// `src/Eve.Domain/Bom/BomExpander.cs` 的「小于 1 一律按 1」，避免把两个口径混成一个。
 /// </param>
 /// <param name="Materials">
 /// 每轮材料清单 `(材料 type_id, 每轮基础量)`。顺序即子节点顺序，实现不得重排。
@@ -95,7 +95,7 @@ public sealed record BomNode(
 /// 名称与单价则在这两条之前就解析了（v1 也是先取名取价再判守卫）。
 /// </para>
 /// <para>
-/// **ME（材料效率）**：全树共用调用方传入的一个 <paramref name="meLevel"/>，逐层原样下传 ——
+/// **ME（材料效率）**：全树共用调用方传入的一个 `meLevel`，逐层原样下传 ——
 /// v1 就是这样（注释写明「后续可扩展为每个子蓝图独立 ME」），本移植不自行扩展。
 /// 折算完全交给 <see cref="ManufacturingFormulas.CalcMaterialForRuns"/> 的单一定义处，本文件不重写公式：
 /// 子材料量 = `ceil(每轮基础量 × 作业次数 × (100 − ME) / 100)`，`ME` 在那里夹到 0–10，
