@@ -45,8 +45,9 @@ public sealed class GoldenVectorParityTests
     /// </summary>
     private static readonly Dictionary<string, string> TypeIncompatibleCases = new(StringComparer.Ordinal)
     {
-        ["sell_price_reliable#010"] = "v1 的 _book_volume 会 float('100')；C# 的 MarketSnapshot 只收 double?",
-        ["rig_category_applies#012"] = "v1 直接比较任意类型；C# 的签名只收 string?",
+        // 目前为空：v1 的鸭子类型（float("100")、123 == 123）已在 GetString / ReadOptionalNumber
+        // 里按同样语义还原，所以没有必须跳过的用例。保留这张表是为了将来出现
+        // 真正无法在强类型 API 上表达的用例时，有地方显式登记（并有断言防止静默跳过）。
     };
 
     /// <summary>科研、改件与市场深度的已移植函数必须与 v1 一致。</summary>
@@ -227,10 +228,24 @@ public sealed class GoldenVectorParityTests
         return ResearchFormulas.GetDecryptor(element.GetInt32());
     }
 
+    /// <summary>
+    /// 取字符串参数。v1 在这些位置直接比较任意类型（<c>123 == 123</c> 为真），
+    /// 所以非字符串的 JSON 值回退到其原始文本，而不是当成缺失。
+    /// </summary>
     private static string? GetString(GoldenCase testCase, string key)
-        => testCase.Args.TryGetValue(key, out var element) && element.ValueKind == JsonValueKind.String
-            ? element.GetString()
-            : null;
+    {
+        if (!testCase.Args.TryGetValue(key, out var element))
+        {
+            return null;
+        }
+
+        return element.ValueKind switch
+        {
+            JsonValueKind.String => element.GetString(),
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            _ => element.GetRawText(),
+        };
+    }
 
     /// <summary>
     /// 取可空整数，按 Python <c>int()</c> 的语义转换：浮点截断（6.9 → 6）、
@@ -284,10 +299,24 @@ public sealed class GoldenVectorParityTests
             ReadOptionalNumber(row, "buy_volume"));
     }
 
+    /// <summary>
+    /// 读可空数值。v1 的 <c>_book_volume</c> 会 <c>float(raw)</c>，字符串数字同样接受；
+    /// 非数值类型（list/dict）v1 当作 0 量，这里返回 null 由调用方按 0 处理。
+    /// </summary>
     private static double? ReadOptionalNumber(JsonElement element, string propertyName)
-        => element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.Number
-            ? value.GetDouble()
-            : null;
+    {
+        if (!element.TryGetProperty(propertyName, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number => value.GetDouble(),
+            JsonValueKind.String when double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
+            _ => null,
+        };
+    }
 
     /// <summary>蓝图同步的四个纯函数必须与 v1 一致：分组键、剪贴板归一、组内配对、目标张数。</summary>
     [Fact]

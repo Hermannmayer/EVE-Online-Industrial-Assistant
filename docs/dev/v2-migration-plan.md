@@ -155,20 +155,23 @@
 
 **范围**：`domain/` 13 个模块 2,528 行 + `core/` 的常量与工具。
 
-| 模块 | v1 文件 | 函数数 | 对应 v2 |
-| --- | --- | --- | --- |
-| 制造公式 | `domain/formulas.py` | 7 | `Eve.Domain.Formulas` |
-| 评分 | `domain/scoring.py` | 3 | `Eve.Domain.Scoring` |
-| 科研与发明 | `domain/research.py` | 12 | `Eve.Domain.Research` |
-| 科研价值 | `domain/research_value.py` | 3 | `Eve.Domain.ResearchValue` |
-| 市场深度 | `domain/market_depth.py` | 3 | `Eve.Domain.MarketDepth` |
-| BOM 展开 | `domain/bom.py` | 1 | `Eve.Domain.Bom` |
-| 合同估算 | `domain/contract_analysis.py` | 13 | `Eve.Domain.Contracts` |
-| 改件 | `domain/rigs.py` | 2 | `Eve.Domain.Rigs` |
-| 蓝图同步 | `domain/blueprint_sync.py` | 4 | `Eve.Domain.Blueprints` |
-| AI 度量 | `domain/ai_metrics.py` | 9 | `Eve.Domain.AiMetrics` |
-| 端口协议 | `domain/ports.py` | — | `Eve.Application` 端口 |
-| 对比度 | `domain/theme_contrast.py` | — | ✅ 已迁（`ContrastContract`） |
+| 模块 | v1 文件 | 函数数 | 对应 v2（**以实际目录为准**） | 状态 |
+| --- | --- | --- | --- | --- |
+| 制造公式 | `domain/formulas.py` | 7 | `Eve.Domain.Formulas` | ✅ 已迁 + 对拍 |
+| 科研与发明 | `domain/research.py` | 12 | `Eve.Domain.Research.ResearchFormulas` | ✅ 已迁 + 对拍 |
+| 科研价值 | `domain/research_value.py` | 3 | `Eve.Domain.Research.ResearchValue` | ✅ 已迁 + 对拍 |
+| 市场深度 | `domain/market_depth.py` | 3 | `Eve.Domain.Market.MarketDepth` | ✅ 已迁 + 对拍 |
+| 改件 | `domain/rigs.py` | 2 | `Eve.Domain.Industry.RigRules` | ✅ 已迁 + 对拍 |
+| 蓝图同步 | `domain/blueprint_sync.py` | 4 | `Eve.Domain.Blueprints.BlueprintSync` | ✅ 已迁 + 对拍 |
+| 评分 | `domain/scoring.py` | 3 | `Eve.Domain.Scoring` | ⏳ 未开始（需夹具） |
+| BOM 展开 | `domain/bom.py` | 1 | `Eve.Domain.Bom` | ⏳ 未开始（需 Protocol 注入） |
+| 合同估算 | `domain/contract_analysis.py` | 13 | `Eve.Domain.Contracts` | ⏳ 未开始（需数据类） |
+| AI 度量 | `domain/ai_metrics.py` | 9 | `Eve.Domain.AiMetrics` | ⏳ 未开始 |
+| 端口协议 | `domain/ports.py` | — | `Eve.Application` 端口 | ⏳ 未开始 |
+| 对比度 | `domain/theme_contrast.py` | — | `Eve.Domain.Theming.ContrastContract` | ✅ 已迁 |
+
+> 命名空间按「目录即命名空间」：`src/Eve.Domain/Market/` → `Eve.Domain.Market`，以此类推。
+> 本文早期版本写的 `Eve.Domain.MarketDepth` / `Eve.Domain.Rigs` / `Eve.Domain.ResearchValue` 已按实际目录更正。
 
 **方法**：先把 `tests/` 里与领域相关的用例导出成 JSON 黄金向量（`tools/GoldenExport`），再逐模块平移，C# 侧以数据驱动测试逐条对齐。
 
