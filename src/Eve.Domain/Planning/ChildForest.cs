@@ -399,7 +399,10 @@ public static class ChildForest
             foreach (var node in openOrder)
             {
                 FinalizeRuns(node, stocks);
-                var before = previous.TryGetValue(node.ProductTypeId, out var snapshot) ? snapshot : default;
+                // 显式写成 (0, 0)：与 v1 的 prev.get(tid, (0, 0)) 一致，新建节点首轮必判为「有变化」。
+                var before = previous.TryGetValue(node.ProductTypeId, out var snapshot)
+                    ? snapshot
+                    : (Runs: 0, Parallels: 0);
                 changed |= node.Runs != before.Runs || node.Parallels != before.Parallels;
 
                 if (node.Runs <= 0)
