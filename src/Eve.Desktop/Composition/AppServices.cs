@@ -54,6 +54,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IPlanRepository, SqlitePlanRepository>();
         services.AddSingleton<IInventoryQuery, SqliteInventoryQuery>();
         services.AddSingleton<IPlannedUsageQuery, SqlitePlannedUsageQuery>();
+        services.AddSingleton<IMarketValuationQuery, SqliteMarketValuationQuery>();
         services.AddSingleton<IBlueprintLibraryQuery, SqliteBlueprintLibraryQuery>();
         services.AddSingleton<IBlueprintEconomicsQuery, SqliteBlueprintEconomicsQuery>();
         services.AddSingleton<IClock, SystemClock>();
@@ -76,6 +77,7 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IPlanRepository>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IInventoryQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IPlannedUsageQuery>() : null,
+                readiness.AllPresent ? sp.GetRequiredService<IMarketValuationQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IBlueprintLibraryQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IBlueprintEconomicsQuery>() : null),
             initialPageKey));

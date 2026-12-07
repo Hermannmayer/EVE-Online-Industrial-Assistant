@@ -19,6 +19,7 @@ internal static class Navigation
         IPlanRepository? planRepository,
         IInventoryQuery? inventoryQuery,
         IPlannedUsageQuery? plannedUsageQuery,
+        IMarketValuationQuery? marketValuationQuery,
         IBlueprintLibraryQuery? blueprintLibraryQuery,
         IBlueprintEconomicsQuery? blueprintEconomicsQuery) =>
     [
@@ -47,7 +48,7 @@ internal static class Navigation
             "库存",
             "▣",
             "机库与仓库库存：10 列（与 v1 InvTableModel._HEADERS 一致）。",
-            new InventoryViewModel(inventoryQuery, plannedUsageQuery)),
+            new InventoryViewModel(inventoryQuery, plannedUsageQuery, marketValuationQuery)),
         Page("assets", "资产", "◈", "资产快照与历史曲线。", environmentLines),
         new NavigationItem(
             "spike",

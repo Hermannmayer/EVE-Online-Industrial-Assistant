@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Queries;
+using Eve.Domain.Market;
 using Eve.Domain.Planning;
 
 namespace Eve.Presentation.Inventory;
@@ -15,16 +16,24 @@ namespace Eve.Presentation.Inventory;
 /// </remarks>
 public sealed partial class InventoryViewModel : ViewModelBase
 {
+    private const int DefaultHubRegion = 10000002;
+
     private readonly IInventoryQuery? _query;
     private readonly IPlannedUsageQuery? _plannedUsage;
+    private readonly IMarketValuationQuery? _valuation;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">库存查询；null 表示数据库不可用。</param>
     /// <param name="plannedUsage">规划占用查询；null 表示不可用（该三列显示「—」）。</param>
-    public InventoryViewModel(IInventoryQuery? query, IPlannedUsageQuery? plannedUsage = null)
+    /// <param name="valuation">市场估值查询；null 表示不可用（估值两列显示「—」）。</param>
+    public InventoryViewModel(
+        IInventoryQuery? query,
+        IPlannedUsageQuery? plannedUsage = null,
+        IMarketValuationQuery? valuation = null)
     {
         _query = query;
         _plannedUsage = plannedUsage;
+        _valuation = valuation;
         if (query is null)
         {
             StatusText = "数据库不可用：请检查数据目录下的 user.db / reference.db";
@@ -69,18 +78,38 @@ public sealed partial class InventoryViewModel : ViewModelBase
                 StatusText = "规划占用读取失败，该三列按 0 显示：" + ex.Message;
             }
 
+            // 市场估值同理：失败只让两列退化，不打空主表。
+            IReadOnlyDictionary<int, MarketValuation> valuations = EmptyValuations;
+            try
+            {
+                if (_valuation is not null)
+                {
+                    valuations = _valuation.GetValuations(
+                        rows.Select(r => r.TypeId).Distinct(), DefaultHubRegion);
+                }
+            }
+            catch (Exception ex) when (IsDatabaseFailure(ex))
+            {
+                valuations = EmptyValuations;
+                StatusText = "市场估值读取失败，该两列按「—」显示：" + ex.Message;
+            }
+
             Rows.Clear();
             foreach (var row in rows)
             {
                 var planned = usage.TryGetValue(row.TypeId, out var value) ? value : 0;
-                Rows.Add(new InventoryRowViewModel(row, planned));
+                valuations.TryGetValue(row.TypeId, out var valuation);
+                Rows.Add(new InventoryRowViewModel(row, planned, valuation));
             }
 
-            if (!StatusText.StartsWith("规划占用", StringComparison.Ordinal))
+            if (!StatusText.StartsWith("规划占用", StringComparison.Ordinal)
+                && !StatusText.StartsWith("市场估值", StringComparison.Ordinal))
             {
+                var reliable = valuations.Values.Count(v => v.SellPriceReliable == true);
+                var unreliable = valuations.Values.Count(v => v.SellPriceReliable == false);
                 StatusText = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"共 {rows.Count} 行库存（10 列）· {usage.Count} 种材料有规划占用");
+                    $"共 {rows.Count} 行库存（10 列）· {usage.Count} 种有规划占用 · 估值可信 {reliable} / 不可信 {unreliable}");
             }
         }
         catch (InvalidOperationException ex)
@@ -97,6 +126,9 @@ public sealed partial class InventoryViewModel : ViewModelBase
 
     private static readonly IReadOnlyDictionary<int, long> EmptyUsage = new Dictionary<int, long>();
 
+    private static readonly IReadOnlyDictionary<int, MarketValuation> EmptyValuations =
+        new Dictionary<int, MarketValuation>();
+
     private static bool IsDatabaseFailure(Exception exception)
         => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
 }
@@ -106,15 +138,21 @@ public sealed class InventoryRowViewModel
 {
     private readonly InventoryRow _source;
     private readonly long _plannedUsage;
+    private readonly MarketValuation? _valuation;
 
     /// <summary>从查询行构造。</summary>
     /// <param name="source">查询行。</param>
     /// <param name="plannedUsage">该物品的规划占用；默认 0（未知）。</param>
-    public InventoryRowViewModel(InventoryRow source, long plannedUsage = 0)
+    /// <param name="valuation">该物品的市场估值；缺省表示没有行情。</param>
+    public InventoryRowViewModel(
+        InventoryRow source,
+        long plannedUsage = 0,
+        MarketValuation? valuation = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         _source = source;
         _plannedUsage = plannedUsage;
+        _valuation = valuation;
     }
 
     /// <summary>v1 第 0 列：图标。</summary>
@@ -171,11 +209,33 @@ public sealed class InventoryRowViewModel
         }
     }
 
-    /// <summary>v1 第 8 列：按卖单总价值（待 P5 市场估值）。</summary>
-    public static string SellValueText => "—";
+    /// <summary>v1 第 8 列：按卖单总价值 = 卖单价 × 库存数量。</summary>
+    /// <remarks>卖价不可信时仍显示数字（用户可能就想看它值多少），但「估值可信」列会警示。</remarks>
+    public string SellValueText
+    {
+        get
+        {
+            if (_valuation?.Snapshot.SellPrice is not { } sellPrice)
+            {
+                return "—";
+            }
 
-    /// <summary>v1 第 9 列：估值可信（三态，待 P5）。</summary>
-    public static string ValueReliableText => "—";
+            var total = sellPrice * _source.Quantity;
+            return total <= 0 ? "—" : total.ToString("#,##0", CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>v1 第 9 列：估值可信（三态）。</summary>
+    /// <remarks>
+    /// 判据来自 <see cref="MarketDepth.SellPriceReliable"/>，本处只做显示：
+    /// null → 「-」（本来就没价，谈不上可信）、false → 警示、true → 「可」。
+    /// </remarks>
+    public string ValueReliableText
+        => InventoryDerived.PriceCredibleText(_valuation?.SellPriceReliable);
+
+    /// <summary>估值不可信时给用户的完整说明（悬停提示用）。</summary>
+    public string? ValueReliableTip
+        => _valuation?.SellPriceReliable == false ? InventoryDerived.PriceUnreliableTip : null;
 
     /// <summary>机库名（v1 十列里没有独立列，但列表需要能区分来源）。</summary>
     public string HangarName => _source.HangarName ?? $"(机库 {_source.HangarId})";
