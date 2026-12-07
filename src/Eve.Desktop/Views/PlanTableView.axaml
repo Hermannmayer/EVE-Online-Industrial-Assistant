@@ -48,7 +48,7 @@
 
     <Border Grid.Row="2" Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0" Padding="18,6">
-      <TextBlock Text="20 列，与 v1 plan_table_constants.py 的 NUM_COLUMNS 一致 · 数据来自 user.production_plans"
+      <TextBlock Text="20 列与 v1 plan_table_constants.py 的 NUM_COLUMNS 一致 · 数据来自 user.production_plans · 备注/人物/设施/轮数可行内编辑"
                  FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
     </Border>
 

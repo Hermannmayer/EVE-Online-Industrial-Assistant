@@ -1,0 +1,76 @@
+<!--
+  DataGrid 的 EVE 化主题。
+
+  为什么需要它：Avalonia DataGrid 12.1.2 只带 Fluent（非 Fluent2）样式，
+  套到 EVE 深色面上有三处观感问题（F10 实测记录）：
+    1. 表头是浅底浅字，在深色面上对比度不足
+    2. 选中行是 Fluent 默认的粉红，与 EVE 的语义色（红=亏损/绿=盈利）冲突
+    3. 行悬停与斑马纹在深色面上几乎看不出来
+
+  这里只覆盖这三处，其余（列拖拽、排序箭头、编辑态）继续用 Fluent 的默认实现 ——
+  改动面越小，Avalonia 升级时越不容易炸。
+
+  颜色一律引用 Tokens.axaml 的语义键，**不写死色值**（架构护栏会拦）。
+-->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- 表格整体：底色与网格线 -->
+  <Style Selector="DataGrid">
+    <Setter Property="Background" Value="{DynamicResource EveBgDark}" />
+    <Setter Property="RowBackground" Value="{DynamicResource EveBgDark}" />
+    <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource EveBorder}" />
+    <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource EveBorder}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource EveBorder}" />
+  </Style>
+
+  <!-- 表头：深底亮字，修 F10 的「浅底浅字」 -->
+  <!--
+    表头内边距比单元格略大即可。**别给太宽**：Fluent 的列头模板还要给排序箭头留位置，
+    两侧各 8px 会把「材料等级」这类四字列头挤成「材料等」（实测裁切）。
+    下文各视图的列宽也据此留了余量。
+  -->
+  <Style Selector="DataGridColumnHeader">
+    <Setter Property="Background" Value="{DynamicResource EveBgSurface}" />
+    <Setter Property="Foreground" Value="{DynamicResource EveTextBright}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Padding" Value="6,6" />
+    <Setter Property="BorderBrush" Value="{DynamicResource EveBorder}" />
+    <Setter Property="BorderThickness" Value="0,0,1,1" />
+  </Style>
+
+  <Style Selector="DataGridColumnHeader:pointerover">
+    <Setter Property="Background" Value="{DynamicResource EveBgHover}" />
+  </Style>
+
+  <!-- 单元格：正文色与内边距 -->
+  <Style Selector="DataGridCell">
+    <Setter Property="Foreground" Value="{DynamicResource EveTextPrimary}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+
+  <!--
+    选中行：不用 Fluent 的粉红，改用主色调的淡底。
+    关键是把 Foreground 也钉住 —— 只换背景不换文字色，
+    在深色面上会出现「浅底 + 浅字」的不可读组合。
+  -->
+  <Style Selector="DataGridRow:selected /template/ DataGridCell">
+    <Setter Property="Background" Value="{DynamicResource EvePrimary}" />
+    <Setter Property="Foreground" Value="{DynamicResource EveTextOnPrimary}" />
+  </Style>
+
+  <!-- 悬停：淡一档的面色，与选中区分开 -->
+  <Style Selector="DataGridRow:pointerover /template/ DataGridCell">
+    <Setter Property="Background" Value="{DynamicResource EveBgHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource EveTextBright}" />
+  </Style>
+
+  <!-- 行本身不设背景，让 Cell 的背景生效（避免两层背景互相覆盖） -->
+  <Style Selector="DataGridRow">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+</Styles>

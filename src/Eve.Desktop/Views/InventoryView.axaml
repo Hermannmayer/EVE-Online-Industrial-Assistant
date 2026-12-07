@@ -24,21 +24,21 @@
       <DataGrid.Columns>
         <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
         <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="240" />
-        <DataGridTextColumn Header="库存数量" Binding="{Binding QuantityText}" Width="100" />
-        <DataGridTextColumn Header="单个成本记录" Binding="{Binding CostPriceText}" Width="120" />
-        <DataGridTextColumn Header="规划占用" Binding="{Binding PlannedUsageText}" Width="100" />
-        <DataGridTextColumn Header="规划剩余" Binding="{Binding PlannedRemainingText}" Width="100" />
+        <DataGridTextColumn Header="库存数量" Binding="{Binding QuantityText}" Width="110" />
+        <DataGridTextColumn Header="单个成本记录" Binding="{Binding CostPriceText}" Width="132" />
+        <DataGridTextColumn Header="规划占用" Binding="{Binding PlannedUsageText}" Width="110" />
+        <DataGridTextColumn Header="规划剩余" Binding="{Binding PlannedRemainingText}" Width="110" />
         <DataGridTextColumn Header="缺口" Binding="{Binding ShortfallText}" Width="80" />
-        <DataGridTextColumn Header="占用资金" Binding="{Binding LockedCapitalText}" Width="110" />
-        <DataGridTextColumn Header="按卖单总价值" Binding="{Binding SellValueText}" Width="130" />
-        <DataGridTextColumn Header="估值可信" Binding="{Binding ValueReliableText}" Width="100" />
+        <DataGridTextColumn Header="占用资金" Binding="{Binding LockedCapitalText}" Width="120" />
+        <DataGridTextColumn Header="按卖单总价值" Binding="{Binding SellValueText}" Width="142" />
+        <DataGridTextColumn Header="估值可信" Binding="{Binding ValueReliableText}" Width="110" />
         <DataGridTextColumn Header="机库" Binding="{Binding HangarName}" Width="120" />
       </DataGrid.Columns>
     </DataGrid>
 
     <Border Grid.Row="2" Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0" Padding="18,6">
-      <TextBlock Text="10 列与 v1 InvTableModel._HEADERS 一致 · 规划占用/缺口/估值等 6 列待 P5 计划与市场链路 · 末列为机库来源"
+      <TextBlock Text="10 列与 v1 InvTableModel._HEADERS 一致 · 缺口 = max(0, 规划占用 − 库存) · 估值可信为三态（无价 / 立不住 / 可）· 末列为机库来源"
                  FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
     </Border>
 

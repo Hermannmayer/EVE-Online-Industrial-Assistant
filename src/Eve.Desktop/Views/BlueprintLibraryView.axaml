@@ -26,24 +26,24 @@
         <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
         <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="230" />
         <DataGridTextColumn Header="类型" Binding="{Binding TypeText}" Width="90" />
-        <DataGridTextColumn Header="材料等级" Binding="{Binding MeLevelText}" Width="80" />
-        <DataGridTextColumn Header="时间等级" Binding="{Binding TeLevelText}" Width="80" />
+        <DataGridTextColumn Header="材料等级" Binding="{Binding MeLevelText}" Width="92" />
+        <DataGridTextColumn Header="时间等级" Binding="{Binding TeLevelText}" Width="92" />
         <DataGridTextColumn Header="产物名称" Binding="{Binding ProductName}" Width="200" />
-        <DataGridTextColumn Header="制造时间" Binding="{Binding CraftTimeText}" Width="100" />
-        <DataGridTextColumn Header="流程数量" Binding="{Binding RunsText}" Width="90" />
-        <DataGridTextColumn Header="材料成本" Binding="{Binding MaterialCostText}" Width="110" />
-        <DataGridTextColumn Header="销售收入" Binding="{Binding RevenueText}" Width="110" />
-        <DataGridTextColumn Header="每流程利润" Binding="{Binding ProfitPerRunText}" Width="110" />
+        <DataGridTextColumn Header="制造时间" Binding="{Binding CraftTimeText}" Width="110" />
+        <DataGridTextColumn Header="流程数量" Binding="{Binding RunsText}" Width="100" />
+        <DataGridTextColumn Header="材料成本" Binding="{Binding MaterialCostText}" Width="120" />
+        <DataGridTextColumn Header="销售收入" Binding="{Binding RevenueText}" Width="120" />
+        <DataGridTextColumn Header="每流程利润" Binding="{Binding ProfitPerRunText}" Width="120" />
         <DataGridTextColumn Header="利润率" Binding="{Binding MarginText}" Width="80" />
         <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="80" />
-        <DataGridTextColumn Header="蓝图成本" Binding="{Binding BlueprintCostText}" Width="110" />
+        <DataGridTextColumn Header="蓝图成本" Binding="{Binding BlueprintCostText}" Width="120" />
         <DataGridTextColumn Header="机库" Binding="{Binding HangarName}" Width="120" />
       </DataGrid.Columns>
     </DataGrid>
 
     <Border Grid.Row="2" Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0" Padding="18,6">
-      <TextBlock Text="14 列与 v1 BlueprintTableModel._HEADERS 一致 · 材料成本/收入/利润/利润率/状态 5 列待 P5 聚合链路 · 末列为机库来源"
+      <TextBlock Text="14 列与 v1 BlueprintTableModel._HEADERS 一致 · 经济指标口径同 v1（材料按有价的累加、收入 = 产物价 × 单轮产出）· 末列为机库来源"
                  FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
     </Border>
 

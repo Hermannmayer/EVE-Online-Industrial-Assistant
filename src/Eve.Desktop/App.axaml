@@ -43,6 +43,8 @@
     <Fluent2Theme />
     <!-- DataGrid 12.1.2 仍只带 Fluent（非 Fluent2）样式，需显式引入；这正是 spike 要评估的观感风险。 -->
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+    <!-- EVE 化主题：修表头对比度与选中行粉红（见文件头注释） -->
+    <StyleInclude Source="/Themes/DataGridTheme.axaml" />
   </Application.Styles>
 
 </Application>
