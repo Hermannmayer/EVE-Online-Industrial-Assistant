@@ -1,0 +1,4630 @@
+{
+  "generated_at": "2026-12-07T04:45:25.506830+00:00",
+  "source": "v1 domain/ pure functions",
+  "case_count": 307,
+  "cases": [
+    {
+      "id": "calc_material_per_run#001",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 24000,
+        "wastefactor": 10,
+        "me_level": 0,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 24000,
+      "result_kind": "int",
+      "note": "金标准 · Bantam 三钛合金 ME0 单轮"
+    },
+    {
+      "id": "calc_material_per_run#002",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 24000,
+        "wastefactor": 10,
+        "me_level": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 21600,
+      "result_kind": "int",
+      "note": "金标准 · Bantam 三钛合金 ME10 单轮"
+    },
+    {
+      "id": "calc_material_per_run#003",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 1875,
+        "wastefactor": 10,
+        "me_level": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 1688,
+      "result_kind": "int",
+      "note": "金标准 · Bantam 类银超金属 ME10（1875×0.9=1687.5→1688）"
+    },
+    {
+      "id": "calc_material_per_run#004",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 375,
+        "wastefactor": 10,
+        "me_level": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 338,
+      "result_kind": "int",
+      "note": "金标准 · Bantam 异构核素 ME10（375×0.9=337.5→338）"
+    },
+    {
+      "id": "calc_material_per_run#005",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": 5,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 95,
+      "result_kind": "int",
+      "note": "wastefactor 不参与计算：ME5 → 95"
+    },
+    {
+      "id": "calc_material_per_run#006",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 2,
+        "me_level": 5,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 95,
+      "result_kind": "int",
+      "note": "wastefactor=2 不得改变结果（兼容参数已死）"
+    },
+    {
+      "id": "calc_material_per_run#007",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 1,
+        "wastefactor": 10,
+        "me_level": 0,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 1,
+      "result_kind": "int",
+      "note": "单件材料 ME0：恒为 1"
+    },
+    {
+      "id": "calc_material_per_run#008",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 1,
+        "wastefactor": 10,
+        "me_level": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 1,
+      "result_kind": "int",
+      "note": "单件材料 ME10：本函数不豁免，ceil(1×0.9)=1"
+    },
+    {
+      "id": "calc_material_per_run#009",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 1000,
+        "wastefactor": 10,
+        "me_level": 99,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 900,
+      "result_kind": "int",
+      "note": "ME 超上限：按 10 钳制 → 900"
+    },
+    {
+      "id": "calc_material_per_run#010",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 1000,
+        "wastefactor": 10,
+        "me_level": -5,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 1000,
+      "result_kind": "int",
+      "note": "ME 负数：按 0 钳制 → 1000"
+    },
+    {
+      "id": "calc_material_per_run#011",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 0,
+        "wastefactor": 10,
+        "me_level": 0,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "db_qty=0：0 个材料"
+    },
+    {
+      "id": "calc_material_per_run#012",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": -5,
+        "wastefactor": 10,
+        "me_level": 0,
+        "structure_mat_saving": 1.0
+      },
+      "expected": -5,
+      "result_kind": "int",
+      "note": "db_qty 负数：无防护，返回负数（对拍必须复刻）"
+    },
+    {
+      "id": "calc_material_per_run#013",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": 0,
+        "structure_mat_saving": 0.5
+      },
+      "expected": 50,
+      "result_kind": "int",
+      "note": "结构减免 0.5：ceil(100×1.0×0.5)=50"
+    },
+    {
+      "id": "calc_material_per_run#014",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 1,
+        "wastefactor": 10,
+        "me_level": 0,
+        "structure_mat_saving": 0.5
+      },
+      "expected": 1,
+      "result_kind": "int",
+      "note": "结构减免把单件压到 0.5 → ceil=1"
+    },
+    {
+      "id": "calc_material_per_run#015",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 1000000000000000000,
+        "wastefactor": 10,
+        "me_level": 0,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 1000000000000000000,
+      "result_kind": "int",
+      "note": "极大值 1e18：整数边界不应溢出"
+    },
+    {
+      "id": "calc_material_per_run#016",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 1000000000000000000,
+        "wastefactor": 10,
+        "me_level": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 900000000000000000,
+      "result_kind": "int",
+      "note": "极大值 1e18 + ME10"
+    },
+    {
+      "id": "calc_material_per_run#017",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": "100",
+        "wastefactor": 10,
+        "me_level": 0,
+        "structure_mat_saving": 1.0
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: can't multiply sequence by non-int of type 'float'",
+      "note": "db_qty 传字符串：预期抛 TypeError"
+    },
+    {
+      "id": "calc_material_per_run#018",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": null,
+        "wastefactor": 10,
+        "me_level": 0,
+        "structure_mat_saving": 1.0
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: unsupported operand type(s) for *: 'NoneType' and 'float'",
+      "note": "db_qty=None：预期抛 TypeError"
+    },
+    {
+      "id": "calc_material_per_run#019",
+      "function": "calc_material_per_run",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": null,
+        "structure_mat_saving": 1.0
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: '<' not supported between instances of 'NoneType' and 'int'",
+      "note": "me_level=None：预期抛 TypeError"
+    },
+    {
+      "id": "calc_material_for_runs#001",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 1875,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 16875,
+      "result_kind": "int",
+      "note": "判别性锚点：整批取整 16875（逐轮口径会要 16880）"
+    },
+    {
+      "id": "calc_material_for_runs#002",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 375,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 3375,
+      "result_kind": "int",
+      "note": "判别性锚点：3375 vs 逐轮 3380"
+    },
+    {
+      "id": "calc_material_for_runs#003",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 1,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 10,
+      "result_kind": "int",
+      "note": "单件豁免：基础量 1 × 10 轮 = 10，不减 ME"
+    },
+    {
+      "id": "calc_material_for_runs#004",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 1,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 2510,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 2510,
+      "result_kind": "int",
+      "note": "单件豁免 + 大作业数：2510 而不是 2259"
+    },
+    {
+      "id": "calc_material_for_runs#005",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 1,
+        "wastefactor": 10,
+        "me_level": 0,
+        "runs": 3,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 3,
+      "result_kind": "int",
+      "note": "单件豁免 ME0：3"
+    },
+    {
+      "id": "calc_material_for_runs#006",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 2,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 18,
+      "result_kind": "int",
+      "note": "非单件料：ceil(2×10×0.9)=18"
+    },
+    {
+      "id": "calc_material_for_runs#007",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 900,
+      "result_kind": "int",
+      "note": "ME10 十轮：900"
+    },
+    {
+      "id": "calc_material_for_runs#008",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 22,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 2510,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 49698,
+      "result_kind": "int",
+      "note": "实机回归：基础量 22、2510 次作业 → 49698"
+    },
+    {
+      "id": "calc_material_for_runs#009",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 7,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 2510,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 15813,
+      "result_kind": "int",
+      "note": "实机回归：基础量 7 → 15813"
+    },
+    {
+      "id": "calc_material_for_runs#010",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 2,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 2510,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 4518,
+      "result_kind": "int",
+      "note": "实机回归：基础量 2 → 4518"
+    },
+    {
+      "id": "calc_material_for_runs#011",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 0,
+        "wastefactor": 10,
+        "me_level": 0,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "db_qty=0：直接返回 0"
+    },
+    {
+      "id": "calc_material_for_runs#012",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": -1,
+        "wastefactor": 10,
+        "me_level": 0,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "db_qty 负数：直接返回 0（有防护）"
+    },
+    {
+      "id": "calc_material_for_runs#013",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": 0,
+        "runs": 0,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 100,
+      "result_kind": "int",
+      "note": "runs=0：按 1 轮兜底"
+    },
+    {
+      "id": "calc_material_for_runs#014",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": 0,
+        "runs": -3,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 100,
+      "result_kind": "int",
+      "note": "runs 负数：按 1 轮兜底"
+    },
+    {
+      "id": "calc_material_for_runs#015",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": -5,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 1000,
+      "result_kind": "int",
+      "note": "ME 负数：按 0 钳制 → 1000"
+    },
+    {
+      "id": "calc_material_for_runs#016",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": 99,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 900,
+      "result_kind": "int",
+      "note": "ME 超上限：按 10 钳制 → 900"
+    },
+    {
+      "id": "calc_material_for_runs#017",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 1000,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 100000,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 90000000,
+      "result_kind": "int",
+      "note": "极大作业数 10 万轮 × 1000 基础量"
+    },
+    {
+      "id": "calc_material_for_runs#018",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": 0,
+        "runs": 10,
+        "structure_mat_saving": 0.5
+      },
+      "expected": 500,
+      "result_kind": "int",
+      "note": "结构减免作用在整批：500"
+    },
+    {
+      "id": "calc_material_for_runs#019",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": 10,
+        "runs": 10,
+        "structure_mat_saving": 0.5
+      },
+      "expected": 450,
+      "result_kind": "int",
+      "note": "结构减免 + ME10：450"
+    },
+    {
+      "id": "calc_material_for_runs#020",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": null,
+        "wastefactor": 10,
+        "me_level": 0,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: '<=' not supported between instances of 'NoneType' and 'int'",
+      "note": "db_qty=None：预期抛 TypeError"
+    },
+    {
+      "id": "calc_material_for_runs#021",
+      "function": "calc_material_for_runs",
+      "args": {
+        "db_qty": 100,
+        "wastefactor": 10,
+        "me_level": 10.5,
+        "runs": 10,
+        "structure_mat_saving": 1.0
+      },
+      "expected": 900,
+      "result_kind": "int",
+      "note": "me_level 浮点：min/max 后仍为浮点 → 预期抛 TypeError"
+    },
+    {
+      "id": "material_total_for_runs#001",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 22,
+          "wastefactor": 10
+        },
+        "total_runs": 2510,
+        "me_level": 10
+      },
+      "expected": 49698,
+      "result_kind": "int",
+      "note": "实机回归：基础量 22、2510 次作业 → 49698（逐轮口径要 50200）"
+    },
+    {
+      "id": "material_total_for_runs#002",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 7,
+          "wastefactor": 10
+        },
+        "total_runs": 2510,
+        "me_level": 10
+      },
+      "expected": 15813,
+      "result_kind": "int",
+      "note": "实机回归：基础量 7 → 15813"
+    },
+    {
+      "id": "material_total_for_runs#003",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 2,
+          "wastefactor": 10
+        },
+        "total_runs": 2510,
+        "me_level": 10
+      },
+      "expected": 4518,
+      "result_kind": "int",
+      "note": "实机回归：基础量 2 → 4518"
+    },
+    {
+      "id": "material_total_for_runs#004",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 1,
+          "wastefactor": 10
+        },
+        "total_runs": 2510,
+        "me_level": 10
+      },
+      "expected": 2510,
+      "result_kind": "int",
+      "note": "单件豁免经薄封装：2510 而不是 ceil(2510×0.9)=2259"
+    },
+    {
+      "id": "material_total_for_runs#005",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 1,
+          "wastefactor": 10
+        },
+        "total_runs": 1,
+        "me_level": 10
+      },
+      "expected": 1,
+      "result_kind": "int",
+      "note": "单轮时两口径必须相等：base_qty=1"
+    },
+    {
+      "id": "material_total_for_runs#006",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 2,
+          "wastefactor": 10
+        },
+        "total_runs": 1,
+        "me_level": 10
+      },
+      "expected": 2,
+      "result_kind": "int",
+      "note": "单轮时两口径必须相等：base_qty=2"
+    },
+    {
+      "id": "material_total_for_runs#007",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 7,
+          "wastefactor": 10
+        },
+        "total_runs": 1,
+        "me_level": 10
+      },
+      "expected": 7,
+      "result_kind": "int",
+      "note": "单轮时两口径必须相等：base_qty=7"
+    },
+    {
+      "id": "material_total_for_runs#008",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 22,
+          "wastefactor": 10
+        },
+        "total_runs": 1,
+        "me_level": 10
+      },
+      "expected": 20,
+      "result_kind": "int",
+      "note": "单轮时两口径必须相等：base_qty=22"
+    },
+    {
+      "id": "material_total_for_runs#009",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 375,
+          "wastefactor": 10
+        },
+        "total_runs": 1,
+        "me_level": 10
+      },
+      "expected": 338,
+      "result_kind": "int",
+      "note": "单轮时两口径必须相等：base_qty=375"
+    },
+    {
+      "id": "material_total_for_runs#010",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 1875,
+          "wastefactor": 10
+        },
+        "total_runs": 1,
+        "me_level": 10
+      },
+      "expected": 1688,
+      "result_kind": "int",
+      "note": "单轮时两口径必须相等：base_qty=1875"
+    },
+    {
+      "id": "material_total_for_runs#011",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 24000,
+          "wastefactor": 10
+        },
+        "total_runs": 1,
+        "me_level": 10
+      },
+      "expected": 21600,
+      "result_kind": "int",
+      "note": "单轮时两口径必须相等：base_qty=24000"
+    },
+    {
+      "id": "material_total_for_runs#012",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 100,
+          "wastefactor": 10
+        },
+        "total_runs": 10,
+        "me_level": 10
+      },
+      "expected": 900,
+      "result_kind": "int",
+      "note": "结构减免与 ME 同一个 ceil：450"
+    },
+    {
+      "id": "material_total_for_runs#013",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 100,
+          "wastefactor": 10
+        },
+        "total_runs": 10,
+        "me_level": 10,
+        "structure_mat_saving": 0.5
+      },
+      "expected": 450,
+      "result_kind": "int",
+      "note": "结构减免 0.5 经薄封装：450"
+    },
+    {
+      "id": "material_total_for_runs#014",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 0,
+          "wastefactor": 10
+        },
+        "total_runs": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "base_qty=0：返回 0"
+    },
+    {
+      "id": "material_total_for_runs#015",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": -5,
+          "wastefactor": 10
+        },
+        "total_runs": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "base_qty 负数：返回 0（有防护）"
+    },
+    {
+      "id": "material_total_for_runs#016",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "wastefactor": 10
+        },
+        "total_runs": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "缺 base_qty：返回 0"
+    },
+    {
+      "id": "material_total_for_runs#017",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {},
+        "total_runs": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "空 dict：返回 0"
+    },
+    {
+      "id": "material_total_for_runs#018",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 0,
+          "wastefactor": 0
+        },
+        "total_runs": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "wastefactor=0 走 or 兜底（10）：与 base_qty=0 一起返回 0"
+    },
+    {
+      "id": "material_total_for_runs#019",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 100,
+          "wastefactor": 10
+        },
+        "total_runs": 0,
+        "me_level": 10
+      },
+      "expected": 90,
+      "result_kind": "int",
+      "note": "total_runs=0：按 1 轮兜底 → 90"
+    },
+    {
+      "id": "material_total_for_runs#020",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": {
+          "base_qty": 100,
+          "wastefactor": 10
+        },
+        "total_runs": -5,
+        "me_level": 10
+      },
+      "expected": 90,
+      "result_kind": "int",
+      "note": "total_runs 负数：按 1 轮兜底 → 90"
+    },
+    {
+      "id": "material_total_for_runs#021",
+      "function": "material_total_for_runs",
+      "args": {
+        "material": null,
+        "total_runs": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "material=None：预期抛 TypeError"
+    },
+    {
+      "id": "calc_eiv#001",
+      "function": "calc_eiv",
+      "args": {
+        "materials": []
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "空材料表：EIV=0"
+    },
+    {
+      "id": "calc_eiv#002",
+      "function": "calc_eiv",
+      "args": {
+        "materials": [
+          [
+            1,
+            1000.0
+          ]
+        ]
+      },
+      "expected": 1000.0,
+      "result_kind": "float",
+      "note": "单材料：1×1000"
+    },
+    {
+      "id": "calc_eiv#003",
+      "function": "calc_eiv",
+      "args": {
+        "materials": [
+          [
+            24000,
+            5.0
+          ],
+          [
+            4500,
+            12.0
+          ],
+          [
+            1875,
+            40.0
+          ],
+          [
+            375,
+            120.0
+          ]
+        ]
+      },
+      "expected": 294000.0,
+      "result_kind": "float",
+      "note": "金标准 Bantam 四种矿物（ME0 数量 × adjusted_price）"
+    },
+    {
+      "id": "calc_eiv#004",
+      "function": "calc_eiv",
+      "args": {
+        "materials": [
+          [
+            0,
+            5.0
+          ],
+          [
+            100,
+            0.0
+          ]
+        ]
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "零数量 / 零单价：EIV=0"
+    },
+    {
+      "id": "calc_eiv#005",
+      "function": "calc_eiv",
+      "args": {
+        "materials": [
+          [
+            -10,
+            5.0
+          ]
+        ]
+      },
+      "expected": -50.0,
+      "result_kind": "float",
+      "note": "负数量：EIV 为负（无防护）"
+    },
+    {
+      "id": "calc_eiv#006",
+      "function": "calc_eiv",
+      "args": {
+        "materials": [
+          [
+            10,
+            -5.0
+          ]
+        ]
+      },
+      "expected": -50.0,
+      "result_kind": "float",
+      "note": "负单价：EIV 为负（无防护）"
+    },
+    {
+      "id": "calc_eiv#007",
+      "function": "calc_eiv",
+      "args": {
+        "materials": [
+          [
+            1000000000,
+            1000000000
+          ]
+        ]
+      },
+      "expected": 1000000000000000000,
+      "result_kind": "int",
+      "note": "极大值：1e9 × 1e9 = 1e18（float 精度损失）"
+    },
+    {
+      "id": "calc_eiv#008",
+      "function": "calc_eiv",
+      "args": {
+        "materials": [
+          [
+            10,
+            0.1
+          ],
+          [
+            20,
+            0.2
+          ],
+          [
+            30,
+            0.3
+          ]
+        ]
+      },
+      "expected": 14.0,
+      "result_kind": "float",
+      "note": "浮点累加误差：0.1/0.2/0.3 各乘系数后求和"
+    },
+    {
+      "id": "calc_eiv#009",
+      "function": "calc_eiv",
+      "args": {
+        "materials": null
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: 'NoneType' object is not iterable",
+      "note": "materials=None：预期抛 TypeError"
+    },
+    {
+      "id": "calc_job_cost_fees#001",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": 100000000.0,
+        "sci": 0.05
+      },
+      "expected": {
+        "system_cost": 5000000.0,
+        "facility_tax": 250000.0,
+        "scc": 4000000.0,
+        "alpha_tax": 0.0,
+        "total_fee": 9250000.0
+      },
+      "result_kind": "dict",
+      "note": "典型：EIV 1 亿、SCI 5%、NPC 站"
+    },
+    {
+      "id": "calc_job_cost_fees#002",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": 1000000000.0,
+        "sci": 0.1
+      },
+      "expected": {
+        "system_cost": 100000000.0,
+        "facility_tax": 2500000.0,
+        "scc": 40000000.0,
+        "alpha_tax": 0.0,
+        "total_fee": 142500000.0
+      },
+      "result_kind": "dict",
+      "note": "典型：EIV 10 亿、SCI 10%"
+    },
+    {
+      "id": "calc_job_cost_fees#003",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": 0.0,
+        "sci": 0.05
+      },
+      "expected": {
+        "system_cost": 0.0,
+        "facility_tax": 0.0,
+        "scc": 0.0,
+        "alpha_tax": 0.0,
+        "total_fee": 0.0
+      },
+      "result_kind": "dict",
+      "note": "EIV=0：所有费用 0"
+    },
+    {
+      "id": "calc_job_cost_fees#004",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": -1000.0,
+        "sci": 0.05
+      },
+      "expected": {
+        "system_cost": -50.0,
+        "facility_tax": -2.5,
+        "scc": -40.0,
+        "alpha_tax": 0.0,
+        "total_fee": -92.5
+      },
+      "result_kind": "dict",
+      "note": "EIV 负数：各项费用均为负（无防护）"
+    },
+    {
+      "id": "calc_job_cost_fees#005",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": 1000.0,
+        "sci": 0.05,
+        "alpha_tax": 0.0025
+      },
+      "expected": {
+        "system_cost": 50.0,
+        "facility_tax": 2.5,
+        "scc": 40.0,
+        "alpha_tax": 2.5,
+        "total_fee": 95.0
+      },
+      "result_kind": "dict",
+      "note": "Alpha 税：alpha_tax>0 才计入"
+    },
+    {
+      "id": "calc_job_cost_fees#006",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": 1000.0,
+        "sci": 0.05,
+        "alpha_tax": -0.5
+      },
+      "expected": {
+        "system_cost": 50.0,
+        "facility_tax": 2.5,
+        "scc": 40.0,
+        "alpha_tax": 0.0,
+        "total_fee": 92.5
+      },
+      "result_kind": "dict",
+      "note": "alpha_tax 负数：按 0 处理（>0 才计）"
+    },
+    {
+      "id": "calc_job_cost_fees#007",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": 1000.0,
+        "sci": 0.05,
+        "structure_mult": 0.5,
+        "facility_tax": 0.0,
+        "scc": 0.0
+      },
+      "expected": {
+        "system_cost": 25.0,
+        "facility_tax": 0.0,
+        "scc": 0.0,
+        "alpha_tax": 0.0,
+        "total_fee": 25.0
+      },
+      "result_kind": "dict",
+      "note": "结构系数 0.5、税率与 SCC 归零"
+    },
+    {
+      "id": "calc_job_cost_fees#008",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": 1234.5678,
+        "sci": 0.0321
+      },
+      "expected": {
+        "system_cost": 39.63,
+        "facility_tax": 3.09,
+        "scc": 49.38,
+        "alpha_tax": 0.0,
+        "total_fee": 92.1
+      },
+      "result_kind": "dict",
+      "note": "舍入口径：各项 round(x, 2)"
+    },
+    {
+      "id": "calc_job_cost_fees#009",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": 1000000000000.0,
+        "sci": 0.05
+      },
+      "expected": {
+        "system_cost": 50000000000.0,
+        "facility_tax": 2500000000.0,
+        "scc": 40000000000.0,
+        "alpha_tax": 0.0,
+        "total_fee": 92500000000.0
+      },
+      "result_kind": "dict",
+      "note": "极大 EIV 1e12"
+    },
+    {
+      "id": "calc_job_cost_fees#010",
+      "function": "calc_job_cost_fees",
+      "args": {
+        "eiv": null,
+        "sci": 0.05
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: unsupported operand type(s) for *: 'NoneType' and 'float'",
+      "note": "eiv=None：预期抛 TypeError"
+    },
+    {
+      "id": "calc_production_time#001",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 36000,
+        "industry_skill": 5,
+        "adv_industry_skill": 5,
+        "te_level": 0,
+        "structure_time_mod": 1.0,
+        "required_skill_levels": []
+      },
+      "expected": 24480.0,
+      "result_kind": "float",
+      "note": "金标准 bp40751：只剩 0.8×0.85 → 24480"
+    },
+    {
+      "id": "calc_production_time#002",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 40500,
+        "industry_skill": 5,
+        "adv_industry_skill": 5,
+        "te_level": 20,
+        "structure_time_mod": 1.0,
+        "required_skill_levels": []
+      },
+      "expected": 22032.000000000004,
+      "result_kind": "float",
+      "note": "金标准 bp59171：再乘 TE20 的 0.8 → 22032"
+    },
+    {
+      "id": "calc_production_time#003",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 1000,
+        "industry_skill": 0,
+        "adv_industry_skill": 0,
+        "te_level": 0,
+        "structure_time_mod": 1.0,
+        "required_skill_levels": [
+          5
+        ]
+      },
+      "expected": 950.0,
+      "result_kind": "float",
+      "note": "金标准：带 1982 属性的技能 L5 → 950"
+    },
+    {
+      "id": "calc_production_time#004",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 3600
+      },
+      "expected": 3600.0,
+      "result_kind": "float",
+      "note": "缺技能默认 0 级：3600（不得默认满级）"
+    },
+    {
+      "id": "calc_production_time#005",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 3600,
+        "industry_skill": 0,
+        "adv_industry_skill": 0
+      },
+      "expected": 3600.0,
+      "result_kind": "float",
+      "note": "显式 0/0：仍为 3600"
+    },
+    {
+      "id": "calc_production_time#006",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 24000,
+        "industry_skill": 5,
+        "adv_industry_skill": 5,
+        "te_level": 10,
+        "structure_time_mod": 0.8,
+        "required_skill_levels": [
+          5,
+          5,
+          5
+        ]
+      },
+      "expected": 10074.499200000002,
+      "result_kind": "float",
+      "note": "满配：0.8×0.85×0.95³×0.9×0.8"
+    },
+    {
+      "id": "calc_production_time#007",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "base_time=0：0"
+    },
+    {
+      "id": "calc_production_time#008",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": -3600
+      },
+      "expected": -3600.0,
+      "result_kind": "float",
+      "note": "base_time 负数：返回负数（无防护）"
+    },
+    {
+      "id": "calc_production_time#009",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 3600,
+        "industry_skill": -3,
+        "adv_industry_skill": -3,
+        "te_level": -5
+      },
+      "expected": 3600.0,
+      "result_kind": "float",
+      "note": "技能/TE 负数：一律按 0 处理 → 3600"
+    },
+    {
+      "id": "calc_production_time#010",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 3600,
+        "industry_skill": 99,
+        "adv_industry_skill": 99,
+        "te_level": 99,
+        "structure_time_mod": 1.0,
+        "required_skill_levels": null
+      },
+      "expected": 209.92320000000015,
+      "result_kind": "float",
+      "note": "技能与 TE 超上限：不钳制（industry 99 → 0.8-4×99），TE99 可变负"
+    },
+    {
+      "id": "calc_production_time#011",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 3600,
+        "required_skill_levels": [
+          9
+        ]
+      },
+      "expected": 3420.0,
+      "result_kind": "float",
+      "note": "蓝图技能等级超 5：按 5 钳制 → 3420"
+    },
+    {
+      "id": "calc_production_time#012",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 3600,
+        "required_skill_levels": [
+          -2
+        ]
+      },
+      "expected": 3600.0,
+      "result_kind": "float",
+      "note": "蓝图技能等级负数：按 0 钳制 → 3600"
+    },
+    {
+      "id": "calc_production_time#013",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": 1000000000000
+      },
+      "expected": 1000000000000.0,
+      "result_kind": "float",
+      "note": "极大 base_time 1e12"
+    },
+    {
+      "id": "calc_production_time#014",
+      "function": "calc_production_time",
+      "args": {
+        "base_time": null
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: unsupported operand type(s) for *: 'NoneType' and 'float'",
+      "note": "base_time=None：预期抛 TypeError"
+    },
+    {
+      "id": "invention_probability#001",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 0.34
+      },
+      "expected": 0.34,
+      "result_kind": "float",
+      "note": "典型基础成功率、技能全 0：0.34"
+    },
+    {
+      "id": "invention_probability#002",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 0.34,
+        "science_skill_1": 5,
+        "science_skill_2": 5,
+        "encryption_skill": 5
+      },
+      "expected": 0.49583333333333335,
+      "result_kind": "float",
+      "note": "技能满：0.34×(1+10/30+5/40)"
+    },
+    {
+      "id": "invention_probability#003",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 0.34,
+        "science_skill_1": 4,
+        "science_skill_2": 3,
+        "encryption_skill": 5,
+        "prob_mult": 1.2
+      },
+      "expected": 0.5542,
+      "result_kind": "float",
+      "note": "典型 + 加速装置解码器 ×1.2"
+    },
+    {
+      "id": "invention_probability#004",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 0.34,
+        "science_skill_1": 5,
+        "science_skill_2": 5,
+        "encryption_skill": 5,
+        "prob_mult": 1.9
+      },
+      "expected": 0.9420833333333333,
+      "result_kind": "float",
+      "note": "上限钳制：技能满 ×1.9 超过 1 → 1.0"
+    },
+    {
+      "id": "invention_probability#005",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 0.34,
+        "prob_mult": 0.6
+      },
+      "expected": 0.20400000000000001,
+      "result_kind": "float",
+      "note": "放大装置解码器 ×0.6"
+    },
+    {
+      "id": "invention_probability#006",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 0.0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "基础成功率 0：直接 0.0"
+    },
+    {
+      "id": "invention_probability#007",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": -0.5
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "基础成功率负数：0.0（有防护）"
+    },
+    {
+      "id": "invention_probability#008",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 1.0
+      },
+      "expected": 1.0,
+      "result_kind": "float",
+      "note": "基础成功率 1：1.0"
+    },
+    {
+      "id": "invention_probability#009",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 0.34,
+        "science_skill_1": -5,
+        "science_skill_2": -5,
+        "encryption_skill": -5
+      },
+      "expected": 0.34,
+      "result_kind": "float",
+      "note": "技能负数：按 0 处理 → 0.34"
+    },
+    {
+      "id": "invention_probability#010",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 0.34,
+        "prob_mult": -1.0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "解码器倍率负数：按 0 → 0.0"
+    },
+    {
+      "id": "invention_probability#011",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 0.34,
+        "science_skill_1": 99,
+        "science_skill_2": 99,
+        "encryption_skill": 99
+      },
+      "expected": 1.0,
+      "result_kind": "float",
+      "note": "技能超上限：不钳制，钳制发生在结果上 → 1.0"
+    },
+    {
+      "id": "invention_probability#012",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 1e-12
+      },
+      "expected": 1e-12,
+      "result_kind": "float",
+      "note": "极小基础成功率：保持浮点精度不下溢成 0"
+    },
+    {
+      "id": "invention_probability#013",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": null
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "base_probability=None：0.0（or 0 兜底）"
+    },
+    {
+      "id": "invention_output_runs#001",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 10
+      },
+      "expected": 10,
+      "result_kind": "int",
+      "note": "无解码器：基础流程原样"
+    },
+    {
+      "id": "invention_output_runs#002",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 10,
+        "decryptor": 34201
+      },
+      "expected": 11,
+      "result_kind": "int",
+      "note": "加速装置解码器 +1 → 11"
+    },
+    {
+      "id": "invention_output_runs#003",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 10,
+        "decryptor": 34203
+      },
+      "expected": 19,
+      "result_kind": "int",
+      "note": "放大装置解码器 +9 → 19"
+    },
+    {
+      "id": "invention_output_runs#004",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 1,
+        "decryptor": 34202
+      },
+      "expected": 5,
+      "result_kind": "int",
+      "note": "获取装置解码器 +4 → 5"
+    },
+    {
+      "id": "invention_output_runs#005",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 0
+      },
+      "expected": 1,
+      "result_kind": "int",
+      "note": "base_runs=0：下限 1"
+    },
+    {
+      "id": "invention_output_runs#006",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": -5
+      },
+      "expected": 1,
+      "result_kind": "int",
+      "note": "base_runs 负数：下限 1"
+    },
+    {
+      "id": "invention_output_runs#007",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 0,
+        "decryptor": 34208
+      },
+      "expected": 7,
+      "result_kind": "int",
+      "note": "0 + 7 → 7"
+    },
+    {
+      "id": "invention_output_runs#008",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 10,
+        "decryptor": null
+      },
+      "expected": 10,
+      "result_kind": "int",
+      "note": "显式 null 解码器：等于不用"
+    },
+    {
+      "id": "invention_output_runs#009",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 10,
+        "decryptor": 99999
+      },
+      "expected": 10,
+      "result_kind": "int",
+      "note": "未知解码器 type_id：按不用处理 → 10"
+    },
+    {
+      "id": "invention_output_runs#010",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 10,
+        "decryptor": 0
+      },
+      "expected": 10,
+      "result_kind": "int",
+      "note": "解码器 0：按不用处理 → 10"
+    },
+    {
+      "id": "invention_output_runs#011",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 10,
+        "decryptor": "34201"
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "AttributeError: 'str' object has no attribute 'runs_mod'",
+      "note": "解码器传字符串：预期抛 AttributeError"
+    },
+    {
+      "id": "invention_output_runs#012",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": 1000000000,
+        "decryptor": 34203
+      },
+      "expected": 1000000009,
+      "result_kind": "int",
+      "note": "极大 base_runs 1e9 再加 9"
+    },
+    {
+      "id": "invention_output_runs#013",
+      "function": "invention_output_runs",
+      "args": {
+        "base_runs": null
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
+      "note": "base_runs=None：预期抛 TypeError"
+    },
+    {
+      "id": "invention_output_me_te#001",
+      "function": "invention_output_me_te",
+      "args": {},
+      "expected": [
+        2,
+        4
+      ],
+      "result_kind": "tuple",
+      "note": "无解码器：默认 (2, 4)"
+    },
+    {
+      "id": "invention_output_me_te#002",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": null
+      },
+      "expected": [
+        2,
+        4
+      ],
+      "result_kind": "tuple",
+      "note": "显式 null：默认 (2, 4)"
+    },
+    {
+      "id": "invention_output_me_te#003",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": 34201
+      },
+      "expected": [
+        4,
+        14
+      ],
+      "result_kind": "tuple",
+      "note": "解码器 34201（加速装置 +2/+10）→ 各项下限 0"
+    },
+    {
+      "id": "invention_output_me_te#004",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": 34202
+      },
+      "expected": [
+        1,
+        8
+      ],
+      "result_kind": "tuple",
+      "note": "解码器 34202（获取装置 -1/+4）→ 各项下限 0"
+    },
+    {
+      "id": "invention_output_me_te#005",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": 34203
+      },
+      "expected": [
+        0,
+        6
+      ],
+      "result_kind": "tuple",
+      "note": "解码器 34203（放大装置 -2/+2）→ 各项下限 0"
+    },
+    {
+      "id": "invention_output_me_te#006",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": 34204
+      },
+      "expected": [
+        3,
+        2
+      ],
+      "result_kind": "tuple",
+      "note": "解码器 34204（等价装置 +1/-2）→ 各项下限 0"
+    },
+    {
+      "id": "invention_output_me_te#007",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": 34205
+      },
+      "expected": [
+        5,
+        10
+      ],
+      "result_kind": "tuple",
+      "note": "解码器 34205（处理装置 +3/+6）→ 各项下限 0"
+    },
+    {
+      "id": "invention_output_me_te#008",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": 34206
+      },
+      "expected": [
+        3,
+        12
+      ],
+      "result_kind": "tuple",
+      "note": "解码器 34206（对称装置 +1/+8）→ 各项下限 0"
+    },
+    {
+      "id": "invention_output_me_te#009",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": 34207
+      },
+      "expected": [
+        3,
+        2
+      ],
+      "result_kind": "tuple",
+      "note": "解码器 34207（优化的获取装置 +1/-2）→ 各项下限 0"
+    },
+    {
+      "id": "invention_output_me_te#010",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": 34208
+      },
+      "expected": [
+        4,
+        4
+      ],
+      "result_kind": "tuple",
+      "note": "解码器 34208（优化的放大装置 +2/+0）→ 各项下限 0"
+    },
+    {
+      "id": "invention_output_me_te#011",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": 99999
+      },
+      "expected": [
+        2,
+        4
+      ],
+      "result_kind": "tuple",
+      "note": "未知解码器：按不用处理 → (2, 4)"
+    },
+    {
+      "id": "invention_output_me_te#012",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": {
+          "type_id": "随机属性",
+          "name": "自定义解码器",
+          "prob_mult": 1.0,
+          "runs_mod": 0,
+          "me_mod": 0,
+          "te_mod": 0
+        }
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "AttributeError: 'dict' object has no attribute 'me_mod'",
+      "note": "自定义解码器属性（下限 0 分支）：(2, 4)"
+    },
+    {
+      "id": "invention_output_me_te#013",
+      "function": "invention_output_me_te",
+      "args": {
+        "decryptor": "34201"
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "AttributeError: 'str' object has no attribute 'me_mod'",
+      "note": "解码器传字符串：预期抛 AttributeError"
+    },
+    {
+      "id": "invention_attempts#001",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 100,
+        "success_rate": 0.34,
+        "runs_per_bpc": 10
+      },
+      "expected": 30,
+      "result_kind": "int",
+      "note": "典型：ceil(100/(0.34×10))=30"
+    },
+    {
+      "id": "invention_attempts#002",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 100,
+        "success_rate": 0.34,
+        "runs_per_bpc": 11
+      },
+      "expected": 27,
+      "result_kind": "int",
+      "note": "非整除向上取整：ceil(100/3.74)=27"
+    },
+    {
+      "id": "invention_attempts#003",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 1,
+        "success_rate": 1.0,
+        "runs_per_bpc": 1
+      },
+      "expected": 1,
+      "result_kind": "int",
+      "note": "最小输入：1"
+    },
+    {
+      "id": "invention_attempts#004",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 10,
+        "success_rate": 0.5,
+        "runs_per_bpc": 10
+      },
+      "expected": 2,
+      "result_kind": "int",
+      "note": "整除边界：ceil(10/5)=2"
+    },
+    {
+      "id": "invention_attempts#005",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 0,
+        "success_rate": 0.5,
+        "runs_per_bpc": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "runs_needed=0：0"
+    },
+    {
+      "id": "invention_attempts#006",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": -5,
+        "success_rate": 0.5,
+        "runs_per_bpc": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "runs_needed 负数：0"
+    },
+    {
+      "id": "invention_attempts#007",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 100,
+        "success_rate": 0.0,
+        "runs_per_bpc": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "成功率 0：0（无法估算）"
+    },
+    {
+      "id": "invention_attempts#008",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 100,
+        "success_rate": -0.5,
+        "runs_per_bpc": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "成功率负数：0"
+    },
+    {
+      "id": "invention_attempts#009",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 100,
+        "success_rate": 0.34,
+        "runs_per_bpc": 0
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "每 BPC 流程 0：0"
+    },
+    {
+      "id": "invention_attempts#010",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 100,
+        "success_rate": 0.34,
+        "runs_per_bpc": -3
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "每 BPC 流程负数：0"
+    },
+    {
+      "id": "invention_attempts#011",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 1,
+        "success_rate": 1e-09,
+        "runs_per_bpc": 1
+      },
+      "expected": 1000000000,
+      "result_kind": "int",
+      "note": "极小成功率：极大尝试次数（1e9）"
+    },
+    {
+      "id": "invention_attempts#012",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 1000000000,
+        "success_rate": 0.34,
+        "runs_per_bpc": 100000
+      },
+      "expected": 29412,
+      "result_kind": "int",
+      "note": "极大输入：1e9 / (0.34×1e5)"
+    },
+    {
+      "id": "invention_attempts#013",
+      "function": "invention_attempts",
+      "args": {
+        "runs_needed": 100,
+        "success_rate": null,
+        "runs_per_bpc": 10
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: float() argument must be a string or a real number, not 'NoneType'",
+      "note": "success_rate=None：预期抛 TypeError"
+    },
+    {
+      "id": "copy_job_runs#001",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": 3,
+        "runs_per_copy": 10,
+        "max_production_limit": 100
+      },
+      "expected": 30,
+      "result_kind": "int",
+      "note": "典型：3 份 × 10 流程"
+    },
+    {
+      "id": "copy_job_runs#002",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": 3,
+        "runs_per_copy": 500,
+        "max_production_limit": 100
+      },
+      "expected": 300,
+      "result_kind": "int",
+      "note": "每份流程超上限：钳到 100 → 300"
+    },
+    {
+      "id": "copy_job_runs#003",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": 3,
+        "runs_per_copy": 0,
+        "max_production_limit": 100
+      },
+      "expected": 3,
+      "result_kind": "int",
+      "note": "每份 0 流程：下限 1 → 3"
+    },
+    {
+      "id": "copy_job_runs#004",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": 3,
+        "runs_per_copy": -5,
+        "max_production_limit": 100
+      },
+      "expected": 3,
+      "result_kind": "int",
+      "note": "每份负数：下限 1 → 3"
+    },
+    {
+      "id": "copy_job_runs#005",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": 0,
+        "runs_per_copy": 10,
+        "max_production_limit": 100
+      },
+      "expected": 10,
+      "result_kind": "int",
+      "note": "份数 0：下限 1 → 10"
+    },
+    {
+      "id": "copy_job_runs#006",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": -2,
+        "runs_per_copy": 10,
+        "max_production_limit": 100
+      },
+      "expected": 10,
+      "result_kind": "int",
+      "note": "份数负数：下限 1 → 10"
+    },
+    {
+      "id": "copy_job_runs#007",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": 2,
+        "runs_per_copy": 10,
+        "max_production_limit": 0
+      },
+      "expected": 2,
+      "result_kind": "int",
+      "note": "上限 0：按 1 处理，每份钳到 1 → 2"
+    },
+    {
+      "id": "copy_job_runs#008",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": 2,
+        "runs_per_copy": 10,
+        "max_production_limit": -100
+      },
+      "expected": 2,
+      "result_kind": "int",
+      "note": "上限负数：按 1 处理 → 2"
+    },
+    {
+      "id": "copy_job_runs#009",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": 100000,
+        "runs_per_copy": 100000,
+        "max_production_limit": 100000
+      },
+      "expected": 10000000000,
+      "result_kind": "int",
+      "note": "极大：1e5 × 1e5 = 1e10"
+    },
+    {
+      "id": "copy_job_runs#010",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": 10,
+        "runs_per_copy": 10,
+        "max_production_limit": 1
+      },
+      "expected": 10,
+      "result_kind": "int",
+      "note": "上限正好 1：每份钳到 1 → 10"
+    },
+    {
+      "id": "copy_job_runs#011",
+      "function": "copy_job_runs",
+      "args": {
+        "copies": null,
+        "runs_per_copy": 10,
+        "max_production_limit": 100
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
+      "note": "copies=None：预期抛 TypeError"
+    },
+    {
+      "id": "science_job_time#001",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "copying"
+      },
+      "expected": 3600.0,
+      "result_kind": "float",
+      "note": "拷贝 · 技能全 0：3600"
+    },
+    {
+      "id": "science_job_time#002",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "copying",
+        "science_skill": 5,
+        "adv_industry_skill": 5
+      },
+      "expected": 2295.0,
+      "result_kind": "float",
+      "note": "拷贝 · 科学原理 5 + 高级工业 5：×0.95×0.85"
+    },
+    {
+      "id": "science_job_time#003",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "researching_time_efficiency",
+        "research_skill": 5,
+        "adv_industry_skill": 5
+      },
+      "expected": 2295.0,
+      "result_kind": "float",
+      "note": "TE 研究 · 研究概论 5 + 高级工业 5"
+    },
+    {
+      "id": "science_job_time#004",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "researching_material_efficiency",
+        "metallurgy_skill": 5,
+        "adv_industry_skill": 5
+      },
+      "expected": 2295.0,
+      "result_kind": "float",
+      "note": "ME 研究 · 冶金学 5 + 高级工业 5"
+    },
+    {
+      "id": "science_job_time#005",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "invention",
+        "adv_industry_skill": 5,
+        "research_skill": 5
+      },
+      "expected": 3060.0,
+      "result_kind": "float",
+      "note": "发明 · 只吃高级工业，研究概论不参与 → ×0.85"
+    },
+    {
+      "id": "science_job_time#006",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "copying",
+        "science_skill": 5,
+        "research_skill": 5,
+        "metallurgy_skill": 5,
+        "adv_industry_skill": 5
+      },
+      "expected": 2295.0,
+      "result_kind": "float",
+      "note": "拷贝 · 只有科学原理生效，研究概论/冶金学被忽略"
+    },
+    {
+      "id": "science_job_time#007",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "copying",
+        "structure_time_mod": 0.8
+      },
+      "expected": 2880.0,
+      "result_kind": "float",
+      "note": "结构时间系数 0.8：2880"
+    },
+    {
+      "id": "science_job_time#008",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "copying",
+        "structure_time_mod": 0.0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "结构时间系数 0：0"
+    },
+    {
+      "id": "science_job_time#009",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 0.0,
+        "activity": "copying"
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "base_time=0：0"
+    },
+    {
+      "id": "science_job_time#010",
+      "function": "science_job_time",
+      "args": {
+        "base_time": -3600.0,
+        "activity": "copying"
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "base_time 负数：0（有防护）"
+    },
+    {
+      "id": "science_job_time#011",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "copying",
+        "structure_time_mod": -1.0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "结构系数负数：0（有防护）"
+    },
+    {
+      "id": "science_job_time#012",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "copying",
+        "science_skill": -5,
+        "adv_industry_skill": -5
+      },
+      "expected": 3600.0,
+      "result_kind": "float",
+      "note": "技能负数：按 0 处理 → 3600"
+    },
+    {
+      "id": "science_job_time#013",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "copying",
+        "science_skill": 100,
+        "adv_industry_skill": 1000
+      },
+      "expected": 417600.0,
+      "result_kind": "float",
+      "note": "技能超上限：不钳制，倍率可变 0 或负 → 结果夹到 0"
+    },
+    {
+      "id": "science_job_time#014",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0,
+        "activity": "unknown_activity",
+        "science_skill": 5,
+        "research_skill": 5
+      },
+      "expected": 3600.0,
+      "result_kind": "float",
+      "note": "未知活动：只吃高级工业 → 3600"
+    },
+    {
+      "id": "science_job_time#015",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 1000000000,
+        "activity": "copying"
+      },
+      "expected": 1000000000.0,
+      "result_kind": "float",
+      "note": "极大 base_time 1e9"
+    },
+    {
+      "id": "science_job_time#016",
+      "function": "science_job_time",
+      "args": {
+        "base_time": null,
+        "activity": "copying"
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: float() argument must be a string or a real number, not 'NoneType'",
+      "note": "base_time=None：0.0（float 兜底）"
+    },
+    {
+      "id": "science_job_time#017",
+      "function": "science_job_time",
+      "args": {
+        "base_time": 3600.0
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: science_job_time() missing 1 required keyword-only argument: 'activity'",
+      "note": "缺必填关键字 activity：预期抛 TypeError"
+    },
+    {
+      "id": "research_level_time_seconds#001",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 105.0,
+        "target_level": 1,
+        "current_level": 0
+      },
+      "expected": 105.0,
+      "result_kind": "float",
+      "note": "rank 1 · 0→1：105 秒"
+    },
+    {
+      "id": "research_level_time_seconds#002",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 105.0,
+        "target_level": 10,
+        "current_level": 0
+      },
+      "expected": 441679.0,
+      "result_kind": "float",
+      "note": "rank 1 · 0→10：全表求和"
+    },
+    {
+      "id": "research_level_time_seconds#003",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 1050.0,
+        "target_level": 10,
+        "current_level": 0
+      },
+      "expected": 4416790.0,
+      "result_kind": "float",
+      "note": "rank 10 · 0→10"
+    },
+    {
+      "id": "research_level_time_seconds#004",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 105.0,
+        "target_level": 10,
+        "current_level": 5
+      },
+      "expected": 435955.0,
+      "result_kind": "float",
+      "note": "rank 1 · 5→10（只累加增量级）"
+    },
+    {
+      "id": "research_level_time_seconds#005",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 105.0,
+        "target_level": 5,
+        "current_level": 5
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "target == current：0"
+    },
+    {
+      "id": "research_level_time_seconds#006",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 105.0,
+        "target_level": 3,
+        "current_level": 7
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "target < current：0（hi 钳到 lo）"
+    },
+    {
+      "id": "research_level_time_seconds#007",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 105.0,
+        "target_level": 20,
+        "current_level": 0
+      },
+      "expected": 441679.0,
+      "result_kind": "float",
+      "note": "目标超上限 20：钳到表长 10 → 只算 0→10"
+    },
+    {
+      "id": "research_level_time_seconds#008",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 105.0,
+        "target_level": -3,
+        "current_level": -5
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "目标与当前均负数：都钳到 0 → 0"
+    },
+    {
+      "id": "research_level_time_seconds#009",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": -105.0,
+        "target_level": 5,
+        "current_level": 0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "首级时长负数：rank 按 0 → 0.0"
+    },
+    {
+      "id": "research_level_time_seconds#010",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 0.0,
+        "target_level": 5,
+        "current_level": 0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "首级时长 0：0.0"
+    },
+    {
+      "id": "research_level_time_seconds#011",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 1000000000000.0,
+        "target_level": 10,
+        "current_level": 0
+      },
+      "expected": 4206466666666667.0,
+      "result_kind": "float",
+      "note": "极大首级时长 1e12（rank 巨大）"
+    },
+    {
+      "id": "research_level_time_seconds#012",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": 210.0,
+        "target_level": 10,
+        "current_level": 0
+      },
+      "expected": 883358.0,
+      "result_kind": "float",
+      "note": "rank 2 · 0→10"
+    },
+    {
+      "id": "research_level_time_seconds#013",
+      "function": "research_level_time_seconds",
+      "args": {
+        "base_first_level": null,
+        "target_level": 5
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: float() argument must be a string or a real number, not 'NoneType'",
+      "note": "base_first_level=None：预期抛 TypeError"
+    },
+    {
+      "id": "me_saving#001",
+      "function": "me_saving",
+      "args": {
+        "base_qty": 1875,
+        "from_me": 0,
+        "to_me": 10
+      },
+      "expected": 187,
+      "result_kind": "int",
+      "note": "典型：1875 件从 ME0 到 ME10 省下的整数量"
+    },
+    {
+      "id": "me_saving#002",
+      "function": "me_saving",
+      "args": {
+        "base_qty": 1875,
+        "from_me": 5,
+        "to_me": 10
+      },
+      "expected": 94,
+      "result_kind": "int",
+      "note": "ME5→10 的增量"
+    },
+    {
+      "id": "me_saving#003",
+      "function": "me_saving",
+      "args": {
+        "base_qty": 24000,
+        "from_me": 0,
+        "to_me": 1
+      },
+      "expected": 240,
+      "result_kind": "int",
+      "note": "单级：24000 → 23760，省 240"
+    },
+    {
+      "id": "me_saving#004",
+      "function": "me_saving",
+      "args": {
+        "base_qty": 1875,
+        "from_me": 5,
+        "to_me": 5
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "to == from：0"
+    },
+    {
+      "id": "me_saving#005",
+      "function": "me_saving",
+      "args": {
+        "base_qty": 1875,
+        "from_me": 10,
+        "to_me": 5
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "to < from：0（不返回负数）"
+    },
+    {
+      "id": "me_saving#006",
+      "function": "me_saving",
+      "args": {
+        "base_qty": 0,
+        "from_me": 0,
+        "to_me": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "base_qty=0：0"
+    },
+    {
+      "id": "me_saving#007",
+      "function": "me_saving",
+      "args": {
+        "base_qty": -100,
+        "from_me": 0,
+        "to_me": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "base_qty 负数：0"
+    },
+    {
+      "id": "me_saving#008",
+      "function": "me_saving",
+      "args": {
+        "base_qty": 1,
+        "from_me": 0,
+        "to_me": 10
+      },
+      "expected": 0,
+      "result_kind": "int",
+      "note": "单件：apply_me 下限 1 → 省 0"
+    },
+    {
+      "id": "me_saving#009",
+      "function": "me_saving",
+      "args": {
+        "base_qty": 1000000000,
+        "from_me": 0,
+        "to_me": 10
+      },
+      "expected": 100000000,
+      "result_kind": "int",
+      "note": "极大 base_qty 1e9"
+    },
+    {
+      "id": "me_saving#010",
+      "function": "me_saving",
+      "args": {
+        "base_qty": 100,
+        "from_me": -5,
+        "to_me": 99
+      },
+      "expected": 10,
+      "result_kind": "int",
+      "note": "越界 ME：apply_me 内部钳制到 [0, 10]"
+    },
+    {
+      "id": "me_saving#011",
+      "function": "me_saving",
+      "args": {
+        "base_qty": null,
+        "from_me": 0,
+        "to_me": 10
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
+      "note": "base_qty=None：预期抛 TypeError"
+    },
+    {
+      "id": "research_steps#001",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
+        "hours_per_level": 5.0,
+        "from_level": 0,
+        "to_level": 10
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 18,
+          "saved_isk": 720.0,
+          "isk_per_hour": 144.0,
+          "worth_it": false
+        },
+        {
+          "level": 2,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        },
+        {
+          "level": 3,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        },
+        {
+          "level": 4,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        },
+        {
+          "level": 5,
+          "saved_qty": 18,
+          "saved_isk": 720.0,
+          "isk_per_hour": 144.0,
+          "worth_it": false
+        },
+        {
+          "level": 6,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        },
+        {
+          "level": 7,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        },
+        {
+          "level": 8,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        },
+        {
+          "level": 9,
+          "saved_qty": 18,
+          "saved_isk": 720.0,
+          "isk_per_hour": 144.0,
+          "worth_it": false
+        },
+        {
+          "level": 10,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "典型：1875 件、单价 40、每级 5 小时、ME0→10"
+    },
+    {
+      "id": "research_steps#002",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
+        "hours_per_level": 5.0,
+        "from_level": 5,
+        "to_level": 10
+      },
+      "expected": [
+        {
+          "level": 6,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        },
+        {
+          "level": 7,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        },
+        {
+          "level": 8,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        },
+        {
+          "level": 9,
+          "saved_qty": 18,
+          "saved_isk": 720.0,
+          "isk_per_hour": 144.0,
+          "worth_it": false
+        },
+        {
+          "level": 10,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "ME5→10：只算边际级"
+    },
+    {
+      "id": "research_steps#003",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": null,
+        "hours_per_level": 5.0,
+        "from_level": 0,
+        "to_level": 3
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 18,
+          "saved_isk": null,
+          "isk_per_hour": null,
+          "worth_it": false
+        },
+        {
+          "level": 2,
+          "saved_qty": 19,
+          "saved_isk": null,
+          "isk_per_hour": null,
+          "worth_it": false
+        },
+        {
+          "level": 3,
+          "saved_qty": 19,
+          "saved_isk": null,
+          "isk_per_hour": null,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "无单价：saved_isk / isk_per_hour 全 None"
+    },
+    {
+      "id": "research_steps#004",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
+        "hours_per_level": null,
+        "from_level": 0,
+        "to_level": 3
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 18,
+          "saved_isk": 720.0,
+          "isk_per_hour": null,
+          "worth_it": false
+        },
+        {
+          "level": 2,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": null,
+          "worth_it": false
+        },
+        {
+          "level": 3,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": null,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "无时长：isk_per_hour 全 None"
+    },
+    {
+      "id": "research_steps#005",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
+        "hours_per_level": 0.0,
+        "from_level": 0,
+        "to_level": 3
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 18,
+          "saved_isk": 720.0,
+          "isk_per_hour": null,
+          "worth_it": false
+        },
+        {
+          "level": 2,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": null,
+          "worth_it": false
+        },
+        {
+          "level": 3,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": null,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "时长 0：按无时长处理 → isk_per_hour None"
+    },
+    {
+      "id": "research_steps#006",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
+        "hours_per_level": -1.0,
+        "from_level": 0,
+        "to_level": 3
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 18,
+          "saved_isk": 720.0,
+          "isk_per_hour": null,
+          "worth_it": false
+        },
+        {
+          "level": 2,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": null,
+          "worth_it": false
+        },
+        {
+          "level": 3,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": null,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "时长负数：按无时长处理 → isk_per_hour None"
+    },
+    {
+      "id": "research_steps#007",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 0,
+        "unit_price": 40.0,
+        "hours_per_level": 5.0
+      },
+      "expected": [],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "base_qty=0：空元组"
+    },
+    {
+      "id": "research_steps#008",
+      "function": "research_steps",
+      "args": {
+        "base_qty": -100,
+        "unit_price": 40.0,
+        "hours_per_level": 5.0
+      },
+      "expected": [],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "base_qty 负数：空元组"
+    },
+    {
+      "id": "research_steps#009",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
+        "hours_per_level": 5.0,
+        "from_level": 10,
+        "to_level": 10
+      },
+      "expected": [],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "to == from：空元组"
+    },
+    {
+      "id": "research_steps#010",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
+        "hours_per_level": 5.0,
+        "from_level": 10,
+        "to_level": 3
+      },
+      "expected": [],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "to < from：空元组"
+    },
+    {
+      "id": "research_steps#011",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
+        "hours_per_level": 5.0,
+        "from_level": 15,
+        "to_level": 20
+      },
+      "expected": [],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "越界上限：都钳到 10 → 空元组"
+    },
+    {
+      "id": "research_steps#012",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
+        "hours_per_level": 5.0,
+        "from_level": -5,
+        "to_level": 2
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 18,
+          "saved_isk": 720.0,
+          "isk_per_hour": 144.0,
+          "worth_it": false
+        },
+        {
+          "level": 2,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "from 负数：钳到 0 → 算 1、2 两级"
+    },
+    {
+      "id": "research_steps#013",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 100,
+        "unit_price": 0.0,
+        "hours_per_level": 5.0,
+        "from_level": 0,
+        "to_level": 3
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 1,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 2,
+          "saved_qty": 1,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 3,
+          "saved_qty": 1,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "单价 0：saved_isk 为 0.0、isk_per_hour 为 0.0（不是 None）"
+    },
+    {
+      "id": "research_steps#014",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 100,
+        "unit_price": 2.5,
+        "hours_per_level": 0.5,
+        "from_level": 0,
+        "to_level": 1
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 1,
+          "saved_isk": 2.5,
+          "isk_per_hour": 5.0,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "单级 + 半小时：isk_per_hour = saved / 0.5"
+    },
+    {
+      "id": "research_steps#015",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1,
+        "unit_price": 1000.0,
+        "hours_per_level": 1.0,
+        "from_level": 0,
+        "to_level": 10
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 2,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 3,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 4,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 5,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 6,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 7,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 8,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 9,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        },
+        {
+          "level": 10,
+          "saved_qty": 0,
+          "saved_isk": 0.0,
+          "isk_per_hour": 0.0,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "单件：saved_qty 恒 0 → saved_isk 0.0、isk_per_hour 0.0"
+    },
+    {
+      "id": "research_steps#016",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": "40",
+        "hours_per_level": "5",
+        "from_level": 0,
+        "to_level": 2
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: '>' not supported between instances of 'str' and 'int'",
+      "note": "字符串数字：float() 可转换 → 正常计算"
+    },
+    {
+      "id": "research_steps#017",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": "abc",
+        "hours_per_level": 5.0,
+        "from_level": 0,
+        "to_level": 2
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "ValueError: could not convert string to float: 'abc'",
+      "note": "单价非数字：预期抛 ValueError"
+    },
+    {
+      "id": "best_target#001",
+      "function": "best_target",
+      "args": {
+        "steps": [],
+        "threshold": 1000000.0
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "空步骤：None"
+    },
+    {
+      "id": "best_target#002",
+      "function": "best_target",
+      "args": {
+        "steps": [
+          {
+            "level": 1,
+            "saved_qty": 10,
+            "saved_isk": 1000000000.0,
+            "isk_per_hour": 2000000.0
+          },
+          {
+            "level": 2,
+            "saved_qty": 5,
+            "saved_isk": 500000000.0,
+            "isk_per_hour": 1500000.0
+          },
+          {
+            "level": 3,
+            "saved_qty": 1,
+            "saved_isk": 100000000.0,
+            "isk_per_hour": 500000.0
+          }
+        ],
+        "threshold": 1000000.0
+      },
+      "expected": 2,
+      "result_kind": "int",
+      "note": "最后一级达标的等级：2（第 3 级不达标）"
+    },
+    {
+      "id": "best_target#003",
+      "function": "best_target",
+      "args": {
+        "steps": [
+          {
+            "level": 1,
+            "saved_qty": 10,
+            "saved_isk": 1000000000.0,
+            "isk_per_hour": 900000.0
+          },
+          {
+            "level": 2,
+            "saved_qty": 5,
+            "saved_isk": 500000000.0,
+            "isk_per_hour": 800000.0
+          }
+        ],
+        "threshold": 1000000.0
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "一级都不达标：None（不是 0）"
+    },
+    {
+      "id": "best_target#004",
+      "function": "best_target",
+      "args": {
+        "steps": [
+          {
+            "level": 1,
+            "saved_qty": 10,
+            "saved_isk": null,
+            "isk_per_hour": null
+          },
+          {
+            "level": 2,
+            "saved_qty": 5,
+            "saved_isk": 2000000000.0,
+            "isk_per_hour": 3000000.0
+          }
+        ],
+        "threshold": 1000000.0
+      },
+      "expected": 2,
+      "result_kind": "int",
+      "note": "中间级 isk_per_hour 为 None 被跳过：取 2"
+    },
+    {
+      "id": "best_target#005",
+      "function": "best_target",
+      "args": {
+        "steps": [
+          {
+            "level": 1,
+            "saved_qty": 10,
+            "saved_isk": 1000000000.0,
+            "isk_per_hour": 1000000.0
+          },
+          {
+            "level": 2,
+            "saved_qty": 5,
+            "saved_isk": 500000000.0,
+            "isk_per_hour": 2000000.0
+          }
+        ],
+        "threshold": 1000000.0
+      },
+      "expected": 2,
+      "result_kind": "int",
+      "note": "等于门槛算达标（>=）：取 2"
+    },
+    {
+      "id": "best_target#006",
+      "function": "best_target",
+      "args": {
+        "steps": [
+          {
+            "level": 1,
+            "saved_qty": 10,
+            "saved_isk": 1000000000.0,
+            "isk_per_hour": 1000000.0
+          },
+          {
+            "level": 2,
+            "saved_qty": 5,
+            "saved_isk": 500000000.0,
+            "isk_per_hour": 2000000.0
+          }
+        ]
+      },
+      "expected": 2,
+      "result_kind": "int",
+      "note": "缺省 threshold（1e6）：取 2"
+    },
+    {
+      "id": "best_target#007",
+      "function": "best_target",
+      "args": {
+        "steps": [
+          {
+            "level": 1,
+            "saved_qty": 10,
+            "saved_isk": 0.0,
+            "isk_per_hour": 0.0
+          }
+        ],
+        "threshold": 0.0
+      },
+      "expected": 1,
+      "result_kind": "int",
+      "note": "门槛 0：0 也算达标 → 1"
+    },
+    {
+      "id": "best_target#008",
+      "function": "best_target",
+      "args": {
+        "steps": [
+          {
+            "level": 1,
+            "saved_qty": 10,
+            "saved_isk": 1000000000.0,
+            "isk_per_hour": -5.0
+          }
+        ],
+        "threshold": -10.0
+      },
+      "expected": 1,
+      "result_kind": "int",
+      "note": "门槛负数：负收益也算达标 → 1"
+    },
+    {
+      "id": "best_target#009",
+      "function": "best_target",
+      "args": {
+        "steps": null
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "steps=None：预期抛 TypeError"
+    },
+    {
+      "id": "depth_price#001",
+      "function": "depth_price",
+      "args": {
+        "levels": [],
+        "side": "sell"
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "空盘口：None"
+    },
+    {
+      "id": "depth_price#002",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            30
+          ],
+          [
+            99.0,
+            30
+          ],
+          [
+            98.0,
+            30
+          ]
+        ],
+        "side": "sell"
+      },
+      "expected": 98.0,
+      "result_kind": "float",
+      "note": "总量 90 ≥ 50：走累计取价"
+    },
+    {
+      "id": "depth_price#003",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            10
+          ],
+          [
+            99.0,
+            10
+          ]
+        ],
+        "side": "sell"
+      },
+      "expected": 99.0,
+      "result_kind": "float",
+      "note": "薄盘总量 20 < PRICE_DEPTH_MIN_BOOK(50)：直接取最低卖价 99"
+    },
+    {
+      "id": "depth_price#004",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            10
+          ],
+          [
+            99.0,
+            10
+          ]
+        ],
+        "side": "buy"
+      },
+      "expected": 100.0,
+      "result_kind": "float",
+      "note": "买侧薄盘：直接取最高买价 100"
+    },
+    {
+      "id": "depth_price#005",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            100
+          ],
+          [
+            99.0,
+            10000
+          ],
+          [
+            98.0,
+            10000
+          ]
+        ],
+        "side": "sell"
+      },
+      "expected": 98.0,
+      "result_kind": "float",
+      "note": "中等深度：累计到 threshold = max(5, min(1%, 中位量))"
+    },
+    {
+      "id": "depth_price#006",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            10000
+          ],
+          [
+            99.0,
+            100
+          ],
+          [
+            98.0,
+            100
+          ]
+        ],
+        "side": "buy"
+      },
+      "expected": 100.0,
+      "result_kind": "float",
+      "note": "买侧从高价往下累计"
+    },
+    {
+      "id": "depth_price#007",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            0
+          ],
+          [
+            99.0,
+            0
+          ]
+        ],
+        "side": "sell"
+      },
+      "expected": 99.0,
+      "result_kind": "float",
+      "note": "总量 0 < 50：返回排序后第一档价格 99"
+    },
+    {
+      "id": "depth_price#008",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            -5
+          ]
+        ],
+        "side": "sell"
+      },
+      "expected": 100.0,
+      "result_kind": "float",
+      "note": "负挂单量：总量为负 < 50 → 取首档 100"
+    },
+    {
+      "id": "depth_price#009",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            5.0,
+            10
+          ],
+          [
+            5.0,
+            10
+          ],
+          [
+            5.0,
+            10
+          ]
+        ],
+        "side": "sell"
+      },
+      "expected": 5.0,
+      "result_kind": "float",
+      "note": "同价多档：阈值内返回同一价"
+    },
+    {
+      "id": "depth_price#010",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            1000000000
+          ]
+        ],
+        "side": "sell"
+      },
+      "expected": 100.0,
+      "result_kind": "float",
+      "note": "极大单档量：threshold = max(5, min(1e7, 1e9))"
+    },
+    {
+      "id": "depth_price#011",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            10
+          ]
+        ],
+        "side": "sideways"
+      },
+      "expected": 100.0,
+      "result_kind": "float",
+      "note": "未知 side：按卖侧方向排序"
+    },
+    {
+      "id": "depth_price#012",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0
+          ]
+        ],
+        "side": "sell"
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "ValueError: not enough values to unpack (expected 2, got 1)",
+      "note": "档位缺 volume：预期抛 ValueError"
+    },
+    {
+      "id": "depth_price#013",
+      "function": "depth_price",
+      "args": {
+        "levels": [
+          [
+            100.0,
+            10
+          ],
+          [
+            99.0,
+            10
+          ]
+        ],
+        "side": null
+      },
+      "expected": 99.0,
+      "result_kind": "float",
+      "note": "side=None：预期抛 TypeError"
+    },
+    {
+      "id": "sell_price_reliable#001",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 100.0,
+          "buy_price": 90.0,
+          "buy_volume": 5000,
+          "sell_volume": 1000
+        }
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "正常双侧盘口：True"
+    },
+    {
+      "id": "sell_price_reliable#002",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 100.0,
+          "buy_price": 90.0,
+          "sell_volume": 486,
+          "buy_volume": 859000
+        }
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "实机那种「薄但真实」：卖侧 486 ≥ 100 → True"
+    },
+    {
+      "id": "sell_price_reliable#003",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 100.0,
+          "buy_price": 90.0,
+          "sell_volume": 10,
+          "buy_volume": 100000
+        }
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "薄且相对不足：False（10 < 1%×1e5=1000）"
+    },
+    {
+      "id": "sell_price_reliable#004",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 100.0,
+          "buy_price": 90.0,
+          "sell_volume": 50,
+          "buy_volume": 1000
+        }
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "卖侧 50 < 100，但 ≥ 1%×1000=10 → True"
+    },
+    {
+      "id": "sell_price_reliable#005",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 0.0,
+          "buy_price": 90.0,
+          "sell_volume": 1000,
+          "buy_volume": 1000
+        }
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "无卖单价（0）：None"
+    },
+    {
+      "id": "sell_price_reliable#006",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": null,
+          "buy_price": 90.0
+        }
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "卖单价 None：None"
+    },
+    {
+      "id": "sell_price_reliable#007",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {}
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "空 dict：None"
+    },
+    {
+      "id": "sell_price_reliable#008",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 100.0,
+          "buy_price": 0.0,
+          "sell_volume": 1000,
+          "buy_volume": 1000
+        }
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "无买单价：False（没有对手盘作证）"
+    },
+    {
+      "id": "sell_price_reliable#009",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 100.0,
+          "sell_volume": 1000,
+          "buy_volume": 1000
+        }
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "缺 buy_price 键：False"
+    },
+    {
+      "id": "sell_price_reliable#010",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": "100",
+          "buy_price": "90",
+          "sell_volume": "1000",
+          "buy_volume": "5000"
+        }
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "字符串数值：可转换 → True"
+    },
+    {
+      "id": "sell_price_reliable#011",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": "abc",
+          "buy_price": 90.0,
+          "sell_volume": 1000,
+          "buy_volume": 1000
+        }
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "卖单价非数字：按 0 → None"
+    },
+    {
+      "id": "sell_price_reliable#012",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 100.0,
+          "buy_price": 90.0,
+          "sell_volume": [
+            1
+          ],
+          "buy_volume": {
+            "a": 1
+          }
+        }
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "量是 list/dict：按 0 → False"
+    },
+    {
+      "id": "sell_price_reliable#013",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": -5.0,
+          "buy_price": 90.0,
+          "sell_volume": 1000,
+          "buy_volume": 1000
+        }
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "卖单价负数：≤ 0 → None"
+    },
+    {
+      "id": "sell_price_reliable#014",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 100.0,
+          "buy_price": 90.0,
+          "sell_volume": -1000,
+          "buy_volume": 1000
+        }
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "卖侧挂单量为负：夹到 0 → False"
+    },
+    {
+      "id": "sell_price_reliable#015",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": {
+          "sell_price": 100.0,
+          "buy_price": 90.0,
+          "sell_volume": 100,
+          "buy_volume": 0
+        }
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "买量为 0：卖侧正好等于阈值 100 → True"
+    },
+    {
+      "id": "sell_price_reliable#016",
+      "function": "sell_price_reliable",
+      "args": {
+        "row": null
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "AttributeError: 'NoneType' object has no attribute 'get'",
+      "note": "row=None：预期抛 AttributeError"
+    },
+    {
+      "id": "rig_category_for_product#001",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 6,
+        "group_id": 25
+      },
+      "expected": "basic_small_ship",
+      "result_kind": "str",
+      "note": "护卫舰 → basic_small_ship"
+    },
+    {
+      "id": "rig_category_for_product#002",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 6,
+        "group_id": 27
+      },
+      "expected": "basic_large_ship",
+      "result_kind": "str",
+      "note": "战列舰 → basic_large_ship"
+    },
+    {
+      "id": "rig_category_for_product#003",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 6,
+        "group_id": 963
+      },
+      "expected": "advanced_medium_ship",
+      "result_kind": "str",
+      "note": "战略巡洋舰 → advanced_medium_ship"
+    },
+    {
+      "id": "rig_category_for_product#004",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 6,
+        "group_id": 30
+      },
+      "expected": "capital_ship",
+      "result_kind": "str",
+      "note": "泰坦 → capital_ship"
+    },
+    {
+      "id": "rig_category_for_product#005",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 6,
+        "group_id": 45
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "未映射舰船 group → None"
+    },
+    {
+      "id": "rig_category_for_product#006",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 17,
+        "group_id": 873
+      },
+      "expected": "basic_capital_component",
+      "result_kind": "str",
+      "note": "旗舰建造组件 → basic_capital_component"
+    },
+    {
+      "id": "rig_category_for_product#007",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 17,
+        "group_id": 536
+      },
+      "expected": "structure",
+      "result_kind": "str",
+      "note": "结构组件 → structure"
+    },
+    {
+      "id": "rig_category_for_product#008",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 17,
+        "group_id": 964
+      },
+      "expected": "advanced_component",
+      "result_kind": "str",
+      "note": "杂交科技组件 → advanced_component"
+    },
+    {
+      "id": "rig_category_for_product#009",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 17,
+        "group_id": 4
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "未映射组件 group → None"
+    },
+    {
+      "id": "rig_category_for_product#010",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 7,
+        "group_id": 0
+      },
+      "expected": "equipment",
+      "result_kind": "str",
+      "note": "模块（category 7）→ equipment"
+    },
+    {
+      "id": "rig_category_for_product#011",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 8,
+        "group_id": 0
+      },
+      "expected": "ammunition",
+      "result_kind": "str",
+      "note": "弹药（category 8）→ ammunition"
+    },
+    {
+      "id": "rig_category_for_product#012",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 18,
+        "group_id": 0
+      },
+      "expected": "drone_fighter",
+      "result_kind": "str",
+      "note": "无人机（category 18）→ drone_fighter"
+    },
+    {
+      "id": "rig_category_for_product#013",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 65,
+        "group_id": 0
+      },
+      "expected": "structure",
+      "result_kind": "str",
+      "note": "建筑（category 65）→ structure"
+    },
+    {
+      "id": "rig_category_for_product#014",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 32,
+        "group_id": 0
+      },
+      "expected": "advanced_medium",
+      "result_kind": "str",
+      "note": "子系统（category 32）→ advanced_medium"
+    },
+    {
+      "id": "rig_category_for_product#015",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 4,
+        "group_id": 0
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "矿物（category 4）→ None"
+    },
+    {
+      "id": "rig_category_for_product#016",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 4,
+        "group_id": 1136
+      },
+      "expected": "structure",
+      "result_kind": "str",
+      "note": "燃料块（特殊 group）→ structure"
+    },
+    {
+      "id": "rig_category_for_product#017",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 2,
+        "group_id": 12
+      },
+      "expected": "equipment",
+      "result_kind": "str",
+      "note": "集装箱（特殊 group）→ equipment"
+    },
+    {
+      "id": "rig_category_for_product#018",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 6,
+        "group_id": 12
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "舰船类别优先，group 12 不生效 → None"
+    },
+    {
+      "id": "rig_category_for_product#019",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": null,
+        "group_id": null
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "全 None：→ None"
+    },
+    {
+      "id": "rig_category_for_product#020",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": null,
+        "group_id": 1136
+      },
+      "expected": "structure",
+      "result_kind": "str",
+      "note": "category 为 None 但特殊 group 命中 → structure"
+    },
+    {
+      "id": "rig_category_for_product#021",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": "7",
+        "group_id": "0"
+      },
+      "expected": "equipment",
+      "result_kind": "str",
+      "note": "字符串数字：可 int 转换 → equipment"
+    },
+    {
+      "id": "rig_category_for_product#022",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": "abc",
+        "group_id": "def"
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "非数字字符串：按 0 → None"
+    },
+    {
+      "id": "rig_category_for_product#023",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": 6.9,
+        "group_id": 25.9
+      },
+      "expected": "basic_small_ship",
+      "result_kind": "str",
+      "note": "浮点：int() 截断 → basic_small_ship"
+    },
+    {
+      "id": "rig_category_for_product#024",
+      "function": "rig_category_for_product",
+      "args": {
+        "category_id": true,
+        "group_id": 25
+      },
+      "expected": null,
+      "result_kind": "null",
+      "note": "bool 转 int：True=1 → None"
+    },
+    {
+      "id": "rig_category_applies#001",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "basic_small_ship",
+        "product_category": "basic_small_ship"
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "同类：True"
+    },
+    {
+      "id": "rig_category_applies#002",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "basic_small_ship",
+        "product_category": "capital_ship"
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "不同类：False"
+    },
+    {
+      "id": "rig_category_applies#003",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "ship",
+        "product_category": "capital_ship"
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "XL 舰船宽口径：覆盖 → True"
+    },
+    {
+      "id": "rig_category_applies#004",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "equipment_consumable",
+        "product_category": "ammunition"
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "XL 装备弹药口径：True"
+    },
+    {
+      "id": "rig_category_applies#005",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "structure_component",
+        "product_category": "advanced_component"
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "XL 结构组件口径：True"
+    },
+    {
+      "id": "rig_category_applies#006",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "structure_component",
+        "product_category": "drone_fighter"
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "XL 结构组件口径不含无人机：False"
+    },
+    {
+      "id": "rig_category_applies#007",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": null,
+        "product_category": "equipment"
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "rig 为 None：False"
+    },
+    {
+      "id": "rig_category_applies#008",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "equipment",
+        "product_category": null
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "产物类别 None：False"
+    },
+    {
+      "id": "rig_category_applies#009",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "",
+        "product_category": "equipment"
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "rig 空串：False"
+    },
+    {
+      "id": "rig_category_applies#010",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "",
+        "product_category": ""
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "两侧空串：False"
+    },
+    {
+      "id": "rig_category_applies#011",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "equipment",
+        "product_category": "equipment"
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "同类非空：True"
+    },
+    {
+      "id": "rig_category_applies#012",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": 123,
+        "product_category": 123
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "非字符串同类：True"
+    },
+    {
+      "id": "rig_category_applies#013",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": 123,
+        "product_category": "equipment"
+      },
+      "expected": false,
+      "result_kind": "bool",
+      "note": "非字符串不在宽口径表里：False"
+    },
+    {
+      "id": "rig_category_applies#014",
+      "function": "rig_category_applies",
+      "args": {
+        "rig_category": "unknown_category",
+        "product_category": "unknown_category"
+      },
+      "expected": true,
+      "result_kind": "bool",
+      "note": "未知类别但相同：True"
+    },
+    {
+      "id": "group_key#001",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 683,
+        "is_bpo": true,
+        "me_level": 0,
+        "te_level": 0
+      },
+      "expected": [
+        683,
+        true,
+        0,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "原图 ME0 TE0"
+    },
+    {
+      "id": "group_key#002",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 683,
+        "is_bpo": true,
+        "me_level": 10,
+        "te_level": 20
+      },
+      "expected": [
+        683,
+        true,
+        10,
+        20
+      ],
+      "result_kind": "tuple",
+      "note": "原图不同 ME/TE：与原图键不同"
+    },
+    {
+      "id": "group_key#003",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 683,
+        "is_bpo": false,
+        "me_level": 10,
+        "te_level": 20
+      },
+      "expected": [
+        683,
+        false,
+        10,
+        20
+      ],
+      "result_kind": "tuple",
+      "note": "拷贝 ME10 TE20"
+    },
+    {
+      "id": "group_key#004",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 0,
+        "is_bpo": true,
+        "me_level": 0,
+        "te_level": 0
+      },
+      "expected": [
+        0,
+        true,
+        0,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "type_id=0 边界"
+    },
+    {
+      "id": "group_key#005",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 683,
+        "is_bpo": true,
+        "me_level": -1,
+        "te_level": -1
+      },
+      "expected": [
+        683,
+        true,
+        -1,
+        -1
+      ],
+      "result_kind": "tuple",
+      "note": "负 ME/TE"
+    },
+    {
+      "id": "normalize_clipboard_attr#001",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "BPO",
+        "runs": 0
+      },
+      "expected": [
+        false,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "BPO 文本 + runs 0"
+    },
+    {
+      "id": "normalize_clipboard_attr#002",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "BPO",
+        "runs": 5
+      },
+      "expected": [
+        false,
+        5
+      ],
+      "result_kind": "tuple",
+      "note": "BPO 文本但 runs>0：归一为 0"
+    },
+    {
+      "id": "normalize_clipboard_attr#003",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "BPC",
+        "runs": 10
+      },
+      "expected": [
+        false,
+        10
+      ],
+      "result_kind": "tuple",
+      "note": "BPC + runs 10"
+    },
+    {
+      "id": "normalize_clipboard_attr#004",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "",
+        "runs": 10
+      },
+      "expected": [
+        false,
+        10
+      ],
+      "result_kind": "tuple",
+      "note": "空文本按 BPC 处理"
+    },
+    {
+      "id": "normalize_clipboard_attr#005",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "bpo",
+        "runs": 3
+      },
+      "expected": [
+        false,
+        3
+      ],
+      "result_kind": "tuple",
+      "note": "小写 bpo"
+    },
+    {
+      "id": "target_units#001",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          20,
+          30
+        ],
+        "target_qty": 100
+      },
+      "expected": [
+        10,
+        20,
+        30,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "result_kind": "list",
+      "note": "三堆合计 60，目标 100"
+    },
+    {
+      "id": "target_units#002",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          20
+        ],
+        "target_qty": 0
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "目标 0"
+    },
+    {
+      "id": "target_units#003",
+      "function": "target_units",
+      "args": {
+        "clip_units": [],
+        "target_qty": 50
+      },
+      "expected": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "result_kind": "list",
+      "note": "空集合"
+    },
+    {
+      "id": "target_units#004",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          5
+        ],
+        "target_qty": -10
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "目标负数"
+    },
+    {
+      "id": "plan_group_sync#001",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [],
+        "clip_units": []
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "两侧都空"
+    },
+    {
+      "id": "plan_group_sync#002",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [],
+        "clip_units": [
+          10
+        ]
+      },
+      "expected": [
+        {
+          "op": "insert",
+          "runs": 10
+        }
+      ],
+      "result_kind": "list",
+      "note": "仅有剪贴板"
+    }
+  ]
+}

@@ -61,7 +61,31 @@ public sealed partial class PlanRowViewModel : ObservableObject
 
     public decimal TotalValue => UnitSell * Quantity;
 
-    public string Status => UnitProfit > 0m ? "可制造" : "亏损";
+    /// <summary>状态文本：默认按盈亏推导，可被行内操作（如标记已购买）覆盖。</summary>
+    [ObservableProperty]
+    public partial string Status { get; set; } = string.Empty;
+
+    /// <summary>重新按盈亏推导状态；仅在未被人工覆盖时生效。</summary>
+    /// <remarks>副作用：改写 Status。</remarks>
+    public void RefreshDerivedStatus()
+    {
+        if (!IsStatusOverridden)
+        {
+            Status = UnitProfit > 0m ? "可制造" : "亏损";
+        }
+    }
+
+    /// <summary>状态是否已被人工覆盖（例如标记已购买）。</summary>
+    public bool IsStatusOverridden { get; private set; }
+
+    /// <summary>把状态标记为人工指定的值。</summary>
+    /// <param name="status">新状态文本。</param>
+    /// <remarks>副作用：改写 Status 并置 IsStatusOverridden。</remarks>
+    public void OverrideStatus(string status)
+    {
+        Status = status;
+        IsStatusOverridden = true;
+    }
 
     public string UnitPriceText => UnitPrice.ToString("#,##0.00", CultureInfo.InvariantCulture);
 
@@ -132,6 +156,7 @@ public sealed partial class PlanRowViewModel : ObservableObject
             Quantity = 1 + (seed % 500),
             Character = Characters[seed % Characters.Length],
             Note = "spike 行 " + id.ToString(CultureInfo.InvariantCulture),
+            Status = cost <= 0m || Math.Round(cost * marginFactor, 2) - cost > 0m ? "可制造" : "亏损",
         };
     }
 }

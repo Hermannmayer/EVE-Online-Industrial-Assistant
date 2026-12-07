@@ -162,6 +162,7 @@ public partial class SpikeTableView : UserControl
             return;
         }
 
+
         if (e.Source is not Visual source)
         {
             return;
@@ -176,9 +177,13 @@ public partial class SpikeTableView : UserControl
         e.Handled = true;
         _headerMenuPending = true;
 
+        // 切列会重建列布局，DataGrid 会把滚动位置复位到顶部；先记号锚点行，切完再滚回去。
+        var anchorRowId = ReadAnchorRowId();
         var menu = new ContextMenu();
+        var index = 0;
         foreach (var column in Grid.Columns)
         {
+            var currentIndex = index++;
             var item = new MenuItem
             {
                 Header = column.Header,
@@ -189,7 +194,19 @@ public partial class SpikeTableView : UserControl
             item.Click += (_, _) =>
             {
                 menu.Close();
-                Dispatcher.UIThread.Post(() => column.IsVisible = !column.IsVisible, DispatcherPriority.Background);
+                Dispatcher.UIThread.Post(
+                    () =>
+                    {
+                        column.IsVisible = !column.IsVisible;
+
+                        if (DataContext is SpikeTableViewModel viewModel && currentIndex < viewModel.ColumnKeys.Count)
+                        {
+                            viewModel.RecordColumnVisibility(viewModel.ColumnKeys[currentIndex], column.IsVisible);
+                        }
+
+                        Dispatcher.UIThread.Post(() => RestoreAnchorRow(anchorRowId), DispatcherPriority.Background);
+                    },
+                    DispatcherPriority.Background);
             };
 
             menu.Items.Add(item);
@@ -204,6 +221,45 @@ public partial class SpikeTableView : UserControl
     /// </summary>
     /// <returns>垂直偏移（像素）；视觉树中没有 ScrollViewer 时返回 0。</returns>
     /// <remarks>只读，无副作用。</remarks>
+    /// <summary>
+    /// 取当前首个可见行的 Id，作为切列/刷新前的滚动锚点。
+    /// </summary>
+    /// <returns>首行 Id；视觉树里没有行时返回 0（表示不锚定）。</returns>
+    /// <remarks>只读，无副作用。</remarks>
+    private int ReadAnchorRowId()
+    {
+        var firstVisibleRow = Grid.GetVisualDescendants()
+            .OfType<DataGridRow>()
+            .Select(row => row.DataContext as PlanRowViewModel)
+            .Where(row => row is not null)
+            .OrderBy(row => row!.Id)
+            .FirstOrDefault();
+
+        return firstVisibleRow?.Id ?? 0;
+    }
+
+    /// <summary>
+    /// 把表格滚回指定行，用于抵消极少见的「切列后滚动复位」。
+    /// </summary>
+    /// <param name="rowId">目标行 Id；0 表示不处理。</param>
+    /// <returns>无返回值。</returns>
+    /// <remarks>副作用：改变 DataGrid 的滚动位置。</remarks>
+    private void RestoreAnchorRow(int rowId)
+    {
+        if (rowId <= 0 || DataContext is not SpikeTableViewModel viewModel)
+        {
+            return;
+        }
+
+        var anchor = viewModel.Rows.FirstOrDefault(row => row.Id == rowId);
+        if (anchor is null || Grid.Columns.Count == 0)
+        {
+            return;
+        }
+
+        Grid.ScrollIntoView(anchor, Grid.Columns[0]);
+    }
+
     private double ReadVerticalOffset()
     {
         var scrollViewer = Grid.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();

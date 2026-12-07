@@ -4,6 +4,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Presentation.Collections;
+using Eve.Presentation.Tables;
 
 namespace Eve.Presentation.Spike;
 
@@ -20,6 +21,7 @@ public sealed partial class SpikeTableViewModel : ViewModelBase
     private readonly int _baseRowCount;
     private readonly int _seed;
     private readonly List<ContextActionViewModel> _actions = [];
+    private readonly List<PlanRowViewModel> _selected = [];
     private int _generation = 1;
     private double _loadMilliseconds;
     private double _refreshMilliseconds;
@@ -40,8 +42,53 @@ public sealed partial class SpikeTableViewModel : ViewModelBase
         stopwatch.Stop();
         _loadMilliseconds = stopwatch.Elapsed.TotalMilliseconds;
 
+        Table = new TableState("spike.plans", ColumnDefinitions);
         BuildContextActions();
         UpdateMetrics();
+    }
+
+    /// <summary>spike 的 20 列定义。Key 与视图列一一对应，用于列状态持久化与回放。</summary>
+    public static readonly IReadOnlyList<TableColumnDefinition> ColumnDefinitions =
+    [
+        new("id", "序号", 60, true),
+        new("item", "物品", 150, true),
+        new("category", "分组", 100, true),
+        new("quantity", "数量", 80, true),
+        new("unitPrice", "单价", 100, true),
+        new("materialCost", "材料费", 100, true),
+        new("installCost", "安装费", 90, true),
+        new("tax", "税", 80, true),
+        new("unitCost", "单件成本", 100, true),
+        new("unitSell", "单件售价", 100, true),
+        new("unitProfit", "单件利润", 100, true),
+        new("margin", "利润率", 80, true),
+        new("totalValue", "总额", 110, true),
+        new("status", "状态", 80, true),
+        new("character", "人物", 110, true),
+        new("note", "备注", 160, true),
+        new("facility", "设施", 110, true),
+        new("system", "星系", 90, true),
+        new("days", "交期", 80, true),
+        new("risk", "风险", 70, true),
+    ];
+
+    /// <summary>列与排序状态；实例恒定，视图构造时绑一次即可。</summary>
+    public TableState Table { get; }
+
+    /// <summary>20 列的稳定 Key，顺序与视图列一致。</summary>
+    public IReadOnlyList<string> ColumnKeys { get; } = ColumnDefinitions.Select(d => d.Key).ToArray();
+
+    /// <summary>把视图上某列的显隐写回列状态（切列后调用）。</summary>
+    /// <param name="columnKey">列稳定 Key。</param>
+    /// <param name="visible">当前是否可见。</param>
+    /// <returns>无返回值。</returns>
+    /// <remarks>副作用：更新 TableState 中对应列的 IsVisible。</remarks>
+    public void RecordColumnVisibility(string columnKey, bool visible)
+    {
+        if (Table.TryGetColumn(columnKey, out var column) && column is not null && column.IsVisible != visible)
+        {
+            column.IsVisible = visible;
+        }
     }
 
     public ObservableCollection<PlanRowViewModel> Rows { get; } = [];
@@ -82,6 +129,8 @@ public sealed partial class SpikeTableViewModel : ViewModelBase
 
     public void UpdateSelection(IReadOnlyList<PlanRowViewModel> selected)
     {
+        _selected.Clear();
+        _selected.AddRange(selected);
         SelectedCount = selected.Count;
         foreach (var action in _actions)
         {
@@ -131,12 +180,12 @@ public sealed partial class SpikeTableViewModel : ViewModelBase
 
     private void MarkPurchased()
     {
-        foreach (var row in Rows.Where(r => r.Id > 0 && r.Note.Contains("spike", StringComparison.Ordinal) && r.Quantity == -1))
+        foreach (var row in _selected)
         {
-            row.Note = "已购买";
+            row.OverrideStatus("已购买");
         }
 
-        StatusText = string.Create(CultureInfo.InvariantCulture, $"已标记选中 {SelectedCount} 行为已购买");
+        StatusText = string.Create(CultureInfo.InvariantCulture, $"已标记选中 {_selected.Count} 行为已购买");
     }
 
     private void CopyItemName()
@@ -144,7 +193,7 @@ public sealed partial class SpikeTableViewModel : ViewModelBase
 
     private void BumpQuantity()
     {
-        foreach (var row in Rows.Take(SelectedCount))
+        foreach (var row in _selected)
         {
             row.Quantity += 10;
         }
@@ -154,14 +203,30 @@ public sealed partial class SpikeTableViewModel : ViewModelBase
 
     private void RemoveSelected()
     {
-        var removed = Math.Min(SelectedCount, Rows.Count);
-        for (var i = 0; i < removed; i++)
+        var removed = 0;
+        foreach (var row in _selected.ToList())
         {
-            Rows.RemoveAt(0);
+            if (Rows.Remove(row))
+            {
+                removed++;
+            }
         }
 
+        _selected.Clear();
+        SelectedCount = 0;
+        UpdateMetrics();
         StatusText = string.Create(CultureInfo.InvariantCulture, $"已移除 {removed} 行（spike 演示：真正删除应由 Application 命令完成）");
     }
+
+    /// <summary>把选中行按 TSV 复制到剪贴板（视图调用；spike 阶段先落在状态栏）。</summary>
+    /// <returns>制表符分隔的文本行；无选中时返回空串。</returns>
+    /// <remarks>只读，无副作用（实际写剪贴板由视图完成）。</remarks>
+    public string BuildSelectionTsv()
+        => string.Join(
+            "\n",
+            _selected.Select(row => string.Join(
+                "\t",
+                new[] { row.Id.ToString(CultureInfo.InvariantCulture), row.Item, row.Quantity.ToString(CultureInfo.InvariantCulture), row.UnitPriceText, row.Note })));
 
     private void UpdateMetrics()
     {
