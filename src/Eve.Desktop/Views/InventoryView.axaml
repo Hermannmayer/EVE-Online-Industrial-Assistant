@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eve.Presentation.Inventory"
+             x:Class="Eve.Desktop.Views.InventoryView"
+             x:DataType="vm:InventoryViewModel">
+
+  <Grid RowDefinitions="Auto,*,Auto">
+
+    <Border Grid.Row="0" Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="20,12">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="库存" FontSize="15" FontWeight="SemiBold"
+                   VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
+        <Button x:Name="ReloadButton" Content="刷新" Command="{Binding ReloadCommand}" />
+        <TextBlock Text="{Binding StatusText}" Margin="12,0" VerticalAlignment="Center"
+                   FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+    </Border>
+
+    <DataGrid Grid.Row="1" x:Name="Grid" ItemsSource="{Binding Rows}"
+              IsReadOnly="True" RowHeight="26" ColumnHeaderHeight="30"
+              GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+              Background="{DynamicResource EveBgDark}">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
+        <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="240" />
+        <DataGridTextColumn Header="库存数量" Binding="{Binding QuantityText}" Width="100" />
+        <DataGridTextColumn Header="单个成本记录" Binding="{Binding CostPriceText}" Width="120" />
+        <DataGridTextColumn Header="规划占用" Binding="{Binding PlannedUsageText}" Width="100" />
+        <DataGridTextColumn Header="规划剩余" Binding="{Binding PlannedRemainingText}" Width="100" />
+        <DataGridTextColumn Header="缺口" Binding="{Binding ShortfallText}" Width="80" />
+        <DataGridTextColumn Header="占用资金" Binding="{Binding LockedCapitalText}" Width="110" />
+        <DataGridTextColumn Header="按卖单总价值" Binding="{Binding SellValueText}" Width="130" />
+        <DataGridTextColumn Header="估值可信" Binding="{Binding ValueReliableText}" Width="100" />
+        <DataGridTextColumn Header="机库" Binding="{Binding HangarName}" Width="120" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <Border Grid.Row="2" Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0" Padding="18,6">
+      <TextBlock Text="10 列与 v1 InvTableModel._HEADERS 一致 · 规划占用/缺口/估值等 6 列待 P5 计划与市场链路 · 末列为机库来源"
+                 FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+    </Border>
+
+  </Grid>
+
+</UserControl>

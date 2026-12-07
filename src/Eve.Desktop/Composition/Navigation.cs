@@ -1,5 +1,6 @@
 using Eve.Application.Commands;
 using Eve.Application.Queries;
+using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
 using Eve.Presentation.Plans;
 using Eve.Presentation.Shell;
@@ -14,7 +15,8 @@ internal static class Navigation
         IReadOnlyList<string> environmentLines,
         IItemQuery? itemQuery,
         IPlanQuery? planQuery,
-        IPlanRepository? planRepository) =>
+        IPlanRepository? planRepository,
+        IInventoryQuery? inventoryQuery) =>
     [
         new NavigationItem(
             "items",
@@ -30,7 +32,12 @@ internal static class Navigation
             "▤",
             "制造计划表：20 列（与 v1 plan_table_constants.py 一致），备注/人物/设施/轮数可行内编辑。",
             new PlanTableViewModel(planQuery, planRepository)),
-        Page("inventory", "库存", "▣", "机库与仓库库存，人工录入与对账。", environmentLines),
+        new NavigationItem(
+            "inventory",
+            "库存",
+            "▣",
+            "机库与仓库库存：10 列（与 v1 InvTableModel._HEADERS 一致）。",
+            new InventoryViewModel(inventoryQuery)),
         Page("assets", "资产", "◈", "资产快照与历史曲线。", environmentLines),
         new NavigationItem(
             "spike",
