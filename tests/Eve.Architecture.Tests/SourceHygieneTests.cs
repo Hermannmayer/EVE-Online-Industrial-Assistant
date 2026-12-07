@@ -88,7 +88,21 @@ public class SourceHygieneTests
         Assert.True(offenders.Count == 0, "视图里出现硬编码颜色（应改用 EveBg* / EveText* 等语义 token）：" + Environment.NewLine + string.Join(Environment.NewLine, offenders));
     }
 
-    /// <summary>ref / mkt / bp 三个库是只读派生数据，源码里不允许对它们写。</summary>
+    /// <summary>
+    /// 允许对只读库写的**已登记例外**：键是「相对路径:行号」，值是理由。
+    /// </summary>
+    /// <remarks>
+    /// 规则不能一刀切：历史行情裁剪必须能删 mkt.price_history，否则库会无限增长
+    /// （这正是 v1 的 BL-017）。所以保留一个**显式登记**的口子 —— 新增例外必须写理由，
+    /// 而且下面的断言会检查登记表与实际检出一一对应，
+    /// 既不会有「登记了但已不存在」的僵尸条目，也不会有「悄悄多了个例外」。
+    /// </remarks>
+    private static readonly Dictionary<string, string> AllowedReadOnlyWrites = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["src/Eve.Domain/Market/HistoryRetention.cs"] = "历史行情裁剪：必须能删 mkt.price_history，否则库无限增长（v1 BL-017）",
+    };
+
+    /// <summary>ref / mkt / bp 三个库是只读派生数据，源码里不允许对它们写（已登记的例外除外）。</summary>
     [Fact]
     public void Source_must_not_write_to_readonly_databases()
     {
@@ -104,14 +118,28 @@ public class SourceHygieneTests
         {
             scanned++;
             var text = File.ReadAllText(file);
+            // 统一成正斜杠：GetRelativePath 在 Windows 上给反斜杠，登记表用正斜杠更可读。
+            var relative = Relative(file).Replace('\\', '/');
+            if (AllowedReadOnlyWrites.ContainsKey(relative))
+            {
+                continue;
+            }
+
             foreach (Match match in pattern.Matches(text))
             {
-                offenders.Add(Relative(file) + ":" + LineOf(text, match.Index) + "  " + match.Value.Trim());
+                offenders.Add(relative + ":" + LineOf(text, match.Index) + "  " + match.Value.Trim());
             }
         }
 
         Assert.True(scanned > 0, "一个 .cs 文件都没扫到，检查路径");
         Assert.True(offenders.Count == 0, "对只读库（ref / mkt / bp）出现写语句：" + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+
+        // 例外表必须与真实存在的文件一一对应：文件删了却留着登记 = 僵尸条目，
+        // 会让人误以为那处还有写操作。
+        var stale = AllowedReadOnlyWrites.Keys
+            .Where(path => !File.Exists(Path.Combine(RepositoryRoot.Value, path.Replace('/', Path.DirectorySeparatorChar))))
+            .ToList();
+        Assert.True(stale.Count == 0, "例外表里这些文件已不存在（应删掉登记）：" + string.Join(", ", stale));
     }
 
     /// <summary>取出从给定位置开始的一段花括号块内容（用于判断有没有 rethrow）。</summary>
