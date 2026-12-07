@@ -1,8 +1,10 @@
+using Eve.Application.Commands;
 using Eve.Application.Queries;
 using Eve.Desktop.Views;
 using Eve.Infrastructure;
 using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Logging;
+using Eve.Infrastructure.Commands;
 using Eve.Infrastructure.Queries;
 using Eve.Kernel;
 using Eve.Presentation.Shell;
@@ -48,6 +50,8 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IItemQuery, SqliteItemQuery>();
         services.AddSingleton<IMarketPriceQuery, SqliteMarketPriceQuery>();
         services.AddSingleton<IBlueprintQuery, SqliteBlueprintQuery>();
+        services.AddSingleton<IPlanQuery, SqlitePlanQuery>();
+        services.AddSingleton<IPlanRepository, SqlitePlanRepository>();
         services.AddSingleton<IClock, SystemClock>();
         services.AddLogging(builder =>
         {
@@ -63,7 +67,9 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton(sp => new MainWindowViewModel(
             Navigation.Build(
                 environmentLines,
-                readiness.AllPresent ? sp.GetRequiredService<IItemQuery>() : null),
+                readiness.AllPresent ? sp.GetRequiredService<IItemQuery>() : null,
+                readiness.AllPresent ? sp.GetRequiredService<IPlanQuery>() : null,
+                readiness.AllPresent ? sp.GetRequiredService<IPlanRepository>() : null),
             initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 

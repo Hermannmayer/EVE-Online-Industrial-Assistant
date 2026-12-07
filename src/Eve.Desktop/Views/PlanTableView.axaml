@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eve.Presentation.Plans"
+             x:Class="Eve.Desktop.Views.PlanTableView"
+             x:DataType="vm:PlanTableViewModel">
+
+  <Grid RowDefinitions="Auto,*,Auto">
+
+    <Border Grid.Row="0" Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="20,12">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="工业计划" FontSize="15" FontWeight="SemiBold"
+                   VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
+        <Button x:Name="ReloadButton" Content="刷新" Command="{Binding ReloadCommand}" />
+        <TextBlock Text="{Binding StatusText}" Margin="12,0" VerticalAlignment="Center"
+                   FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+    </Border>
+
+    <!-- 20 列，与 v1 的 plan_table_constants.py 一一对应 -->
+    <DataGrid Grid.Row="1" x:Name="Grid" ItemsSource="{Binding Rows}"
+              IsReadOnly="True" RowHeight="26" ColumnHeaderHeight="30"
+              GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+              Background="{DynamicResource EveBgDark}">
+      <DataGrid.Columns>
+        <DataGridCheckBoxColumn Header="备料" Binding="{Binding MaterialsReady}" Width="50" />
+        <DataGridTextColumn Header="类别" Binding="{Binding CategoryText}" Width="50" />
+        <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
+        <DataGridTextColumn Header="产品" Binding="{Binding ProductName}" Width="240" />
+        <DataGridTextColumn Header="备注" Binding="{Binding Notes}" Width="130" />
+        <DataGridTextColumn Header="分组" Binding="{Binding GroupText}" Width="55" />
+        <DataGridTextColumn Header="层级" Binding="{Binding ChildLevelText}" Width="55" />
+        <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="80" />
+        <DataGridTextColumn Header="人物" Binding="{Binding CharacterName}" Width="120" />
+        <DataGridTextColumn Header="轮数" Binding="{Binding RunsText}" Width="65" />
+        <DataGridTextColumn Header="蓝图" Binding="{Binding BlueprintText}" Width="90" />
+        <DataGridTextColumn Header="耗时" Binding="{Binding TimeText}" Width="110" />
+        <DataGridTextColumn Header="日产" Binding="{Binding OutputRateText}" Width="70" />
+        <DataGridTextColumn Header="设施" Binding="{Binding Facility}" Width="110" />
+        <DataGridTextColumn Header="产出" Binding="{Binding OutputText}" Width="70" />
+        <DataGridTextColumn Header="成本" Binding="{Binding CostText}" Width="100" />
+        <DataGridTextColumn Header="自制成本" Binding="{Binding MakeCostText}" Width="100" />
+        <DataGridTextColumn Header="利润" Binding="{Binding ProfitText}" Width="100" />
+        <DataGridTextColumn Header="市场利润率" Binding="{Binding MarketMarginText}" Width="95" />
+        <DataGridTextColumn Header="个人利润率" Binding="{Binding PersonalMarginText}" Width="95" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <Border Grid.Row="2" Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0" Padding="18,6">
+      <TextBlock Text="20 列，与 v1 plan_table_constants.py 的 NUM_COLUMNS 一致 · 数据来自 user.production_plans"
+                 FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+    </Border>
+
+  </Grid>
+
+</UserControl>
