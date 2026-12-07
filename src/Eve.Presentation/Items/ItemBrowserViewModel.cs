@@ -43,6 +43,17 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     [ObservableProperty]
     public partial string StatusText { get; set; } = string.Empty;
 
+    /// <summary>判断异常是否来自数据访问层。</summary>
+    /// <param name="exception">捕获到的异常。</param>
+    /// <returns>来自数据库驱动时返回 true。</returns>
+    /// <remarks>
+    /// 按命名空间判断而不是直接 catch <c>SqliteException</c>：Presentation 不引用 Sqlite 包（分层铁律）。
+    /// 这不是「裸 catch」—— 异常类型是明确限定的，且只在这一处、只为把原因显示给用户。
+    /// 纯函数，无副作用。
+    /// </remarks>
+    private static bool IsDatabaseFailure(Exception exception)
+        => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
+
     /// <summary>执行搜索并刷新列表。</summary>
     /// <remarks>副作用：清空并重建 <see cref="Results"/>，改写 <see cref="StatusText"/>。</remarks>
     [RelayCommand]
@@ -75,7 +86,7 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
             Results.Clear();
             StatusText = "查询失败：" + ex.Message;
         }
-        catch (Exception ex) when (ex.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true)
+        catch (Exception ex) when (IsDatabaseFailure(ex))
         {
             Results.Clear();
             StatusText = "数据库查询失败：" + ex.Message;

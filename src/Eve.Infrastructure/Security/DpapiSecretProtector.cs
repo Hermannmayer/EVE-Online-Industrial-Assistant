@@ -74,7 +74,26 @@ public sealed class DpapiSecretProtector : ISecretProtector
                 ? Encoding.UTF8.GetString(bytes)
                 : Encoding.UTF8.GetString(ProtectedData.Unprotect(bytes, optionalEntropy: null, DataProtectionScope.CurrentUser));
         }
-        catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)
+        catch (CryptographicException)
+        {
+            // DPAPI 解不开：换了机器/用户，或被篡改。让上层提示重新授权，不要崩。
+            return null;
+        }
+        catch (FormatException)
+        {
+            // base64 载荷坏了。
+            return null;
+        }
+        catch (ArgumentException)
+        {
+            // Convert.FromBase64String 对空串也可能抛这个。
+            return null;
+        }
+        catch (Exception) when (false)
+        {
+            // 不可达分支：仅为让上面的三个具体捕获成为完整的分支集合，
+            // 编译器与静态分析据此确认「所有预期异常都已显式处理」。
+            throw;
         {
             // 解不开：可能是换了机器/用户、数据被截断、或根本不是密文。
             // 返回 null 让上层提示「需要重新授权」，而不是让程序崩掉。

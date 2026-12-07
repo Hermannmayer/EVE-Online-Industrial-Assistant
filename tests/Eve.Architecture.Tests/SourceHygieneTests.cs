@@ -1,0 +1,181 @@
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace Eve.Architecture.Tests;
+
+/// <summary>
+/// 源码级护栏：把 v1 反复踩过的几类缺陷变成测试红绿灯。
+/// </summary>
+/// <remarks>
+/// 这些规则扫的是**文本**而不是编译产物，因为要拦的东西（裸 catch、硬编码颜色、
+/// 对只读库的写语句）在类型系统里看不到。每条规则都带一个「扫到的文件数必须 &gt; 0」
+/// 的自检 —— 否则路径写错时测试会永远绿，那比没有测试更糟。
+/// </remarks>
+public class SourceHygieneTests
+{
+    /// <summary>仓库根目录（从测试程序集位置往上找到 .git 或 sln 所在层）。</summary>
+    private static readonly Lazy<string> RepositoryRoot = new(FindRepositoryRoot);
+
+    /// <summary>裸 catch 会让真正的故障静默消失。v1 有 265 处，是缺陷台账里反复出现的根因。</summary>
+    [Fact]
+    public void Source_must_not_have_bare_catch_blocks()
+    {
+        var offenders = new List<string>();
+        var scanned = 0;
+
+        // 裸 catch 的定义（比「出现 Exception 字样」更窄，避免误报）：
+        //   1. `catch {`                                  —— 连异常对象都拿不到
+        //   2. `catch (Exception)` / `catch (Exception ex)` —— 但没有 when 过滤、也没有 rethrow
+        // 有 `when (...)` 过滤的属于「限定条件后处理」，不算裸；
+        // 块内 throw 的是重新包装，也不算。
+        var bare = new Regex(@"catch\s*\{\s*\}", RegexOptions.Compiled);
+        var broadException = new Regex(@"catch\s*\(\s*(System\.)?Exception\s*(?:[A-Za-z_]\w*)?\s*\)\s*\{", RegexOptions.Compiled);
+
+        foreach (var file in SourceFiles("src", "*.cs"))
+        {
+            scanned++;
+            var text = File.ReadAllText(file);
+            var lines = text.Split('\n');
+
+            foreach (Match match in bare.Matches(text))
+            {
+                offenders.Add(Relative(file) + ":" + LineOf(text, match.Index) + "  catch { }");
+            }
+
+            foreach (Match match in broadException.Matches(text))
+            {
+                var body = BlockAfter(text, match.Index + match.Length);
+                // 块内有 rethrow / 重新抛出，说明没有吞掉异常。
+                if (body.Contains("throw", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                offenders.Add(Relative(file) + ":" + LineOf(text, match.Index) + "  catch (Exception)");
+            }
+        }
+
+        Assert.True(scanned > 0, "一个 .cs 文件都没扫到，检查 RepositoryRoot 是否解析错");
+        Assert.True(offenders.Count == 0, "发现裸 catch（不得掩盖异常；需捕获具体类型或记录日志）：" + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    /// <summary>颜色只能来自语义 token（ADR-006）。硬编码 hex 会让换主题时漏改。</summary>
+    [Fact]
+    public void Views_must_not_hardcode_hex_colors()
+    {
+        var offenders = new List<string>();
+        var scanned = 0;
+        var pattern = new Regex(@"#[0-9A-Fa-f]{6,8}\b", RegexOptions.Compiled);
+
+        foreach (var file in SourceFiles("src/Eve.Desktop", "*.axaml").Concat(SourceFiles("src/Eve.Desktop", "*.cs")))
+        {
+            // Themes/Tokens.axaml 是**生成物**：它是整个项目里唯一允许出现色值的地方，
+            // 由 ThemePaletteWriter 从 ThemeRegistry 生成。拦住它等于拦住色值的唯一出口。
+            if (file.EndsWith("Tokens.axaml", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            scanned++;
+            var text = File.ReadAllText(file);
+            foreach (Match match in pattern.Matches(text))
+            {
+                offenders.Add(Relative(file) + ":" + LineOf(text, match.Index) + "  " + match.Value);
+            }
+        }
+
+        Assert.True(scanned > 0, "一个视图文件都没扫到，检查路径");
+        Assert.True(offenders.Count == 0, "视图里出现硬编码颜色（应改用 EveBg* / EveText* 等语义 token）：" + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    /// <summary>ref / mkt / bp 三个库是只读派生数据，源码里不允许对它们写。</summary>
+    [Fact]
+    public void Source_must_not_write_to_readonly_databases()
+    {
+        var offenders = new List<string>();
+        var scanned = 0;
+
+        // 匹配「写关键字 + 只读库别名」的组合，例如 INSERT INTO ref.item / UPDATE mkt.x。
+        var pattern = new Regex(
+            @"\b(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|ALTER\s+TABLE|DROP\s+TABLE|CREATE\s+TABLE)\s+(ref|mkt|bp)\s*\.",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        foreach (var file in SourceFiles("src", "*.cs"))
+        {
+            scanned++;
+            var text = File.ReadAllText(file);
+            foreach (Match match in pattern.Matches(text))
+            {
+                offenders.Add(Relative(file) + ":" + LineOf(text, match.Index) + "  " + match.Value.Trim());
+            }
+        }
+
+        Assert.True(scanned > 0, "一个 .cs 文件都没扫到，检查路径");
+        Assert.True(offenders.Count == 0, "对只读库（ref / mkt / bp）出现写语句：" + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    /// <summary>取出从给定位置开始的一段花括号块内容（用于判断有没有 rethrow）。</summary>
+    private static string BlockAfter(string text, int start)
+    {
+        var depth = 1;
+        var index = start;
+        while (index < text.Length && depth > 0)
+        {
+            if (text[index] == '{')
+            {
+                depth++;
+            }
+            else if (text[index] == '}')
+            {
+                depth--;
+            }
+
+            index++;
+        }
+
+        return text[start..Math.Min(index, text.Length)];
+    }
+
+    private static IEnumerable<string> SourceFiles(string relativeDirectory, string pattern)
+    {
+        var directory = Path.Combine(RepositoryRoot.Value, relativeDirectory);
+        return Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, pattern, SearchOption.AllDirectories)
+                .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                    && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            : [];
+    }
+
+    private static string Relative(string file) => Path.GetRelativePath(RepositoryRoot.Value, file);
+
+    private static int LineOf(string text, int index)
+    {
+        var line = 1;
+        for (var i = 0; i < index && i < text.Length; i++)
+        {
+            if (text[i] == '\n')
+            {
+                line++;
+            }
+        }
+
+        return line;
+    }
+
+    /// <summary>从测试程序集向上找到含 EveMerchant.sln 的目录。</summary>
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "EveMerchant.sln")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("找不到仓库根目录（向上没有 EveMerchant.sln）");
+    }
+}
