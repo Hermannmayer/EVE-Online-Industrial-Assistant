@@ -1,11 +1,13 @@
 using Eve.Application.Assets;
 using Eve.Application.Commands;
+using Eve.Application.Esi;
 using Eve.Application.Queries;
 using Eve.Application.Settings;
 using Eve.Presentation.Blueprints;
 using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
 using Eve.Presentation.Plans;
+using Eve.Presentation.Settings;
 using Eve.Presentation.Shell;
 using Eve.Presentation.Spike;
 
@@ -26,7 +28,11 @@ internal static class Navigation
         IMarketValuationQuery? marketValuationQuery,
         IBlueprintLibraryQuery? blueprintLibraryQuery,
         IBlueprintEconomicsQuery? blueprintEconomicsQuery,
-        IAssetSyncService? assetSync) =>
+        IAssetSyncService? assetSync,
+        IAppSettingsStore? appSettings,
+        IEsiLoginFlow? esiLogin,
+        IEsiTokenStore? esiTokens,
+        IEsiLoginOptionsFactory? esiOptionsFactory) =>
     [
         new NavigationItem(
             "items",
@@ -68,7 +74,12 @@ internal static class Navigation
             "▦",
             "P0 验收：20 列 × 5000 行、三列行内编辑、表头右键切列、键控刷新保滚动。",
             new SpikeTableViewModel()),
-        Page("settings", "设置", "⚙", "主题、密度、数据目录与 AI 配置。", environmentLines),
+        new NavigationItem(
+            "settings",
+            "设置",
+            "⚙",
+            "ESI 应用配置与角色授权。",
+            new SettingsViewModel(appSettings, esiLogin, esiTokens, esiOptionsFactory)),
     ];
 
     private static NavigationItem Page(string key, string title, string glyph, string description, IReadOnlyList<string> environmentLines)

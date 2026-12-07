@@ -61,6 +61,22 @@ public sealed record EsiLoginOptions(
 /// <param name="CodeVerifier">PKCE verifier，换令牌时要用。</param>
 public sealed record EsiLoginAttempt(string AuthorizeUrl, string State, string CodeVerifier);
 
+/// <summary>按当前配置造 <see cref="EsiLoginOptions"/> 的工厂。</summary>
+/// <remarks>
+/// 单独抽出来是因为 client id 会在设置页被改：授权流程若在构造时就吃掉一个固定值，
+/// 用户改完 client id 还得重启程序才生效。
+/// </remarks>
+public interface IEsiLoginOptionsFactory
+{
+    /// <summary>用当前的 client id 造一份配置。</summary>
+    /// <returns>授权配置。</returns>
+    /// <remarks>纯读取，无副作用。</remarks>
+    EsiLoginOptions Create();
+
+    /// <summary>等待回调的上限。</summary>
+    TimeSpan Timeout { get; }
+}
+
 /// <summary>交互式 OAuth 授权流程。</summary>
 /// <remarks>
 /// <para>

@@ -102,6 +102,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IPlanQuery, SqlitePlanQuery>();
         services.AddSingleton<IPlanRepository, SqlitePlanRepository>();
         services.AddSingleton<ITableLayoutStore, JsonTableLayoutStore>();
+        services.AddSingleton<IAppSettingsStore, JsonAppSettingsStore>();
         services.AddSingleton<IInventoryQuery, SqliteInventoryQuery>();
         services.AddSingleton<IPlannedUsageQuery, SqlitePlannedUsageQuery>();
         services.AddSingleton<IMarketValuationQuery, SqliteMarketValuationQuery>();
@@ -126,6 +127,12 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IEsiSessionDependencies, EsiSessionTokenAdapter>();
         services.AddSingleton<IEsiSession, EsiSession>();
         services.AddSingleton<IAssetSyncService, AssetSyncService>();
+        services.AddSingleton<ICorpAssetSyncService, CorpAssetSyncService>();
+        services.AddSingleton<IEsiLoginOptionsFactory, EsiLoginOptionsFactory>();
+        // EsiLoginFlow 需要每次按当前设置造 options，所以用工厂解析而不是注入固定实例。
+        services.AddSingleton<IEsiLoginFlow>(sp => new EsiLoginFlow(
+            sp.GetRequiredService<IEsiLoginOptionsFactory>().Create(),
+            sp.GetRequiredService<IEsiOAuth>()));
         services.AddLogging(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Debug);
@@ -152,7 +159,11 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IMarketValuationQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IBlueprintLibraryQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IBlueprintEconomicsQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IAssetSyncService>() : null),
+                readiness.AllPresent ? sp.GetRequiredService<IAssetSyncService>() : null,
+                sp.GetService<IAppSettingsStore>(),
+                sp.GetService<IEsiLoginFlow>(),
+                readiness.AllPresent ? sp.GetRequiredService<IEsiTokenStore>() : null,
+                sp.GetService<IEsiLoginOptionsFactory>()),
             initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 

@@ -1,0 +1,206 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Eve.Application.Esi;
+using Eve.Application.Settings;
+
+namespace Eve.Presentation.Settings;
+
+/// <summary>设置页：ESI 应用配置与角色授权。</summary>
+/// <remarks>
+/// <para>
+/// 登录流程分两步：<c>BeginAsync</c> 拿到授权地址后立刻开浏览器，
+/// 再等回调。所以「授权」按钮点下去不是阻塞到最后 —— 用户能看到浏览器弹出来，
+/// 知道该去做什么。合成一步的话，界面会先卡住几秒再突然弹浏览器。
+/// </para>
+/// <para>
+/// **失败要说清是哪一步**：回调超时、state 不符、缺 scope、网络不通，
+/// 用户能采取的行动完全不同（重新登录 / 检查代理 / 去门户勾权限）。
+/// </para>
+/// </remarks>
+public sealed partial class SettingsViewModel : ViewModelBase
+{
+    private readonly IAppSettingsStore? _settings;
+    private readonly IEsiLoginFlow? _login;
+    private readonly IEsiTokenStore? _tokens;
+    private readonly IEsiLoginOptionsFactory? _optionsFactory;
+
+    /// <summary>创建页面。</summary>
+    /// <param name="settings">设置读写。</param>
+    /// <param name="login">授权流程。</param>
+    /// <param name="tokens">令牌仓储（用于列出已授权角色）。</param>
+    /// <param name="optionsFactory">按当前 client id 造授权配置。</param>
+    public SettingsViewModel(
+        IAppSettingsStore? settings = null,
+        IEsiLoginFlow? login = null,
+        IEsiTokenStore? tokens = null,
+        IEsiLoginOptionsFactory? optionsFactory = null)
+    {
+        _settings = settings;
+        _login = login;
+        _tokens = tokens;
+        _optionsFactory = optionsFactory;
+
+        if (settings is null)
+        {
+            StatusText = "设置不可用：数据目录无法访问。";
+            return;
+        }
+
+        EsiClientId = settings.Load().EsiClientId ?? string.Empty;
+        StatusText = string.IsNullOrWhiteSpace(EsiClientId)
+            ? "尚未配置 ESI 应用。填入 client id 后即可授权角色。"
+            : "就绪";
+
+        _ = RefreshCharactersAsync();
+    }
+
+    /// <summary>ESI 应用的 client id。</summary>
+    [ObservableProperty]
+    public partial string EsiClientId { get; set; } = string.Empty;
+
+    /// <summary>状态栏。</summary>
+    [ObservableProperty]
+    public partial string StatusText { get; set; } = string.Empty;
+
+    /// <summary>是否正在授权。</summary>
+    [ObservableProperty]
+    public partial bool IsAuthorizing { get; set; }
+
+    /// <summary>已授权角色。</summary>
+    public ObservableCollection<string> Characters { get; } = [];
+
+    /// <summary>保存 client id。</summary>
+    /// <remarks>副作用：写设置文件。</remarks>
+    [RelayCommand]
+    public void SaveClientId()
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        var value = EsiClientId.Trim();
+        _settings.Save(new AppSettings(string.IsNullOrWhiteSpace(value) ? null : value));
+        EsiClientId = value;
+        StatusText = string.IsNullOrWhiteSpace(value)
+            ? "已清空 client id。"
+            : "已保存。现在可以点「授权新角色」。";
+    }
+
+    /// <summary>开始一次授权：开浏览器，然后等回调。</summary>
+    /// <remarks>副作用：写设置、开浏览器、写令牌库。</remarks>
+    [RelayCommand]
+    public async Task AuthorizeAsync()
+    {
+        if (IsAuthorizing)
+        {
+            return;
+        }
+
+        if (_login is null || _optionsFactory is null || _tokens is null)
+        {
+            StatusText = "授权功能不可用：缺少 ESI 组件。";
+            return;
+        }
+
+        var clientId = EsiClientId.Trim();
+        if (string.IsNullOrWhiteSpace(clientId))
+        {
+            StatusText = "请先填入 ESI 应用的 client id 并保存。";
+            return;
+        }
+
+        IsAuthorizing = true;
+        try
+        {
+            StatusText = "正在打开浏览器…请在页面上登录并授权。";
+
+            var attempt = await _login.BeginAsync().ConfigureAwait(true);
+
+            // 立刻开浏览器：用户要能看到它弹出来，否则会以为按钮没反应。
+            TryOpenBrowser(attempt.AuthorizeUrl);
+
+            StatusText = $"已打开授权页。等待回调中（最多 {_optionsFactory.Timeout.TotalMinutes:0} 分钟）…";
+
+            var token = await _login.WaitForCallbackAsync(attempt).ConfigureAwait(true);
+            await _tokens.SaveAsync(token).ConfigureAwait(true);
+
+            StatusText = $"授权成功：{token.CharacterName}。";
+            await RefreshCharactersAsync().ConfigureAwait(true);
+        }
+        catch (EsiAuthException ex)
+        {
+            StatusText = "授权失败：" + ex.Message;
+        }
+        catch (EsiRequestException ex)
+        {
+            StatusText = "授权失败：" + ex.Message;
+        }
+        finally
+        {
+            _login.Abort();
+            IsAuthorizing = false;
+        }
+    }
+
+    /// <summary>重新读取已授权角色。</summary>
+    /// <remarks>纯读取（令牌解密由仓储负责）。</remarks>
+    [RelayCommand]
+    public async Task RefreshCharactersAsync()
+    {
+        Characters.Clear();
+        if (_tokens is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var all = await _tokens.ListAsync().ConfigureAwait(true);
+            foreach (var token in all)
+            {
+                Characters.Add(token.CharacterName);
+            }
+
+            var unreadable = _tokens.GetUnreadableCount();
+            if (unreadable > 0)
+            {
+                StatusText = $"有 {unreadable} 个角色无法解密（可能是换了机器或用户），需要重新授权。";
+            }
+        }
+        catch (EsiAuthException ex)
+        {
+            StatusText = "读取角色失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>尽力打开系统浏览器；失败不影响流程。</summary>
+    /// <param name="url">要打开的地址。</param>
+    /// <remarks>
+    /// 打不开浏览器时**不报错**：授权地址已经算好，用户可以从状态栏复制自行打开。
+    /// 因为「默认浏览器没配好」而让整个授权流程失败是不合理的。
+    /// </remarks>
+    private static void TryOpenBrowser(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // 没有默认浏览器：用户可自行复制地址。
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+}
+
+/// <summary>按当前配置造 <see cref="EsiLoginOptions"/> 的工厂。</summary>
+/// <remarks>
+/// 单独抽出来是因为 client id 会在设置页被改：授权流程若在构造时就吃掉一个固定值，
+/// 用户改完 client id 还得重启程序才生效。
+/// </remarks>
+

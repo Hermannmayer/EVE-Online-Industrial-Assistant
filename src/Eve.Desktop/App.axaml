@@ -5,6 +5,7 @@
              xmlns:plans="using:Eve.Presentation.Plans"
              xmlns:inv="using:Eve.Presentation.Inventory"
              xmlns:bp="using:Eve.Presentation.Blueprints"
+             xmlns:settings="using:Eve.Presentation.Settings"
              xmlns:spike="using:Eve.Presentation.Spike"
              xmlns:views="using:Eve.Desktop.Views"
              x:Class="Eve.Desktop.App"
@@ -36,6 +37,9 @@
     </DataTemplate>
     <DataTemplate DataType="bp:BlueprintLibraryViewModel">
       <views:BlueprintLibraryView />
+    </DataTemplate>
+    <DataTemplate DataType="settings:SettingsViewModel">
+      <views:SettingsView />
     </DataTemplate>
   </Application.DataTemplates>
 
