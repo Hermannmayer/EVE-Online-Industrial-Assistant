@@ -1,3 +1,4 @@
+using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Queries;
 using Eve.Application.Settings;
@@ -20,10 +21,12 @@ internal static class Navigation
         IPlanRepository? planRepository,
         ITableLayoutStore? layoutStore,
         IInventoryQuery? inventoryQuery,
+        IReadOnlyList<int> authorizedCharacters,
         IPlannedUsageQuery? plannedUsageQuery,
         IMarketValuationQuery? marketValuationQuery,
         IBlueprintLibraryQuery? blueprintLibraryQuery,
-        IBlueprintEconomicsQuery? blueprintEconomicsQuery) =>
+        IBlueprintEconomicsQuery? blueprintEconomicsQuery,
+        IAssetSyncService? assetSync) =>
     [
         new NavigationItem(
             "items",
@@ -50,7 +53,14 @@ internal static class Navigation
             "库存",
             "▣",
             "机库与仓库库存：10 列（与 v1 InvTableModel._HEADERS 一致）。",
-            new InventoryViewModel(inventoryQuery, plannedUsageQuery, marketValuationQuery)),
+            new InventoryViewModel(
+                inventoryQuery,
+                plannedUsageQuery,
+                marketValuationQuery,
+                assetSync)
+            {
+                AuthorizedCharacters = authorizedCharacters,
+            }),
         Page("assets", "资产", "◈", "资产快照与历史曲线。", environmentLines),
         new NavigationItem(
             "spike",

@@ -42,8 +42,22 @@ public readonly record struct AssetLocation(long LocationKey, string SuggestedNa
 public static class AssetMapper
 {
     /// <summary>会计入库存的仓位标记。</summary>
-    /// <remarks>只有 <c>Hangar</c>：这是「玩家能直接取用的物品」的唯一位置。</remarks>
+    /// <remarks>
+    /// <para>
+    /// 个人资产里只有 <c>Hangar</c>：这是「玩家能直接取用的物品」的唯一位置。
+    /// </para>
+    /// <para>
+    /// **军团资产额外有 <c>CorpSAG*</c>**（Corp Security Access Group，军团部分）：
+    /// 军团机库被分成 7 个可授权部分，物品按访问组存放。对自建军团做制造的小作坊来说，
+    /// 材料就放在这些组里 —— 只认 <c>Hangar</c> 会把军团库存全漏掉，
+    /// 那种「明明有料却说缺料」的 bug 极难归因。
+    /// </para>
+    /// </remarks>
     public const string HangarFlag = "Hangar";
+
+    /// <summary>军团资产里计入库存的仓位标记前缀。</summary>
+    /// <remarks>匹配 <c>CorpSAG1</c> … <c>CorpSAG7</c>，以及旧式的 <c>CorpSAG</c>。</remarks>
+    public const string CorpHangarFlagPrefix = "CorpSAG";
 
     /// <summary>判断一条资产是否应计入库存。</summary>
     /// <param name="item">资产条目。</param>
@@ -58,7 +72,7 @@ public static class AssetMapper
             return false;
         }
 
-        if (!string.Equals(item.LocationFlag, HangarFlag, StringComparison.OrdinalIgnoreCase))
+        if (!IsHangarFlag(item.LocationFlag))
         {
             reason = $"位置标记为 {item.LocationFlag ?? "(空)"}，不在机库内";
             return false;
@@ -73,6 +87,30 @@ public static class AssetMapper
         reason = null;
         return true;
     }
+
+    /// <summary>判断一个仓位标记是否算「机库内的可取用物品」。</summary>
+    /// <param name="flag">ESI 的 location_flag。</param>
+    /// <returns>个人 <c>Hangar</c> 或军团 <c>CorpSAG*</c> 时为 true。</returns>
+    /// <remarks>
+    /// 军团部分（CorpSAG1–7）对自建军团制造是**必须**的：材料就放在这些组里。
+    /// 只认 <c>Hangar</c> 会让军团库存整体漏掉，表现为「明明有料却说缺料」。
+    /// 纯函数，无副作用。
+    /// </remarks>
+    public static bool IsHangarFlag(string? flag)
+    {
+        if (string.IsNullOrWhiteSpace(flag))
+        {
+            return false;
+        }
+
+        return string.Equals(flag, HangarFlag, StringComparison.OrdinalIgnoreCase)
+            || flag.StartsWith(CorpHangarFlagPrefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>资产归属：个人还是军团。</summary>
+    /// <param name="IsCorporation">true 表示军团资产。</param>
+    /// <param name="OwnerId">归属 id：个人时是角色 id，军团时是军团 id。</param>
+    public readonly record struct AssetOwner(bool IsCorporation, long OwnerId);
 
     /// <summary>把位置 id 映射成机库标识。</summary>
     /// <param name="locationId">ESI 的位置 id。</param>

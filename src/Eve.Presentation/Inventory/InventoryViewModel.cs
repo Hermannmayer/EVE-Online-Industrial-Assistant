@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Eve.Application.Assets;
+using Eve.Application.Esi;
 using Eve.Application.Queries;
 using Eve.Domain.Market;
 using Eve.Domain.Planning;
@@ -21,6 +23,7 @@ public sealed partial class InventoryViewModel : ViewModelBase
     private readonly IInventoryQuery? _query;
     private readonly IPlannedUsageQuery? _plannedUsage;
     private readonly IMarketValuationQuery? _valuation;
+    private readonly IAssetSyncService? _assetSync;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">库存查询；null 表示数据库不可用。</param>
@@ -29,11 +32,13 @@ public sealed partial class InventoryViewModel : ViewModelBase
     public InventoryViewModel(
         IInventoryQuery? query,
         IPlannedUsageQuery? plannedUsage = null,
-        IMarketValuationQuery? valuation = null)
+        IMarketValuationQuery? valuation = null,
+        IAssetSyncService? assetSync = null)
     {
         _query = query;
         _plannedUsage = plannedUsage;
         _valuation = valuation;
+        _assetSync = assetSync;
         if (query is null)
         {
             StatusText = "数据库不可用：请检查数据目录下的 user.db / reference.db";
@@ -51,6 +56,74 @@ public sealed partial class InventoryViewModel : ViewModelBase
     /// <summary>状态栏。</summary>
     [ObservableProperty]
     public partial string StatusText { get; set; } = string.Empty;
+
+    /// <summary>是否正在从 ESI 同步资产。</summary>
+    /// <remarks>用于禁用按钮：同步要写库，重复点会互相打断。</remarks>
+    [ObservableProperty]
+    public partial bool IsSyncing { get; set; }
+
+    /// <summary>从 ESI 同步全部已授权角色的资产，然后刷新列表。</summary>
+    /// <remarks>
+    /// 副作用：调 ESI、**写本地库**（仅 ESI 归属的机库）、刷新 <see cref="Rows"/>。
+    /// 失败不抛给 UI：单角色失败不该让整轮同步白做，逐个记入状态栏。
+    /// </remarks>
+    [RelayCommand]
+    public async Task SyncAssetsAsync()
+    {
+        if (_assetSync is null)
+        {
+            StatusText = "资产同步不可用：需要先授权角色并配置 ESI 客户端。";
+            return;
+        }
+
+        if (IsSyncing)
+        {
+            return;
+        }
+
+        IsSyncing = true;
+        try
+        {
+            // 注意：角色列表来自令牌仓储，不在这里猜。
+            var synced = 0;
+            var received = 0;
+            var included = 0;
+            var errors = new List<string>();
+
+            foreach (var character in AuthorizedCharacters)
+            {
+                try
+                {
+                    var result = await _assetSync.SyncAsync(character).ConfigureAwait(true);
+                    synced++;
+                    received += result.Received;
+                    included += result.Included;
+                }
+                catch (EsiAuthException ex)
+                {
+                    errors.Add($"{character}: {ex.Message}");
+                }
+                catch (EsiRequestException ex)
+                {
+                    errors.Add($"{character}: {ex.Message}");
+                }
+            }
+
+            Reload();
+
+            StatusText = errors.Count == 0
+                ? $"已从 ESI 同步 {synced} 个角色：收到 {received} 条，计入库存 {included} 条"
+                : $"同步完成 {synced} 个角色，{errors.Count} 个失败：{string.Join("；", errors)}";
+        }
+        finally
+        {
+            IsSyncing = false;
+        }
+    }
+
+    /// <summary>已授权的角色 id 列表；由组合根注入。</summary>
+    /// <remarks>空集合表示没有可用角色，同步命令会提示先授权。</remarks>
+    public IReadOnlyList<int> AuthorizedCharacters { get; init; } = [];
 
     /// <summary>重新载入。</summary>
     /// <remarks>副作用：清空并重建 <see cref="Rows"/>。</remarks>

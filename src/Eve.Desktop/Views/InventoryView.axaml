@@ -12,6 +12,10 @@
         <TextBlock Text="库存" FontSize="15" FontWeight="SemiBold"
                    VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
         <Button x:Name="ReloadButton" Content="刷新" Command="{Binding ReloadCommand}" />
+        <Button x:Name="SyncButton" Content="从 ESI 同步资产"
+                Command="{Binding SyncAssetsCommand}"
+                IsEnabled="{Binding !IsSyncing}"
+                ToolTip.Tip="把已授权角色的机库资产拉到本地（只影响名字带 ESI· 的机库，手工录入的不动）" />
         <TextBlock Text="{Binding StatusText}" Margin="12,0" VerticalAlignment="Center"
                    FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
       </StackPanel>
