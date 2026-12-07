@@ -1,0 +1,152 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Eve.Application.Queries;
+
+namespace Eve.Presentation.Blueprints;
+
+/// <summary>蓝图库页：14 列（与 v1 BlueprintTableModel._HEADERS 一致）。</summary>
+/// <remarks>
+/// 前 9 列接真数据（图标占位/名称/类型/ME/TE/产物名/制造时间/流程数/蓝图成本）；
+/// 材料成本、销售收入、每流程利润、利润率、状态五列依赖 P5 的聚合链路，
+/// 当前显示「—」——不填假数据。
+/// </remarks>
+public sealed partial class BlueprintLibraryViewModel : ViewModelBase
+{
+    private const int PageSize = 500;
+
+    private readonly IBlueprintLibraryQuery? _query;
+
+    /// <summary>创建页面。</summary>
+    /// <param name="query">蓝图查询；null 表示数据库不可用。</param>
+    public BlueprintLibraryViewModel(IBlueprintLibraryQuery? query)
+    {
+        _query = query;
+        if (query is null)
+        {
+            StatusText = "数据库不可用：请检查数据目录下的 user.db / reference.db / blueprint.db";
+        }
+        else
+        {
+            StatusText = "就绪";
+            Reload();
+        }
+    }
+
+    /// <summary>蓝图行。</summary>
+    public ObservableCollection<BlueprintRowViewModel> Rows { get; } = [];
+
+    /// <summary>状态栏。</summary>
+    [ObservableProperty]
+    public partial string StatusText { get; set; } = string.Empty;
+
+    /// <summary>重新载入。</summary>
+    /// <remarks>副作用：清空并重建 <see cref="Rows"/>。</remarks>
+    [RelayCommand]
+    public void Reload()
+    {
+        if (_query is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var rows = _query.ListAll();
+            Rows.Clear();
+            foreach (var row in rows.Take(PageSize))
+            {
+                Rows.Add(new BlueprintRowViewModel(row));
+            }
+
+            var bpo = rows.Count(r => r.IsBpo);
+            StatusText = string.Create(
+                CultureInfo.InvariantCulture,
+                $"共 {rows.Count} 条蓝图（14 列）· BPO {bpo} / BPC {rows.Count - bpo} · 显示前 {Math.Min(rows.Count, PageSize)} 条");
+        }
+        catch (InvalidOperationException ex)
+        {
+            Rows.Clear();
+            StatusText = "载入失败：" + ex.Message;
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            Rows.Clear();
+            StatusText = "数据库查询失败：" + ex.Message;
+        }
+    }
+
+    private static bool IsDatabaseFailure(Exception exception)
+        => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
+}
+
+/// <summary>蓝图表的 14 列显示文本。</summary>
+public sealed class BlueprintRowViewModel
+{
+    private readonly BlueprintRow _source;
+
+    /// <summary>从查询行构造。</summary>
+    /// <param name="source">查询行。</param>
+    public BlueprintRowViewModel(BlueprintRow source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _source = source;
+    }
+
+    /// <summary>第 0 列：图标。</summary>
+    public static string IconText => "—";
+
+    /// <summary>第 1 列：名称。</summary>
+    public string Name => _source.Name ?? $"(未知蓝图 {_source.BlueprintTypeId})";
+
+    /// <summary>第 2 列：类型（BPO 原图 / BPC 拷贝）。</summary>
+    public string TypeText => _source.IsBpo ? "BPO 原图" : "BPC 拷贝";
+
+    /// <summary>第 3 列：材料等级。</summary>
+    public string MeLevelText => _source.MeLevel.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>第 4 列：时间等级。</summary>
+    public string TeLevelText => _source.TeLevel.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>第 5 列：产物名称。</summary>
+    public string ProductName => _source.ProductName ?? "—";
+
+    /// <summary>第 6 列：制造时间。</summary>
+    public string CraftTimeText => _source.CraftTimeSeconds is null
+        ? "—"
+        : TimeSpan.FromSeconds(_source.CraftTimeSeconds.Value).ToString(@"d\.hh\:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>第 7 列：流程数量。BPO 的 runs=0 表示无限，显示「∞」。</summary>
+    public string RunsText => _source.IsBpo && _source.RunsLeft == 0
+        ? "∞"
+        : _source.RunsLeft.ToString("#,##0", CultureInfo.InvariantCulture);
+
+    /// <summary>第 8 列：材料成本（待 P5）。</summary>
+    public string MaterialCostText => FormatIsk(_source.MaterialCost);
+
+    /// <summary>第 9 列：销售收入（待 P5）。</summary>
+    public string RevenueText => FormatIsk(_source.Revenue);
+
+    /// <summary>第 10 列：每流程利润（待 P5）。</summary>
+    public string ProfitPerRunText => FormatIsk(_source.ProfitPerRun);
+
+    /// <summary>第 11 列：利润率（待 P5）。</summary>
+    public string MarginText => _source.MarginPercent is null
+        ? "—"
+        : _source.MarginPercent.Value.ToString("0.##", CultureInfo.InvariantCulture) + "%";
+
+    /// <summary>第 12 列：状态（待 P5）。</summary>
+    public string Status => string.IsNullOrWhiteSpace(_source.Status) ? "—" : _source.Status!;
+
+    /// <summary>第 13 列：蓝图成本。</summary>
+    public string BlueprintCostText => FormatIsk(_source.BlueprintCost);
+
+    /// <summary>机库来源（v1 十四列里没有独立列，列表需要能区分）。</summary>
+    public string HangarName => _source.HangarName ?? "—";
+
+    private static string FormatIsk(double? value)
+        => value is null || Math.Abs(value.Value) < 0.005
+            ? "—"
+            : value.Value.ToString("#,##0", CultureInfo.InvariantCulture);
+}

@@ -9,9 +9,11 @@ namespace Eve.Domain.Planning;
 /// <param name="GroupId">拆解组号；0 = 不属于任何组。</param>
 /// <param name="ComponentParentTypeId">父组件类型 ID（仅子项行有意义；0 = 无）。</param>
 /// <remarks>
-/// 对应 v1 dict 的 id / product_type_id / sub_level / group_number / component_parent_type_id。
-/// v1 里 <c>child_level</c> 与 <c>sub_level</c> 是同一口径的两种叫法（<c>a or b or 0</c>），
-/// 这里合并成单个 <see cref="ChildLevel"/>：调用方按来源择一填入即可，不必再写兜底链。
+/// 对应 v1 dict 的 id / product_type_id / component_parent_type_id，再加上
+/// <c>group_id or group_number</c> 与 <c>child_level or sub_level</c> 两组等价别名。
+/// 别名合并的理由：v1 这两处写的是兜底链（前者 UI 层已映射、后者两种叫法并存），
+/// 合并成单个 <see cref="GroupId"/> / <see cref="ChildLevel"/> 后调用方择一填入即可，
+/// 不必在移植后的每个函数里重复 <c>a or b or 0</c>。
 /// 本类型只承载数据，无副作用。
 /// </remarks>
 public readonly record struct PlanSnapshot(
@@ -356,6 +358,13 @@ public static class PlanDecomposition
     /// 返回值累加用 <c>long</c> 而非 <c>int</c>：v1 的 Python int 无上限，用 int 会在多母项
     /// 累加时静默回绕。总作业数超过 int 上限时夹到 <c>int.MaxValue</c>，
     /// 因为公式层只接受 int 轮数。
+    /// </para>
+    /// <para>
+    /// **与 <see cref="PlanAggregation.TotalRuns"/> 的口径不同，这是有意的。**
+    /// v1 里 <c>parent_needs</c> 写 <c>runs or 1</c>（0 兜成 1），
+    /// 而 <c>_plan_total_runs</c> 写 <c>runs or 0</c>（0 就是 0，为修「采购 7000 万但界面说已满足」）。
+    /// 两处各自服务不同路径，从没被同一个 bug 报告过；统一成任一种都会偏离 v1 的另一处行为。
+    /// 因此这里保留 v1 原样，并在两边互相引用，让分歧可见而不是悄悄存在。
     /// </para>
     /// <para>纯函数，无副作用。</para>
     /// </remarks>

@@ -1,5 +1,6 @@
 using Eve.Application.Commands;
 using Eve.Application.Queries;
+using Eve.Presentation.Blueprints;
 using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
 using Eve.Presentation.Plans;
@@ -17,7 +18,8 @@ internal static class Navigation
         IPlanQuery? planQuery,
         IPlanRepository? planRepository,
         IInventoryQuery? inventoryQuery,
-        IPlannedUsageQuery? plannedUsageQuery) =>
+        IPlannedUsageQuery? plannedUsageQuery,
+        IBlueprintLibraryQuery? blueprintLibraryQuery) =>
     [
         new NavigationItem(
             "items",
@@ -33,6 +35,12 @@ internal static class Navigation
             "▤",
             "制造计划表：20 列（与 v1 plan_table_constants.py 一致），备注/人物/设施/轮数可行内编辑。",
             new PlanTableViewModel(planQuery, planRepository)),
+        new NavigationItem(
+            "blueprints",
+            "蓝图库",
+            "◫",
+            "蓝图库：14 列（与 v1 BlueprintTableModel._HEADERS 一致）。",
+            new BlueprintLibraryViewModel(blueprintLibraryQuery)),
         new NavigationItem(
             "inventory",
             "库存",

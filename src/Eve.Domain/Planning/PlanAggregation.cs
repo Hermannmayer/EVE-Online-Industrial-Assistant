@@ -66,6 +66,14 @@ public static class PlanAggregation
     /// <param name="plan">计划行。</param>
     /// <returns>总作业数；runs=0 时返回 0。</returns>
     /// <remarks>
+    /// <para>
+    /// **注意：本函数与 <see cref="PlanDecomposition.CollectParentNeeds"/> 对 runs=0 的处理不同，这是有意的。**
+    /// v1 里就是两套口径：<c>_plan_total_runs</c> 写 <c>or 0</c>（为修「采购 7000 万但界面说已满足」），
+    /// 而 <c>parent_needs</c> 写 <c>or 1</c>（那条路径从没被这个 bug 报告过）。
+    /// 统一成任一种都会偏离 v1 的另一处行为，所以两处各自保留原样并在此互相引用，
+    /// 让读代码的人一眼看到分歧在哪、为什么。
+    /// </para>
+    /// <para>
     /// <c>runs=0</c> 就是 0，**不兜成 1**：那样的产线消耗 0 材料、产出 0 产品，
     /// 不该往待采购里塞任何需求。
     /// 以前三处各自写 <c>or 1</c>，这种计划被当成「1 轮 × 并行数」算料，
