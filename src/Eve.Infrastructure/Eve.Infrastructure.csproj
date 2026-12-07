@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eve.Infrastructure</RootNamespace>
+    <AssemblyName>Eve.Infrastructure</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eve.Application\Eve.Application.csproj" />
+  </ItemGroup>
+
+</Project>

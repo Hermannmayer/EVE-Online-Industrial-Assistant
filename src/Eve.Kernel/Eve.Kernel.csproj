@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eve.Kernel</RootNamespace>
+    <AssemblyName>Eve.Kernel</AssemblyName>
+    <!-- 架构文档 §4.1：Kernel 不引用任何基础设施包。 -->
+  </PropertyGroup>
+
+</Project>

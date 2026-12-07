@@ -1,0 +1,135 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Eve.Presentation.Shell"
+        xmlns:sys="using:System"
+        x:Class="Eve.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="EVE 商人助手"
+        Width="1180" Height="760"
+        MinWidth="960" MinHeight="600"
+        Background="{DynamicResource EveSurfaceCanvas}"
+        FontFamily="{DynamicResource EveFontFamily}"
+        WindowStartupLocation="CenterScreen">
+
+  <Grid RowDefinitions="Auto,*,Auto">
+
+    <!-- 顶栏 -->
+    <Border Grid.Row="0"
+            Background="{DynamicResource EveSurfacePanel}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,0,1"
+            Padding="20,12">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Spacing="2">
+          <TextBlock Text="{Binding Title}"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource EveTextPrimary}" />
+          <TextBlock Text="{Binding Subtitle}"
+                     FontSize="12"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+        </StackPanel>
+        <Border Grid.Column="2"
+                Background="{DynamicResource EveSurfaceCard}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1"
+                CornerRadius="999"
+                Padding="12,5"
+                VerticalAlignment="Center">
+          <TextBlock Text="{Binding Badge}"
+                     FontSize="12"
+                     Foreground="{DynamicResource EveAccent}" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- 导航 + 内容 -->
+    <Grid Grid.Row="1" ColumnDefinitions="224,*">
+
+      <Border Background="{DynamicResource EveSurfacePanel}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="0,0,1,0">
+        <ListBox ItemsSource="{Binding NavigationItems}"
+                 SelectedItem="{Binding SelectedNavigation}"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 Padding="10,10">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:NavigationItem">
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,2">
+                <TextBlock Text="{Binding Glyph}"
+                           FontSize="15"
+                           Foreground="{DynamicResource EveAccent}"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Title}"
+                           FontSize="13.5"
+                           Foreground="{DynamicResource EveTextPrimary}"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+
+      <ScrollViewer Grid.Column="1" Padding="28,24" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="18" MaxWidth="920" HorizontalAlignment="Left">
+          <StackPanel Spacing="4">
+            <TextBlock Text="{Binding CurrentPageTitle}"
+                       FontSize="22"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource EveTextPrimary}" />
+            <TextBlock Text="{Binding CurrentPageHint}"
+                       FontSize="13"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+          </StackPanel>
+
+          <Border Background="{DynamicResource EveSurfaceCard}"
+                  BorderBrush="{DynamicResource EveBorder}"
+                  BorderThickness="1"
+                  CornerRadius="10"
+                  Padding="20">
+            <StackPanel Spacing="12">
+              <TextBlock Text="环境自检"
+                         FontSize="14"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource EveTextPrimary}" />
+              <ItemsControl ItemsSource="{Binding EnvironmentLines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="sys:String">
+                    <TextBlock Text="{Binding}"
+                               FontFamily="{DynamicResource EveMonoFontFamily}"
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               Margin="0,2"
+                               Foreground="{DynamicResource EveTextSecondary}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+    </Grid>
+
+    <!-- 状态栏 -->
+    <Border Grid.Row="2"
+            Background="{DynamicResource EveSurfacePanel}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,1,0,0"
+            Padding="18,8">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="{Binding StatusText}"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding FooterText}"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </Grid>
+    </Border>
+
+  </Grid>
+
+</Window>

@@ -1,0 +1,43 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- 语义 token（架构文档 §13.2）：视图只许引用这里的键，禁止十六进制色。 -->
+  <ResourceDictionary.ThemeDictionaries>
+
+    <ResourceDictionary x:Key="Dark">
+      <FontFamily x:Key="EveFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
+      <FontFamily x:Key="EveMonoFontFamily">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
+
+      <SolidColorBrush x:Key="EveSurfaceCanvas" Color="#0A0E13" />
+      <SolidColorBrush x:Key="EveSurfacePanel" Color="#11171F" />
+      <SolidColorBrush x:Key="EveSurfaceCard" Color="#161E28" />
+      <SolidColorBrush x:Key="EveSurfaceHover" Color="#1D2733" />
+      <SolidColorBrush x:Key="EveBorder" Color="#26313D" />
+      <SolidColorBrush x:Key="EveTextPrimary" Color="#E6EDF5" />
+      <SolidColorBrush x:Key="EveTextSecondary" Color="#93A3B5" />
+      <SolidColorBrush x:Key="EveAccent" Color="#35C7D8" />
+      <SolidColorBrush x:Key="EvePositive" Color="#4FC98A" />
+      <SolidColorBrush x:Key="EveNegative" Color="#E2686E" />
+      <SolidColorBrush x:Key="EveWarning" Color="#E8B54B" />
+    </ResourceDictionary>
+
+    <ResourceDictionary x:Key="Light">
+      <FontFamily x:Key="EveFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
+      <FontFamily x:Key="EveMonoFontFamily">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
+
+      <SolidColorBrush x:Key="EveSurfaceCanvas" Color="#F6F8FA" />
+      <SolidColorBrush x:Key="EveSurfacePanel" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="EveSurfaceCard" Color="#EEF2F6" />
+      <SolidColorBrush x:Key="EveSurfaceHover" Color="#E3E9EF" />
+      <SolidColorBrush x:Key="EveBorder" Color="#D3DAE2" />
+      <SolidColorBrush x:Key="EveTextPrimary" Color="#101820" />
+      <SolidColorBrush x:Key="EveTextSecondary" Color="#55636F" />
+      <SolidColorBrush x:Key="EveAccent" Color="#0E8FA1" />
+      <SolidColorBrush x:Key="EvePositive" Color="#1E8A55" />
+      <SolidColorBrush x:Key="EveNegative" Color="#C0392B" />
+      <SolidColorBrush x:Key="EveWarning" Color="#B07A12" />
+    </ResourceDictionary>
+
+  </ResourceDictionary.ThemeDictionaries>
+
+</ResourceDictionary>

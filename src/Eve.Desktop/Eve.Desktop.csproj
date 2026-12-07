@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Eve.Desktop</RootNamespace>
+    <AssemblyName>EveMerchant</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eve.Kernel\Eve.Kernel.csproj" />
+    <ProjectReference Include="..\Eve.Domain\Eve.Domain.csproj" />
+    <ProjectReference Include="..\Eve.Application\Eve.Application.csproj" />
+    <ProjectReference Include="..\Eve.Infrastructure\Eve.Infrastructure.csproj" />
+    <ProjectReference Include="..\Eve.AI\Eve.AI.csproj" />
+    <ProjectReference Include="..\Eve.Presentation\Eve.Presentation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+</Project>

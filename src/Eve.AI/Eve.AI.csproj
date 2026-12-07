@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eve.AI</RootNamespace>
+    <AssemblyName>Eve.AI</AssemblyName>
+    <!-- 只允许引用 Application：工具只拿只读连接，写入只经「提案 → 用户应用」（架构文档 §4.6）。 -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eve.Application\Eve.Application.csproj" />
+  </ItemGroup>
+
+</Project>

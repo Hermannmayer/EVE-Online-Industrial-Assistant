@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eve.Domain</RootNamespace>
+    <AssemblyName>Eve.Domain</AssemblyName>
+    <!-- 纯函数层：不引用 IO、网络、数据库（架构文档 §4.1、§7.4）。 -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eve.Kernel\Eve.Kernel.csproj" />
+  </ItemGroup>
+
+</Project>

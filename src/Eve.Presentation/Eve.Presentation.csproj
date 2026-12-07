@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eve.Presentation</RootNamespace>
+    <AssemblyName>Eve.Presentation</AssemblyName>
+    <!-- ViewModel 层不引用 Avalonia，保证可无头测试（架构文档 §2 第 3 项）。 -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eve.Application\Eve.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+
+</Project>

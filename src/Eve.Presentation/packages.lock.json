@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "CommunityToolkit.Mvvm": {
+        "type": "Direct",
+        "requested": "[8.4.2, )",
+        "resolved": "8.4.2",
+        "contentHash": "WadCzGEc2U+3e20avRLng4qNtt4zoOGWrdUISqJWrHe3/FSnrYjuM5Sb4yQb09LhkBXrrI4Zt3dLKgRMbItsrg=="
+      },
+      "eve.application": {
+        "type": "Project",
+        "dependencies": {
+          "Eve.Domain": "[0.1.0, )"
+        }
+      },
+      "eve.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Eve.Kernel": "[0.1.0, )"
+        }
+      },
+      "eve.kernel": {
+        "type": "Project"
+      }
+    },
+    "net11.0/win-x64": {}
+  }
+}

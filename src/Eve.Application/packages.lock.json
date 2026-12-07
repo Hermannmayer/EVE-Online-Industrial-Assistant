@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "eve.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Eve.Kernel": "[0.1.0, )"
+        }
+      },
+      "eve.kernel": {
+        "type": "Project"
+      }
+    },
+    "net11.0/win-x64": {}
+  }
+}

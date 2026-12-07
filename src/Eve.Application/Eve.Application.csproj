@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eve.Application</RootNamespace>
+    <AssemblyName>Eve.Application</AssemblyName>
+    <!-- 用例与端口；端口只放在 IO 边界（架构文档 §3）。 -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eve.Domain\Eve.Domain.csproj" />
+  </ItemGroup>
+
+</Project>
