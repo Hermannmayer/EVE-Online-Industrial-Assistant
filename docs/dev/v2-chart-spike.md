@@ -37,8 +37,8 @@
 | **LiveChartsCore.SkiaSharpView.Avalonia** | **2.2.0** | **2026-11-19** | net6.0 / net8.0 / netstandard2.0 | **11.0.0**（官方说明「针对 Avalonia 11 构建，同时跑在 11 和 12」） | **SkiaSharp 2.88.9** | **MIT** | 仓库很活跃，pushed_at 2026-12-03，2.2.0 刚发 | 主题管道完整：AddDarkTheme()/AddLightTheme() 跟随 ActualThemeVariant，AddDefaultTheme(...) 追加自定义规则覆盖调色板 | **SkiaSharp 2.x vs Avalonia 12 的 3.119.4 大版本错配**（§3.2 详述），是最高优先级风险 |
 | **Oxyplot.Avalonia** | **2.2.0** | **2026-10-25** | **仅 net10.0** | **12.0.2** | **无**（用 Avalonia Canvas + Path 形状渲染） | **MIT** | 仓库活跃度中等；Avalonia 12 支持 PR #74 于 2026-10-25 合入 | PlotModel 上逐对象设色（TextColor/PlotAreaBorderColor/LineSeries.Color/Legend.*），需自行把 token 映射成 OxyColor | 无 GPU/Skia 路径，**大点量性能是最大疑点**；仓库 issue #17「falling behind OxyPlot.Core」长期开着 |
 | **Avalonia 内置绘制（Control.Render + DrawingContext）** | 随 Avalonia **12.2.1**（2026-12-01） | 2026-12-01 | 同主框架 | 无（框架本体） | 经 Avalonia.Skia **3.119.4** | **MIT** | 跟主框架同步 | **完全自由**：颜色由调用方从 ThemePalette 取出后传 Pen/Brush | 全部自己实现：轴刻度、命中测试、缩放、图例交互、性能优化，工作量最大 |
-| **Avalonia.Controls.Charts**（官方新库） | 12.3.1 | 未查到确切日期 | net9.0 | 12.0.0 | 3.119.3-preview.1.1 | **商业授权（Avalonia Pro）** | — | 集成 Avalonia 主题系统 | **不满足 H3**：需 AvaloniaUILicenseKey，依赖 AvaloniaUI.Licensing；直接淘汰 |
-| **MatPlotLibNet.Avalonia** | 1.32.0 | 未查到确切日期 | net10.0 | **12.2.1** | **3.119.4** | **MIT** | 仓库很新（2026-04 创建），21 stars，pushed_at 2026-12-03 | 未查到细节 | 生态极新、用户基数小，长期维护性未知；不列入正式候选 |
+| **Avalonia.Controls.Charts**（官方新库） | 12.3.1 | 2026-10-16 | net9.0 | 12.0.0 | 3.119.3-preview.1.1 | **商业授权（Avalonia Pro）** | — | 集成 Avalonia 主题系统 | **不满足 H3**：需 AvaloniaUILicenseKey，依赖 AvaloniaUI.Licensing；直接淘汰 |
+| **MatPlotLibNet.Avalonia** | 1.32.0 | 2026-12-03 | net10.0 | **12.2.1** | **3.119.4** | **MIT** | 仓库很新（2026-04 创建），21 stars，pushed_at 2026-12-03 | 未查到细节 | 生态极新、用户基数小，长期维护性未知；不列入正式候选 |
 
 **淘汰说明**：Avalonia.Controls.Charts 官方文档明示「Charts are available with Avalonia Pro」并要求在 csproj 写 AvaloniaUILicenseKey（https://docs.avaloniaui.net/controls/data-display/charts/ ），与 H3「免费商用」直接冲突，**不进入后续评估**。MatPlotLibNet.Avalonia 版本号与 Avalonia 12.2.1 / SkiaSharp 3.119.4 精确对齐、许可 MIT，但社区规模太小（21 stars、2026-04 才建仓），**列为观察项，不参与结论**。
 
@@ -166,7 +166,7 @@ OxyPlot 的诱人之处是**完全没有 SkiaSharp 依赖**（形状渲染），
 ### 4.5 证据不足之处（不掩饰）
 
 1. **没有任何性能数字是本机实测的**。上文引用的「millions of data points」「100k points 变慢」都是**他人 / 官方声明**，不构成本项目的性能结论。
-2. **`Avalonia.Controls.Charts` 与 `MatPlotLibNet.Avalonia` 的确切发布日期未查到**，已在 §2 标注「未查到」（仅通过 NuGet 搜索 API 拿到当前版本号，未逐条拉 registration）。
+2. **两个非主流候选（`Avalonia.Controls.Charts`、`MatPlotLibNet.Avalonia`）只核了版本与发布日期**，未逐条阅读其文档与源码，故未给出更细的能力评估（它们分别因商业授权与生态规模被淘汰 / 列为观察项，不影响结论）。
 3. **LiveCharts 在 SkiaSharp 3 下的运行时行为未验证**——静态可见的只有 `[Obsolete(error:true)]` 这一编译期事实，运行时能否正常工作无法从文档推断。
 4. **OxyPlot 在 1300 点规模下的帧率未验证**。
 5. 各库**中文渲染 / 字体回退**未验证（v2 界面是中文，坐标轴与图例都含中文）。
@@ -251,6 +251,8 @@ OxyPlot 的诱人之处是**完全没有 SkiaSharp 依赖**（形状渲染），
 | Avalonia DrawingContext 自定义渲染 | https://docs.avaloniaui.net/docs/graphics-animation/custom-rendering |
 | SkiaSharp 3 中 SKShaper.Shape(string, SKPaint) 为 error:true | https://github.com/mono/SkiaSharp/blob/main/source/SkiaSharp.HarfBuzz/SkiaSharp.HarfBuzz/SKShaper.cs |
 | NuGet 依赖解析规则 | https://learn.microsoft.com/en-us/nuget/concepts/dependency-resolution |
+| Avalonia.Controls.Charts 12.3.1 / 2026-10-16（首个版本 12.0.0 / 2026-05-12） | `https://api.nuget.org/v3/registration5-gz-semver2/avalonia.controls.charts/index.json` |
+| MatPlotLibNet.Avalonia 1.32.0 / 2026-12-03 | `https://api.nuget.org/v3/registration5-semver1/matplotlibnet.avalonia/index.json` |
 | Avalonia.Controls.Charts 需 Avalonia Pro 授权 | https://docs.avaloniaui.net/controls/data-display/charts/ |
 | ScottPlot 主题/调色板 | https://scottplot.net/cookbook/5.0/Styling/ |
 | ScottPlot 图例（无交互切换） | https://scottplot.net/cookbook/5.0/Legend/ |

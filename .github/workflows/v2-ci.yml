@@ -1,0 +1,172 @@
+# v2（C# + Avalonia）持续集成。
+#
+# 与同目录的 ci.yml 完全独立：那份是 v1（Python + Qt/QML）的 CI，本文件不引用、
+# 不覆盖、不改动它一行。两者并行存在，互不影响。
+#
+# 触发：任意分支的 push + 所有 pull_request。
+# 为什么 push 不按分支过滤：v2 还在分层落地阶段（P1），每个功能分支都该跑编译与
+# 黄金向量对拍；等 v2 上线、只剩 main/develop 两条长期分支时再收紧不迟。
+
+name: v2 CI
+
+# 两个 job 都只读仓库，不产出 artifact、不回写任何东西，故锁死为只读令牌。
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  # ── 编译 + 测试 ────────────────────────────────────────────────────────────
+  build-and-test:
+    name: build & test (ubuntu-latest, net11.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # 只是让日志干净一点、少两次启动期网络请求，不改变行为。
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+    # 不加缓存（actions/cache，或 setup-dotnet 自带的 cache 参数）的理由：
+    #   v2 只有 9 个项目、10 个直接依赖，restore 完全由 9 份 packages.lock.json 驱动。
+    #   本机实测：restore 9 个项目各 0.09–1.2 s；冷 runner 上的主要成本是一次性下载
+    #   Avalonia 与 Microsoft.NET.Test.Sdk，仍在 20 min 预算内绰绰有余。
+    #   加缓存换来的是「key 怎么设计」+「缓存半损坏时更难排查」两个失败模式，
+    #   这点时间收益抵不上。等这个 job 真成为瓶颈，再按 packages.lock.json 的哈希
+    #   加 key；注意缓存只影响包体下载，不会绕过 --locked-mode 的锁文件比对。
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # SDK 版本只认 global.json 一个来源（11.0.100 + rollForward=latestFeature）。
+      # 不在 workflow 里再硬写一遍 11.x：两处版本号迟早漂移，而 global.json 是本地
+      # `dotnet` 也会校验的那一份，CI 必须与本地同源。
+      - name: Set up .NET SDK (from global.json)
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # --locked-mode：锁文件必须与 csproj 完全一致，不一致当场失败。
+      #
+      # Directory.Build.props 里开了 RestorePackagesWithLockFile，仓库为 9 个项目
+      # 各存了一份 packages.lock.json。普通的 `dotnet restore` 在 PackageReference
+      # 变化时会「顺手」重写锁文件，于是依赖升级会悄悄混进业务提交、review 时看不见。
+      # --locked-mode 把这个静默改写变成红灯：该变的依赖，必须在提交里显式改锁文件。
+      - name: Restore (--locked-mode)
+        run: dotnet restore EveMerchant.sln --locked-mode
+
+      # --no-restore：上一步已按锁文件还原过。这里若允许 build 隐式再 restore 一次，
+      # 那一次不受 --locked-mode 约束，等于把上一步的保证丢掉。
+      #
+      # 关于「WinExe 能不能在 Linux 上编」——能，本项目不需要 Windows：
+      #   · Eve.Desktop.csproj 的 <OutputType>WinExe</OutputType> 只决定 Windows PE
+      #     子系统头，在 Linux 上就是编出一个普通托管 dll；
+      #   · 全仓库没有 RuntimeIdentifier / UseWPF / UseWindowsForms / net11.0-windows，
+      #     9 份锁文件里也没有 runtime / RID 段，所以 restore 与 build 都是纯托管、
+      #     不区分平台；
+      #   · Avalonia 那四个包在 Linux 上只要是托管程序集就能编译，不需要 X11 ——
+      #     X11/EGL 只在「运行 GUI」时才需要，而 CI 从不运行 GUI。
+      # 万一将来某个包在 restore 阶段要求 Windows 资产（典型症状 NU1202 / NETSDK1100），
+      # 正确做法是把该 UI 项目从「整解决方案构建」里摘出去，改成只 build 无 UI 的项目；
+      # 不要随手加 EnableWindowsTargeting —— 那只在 TFM 真变成 net11.0-windows 时才合适。
+      - name: Build (Release)
+        run: dotnet build EveMerchant.sln -c Release --no-restore
+
+      # --no-build：测的就是上一步刚编出来的那批程序集，避免 dotnet test 再编一遍，
+      # 也避免「CI 测的二进制和随后发布的二进制不是同一份」。
+      #
+      # 这里只会跑出 2 个测试项目（Eve.Domain.Tests / Eve.Architecture.Tests）。
+      # v2 按 AGENTS.md 第 4 条不保留 Avalonia Headless UI 测试项目，所以不需要
+      # xvfb-run 之类的显示环境；将来若把 UI 测试加回来，要在这个 step 补 Xvfb，
+      # 而不是在无显示环境里硬顶。
+      - name: Test (Release)
+        run: dotnet test EveMerchant.sln -c Release --no-build
+
+  # ── v1 → v2 黄金向量对拍 ───────────────────────────────────────────────────
+  golden-vectors:
+    name: golden vectors (v1 domain baseline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 锁 3.14：入库基线 golden.json 是 3.14.4 导出的，仓库 pyproject 也写着
+      # requires-python>=3.14；ubuntu-latest 自带的 python3 是 3.12，直接跑既可能撞上
+      # 3.14 语法（例如 PEP 758 无括号的多异常 except），也会让「生成基线的解释器」
+      # 与「校验基线的解释器」不是同一个。v1 的 ci.yml / docs.yml / release.yml
+      # 同样锁 3.14，这里保持一致。
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      # 黄金向量是 v2 领域层的对拍基线，不是构建产物：tools/GoldenExport/README.md
+      # 明确要求「重生成时 review diff 再提交」。所以这里必须先导到临时路径，
+      # 绝不能在仓库里原地覆盖 —— 那会让工作区的 golden.json 被改写，
+      # 后面的比对就成了「自己跟自己比」。
+      - name: Regenerate golden vectors to a temp path
+        run: python3 tools/GoldenExport/export_golden.py -o "$RUNNER_TEMP/golden.fresh.json"
+
+      # 为什么不是一句 `diff tools/GoldenExport/golden.json "$RUNNER_TEMP/golden.fresh.json"`：
+      #
+      # golden.json 顶部 4 个元信息字段每次导出都会变（实测：同一份代码连跑两次导出，
+      # 只有 generated_at 不同；到了 CI 上，source_commit 会变成触发本次 run 的提交、
+      # source_root 会变成 /home/runner/work/...、python_version 随 runner 变）。
+      # 直接 raw diff 会 100% 恒红 —— 红灯一旦恒红就等于没有信号。
+      # 这 4 个字段记的是「谁在何时、在哪、用什么解释器导出的」，不是「领域函数算出了
+      # 什么」；真正的契约在 case_count / function_count / cases 这一层。
+      #
+      # 所以：剥掉这 4 个字段后比较语义内容；有差异就用 unified diff 打出来，
+      # 让人一眼看到是哪条用例（id）变了，而不是先看到一行时间戳。
+      - name: Compare against committed baseline
+        run: |
+          python3 - <<'PY'
+          import difflib
+          import json
+          import os
+          import pathlib
+          import sys
+
+          BASE = pathlib.Path("tools/GoldenExport/golden.json")
+          FRESH = pathlib.Path(os.environ["RUNNER_TEMP"]) / "golden.fresh.json"
+
+          # 只剥离「谁、何时、在哪、用什么解释器」导出的字段；其余全部参与比对。
+          VOLATILE = ("generated_at", "source_commit", "source_root", "python_version")
+
+
+          def semantic(path):
+              if not path.is_file():
+                  print(f"[x] 找不到 {path}", file=sys.stderr)
+                  raise SystemExit(2)
+              doc = json.loads(path.read_text(encoding="utf-8"))
+              return {k: v for k, v in doc.items() if k not in VOLATILE}
+
+
+          base = semantic(BASE)
+          fresh = semantic(FRESH)
+          print(f"baseline    : {base.get('case_count')} cases / {base.get('function_count')} functions")
+          print(f"regenerated : {fresh.get('case_count')} cases / {fresh.get('function_count')} functions")
+
+          if base == fresh:
+              print("[ok] 重新导出的结果与入库基线逐条一致")
+              raise SystemExit(0)
+
+          old = (json.dumps(base, ensure_ascii=False, indent=2) + "\n").splitlines(keepends=True)
+          new = (json.dumps(fresh, ensure_ascii=False, indent=2) + "\n").splitlines(keepends=True)
+          sys.stdout.writelines(
+              difflib.unified_diff(
+                  old, new, fromfile="tools/GoldenExport/golden.json", tofile="regenerated", n=2
+              )
+          )
+          print()
+          print("[x] v1 domain 函数被改动，需 review 并重新提交基线")
+          print("    本地复现：python3 tools/GoldenExport/export_golden.py")
+          print("    确认差异属预期（v1 改了实现，或对拍时发现 v1 的洞）之后，")
+          print("    把重新生成的 tools/GoldenExport/golden.json 一并提交。")
+          raise SystemExit(1)
+          PY

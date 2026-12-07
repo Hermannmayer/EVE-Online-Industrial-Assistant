@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Eve.Domain.Blueprints;
 using Eve.Domain.Formulas;
 using Eve.Domain.Research;
 using Xunit;
@@ -31,6 +32,185 @@ public sealed class GoldenVectorParityTests
         var document = Document.Value;
         Assert.True(document.Cases.Count > 0, "黄金向量为空，检查 tools/GoldenExport/golden.json 是否已生成");
         Assert.Equal(document.CaseCount, document.Cases.Count);
+    }
+
+
+    /// <summary>蓝图同步的四个纯函数必须与 v1 一致：分组键、剪贴板归一、组内配对、目标张数。</summary>
+    [Fact]
+    public void Blueprint_sync_functions_match_v1()
+    {
+        var document = Document.Value;
+        var mismatches = new List<string>();
+        var checkedCount = 0;
+
+        foreach (var testCase in document.Cases)
+        {
+            if (testCase.ResultKind == "error" || testCase.Expected is null)
+            {
+                continue;
+            }
+
+            switch (testCase.Function)
+            {
+                case "group_key":
+                {
+                    var actual = BlueprintSync.GroupKey(
+                        GetInt(testCase, "blueprint_type_id"),
+                        GetBool(testCase, "is_bpo"),
+                        GetInt(testCase, "me_level"),
+                        GetInt(testCase, "te_level"));
+
+                    var expected = testCase.Expected.Value.EnumerateArray().ToList();
+                    checkedCount++;
+                    if (expected[0].GetInt32() != actual.BlueprintTypeId
+                        || expected[1].GetBoolean() != actual.IsBpo
+                        || expected[2].GetInt32() != actual.MeLevel
+                        || expected[3].GetInt32() != actual.TeLevel)
+                    {
+                        mismatches.Add($"{testCase.Id}: 期望 {testCase.Expected.Value.GetRawText()}, 实际 {actual}");
+                    }
+
+                    break;
+                }
+
+                case "normalize_clipboard_attr":
+                {
+                    var isBpoText = testCase.Args.TryGetValue("is_bpo_text", out var textElement) && textElement.ValueKind == JsonValueKind.String
+                        ? textElement.GetString()
+                        : null;
+
+                    var actual = BlueprintSync.NormalizeClipboardAttr(isBpoText, GetInt(testCase, "runs"));
+                    var expected = testCase.Expected.Value.EnumerateArray().ToList();
+                    checkedCount++;
+                    if (expected[0].GetBoolean() != actual.IsBpo || expected[1].GetInt32() != actual.Runs)
+                    {
+                        mismatches.Add($"{testCase.Id}: 期望 {testCase.Expected.Value.GetRawText()}, 实际 isBpo={actual.IsBpo} runs={actual.Runs}");
+                    }
+
+                    break;
+                }
+
+                case "target_units":
+                {
+                    var actual = BlueprintSync.TargetUnits(GetIntList(testCase, "clip_units"), GetInt(testCase, "target_qty"));
+                    var expected = testCase.Expected.Value.EnumerateArray().Select(item => item.GetInt32()).ToList();
+                    checkedCount++;
+                    if (!expected.SequenceEqual(actual))
+                    {
+                        mismatches.Add($"{testCase.Id}: 期望 [{string.Join(",", expected)}], 实际 [{string.Join(",", actual)}]");
+                    }
+
+                    break;
+                }
+
+                case "plan_group_sync":
+                {
+                    var rows = GetBlueprintRows(testCase);
+                    var actual = BlueprintSync.PlanGroupSync(rows, GetIntList(testCase, "clip_units"));
+                    var expected = testCase.Expected.Value.EnumerateArray().ToList();
+                    checkedCount++;
+
+                    var actualText = string.Join("; ", actual.Select(Describe));
+                    var expectedText = string.Join("; ", expected.Select(DescribeOperation));
+                    if (actualText != expectedText)
+                    {
+                        mismatches.Add($"{testCase.Id}: 期望 [{expectedText}], 实际 [{actualText}]");
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        Assert.True(checkedCount > 0, "没有匹配到蓝图同步用例");
+        Assert.True(mismatches.Count == 0, "与 v1 不一致：" + Environment.NewLine + string.Join(Environment.NewLine, mismatches));
+    }
+
+    private static string Describe(BlueprintSyncOperation operation) => operation.Kind switch
+    {
+        BlueprintSyncOperationKind.Update => $"update:{operation.Id}:{operation.Runs}:{operation.Quantity}",
+        BlueprintSyncOperationKind.Delete => $"delete:{operation.Id}",
+        _ => $"insert:{operation.Runs}",
+    };
+
+    private static string DescribeOperation(JsonElement element)
+    {
+        var op = element.GetProperty("op").GetString();
+        return op switch
+        {
+            "update" => $"update:{element.GetProperty("id").GetInt64()}:{element.GetProperty("runs").GetInt32()}:{element.GetProperty("quantity").GetInt32()}",
+            "delete" => $"delete:{element.GetProperty("id").GetInt64()}",
+            _ => $"insert:{element.GetProperty("runs").GetInt32()}",
+        };
+    }
+
+    private static IReadOnlyList<BlueprintRowSnapshot> GetBlueprintRows(GoldenCase testCase)
+    {
+        if (!testCase.Args.TryGetValue("existing_rows", out var element) || element.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var rows = new List<BlueprintRowSnapshot>();
+        foreach (var item in element.EnumerateArray())
+        {
+            rows.Add(new BlueprintRowSnapshot(
+                item.TryGetProperty("id", out var id) ? id.GetInt64() : 0,
+                item.TryGetProperty("runs", out var runs) ? runs.GetInt32() : 0,
+                item.TryGetProperty("quantity", out var quantity) ? quantity.GetInt32() : 1,
+                item.TryGetProperty("notes", out var notes) && notes.ValueKind == JsonValueKind.String ? notes.GetString() : null));
+        }
+
+        return rows;
+    }
+
+    /// <summary>取布尔参数。v1 用 <c>bool(x)</c> 归一：数字非 0、非空字符串都算真。</summary>
+    private static bool GetBool(GoldenCase testCase, string key)
+    {
+        if (!testCase.Args.TryGetValue(key, out var element))
+        {
+            return false;
+        }
+
+        return element.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.Number => element.GetDouble() != 0,
+            JsonValueKind.String => !string.IsNullOrEmpty(element.GetString()),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// 取整数列表。v1 在这些位置会 <c>int(u)</c> 强转，字符串数字也能进；
+    /// C# 的 <c>IReadOnlyList&lt;int&gt;</c> 编译期就拒绝，这里做同样的显式转换。
+    /// </summary>
+    private static IReadOnlyList<int> GetIntList(GoldenCase testCase, string key)
+    {
+        if (!testCase.Args.TryGetValue(key, out var element) || element.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var values = new List<int>();
+        foreach (var item in element.EnumerateArray())
+        {
+            switch (item.ValueKind)
+            {
+                case JsonValueKind.Number:
+                    values.Add(item.GetInt32());
+                    break;
+                case JsonValueKind.String when int.TryParse(
+                    item.GetString(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var parsed):
+                    values.Add(parsed);
+                    break;
+            }
+        }
+
+        return values;
     }
 
     /// <summary>research_steps 返回序列，单独比对每一级的四个字段。</summary>
@@ -300,10 +480,21 @@ public sealed class GoldenVectorParityTests
         return scale > 0 && diff / scale <= RelativeTolerance;
     }
 
+    /// <summary>取整数参数。v1 会 <c>int(x)</c> 强转，字符串数字同样接受。</summary>
     private static int GetInt(GoldenCase testCase, string key, int fallback = 0)
-        => testCase.Args.TryGetValue(key, out var element) && element.ValueKind == JsonValueKind.Number
-            ? element.GetInt32()
-            : fallback;
+    {
+        if (!testCase.Args.TryGetValue(key, out var element))
+        {
+            return fallback;
+        }
+
+        return element.ValueKind switch
+        {
+            JsonValueKind.Number => element.GetInt32(),
+            JsonValueKind.String when int.TryParse(element.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
+            _ => fallback,
+        };
+    }
 
     private static double GetDouble(GoldenCase testCase, string key, double fallback = 0)
         => testCase.Args.TryGetValue(key, out var element) && element.ValueKind == JsonValueKind.Number
