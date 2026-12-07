@@ -2,7 +2,9 @@ using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Esi;
 using Eve.Application.Queries;
+using Eve.Application.Sde;
 using Eve.Application.Security;
+using Eve.Domain.Sde;
 using Eve.Application.Settings;
 using Eve.Desktop.Views;
 using Eve.Infrastructure;
@@ -12,6 +14,7 @@ using Eve.Infrastructure.Assets;
 using Eve.Infrastructure.Commands;
 using Eve.Infrastructure.Esi;
 using Eve.Infrastructure.Queries;
+using Eve.Infrastructure.Sde;
 using Eve.Infrastructure.Security;
 using Eve.Infrastructure.Settings;
 using Eve.Kernel;
@@ -115,7 +118,6 @@ internal sealed class AppServices : IDisposable
         // 「需要先授权」的提示，而不是发一个注定失败的请求。
         services.AddSingleton(_ => new EsiClientCredentials(
             Environment.GetEnvironmentVariable("EVE_ESI_CLIENT_ID") ?? string.Empty));
-        services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromSeconds(30) });
         services.AddSingleton<IEsiOAuth>(sp => new EsiOAuthClient(
             sp.GetRequiredService<HttpClient>(),
             new EsiOAuthOptions(sp.GetRequiredService<EsiClientCredentials>().ClientId)));
@@ -129,6 +131,14 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IAssetSyncService, AssetSyncService>();
         services.AddSingleton<ICorpAssetSyncService, CorpAssetSyncService>();
         services.AddSingleton<IEsiLoginOptionsFactory, EsiLoginOptionsFactory>();
+
+        // ── SDE 静态数据 ──
+        // 112 MB 的下载 + 解压，超时必须给足；默认 100 秒会在慢网络上必然失败。
+        services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromMinutes(10) });
+        services.AddSingleton<ISdeDownloader>(sp => new SdeDownloader(
+            sp.GetRequiredService<HttpClient>(),
+            Path.Combine(paths.DatabaseDirectory, "sde")));
+        services.AddSingleton<ISdeImportService, SdeImportService>();
         // EsiLoginFlow 需要每次按当前设置造 options，所以用工厂解析而不是注入固定实例。
         services.AddSingleton<IEsiLoginFlow>(sp => new EsiLoginFlow(
             sp.GetRequiredService<IEsiLoginOptionsFactory>().Create(),
@@ -163,7 +173,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IAppSettingsStore>(),
                 sp.GetService<IEsiLoginFlow>(),
                 readiness.AllPresent ? sp.GetRequiredService<IEsiTokenStore>() : null,
-                sp.GetService<IEsiLoginOptionsFactory>()),
+                sp.GetService<IEsiLoginOptionsFactory>(),
+                sp.GetService<ISdeImportService>()),
             initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 

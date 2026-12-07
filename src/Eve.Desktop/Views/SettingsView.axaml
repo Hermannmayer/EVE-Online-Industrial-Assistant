@@ -7,6 +7,28 @@
   <ScrollViewer>
     <StackPanel Margin="24" Spacing="20" MaxWidth="720" HorizontalAlignment="Left">
 
+      <!-- SDE 静态数据 -->
+      <StackPanel Spacing="8">
+        <TextBlock Text="游戏数据（SDE）" FontSize="15" FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextBright}" />
+        <TextBlock TextWrapping="Wrap" FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}"
+                   Text="物品、蓝图、空间站、星域等静态数据来自 CCP 官方导出（约 112 MB）。首次使用或游戏改版后需要更新一次，之后可离线使用。" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button x:Name="ImportSdeButton" Content="下载并导入"
+                  Command="{Binding ImportSdeCommand}"
+                  IsEnabled="{Binding !IsImportingSde}"
+                  ToolTip.Tip="首次约需数分钟（下载 112 MB）；已下载则只做导入" />
+          <Button x:Name="RefreshSdeButton" Content="刷新状态"
+                  Command="{Binding RefreshSdeStateCommand}" />
+        </StackPanel>
+        <ProgressBar x:Name="SdeProgressBar" Minimum="0" Maximum="1"
+                     Value="{Binding SdeProgress}" Height="6"
+                     IsVisible="{Binding IsImportingSde}" />
+        <TextBlock Text="{Binding SdeStatus}" TextWrapping="Wrap" FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+
       <!-- ESI 应用配置 -->
       <StackPanel Spacing="8">
         <TextBlock Text="ESI 应用" FontSize="15" FontWeight="SemiBold"

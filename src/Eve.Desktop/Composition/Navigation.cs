@@ -2,6 +2,7 @@ using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Esi;
 using Eve.Application.Queries;
+using Eve.Application.Sde;
 using Eve.Application.Settings;
 using Eve.Presentation.Blueprints;
 using Eve.Presentation.Inventory;
@@ -32,7 +33,8 @@ internal static class Navigation
         IAppSettingsStore? appSettings,
         IEsiLoginFlow? esiLogin,
         IEsiTokenStore? esiTokens,
-        IEsiLoginOptionsFactory? esiOptionsFactory) =>
+        IEsiLoginOptionsFactory? esiOptionsFactory,
+        ISdeImportService? sdeImport) =>
     [
         new NavigationItem(
             "items",
@@ -79,7 +81,7 @@ internal static class Navigation
             "设置",
             "⚙",
             "ESI 应用配置与角色授权。",
-            new SettingsViewModel(appSettings, esiLogin, esiTokens, esiOptionsFactory)),
+            new SettingsViewModel(appSettings, esiLogin, esiTokens, esiOptionsFactory, sdeImport)),
     ];
 
     private static NavigationItem Page(string key, string title, string glyph, string description, IReadOnlyList<string> environmentLines)

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Esi;
+using Eve.Application.Sde;
 using Eve.Application.Settings;
 
 namespace Eve.Presentation.Settings;
@@ -25,6 +26,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly IEsiLoginFlow? _login;
     private readonly IEsiTokenStore? _tokens;
     private readonly IEsiLoginOptionsFactory? _optionsFactory;
+    private readonly ISdeImportService? _sde;
 
     /// <summary>创建页面。</summary>
     /// <param name="settings">设置读写。</param>
@@ -35,8 +37,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         IAppSettingsStore? settings = null,
         IEsiLoginFlow? login = null,
         IEsiTokenStore? tokens = null,
-        IEsiLoginOptionsFactory? optionsFactory = null)
+        IEsiLoginOptionsFactory? optionsFactory = null,
+        ISdeImportService? sde = null)
     {
+        _sde = sde;
         _settings = settings;
         _login = login;
         _tokens = tokens;
@@ -54,6 +58,104 @@ public sealed partial class SettingsViewModel : ViewModelBase
             : "就绪";
 
         _ = RefreshCharactersAsync();
+        _ = RefreshSdeStateAsync();
+    }
+
+    /// <summary>SDE 数据的状态描述（给用户看的一句话）。</summary>
+    [ObservableProperty]
+    public partial string SdeStatus { get; set; } = "尚未检查";
+
+    /// <summary>是否正在导入 SDE。</summary>
+    /// <remarks>导入要写库、下载 112 MB，重复点会互相打断，所以按钮要禁用。</remarks>
+    [ObservableProperty]
+    public partial bool IsImportingSde { get; set; }
+
+    /// <summary>导入进度（0–1）。</summary>
+    [ObservableProperty]
+    public partial double SdeProgress { get; set; }
+
+    /// <summary>刷新 SDE 状态。</summary>
+    /// <remarks>纯读取，无副作用。</remarks>
+    [RelayCommand]
+    public async Task RefreshSdeStateAsync()
+    {
+        if (_sde is null)
+        {
+            SdeStatus = "SDE 导入不可用：缺少组件。";
+            return;
+        }
+
+        try
+        {
+            var state = await _sde.GetStateAsync().ConfigureAwait(true);
+
+            SdeStatus = state switch
+            {
+                { IsExtracted: true } => $"已就绪（{state.ExtractedAt:yyyy-MM-dd HH:mm} 解压）",
+                { IsDownloaded: true } => $"已下载 {state.Bytes / 1024 / 1024} MB，尚未解压",
+                _ => "尚未下载（约 112 MB）",
+            };
+        }
+        catch (InvalidOperationException ex)
+        {
+            SdeStatus = "读取 SDE 状态失败：" + ex.Message;
+        }
+        catch (IOException ex)
+        {
+            SdeStatus = "读取 SDE 状态失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>下载并导入全部 SDE 数据。</summary>
+    /// <remarks>
+    /// 副作用：下载 112 MB、解压、写 ref / bp 两库。
+    /// **不抛异常给 UI**：导入失败是预期结果，状态栏说清楚哪一步没成就行。
+    /// </remarks>
+    [RelayCommand]
+    public async Task ImportSdeAsync()
+    {
+        if (IsImportingSde)
+        {
+            return;
+        }
+
+        if (_sde is null)
+        {
+            SdeStatus = "SDE 导入不可用：缺少组件。";
+            return;
+        }
+
+        IsImportingSde = true;
+        SdeProgress = 0;
+        try
+        {
+            var progress = new Progress<double>(value => SdeProgress = value);
+            var status = new Progress<string>(text => SdeStatus = text);
+
+            var summary = await _sde.ImportAllAsync(progress, status).ConfigureAwait(true);
+
+            SdeStatus = $"导入完成：物品 {summary.Items}，蓝图 {summary.BlueprintProducts}/"
+                + $"{summary.BlueprintMaterials}/{summary.BlueprintActivities}，"
+                + $"空间站 {summary.Stations}，地图 {summary.Regions}/{summary.Constellations}/{summary.Systems}";
+
+            await RefreshSdeStateAsync().ConfigureAwait(true);
+        }
+        catch (IOException ex)
+        {
+            SdeStatus = "导入失败（磁盘或网络）：" + ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            SdeStatus = "导入失败：" + ex.Message;
+        }
+        catch (TaskCanceledException)
+        {
+            SdeStatus = "导入已取消。";
+        }
+        finally
+        {
+            IsImportingSde = false;
+        }
     }
 
     /// <summary>ESI 应用的 client id。</summary>
