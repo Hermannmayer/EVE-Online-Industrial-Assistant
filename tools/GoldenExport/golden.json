@@ -1,11 +1,388 @@
 {
-  "generated_at": "2026-12-07T04:57:23+00:00",
+  "generated_at": "2026-12-07T05:18:55+00:00",
   "source_commit": "9d0dbd3f0cbe12f96f0ee63697b05053d270c0d9",
   "source_root": "/mnt/c/Users/Nightwatchman/Desktop/EVE-Online-Industrial-Assistant/.agents/worktrees/dsh-53fb7ece-3e08",
   "python_version": "3.14.4",
-  "case_count": 354,
-  "function_count": 24,
+  "case_count": 384,
+  "function_count": 29,
   "cases": [
+    {
+      "id": "calc_broker_rate#001",
+      "function": "calc_broker_rate",
+      "args": {
+        "skills": {},
+        "market_data": {}
+      },
+      "expected": 3.0,
+      "result_kind": "float",
+      "note": "全空：基础 3%"
+    },
+    {
+      "id": "calc_broker_rate#002",
+      "function": "calc_broker_rate",
+      "args": {
+        "skills": {
+          "经纪人关系学": 5
+        },
+        "market_data": {}
+      },
+      "expected": 1.5,
+      "result_kind": "float",
+      "note": "BR5：3 − 1.5 = 1.5%"
+    },
+    {
+      "id": "calc_broker_rate#003",
+      "function": "calc_broker_rate",
+      "args": {
+        "skills": {
+          "经纪人关系学": 5
+        },
+        "market_data": {
+          "faction_standing": 10.0
+        }
+      },
+      "expected": 1.2,
+      "result_kind": "float",
+      "note": "BR5 + 势力 10：1.5 − 0.3 = 1.2%"
+    },
+    {
+      "id": "calc_broker_rate#004",
+      "function": "calc_broker_rate",
+      "args": {
+        "skills": {
+          "经纪人关系学": 5
+        },
+        "market_data": {
+          "faction_standing": 10.0,
+          "corp_standing": 10.0
+        }
+      },
+      "expected": 1.0,
+      "result_kind": "float",
+      "note": "BR5 + 双声望 10：0.9 → 触下限 1%"
+    },
+    {
+      "id": "calc_broker_rate#005",
+      "function": "calc_broker_rate",
+      "args": {
+        "skills": {
+          "经纪人关系学": 0
+        },
+        "market_data": {
+          "faction_standing": -10.0
+        }
+      },
+      "expected": 3.3,
+      "result_kind": "float",
+      "note": "负声望：费率被抬高到 3.3%"
+    },
+    {
+      "id": "calc_broker_rate#006",
+      "function": "calc_broker_rate",
+      "args": {
+        "skills": {
+          "经纪人关系学": -3
+        },
+        "market_data": {}
+      },
+      "expected": 3.0,
+      "result_kind": "float",
+      "note": "负技能等级：按 0 计，3%"
+    },
+    {
+      "id": "calc_broker_rate#007",
+      "function": "calc_broker_rate",
+      "args": {
+        "skills": {
+          "经纪人关系学": 99
+        },
+        "market_data": {}
+      },
+      "expected": 1.0,
+      "result_kind": "float",
+      "note": "技能极大：钳到下限 1%"
+    },
+    {
+      "id": "calc_relist_discount#001",
+      "function": "calc_relist_discount",
+      "args": {
+        "skills": {}
+      },
+      "expected": 50,
+      "result_kind": "int",
+      "note": "无技能：50%"
+    },
+    {
+      "id": "calc_relist_discount#002",
+      "function": "calc_relist_discount",
+      "args": {
+        "skills": {
+          "高级经纪人关系学": 5
+        }
+      },
+      "expected": 80,
+      "result_kind": "int",
+      "note": "V 级：50 + 30 = 80%"
+    },
+    {
+      "id": "calc_relist_discount#003",
+      "function": "calc_relist_discount",
+      "args": {
+        "skills": {
+          "高级经纪人关系学": 10
+        }
+      },
+      "expected": 100,
+      "result_kind": "int",
+      "note": "超 100% 被钳到 100"
+    },
+    {
+      "id": "calc_relist_discount#004",
+      "function": "calc_relist_discount",
+      "args": {
+        "skills": {
+          "高级经纪人关系学": -5
+        }
+      },
+      "expected": 50,
+      "result_kind": "int",
+      "note": "负等级：按 0 计，50%"
+    },
+    {
+      "id": "calc_sales_tax_rate#001",
+      "function": "calc_sales_tax_rate",
+      "args": {
+        "skills": {}
+      },
+      "expected": 7.5,
+      "result_kind": "float",
+      "note": "无技能：7.5%"
+    },
+    {
+      "id": "calc_sales_tax_rate#002",
+      "function": "calc_sales_tax_rate",
+      "args": {
+        "skills": {
+          "会计学": 5
+        }
+      },
+      "expected": 3.3749999999999996,
+      "result_kind": "float",
+      "note": "V 级：7.5 × 0.45 = 3.375%"
+    },
+    {
+      "id": "calc_sales_tax_rate#003",
+      "function": "calc_sales_tax_rate",
+      "args": {
+        "skills": {
+          "会计学": 9
+        }
+      },
+      "expected": 0.07500000000000007,
+      "result_kind": "float",
+      "note": "超 V 级：继续线性下降（v1 不钳）"
+    },
+    {
+      "id": "calc_sales_tax_rate#004",
+      "function": "calc_sales_tax_rate",
+      "args": {
+        "skills": {
+          "会计学": -2
+        }
+      },
+      "expected": 7.5,
+      "result_kind": "float",
+      "note": "负等级：按 0 计，7.5%"
+    },
+    {
+      "id": "calc_relist_fee#001",
+      "function": "calc_relist_fee",
+      "args": {
+        "new_total": 1000000.0,
+        "price_increase": 0.0,
+        "broker_rate_pct": 3.0,
+        "relist_discount_pct": 50.0
+      },
+      "expected": 15000.0,
+      "result_kind": "float",
+      "note": "不涨价：只算新总价 × 3% × 50%"
+    },
+    {
+      "id": "calc_relist_fee#002",
+      "function": "calc_relist_fee",
+      "args": {
+        "new_total": 1000000.0,
+        "price_increase": 100000.0,
+        "broker_rate_pct": 3.0,
+        "relist_discount_pct": 50.0
+      },
+      "expected": 18000.0,
+      "result_kind": "float",
+      "note": "涨 10 万：差额全额 3000 + 新总价折后 15000"
+    },
+    {
+      "id": "calc_relist_fee#003",
+      "function": "calc_relist_fee",
+      "args": {
+        "new_total": 1000000.0,
+        "price_increase": -50000.0,
+        "broker_rate_pct": 3.0,
+        "relist_discount_pct": 50.0
+      },
+      "expected": 15000.0,
+      "result_kind": "float",
+      "note": "降价：差额段为 0"
+    },
+    {
+      "id": "calc_relist_fee#004",
+      "function": "calc_relist_fee",
+      "args": {
+        "new_total": 0.0,
+        "price_increase": 0.0,
+        "broker_rate_pct": 3.0,
+        "relist_discount_pct": 50.0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "全 0：0 费"
+    },
+    {
+      "id": "calc_relist_fee#005",
+      "function": "calc_relist_fee",
+      "args": {
+        "new_total": 1000000.0,
+        "price_increase": 0.0,
+        "broker_rate_pct": 3.0,
+        "relist_discount_pct": 150.0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "折扣超 100 被钳：费为 0"
+    },
+    {
+      "id": "calc_relist_fee#006",
+      "function": "calc_relist_fee",
+      "args": {
+        "new_total": -1000.0,
+        "price_increase": -5.0,
+        "broker_rate_pct": 3.0,
+        "relist_discount_pct": 50.0
+      },
+      "expected": 0.0,
+      "result_kind": "float",
+      "note": "负总价与负差额：都被 max(0,·) 夹住"
+    },
+    {
+      "id": "calc_refining_yield#001",
+      "function": "calc_refining_yield",
+      "args": {
+        "skills": {}
+      },
+      "expected": 0.5,
+      "result_kind": "float",
+      "note": "全空：NPC 站基础 50%"
+    },
+    {
+      "id": "calc_refining_yield#002",
+      "function": "calc_refining_yield",
+      "args": {
+        "skills": {
+          "提炼学概论": 5,
+          "提炼效率理论": 5
+        }
+      },
+      "expected": 0.6325,
+      "result_kind": "float",
+      "note": "双 V 技能：50 × 1.15 × 1.10"
+    },
+    {
+      "id": "calc_refining_yield#003",
+      "function": "calc_refining_yield",
+      "args": {
+        "skills": {
+          "提炼学概论": 5,
+          "提炼效率理论": 5
+        },
+        "ore_skill_level": 5
+      },
+      "expected": 0.69575,
+      "result_kind": "float",
+      "note": "再加矿石专精 V：×1.10"
+    },
+    {
+      "id": "calc_refining_yield#004",
+      "function": "calc_refining_yield",
+      "args": {
+        "skills": {},
+        "is_player_facility": true
+      },
+      "expected": 0.52,
+      "result_kind": "float",
+      "note": "玩家设施默认 tatara：52%"
+    },
+    {
+      "id": "calc_refining_yield#005",
+      "function": "calc_refining_yield",
+      "args": {
+        "skills": {},
+        "is_player_facility": true,
+        "structure_type": "athanor"
+      },
+      "expected": 0.51,
+      "result_kind": "float",
+      "note": "Athanor：51%"
+    },
+    {
+      "id": "calc_refining_yield#006",
+      "function": "calc_refining_yield",
+      "args": {
+        "skills": {},
+        "is_player_facility": true,
+        "structure_type": "citadel"
+      },
+      "expected": 0.5,
+      "result_kind": "float",
+      "note": "Citadel：50%"
+    },
+    {
+      "id": "calc_refining_yield#007",
+      "function": "calc_refining_yield",
+      "args": {
+        "skills": {},
+        "is_player_facility": true,
+        "structure_type": "unknown"
+      },
+      "expected": 0.52,
+      "result_kind": "float",
+      "note": "未知结构：回落 52%"
+    },
+    {
+      "id": "calc_refining_yield#008",
+      "function": "calc_refining_yield",
+      "args": {
+        "skills": {},
+        "station_base": 0.3
+      },
+      "expected": 0.3,
+      "result_kind": "float",
+      "note": "显式 station_base 优先：30%"
+    },
+    {
+      "id": "calc_refining_yield#009",
+      "function": "calc_refining_yield",
+      "args": {
+        "skills": {
+          "提炼学概论": 5,
+          "提炼效率理论": 5
+        },
+        "ore_skill_level": 5,
+        "rig_mult": 0.1,
+        "implant_bonus": 0.04
+      },
+      "expected": 0.7,
+      "result_kind": "float",
+      "note": "满配：应触 NPC 上限 0.70"
+    },
     {
       "id": "calc_material_per_run#001",
       "function": "calc_material_per_run",

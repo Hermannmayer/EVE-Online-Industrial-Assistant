@@ -20,6 +20,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from core import eve_formulas  # noqa: E402
 from domain import blueprint_sync, formulas, market_depth, research, research_value, rigs  # noqa: E402
 
 _DEFAULT_OUTPUT = Path(__file__).resolve().parent / "golden.json"
@@ -51,6 +52,12 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
     # domain/rigs.py
     "rig_category_for_product": rigs.rig_category_for_product,
     "rig_category_applies": rigs.rig_category_applies,
+    # core/eve_formulas.py
+    "calc_broker_rate": eve_formulas.calc_broker_rate,
+    "calc_relist_discount": eve_formulas.calc_relist_discount,
+    "calc_sales_tax_rate": eve_formulas.calc_sales_tax_rate,
+    "calc_relist_fee": eve_formulas.calc_relist_fee,
+    "calc_refining_yield": eve_formulas.calc_refining_yield,
     # domain/blueprint_sync.py
     "group_key": blueprint_sync.group_key,
     "normalize_clipboard_attr": blueprint_sync.normalize_clipboard_attr,
@@ -1449,10 +1456,55 @@ def _source_commit() -> str:
     return "unknown"
 
 
+
+
+def _cases_core_formulas() -> None:
+    """core/eve_formulas.py：经纪人费、改单费、销售税、精炼产率。"""
+    # 经纪人费率：3% − 0.3%×BR − 0.03%×势力 − 0.02%×军团，下限 1%
+    _run("calc_broker_rate", {"skills": {}, "market_data": {}}, "全空：基础 3%")
+    _run("calc_broker_rate", {"skills": {"经纪人关系学": 5}, "market_data": {}}, "BR5：3 − 1.5 = 1.5%")
+    _run("calc_broker_rate", {"skills": {"经纪人关系学": 5}, "market_data": {"faction_standing": 10.0}}, "BR5 + 势力 10：1.5 − 0.3 = 1.2%")
+    _run("calc_broker_rate", {"skills": {"经纪人关系学": 5}, "market_data": {"faction_standing": 10.0, "corp_standing": 10.0}}, "BR5 + 双声望 10：0.9 → 触下限 1%")
+    _run("calc_broker_rate", {"skills": {"经纪人关系学": 0}, "market_data": {"faction_standing": -10.0}}, "负声望：费率被抬高到 3.3%")
+    _run("calc_broker_rate", {"skills": {"经纪人关系学": -3}, "market_data": {}}, "负技能等级：按 0 计，3%")
+    _run("calc_broker_rate", {"skills": {"经纪人关系学": 99}, "market_data": {}}, "技能极大：钳到下限 1%")
+
+    # 改单折扣：50% + 6%/级，上限 100%
+    _run("calc_relist_discount", {"skills": {}}, "无技能：50%")
+    _run("calc_relist_discount", {"skills": {"高级经纪人关系学": 5}}, "V 级：50 + 30 = 80%")
+    _run("calc_relist_discount", {"skills": {"高级经纪人关系学": 10}}, "超 100% 被钳到 100")
+    _run("calc_relist_discount", {"skills": {"高级经纪人关系学": -5}}, "负等级：按 0 计，50%")
+
+    # 销售税：7.5% × (1 − 0.11×会计学)
+    _run("calc_sales_tax_rate", {"skills": {}}, "无技能：7.5%")
+    _run("calc_sales_tax_rate", {"skills": {"会计学": 5}}, "V 级：7.5 × 0.45 = 3.375%")
+    _run("calc_sales_tax_rate", {"skills": {"会计学": 9}}, "超 V 级：继续线性下降（v1 不钳）")
+    _run("calc_sales_tax_rate", {"skills": {"会计学": -2}}, "负等级：按 0 计，7.5%")
+
+    # 改单费：涨价差额全额 + 新总价按折扣后费率
+    _run("calc_relist_fee", {"new_total": 1000000.0, "price_increase": 0.0, "broker_rate_pct": 3.0, "relist_discount_pct": 50.0}, "不涨价：只算新总价 × 3% × 50%")
+    _run("calc_relist_fee", {"new_total": 1000000.0, "price_increase": 100000.0, "broker_rate_pct": 3.0, "relist_discount_pct": 50.0}, "涨 10 万：差额全额 3000 + 新总价折后 15000")
+    _run("calc_relist_fee", {"new_total": 1000000.0, "price_increase": -50000.0, "broker_rate_pct": 3.0, "relist_discount_pct": 50.0}, "降价：差额段为 0")
+    _run("calc_relist_fee", {"new_total": 0.0, "price_increase": 0.0, "broker_rate_pct": 3.0, "relist_discount_pct": 50.0}, "全 0：0 费")
+    _run("calc_relist_fee", {"new_total": 1000000.0, "price_increase": 0.0, "broker_rate_pct": 3.0, "relist_discount_pct": 150.0}, "折扣超 100 被钳：费为 0")
+    _run("calc_relist_fee", {"new_total": -1000.0, "price_increase": -5.0, "broker_rate_pct": 3.0, "relist_discount_pct": 50.0}, "负总价与负差额：都被 max(0,·) 夹住")
+
+    # 精炼产率
+    _run("calc_refining_yield", {"skills": {}}, "全空：NPC 站基础 50%")
+    _run("calc_refining_yield", {"skills": {"提炼学概论": 5, "提炼效率理论": 5}}, "双 V 技能：50 × 1.15 × 1.10")
+    _run("calc_refining_yield", {"skills": {"提炼学概论": 5, "提炼效率理论": 5}, "ore_skill_level": 5}, "再加矿石专精 V：×1.10")
+    _run("calc_refining_yield", {"skills": {}, "is_player_facility": True}, "玩家设施默认 tatara：52%")
+    _run("calc_refining_yield", {"skills": {}, "is_player_facility": True, "structure_type": "athanor"}, "Athanor：51%")
+    _run("calc_refining_yield", {"skills": {}, "is_player_facility": True, "structure_type": "citadel"}, "Citadel：50%")
+    _run("calc_refining_yield", {"skills": {}, "is_player_facility": True, "structure_type": "unknown"}, "未知结构：回落 52%")
+    _run("calc_refining_yield", {"skills": {}, "station_base": 0.30}, "显式 station_base 优先：30%")
+    _run("calc_refining_yield", {"skills": {"提炼学概论": 5, "提炼效率理论": 5}, "ore_skill_level": 5, "rig_mult": 0.10, "implant_bonus": 0.04}, "满配：应触 NPC 上限 0.70")
+
 def _collect() -> list[dict[str, Any]]:
     """跑完全部用例分组，返回按导出顺序排列的用例列表。"""
     _CASES.clear()
     _case_counters.clear()
+    _cases_core_formulas()
     _cases_formulas()
     _cases_research()
     _cases_research_value()
