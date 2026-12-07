@@ -1,5 +1,6 @@
 using Eve.Desktop.Views;
 using Eve.Infrastructure;
+using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Logging;
 using Eve.Kernel;
 using Eve.Presentation.Shell;
@@ -32,8 +33,16 @@ internal sealed class AppServices : IDisposable
         var paths = AppPaths.Resolve();
         paths.EnsureCreated();
 
+        var databasePaths = new EveDatabasePaths(
+            Ref: Path.Combine(paths.DatabaseDirectory, "reference.db"),
+            Market: Path.Combine(paths.DatabaseDirectory, "market.db"),
+            User: Path.Combine(paths.DatabaseDirectory, "user.db"),
+            Blueprint: Path.Combine(paths.DatabaseDirectory, "blueprint.db"));
+
         var services = new ServiceCollection();
         services.AddSingleton(paths);
+        services.AddSingleton(databasePaths);
+        services.AddSingleton(sp => new EveDatabase(sp.GetRequiredService<EveDatabasePaths>()));
         services.AddSingleton<IClock, SystemClock>();
         services.AddLogging(builder =>
         {
@@ -52,6 +61,27 @@ internal sealed class AppServices : IDisposable
 
         var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger("Eve.Startup");
         logger.LogInformation("启动 EveMerchant，数据目录 {DataRoot}", paths.DataRoot);
+
+        // 启动自检：数据库缺失不是致命错误（首次运行或还没导入数据），但必须在日志里
+        // 留下明确线索，否则界面空着会让人以为程序坏了。
+        var readiness = DatabaseReadiness.Inspect(databasePaths);
+        if (readiness.AllPresent)
+        {
+            logger.LogInformation(
+                "四个数据库就绪：ref={RefSize} mkt={MarketSize} user={UserSize} bp={BlueprintSize} 字节",
+                readiness.Ref.SizeBytes,
+                readiness.Market.SizeBytes,
+                readiness.User.SizeBytes,
+                readiness.Blueprint.SizeBytes);
+        }
+        else
+        {
+            logger.LogWarning(
+                "数据库缺失：{Missing}（目录 {DatabaseDirectory}）。界面可启动，但依赖数据的页面会为空。",
+                string.Join(", ", readiness.MissingAliases),
+                paths.DatabaseDirectory);
+        }
+
         return new AppServices(provider, paths, logger);
     }
 
