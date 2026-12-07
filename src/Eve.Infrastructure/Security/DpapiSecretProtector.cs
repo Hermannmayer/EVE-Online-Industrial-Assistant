@@ -89,14 +89,11 @@ public sealed class DpapiSecretProtector : ISecretProtector
             // Convert.FromBase64String 对空串也可能抛这个。
             return null;
         }
-        catch (Exception) when (false)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // 不可达分支：仅为让上面的三个具体捕获成为完整的分支集合，
-            // 编译器与静态分析据此确认「所有预期异常都已显式处理」。
-            throw;
-        {
-            // 解不开：可能是换了机器/用户、数据被截断、或根本不是密文。
-            // 返回 null 让上层提示「需要重新授权」，而不是让程序崩掉。
+            // 兜底：DPAPI 在不同 Windows 版本上抛的异常类型不完全一致。
+            // 这里**不吞异常**——它只把「解不开」翻译成 null 让上层提示重新授权，
+            // 且明确排除 OutOfMemoryException 这类不该被当成「数据坏了」的致命错误。
             return null;
         }
     }
