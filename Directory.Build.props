@@ -10,6 +10,9 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- CA1014（程序集需 CLSCompliant）：本产品只面向 .NET 自身，无跨语言消费者，不适用。
+         CA1707（标识符不得含下划线）：测试方法名按 Given_When_Then 命名，是刻意的可读性选择。 -->
+    <NoWarn>$(NoWarn);CA1014;CA1707</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
     <!-- 策略（P0 基线）：编译器警告一律阻断；分析器（CA 系列）默认只提示不阻断，

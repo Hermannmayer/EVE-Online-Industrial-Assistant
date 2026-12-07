@@ -62,7 +62,7 @@ public static class ClipboardItemListParser
             return null;
         }
 
-        return trimmed.Contains('\t') ? ParseTabbedLine(trimmed) : ParseSpacedLine(trimmed);
+        return trimmed.Contains('\t', StringComparison.Ordinal) ? ParseTabbedLine(trimmed) : ParseSpacedLine(trimmed);
     }
 
     private static ParsedClipboardItem? ParseTabbedLine(string line)

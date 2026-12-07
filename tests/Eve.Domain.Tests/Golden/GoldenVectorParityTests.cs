@@ -18,6 +18,12 @@ public sealed class GoldenVectorParityTests
     /// <summary>浮点比较的相对容差：v1 用 IEEE 双精度，C# 也是，理论上应逐位相等；留 1e-9 只为容忍序列化往返。</summary>
     private const double RelativeTolerance = 1e-9;
 
+    private static readonly JsonSerializerOptions SerializerOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
     [Fact]
     public void Golden_vectors_load_and_are_non_empty()
     {
@@ -230,13 +236,7 @@ public sealed class GoldenVectorParityTests
         var path = Path.Combine(AppContext.BaseDirectory, "golden.json");
         Assert.True(File.Exists(path), $"找不到黄金向量文件：{path}");
 
-        var options = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-            Converters = { new JsonStringEnumConverter() },
-        };
-
-        var document = JsonSerializer.Deserialize<GoldenDocument>(File.ReadAllText(path), options);
+        var document = JsonSerializer.Deserialize<GoldenDocument>(File.ReadAllText(path), SerializerOptions);
         Assert.NotNull(document);
         return document;
     }

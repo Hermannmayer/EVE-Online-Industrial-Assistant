@@ -10,14 +10,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ArgumentNullException.ThrowIfNull(navigationItems);
 
         NavigationItems = navigationItems;
-        SelectedNavigation = navigationItems.FirstOrDefault(item => item.Key == initialKey) ?? navigationItems.FirstOrDefault();
+        var initial = navigationItems.Count > 0 && initialKey is not null
+            ? navigationItems.FirstOrDefault(item => item.Key == initialKey) ?? navigationItems[0]
+            : navigationItems.Count > 0 ? navigationItems[0] : null;
+
+        SelectedNavigation = initial;
     }
 
-    public string Title => "EVE 商人助手";
+    public static string Title => "EVE 商人助手";
 
-    public string Subtitle => "v2 骨架 · C# + Avalonia";
+    public static string Subtitle => "v2 骨架 · C# + Avalonia";
 
-    public string Badge => "深色 · EVE 夜航";
+    public static string Badge => "深色 · EVE 夜航";
 
     public IReadOnlyList<NavigationItem> NavigationItems { get; }
 
@@ -27,7 +31,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     public partial string StatusText { get; set; } = "就绪";
 
-    public string FooterText => "字体：Segoe UI Variable / Microsoft YaHei UI · 主题 token：ThemeDictionaries";
+    public static string FooterText => "字体：Segoe UI Variable / Microsoft YaHei UI · 主题 token：ThemeDictionaries";
 
     partial void OnSelectedNavigationChanged(NavigationItem? value)
     {

@@ -22,5 +22,6 @@ csharp_using_directive_placement = outside_namespace:warning
 indent_size = 4
 
 [tests/**/*.cs]
+[tests/*.cs]
 # 测试方法名按 Given_When_Then 用下划线分段，是本项目约定。
 dotnet_code_quality.CA1707.allow_underscores = true
