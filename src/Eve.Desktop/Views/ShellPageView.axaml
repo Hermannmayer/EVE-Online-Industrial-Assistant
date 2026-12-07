@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eve.Presentation.Shell"
+             xmlns:sys="using:System"
+             x:Class="Eve.Desktop.Views.ShellPageView"
+             x:DataType="vm:ShellPageViewModel">
+
+  <ScrollViewer Padding="28,24" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="18" MaxWidth="920" HorizontalAlignment="Left">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{Binding Title}"
+                   FontSize="22"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}" />
+        <TextBlock Text="{Binding Hint}"
+                   FontSize="13"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+
+      <Border Background="{DynamicResource EveSurfaceCard}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1"
+              CornerRadius="10"
+              Padding="20">
+        <StackPanel Spacing="12">
+          <TextBlock Text="环境自检"
+                     FontSize="14"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource EveTextPrimary}" />
+          <ItemsControl ItemsSource="{Binding EnvironmentLines}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="sys:String">
+                <TextBlock Text="{Binding}"
+                           FontFamily="{DynamicResource EveMonoFontFamily}"
+                           FontSize="12.5"
+                           TextWrapping="Wrap"
+                           Margin="0,2"
+                           Foreground="{DynamicResource EveTextSecondary}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+
+</UserControl>

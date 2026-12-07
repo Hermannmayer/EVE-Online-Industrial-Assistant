@@ -71,45 +71,7 @@
         </ListBox>
       </Border>
 
-      <ScrollViewer Grid.Column="1" Padding="28,24" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="18" MaxWidth="920" HorizontalAlignment="Left">
-          <StackPanel Spacing="4">
-            <TextBlock Text="{Binding CurrentPageTitle}"
-                       FontSize="22"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource EveTextPrimary}" />
-            <TextBlock Text="{Binding CurrentPageHint}"
-                       FontSize="13"
-                       TextWrapping="Wrap"
-                       Foreground="{DynamicResource EveTextSecondary}" />
-          </StackPanel>
-
-          <Border Background="{DynamicResource EveSurfaceCard}"
-                  BorderBrush="{DynamicResource EveBorder}"
-                  BorderThickness="1"
-                  CornerRadius="10"
-                  Padding="20">
-            <StackPanel Spacing="12">
-              <TextBlock Text="环境自检"
-                         FontSize="14"
-                         FontWeight="SemiBold"
-                         Foreground="{DynamicResource EveTextPrimary}" />
-              <ItemsControl ItemsSource="{Binding EnvironmentLines}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="sys:String">
-                    <TextBlock Text="{Binding}"
-                               FontFamily="{DynamicResource EveMonoFontFamily}"
-                               FontSize="12.5"
-                               TextWrapping="Wrap"
-                               Margin="0,2"
-                               Foreground="{DynamicResource EveTextSecondary}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
-        </StackPanel>
-      </ScrollViewer>
+      <ContentControl Grid.Column="1" Content="{Binding SelectedNavigation.Page}" />
 
     </Grid>
 

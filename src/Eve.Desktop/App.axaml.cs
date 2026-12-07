@@ -16,7 +16,7 @@ public partial class App : Avalonia.Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            _services = AppServices.Create();
+            _services = AppServices.Create(Program.InitialPageKey());
             CrashReporter.Install(_services.Paths, _services.Logger);
             desktop.MainWindow = _services.CreateMainWindow();
             desktop.Exit += (_, _) => _services?.Dispose();

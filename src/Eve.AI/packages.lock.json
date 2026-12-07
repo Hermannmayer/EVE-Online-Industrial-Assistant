@@ -17,7 +17,6 @@
       "eve.kernel": {
         "type": "Project"
       }
-    },
-    "net11.0/win-x64": {}
+    }
   }
 }

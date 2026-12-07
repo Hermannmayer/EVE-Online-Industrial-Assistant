@@ -27,7 +27,7 @@ internal sealed class AppServices : IDisposable
 
     public ILogger Logger { get; }
 
-    public static AppServices Create()
+    public static AppServices Create(string? initialPageKey = null)
     {
         var paths = AppPaths.Resolve();
         paths.EnsureCreated();
@@ -40,7 +40,8 @@ internal sealed class AppServices : IDisposable
             builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddProvider(new FileLoggerProvider(paths));
         });
-        services.AddSingleton(_ => new MainWindowViewModel(Navigation.Build(), EnvironmentReport.Build(paths)));
+        var environmentLines = EnvironmentReport.Build(paths);
+        services.AddSingleton(_ => new MainWindowViewModel(Navigation.Build(environmentLines), initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 
         var provider = services.BuildServiceProvider(new ServiceProviderOptions

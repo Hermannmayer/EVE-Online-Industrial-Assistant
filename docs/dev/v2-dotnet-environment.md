@@ -103,6 +103,19 @@ tests/
 7. **CI**：尚未配置（仓库现有 CI 是 v1 的 Python 流程）。
 8. **测试口径冲突**：仓库 `AGENTS.md` 第 4 条「测试默认不写」与架构文档 §7（xUnit v3 + Headless + 架构测试 + 三层对拍）冲突。当前按用户裁定：**只保留领域测试与架构测试**（22 例），Avalonia Headless UI 测试项目已删除、`test.ps1` 已删除。v2 是否恢复 UI 测试需单独决定并更新其中一份文档。
 
+## 6.1 表格 spike（P0 进行中）
+
+`--page spike` 可直接打开 spike 页（`run.ps1` 里可加），或点左侧导航「表格 spike」：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run.ps1
+# 或在 exe 上直接加参数：EveMerchant.exe --page spike
+```
+
+已接入：`Avalonia.Controls.DataGrid` 12.1.2，样式用 `avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml`（Fluent2 主题不含 DataGrid 样式，已实测）。
+
+实测结论（详见 [v2-table-spike.md](v2-table-spike.md)）：20 列 × 5000 行首屏 5.1–6.4 ms，键控刷新 23–27 ms，**刷新前后滚动位置差 0**；表头右键切列可用（单菜单 20 项）；但浅色主题下 DataGrid 表头对比度不足、选中行颜色冲突，且切列会把滚动重置到顶部——这两项是选定基线前必须补的。
+
 ## 7. 下一步（P0 收尾建议）
 
 1. 20 列表格 spike：引 `Avalonia.Controls.DataGrid`，跑 5000 行 + 三列行内编辑 + 表头右键切列 + 刷新保滚动（§5.6 门槛）。
