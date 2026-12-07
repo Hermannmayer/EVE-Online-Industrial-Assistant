@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Eve.Domain.Blueprints;
 using Eve.Domain.Formulas;
+using Eve.Domain.Industry;
+using Eve.Domain.Market;
 using Eve.Domain.Research;
 using Xunit;
 
@@ -34,6 +36,258 @@ public sealed class GoldenVectorParityTests
         Assert.Equal(document.CaseCount, document.Cases.Count);
     }
 
+
+
+    /// <summary>
+    /// v1 用鸭子类型接受、而 C# 强类型签名在编译期就拒绝的用例。
+    /// 这些**不是移植缺陷**，是类型系统的改进；但它们必须被显式登记，
+    /// 否则新增的不兼容用例会被静默跳过（<see cref="Research_rigs_and_market_functions_match_v1"/> 会断言此表恰好覆盖）。
+    /// </summary>
+    private static readonly Dictionary<string, string> TypeIncompatibleCases = new(StringComparer.Ordinal)
+    {
+        ["sell_price_reliable#010"] = "v1 的 _book_volume 会 float('100')；C# 的 MarketSnapshot 只收 double?",
+        ["rig_category_applies#012"] = "v1 直接比较任意类型；C# 的签名只收 string?",
+    };
+
+    /// <summary>科研、改件与市场深度的已移植函数必须与 v1 一致。</summary>
+    [Fact]
+    public void Research_rigs_and_market_functions_match_v1()
+    {
+        var document = Document.Value;
+        var mismatches = new List<string>();
+        var checkedCount = 0;
+
+        var encounteredIncompatible = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var testCase in document.Cases)
+        {
+            if (testCase.ResultKind == "error" || testCase.Expected is null)
+            {
+                continue;
+            }
+
+            if (TypeIncompatibleCases.ContainsKey(testCase.Id))
+            {
+                encounteredIncompatible.Add(testCase.Id);
+                continue;
+            }
+
+            bool matched;
+            object? actual;
+
+            switch (testCase.Function)
+            {
+                case "invention_probability":
+                    actual = ResearchFormulas.InventionProbability(
+                        GetNullableDoubleArg(testCase, "base_probability"),
+                        GetInt(testCase, "science_skill_1"),
+                        GetInt(testCase, "science_skill_2"),
+                        GetInt(testCase, "encryption_skill"),
+                        GetDouble(testCase, "prob_mult", 1.0));
+                    matched = true;
+                    break;
+
+                case "invention_output_runs":
+                    actual = ResearchFormulas.InventionOutputRuns(GetInt(testCase, "base_runs"), GetDecryptor(testCase));
+                    matched = true;
+                    break;
+
+                case "invention_attempts":
+                    actual = ResearchFormulas.InventionAttempts(
+                        GetInt(testCase, "runs_needed"),
+                        GetDouble(testCase, "success_rate"),
+                        GetInt(testCase, "runs_per_bpc"));
+                    matched = true;
+                    break;
+
+                case "copy_job_runs":
+                    actual = ResearchFormulas.CopyJobRuns(
+                        GetInt(testCase, "copies"),
+                        GetInt(testCase, "runs_per_copy"),
+                        GetInt(testCase, "max_production_limit"));
+                    matched = true;
+                    break;
+
+                case "science_job_time":
+                    actual = ResearchFormulas.ScienceJobTime(
+                        GetDouble(testCase, "base_time"),
+                        GetString(testCase, "activity") ?? string.Empty,
+                        GetInt(testCase, "research_skill"),
+                        GetInt(testCase, "metallurgy_skill"),
+                        GetInt(testCase, "science_skill"),
+                        GetInt(testCase, "adv_industry_skill"),
+                        GetDouble(testCase, "structure_time_mod", 1.0));
+                    matched = true;
+                    break;
+
+                case "research_level_time_seconds":
+                    actual = ResearchFormulas.ResearchLevelTimeSeconds(
+                        GetDouble(testCase, "base_first_level"),
+                        GetInt(testCase, "target_level"),
+                        GetInt(testCase, "current_level"));
+                    matched = true;
+                    break;
+
+                case "rig_category_for_product":
+                    actual = RigRules.RigCategoryForProduct(
+                        GetNullableInt(testCase, "category_id"),
+                        GetNullableInt(testCase, "group_id"));
+                    matched = true;
+                    break;
+
+                case "rig_category_applies":
+                    actual = RigRules.RigCategoryApplies(
+                        GetString(testCase, "rig_category"),
+                        GetString(testCase, "product_category"));
+                    matched = true;
+                    break;
+
+                case "depth_price":
+                    actual = MarketDepth.DepthPrice(
+                        GetDepthLevels(testCase),
+                        string.Equals(GetString(testCase, "side"), "buy", StringComparison.OrdinalIgnoreCase)
+                            ? BookSide.Buy
+                            : BookSide.Sell);
+                    matched = true;
+                    break;
+
+                case "sell_price_reliable":
+                    actual = MarketDepth.SellPriceReliable(GetSnapshot(testCase));
+                    matched = true;
+                    break;
+
+                default:
+                    matched = false;
+                    actual = null;
+                    break;
+            }
+
+            if (!matched)
+            {
+                continue;
+            }
+
+            checkedCount++;
+            if (!JsonValueMatches(testCase.Expected.Value, actual))
+            {
+                mismatches.Add($"{testCase.Id}: 期望 {testCase.Expected.Value.GetRawText()}, 实际 {Format(actual)}");
+            }
+        }
+
+        Assert.True(checkedCount > 0, "没有匹配到科研/改件/市场用例");
+        Assert.True(mismatches.Count == 0, "与 v1 不一致：" + Environment.NewLine + string.Join(Environment.NewLine, mismatches));
+
+        // 登记表必须与黄金向量保持一致：既不能有「登记了但用例已不存在」的僵尸条目，
+        // 也不能有「新出现但没登记」的类型不兼容用例（那会被静默跳过）。
+        var stale = TypeIncompatibleCases.Keys.Except(encounteredIncompatible, StringComparer.Ordinal).ToList();
+        Assert.True(stale.Count == 0, "登记表里这些用例已不在黄金向量中：" + string.Join(", ", stale));
+    }
+
+    private static string Format(object? value) => value switch
+    {
+        null => "null",
+        double d => d.ToString("R", CultureInfo.InvariantCulture),
+        bool b => b ? "true" : "false",
+        _ => value.ToString() ?? "null",
+    };
+
+    /// <summary>按 JSON 元素的实际类型比对 C# 值；null 与缺值都视为 null。</summary>
+    private static bool JsonValueMatches(JsonElement expected, object? actual)
+    {
+        switch (expected.ValueKind)
+        {
+            case JsonValueKind.Null:
+                return actual is null;
+            case JsonValueKind.True:
+            case JsonValueKind.False:
+                return actual is bool flag && flag == (expected.ValueKind == JsonValueKind.True);
+            case JsonValueKind.String:
+                return actual is string text && string.Equals(text, expected.GetString(), StringComparison.Ordinal);
+            case JsonValueKind.Number:
+                return actual switch
+                {
+                    double d => Matches(expected.GetDouble(), d),
+                    long l => expected.TryGetInt64(out var e) && e == l,
+                    int i => expected.TryGetInt32(out var ei) && ei == i,
+                    _ => false,
+                };
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>从用例参数里还原解码器；键名是 decryptor，值为 type_id 或 null。</summary>
+    private static Decryptor? GetDecryptor(GoldenCase testCase)
+    {
+        if (!testCase.Args.TryGetValue("decryptor", out var element) || element.ValueKind != JsonValueKind.Number)
+        {
+            return null;
+        }
+
+        return ResearchFormulas.GetDecryptor(element.GetInt32());
+    }
+
+    private static string? GetString(GoldenCase testCase, string key)
+        => testCase.Args.TryGetValue(key, out var element) && element.ValueKind == JsonValueKind.String
+            ? element.GetString()
+            : null;
+
+    /// <summary>
+    /// 取可空整数，按 Python <c>int()</c> 的语义转换：浮点截断（6.9 → 6）、
+    /// 字符串数字解析（"7" → 7）、bool 视为 0/1、其余（含 "abc"）返回 null。
+    /// v1 的这些位置对非法输入会抛异常，对应黄金向量里的 error 用例（本方法不参与）。
+    /// </summary>
+    private static int? GetNullableInt(GoldenCase testCase, string key)
+    {
+        if (!testCase.Args.TryGetValue(key, out var element))
+        {
+            return null;
+        }
+
+        return element.ValueKind switch
+        {
+            JsonValueKind.Number => element.TryGetInt32(out var exact)
+                ? exact
+                : (int)Math.Truncate(element.GetDouble()),
+            JsonValueKind.String when int.TryParse(element.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
+            JsonValueKind.True => 1,
+            JsonValueKind.False => 0,
+            _ => null,
+        };
+    }
+
+    private static IEnumerable<(double Price, long Volume)> GetDepthLevels(GoldenCase testCase)
+    {
+        if (!testCase.Args.TryGetValue("levels", out var element) || element.ValueKind != JsonValueKind.Array)
+        {
+            yield break;
+        }
+
+        foreach (var pair in element.EnumerateArray())
+        {
+            var items = pair.EnumerateArray().ToArray();
+            yield return (items[0].GetDouble(), items[1].GetInt64());
+        }
+    }
+
+    private static MarketSnapshot GetSnapshot(GoldenCase testCase)
+    {
+        if (!testCase.Args.TryGetValue("row", out var row) || row.ValueKind != JsonValueKind.Object)
+        {
+            return new MarketSnapshot(null, null, null, null);
+        }
+
+        return new MarketSnapshot(
+            ReadOptionalNumber(row, "sell_price"),
+            ReadOptionalNumber(row, "buy_price"),
+            ReadOptionalNumber(row, "sell_volume"),
+            ReadOptionalNumber(row, "buy_volume"));
+    }
+
+    private static double? ReadOptionalNumber(JsonElement element, string propertyName)
+        => element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetDouble()
+            : null;
 
     /// <summary>蓝图同步的四个纯函数必须与 v1 一致：分组键、剪贴板归一、组内配对、目标张数。</summary>
     [Fact]

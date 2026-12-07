@@ -152,7 +152,7 @@ public static class ResearchFormulas
     }
 
     /// <summary>发明成功率（0~1）。</summary>
-    /// <param name="baseProbability">SDE 基础成功率（0~1]；≤ 0 直接返回 0。</param>
+    /// <param name="baseProbability">SDE 基础成功率（0~1]；null 与 ≤ 0 都直接返回 0。</param>
     /// <param name="scienceSkill1">第一个科学技能等级，负数按 0 计。</param>
     /// <param name="scienceSkill2">第二个科学技能等级，负数按 0 计。</param>
     /// <param name="encryptionSkill">加密技术原理等级，负数按 0 计。</param>
@@ -163,20 +163,21 @@ public static class ResearchFormulas
     /// 技能等级不单独钳上限，钳制只发生在结果上。纯函数，无副作用。
     /// </remarks>
     public static double InventionProbability(
-        double baseProbability,
+        double? baseProbability,
         int scienceSkill1 = 0,
         int scienceSkill2 = 0,
         int encryptionSkill = 0,
         double probMult = 1.0)
     {
-        if (baseProbability <= 0)
+        var baseChance = baseProbability ?? 0.0;
+        if (baseChance <= 0)
         {
             return 0.0;
         }
 
         var skillBonus = (Math.Max(0, scienceSkill1) + Math.Max(0, scienceSkill2)) / ScienceSkillDivisor;
         skillBonus += Math.Max(0, encryptionSkill) / EncryptionSkillDivisor;
-        var chance = baseProbability * (1.0 + skillBonus) * Math.Max(0.0, probMult);
+        var chance = baseChance * (1.0 + skillBonus) * Math.Max(0.0, probMult);
         return Math.Min(1.0, Math.Max(0.0, chance));
     }
 
