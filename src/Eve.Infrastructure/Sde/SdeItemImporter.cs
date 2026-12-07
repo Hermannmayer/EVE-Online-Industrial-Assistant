@@ -44,7 +44,10 @@ public sealed class SdeItemImporter
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sdeRoot);
 
-        var groups = ReadGroupNames(sdeRoot, "groupIDs.yaml");
+        // **文件名在不同 SDE 版本间变过**：新源是 groups.yaml，老源是 groupIDs.yaml。
+        // 只认一个名字会静默返回空字典 —— 物品照样导入，但分组名全空且不报错。
+        // （这正是本次踩到的坑：v1 的代码里写的是 groupIDs.yaml，照抄会漏。）
+        var groups = ReadGroupNames(sdeRoot, "groups.yaml", "groupIDs.yaml");
         var marketGroups = ReadGroupNames(sdeRoot, "marketGroups.yaml");
         var items = ReadItems(sdeRoot, groups, marketGroups, cancellationToken);
 
@@ -74,14 +77,16 @@ public sealed class SdeItemImporter
 
                 command.Transaction = transaction;
                 command.Parameters.AddWithValue("$id", item.TypeId);
-                command.Parameters.AddWithValue("$en", item.EnName);
-                command.Parameters.AddWithValue("$zh", item.ZhName);
+                // 表结构写死了 en/zh 两列（历史遗留，用户要求不动表结构），
+                // 但取值走 SdeLocalizedName.Pick —— 语言逻辑集中在一处，新增语言只改那里。
+                command.Parameters.AddWithValue("$en", Column(item.Name, "en"));
+                command.Parameters.AddWithValue("$zh", Column(item.Name, "zh"));
                 command.Parameters.AddWithValue("$gid", (object?)item.GroupId ?? DBNull.Value);
-                command.Parameters.AddWithValue("$gen", item.EnGroup);
-                command.Parameters.AddWithValue("$gzh", item.ZhGroup);
+                command.Parameters.AddWithValue("$gen", Column(item.Group, "en"));
+                command.Parameters.AddWithValue("$gzh", Column(item.Group, "zh"));
                 command.Parameters.AddWithValue("$mgid", (object?)item.MarketGroupId ?? DBNull.Value);
-                command.Parameters.AddWithValue("$mgen", item.EnMarketGroup);
-                command.Parameters.AddWithValue("$mgzh", item.ZhMarketGroup);
+                command.Parameters.AddWithValue("$mgen", Column(item.MarketGroup, "en"));
+                command.Parameters.AddWithValue("$mgzh", Column(item.MarketGroup, "zh"));
                 command.Parameters.AddWithValue("$vol", item.Volume);
 
                 command.ExecuteNonQuery();
@@ -94,14 +99,27 @@ public sealed class SdeItemImporter
         return items.Count;
     }
 
-    /// <summary>读一张 groupIDs / marketGroups 文件，得到 id → (英文名, 中文名)。</summary>
-    private static Dictionary<int, (string En, string Zh)> ReadGroupNames(string root, string fileName)
+    /// <summary>读一张分组文件，得到 id → 本地化名。</summary>
+    /// <param name="root">SDE 根目录。</param>
+    /// <param name="fileNames">候选文件名，按顺序试第一个存在的。</param>
+    /// <returns>分组 id 到本地化名的映射。</returns>
+    /// <remarks>找不到不致命：物品仍能导入，只是分组名留空。</remarks>
+    private static Dictionary<int, SdeLocalizedName> ReadGroupNames(string root, params string[] fileNames)
     {
-        var result = new Dictionary<int, (string, string)>();
-        var path = FindFile(root, fileName);
+        var result = new Dictionary<int, SdeLocalizedName>();
+
+        string? path = null;
+        foreach (var fileName in fileNames)
+        {
+            path = FindFile(root, fileName);
+            if (path is not null)
+            {
+                break;
+            }
+        }
+
         if (path is null)
         {
-            // 找不到不致命：物品仍能导入，只是分组名留空。
             return result;
         }
 
@@ -123,8 +141,7 @@ public sealed class SdeItemImporter
                 continue;
             }
 
-            var (en, zh) = ReadLocalizedName(body);
-            result[groupId] = (en, zh);
+            result[groupId] = ReadLocalizedName(body);
         }
 
         return result;
@@ -133,8 +150,8 @@ public sealed class SdeItemImporter
     /// <summary>读物品列表。</summary>
     private static List<SdeItemRow> ReadItems(
         string root,
-        Dictionary<int, (string En, string Zh)> groups,
-        Dictionary<int, (string En, string Zh)> marketGroups,
+        Dictionary<int, SdeLocalizedName> groups,
+        Dictionary<int, SdeLocalizedName> marketGroups,
         CancellationToken cancellationToken)
     {
         var items = new List<SdeItemRow>();
@@ -166,20 +183,22 @@ public sealed class SdeItemImporter
                 continue;
             }
 
-            var (en, zh) = ReadLocalizedName(body);
+            var name = ReadLocalizedName(body);
             var groupId = ReadInt(body, "groupID");
             var marketGroupId = ReadInt(body, "marketGroupID");
 
-            var (enGroup, zhGroup) = groupId is { } gid && groups.TryGetValue(gid, out var group)
-                ? group
-                : (string.Empty, string.Empty);
+            // 分组名缺失时给空名称而不是 null：SdeItemRow 的字段是不可空类型，
+            // 而 SdeLocalizedName.Empty 在 Pick 时会自然返回空串。
+            var group = groupId is { } gid && groups.TryGetValue(gid, out var found)
+                ? found
+                : SdeLocalizedName.Empty;
 
-            var (enMarket, zhMarket) = marketGroupId is { } mgid && marketGroups.TryGetValue(mgid, out var mg)
-                ? mg
-                : (string.Empty, string.Empty);
+            var marketGroup = marketGroupId is { } mgid && marketGroups.TryGetValue(mgid, out var foundMarket)
+                ? foundMarket
+                : SdeLocalizedName.Empty;
 
             items.Add(new SdeItemRow(
-                typeId, en, zh, groupId, enGroup, zhGroup, marketGroupId, enMarket, zhMarket,
+                typeId, name, groupId, group, marketGroupId, marketGroup,
                 ReadDouble(body, "volume") ?? 0.0));
         }
 
@@ -204,26 +223,66 @@ public sealed class SdeItemImporter
         return null;
     }
 
-    /// <summary>读本地化名；**name 可能是纯字符串也可能是 {en, zh} 映射**。</summary>
-    private static (string En, string Zh) ReadLocalizedName(YamlMappingNode body)
+    /// <summary>读本地化名：**整份语言映射读出来，不写死任何语言代码**。</summary>
+    /// <param name="body">该条目的属性映射。</param>
+    /// <returns>语言 → 文本。</returns>
+    /// <remarks>
+    /// <para>
+    /// **这是 i18n 要求的落地点**（计划 §6.1）：SDE 的 <c>name</c> 实际有
+    /// de/en/es/fr/ja/ko/ru/zh 八种语言，原先只取 en/zh 两个键 ——
+    /// 换语言时会静默给出空值，而空值不会报错，只会显示成空白。
+    /// </para>
+    /// <para>
+    /// 兼容三种形态：纯字符串（老版 SDE）、语言映射、其他（返回空）。
+    /// </para>
+    /// </remarks>
+    private static SdeLocalizedName ReadLocalizedName(YamlMappingNode body)
     {
         if (!body.Children.TryGetValue(new YamlScalarNode("name"), out var node))
         {
-            return (string.Empty, string.Empty);
+            return SdeLocalizedName.Empty;
         }
 
         if (node is YamlScalarNode scalar)
         {
-            return (scalar.Value ?? string.Empty, string.Empty);
+            // 老版 SDE 的 name 是纯字符串，没有语言信息。
+            // 记成 "und"（ISO 639-2 的「未定」）而不是猜一种语言。
+            return new SdeLocalizedName(
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["und"] = scalar.Value ?? string.Empty,
+                });
         }
 
         if (node is not YamlMappingNode mapping)
         {
-            return (string.Empty, string.Empty);
+            return SdeLocalizedName.Empty;
         }
 
-        return (GetScalar(mapping, "en"), GetScalar(mapping, "zh"));
+        var byLanguage = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in mapping.Children)
+        {
+            if (entry.Key is YamlScalarNode language
+                && entry.Value is YamlScalarNode text
+                && !string.IsNullOrWhiteSpace(language.Value))
+            {
+                byLanguage[language.Value] = text.Value ?? string.Empty;
+            }
+        }
+
+        return new SdeLocalizedName(byLanguage);
     }
+
+    /// <summary>取某个语言的文本；**仅用于写既有表结构**（en_name / zh_name 两列是历史遗留）。</summary>
+    /// <param name="name">本地化名。</param>
+    /// <param name="language">语言代码。</param>
+    /// <returns>该语言文本；没有时返回空串。</returns>
+    /// <remarks>
+    /// 表结构动不了（用户要求数据不错乱），所以这里仍要挑出 en/zh 两列的内容。
+    /// **但挑选逻辑集中在 Pick 里**，将来加语言只改那一个地方。
+    /// </remarks>
+    private static string Column(SdeLocalizedName name, string language)
+        => name.Pick(language);
 
     private static string GetScalar(YamlMappingNode node, string key)
         => node.Children.TryGetValue(new YamlScalarNode(key), out var value)
@@ -257,13 +316,10 @@ public sealed class SdeItemImporter
     /// <summary>待写入的一行物品。</summary>
     private readonly record struct SdeItemRow(
         int TypeId,
-        string EnName,
-        string ZhName,
+        SdeLocalizedName Name,
         int? GroupId,
-        string EnGroup,
-        string ZhGroup,
+        SdeLocalizedName Group,
         int? MarketGroupId,
-        string EnMarketGroup,
-        string ZhMarketGroup,
+        SdeLocalizedName MarketGroup,
         double Volume);
 }
