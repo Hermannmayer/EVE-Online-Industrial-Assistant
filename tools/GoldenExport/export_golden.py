@@ -257,7 +257,7 @@ def _cases_formulas() -> None:
     for_runs(100, 10, 0, 10, 0.5, "结构减免作用在整批：500")
     for_runs(100, 10, 10, 10, 0.5, "结构减免 + ME10：450")
     for_runs(None, 10, 0, 10, 1.0, "db_qty=None：预期抛 TypeError")
-    for_runs(100, 10, 10.5, 10, 1.0, "me_level 浮点：min/max 后仍是浮点 → 预期抛 TypeError")
+    for_runs(100, 10, 10.5, 10, 1.0, "me_level 浮点：min(…, 10) 夹成整数 10 → 900，不抛异常")
 
     # ── material_total_for_runs ──
     runs_in_game = 502 * 5  # 用户实机那一单：runs × parallels
@@ -492,7 +492,18 @@ def _cases_research() -> None:
             "encryption_skill": 5,
             "prob_mult": 1.9,
         },
-        "上限钳制：技能满 ×1.9 超过 1 → 1.0",
+        "技能满 + 最高倍率解码器：0.34×1.4583×1.9≈0.9421，仍未触顶",
+    )
+    _run(
+        "invention_probability",
+        {
+            "base_probability": 1.0,
+            "science_skill_1": 5,
+            "science_skill_2": 5,
+            "encryption_skill": 5,
+            "prob_mult": 1.9,
+        },
+        "上限钳制：基础成功率 1.0 再乘 1.4583×1.9 → 钳到 1.0",
     )
     _run("invention_probability", {"base_probability": 0.34, "prob_mult": 0.6}, "放大装置解码器 ×0.6")
     _run("invention_probability", {"base_probability": 0.0}, "基础成功率 0：直接 0.0")
@@ -1061,7 +1072,7 @@ def _cases_market_depth() -> None:
     _run(
         "sell_price_reliable",
         {"row": {"sell_price": 100.0, "buy_price": 90.0, "sell_volume": [1], "buy_volume": {"a": 1}}},
-        "量是 list/dict：按 0 → False",
+        "量是 list/dict：都按 0，卖侧 0 ≥ 买侧 0×1% → True",
     )
     _run(
         "sell_price_reliable",
@@ -1322,7 +1333,7 @@ def _cases_blueprint_sync() -> None:
     _run(
         "plan_group_sync",
         {"existing_rows": [{"id": 1, "runs": 10, "quantity": 0, "notes": ""}], "clip_units": [10]},
-        "quantity=0：容量为 0 → delete 该行 + insert",
+        "quantity=0 被 or 1 兜底成 1（不是 0）→ 零操作",
     )
     _run(
         "plan_group_sync",
@@ -1347,7 +1358,7 @@ def _cases_blueprint_sync() -> None:
     _run(
         "plan_group_sync",
         {"existing_rows": [{"id": 1, "runs": 10, "quantity": 1, "notes": ""}], "clip_units": ["10", "20"]},
-        "剪贴板字符串数字：可 int 转换 → update + insert",
+        "剪贴板字符串数字：'10' 与原行一致 → 只 insert 20",
     )
     _run(
         "plan_group_sync",

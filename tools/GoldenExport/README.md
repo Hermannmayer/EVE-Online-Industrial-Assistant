@@ -22,7 +22,7 @@ python3 tools/GoldenExport/export_golden.py -o /tmp/golden.json --indent 0
 Windows 下 `python3` 不在 PATH 时，用仓库里的 uv 环境解释器指向同一脚本即可
 （脚本自身会把仓库根目录插入 `sys.path`，从任何工作目录调用都能 import 到 `domain`）。
 
-当前实测基线：**24 个函数 / 353 条用例 / 30 条记录为抛异常**（Python 3.14.4）。
+当前实测基线：**24 个函数 / 354 条用例 / 30 条记录为抛异常**（Python 3.14.4）。
 
 ## 输出
 
@@ -35,7 +35,7 @@ Windows 下 `python3` 不在 PATH 时，用仓库里的 uv 环境解释器指向
   "source_commit": "9d0dbd3f...",                 // v1 源码所在提交（直接读 .git / worktree 元数据）
   "source_root": "/path/to/repo",                 // 导出时的仓库根
   "python_version": "3.14.4",
-  "case_count": 353,
+  "case_count": 354,
   "function_count": 24,
   "cases": [
     {

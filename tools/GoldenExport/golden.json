@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-07T04:51:33+00:00",
+  "generated_at": "2026-12-07T04:57:23+00:00",
   "source_commit": "9d0dbd3f0cbe12f96f0ee63697b05053d270c0d9",
   "source_root": "/mnt/c/Users/Nightwatchman/Desktop/EVE-Online-Industrial-Assistant/.agents/worktrees/dsh-53fb7ece-3e08",
   "python_version": "3.14.4",
-  "case_count": 353,
+  "case_count": 354,
   "function_count": 24,
   "cases": [
     {
@@ -549,7 +549,7 @@
       },
       "expected": 900,
       "result_kind": "int",
-      "note": "me_level 浮点：min/max 后仍是浮点 → 预期抛 TypeError"
+      "note": "me_level 浮点：min(…, 10) 夹成整数 10 → 900，不抛异常"
     },
     {
       "id": "material_total_for_runs#001",
@@ -1406,10 +1406,24 @@
       },
       "expected": 0.9420833333333333,
       "result_kind": "float",
-      "note": "上限钳制：技能满 ×1.9 超过 1 → 1.0"
+      "note": "技能满 + 最高倍率解码器：0.34×1.4583×1.9≈0.9421，仍未触顶"
     },
     {
       "id": "invention_probability#005",
+      "function": "invention_probability",
+      "args": {
+        "base_probability": 1.0,
+        "science_skill_1": 5,
+        "science_skill_2": 5,
+        "encryption_skill": 5,
+        "prob_mult": 1.9
+      },
+      "expected": 1.0,
+      "result_kind": "float",
+      "note": "上限钳制：基础成功率 1.0 再乘 1.4583×1.9 → 钳到 1.0"
+    },
+    {
+      "id": "invention_probability#006",
       "function": "invention_probability",
       "args": {
         "base_probability": 0.34,
@@ -1420,7 +1434,7 @@
       "note": "放大装置解码器 ×0.6"
     },
     {
-      "id": "invention_probability#006",
+      "id": "invention_probability#007",
       "function": "invention_probability",
       "args": {
         "base_probability": 0.0
@@ -1430,7 +1444,7 @@
       "note": "基础成功率 0：直接 0.0"
     },
     {
-      "id": "invention_probability#007",
+      "id": "invention_probability#008",
       "function": "invention_probability",
       "args": {
         "base_probability": -0.5
@@ -1440,7 +1454,7 @@
       "note": "基础成功率负数：0.0（有防护）"
     },
     {
-      "id": "invention_probability#008",
+      "id": "invention_probability#009",
       "function": "invention_probability",
       "args": {
         "base_probability": 1.0
@@ -1450,7 +1464,7 @@
       "note": "基础成功率 1：1.0"
     },
     {
-      "id": "invention_probability#009",
+      "id": "invention_probability#010",
       "function": "invention_probability",
       "args": {
         "base_probability": 0.34,
@@ -1463,7 +1477,7 @@
       "note": "技能负数：按 0 处理 → 0.34"
     },
     {
-      "id": "invention_probability#010",
+      "id": "invention_probability#011",
       "function": "invention_probability",
       "args": {
         "base_probability": 0.34,
@@ -1474,7 +1488,7 @@
       "note": "解码器倍率负数：按 0 → 0.0"
     },
     {
-      "id": "invention_probability#011",
+      "id": "invention_probability#012",
       "function": "invention_probability",
       "args": {
         "base_probability": 0.34,
@@ -1487,7 +1501,7 @@
       "note": "技能超上限：不钳制，钳制发生在结果上 → 1.0"
     },
     {
-      "id": "invention_probability#012",
+      "id": "invention_probability#013",
       "function": "invention_probability",
       "args": {
         "base_probability": 1e-12
@@ -1497,7 +1511,7 @@
       "note": "极小基础成功率：不下溢成 0"
     },
     {
-      "id": "invention_probability#013",
+      "id": "invention_probability#014",
       "function": "invention_probability",
       "args": {
         "base_probability": null
@@ -3789,7 +3803,7 @@
       },
       "expected": true,
       "result_kind": "bool",
-      "note": "量是 list/dict：按 0 → False"
+      "note": "量是 list/dict：都按 0，卖侧 0 ≥ 买侧 0×1% → True"
     },
     {
       "id": "sell_price_reliable#013",
@@ -5025,7 +5039,7 @@
       },
       "expected": [],
       "result_kind": "list",
-      "note": "quantity=0：容量为 0 → delete 该行 + insert"
+      "note": "quantity=0 被 or 1 兜底成 1（不是 0）→ 零操作"
     },
     {
       "id": "plan_group_sync#015",
@@ -5131,7 +5145,7 @@
         }
       ],
       "result_kind": "list",
-      "note": "剪贴板字符串数字：可 int 转换 → update + insert"
+      "note": "剪贴板字符串数字：'10' 与原行一致 → 只 insert 20"
     },
     {
       "id": "plan_group_sync#020",

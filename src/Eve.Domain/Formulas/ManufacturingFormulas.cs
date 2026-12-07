@@ -55,7 +55,8 @@ public static class ManufacturingFormulas
         }
 
         meLevel = Math.Clamp(meLevel, 0, 10);
-        var total = dbQuantity * n * (100.0 - meLevel) / 100.0 * structureMatSaving;
+        // dbQuantity × n 可能超出 int32（v1 的 Python int 无上限），先转 long 再算。
+        var total = (long)dbQuantity * n * (100.0 - meLevel) / 100.0 * structureMatSaving;
         return (int)Math.Ceiling(total - FormulaConstants.FpEpsilon);
     }
 

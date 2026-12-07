@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Eve.Domain.Formulas;
+using Eve.Domain.Research;
 using Xunit;
 
 namespace Eve.Domain.Tests.Golden;
@@ -30,6 +31,90 @@ public sealed class GoldenVectorParityTests
         var document = Document.Value;
         Assert.True(document.Cases.Count > 0, "黄金向量为空，检查 tools/GoldenExport/golden.json 是否已生成");
         Assert.Equal(document.CaseCount, document.Cases.Count);
+    }
+
+    /// <summary>research_steps 返回序列，单独比对每一级的四个字段。</summary>
+    [Fact]
+    public void Research_steps_match_v1()
+    {
+        var document = Document.Value;
+        var mismatches = new List<string>();
+        var checkedCount = 0;
+
+        foreach (var testCase in document.Cases.Where(c => c.Function == "research_steps"))
+        {
+            if (testCase.ResultKind == "error" || testCase.Expected is not { ValueKind: JsonValueKind.Array } expectedArray)
+            {
+                continue;
+            }
+
+            checkedCount++;
+            var actual = ResearchValue.ResearchSteps(
+                GetInt(testCase, "base_qty"),
+                GetNullableDoubleArg(testCase, "unit_price"),
+                GetNullableDoubleArg(testCase, "hours_per_level"),
+                GetInt(testCase, "from_level"),
+                GetInt(testCase, "to_level", ResearchValue.MaxMeLevel));
+
+            var expectedList = expectedArray.EnumerateArray().ToList();
+            if (expectedList.Count != actual.Count)
+            {
+                mismatches.Add($"{testCase.Id}: 长度 {expectedList.Count} vs {actual.Count}");
+                continue;
+            }
+
+            for (var i = 0; i < expectedList.Count; i++)
+            {
+                var expectedStep = expectedList[i];
+                var actualStep = actual[i];
+
+                if (expectedStep.GetProperty("level").GetInt32() != actualStep.Level
+                    || expectedStep.GetProperty("saved_qty").GetInt32() != actualStep.SavedQty
+                    || !NullableMatches(ReadNullableDouble(expectedStep, "saved_isk"), actualStep.SavedIsk)
+                    || !NullableMatches(ReadNullableDouble(expectedStep, "isk_per_hour"), actualStep.IskPerHour))
+                {
+                    mismatches.Add($"{testCase.Id}#{i}: 期望 {expectedStep.GetRawText()}, 实际 level={actualStep.Level} qty={actualStep.SavedQty} isk={actualStep.SavedIsk} iph={actualStep.IskPerHour}");
+                }
+            }
+        }
+
+        Assert.True(checkedCount > 0, "没有匹配到 research_steps 用例");
+        Assert.True(mismatches.Count == 0, "与 v1 不一致：" + Environment.NewLine + string.Join(Environment.NewLine, mismatches));
+    }
+
+    private static bool NullableMatches(double? expected, double? actual)
+    {
+        if (expected is null || actual is null)
+        {
+            return expected is null && actual is null;
+        }
+
+        return Matches(expected.Value, actual.Value);
+    }
+
+    /// <summary>
+    /// 取可空的 double 参数。
+    /// v1 的 Python 签名写 float 但实际会 <c>float(x)</c> 强转，字符串数字也能进；
+    /// C# 的 <c>double?</c> 在编译期就拒绝字符串，这里做一次显式兼容转换，
+    /// 以便同一份黄金向量能覆盖两种语言。
+    /// </summary>
+    private static double? GetNullableDoubleArg(GoldenCase testCase, string key)
+    {
+        if (!testCase.Args.TryGetValue(key, out var element))
+        {
+            return null;
+        }
+
+        return element.ValueKind switch
+        {
+            JsonValueKind.Number => element.GetDouble(),
+            JsonValueKind.String when double.TryParse(
+                element.GetString(),
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out var parsed) => parsed,
+            _ => null,
+        };
     }
 
     /// <summary>所有已移植的公式函数都必须与 v1 输出一致。</summary>
@@ -132,6 +217,19 @@ public sealed class GoldenVectorParityTests
                         GetIntArray(testCase, "required_skill_levels"));
                     break;
 
+                case "me_saving":
+                    actual = ResearchValue.MeSaving(
+                        GetInt(testCase, "base_qty"),
+                        GetInt(testCase, "from_me"),
+                        GetInt(testCase, "to_me"));
+                    break;
+
+                case "best_target":
+                    actual = ResearchValue.BestTarget(
+                        GetResearchSteps(testCase),
+                        GetDouble(testCase, "threshold", ResearchValue.DefaultIskPerHour)) ?? double.NaN;
+                    break;
+
                 case "calc_job_cost_fees":
                     var fees = ManufacturingFormulas.CalcJobCostFees(
                         GetDouble(testCase, "eiv"),
@@ -216,6 +314,31 @@ public sealed class GoldenVectorParityTests
         => testCase.Args.TryGetValue(key, out var element) && element.ValueKind == JsonValueKind.Array
             ? element.EnumerateArray().Select(item => item.GetInt32()).ToArray()
             : [];
+
+    private static IReadOnlyList<ResearchStep> GetResearchSteps(GoldenCase testCase)
+    {
+        if (!testCase.Args.TryGetValue("steps", out var element) || element.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var steps = new List<ResearchStep>();
+        foreach (var item in element.EnumerateArray())
+        {
+            steps.Add(new ResearchStep(
+                item.GetProperty("level").GetInt32(),
+                item.GetProperty("saved_qty").GetInt32(),
+                ReadNullableDouble(item, "saved_isk"),
+                ReadNullableDouble(item, "isk_per_hour")));
+        }
+
+        return steps;
+    }
+
+    private static double? ReadNullableDouble(JsonElement element, string propertyName)
+        => element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetDouble()
+            : null;
 
     private static IEnumerable<(int Quantity, double AdjustedPrice)> GetEivMaterials(GoldenCase testCase)
     {
