@@ -18,7 +18,7 @@
     </Border>
 
     <DataGrid Grid.Row="1" x:Name="Grid" ItemsSource="{Binding Rows}"
-              IsReadOnly="True" RowHeight="26" ColumnHeaderHeight="30"
+              IsReadOnly="True" CanUserSortColumns="True" RowHeight="26" ColumnHeaderHeight="30"
               GridLinesVisibility="Horizontal" HeadersVisibility="Column"
               Background="{DynamicResource EveBgDark}">
       <DataGrid.Columns>

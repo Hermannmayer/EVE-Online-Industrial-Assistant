@@ -9,7 +9,14 @@ namespace Eve.Desktop.Views;
 public partial class ItemBrowserView : UserControl
 {
     /// <summary>创建视图。</summary>
-    public ItemBrowserView() => AvaloniaXamlLoader.Load(this);
+    public ItemBrowserView()
+    {
+        AvaloniaXamlLoader.Load(this);
+
+        // 双击复制单元格 / Ctrl+C 复制选中行（多选时按行拼成列）。
+        // 放在 Load 之后，此时 Grid 已由 XAML 解析出来。
+        Interaction.GridClipboard.Attach(this.FindControl<Avalonia.Controls.DataGrid>("Grid")!);
+    }
 
     /// <summary>搜索框回车即搜索。</summary>
     /// <param name="sender">事件源。</param>

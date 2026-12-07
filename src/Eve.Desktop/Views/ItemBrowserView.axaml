@@ -42,7 +42,7 @@
     <DataGrid Grid.Row="1"
               x:Name="Grid"
               ItemsSource="{Binding Results}"
-              IsReadOnly="True"
+              IsReadOnly="True" CanUserSortColumns="True"
               RowHeight="26"
               ColumnHeaderHeight="30"
               GridLinesVisibility="Horizontal"
