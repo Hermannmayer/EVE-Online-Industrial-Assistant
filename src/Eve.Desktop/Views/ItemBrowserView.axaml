@@ -1,0 +1,72 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eve.Presentation.Items"
+             x:Class="Eve.Desktop.Views.ItemBrowserView"
+             x:DataType="vm:ItemBrowserViewModel">
+
+  <Grid RowDefinitions="Auto,*,Auto">
+
+    <Border Grid.Row="0"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,0,1"
+            Padding="20,12">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="物品查询"
+                     FontSize="15"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource EveTextPrimary}" />
+          <TextBox x:Name="SearchBox"
+                   Text="{Binding Keyword}"
+                   PlaceholderText="输入中文或英文名，回车搜索"
+                   Width="320"
+                   VerticalAlignment="Center"
+                   KeyDown="OnSearchKeyDown" />
+          <Button x:Name="SearchButton"
+                  Content="搜索"
+                  Command="{Binding ReloadCommand}"
+                  VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Grid.Column="1"
+                   Text="{Binding StatusText}"
+                   Margin="16,0"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </Grid>
+    </Border>
+
+    <DataGrid Grid.Row="1"
+              x:Name="Grid"
+              ItemsSource="{Binding Results}"
+              IsReadOnly="True"
+              RowHeight="26"
+              ColumnHeaderHeight="30"
+              GridLinesVisibility="Horizontal"
+              HeadersVisibility="Column"
+              Background="{DynamicResource EveBgDark}">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="类型 ID" Binding="{Binding TypeId}" Width="90" />
+        <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="260" />
+        <DataGridTextColumn Header="英文名" Binding="{Binding EnglishName}" Width="240" />
+        <DataGridTextColumn Header="分组" Binding="{Binding GroupName}" Width="160" />
+        <DataGridTextColumn Header="体积" Binding="{Binding VolumeText}" Width="120" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <Border Grid.Row="2"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,1,0,0"
+            Padding="18,6">
+      <TextBlock Text="数据来源：reference.db · 分组名取自 item.zh_group_name（category 表在当前数据里名称为空）"
+                 FontSize="11"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+    </Border>
+
+  </Grid>
+
+</UserControl>

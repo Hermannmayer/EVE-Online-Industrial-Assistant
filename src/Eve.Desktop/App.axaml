@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:shell="using:Eve.Presentation.Shell"
+             xmlns:items="using:Eve.Presentation.Items"
              xmlns:spike="using:Eve.Presentation.Spike"
              xmlns:views="using:Eve.Desktop.Views"
              x:Class="Eve.Desktop.App"
@@ -20,6 +21,9 @@
     </DataTemplate>
     <DataTemplate DataType="spike:SpikeTableViewModel">
       <views:SpikeTableView />
+    </DataTemplate>
+    <DataTemplate DataType="items:ItemBrowserViewModel">
+      <views:ItemBrowserView />
     </DataTemplate>
   </Application.DataTemplates>
 

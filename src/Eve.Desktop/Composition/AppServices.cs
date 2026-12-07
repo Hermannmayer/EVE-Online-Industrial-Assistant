@@ -1,7 +1,9 @@
+using Eve.Application.Queries;
 using Eve.Desktop.Views;
 using Eve.Infrastructure;
 using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Logging;
+using Eve.Infrastructure.Queries;
 using Eve.Kernel;
 using Eve.Presentation.Shell;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,6 +45,9 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton(paths);
         services.AddSingleton(databasePaths);
         services.AddSingleton(sp => new EveDatabase(sp.GetRequiredService<EveDatabasePaths>()));
+        services.AddSingleton<IItemQuery, SqliteItemQuery>();
+        services.AddSingleton<IMarketPriceQuery, SqliteMarketPriceQuery>();
+        services.AddSingleton<IBlueprintQuery, SqliteBlueprintQuery>();
         services.AddSingleton<IClock, SystemClock>();
         services.AddLogging(builder =>
         {
@@ -50,7 +55,16 @@ internal sealed class AppServices : IDisposable
             builder.AddProvider(new FileLoggerProvider(paths));
         });
         var environmentLines = EnvironmentReport.Build(paths);
-        services.AddSingleton(_ => new MainWindowViewModel(Navigation.Build(environmentLines), initialPageKey));
+
+        // 数据库缺失时页面仍然要能起来：这里按「四库是否齐」决定传实例还是 null，
+        // 由页面把原因显示出来，而不是让整个程序打不开。
+        // 实例从容器取，不要手动 new —— 手动 new 会造出第二个 EveDatabase（第二条连接缓存）。
+        var readiness = DatabaseReadiness.Inspect(databasePaths);
+        services.AddSingleton(sp => new MainWindowViewModel(
+            Navigation.Build(
+                environmentLines,
+                readiness.AllPresent ? sp.GetRequiredService<IItemQuery>() : null),
+            initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 
         var provider = services.BuildServiceProvider(new ServiceProviderOptions
@@ -64,7 +78,6 @@ internal sealed class AppServices : IDisposable
 
         // 启动自检：数据库缺失不是致命错误（首次运行或还没导入数据），但必须在日志里
         // 留下明确线索，否则界面空着会让人以为程序坏了。
-        var readiness = DatabaseReadiness.Inspect(databasePaths);
         if (readiness.AllPresent)
         {
             logger.LogInformation(
