@@ -19,7 +19,8 @@ internal static class Navigation
         IPlanRepository? planRepository,
         IInventoryQuery? inventoryQuery,
         IPlannedUsageQuery? plannedUsageQuery,
-        IBlueprintLibraryQuery? blueprintLibraryQuery) =>
+        IBlueprintLibraryQuery? blueprintLibraryQuery,
+        IBlueprintEconomicsQuery? blueprintEconomicsQuery) =>
     [
         new NavigationItem(
             "items",
@@ -40,7 +41,7 @@ internal static class Navigation
             "蓝图库",
             "◫",
             "蓝图库：14 列（与 v1 BlueprintTableModel._HEADERS 一致）。",
-            new BlueprintLibraryViewModel(blueprintLibraryQuery)),
+            new BlueprintLibraryViewModel(blueprintLibraryQuery, blueprintEconomicsQuery)),
         new NavigationItem(
             "inventory",
             "库存",

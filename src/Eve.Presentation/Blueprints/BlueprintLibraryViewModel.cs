@@ -17,12 +17,17 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
     private const int PageSize = 500;
 
     private readonly IBlueprintLibraryQuery? _query;
+    private readonly IBlueprintEconomicsQuery? _economics;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">蓝图查询；null 表示数据库不可用。</param>
-    public BlueprintLibraryViewModel(IBlueprintLibraryQuery? query)
+    /// <param name="economics">经济指标查询；null 表示不可用（成本/收入/利润五列显示「—」）。</param>
+    public BlueprintLibraryViewModel(
+        IBlueprintLibraryQuery? query,
+        IBlueprintEconomicsQuery? economics = null)
     {
         _query = query;
+        _economics = economics;
         if (query is null)
         {
             StatusText = "数据库不可用：请检查数据目录下的 user.db / reference.db / blueprint.db";
@@ -54,16 +59,37 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
         try
         {
             var rows = _query.ListAll();
+
+            // 经济指标是独立查询：它失败不该让整张蓝图表空掉，退化成「—」并提示。
+            var economics = EmptyEconomics;
+            string? economicsError = null;
+            if (_economics is not null && rows.Count > 0)
+            {
+                try
+                {
+                    economics = _economics.Compute(
+                        rows.Select(r => r.BlueprintTypeId).Distinct(),
+                        PriceSettings.Default);
+                }
+                catch (Exception ex) when (IsDatabaseFailure(ex))
+                {
+                    economicsError = "经济指标读取失败：" + ex.Message;
+                }
+            }
+
             Rows.Clear();
             foreach (var row in rows.Take(PageSize))
             {
-                Rows.Add(new BlueprintRowViewModel(row));
+                economics.TryGetValue(row.BlueprintTypeId, out var metric);
+                Rows.Add(new BlueprintRowViewModel(row, metric));
             }
 
             var bpo = rows.Count(r => r.IsBpo);
-            StatusText = string.Create(
-                CultureInfo.InvariantCulture,
-                $"共 {rows.Count} 条蓝图（14 列）· BPO {bpo} / BPC {rows.Count - bpo} · 显示前 {Math.Min(rows.Count, PageSize)} 条");
+            var withMargin = economics.Values.Count(v => v.MarginPercent is not null);
+            StatusText = economicsError
+                ?? string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"共 {rows.Count} 条蓝图（14 列）· BPO {bpo} / BPC {rows.Count - bpo} · {withMargin} 种可算利润率 · 显示前 {Math.Min(rows.Count, PageSize)} 条");
         }
         catch (InvalidOperationException ex)
         {
@@ -77,6 +103,9 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
         }
     }
 
+    private static readonly IReadOnlyDictionary<int, BlueprintEconomics> EmptyEconomics =
+        new Dictionary<int, BlueprintEconomics>();
+
     private static bool IsDatabaseFailure(Exception exception)
         => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
 }
@@ -85,13 +114,16 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
 public sealed class BlueprintRowViewModel
 {
     private readonly BlueprintRow _source;
+    private readonly BlueprintEconomics _economics;
 
     /// <summary>从查询行构造。</summary>
     /// <param name="source">查询行。</param>
-    public BlueprintRowViewModel(BlueprintRow source)
+    /// <param name="economics">经济指标；缺省时相关列显示「—」。</param>
+    public BlueprintRowViewModel(BlueprintRow source, BlueprintEconomics economics = default)
     {
         ArgumentNullException.ThrowIfNull(source);
         _source = source;
+        _economics = economics;
     }
 
     /// <summary>第 0 列：图标。</summary>
@@ -122,19 +154,21 @@ public sealed class BlueprintRowViewModel
         ? "∞"
         : _source.RunsLeft.ToString("#,##0", CultureInfo.InvariantCulture);
 
-    /// <summary>第 8 列：材料成本（待 P5）。</summary>
-    public string MaterialCostText => FormatIsk(_source.MaterialCost);
+    /// <summary>第 8 列：材料成本 = Σ(材料量 × 材料单价 × 倍率)。</summary>
+    public string MaterialCostText => FormatIsk(_economics.MaterialCost);
 
-    /// <summary>第 9 列：销售收入（待 P5）。</summary>
-    public string RevenueText => FormatIsk(_source.Revenue);
+    /// <summary>第 9 列：销售收入 = 产物单价 × 倍率 × 单轮产出。</summary>
+    public string RevenueText => FormatIsk(_economics.Revenue);
 
-    /// <summary>第 10 列：每流程利润（待 P5）。</summary>
-    public string ProfitPerRunText => FormatIsk(_source.ProfitPerRun);
+    /// <summary>第 10 列：每流程利润 = 收入 − 成本（任一缺失则「—」）。</summary>
+    public string ProfitPerRunText => _economics.MaterialCost is { } cost && _economics.Revenue is { } revenue
+        ? FormatIsk(revenue - cost)
+        : "—";
 
-    /// <summary>第 11 列：利润率（待 P5）。</summary>
-    public string MarginText => _source.MarginPercent is null
+    /// <summary>第 11 列：利润率 = (收入 − 成本) / 成本 × 100。</summary>
+    public string MarginText => _economics.MarginPercent is null
         ? "—"
-        : _source.MarginPercent.Value.ToString("0.##", CultureInfo.InvariantCulture) + "%";
+        : _economics.MarginPercent.Value.ToString("0.##", CultureInfo.InvariantCulture) + "%";
 
     /// <summary>第 12 列：状态（待 P5）。</summary>
     public string Status => string.IsNullOrWhiteSpace(_source.Status) ? "—" : _source.Status!;
