@@ -1,43 +1,48 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-  <!-- 语义 token（架构文档 §13.2）：视图只许引用这里的键，禁止十六进制色。 -->
+  <!-- 由 Eve.Infrastructure.Theming.ThemePaletteWriter 生成；请勿手改，改色请改 ThemeRegistry。 -->
   <ResourceDictionary.ThemeDictionaries>
-
     <ResourceDictionary x:Key="Dark">
       <FontFamily x:Key="EveFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
       <FontFamily x:Key="EveMonoFontFamily">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
-
-      <SolidColorBrush x:Key="EveSurfaceCanvas" Color="#0A0E13" />
-      <SolidColorBrush x:Key="EveSurfacePanel" Color="#11171F" />
-      <SolidColorBrush x:Key="EveSurfaceCard" Color="#161E28" />
-      <SolidColorBrush x:Key="EveSurfaceHover" Color="#1D2733" />
-      <SolidColorBrush x:Key="EveBorder" Color="#26313D" />
-      <SolidColorBrush x:Key="EveTextPrimary" Color="#E6EDF5" />
-      <SolidColorBrush x:Key="EveTextSecondary" Color="#93A3B5" />
-      <SolidColorBrush x:Key="EveAccent" Color="#35C7D8" />
-      <SolidColorBrush x:Key="EvePositive" Color="#4FC98A" />
-      <SolidColorBrush x:Key="EveNegative" Color="#E2686E" />
-      <SolidColorBrush x:Key="EveWarning" Color="#E8B54B" />
+      <SolidColorBrush x:Key="EveBgDark" Color="#0a0e13" />
+      <SolidColorBrush x:Key="EveBgSurface" Color="#11171f" />
+      <SolidColorBrush x:Key="EveBgSurfaceLight" Color="#16202b" />
+      <SolidColorBrush x:Key="EveBgHover" Color="#1d2733" />
+      <SolidColorBrush x:Key="EvePrimary" Color="#35c7d8" />
+      <SolidColorBrush x:Key="EveAccentRed" Color="#e2686e" />
+      <SolidColorBrush x:Key="EveAccentGreen" Color="#4fc98a" />
+      <SolidColorBrush x:Key="EveAccentYellow" Color="#e8b54b" />
+      <SolidColorBrush x:Key="EveAccentOrange" Color="#e8954b" />
+      <SolidColorBrush x:Key="EveAccentPurple" Color="#a98ce8" />
+      <SolidColorBrush x:Key="EveAccentCyan" Color="#35c7d8" />
+      <SolidColorBrush x:Key="EveTextPrimary" Color="#e6edf5" />
+      <SolidColorBrush x:Key="EveTextBright" Color="#ffffff" />
+      <SolidColorBrush x:Key="EveTextSecondary" Color="#a3b1c2" />
+      <SolidColorBrush x:Key="EveTextOnPrimary" Color="#0a0e13" />
+      <SolidColorBrush x:Key="EveBorder" Color="#3d4b5a" />
     </ResourceDictionary>
-
     <ResourceDictionary x:Key="Light">
       <FontFamily x:Key="EveFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
       <FontFamily x:Key="EveMonoFontFamily">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
-
-      <SolidColorBrush x:Key="EveSurfaceCanvas" Color="#F6F8FA" />
-      <SolidColorBrush x:Key="EveSurfacePanel" Color="#FFFFFF" />
-      <SolidColorBrush x:Key="EveSurfaceCard" Color="#EEF2F6" />
-      <SolidColorBrush x:Key="EveSurfaceHover" Color="#E3E9EF" />
-      <SolidColorBrush x:Key="EveBorder" Color="#D3DAE2" />
-      <SolidColorBrush x:Key="EveTextPrimary" Color="#101820" />
-      <SolidColorBrush x:Key="EveTextSecondary" Color="#55636F" />
-      <SolidColorBrush x:Key="EveAccent" Color="#0E8FA1" />
-      <SolidColorBrush x:Key="EvePositive" Color="#1E8A55" />
-      <SolidColorBrush x:Key="EveNegative" Color="#C0392B" />
-      <SolidColorBrush x:Key="EveWarning" Color="#B07A12" />
+      <SolidColorBrush x:Key="EveBgDark" Color="#f4f6f9" />
+      <SolidColorBrush x:Key="EveBgSurface" Color="#ffffff" />
+      <SolidColorBrush x:Key="EveBgSurfaceLight" Color="#e8eef5" />
+      <SolidColorBrush x:Key="EveBgHover" Color="#dbe4ee" />
+      <SolidColorBrush x:Key="EvePrimary" Color="#0e7c8c" />
+      <SolidColorBrush x:Key="EveAccentRed" Color="#b3261e" />
+      <SolidColorBrush x:Key="EveAccentGreen" Color="#1e7a4d" />
+      <SolidColorBrush x:Key="EveAccentYellow" Color="#8a5a00" />
+      <SolidColorBrush x:Key="EveAccentOrange" Color="#a34f00" />
+      <SolidColorBrush x:Key="EveAccentPurple" Color="#5b3fa8" />
+      <SolidColorBrush x:Key="EveAccentCyan" Color="#0e7c8c" />
+      <SolidColorBrush x:Key="EveTextPrimary" Color="#1a2129" />
+      <SolidColorBrush x:Key="EveTextBright" Color="#000000" />
+      <SolidColorBrush x:Key="EveTextSecondary" Color="#4d5a68" />
+      <SolidColorBrush x:Key="EveTextOnPrimary" Color="#ffffff" />
+      <SolidColorBrush x:Key="EveBorder" Color="#8d9aa8" />
     </ResourceDictionary>
-
   </ResourceDictionary.ThemeDictionaries>
 
 </ResourceDictionary>

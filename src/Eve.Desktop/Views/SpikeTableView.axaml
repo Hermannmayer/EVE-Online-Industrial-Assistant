@@ -8,7 +8,7 @@
   <Grid RowDefinitions="Auto,*,Auto">
 
     <Border Grid.Row="0"
-            Background="{DynamicResource EveSurfacePanel}"
+            Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="0,0,0,1"
             Padding="20,12">
@@ -48,7 +48,7 @@
               ColumnHeaderHeight="30"
               GridLinesVisibility="Horizontal"
               HeadersVisibility="Column"
-              Background="{DynamicResource EveSurfaceCanvas}">
+              Background="{DynamicResource EveBgDark}">
       <DataGrid.ContextMenu>
         <ContextMenu ItemsSource="{Binding ContextActions}">
           <ContextMenu.ItemTemplate>
@@ -83,7 +83,7 @@
     </DataGrid>
 
     <Border Grid.Row="2"
-            Background="{DynamicResource EveSurfacePanel}"
+            Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="0,1,0,0"
             Padding="18,6">

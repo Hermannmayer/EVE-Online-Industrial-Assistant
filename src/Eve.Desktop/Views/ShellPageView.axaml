@@ -18,7 +18,7 @@
                    Foreground="{DynamicResource EveTextSecondary}" />
       </StackPanel>
 
-      <Border Background="{DynamicResource EveSurfaceCard}"
+      <Border Background="{DynamicResource EveBgSurfaceLight}"
               BorderBrush="{DynamicResource EveBorder}"
               BorderThickness="1"
               CornerRadius="10"
