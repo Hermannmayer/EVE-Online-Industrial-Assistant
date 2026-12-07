@@ -218,6 +218,52 @@ public sealed class GoldenVectorParityTests
     }
 
     /// <summary>从用例参数里还原解码器；键名是 decryptor，值为 type_id 或 null。</summary>
+    /// <summary>取技能表（键是中文技能名，值是等级）。</summary>
+    private static IReadOnlyDictionary<string, int> GetSkillMap(GoldenCase testCase, string key)
+        => GetSkillMapOrNull(testCase, key) ?? new Dictionary<string, int>(StringComparer.Ordinal);
+
+    /// <summary>取技能表；参数缺失或为 null 时返回 null（对应 v1 的 None）。</summary>
+    private static IReadOnlyDictionary<string, int>? GetSkillMapOrNull(GoldenCase testCase, string key)
+    {
+        if (!testCase.Args.TryGetValue(key, out var element) || element.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var map = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var property in element.EnumerateObject())
+        {
+            map[property.Name] = property.Value.ValueKind switch
+            {
+                JsonValueKind.Number => property.Value.TryGetInt32(out var exact) ? exact : (int)property.Value.GetDouble(),
+                JsonValueKind.String when int.TryParse(property.Value.GetString(), out var parsed) => parsed,
+                _ => 0,
+            };
+        }
+
+        return map;
+    }
+
+    /// <summary>取声望表（市场数据里的 faction_standing / corp_standing 是浮点）。</summary>
+    private static IReadOnlyDictionary<string, double> GetStandingMap(GoldenCase testCase, string key)
+    {
+        var map = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (!testCase.Args.TryGetValue(key, out var element) || element.ValueKind != JsonValueKind.Object)
+        {
+            return map;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (property.Value.ValueKind == JsonValueKind.Number)
+            {
+                map[property.Name] = property.Value.GetDouble();
+            }
+        }
+
+        return map;
+    }
+
     private static Decryptor? GetDecryptor(GoldenCase testCase)
     {
         if (!testCase.Args.TryGetValue("decryptor", out var element) || element.ValueKind != JsonValueKind.Number)
@@ -678,6 +724,40 @@ public sealed class GoldenVectorParityTests
                         GetInt(testCase, "te_level"),
                         GetDouble(testCase, "structure_time_mod", 1.0),
                         GetIntArray(testCase, "required_skill_levels"));
+                    break;
+
+                case "calc_broker_rate":
+                    actual = MarketFormulas.CalcBrokerRate(
+                        GetSkillMap(testCase, "skills"),
+                        GetStandingMap(testCase, "market_data"));
+                    break;
+
+                case "calc_relist_discount":
+                    actual = MarketFormulas.CalcRelistDiscount(GetSkillMap(testCase, "skills"));
+                    break;
+
+                case "calc_sales_tax_rate":
+                    actual = MarketFormulas.CalcSalesTaxRate(GetSkillMap(testCase, "skills"));
+                    break;
+
+                case "calc_relist_fee":
+                    actual = MarketFormulas.CalcRelistFee(
+                        GetDouble(testCase, "new_total"),
+                        GetDouble(testCase, "price_increase"),
+                        GetDouble(testCase, "broker_rate_pct"),
+                        GetDouble(testCase, "relist_discount_pct"));
+                    break;
+
+                case "calc_refining_yield":
+                    actual = MarketFormulas.CalcRefiningYield(
+                        GetSkillMapOrNull(testCase, "skills"),
+                        GetBool(testCase, "is_player_facility"),
+                        GetNullableDoubleArg(testCase, "station_base"),
+                        GetString(testCase, "structure_type"),
+                        GetDouble(testCase, "security_mult"),
+                        GetDouble(testCase, "rig_mult"),
+                        GetDouble(testCase, "implant_bonus"),
+                        GetInt(testCase, "ore_skill_level"));
                     break;
 
                 case "me_saving":
