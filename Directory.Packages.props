@@ -16,6 +16,8 @@
   <ItemGroup Label="Data">
     <!-- SQLite 访问层。与 Microsoft.Extensions.* 同主版本号，跟随 .NET 11 工具链。 -->
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <!-- 凭据加密（DPAPI）。仅 Windows 实现，非 Windows 平台由实现显式抛出。 -->
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="Runtime">

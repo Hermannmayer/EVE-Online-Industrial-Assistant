@@ -275,7 +275,8 @@
         "type": "Project",
         "dependencies": {
           "Eve.Application": "[0.1.0, )",
-          "Microsoft.Data.Sqlite": "[11.0.0, )"
+          "Microsoft.Data.Sqlite": "[11.0.0, )",
+          "System.Security.Cryptography.ProtectedData": "[11.0.0, )"
         }
       },
       "eve.kernel": {
@@ -304,6 +305,12 @@
           "SQLitePCLRaw.bundle_e_sqlite3": "3.0.5",
           "SQLitePCLRaw.core": "3.0.5"
         }
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "iS9iyAMwLDPFBzTdcREDkzRBYmwy7aENYl7EXxAvnNJNCbl7+UVRgJfWaVLtVjSeDmT3JIItgGODmuAPljXFww=="
       }
     }
   }

@@ -12,7 +12,12 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <!-- CA1014（程序集需 CLSCompliant）：本产品只面向 .NET 自身，无跨语言消费者，不适用。
          CA1707（标识符不得含下划线）：测试方法名按 Given_When_Then 命名，是刻意的可读性选择。 -->
-    <NoWarn>$(NoWarn);CA1014;CA1707</NoWarn>
+    <!-- CA1848 / CA1873：建议改用 LoggerMessage 源生成器。桌面应用的日志调用是几十次量级，
+         为它引入源生成器与部分类样板得不偿失；热点路径真要优化时再单独处理。
+         CA1305：日志文本的格式化区域设置。日志是给人看的诊断输出，不需要可解析的稳定格式。 -->
+    <!-- CA1859：建议把返回的接口类型收窄成具体类型以省一次虚调用。
+         公开 API 用接口表达「调用方只需这些能力」是可读性上的刻意选择，不为此改动签名。 -->
+    <NoWarn>$(NoWarn);CA1014;CA1707;CA1848;CA1873;CA1305;CA1859</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
     <!-- 策略（P0 基线）：编译器警告一律阻断；分析器（CA 系列）默认只提示不阻断，
