@@ -18,6 +18,9 @@
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <!-- 凭据加密（DPAPI）。仅 Windows 实现，非 Windows 平台由实现显式抛出。 -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+    <!-- SDE 是 YAML 格式（24+ 个 yaml 文件），官方导出没有 JSON 版本。
+         自己写 YAML 解析器不现实：SDE 的 yaml 含锚点、多文档与嵌套映射。 -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.1" />
   </ItemGroup>
 
   <ItemGroup Label="Runtime">

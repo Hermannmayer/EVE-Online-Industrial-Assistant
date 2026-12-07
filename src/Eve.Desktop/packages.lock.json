@@ -276,7 +276,8 @@
         "dependencies": {
           "Eve.Application": "[0.1.0, )",
           "Microsoft.Data.Sqlite": "[11.0.0, )",
-          "System.Security.Cryptography.ProtectedData": "[11.0.0, )"
+          "System.Security.Cryptography.ProtectedData": "[11.0.0, )",
+          "YamlDotNet": "[18.1.1, )"
         }
       },
       "eve.kernel": {
@@ -311,6 +312,12 @@
         "requested": "[11.0.0, )",
         "resolved": "11.0.0",
         "contentHash": "iS9iyAMwLDPFBzTdcREDkzRBYmwy7aENYl7EXxAvnNJNCbl7+UVRgJfWaVLtVjSeDmT3JIItgGODmuAPljXFww=="
+      },
+      "YamlDotNet": {
+        "type": "CentralTransitive",
+        "requested": "[18.1.1, )",
+        "resolved": "18.1.1",
+        "contentHash": "K/mJp2XLo+4WXQqCIQmY1wBg5rUOq/sNcVUqF5jukMswYKVVzOPMVMDTBfTCOvyLIk9CXSVemJBaIMu2aDHQIg=="
       }
     }
   }
