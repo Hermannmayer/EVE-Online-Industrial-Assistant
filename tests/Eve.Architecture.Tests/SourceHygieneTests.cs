@@ -104,6 +104,11 @@ public class SourceHygieneTests
             "SDE 导入：ref 库的 item 表本来就是从 SDE 生成出来的派生数据，导入器是它唯一的正当写入者。"
             + "这不是「应用在改只读库」，而是「重建只读库」—— 与运行时误写是两回事。"
             + "写入范围严格限定在 item 表，且只在用户显式触发导入时执行。",
+        ["src/Eve.Infrastructure/Sde/SdeBlueprintImporter.cs"] =
+            "SDE 导入：bp 库的三张蓝图表同样是从 SDE 生成出来的派生数据。"
+            + "与 item 导入器对称 —— 它是这三张表的唯一正当写入者，写入范围严格限定在"
+            + " blueprint_products / blueprint_materials / blueprint_activities 三表，"
+            + "且只在用户显式触发导入时执行。",
     };
 
     /// <summary>ref / mkt / bp 三个库是只读派生数据，源码里不允许对它们写（已登记的例外除外）。</summary>
