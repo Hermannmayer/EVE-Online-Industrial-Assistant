@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Commands;
 using Eve.Application.Queries;
+using Eve.Application.Settings;
+using Eve.Presentation.Tables;
 
 namespace Eve.Presentation.Plans;
 
@@ -14,16 +16,41 @@ namespace Eve.Presentation.Plans;
 /// </remarks>
 public sealed partial class PlanTableViewModel : ViewModelBase
 {
+    /// <summary>本表在设置文件里的分区键。</summary>
+    /// <remarks>用物理表名而不是页面类名：同一张表将来在多个页面出现时共用一份布局。</remarks>
+    public const string TableId = "production_plans";
+
     private readonly IPlanQuery? _query;
     private readonly IPlanRepository? _repository;
+    private readonly ITableLayoutStore? _layoutStore;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">计划查询；null 表示数据库不可用。</param>
     /// <param name="repository">计划写入；null 表示只读模式（编辑会被拒绝并提示）。</param>
-    public PlanTableViewModel(IPlanQuery? query, IPlanRepository? repository)
+    /// <param name="layoutStore">列宽/显隐/排序的持久化；null 表示不持久化（仅本次会话有效）。</param>
+    public PlanTableViewModel(
+        IPlanQuery? query,
+        IPlanRepository? repository,
+        ITableLayoutStore? layoutStore = null)
     {
         _query = query;
         _repository = repository;
+        _layoutStore = layoutStore;
+
+        Layout = new TableState(TableId, PlanTableColumnDefinitions.Build());
+
+        // 恢复上次的布局。读失败不抛：布局是舒适度，不该挡住页面打开。
+        if (_layoutStore is not null)
+        {
+            try
+            {
+                TableStatePersistence.Apply(Layout, _layoutStore.Load(TableId));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 布局读不出来 → 用默认布局继续。
+            }
+        }
 
         if (query is null)
         {
@@ -38,6 +65,31 @@ public sealed partial class PlanTableViewModel : ViewModelBase
 
     /// <summary>计划行。</summary>
     public ObservableCollection<PlanRowViewModel> Rows { get; } = [];
+
+    /// <summary>列状态与排序；由视图双向绑定。</summary>
+    public TableState Layout { get; }
+
+    /// <summary>把当前布局写回设置文件。</summary>
+    /// <remarks>
+    /// 副作用：写设置文件。**失败静默** —— 布局存不下是小事，
+    /// 不该因为磁盘只读或文件被占就把「点了保存」变成报错弹窗。
+    /// </remarks>
+    public void PersistLayout()
+    {
+        if (_layoutStore is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _layoutStore.Save(TableId, TableStatePersistence.ToSnapshot(Layout));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 见 remarks。
+        }
+    }
 
     /// <summary>状态栏文本。</summary>
     [ObservableProperty]

@@ -1,11 +1,13 @@
 using Eve.Application.Commands;
 using Eve.Application.Queries;
+using Eve.Application.Settings;
 using Eve.Desktop.Views;
 using Eve.Infrastructure;
 using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Logging;
 using Eve.Infrastructure.Commands;
 using Eve.Infrastructure.Queries;
+using Eve.Infrastructure.Settings;
 using Eve.Kernel;
 using Eve.Presentation.Shell;
 using Microsoft.Extensions.DependencyInjection;
@@ -52,6 +54,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IBlueprintQuery, SqliteBlueprintQuery>();
         services.AddSingleton<IPlanQuery, SqlitePlanQuery>();
         services.AddSingleton<IPlanRepository, SqlitePlanRepository>();
+        services.AddSingleton<ITableLayoutStore, JsonTableLayoutStore>();
         services.AddSingleton<IInventoryQuery, SqliteInventoryQuery>();
         services.AddSingleton<IPlannedUsageQuery, SqlitePlannedUsageQuery>();
         services.AddSingleton<IMarketValuationQuery, SqliteMarketValuationQuery>();
@@ -75,6 +78,7 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IItemQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IPlanQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IPlanRepository>() : null,
+                readiness.AllPresent ? sp.GetRequiredService<ITableLayoutStore>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IInventoryQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IPlannedUsageQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IMarketValuationQuery>() : null,

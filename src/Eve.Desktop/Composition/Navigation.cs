@@ -1,5 +1,6 @@
 using Eve.Application.Commands;
 using Eve.Application.Queries;
+using Eve.Application.Settings;
 using Eve.Presentation.Blueprints;
 using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
@@ -17,6 +18,7 @@ internal static class Navigation
         IItemQuery? itemQuery,
         IPlanQuery? planQuery,
         IPlanRepository? planRepository,
+        ITableLayoutStore? layoutStore,
         IInventoryQuery? inventoryQuery,
         IPlannedUsageQuery? plannedUsageQuery,
         IMarketValuationQuery? marketValuationQuery,
@@ -36,7 +38,7 @@ internal static class Navigation
             "工业计划",
             "▤",
             "制造计划表：20 列（与 v1 plan_table_constants.py 一致），备注/人物/设施/轮数可行内编辑。",
-            new PlanTableViewModel(planQuery, planRepository)),
+            new PlanTableViewModel(planQuery, planRepository, layoutStore)),
         new NavigationItem(
             "blueprints",
             "蓝图库",
