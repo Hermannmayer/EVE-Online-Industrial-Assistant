@@ -144,8 +144,17 @@ public static class ManufacturingFormulas
         return baseTime * skillMod * bpMod * teMod * structureTimeMod;
     }
 
-    /// <summary>四舍五入到两位小数，用银行家舍入之外的 MidpointRounding.AwayFromZero 对齐 Python round 行为。</summary>
-    private static double Round2(double value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
+    /// <summary>按 Python <c>round(x, 2)</c> 的语义取两位小数。</summary>
+    /// <param name="value">原始值。</param>
+    /// <returns>银行家舍入后的值。</returns>
+    /// <remarks>
+    /// **必须用 .NET 默认的 MidpointRounding.ToEven**：Python 的 <c>round()</c> 也是
+    /// round-half-to-even（银行家舍入），两者逐位一致。
+    /// 用 <c>AwayFromZero</c> 会在中点处偏大 —— 实测 <c>0.125</c>：Python 给 0.12
+    /// （0.12 的末位是偶数），<c>AwayFromZero</c> 给 0.13。
+    /// 纯函数，无副作用。
+    /// </remarks>
+    private static double Round2(double value) => Math.Round(value, 2);
 }
 
 /// <summary>制造安装费分项。</summary>

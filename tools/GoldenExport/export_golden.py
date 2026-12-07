@@ -365,6 +365,14 @@ def _cases_formulas() -> None:
     _run("calc_job_cost_fees", {"eiv": 100_000_000.0, "sci": 0.05}, "典型：EIV 1 亿、SCI 5%、NPC 站")
     _run("calc_job_cost_fees", {"eiv": 1_000_000_000.0, "sci": 0.1}, "典型：EIV 10 亿、SCI 10%")
     _run("calc_job_cost_fees", {"eiv": 0.0, "sci": 0.05}, "EIV=0：所有费用 0")
+
+    # 舍入中点：Python round 是银行家舍入（round-half-to-even），必须逐位对齐
+    _run("calc_job_cost_fees", {"eiv": 1.0, "sci": 0.125, "facility_tax": 0.0, "scc": 0.0}, "中点 0.125 → 银行家舍入取 0.12（AwayFromZero 会错给 0.13）")
+    _run("calc_job_cost_fees", {"eiv": 1.0, "sci": 0.135, "facility_tax": 0.0, "scc": 0.0}, "中点 0.135 → 0.14")
+    _run("calc_job_cost_fees", {"eiv": 1.0, "sci": 0.145, "facility_tax": 0.0, "scc": 0.0}, "中点 0.145 → 0.14")
+    _run("calc_job_cost_fees", {"eiv": 1.0, "sci": 0.155, "facility_tax": 0.0, "scc": 0.0}, "中点 0.155 → 0.16")
+    _run("calc_job_cost_fees", {"eiv": 1.0, "sci": 0.225, "facility_tax": 0.0, "scc": 0.0}, "中点 0.225 → 0.23")
+    _run("calc_job_cost_fees", {"eiv": 100.0, "sci": 0.00125, "facility_tax": 0.0, "scc": 0.0}, "EIV 放大后仍是中点 0.125")
     _run("calc_job_cost_fees", {"eiv": -1000.0, "sci": 0.05}, "EIV 负数：各项费用均为负（无防护）")
     _run("calc_job_cost_fees", {"eiv": 1000.0, "sci": 0.05, "alpha_tax": 0.0025}, "Alpha 税：alpha_tax>0 才计入")
     _run(
