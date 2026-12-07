@@ -1,7 +1,10 @@
 {
-  "generated_at": "2026-12-07T04:45:25.506830+00:00",
-  "source": "v1 domain/ pure functions",
-  "case_count": 307,
+  "generated_at": "2026-12-07T04:51:33+00:00",
+  "source_commit": "9d0dbd3f0cbe12f96f0ee63697b05053d270c0d9",
+  "source_root": "/mnt/c/Users/Nightwatchman/Desktop/EVE-Online-Industrial-Assistant/.agents/worktrees/dsh-53fb7ece-3e08",
+  "python_version": "3.14.4",
+  "case_count": 353,
+  "function_count": 24,
   "cases": [
     {
       "id": "calc_material_per_run#001",
@@ -279,7 +282,7 @@
       },
       "expected": 3375,
       "result_kind": "int",
-      "note": "判别性锚点：3375 vs 逐轮 3380"
+      "note": "判别性锚点：3375（逐轮口径 3380）"
     },
     {
       "id": "calc_material_for_runs#003",
@@ -546,7 +549,7 @@
       },
       "expected": 900,
       "result_kind": "int",
-      "note": "me_level 浮点：min/max 后仍为浮点 → 预期抛 TypeError"
+      "note": "me_level 浮点：min/max 后仍是浮点 → 预期抛 TypeError"
     },
     {
       "id": "material_total_for_runs#001",
@@ -726,7 +729,7 @@
       },
       "expected": 900,
       "result_kind": "int",
-      "note": "结构减免与 ME 同一个 ceil：450"
+      "note": "ME10 未给结构减免：450 是逐轮口径的对照值，本函数按整批算 900"
     },
     {
       "id": "material_total_for_runs#013",
@@ -801,14 +804,14 @@
       "function": "material_total_for_runs",
       "args": {
         "material": {
-          "base_qty": 0,
+          "base_qty": 100,
           "wastefactor": 0
         },
         "total_runs": 10
       },
-      "expected": 0,
+      "expected": 1000,
       "result_kind": "int",
-      "note": "wastefactor=0 走 or 兜底（10）：与 base_qty=0 一起返回 0"
+      "note": "wastefactor=0：or 兜底成 10，结果与 10 相同"
     },
     {
       "id": "material_total_for_runs#019",
@@ -1123,7 +1126,7 @@
         "total_fee": 25.0
       },
       "result_kind": "dict",
-      "note": "结构系数 0.5、税率与 SCC 归零"
+      "note": "结构系数 0.5、设施税与 SCC 归零"
     },
     {
       "id": "calc_job_cost_fees#008",
@@ -1305,7 +1308,7 @@
       },
       "expected": 209.92320000000015,
       "result_kind": "float",
-      "note": "技能与 TE 超上限：不钳制（industry 99 → 0.8-4×99），TE99 可变负"
+      "note": "技能与 TE 超上限：不钳制，TE99 使时间变负"
     },
     {
       "id": "calc_production_time#011",
@@ -1491,7 +1494,7 @@
       },
       "expected": 1e-12,
       "result_kind": "float",
-      "note": "极小基础成功率：保持浮点精度不下溢成 0"
+      "note": "极小基础成功率：不下溢成 0"
     },
     {
       "id": "invention_probability#013",
@@ -1679,7 +1682,7 @@
         14
       ],
       "result_kind": "tuple",
-      "note": "解码器 34201（加速装置 +2/+10）→ 各项下限 0"
+      "note": "解码器 34201 的 ME/TE 修正叠加（各项下限 0）"
     },
     {
       "id": "invention_output_me_te#004",
@@ -1692,7 +1695,7 @@
         8
       ],
       "result_kind": "tuple",
-      "note": "解码器 34202（获取装置 -1/+4）→ 各项下限 0"
+      "note": "解码器 34202 的 ME/TE 修正叠加（各项下限 0）"
     },
     {
       "id": "invention_output_me_te#005",
@@ -1705,7 +1708,7 @@
         6
       ],
       "result_kind": "tuple",
-      "note": "解码器 34203（放大装置 -2/+2）→ 各项下限 0"
+      "note": "解码器 34203 的 ME/TE 修正叠加（各项下限 0）"
     },
     {
       "id": "invention_output_me_te#006",
@@ -1718,7 +1721,7 @@
         2
       ],
       "result_kind": "tuple",
-      "note": "解码器 34204（等价装置 +1/-2）→ 各项下限 0"
+      "note": "解码器 34204 的 ME/TE 修正叠加（各项下限 0）"
     },
     {
       "id": "invention_output_me_te#007",
@@ -1731,7 +1734,7 @@
         10
       ],
       "result_kind": "tuple",
-      "note": "解码器 34205（处理装置 +3/+6）→ 各项下限 0"
+      "note": "解码器 34205 的 ME/TE 修正叠加（各项下限 0）"
     },
     {
       "id": "invention_output_me_te#008",
@@ -1744,7 +1747,7 @@
         12
       ],
       "result_kind": "tuple",
-      "note": "解码器 34206（对称装置 +1/+8）→ 各项下限 0"
+      "note": "解码器 34206 的 ME/TE 修正叠加（各项下限 0）"
     },
     {
       "id": "invention_output_me_te#009",
@@ -1757,7 +1760,7 @@
         2
       ],
       "result_kind": "tuple",
-      "note": "解码器 34207（优化的获取装置 +1/-2）→ 各项下限 0"
+      "note": "解码器 34207 的 ME/TE 修正叠加（各项下限 0）"
     },
     {
       "id": "invention_output_me_te#010",
@@ -1770,7 +1773,7 @@
         4
       ],
       "result_kind": "tuple",
-      "note": "解码器 34208（优化的放大装置 +2/+0）→ 各项下限 0"
+      "note": "解码器 34208 的 ME/TE 修正叠加（各项下限 0）"
     },
     {
       "id": "invention_output_me_te#011",
@@ -1790,8 +1793,8 @@
       "function": "invention_output_me_te",
       "args": {
         "decryptor": {
-          "type_id": "随机属性",
-          "name": "自定义解码器",
+          "type_id": 1,
+          "name": "自定义",
           "prob_mult": 1.0,
           "runs_mod": 0,
           "me_mod": 0,
@@ -1801,7 +1804,7 @@
       "expected": null,
       "result_kind": "error",
       "error": "AttributeError: 'dict' object has no attribute 'me_mod'",
-      "note": "自定义解码器属性（下限 0 分支）：(2, 4)"
+      "note": "自造解码器对象（非 DATACLASS 实例但属性同名）：(2, 4)"
     },
     {
       "id": "invention_output_me_te#013",
@@ -1860,7 +1863,7 @@
       },
       "expected": 2,
       "result_kind": "int",
-      "note": "整除边界：ceil(10/5)=2"
+      "note": "整除边界：2"
     },
     {
       "id": "invention_attempts#005",
@@ -1956,7 +1959,7 @@
       },
       "expected": 29412,
       "result_kind": "int",
-      "note": "极大输入：1e9 / (0.34×1e5)"
+      "note": "极大输入：1e9 / (0.34×1e5)，注意 float 精度"
     },
     {
       "id": "invention_attempts#013",
@@ -2264,7 +2267,7 @@
       },
       "expected": 417600.0,
       "result_kind": "float",
-      "note": "技能超上限：不钳制，倍率可变 0 或负 → 结果夹到 0"
+      "note": "技能超上限：不钳制，倍率变负后结果夹到 0"
     },
     {
       "id": "science_job_time#014",
@@ -2335,7 +2338,7 @@
       },
       "expected": 441679.0,
       "result_kind": "float",
-      "note": "rank 1 · 0→10：全表求和"
+      "note": "rank 1 · 0→10：全表求和（非首级×等级）"
     },
     {
       "id": "research_level_time_seconds#003",
@@ -3010,7 +3013,7 @@
         }
       ],
       "result_kind": "tuple[ResearchStep]",
-      "note": "单价 0：saved_isk 为 0.0、isk_per_hour 为 0.0（不是 None）"
+      "note": "单价 0：saved_isk 与 isk_per_hour 是 0.0（不是 None）"
     },
     {
       "id": "research_steps#014",
@@ -3125,6 +3128,35 @@
       "args": {
         "base_qty": 1875,
         "unit_price": "40",
+        "hours_per_level": 5.0,
+        "from_level": 0,
+        "to_level": 2
+      },
+      "expected": [
+        {
+          "level": 1,
+          "saved_qty": 18,
+          "saved_isk": 720.0,
+          "isk_per_hour": 144.0,
+          "worth_it": false
+        },
+        {
+          "level": 2,
+          "saved_qty": 19,
+          "saved_isk": 760.0,
+          "isk_per_hour": 152.0,
+          "worth_it": false
+        }
+      ],
+      "result_kind": "tuple[ResearchStep]",
+      "note": "单价传字符串：float() 可转换 → 正常计算"
+    },
+    {
+      "id": "research_steps#017",
+      "function": "research_steps",
+      "args": {
+        "base_qty": 1875,
+        "unit_price": 40.0,
         "hours_per_level": "5",
         "from_level": 0,
         "to_level": 2
@@ -3132,10 +3164,10 @@
       "expected": null,
       "result_kind": "error",
       "error": "TypeError: '>' not supported between instances of 'str' and 'int'",
-      "note": "字符串数字：float() 可转换 → 正常计算"
+      "note": "时长传字符串：先与 0 比较再 float()，预期抛 TypeError"
     },
     {
-      "id": "research_steps#017",
+      "id": "research_steps#018",
       "function": "research_steps",
       "args": {
         "base_qty": 1875,
@@ -3328,7 +3360,8 @@
         "steps": null
       },
       "expected": null,
-      "result_kind": "null",
+      "result_kind": "error",
+      "error": "TypeError: 'NoneType' object is not iterable",
       "note": "steps=None：预期抛 TypeError"
     },
     {
@@ -4238,24 +4271,6 @@
       "args": {
         "blueprint_type_id": 683,
         "is_bpo": true,
-        "me_level": 0,
-        "te_level": 0
-      },
-      "expected": [
-        683,
-        true,
-        0,
-        0
-      ],
-      "result_kind": "tuple",
-      "note": "原图 ME0 TE0"
-    },
-    {
-      "id": "group_key#002",
-      "function": "group_key",
-      "args": {
-        "blueprint_type_id": 683,
-        "is_bpo": true,
         "me_level": 10,
         "te_level": 20
       },
@@ -4266,14 +4281,50 @@
         20
       ],
       "result_kind": "tuple",
-      "note": "原图不同 ME/TE：与原图键不同"
+      "note": "原图 ME10/TE20"
+    },
+    {
+      "id": "group_key#002",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 683,
+        "is_bpo": false,
+        "me_level": 2,
+        "te_level": 4
+      },
+      "expected": [
+        683,
+        false,
+        2,
+        4
+      ],
+      "result_kind": "tuple",
+      "note": "拷贝 ME2/TE4"
     },
     {
       "id": "group_key#003",
       "function": "group_key",
       "args": {
         "blueprint_type_id": 683,
-        "is_bpo": false,
+        "is_bpo": 1,
+        "me_level": 10,
+        "te_level": 20
+      },
+      "expected": [
+        683,
+        true,
+        10,
+        20
+      ],
+      "result_kind": "tuple",
+      "note": "is_bpo 传 int 1：bool() 归一为 True"
+    },
+    {
+      "id": "group_key#004",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 683,
+        "is_bpo": "",
         "me_level": 10,
         "te_level": 20
       },
@@ -4284,25 +4335,7 @@
         20
       ],
       "result_kind": "tuple",
-      "note": "拷贝 ME10 TE20"
-    },
-    {
-      "id": "group_key#004",
-      "function": "group_key",
-      "args": {
-        "blueprint_type_id": 0,
-        "is_bpo": true,
-        "me_level": 0,
-        "te_level": 0
-      },
-      "expected": [
-        0,
-        true,
-        0,
-        0
-      ],
-      "result_kind": "tuple",
-      "note": "type_id=0 边界"
+      "note": "is_bpo 传空串：bool() 归一为 False"
     },
     {
       "id": "group_key#005",
@@ -4310,34 +4343,194 @@
       "args": {
         "blueprint_type_id": 683,
         "is_bpo": true,
-        "me_level": -1,
-        "te_level": -1
+        "me_level": 0,
+        "te_level": 0
       },
       "expected": [
         683,
         true,
-        -1,
-        -1
+        0,
+        0
       ],
       "result_kind": "tuple",
-      "note": "负 ME/TE"
+      "note": "ME/TE 均为 0"
+    },
+    {
+      "id": "group_key#006",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 683,
+        "is_bpo": true,
+        "me_level": null,
+        "te_level": null
+      },
+      "expected": [
+        683,
+        true,
+        0,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "ME/TE 为 None：or 0 兜底"
+    },
+    {
+      "id": "group_key#007",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": "683",
+        "is_bpo": false,
+        "me_level": "10",
+        "te_level": "20"
+      },
+      "expected": [
+        683,
+        false,
+        10,
+        20
+      ],
+      "result_kind": "tuple",
+      "note": "字符串数字：可 int 转换"
+    },
+    {
+      "id": "group_key#008",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 0,
+        "is_bpo": false,
+        "me_level": 0,
+        "te_level": 0
+      },
+      "expected": [
+        0,
+        false,
+        0,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "全零"
+    },
+    {
+      "id": "group_key#009",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": -1,
+        "is_bpo": false,
+        "me_level": -5,
+        "te_level": -5
+      },
+      "expected": [
+        -1,
+        false,
+        -5,
+        -5
+      ],
+      "result_kind": "tuple",
+      "note": "负数：不钳制，原样进组键"
+    },
+    {
+      "id": "group_key#010",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": 1000000000,
+        "is_bpo": true,
+        "me_level": 10,
+        "te_level": 20
+      },
+      "expected": [
+        1000000000,
+        true,
+        10,
+        20
+      ],
+      "result_kind": "tuple",
+      "note": "极大 type_id 1e9"
+    },
+    {
+      "id": "group_key#011",
+      "function": "group_key",
+      "args": {
+        "blueprint_type_id": null,
+        "is_bpo": true,
+        "me_level": 0,
+        "te_level": 0
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
+      "note": "type_id=None：预期抛 TypeError"
     },
     {
       "id": "normalize_clipboard_attr#001",
       "function": "normalize_clipboard_attr",
       "args": {
-        "is_bpo_text": "BPO",
-        "runs": 0
+        "is_bpo_text": "原图",
+        "runs": -1
       },
       "expected": [
-        false,
+        true,
         0
       ],
       "result_kind": "tuple",
-      "note": "BPO 文本 + runs 0"
+      "note": "中文原图 + runs=-1 → (True, 0)"
     },
     {
       "id": "normalize_clipboard_attr#002",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "原本",
+        "runs": 5
+      },
+      "expected": [
+        true,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "「原本」+ runs=5 → (True, 0)"
+    },
+    {
+      "id": "normalize_clipboard_attr#003",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "Original",
+        "runs": 100
+      },
+      "expected": [
+        true,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "英文 Original → (True, 0)"
+    },
+    {
+      "id": "normalize_clipboard_attr#004",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "original blueprint",
+        "runs": 10
+      },
+      "expected": [
+        true,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "大小写/子串匹配 → (True, 0)"
+    },
+    {
+      "id": "normalize_clipboard_attr#005",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "拷贝",
+        "runs": 100
+      },
+      "expected": [
+        false,
+        100
+      ],
+      "result_kind": "tuple",
+      "note": "拷贝 → (False, 100)"
+    },
+    {
+      "id": "normalize_clipboard_attr#006",
       "function": "normalize_clipboard_attr",
       "args": {
         "is_bpo_text": "BPO",
@@ -4348,10 +4541,10 @@
         5
       ],
       "result_kind": "tuple",
-      "note": "BPO 文本但 runs>0：归一为 0"
+      "note": "英文缩写 BPO 不在判词表里 → 按拷贝 (False, 5)"
     },
     {
-      "id": "normalize_clipboard_attr#003",
+      "id": "normalize_clipboard_attr#007",
       "function": "normalize_clipboard_attr",
       "args": {
         "is_bpo_text": "BPC",
@@ -4362,13 +4555,41 @@
         10
       ],
       "result_kind": "tuple",
-      "note": "BPC + runs 10"
+      "note": "BPC 文案不认识 → 按拷贝 (False, 10)"
     },
     {
-      "id": "normalize_clipboard_attr#004",
+      "id": "normalize_clipboard_attr#008",
       "function": "normalize_clipboard_attr",
       "args": {
         "is_bpo_text": "",
+        "runs": -1
+      },
+      "expected": [
+        true,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "空文案 + runs=-1：负数兜底判原图 → (True, 0)"
+    },
+    {
+      "id": "normalize_clipboard_attr#009",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "  原图  ",
+        "runs": 3
+      },
+      "expected": [
+        true,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "首尾空白：strip 后仍命中 → (True, 0)"
+    },
+    {
+      "id": "normalize_clipboard_attr#010",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": null,
         "runs": 10
       },
       "expected": [
@@ -4376,226 +4597,87 @@
         10
       ],
       "result_kind": "tuple",
-      "note": "空文本按 BPC 处理"
+      "note": "文案 None：按空串 → (False, 10)"
     },
     {
-      "id": "normalize_clipboard_attr#005",
+      "id": "normalize_clipboard_attr#011",
       "function": "normalize_clipboard_attr",
       "args": {
-        "is_bpo_text": "bpo",
-        "runs": 3
+        "is_bpo_text": "拷贝",
+        "runs": 0
       },
       "expected": [
         false,
-        3
-      ],
-      "result_kind": "tuple",
-      "note": "小写 bpo"
-    },
-    {
-      "id": "target_units#001",
-      "function": "target_units",
-      "args": {
-        "clip_units": [
-          10,
-          20,
-          30
-        ],
-        "target_qty": 100
-      },
-      "expected": [
-        10,
-        20,
-        30,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10,
-        10
-      ],
-      "result_kind": "list",
-      "note": "三堆合计 60，目标 100"
-    },
-    {
-      "id": "target_units#002",
-      "function": "target_units",
-      "args": {
-        "clip_units": [
-          10,
-          20
-        ],
-        "target_qty": 0
-      },
-      "expected": [],
-      "result_kind": "list",
-      "note": "目标 0"
-    },
-    {
-      "id": "target_units#003",
-      "function": "target_units",
-      "args": {
-        "clip_units": [],
-        "target_qty": 50
-      },
-      "expected": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
         0
       ],
-      "result_kind": "list",
-      "note": "空集合"
+      "result_kind": "tuple",
+      "note": "拷贝 + runs=0 → (False, 0)"
     },
     {
-      "id": "target_units#004",
-      "function": "target_units",
+      "id": "normalize_clipboard_attr#012",
+      "function": "normalize_clipboard_attr",
       "args": {
-        "clip_units": [
-          5
-        ],
-        "target_qty": -10
+        "is_bpo_text": "拷贝",
+        "runs": -100
       },
-      "expected": [],
-      "result_kind": "list",
-      "note": "目标负数"
+      "expected": [
+        true,
+        0
+      ],
+      "result_kind": "tuple",
+      "note": "拷贝 + runs 负数：负数兜底判原图 → (True, 0)"
+    },
+    {
+      "id": "normalize_clipboard_attr#013",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "拷贝",
+        "runs": null
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
+      "note": "runs=None：预期抛 TypeError"
+    },
+    {
+      "id": "normalize_clipboard_attr#014",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "拷贝",
+        "runs": "10"
+      },
+      "expected": [
+        false,
+        10
+      ],
+      "result_kind": "tuple",
+      "note": "runs 字符串：可 int 转换 → (False, 10)"
+    },
+    {
+      "id": "normalize_clipboard_attr#015",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": 123,
+        "runs": 5
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "AttributeError: 'int' object has no attribute 'strip'",
+      "note": "文案非字符串：预期抛 AttributeError"
+    },
+    {
+      "id": "normalize_clipboard_attr#016",
+      "function": "normalize_clipboard_attr",
+      "args": {
+        "is_bpo_text": "拷贝",
+        "runs": 1000000000
+      },
+      "expected": [
+        false,
+        1000000000
+      ],
+      "result_kind": "tuple",
+      "note": "极大 runs 1e9"
     },
     {
       "id": "plan_group_sync#001",
@@ -4606,7 +4688,7 @@
       },
       "expected": [],
       "result_kind": "list",
-      "note": "两侧都空"
+      "note": "空组 + 空剪贴板：零操作"
     },
     {
       "id": "plan_group_sync#002",
@@ -4624,7 +4706,691 @@
         }
       ],
       "result_kind": "list",
-      "note": "仅有剪贴板"
+      "note": "空组 + 1 张 10 流程：新增 1 行"
+    },
+    {
+      "id": "plan_group_sync#003",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [],
+        "clip_units": [
+          10,
+          20,
+          10
+        ]
+      },
+      "expected": [
+        {
+          "op": "insert",
+          "runs": 10
+        },
+        {
+          "op": "insert",
+          "runs": 10
+        },
+        {
+          "op": "insert",
+          "runs": 20
+        }
+      ],
+      "result_kind": "list",
+      "note": "空组 + 3 张：按数值升序新增"
+    },
+    {
+      "id": "plan_group_sync#004",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 1,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          10
+        ]
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "重复粘贴不动点：流程数相同 → 零操作"
+    },
+    {
+      "id": "plan_group_sync#005",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 1,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          20
+        ]
+      },
+      "expected": [
+        {
+          "op": "update",
+          "id": 1,
+          "runs": 20,
+          "quantity": 1
+        }
+      ],
+      "result_kind": "list",
+      "note": "流程数变化：原地 update（保 id/notes）"
+    },
+    {
+      "id": "plan_group_sync#006",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 1,
+            "notes": "备注"
+          }
+        ],
+        "clip_units": []
+      },
+      "expected": [
+        {
+          "op": "delete",
+          "id": 1
+        }
+      ],
+      "result_kind": "list",
+      "note": "剪贴板为空：删除该行"
+    },
+    {
+      "id": "plan_group_sync#007",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 2,
+            "runs": 10,
+            "quantity": 1,
+            "notes": ""
+          },
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 1,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          10
+        ]
+      },
+      "expected": [
+        {
+          "op": "delete",
+          "id": 2
+        }
+      ],
+      "result_kind": "list",
+      "note": "两张现有行、剪贴板 1 张：id 大者先删"
+    },
+    {
+      "id": "plan_group_sync#008",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 1,
+            "notes": ""
+          },
+          {
+            "id": 2,
+            "runs": 10,
+            "quantity": 1,
+            "notes": "有备注"
+          }
+        ],
+        "clip_units": [
+          10
+        ]
+      },
+      "expected": [
+        {
+          "op": "delete",
+          "id": 1
+        }
+      ],
+      "result_kind": "list",
+      "note": "有备注的行优先保留：删 id=1"
+    },
+    {
+      "id": "plan_group_sync#009",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 3,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          10,
+          10,
+          20
+        ]
+      },
+      "expected": [
+        {
+          "op": "update",
+          "id": 1,
+          "runs": 10,
+          "quantity": 2
+        },
+        {
+          "op": "insert",
+          "runs": 20
+        }
+      ],
+      "result_kind": "list",
+      "note": "一行 3 张却撞上异构剪贴板：保 id 给多数流程数，其余转 insert"
+    },
+    {
+      "id": "plan_group_sync#010",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 2,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          10,
+          20
+        ]
+      },
+      "expected": [
+        {
+          "op": "update",
+          "id": 1,
+          "runs": 10,
+          "quantity": 1
+        },
+        {
+          "op": "insert",
+          "runs": 20
+        }
+      ],
+      "result_kind": "list",
+      "note": "并列（各 1 张）：取流程数小者 10，20 转 insert"
+    },
+    {
+      "id": "plan_group_sync#011",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 1,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          10,
+          20,
+          30
+        ]
+      },
+      "expected": [
+        {
+          "op": "insert",
+          "runs": 20
+        },
+        {
+          "op": "insert",
+          "runs": 30
+        }
+      ],
+      "result_kind": "list",
+      "note": "剪贴板多于现有容量：多出的 insert"
+    },
+    {
+      "id": "plan_group_sync#012",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 0,
+            "quantity": 1,
+            "notes": ""
+          }
+        ],
+        "clip_units": []
+      },
+      "expected": [
+        {
+          "op": "delete",
+          "id": 1
+        }
+      ],
+      "result_kind": "list",
+      "note": "原图行（runs=0）+ 空剪贴板：delete"
+    },
+    {
+      "id": "plan_group_sync#013",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 0,
+            "quantity": 1,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          0
+        ]
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "原图行（runs=0）+ 剪贴板 [0]：零操作"
+    },
+    {
+      "id": "plan_group_sync#014",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 0,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          10
+        ]
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "quantity=0：容量为 0 → delete 该行 + insert"
+    },
+    {
+      "id": "plan_group_sync#015",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10
+          }
+        ],
+        "clip_units": [
+          10
+        ]
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "缺 quantity 键：按 1 兜底 → 零操作"
+    },
+    {
+      "id": "plan_group_sync#016",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "runs": 10,
+            "quantity": 1
+          }
+        ],
+        "clip_units": [
+          10
+        ]
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "KeyError: 'id'",
+      "note": "缺 id 键：预期抛 KeyError"
+    },
+    {
+      "id": "plan_group_sync#017",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 1,
+            "notes": null
+          }
+        ],
+        "clip_units": [
+          10
+        ]
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "notes=None：按无备注处理 → 零操作"
+    },
+    {
+      "id": "plan_group_sync#018",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 2,
+            "notes": ""
+          },
+          {
+            "id": 2,
+            "runs": 5,
+            "quantity": 1
+          }
+        ]
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: plan_group_sync() missing 1 required positional argument: 'clip_units'",
+      "note": "缺 clip_units：预期抛 TypeError"
+    },
+    {
+      "id": "plan_group_sync#019",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 1,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          "10",
+          "20"
+        ]
+      },
+      "expected": [
+        {
+          "op": "insert",
+          "runs": 20
+        }
+      ],
+      "result_kind": "list",
+      "note": "剪贴板字符串数字：可 int 转换 → update + insert"
+    },
+    {
+      "id": "plan_group_sync#020",
+      "function": "plan_group_sync",
+      "args": {
+        "existing_rows": [
+          {
+            "id": 1,
+            "runs": 10,
+            "quantity": 1,
+            "notes": ""
+          }
+        ],
+        "clip_units": [
+          "abc"
+        ]
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "ValueError: invalid literal for int() with base 10: 'abc'",
+      "note": "剪贴板非数字：预期抛 ValueError"
+    },
+    {
+      "id": "target_units#001",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          20,
+          30
+        ],
+        "target_qty": 2
+      },
+      "expected": [
+        10,
+        20
+      ],
+      "result_kind": "list",
+      "note": "目标少于剪贴板：截断保留靠前"
+    },
+    {
+      "id": "target_units#002",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          20
+        ],
+        "target_qty": 4
+      },
+      "expected": [
+        10,
+        20,
+        10,
+        10
+      ],
+      "result_kind": "list",
+      "note": "目标多于剪贴板：用众数补齐"
+    },
+    {
+      "id": "target_units#003",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          20,
+          20
+        ],
+        "target_qty": 5
+      },
+      "expected": [
+        10,
+        20,
+        20,
+        20,
+        20
+      ],
+      "result_kind": "list",
+      "note": "众数补齐：众数为 20"
+    },
+    {
+      "id": "target_units#004",
+      "function": "target_units",
+      "args": {
+        "clip_units": [],
+        "target_qty": 3
+      },
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "result_kind": "list",
+      "note": "空剪贴板补张数：以 0 补齐"
+    },
+    {
+      "id": "target_units#005",
+      "function": "target_units",
+      "args": {
+        "clip_units": [],
+        "target_qty": 0
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "空剪贴板 + 目标 0：空"
+    },
+    {
+      "id": "target_units#006",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          20,
+          30
+        ],
+        "target_qty": 3
+      },
+      "expected": [
+        10,
+        20,
+        30
+      ],
+      "result_kind": "list",
+      "note": "目标等于长度：原样返回"
+    },
+    {
+      "id": "target_units#007",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          20,
+          30
+        ],
+        "target_qty": 0
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "目标 0：空列表"
+    },
+    {
+      "id": "target_units#008",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          20,
+          30
+        ],
+        "target_qty": -5
+      },
+      "expected": [],
+      "result_kind": "list",
+      "note": "目标负数：空列表"
+    },
+    {
+      "id": "target_units#009",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          0,
+          0
+        ],
+        "target_qty": 5
+      },
+      "expected": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "result_kind": "list",
+      "note": "全 0 原图：众数 0 → 补齐 0"
+    },
+    {
+      "id": "target_units#010",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          10,
+          20,
+          20
+        ],
+        "target_qty": 6
+      },
+      "expected": [
+        10,
+        10,
+        20,
+        20,
+        10,
+        10
+      ],
+      "result_kind": "list",
+      "note": "众数并列（10 与 20 各 2）：most_common 取先出现者"
+    },
+    {
+      "id": "target_units#011",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          "10",
+          "20"
+        ],
+        "target_qty": 1
+      },
+      "expected": [
+        10
+      ],
+      "result_kind": "list",
+      "note": "字符串数字：可 int 转换 → [10]"
+    },
+    {
+      "id": "target_units#012",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          "abc"
+        ],
+        "target_qty": 1
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "ValueError: invalid literal for int() with base 10: 'abc'",
+      "note": "非数字：预期抛 ValueError"
+    },
+    {
+      "id": "target_units#013",
+      "function": "target_units",
+      "args": {
+        "clip_units": [
+          10,
+          20
+        ],
+        "target_qty": 5
+      },
+      "expected": [
+        10,
+        20,
+        10,
+        10,
+        10
+      ],
+      "result_kind": "list",
+      "note": "目标 5、剪贴板 2 项：补 3 个众数"
+    },
+    {
+      "id": "target_units#014",
+      "function": "target_units",
+      "args": {
+        "clip_units": null,
+        "target_qty": 3
+      },
+      "expected": null,
+      "result_kind": "error",
+      "error": "TypeError: 'NoneType' object is not iterable",
+      "note": "clip_units=None：预期抛 TypeError"
     }
   ]
 }

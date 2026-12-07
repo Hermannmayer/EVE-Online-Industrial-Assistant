@@ -12,6 +12,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- v1 导出的黄金向量：P1 领域层的对拍基线，由 tools/GoldenExport 生成。 -->
+    <None Include="..\..\tools\GoldenExport\golden.json"
+          Link="golden.json"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
