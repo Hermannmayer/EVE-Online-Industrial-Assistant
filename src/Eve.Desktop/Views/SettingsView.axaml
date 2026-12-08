@@ -41,6 +41,11 @@
                   AutomationProperties.AutomationId="RefreshPricesButton"
                   Command="{Binding RefreshPricesCommand}"
                   IsEnabled="{Binding !IsRefreshingPrices}" />
+          <Button x:Name="RefreshOrderBookButton" Content="更新订单簿（真实盘口）"
+                  AutomationProperties.AutomationId="RefreshOrderBookButton"
+                  Command="{Binding RefreshOrderBookCommand}"
+                  IsEnabled="{Binding !IsRefreshingOrderBook}"
+                  ToolTip.Tip="拉取区域订单簿算真实买卖价，约 2-3 分钟。库存估值与套利都依赖它。" />
         </StackPanel>
         <TextBlock Text="{Binding PriceStatus}" TextWrapping="Wrap" FontSize="12"
                    Foreground="{DynamicResource EveTextSecondary}" />

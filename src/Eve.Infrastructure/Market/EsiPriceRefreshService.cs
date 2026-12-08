@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Eve.Application.Market;
+using Eve.Domain.Market;
 using Eve.Infrastructure.Data;
 
 namespace Eve.Infrastructure.Market;
@@ -37,6 +38,13 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
 {
     /// <summary>ESI 基址。</summary>
     private const string PricesUrl = "https://esi.evetech.net/latest/markets/prices/?datasource=tranquility";
+
+    /// <summary>订单页的并发数（照 v1 的 <c>Semaphore(8)</c>）。</summary>
+    /// <remarks>
+    /// v1 实测：419 页串行要十几分钟，并发 8 只要 2-3 分钟。
+    /// 与「全局限流 20 req/s」不冲突 —— 并发 8 只是同时在飞的请求数。
+    /// </remarks>
+    private const int OrderBookConcurrency = 8;
 
     private readonly HttpClient _http;
     private readonly EveDatabase _database;
@@ -156,4 +164,194 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
         return node is not null
             && double.TryParse(node.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
     }
+
+    /// <inheritdoc />
+    public async Task<OrderBookRefreshResult> RefreshOrderBookAsync(
+        int regionId = 10000002,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            // ① 先探第一页拿总页数（ESI 把 X-Pages 放在响应头）。
+            var first = await GetOrderPageAsync(regionId, 1, cancellationToken).ConfigureAwait(false);
+            if (first.Orders is null)
+            {
+                return new OrderBookRefreshResult(0, 0, 0, first.Error ?? "拉取订单簿失败");
+            }
+
+            var all = new List<JsonObject>(first.Orders.OfType<JsonObject>());
+            var pages = 1;
+            var failed = false;
+
+            // ② **并发拉其余页**，口径照 v1 的 _fetch_order_pages_detailed：
+            //    信号量 8 控制并发、分批 gather、任意页失败就标记 incomplete。
+            //
+            // **不是串行**：v1 实测 419 页串行要十几分钟，并发 8 只要 2-3 分钟。
+            // 我上一版写成串行，还在注释里编了「ESI 有速率限制所以串行更稳」的理由 ——
+            // 那是错的：v1 全局限流 20 req/s 的同时用并发 8，两个约束并不冲突。
+            using var gate = new SemaphoreSlim(OrderBookConcurrency, OrderBookConcurrency);
+
+            var remaining = Enumerable.Range(2, Math.Max(0, first.Pages - 1)).ToList();
+
+            for (var i = 0; i < remaining.Count; i += OrderBookConcurrency)
+            {
+                var batch = remaining.Skip(i).Take(OrderBookConcurrency).ToList();
+
+                var tasks = batch.Select(async page =>
+                {
+                    await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        return (Page: page, Result: await GetOrderPageAsync(regionId, page, cancellationToken).ConfigureAwait(false));
+                    }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                });
+
+                foreach (var (page, result) in await Task.WhenAll(tasks).ConfigureAwait(false))
+                {
+                    if (result.Orders is null)
+                    {
+                        failed = true;
+                        continue;
+                    }
+
+                    all.AddRange(result.Orders.OfType<JsonObject>());
+                    pages++;
+                }
+            }
+
+            // **任意一页失败就不写库**：写一半订单簿会算出「看起来正常」的错误深度价，
+            // 比完全没有数据更危险（v1 的 complete_regions 就是同一个理由）。
+            if (failed)
+            {
+                return new OrderBookRefreshResult(
+                    pages,
+                    all.Count,
+                    0,
+                    "部分页面拉取失败，已放弃写入以免产生不完整的盘口数据，请重试");
+            }
+
+            // ③ 按物品聚合买卖两侧的挂单档位。
+            var buyLevels = new Dictionary<int, List<(double Price, long Volume)>>();
+            var sellLevels = new Dictionary<int, List<(double Price, long Volume)>>();
+
+            foreach (var order in all)
+            {
+                if (!TryInt(order["type_id"], out var typeId)
+                    || !TryDouble(order["price"], out var price) || price <= 0
+                    || !TryDouble(order["volume_remain"], out var volume) || volume <= 0)
+                {
+                    continue;
+                }
+
+                var isBuy = order["is_buy_order"] is JsonValue flag
+                    && flag.TryGetValue<bool>(out var buyFlag) && buyFlag;
+
+                var bucket = isBuy ? buyLevels : sellLevels;
+                if (!bucket.TryGetValue(typeId, out var levels))
+                {
+                    levels = [];
+                    bucket[typeId] = levels;
+                }
+
+                levels.Add((price, (long)volume));
+            }
+
+            // ④ 用领域层深度价算最终买卖价（MarketDepth 已与 v1 对拍 942 项 0 差异）。
+            var items = 0;
+            using var scope = _database.Acquire(DatabaseAlias.Market);
+            using var transaction = scope.Connection.BeginTransaction();
+
+            foreach (var typeId in buyLevels.Keys.Union(sellLevels.Keys))
+            {
+                buyLevels.TryGetValue(typeId, out var bl);
+                sellLevels.TryGetValue(typeId, out var sl);
+
+                var buy = bl is null ? null : MarketDepth.DepthPrice(bl, BookSide.Buy);
+                var sell = sl is null ? null : MarketDepth.DepthPrice(sl, BookSide.Sell);
+
+                // 两侧都没算出价就跳过，不写半行。
+                if (buy is null && sell is null)
+                {
+                    continue;
+                }
+
+                using var command = scope.CreateCommand(OrderBookSql);
+                command.Transaction = transaction;
+                command.Parameters.AddWithValue("$type", typeId);
+                command.Parameters.AddWithValue("$region", regionId);
+                command.Parameters.AddWithValue("$buy", (object?)buy ?? DBNull.Value);
+                command.Parameters.AddWithValue("$sell", (object?)sell ?? DBNull.Value);
+                command.Parameters.AddWithValue("$bv", bl?.Sum(x => x.Volume) ?? 0L);
+                command.Parameters.AddWithValue("$sv", sl?.Sum(x => x.Volume) ?? 0L);
+
+                command.ExecuteNonQuery();
+                items++;
+            }
+
+            transaction.Commit();
+
+            return new OrderBookRefreshResult(pages, all.Count, items, null);
+        }
+        catch (HttpRequestException ex)
+        {
+            return new OrderBookRefreshResult(0, 0, 0, "网络错误：" + ex.Message);
+        }
+        catch (TaskCanceledException)
+        {
+            return new OrderBookRefreshResult(0, 0, 0, "超时或被取消");
+        }
+        catch (JsonException ex)
+        {
+            return new OrderBookRefreshResult(0, 0, 0, "响应解析失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>拉一页订单。</summary>
+    private async Task<(JsonArray? Orders, int Pages, string? Error)> GetOrderPageAsync(
+        int regionId,
+        int page,
+        CancellationToken cancellationToken)
+    {
+        var url = $"https://esi.evetech.net/latest/markets/{regionId}/orders/"
+            + $"?datasource=tranquility&order_type=all&page={page}";
+
+        using var response = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            return (null, 0, $"HTTP {(int)response.StatusCode}");
+        }
+
+        var pages = 1;
+        if (response.Headers.TryGetValues("X-Pages", out var values))
+        {
+            var raw = values.FirstOrDefault();
+            if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            {
+                pages = parsed;
+            }
+        }
+
+        var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return (JsonNode.Parse(text) as JsonArray, pages, null);
+    }
+
+    /// <summary>订单簿写入：**只写盘口列**，不动 adjusted_price。</summary>
+    /// <remarks>
+    /// 与 <see cref="RefreshAsync"/> 分工：那个只写 adjusted_price（工业估值），
+    /// 这个只写 buy_price / sell_price / 成交量（真实盘口）。两者互不覆盖。
+    /// </remarks>
+    private const string OrderBookSql =
+        "INSERT INTO mkt.market_prices" +
+        " (type_id, region_id, buy_price, sell_price, buy_volume, sell_volume, fetch_time)" +
+        " VALUES ($type, $region, $buy, $sell, $bv, $sv, datetime('now'))" +
+        " ON CONFLICT(type_id, region_id) DO UPDATE SET" +
+        "  buy_price = excluded.buy_price," +
+        "  sell_price = excluded.sell_price," +
+        "  buy_volume = excluded.buy_volume," +
+        "  sell_volume = excluded.sell_volume," +
+        "  fetch_time = excluded.fetch_time";
 }

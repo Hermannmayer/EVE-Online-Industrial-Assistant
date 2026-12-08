@@ -178,6 +178,57 @@ public sealed partial class SettingsViewModel : ViewModelBase
         }
     }
 
+    /// <summary>是否正在更新订单簿。</summary>
+    [ObservableProperty]
+    public partial bool IsRefreshingOrderBook { get; set; }
+
+    /// <summary>更新区域订单簿（真实的买卖盘口价）。</summary>
+    /// <remarks>
+    /// <para>
+    /// **这与「更新价格」是两件不同的事，不能混**：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>「更新价格」拉 /markets/prices/，只写 adjusted_price（工业估值），1 次请求、2 秒。</description></item>
+    /// <item><description>「更新订单簿」拉 /markets/{region}/orders/，写 buy_price / sell_price（真实盘口）。</description></item>
+    /// </list>
+    /// <para>
+    /// **库存估值、套利、缺口清单都依赖后者** —— 没有订单簿数据时那些数字全是「—」。
+    /// </para>
+    /// </remarks>
+    [RelayCommand]
+    public async Task RefreshOrderBookAsync()
+    {
+        if (IsRefreshingOrderBook)
+        {
+            return;
+        }
+
+        if (_prices is null)
+        {
+            PriceStatus = "不可用：数据库未就绪。";
+            return;
+        }
+
+        IsRefreshingOrderBook = true;
+        PriceStatus = "正在拉取吉他订单簿…";
+        try
+        {
+            var result = await _prices.RefreshOrderBookAsync().ConfigureAwait(true);
+
+            PriceStatus = result.Error is not null
+                ? "订单簿拉取失败：" + result.Error
+                : $"订单簿已更新：{result.Pages} 页 / {result.Orders:N0} 条订单 / {result.Items:N0} 种物品。";
+        }
+        catch (HttpRequestException ex)
+        {
+            PriceStatus = "订单簿更新失败（网络）：" + ex.Message;
+        }
+        finally
+        {
+            IsRefreshingOrderBook = false;
+        }
+    }
+
     /// <summary>SDE 数据的状态描述（给用户看的一句话）。</summary>
     [ObservableProperty]
     public partial string SdeStatus { get; set; } = "尚未检查";
