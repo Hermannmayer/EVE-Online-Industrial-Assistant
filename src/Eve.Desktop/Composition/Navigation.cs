@@ -8,6 +8,7 @@ using Eve.Presentation.Blueprints;
 using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
 using Eve.Presentation.Assets;
+using Eve.Presentation.Market;
 using Eve.Presentation.Plans;
 using Eve.Presentation.Pricing;
 using Eve.Presentation.Settings;
@@ -38,7 +39,8 @@ internal static class Navigation
         IEsiLoginOptionsFactory? esiOptionsFactory,
         ISdeImportService? sdeImport,
         INameAppraisalQuery? nameAppraisal,
-        IAssetSnapshotQuery? assetSnapshots) =>
+        IAssetSnapshotQuery? assetSnapshots,
+        IArbitrageQuery? arbitrage) =>
     [
         new NavigationItem(
             "items",
@@ -52,7 +54,12 @@ internal static class Navigation
             "≈",
             "复制物品列表后估价，价格可信度三态在此展示。",
             new PricingViewModel(nameAppraisal)),
-        Page("market", "市场贸易", "⇄", "市场订单、贸易购物车与利润核算。", environmentLines),
+        new NavigationItem(
+            "market",
+            "市场贸易",
+            "⇄",
+            "跨星域套利扫描：从便宜的地方买，到贵的地方卖。",
+            new MarketViewModel(arbitrage)),
         new NavigationItem(
             "plans",
             "工业计划",
