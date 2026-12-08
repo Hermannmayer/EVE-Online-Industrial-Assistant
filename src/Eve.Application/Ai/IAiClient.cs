@@ -6,7 +6,11 @@ namespace Eve.Application.Ai;
 /// <param name="Role">角色：system / user / assistant / tool。</param>
 /// <param name="Content">正文。</param>
 /// <param name="ToolCallId">tool 角色时对应的调用 id。</param>
-public sealed record AiMessage(string Role, string Content, string? ToolCallId = null)
+public sealed record AiMessage(
+    string Role,
+    string Content,
+    string? ToolCallId = null,
+    IReadOnlyList<AiToolCall>? ToolCalls = null)
 {
     /// <summary>造一条 user 消息。</summary>
     /// <param name="content">正文。</param>

@@ -7,7 +7,9 @@ using Eve.Application.Settings;
 using Eve.Presentation.Blueprints;
 using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
+using Eve.Application.Ai;
 using Eve.Presentation.Assets;
+using Eve.Presentation.Chat;
 using Eve.Presentation.Market;
 using Eve.Presentation.Plans;
 using Eve.Presentation.Pricing;
@@ -40,7 +42,9 @@ internal static class Navigation
         ISdeImportService? sdeImport,
         INameAppraisalQuery? nameAppraisal,
         IAssetSnapshotQuery? assetSnapshots,
-        IArbitrageQuery? arbitrage) =>
+        IArbitrageQuery? arbitrage,
+        IAiChatService? aiChat,
+        IAppSettingsStore? settingsStore) =>
     [
         new NavigationItem(
             "items",
@@ -91,6 +95,12 @@ internal static class Navigation
             "◈",
             "资产快照与「钱在哪」的四项拆分。",
             new AssetViewModel(assetSnapshots)),
+        new NavigationItem(
+            "chat",
+            "AI 助手",
+            "◆",
+            "用自然语言问库存、行情、蓝图与计划；数字全部来自本地数据。",
+            new ChatViewModel(aiChat, settingsStore)),
         new NavigationItem(
             "spike",
             "表格 spike",

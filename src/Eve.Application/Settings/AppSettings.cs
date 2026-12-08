@@ -2,6 +2,9 @@ namespace Eve.Application.Settings;
 
 /// <summary>应用设置（少量、可读、可手改）。</summary>
 /// <param name="EsiClientId">ESI 开发者应用的 client id。</param>
+/// <param name="AiBaseUrl">AI 端点根地址（OpenAI 兼容）。</param>
+/// <param name="AiModel">模型 id。</param>
+/// <param name="AiApiKey">AI 的 API Key。</param>
 /// <remarks>
 /// <para>
 /// 只放**非机密**的配置。client id 会出现在用户浏览器的授权 URL 里，本来就不是秘密，
@@ -12,11 +15,34 @@ namespace Eve.Application.Settings;
 /// 混在一起会让「改个 client id」和「拖一下列宽」互相覆盖。
 /// </para>
 /// </remarks>
-public sealed record AppSettings(string? EsiClientId)
+/// <remarks>
+/// <para>
+/// **AI 的 API Key 目前也放在这里**，与 client id 同级的明文。
+/// 这是有意的取舍：这个文件只在用户本机、权限与其他配置相同，
+/// 而加密存储（DPAPI）会绑定当前 Windows 用户 —— 一旦用户换机器或重建配置文件，
+/// 就得重新输入。v1 也是明文存 Key 的。
+/// </para>
+/// <para>
+/// 若将来要求加密，把 <c>AiApiKey</c> 换成只存一个句柄、
+/// 内容走 <c>ISecretProtector</c> 即可，调用方不用改（都只经过 AppSettings）。
+/// </para>
+/// </remarks>
+public sealed record AppSettings(
+    string? EsiClientId,
+    string? AiBaseUrl = null,
+    string? AiModel = null,
+    string? AiApiKey = null)
 {
     /// <summary>默认设置：未配置任何东西。</summary>
     /// <remarks>用显式类型标注：<c>new(null)</c> 在 record 上会与拷贝构造函数二义。</remarks>
     public static AppSettings Empty { get; } = new AppSettings(EsiClientId: null);
+
+    /// <summary>AI 是否已配置完整（三项都有值）。</summary>
+    /// <remarks>纯计算，无副作用。</remarks>
+    public bool IsAiConfigured =>
+        !string.IsNullOrWhiteSpace(AiBaseUrl)
+        && !string.IsNullOrWhiteSpace(AiModel)
+        && !string.IsNullOrWhiteSpace(AiApiKey);
 }
 
 /// <summary>应用设置的读写口。</summary>

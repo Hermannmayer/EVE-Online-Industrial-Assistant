@@ -57,8 +57,65 @@ public sealed partial class SettingsViewModel : ViewModelBase
             ? "尚未配置 ESI 应用。填入 client id 后即可授权角色。"
             : "就绪";
 
+        LoadAi();
         _ = RefreshCharactersAsync();
         _ = RefreshSdeStateAsync();
+    }
+
+    /// <summary>AI 端点地址。</summary>
+    [ObservableProperty]
+    public partial string AiBaseUrl { get; set; } = string.Empty;
+
+    /// <summary>AI 模型 id。</summary>
+    [ObservableProperty]
+    public partial string AiModel { get; set; } = string.Empty;
+
+    /// <summary>AI API Key。</summary>
+    [ObservableProperty]
+    public partial string AiApiKey { get; set; } = string.Empty;
+
+    /// <summary>AI 配置的保存状态。</summary>
+    [ObservableProperty]
+    public partial string AiStatus { get; set; } = string.Empty;
+
+    /// <summary>保存 AI 配置。</summary>
+    /// <remarks>副作用：写设置文件。</remarks>
+    [RelayCommand]
+    public void SaveAi()
+    {
+        if (_settings is null)
+        {
+            AiStatus = "无法保存：设置存储不可用。";
+            return;
+        }
+
+        var current = _settings.Load();
+        _settings.Save(current with
+        {
+            AiBaseUrl = string.IsNullOrWhiteSpace(AiBaseUrl) ? null : AiBaseUrl.Trim(),
+            AiModel = string.IsNullOrWhiteSpace(AiModel) ? null : AiModel.Trim(),
+            AiApiKey = string.IsNullOrWhiteSpace(AiApiKey) ? null : AiApiKey.Trim(),
+        });
+
+        AiStatus = "已保存。回到「AI 助手」页即可使用。";
+    }
+
+    /// <summary>读回已存的 AI 配置。</summary>
+    /// <remarks>纯读取，无副作用。</remarks>
+    private void LoadAi()
+    {
+        var settings = _settings?.Load();
+        if (settings is null)
+        {
+            return;
+        }
+
+        AiBaseUrl = settings.AiBaseUrl ?? string.Empty;
+        AiModel = settings.AiModel ?? string.Empty;
+        AiApiKey = settings.AiApiKey ?? string.Empty;
+        AiStatus = settings.IsAiConfigured
+            ? "已配置。"
+            : "还没配置完整（端点 / 模型 / Key 三项都要填）。";
     }
 
     /// <summary>SDE 数据的状态描述（给用户看的一句话）。</summary>

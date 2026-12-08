@@ -175,6 +175,30 @@ public sealed class OpenAiCompatibleClient : IAiClient
                 item["tool_call_id"] = callId;
             }
 
+            // **assistant 消息必须带回自己上一轮要调的 tool_calls**。
+            // 不带的话，模型看到的是「我说了一段话，然后有人丢给我一堆工具结果」——
+            // 它无法把这些结果对应到自己刚才的请求上，表现就是反复重调同一个工具
+            // 或答非所问。这是 OpenAI 协议里 tool 消息能生效的前提。
+            if (message.ToolCalls is { Count: > 0 } toolCalls)
+            {
+                var calls = new JsonArray();
+                foreach (var call in toolCalls)
+                {
+                    calls.Add(new JsonObject
+                    {
+                        ["id"] = call.Id,
+                        ["type"] = "function",
+                        ["function"] = new JsonObject
+                        {
+                            ["name"] = call.Name,
+                            ["arguments"] = call.ArgumentsJson,
+                        },
+                    });
+                }
+
+                item["tool_calls"] = calls;
+            }
+
             array.Add(item);
         }
 

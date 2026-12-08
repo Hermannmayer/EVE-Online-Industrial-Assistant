@@ -1,9 +1,12 @@
+using Eve.Application.Ai;
+using Eve.Application.Ai.Tools;
 using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Esi;
 using Eve.Application.Queries;
 using Eve.Application.Sde;
 using Eve.Application.Security;
+using Eve.Domain.Ai;
 using Eve.Domain.Sde;
 using Eve.Application.Settings;
 using Eve.Desktop.Views;
@@ -11,6 +14,11 @@ using Eve.Infrastructure;
 using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Logging;
 using Eve.Infrastructure.Assets;
+using Eve.Infrastructure.Ai;
+using Eve.Infrastructure.Ai.Tools;
+using Eve.Infrastructure.Bom;
+using Eve.Infrastructure.Ai.Tools.Sources;
+using Eve.Infrastructure.Analytics;
 using Eve.Infrastructure.Commands;
 using Eve.Infrastructure.Esi;
 using Eve.Infrastructure.Queries;
@@ -114,6 +122,56 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<INameAppraisalQuery, SqliteNameAppraisalQuery>();
         services.AddSingleton<IAssetSnapshotQuery, SqliteAssetSnapshotQuery>();
         services.AddSingleton<IArbitrageQuery, SqliteArbitrageQuery>();
+        services.AddSingleton<IPriceHistoryQuery, SqlitePriceHistoryQuery>();
+        services.AddSingleton<IStartableQuery, StartableQuery>();
+        services.AddSingleton<SqliteBlueprintReader>();
+
+        // ── AI 章节 ──
+        // 六个工具来源覆盖 15 个工具。按「依赖缺失就不注册」的原则，
+        // 这里只在数据库就绪时注册 —— 否则模型会看到一堆永远返回空结果的工具。
+        services.AddSingleton<IAiToolSource>(sp => new InventoryToolSource(
+            sp.GetRequiredService<IInventoryQuery>(),
+            sp.GetRequiredService<IItemQuery>()));
+        services.AddSingleton<IAiToolSource>(sp => new MarketToolSource(
+            sp.GetRequiredService<IMarketPriceQuery>(),
+            sp.GetRequiredService<IItemQuery>(),
+            sp.GetRequiredService<IPriceHistoryQuery>()));
+        services.AddSingleton<IAiToolSource>(sp => new BlueprintToolSource(
+            sp.GetRequiredService<IBlueprintQuery>(),
+            sp.GetRequiredService<IItemQuery>(),
+            sp.GetRequiredService<SqliteBlueprintReader>(),
+            sp.GetRequiredService<IInventoryQuery>()));
+        services.AddSingleton<IAiToolSource>(sp => new PlanToolSource(
+            sp.GetRequiredService<IPlanQuery>()));
+        services.AddSingleton<IAiToolSource>(sp => new AnalyticsToolSource(
+            sp.GetRequiredService<IInventoryQuery>(),
+            sp.GetRequiredService<IMarketPriceQuery>(),
+            sp.GetRequiredService<IItemQuery>(),
+            sp.GetRequiredService<IStartableQuery>(),
+            sp.GetRequiredService<IBlueprintEconomicsQuery>(),
+            sp.GetRequiredService<IBlueprintLibraryQuery>()));
+
+        services.AddSingleton<IMarketSnapshotClock, SqliteMarketSnapshotClock>();
+        services.AddSingleton<IAiToolRegistry, AiToolRegistry>();
+
+        // IAiClient 依赖运行期配置，用工厂按当前设置构造 ——
+        // 用户改了 Key 之后不必重启程序。
+        services.AddSingleton<IAiClient>(sp =>
+        {
+            var settings = sp.GetRequiredService<IAppSettingsStore>().Load();
+            // 以领域层的 Default 为基底，只覆盖用户在设置页填的三项 ——
+            // MaxTokens/Timeout/计价参数都用 Default（那些默认值各有其由来，
+            // 比如 DefaultMaxTokens=4000 是因为工具调用会先烧掉一大截预算）。
+            return new OpenAiCompatibleClient(
+                sp.GetRequiredService<HttpClient>(),
+                AiConfig.Default with
+                {
+                    BaseUrl = settings.AiBaseUrl ?? AiConfig.DefaultBaseUrl,
+                    Model = settings.AiModel ?? string.Empty,
+                    ApiKey = settings.AiApiKey ?? string.Empty,
+                });
+        });
+        services.AddSingleton<IAiChatService, AiChatService>();
         services.AddSingleton<IClock, SystemClock>();
 
         // ── ESI 全套 ──
@@ -180,7 +238,9 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<ISdeImportService>(),
                 readiness.AllPresent ? sp.GetRequiredService<INameAppraisalQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IAssetSnapshotQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IArbitrageQuery>() : null),
+                readiness.AllPresent ? sp.GetRequiredService<IArbitrageQuery>() : null,
+                sp.GetService<IAiChatService>(),
+                sp.GetService<IAppSettingsStore>()),
             initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 

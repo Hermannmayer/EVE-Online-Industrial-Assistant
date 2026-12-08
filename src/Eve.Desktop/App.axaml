@@ -9,6 +9,7 @@
              xmlns:pricing="using:Eve.Presentation.Pricing"
              xmlns:assets="using:Eve.Presentation.Assets"
              xmlns:market="using:Eve.Presentation.Market"
+             xmlns:chat="using:Eve.Presentation.Chat"
              xmlns:spike="using:Eve.Presentation.Spike"
              xmlns:views="using:Eve.Desktop.Views"
              x:Class="Eve.Desktop.App"
@@ -52,6 +53,9 @@
     </DataTemplate>
     <DataTemplate DataType="market:MarketViewModel">
       <views:MarketView />
+    </DataTemplate>
+    <DataTemplate DataType="chat:ChatViewModel">
+      <views:ChatView />
     </DataTemplate>
   </Application.DataTemplates>
 
