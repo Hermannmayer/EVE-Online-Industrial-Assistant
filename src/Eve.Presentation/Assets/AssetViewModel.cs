@@ -126,9 +126,24 @@ public sealed class AssetSnapshotViewModel
 {
     /// <summary>创建一行。</summary>
     /// <param name="row">查询结果。</param>
+    /// <remarks>
+    /// **显示值与排序值分开存**：表格里显示带千分位的 <c>"1,234,567"</c>，
+    /// 但排序必须按原始 <see cref="double"/>。
+    /// 只存字符串的话，DataGrid 会按字符串排 —— <c>"9,000" &gt; "10,000"</c>，
+    /// 于是「总资产」列排出来是错的，而它看起来「排了」，用户不会怀疑。
+    /// </remarks>
     public AssetSnapshotViewModel(AssetSnapshotRow row)
     {
+        ArgumentNullException.ThrowIfNull(row);
+
         Date = row.Date;
+
+        TotalValue = row.Total;
+        WalletValue = row.Wallet;
+        InventoryValue = row.Inventory;
+        OrdersValue = row.Orders;
+        LineValueValue = row.LineValue;
+
         Total = Format(row.Total);
         Wallet = Format(row.Wallet);
         Inventory = Format(row.Inventory);
@@ -139,19 +154,34 @@ public sealed class AssetSnapshotViewModel
     /// <summary>日期。</summary>
     public string Date { get; }
 
-    /// <summary>总资产。</summary>
+    /// <summary>总资产的原始数值（排序用）。</summary>
+    public double TotalValue { get; }
+
+    /// <summary>钱包的原始数值（排序用）。</summary>
+    public double WalletValue { get; }
+
+    /// <summary>库存的原始数值（排序用）。</summary>
+    public double InventoryValue { get; }
+
+    /// <summary>挂单的原始数值（排序用）。</summary>
+    public double OrdersValue { get; }
+
+    /// <summary>产线的原始数值（排序用）。</summary>
+    public double LineValueValue { get; }
+
+    /// <summary>总资产（已格式化，显示用）。</summary>
     public string Total { get; }
 
-    /// <summary>钱包。</summary>
+    /// <summary>钱包（已格式化，显示用）。</summary>
     public string Wallet { get; }
 
-    /// <summary>库存。</summary>
+    /// <summary>库存（已格式化，显示用）。</summary>
     public string Inventory { get; }
 
-    /// <summary>挂单。</summary>
+    /// <summary>挂单（已格式化，显示用）。</summary>
     public string Orders { get; }
 
-    /// <summary>产线。</summary>
+    /// <summary>产线（已格式化，显示用）。</summary>
     public string LineValue { get; }
 
     private static string Format(double value)

@@ -34,11 +34,11 @@
               HeadersVisibility="Column">
       <DataGrid.Columns>
         <DataGridTextColumn Header="日期" Binding="{Binding Date}" Width="120" />
-        <DataGridTextColumn Header="总资产" Binding="{Binding Total}" Width="170" />
-        <DataGridTextColumn Header="钱包" Binding="{Binding Wallet}" Width="170" />
-        <DataGridTextColumn Header="库存" Binding="{Binding Inventory}" Width="170" />
-        <DataGridTextColumn Header="挂单" Binding="{Binding Orders}" Width="170" />
-        <DataGridTextColumn Header="产线" Binding="{Binding LineValue}" Width="170" />
+        <DataGridTextColumn Header="总资产" Binding="{Binding Total}" SortMemberPath="TotalValue" Width="170" />
+        <DataGridTextColumn Header="钱包" Binding="{Binding Wallet}" SortMemberPath="WalletValue" Width="170" />
+        <DataGridTextColumn Header="库存" Binding="{Binding Inventory}" SortMemberPath="InventoryValue" Width="170" />
+        <DataGridTextColumn Header="挂单" Binding="{Binding Orders}" SortMemberPath="OrdersValue" Width="170" />
+        <DataGridTextColumn Header="产线" Binding="{Binding LineValue}" SortMemberPath="LineValueValue" Width="170" />
       </DataGrid.Columns>
     </DataGrid>
 
