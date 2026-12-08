@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Eve.Application.Queries;
 using Eve.Domain.Ai.Tools;
+using Eve.Domain.Analytics;
 using Eve.Domain.Market;
 using Eve.Infrastructure.Ai.Tools;
 
@@ -21,23 +22,43 @@ public sealed class MarketToolSource : IAiToolSource
 
     private readonly IMarketPriceQuery _prices;
     private readonly IItemQuery _items;
+    private readonly IPriceHistoryQuery? _history;
 
     /// <summary>创建来源。</summary>
     /// <param name="prices">行情查询。</param>
     /// <param name="items">物品查询（取中文名）。</param>
-    public MarketToolSource(IMarketPriceQuery prices, IItemQuery items)
+    /// <param name="history">历史行情查询；null 表示趋势分析工具不可用。</param>
+    public MarketToolSource(
+        IMarketPriceQuery prices,
+        IItemQuery items,
+        IPriceHistoryQuery? history = null)
     {
         ArgumentNullException.ThrowIfNull(prices);
         ArgumentNullException.ThrowIfNull(items);
         _prices = prices;
         _items = items;
+        _history = history;
         Specs = Build();
     }
 
     /// <inheritdoc />
     public IReadOnlyList<ToolSpec> Specs { get; }
 
-    private List<ToolSpec> Build() =>
+    private List<ToolSpec> Build()
+    {
+        var specs = BaseSpecs();
+
+        // 趋势分析依赖历史行情；没有它时不注册 —— 注册一个只会返回
+        // 「历史不足 3 天」的工具，会让模型以为这个物品真的没数据。
+        if (_history is not null)
+        {
+            specs.Add(AnalyzeSpec());
+        }
+
+        return specs;
+    }
+
+    private List<ToolSpec> BaseSpecs() =>
     [
         new ToolSpec(
             "market.price",
@@ -55,6 +76,91 @@ public sealed class MarketToolSource : IAiToolSource
             ToolSpec.DefaultMaxRows,
             ["mkt.market_prices", "mkt.price_history"]),
     ];
+
+    /// <summary>趋势分析的规格（需要历史行情）。</summary>
+    private ToolSpec AnalyzeSpec() => new(
+        "market.analyze",
+        "把逐日行情压成趋势 / 波动 / 流动性 / 竞争度四组结论。用户问「这个在涨还是跌」「流动性好不好」时用。",
+        new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["type_id"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+                ["region_id"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+                ["days"] = new JsonObject { ["type"] = "integer", ["minimum"] = 3, ["maximum"] = 365 },
+            },
+            ["required"] = new JsonArray("type_id"),
+        },
+        args => Analyze(args),
+        ToolSpec.DefaultMaxRows,
+        ["mkt.price_history", "mkt.market_prices"]);
+
+    /// <summary>趋势分析。</summary>
+    private object Analyze(IReadOnlyDictionary<string, object?> args)
+    {
+        var typeId = (int)ToLong(args["type_id"]);
+        var regionId = args.TryGetValue("region_id", out var raw) && raw is not null
+            ? (int)ToLong(raw)
+            : DefaultRegionId;
+        var days = args.TryGetValue("days", out var daysRaw) && daysRaw is not null
+            ? (int)ToLong(daysRaw)
+            : 30;
+
+        // 历史点必须升序（查询层已保证）。降序会让斜率反号，而且不报错。
+        var points = _history!.ListRecent(typeId, regionId, days);
+
+        // 竞争度需要当前挂单量，领域层会在有值时算「挂单是日成交的几倍」。
+        var quote = _prices.Find(typeId, regionId);
+        var orderVolume = quote is null ? (double?)null : quote.SellVolume;
+
+        var analysis = MarketAnalyzer.Analyze(points, orderVolume, days);
+
+        if (!analysis.Ok)
+        {
+            return new
+            {
+                type_id = typeId,
+                name = ResolveName(typeId),
+                ok = false,
+                // 明确说「数据不够」而不是给一个看起来正常的横盘结论。
+                reason = analysis.Reason,
+                points = analysis.Points,
+                requested_days = days,
+            };
+        }
+
+        return new
+        {
+            type_id = typeId,
+            name = ResolveName(typeId),
+            ok = true,
+            points = analysis.Points,
+            price = new
+            {
+                last = analysis.LastPrice,
+                average = analysis.AveragePrice,
+                change_percent = analysis.ChangePercent,
+            },
+            trend = new
+            {
+                label = analysis.TrendLabel,
+                slope_percent_per_day = analysis.SlopePercentPerDay,
+            },
+            volatility = new
+            {
+                percent = analysis.VolatilityPercent,
+                label = analysis.VolatilityLabel,
+            },
+            liquidity = new
+            {
+                avg_volume = analysis.AverageVolume,
+                label = analysis.LiquidityLabel,
+            },
+            competition = analysis.Competition,
+            verdict = analysis.Verdict,
+        };
+    }
 
     private static JsonObject TypeAndRegionParams() => new()
     {
