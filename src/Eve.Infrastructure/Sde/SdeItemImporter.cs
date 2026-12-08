@@ -69,11 +69,31 @@ public sealed class SdeItemImporter
             {
                 var item = items[i];
 
+                // **不能用 INSERT OR REPLACE 直接覆盖名字列**。
+                //
+                // 实测本版 SDE：有些物品在 types.yaml 里**只有 en、没有 zh**
+                //（例：87136 只有 "Incomplete Warden Projections"）。
+                // 而库里那一行可能带着历史中文名（「不完整的残缺典狱长投影」）。
+                // OR REPLACE 会把整行换掉，中文名被空串覆盖 —— **不可逆**，
+                // 再导一次也变不回来，因为源头就没有中文。
+                //
+                // 改法：新值是空串时保留旧值。COALESCE/NULLIF 组合表达的正是
+                // 「SDE 给了就用 SDE 的，SDE 没给就留着库里原有的」。
                 using var command = scope.CreateCommand(
-                    "INSERT OR REPLACE INTO ref.item" +
+                    "INSERT INTO ref.item" +
                     " (type_id, en_name, zh_name, group_id, en_group_name, zh_group_name," +
                     "  market_group_id, en_market_group_name, zh_market_group_name, volume)" +
-                    " VALUES ($id, $en, $zh, $gid, $gen, $gzh, $mgid, $mgen, $mgzh, $vol)");
+                    " VALUES ($id, $en, $zh, $gid, $gen, $gzh, $mgid, $mgen, $mgzh, $vol)" +
+                    " ON CONFLICT(type_id) DO UPDATE SET" +
+                    "  en_name = COALESCE(NULLIF(excluded.en_name, ''), ref.item.en_name)," +
+                    "  zh_name = COALESCE(NULLIF(excluded.zh_name, ''), ref.item.zh_name)," +
+                    "  group_id = excluded.group_id," +
+                    "  en_group_name = COALESCE(NULLIF(excluded.en_group_name, ''), ref.item.en_group_name)," +
+                    "  zh_group_name = COALESCE(NULLIF(excluded.zh_group_name, ''), ref.item.zh_group_name)," +
+                    "  market_group_id = excluded.market_group_id," +
+                    "  en_market_group_name = COALESCE(NULLIF(excluded.en_market_group_name, ''), ref.item.en_market_group_name)," +
+                    "  zh_market_group_name = COALESCE(NULLIF(excluded.zh_market_group_name, ''), ref.item.zh_market_group_name)," +
+                    "  volume = excluded.volume");
 
                 command.Transaction = transaction;
                 command.Parameters.AddWithValue("$id", item.TypeId);
@@ -293,7 +313,21 @@ public sealed class SdeItemImporter
     /// **但挑选逻辑集中在 Pick 里**，将来加语言只改那一个地方。
     /// </remarks>
     private static string Column(SdeLocalizedName name, string language)
-        => name.Pick(language);
+    {
+        // **不能直接用 Pick**：Pick 在没有该语言时会回退到别的语言
+        //（这是展示层的正确行为，但对落盘是错的）。
+        //
+        // 实测：87136 在 types.yaml 里只有 en。用 Pick("zh") 会返回英文，
+        // 于是「写中文列」这个动作把英文写进了 zh_name，覆盖掉库里的历史中文名。
+        // 我原先以为 Pick 会返回空串，于是写了 NULLIF(...,'') 兜底 —— 那个兜底
+        // 永远不会触发，因为 Pick 几乎总能回退到某个语言。
+        //
+        // 落盘要的是「这个语言确实存在吗」：不存在就写空串，
+        // 由 SQL 层的 COALESCE 保留库里原有的值。
+        return name.Languages.Contains(language, StringComparer.OrdinalIgnoreCase)
+            ? name.Pick(language)
+            : string.Empty;
+    }
 
     private static string GetScalar(YamlMappingNode node, string key)
         => node.Children.TryGetValue(new YamlScalarNode(key), out var value)
