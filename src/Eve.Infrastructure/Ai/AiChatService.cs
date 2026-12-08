@@ -151,7 +151,13 @@ public sealed class AiChatService : IAiChatService
         var payload = new JsonObject
         {
             ["ok"] = result.Ok,
-            ["data"] = JsonSerializer.SerializeToNode(result.Data),
+            // **Data 已经是 JsonNode 时直接放，不要二次序列化**。
+            // SerializeToNode(JsonObject) 会把它序列化成一个字符串节点，
+            // 结果是 data 变成 "[{...}]" 这样一串文本 —— 模型能读，
+            // 但截断逻辑找不到 data.rows（类型不对），永远走 fallback。
+            ["data"] = result.Data is JsonNode node
+                ? node
+                : JsonSerializer.SerializeToNode(result.Data),
             ["error"] = result.Error,
             ["meta"] = new JsonObject
             {
@@ -165,11 +171,45 @@ public sealed class AiChatService : IAiChatService
 
         var text = payload.ToJsonString();
 
-        // 截断必须留一句说明：模型看到「刚好 8000 字符」会以为数据完整，
-        // 而实际后面还有。明确告诉它被截了。
-        return text.Length <= MaxToolResultChars
-            ? text
-            : text[..MaxToolResultChars]
-                + $"\n…（结果过长已截断，原始 {text.Length} 字符。如需完整数据请缩小查询范围）";
+        if (text.Length <= MaxToolResultChars)
+        {
+            return text;
+        }
+
+        // **不能对 JSON 做字符切片**。
+        // text[..8000] 会切在任意位置：可能切断转义序列（中文多的结果必然如此），
+        // 也可能切在字符串中间或对象中途。结果是模型收到**语法错误的 JSON**，
+        // 不是「不完整但可用」，而是彻底解析失败 —— 看起来像模型坏了。
+        //
+        // 正确做法：砍掉数组尾部元素，保持 JSON 结构完整。
+        if (payload["data"] is JsonObject data
+            && data["rows"] is JsonArray rows
+            && rows.Count > 0)
+        {
+            while (rows.Count > 1 && payload.ToJsonString().Length > MaxToolResultChars)
+            {
+                rows.RemoveAt(rows.Count - 1);
+            }
+
+            payload["meta"]!["truncated"] = true;
+            payload["meta"]!["truncation_note"] =
+                $"结果过长，已只保留前 {rows.Count} 条。如需更多请缩小查询范围。";
+
+            var trimmed = payload.ToJsonString();
+            if (trimmed.Length <= MaxToolResultChars)
+            {
+                return trimmed;
+            }
+        }
+
+        // 没有可裁剪的数组（或裁到 1 条仍超限）：给结构完整的降级响应，而不是半截 JSON。
+        var fallback = new JsonObject
+        {
+            ["ok"] = false,
+            ["error"] = "结果过大且无法安全截断，请缩小查询范围",
+            ["meta"] = new JsonObject { ["truncated"] = true },
+        };
+
+        return fallback.ToJsonString();
     }
 }
