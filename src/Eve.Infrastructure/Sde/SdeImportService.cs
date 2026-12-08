@@ -69,11 +69,30 @@ public sealed class SdeImportService : ISdeImportService
 
         status?.Report("导入空间站…");
         var stations = TryRun(() => new SdeStationImporter(_database).Import(root, null, cancellationToken));
-        progress?.Report(0.92);
+        progress?.Report(0.9);
+
+        // 回收配方（typeMaterials.yaml → ref.reprocessing_materials）：
+        // 它是「拆了能得到什么」的唯一来源，缺失时回收/精炼相关计算全部为空。
+        // 独立一步 + 独立捕获，与其它四条一致 —— 一条失败不该让其余白做。
+        status?.Report("导入回收配方…");
+        var materials = TryRun(() => new SdeMaterialImporter(_database).Import(root, null, cancellationToken))
+            ?? SdeMaterialImportResult.Empty;
+        progress?.Report(0.94);
 
         status?.Report("导入地图…");
         var map = TryRun(() => new SdeMapImporter(_database).Import(root, null, cancellationToken))
             ?? SdeMapImportResult.Empty;
+        progress?.Report(0.96);
+
+        // 市场分组（marketGroups.yaml → ref.market_tree）。
+        //
+        // **必须排在物品导入之后**：它的第二步是把分组名按 market_group_id 回填到
+        // item 的两个市场分组名列。顺序颠倒的话，物品导入会用（空的）分组字典
+        // 把刚回填好的名字再覆盖回空串 —— 两次都显示成功，结果却不同。
+        status?.Report("导入市场分组…");
+        var marketGroups = TryRun(
+            () => new SdeMarketGroupImporter(_database).Import(root, null, cancellationToken))
+            ?? SdeMarketGroupImportResult.Empty;
         progress?.Report(1.0);
 
         status?.Report("完成");
@@ -86,7 +105,12 @@ public sealed class SdeImportService : ISdeImportService
             stations,
             map.Regions,
             map.Constellations,
-            map.Systems);
+            map.Systems,
+            materials.Rows,
+            materials.ItemsWithRecipe,
+            marketGroups.Groups,
+            marketGroups.Named,
+            marketGroups.ItemsWithName);
     }
 
     /// <summary>跑一条导入；失败返回 0 而不是让整轮失败。</summary>
@@ -135,6 +159,54 @@ public sealed class SdeImportService : ISdeImportService
         catch (YamlDotNet.Core.YamlException)
         {
             return SdeBlueprintImportResult.Empty;
+        }
+    }
+
+    private static SdeMaterialImportResult TryRun(Func<SdeMaterialImportResult> action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (IOException)
+        {
+            return SdeMaterialImportResult.Empty;
+        }
+        catch (InvalidOperationException)
+        {
+            return SdeMaterialImportResult.Empty;
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return SdeMaterialImportResult.Empty;
+        }
+        catch (YamlDotNet.Core.YamlException)
+        {
+            return SdeMaterialImportResult.Empty;
+        }
+    }
+
+    private static SdeMarketGroupImportResult TryRun(Func<SdeMarketGroupImportResult> action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (IOException)
+        {
+            return SdeMarketGroupImportResult.Empty;
+        }
+        catch (InvalidOperationException)
+        {
+            return SdeMarketGroupImportResult.Empty;
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return SdeMarketGroupImportResult.Empty;
+        }
+        catch (YamlDotNet.Core.YamlException)
+        {
+            return SdeMarketGroupImportResult.Empty;
         }
     }
 

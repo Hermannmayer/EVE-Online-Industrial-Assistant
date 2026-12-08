@@ -7,6 +7,7 @@
              xmlns:bp="using:Eve.Presentation.Blueprints"
              xmlns:settings="using:Eve.Presentation.Settings"
              xmlns:pricing="using:Eve.Presentation.Pricing"
+             xmlns:chain="using:Eve.Presentation.Chain"
              xmlns:assets="using:Eve.Presentation.Assets"
              xmlns:market="using:Eve.Presentation.Market"
              xmlns:chat="using:Eve.Presentation.Chat"
@@ -47,6 +48,9 @@
     </DataTemplate>
     <DataTemplate DataType="pricing:PricingViewModel">
       <views:PricingView />
+    </DataTemplate>
+    <DataTemplate DataType="chain:ChainViewModel">
+      <views:ChainView />
     </DataTemplate>
     <DataTemplate DataType="assets:AssetViewModel">
       <views:AssetView />

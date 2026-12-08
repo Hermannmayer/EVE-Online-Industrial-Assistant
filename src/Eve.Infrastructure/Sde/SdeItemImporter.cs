@@ -238,7 +238,18 @@ public sealed class SdeItemImporter
     /// </remarks>
     private static SdeLocalizedName ReadLocalizedName(YamlMappingNode body)
     {
-        if (!body.Children.TryGetValue(new YamlScalarNode("name"), out var node))
+        // **两个键都要试：name 与 nameID。这是「市场分组名全空」的真正成因。**
+        //
+        // groups.yaml（物品分组）用 `name`，而 marketGroups.yaml（市场分组）用 `nameID` ——
+        // 两个文件的字段名不一样，用同一段只看 `name` 的代码去读，
+        // 市场分组名会**静默**读成空串：不抛异常、不报警、导入照样「成功」，
+        // 事后只能靠「物品的市场分组名为什么全是空的」这种问题反向追查。
+        //
+        // 实测 2026-12 的 SDE：marketGroups.yaml 2038 个条目，
+        // nameID 出现 2038 次且八种语言齐全，name 出现 0 次。
+        // 只认 name 就是 100% 读不到，而不是「偶尔缺几条」。
+        if (!body.Children.TryGetValue(new YamlScalarNode("name"), out var node)
+            && !body.Children.TryGetValue(new YamlScalarNode("nameID"), out node))
         {
             return SdeLocalizedName.Empty;
         }

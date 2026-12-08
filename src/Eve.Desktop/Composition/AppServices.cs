@@ -127,6 +127,10 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IResearchCostQuery, SqliteResearchCostQuery>();
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
         services.AddSingleton<SqliteBlueprintReader>();
+        // ※※ 临时验证用，验证后必须删除这一行 ※※
+        // SqliteMarketChainQuery 依赖 IBlueprintReader，而容器里只有具体类 SqliteBlueprintReader。
+        services.AddSingleton<Eve.Domain.Bom.IBlueprintReader>(
+            sp => sp.GetRequiredService<SqliteBlueprintReader>());
 
         // ── AI 章节 ──
         // 六个工具来源覆盖 15 个工具。按「依赖缺失就不注册」的原则，
@@ -244,7 +248,9 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IAssetSnapshotQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IArbitrageQuery>() : null,
                 sp.GetService<IAiChatService>(),
-                sp.GetService<IAppSettingsStore>()),
+                sp.GetService<IAppSettingsStore>(),
+                // ※※ 临时验证用，验证后必须删除这一行 ※※
+                readiness.AllPresent ? sp.GetRequiredService<IMarketChainQuery>() : null),
             initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 

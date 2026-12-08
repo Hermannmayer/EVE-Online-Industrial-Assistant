@@ -9,6 +9,7 @@ using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
 using Eve.Application.Ai;
 using Eve.Presentation.Assets;
+using Eve.Presentation.Chain;
 using Eve.Presentation.Chat;
 using Eve.Presentation.Market;
 using Eve.Presentation.Plans;
@@ -44,7 +45,8 @@ internal static class Navigation
         IAssetSnapshotQuery? assetSnapshots,
         IArbitrageQuery? arbitrage,
         IAiChatService? aiChat,
-        IAppSettingsStore? settingsStore) =>
+        IAppSettingsStore? settingsStore,
+        IMarketChainQuery? marketChain = null) =>
     [
         new NavigationItem(
             "items",
@@ -89,6 +91,12 @@ internal static class Navigation
             {
                 AuthorizedCharacters = authorizedCharacters,
             }),
+        new NavigationItem(
+            "chain",
+            "成本传导链",
+            "⛓",
+            "BOM 逐级展开：成本占比与未跟涨度，看原料涨没跟上是买点还是陷阱。",
+            new ChainViewModel(marketChain)),
         new NavigationItem(
             "assets",
             "资产",

@@ -193,7 +193,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
             SdeStatus = $"导入完成：物品 {summary.Items}，蓝图 {summary.BlueprintProducts}/"
                 + $"{summary.BlueprintMaterials}/{summary.BlueprintActivities}，"
-                + $"空间站 {summary.Stations}，地图 {summary.Regions}/{summary.Constellations}/{summary.Systems}";
+                + $"空间站 {summary.Stations}，地图 {summary.Regions}/{summary.Constellations}/{summary.Systems}，"
+                + $"回收配方 {summary.ReprocessingMaterials}（{summary.ReprocessingItems} 种物品），"
+                // 市场分组把「行数」与「有名字的行数」一起显示：只报行数时，
+                // 名字全空也会显示成成功（读错字段的典型表现）。
+                + $"市场分组 {summary.MarketGroups}（{summary.MarketGroupsNamed} 个有名字）";
 
             await RefreshSdeStateAsync().ConfigureAwait(true);
         }
