@@ -1,0 +1,51 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eve.Presentation.Pricing"
+             x:Class="Eve.Desktop.Views.PricingView"
+             x:DataType="vm:PricingViewModel">
+
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16" RowSpacing="10">
+
+    <TextBlock Grid.Row="0" Text="从游戏复制物品列表粘贴到这里"
+               FontSize="13" Foreground="{DynamicResource EveTextSecondary}" />
+
+    <TextBox Grid.Row="1" x:Name="ClipboardBox"
+             AutomationProperties.AutomationId="ClipboardBox"
+             Height="120"
+             AcceptsReturn="True" TextWrapping="NoWrap"
+             Watermark="名字 ↵ 数量（每行一个，制表符分隔）"
+             Text="{Binding ClipboardText}"
+             FontFamily="Consolas,monospace" />
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+      <Button x:Name="AppraiseButton" AutomationProperties.AutomationId="AppraiseButton" Content="估价"
+              Command="{Binding AppraiseCommand}" Classes="primary" />
+      <Button x:Name="ClearButton" Content="清空" Command="{Binding ClearCommand}" />
+      <TextBlock Text="{Binding TotalText}" VerticalAlignment="Center"
+                 FontSize="15" FontWeight="SemiBold" Margin="12,0,0,0"
+                 Foreground="{DynamicResource EveTextBright}" />
+    </StackPanel>
+
+    <DataGrid Grid.Row="3" x:Name="ResultGrid"
+              AutomationProperties.AutomationId="ResultGrid"
+              ItemsSource="{Binding Rows}"
+              AutoGenerateColumns="False"
+              IsReadOnly="True"
+              CanUserSortColumns="True"
+              GridLinesVisibility="Horizontal"
+              HeadersVisibility="Column">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="物品" Binding="{Binding Name}" Width="240" />
+        <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" Width="120" />
+        <DataGridTextColumn Header="单价" Binding="{Binding UnitPrice}" Width="120" />
+        <DataGridTextColumn Header="小计" Binding="{Binding Total}" Width="140" />
+        <DataGridTextColumn Header="卖价" Binding="{Binding Reliability}" Width="90" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <TextBlock Grid.Row="4" Text="{Binding StatusText}" TextWrapping="Wrap"
+               FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+
+  </Grid>
+
+</UserControl>

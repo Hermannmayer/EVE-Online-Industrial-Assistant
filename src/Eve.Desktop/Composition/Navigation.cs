@@ -8,6 +8,7 @@ using Eve.Presentation.Blueprints;
 using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
 using Eve.Presentation.Plans;
+using Eve.Presentation.Pricing;
 using Eve.Presentation.Settings;
 using Eve.Presentation.Shell;
 using Eve.Presentation.Spike;
@@ -34,7 +35,8 @@ internal static class Navigation
         IEsiLoginFlow? esiLogin,
         IEsiTokenStore? esiTokens,
         IEsiLoginOptionsFactory? esiOptionsFactory,
-        ISdeImportService? sdeImport) =>
+        ISdeImportService? sdeImport,
+        INameAppraisalQuery? nameAppraisal) =>
     [
         new NavigationItem(
             "items",
@@ -42,7 +44,12 @@ internal static class Navigation
             "◇",
             "物品检索：按中英文名模糊搜索，展示分组与体积。",
             new ItemBrowserViewModel(itemQuery)),
-        Page("pricing", "估价", "≈", "复制物品列表后估价，价格可信度三态在此展示。", environmentLines),
+        new NavigationItem(
+            "pricing",
+            "估价",
+            "≈",
+            "复制物品列表后估价，价格可信度三态在此展示。",
+            new PricingViewModel(nameAppraisal)),
         Page("market", "市场贸易", "⇄", "市场订单、贸易购物车与利润核算。", environmentLines),
         new NavigationItem(
             "plans",

@@ -6,6 +6,7 @@
              xmlns:inv="using:Eve.Presentation.Inventory"
              xmlns:bp="using:Eve.Presentation.Blueprints"
              xmlns:settings="using:Eve.Presentation.Settings"
+             xmlns:pricing="using:Eve.Presentation.Pricing"
              xmlns:spike="using:Eve.Presentation.Spike"
              xmlns:views="using:Eve.Desktop.Views"
              x:Class="Eve.Desktop.App"
@@ -41,6 +42,9 @@
     <DataTemplate DataType="settings:SettingsViewModel">
       <views:SettingsView />
     </DataTemplate>
+    <DataTemplate DataType="pricing:PricingViewModel">
+      <views:PricingView />
+    </DataTemplate>
   </Application.DataTemplates>
 
   <Application.Styles>
@@ -49,6 +53,26 @@
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
     <!-- EVE 化主题：修表头对比度与选中行粉红（见文件头注释） -->
     <StyleInclude Source="/Themes/DataGridTheme.axaml" />
+
+    <!-- 主按钮：用主题主色。此前只用 Classes="accent" 而没有任何样式定义，
+         实际落到 Fluent 的默认强调色（粉红），与本主题不符。
+         **不确定的类名不如不写** —— 看起来「生效」了，但颜色是错的。 -->
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource EvePrimary}" />
+      <Setter Property="Foreground" Value="{DynamicResource EveTextOnPrimary}" />
+      <Setter Property="Padding" Value="16,6" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <!-- hover 用同一主色系的淡档，而不是跳到青色：
+         换色系会让按钮看起来像另一个控件，而不是「同一按钮被指到」。 -->
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource EveBgSurfaceLight}" />
+      <Setter Property="Foreground" Value="{DynamicResource EveTextBright}" />
+    </Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource EvePrimary}" />
+      <Setter Property="Foreground" Value="{DynamicResource EveTextOnPrimary}" />
+    </Style>
   </Application.Styles>
 
 </Application>
