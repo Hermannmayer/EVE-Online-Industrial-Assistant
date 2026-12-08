@@ -540,7 +540,16 @@ public readonly record struct MaterialNeed(int TypeId, int PerRun);
 /// <param name="TypeId">缺的材料的 type_id。</param>
 /// <param name="Shortfall">还差多少个（负数表示多出来的，v1 不做夹取）。</param>
 /// <remarks>属性名用 <c>Shortfall</c> 而不是 v1 的 <c>short</c>：<c>Short</c> 是 C# 的整数类型关键字（CA1720 会告警），对外 JSON 键仍是 <c>short</c>。</remarks>
-public readonly record struct MissingMaterial(int TypeId, int Shortfall);
+/// <summary>缺料的一项。</summary>
+/// <param name="TypeId">材料 type_id。</param>
+/// <param name="Shortfall">还差多少（已应用 ME）。</param>
+/// <param name="Name">材料名；取不到时为 null。</param>
+/// <remarks>
+/// <c>Name</c> 放在末尾并给默认值，是为了不破坏已有的位置参数构造。
+/// **没有名字时界面只能显示 <c>#11399 缺 5</c>**，用户得自己去查这是什么材料 ——
+/// v1 能直接显示材料名，这是 v2 的倒退。
+/// </remarks>
+public readonly record struct MissingMaterial(int TypeId, int Shortfall, string? Name = null);
 
 /// <summary>
 /// 可开工榜单的一行（v1 <c>StartableRow</c>）。

@@ -54,7 +54,7 @@ public sealed class StartableRowViewModel(StartableRow source) : ViewModelBase
 
             var parts = source.Missing
                 .Take(3)
-                .Select(m => $"#{m.TypeId} 缺 {m.Shortfall:N0}");
+                .Select(m => $"{(string.IsNullOrWhiteSpace(m.Name) ? "#" + m.TypeId : m.Name)} 缺 {m.Shortfall:N0}");
 
             var text = string.Join("、", parts);
             return source.Missing.Count > 3 ? text + $"…等 {source.Missing.Count} 种" : text;

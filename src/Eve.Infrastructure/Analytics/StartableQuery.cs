@@ -123,7 +123,7 @@ public sealed class StartableQuery : IStartableQuery
                 stock.TryGetValue(typeId, out var owned);
                 if (applied > owned)
                 {
-                    missing.Add(new MissingMaterial(typeId, (int)(applied - owned)));
+                    missing.Add(new MissingMaterial(typeId, (int)(applied - owned), ResolveName(typeId)));
                 }
             }
 
