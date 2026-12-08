@@ -199,6 +199,42 @@ public sealed class BlueprintRowViewModel
     /// <summary>机库来源（v1 十四列里没有独立列，列表需要能区分）。</summary>
     public string HangarName => _source.HangarName ?? "—";
 
+    // ── 排序用数值属性 ────────────────────────────────────────
+    // 上面那些 *Text 是格式化后的字符串（带千分位），供显示。
+    // DataGrid 若直接绑它们，排序会按字典序 —— 「9,000」排在「10,000」之后。
+    // 这几列必须用下列数值属性做 SortMemberPath。
+    //
+    // 缺失值统一用 double.MinValue：排序时「无数据」沉到最底，
+    // 而不是混在中间（用 0 会让「没算出来」与「真的是 0」分不清）。
+
+    /// <summary>第 8 列的排序值：材料成本。</summary>
+    public double MaterialCostValue => _economics.MaterialCost ?? double.MinValue;
+
+    /// <summary>第 9 列的排序值：销售收入。</summary>
+    public double RevenueValue => _economics.Revenue ?? double.MinValue;
+
+    /// <summary>第 10 列的排序值：每流程利润。</summary>
+    public double ProfitPerRunValue
+        => _economics.MaterialCost is { } cost && _economics.Revenue is { } revenue
+            ? revenue - cost
+            : double.MinValue;
+
+    /// <summary>第 11 列的排序值：利润率。</summary>
+    public double MarginValue => _economics.MarginPercent ?? double.MinValue;
+
+    /// <summary>第 13 列的排序值：蓝图成本。</summary>
+    public double BlueprintCostValue => _source.BlueprintCost ?? double.MinValue;
+
+    /// <summary>第 4 列的排序值：材料等级。</summary>
+    public int MeLevelValue => _source.MeLevel;
+
+    /// <summary>第 5 列的排序值：时间等级。</summary>
+    public int TeLevelValue => _source.TeLevel;
+
+    /// <summary>第 7 列的排序值：流程数量。BPO 的 runs=0 表示无限，排序时当最大值。</summary>
+    public long RunsValue => _source.IsBpo && _source.RunsLeft == 0 ? long.MaxValue : _source.RunsLeft;
+
+
     private static string FormatIsk(double? value)
         => value is null || Math.Abs(value.Value) < 0.005
             ? "—"

@@ -26,17 +26,17 @@
         <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
         <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="230" />
         <DataGridTextColumn Header="类型" Binding="{Binding TypeText}" Width="90" />
-        <DataGridTextColumn Header="材料等级" Binding="{Binding MeLevelText}" Width="92" />
-        <DataGridTextColumn Header="时间等级" Binding="{Binding TeLevelText}" Width="92" />
+        <DataGridTextColumn Header="材料等级" Binding="{Binding MeLevelText}" SortMemberPath="MeLevelValue" Width="92" />
+        <DataGridTextColumn Header="时间等级" Binding="{Binding TeLevelText}" SortMemberPath="TeLevelValue" Width="92" />
         <DataGridTextColumn Header="产物名称" Binding="{Binding ProductName}" Width="200" />
         <DataGridTextColumn Header="制造时间" Binding="{Binding CraftTimeText}" Width="110" />
-        <DataGridTextColumn Header="流程数量" Binding="{Binding RunsText}" Width="100" />
-        <DataGridTextColumn Header="材料成本" Binding="{Binding MaterialCostText}" Width="120" />
-        <DataGridTextColumn Header="销售收入" Binding="{Binding RevenueText}" Width="120" />
-        <DataGridTextColumn Header="每流程利润" Binding="{Binding ProfitPerRunText}" Width="120" />
-        <DataGridTextColumn Header="利润率" Binding="{Binding MarginText}" Width="80" />
+        <DataGridTextColumn Header="流程数量" Binding="{Binding RunsText}" SortMemberPath="RunsValue" Width="100" />
+        <DataGridTextColumn Header="材料成本" Binding="{Binding MaterialCostText}" SortMemberPath="MaterialCostValue" Width="120" />
+        <DataGridTextColumn Header="销售收入" Binding="{Binding RevenueText}" SortMemberPath="RevenueValue" Width="120" />
+        <DataGridTextColumn Header="每流程利润" Binding="{Binding ProfitPerRunText}" SortMemberPath="ProfitPerRunValue" Width="120" />
+        <DataGridTextColumn Header="利润率" Binding="{Binding MarginText}" SortMemberPath="MarginValue" Width="80" />
         <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="80" />
-        <DataGridTextColumn Header="蓝图成本" Binding="{Binding BlueprintCostText}" Width="120" />
+        <DataGridTextColumn Header="蓝图成本" Binding="{Binding BlueprintCostText}" SortMemberPath="BlueprintCostValue" Width="120" />
         <DataGridTextColumn Header="机库" Binding="{Binding HangarName}" Width="120" />
       </DataGrid.Columns>
     </DataGrid>
