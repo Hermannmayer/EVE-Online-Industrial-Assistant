@@ -138,6 +138,10 @@ public sealed class AppraisalLineViewModel
             false => "不可信",
             null => "无数据",
         };
+
+        QuantityValue = line.Quantity;
+        UnitPriceValue = line.UnitPrice ?? double.MinValue;
+        TotalValue = line.Total ?? double.MinValue;
     }
 
     /// <summary>物品名。</summary>
@@ -154,4 +158,19 @@ public sealed class AppraisalLineViewModel
 
     /// <summary>卖价可信度三态。</summary>
     public string Reliability { get; }
+
+    // ── 排序用数值属性 ────────────────────────────────────────
+    // 上面那些是格式化后的字符串，供显示；DataGrid 若直接绑它们会按字典序排
+    // （"9,000" < "10,000" 反过来）。这三列语义上是数字，必须用数值属性排序。
+    //
+    // 缺失值用 double.MinValue 让「无数据」沉底，而不是与「真的 0」混在一起。
+
+    /// <summary>数量（排序用）。</summary>
+    public long QuantityValue { get; init; }
+
+    /// <summary>单价（排序用）。</summary>
+    public double UnitPriceValue { get; init; }
+
+    /// <summary>小计（排序用）。</summary>
+    public double TotalValue { get; init; }
 }

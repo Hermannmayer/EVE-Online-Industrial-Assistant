@@ -145,6 +145,17 @@ public sealed class ChainRowViewModel
         Change180 = FormatPercent(row.Change180, signed: true);
         NotCaughtUp = FormatPercent(row.NotCaughtUp, signed: true);
         Occurs = row.Occurs.ToString("0", CultureInfo.CurrentCulture);
+
+        // 排序用原始数值（上面的 *Text 是格式化字符串，DataGrid 绑它们会按字典序排）。
+        LevelValue = row.Level;
+        QuantityValue = row.Quantity ?? double.MinValue;
+        PriceValue = row.Price ?? double.MinValue;
+        CostShareValue = row.CostShare ?? double.MinValue;
+        Change30Value = row.Change30 ?? double.MinValue;
+        Change90Value = row.Change90 ?? double.MinValue;
+        Change180Value = row.Change180 ?? double.MinValue;
+        NotCaughtUpValue = row.NotCaughtUp ?? double.MinValue;
+        OccursValue = row.Occurs;
     }
 
     /// <summary>层级。</summary>
@@ -176,6 +187,36 @@ public sealed class ChainRowViewModel
 
     /// <summary>在整棵树里出现几次。</summary>
     public string Occurs { get; }
+
+    // ── 排序用数值属性 ────────────────────────────────────────
+    // 缺失值用 double.MinValue 让「—」沉到最底，不与真实的 0 混排。
+
+    /// <summary>层级的排序值。</summary>
+    public int LevelValue { get; }
+
+    /// <summary>用量的排序值。</summary>
+    public double QuantityValue { get; }
+
+    /// <summary>单价的排序值。</summary>
+    public double PriceValue { get; }
+
+    /// <summary>成本占比的排序值（0–1 比例）。</summary>
+    public double CostShareValue { get; }
+
+    /// <summary>30 天涨跌的排序值。</summary>
+    public double Change30Value { get; }
+
+    /// <summary>90 天涨跌的排序值。</summary>
+    public double Change90Value { get; }
+
+    /// <summary>180 天涨跌的排序值。</summary>
+    public double Change180Value { get; }
+
+    /// <summary>未跟涨度的排序值。</summary>
+    public double NotCaughtUpValue { get; }
+
+    /// <summary>出现次数的排序值。</summary>
+    public int OccursValue { get; }
 
     /// <summary>用量：配方用量不带小数点。</summary>
     private static string FormatQuantity(double? value)

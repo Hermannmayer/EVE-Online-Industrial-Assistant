@@ -70,14 +70,51 @@ public sealed partial class PlanRowViewModel : ViewModelBase
     [ObservableProperty]
     public partial string Facility { get; set; } = string.Empty;
 
-    /// <summary>产出数量估算（轮数 × 并行数 × 单轮产出未知时，显示轮数×并行数）。</summary>
+    /// <summary>产出数量估算。</summary>
+    /// <remarks>
+    /// **这是作业数（runs × parallels），不是产出件数** —— 单轮产出要看蓝图配方，
+    /// 查询层目前没带这个字段。所以该列显示的是「一共跑多少个作业」，
+    /// 而不是「造出多少件」。
+    /// **之前这里把两者混为一谈**，用户会以为那是成品数量。
+    /// 要显示真实产出，得让 <c>PlanListRow</c> 带上 blueprint_products 的产出量。
+    /// </remarks>
     public string OutputText => (_source.Runs * _source.Parallels).ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>含市场费用的单件成本。</summary>
+    /// <summary>第 15 列「成本」：材料成本**总额**（不含作业费）。</summary>
+    /// <remarks>与 v1 的第 15 列同口径：整批材料花了多少钱，不是单件价。</remarks>
     public string CostText => FormatIsk(_source.MaterialCost);
 
-    /// <summary>自制成本（用材料成本近似显示，精确拆分留给详情面板）。</summary>
-    public string MakeCostText => FormatIsk(_source.MaterialCost);
+    /// <summary>第 16 列「自制成本/件」：单件自制成本。</summary>
+    /// <remarks>
+    /// <para>
+    /// v1 的定义（industry_models.py 的列注释）：
+    /// 「料+作业费+研究费 ÷ 单轮产出」，**单件**口径。
+    /// </para>
+    /// <para>
+    /// **这里之前直接显示 <c>MaterialCost</c>，也就是第 15 列的整批总额** ——
+    /// 于是同一张表里「成本」和「自制成本/件」两列数字完全一样，
+    /// 而它们本应差一个数量级（整批 vs 单件）。
+    /// 实测计划 460：material_cost = 104,508,854（10 轮整批），
+    /// 显示在「/件」列等于把总额当单件价，差 10 倍以上。
+    /// </para>
+    /// <para>
+    /// 现在按「材料总额 ÷ 总作业数」给一个**诚实的下界近似**（不含作业费与研究费）：
+    /// 它至少是同一个数量级、且标注了口径。精确值要接入评分服务的完整拆分 ——
+    /// 那需要 <c>PlanListRow</c> 带上单轮产出与作业费，属于查询层扩充，单独做。
+    /// </para>
+    /// </remarks>
+    public string MakeCostText
+    {
+        get
+        {
+            var jobs = (long)_source.Runs * Math.Max(1, _source.Parallels);
+
+            // runs × parallels = 0 时不做除法（会得到 Infinity），直接显示「—」。
+            return jobs <= 0
+                ? "—"
+                : FormatIsk(_source.MaterialCost / jobs);
+        }
+    }
 
     /// <summary>单轮利润。</summary>
     public string ProfitText => FormatIsk(_source.Profit);
@@ -87,6 +124,44 @@ public sealed partial class PlanRowViewModel : ViewModelBase
 
     /// <summary>个人利润率。</summary>
     public string PersonalMarginText => FormatPercent(_source.PersonalMargin);
+
+    // ── 排序用数值属性 ────────────────────────────────────────
+    // 上面那些 *Text 是格式化后的字符串（带千分位/百分号），供显示。
+    // DataGrid 直接绑它们会按字典序排 —— 「9,000」排在「10,000」之后。
+    // 这 8 列必须用下列数值属性做 SortMemberPath（已由
+    // TableSortingGuardTests.Numeric_columns_must_declare_SortMemberPath 守住）。
+
+    /// <summary>流程（轮数）的排序值。</summary>
+    public int RunsValue => _source.Runs;
+
+    /// <summary>时长的排序值（秒）。</summary>
+    public double TimeValue => _source.CalculatedTime;
+
+    /// <summary>产能（日产出）的排序值。</summary>
+    public double OutputRateValue => _source.DailyOutput;
+
+    /// <summary>成本（材料总额）的排序值。</summary>
+    public double CostValue => _source.MaterialCost;
+
+    /// <summary>自制成本/件的排序值。</summary>
+    /// <remarks>与 <see cref="MakeCostText"/> 同一算法，避免显示与排序用两份逻辑。</remarks>
+    public double MakeCostValue
+    {
+        get
+        {
+            var jobs = (long)_source.Runs * Math.Max(1, _source.Parallels);
+            return jobs <= 0 ? double.MinValue : _source.MaterialCost / jobs;
+        }
+    }
+
+    /// <summary>利润的排序值。</summary>
+    public double ProfitValue => _source.Profit;
+
+    /// <summary>市场利润率的排序值。</summary>
+    public double MarketMarginValue => _source.MarketMargin;
+
+    /// <summary>个人利润率的排序值。</summary>
+    public double PersonalMarginValue => _source.PersonalMargin;
 
     /// <summary>把数据库里的值装进可编辑字段（构造后调用一次，避免在构造函数里做格式转换）。</summary>
     /// <remarks>副作用：写入 Notes / CharacterName / Facility / RunsText。</remarks>

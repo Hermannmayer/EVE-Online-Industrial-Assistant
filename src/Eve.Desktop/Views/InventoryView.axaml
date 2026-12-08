@@ -51,13 +51,13 @@
       <DataGrid.Columns>
         <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
         <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="240" />
-        <DataGridTextColumn Header="库存数量" Binding="{Binding QuantityText}" Width="110" />
-        <DataGridTextColumn Header="单个成本记录" Binding="{Binding CostPriceText}" Width="132" />
-        <DataGridTextColumn Header="规划占用" Binding="{Binding PlannedUsageText}" Width="110" />
-        <DataGridTextColumn Header="规划剩余" Binding="{Binding PlannedRemainingText}" Width="110" />
-        <DataGridTextColumn Header="缺口" Binding="{Binding ShortfallText}" Width="80" />
-        <DataGridTextColumn Header="占用资金" Binding="{Binding LockedCapitalText}" Width="120" />
-        <DataGridTextColumn Header="按卖单总价值" Binding="{Binding SellValueText}" Width="142" />
+        <DataGridTextColumn Header="库存数量" Binding="{Binding QuantityText}" SortMemberPath="QuantityValue" Width="110" />
+        <DataGridTextColumn Header="单个成本记录" Binding="{Binding CostPriceText}" SortMemberPath="CostPriceValue" Width="132" />
+        <DataGridTextColumn Header="规划占用" Binding="{Binding PlannedUsageText}" SortMemberPath="PlannedUsageValue" Width="110" />
+        <DataGridTextColumn Header="规划剩余" Binding="{Binding PlannedRemainingText}" SortMemberPath="PlannedRemainingValue" Width="110" />
+        <DataGridTextColumn Header="缺口" Binding="{Binding ShortfallText}" SortMemberPath="ShortfallValue" Width="80" />
+        <DataGridTextColumn Header="占用资金" Binding="{Binding LockedCapitalText}" SortMemberPath="LockedCapitalValue" Width="120" />
+        <DataGridTextColumn Header="按卖单总价值" Binding="{Binding SellValueText}" SortMemberPath="SellValueValue" Width="142" />
         <DataGridTextColumn Header="估值可信" Binding="{Binding ValueReliableText}" Width="110" />
         <DataGridTextColumn Header="机库" Binding="{Binding HangarName}" Width="120" />
       </DataGrid.Columns>

@@ -61,17 +61,17 @@
              表头侧也要够：四字表头 + Padding 12 + 排序箭头 ≈ 88px 起。 -->
         <DataGridTextColumn Header="层级" Binding="{Binding Level}" Width="72" />
         <DataGridTextColumn Header="材料" Binding="{Binding Name}" Width="*" MinWidth="150" />
-        <DataGridTextColumn Header="用量" Binding="{Binding Quantity}" Width="68" />
-        <DataGridTextColumn Header="单价" Binding="{Binding Price}" Width="80" />
-        <DataGridTextColumn Header="成本占比" Binding="{Binding CostShare}" Width="94" />
-        <DataGridTextColumn Header="30天" Binding="{Binding Change30}" Width="86" />
-        <DataGridTextColumn Header="90天" Binding="{Binding Change90}" Width="88" />
-        <DataGridTextColumn Header="180天" Binding="{Binding Change180}" Width="88" />
+        <DataGridTextColumn Header="用量" Binding="{Binding Quantity}" SortMemberPath="QuantityValue" Width="68" />
+        <DataGridTextColumn Header="单价" Binding="{Binding Price}" SortMemberPath="PriceValue" Width="80" />
+        <DataGridTextColumn Header="成本占比" Binding="{Binding CostShare}" SortMemberPath="CostShareValue" Width="94" />
+        <DataGridTextColumn Header="30天" Binding="{Binding Change30}" SortMemberPath="Change30Value" Width="86" />
+        <DataGridTextColumn Header="90天" Binding="{Binding Change90}" SortMemberPath="Change90Value" Width="88" />
+        <DataGridTextColumn Header="180天" Binding="{Binding Change180}" SortMemberPath="Change180Value" Width="88" />
 
         <!-- 未跟涨度是结论列，加粗让它从一堆涨跌里跳出来 -->
-        <DataGridTextColumn Header="未跟涨度" Binding="{Binding NotCaughtUp}" Width="98"
+        <DataGridTextColumn Header="未跟涨度" Binding="{Binding NotCaughtUp}" SortMemberPath="NotCaughtUpValue" Width="98"
                             FontWeight="SemiBold" />
-        <DataGridTextColumn Header="出现次数" Binding="{Binding Occurs}" Width="92" />
+        <DataGridTextColumn Header="出现次数" Binding="{Binding Occurs}" SortMemberPath="OccursValue" Width="92" />
       </DataGrid.Columns>
     </DataGrid>
 

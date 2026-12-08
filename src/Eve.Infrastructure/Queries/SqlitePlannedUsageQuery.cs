@@ -7,10 +7,14 @@ namespace Eve.Infrastructure.Queries;
 /// <summary>规划占用查询的 SQLite 实现。**只读**。</summary>
 /// <remarks>
 /// <para>
-/// 「规划占用」= 所有**未完工**计划还需要消耗的该物品数量。算法：
+/// 「规划占用」= 所有**待启动（pending）**计划还需要消耗的该物品数量。算法：
+/// </para>
+/// <para>
+/// **只算 pending，不算在产/待下线**：后者的材料已物理扣减，算进来就是重复计算
+/// （详见 <see cref="GetPlannedUsage"/> 里的实测数字）。
 /// </para>
 /// <list type="number">
-/// <item><description>取全部未完工计划（status 不在 completed/done）。</description></item>
+/// <item><description>取 pending 计划。**「未完工」不等于「待启动」** —— 这是本条查询曾经的错。</description></item>
 /// <item><description>对每条计划，按它的 product_type_id 查出制造配方。</description></item>
 /// <item><description>每个材料的需求 = <see cref="ManufacturingFormulas.CalcMaterialForRuns"/>
 /// × 并行数（**逐线各自整批取整**，见 v1 计划 477 的案例）。</description></item>
@@ -39,11 +43,23 @@ public sealed class SqlitePlannedUsageQuery : IPlannedUsageQuery
         // 一次只读作用域同时挂 user（计划）、bp（配方）：跨库 JOIN 是四库 ATTACH 设计的用途。
         using var scope = _database.AcquireReadOnly(DatabaseAlias.User, DatabaseAlias.Blueprint);
 
-        // 1) 取未完工计划
+        // 1) **只取 pending**（待启动的计划才构成「预留」）
+        //
+        // **v1 的口径**（inventory_manager.py 的原话）：
+        //   「pending 为待启动预留；在产/待下线（PLAN_LOCKED）已物理扣减，作核对参考」
+        //
+        // 也就是说 in_progress / running / ready 的计划**材料已经从库存里扣掉了**，
+        // 再把它们算进「规划占用」，就会重复计算：
+        //   库存 100、有一条 ready 计划已扣走 80（库存实际只剩 20）
+        //   → 按错误口径算「占用 80、库存 20、缺口 60」，用户照着买 60，
+        //     而真实缺口是 0 —— 因为那 80 早就扣过了。
+        //
+        // 实测（8 条计划 = pending 4 / ready 4）：按 v2 原口径算出 27,140 单位缺口，
+        // 按 v1 的 pending-only 口径 16 种材料占用**全为 0**。
         var plans = new List<(int ProductTypeId, int Runs, int Parallels, int MeLevel)>();
         using (var planCommand = scope.CreateCommand(
             "SELECT product_type_id, runs, parallels, me_level FROM user.production_plans " +
-            "WHERE lower(coalesce(status, '')) NOT IN ('completed', 'done')"))
+            "WHERE lower(coalesce(status, '')) = 'pending'"))
         {
             using var reader = planCommand.ExecuteReader();
             while (reader.Read())

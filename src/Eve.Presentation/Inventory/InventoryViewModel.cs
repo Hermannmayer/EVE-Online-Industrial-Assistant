@@ -394,6 +394,33 @@ public sealed class InventoryRowViewModel
         }
     }
 
+    // ── 排序用数值属性 ────────────────────────────────────────
+    // 上面那些 *Text 是格式化后的字符串，DataGrid 直接绑会按字典序排
+    // （"9,000" 排在 "10,000" 之后）。这几列语义上是数字，必须用数值属性排序。
+    // 缺失值用 double.MinValue 让「—」沉底，不与真实的 0 混排。
+
+    /// <summary>库存数量的排序值。</summary>
+    public long QuantityValue => _source.Quantity;
+
+    /// <summary>单个成本记录的排序值。</summary>
+    public double CostPriceValue => _source.CostPrice ?? double.MinValue;
+
+    /// <summary>规划占用的排序值。</summary>
+    public long PlannedUsageValue => _plannedUsage;
+
+    /// <summary>规划剩余的排序值。</summary>
+    public long PlannedRemainingValue => _source.Quantity - _plannedUsage;
+
+    /// <summary>缺口的排序值。</summary>
+    public long ShortfallValue => InventoryDerived.Gap(_plannedUsage, _source.Quantity);
+
+    /// <summary>占用资金的排序值。</summary>
+    public double LockedCapitalValue => InventoryDerived.LockedIsk(_source.CostPrice, _source.Quantity);
+
+    /// <summary>按卖单总价值的排序值。</summary>
+    public double SellValueValue
+        => _valuation?.Snapshot.SellPrice is { } sp ? sp * _source.Quantity : double.MinValue;
+
     /// <summary>v1 第 9 列：估值可信（三态）。</summary>
     /// <remarks>
     /// 判据来自 <see cref="MarketDepth.SellPriceReliable"/>，本处只做显示：

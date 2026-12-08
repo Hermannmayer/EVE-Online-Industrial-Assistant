@@ -36,10 +36,10 @@
               HeadersVisibility="Column">
       <DataGrid.Columns>
         <DataGridTextColumn Header="物品" Binding="{Binding Name}" Width="240" />
-        <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" Width="120" />
-        <DataGridTextColumn Header="单价" Binding="{Binding UnitPrice}" Width="120" />
-        <DataGridTextColumn Header="小计" Binding="{Binding Total}" Width="140" />
-        <DataGridTextColumn Header="卖价" Binding="{Binding Reliability}" Width="90" />
+        <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" SortMemberPath="QuantityValue" Width="120" />
+        <DataGridTextColumn Header="单价" Binding="{Binding UnitPrice}" SortMemberPath="UnitPriceValue" Width="120" />
+        <DataGridTextColumn Header="小计" Binding="{Binding Total}" SortMemberPath="TotalValue" Width="140" />
+        <DataGridTextColumn Header="卖价可信" Binding="{Binding Reliability}" Width="100" />
       </DataGrid.Columns>
     </DataGrid>
 
