@@ -239,13 +239,14 @@ internal sealed class AppServices : IDisposable
         //
         // 刻意**不**在这里 BuildServiceProvider()：那会造出第二个容器与第二条
         // EveDatabase 连接缓存。改为注册一个启动钩子，由 App 在拿到 provider 后调用。
-        services.AddSingleton(new StartupTasks(readiness.AllPresent, databasePaths.User));
+        services.AddSingleton<IUserDataBackup, SqliteUserDataBackup>();
+        services.AddSingleton(new StartupTasks(readiness.AllPresent, databasePaths.User, paths.DataRoot));
 
         services.AddSingleton(sp =>
         {
             // **在构造任何页面之前**补索引：首屏查询就能用上。
             // 这里拿到的是真正的容器（sp），不是另建一个。
-            sp.GetRequiredService<StartupTasks>().Run();
+            sp.GetRequiredService<StartupTasks>().Run(sp);
 
             return new MainWindowViewModel(
             Navigation.Build(
