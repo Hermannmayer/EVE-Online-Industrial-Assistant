@@ -288,7 +288,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IPlanExecutionCommand>(),
                 readiness.AllPresent ? sp.GetRequiredService<IWatchlistQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IWatchlistRepository>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IContractQuery>() : null),
+                readiness.AllPresent ? sp.GetRequiredService<IContractQuery>() : null,
+                readiness.AllPresent ? sp.GetRequiredService<IStartableQuery>() : null),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });

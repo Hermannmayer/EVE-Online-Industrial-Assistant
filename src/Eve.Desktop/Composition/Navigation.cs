@@ -14,6 +14,7 @@ using Eve.Presentation.Chain;
 using Eve.Presentation.Chat;
 using Eve.Presentation.Market;
 using Eve.Presentation.Plans;
+using Eve.Presentation.Startable;
 using Eve.Presentation.Contracts;
 using Eve.Presentation.Watchlist;
 using Eve.Presentation.Pricing;
@@ -59,7 +60,8 @@ internal static class Navigation
         IPlanExecutionCommand? planExecution,
         IWatchlistQuery? watchlistQuery,
         IWatchlistRepository? watchlistRepository,
-        IContractQuery? contractQuery) =>
+        IContractQuery? contractQuery,
+        IStartableQuery? startableQuery) =>
     [
         new NavigationItem(
             "items",
@@ -97,6 +99,12 @@ internal static class Navigation
             "▤",
             "制造计划表：20 列（与 v1 plan_table_constants.py 一致），备注/人物/设施/轮数可行内编辑。",
             new PlanTableViewModel(planQuery, planRepository, layoutStore, planExecution)),
+        new NavigationItem(
+            "startable",
+            "可开工",
+            "▶",
+            "按现有库存反查能开工哪些蓝图（v1 工业页的「可开工」视图）。",
+            new StartableViewModel(startableQuery, inventoryQuery)),
         new NavigationItem(
             "blueprints",
             "蓝图库",
