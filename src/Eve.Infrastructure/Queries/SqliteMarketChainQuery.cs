@@ -55,7 +55,33 @@ public sealed class SqliteMarketChainQuery : IMarketChainQuery
         var edges = new List<(int Parent, int Child, double Qty, int Level)>();
         CollectEdges(typeId, 1, levels + 1, edges, []);
 
-        var visible = edges.Where(edge => edge.Level <= levels).ToList();
+        // **同一 (父, 子) 只能有一条边**。
+        //
+        // BOM 是 DAG 不是树：像「强化碳纤维」这种共享材料会在一次展开里被走到十几次
+        // （实测 Raven 的 DAG 里同一个节点出现 18 次）。不去重会有两个后果：
+        //   ① 算占比时 known.ToDictionary 因重复 key 直接抛 ArgumentException —— 页面崩溃；
+        //   ② 用量列显示的是「18 份重复量」而不是真实用量 —— 数字看起来正常，实际错了。
+        //
+        // 去重时**用量相加**：同一父项确实需要这么多份该材料，合计才是它真实的需求量。
+        var merged = new Dictionary<(int Parent, int Child), (double Qty, int Level)>();
+        foreach (var edge in edges)
+        {
+            var key = (edge.Parent, edge.Child);
+            if (merged.TryGetValue(key, out var existing))
+            {
+                merged[key] = (existing.Qty + edge.Qty, Math.Min(existing.Level, edge.Level));
+            }
+            else
+            {
+                merged[key] = (edge.Qty, edge.Level);
+            }
+        }
+
+        var visible = merged
+            .Select(pair => (Parent: pair.Key.Parent, Child: pair.Key.Child, pair.Value.Qty, pair.Value.Level))
+            .Where(edge => edge.Level <= levels)
+            .ToList();
+
         if (visible.Count == 0)
         {
             return [];
@@ -78,7 +104,10 @@ public sealed class SqliteMarketChainQuery : IMarketChainQuery
         }
 
         // 3) 每个父项的成本占比。
-        var children = edges
+        // **必须用去重后的 merged，不能用原始 edges**：
+        // 用 edges 会让同一子项在一组里出现多次，ToDictionary 直接抛重复 key。
+        var children = merged
+            .Select(pair => (Parent: pair.Key.Parent, Child: pair.Key.Child, pair.Value.Qty, pair.Value.Level))
             .GroupBy(edge => edge.Parent)
             .ToDictionary(group => group.Key, group => group.ToList());
 
