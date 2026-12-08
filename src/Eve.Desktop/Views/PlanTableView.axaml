@@ -23,26 +23,26 @@
               GridLinesVisibility="Horizontal" HeadersVisibility="Column"
               Background="{DynamicResource EveBgDark}">
       <DataGrid.Columns>
-        <DataGridCheckBoxColumn Header="备料" Binding="{Binding MaterialsReady}" Tag="checkbox" Width="50" />
-        <DataGridTextColumn Header="类别" Binding="{Binding CategoryText}" Tag="category" Width="50" />
-        <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Tag="icon" Width="50" />
-        <DataGridTextColumn Header="产品" Binding="{Binding ProductName}" Tag="product" Width="240" />
-        <DataGridTextColumn Header="备注" Binding="{Binding Notes}" Tag="notes" Width="130" />
-        <DataGridTextColumn Header="分组" Binding="{Binding GroupText}" Tag="group" Width="55" />
-        <DataGridTextColumn Header="层级" Binding="{Binding ChildLevelText}" Tag="child_level" Width="55" />
-        <DataGridTextColumn Header="状态" Binding="{Binding Status}" Tag="status" Width="80" />
-        <DataGridTextColumn Header="人物" Binding="{Binding CharacterName}" Tag="char_name" Width="120" />
-        <DataGridTextColumn Header="轮数" Binding="{Binding RunsText}" Tag="runs" Width="65" />
-        <DataGridTextColumn Header="蓝图" Binding="{Binding BlueprintText}" Tag="blueprint" Width="90" />
-        <DataGridTextColumn Header="耗时" Binding="{Binding TimeText}" Tag="time" Width="110" />
-        <DataGridTextColumn Header="日产" Binding="{Binding OutputRateText}" Tag="output_rate" Width="70" />
-        <DataGridTextColumn Header="设施" Binding="{Binding Facility}" Tag="facility" Width="110" />
-        <DataGridTextColumn Header="产出" Binding="{Binding OutputText}" Tag="output" Width="70" />
-        <DataGridTextColumn Header="成本" Binding="{Binding CostText}" Tag="cost" Width="100" />
-        <DataGridTextColumn Header="自制成本" Binding="{Binding MakeCostText}" Tag="make_cost" Width="100" />
-        <DataGridTextColumn Header="利润" Binding="{Binding ProfitText}" Tag="profit" Width="100" />
-        <DataGridTextColumn Header="市场利润率" Binding="{Binding MarketMarginText}" Tag="market_margin" Width="95" />
-        <DataGridTextColumn Header="个人利润率" Binding="{Binding PersonalMarginText}" Tag="personal_margin" Width="95" />
+        <DataGridCheckBoxColumn Header="备料" Binding="{Binding MaterialsReady}" Tag="checkbox" Width="50" MinWidth="50" />
+        <DataGridTextColumn Header="类别" Binding="{Binding CategoryText}" Tag="category" Width="50" MinWidth="50" />
+        <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Tag="icon" Width="50" MinWidth="50" />
+        <DataGridTextColumn Header="产品" Binding="{Binding ProductName}" Tag="product" Width="240" MinWidth="240" />
+        <DataGridTextColumn Header="备注" Binding="{Binding Notes}" Tag="notes" Width="130" MinWidth="130" />
+        <DataGridTextColumn Header="分组" Binding="{Binding GroupText}" Tag="group" Width="55" MinWidth="55" />
+        <DataGridTextColumn Header="层级" Binding="{Binding ChildLevelText}" Tag="child_level" Width="55" MinWidth="55" />
+        <DataGridTextColumn Header="状态" Binding="{Binding Status}" Tag="status" Width="80" MinWidth="80" />
+        <DataGridTextColumn Header="人物" Binding="{Binding CharacterName}" Tag="char_name" Width="120" MinWidth="120" />
+        <DataGridTextColumn Header="轮数" Binding="{Binding RunsText}" Tag="runs" Width="65" MinWidth="65" />
+        <DataGridTextColumn Header="蓝图" Binding="{Binding BlueprintText}" Tag="blueprint" Width="90" MinWidth="90" />
+        <DataGridTextColumn Header="耗时" Binding="{Binding TimeText}" Tag="time" Width="110" MinWidth="110" />
+        <DataGridTextColumn Header="日产" Binding="{Binding OutputRateText}" Tag="output_rate" Width="70" MinWidth="70" />
+        <DataGridTextColumn Header="设施" Binding="{Binding Facility}" Tag="facility" Width="110" MinWidth="110" />
+        <DataGridTextColumn Header="产出" Binding="{Binding OutputText}" Tag="output" Width="70" MinWidth="70" />
+        <DataGridTextColumn Header="成本" Binding="{Binding CostText}" Tag="cost" Width="100" MinWidth="100" />
+        <DataGridTextColumn Header="自制成本" Binding="{Binding MakeCostText}" Tag="make_cost" Width="100" MinWidth="100" />
+        <DataGridTextColumn Header="利润" Binding="{Binding ProfitText}" Tag="profit" Width="100" MinWidth="100" />
+        <DataGridTextColumn Header="市场利润率" Binding="{Binding MarketMarginText}" Tag="market_margin" Width="95" MinWidth="95" />
+        <DataGridTextColumn Header="个人利润率" Binding="{Binding PersonalMarginText}" Tag="personal_margin" Width="95" MinWidth="95" />
       </DataGrid.Columns>
     </DataGrid>
 

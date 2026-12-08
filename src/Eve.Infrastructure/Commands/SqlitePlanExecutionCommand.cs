@@ -15,7 +15,7 @@ namespace Eve.Infrastructure.Commands;
 /// <para>
 /// 移植自 v1 <c>services/plan_execution.py</c> 的三个状态迁移。v1 把「校验 / 扣料 / 绑定蓝图 /
 /// 改状态」揉在一个函数里还夹着评分链路；这里只保留三个迁移的骨架，
-/// 因为计划能跑起来的最小闭环就是 pending → running →（ready / cancelled）。
+/// 因为计划能跑起来的最小闭环就是 pending → running →（ready / 撤销回 pending）。
 /// </para>
 /// <para>
 /// **每个操作一个显式事务，任一语句失败整体回滚。** 这不是风格问题：v1 为此写了整段

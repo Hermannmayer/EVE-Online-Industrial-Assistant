@@ -41,6 +41,15 @@ public partial class PlanTableView : UserControl
             return;
         }
 
+        // 首次拿到 ViewModel 时加载数据。**漏了这一步页面就是空白的** ——
+        // 构造期不再查库（否则启动要串行跑完所有页面），加载时机移到这里。
+        AttachedToVisualTree += (_, _) => _viewModel?.EnsureLoaded();
+        if (VisualRoot is not null)
+        {
+            // 已经挂在树上（切换页面回来时常见），立刻加载。
+            _viewModel.EnsureLoaded();
+        }
+
         var grid = this.FindControl<DataGrid>("Grid");
         if (grid is null)
         {
