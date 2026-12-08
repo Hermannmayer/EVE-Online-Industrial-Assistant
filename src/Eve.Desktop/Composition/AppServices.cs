@@ -124,6 +124,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IArbitrageQuery, SqliteArbitrageQuery>();
         services.AddSingleton<IPriceHistoryQuery, SqlitePriceHistoryQuery>();
         services.AddSingleton<IStartableQuery, StartableQuery>();
+        services.AddSingleton<IResearchCostQuery, SqliteResearchCostQuery>();
         services.AddSingleton<SqliteBlueprintReader>();
 
         // ── AI 章节 ──
@@ -149,7 +150,8 @@ internal sealed class AppServices : IDisposable
             sp.GetRequiredService<IItemQuery>(),
             sp.GetRequiredService<IStartableQuery>(),
             sp.GetRequiredService<IBlueprintEconomicsQuery>(),
-            sp.GetRequiredService<IBlueprintLibraryQuery>()));
+            sp.GetRequiredService<IBlueprintLibraryQuery>(),
+            sp.GetRequiredService<IResearchCostQuery>()));
 
         services.AddSingleton<IMarketSnapshotClock, SqliteMarketSnapshotClock>();
         services.AddSingleton<IAiToolRegistry, AiToolRegistry>();

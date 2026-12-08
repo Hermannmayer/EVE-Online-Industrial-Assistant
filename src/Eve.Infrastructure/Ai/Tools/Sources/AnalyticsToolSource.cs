@@ -4,6 +4,7 @@ using Eve.Domain.Ai.Tools;
 using Eve.Domain.Analytics;
 using Eve.Domain.Market;
 using Eve.Infrastructure.Ai.Tools;
+using Eve.Infrastructure.Queries;
 
 namespace Eve.Infrastructure.Ai.Tools.Sources;
 
@@ -29,6 +30,7 @@ public sealed class AnalyticsToolSource : IAiToolSource
     private readonly IStartableQuery? _startable;
     private readonly IBlueprintEconomicsQuery? _economics;
     private readonly IBlueprintLibraryQuery? _blueprints;
+    private readonly IResearchCostQuery? _research;
 
     /// <summary>创建来源。</summary>
     /// <param name="inventory">库存查询。</param>
@@ -41,10 +43,12 @@ public sealed class AnalyticsToolSource : IAiToolSource
         IItemQuery items,
         IStartableQuery? startable = null,
         IBlueprintEconomicsQuery? economics = null,
-        IBlueprintLibraryQuery? blueprints = null)
+        IBlueprintLibraryQuery? blueprints = null,
+        IResearchCostQuery? research = null)
     {
         _economics = economics;
         _blueprints = blueprints;
+        _research = research;
         ArgumentNullException.ThrowIfNull(inventory);
         ArgumentNullException.ThrowIfNull(prices);
         ArgumentNullException.ThrowIfNull(items);
@@ -67,6 +71,11 @@ public sealed class AnalyticsToolSource : IAiToolSource
         if (_startable is not null)
         {
             specs.Add(StartableSpec());
+        }
+
+        if (_research is not null)
+        {
+            specs.Add(ResearchSpec());
         }
 
         if (_economics is not null)
@@ -256,6 +265,56 @@ public sealed class AnalyticsToolSource : IAiToolSource
         return string.IsNullOrWhiteSpace(item.EnName)
             ? typeId.ToString(System.Globalization.CultureInfo.InvariantCulture)
             : item.EnName;
+    }
+
+    /// <summary>研究成本的规格。</summary>
+    private ToolSpec ResearchSpec() => new(
+        "research.cost",
+        "物品的研究成本（拷贝或发明）。用户问「这张图研究要多少钱」时用。",
+        new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["type_id"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+                ["solar_system_id"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+            },
+            ["required"] = new JsonArray("type_id"),
+        },
+        args => Research(args),
+        ToolSpec.DefaultMaxRows,
+        ["bp.blueprint_products", "bp.blueprint_materials", "bp.blueprint_activities",
+         "ref.industry_system_costs", "mkt.market_prices"]);
+
+    /// <summary>研究成本。</summary>
+    private object Research(IReadOnlyDictionary<string, object?> args)
+    {
+        var typeId = (int)ToLong(args["type_id"]);
+        int? systemId = args.TryGetValue("solar_system_id", out var raw) && raw is not null
+            ? (int)ToLong(raw)
+            : null;
+
+        var rows = _research!.Compute([typeId], systemId);
+        var row = rows.Count > 0
+            ? rows[0]
+            : new ResearchCostRow(typeId, null, null, "查询没有返回结果");
+
+        return new
+        {
+            type_id = typeId,
+            name = ResolveName(typeId),
+            // 成本口径写清楚：不同活动算的是不同的东西，不能只说「研究成本」。
+            activity = row.Activity,
+            activity_note = row.Activity switch
+            {
+                "copying" => "拷贝成本（T1 蓝图）",
+                "invention" => "发明成本（T2/T3 蓝图）",
+                _ => null,
+            },
+            cost = row.Cost,
+            solar_system_id = systemId ?? SqliteResearchCostQuery.DefaultSolarSystemId,
+            reason = row.Reason,
+        };
     }
 
     /// <summary>按机库汇总的规格。</summary>
