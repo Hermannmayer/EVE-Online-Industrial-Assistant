@@ -205,9 +205,9 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
                 var batch = remaining.Skip(i).Take(OrderBookConcurrency).ToList();
 
                 // 每 50 页打一次进度（419 页要跑几分钟，没有进度就无法区分「在跑」与「卡住」）。
-                if (Progress is not null && i % 50 == 0)
+                if (Progress is not null && pages % 50 == 0)
                 {
-                    Progress($"{i + pages}/{first.Pages} 页");
+                    Progress($"{pages}/{first.Pages} 页");
                 }
 
                 var tasks = batch.Select(async page =>
