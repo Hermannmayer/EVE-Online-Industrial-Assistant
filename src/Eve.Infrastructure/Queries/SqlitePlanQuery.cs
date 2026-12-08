@@ -12,7 +12,7 @@ public sealed class SqlitePlanQuery : IPlanQuery
         " p.me_level, p.te_level, p.facility, p.char_name, p.status, p.profit, p.market_margin, " +
         " p.personal_margin, p.material_cost, p.iskph, p.daily_output, p.calculated_time, " +
         " p.group_number, p.sub_level, p.materials_ready, p.notes, p.activity, p.created_at, " +
-        " COALESCE(bp.quantity, 1) " +
+        " COALESCE(bp.quantity, 1), p.component_parent_type_id, p.started_at " +
         "FROM user.production_plans p " +
         // 单轮产出：多用于「自制成本/件」的分母。不带这一列的话那列只能拿
         // 「材料总额 ÷ 作业数」近似 —— 而 4805 个制造配方里有 362 个 quantity > 1
@@ -67,7 +67,9 @@ public sealed class SqlitePlanQuery : IPlanQuery
                 reader.IsDBNull(21) ? null : reader.GetString(21),
                 reader.IsDBNull(22) ? null : reader.GetString(22),
                 reader.IsDBNull(23) ? null : reader.GetString(23),
-                reader.IsDBNull(24) ? 1 : reader.GetInt32(24)));
+                reader.IsDBNull(24) ? 1 : reader.GetInt32(24),
+                reader.IsDBNull(25) ? null : reader.GetInt32(25),
+                reader.IsDBNull(26) ? null : reader.GetString(26)));
         }
 
         return rows;

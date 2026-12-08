@@ -106,6 +106,12 @@ internal static class Navigation
             "按现有库存反查能开工哪些蓝图（v1 工业页的「可开工」视图）。",
             new StartableViewModel(startableQuery, inventoryQuery)),
         new NavigationItem(
+            "gantt",
+            "生产甘特图",
+            "▦",
+            "按 BOM 依赖排期：母项接在子项之后，在产只画剩余时长。",
+            new GanttViewModel(planQuery)),
+        new NavigationItem(
             "blueprints",
             "蓝图库",
             "◫",

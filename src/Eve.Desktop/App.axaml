@@ -54,6 +54,9 @@
     <DataTemplate DataType="assets:AssetViewModel">
       <views:AssetView />
     </DataTemplate>
+    <DataTemplate DataType="plans:GanttViewModel">
+      <views:GanttView />
+    </DataTemplate>
     <DataTemplate DataType="startable:StartableViewModel">
       <views:StartableView />
     </DataTemplate>

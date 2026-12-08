@@ -56,7 +56,20 @@ public sealed record PlanListRow(
     /// 362 个（7.5%）单轮产出 &gt; 1，最大 5000（弹药类），
     /// 用作业数做分母会让这类计划的单件成本高估 5000 倍。
     /// </remarks>
-    int ProductQuantity = 1);
+    int ProductQuantity = 1,
+    /// <summary>上级组件产物 id（子项排期用）；无上级为 null。</summary>
+    /// <remarks>
+    /// 甘特图的依赖边靠它建：同组内子项先跑，母项接在全部子项结束之后。
+    /// 没有这一列就只能按行号猜顺序，那会把并行的子项错排成串行。
+    /// </remarks>
+    int? ComponentParentTypeId = null,
+    /// <summary>启动时刻（UTC 字符串）；未启动为 null。</summary>
+    /// <remarks>
+    /// 在产计划要靠它算剩余时长 —— 甘特图对在产只画「还要跑多久」，
+    /// 已经跑掉的那段不占位（v1 口径）。缺了它只能画完整时长，
+    /// 表现为「在产的条永远不变短」。
+    /// </remarks>
+    string? StartedAt = null);
 
 /// <summary>生产计划查询。</summary>
 public interface IPlanQuery
