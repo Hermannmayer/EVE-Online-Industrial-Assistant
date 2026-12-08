@@ -115,6 +115,7 @@ public partial class PlanTableView : UserControl
         Add("项目启动", "StartContextPlanCommand");
         Add("撤销启动（返还材料）", "CancelContextPlanCommand");
         Add("下线", "CompleteContextPlanCommand");
+        Add("设为待生产（复用）", "ResetContextPlanCommand");
 
         menu.Items.Add(new Separator());
 
@@ -182,7 +183,8 @@ public partial class PlanTableView : UserControl
         items[1].IsEnabled = _viewModel.CanStartContextRow;
         items[2].IsEnabled = _viewModel.CanCancelContextRow;
         items[3].IsEnabled = _viewModel.CanCompleteContextRow;
-        items[4].IsEnabled = _viewModel.CanEditContextRow;
+        items[4].IsEnabled = _viewModel.CanResetContextRow;
+        items[5].IsEnabled = _viewModel.CanEditContextRow;
     }
 
     /// <summary>右键按下时记录目标行。</summary>

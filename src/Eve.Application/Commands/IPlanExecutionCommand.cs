@@ -132,4 +132,27 @@ public interface IPlanExecutionCommand
     /// <para>副作用：写 user.production_plans、user.inventory_items，并清空 user.plan_blueprint_bindings 里本计划的占用。</para>
     /// </remarks>
     PlanExecutionResult Cancel(long planId);
+
+    /// <summary>把已完成的计划设为待生产（复用）。</summary>
+    /// <param name="planId">计划 id。</param>
+    /// <returns>结果。</returns>
+    /// <remarks>
+    /// <para>
+    /// **只对终态（completed/done）生效**。效果是把行重置回 pending 供再次启动，
+    /// **不返还材料也不触碰库存** —— 成品已入库、材料已消耗，复用是同一张计划跑第二轮。
+    /// </para>
+    /// <para>
+    /// **必须清掉这 9 个字段**（v1 reset_plan_for_reuse 的口径）：
+    /// status / started_at / completed_at / deposited / material_short /
+    /// deducted_materials / material_cost_snapshot / actual_output_runs / bp_attempt_short。
+    /// </para>
+    /// <para>
+    /// 最容易漏的是 actual_output_runs：v1 注释写明「不清它，待下线判定会认为已回填过，
+    /// 复用的第二轮不再弹回填窗，产出/成本还会沿用上一轮的旧值」。
+    /// bp_attempt_short 同理 —— 不清会被当成「本轮缺口」展示。
+    /// 快照类字段也必须清，否则「复用后未重新启动就再次下线」会误用上一轮的启动成本。
+    /// </para>
+    /// <para>副作用：写 user.production_plans，并清空 user.plan_blueprint_bindings 里本计划的占用。</para>
+    /// </remarks>
+    PlanExecutionResult ResetForReuse(long planId);
 }

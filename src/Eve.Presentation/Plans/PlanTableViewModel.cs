@@ -88,6 +88,7 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanStartContextRow));
         OnPropertyChanged(nameof(CanCancelContextRow));
         OnPropertyChanged(nameof(CanCompleteContextRow));
+        OnPropertyChanged(nameof(CanResetContextRow));
     }
 
     /// <summary>当前目标行是否可编辑（有仓库且选中了行）。</summary>
@@ -157,6 +158,37 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         }
     }
 
+    /// <summary>当前目标行能否设为待生产（仅终态）。</summary>
+    /// <remarks>只对 completed / done 生效：pending 复用无意义，在产复用会丢材料。</remarks>
+    public bool CanResetContextRow
+        => CanEditContextRow && _execution is not null
+            && ContextRow?.StatusValue is "completed" or "done";
+
+    /// <summary>把已完成的计划设为待生产（右键菜单）。</summary>
+    /// <remarks>
+    /// 副作用：把行重置回 pending 并清空 9 个执行相关字段。
+    /// **不返还材料也不触碰库存** —— 成品已入库、材料已消耗。
+    /// </remarks>
+    [RelayCommand]
+    public void ResetContextPlan()
+    {
+        if (_execution is null || ContextRow is null)
+        {
+            MenuStatus = "不可用：状态迁移服务未就绪。";
+            return;
+        }
+
+        var result = _execution.ResetForReuse(ContextRow.Id);
+
+        MenuStatus = result.Ok
+            ? $"计划 {ContextRow.Id} 已设为待生产，可再次启动。"
+            : $"重置失败（{result.Code}）：{result.Message}";
+
+        if (result.Ok)
+        {
+            Reload();
+        }
+    }
     /// <summary>下线（右键菜单）。</summary>
     /// <remarks>副作用：写 status=ready。仅 ready 之前的在产行适用。</remarks>
     [RelayCommand]
@@ -271,6 +303,7 @@ public sealed partial class PlanTableViewModel : ViewModelBase
             OnPropertyChanged(nameof(CanStartContextRow));
             OnPropertyChanged(nameof(CanCancelContextRow));
             OnPropertyChanged(nameof(CanCompleteContextRow));
+        OnPropertyChanged(nameof(CanResetContextRow));
             Reload();
         }
     }

@@ -1019,4 +1019,107 @@ public sealed class SqlitePlanExecutionCommand : IPlanExecutionCommand
 
     /// <summary>材料需求算不出（口径未移植）。</summary>
     private sealed class UnsupportedRequirementException(string message) : Exception(message);
+
+    /// <inheritdoc />
+    public PlanExecutionResult ResetForReuse(long planId)
+    {
+        if (planId <= 0)
+        {
+            return PlanExecutionResult.Fail("no_id", "计划无 id", planId);
+        }
+
+        try
+        {
+            using var scope = _database.Acquire(DatabaseAlias.User, DatabaseAlias.Blueprint);
+            using var transaction = scope.Connection.BeginTransaction();
+
+            var row = LoadPlan(scope, transaction, planId);
+            if (row is null)
+            {
+                transaction.Rollback();
+                return PlanExecutionResult.Fail("not_found", "计划不存在", planId);
+            }
+
+            var status = Normalize(row.Status);
+
+            // 只对终态生效：pending 复用无意义，在产复用会丢材料。
+            if (!PlanStatus.TerminalStatuses.Contains(status, StringComparer.Ordinal))
+            {
+                transaction.Rollback();
+                return PlanExecutionResult.Fail(
+                    "not_terminal",
+                    "仅已完成（completed / done）的计划可设为待生产",
+                    planId,
+                    status);
+            }
+
+            // 条件 UPDATE 抢占：并发两次复用只有一次成功。
+            using (var command = scope.CreateCommand(ResetSql))
+            {
+                command.Transaction = transaction;
+                command.Parameters.AddWithValue("$id", planId);
+                command.Parameters.AddWithValue("$pending", PlanStatus.Pending);
+                command.Parameters.AddWithValue("$completed", PlanStatus.Completed);
+                command.Parameters.AddWithValue("$done", PlanStatus.Done);
+
+                var affected = command.ExecuteNonQuery();
+                if (affected == 0)
+                {
+                    transaction.Rollback();
+                    return PlanExecutionResult.Fail(
+                        "concurrent",
+                        "计划状态在操作过程中被改变，请刷新后重试",
+                        planId,
+                        status);
+                }
+            }
+
+            // 清空蓝图占用：复用的第二轮要重新绑蓝图，留着旧绑定会让 BPC 被永久占用。
+            using (var unbind = scope.CreateCommand(
+                "DELETE FROM user.plan_blueprint_bindings WHERE plan_id = $id"))
+            {
+                unbind.Transaction = transaction;
+                unbind.Parameters.AddWithValue("$id", planId);
+                unbind.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+
+            return PlanExecutionResult.Success(
+                "ok",
+                "已重置为待生产",
+                planId,
+                status,
+                PlanStatus.Pending);
+        }
+        catch (SqliteException ex)
+        {
+            return PlanExecutionResult.Fail("write_failed", "写入失败：" + ex.Message, planId);
+        }
+    }
+
+    /// <summary>复用的重置语句。</summary>
+    /// <remarks>
+    /// <para>
+    /// **9 个字段一个都不能少**（v1 reset_plan_for_reuse 的口径）。各字段清空的理由：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description><c>started_at</c> / <c>completed_at</c>：新一轮的开始与结束时间。</description></item>
+    /// <item><description><c>deposited</c>：成品是否已入库的标记。</description></item>
+    /// <item><description><c>material_short</c>：上一轮的材料缺口审计。</description></item>
+    /// <item><description><c>deducted_materials</c>：上一轮扣了哪些料 —— 不清会让新一轮撤销时退错数量。</description></item>
+    /// <item><description><c>material_cost_snapshot</c>：上一轮的启动单价 —— 不清会让「复用后未启动就下线」误用旧成本。</description></item>
+    /// <item><description><c>actual_output_runs</c>：**最容易漏的一个**。v1 注释：「不清它，
+    /// 待下线判定会认为已回填过，复用的第二轮不再弹回填窗，产出/成本还会沿用上一轮的旧值」。</description></item>
+    /// <item><description><c>bp_attempt_short</c>：上一轮的流程缺口审计 —— 不清会被当成「本轮缺口」展示。</description></item>
+    /// <item><description><c>assigned_blueprint_id</c>：单列镜像，与绑定表一起清。</description></item>
+    /// </list>
+    /// </remarks>
+    private const string ResetSql =
+        "UPDATE user.production_plans SET" +
+        "  status = $pending, started_at = NULL, completed_at = NULL," +
+        "  deposited = 0, material_short = '', deducted_materials = ''," +
+        "  material_cost_snapshot = '', actual_output_runs = NULL, bp_attempt_short = NULL," +
+        "  assigned_blueprint_id = NULL" +
+        " WHERE id = $id AND status IN ($completed, $done)";
 }
