@@ -291,7 +291,7 @@ public static class PlanMetrics
     {
         ArgumentNullException.ThrowIfNull(perLine);
 
-        // 空列表没��「最慢那条」可取：材料/收入/时长为 0，而不是抛异常 ——
+        // 空列表没有「最慢那条」可取：材料/收入/时长为 0，而不是抛异常 ——
         // 调用方在计划没有绑定任何产线时仍要拿到一行可显示的空值。
         if (perLine.Count == 0)
         {
