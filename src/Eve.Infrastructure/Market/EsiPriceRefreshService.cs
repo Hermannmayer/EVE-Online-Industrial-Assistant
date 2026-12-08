@@ -1,3 +1,4 @@
+using System.Net;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -52,6 +53,9 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
     /// 与「全局限流 20 req/s」不冲突 —— 并发 8 只是同时在飞的请求数。
     /// </remarks>
     private const int OrderBookConcurrency = 8;
+
+    /// <summary>单页最多重试几次（照 v1 的 retries=3）。</summary>
+    private const int OrderBookRetries = 3;
 
     private readonly HttpClient _http;
     private readonly EveDatabase _database;
@@ -323,7 +327,21 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
         }
     }
 
-    /// <summary>拉一页订单。</summary>
+    /// <summary>拉一页订单，**失败按 v1 的口径重试**。</summary>
+    /// <remarks>
+    /// <para>
+    /// 口径照 v1 的 <c>services/client.py</c>：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>最多重试 3 次（v1 的 <c>retries=3</c>）</description></item>
+    /// <item><description>指数退避 1s → 2s → 4s（v1 的 <c>wait_exponential(min=1, max=5)</c>）</description></item>
+    /// <item><description>429 先按 <c>Retry-After</c> 等；超过 300s 时不傻等，直接判失败</description></item>
+    /// </list>
+    /// <para>
+    /// **为什么必须重试**：419 页里有 1 页失败就会整批放弃（不写不完整的盘口），
+    /// 没有重试时几乎必然失败 —— 实测 470 秒白跑一次。
+    /// </para>
+    /// </remarks>
     private async Task<(JsonArray? Orders, int Pages, string? Error)> GetOrderPageAsync(
         int regionId,
         int page,
@@ -332,24 +350,76 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
         var url = $"https://esi.evetech.net/latest/markets/{regionId}/orders/"
             + $"?datasource=tranquility&order_type=all&page={page}";
 
-        using var response = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            return (null, 0, $"HTTP {(int)response.StatusCode}");
-        }
+        string? lastError = null;
 
-        var pages = 1;
-        if (response.Headers.TryGetValues("X-Pages", out var values))
+        for (var attempt = 1; attempt <= OrderBookRetries; attempt++)
         {
-            var raw = values.FirstOrDefault();
-            if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            try
             {
-                pages = parsed;
+                using var response = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
+
+                if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                {
+                    // v1 的口径：优先 Retry-After，上限 900s，**超过 300s 不等**（那会卡死整批）。
+                    var waitSeconds = 30;
+                    if (response.Headers.RetryAfter?.Delta is { } delta)
+                    {
+                        waitSeconds = (int)Math.Clamp(delta.TotalSeconds, 1, 900);
+                    }
+
+                    if (waitSeconds > 300)
+                    {
+                        return (null, 0, $"被限流且要求等待 {waitSeconds}s（>300s 不阻塞）");
+                    }
+
+                    lastError = $"429 限流，等待 {waitSeconds}s";
+                    await Task.Delay(TimeSpan.FromSeconds(waitSeconds), cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    lastError = $"HTTP {(int)response.StatusCode}";
+
+                    // 4xx（除 429）重试无用 —— 与 AI 客户端那条同样的判断。
+                    if ((int)response.StatusCode is >= 400 and < 500)
+                    {
+                        return (null, 0, lastError);
+                    }
+                }
+                else
+                {
+                    var pages = 1;
+                    if (response.Headers.TryGetValues("X-Pages", out var values))
+                    {
+                        var raw = values.FirstOrDefault();
+                        if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                        {
+                            pages = parsed;
+                        }
+                    }
+
+                    var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    return (JsonNode.Parse(text) as JsonArray, pages, null);
+                }
+            }
+            catch (HttpRequestException ex)
+            {
+                lastError = "网络：" + ex.Message;
+            }
+            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                lastError = "超时";
+            }
+
+            if (attempt < OrderBookRetries)
+            {
+                // 指数退避 1s → 2s → 4s，与 v1 的 wait_exponential 同口径。
+                await Task.Delay(TimeSpan.FromSeconds(1 << (attempt - 1)), cancellationToken).ConfigureAwait(false);
             }
         }
 
-        var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        return (JsonNode.Parse(text) as JsonArray, pages, null);
+        return (null, 0, $"重试 {OrderBookRetries} 次仍失败：{lastError}");
     }
 
     /// <summary>订单簿写入：**只写盘口列**，不动 adjusted_price。</summary>
