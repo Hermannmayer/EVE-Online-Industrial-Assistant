@@ -44,7 +44,8 @@ public class PlanResetFieldTests
         var start = text.IndexOf("private const string ResetSql", StringComparison.Ordinal);
         Assert.True(start > 0, "找不到 ResetSql 常量");
 
-        var end = text.IndexOf(';', text.IndexOf("WHERE id = $id", start, StringComparison.Ordinal));
+        var whereIndex = text.IndexOf("WHERE id = $id", start, StringComparison.Ordinal);
+        var end = text.IndexOf(';', whereIndex, StringComparison.Ordinal);
         Assert.True(end > start, "ResetSql 结构异常");
 
         var sql = text[start..end];
