@@ -35,8 +35,28 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
         else
         {
             StatusText = "就绪";
-            Reload();
         }
+    }
+
+    /// <summary>是否已做过首次加载。</summary>
+    private bool _loaded;
+
+    /// <summary>首次显示时加载（幂等）。</summary>
+    /// <remarks>
+    /// 副作用：读 ref / bp / mkt 三库。
+    /// **构造时查库会让启动串行跑完所有页面** —— 这个页面尤其重：
+    /// 实测它的 DataGrid 首帧就要 403ms（1,368 行 × 14 列）。
+    /// 上一轮做懒加载时漏了它，由并行任务 perf-verify 复查发现。
+    /// </remarks>
+    public void EnsureLoaded()
+    {
+        if (_loaded)
+        {
+            return;
+        }
+
+        _loaded = true;
+        Reload();
     }
 
     /// <summary>蓝图行。</summary>
