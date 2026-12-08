@@ -39,6 +39,13 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
     /// <summary>ESI 基址。</summary>
     private const string PricesUrl = "https://esi.evetech.net/latest/markets/prices/?datasource=tranquility";
 
+    /// <summary>进度回调（可选）。</summary>
+    /// <remarks>
+    /// 419 页要跑几分钟，没有进度时无法区分「还在跑」与「卡住了」。
+    /// 我为此浪费过一整轮排查，所以留出这个口子。
+    /// </remarks>
+    public Action<string>? Progress { get; set; }
+
     /// <summary>订单页的并发数（照 v1 的 <c>Semaphore(8)</c>）。</summary>
     /// <remarks>
     /// v1 实测：419 页串行要十几分钟，并发 8 只要 2-3 分钟。
@@ -196,6 +203,12 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
             for (var i = 0; i < remaining.Count; i += OrderBookConcurrency)
             {
                 var batch = remaining.Skip(i).Take(OrderBookConcurrency).ToList();
+
+                // 每 50 页打一次进度（419 页要跑几分钟，没有进度就无法区分「在跑」与「卡住」）。
+                if (Progress is not null && i % 50 == 0)
+                {
+                    Progress($"{i + pages}/{first.Pages} 页");
+                }
 
                 var tasks = batch.Select(async page =>
                 {
