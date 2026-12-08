@@ -7,7 +7,6 @@
         Title="EVE 商人助手"
         Width="1180" Height="760"
         MinWidth="960" MinHeight="600"
-        MaxWidth="2600" MaxHeight="1500"
         Background="{DynamicResource EveBgDark}"
         FontFamily="{DynamicResource EveFontFamily}"
         WindowStartupLocation="CenterScreen">
