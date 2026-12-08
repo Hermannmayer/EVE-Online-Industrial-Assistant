@@ -3,6 +3,7 @@ using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Esi;
+using Eve.Application.Market;
 using Eve.Application.Sde;
 using Eve.Application.Settings;
 
@@ -27,6 +28,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly IEsiTokenStore? _tokens;
     private readonly IEsiLoginOptionsFactory? _optionsFactory;
     private readonly ISdeImportService? _sde;
+    private readonly IPriceRefreshService? _prices;
 
     /// <summary>创建页面。</summary>
     /// <param name="settings">设置读写。</param>
@@ -38,8 +40,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         IEsiLoginFlow? login = null,
         IEsiTokenStore? tokens = null,
         IEsiLoginOptionsFactory? optionsFactory = null,
-        ISdeImportService? sde = null)
+        ISdeImportService? sde = null,
+        IPriceRefreshService? prices = null)
     {
+        _prices = prices;
         _sde = sde;
         _settings = settings;
         _login = login;
@@ -62,7 +66,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _ = RefreshSdeStateAsync();
     }
 
-    /// <summary>AI 端点地址。</summary>
+    /// <summary>行情刷新的状态文案。</summary>
     [ObservableProperty]
     public partial string AiBaseUrl { get; set; } = string.Empty;
 
@@ -116,6 +120,62 @@ public sealed partial class SettingsViewModel : ViewModelBase
         AiStatus = settings.IsAiConfigured
             ? "已配置。"
             : "还没配置完整（端点 / 模型 / Key 三项都要填）。";
+    }
+
+    /// <summary>行情刷新的状态文案。</summary>
+    [ObservableProperty]
+    public partial string PriceStatus { get; set; } = "价格快照会随时间过期，建议定期更新。";
+
+    /// <summary>是否正在更新价格。</summary>
+    [ObservableProperty]
+    public partial bool IsRefreshingPrices { get; set; }
+
+    /// <summary>更新市场基础价格。</summary>
+    /// <remarks>
+    /// 副作用：调 ESI、写 mkt.market_prices。
+    /// **这是 v2 之前缺失的能力**：没有它，界面上的 ISK 数字会静默过期 ——
+    /// 旧价格看起来完全正常，只是不再是真的。
+    /// 实测：补上之前库里快照停在 7 天前，三钛合金显示 3.96 而实际已是 2.97。
+    /// </remarks>
+    [RelayCommand]
+    public async Task RefreshPricesAsync()
+    {
+        if (IsRefreshingPrices)
+        {
+            return;
+        }
+
+        if (_prices is null)
+        {
+            PriceStatus = "不可用：数据库未就绪。";
+            return;
+        }
+
+        IsRefreshingPrices = true;
+        PriceStatus = "正在从 ESI 拉取价格…";
+        try
+        {
+            var result = await _prices.RefreshAsync().ConfigureAwait(true);
+
+            PriceStatus = result.Updated == 0
+                ? "拉取失败或没有可用数据（网络问题？）。价格未变。"
+                : $"已更新 {result.Updated} 种物品：" +
+                    $"{result.Adjusted} 条用 adjusted_price，" +
+                    $"{result.Fallback} 条用 average 兜底，" +
+                    $"{result.Skipped} 条因无有效价跳过。";
+        }
+        catch (HttpRequestException ex)
+        {
+            PriceStatus = "更新失败（网络）：" + ex.Message;
+        }
+        catch (TaskCanceledException)
+        {
+            PriceStatus = "更新超时。";
+        }
+        finally
+        {
+            IsRefreshingPrices = false;
+        }
     }
 
     /// <summary>SDE 数据的状态描述（给用户看的一句话）。</summary>

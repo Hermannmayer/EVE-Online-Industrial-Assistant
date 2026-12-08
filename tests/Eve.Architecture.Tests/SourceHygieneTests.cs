@@ -100,6 +100,12 @@ public class SourceHygieneTests
     private static readonly Dictionary<string, string> AllowedReadOnlyWrites = new(StringComparer.OrdinalIgnoreCase)
     {
         ["src/Eve.Domain/Market/HistoryRetention.cs"] = "历史行情裁剪：必须能删 mkt.price_history，否则库无限增长（v1 BL-017）",
+        ["src/Eve.Infrastructure/Market/EsiPriceRefreshService.cs"] =
+            "行情刷新：mkt.market_prices 是**运行时数据**而不是 SDE 派生数据，"
+            + "没有任何导入器会写它 —— 不在这里写，整个程序就没有任何代码能更新价格，"
+            + "界面上的 ISK 数字会永远停在导入那一刻（实测发现时快照已停在 7 天前，"
+            + "三钛合金显示 3.96 而实际已是 2.97）。它只写这一张表的价格列与时间列，"
+            + "不碰成交量（那需要订单簿，是另一条链）。",
         ["src/Eve.Infrastructure/Sde/SdeItemImporter.cs"] =
             "SDE 导入：ref 库的 item 表本来就是从 SDE 生成出来的派生数据，导入器是它唯一的正当写入者。"
             + "这不是「应用在改只读库」，而是「重建只读库」—— 与运行时误写是两回事。"

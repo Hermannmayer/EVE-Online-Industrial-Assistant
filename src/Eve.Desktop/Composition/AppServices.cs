@@ -3,6 +3,7 @@ using Eve.Application.Ai.Tools;
 using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Esi;
+using Eve.Application.Market;
 using Eve.Application.Queries;
 using Eve.Application.Sde;
 using Eve.Application.Security;
@@ -22,6 +23,7 @@ using Eve.Infrastructure.Analytics;
 using Eve.Infrastructure.Commands;
 using Eve.Infrastructure.Esi;
 using Eve.Infrastructure.Queries;
+using Eve.Infrastructure.Market;
 using Eve.Infrastructure.Sde;
 using Eve.Infrastructure.Security;
 using Eve.Infrastructure.Settings;
@@ -126,6 +128,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IStartableQuery, StartableQuery>();
         services.AddSingleton<IResearchCostQuery, SqliteResearchCostQuery>();
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
+        services.AddSingleton<IPriceRefreshService, EsiPriceRefreshService>();
         services.AddSingleton<SqliteBlueprintReader>();
         // **接口也要注册**：SqliteMarketChainQuery 的构造函数要 IBlueprintReader，
         // 只注册具体类会让它在 ValidateOnBuild 时抛 —— 而 ValidateOnBuild 的抛出
@@ -266,7 +269,8 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IArbitrageQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IMarketChainQuery>() : null,
                 sp.GetService<IAiChatService>(),
-                sp.GetService<IAppSettingsStore>()),
+                sp.GetService<IAppSettingsStore>(),
+                sp.GetService<IPriceRefreshService>()),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });

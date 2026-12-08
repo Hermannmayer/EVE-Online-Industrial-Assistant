@@ -8,6 +8,7 @@ using Eve.Presentation.Blueprints;
 using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
 using Eve.Application.Ai;
+using Eve.Application.Market;
 using Eve.Presentation.Assets;
 using Eve.Presentation.Chain;
 using Eve.Presentation.Chat;
@@ -46,7 +47,8 @@ internal static class Navigation
         IArbitrageQuery? arbitrage,
         IMarketChainQuery? chain,
         IAiChatService? aiChat,
-        IAppSettingsStore? settingsStore) =>
+        IAppSettingsStore? settingsStore,
+        IPriceRefreshService? prices) =>
     [
         new NavigationItem(
             "items",
@@ -120,7 +122,7 @@ internal static class Navigation
             "设置",
             "⚙",
             "ESI 应用配置与角色授权。",
-            new SettingsViewModel(appSettings, esiLogin, esiTokens, esiOptionsFactory, sdeImport)),
+            new SettingsViewModel(appSettings, esiLogin, esiTokens, esiOptionsFactory, sdeImport, prices)),
     ];
 
     private static NavigationItem Page(string key, string title, string glyph, string description, IReadOnlyList<string> environmentLines)
