@@ -23,6 +23,7 @@ public sealed class MarketToolSource : IAiToolSource
     private readonly IMarketPriceQuery _prices;
     private readonly IItemQuery _items;
     private readonly IPriceHistoryQuery? _history;
+    private readonly IMarketChainQuery? _chain;
 
     /// <summary>创建来源。</summary>
     /// <param name="prices">行情查询。</param>
@@ -31,8 +32,10 @@ public sealed class MarketToolSource : IAiToolSource
     public MarketToolSource(
         IMarketPriceQuery prices,
         IItemQuery items,
-        IPriceHistoryQuery? history = null)
+        IPriceHistoryQuery? history = null,
+        IMarketChainQuery? chain = null)
     {
+        _chain = chain;
         ArgumentNullException.ThrowIfNull(prices);
         ArgumentNullException.ThrowIfNull(items);
         _prices = prices;
@@ -55,7 +58,82 @@ public sealed class MarketToolSource : IAiToolSource
             specs.Add(AnalyzeSpec());
         }
 
+        if (_chain is not null)
+        {
+            specs.Add(ChainSpec());
+        }
+
         return specs;
+    }
+
+    /// <summary>传导链的规格。</summary>
+    private ToolSpec ChainSpec() => new(
+        "market.chain",
+        "BOM 成本传导链：逐级材料的用量、成本占比、30/90/180 天涨跌，以及「未跟涨度」。用户问「原料涨了没」「现在做还来得及吗」时用。",
+        new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["type_id"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+                ["depth"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1, ["maximum"] = 4 },
+                ["region_id"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+            },
+            ["required"] = new JsonArray("type_id"),
+        },
+        args => Chain(args),
+        120,
+        ["bp.blueprint_materials", "mkt.price_history", "ref.item"]);
+
+    /// <summary>传导链。</summary>
+    private object Chain(IReadOnlyDictionary<string, object?> args)
+    {
+        var typeId = (int)ToLong(args["type_id"]);
+        var depth = args.TryGetValue("depth", out var depthRaw) && depthRaw is not null
+            ? (int)ToLong(depthRaw)
+            : 2;
+        var regionId = args.TryGetValue("region_id", out var regionRaw) && regionRaw is not null
+            ? (int)ToLong(regionRaw)
+            : DefaultRegionId;
+
+        var rows = _chain!.Build(typeId, depth, regionId);
+
+        if (rows.Count == 0)
+        {
+            return new
+            {
+                type_id = typeId,
+                name = ResolveName(typeId),
+                note = "这个物品没有可展开的配方（可能本身就是原材料）",
+                rows = new List<object>(),
+            };
+        }
+
+        return new
+        {
+            type_id = typeId,
+            name = ResolveName(typeId),
+            depth,
+            region_id = regionId,
+            // 解释未跟涨度的含义：模型不懂它就会照着念数字而不给结论。
+            not_caught_up_note = "正值 = 父项涨得比原料多（原料还没跟上，现在做来得及）；"
+                + "负值 = 原料涨得比父项多（利润在被挤压）",
+            rows = rows.Select(row => new
+            {
+                level = row.Level,
+                parent_type_id = row.ParentTypeId,
+                type_id = row.TypeId,
+                name = row.Name,
+                quantity = row.Quantity,
+                price = row.Price,
+                cost_share = row.CostShare,
+                change_30 = row.Change30,
+                change_90 = row.Change90,
+                change_180 = row.Change180,
+                not_caught_up = row.NotCaughtUp,
+                occurs = row.Occurs,
+            }).Cast<object>().ToList(),
+        };
     }
 
     private List<ToolSpec> BaseSpecs() =>
