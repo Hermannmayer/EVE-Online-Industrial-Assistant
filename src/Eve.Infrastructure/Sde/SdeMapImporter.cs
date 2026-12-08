@@ -51,7 +51,7 @@ public sealed class SdeMapImporter
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sdeRoot);
 
-        var universeRoot = Path.Combine(sdeRoot, DirUniverse, DirEve);
+        var universeRoot = Path.Combine(sdeRoot, DirUniverse);
         if (!Directory.Exists(universeRoot))
         {
             return SdeMapImportResult.Empty;
@@ -61,7 +61,23 @@ public sealed class SdeMapImporter
         var constellations = new List<ConstellationRow>();
         var systems = new List<SystemRow>();
 
-        foreach (var regionDir in Directory.EnumerateDirectories(universeRoot))
+        // **必须遍历 universe/ 下所有一级目录，不能只走 eve**。
+        //
+        // 实测本版 SDE：universe/ 下有 6 个目录
+        //   eve(5,432) / wormhole(2,604) / abyssal(200) / void(200) / hidden / landmarks
+        // 合计 8,437 个 solarsystem.yaml。只走 eve 会丢掉 3,005 个星系
+        //（虫洞 J 空间、深渊空间、void 空间全部没有）。
+        //
+        // 这 6 个目录的层级完全一致：{区域}/{星座}/{星系}/solarsystem.yaml，
+        // 差别只在根目录名（abyssal 的区域目录是纯数字，wormhole 的是 A-R00001 这类名字）。
+        //
+        // v1 的 load_universe_geo 就是遍历 universe/ 全路径的，只写 eve 是移植时的丢失。
+        var regionDirs = Directory
+            .EnumerateDirectories(universeRoot)
+            .SelectMany(root => Directory.EnumerateDirectories(root))
+            .ToList();
+
+        foreach (var regionDir in regionDirs)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
