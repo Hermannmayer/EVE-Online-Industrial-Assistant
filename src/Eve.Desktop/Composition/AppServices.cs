@@ -227,7 +227,21 @@ internal sealed class AppServices : IDisposable
         // 实例从容器取，不要手动 new —— 手动 new 会造出第二个 EveDatabase（第二条连接缓存）。
         var readiness = DatabaseReadiness.Inspect(databasePaths);
 
-        services.AddSingleton(sp => new MainWindowViewModel(
+        // 在容器建好之后、构造任何页面之前，把 user 库的索引补齐 —— 首屏查询就能用上。
+        // user 是唯一可写的库，所以索引只能加在这里（ref/mkt/bp 只读，
+        // 且下次 SDE 导入会把表重建掉）。
+        //
+        // 刻意**不**在这里 BuildServiceProvider()：那会造出第二个容器与第二条
+        // EveDatabase 连接缓存。改为注册一个启动钩子，由 App 在拿到 provider 后调用。
+        services.AddSingleton(new StartupTasks(readiness.AllPresent, databasePaths.User));
+
+        services.AddSingleton(sp =>
+        {
+            // **在构造任何页面之前**补索引：首屏查询就能用上。
+            // 这里拿到的是真正的容器（sp），不是另建一个。
+            sp.GetRequiredService<StartupTasks>().Run();
+
+            return new MainWindowViewModel(
             Navigation.Build(
                 environmentLines,
                 readiness.AllPresent ? sp.GetRequiredService<IItemQuery>() : null,
@@ -253,7 +267,8 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IMarketChainQuery>() : null,
                 sp.GetService<IAiChatService>(),
                 sp.GetService<IAppSettingsStore>()),
-            initialPageKey));
+                initialPageKey);
+        });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 
         var provider = services.BuildServiceProvider(new ServiceProviderOptions
