@@ -4,35 +4,7 @@
              x:Class="Eve.Desktop.Views.GanttView"
              x:DataType="vm:GanttViewModel">
 
-  <UserControl.Styles>
-    <!-- 柱形条配色：按 ColorIndex 循环取 6 种主题色。
-         放在样式里而不是每行内联，避免同一个颜色值散成六份。 -->
-    <Style Selector="Border.bar">
-      <Setter Property="Height" Value="18" />
-      <Setter Property="CornerRadius" Value="3" />
-      <Setter Property="Background" Value="{DynamicResource EveAccentPrimary}" />
-    </Style>
-    <Style Selector="Border.bar:nth-child(6n+1)">
-      <Setter Property="Background" Value="{DynamicResource EveAccentPrimary}" />
-    </Style>
-    <Style Selector="Border.bar:nth-child(6n+2)">
-      <Setter Property="Background" Value="{DynamicResource EveAccentGreen}" />
-    </Style>
-    <Style Selector="Border.bar:nth-child(6n+3)">
-      <Setter Property="Background" Value="{DynamicResource EveAccentOrange}" />
-    </Style>
-    <Style Selector="Border.bar:nth-child(6n+4)">
-      <Setter Property="Background" Value="{DynamicResource EveAccentCyan}" />
-    </Style>
-    <Style Selector="Border.bar:nth-child(6n+5)">
-      <Setter Property="Background" Value="{DynamicResource EveAccentRed}" />
-    </Style>
-    <Style Selector="Border.bar:nth-child(6n)">
-      <Setter Property="Background" Value="{DynamicResource EveAccentPurple}" />
-    </Style>
-  </UserControl.Styles>
-
-  <Grid RowDefinitions="Auto,*,Auto">
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
 
     <Border Grid.Row="0" Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="20,12">
@@ -45,48 +17,18 @@
       </StackPanel>
     </Border>
 
-    <!-- 时间轴刻度：按 MaxHours 均分。放在滚动区外面，滚动时表头不动。 -->
     <Border Grid.Row="1" Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="200,4,0,4">
-      <TextBlock FontSize="11" Foreground="{DynamicResource EveTextSecondary}">
-        <Run Text="时间轴（小时）· 柱形条长度 = 该产线时长 · 位置 = 起跑时刻" />
-      </TextBlock>
+      <TextBlock Text="时间轴（小时）· 柱形条长度 = 该产线时长 · 位置 = 起跑时刻"
+                 FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
     </Border>
 
-    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-      <ItemsControl x:Name="BarsList" ItemsSource="{Binding Bars}" Margin="0,4">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:GanttBarViewModel">
-            <Grid ColumnDefinitions="200,*" Height="32" Margin="0,1">
-              <!-- 左侧标签 -->
-              <TextBlock Grid.Column="0" Text="{Binding Name}" Margin="12,0,8,0"
-                         VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"
-                         Foreground="{DynamicResource EveTextPrimary}" />
-              <!-- 右侧：用 Canvas 绝对定位。
-                   不用 Grid 的 Auto 列 —— Border 在 Grid 里会被父级宽度约束，
-                   实测柱子一根都不显示（Grid 在 * 列里，宽度算成 0）。
-                   Canvas 不做布局约束，Left/Width 按像素生效。 -->
-              <Canvas Grid.Column="1" Margin="0,7,120,7" ClipToBounds="True">
-                <Border Canvas.Left="{Binding BarOffset}"
-                        Canvas.Top="0"
-                        Classes="bar"
-                        Width="{Binding BarWidth}"
-                        ToolTip.Tip="{Binding EndText}" />
-              </Canvas>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"
-                          VerticalAlignment="Center" Spacing="8" Margin="0,0,12,0">
-                <TextBlock Text="{Binding StartText}" FontSize="11"
-                           Foreground="{DynamicResource EveTextSecondary}" />
-                <TextBlock Text="{Binding DurationText}" FontSize="11"
-                           Foreground="{DynamicResource EveTextSecondary}" />
-                <TextBlock Text="{Binding EndText}" FontSize="11" Width="90"
-                           TextAlignment="Right"
-                           Foreground="{DynamicResource EveTextSecondary}" />
-              </StackPanel>
-            </Grid>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+    <!-- 用 Canvas 手工绘制而不是 ItemsControl + DataTemplate。
+         试过 Grid/Canvas 两种 DataTemplate 都不渲染（连调试用的红底都不出现），
+         说明模板根本没被实例化。Canvas 由 code-behind 直接建子元素，绕开模板机制。 -->
+    <ScrollViewer Grid.Row="2" x:Name="Scroller"
+                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+      <Canvas x:Name="BarCanvas" Height="400" />
     </ScrollViewer>
 
     <Border Grid.Row="3" Background="{DynamicResource EveBgSurface}"

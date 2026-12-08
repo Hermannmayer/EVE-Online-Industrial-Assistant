@@ -95,6 +95,21 @@ public sealed partial class GanttViewModel : ViewModelBase
     public partial int MaxHours { get; set; } = PlanGantt.DefaultMaxHours;
 
     /// <summary>是否已做过首次加载。</summary>
+    /// <summary>Pixel width of the whole gantt area.</summary>
+    /// <remarks>
+    /// Must be computed explicitly: the row template is a Grid with a 200px label
+    /// column plus a star column, and a star column needs a determinate parent width.
+    /// An ItemsControl inside a ScrollViewer sizes to its content instead, so the two
+    /// wait on each other and both resolve to 0 -- which is why no bars were drawn
+    /// even though the view model produced bar widths of 150-823 px.
+    /// Composition: 200 label + axis (12 px per hour) + 200 trailing text.
+    /// </remarks>
+    public double CanvasWidth => 200 + (MaxHours * 12) + 200;
+
+    /// <summary>Notify CanvasWidth when MaxHours changes.</summary>
+    /// <param name="value">New value.</param>
+    /// <remarks>Pure notification.</remarks>
+    partial void OnMaxHoursChanged(int value) => OnPropertyChanged(nameof(CanvasWidth));
     private bool _loaded;
 
     /// <summary>首次显示时加载（幂等）。</summary>
