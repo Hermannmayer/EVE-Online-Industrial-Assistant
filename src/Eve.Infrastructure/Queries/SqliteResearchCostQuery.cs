@@ -207,10 +207,31 @@ public sealed class SqliteResearchCostQuery : IResearchCostQuery
         return value is double d && d > 0 ? d : 0.0;
     }
 
+    /// <summary>科研材料价：**不带 region 条件**。</summary>
+    /// <remarks>
+    /// <para>
+    /// 口径照 v1 的 <c>research_calculator._prices</c>：
+    /// <c>SELECT type_id, adjusted_price FROM market_prices WHERE type_id IN (...) AND adjusted_price &gt; 0</c>
+    /// —— **没有 region 过滤**。
+    /// </para>
+    /// <para>
+    /// 原因是 <c>adjusted_price</c> 是 CCP 的全服**工业估值**（EIV 用），
+    /// 不是某个星域的盘口价，各星域写的是同一个数。
+    /// 加上 <c>region_id = 10000002</c> 不会更精确，只会**漏数据**：
+    /// 实测全库 8,564 种物品有 adjusted_price，其中只有 8,477 种在 Jita 的行里
+    /// —— **加条件会漏掉 87 种**，它们的材料成本会被算成 0，
+    /// 于是科研成本偏低、计划利润偏高。
+    /// </para>
+    /// <para>
+    /// 顺带澄清：<c>solar_system_id</c> 只影响 SCI（体系成本指数），
+    /// 那是「在哪个星系做」的问题；材料价与星系无关，两者不该混为一谈。
+    /// </para>
+    /// </remarks>
     private const string MaterialsSql =
-        "SELECT m.material_type_id, m.quantity, p.adjusted_price " +
+        "SELECT m.material_type_id, m.quantity, " +
+        " (SELECT p.adjusted_price FROM mkt.market_prices p " +
+        "   WHERE p.type_id = m.material_type_id AND p.adjusted_price > 0 LIMIT 1) AS adjusted_price " +
         "FROM bp.blueprint_materials m " +
-        "LEFT JOIN mkt.market_prices p ON p.type_id = m.material_type_id AND p.region_id = 10000002 " +
         "WHERE m.blueprint_type_id = $bp AND m.activity = 'manufacturing'";
 
     private const string InventionSql =

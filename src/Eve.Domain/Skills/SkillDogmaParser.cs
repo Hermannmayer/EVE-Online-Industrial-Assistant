@@ -96,7 +96,9 @@ public static class SkillDogmaParser
 
             // 等级夹到 1–5：SDE 里见过 0 与超界值，0 级需求等于没有需求，
             // 但保留成 0 会让「有前置」和「无前置」分不清，所以只在 >0 时收。
-            var requiredLevel = (int)Math.Round(level, MidpointRounding.AwayFromZero);
+            // **用 ToEven 与全局口径一致**：项目所有舍入都对齐 Python 的 round()（银行家舍入）。
+            // 技能等级理论上都是整数，这个差异实际不会触发，但两套舍入口径并存迟早出事。
+            var requiredLevel = (int)Math.Round(level, MidpointRounding.ToEven);
             if (requiredLevel <= 0)
             {
                 continue;
