@@ -1,3 +1,7 @@
+using System.Linq;
+using System.Collections.Generic;
+using System.Collections;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
@@ -27,6 +31,9 @@ public partial class PlanTableView : UserControl
 {
     private PlanTableViewModel? _viewModel;
 
+    /// <summary>菜单项（按添加顺序，供状态同步用）。</summary>
+    private List<MenuItem> _menuItems = [];
+
     /// <summary>创建视图。</summary>
     public PlanTableView()
     {
@@ -44,7 +51,138 @@ public partial class PlanTableView : UserControl
         if (grid is not null)
         {
             grid.AddHandler(PointerPressedEvent, OnGridPointerPressed, RoutingStrategies.Tunnel);
+
+            // **菜单用代码构建，不在 XAML 里声明**。
+            // 试过 <DataGrid.ContextMenu> 两种位置（Columns 前后）都不弹出，
+            // 且没有报错 —— 那是最难查的一类失败。
+            // 代码构建的好处：能在这里设断点、能看到每项的实际状态。
+            grid.ContextMenu = BuildRowMenu();
+
+            // **验证用开关**：设 EVE_DEBUG_MENU=1 时，页面加载后自动选中第一行并打开菜单，
+            // 把每项的状态写到文件。这样不依赖鼠标模拟就能验证菜单是否可构建、状态是否正确。
+            // mouse_event 在这台机器上投递不到目标窗口（实测日志为空），
+            // 所以需要一个不靠模拟点击的验证路径。
+            if (Environment.GetEnvironmentVariable("EVE_DEBUG_MENU") == "1")
+            {
+                grid.Loaded += (_, _) => DumpMenuState(grid);
+            }
         }
+    }
+
+    /// <summary>构建行右键菜单。</summary>
+    /// <returns>菜单；ViewModel 为空时返回 null。</returns>
+    /// <remarks>
+    /// 项与可见条件照 v1 的 PlanTablePane.qml（先画 5 项核心的）。
+    /// <para>
+    /// **用代码构建而不是 XAML**：<c>&lt;DataGrid.ContextMenu&gt;</c> 在这里不生效，
+    /// 放在 Columns 前后都试过、都不弹且不报错。代码构建能直接调试每项状态。
+    /// </para>
+    /// </remarks>
+    private ContextMenu BuildRowMenu()
+    {
+        var menu = new ContextMenu();
+        var items = new List<MenuItem>();
+        _menuItems = items;
+
+        MenuItem Add(string header, string commandName)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) =>
+            {
+                if (_viewModel is null)
+                {
+                    return;
+                }
+
+                // 通过反射拿命令：XAML 的 Binding 在这里用不了（没有 DataContext 链），
+                // 而反射只有一处、命令名与生成的属性名一一对应，可读性够。
+                var prop = _viewModel.GetType().GetProperty(commandName);
+                if (prop?.GetValue(_viewModel) is ICommand cmd && cmd.CanExecute(null))
+                {
+                    cmd.Execute(null);
+                }
+            };
+
+            items.Add(item);
+            menu.Items.Add(item);
+            return item;
+        }
+
+        Add("勾选/取消备料", "ToggleContextMaterialsReadyCommand");
+
+        menu.Items.Add(new Separator());
+
+        Add("项目启动", "StartContextPlanCommand");
+        Add("撤销启动（返还材料）", "CancelContextPlanCommand");
+        Add("下线", "CompleteContextPlanCommand");
+
+        menu.Items.Add(new Separator());
+
+        Add("删除产线", "DeleteContextRowCommand");
+
+        // 打开前刷新可用状态：菜单项没有 Binding，只能手工同步。
+        menu.Opening += (_, _) => SyncMenuState(items);
+
+        return menu;
+    }
+
+    /// <summary>把菜单状态写到文件（验证用）。</summary>
+    /// <param name="grid">数据网格。</param>
+    /// <remarks>
+    /// 副作用：写临时文件。仅在 EVE_DEBUG_MENU=1 时调用。
+    /// </remarks>
+    private void DumpMenuState(DataGrid grid)
+    {
+        if (_viewModel is null || grid.ContextMenu is null)
+        {
+            return;
+        }
+
+        // 选中第一行，让 CanXxx 有依据。
+        if (grid.ItemsSource is IEnumerable<PlanRowViewModel> rows)
+        {
+            var first = rows.FirstOrDefault();
+            if (first is not null)
+            {
+                _viewModel.SetContextRow(first);
+            }
+        }
+
+        SyncMenuState(_menuItems);
+
+        var path = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "menu-state.log");
+
+        var lines = new List<string>
+        {
+            $"CanEdit={_viewModel.CanEditContextRow} CanStart={_viewModel.CanStartContextRow} " +
+            $"CanCancel={_viewModel.CanCancelContextRow} CanComplete={_viewModel.CanCompleteContextRow}",
+        };
+
+        foreach (var item in grid.ContextMenu.Items.OfType<MenuItem>())
+        {
+            lines.Add($"  {item.Header} | enabled={item.IsEnabled}");
+        }
+
+        System.IO.File.WriteAllLines(path, lines);
+    }
+
+    /// <summary>按当前目标行刷新菜单项可用性。</summary>
+    /// <param name="items">菜单项（与 <see cref="BuildRowMenu"/> 的添加顺序一致）。</param>
+    /// <remarks>纯内存操作。顺序：备料 / 分隔 / 启动 / 撤销 / 下线 / 分隔 / 删除。</remarks>
+    private void SyncMenuState(List<MenuItem> items)
+    {
+        if (_viewModel is null || items.Count < 5)
+        {
+            return;
+        }
+
+        items[0].IsEnabled = _viewModel.CanEditContextRow;
+        items[1].IsEnabled = _viewModel.CanStartContextRow;
+        items[2].IsEnabled = _viewModel.CanCancelContextRow;
+        items[3].IsEnabled = _viewModel.CanCompleteContextRow;
+        items[4].IsEnabled = _viewModel.CanEditContextRow;
     }
 
     /// <summary>右键按下时记录目标行。</summary>
@@ -63,6 +201,20 @@ public partial class PlanTableView : UserControl
         }
 
         var point = e.GetCurrentPoint(grid);
+
+        try
+        {
+            System.IO.File.AppendAllText(
+                System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "menu-debug.log"),
+                $"[{DateTime.Now:HH:mm:ss}] right={point.Properties.IsRightButtonPressed}");
+        }
+        catch (System.IO.IOException)
+        {
+            // 调试日志写不了不影响功能。
+        }
+
         if (!point.Properties.IsRightButtonPressed)
         {
             return;
