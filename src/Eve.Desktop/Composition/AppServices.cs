@@ -5,6 +5,7 @@ using Eve.Application.Commands;
 using Eve.Application.Esi;
 using Eve.Application.Market;
 using Eve.Application.Queries;
+using Eve.Application.Schema;
 using Eve.Application.Sde;
 using Eve.Application.Security;
 using Eve.Domain.Ai;
@@ -24,6 +25,7 @@ using Eve.Infrastructure.Commands;
 using Eve.Infrastructure.Esi;
 using Eve.Infrastructure.Queries;
 using Eve.Infrastructure.Market;
+using Eve.Infrastructure.Schema;
 using Eve.Infrastructure.Sde;
 using Eve.Infrastructure.Security;
 using Eve.Infrastructure.Settings;
@@ -129,6 +131,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IResearchCostQuery, SqliteResearchCostQuery>();
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
         services.AddSingleton<IPriceRefreshService, EsiPriceRefreshService>();
+        services.AddSingleton<ISchemaVersionCheck, SqliteSchemaVersionCheck>();
         services.AddSingleton<SqliteBlueprintReader>();
         // **接口也要注册**：SqliteMarketChainQuery 的构造函数要 IBlueprintReader，
         // 只注册具体类会让它在 ValidateOnBuild 时抛 —— 而 ValidateOnBuild 的抛出
@@ -294,6 +297,28 @@ internal sealed class AppServices : IDisposable
                 readiness.Market.SizeBytes,
                 readiness.User.SizeBytes,
                 readiness.Blueprint.SizeBytes);
+
+            // **schema 版本自检**：版本不对时程序能正常启动，但会在某个页面查询时
+            // 抛 no such column，而那个错误完全不指向「你的库版本不对」。
+            // 在这里把版本差异明确写进日志，比让用户对着 no such column 猜有用得多。
+            //
+            // 只报告不迁移：迁移是写操作，必须先有备份，而备份与迁移链尚未实现。
+            var schemaIssues = provider
+                .GetRequiredService<ISchemaVersionCheck>()
+                .Check()
+                .Where(status => status.State != SchemaState.Match)
+                .ToList();
+
+            foreach (var issue in schemaIssues)
+            {
+                logger.LogWarning(
+                    "数据库 {Alias} 的 schema 版本不匹配：实际 {Actual}，本程序要求 {Expected}（{State}）。"
+                    + "相关页面查询可能报 no such column。",
+                    issue.Alias,
+                    issue.ActualVersion,
+                    issue.ExpectedVersion,
+                    issue.State);
+            }
         }
         else
         {
