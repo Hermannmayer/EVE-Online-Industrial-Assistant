@@ -11,6 +11,7 @@
              xmlns:assets="using:Eve.Presentation.Assets"
              xmlns:market="using:Eve.Presentation.Market"
              xmlns:watchlist="using:Eve.Presentation.Watchlist"
+             xmlns:contracts="using:Eve.Presentation.Contracts"
              xmlns:chat="using:Eve.Presentation.Chat"
              xmlns:views="using:Eve.Desktop.Views"
              x:Class="Eve.Desktop.App"
@@ -51,6 +52,9 @@
     </DataTemplate>
     <DataTemplate DataType="assets:AssetViewModel">
       <views:AssetView />
+    </DataTemplate>
+    <DataTemplate DataType="contracts:ContractViewModel">
+      <views:ContractView />
     </DataTemplate>
     <DataTemplate DataType="watchlist:WatchlistViewModel">
       <views:WatchlistView />

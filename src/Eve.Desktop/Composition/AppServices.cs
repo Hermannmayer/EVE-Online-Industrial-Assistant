@@ -134,6 +134,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IInventoryCommand, SqliteInventoryCommand>();
         services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
         services.AddSingleton<IWatchlistQuery, SqliteWatchlistQuery>();
+        services.AddSingleton<IContractQuery, SqliteContractQuery>();
         services.AddSingleton<IWatchlistRepository, SqliteWatchlistRepository>();
 
         // 单实例锁：user.db 是唯一可写的库，两个进程同时开着会丢更新
@@ -286,7 +287,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IInventoryCommand>(),
                 sp.GetService<IPlanExecutionCommand>(),
                 readiness.AllPresent ? sp.GetRequiredService<IWatchlistQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IWatchlistRepository>() : null),
+                readiness.AllPresent ? sp.GetRequiredService<IWatchlistRepository>() : null,
+                readiness.AllPresent ? sp.GetRequiredService<IContractQuery>() : null),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });

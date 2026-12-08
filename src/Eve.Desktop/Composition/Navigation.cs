@@ -14,6 +14,7 @@ using Eve.Presentation.Chain;
 using Eve.Presentation.Chat;
 using Eve.Presentation.Market;
 using Eve.Presentation.Plans;
+using Eve.Presentation.Contracts;
 using Eve.Presentation.Watchlist;
 using Eve.Presentation.Pricing;
 using Eve.Presentation.Settings;
@@ -57,7 +58,8 @@ internal static class Navigation
         IInventoryCommand? inventoryCommand,
         IPlanExecutionCommand? planExecution,
         IWatchlistQuery? watchlistQuery,
-        IWatchlistRepository? watchlistRepository) =>
+        IWatchlistRepository? watchlistRepository,
+        IContractQuery? contractQuery) =>
     [
         new NavigationItem(
             "items",
@@ -77,6 +79,12 @@ internal static class Navigation
             "◭",
             "关注列表：涨跌追踪与买卖价预警。",
             new WatchlistViewModel(watchlistQuery, watchlistRepository)),
+        new NavigationItem(
+            "contracts",
+            "合同市场",
+            "◫",
+            "合同捡漏：内容物市价 vs 标价，含可信度三态。",
+            new ContractViewModel(contractQuery)),
         new NavigationItem(
             "market",
             "市场贸易",
