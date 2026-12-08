@@ -60,7 +60,7 @@ public sealed class AnalyticsToolSource : IAiToolSource
 
     private List<ToolSpec> Build()
     {
-        var specs = new List<ToolSpec> { AppraiseSpec() };
+        var specs = new List<ToolSpec> { AppraiseSpec(), SummarySpec() };
 
         // 可开工反查依赖 IStartableQuery；没有它就不注册该工具 ——
         // 注册一个「永远返回空」的工具比不注册更糟：模型会以为「真的做不了」。
@@ -256,6 +256,98 @@ public sealed class AnalyticsToolSource : IAiToolSource
         return string.IsNullOrWhiteSpace(item.EnName)
             ? typeId.ToString(System.Globalization.CultureInfo.InvariantCulture)
             : item.EnName;
+    }
+
+    /// <summary>按机库汇总的规格。</summary>
+    private ToolSpec SummarySpec() => new(
+        "inventory.summary",
+        "按机库分别汇总资产：市值、卖价不可信额、死钱占比、成本倒挂条数、按分类占比。用户问「我每个仓值多少」「钱压在哪」时用。",
+        new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject(),
+        },
+        _ => Summary(),
+        ToolSpec.DefaultMaxRows,
+        ["user.db.inventory_items", "mkt.market_prices", "ref.item"]);
+
+    /// <summary>按机库汇总。</summary>
+    private object Summary()
+    {
+        var all = _inventory.ListAll();
+        if (all.Count == 0)
+        {
+            return new { hangars = new List<object>(), note = "没有任何库存数据" };
+        }
+
+        var typeIds = all.Select(row => row.TypeId).Distinct().ToList();
+        var quotes = _prices.GetMany(typeIds, RegionId).ToDictionary(row => row.TypeId);
+
+        var hangars = all
+            .GroupBy(row => row.HangarId)
+            .Select(group =>
+            {
+                var rows = group
+                    .GroupBy(row => row.TypeId)
+                    .Select(byType =>
+                    {
+                        var typeId = byType.Key;
+                        var first = byType.First();
+                        quotes.TryGetValue(typeId, out var quote);
+
+                        var reliable = quote is null
+                            ? null
+                            : MarketDepth.SellPriceReliable(
+                                new MarketSnapshot(quote.SellPrice, quote.BuyPrice, quote.SellVolume, quote.BuyVolume));
+
+                        return new AppraisalRow(
+                            typeId,
+                            string.IsNullOrWhiteSpace(first.ItemName)
+                                ? typeId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                : first.ItemName,
+                            (int)byType.Sum(row => row.Quantity),
+                            UnitPrice: quote?.SellPrice,
+                            Reliable: reliable,
+                            Category: _items.Find(typeId)?.ZhGroupName ?? "其他",
+                            CostPrice: byType.Max(row => row.CostPrice),
+                            SellVolume: quote?.SellVolume);
+                    })
+                    .ToList();
+
+                var result = AiMetrics.Appraise(rows);
+
+                var hangarName = group
+                    .Select(row => row.HangarName)
+                    .FirstOrDefault(name => !string.IsNullOrWhiteSpace(name));
+
+                return new
+                {
+                    // 与估价工具用同一个领域函数，保证「单仓」和「总账」口径一致。
+                    hangar_id = group.Key,
+                    // 机库名就在 InventoryRow 上（HangarName），不用另外查。
+                    hangar_name = hangarName ?? $"机库 {group.Key}",
+                    market_total = Math.Round(result.MarketTotal, 2),
+                    unreliable_total = Math.Round(result.UnreliableTotal, 2),
+                    unreliable_count = result.UnreliableCount,
+                    item_count = result.ItemCount,
+                    dead_money_share = Math.Round(result.DeadMoneyShare, 4),
+                    cost_inversion_count = result.CostInversionCount,
+                    by_category = result.ByCategory
+                        .Select(share => new
+                        {
+                            category = share.Category,
+                            count = share.Count,
+                            total = Math.Round(share.Total, 2),
+                        })
+                        .Cast<object>()
+                        .ToList(),
+                };
+            })
+            .OrderByDescending(item => item.market_total)
+            .Cast<object>()
+            .ToList();
+
+        return new { hangars };
     }
 
     /// <summary>可开工反查的规格。</summary>

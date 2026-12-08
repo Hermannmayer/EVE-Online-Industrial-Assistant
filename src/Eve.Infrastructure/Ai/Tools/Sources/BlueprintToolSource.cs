@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Eve.Application.Queries;
+using Eve.Domain.Analytics;
 using Eve.Domain.Ai.Tools;
 using Eve.Domain.Bom;
 using Eve.Infrastructure.Ai.Tools;
@@ -17,15 +18,18 @@ public sealed class BlueprintToolSource : IAiToolSource
     private readonly IBlueprintQuery _blueprints;
     private readonly IItemQuery _items;
     private readonly IBlueprintReader _reader;
+    private readonly IInventoryQuery? _inventory;
 
     /// <summary>创建来源。</summary>
     /// <param name="blueprints">蓝图查询。</param>
     /// <param name="items">物品查询（取中文名）。</param>
     /// <param name="reader">BOM 展开用的配方读取器。</param>
+    /// <param name="inventory">库存查询；null 表示采购提案工具不可用。</param>
     public BlueprintToolSource(
         IBlueprintQuery blueprints,
         IItemQuery items,
-        IBlueprintReader reader)
+        IBlueprintReader reader,
+        IInventoryQuery? inventory = null)
     {
         ArgumentNullException.ThrowIfNull(blueprints);
         ArgumentNullException.ThrowIfNull(items);
@@ -33,13 +37,28 @@ public sealed class BlueprintToolSource : IAiToolSource
         _blueprints = blueprints;
         _items = items;
         _reader = reader;
+        _inventory = inventory;
         Specs = Build();
     }
 
     /// <inheritdoc />
     public IReadOnlyList<ToolSpec> Specs { get; }
 
-    private List<ToolSpec> Build() =>
+    private List<ToolSpec> Build()
+    {
+        var specs = BaseSpecs();
+
+        // 采购提案要算「还缺多少」，没有库存就只能给出「要买多少」——
+        // 那是 bom.expand 已经回答的问题，所以没有库存时不注册这个工具。
+        if (_inventory is not null)
+        {
+            specs.Add(PropseSpec());
+        }
+
+        return specs;
+    }
+
+    private List<ToolSpec> BaseSpecs() =>
     [
         new ToolSpec(
             "blueprint.materials",
@@ -57,6 +76,92 @@ public sealed class BlueprintToolSource : IAiToolSource
             120,
             ["blueprint.db", "mkt.market_prices"]),
     ];
+
+    /// <summary>采购提案的规格（需要库存才能算缺口）。</summary>
+    private ToolSpec PropseSpec() => new(
+        "purchase.propose",
+        "按 BOM 与机库库存生成采购清单：要买什么、各买多少。用户问「做这个还缺什么料」时用。",
+        new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["type_id"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+                ["runs"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+                ["hangar_id"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+            },
+            ["required"] = new JsonArray("type_id", "hangar_id"),
+        },
+        args => Propose(args),
+        200,
+        ["blueprint.db", "user.db.inventory_items", "mkt.market_prices"]);
+
+    /// <summary>生成采购提案。</summary>
+    private object Propose(IReadOnlyDictionary<string, object?> args)
+    {
+        var typeId = (int)ToLong(args["type_id"]);
+        var runs = args.TryGetValue("runs", out var runsRaw) && runsRaw is not null
+            ? Math.Max(1, (int)ToLong(runsRaw))
+            : 1;
+        var hangarId = ToLong(args["hangar_id"]);
+
+        var stock = _inventory!.ListAll()
+            .Where(row => row.HangarId == hangarId)
+            .GroupBy(row => row.TypeId)
+            .ToDictionary(group => group.Key, group => group.Sum(row => row.Quantity));
+
+        // 与 bom.expand 用同一套叶子材料口径：有配方的节点是中间产品，自己不买。
+        var leafTotals = new Dictionary<int, double>();
+        foreach (var step in BomExpander.WalkBom(_reader, typeId, runs))
+        {
+            if (step.Blueprint is not null)
+            {
+                continue;
+            }
+
+            leafTotals.TryGetValue(step.TypeId, out var existing);
+            leafTotals[step.TypeId] = existing + step.Qty;
+        }
+
+        var lines = new List<object>();
+        double shortCount = 0;
+
+        foreach (var (materialId, need) in leafTotals.OrderByDescending(pair => pair.Value))
+        {
+            // 需要量向上取整：材料只能整件买，买 3.2 件等于买 4 件。
+            var needWhole = (long)Math.Ceiling(need);
+            stock.TryGetValue(materialId, out var have);
+            var shortfall = Math.Max(0, needWhole - have);
+
+            if (shortfall == 0)
+            {
+                continue;
+            }
+
+            shortCount++;
+            lines.Add(new
+            {
+                type_id = materialId,
+                name = ResolveName(materialId),
+                need = needWhole,
+                have,
+                shortfall,
+            });
+        }
+
+        return new
+        {
+            type_id = typeId,
+            root_name = ResolveName(typeId),
+            runs,
+            hangar_id = hangarId,
+            material_kinds = leafTotals.Count,
+            // 明确说这是「提案」而不是「已下采购单」：模型不该把它描述成已执行的动作。
+            note = "这是采购建议，不会自动下单",
+            shortage_kinds = shortCount,
+            materials = lines,
+        };
+    }
 
     private static JsonObject MaterialsParams() => new()
     {
