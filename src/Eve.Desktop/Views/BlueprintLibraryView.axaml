@@ -17,7 +17,7 @@
       </StackPanel>
     </Border>
 
-    <!-- 14 列，与 v1 BlueprintTableModel._HEADERS 一一对应 -->
+    <!-- v1 的 14 列 + v2 新增的第 15 列「机库」 -->
     <DataGrid Grid.Row="1" x:Name="Grid" ItemsSource="{Binding Rows}"
               IsReadOnly="True" CanUserSortColumns="True" RowHeight="26" ColumnHeaderHeight="30"
               GridLinesVisibility="Horizontal" HeadersVisibility="Column"
@@ -43,7 +43,7 @@
 
     <Border Grid.Row="2" Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0" Padding="18,6">
-      <TextBlock Text="14 列与 v1 BlueprintTableModel._HEADERS 一致 · 经济指标口径同 v1（材料按有价的累加、收入 = 产物价 × 单轮产出）· 末列为机库来源"
+      <TextBlock Text="前 14 列与 v1 BlueprintTableModel._HEADERS 逐字一致；第 15 列「机库」是 v2 新增（v1 无独立列，但多机库时需要区分）· 经济指标口径同 v1"
                  FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
     </Border>
 

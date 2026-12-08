@@ -65,7 +65,7 @@
 
     <Border Grid.Row="3" Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0" Padding="18,6">
-      <TextBlock Text="10 列与 v1 InvTableModel._HEADERS 一致 · 缺口 = max(0, 规划占用 − 库存) · 估值可信为三态（无价 / 立不住 / 可）· 末列为机库来源"
+      <TextBlock Text="前 10 列与 v1 InvTableModel._HEADERS 逐字一致；第 11 列「机库」是 v2 新增 · 缺口 = max(0, 规划占用 − 库存) · 估值可信为三态"
                  FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
     </Border>
 

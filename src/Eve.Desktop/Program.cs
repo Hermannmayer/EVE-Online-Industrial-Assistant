@@ -5,7 +5,7 @@ namespace Eve.Desktop;
 
 internal static class Program
 {
-    /// <summary>进程启动参数，App 建窗时用于选择初始页面（如 --page spike）。</summary>
+    /// <summary>进程启动参数，App 建窗时用于选择初始页面（如 --page plans）。</summary>
     public static string[] StartupArguments { get; private set; } = [];
 
     // Avalonia 初始化完成前不要调用任何 Avalonia 或依赖同步上下文的 API。

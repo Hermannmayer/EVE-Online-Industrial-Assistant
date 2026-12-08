@@ -17,11 +17,15 @@ using Eve.Presentation.Plans;
 using Eve.Presentation.Pricing;
 using Eve.Presentation.Settings;
 using Eve.Presentation.Shell;
-using Eve.Presentation.Spike;
 
 namespace Eve.Desktop.Composition;
 
-/// <summary>七个导航页 + 表格 spike 页（架构文档 §5.1；P4 起逐页替换成真实页面）。</summary>
+/// <summary>十个导航页：物品查询 / 估价 / 市场贸易 / 工业计划 / 蓝图库 / 库存 / 资产 / 传导链 / AI 助手 / 设置。</summary>
+/// <remarks>
+/// 「表格 spike」页已删除（用户 2026-12-08 裁定）：它是 P0 阶段评估 DataGrid 承载能力的临时页，
+/// 20 列 × 5000 行、行内编辑、表头右键切列等结论已固化进各真实页面与 DataGridTheme，
+/// 保留一个开发页占着导航一格只会让用户困惑。
+/// </remarks>
 internal static class Navigation
 {
     public static IReadOnlyList<NavigationItem> Build(
@@ -79,13 +83,13 @@ internal static class Navigation
             "blueprints",
             "蓝图库",
             "◫",
-            "蓝图库：14 列（与 v1 BlueprintTableModel._HEADERS 一致）。",
+            "蓝图库：v1 的 14 列 + 机库来源列。",
             new BlueprintLibraryViewModel(blueprintLibraryQuery, blueprintEconomicsQuery)),
         new NavigationItem(
             "inventory",
             "库存",
             "▣",
-            "机库与仓库库存：10 列（与 v1 InvTableModel._HEADERS 一致）。",
+            "机库与仓库库存：v1 的 10 列 + 机库来源列。",
             new InventoryViewModel(
                 inventoryQuery,
                 plannedUsageQuery,
@@ -113,12 +117,6 @@ internal static class Navigation
             "◆",
             "用自然语言问库存、行情、蓝图与计划；数字全部来自本地数据。",
             new ChatViewModel(aiChat, settingsStore)),
-        new NavigationItem(
-            "spike",
-            "表格 spike",
-            "▦",
-            "P0 验收：20 列 × 5000 行、三列行内编辑、表头右键切列、键控刷新保滚动。",
-            new SpikeTableViewModel()),
         new NavigationItem(
             "settings",
             "设置",

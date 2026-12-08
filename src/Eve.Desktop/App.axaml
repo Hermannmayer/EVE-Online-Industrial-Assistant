@@ -11,7 +11,6 @@
              xmlns:assets="using:Eve.Presentation.Assets"
              xmlns:market="using:Eve.Presentation.Market"
              xmlns:chat="using:Eve.Presentation.Chat"
-             xmlns:spike="using:Eve.Presentation.Spike"
              xmlns:views="using:Eve.Desktop.Views"
              x:Class="Eve.Desktop.App"
              RequestedThemeVariant="Dark">
@@ -27,9 +26,6 @@
   <Application.DataTemplates>
     <DataTemplate DataType="shell:ShellPageViewModel">
       <views:ShellPageView />
-    </DataTemplate>
-    <DataTemplate DataType="spike:SpikeTableViewModel">
-      <views:SpikeTableView />
     </DataTemplate>
     <DataTemplate DataType="items:ItemBrowserViewModel">
       <views:ItemBrowserView />
@@ -65,7 +61,7 @@
 
   <Application.Styles>
     <Fluent2Theme />
-    <!-- DataGrid 12.1.2 仍只带 Fluent（非 Fluent2）样式，需显式引入；这正是 spike 要评估的观感风险。 -->
+    <!-- DataGrid 12.1.2 仍只带 Fluent（非 Fluent2）样式，需显式引入，再用 DataGridTheme 覆盖成 EVE 观感。 -->
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
     <!-- EVE 化主题：修表头对比度与选中行粉红（见文件头注释） -->
     <StyleInclude Source="/Themes/DataGridTheme.axaml" />
