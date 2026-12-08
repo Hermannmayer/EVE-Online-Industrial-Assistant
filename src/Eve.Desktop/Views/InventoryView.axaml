@@ -29,13 +29,13 @@
         <TextBlock Text="录入：" VerticalAlignment="Center" FontSize="12"
                    Foreground="{DynamicResource EveTextSecondary}" />
         <TextBox x:Name="EditHangarBox" AutomationProperties.AutomationId="EditHangarBox"
-                 Width="80" Watermark="机库id" Text="{Binding EditHangarId}" />
+                 Width="80" PlaceholderText="机库id" Text="{Binding EditHangarId}" />
         <TextBox x:Name="EditTypeBox" AutomationProperties.AutomationId="EditTypeBox"
-                 Width="90" Watermark="物品id" Text="{Binding EditTypeId}" />
+                 Width="90" PlaceholderText="物品id" Text="{Binding EditTypeId}" />
         <TextBox x:Name="EditQuantityBox" AutomationProperties.AutomationId="EditQuantityBox"
-                 Width="80" Watermark="数量" Text="{Binding EditQuantity}" />
+                 Width="80" PlaceholderText="数量" Text="{Binding EditQuantity}" />
         <TextBox x:Name="EditCostBox" AutomationProperties.AutomationId="EditCostBox"
-                 Width="90" Watermark="单价(可选)" Text="{Binding EditCost}" />
+                 Width="90" PlaceholderText="单价(可选)" Text="{Binding EditCost}" />
         <Button x:Name="AddItemButton" AutomationProperties.AutomationId="AddItemButton"
                 Content="录入" Command="{Binding AddItemCommand}" Classes="primary" />
         <TextBlock Text="{Binding EditStatus}" Margin="12,0" VerticalAlignment="Center"
