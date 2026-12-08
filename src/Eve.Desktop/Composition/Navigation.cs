@@ -14,6 +14,7 @@ using Eve.Presentation.Chain;
 using Eve.Presentation.Chat;
 using Eve.Presentation.Market;
 using Eve.Presentation.Plans;
+using Eve.Presentation.Watchlist;
 using Eve.Presentation.Pricing;
 using Eve.Presentation.Settings;
 using Eve.Presentation.Shell;
@@ -54,7 +55,9 @@ internal static class Navigation
         IAppSettingsStore? settingsStore,
         IPriceRefreshService? prices,
         IInventoryCommand? inventoryCommand,
-        IPlanExecutionCommand? planExecution) =>
+        IPlanExecutionCommand? planExecution,
+        IWatchlistQuery? watchlistQuery,
+        IWatchlistRepository? watchlistRepository) =>
     [
         new NavigationItem(
             "items",
@@ -68,6 +71,12 @@ internal static class Navigation
             "≈",
             "复制物品列表后估价，价格可信度三态在此展示。",
             new PricingViewModel(nameAppraisal)),
+        new NavigationItem(
+            "watchlist",
+            "市场监控",
+            "◭",
+            "关注列表：涨跌追踪与买卖价预警。",
+            new WatchlistViewModel(watchlistQuery, watchlistRepository)),
         new NavigationItem(
             "market",
             "市场贸易",
