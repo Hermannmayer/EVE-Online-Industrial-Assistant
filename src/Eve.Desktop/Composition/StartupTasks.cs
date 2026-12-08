@@ -33,6 +33,17 @@ public sealed record StartupTasks(bool DatabaseReady, string UserDatabasePath, s
         //    失败不阻断启动（磁盘满不该让人打不开程序），但要留痕。
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Eve.Startup");
 
+        // 0) 单实例检测。**只报告不阻止**：用户可能只是想再开一个窗口看别的东西，
+        //    强行退出是越权。但多开确实会让 user.db 出现丢失更新，所以必须留痕。
+        var instanceLock = services.GetRequiredService<ISingleInstanceLock>();
+        if (!instanceLock.TryAcquire())
+        {
+            logger.LogWarning(
+                "检测到另一个 EveMerchant 实例正在运行（锁文件 {LockPath}）。"
+                + "本次仍继续启动，但两个实例同时修改库存/计划时可能互相覆盖 —— 建议关掉其中一个。",
+                instanceLock.LockPath);
+        }
+
         var backup = services.GetRequiredService<IUserDataBackup>();
         var result = backup.BackupIfNeededToday();
         if (result is not null)

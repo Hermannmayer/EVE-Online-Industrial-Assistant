@@ -132,6 +132,10 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
         services.AddSingleton<IPriceRefreshService, EsiPriceRefreshService>();
         services.AddSingleton<IInventoryCommand, SqliteInventoryCommand>();
+
+        // 单实例锁：user.db 是唯一可写的库，两个进程同时开着会丢更新
+        // （A 读 100、B 读 100、A 写 90、B 写 95 —— 用户只会发现数据莫名其妙不对）。
+        services.AddSingleton<ISingleInstanceLock>(_ => new FileSingleInstanceLock(paths.DataRoot));
         services.AddSingleton<ISchemaVersionCheck, SqliteSchemaVersionCheck>();
         services.AddSingleton<SqliteBlueprintReader>();
         // **接口也要注册**：SqliteMarketChainQuery 的构造函数要 IBlueprintReader，
