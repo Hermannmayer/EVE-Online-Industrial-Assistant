@@ -18,9 +18,35 @@ public static class PlanStatus
     /// <summary>已造完、待下线。</summary>
     public const string Ready = "ready";
 
+    /// <summary>待生产（还没有扣料启动）。</summary>
+    /// <remarks>
+    /// v1 <c>core/constants.py::PLAN_STATUS_PENDING</c>。启动的唯一合法前置状态；
+    /// 启动的条件 UPDATE 用 <c>status='pending'</c> 作白名单，**不能用「不等于某几个终态」的黑名单**——
+    /// 黑名单漏掉 <c>ready</c> 会让「已到期待下线」的计划被二次启动，二次扣料并覆盖撤销快照，
+    /// 撤销时只退一轮，净丢一轮材料。
+    /// </remarks>
+    public const string Pending = "pending";
+
+    /// <summary>已下线（成品已入库、材料已变成成品）。</summary>
+    public const string Completed = "completed";
+
+    /// <summary>已下线（与 completed 同义的历史别名）。</summary>
+    public const string Done = "done";
+
     /// <summary>算作「正在进行」的状态集合。</summary>
     /// <remarks>**两个值都要收**：只认一个会让另一半数据算不出倒计时，而界面会显示空白。</remarks>
     public static IReadOnlyList<string> RunningStatuses { get; } = [InProgress, Running];
+
+    /// <summary>已锁料的状态集合：材料已物理扣减、还没返还或转成成品。</summary>
+    /// <remarks>v1 <c>PLAN_LOCKED_STATUSES</c>。撤销启动只能从这些状态出发。</remarks>
+    public static IReadOnlyList<string> LockedStatuses { get; } = [InProgress, Running, Ready];
+
+    /// <summary>已结束的状态集合（不再占用材料，也不再参与需求聚合）。</summary>
+    /// <remarks>
+    /// v1 <c>PLAN_TERMINAL_STATUSES</c>。**没有 cancelled**：v1 撤销后把行写回 <c>pending</c>，
+    /// 状态全集里就没有这个值；v2 自造一个会让 v1 把该行读成「既非活跃也非终态」的未知状态。
+    /// </remarks>
+    public static IReadOnlyList<string> TerminalStatuses { get; } = [Completed, Done];
 
     /// <summary>是否是「正在进行」。</summary>
     /// <param name="status">库里的状态值。</param>
