@@ -35,13 +35,25 @@ public class TableColumnParityTests
     }
 
     /// <summary>计划表 20 列（文档曾在 19/20 之间反复）。</summary>
+    /// <remarks>
+    /// **这条断言曾经锁死过错误的值。** 它原来硬编码 <c>"备料"</c> 与 <c>"个人利润率"</c>，
+    /// 而 v1 的真实表头是 <c>"☐"</c> 与 <c>"个人利润率%"</c>。
+    /// 因为断言和被测数组抄自同一个错误来源，两边一起错，测试永远是绿的 ——
+    /// 后人把表头改对反而会红。这正是「基线错误被测试固化」的样子。
+    /// 现在的期望值逐字取自 <c>ui_qml/models/industry_models.py</c> 的 <c>_HEADERS</c>。
+    /// </remarks>
     [Fact]
     public void Production_plan_table_has_twenty_columns()
     {
         Assert.Equal(V1TableColumns.ProductionPlanCount, V1TableColumns.ProductionPlan.Count);
         Assert.Equal(V1TableColumns.ProductionPlanCount, 20);
-        Assert.Equal("备料", V1TableColumns.ProductionPlan[0]);
-        Assert.Equal("个人利润率", V1TableColumns.ProductionPlan[^1]);
+        Assert.Equal("☐", V1TableColumns.ProductionPlan[0]);
+        Assert.Equal("个人利润率%", V1TableColumns.ProductionPlan[^1]);
+
+        // 第 16 列必须带「/件」：它与第 15 列「成本」（材料总额）口径不同，
+        // v1 源码专门注释过这一点。少了「/件」用户会把单件价当总额看。
+        Assert.Equal("自制成本/件", V1TableColumns.ProductionPlan[16]);
+        Assert.Equal("成本", V1TableColumns.ProductionPlan[15]);
     }
 
     /// <summary>计划表视图里那 20 列的键定义必须与表头数组一一对应。</summary>
