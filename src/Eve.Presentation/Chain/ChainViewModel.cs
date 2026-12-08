@@ -145,15 +145,6 @@ public sealed class ChainRowViewModel
         Change180 = FormatPercent(row.Change180, signed: true);
         NotCaughtUp = FormatPercent(row.NotCaughtUp, signed: true);
         Occurs = row.Occurs.ToString("0", CultureInfo.CurrentCulture);
-
-        // 未跟涨度的正负是这页要传达的结论，带上色调让用户一眼扫出来；
-        // 颜色只从语义 token 取，不在视图里写死色值。
-        ResidualTone = row.NotCaughtUp switch
-        {
-            > 0 => "positive",
-            < 0 => "negative",
-            _ => "neutral",
-        };
     }
 
     /// <summary>层级。</summary>
@@ -182,9 +173,6 @@ public sealed class ChainRowViewModel
 
     /// <summary>未跟涨度。</summary>
     public string NotCaughtUp { get; }
-
-    /// <summary>未跟涨度的方向，供视图着色使用。</summary>
-    public string ResidualTone { get; }
 
     /// <summary>在整棵树里出现几次。</summary>
     public string Occurs { get; }

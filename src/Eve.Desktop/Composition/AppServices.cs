@@ -127,8 +127,11 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IResearchCostQuery, SqliteResearchCostQuery>();
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
         services.AddSingleton<SqliteBlueprintReader>();
-        // ※※ 临时验证用，验证后必须删除这一行 ※※
-        // SqliteMarketChainQuery 依赖 IBlueprintReader，而容器里只有具体类 SqliteBlueprintReader。
+        // **接口也要注册**：SqliteMarketChainQuery 的构造函数要 IBlueprintReader，
+        // 只注册具体类会让它在 ValidateOnBuild 时抛 —— 而 ValidateOnBuild 的抛出
+        // 表现为「点开程序闪一下就没窗口」，没有日志也没有弹窗。
+        // 用工厂转发到上面那个单例，不要写成 AddSingleton<IBlueprintReader, SqliteBlueprintReader>()
+        // —— 那会造出第二个实例（多一条 EveDatabase 引用），两份读者迟早不一致。
         services.AddSingleton<Eve.Domain.Bom.IBlueprintReader>(
             sp => sp.GetRequiredService<SqliteBlueprintReader>());
 
@@ -247,10 +250,9 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<INameAppraisalQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IAssetSnapshotQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IArbitrageQuery>() : null,
+                readiness.AllPresent ? sp.GetRequiredService<IMarketChainQuery>() : null,
                 sp.GetService<IAiChatService>(),
-                sp.GetService<IAppSettingsStore>(),
-                // ※※ 临时验证用，验证后必须删除这一行 ※※
-                readiness.AllPresent ? sp.GetRequiredService<IMarketChainQuery>() : null),
+                sp.GetService<IAppSettingsStore>()),
             initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 

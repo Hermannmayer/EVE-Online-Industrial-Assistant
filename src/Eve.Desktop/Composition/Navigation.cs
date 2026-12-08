@@ -44,9 +44,9 @@ internal static class Navigation
         INameAppraisalQuery? nameAppraisal,
         IAssetSnapshotQuery? assetSnapshots,
         IArbitrageQuery? arbitrage,
+        IMarketChainQuery? chain,
         IAiChatService? aiChat,
-        IAppSettingsStore? settingsStore,
-        IMarketChainQuery? marketChain = null) =>
+        IAppSettingsStore? settingsStore) =>
     [
         new NavigationItem(
             "items",
@@ -92,17 +92,17 @@ internal static class Navigation
                 AuthorizedCharacters = authorizedCharacters,
             }),
         new NavigationItem(
-            "chain",
-            "成本传导链",
-            "⛓",
-            "BOM 逐级展开：成本占比与未跟涨度，看原料涨没跟上是买点还是陷阱。",
-            new ChainViewModel(marketChain)),
-        new NavigationItem(
             "assets",
             "资产",
             "◈",
             "资产快照与「钱在哪」的四项拆分。",
             new AssetViewModel(assetSnapshots)),
+        new NavigationItem(
+            "chain",
+            "传导链",
+            "⌁",
+            "从产物逐级下钻材料：用量、成本占比、涨跌与「未跟涨度」。",
+            new ChainViewModel(chain)),
         new NavigationItem(
             "chat",
             "AI 助手",
