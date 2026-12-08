@@ -9,12 +9,28 @@ namespace Eve.Infrastructure.Market;
 /// <summary>从 ESI 拉基础价格并写库。</summary>
 /// <remarks>
 /// <para>
-/// 这是 v2 第一个**写** mkt 库的业务代码。mkt 是只读库，
-/// 写它需要在架构测试的例外表里登记（与 HistoryRetention 同性质）。
+/// **只写 <c>adjusted_price</c>，绝不写 buy_price / sell_price**。
 /// </para>
 /// <para>
-/// 只写 market_prices，不碰订单簿：订单簿是另一条链（orders），
-/// 而这一条的目标是让「界面上的数字不再过期」，不是做完整的市场抓取。
+/// `/markets/prices/` 给的是三个**不同概念**的数字，把它们混进盘口列就是数据污染：
+/// </para>
+/// <list type="bullet">
+/// <item><description><c>average_price</c> 是**成交均价**，不是买价。写进 buy_price 会让
+/// 「买价」这一列变成历史均值，而买价应当是当前最高买单价。</description></item>
+/// <item><description><c>adjusted_price</c> 是 CCP 用于工业作业成本（EIV）的**估值**，
+/// 不是可成交卖价，且约 45% 为 0。</description></item>
+/// <item><description>真正的买/卖价只能来自**区域订单簿**（`/markets/{region}/orders/`），
+/// 那是另一条链，本服务不负责。</description></item>
+/// </list>
+/// <para>
+/// **这一条是踩过坑才写死的**：第一版把 average_price 写进 buy_price、
+/// adjusted_price 写进 sell_price，结果 20,224 行 Jita 数据里出现 **4,895 行卖价低于买价**
+/// （物理上不可能），且 8,477 行 sell_price 与 adjusted_price 完全相同。
+/// 而 12-01 那批（v1 遗留的订单簿数据）倒挂为 **0** —— 对比之下污染非常明显。
+/// </para>
+/// <para>
+/// 写 adjusted_price 本身是有价值的：EIV（工业作业成本）与安装费都要用它，
+/// 而这一列此前从未被更新过。
 /// </para>
 /// </remarks>
 public sealed class EsiPriceRefreshService : IPriceRefreshService
@@ -47,8 +63,7 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
             using var response = await _http.GetAsync(PricesUrl, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                // 拿不到就明确返回全 0，不写半份数据 —— 写一半会让部分物品更新、
-                // 部分陈旧，而用户看不出来哪些是新的。
+                // 拿不到就明确返回全 0，不写半份数据。
                 return new PriceRefreshResult(0, 0, 0, 0);
             }
 
@@ -75,7 +90,6 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
 
         var updated = 0;
         var adjustedCount = 0;
-        var fallbackCount = 0;
         var skipped = 0;
 
         using var scope = _database.Acquire(DatabaseAlias.Market);
@@ -89,33 +103,23 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
             }
 
             var adjusted = TryDouble(item["adjusted_price"], out var a) ? a : 0.0;
-            var average = TryDouble(item["average_price"], out var v) ? v : (double?)null;
 
-            // **绝不把 0 写进 sell_price**：0 在本程序里意味着「没有数据」，
-            // 用 0 冒充会让下游把「有价」判成「无价」，估值直接归零。
-            var sell = adjusted > 0 ? adjusted : average;
-
-            if (adjusted > 0)
+            // adjusted 为 0 表示 CCP 没有给这个物品估值 —— **不写**，
+            // 而不是写 0 把已有的估值抹掉。EIV 会因此归零，安装费也算不出来。
+            if (adjusted <= 0)
             {
-                adjustedCount++;
-            }
-            else if (average is > 0)
-            {
-                fallbackCount++;
-            }
-            else
-            {
-                // 两侧都没有有效价 —— 跳过整条，不去污染已有的行。
                 skipped++;
                 continue;
             }
 
+            adjustedCount++;
+
+            // 行不存在时就地插一行（buy/sell 留 NULL 表示「还没有订单簿数据」），
+            // 存在时**只更新 adjusted_price**，一个盘口列都不碰。
             using var command = scope.CreateCommand(Sql);
             command.Transaction = transaction;
             command.Parameters.AddWithValue("$type", typeId);
             command.Parameters.AddWithValue("$region", regionId);
-            command.Parameters.AddWithValue("$buy", (object?)average ?? DBNull.Value);
-            command.Parameters.AddWithValue("$sell", sell ?? (object)DBNull.Value);
             command.Parameters.AddWithValue("$adj", adjusted);
 
             command.ExecuteNonQuery();
@@ -124,22 +128,18 @@ public sealed class EsiPriceRefreshService : IPriceRefreshService
 
         transaction.Commit();
 
-        return new PriceRefreshResult(updated, adjustedCount, fallbackCount, skipped);
+        return new PriceRefreshResult(updated, adjustedCount, 0, skipped);
     }
 
-    /// <summary>写一行价格。</summary>
+    /// <summary>只更新 adjusted_price。</summary>
     /// <remarks>
-    /// **不覆盖已有成交量**：`/markets/prices/` 不提供盘口量，
-    /// 用 0 覆盖会把「有量」变成「无量」，直接影响 sell_price 可信度判定。
-    /// 所以 upsert 时只更新三个价格列与时间，量列保持原值。
+    /// **ON CONFLICT 的 SET 里刻意只有两个列**：多写一个 buy_price 或 sell_price
+    /// 就会把订单簿拉来的真实盘口覆盖成估值，那正是第一版的错误。
     /// </remarks>
     private const string Sql =
-        "INSERT INTO mkt.market_prices" +
-        " (type_id, region_id, buy_price, sell_price, adjusted_price, fetch_time)" +
-        " VALUES ($type, $region, $buy, $sell, $adj, datetime('now'))" +
+        "INSERT INTO mkt.market_prices (type_id, region_id, adjusted_price, fetch_time)" +
+        " VALUES ($type, $region, $adj, datetime('now'))" +
         " ON CONFLICT(type_id, region_id) DO UPDATE SET" +
-        "  buy_price = excluded.buy_price," +
-        "  sell_price = excluded.sell_price," +
         "  adjusted_price = excluded.adjusted_price," +
         "  fetch_time = excluded.fetch_time";
 
