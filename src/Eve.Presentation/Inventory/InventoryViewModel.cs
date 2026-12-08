@@ -46,8 +46,23 @@ public sealed partial class InventoryViewModel : ViewModelBase
         else
         {
             StatusText = "就绪";
-            Reload();
         }
+    }
+
+    /// <summary>是否已做过首次加载。</summary>
+    private bool _loaded;
+
+    /// <summary>首次显示时加载（幂等）。</summary>
+    /// <remarks>副作用：读 user 库。构造时查库会让启动串行跑完所有页面。</remarks>
+    public void EnsureLoaded()
+    {
+        if (_loaded || _query is null)
+        {
+            return;
+        }
+
+        _loaded = true;
+        Reload();
     }
 
     /// <summary>库存行。</summary>

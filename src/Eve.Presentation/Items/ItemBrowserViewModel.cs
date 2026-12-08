@@ -26,10 +26,26 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
             ? "数据库不可用：请检查数据目录下的 reference.db"
             : "输入关键字开始搜索；留空显示前 " + PageSize.ToString(CultureInfo.InvariantCulture) + " 项";
 
-        if (query is not null)
+        // **构造时不查库**：Navigation.Build 会一次性 new 出全部页面，
+        // 每个页面都在构造时 Reload 的话，启动就要串行跑完所有页面的查询 ——
+        // 用户看到的是「双击图标后窗口迟迟不出来」。改为首次显示时由 View 调 EnsureLoaded。
+    }
+
+    /// <summary>是否已做过首次加载。</summary>
+    /// <remarks>纯状态标记，无副作用。</remarks>
+    private bool _loaded;
+
+    /// <summary>首次显示时加载（幂等）。</summary>
+    /// <remarks>副作用：读 ref 库。多次调用只生效一次。</remarks>
+    public void EnsureLoaded()
+    {
+        if (_loaded || _query is null)
         {
-            Reload();
+            return;
         }
+
+        _loaded = true;
+        Reload();
     }
 
     /// <summary>当前结果集。</summary>

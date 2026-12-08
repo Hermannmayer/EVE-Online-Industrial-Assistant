@@ -22,6 +22,21 @@ public sealed partial class AssetViewModel : ViewModelBase
     public AssetViewModel(IAssetSnapshotQuery? query = null)
     {
         _query = query;
+    }
+
+    /// <summary>是否已做过首次加载。</summary>
+    private bool _loaded;
+
+    /// <summary>首次显示时加载（幂等）。</summary>
+    /// <remarks>副作用：读 user 库。</remarks>
+    public void EnsureLoaded()
+    {
+        if (_loaded)
+        {
+            return;
+        }
+
+        _loaded = true;
         Reload();
     }
 
