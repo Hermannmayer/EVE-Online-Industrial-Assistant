@@ -107,12 +107,19 @@ public sealed partial class PlanRowViewModel : ViewModelBase
     {
         get
         {
+            // 分母 = **总产出件数** = 轮数 × 并行数 × 单轮产出。
+            //
+            // **不能用「作业数」当分母**：v1 的定义是「料+作业费+研究费 ÷ 单轮产出」，
+            // 而 4805 个制造配方里 362 个（7.5%）单轮产出 > 1，最大 5000（弹药类）。
+            // 用作业数做分母，那类计划的单件成本会高估 5000 倍 ——
+            // 而现有 8 条计划的单轮产出恰好全是 1，单点验证看不出问题。
             var jobs = (long)_source.Runs * Math.Max(1, _source.Parallels);
+            var output = jobs * Math.Max(1, _source.ProductQuantity);
 
-            // runs × parallels = 0 时不做除法（会得到 Infinity），直接显示「—」。
-            return jobs <= 0
+            // 产出为 0 时不做除法（会得到 Infinity），直接显示「—」。
+            return output <= 0
                 ? "—"
-                : FormatIsk(_source.MaterialCost / jobs);
+                : FormatIsk(_source.MaterialCost / output);
         }
     }
 
@@ -150,7 +157,8 @@ public sealed partial class PlanRowViewModel : ViewModelBase
         get
         {
             var jobs = (long)_source.Runs * Math.Max(1, _source.Parallels);
-            return jobs <= 0 ? double.MinValue : _source.MaterialCost / jobs;
+            var output = jobs * Math.Max(1, _source.ProductQuantity);
+            return output <= 0 ? double.MinValue : _source.MaterialCost / output;
         }
     }
 

@@ -39,7 +39,7 @@ public sealed partial class MarketViewModel : ViewModelBase
         new HubOption(10000043, "艾玛（多美）"),
         new HubOption(10000032, "多迪克斯（金纳泽）"),
         new HubOption(10000030, "海瑟（西玛特尔）"),
-        new HubOption(10000028, "赫克（摩登赫斯）"),
+        new HubOption(10000042, "赫克（美特伯里斯）"),
     ];
 
     private readonly IArbitrageQuery? _query;

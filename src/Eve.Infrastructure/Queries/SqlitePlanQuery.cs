@@ -8,11 +8,18 @@ namespace Eve.Infrastructure.Queries;
 public sealed class SqlitePlanQuery : IPlanQuery
 {
     private const string SelectSql =
-        "SELECT id, product_type_id, product_name, blueprint_type_id, runs, parallels, " +
-        " me_level, te_level, facility, char_name, status, profit, market_margin, " +
-        " personal_margin, material_cost, iskph, daily_output, calculated_time, " +
-        " group_number, sub_level, materials_ready, notes, activity, created_at " +
-        "FROM user.production_plans ORDER BY created_at DESC, id ASC";
+        "SELECT p.id, p.product_type_id, p.product_name, p.blueprint_type_id, p.runs, p.parallels, " +
+        " p.me_level, p.te_level, p.facility, p.char_name, p.status, p.profit, p.market_margin, " +
+        " p.personal_margin, p.material_cost, p.iskph, p.daily_output, p.calculated_time, " +
+        " p.group_number, p.sub_level, p.materials_ready, p.notes, p.activity, p.created_at, " +
+        " COALESCE(bp.quantity, 1) " +
+        "FROM user.production_plans p " +
+        // 单轮产出：多用于「自制成本/件」的分母。不带这一列的话那列只能拿
+        // 「材料总额 ÷ 作业数」近似 —— 而 4805 个制造配方里有 362 个 quantity > 1
+        // （最大 5000，弹药类），那种计划会高估 5000 倍。
+        "LEFT JOIN bp.blueprint_products bp " +
+        "  ON bp.product_type_id = p.product_type_id AND bp.activity = 'manufacturing' " +
+        "ORDER BY p.created_at DESC, p.id ASC";
 
     private readonly EveDatabase _database;
 
@@ -27,7 +34,8 @@ public sealed class SqlitePlanQuery : IPlanQuery
     /// <inheritdoc />
     public IReadOnlyList<PlanListRow> ListAll()
     {
-        using var scope = _database.AcquireReadOnly(DatabaseAlias.User);
+        // 需要 bp 库：单轮产出在 blueprint_products 里。
+        using var scope = _database.AcquireReadOnly(DatabaseAlias.User, DatabaseAlias.Blueprint);
         using var command = scope.CreateCommand(SelectSql);
         using var reader = command.ExecuteReader();
 
@@ -58,7 +66,8 @@ public sealed class SqlitePlanQuery : IPlanQuery
                 !reader.IsDBNull(20) && reader.GetInt64(20) != 0,
                 reader.IsDBNull(21) ? null : reader.GetString(21),
                 reader.IsDBNull(22) ? null : reader.GetString(22),
-                reader.IsDBNull(23) ? null : reader.GetString(23)));
+                reader.IsDBNull(23) ? null : reader.GetString(23),
+                reader.IsDBNull(24) ? 1 : reader.GetInt32(24)));
         }
 
         return rows;

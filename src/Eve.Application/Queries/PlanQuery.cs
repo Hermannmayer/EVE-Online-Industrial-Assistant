@@ -49,7 +49,14 @@ public sealed record PlanListRow(
     bool MaterialsReady,
     string? Notes,
     string? Activity,
-    string? CreatedAt);
+    string? CreatedAt,
+    /// <summary>蓝图单轮产出量（自 left join bp.blueprint_products；缺省 1）。</summary>
+    /// <remarks>
+    /// 「自制成本/件」的分母。**不能用「作业数」代替**：4805 个制造配方里
+    /// 362 个（7.5%）单轮产出 &gt; 1，最大 5000（弹药类），
+    /// 用作业数做分母会让这类计划的单件成本高估 5000 倍。
+    /// </remarks>
+    int ProductQuantity = 1);
 
 /// <summary>生产计划查询。</summary>
 public interface IPlanQuery
