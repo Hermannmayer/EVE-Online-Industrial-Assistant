@@ -7,6 +7,7 @@
              xmlns:bp="using:Eve.Presentation.Blueprints"
              xmlns:settings="using:Eve.Presentation.Settings"
              xmlns:pricing="using:Eve.Presentation.Pricing"
+             xmlns:assets="using:Eve.Presentation.Assets"
              xmlns:spike="using:Eve.Presentation.Spike"
              xmlns:views="using:Eve.Desktop.Views"
              x:Class="Eve.Desktop.App"
@@ -44,6 +45,9 @@
     </DataTemplate>
     <DataTemplate DataType="pricing:PricingViewModel">
       <views:PricingView />
+    </DataTemplate>
+    <DataTemplate DataType="assets:AssetViewModel">
+      <views:AssetView />
     </DataTemplate>
   </Application.DataTemplates>
 

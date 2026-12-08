@@ -112,6 +112,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IBlueprintLibraryQuery, SqliteBlueprintLibraryQuery>();
         services.AddSingleton<IBlueprintEconomicsQuery, SqliteBlueprintEconomicsQuery>();
         services.AddSingleton<INameAppraisalQuery, SqliteNameAppraisalQuery>();
+        services.AddSingleton<IAssetSnapshotQuery, SqliteAssetSnapshotQuery>();
         services.AddSingleton<IClock, SystemClock>();
 
         // ── ESI 全套 ──
@@ -176,7 +177,8 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IEsiTokenStore>() : null,
                 sp.GetService<IEsiLoginOptionsFactory>(),
                 sp.GetService<ISdeImportService>(),
-                readiness.AllPresent ? sp.GetRequiredService<INameAppraisalQuery>() : null),
+                readiness.AllPresent ? sp.GetRequiredService<INameAppraisalQuery>() : null,
+                readiness.AllPresent ? sp.GetRequiredService<IAssetSnapshotQuery>() : null),
             initialPageKey));
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 

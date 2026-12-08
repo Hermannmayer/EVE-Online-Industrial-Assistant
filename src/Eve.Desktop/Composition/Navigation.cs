@@ -7,6 +7,7 @@ using Eve.Application.Settings;
 using Eve.Presentation.Blueprints;
 using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
+using Eve.Presentation.Assets;
 using Eve.Presentation.Plans;
 using Eve.Presentation.Pricing;
 using Eve.Presentation.Settings;
@@ -36,7 +37,8 @@ internal static class Navigation
         IEsiTokenStore? esiTokens,
         IEsiLoginOptionsFactory? esiOptionsFactory,
         ISdeImportService? sdeImport,
-        INameAppraisalQuery? nameAppraisal) =>
+        INameAppraisalQuery? nameAppraisal,
+        IAssetSnapshotQuery? assetSnapshots) =>
     [
         new NavigationItem(
             "items",
@@ -76,7 +78,12 @@ internal static class Navigation
             {
                 AuthorizedCharacters = authorizedCharacters,
             }),
-        Page("assets", "资产", "◈", "资产快照与历史曲线。", environmentLines),
+        new NavigationItem(
+            "assets",
+            "资产",
+            "◈",
+            "资产快照与「钱在哪」的四项拆分。",
+            new AssetViewModel(assetSnapshots)),
         new NavigationItem(
             "spike",
             "表格 spike",
