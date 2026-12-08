@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Assets;
+using Eve.Application.Commands;
 using Eve.Application.Esi;
 using Eve.Application.Queries;
 using Eve.Domain.Market;
@@ -24,6 +25,7 @@ public sealed partial class InventoryViewModel : ViewModelBase
     private readonly IPlannedUsageQuery? _plannedUsage;
     private readonly IMarketValuationQuery? _valuation;
     private readonly IAssetSyncService? _assetSync;
+    private readonly IInventoryCommand? _command;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">库存查询；null 表示数据库不可用。</param>
@@ -33,12 +35,14 @@ public sealed partial class InventoryViewModel : ViewModelBase
         IInventoryQuery? query,
         IPlannedUsageQuery? plannedUsage = null,
         IMarketValuationQuery? valuation = null,
-        IAssetSyncService? assetSync = null)
+        IAssetSyncService? assetSync = null,
+        IInventoryCommand? command = null)
     {
         _query = query;
         _plannedUsage = plannedUsage;
         _valuation = valuation;
         _assetSync = assetSync;
+        _command = command;
         if (query is null)
         {
             StatusText = "数据库不可用：请检查数据目录下的 user.db / reference.db";
@@ -139,6 +143,83 @@ public sealed partial class InventoryViewModel : ViewModelBase
     /// <summary>已授权的角色 id 列表；由组合根注入。</summary>
     /// <remarks>空集合表示没有可用角色，同步命令会提示先授权。</remarks>
     public IReadOnlyList<int> AuthorizedCharacters { get; init; } = [];
+
+    /// <summary>要录入的机库 id。</summary>
+    [ObservableProperty]
+    public partial string EditHangarId { get; set; } = string.Empty;
+
+    /// <summary>要录入的物品类型 id。</summary>
+    [ObservableProperty]
+    public partial string EditTypeId { get; set; } = string.Empty;
+
+    /// <summary>要录入的数量。</summary>
+    [ObservableProperty]
+    public partial string EditQuantity { get; set; } = string.Empty;
+
+    /// <summary>要录入的单位成本。</summary>
+    [ObservableProperty]
+    public partial string EditCost { get; set; } = string.Empty;
+
+    /// <summary>录入操作的状态。</summary>
+    [ObservableProperty]
+    public partial string EditStatus { get; set; } = "填机库 id、物品 id、数量后点「录入」。已有物品会按加权平均合并成本。";
+
+    /// <summary>录入物品到机库。</summary>
+    /// <remarks>
+    /// 副作用：写 user.inventory_items，然后刷新列表。
+    /// **这里是 v2 之前缺的写路径**：没有它，用户只能靠 ESI 同步，
+    /// 手工仓库与未同步的角色全都录不进来。
+    /// </remarks>
+    [RelayCommand]
+    public async Task AddItemAsync()
+    {
+        if (_command is null)
+        {
+            EditStatus = "不可用：数据库未就绪。";
+            return;
+        }
+
+        if (!long.TryParse(EditHangarId, out var hangarId) || hangarId <= 0)
+        {
+            EditStatus = "机库 id 要是正整数。";
+            return;
+        }
+
+        if (!int.TryParse(EditTypeId, out var typeId) || typeId <= 0)
+        {
+            EditStatus = "物品 id 要是正整数。";
+            return;
+        }
+
+        if (!long.TryParse(EditQuantity, out var quantity) || quantity <= 0)
+        {
+            EditStatus = "数量要大于 0。";
+            return;
+        }
+
+        var cost = double.TryParse(EditCost, out var parsed) ? parsed : 0;
+
+        var result = _command.AddItem(hangarId, typeId, quantity, cost);
+
+        EditStatus = result.Ok
+            ? $"已录入：机库 {hangarId} 物品 {typeId} × {quantity}。"
+            : "录入失败：" + result.Error;
+
+        if (result.Ok)
+        {
+            EditQuantity = string.Empty;
+            EditCost = string.Empty;
+            await ReloadAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>刷新列表（异步包装）。</summary>
+    /// <remarks>副作用：读 user 库。</remarks>
+    private Task ReloadAsync()
+    {
+        Reload();
+        return Task.CompletedTask;
+    }
 
     /// <summary>重新载入。</summary>
     /// <remarks>副作用：清空并重建 <see cref="Rows"/>。</remarks>

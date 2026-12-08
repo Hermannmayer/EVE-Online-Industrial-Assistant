@@ -48,7 +48,8 @@ internal static class Navigation
         IMarketChainQuery? chain,
         IAiChatService? aiChat,
         IAppSettingsStore? settingsStore,
-        IPriceRefreshService? prices) =>
+        IPriceRefreshService? prices,
+        IInventoryCommand? inventoryCommand) =>
     [
         new NavigationItem(
             "items",
@@ -89,7 +90,8 @@ internal static class Navigation
                 inventoryQuery,
                 plannedUsageQuery,
                 marketValuationQuery,
-                assetSync)
+                assetSync,
+                inventoryCommand)
             {
                 AuthorizedCharacters = authorizedCharacters,
             }),

@@ -131,6 +131,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IResearchCostQuery, SqliteResearchCostQuery>();
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
         services.AddSingleton<IPriceRefreshService, EsiPriceRefreshService>();
+        services.AddSingleton<IInventoryCommand, SqliteInventoryCommand>();
         services.AddSingleton<ISchemaVersionCheck, SqliteSchemaVersionCheck>();
         services.AddSingleton<SqliteBlueprintReader>();
         // **接口也要注册**：SqliteMarketChainQuery 的构造函数要 IBlueprintReader，
@@ -274,7 +275,8 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IMarketChainQuery>() : null,
                 sp.GetService<IAiChatService>(),
                 sp.GetService<IAppSettingsStore>(),
-                sp.GetService<IPriceRefreshService>()),
+                sp.GetService<IPriceRefreshService>(),
+                sp.GetService<IInventoryCommand>()),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
