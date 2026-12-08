@@ -1,3 +1,7 @@
+using Avalonia;
+using Avalonia.VisualTree;
+using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using Eve.Presentation.Plans;
@@ -31,6 +35,50 @@ public partial class PlanTableView : UserControl
         Interaction.GridClipboard.Attach(this.FindControl<DataGrid>("Grid")!);
         DataContextChanged += OnDataContextChanged;
         DetachedFromVisualTree += OnDetached;
+
+        // 右键时把「被点的那一行」设为菜单目标。
+        // **必须在 ContextMenu 打开前拿到行**：菜单项的 IsEnabled 绑定读的是
+        // ViewModel 上的 CanXxx 属性，而那些属性依赖 ContextRow。
+        // 不设的话菜单项会全部置灰（CanXxx 恒 false），看起来像功能没做。
+        var grid = this.FindControl<DataGrid>("Grid");
+        if (grid is not null)
+        {
+            grid.AddHandler(PointerPressedEvent, OnGridPointerPressed, RoutingStrategies.Tunnel);
+        }
+    }
+
+    /// <summary>右键按下时记录目标行。</summary>
+    /// <param name="sender">事件源。</param>
+    /// <param name="e">事件参数。</param>
+    /// <remarks>
+    /// 用**隧道阶段**：ContextMenu 的打开发生在冒泡阶段之后，
+    /// 若在冒泡阶段处理，菜单可能已经按旧的 ContextRow 算过 IsEnabled 了。
+    /// 副作用：写 ViewModel 的 ContextRow。
+    /// </remarks>
+    private void OnGridPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_viewModel is null || sender is not DataGrid grid)
+        {
+            return;
+        }
+
+        var point = e.GetCurrentPoint(grid);
+        if (!point.Properties.IsRightButtonPressed)
+        {
+            return;
+        }
+
+        // 命中测试找该坐标下的行容器，再取它的 DataContext。
+        var source = e.Source as Visual;
+        while (source is not null and not DataGridRow)
+        {
+            source = source.GetVisualParent();
+        }
+
+        if (source?.DataContext is PlanRowViewModel row)
+        {
+            _viewModel.SetContextRow(row);
+        }
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)

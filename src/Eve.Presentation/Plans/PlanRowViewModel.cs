@@ -49,6 +49,14 @@ public sealed partial class PlanRowViewModel : ViewModelBase
     /// <summary>状态。</summary>
     public string Status => _source.Status ?? "—";
 
+    /// <summary>状态的原始值（未格式化，用于判断而不是显示）。</summary>
+    /// <remarks>
+    /// **不能用 <see cref="Status"/> 判断**：它在空值时返回「—」，
+    /// 拿它和 "pending" 比较永远不等，菜单项的可见性会全部失效。
+    /// 纯读取，无副作用。
+    /// </remarks>
+    public string StatusValue => _source.Status ?? string.Empty;
+
     /// <summary>执行人物（可行内编辑）。</summary>
     [ObservableProperty]
     public partial string CharacterName { get; set; } = string.Empty;

@@ -46,6 +46,43 @@
         <DataGridTextColumn Header="市场利润率%" Binding="{Binding MarketMarginText}" Tag="market_margin" SortMemberPath="MarketMarginValue" Width="95" />
         <DataGridTextColumn Header="个人利润率%" Binding="{Binding PersonalMarginText}" Tag="personal_margin" SortMemberPath="PersonalMarginValue" Width="95" />
       </DataGrid.Columns>
+      <!-- 行右键菜单：v1 的 PlanTablePane.qml 有 17 项、按状态互斥显示。
+           这里先实现核心几项；可见性条件照 v1 的业务理由，不是随手加的。 -->
+      <DataGrid.ContextMenu>
+        <!-- ContextMenu 是独立的 popup 树，**不会继承 DataGrid 的 DataContext**。
+             不显式设置的话 Binding 全部解析失败 → 菜单项为空 → 右键没反应。
+             用 PlacementTarget 指回网格，再取它的 DataContext。 -->
+        <ContextMenu x:DataType="vm:PlanTableViewModel" DataContext="{Binding $parent[DataGrid].DataContext}">
+          <MenuItem Header="勾选/取消备料"
+                    IsEnabled="{Binding CanEditContextRow}"
+                    Command="{Binding ToggleContextMaterialsReadyCommand}" />
+
+          <Separator />
+
+          <!-- 只有 pending 能启动。**白名单**：用「不等于终态」会让已到期待下线的行
+               被二次启动、二次扣料，而撤销只退一轮 —— 净丢一轮材料。 -->
+          <MenuItem Header="项目启动"
+                    IsEnabled="{Binding CanStartContextRow}"
+                    Command="{Binding StartContextPlanCommand}" />
+
+          <!-- 撤销：返还在产计划已扣的材料 -->
+          <MenuItem Header="撤销启动（返还材料）"
+                    IsEnabled="{Binding CanCancelContextRow}"
+                    Command="{Binding CancelContextPlanCommand}" />
+
+          <!-- 下线：仅已到期待下线的行。pending 故意不放 —— 没启动过就完成它只会凭空入库。 -->
+          <MenuItem Header="下线"
+                    IsEnabled="{Binding CanCompleteContextRow}"
+                    Command="{Binding CompleteContextPlanCommand}" />
+
+          <Separator />
+
+          <!-- 破坏性操作压到最后。删计划**不返还**已扣材料（与 v1 同一口径）。 -->
+          <MenuItem Header="删除产线"
+                    IsEnabled="{Binding CanEditContextRow}"
+                    Command="{Binding DeleteContextRowCommand}" />
+        </ContextMenu>
+      </DataGrid.ContextMenu>
     </DataGrid>
 
     <Border Grid.Row="2" Background="{DynamicResource EveBgSurface}"

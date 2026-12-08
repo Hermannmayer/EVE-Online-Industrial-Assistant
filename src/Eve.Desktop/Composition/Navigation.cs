@@ -53,7 +53,8 @@ internal static class Navigation
         IAiChatService? aiChat,
         IAppSettingsStore? settingsStore,
         IPriceRefreshService? prices,
-        IInventoryCommand? inventoryCommand) =>
+        IInventoryCommand? inventoryCommand,
+        IPlanExecutionCommand? planExecution) =>
     [
         new NavigationItem(
             "items",
@@ -78,7 +79,7 @@ internal static class Navigation
             "工业计划",
             "▤",
             "制造计划表：20 列（与 v1 plan_table_constants.py 一致），备注/人物/设施/轮数可行内编辑。",
-            new PlanTableViewModel(planQuery, planRepository, layoutStore)),
+            new PlanTableViewModel(planQuery, planRepository, layoutStore, planExecution)),
         new NavigationItem(
             "blueprints",
             "蓝图库",

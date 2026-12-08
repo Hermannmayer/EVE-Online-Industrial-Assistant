@@ -132,6 +132,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
         services.AddSingleton<IPriceRefreshService, EsiPriceRefreshService>();
         services.AddSingleton<IInventoryCommand, SqliteInventoryCommand>();
+        services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
 
         // 单实例锁：user.db 是唯一可写的库，两个进程同时开着会丢更新
         // （A 读 100、B 读 100、A 写 90、B 写 95 —— 用户只会发现数据莫名其妙不对）。
@@ -280,7 +281,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IAiChatService>(),
                 sp.GetService<IAppSettingsStore>(),
                 sp.GetService<IPriceRefreshService>(),
-                sp.GetService<IInventoryCommand>()),
+                sp.GetService<IInventoryCommand>(),
+                sp.GetService<IPlanExecutionCommand>()),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });

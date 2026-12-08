@@ -23,19 +23,23 @@ public sealed partial class PlanTableViewModel : ViewModelBase
     private readonly IPlanQuery? _query;
     private readonly IPlanRepository? _repository;
     private readonly ITableLayoutStore? _layoutStore;
+    private readonly IPlanExecutionCommand? _execution;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">计划查询；null 表示数据库不可用。</param>
     /// <param name="repository">计划写入；null 表示只读模式（编辑会被拒绝并提示）。</param>
     /// <param name="layoutStore">列宽/显隐/排序的持久化；null 表示不持久化（仅本次会话有效）。</param>
+    /// <param name="execution">计划状态迁移（启动/完成/撤销）；null 表示不可用。</param>
     public PlanTableViewModel(
         IPlanQuery? query,
         IPlanRepository? repository,
-        ITableLayoutStore? layoutStore = null)
+        ITableLayoutStore? layoutStore = null,
+        IPlanExecutionCommand? execution = null)
     {
         _query = query;
         _repository = repository;
         _layoutStore = layoutStore;
+        _execution = execution;
 
         Layout = new TableState(TableId, PlanTableColumnDefinitions.Build());
 
@@ -59,6 +63,215 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         else
         {
             StatusText = "就绪";
+        }
+    }
+
+    /// <summary>右键菜单的目标行（可能多选）。</summary>
+    /// <remarks>
+    /// v1 的右键菜单有 17 项、按状态互斥显示（见 PlanTablePane.qml）。
+    /// 这里先实现不依赖新查询的几项，其余按需补。
+    /// </remarks>
+    [ObservableProperty]
+    public partial PlanRowViewModel? ContextRow { get; set; }
+
+    /// <summary>菜单状态文案（操作结果）。</summary>
+    [ObservableProperty]
+    public partial string MenuStatus { get; set; } = string.Empty;
+
+    /// <summary>把某行设为右键目标。</summary>
+    /// <param name="row">目标行。</param>
+    /// <remarks>纯内存操作，无副作用。由视图在右键时调用。</remarks>
+    public void SetContextRow(PlanRowViewModel? row)
+    {
+        ContextRow = row;
+        OnPropertyChanged(nameof(CanEditContextRow));
+        OnPropertyChanged(nameof(CanStartContextRow));
+        OnPropertyChanged(nameof(CanCancelContextRow));
+        OnPropertyChanged(nameof(CanCompleteContextRow));
+    }
+
+    /// <summary>当前目标行是否可编辑（有仓库且选中了行）。</summary>
+    public bool CanEditContextRow => _repository is not null && ContextRow is not null;
+
+    /// <summary>当前目标行能否启动（仅 pending）。</summary>
+    /// <remarks>
+    /// **白名单而不是黑名单**：只有 pending 能启动。
+    /// 用「不等于终态」会让已到期待下线的行被二次启动、二次扣料，
+    /// 而撤销时只退一轮 —— 净丢一轮材料（这条 v1 踩过）。
+    /// </remarks>
+    public bool CanStartContextRow => CanEditContextRow && ContextRow?.StatusValue == "pending";
+
+    /// <summary>当前目标行能否撤销（在产）。</summary>
+    public bool CanCancelContextRow
+        => CanEditContextRow && ContextRow?.StatusValue is "in_progress" or "running";
+
+    /// <summary>当前目标行能否下线（已到期待下线）。</summary>
+    public bool CanCompleteContextRow => CanEditContextRow && ContextRow?.StatusValue == "ready";
+
+    /// <summary>启动计划（右键菜单）。</summary>
+    /// <remarks>
+    /// 副作用：扣材料、写 status=in_progress。失败时把原因写进 <see cref="MenuStatus"/>。
+    /// 失败路径包括：材料不足、机库缺失、状态不对（已被别人改过）。
+    /// </remarks>
+    [RelayCommand]
+    public void StartContextPlan()
+    {
+        if (_execution is null || ContextRow is null)
+        {
+            MenuStatus = "不可用：状态迁移服务未就绪。";
+            return;
+        }
+
+        var result = _execution.Start(ContextRow.Id);
+
+        MenuStatus = result.Ok
+            ? $"计划 {ContextRow.Id} 已启动。"
+            : $"启动失败（{result.Code}）：{result.Message}";
+
+        if (result.Ok)
+        {
+            Reload();
+        }
+    }
+
+    /// <summary>撤销启动（右键菜单）。</summary>
+    /// <remarks>副作用：返还材料、写回 status=pending。</remarks>
+    [RelayCommand]
+    public void CancelContextPlan()
+    {
+        if (_execution is null || ContextRow is null)
+        {
+            MenuStatus = "不可用：状态迁移服务未就绪。";
+            return;
+        }
+
+        var result = _execution.Cancel(ContextRow.Id);
+
+        MenuStatus = result.Ok
+            ? $"计划 {ContextRow.Id} 已撤销，材料已返还。"
+            : $"撤销失败（{result.Code}）：{result.Message}";
+
+        if (result.Ok)
+        {
+            Reload();
+        }
+    }
+
+    /// <summary>下线（右键菜单）。</summary>
+    /// <remarks>副作用：写 status=ready。仅 ready 之前的在产行适用。</remarks>
+    [RelayCommand]
+    public void CompleteContextPlan()
+    {
+        if (_execution is null || ContextRow is null)
+        {
+            MenuStatus = "不可用：状态迁移服务未就绪。";
+            return;
+        }
+
+        var result = _execution.Complete(ContextRow.Id);
+
+        MenuStatus = result.Ok
+            ? $"计划 {ContextRow.Id} 已下线。"
+            : $"下线失败（{result.Code}）：{result.Message}";
+
+        if (result.Ok)
+        {
+            Reload();
+        }
+    }
+
+    /// <summary>添加备注（右键菜单）。</summary>
+    /// <param name="notes">备注文本。</param>
+    /// <returns>是否成功。</returns>
+    /// <remarks>副作用：写 user.production_plans 的 notes 列，然后刷新。</remarks>
+    /// <summary>要写入的备注文本（由界面上的输入框绑定）。</summary>
+    /// <remarks>
+    /// 菜单项本身无法传参（MenuItem 只发 Click），所以把输入值放 ViewModel 上。
+    /// </remarks>
+    [ObservableProperty]
+    public partial string ContextNotesInput { get; set; } = string.Empty;
+
+    /// <summary>添加备注（右键菜单）。</summary>
+    /// <remarks>副作用：写 notes 列。要写的文本来自 <see cref="ContextNotesInput"/>。</remarks>
+    [RelayCommand]
+    public void SetContextNotes()
+    {
+        if (_repository is null || ContextRow is null)
+        {
+            MenuStatus = "只读模式：无法修改。";
+            return;
+        }
+
+        var ok = _repository.Update(ContextRow.Id, new Dictionary<string, object?>
+        {
+            ["notes"] = ContextNotesInput ?? string.Empty,
+        });
+
+        MenuStatus = ok ? "备注已更新。" : "备注更新失败（没有找到该计划？）。";
+
+        if (ok)
+        {
+            Reload();
+        }
+    }
+
+    /// <summary>切换备料勾选（右键菜单）。</summary>
+    /// <param name="ready">目标状态。</param>
+    /// <returns>是否成功。</returns>
+    /// <remarks>副作用：写 user.production_plans 的 materials_ready 列，然后刷新。</remarks>
+    [RelayCommand]
+    public void ToggleContextMaterialsReady()
+    {
+        if (_repository is null || ContextRow is null)
+        {
+            MenuStatus = "只读模式：无法修改。";
+            return;
+        }
+
+        // 取反当前值：菜单项无法传参，只能读现状再翻转。
+        var ready = !ContextRow.MaterialsReady;
+
+        var ok = _repository.Update(ContextRow.Id, new Dictionary<string, object?>
+        {
+            ["materials_ready"] = ready ? 1 : 0,
+        });
+
+        MenuStatus = ok ? (ready ? "已勾选备料。" : "已取消备料。") : "更新失败。";
+
+        if (ok)
+        {
+            Reload();
+        }
+    }
+
+    /// <summary>删除产线（右键菜单）。</summary>
+    /// <returns>是否成功。</returns>
+    /// <remarks>
+    /// 副作用：删 user.production_plans 的一行，然后刷新。
+    /// **不动库存材料**（与 v1 同一口径：删计划不返还已扣的材料）。
+    /// </remarks>
+    [RelayCommand]
+    public void DeleteContextRow()
+    {
+        if (_repository is null || ContextRow is null)
+        {
+            MenuStatus = "只读模式：无法删除。";
+            return;
+        }
+
+        var id = ContextRow.Id;
+        var ok = _repository.Delete(id);
+
+        MenuStatus = ok ? $"已删除计划 {id}。" : $"删除失败（没有找到计划 {id}？）。";
+
+        if (ok)
+        {
+            ContextRow = null;
+            OnPropertyChanged(nameof(CanEditContextRow));
+            OnPropertyChanged(nameof(CanStartContextRow));
+            OnPropertyChanged(nameof(CanCancelContextRow));
+            OnPropertyChanged(nameof(CanCompleteContextRow));
+            Reload();
         }
     }
 
