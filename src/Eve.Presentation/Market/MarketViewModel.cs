@@ -17,13 +17,29 @@ namespace Eve.Presentation.Market;
 public sealed partial class MarketViewModel : ViewModelBase
 {
     /// <summary>常用星域（吉他 / 艾玛 / 多迪克斯 / 海瑟 / 索巴色普）。</summary>
+    /// <remarks>
+    /// <para>
+    /// 名字**一律以 <c>reference.db</c> 的 <c>region.zh_name</c> 为准**（下面这五个值是从库里查出来的）。
+    /// </para>
+    /// <para>
+    /// **这里曾经写错过 4 个**，而且错法是特别隐蔽的一种：填进去的是
+    /// 「艾玛/多迪克斯/海瑟/索巴色普」，其中「索巴色普」「辛迪加」本身是
+    /// **另外两个星域的真实中文名**。用户选了它不会报错 —— 程序会老老实实
+    /// 去查那个星域，返回一份格式完全正常、但根本不是他要的数据。
+    /// 硬编码外部数据这种错误不会崩、不会警告，只会静默给出别人的数据，
+    /// 是本项目最该避免的一类错误。
+    /// </para>
+    /// <para>
+    /// 校验方式（改这里之前请重跑一遍）：<c>SELECT region_id, zh_name FROM region</c>。
+    /// </para>
+    /// </remarks>
     public static IReadOnlyList<HubOption> Hubs { get; } =
     [
         new HubOption(10000002, "吉他（伏尔戈）"),
-        new HubOption(10000043, "艾玛（多明尼恩）"),
-        new HubOption(10000032, "多迪克斯（辛迪加）"),
-        new HubOption(10000030, "海瑟（海瑟）"),
-        new HubOption(10000028, "索巴色普（索巴色普）"),
+        new HubOption(10000043, "艾玛（多美）"),
+        new HubOption(10000032, "多迪克斯（金纳泽）"),
+        new HubOption(10000030, "海瑟（西玛特尔）"),
+        new HubOption(10000028, "赫克（摩登赫斯）"),
     ];
 
     private readonly IArbitrageQuery? _query;
@@ -124,13 +140,38 @@ public sealed partial class MarketViewModel : ViewModelBase
 public sealed record HubOption(int RegionId, string Name);
 
 /// <summary>套利结果的一行。</summary>
+/// <remarks>
+/// <para>
+/// **显示值与排序值必须分开**：表格里显示的带千分位与百分号（"1,000.00"、"12.5%"），
+/// 但排序必须按原始数值。
+/// </para>
+/// <para>
+/// 这里原来只有一个字符串属性，而 DataGrid 默认按绑定值的类型排序 ——
+/// 于是 「"1,000.00" &lt; "900.00"」成立，价格/利润/数量三类列**排出来是错的**。
+/// 更麻烦的是它看起来「排了」，用户不会怀疑，只会觉得程序算错了。
+/// v1 在 trade_rank_model.py 头部专门注释过必须按原始数值排。
+/// </para>
+/// <para>
+/// 现在 <c>*Text</c> 供显示、数值属性供 <c>SortMemberPath</c> 排序。
+/// </para>
+/// </remarks>
 public sealed class ArbitrageRowViewModel
 {
     /// <summary>创建一行。</summary>
     /// <param name="item">查询结果。</param>
     public ArbitrageRowViewModel(ArbitrageOpportunity item)
     {
+        ArgumentNullException.ThrowIfNull(item);
+
         Name = item.Name;
+
+        BuyPriceValue = item.BuyPrice;
+        SellPriceValue = item.SellPrice;
+        ProfitPerUnitValue = item.ProfitPerUnit;
+        MarginValue = item.MarginPercent;
+        VolumeValue = item.Volume;
+        ProfitTotalValue = item.ProfitTotal;
+
         BuyPrice = item.BuyPrice.ToString("N2", CultureInfo.CurrentCulture);
         SellPrice = item.SellPrice.ToString("N2", CultureInfo.CurrentCulture);
         ProfitPerUnit = item.ProfitPerUnit.ToString("N2", CultureInfo.CurrentCulture);
@@ -138,6 +179,24 @@ public sealed class ArbitrageRowViewModel
         Volume = item.Volume.ToString("N0", CultureInfo.CurrentCulture);
         ProfitTotal = item.ProfitTotal.ToString("N0", CultureInfo.CurrentCulture);
     }
+
+    /// <summary>买入价的原始数值（排序用）。</summary>
+    public double BuyPriceValue { get; }
+
+    /// <summary>卖出价的原始数值（排序用）。</summary>
+    public double SellPriceValue { get; }
+
+    /// <summary>每件毛利的原始数值（排序用）。</summary>
+    public double ProfitPerUnitValue { get; }
+
+    /// <summary>毛利率的原始数值（排序用）。</summary>
+    public double MarginValue { get; }
+
+    /// <summary>可交易量的原始数值（排序用）。</summary>
+    public long VolumeValue { get; }
+
+    /// <summary>总毛利的原始数值（排序用）。</summary>
+    public double ProfitTotalValue { get; }
 
     /// <summary>物品名。</summary>
     public string Name { get; }

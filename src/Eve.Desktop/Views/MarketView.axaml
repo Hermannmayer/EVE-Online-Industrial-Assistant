@@ -64,12 +64,12 @@
               HeadersVisibility="Column">
       <DataGrid.Columns>
         <DataGridTextColumn Header="物品" Binding="{Binding Name}" Width="220" />
-        <DataGridTextColumn Header="买入价" Binding="{Binding BuyPrice}" Width="110" />
-        <DataGridTextColumn Header="卖出价" Binding="{Binding SellPrice}" Width="110" />
-        <DataGridTextColumn Header="每件毛利" Binding="{Binding ProfitPerUnit}" Width="110" />
-        <DataGridTextColumn Header="毛利率" Binding="{Binding Margin}" Width="90" />
-        <DataGridTextColumn Header="可交易量" Binding="{Binding Volume}" Width="120" />
-        <DataGridTextColumn Header="总毛利" Binding="{Binding ProfitTotal}" Width="150" />
+        <DataGridTextColumn Header="买入价" Binding="{Binding BuyPrice}" SortMemberPath="BuyPriceValue" Width="110" />
+        <DataGridTextColumn Header="卖出价" Binding="{Binding SellPrice}" SortMemberPath="SellPriceValue" Width="110" />
+        <DataGridTextColumn Header="每件毛利" Binding="{Binding ProfitPerUnit}" SortMemberPath="ProfitPerUnitValue" Width="110" />
+        <DataGridTextColumn Header="毛利率" Binding="{Binding Margin}" SortMemberPath="MarginValue" Width="90" />
+        <DataGridTextColumn Header="可交易量" Binding="{Binding Volume}" SortMemberPath="VolumeValue" Width="120" />
+        <DataGridTextColumn Header="总毛利" Binding="{Binding ProfitTotal}" SortMemberPath="ProfitTotalValue" Width="150" />
       </DataGrid.Columns>
     </DataGrid>
 
