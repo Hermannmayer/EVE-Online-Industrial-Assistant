@@ -40,12 +40,12 @@
           <TextBlock Grid.Row="0" Grid.Column="0" Text="端点地址" VerticalAlignment="Center" />
           <TextBox Grid.Row="0" Grid.Column="1" x:Name="AiBaseUrlBox"
                    AutomationProperties.AutomationId="AiBaseUrlBox"
-                   Watermark="https://api.deepseek.com/v1"
+                   PlaceholderText="https://api.deepseek.com/v1"
                    Text="{Binding AiBaseUrl}" />
           <TextBlock Grid.Row="1" Grid.Column="0" Text="模型" VerticalAlignment="Center" />
           <TextBox Grid.Row="1" Grid.Column="1" x:Name="AiModelBox"
                    AutomationProperties.AutomationId="AiModelBox"
-                   Watermark="deepseek-chat"
+                   PlaceholderText="deepseek-chat"
                    Text="{Binding AiModel}" />
           <TextBlock Grid.Row="2" Grid.Column="0" Text="API Key" VerticalAlignment="Center" />
           <TextBox Grid.Row="2" Grid.Column="1" x:Name="AiApiKeyBox"
@@ -71,7 +71,7 @@
                    Text="在 EVE 开发者门户创建应用，回调地址填 http://localhost:8721/callback，然后把 client id 填到这里。公共客户端不需要 client secret。" />
         <StackPanel Orientation="Horizontal" Spacing="8">
           <TextBox x:Name="ClientIdBox" Width="420"
-                   Watermark="client id"
+                   PlaceholderText="client id"
                    Text="{Binding EsiClientId}" />
           <Button x:Name="SaveButton" Content="保存" Command="{Binding SaveClientIdCommand}" />
         </StackPanel>

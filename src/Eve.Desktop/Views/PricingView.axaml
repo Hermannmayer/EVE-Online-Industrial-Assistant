@@ -13,7 +13,7 @@
              AutomationProperties.AutomationId="ClipboardBox"
              Height="120"
              AcceptsReturn="True" TextWrapping="NoWrap"
-             Watermark="名字 ↵ 数量（每行一个，制表符分隔）"
+             PlaceholderText="名字 ↵ 数量（每行一个，制表符分隔）"
              Text="{Binding ClipboardText}"
              FontFamily="Consolas,monospace" />
 

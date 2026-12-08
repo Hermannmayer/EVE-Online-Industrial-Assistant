@@ -82,7 +82,9 @@ public static class EsiAuth
         if (root.TryGetProperty("sub", out var subject)
             && subject.GetString() is { } sub
             && sub.StartsWith("CHARACTER:EVE:", StringComparison.Ordinal)
-            && int.TryParse(sub[(sub.LastIndexOf(':') + 1)..], out var parsedId))
+            && int.TryParse(
+                sub[(sub.LastIndexOf(':', StringComparison.Ordinal) + 1)..],
+                out var parsedId))
         {
             characterId = parsedId;
         }

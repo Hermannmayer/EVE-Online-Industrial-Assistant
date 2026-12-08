@@ -17,7 +17,7 @@ namespace Eve.Infrastructure.Sde;
 /// 被当成完整缓存，后续导入缺物品数据，表现为「数据不全」而不是明确失败。</description></item>
 /// </list>
 /// </remarks>
-public sealed class SdeDownloader : ISdeDownloader
+public sealed class SdeDownloader : ISdeDownloader, IDisposable
 {
     /// <summary>CCP 官方 SDE 导出地址。</summary>
     public const string ZipUrl =
@@ -232,6 +232,14 @@ public sealed class SdeDownloader : ISdeDownloader
 
         progress?.Report(1.0);
     }
+
+    /// <summary>释放内部信号量。</summary>
+    /// <remarks>
+    /// _gate 是 SemaphoreSlim（实现了 IDisposable）。它只持有计数、不持有句柄，
+    /// 不释放也不会泄漏 —— 但类型持有可释放字段却不实现 IDisposable 会触发 CA1001，
+    /// 而关掉那条规则等于把「真的漏了句柄」也一起放过。所以实现它，代价为零。
+    /// </remarks>
+    public void Dispose() => _gate.Dispose();
 
     /// <summary>解压完成标记的内容。</summary>
     /// <param name="ExtractedAt">解压完成时间。</param>

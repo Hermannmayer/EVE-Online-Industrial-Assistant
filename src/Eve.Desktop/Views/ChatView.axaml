@@ -29,7 +29,7 @@
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
       <TextBox Grid.Column="0" x:Name="ChatInput"
                AutomationProperties.AutomationId="ChatInput"
-               Watermark="问点什么，例如：我现在能造什么？"
+               PlaceholderText="问点什么，例如：我现在能造什么？"
                AcceptsReturn="False"
                Text="{Binding InputText}" />
       <Button Grid.Column="1" x:Name="SendButton" Content="发送" Classes="primary"
