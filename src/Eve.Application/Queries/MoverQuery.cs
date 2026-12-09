@@ -29,11 +29,20 @@ public sealed record MoverRow(
 public sealed record MoverBoard(
     IReadOnlyList<MoverRow> Rows,
     string? NewestDate,
-    int? StaleDays)
+    int? StaleDays,
+    string? AnchorDate = null)
 {
     /// <summary>Whether the history is old enough that the board is misleading.</summary>
     /// <remarks>Two days of lag is normal (ESI publishes late); a week is not.</remarks>
     public bool IsStale => StaleDays is > 2;
+
+    /// <summary>Whether the window had to fall back to the last day that has data.</summary>
+    /// <remarks>
+    /// Anchoring on today is right when the history is current. When it is not, an empty
+    /// board says nothing about whether the market was quiet or the data is simply missing.
+    /// Falling back keeps the board useful and <see cref="AnchorDate"/> keeps it honest.
+    /// </remarks>
+    public bool UsedFallbackAnchor => AnchorDate is not null;
 }
 
 /// <summary>Market movers query: which items moved most over a short window.</summary>

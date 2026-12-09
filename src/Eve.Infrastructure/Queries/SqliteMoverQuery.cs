@@ -49,10 +49,26 @@ public sealed class SqliteMoverQuery : IMoverQuery
         var staleDays = newest is null ? (int?)null : today.DayNumber - DateOnly.ParseExact(newest, "yyyy-MM-dd", CultureInfo.InvariantCulture).DayNumber;
 
         var history = LoadHistory(scope, regionId, scanStart, scanEnd);
+        var anchor = today;
         var movers = MarketMovers.Compute(history, today, window, limit, qualifiedOnly);
+
+        // The window is anchored on today, which is right when data is current. When the
+        // newest row is older, that window is simply empty and an empty board cannot be
+        // told apart from a quiet market. Re-run against the newest day that has data.
+        var anchorText = (string?)null;
+        if (movers.Count == 0 && newest is not null)
+        {
+            anchor = DateOnly.ParseExact(newest, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (anchor != today)
+            {
+                anchorText = newest;
+                movers = MarketMovers.Compute(history, anchor, window, limit, qualifiedOnly);
+            }
+        }
+
         if (movers.Count == 0)
         {
-            return new MoverBoard([], newest, staleDays);
+            return new MoverBoard([], newest, staleDays, anchorText);
         }
 
         var names = LoadNames(scope, movers.Select(m => m.TypeId).ToList());
@@ -69,7 +85,7 @@ public sealed class SqliteMoverQuery : IMoverQuery
                 m.Extreme))
             .ToList();
 
-        return new MoverBoard(rows, newest, staleDays);
+        return new MoverBoard(rows, newest, staleDays, anchorText);
     }
 
     private static string? NewestDate(EveConnectionScope scope, int regionId)

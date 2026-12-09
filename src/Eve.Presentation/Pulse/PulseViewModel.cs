@@ -205,8 +205,11 @@ public sealed partial class PulseViewModel : ViewModelBase
 
             if (board.IsStale)
             {
-                MoverStatus = $"注意：最新行情是 {board.NewestDate}（{board.StaleDays} 天前），"
-                    + "下面的榜单反映的是那时的情况。";
+                // The window fell back to the newest day that has data, so say which day
+                // the board is actually describing rather than only that it is old.
+                var anchor = board.AnchorDate is { Length: > 0 } day ? day : board.NewestDate;
+                MoverStatus = $"注意：最新行情是 {anchor}（{board.StaleDays} 天前），"
+                    + "榜单按那天的数据计算。";
                 HasMoverStatus = true;
             }
         }
