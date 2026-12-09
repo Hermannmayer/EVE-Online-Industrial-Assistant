@@ -17,8 +17,14 @@ public sealed class SqlitePlanQuery : IPlanQuery
         // 单轮产出：多用于「自制成本/件」的分母。不带这一列的话那列只能拿
         // 「材料总额 ÷ 作业数」近似 —— 而 4805 个制造配方里有 362 个 quantity > 1
         // （最大 5000，弹药类），那种计划会高估 5000 倍。
+        // production_plans.product_type_id means different things per activity: a
+        // manufacturing plan stores the product id, an invention plan stores the
+        // **blueprint** id (26389, whose product is 26388). Joining only on the
+        // product side silently gave every invention plan the default yield of 1.
         "LEFT JOIN bp.blueprint_products bp " +
-        "  ON bp.product_type_id = p.product_type_id AND bp.activity = 'manufacturing' " +
+        "  ON (bp.product_type_id = p.product_type_id " +
+        "      OR bp.blueprint_type_id = p.product_type_id) " +
+        " AND bp.activity = 'manufacturing' " +
         "ORDER BY p.created_at DESC, p.id ASC";
 
     private readonly EveDatabase _database;

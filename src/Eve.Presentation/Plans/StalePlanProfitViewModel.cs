@@ -33,10 +33,13 @@ public sealed class StalePlanProfitViewModel(StalePlanProfit source) : ViewModel
     /// <remarks>
     /// Says whether the change flips the plan from profitable to loss-making, because
     /// that is the case where acting on the stored number actually costs money.
+    /// When the plan cannot be repriced, the reason is shown instead of a generic
+    /// "no price": an invention plan has no single sell price at all, and telling the
+    /// user to check the market would send them looking for something that is not missing.
     /// </remarks>
     public string Verdict => source.CurrentProfit switch
     {
-        null => "缺少当前市价，无法判断",
+        null => source.Reason ?? "缺少当前市价，无法判断",
         < 0 when source.StoredProfit >= 0 => "计划时盈利，现已转为亏损",
         < 0 => "仍为亏损",
         _ when source.Profitless() => "仍为盈利，但已大幅缩水",

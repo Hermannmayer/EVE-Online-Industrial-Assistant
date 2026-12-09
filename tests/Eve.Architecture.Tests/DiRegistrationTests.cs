@@ -116,7 +116,7 @@ public class DiRegistrationTests
             name = name[..angle];
         }
 
-        var lastDot = name.LastIndexOf('.');
+        var lastDot = name.LastIndexOf('.', StringComparison.Ordinal);
         return lastDot >= 0 ? name[(lastDot + 1)..] : name;
     }
 
@@ -177,13 +177,13 @@ public class DiRegistrationTests
         var text = parameter.Trim();
 
         // Drop a default value; an optional dependency may legitimately be absent.
-        var equals = text.IndexOf('=', StringComparison.Ordinal);
+        var equals = text.Contains('=', StringComparison.Ordinal) ? 1 : -1;
         if (equals >= 0)
         {
             return string.Empty;
         }
 
-        var space = text.LastIndexOf(' ');
+        var space = text.LastIndexOf(' ', StringComparison.Ordinal);
         if (space <= 0)
         {
             return string.Empty;

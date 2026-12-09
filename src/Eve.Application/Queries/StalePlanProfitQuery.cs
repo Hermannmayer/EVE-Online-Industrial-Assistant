@@ -17,7 +17,8 @@ public sealed record StalePlanProfit(
     double? DriftPercent,
     double? StoredPrice,
     double? CurrentPrice,
-    string? CreatedAt);
+    string? CreatedAt,
+    string? Reason = null);
 
 /// <summary>Finds plans whose stored profit no longer matches current market prices.</summary>
 /// <remarks>
