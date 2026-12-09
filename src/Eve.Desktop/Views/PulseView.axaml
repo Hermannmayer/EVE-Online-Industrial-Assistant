@@ -5,7 +5,7 @@
              x:Class="Eve.Desktop.Views.PulseView"
              x:DataType="vm:PulseViewModel">
 
-  <Grid RowDefinitions="Auto,Auto,*,Auto">
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
 
     <Border Grid.Row="0" Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="20,12">
@@ -58,7 +58,35 @@
 
     <sp:AvaPlot Grid.Row="2" x:Name="Plot" Margin="12,6" />
 
-    <Border Grid.Row="3" Background="{DynamicResource EveBgSurface}"
+    <!-- 异动榜：三天涨跌幅最大的物品。与上方曲线同源，回答「哪些东西在动」。 -->
+    <Grid Grid.Row="3" RowDefinitions="Auto,*" MaxHeight="300">
+      <Border Grid.Row="0" Background="{DynamicResource EveBgSurface}" Padding="20,6"
+              BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0">
+        <StackPanel Spacing="2">
+          <TextBlock Text="异动榜（3 天涨跌幅，已剔除单笔成交与双峰价格）"
+                     FontSize="12" FontWeight="SemiBold"
+                     Foreground="{DynamicResource EveAccentPrimary}" />
+          <TextBlock Text="{Binding MoverStatus}" IsVisible="{Binding HasMoverStatus}"
+                     FontSize="11" TextWrapping="Wrap"
+                     Foreground="{DynamicResource EveAccentOrange}" />
+        </StackPanel>
+      </Border>
+      <DataGrid Grid.Row="1" ItemsSource="{Binding Movers}"
+                IsReadOnly="True" CanUserSortColumns="True" RowHeight="24" ColumnHeaderHeight="28"
+                GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                Background="{DynamicResource EveBgDark}">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="物品" Binding="{Binding Name}" SortMemberPath="Name" Width="*" />
+          <DataGridTextColumn Header="价格" Binding="{Binding PriceText}" SortMemberPath="PriceText" Width="130" />
+          <DataGridTextColumn Header="涨跌" Binding="{Binding ChangeText}" SortMemberPath="ChangeValue" Width="100" />
+          <DataGridTextColumn Header="日均量" Binding="{Binding VolumeText}" SortMemberPath="VolumeText" Width="110" />
+          <DataGridTextColumn Header="量比" Binding="{Binding RatioText}" SortMemberPath="RatioText" Width="80" />
+          <DataGridTextColumn Header="标记" Binding="{Binding ExtremeText}" SortMemberPath="ExtremeText" Width="70" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </Grid>
+
+    <Border Grid.Row="4" Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0" Padding="18,6">
       <TextBlock Text="数据源 mkt.price_history · 指标全部来自领域层，本页不重算 —— 重算会让图与文字给出不同结论"
                  FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />

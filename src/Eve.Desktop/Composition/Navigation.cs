@@ -70,7 +70,8 @@ internal static class Navigation
         IPriceHistoryQuery? priceHistory,
         IStalePlanProfitQuery? staleProfits,
         IPriceHistoryRefreshService? priceHistoryRefresh = null,
-        IContractRefreshService? contractRefresh = null) =>
+        IContractRefreshService? contractRefresh = null,
+        IMoverQuery? moverQuery = null) =>
     [
         new NavigationItem(
             "items",
@@ -107,7 +108,7 @@ internal static class Navigation
             "市场大盘",
             "📈",
             "价格走势与趋势/波动/流动性判定。",
-            new PulseViewModel(priceHistory, itemQuery)),
+            new PulseViewModel(priceHistory, itemQuery, moverQuery)),
         new NavigationItem(
             "plans",
             "工业计划",

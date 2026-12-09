@@ -32,16 +32,40 @@ public sealed partial class PulseViewModel : ViewModelBase
 
     private readonly IPriceHistoryQuery? _history;
     private readonly IItemQuery? _items;
+    private readonly IMoverQuery? _movers;
 
     /// <summary>Create the page.</summary>
     /// <param name="history">History query; null means unavailable.</param>
     /// <param name="items">Item lookup for names; null means unavailable.</param>
-    public PulseViewModel(IPriceHistoryQuery? history, IItemQuery? items = null)
+    public PulseViewModel(
+        IPriceHistoryQuery? history,
+        IItemQuery? items = null,
+        IMoverQuery? movers = null)
     {
         _history = history;
         _items = items;
+        _movers = movers;
         StatusText = history is null ? "数据库不可用：请检查数据目录" : "就绪";
     }
+
+    /// <summary>The movers board.</summary>
+    /// <remarks>
+    /// Kept on this page rather than a separate one: "what moved" and "what does its chart
+    /// look like" are the same question asked twice, and users jump between them.
+    /// </remarks>
+    public ObservableCollection<MoverRowViewModel> Movers { get; } = [];
+
+    /// <summary>Explanation shown above the board, or empty when nothing needs saying.</summary>
+    /// <remarks>
+    /// An empty board has three causes -- no history, stale history, or a quiet market.
+    /// Saying which one it is prevents the user from assuming the feature is broken.
+    /// </remarks>
+    [ObservableProperty]
+    public partial string MoverStatus { get; set; } = string.Empty;
+
+    /// <summary>Whether the movers hint should be visible.</summary>
+    [ObservableProperty]
+    public partial bool HasMoverStatus { get; set; }
 
     /// <summary>Points to plot.</summary>
     public ObservableCollection<PulsePoint> Points { get; } = [];
@@ -103,6 +127,7 @@ public sealed partial class PulseViewModel : ViewModelBase
     public void Reload()
     {
         Points.Clear();
+        RefreshMovers();
 
         if (_history is null)
         {
@@ -144,6 +169,51 @@ public sealed partial class PulseViewModel : ViewModelBase
         catch (Exception ex) when (IsDatabaseFailure(ex))
         {
             StatusText = "读取失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>Rebuild the movers board.</summary>
+    /// <remarks>Side effect: reads mkt and ref.</remarks>
+    private void RefreshMovers()
+    {
+        Movers.Clear();
+        HasMoverStatus = false;
+        MoverStatus = string.Empty;
+
+        if (_movers is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var board = _movers.List();
+            foreach (var row in board.Rows)
+            {
+                Movers.Add(new MoverRowViewModel(row));
+            }
+
+            if (board.Rows.Count == 0)
+            {
+                MoverStatus = board.NewestDate is null
+                    ? "还没有行情历史 —— 到设置页点「更新历史（大盘）」拉一次。"
+                    : $"最近 {board.StaleDays} 天没有新行情（最新 {board.NewestDate}），"
+                        + "榜单算不出来 —— 到设置页点「更新历史（大盘）」。";
+                HasMoverStatus = true;
+                return;
+            }
+
+            if (board.IsStale)
+            {
+                MoverStatus = $"注意：最新行情是 {board.NewestDate}（{board.StaleDays} 天前），"
+                    + "下面的榜单反映的是那时的情况。";
+                HasMoverStatus = true;
+            }
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            MoverStatus = "读取异动榜失败：数据库错误。";
+            HasMoverStatus = true;
         }
     }
 
