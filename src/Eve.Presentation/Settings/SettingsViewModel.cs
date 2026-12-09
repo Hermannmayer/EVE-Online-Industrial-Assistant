@@ -29,6 +29,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly IEsiLoginOptionsFactory? _optionsFactory;
     private readonly ISdeImportService? _sde;
     private readonly IPriceRefreshService? _prices;
+    private readonly IPriceHistoryRefreshService? _history;
 
     /// <summary>创建页面。</summary>
     /// <param name="settings">设置读写。</param>
@@ -41,9 +42,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
         IEsiTokenStore? tokens = null,
         IEsiLoginOptionsFactory? optionsFactory = null,
         ISdeImportService? sde = null,
-        IPriceRefreshService? prices = null)
+        IPriceRefreshService? prices = null,
+        IPriceHistoryRefreshService? history = null)
     {
         _prices = prices;
+        _history = history;
         _sde = sde;
         _settings = settings;
         _login = login;
@@ -137,6 +140,40 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// 旧价格看起来完全正常，只是不再是真的。
     /// 实测：补上之前库里快照停在 7 天前，三钛合金显示 3.96 而实际已是 2.97。
     /// </remarks>
+    /// <summary>拉取行情历史（大盘图表与 MarketAnalyzer 的数据源）。</summary>
+    /// <remarks>
+    /// Separate from the price refresh: that fills the current order book, this fills
+    /// mkt.price_history. Without it the market-pulse chart silently ages -- when this was
+    /// written the newest row was nine days old and nothing in the UI could refresh it.
+    /// </remarks>
+    [RelayCommand]
+    public async Task RefreshHistoryAsync()
+    {
+        if (_history is null)
+        {
+            PriceStatus = "不可用：数据库未就绪。";
+            return;
+        }
+
+        PriceStatus = "正在拉取行情历史（几百个物品，需要几分钟）…";
+        try
+        {
+            var result = await _history.RefreshAsync().ConfigureAwait(true);
+            PriceStatus = result.TypesFetched == 0
+                ? $"历史已是最新（{result.TypesSkipped} 个物品今日已更新）。"
+                : $"已更新 {result.TypesFetched} 个物品的历史，写入 {result.RowsWritten} 行"
+                    + $"（{result.TypesSkipped} 个今日已是最新，已跳过）。";
+        }
+        catch (HttpRequestException)
+        {
+            PriceStatus = "拉取失败：网络不可达。";
+        }
+        catch (TaskCanceledException)
+        {
+            PriceStatus = "拉取超时。";
+        }
+    }
+
     [RelayCommand]
     public async Task RefreshPricesAsync()
     {

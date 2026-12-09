@@ -41,6 +41,10 @@
                   AutomationProperties.AutomationId="RefreshPricesButton"
                   Command="{Binding RefreshPricesCommand}"
                   IsEnabled="{Binding !IsRefreshingPrices}" />
+          <Button x:Name="RefreshHistoryButton" Content="更新历史（大盘）"
+                  AutomationProperties.AutomationId="RefreshHistoryButton"
+                  Command="{Binding RefreshHistoryCommand}"
+                  ToolTip.Tip="拉取每日行情历史，约几分钟。大盘图表与趋势分析都依赖它；不更新图表会停在旧日期。" />
           <Button x:Name="RefreshOrderBookButton" Content="更新订单簿（真实盘口）"
                   AutomationProperties.AutomationId="RefreshOrderBookButton"
                   Command="{Binding RefreshOrderBookCommand}"
