@@ -4,6 +4,7 @@ using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Esi;
 using Eve.Application.Market;
+using Eve.Application.Orders;
 using Eve.Application.Queries;
 using Eve.Application.Schema;
 using Eve.Application.Sde;
@@ -15,6 +16,7 @@ using Eve.Desktop.Views;
 using Eve.Infrastructure;
 using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Logging;
+using Eve.Infrastructure.Orders;
 using Eve.Infrastructure.Assets;
 using Eve.Infrastructure.Ai;
 using Eve.Infrastructure.Ai.Tools;
@@ -141,6 +143,9 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IPriceHistoryRefreshService, EsiHistoryRefreshService>();
         services.AddSingleton<IContractRefreshService, EsiContractRefreshService>();
         services.AddSingleton<IMoverQuery, SqliteMoverQuery>();
+        services.AddSingleton<IOrderImportService>(sp => new SqliteOrderImportService(
+            sp.GetRequiredService<EveDatabase>(),
+            Path.Combine(paths.DataRoot, "data", "esi_orders_synced_at.txt")));
         services.AddSingleton<IInventoryCommand, SqliteInventoryCommand>();
         services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
         services.AddSingleton<IWatchlistQuery, SqliteWatchlistQuery>();
@@ -306,7 +311,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IStalePlanProfitQuery>(),
                 sp.GetService<IPriceHistoryRefreshService>(),
                 sp.GetService<IContractRefreshService>(),
-                sp.GetService<IMoverQuery>()),
+                sp.GetService<IMoverQuery>(),
+                sp.GetService<IOrderImportService>()),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });

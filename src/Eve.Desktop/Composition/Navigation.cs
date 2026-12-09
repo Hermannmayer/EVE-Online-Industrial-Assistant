@@ -9,6 +9,7 @@ using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
 using Eve.Application.Ai;
 using Eve.Application.Market;
+using Eve.Application.Orders;
 using Eve.Presentation.Assets;
 using Eve.Presentation.Chain;
 using Eve.Presentation.Chat;
@@ -71,7 +72,8 @@ internal static class Navigation
         IStalePlanProfitQuery? staleProfits,
         IPriceHistoryRefreshService? priceHistoryRefresh = null,
         IContractRefreshService? contractRefresh = null,
-        IMoverQuery? moverQuery = null) =>
+        IMoverQuery? moverQuery = null,
+        IOrderImportService? orderImport = null) =>
     [
         new NavigationItem(
             "items",
@@ -184,7 +186,7 @@ internal static class Navigation
             "ESI 应用配置与角色授权。",
             new SettingsViewModel(
                 appSettings, esiLogin, esiTokens, esiOptionsFactory, sdeImport, prices,
-                priceHistoryRefresh, contractRefresh)),
+                priceHistoryRefresh, contractRefresh, orderImport)),
     ];
 
     private static NavigationItem Page(string key, string title, string glyph, string description, IReadOnlyList<string> environmentLines)

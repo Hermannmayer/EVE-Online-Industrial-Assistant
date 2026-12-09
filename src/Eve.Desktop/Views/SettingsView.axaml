@@ -41,6 +41,10 @@
                   AutomationProperties.AutomationId="RefreshPricesButton"
                   Command="{Binding RefreshPricesCommand}"
                   IsEnabled="{Binding !IsRefreshingPrices}" />
+          <Button x:Name="ImportOrdersButton" Content="读取订单"
+                  AutomationProperties.AutomationId="ImportOrdersButton"
+                  Command="{Binding ImportOrdersCommand}"
+                  ToolTip.Tip="读游戏「钱包 → 订单 → 导出」写出的文件。比上次 ESI 同步还旧的文件会被拒绝。" />
           <Button x:Name="RefreshContractsButton" Content="更新合同"
                   AutomationProperties.AutomationId="RefreshContractsButton"
                   Command="{Binding RefreshContractsCommand}"

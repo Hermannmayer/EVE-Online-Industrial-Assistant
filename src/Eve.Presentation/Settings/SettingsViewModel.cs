@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Esi;
 using Eve.Application.Market;
+using Eve.Application.Orders;
 using Eve.Application.Sde;
 using Eve.Application.Settings;
 
@@ -31,6 +32,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly IPriceRefreshService? _prices;
     private readonly IPriceHistoryRefreshService? _history;
     private readonly IContractRefreshService? _contracts;
+    private readonly IOrderImportService? _orderImport;
 
     /// <summary>创建页面。</summary>
     /// <param name="settings">设置读写。</param>
@@ -45,11 +47,13 @@ public sealed partial class SettingsViewModel : ViewModelBase
         ISdeImportService? sde = null,
         IPriceRefreshService? prices = null,
         IPriceHistoryRefreshService? history = null,
-        IContractRefreshService? contracts = null)
+        IContractRefreshService? contracts = null,
+        IOrderImportService? orderImport = null)
     {
         _prices = prices;
         _history = history;
         _contracts = contracts;
+        _orderImport = orderImport;
         _sde = sde;
         _settings = settings;
         _login = login;
@@ -143,6 +147,42 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// 旧价格看起来完全正常，只是不再是真的。
     /// 实测：补上之前库里快照停在 7 天前，三钛合金显示 3.96 而实际已是 2.97。
     /// </remarks>
+    /// <summary>Read the newest order export from the game's default directory.</summary>
+    /// <remarks>
+    /// <para>
+    /// The file is a local CSV the game writes on demand, so a missing one is a normal
+    /// state, not an error -- the message says where to export from instead of failing.
+    /// </para>
+    /// <para>
+    /// An export older than the last ESI sync is refused: ESI is authoritative, and
+    /// letting an older file win would make the change detection believe live orders had
+    /// been filled, which then moves real wallet figures.
+    /// </para>
+    /// </remarks>
+    [RelayCommand]
+    public async Task ImportOrdersAsync()
+    {
+        if (_orderImport is null)
+        {
+            PriceStatus = "不可用：数据库未就绪。";
+            return;
+        }
+
+        PriceStatus = "正在读取订单导出文件…";
+        try
+        {
+            var result = await _orderImport.ImportLatestAsync().ConfigureAwait(true);
+            var changes = result.Changes?.Count ?? 0;
+            PriceStatus = result.Ok
+                ? result.Message + (changes > 0 ? $" 检测到 {changes} 笔成交/撤单。" : " 没有变动。")
+                : result.Message;
+        }
+        catch (IOException ex)
+        {
+            PriceStatus = "读取订单文件失败：" + ex.Message;
+        }
+    }
+
     /// <summary>拉取公开合同（合同市场页的数据源）。</summary>
     /// <remarks>
     /// The contract table has no other writer, so without this the page keeps showing
