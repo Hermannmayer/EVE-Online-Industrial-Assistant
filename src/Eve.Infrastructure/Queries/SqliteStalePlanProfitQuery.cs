@@ -57,7 +57,7 @@ public sealed class SqliteStalePlanProfitQuery : IStalePlanProfitQuery
             // "sell_price x runs - material_cost". An invention run yields a blueprint
             // with a success rate, so its revenue is probabilistic and the same formula
             // produces a meaningless number (it reads as a negative "price").
-            if (!string.Equals(activity, "manufacturing", StringComparison.OrdinalIgnoreCase))
+            if (!Eve.Domain.Planning.PlanActivitySemantics.ConsumesMaterials(activity))
             {
                 results.Add(new StalePlanProfit(
                     planId, name, storedProfit, null, null, null, null, createdAt,

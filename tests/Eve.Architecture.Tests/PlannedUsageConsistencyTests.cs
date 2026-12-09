@@ -62,8 +62,7 @@ public class PlannedUsageConsistencyTests
         // Without this guard the product-side join returns nothing for it, which looks
         // correct but leaves the reason implicit -- and would misfire the day the id
         // semantics change.
-        Assert.Contains("\"manufacturing\"", source, StringComparison.Ordinal);
-        Assert.Contains("plan.Activity", source, StringComparison.Ordinal);
+        Assert.Contains("PlanActivitySemantics.ConsumesMaterials(plan.Activity)", source, StringComparison.Ordinal);
     }
 
     [Fact]

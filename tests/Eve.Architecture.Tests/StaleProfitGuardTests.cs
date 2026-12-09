@@ -58,15 +58,14 @@ public class StaleProfitGuardTests
         // happens to appear somewhere. An earlier version of this assertion passed even
         // after the branch was disabled to `if (false)`, which is exactly the false-green
         // test this file exists to prevent.
-        var guard = source.Contains(
-            "if (!string.Equals(activity, \"manufacturing\", StringComparison.OrdinalIgnoreCase))",
-            StringComparison.Ordinal);
+        var guard = source.Contains("PlanActivitySemantics.ConsumesMaterials(activity)", StringComparison.Ordinal);
         Assert.True(guard, "非制造计划的提前返回不见了 —— 发明计划会被按制造公式重算，得出无意义的数字");
 
-        // ...and the branch it guards must actually skip the plan.
-        var index = source.IndexOf(guard ? "StringComparison.OrdinalIgnoreCase))" : string.Empty, StringComparison.Ordinal);
+        // ...and the branch it guards must actually skip the plan rather than fall through.
+        var index = source.IndexOf("PlanActivitySemantics.ConsumesMaterials(activity)", StringComparison.Ordinal);
         Assert.True(index > 0);
-        Assert.Contains("continue;", source[index..Math.Min(source.Length, index + 400)], StringComparison.Ordinal);
+        var body = source[index..Math.Min(source.Length, index + 400)];
+        Assert.Contains("continue;", body, StringComparison.Ordinal);
     }
 
     [Fact]

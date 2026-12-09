@@ -1,5 +1,6 @@
 using Eve.Application.Queries;
 using Eve.Domain.Formulas;
+using Eve.Domain.Planning;
 using Eve.Infrastructure.Data;
 
 namespace Eve.Infrastructure.Queries;
@@ -92,7 +93,7 @@ public sealed class SqlitePlannedUsageQuery : IPlannedUsageQuery
             //
             // Only manufacturing consumes materials; invention consumes a blueprint, so it
             // contributes nothing to material demand.
-            if (!string.Equals(plan.Activity, "manufacturing", StringComparison.OrdinalIgnoreCase))
+            if (!PlanActivitySemantics.ConsumesMaterials(plan.Activity))
             {
                 continue;
             }
