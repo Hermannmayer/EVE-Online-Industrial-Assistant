@@ -14,6 +14,7 @@ using Eve.Presentation.Chain;
 using Eve.Presentation.Chat;
 using Eve.Presentation.Market;
 using Eve.Presentation.Plans;
+using Eve.Presentation.Procurement;
 using Eve.Presentation.Startable;
 using Eve.Presentation.Contracts;
 using Eve.Presentation.Watchlist;
@@ -61,7 +62,8 @@ internal static class Navigation
         IWatchlistQuery? watchlistQuery,
         IWatchlistRepository? watchlistRepository,
         IContractQuery? contractQuery,
-        IStartableQuery? startableQuery) =>
+        IStartableQuery? startableQuery,
+        IProcurementQuery? procurementQuery) =>
     [
         new NavigationItem(
             "items",
@@ -111,6 +113,12 @@ internal static class Navigation
             "▦",
             "按 BOM 依赖排期：母项接在子项之后，在产只画剩余时长。",
             new GanttViewModel(planQuery)),
+        new NavigationItem(
+            "procurement",
+            "采购助手",
+            "◱",
+            "按在产计划汇总待采料，扣除库存后给出采购清单与总成本。",
+            new ProcurementViewModel(procurementQuery)),
         new NavigationItem(
             "blueprints",
             "蓝图库",

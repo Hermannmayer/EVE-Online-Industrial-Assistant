@@ -13,6 +13,7 @@
              xmlns:watchlist="using:Eve.Presentation.Watchlist"
              xmlns:contracts="using:Eve.Presentation.Contracts"
              xmlns:startable="using:Eve.Presentation.Startable"
+             xmlns:procurement="using:Eve.Presentation.Procurement"
              xmlns:chat="using:Eve.Presentation.Chat"
              xmlns:views="using:Eve.Desktop.Views"
              x:Class="Eve.Desktop.App"
@@ -56,6 +57,9 @@
     </DataTemplate>
     <DataTemplate DataType="plans:GanttViewModel">
       <views:GanttView />
+    </DataTemplate>
+    <DataTemplate DataType="procurement:ProcurementViewModel">
+      <views:ProcurementView />
     </DataTemplate>
     <DataTemplate DataType="startable:StartableViewModel">
       <views:StartableView />
