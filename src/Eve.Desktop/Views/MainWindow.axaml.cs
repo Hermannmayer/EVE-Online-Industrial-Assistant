@@ -12,6 +12,7 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         Opened += (_, _) => FitToScreen();
+
     }
 
     /// <summary>按**相对比例**让窗口适配当前屏幕。</summary>

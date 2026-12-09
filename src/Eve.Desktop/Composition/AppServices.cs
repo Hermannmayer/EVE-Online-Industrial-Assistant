@@ -329,7 +329,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IBlueprintPasteQuery>(),
                 sp.GetService<IBlueprintSyncCommand>(),
                 sp.GetService<IPlanEditCommand>()),
-                initialPageKey);
+                initialPageKey,
+                sp.GetService<IMarketSnapshotClock>());
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 

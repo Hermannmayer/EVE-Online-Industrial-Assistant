@@ -5,9 +5,31 @@ namespace Eve.Presentation.Shell;
 /// <summary>主窗 ViewModel：导航状态与状态栏；页面内容由 SelectedNavigation.Page 提供。</summary>
 public sealed partial class MainWindowViewModel : ViewModelBase
 {
-    public MainWindowViewModel(IReadOnlyList<NavigationItem> navigationItems, string? initialKey = null)
+    private readonly Eve.Application.Ai.Tools.IMarketSnapshotClock? _clock;
+
+    public MainWindowViewModel(
+        IReadOnlyList<NavigationItem> navigationItems,
+        string? initialKey = null,
+        Eve.Application.Ai.Tools.IMarketSnapshotClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(navigationItems);
+
+        _clock = clock;
+
+        // Read synchronously here rather than on a window event: `Opened` can fire before
+        // the DataContext is attached, in which case the footer silently stays "unknown".
+        // The query is a single indexed MAX() and runs once at startup.
+        if (_clock is not null)
+        {
+            try
+            {
+                _marketAsOf = _clock.GetAsOfAsync().GetAwaiter().GetResult();
+            }
+            catch (InvalidOperationException)
+            {
+                _marketAsOf = null;
+            }
+        }
 
         NavigationItems = navigationItems;
         var initial = navigationItems.Count > 0 && initialKey is not null
@@ -31,7 +53,48 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     public partial string StatusText { get; set; } = "就绪";
 
-    public static string FooterText => "字体：Segoe UI Variable / Microsoft YaHei UI · 主题 token：ThemeDictionaries";
+    /// <summary>Status-bar right side: font/theme note plus how fresh the prices are.</summary>
+    /// <remarks>
+    /// The price snapshot is shown on every page rather than only on the movers board.
+    /// Measured on this machine the snapshot was ten days old, so an arbitrage scan or a
+    /// procurement total computed from it describes the market of ten days ago -- and a
+    /// user who cannot see that has no reason to doubt the number.
+    /// </remarks>
+    public string FooterText => _marketAsOf is { Length: > 0 } asOf
+        ? $"价格快照：{asOf} · 字体：Segoe UI Variable / Microsoft YaHei UI"
+        : "价格快照：未知 · 字体：Segoe UI Variable / Microsoft YaHei UI";
+
+    [ObservableProperty]
+    public partial string? MarketAsOf { get; set; }
+
+    private string? _marketAsOf;
+
+    partial void OnMarketAsOfChanged(string? value)
+    {
+        _marketAsOf = value;
+        OnPropertyChanged(nameof(FooterText));
+    }
+
+    /// <summary>Load the price snapshot time for the status bar.</summary>
+    /// <returns>A task that completes when the value is applied.</returns>
+    /// <remarks>Best effort: a failure leaves the footer saying the time is unknown.</remarks>
+    public async Task LoadMarketAsOfAsync()
+    {
+        if (_clock is null)
+        {
+            return;
+        }
+
+        try
+        {
+            MarketAsOf = await _clock.GetAsOfAsync().ConfigureAwait(true);
+        }
+        catch (InvalidOperationException)
+        {
+            // The timestamp is a convenience; never let it break the window.
+            MarketAsOf = null;
+        }
+    }
 
     partial void OnSelectedNavigationChanged(NavigationItem? value)
     {
