@@ -106,6 +106,11 @@ public class SourceHygieneTests
             + "界面上的 ISK 数字会永远停在导入那一刻（实测发现时快照已停在 7 天前，"
             + "三钛合金显示 3.96 而实际已是 2.97）。它只写这一张表的价格列与时间列，"
             + "不碰成交量（那需要订单簿，是另一条链）。",
+        ["src/Eve.Infrastructure/Market/EsiHistoryRefreshService.cs"] =
+            "行情历史：mkt.price_history 与 mkt.market_prices 同性质 —— 是运行时抓取的数据，"
+            + "不是 SDE 派生数据，没有任何导入器会写它。不在这里写，大盘图表与趋势分析"
+            + "就永远停在最后一次导入的日期（实测发现时已停在 9 天前）。"
+            + "写入范围严格限定在 price_history 单表，且只在用户显式点击「更新历史」时执行。",
         ["src/Eve.Infrastructure/Sde/SdeItemImporter.cs"] =
             "SDE 导入：ref 库的 item 表本来就是从 SDE 生成出来的派生数据，导入器是它唯一的正当写入者。"
             + "这不是「应用在改只读库」，而是「重建只读库」—— 与运行时误写是两回事。"
