@@ -149,6 +149,20 @@ public sealed partial class PlanRowViewModel : ViewModelBase
     /// <summary>流程（轮数）的排序值。</summary>
     public int RunsValue => _source.Runs;
 
+    /// <summary>Runs, used as the edit dialog initial value.</summary>
+    public int Runs => _source.Runs;
+
+    /// <summary>Parallel lines, used as the edit dialog initial value.</summary>
+    public int Parallels => _source.Parallels;
+
+    /// <summary>ME level, used as the edit dialog initial value.</summary>
+    public int MeLevel => _source.MeLevel;
+
+    /// <summary>TE level, used as the edit dialog initial value.</summary>
+    public int TeLevel => _source.TeLevel;
+
+
+
     /// <summary>时长的排序值（秒）。</summary>
     public double TimeValue => _source.CalculatedTime;
 

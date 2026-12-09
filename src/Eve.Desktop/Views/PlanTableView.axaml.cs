@@ -42,6 +42,7 @@ public partial class PlanTableView : UserControl
         // New-plan dialog. The plan list is the only place a plan can be created, so the
         // entry point belongs here rather than on a global toolbar.
         this.FindControl<Button>("CreateButton")!.Click += OnCreatePlan;
+        this.FindControl<Button>("EditButton")!.Click += OnEditPlan;
 
         Interaction.GridClipboard.Attach(this.FindControl<DataGrid>("Grid")!);
         DataContextChanged += OnDataContextChanged;
@@ -337,4 +338,36 @@ public partial class PlanTableView : UserControl
         await dialog.ShowDialog(owner);
     }
 
-}
+
+    /// <summary>Edit the selected plan.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Event args.</param>
+    /// <remarks>
+    /// The dialog writes the field changes and the recalculated totals together, so the
+    /// profit shown afterwards always matches the runs and ME it was derived from.
+    /// </remarks>
+    private async void OnEditPlan(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel?.ContextRow is not { } row
+            || _viewModel.PlanEdit is null
+            || TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var dialog = new PlanEditWindow
+        {
+            DataContext = new PlanEditViewModel(
+                row.Id,
+                row.Runs,
+                row.Parallels,
+                row.MeLevel,
+                row.TeLevel,
+                row.Notes,
+                row.CharacterName,
+                _viewModel.PlanEdit,
+                _viewModel.Reload),
+        };
+
+        await dialog.ShowDialog(owner);
+    }}

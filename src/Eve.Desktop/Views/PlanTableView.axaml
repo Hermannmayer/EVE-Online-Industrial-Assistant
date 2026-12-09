@@ -13,6 +13,8 @@
                    VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
         <Button x:Name="ReloadButton" Content="刷新" Command="{Binding ReloadCommand}" />
         <Button x:Name="CreateButton" Content="新建计划" />
+        <Button x:Name="EditButton" Content="编辑选中"
+                AutomationProperties.AutomationId="EditPlanButton" />
         <TextBlock Text="{Binding StatusText}" Margin="12,0" VerticalAlignment="Center"
                    FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
       </StackPanel>

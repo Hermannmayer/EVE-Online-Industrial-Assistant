@@ -75,7 +75,8 @@ internal static class Navigation
         IMoverQuery? moverQuery = null,
         IOrderImportService? orderImport = null,
         IBlueprintPasteQuery? pasteQuery = null,
-        IBlueprintSyncCommand? blueprintSync = null) =>
+        IBlueprintSyncCommand? blueprintSync = null,
+        IPlanEditCommand? planEditCommand = null) =>
     [
         new NavigationItem(
             "items",
@@ -118,7 +119,8 @@ internal static class Navigation
             "工业计划",
             "▤",
             "制造计划表：20 列（与 v1 plan_table_constants.py 一致），备注/人物/设施/轮数可行内编辑。",
-            new PlanTableViewModel(planQuery, planRepository, layoutStore, planExecution, staleProfits)),
+            new PlanTableViewModel(
+                planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand)),
         new NavigationItem(
             "startable",
             "可开工",

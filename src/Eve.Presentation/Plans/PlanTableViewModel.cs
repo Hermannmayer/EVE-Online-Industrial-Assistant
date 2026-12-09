@@ -36,13 +36,15 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         IPlanRepository? repository,
         ITableLayoutStore? layoutStore = null,
         IPlanExecutionCommand? execution = null,
-        IStalePlanProfitQuery? staleProfits = null)
+        IStalePlanProfitQuery? staleProfits = null,
+        Eve.Application.Commands.IPlanEditCommand? planEdit = null)
     {
         _query = query;
         _repository = repository;
         _layoutStore = layoutStore;
         _execution = execution;
         _staleProfits = staleProfits;
+        PlanEdit = planEdit;
 
         Layout = new TableState(TableId, PlanTableColumnDefinitions.Build());
 
@@ -361,6 +363,9 @@ public sealed partial class PlanTableViewModel : ViewModelBase
             StaleSummary = string.Empty;
         }
     }
+
+    /// <summary>Plan editor, for the edit dialog.</summary>
+    public Eve.Application.Commands.IPlanEditCommand? PlanEdit { get; }
 
     /// <summary>Plan writer, for the new-plan dialog.</summary>
     /// <remarks>

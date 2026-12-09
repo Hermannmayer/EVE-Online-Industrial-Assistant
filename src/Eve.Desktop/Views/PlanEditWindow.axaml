@@ -1,0 +1,63 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Eve.Presentation.Plans"
+        x:Class="Eve.Desktop.Views.PlanEditWindow"
+        x:DataType="vm:PlanEditViewModel"
+        Title="编辑生产计划" Width="460" Height="520"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource EveBgDark}"
+        FontFamily="{DynamicResource EveFontFamily}">
+
+  <Grid RowDefinitions="*,Auto" Margin="20">
+
+    <StackPanel Grid.Row="0" Spacing="10">
+
+      <Grid ColumnDefinitions="*,12,*">
+        <StackPanel Grid.Column="0" Spacing="4">
+          <TextBlock Text="轮数" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          <TextBox Text="{Binding Runs}" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Spacing="4">
+          <TextBlock Text="并行数" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          <TextBox Text="{Binding Parallels}" />
+        </StackPanel>
+      </Grid>
+
+      <Grid ColumnDefinitions="*,12,*">
+        <StackPanel Grid.Column="0" Spacing="4">
+          <TextBlock Text="材料效率 ME (0-10)" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          <TextBox Text="{Binding MeLevel}" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Spacing="4">
+          <TextBlock Text="时间效率 TE (0-20)" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          <TextBox Text="{Binding TeLevel}" />
+        </StackPanel>
+      </Grid>
+
+      <StackPanel Spacing="4">
+        <TextBlock Text="人物" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <TextBox Text="{Binding CharacterName}" PlaceholderText="留空表示不指定" />
+      </StackPanel>
+
+      <StackPanel Spacing="4">
+        <TextBlock Text="备注" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <TextBox Text="{Binding Notes}" AcceptsReturn="True" Height="80" TextWrapping="Wrap" />
+      </StackPanel>
+
+      <Border Background="{DynamicResource EveBgSurface}" Padding="10,8" CornerRadius="3">
+        <TextBlock TextWrapping="Wrap" FontSize="11"
+                   Foreground="{DynamicResource EveTextSecondary}"
+                   Text="保存后会按当前市价重新计算利润、利润率与工时 —— 数字始终与这里的轮数/ME 对应，不会出现「改了轮数但利润没变」。" />
+      </Border>
+
+      <TextBlock Text="{Binding StatusText}" FontSize="12" TextWrapping="Wrap"
+                 Foreground="{DynamicResource EveAccentOrange}" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" Content="取消" />
+      <Button x:Name="SaveButton" Content="保存并重算" Classes="primary"
+              Command="{Binding SaveCommand}" />
+    </StackPanel>
+  </Grid>
+</Window>

@@ -144,6 +144,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IContractRefreshService, EsiContractRefreshService>();
         services.AddSingleton<IMoverQuery, SqliteMoverQuery>();
         services.AddSingleton<IBlueprintSyncCommand, SqliteBlueprintSyncCommand>();
+        services.AddSingleton<IPlanEditCommand, SqlitePlanEditCommand>();
         services.AddSingleton<IBlueprintPasteQuery, SqliteBlueprintPasteQuery>();
         services.AddSingleton<IOrderImportService>(sp => new SqliteOrderImportService(
             sp.GetRequiredService<EveDatabase>(),
@@ -316,7 +317,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IMoverQuery>(),
                 sp.GetService<IOrderImportService>(),
                 sp.GetService<IBlueprintPasteQuery>(),
-                sp.GetService<IBlueprintSyncCommand>()),
+                sp.GetService<IBlueprintSyncCommand>(),
+                sp.GetService<IPlanEditCommand>()),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
