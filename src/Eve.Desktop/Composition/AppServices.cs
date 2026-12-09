@@ -297,7 +297,8 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IContractQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IStartableQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IProcurementQuery>() : null,
-                sp.GetService<ITradeCartStore>()),
+                sp.GetService<ITradeCartStore>(),
+                sp.GetService<IPriceHistoryQuery>()),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });

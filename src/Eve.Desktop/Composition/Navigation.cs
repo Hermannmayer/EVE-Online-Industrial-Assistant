@@ -16,6 +16,7 @@ using Eve.Presentation.Market;
 using Eve.Presentation.Plans;
 using Eve.Presentation.Procurement;
 using Eve.Presentation.Cart;
+using Eve.Presentation.Pulse;
 using Eve.Presentation.Startable;
 using Eve.Presentation.Contracts;
 using Eve.Presentation.Watchlist;
@@ -65,7 +66,8 @@ internal static class Navigation
         IContractQuery? contractQuery,
         IStartableQuery? startableQuery,
         IProcurementQuery? procurementQuery,
-        ITradeCartStore? tradeCart) =>
+        ITradeCartStore? tradeCart,
+        IPriceHistoryQuery? priceHistory) =>
     [
         new NavigationItem(
             "items",
@@ -97,6 +99,12 @@ internal static class Navigation
             "⇄",
             "跨星域套利扫描：从便宜的地方买，到贵的地方卖。",
             new MarketViewModel(arbitrage)),
+        new NavigationItem(
+            "pulse",
+            "市场大盘",
+            "📈",
+            "价格走势与趋势/波动/流动性判定。",
+            new PulseViewModel(priceHistory, itemQuery)),
         new NavigationItem(
             "plans",
             "工业计划",

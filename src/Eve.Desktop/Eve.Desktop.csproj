@@ -23,6 +23,7 @@
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent2" />
     <PackageReference Include="Avalonia.Controls.DataGrid" />
+    <PackageReference Include="ScottPlot.Avalonia" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
   </ItemGroup>

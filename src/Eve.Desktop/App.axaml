@@ -15,6 +15,7 @@
              xmlns:startable="using:Eve.Presentation.Startable"
              xmlns:procurement="using:Eve.Presentation.Procurement"
              xmlns:cart="using:Eve.Presentation.Cart"
+             xmlns:pulse="using:Eve.Presentation.Pulse"
              xmlns:chat="using:Eve.Presentation.Chat"
              xmlns:views="using:Eve.Desktop.Views"
              x:Class="Eve.Desktop.App"
@@ -58,6 +59,9 @@
     </DataTemplate>
     <DataTemplate DataType="plans:GanttViewModel">
       <views:GanttView />
+    </DataTemplate>
+    <DataTemplate DataType="pulse:PulseViewModel">
+      <views:PulseView />
     </DataTemplate>
     <DataTemplate DataType="cart:CartViewModel">
       <views:CartView />
