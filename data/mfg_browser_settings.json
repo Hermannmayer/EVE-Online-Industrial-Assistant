@@ -1,7 +1,13 @@
 {
   "mfg": {
     "hub": "Jita",
-    "char": "main",
+    "char": "Meyer Hermann",
     "tax": 0.0
+  },
+  "filters": {
+    "category": 2,
+    "stock": 0,
+    "sales": 2,
+    "min_margin": "40"
   }
 }

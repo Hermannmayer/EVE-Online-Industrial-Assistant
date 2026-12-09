@@ -93,6 +93,16 @@ internal sealed class AppServices : IDisposable
             logger?.LogWarning(ex, "读取 ESI 令牌失败，资产同步不可用");
             return [];
         }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            // A database that is missing, locked or not yet migrated must not take the
+            // whole shell down. It used to: this ran during container construction, so a
+            // SqliteException surfaced as "no window at all" rather than a status line.
+            // Authorised characters are only needed by ESI sync; every other page reads
+            // local data and can start without them.
+            logger?.LogWarning(ex, "令牌库不可读，按未授权启动");
+            return [];
+        }
         catch (Eve.Application.Esi.EsiAuthException ex)
         {
             logger?.LogWarning(ex, "解密 ESI 令牌失败，资产同步不可用");
@@ -397,4 +407,15 @@ internal sealed class AppServices : IDisposable
         Logger.LogInformation("退出 EveMerchant");
         _provider.Dispose();
     }
+
+    /// <summary>Whether an exception came from the SQLite provider.</summary>
+    /// <param name="exception">Exception to inspect.</param>
+    /// <returns>True when it originated in Microsoft.Data.Sqlite.</returns>
+    /// <remarks>
+    /// Matched by namespace rather than by type: Desktop must not reference
+    /// Microsoft.Data.Sqlite (the layering guard enforces it), and a swallowed database
+    /// failure is only acceptable while it is still recognisable as one.
+    /// </remarks>
+    private static bool IsDatabaseFailure(Exception exception)
+        => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
 }
