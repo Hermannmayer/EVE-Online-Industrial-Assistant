@@ -16,7 +16,19 @@ public sealed class SqliteBlueprintLibraryQuery : IBlueprintLibraryQuery
     private const string SelectSql =
         "SELECT ub.id, ub.blueprint_type_id, bp.zh_name, be.en_name, ub.is_bpo, " +
         "       ub.me_level, ub.te_level, ub.runs, ub.cost_per_run, h.name, " +
-        "       pr.product_type_id, pi.zh_name, pi.en_name, ub.hangar_id " +
+        "       pr.product_type_id, pi.zh_name, pi.en_name, ub.hangar_id, " +
+        "       CASE WHEN EXISTS (SELECT 1 FROM bp.blueprint_activities ra " +
+        "                          WHERE ra.blueprint_type_id = ub.blueprint_type_id " +
+        "                            AND ra.activity = 'reaction') THEN 1 ELSE 0 END, " +
+        "       COALESCE(CASE WHEN ub.blueprint_type_id IN (SELECT DISTINCT ip.product_type_id " +
+        "              FROM bp.blueprint_products ip WHERE ip.activity = 'invention' " +
+        "              AND NOT EXISTS (SELECT 1 FROM bp.blueprint_activities ia " +
+        "                              WHERE ia.blueprint_type_id = ip.blueprint_type_id " +
+        "                                AND ia.activity IN ('manufacturing', 'copying'))) " +
+        "            THEN 3 " +
+        "            WHEN ub.blueprint_type_id IN (SELECT DISTINCT product_type_id " +
+        "              FROM bp.blueprint_products WHERE activity = 'invention') THEN 2 " +
+        "            ELSE 1 END, 1) " +
         "FROM user.user_blueprints ub " +
         "LEFT JOIN user.hangars h ON h.id = ub.hangar_id " +
         "LEFT JOIN ref.item bp ON bp.type_id = ub.blueprint_type_id " +
@@ -64,9 +76,13 @@ public sealed class SqliteBlueprintLibraryQuery : IBlueprintLibraryQuery
                 Status: null,
                 BlueprintCost: reader.IsDBNull(8) ? null : reader.GetDouble(8),
                 HangarName: reader.IsDBNull(9) ? null : reader.GetString(9),
-                HangarId: reader.IsDBNull(12) ? 0 : reader.GetInt32(12)));
+                HangarId: reader.IsDBNull(12) ? 0 : reader.GetInt32(12),
+                // Column order: 13 = ub.hangar_id, 14 = reaction flag, 15 = tech level.
+                IsReaction: !reader.IsDBNull(14) && reader.GetInt32(14) == 1,
+                TechLevel: reader.IsDBNull(15) ? 1 : reader.GetInt32(15)));
         }
 
         return rows;
     }
+
 }

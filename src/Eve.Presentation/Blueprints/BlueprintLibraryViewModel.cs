@@ -81,6 +81,36 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
     }
 
     /// <summary>蓝图行。</summary>
+
+    /// <summary>Blueprint type filter, mirroring v1's four choices.</summary>
+    /// <remarks>
+    /// Reaction formulas are their own kind: they are neither an original nor a copy, and a
+    /// paste of the blueprint hangar mixes them in. v1 gives them a separate entry for that
+    /// reason, and filtering them as "copy" would mislabel them.
+    /// </remarks>
+    [ObservableProperty]
+    public partial string TypeFilter { get; set; } = "全部";
+
+    /// <summary>Tech level filter, matching v1 (全部 / T1 / T2 / T3).</summary>
+    [ObservableProperty]
+    public partial string TechFilter { get; set; } = "全部";
+
+    /// <summary>Free-text search over names, product name and type id.</summary>
+    /// <remarks>
+    /// Matches the same fields v1 searches. Searching only the blueprint name would miss the
+    /// common case of remembering what the blueprint *makes*, not what it is called.
+    /// </remarks>
+    [ObservableProperty]
+    public partial string SearchText { get; set; } = string.Empty;
+
+    /// <summary>Choices for <see cref="TypeFilter"/>.</summary>
+    public IReadOnlyList<string> TypeFilters { get; } = ["全部", "蓝图原图", "蓝图拷贝", "反应公式"];
+
+    /// <summary>Choices for <see cref="TechFilter"/>.</summary>
+    public IReadOnlyList<string> TechFilters { get; } = ["全部", "T1", "T2", "T3"];
+
+    /// <summary>Rows before filtering, kept so a filter change needs no database round trip.</summary>
+    private readonly List<BlueprintRowViewModel> _allRows = [];
     public ObservableCollection<BlueprintRowViewModel> Rows { get; } = [];
 
     /// <summary>状态栏。</summary>
@@ -118,11 +148,14 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
                 }
             }
 
+            _allRows.Clear();
             Rows.Clear();
-            foreach (var row in rows.Take(PageSize))
+            // Keep every row: the page size only limits what is shown. Truncating here
+            // would silently make the filters search just the first 500 of 1368.
+            foreach (var row in rows)
             {
                 economics.TryGetValue(row.BlueprintTypeId, out var metric);
-                Rows.Add(new BlueprintRowViewModel(row, metric));
+                _allRows.Add(new BlueprintRowViewModel(row, metric));
             }
 
             var bpo = rows.Count(r => r.IsBpo);
@@ -131,9 +164,13 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
                 ?? string.Create(
                     CultureInfo.InvariantCulture,
                     $"共 {rows.Count} 条蓝图（14 列）· BPO {bpo} / BPC {rows.Count - bpo} · {withMargin} 种可算利润率 · 显示前 {Math.Min(rows.Count, PageSize)} 条");
+
+            RefreshHangars();
+            ApplyFilter();
         }
         catch (InvalidOperationException ex)
         {
+            _allRows.Clear();
             Rows.Clear();
             StatusText = "载入失败：" + ex.Message;
         }
@@ -142,9 +179,54 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
             Rows.Clear();
             StatusText = "数据库查询失败：" + ex.Message;
         }
-    
-            RefreshHangars();
-        }    /// <summary>Rebuild the hangar list from the loaded blueprints.</summary>
+    }
+
+/// <summary>Re-apply the three filters over the loaded rows.</summary>
+    /// <remarks>
+    /// Filters the in-memory list rather than re-querying: v1 does the same, and a filter
+    /// click should not wait on SQLite. The full set is kept in
+    /// <see cref="_allRows"/> so changing a filter back restores everything.
+    /// </remarks>
+    public void ApplyFilter()
+    {
+        IEnumerable<BlueprintRowViewModel> rows = _allRows;
+
+        rows = TypeFilter switch
+        {
+            "蓝图原图" => rows.Where(row => row.IsBpo && !row.IsReaction),
+            "蓝图拷贝" => rows.Where(row => !row.IsBpo && !row.IsReaction),
+            "反应公式" => rows.Where(row => row.IsReaction),
+            _ => rows,
+        };
+
+        if (TechFilter.Length == 2 && TechFilter[0] == 'T'
+            && int.TryParse(TechFilter.AsSpan(1), out var tech))
+        {
+            rows = rows.Where(row => row.TechLevel == tech);
+        }
+
+        var search = SearchText.Trim();
+        if (search.Length > 0)
+        {
+            rows = rows.Where(row => row.Matches(search));
+        }
+
+        Rows.Clear();
+        foreach (var row in rows.Take(PageSize))
+        {
+            Rows.Add(row);
+        }
+
+        StatusText = $"共 {Rows.Count} 条（已筛）· 全部 {_allRows.Count} 条";
+    }
+
+    partial void OnTypeFilterChanged(string value) => ApplyFilter();
+
+    partial void OnTechFilterChanged(string value) => ApplyFilter();
+
+    partial void OnSearchTextChanged(string value) => ApplyFilter();
+
+    /// <summary>Rebuild the hangar list from the loaded blueprints.</summary>
     /// <remarks>
     /// Derived from the rows rather than a separate query: the list only exists to pick an
     /// import target, and every hangar holding a blueprint already appears here.
@@ -155,7 +237,9 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
         Hangars.Clear();
 
         var seen = new HashSet<int>();
-        foreach (var row in Rows)
+        // From the full set, not the filtered view: switching a filter must not make a
+        // hangar disappear from the import target list.
+        foreach (var row in _allRows)
         {
             if (row.HangarId <= 0 || !seen.Add(row.HangarId))
             {
@@ -174,7 +258,7 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
         // is where a paste import almost always belongs.
         SelectedHangarId = Hangars.Any(h => h.Id == previous)
             ? previous
-            : Hangars.OrderByDescending(h => Rows.Count(r => r.HangarId == h.Id)).First().Id;
+            : Hangars.OrderByDescending(h => _allRows.Count(r => r.HangarId == h.Id)).First().Id;
     }
 
 
@@ -252,6 +336,41 @@ public sealed class BlueprintRowViewModel
     public string BlueprintCostText => FormatIsk(_source.BlueprintCost);
 
     /// <summary>机库来源（v1 十四列里没有独立列，列表需要能区分）。</summary>
+
+    /// <summary>Blueprint type id, needed by the search and the import.</summary>
+    public int BlueprintTypeId => _source.BlueprintTypeId;
+
+    /// <summary>True for an original blueprint.</summary>
+    public bool IsBpo => _source.IsBpo;
+
+    /// <summary>True for a reaction formula, which is neither an original nor a copy.</summary>
+    public bool IsReaction => _source.IsReaction;
+
+    /// <summary>Tech tier: 1, 2 or 3.</summary>
+    public int TechLevel => _source.TechLevel;
+
+    /// <summary>Whether this row matches a free-text search.</summary>
+    /// <param name="search">Text to look for.</param>
+    /// <returns>True on a case-insensitive match of any searchable field.</returns>
+    /// <remarks>
+    /// Includes the product name and the type id: users often remember what a blueprint
+    /// makes, or its id, rather than its own name.
+    /// </remarks>
+    public bool Matches(string search)
+    {
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            return true;
+        }
+
+        if ((Name?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (ProductName?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false))
+        {
+            return true;
+        }
+
+        return BlueprintTypeId.ToString(CultureInfo.InvariantCulture).Contains(search, StringComparison.Ordinal);
+    }
     public string HangarName => _source.HangarName ?? "—";
 
     /// <summary>Hangar id, used as the paste-import target.</summary>

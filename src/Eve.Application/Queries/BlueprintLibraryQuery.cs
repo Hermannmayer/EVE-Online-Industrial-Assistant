@@ -36,7 +36,9 @@ public sealed record BlueprintRow(
     string? Status,
     double? BlueprintCost,
     string? HangarName,
-    int HangarId = 0);
+    int HangarId = 0,
+    int TechLevel = 0,
+    bool IsReaction = false);
 
 /// <summary>蓝图库查询。</summary>
 public interface IBlueprintLibraryQuery
