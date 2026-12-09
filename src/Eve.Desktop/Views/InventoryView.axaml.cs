@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 
 namespace Eve.Desktop.Views;
@@ -19,4 +21,28 @@ public partial class InventoryView : UserControl
         AttachedToVisualTree += (_, _) =>
             (DataContext as Eve.Presentation.Inventory.InventoryViewModel)?.EnsureLoaded();
     }
-}
+
+    /// <summary>Import the in-game inventory clipboard into the selected hangar.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Event args.</param>
+    /// <remarks>
+    /// v1's primary way of filling the inventory. The parsing and the write live in
+    /// IInventoryImportService; this only supplies the clipboard text.
+    /// </remarks>
+    private async void OnImportClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not Eve.Presentation.Inventory.InventoryViewModel viewModel)
+        {
+            return;
+        }
+
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null)
+        {
+            return;
+        }
+
+        // Avalonia 12 exposes this as TryGetTextAsync on an extension in
+        // Avalonia.Input.Platform; there is no GetTextAsync on the interface.
+        viewModel.ImportClipboard(await clipboard.TryGetTextAsync());
+    }}

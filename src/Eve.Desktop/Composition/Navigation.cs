@@ -61,6 +61,7 @@ internal static class Navigation
         IAppSettingsStore? settingsStore,
         IPriceRefreshService? prices,
         IInventoryCommand? inventoryCommand,
+        IInventoryImportService? inventoryImport,
         IPlanExecutionCommand? planExecution,
         IWatchlistQuery? watchlistQuery,
         IWatchlistRepository? watchlistRepository,
@@ -162,7 +163,8 @@ internal static class Navigation
                 plannedUsageQuery,
                 marketValuationQuery,
                 assetSync,
-                inventoryCommand)
+                inventoryCommand,
+                inventoryImport)
             {
                 AuthorizedCharacters = authorizedCharacters,
             }),

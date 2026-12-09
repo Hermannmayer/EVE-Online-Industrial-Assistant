@@ -11,6 +11,20 @@
       <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Text="库存" FontSize="15" FontWeight="SemiBold"
                    VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
+        <TextBlock Text="机库:" VerticalAlignment="Center" FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+        <ComboBox x:Name="HangarCombo" Width="180"
+                  AutomationProperties.AutomationId="HangarCombo"
+                  ItemsSource="{Binding Hangars}"
+                  SelectedValue="{Binding SelectedHangarId}"
+                  SelectedValueBinding="{Binding Id}"
+                  ToolTip.Tip="v1 的整页作用域：切换机库后下方表格只显示该机库" />
+        <Button x:Name="ImportButton" Content="粘贴导入"
+                AutomationProperties.AutomationId="ImportButton"
+                ToolTip.Tip="读取剪贴板（游戏内仓库 Ctrl+A / Ctrl+C 复制）" />
+        <CheckBox x:Name="IncrementalBox" Content="增量"
+                  IsChecked="{Binding IsIncrementalImport}" FontSize="12"
+                  ToolTip.Tip="勾选=在现有数量上累加；取消=按剪贴板数量覆盖（可能清零）" />
         <Button x:Name="ReloadButton" Content="刷新" Command="{Binding ReloadCommand}" />
         <Button x:Name="SyncButton" Content="从 ESI 同步资产"
                 Command="{Binding SyncAssetsCommand}"

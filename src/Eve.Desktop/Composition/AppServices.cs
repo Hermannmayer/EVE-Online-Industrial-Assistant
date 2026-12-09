@@ -160,6 +160,7 @@ internal sealed class AppServices : IDisposable
             sp.GetRequiredService<EveDatabase>(),
             Path.Combine(paths.DataRoot, "data", "esi_orders_synced_at.txt")));
         services.AddSingleton<IInventoryCommand, SqliteInventoryCommand>();
+        services.AddSingleton<IInventoryImportService, SqliteInventoryImportService>();
         services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
         services.AddSingleton<IWatchlistQuery, SqliteWatchlistQuery>();
         services.AddSingleton<IContractQuery, SqliteContractQuery>();
@@ -313,6 +314,7 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IAppSettingsStore>(),
                 sp.GetService<IPriceRefreshService>(),
                 sp.GetService<IInventoryCommand>(),
+                sp.GetService<IInventoryImportService>(),
                 sp.GetService<IPlanExecutionCommand>(),
                 readiness.AllPresent ? sp.GetRequiredService<IWatchlistQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IWatchlistRepository>() : null,

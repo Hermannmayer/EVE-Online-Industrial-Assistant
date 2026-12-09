@@ -21,11 +21,24 @@ public sealed partial class InventoryViewModel : ViewModelBase
 {
     private const int DefaultHubRegion = 10000002;
 
+    /// <summary>Hangar the page is scoped to.</summary>
+    /// <remarks>
+    /// v1 scopes this whole page by hangar: picking one reloads the item table. v2
+    /// originally showed every hangar at once with a hangar column, which makes it
+    /// impossible to focus on one hangar or to act on it as a unit.
+    /// </remarks>
+    [ObservableProperty]
+    public partial long SelectedHangarId { get; set; }
+
+    /// <summary>Hangars offered by the selector.</summary>
+    public ObservableCollection<HangarChoice> Hangars { get; } = [];
+
     private readonly IInventoryQuery? _query;
     private readonly IPlannedUsageQuery? _plannedUsage;
     private readonly IMarketValuationQuery? _valuation;
     private readonly IAssetSyncService? _assetSync;
     private readonly IInventoryCommand? _command;
+    private readonly IInventoryImportService? _import;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">库存查询；null 表示数据库不可用。</param>
@@ -36,13 +49,15 @@ public sealed partial class InventoryViewModel : ViewModelBase
         IPlannedUsageQuery? plannedUsage = null,
         IMarketValuationQuery? valuation = null,
         IAssetSyncService? assetSync = null,
-        IInventoryCommand? command = null)
+        IInventoryCommand? command = null,
+        IInventoryImportService? import = null)
     {
         _query = query;
         _plannedUsage = plannedUsage;
         _valuation = valuation;
         _assetSync = assetSync;
         _command = command;
+        _import = import;
         if (query is null)
         {
             StatusText = "数据库不可用：请检查数据目录下的 user.db / reference.db";
@@ -50,6 +65,52 @@ public sealed partial class InventoryViewModel : ViewModelBase
         else
         {
             StatusText = "就绪";
+        }
+    }
+
+
+    /// <summary>Whether a clipboard import adds to the stored counts or replaces them.</summary>
+    /// <remarks>
+    /// Defaults to incremental because that is what the game paste usually means: the
+    /// hangar grew since last time. Full replace is for reconciling after selling, and it
+    /// can clear rows, so it is a deliberate choice rather than the default.
+    /// </remarks>
+    [ObservableProperty]
+    public partial bool IsIncrementalImport { get; set; } = true;
+
+    /// <summary>Import the in-game inventory clipboard into the selected hangar.</summary>
+    /// <param name="raw">Clipboard text supplied by the view.</param>
+    /// <returns>Nothing; the result is reported through the status line.</returns>
+    /// <remarks>Side effect: writes user.inventory_items, then reloads.</remarks>
+    public void ImportClipboard(string? raw)
+    {
+        if (_import is null)
+        {
+            StatusText = "导入不可用：写路径未就绪。";
+            return;
+        }
+
+        if (SelectedHangarId <= 0)
+        {
+            StatusText = "请先选择机库再导入。";
+            return;
+        }
+
+        try
+        {
+            var result = _import.Import(SelectedHangarId, raw, IsIncrementalImport);
+            StatusText = result.Message;
+            if (result.Unresolved.Count > 0)
+            {
+                // Named, not counted: the user has to know which line failed to place.
+                StatusText += " · " + string.Join("、", result.Unresolved.Take(5));
+            }
+
+            Reload();
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            StatusText = "导入失败：数据库错误。";
         }
     }
 
@@ -222,6 +283,31 @@ public sealed partial class InventoryViewModel : ViewModelBase
     }
 
     /// <summary>重新载入。</summary>
+/// <summary>Rebuild the hangar selector and keep the current choice when it still exists.</summary>
+    /// <param name="all">Every inventory row.</param>
+    private void RefreshHangars(IReadOnlyList<InventoryRow> all)
+    {
+        var previous = SelectedHangarId;
+        Hangars.Clear();
+
+        foreach (var group in all.GroupBy(row => row.HangarId).OrderBy(g => g.Key))
+        {
+            var name = group.First().HangarName ?? $"(机库 {group.Key})";
+            Hangars.Add(new HangarChoice(group.Key, name));
+        }
+
+        if (Hangars.Count == 0)
+        {
+            SelectedHangarId = 0;
+            return;
+        }
+
+        // Default to the largest hangar: that is where a paste import almost always belongs.
+        SelectedHangarId = Hangars.Any(h => h.Id == previous)
+            ? previous
+            : Hangars.OrderByDescending(h => all.Count(r => r.HangarId == h.Id)).First().Id;
+    }
+
     /// <remarks>副作用：清空并重建 <see cref="Rows"/>。</remarks>
     [RelayCommand]
     public void Reload()
@@ -233,7 +319,15 @@ public sealed partial class InventoryViewModel : ViewModelBase
 
         try
         {
-            var rows = _query.ListAll();
+            var all = _query.ListAll();
+
+            // v1 scopes the page by hangar. Rebuild the selector from the rows, then keep
+            // only the chosen hangar -- the same list feeds both, so a hangar can never be
+            // selectable but empty, nor hold rows the selector does not know about.
+            RefreshHangars(all);
+            var rows = SelectedHangarId > 0
+                ? all.Where(row => row.HangarId == SelectedHangarId).ToList()
+                : all;
 
             // 规划占用是独立查询：它失败不该让整张库存表空掉，退化成全 0 并提示。
             IReadOnlyDictionary<int, long> usage;
@@ -435,4 +529,13 @@ public sealed class InventoryRowViewModel
 
     /// <summary>机库名（v1 十列里没有独立列，但列表需要能区分来源）。</summary>
     public string HangarName => _source.HangarName ?? $"(机库 {_source.HangarId})";
+}
+
+/// <summary>An entry of the hangar selector.</summary>
+/// <param name="Id">Hangar id.</param>
+/// <param name="Name">Display name.</param>
+public sealed record HangarChoice(long Id, string Name)
+{
+    /// <inheritdoc />
+    public override string ToString() => Name;
 }
