@@ -73,7 +73,9 @@ internal static class Navigation
         IPriceHistoryRefreshService? priceHistoryRefresh = null,
         IContractRefreshService? contractRefresh = null,
         IMoverQuery? moverQuery = null,
-        IOrderImportService? orderImport = null) =>
+        IOrderImportService? orderImport = null,
+        IBlueprintPasteQuery? pasteQuery = null,
+        IBlueprintSyncCommand? blueprintSync = null) =>
     [
         new NavigationItem(
             "items",
@@ -146,7 +148,8 @@ internal static class Navigation
             "蓝图库",
             "◫",
             "蓝图库：v1 的 14 列 + 机库来源列。",
-            new BlueprintLibraryViewModel(blueprintLibraryQuery, blueprintEconomicsQuery)),
+            new BlueprintLibraryViewModel(
+                blueprintLibraryQuery, blueprintEconomicsQuery, pasteQuery, blueprintSync)),
         new NavigationItem(
             "inventory",
             "库存",

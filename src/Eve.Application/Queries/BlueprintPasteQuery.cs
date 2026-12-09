@@ -36,6 +36,33 @@ public sealed record BlueprintPasteResolution(
     int MaterialRows,
     int UnresolvedRows,
     int MalformedRows);
+/// <summary>A paste joined to the hangar's stored blueprints, ready for review.</summary>
+/// <param name="Groups">One group per identical blueprint attribute set.</param>
+/// <param name="OccupiedRowIds">Stored row ids an active plan uses.</param>
+/// <param name="MaterialRows">Rows that were materials, not blueprints.</param>
+/// <param name="UnresolvedRows">Rows that match no blueprint.</param>
+public sealed record BlueprintReviewPlan(
+    IReadOnlyList<ReviewGroup> Groups,
+    IReadOnlyCollection<long> OccupiedRowIds,
+    int MaterialRows,
+    int UnresolvedRows);
+
+/// <summary>A paste group plus the stored rows it matches.</summary>
+/// <param name="BlueprintTypeId">Blueprint type id.</param>
+/// <param name="Name">Display name.</param>
+/// <param name="IsBpo">True for originals.</param>
+/// <param name="MeLevel">ME level.</param>
+/// <param name="TeLevel">TE level.</param>
+/// <param name="ClipRuns">Per-copy runs from the paste.</param>
+/// <param name="Existing">Stored rows with the same attributes.</param>
+public sealed record ReviewGroup(
+    int BlueprintTypeId,
+    string Name,
+    bool IsBpo,
+    int MeLevel,
+    int TeLevel,
+    IReadOnlyList<int> ClipRuns,
+    IReadOnlyList<Eve.Domain.Blueprints.BlueprintRowSnapshot> Existing);
 
 /// <summary>Resolves a pasted blueprint list against the blueprint database.</summary>
 /// <remarks>
@@ -49,4 +76,15 @@ public interface IBlueprintPasteQuery
     /// <returns>Resolved rows plus counts of what was rejected and why.</returns>
     /// <remarks>Read-only, no side effects.</remarks>
     BlueprintPasteResolution Resolve(string? raw);
+
+    /// <summary>Build review groups: the paste joined to what the hangar already holds.</summary>
+    /// <param name="raw">Clipboard text.</param>
+    /// <param name="hangarId">Hangar being imported into.</param>
+    /// <returns>Groups ready for the sync command, plus rows a plan occupies.</returns>
+    /// <remarks>
+    /// Read-only. The join is needed because a full sync decides additions and removals by
+    /// comparing the paste against stored rows, and the user has to see that comparison
+    /// before anything is written.
+    /// </remarks>
+    BlueprintReviewPlan BuildReview(string? raw, int hangarId);
 }

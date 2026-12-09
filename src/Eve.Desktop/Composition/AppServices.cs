@@ -143,6 +143,8 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IPriceHistoryRefreshService, EsiHistoryRefreshService>();
         services.AddSingleton<IContractRefreshService, EsiContractRefreshService>();
         services.AddSingleton<IMoverQuery, SqliteMoverQuery>();
+        services.AddSingleton<IBlueprintSyncCommand, SqliteBlueprintSyncCommand>();
+        services.AddSingleton<IBlueprintPasteQuery, SqliteBlueprintPasteQuery>();
         services.AddSingleton<IOrderImportService>(sp => new SqliteOrderImportService(
             sp.GetRequiredService<EveDatabase>(),
             Path.Combine(paths.DataRoot, "data", "esi_orders_synced_at.txt")));
@@ -312,7 +314,9 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IPriceHistoryRefreshService>(),
                 sp.GetService<IContractRefreshService>(),
                 sp.GetService<IMoverQuery>(),
-                sp.GetService<IOrderImportService>()),
+                sp.GetService<IOrderImportService>(),
+                sp.GetService<IBlueprintPasteQuery>(),
+                sp.GetService<IBlueprintSyncCommand>()),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });

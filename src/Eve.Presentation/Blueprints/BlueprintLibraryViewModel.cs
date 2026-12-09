@@ -22,12 +22,33 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
     /// <summary>创建页面。</summary>
     /// <param name="query">蓝图查询；null 表示数据库不可用。</param>
     /// <param name="economics">经济指标查询；null 表示不可用（成本/收入/利润五列显示「—」）。</param>
+    /// <summary>Resolves a pasted blueprint list against the database.</summary>
+    public Eve.Application.Queries.IBlueprintPasteQuery? PasteQuery { get; }
+
+    /// <summary>Writes a confirmed import.</summary>
+    public Eve.Application.Commands.IBlueprintSyncCommand? SyncCommand { get; }
+
+    /// <summary>Hangar a paste import writes into.</summary>
+    /// <remarks>
+    /// The library page shows blueprints across all hangars, but an import must target
+    /// exactly one: a full sync deletes stored rows the paste does not cover, and doing
+    /// that across every hangar at once would be far too destructive.
+    /// </remarks>
+    [ObservableProperty]
+    public partial int SelectedHangarId { get; set; }
+
+    /// <summary>Available hangars for the import target.</summary>
+    public ObservableCollection<HangarOption> Hangars { get; } = [];
     public BlueprintLibraryViewModel(
         IBlueprintLibraryQuery? query,
-        IBlueprintEconomicsQuery? economics = null)
+        IBlueprintEconomicsQuery? economics = null,
+        Eve.Application.Queries.IBlueprintPasteQuery? pasteQuery = null,
+        Eve.Application.Commands.IBlueprintSyncCommand? syncCommand = null)
     {
         _query = query;
         _economics = economics;
+        PasteQuery = pasteQuery;
+        SyncCommand = syncCommand;
         if (query is null)
         {
             StatusText = "数据库不可用：请检查数据目录下的 user.db / reference.db / blueprint.db";
@@ -121,7 +142,41 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
             Rows.Clear();
             StatusText = "数据库查询失败：" + ex.Message;
         }
+    
+            RefreshHangars();
+        }    /// <summary>Rebuild the hangar list from the loaded blueprints.</summary>
+    /// <remarks>
+    /// Derived from the rows rather than a separate query: the list only exists to pick an
+    /// import target, and every hangar holding a blueprint already appears here.
+    /// </remarks>
+    private void RefreshHangars()
+    {
+        var previous = SelectedHangarId;
+        Hangars.Clear();
+
+        var seen = new HashSet<int>();
+        foreach (var row in Rows)
+        {
+            if (row.HangarId <= 0 || !seen.Add(row.HangarId))
+            {
+                continue;
+            }
+
+            Hangars.Add(new HangarOption(row.HangarId, row.HangarName));
+        }
+
+        if (Hangars.Count == 0)
+        {
+            return;
+        }
+
+        // Keep the previous choice when it still exists; otherwise the largest hangar, which
+        // is where a paste import almost always belongs.
+        SelectedHangarId = Hangars.Any(h => h.Id == previous)
+            ? previous
+            : Hangars.OrderByDescending(h => Rows.Count(r => r.HangarId == h.Id)).First().Id;
     }
+
 
     private static readonly IReadOnlyDictionary<int, BlueprintEconomics> EmptyEconomics =
         new Dictionary<int, BlueprintEconomics>();
@@ -199,6 +254,9 @@ public sealed class BlueprintRowViewModel
     /// <summary>机库来源（v1 十四列里没有独立列，列表需要能区分）。</summary>
     public string HangarName => _source.HangarName ?? "—";
 
+    /// <summary>Hangar id, used as the paste-import target.</summary>
+    public int HangarId => _source.HangarId;
+
     // ── 排序用数值属性 ────────────────────────────────────────
     // 上面那些 *Text 是格式化后的字符串（带千分位），供显示。
     // DataGrid 若直接绑它们，排序会按字典序 —— 「9,000」排在「10,000」之后。
@@ -239,4 +297,14 @@ public sealed class BlueprintRowViewModel
         => value is null || Math.Abs(value.Value) < 0.005
             ? "—"
             : value.Value.ToString("#,##0", CultureInfo.InvariantCulture);
+
+}
+
+/// <summary>A hangar the import can target.</summary>
+/// <param name="Id">Hangar id.</param>
+/// <param name="Name">Display name.</param>
+public sealed record HangarOption(int Id, string Name)
+{
+    /// <inheritdoc />
+    public override string ToString() => Name;
 }

@@ -12,6 +12,7 @@
         <TextBlock Text="蓝图库" FontSize="15" FontWeight="SemiBold"
                    VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
         <Button x:Name="ReloadButton" Content="刷新" Command="{Binding ReloadCommand}" />
+        <Button x:Name="PasteImportButton" Content="粘贴导入" />
         <TextBlock Text="{Binding StatusText}" Margin="12,0" VerticalAlignment="Center"
                    FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
       </StackPanel>

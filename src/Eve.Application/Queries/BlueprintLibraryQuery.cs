@@ -35,7 +35,8 @@ public sealed record BlueprintRow(
     double? MarginPercent,
     string? Status,
     double? BlueprintCost,
-    string? HangarName);
+    string? HangarName,
+    int HangarId = 0);
 
 /// <summary>蓝图库查询。</summary>
 public interface IBlueprintLibraryQuery

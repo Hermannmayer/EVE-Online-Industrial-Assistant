@@ -1,0 +1,61 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Eve.Presentation.Blueprints"
+        x:Class="Eve.Desktop.Views.BlueprintReviewWindow"
+        x:DataType="vm:BlueprintReviewViewModel"
+        Title="确认导入蓝图" Width="900" Height="600"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource EveBgDark}"
+        FontFamily="{DynamicResource EveFontFamily}">
+
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="18">
+
+    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10">
+      <TextBlock Text="导入模式：" VerticalAlignment="Center" FontSize="12"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <RadioButton GroupName="mode" Content="全量同步（按剪贴板增删）"
+                   IsChecked="{Binding IsFullSync}" FontSize="12" />
+      <RadioButton GroupName="mode" Content="增量（只加不减）"
+                   IsChecked="{Binding !IsFullSync}" FontSize="12" />
+      <Button Content="全选" Command="{Binding CheckAllCommand}" />
+      <Button Content="取消全选" Command="{Binding UncheckAllCommand}" />
+    </StackPanel>
+
+    <TextBlock Grid.Row="1" Text="{Binding SummaryText}" Margin="0,10,0,6"
+               FontSize="12" Foreground="{DynamicResource EveAccentPrimary}" />
+
+    <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}"
+              IsReadOnly="True" CanUserSortColumns="True" RowHeight="26"
+              ColumnHeaderHeight="30" GridLinesVisibility="Horizontal"
+              HeadersVisibility="Column" Background="{DynamicResource EveBgDark}">
+      <DataGrid.Columns>
+        <DataGridTemplateColumn Header="勾选" Width="60">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:BlueprintReviewRowViewModel">
+              <CheckBox IsChecked="{Binding IsChecked}" HorizontalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <DataGridTextColumn Header="蓝图" Binding="{Binding Name}" Width="*" />
+        <DataGridTextColumn Header="属性" Binding="{Binding AttributeText}" Width="220" />
+        <DataGridTextColumn Header="现有" Binding="{Binding ExistingCount}" Width="80" />
+        <DataGridTextColumn Header="剪贴板" Binding="{Binding ClipboardCount}" Width="80" />
+        <DataGridTextColumn Header="增减" Binding="{Binding DeltaText}" Width="80" />
+        <DataGridTextColumn Header="占用" Binding="{Binding BlockedCount}" Width="70" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <TextBlock Grid.Row="3" Text="{Binding StatusText}" Margin="0,8,0,0"
+               FontSize="12" TextWrapping="Wrap"
+               Foreground="{DynamicResource EveAccentOrange}" />
+
+    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
+      <TextBlock Text="减少的行默认不勾选 —— 删除不可逆，且会解除在产计划的蓝图绑定。"
+                 VerticalAlignment="Center" FontSize="11" Margin="0,0,12,0"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button x:Name="CancelButton" Content="取消" />
+      <Button x:Name="ApplyButton" Content="确定导入" Classes="primary"
+              Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" />
+    </StackPanel>
+  </Grid>
+</Window>

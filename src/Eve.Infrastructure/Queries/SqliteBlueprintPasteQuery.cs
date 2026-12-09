@@ -151,4 +151,98 @@ public sealed class SqliteBlueprintPasteQuery : IBlueprintPasteQuery
         command.Parameters.AddWithValue("$name", name);
         return command.ExecuteScalar() is not null;
     }
+/// <inheritdoc />
+    public BlueprintReviewPlan BuildReview(string? raw, int hangarId)
+    {
+        var resolution = Resolve(raw);
+        if (resolution.Rows.Count == 0)
+        {
+            return new BlueprintReviewPlan([], [], resolution.MaterialRows, resolution.UnresolvedRows);
+        }
+
+        using var scope = _database.AcquireReadOnly(DatabaseAlias.User);
+
+        // Occupancy is read here so the review can warn before anything is written: a row a
+        // plan uses cannot be deleted, and telling the user afterwards is too late.
+        var occupied = LoadOccupiedRowIds(scope);
+
+        var groups = resolution.Rows
+            .Select(row => new ReviewGroup(
+                row.BlueprintTypeId,
+                row.Name,
+                row.IsBpo,
+                row.MaterialEfficiency,
+                row.TimeEfficiency,
+                // The paste collapses identical entries into one row with a quantity; the
+                // sync planner wants one entry per copy, so repeat it.
+                Repeat(row.Runs, row.Quantity),
+                LoadExisting(scope, hangarId, row)))
+            .ToList();
+
+        return new BlueprintReviewPlan(groups, occupied, resolution.MaterialRows, resolution.UnresolvedRows);
+    }
+
+    private static List<int> Repeat(int value, int count)
+    {
+        var result = new List<int>(Math.Max(count, 0));
+        for (var i = 0; i < count; i++)
+        {
+            result.Add(value);
+        }
+
+        return result;
+    }
+
+    private static List<Eve.Domain.Blueprints.BlueprintRowSnapshot> LoadExisting(
+        EveConnectionScope scope,
+        int hangarId,
+        ResolvedBlueprint row)
+    {
+        using var command = scope.CreateCommand("""
+            SELECT id, runs, quantity, notes FROM user.user_blueprints
+            WHERE hangar_id = $hangar AND blueprint_type_id = $bp
+              AND is_bpo = $bpo AND me_level = $me AND te_level = $te
+            ORDER BY id
+            """);
+        command.Parameters.AddWithValue("$hangar", hangarId);
+        command.Parameters.AddWithValue("$bp", row.BlueprintTypeId);
+        command.Parameters.AddWithValue("$bpo", row.IsBpo ? 1 : 0);
+        command.Parameters.AddWithValue("$me", row.MaterialEfficiency);
+        command.Parameters.AddWithValue("$te", row.TimeEfficiency);
+
+        var rows = new List<Eve.Domain.Blueprints.BlueprintRowSnapshot>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new Eve.Domain.Blueprints.BlueprintRowSnapshot(
+                reader.GetInt64(0),
+                reader.IsDBNull(1) ? 0 : reader.GetInt32(1),
+                reader.IsDBNull(2) ? 1 : reader.GetInt32(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3)));
+        }
+
+        return rows;
+    }
+
+    private static HashSet<long> LoadOccupiedRowIds(EveConnectionScope scope)
+    {
+        var result = new HashSet<long>();
+        using var command = scope.CreateCommand("""
+            SELECT DISTINCT b.blueprint_id
+            FROM user.plan_blueprint_bindings b
+            JOIN user.production_plans p ON p.id = b.plan_id
+            WHERE lower(coalesce(p.status, '')) NOT IN ('completed', 'done', 'cancelled')
+            """);
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (!reader.IsDBNull(0))
+            {
+                result.Add(reader.GetInt64(0));
+            }
+        }
+
+        return result;
+    }
 }

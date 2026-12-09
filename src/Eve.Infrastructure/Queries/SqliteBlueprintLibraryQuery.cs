@@ -16,7 +16,7 @@ public sealed class SqliteBlueprintLibraryQuery : IBlueprintLibraryQuery
     private const string SelectSql =
         "SELECT ub.id, ub.blueprint_type_id, bp.zh_name, be.en_name, ub.is_bpo, " +
         "       ub.me_level, ub.te_level, ub.runs, ub.cost_per_run, h.name, " +
-        "       pr.product_type_id, pi.zh_name, pi.en_name " +
+        "       pr.product_type_id, pi.zh_name, pi.en_name, ub.hangar_id " +
         "FROM user.user_blueprints ub " +
         "LEFT JOIN user.hangars h ON h.id = ub.hangar_id " +
         "LEFT JOIN ref.item bp ON bp.type_id = ub.blueprint_type_id " +
@@ -63,7 +63,8 @@ public sealed class SqliteBlueprintLibraryQuery : IBlueprintLibraryQuery
                 MarginPercent: null,
                 Status: null,
                 BlueprintCost: reader.IsDBNull(8) ? null : reader.GetDouble(8),
-                HangarName: reader.IsDBNull(9) ? null : reader.GetString(9)));
+                HangarName: reader.IsDBNull(9) ? null : reader.GetString(9),
+                HangarId: reader.IsDBNull(12) ? 0 : reader.GetInt32(12)));
         }
 
         return rows;
