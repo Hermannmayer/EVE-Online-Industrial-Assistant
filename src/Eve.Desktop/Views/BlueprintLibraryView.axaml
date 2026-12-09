@@ -11,6 +11,16 @@
       <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Text="蓝图库" FontSize="15" FontWeight="SemiBold"
                    VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
+        <TextBlock Text="导入到机库:" VerticalAlignment="Center" FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+        <!-- The view model already had Hangars/SelectedHangarId but the view never bound
+             them, so a paste import silently went to whichever hangar happened to hold
+             the most rows. v1 made the target explicit. -->
+        <ComboBox x:Name="ImportHangarCombo" Width="170"
+                  ItemsSource="{Binding Hangars}"
+                  SelectedValue="{Binding SelectedHangarId}"
+                  SelectedValueBinding="{Binding Id}"
+                  ToolTip.Tip="粘贴导入时写入的机库" />
         <Button x:Name="ReloadButton" Content="刷新" Command="{Binding ReloadCommand}" />
         <Button x:Name="PasteImportButton" Content="粘贴导入" />
         <TextBlock Text="{Binding StatusText}" Margin="12,0" VerticalAlignment="Center"
