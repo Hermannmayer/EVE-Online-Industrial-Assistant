@@ -56,9 +56,9 @@ public sealed class SqlitePlannedUsageQuery : IPlannedUsageQuery
         //
         // 实测（8 条计划 = pending 4 / ready 4）：按 v2 原口径算出 27,140 单位缺口，
         // 按 v1 的 pending-only 口径 16 种材料占用**全为 0**。
-        var plans = new List<(int ProductTypeId, int Runs, int Parallels, int MeLevel)>();
+        var plans = new List<(int TypeId, string? Activity, int Runs, int Parallels, int MeLevel)>();
         using (var planCommand = scope.CreateCommand(
-            "SELECT product_type_id, runs, parallels, me_level FROM user.production_plans " +
+            "SELECT product_type_id, activity, runs, parallels, me_level FROM user.production_plans " +
             "WHERE lower(coalesce(status, '')) = 'pending'"))
         {
             using var reader = planCommand.ExecuteReader();
@@ -66,9 +66,10 @@ public sealed class SqlitePlannedUsageQuery : IPlannedUsageQuery
             {
                 plans.Add((
                     reader.IsDBNull(0) ? 0 : reader.GetInt32(0),
-                    reader.IsDBNull(1) ? 0 : reader.GetInt32(1),
-                    reader.IsDBNull(2) ? 1 : reader.GetInt32(2),
-                    reader.IsDBNull(3) ? 0 : reader.GetInt32(3)));
+                    reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.IsDBNull(2) ? 0 : reader.GetInt32(2),
+                    reader.IsDBNull(3) ? 1 : reader.GetInt32(3),
+                    reader.IsDBNull(4) ? 0 : reader.GetInt32(4)));
             }
         }
 
@@ -79,15 +80,27 @@ public sealed class SqlitePlannedUsageQuery : IPlannedUsageQuery
         foreach (var plan in plans)
         {
             // runs=0 的产线消耗 0 材料（不兜成 1，见 PlanAggregation.TotalRuns 的注解）。
-            if (plan.Runs <= 0 || plan.ProductTypeId == 0)
+            if (plan.Runs <= 0 || plan.TypeId == 0)
             {
                 continue;
             }
 
-            if (!recipeCache.TryGetValue(plan.ProductTypeId, out var materials))
+            // production_plans.product_type_id holds **different things per activity**:
+            // a manufacturing plan stores the product id (26428, whose blueprint is 26429)
+            // while an invention plan stores the blueprint id (26389, whose product is
+            // 26388). Reading it as one or the other silently misses half the plans.
+            //
+            // Only manufacturing consumes materials; invention consumes a blueprint, so it
+            // contributes nothing to material demand.
+            if (!string.Equals(plan.Activity, "manufacturing", StringComparison.OrdinalIgnoreCase))
             {
-                materials = LoadMaterials(scope, plan.ProductTypeId);
-                recipeCache[plan.ProductTypeId] = materials;
+                continue;
+            }
+
+            if (!recipeCache.TryGetValue(plan.TypeId, out var materials))
+            {
+                materials = LoadMaterials(scope, plan.TypeId);
+                recipeCache[plan.TypeId] = materials;
             }
 
             var parallels = Math.Max(1, plan.Parallels);
@@ -115,12 +128,17 @@ public sealed class SqlitePlannedUsageQuery : IPlannedUsageQuery
     {
         var result = new List<(int, int, int)>();
 
-        using var command = scope.CreateCommand(
-            "SELECT bm.material_type_id, bm.quantity, coalesce(bm.wastefactor, 10) " +
-            "FROM bp.blueprint_products p " +
-            "JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = p.blueprint_type_id " +
-            "  AND bm.activity = p.activity " +
-            "WHERE p.product_type_id = $product AND p.activity = 'manufacturing'");
+        // The caller passes a manufacturing plan's type id, which is the **product** id.
+        // Resolve it to the blueprint that produces it, then read that blueprint's bill of
+        // materials. Skipping the resolution returns nothing at all, which is how this
+        // query once reported zero planned usage for plans holding real demand.
+        using var command = scope.CreateCommand("""
+            SELECT bm.material_type_id, bm.quantity, coalesce(bm.wastefactor, 10)
+            FROM bp.blueprint_products p
+            JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = p.blueprint_type_id
+            WHERE p.product_type_id = $product AND p.activity = 'manufacturing'
+              AND bm.activity = 'manufacturing'
+            """);
         command.Parameters.AddWithValue("$product", productTypeId);
 
         using var reader = command.ExecuteReader();
