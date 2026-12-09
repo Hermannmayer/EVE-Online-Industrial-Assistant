@@ -308,6 +308,13 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Plan writer, for the new-plan dialog.</summary>
+    /// <remarks>
+    /// Exposed rather than duplicated: the page already holds it, and building a second
+    /// writer would mean two objects owning the same table.
+    /// </remarks>
+    public IPlanRepository? Repository => _repository;
+
     /// <summary>是否已做过首次加载。</summary>
     private bool _loaded;
 

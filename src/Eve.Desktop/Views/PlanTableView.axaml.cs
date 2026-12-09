@@ -39,6 +39,10 @@ public partial class PlanTableView : UserControl
     {
         AvaloniaXamlLoader.Load(this);
 
+        // New-plan dialog. The plan list is the only place a plan can be created, so the
+        // entry point belongs here rather than on a global toolbar.
+        this.FindControl<Button>("CreateButton")!.Click += OnCreatePlan;
+
         Interaction.GridClipboard.Attach(this.FindControl<DataGrid>("Grid")!);
         DataContextChanged += OnDataContextChanged;
         DetachedFromVisualTree += OnDetached;
@@ -303,4 +307,34 @@ public partial class PlanTableView : UserControl
 
         _viewModel.PersistLayout();
     }
+
+
+    /// <summary>Open the new-plan dialog.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Event args.</param>
+    /// <remarks>
+    /// The dialog owns its own view model: it needs the plan writer plus an item lookup,
+    /// and passing those through the page would leak dialog concerns into the list.
+    /// On success the list reloads so the new row appears without a manual refresh.
+    /// </remarks>
+    private async void OnCreatePlan(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        var dialog = new CreatePlanWindow
+        {
+            DataContext = new CreatePlanViewModel(_viewModel.Repository, null, _viewModel.Reload),
+        };
+
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        await dialog.ShowDialog(owner);
+    }
+
 }

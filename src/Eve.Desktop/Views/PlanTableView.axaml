@@ -12,6 +12,7 @@
         <TextBlock Text="工业计划" FontSize="15" FontWeight="SemiBold"
                    VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
         <Button x:Name="ReloadButton" Content="刷新" Command="{Binding ReloadCommand}" />
+        <Button x:Name="CreateButton" Content="新建计划" />
         <TextBlock Text="{Binding StatusText}" Margin="12,0" VerticalAlignment="Center"
                    FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
       </StackPanel>
