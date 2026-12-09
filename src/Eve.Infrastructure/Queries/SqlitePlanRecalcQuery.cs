@@ -1,7 +1,9 @@
 using System.Globalization;
 using Eve.Application.Queries;
 using Eve.Domain.Bom;
+using Eve.Domain.Formulas;
 using Eve.Domain.Plans;
+using Eve.Domain.Skills;
 using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Skills;
 
@@ -51,6 +53,7 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
         var runs = Math.Max(runsOverride ?? stored.Runs, 1);
         var parallels = Math.Max(parallelsOverride ?? stored.Parallels, 1);
         var me = Math.Clamp(meOverride ?? stored.MeLevel, 0, 10);
+        var teLevel = stored.TeLevel;
 
         var recipe = _blueprints.Product(stored.ProductTypeId);
         if (recipe is null)
@@ -96,7 +99,14 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
         var outputPerRun = Math.Max(recipe.Value.PerRunOutput, 1);
         var revenuePerRun = productQuote.SellPrice.Value * outputPerRun;
         var materialCostPerRun = lines.Sum(l => l.QtyPerRun * l.UnitPrice);
-        var hoursPerRun = EstimateHoursPerRun(recipe.Value.BlueprintTypeId);
+        // Production time depends on Industry skills and TE as well as the blueprint's
+        // base time. Using the raw base time would make every plan look far slower than
+        // it is, and ISK/hour correspondingly too low.
+        var secondsPerRun = ProductionSecondsPerRun(
+            recipe.Value.BlueprintTypeId,
+            teLevel,
+            _characters?.Load());
+        var hoursPerRun = secondsPerRun / 3600.0;
 
         // Fees come from the character config, not from defaults: sales tax depends on
         // Accounting and the broker fee on Broker Relations plus standings. Guessing
@@ -124,7 +134,7 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
     {
         using var scope = _database.AcquireReadOnly(DatabaseAlias.User);
         using var command = scope.CreateCommand("""
-            SELECT product_type_id, runs, parallels, me_level
+            SELECT product_type_id, runs, parallels, me_level, te_level
             FROM user.production_plans WHERE id = $id
             """);
         command.Parameters.AddWithValue("$id", planId);
@@ -139,17 +149,21 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
             reader.GetInt32(0),
             reader.IsDBNull(1) ? 1 : reader.GetInt32(1),
             reader.IsDBNull(2) ? 1 : reader.GetInt32(2),
-            reader.IsDBNull(3) ? 0 : reader.GetInt32(3));
+            reader.IsDBNull(3) ? 0 : reader.GetInt32(3),
+            reader.IsDBNull(4) ? 0 : reader.GetInt32(4));
     }
 
-    /// <summary>Single-run job time in hours.</summary>
+    /// <summary>Single-run job time in seconds, with skills and TE applied.</summary>
     /// <param name="blueprintTypeId">Blueprint type id.</param>
-    /// <returns>Hours; 0 when the blueprint has no time recorded.</returns>
+    /// <param name="teLevel">Time efficiency level.</param>
+    /// <param name="character">Character config; null assumes no skills.</param>
+    /// <returns>Seconds per run; 0 when the blueprint records no time.</returns>
     /// <remarks>
-    /// TE is not applied here. The stored <c>calculated_time</c> already has it baked in,
-    /// and re-applying a guessed TE would drift from what the plan table shows.
+    /// Mirrors v1: the base time is scaled by Industry, Advanced Industry and the TE level,
+    /// then by the blueprint's required skills. Applying only the base time would make a
+    /// plan with a maxed character look roughly twice as slow as it is.
     /// </remarks>
-    private double EstimateHoursPerRun(int blueprintTypeId)
+    private double ProductionSecondsPerRun(int blueprintTypeId, int teLevel, CharacterConfig? character)
     {
         using var scope = _database.AcquireReadOnly(DatabaseAlias.Blueprint);
         using var command = scope.CreateCommand("""
@@ -159,9 +173,23 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
         command.Parameters.AddWithValue("$id", blueprintTypeId);
 
         var value = command.ExecuteScalar();
-        var seconds = value is null or DBNull ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
-        return seconds > 0 ? seconds / 3600.0 : 0;
+        var baseSeconds = value is null or DBNull ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
+        if (baseSeconds <= 0)
+        {
+            return 0;
+        }
+
+        var skills = character?.Skills ?? new Dictionary<string, int>(StringComparer.Ordinal);
+        return ManufacturingFormulas.CalcProductionTime(
+            baseSeconds,
+            SkillLevel(skills, SkillKeys.Industry),
+            SkillLevel(skills, SkillKeys.AdvancedIndustry),
+            teLevel,
+            1.0,
+            null);
     }
 
-    private readonly record struct PlanRow(int ProductTypeId, int Runs, int Parallels, int MeLevel);
+    private static int SkillLevel(IReadOnlyDictionary<string, int> skills, string key)
+        => skills.TryGetValue(key, out var level) ? Math.Max(level, 0) : 0;
+    private readonly record struct PlanRow(int ProductTypeId, int Runs, int Parallels, int MeLevel, int TeLevel);
 }
