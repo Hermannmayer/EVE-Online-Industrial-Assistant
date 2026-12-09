@@ -15,6 +15,7 @@ using Eve.Presentation.Chat;
 using Eve.Presentation.Market;
 using Eve.Presentation.Plans;
 using Eve.Presentation.Procurement;
+using Eve.Presentation.Cart;
 using Eve.Presentation.Startable;
 using Eve.Presentation.Contracts;
 using Eve.Presentation.Watchlist;
@@ -63,7 +64,8 @@ internal static class Navigation
         IWatchlistRepository? watchlistRepository,
         IContractQuery? contractQuery,
         IStartableQuery? startableQuery,
-        IProcurementQuery? procurementQuery) =>
+        IProcurementQuery? procurementQuery,
+        ITradeCartStore? tradeCart) =>
     [
         new NavigationItem(
             "items",
@@ -119,6 +121,12 @@ internal static class Navigation
             "◱",
             "按在产计划汇总待采料，扣除库存后给出采购清单与总成本。",
             new ProcurementViewModel(procurementQuery)),
+        new NavigationItem(
+            "cart",
+            "购物车",
+            "🛒",
+            "贸易购物车：按方向分组的待采购清单，边扫市场边加。",
+            new CartViewModel(tradeCart)),
         new NavigationItem(
             "blueprints",
             "蓝图库",

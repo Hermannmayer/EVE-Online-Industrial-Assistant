@@ -1,0 +1,71 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eve.Presentation.Cart"
+             x:Class="Eve.Desktop.Views.CartView"
+             x:DataType="vm:CartViewModel">
+
+  <Grid RowDefinitions="Auto,*,Auto">
+
+    <Border Grid.Row="0" Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="20,12">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="贸易购物车" FontSize="15" FontWeight="SemiBold"
+                   VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
+        <Button Content="刷新" Command="{Binding ReloadCommand}" />
+        <Button Content="清理已购" Command="{Binding ClearPurchasedCommand}" />
+        <TextBlock Text="{Binding StatusText}" Margin="12,0" VerticalAlignment="Center"
+                   FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <ItemsControl ItemsSource="{Binding Groups}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:CartGroupViewModel">
+            <StackPanel Margin="0,0,0,12">
+              <Border Background="{DynamicResource EveBgSurface}" Padding="20,8"
+                      BorderBrush="{DynamicResource EveAccentPrimary}" BorderThickness="3,0,0,0">
+                <TextBlock Text="{Binding HeaderText}" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{DynamicResource EveAccentPrimary}" />
+              </Border>
+              <ItemsControl ItemsSource="{Binding Lines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CartLineViewModel">
+                    <Grid ColumnDefinitions="*,110,110,120,110,150,80,80" Height="32" Margin="0,1">
+                      <TextBlock Grid.Column="0" Text="{Binding Name}" Margin="20,0,8,0"
+                                 VerticalAlignment="Center" FontSize="12"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource EveTextPrimary}" />
+                      <TextBlock Grid.Column="1" Text="{Binding FromHub}" VerticalAlignment="Center"
+                                 FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                      <TextBlock Grid.Column="2" Text="{Binding ToHub}" VerticalAlignment="Center"
+                                 FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                      <TextBlock Grid.Column="3" Text="{Binding Quantity}" VerticalAlignment="Center"
+                                 FontSize="12" Foreground="{DynamicResource EveTextPrimary}" />
+                      <TextBlock Grid.Column="4" Text="{Binding SpreadText}" VerticalAlignment="Center"
+                                 FontSize="12" Foreground="{DynamicResource EveTextPrimary}" />
+                      <TextBlock Grid.Column="5" Text="{Binding ProfitText}" VerticalAlignment="Center"
+                                 FontSize="12" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource EveAccentGreen}" />
+                      <TextBlock Grid.Column="6" Text="{Binding PurchasedText}" VerticalAlignment="Center"
+                                 FontSize="11" Foreground="{DynamicResource EveAccentOrange}" />
+                      <Button Grid.Column="7" Content="删" FontSize="11" Padding="6,2"
+                              Command="{Binding $parent[ItemsControl].((vm:CartViewModel)DataContext).RemoveLineCommand}"
+                              CommandParameter="{Binding}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <Border Grid.Row="2" Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0" Padding="18,6">
+      <TextBlock Text="按方向分组：A→B、B→A、B→C 是不同的交易，各自小计不合并 · 数据存在 data/trade_cart.json（与 v1 同格式）"
+                 FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+    </Border>
+  </Grid>
+</UserControl>
