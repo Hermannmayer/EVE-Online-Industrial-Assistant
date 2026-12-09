@@ -161,6 +161,7 @@ internal sealed class AppServices : IDisposable
             Path.Combine(paths.DataRoot, "data", "esi_orders_synced_at.txt")));
         services.AddSingleton<IInventoryCommand, SqliteInventoryCommand>();
         services.AddSingleton<IInventoryImportService, SqliteInventoryImportService>();
+        services.AddSingleton<IBlueprintEditCommand, SqliteBlueprintEditCommand>();
         services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
         services.AddSingleton<IWatchlistQuery, SqliteWatchlistQuery>();
         services.AddSingleton<IContractQuery, SqliteContractQuery>();

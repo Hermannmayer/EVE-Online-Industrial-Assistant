@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Eve.Desktop.Views.LevelInputWindow"
+        Width="380" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource EveBgDark}"
+        Title="修改蓝图等级">
+  <StackPanel Margin="24" Spacing="14">
+    <TextBlock Text="修改蓝图等级" FontSize="15" FontWeight="SemiBold"
+               Foreground="{DynamicResource EveTextPrimary}" />
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <TextBlock Text="材料等级 (ME):" VerticalAlignment="Center" Width="120"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <NumericUpDown x:Name="MeBox" Minimum="0" Maximum="10" Value="10" Width="120" />
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <TextBlock Text="时间等级 (TE):" VerticalAlignment="Center" Width="120"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <NumericUpDown x:Name="TeBox" Minimum="0" Maximum="20" Value="20" Width="120" />
+    </StackPanel>
+    <TextBlock Text="上限由游戏规则决定：ME 0–10，TE 0–20。" FontSize="11"
+               Foreground="{DynamicResource EveTextSecondary}" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" Content="取消" MinWidth="80" />
+      <Button x:Name="OkButton" Content="确定" MinWidth="80" Classes="accent" />
+    </StackPanel>
+  </StackPanel>
+</Window>

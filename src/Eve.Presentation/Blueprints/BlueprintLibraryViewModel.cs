@@ -43,9 +43,11 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
         IBlueprintLibraryQuery? query,
         IBlueprintEconomicsQuery? economics = null,
         Eve.Application.Queries.IBlueprintPasteQuery? pasteQuery = null,
-        Eve.Application.Commands.IBlueprintSyncCommand? syncCommand = null)
+        Eve.Application.Commands.IBlueprintSyncCommand? syncCommand = null,
+        Eve.Application.Commands.IBlueprintEditCommand? editCommand = null)
     {
         _query = query;
+        _edit = editCommand;
         _economics = economics;
         PasteQuery = pasteQuery;
         SyncCommand = syncCommand;
@@ -111,6 +113,11 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
 
     /// <summary>Rows before filtering, kept so a filter change needs no database round trip.</summary>
     private readonly List<BlueprintRowViewModel> _allRows = [];
+
+    private readonly Eve.Application.Commands.IBlueprintEditCommand? _edit;
+
+    /// <summary>Rows currently selected, for the context menu.</summary>
+    public IReadOnlyList<BlueprintRowViewModel> SelectedRows { get; set; } = [];
     public ObservableCollection<BlueprintRowViewModel> Rows { get; } = [];
 
     /// <summary>状态栏。</summary>
@@ -187,6 +194,68 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
     /// click should not wait on SQLite. The full set is kept in
     /// <see cref="_allRows"/> so changing a filter back restores everything.
     /// </remarks>
+    /// <summary>Delete the selected blueprint rows.</summary>
+    /// <remarks>Side effect: writes user.user_blueprints and clears plan bindings.</remarks>
+    public void DeleteSelected()
+    {
+        if (_edit is null)
+        {
+            StatusText = "删除不可用：写路径未就绪。";
+            return;
+        }
+
+        if (SelectedRows.Count == 0)
+        {
+            StatusText = "请先在表格里选中要删除的蓝图。";
+            return;
+        }
+
+        var result = _edit.Delete(SelectedRows.Select(row => row.Id).ToList());
+        StatusText = result.Message ?? (result.Ok ? "已删除" : "删除失败");
+        if (result.Ok)
+        {
+            Reload();
+        }
+    }
+
+    /// <summary>Change the ME/TE level of the selected rows.</summary>
+    /// <param name="meLevel">Material efficiency, 0-10.</param>
+    /// <param name="teLevel">Time efficiency, 0-20.</param>
+    /// <remarks>Side effect: writes user.user_blueprints, then reloads.</remarks>
+    public void SetSelectedLevels(int meLevel, int teLevel)
+    {
+        if (_edit is null || SelectedRows.Count == 0)
+        {
+            StatusText = _edit is null ? "编辑不可用：写路径未就绪。" : "请先选中蓝图。";
+            return;
+        }
+
+        var result = _edit.SetLevels(SelectedRows.Select(row => row.Id).ToList(), meLevel, teLevel);
+        StatusText = result.Message ?? (result.Ok ? "已更新" : "更新失败");
+        if (result.Ok)
+        {
+            Reload();
+        }
+    }
+
+    /// <summary>Move the selected rows to another hangar.</summary>
+    /// <param name="hangarId">Destination hangar.</param>
+    /// <remarks>Side effect: writes user.user_blueprints, then reloads.</remarks>
+    public void MoveSelectedTo(long hangarId)
+    {
+        if (_edit is null || SelectedRows.Count == 0)
+        {
+            StatusText = _edit is null ? "移动不可用：写路径未就绪。" : "请先选中蓝图。";
+            return;
+        }
+
+        var result = _edit.MoveToHangar(SelectedRows.Select(row => row.Id).ToList(), hangarId);
+        StatusText = result.Message ?? (result.Ok ? "已移动" : "移动失败");
+        if (result.Ok)
+        {
+            Reload();
+        }
+    }
     public void ApplyFilter()
     {
         IEnumerable<BlueprintRowViewModel> rows = _allRows;
@@ -336,6 +405,9 @@ public sealed class BlueprintRowViewModel
     public string BlueprintCostText => FormatIsk(_source.BlueprintCost);
 
     /// <summary>机库来源（v1 十四列里没有独立列，列表需要能区分）。</summary>
+
+    /// <summary>Row primary key, needed by the edit commands.</summary>
+    public long Id => _source.Id;
 
     /// <summary>Blueprint type id, needed by the search and the import.</summary>
     public int BlueprintTypeId => _source.BlueprintTypeId;
