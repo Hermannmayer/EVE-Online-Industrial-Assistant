@@ -3,6 +3,7 @@ using Eve.Application.Queries;
 using Eve.Domain.Bom;
 using Eve.Domain.Plans;
 using Eve.Infrastructure.Data;
+using Eve.Infrastructure.Skills;
 
 namespace Eve.Infrastructure.Queries;
 
@@ -13,16 +14,23 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
     private readonly EveDatabase _database;
     private readonly IBlueprintReader _blueprints;
     private readonly IMarketPriceQuery _prices;
+    private readonly CharConfigReader? _characters;
 
     /// <summary>Create the query.</summary>
     /// <param name="database">Database.</param>
     /// <param name="blueprints">Recipe reader.</param>
     /// <param name="prices">Price lookup.</param>
-    public SqlitePlanRecalcQuery(EveDatabase database, IBlueprintReader blueprints, IMarketPriceQuery prices)
+    /// <param name="characters">Character config reader for fee rates; null assumes no skills.</param>
+    public SqlitePlanRecalcQuery(
+        EveDatabase database,
+        IBlueprintReader blueprints,
+        IMarketPriceQuery prices,
+        CharConfigReader? characters = null)
     {
         _database = database;
         _blueprints = blueprints;
         _prices = prices;
+        _characters = characters;
     }
 
     /// <inheritdoc />
@@ -90,18 +98,22 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
         var materialCostPerRun = lines.Sum(l => l.QtyPerRun * l.UnitPrice);
         var hoursPerRun = EstimateHoursPerRun(recipe.Value.BlueprintTypeId);
 
-        // Fees are not modelled here: v1 folds taxes/broker fees in through the scoring
-        // service, which needs character skills. Leaving them at zero keeps this path
-        // honest -- the totals say what the recipe and market support, nothing more.
+        // Fees come from the character config, not from defaults: sales tax depends on
+        // Accounting and the broker fee on Broker Relations plus standings. Guessing
+        // these would shift every profit figure by up to ten percent.
+        var character = _characters?.Load() ?? CharacterConfig.Empty;
+        var feeRate = character.TotalFeeRate() / 100.0;
+        var feesPerRun = revenuePerRun * feeRate;
+
         var input = new PlanMetricsInput(
             RevenuePerRun: revenuePerRun,
-            FeesPerRun: 0,
+            FeesPerRun: feesPerRun,
             Materials: lines,
             Runs: runs,
             Parallels: parallels,
             BlueprintMe: me,
             StructureMaterialSaving: 1.0,
-            ProfitPerRun: revenuePerRun - materialCostPerRun,
+            ProfitPerRun: revenuePerRun - materialCostPerRun - feesPerRun,
             MaterialCostPerRun: materialCostPerRun,
             HoursPerRun: hoursPerRun);
 
