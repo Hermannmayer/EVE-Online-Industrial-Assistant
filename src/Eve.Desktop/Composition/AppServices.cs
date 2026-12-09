@@ -129,6 +129,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IPriceHistoryQuery, SqlitePriceHistoryQuery>();
         services.AddSingleton<IStartableQuery, StartableQuery>();
         services.AddSingleton<IProcurementQuery, SqliteProcurementQuery>();
+        services.AddSingleton<IStalePlanProfitQuery, SqliteStalePlanProfitQuery>();
 
         // Cart lives in its own JSON file (v1 layout), not in the database: it is scratch
         // state that should survive a database rebuild.
@@ -298,7 +299,8 @@ internal sealed class AppServices : IDisposable
                 readiness.AllPresent ? sp.GetRequiredService<IStartableQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IProcurementQuery>() : null,
                 sp.GetService<ITradeCartStore>(),
-                sp.GetService<IPriceHistoryQuery>()),
+                sp.GetService<IPriceHistoryQuery>(),
+                sp.GetService<IStalePlanProfitQuery>()),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });

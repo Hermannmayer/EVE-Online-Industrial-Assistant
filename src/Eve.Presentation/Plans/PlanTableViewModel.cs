@@ -22,6 +22,7 @@ public sealed partial class PlanTableViewModel : ViewModelBase
 
     private readonly IPlanQuery? _query;
     private readonly IPlanRepository? _repository;
+    private readonly IStalePlanProfitQuery? _staleProfits;
     private readonly ITableLayoutStore? _layoutStore;
     private readonly IPlanExecutionCommand? _execution;
 
@@ -34,12 +35,14 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         IPlanQuery? query,
         IPlanRepository? repository,
         ITableLayoutStore? layoutStore = null,
-        IPlanExecutionCommand? execution = null)
+        IPlanExecutionCommand? execution = null,
+        IStalePlanProfitQuery? staleProfits = null)
     {
         _query = query;
         _repository = repository;
         _layoutStore = layoutStore;
         _execution = execution;
+        _staleProfits = staleProfits;
 
         Layout = new TableState(TableId, PlanTableColumnDefinitions.Build());
 
@@ -308,6 +311,57 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Plans whose stored profit no longer matches current prices.</summary>
+    /// <remarks>
+    /// Read-only on purpose: the page shows both numbers side by side instead of
+    /// overwriting the stored one. Overwriting would erase what the user originally
+    /// decided on and make the two impossible to compare afterwards.
+    /// </remarks>
+    public ObservableCollection<StalePlanProfitViewModel> StaleProfits { get; } = [];
+
+    /// <summary>Whether the stale-profit banner should be shown.</summary>
+    /// <remarks>Hidden when nothing drifted; an always-visible banner becomes wallpaper.</remarks>
+    [ObservableProperty]
+    public partial bool HasStaleProfits { get; set; }
+
+    /// <summary>One-line summary of the drift, for the banner.</summary>
+    [ObservableProperty]
+    public partial string StaleSummary { get; set; } = string.Empty;
+
+    /// <summary>Refresh the stale-profit list.</summary>
+    /// <remarks>Side effect: reads user and mkt.</remarks>
+    private void RefreshStaleProfits()
+    {
+        StaleProfits.Clear();
+        HasStaleProfits = false;
+        StaleSummary = string.Empty;
+
+        if (_staleProfits is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var drifted = _staleProfits.ListDrifted();
+            foreach (var row in drifted)
+            {
+                StaleProfits.Add(new StalePlanProfitViewModel(row));
+            }
+
+            HasStaleProfits = StaleProfits.Count > 0;
+            if (HasStaleProfits)
+            {
+                var worst = StaleProfits.Max(s => Math.Abs(s.DriftValue));
+                StaleSummary = $"{StaleProfits.Count} 条计划的利润已与当前市价不符，最大偏差 {worst:0}%";
+            }
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            StaleSummary = string.Empty;
+        }
+    }
+
     /// <summary>Plan writer, for the new-plan dialog.</summary>
     /// <remarks>
     /// Exposed rather than duplicated: the page already holds it, and building a second
@@ -368,6 +422,7 @@ public sealed partial class PlanTableViewModel : ViewModelBase
     [RelayCommand]
     public void Reload()
     {
+        RefreshStaleProfits();
         if (_query is null)
         {
             return;
