@@ -44,6 +44,14 @@ public partial class PlanTableView : UserControl
         this.FindControl<Button>("CreateButton")!.Click += OnCreatePlan;
         this.FindControl<Button>("EditButton")!.Click += OnEditPlan;
 
+        // 右键命中测试只在鼠标点击时设置 ContextRow；用键盘选中行时它一直是空的，
+        // 编辑/开工/撤销等按钮就都用不了。选中变化也必须同步。
+        var planGrid = this.FindControl<DataGrid>("Grid");
+        if (planGrid != null)
+        {
+            planGrid.SelectionChanged += OnGridSelectionChanged;
+        }
+
         Interaction.GridClipboard.Attach(this.FindControl<DataGrid>("Grid")!);
         DataContextChanged += OnDataContextChanged;
         DetachedFromVisualTree += OnDetached;
@@ -370,4 +378,18 @@ public partial class PlanTableView : UserControl
         };
 
         await dialog.ShowDialog(owner);
+    }
+    /// <summary>Keep the context row in sync with the grid selection.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Event args.</param>
+    /// <remarks>
+    /// The right-click hit test only fires for mouse input. Without this, selecting a row
+    /// with the keyboard leaves every row-scoped command unavailable for no visible reason.
+    /// </remarks>
+    private void OnGridSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is DataGrid { SelectedItem: PlanRowViewModel row })
+        {
+            _viewModel?.SetContextRow(row);
+        }
     }}

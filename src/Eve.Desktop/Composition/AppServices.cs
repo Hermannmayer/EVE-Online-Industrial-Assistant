@@ -10,6 +10,7 @@ using Eve.Application.Schema;
 using Eve.Application.Sde;
 using Eve.Application.Security;
 using Eve.Domain.Ai;
+using Eve.Domain.Bom;
 using Eve.Domain.Sde;
 using Eve.Application.Settings;
 using Eve.Desktop.Views;
@@ -17,6 +18,7 @@ using Eve.Infrastructure;
 using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Logging;
 using Eve.Infrastructure.Orders;
+using Eve.Infrastructure.Skills;
 using Eve.Infrastructure.Assets;
 using Eve.Infrastructure.Ai;
 using Eve.Infrastructure.Ai.Tools;
@@ -144,6 +146,14 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IContractRefreshService, EsiContractRefreshService>();
         services.AddSingleton<IMoverQuery, SqliteMoverQuery>();
         services.AddSingleton<IBlueprintSyncCommand, SqliteBlueprintSyncCommand>();
+        // The edit command depends on the recalculation query, which in turn needs the
+        // character config for fee rates. Registering the command without its
+        // dependencies made the whole app fail at startup -- ValidateOnBuild catches it,
+        // but only when the app is actually run.
+        services.AddSingleton<IBlueprintReader, SqliteBlueprintReader>();
+        services.AddSingleton<CharConfigReader>(_ => new CharConfigReader(
+            Path.Combine(paths.DataRoot, "data", "char_config.json")));
+        services.AddSingleton<IPlanRecalcQuery, SqlitePlanRecalcQuery>();
         services.AddSingleton<IPlanEditCommand, SqlitePlanEditCommand>();
         services.AddSingleton<IBlueprintPasteQuery, SqliteBlueprintPasteQuery>();
         services.AddSingleton<IOrderImportService>(sp => new SqliteOrderImportService(
