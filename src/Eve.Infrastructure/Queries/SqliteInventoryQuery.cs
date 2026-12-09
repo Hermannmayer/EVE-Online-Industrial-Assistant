@@ -12,7 +12,7 @@ namespace Eve.Infrastructure.Queries;
 public sealed class SqliteInventoryQuery : IInventoryQuery
 {
     private const string SelectSql =
-        "SELECT h.id, h.name, i.type_id, it.zh_name, i.quantity, i.cost_price " +
+        "SELECT i.id, h.id, h.name, i.type_id, it.zh_name, i.quantity, i.cost_price " +
         "FROM user.inventory_items i " +
         "JOIN user.hangars h ON h.id = i.hangar_id " +
         "LEFT JOIN ref.item it ON it.type_id = i.type_id " +
@@ -40,11 +40,12 @@ public sealed class SqliteInventoryQuery : IInventoryQuery
         {
             rows.Add(new InventoryRow(
                 reader.GetInt64(0),
-                reader.IsDBNull(1) ? null : reader.GetString(1),
-                reader.GetInt32(2),
-                reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.IsDBNull(4) ? 0 : reader.GetInt64(4),
-                reader.IsDBNull(5) ? null : reader.GetDouble(5)));
+                reader.GetInt64(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.GetInt32(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.IsDBNull(5) ? 0 : reader.GetInt64(5),
+                reader.IsDBNull(6) ? null : reader.GetDouble(6)));
         }
 
         return rows;

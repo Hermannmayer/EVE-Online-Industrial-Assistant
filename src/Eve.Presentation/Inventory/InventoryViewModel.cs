@@ -21,6 +21,61 @@ public sealed partial class InventoryViewModel : ViewModelBase
 {
     private const int DefaultHubRegion = 10000002;
 
+
+    /// <summary>Row the context menu acts on.</summary>
+    [ObservableProperty]
+    public partial InventoryRowViewModel? ContextRow { get; set; }
+
+    /// <summary>Rows currently selected in the grid.</summary>
+    public IReadOnlyList<InventoryRowViewModel> SelectedRows { get; set; } = [];
+
+    /// <summary>Fill the toolbar entry boxes so the user can edit this row's quantity.</summary>
+    /// <param name="row">Row to edit.</param>
+    /// <remarks>
+    /// Reuses the existing entry row instead of adding a second dialog: the toolbar already
+    /// has hangar/type/quantity boxes, and a separate dialog would duplicate the validation.
+    /// </remarks>
+    public void BeginQuantityEdit(InventoryRowViewModel row)
+    {
+        ContextRow = row;
+        EditTypeId = row.TypeId.ToString(CultureInfo.InvariantCulture);
+        EditQuantity = row.Quantity.ToString(CultureInfo.InvariantCulture);
+        StatusText = $"已填入「{row.Name}」，改数量后点「录入」覆盖。";
+    }
+
+    /// <summary>Delete every selected row.</summary>
+    /// <remarks>Side effect: writes user.inventory_items, then reloads.</remarks>
+    public void DeleteSelected()
+    {
+        if (_command is null)
+        {
+            StatusText = "删除不可用：写路径未就绪。";
+            return;
+        }
+
+        if (SelectedRows.Count == 0)
+        {
+            StatusText = "请先在表格里选中要删除的行。";
+            return;
+        }
+
+        var removed = 0;
+        foreach (var row in SelectedRows)
+        {
+            if (_command.RemoveItem(row.RowId).Ok)
+            {
+                removed++;
+            }
+        }
+
+        StatusText = $"已删除 {removed} 行";
+        Reload();
+    }
+
+    /// <summary>Selected item names, one per line.</summary>
+    /// <returns>Clipboard text; empty when nothing is selected.</returns>
+    public string SelectedNamesText()
+        => string.Join(Environment.NewLine, SelectedRows.Select(row => row.Name));
     /// <summary>Hangar the page is scoped to.</summary>
     /// <remarks>
     /// v1 scopes this whole page by hangar: picking one reloads the item table. v2
@@ -523,9 +578,29 @@ public sealed class InventoryRowViewModel
     public string ValueReliableText
         => InventoryDerived.PriceCredibleText(_valuation?.SellPriceReliable);
 
+
+    /// <summary>Whether this row has a material shortfall to buy.</summary>
+    /// <remarks>Reuses the same value the column shows, so the colour cannot disagree.</remarks>
+    public bool HasShortfall => ShortfallValue > 0;
+
+    /// <summary>Whether the sell price backing the value columns is untrustworthy.</summary>
+    /// <remarks>
+    /// The three-state flag is computed in the domain; this only exposes it for the
+    /// warning colour. Re-deriving the threshold here would drift from the domain rule.
+    /// </remarks>
+    public bool IsValueUnreliable => _valuation?.SellPriceReliable == false;
     /// <summary>估值不可信时给用户的完整说明（悬停提示用）。</summary>
     public string? ValueReliableTip
         => _valuation?.SellPriceReliable == false ? InventoryDerived.PriceUnreliableTip : null;
+
+    /// <summary>Inventory row primary key, needed by delete.</summary>
+    public long RowId => _source.Id;
+
+    /// <summary>Item type id, needed by the quantity editor.</summary>
+    public int TypeId => _source.TypeId;
+
+    /// <summary>Stored quantity.</summary>
+    public long Quantity => _source.Quantity;
 
     /// <summary>机库名（v1 十列里没有独立列，但列表需要能区分来源）。</summary>
     public string HangarName => _source.HangarName ?? $"(机库 {_source.HangarId})";

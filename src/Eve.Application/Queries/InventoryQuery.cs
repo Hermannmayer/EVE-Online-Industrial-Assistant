@@ -8,6 +8,7 @@ namespace Eve.Application.Queries;
 /// <param name="Quantity">库存数量。</param>
 /// <param name="CostPrice">单个成本记录；未记录为 null。</param>
 public sealed record InventoryRow(
+    long Id,
     long HangarId,
     string? HangarName,
     int TypeId,

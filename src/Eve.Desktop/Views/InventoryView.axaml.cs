@@ -45,4 +45,68 @@ public partial class InventoryView : UserControl
         // Avalonia 12 exposes this as TryGetTextAsync on an extension in
         // Avalonia.Input.Platform; there is no GetTextAsync on the interface.
         viewModel.ImportClipboard(await clipboard.TryGetTextAsync());
+    }
+    /// <summary>Edit the quantity of the selected inventory row.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Event args.</param>
+    /// <remarks>
+    /// v1 exposes this plus delete as a row context menu. v2 had the commands
+    /// (IInventoryCommand.SetQuantity / RemoveItem) but no way to reach them.
+    /// </remarks>
+    private void OnEditQuantity(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not Eve.Presentation.Inventory.InventoryViewModel viewModel
+            || viewModel.ContextRow is not { } row)
+        {
+            return;
+        }
+
+        // No separate dialog: the toolbar already has an id/quantity entry pair, so reuse
+        // it by filling the boxes and letting the user press 录入.
+        viewModel.BeginQuantityEdit(row);
+    }
+
+    /// <summary>Delete every selected inventory row.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Event args.</param>
+    private void OnDeleteSelected(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is Eve.Presentation.Inventory.InventoryViewModel viewModel)
+        {
+            viewModel.DeleteSelected();
+        }
+    }
+
+    /// <summary>Copy the selected item names to the clipboard.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Event args.</param>
+    private void OnCopyNames(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is Eve.Presentation.Inventory.InventoryViewModel viewModel
+            && TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+        {
+            var text = viewModel.SelectedNamesText();
+            if (text.Length > 0)
+            {
+                _ = clipboard.SetTextAsync(text);
+            }
+        }
+    }
+    /// <summary>Keep the view model's selection in sync with the grid.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Event args.</param>
+    private void OnGridSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not DataGrid grid
+            || DataContext is not Eve.Presentation.Inventory.InventoryViewModel viewModel)
+        {
+            return;
+        }
+
+        var selected = grid.SelectedItems
+            .OfType<Eve.Presentation.Inventory.InventoryRowViewModel>()
+            .ToList();
+
+        viewModel.SelectedRows = selected;
+        viewModel.ContextRow = selected.Count > 0 ? selected[0] : null;
     }}
