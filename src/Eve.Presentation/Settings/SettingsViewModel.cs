@@ -30,6 +30,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly ISdeImportService? _sde;
     private readonly IPriceRefreshService? _prices;
     private readonly IPriceHistoryRefreshService? _history;
+    private readonly IContractRefreshService? _contracts;
 
     /// <summary>创建页面。</summary>
     /// <param name="settings">设置读写。</param>
@@ -43,10 +44,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
         IEsiLoginOptionsFactory? optionsFactory = null,
         ISdeImportService? sde = null,
         IPriceRefreshService? prices = null,
-        IPriceHistoryRefreshService? history = null)
+        IPriceHistoryRefreshService? history = null,
+        IContractRefreshService? contracts = null)
     {
         _prices = prices;
         _history = history;
+        _contracts = contracts;
         _sde = sde;
         _settings = settings;
         _login = login;
@@ -140,6 +143,42 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// 旧价格看起来完全正常，只是不再是真的。
     /// 实测：补上之前库里快照停在 7 天前，三钛合金显示 3.96 而实际已是 2.97。
     /// </remarks>
+    /// <summary>拉取公开合同（合同市场页的数据源）。</summary>
+    /// <remarks>
+    /// The contract table has no other writer, so without this the page keeps showing
+    /// contracts from whenever an older importer last ran -- measured at 28 days stale.
+    /// A partial listing is discarded rather than applied, because it says nothing about
+    /// which contracts actually disappeared.
+    /// </remarks>
+    [RelayCommand]
+    public async Task RefreshContractsAsync()
+    {
+        if (_contracts is null)
+        {
+            PriceStatus = "不可用：数据库未就绪。";
+            return;
+        }
+
+        PriceStatus = "正在拉取公开合同（四个贸易枢纽，需要几分钟）…";
+        try
+        {
+            var result = await _contracts.RefreshAsync().ConfigureAwait(true);
+            PriceStatus = result.IncompleteRegions > 0
+                ? $"完成，但 {result.IncompleteRegions} 个区域拉取不完整（已保留旧数据）："
+                    + $"写入 {result.ContractsWritten} 条，清理 {result.ContractsRemoved} 条过期的。"
+                : $"已更新 {result.RegionsScanned} 个区域的合同：写入 {result.ContractsWritten} 条，"
+                    + $"清理 {result.ContractsRemoved} 条已消失的。";
+        }
+        catch (HttpRequestException)
+        {
+            PriceStatus = "拉取失败：网络不可达。";
+        }
+        catch (TaskCanceledException)
+        {
+            PriceStatus = "拉取超时。";
+        }
+    }
+
     /// <summary>拉取行情历史（大盘图表与 MarketAnalyzer 的数据源）。</summary>
     /// <remarks>
     /// Separate from the price refresh: that fills the current order book, this fills

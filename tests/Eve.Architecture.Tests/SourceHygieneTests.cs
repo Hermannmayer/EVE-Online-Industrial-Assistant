@@ -111,6 +111,13 @@ public class SourceHygieneTests
             + "不是 SDE 派生数据，没有任何导入器会写它。不在这里写，大盘图表与趋势分析"
             + "就永远停在最后一次导入的日期（实测发现时已停在 9 天前）。"
             + "写入范围严格限定在 price_history 单表，且只在用户显式点击「更新历史」时执行。",
+        ["src/Eve.Infrastructure/Market/EsiContractRefreshService.cs"] =
+            "公开合同：mkt.public_contracts 与 market_prices / price_history 同性质 —— "
+            + "运行时从 ESI 抓取的数据，不是 SDE 派生数据，没有导入器会写它。"
+            + "不在这里写，合同页就永远停在最后一次导入那天（实测发现时已陈旧 28 天，"
+            + "最新发布时间停在 2026-11-11）。写入范围严格限定在 public_contracts 单表、"
+            + "绝不触碰 contract_items（否则几万条物品要重新拉一遍），"
+            + "且只在用户显式点击「更新合同」时执行。",
         ["src/Eve.Infrastructure/Sde/SdeItemImporter.cs"] =
             "SDE 导入：ref 库的 item 表本来就是从 SDE 生成出来的派生数据，导入器是它唯一的正当写入者。"
             + "这不是「应用在改只读库」，而是「重建只读库」—— 与运行时误写是两回事。"

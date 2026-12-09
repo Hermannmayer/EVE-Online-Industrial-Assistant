@@ -41,6 +41,10 @@
                   AutomationProperties.AutomationId="RefreshPricesButton"
                   Command="{Binding RefreshPricesCommand}"
                   IsEnabled="{Binding !IsRefreshingPrices}" />
+          <Button x:Name="RefreshContractsButton" Content="更新合同"
+                  AutomationProperties.AutomationId="RefreshContractsButton"
+                  Command="{Binding RefreshContractsCommand}"
+                  ToolTip.Tip="拉取四个贸易枢纽的公开合同，约几分钟。不更新的话合同页会停在旧数据上。" />
           <Button x:Name="RefreshHistoryButton" Content="更新历史（大盘）"
                   AutomationProperties.AutomationId="RefreshHistoryButton"
                   Command="{Binding RefreshHistoryCommand}"

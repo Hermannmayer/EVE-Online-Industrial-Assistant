@@ -69,7 +69,8 @@ internal static class Navigation
         ITradeCartStore? tradeCart,
         IPriceHistoryQuery? priceHistory,
         IStalePlanProfitQuery? staleProfits,
-        IPriceHistoryRefreshService? priceHistoryRefresh = null) =>
+        IPriceHistoryRefreshService? priceHistoryRefresh = null,
+        IContractRefreshService? contractRefresh = null) =>
     [
         new NavigationItem(
             "items",
@@ -180,7 +181,9 @@ internal static class Navigation
             "设置",
             "⚙",
             "ESI 应用配置与角色授权。",
-            new SettingsViewModel(appSettings, esiLogin, esiTokens, esiOptionsFactory, sdeImport, prices, priceHistoryRefresh)),
+            new SettingsViewModel(
+                appSettings, esiLogin, esiTokens, esiOptionsFactory, sdeImport, prices,
+                priceHistoryRefresh, contractRefresh)),
     ];
 
     private static NavigationItem Page(string key, string title, string glyph, string description, IReadOnlyList<string> environmentLines)

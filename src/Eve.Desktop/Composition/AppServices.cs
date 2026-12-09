@@ -139,6 +139,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
         services.AddSingleton<IPriceRefreshService, EsiPriceRefreshService>();
         services.AddSingleton<IPriceHistoryRefreshService, EsiHistoryRefreshService>();
+        services.AddSingleton<IContractRefreshService, EsiContractRefreshService>();
         services.AddSingleton<IInventoryCommand, SqliteInventoryCommand>();
         services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
         services.AddSingleton<IWatchlistQuery, SqliteWatchlistQuery>();
@@ -302,7 +303,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<ITradeCartStore>(),
                 sp.GetService<IPriceHistoryQuery>(),
                 sp.GetService<IStalePlanProfitQuery>(),
-                sp.GetService<IPriceHistoryRefreshService>()),
+                sp.GetService<IPriceHistoryRefreshService>(),
+                sp.GetService<IContractRefreshService>()),
                 initialPageKey);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
