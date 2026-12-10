@@ -180,6 +180,11 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IRefineQuery, SqliteRefineQuery>();
         services.AddSingleton<IOpenOrderQuery, SqliteOpenOrderQuery>();
 
+        // 机库工业配置：建筑加成、改装件与真实税率。
+        // 取代此前写死的 FormulaConstants.FacilityTaxNpc —— 那个常量只对 NPC 空间站成立，
+        // 用建筑的人每一笔成本与利润都算错了。
+        services.AddSingleton<IHangarConfigService, SqliteHangarConfigService>();
+
         // 图标是装饰性资源：共用 HttpClient、按需下载、失败静默。
         services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
         services.AddSingleton<IIconCacheService>(sp => new IconCacheService(
