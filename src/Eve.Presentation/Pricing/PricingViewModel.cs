@@ -22,12 +22,18 @@ public sealed partial class PricingViewModel : ViewModelBase
     private const int JitaRegionId = 10000002;
 
     private readonly INameAppraisalQuery? _query;
+    private readonly Eve.Application.Refining.IRefineYieldQuery? _yields;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">估价查询。</param>
-    public PricingViewModel(INameAppraisalQuery? query = null)
+    /// <param name="yields">精炼产率来源（角色技能 + 建筑）；null 时产率只能手填。</param>
+    public PricingViewModel(
+        INameAppraisalQuery? query = null,
+        Eve.Application.Refining.IRefineYieldQuery? yields = null)
     {
         _query = query;
+        _yields = yields;
+        LoadYieldSources();
         StatusText = query is null
             ? "估价不可用：数据库未就绪。"
             : "从游戏里复制物品列表（Ctrl+C），粘贴到上方文本框，然后点「估价」。";
@@ -65,6 +71,93 @@ public sealed partial class PricingViewModel : ViewModelBase
     /// </remarks>
     [ObservableProperty]
     public partial double DiscountPercent { get; set; } = 100;
+
+    /// <summary>可选角色名。</summary>
+    public System.Collections.ObjectModel.ObservableCollection<string> Characters { get; } = [];
+
+    /// <summary>可选机库名（精炼场地）。</summary>
+    public System.Collections.ObjectModel.ObservableCollection<string> Hangars { get; } = [];
+
+    /// <summary>已加载的机库 id，与 <see cref="Hangars"/> 一一对应。</summary>
+    private readonly List<long> _hangarIds = [];
+
+    /// <summary>选中的角色；null 表示不按技能加成。</summary>
+    [ObservableProperty]
+    public partial string? SelectedCharacter { get; set; }
+
+    /// <summary>选中的精炼场地机库。</summary>
+    [ObservableProperty]
+    public partial string? SelectedHangar { get; set; }
+
+    /// <summary>产率来源说明（NPC 站 / 玩家建筑 / 该建筑不支持精炼）。</summary>
+    [ObservableProperty]
+    public partial string RefineYieldSource { get; set; } = string.Empty;
+
+    /// <summary>加载角色与机库列表（各自留一个「不选」项）。</summary>
+    private void LoadYieldSources()
+    {
+        if (_yields is null)
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var name in _yields.Characters())
+            {
+                Characters.Add(name);
+            }
+
+            foreach (var (id, name) in _yields.Hangars())
+            {
+                _hangarIds.Add(id);
+                Hangars.Add(name);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // 列表读不到时下拉留空，产率仍可手填。
+        }
+
+        RecalculateYield();
+    }
+
+    /// <summary>按当前角色与场地重算产率，写回产率输入框。</summary>
+    /// <remarks>
+    /// 产率写回输入框而不是另存一份：界面只有一个真值来源，
+    /// 用户手改后也不会与下拉显示的数字打架。
+    /// </remarks>
+    [RelayCommand]
+    public void RecalculateYield()
+    {
+        if (_yields is null)
+        {
+            RefineYieldSource = "产率需手动填写（角色/建筑数据不可用）";
+            return;
+        }
+
+        long? hangarId = null;
+        var index = Hangars.IndexOf(SelectedHangar ?? string.Empty);
+        if (index >= 0 && index < _hangarIds.Count)
+        {
+            hangarId = _hangarIds[index];
+        }
+
+        try
+        {
+            var rate = _yields.Compute(SelectedCharacter, hangarId);
+            RefineYieldPercent = Math.Round(rate.Yield * 100, 2);
+            RefineYieldSource = rate.Source;
+        }
+        catch (InvalidOperationException)
+        {
+            RefineYieldSource = "产率计算失败（数据库错误），请手动填写";
+        }
+    }
+
+    partial void OnSelectedCharacterChanged(string? value) => RecalculateYield();
+
+    partial void OnSelectedHangarChanged(string? value) => RecalculateYield();
 
     /// <summary>当前选中的行（数量翻倍用）。</summary>
     [ObservableProperty]

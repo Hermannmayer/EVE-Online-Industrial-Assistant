@@ -41,6 +41,16 @@
       <TextBlock Text="{Binding RefineTotalText}" VerticalAlignment="Center"
                  FontSize="15" FontWeight="SemiBold"
                  Foreground="{DynamicResource EveTextBright}" />
+      <TextBlock Text="人物" VerticalAlignment="Center" FontSize="12" Margin="12,0,0,0"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <ComboBox Width="130" VerticalAlignment="Center"
+                ItemsSource="{Binding Characters}"
+                SelectedItem="{Binding SelectedCharacter}" />
+      <TextBlock Text="场地" VerticalAlignment="Center" FontSize="12" Margin="6,0,0,0"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <ComboBox Width="130" VerticalAlignment="Center"
+                ItemsSource="{Binding Hangars}"
+                SelectedItem="{Binding SelectedHangar}" />
       <TextBlock Text="产率%" VerticalAlignment="Center" FontSize="12" Margin="12,0,0,0"
                  Foreground="{DynamicResource EveTextSecondary}" />
       <TextBox Width="70" VerticalAlignment="Center"
@@ -78,8 +88,12 @@
       </DataGrid.Columns>
     </DataGrid>
 
-    <TextBlock Grid.Row="4" Text="{Binding StatusText}" TextWrapping="Wrap"
-               FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+    <StackPanel Grid.Row="4" Spacing="2">
+      <TextBlock Text="{Binding RefineYieldSource}" TextWrapping="Wrap"
+                 FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+      <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap"
+                 FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+    </StackPanel>
 
   </Grid>
 

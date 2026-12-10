@@ -84,7 +84,8 @@ internal static class Navigation
         IBlueprintPasteQuery? pasteQuery = null,
         IBlueprintSyncCommand? blueprintSync = null,
         IPlanEditCommand? planEditCommand = null,
-        Eve.Application.Capacity.ICharCapacityQuery? charCapacity = null) =>
+        Eve.Application.Capacity.ICharCapacityQuery? charCapacity = null,
+        Eve.Application.Refining.IRefineYieldQuery? refineYields = null) =>
     [
         // v1 的 NAV_TREE 是七页。子页（购物车 / 蓝图库 / 资产 / 大盘 / 传导链）在 v1 里是
         // 父页上的按钮或页签，不是顶层导航项；这里用 TabHostViewModel 把外壳换回去，
@@ -110,7 +111,7 @@ internal static class Navigation
             "估价",
             "≈",
             "复制物品列表后估价，价格可信度三态在此展示。",
-            new PricingViewModel(nameAppraisal)),
+            new PricingViewModel(nameAppraisal, refineYields)),
         // v1 的工业制造是一页多视图，不是多个导航项：在数据视图筛好的条件，
         // 切到甘特图仍然有效。拆成多页会丢掉这层关联。
         new NavigationItem(

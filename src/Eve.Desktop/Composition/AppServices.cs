@@ -4,6 +4,7 @@ using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Esi;
 using Eve.Application.Capacity;
+using Eve.Application.Refining;
 using Eve.Application.Icons;
 using Eve.Application.Logistics;
 using Eve.Application.Market;
@@ -21,6 +22,7 @@ using Eve.Desktop.Views;
 using Eve.Infrastructure;
 using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Capacity;
+using Eve.Infrastructure.Refining;
 using Eve.Infrastructure.Icons;
 using Eve.Infrastructure.Logistics;
 using Eve.Infrastructure.Logging;
@@ -205,6 +207,11 @@ internal sealed class AppServices : IDisposable
             sp.GetRequiredService<EveDatabase>(),
             sp.GetService<IHangarConfigService>(),
             sp.GetService<IAppSettingsStore>()));
+
+        // 精炼产率来源：角色技能 + 机库建筑。估价页的「人物/场地」下拉靠它。
+        services.AddSingleton<IRefineYieldQuery>(sp => new SqliteRefineYieldQuery(
+            sp.GetService<CharConfigReader>(),
+            sp.GetService<IHangarConfigService>()));
 
         // 产线容量：制造/科研/反应三类上限由技能决定，占用来自 production_plans。
         services.AddSingleton<ICharCapacityQuery>(sp => new SqliteCharCapacityQuery(
@@ -402,7 +409,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IBlueprintPasteQuery>(),
                 sp.GetService<IBlueprintSyncCommand>(),
                 sp.GetService<IPlanEditCommand>(),
-                sp.GetService<ICharCapacityQuery>()),
+                sp.GetService<ICharCapacityQuery>(),
+                sp.GetService<IRefineYieldQuery>()),
                 initialPageKey,
                 sp.GetService<IMarketSnapshotClock>(),
                 // AI 助手与环境配置不再是导航页：前者是右侧浮层，后三者是底部按钮。
