@@ -280,6 +280,21 @@ public partial class PlanTableView : UserControl
         {
             lines.Add("EntitySearchWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
         }
+        try
+        {
+            var diff = new ImportDiffWindow(new Eve.Presentation.Dialogs.ImportDiffViewModel(
+                "测试导入", "改动 3 条",
+                [
+                    new Eve.Presentation.Dialogs.DiffRow(Eve.Presentation.Dialogs.DiffKind.Added, "a", "", "1"),
+                    new Eve.Presentation.Dialogs.DiffRow(Eve.Presentation.Dialogs.DiffKind.Modified, "b", "1", "2"),
+                    new Eve.Presentation.Dialogs.DiffRow(Eve.Presentation.Dialogs.DiffKind.Removed, "c", "3", ""),
+                ]));
+            lines.Add($"ImportDiffWindow ok title={diff.Title}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            lines.Add("ImportDiffWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
+        }
         System.IO.File.WriteAllLines(path, lines);
     }
 

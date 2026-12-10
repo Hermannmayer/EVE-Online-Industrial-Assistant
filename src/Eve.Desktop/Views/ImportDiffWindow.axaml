@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Views.ImportDiffWindow"
+        Width="820" Height="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Title="导入预览">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="20" RowSpacing="10">
+    <TextBlock Grid.Row="0" x:Name="CaptionText" FontSize="12" TextWrapping="Wrap"
+               Foreground="{DynamicResource EveTextSecondary}" />
+
+    <!-- 三类各自勾选：一次导入常常是「几百条新增照单全收，几条删除值得再看一遍」。 -->
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="16">
+      <CheckBox x:Name="AddedBox" IsChecked="True" />
+      <CheckBox x:Name="ModifiedBox" IsChecked="True" />
+      <CheckBox x:Name="RemovedBox" IsChecked="False" />
+    </StackPanel>
+
+    <DataGrid Grid.Row="2" x:Name="DiffGrid"
+              AutomationProperties.AutomationId="ImportDiffGrid"
+              x:DataType="dlg:DiffRow"
+              AutoGenerateColumns="False"
+              IsReadOnly="True"
+              CanUserSortColumns="False"
+              GridLinesVisibility="Horizontal"
+              HeadersVisibility="Column">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="变更" Binding="{Binding KindText}" Width="80" />
+        <DataGridTextColumn Header="对象" Binding="{Binding Key}" Width="240" />
+        <DataGridTextColumn Header="之前" Binding="{Binding Before}" Width="*" />
+        <DataGridTextColumn Header="之后" Binding="{Binding After}" Width="*" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <TextBlock x:Name="SummaryText" FontSize="11" VerticalAlignment="Center"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button x:Name="CancelButton" Content="取消" MinWidth="80" />
+      <Button x:Name="ApplyButton" Content="应用勾选的变更" MinWidth="140" Classes="accent" />
+    </StackPanel>
+  </Grid>
+</Window>
