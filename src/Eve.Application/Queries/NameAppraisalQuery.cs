@@ -18,7 +18,8 @@ public sealed record AppraisalLine(
     bool? Reliable,
     double? BuyUnitPrice = null,
     double? BuyTotal = null,
-    double? Volume = null);
+    double? Volume = null,
+    double? RefineTotal = null);
 
 /// <summary>一次估价的汇总。</summary>
 /// <param name="Lines">逐行结果。</param>
@@ -35,7 +36,8 @@ public sealed record AppraisalResult(
     double UnreliableTotal,
     int UnreliableCount,
     double BuyTotal = 0,
-    double Volume = 0);
+    double Volume = 0,
+    double RefineTotal = 0);
 
 /// <summary>按物品名批量估价（估价页用）。</summary>
 /// <remarks>
@@ -45,6 +47,22 @@ public sealed record AppraisalResult(
 /// 但入口不同，所以是两个接口而不是一个。
 /// </para>
 /// </remarks>
+/// <summary>Options for one appraisal run.</summary>
+/// <param name="RefineYield">Refining yield (0-1) used for the refine column.</param>
+/// <param name="ComputeRefine">Whether to compute the refine column at all.</param>
+/// <remarks>
+/// <para>
+/// The yield is passed in rather than derived here: it needs the character's reprocessing
+/// skills and the facility's rigs, both of which the presentation layer already assembles
+/// for other panels. Recomputing it here would be a second implementation that drifts.
+/// </para>
+/// <para>
+/// A yield of 0 means "do not compute": the refine column shows an em dash instead of
+/// claiming every ore is worth nothing.
+/// </para>
+/// </remarks>
+public sealed record AppraisalOptions(double RefineYield = 0, bool ComputeRefine = true);
+
 public interface INameAppraisalQuery
 {
     /// <summary>按名字估价。</summary>
@@ -52,5 +70,8 @@ public interface INameAppraisalQuery
     /// <param name="regionId">星域 id。</param>
     /// <returns>估价结果。</returns>
     /// <remarks>纯查询，无副作用。</remarks>
-    AppraisalResult Appraise(IEnumerable<(string Name, long Quantity)> items, int regionId);
+    AppraisalResult Appraise(
+        IEnumerable<(string Name, long Quantity)> items,
+        int regionId,
+        AppraisalOptions? options = null);
 }

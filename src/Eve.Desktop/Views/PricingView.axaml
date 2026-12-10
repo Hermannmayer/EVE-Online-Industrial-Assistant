@@ -36,6 +36,15 @@
       <TextBlock Text="{Binding VolumeText}" VerticalAlignment="Center"
                  FontSize="15" FontWeight="SemiBold"
                  Foreground="{DynamicResource EveTextBright}" />
+      <TextBlock Text="精炼后" VerticalAlignment="Center" FontSize="12" Margin="12,0,0,0"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <TextBlock Text="{Binding RefineTotalText}" VerticalAlignment="Center"
+                 FontSize="15" FontWeight="SemiBold"
+                 Foreground="{DynamicResource EveTextBright}" />
+      <TextBlock Text="产率%" VerticalAlignment="Center" FontSize="12" Margin="12,0,0,0"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <TextBox Width="70" VerticalAlignment="Center"
+               Text="{Binding RefineYieldPercent}" />
     </StackPanel>
 
     <DataGrid Grid.Row="3" x:Name="ResultGrid"
@@ -54,6 +63,7 @@
         <DataGridTextColumn Header="买单小计" Binding="{Binding BuyTotal}" SortMemberPath="BuyTotalValue" Width="140" />
         <DataGridTextColumn Header="卖单单价" Binding="{Binding UnitPrice}" SortMemberPath="UnitPriceValue" Width="120" />
         <DataGridTextColumn Header="卖单小计" Binding="{Binding Total}" SortMemberPath="TotalValue" Width="140" />
+        <DataGridTextColumn Header="精炼价值" Binding="{Binding RefineTotal}" SortMemberPath="RefineTotalValue" Width="140" />
         <DataGridTextColumn Header="卖价可信" Binding="{Binding Reliability}" Width="90" />
       </DataGrid.Columns>
     </DataGrid>

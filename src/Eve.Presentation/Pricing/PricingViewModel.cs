@@ -54,6 +54,19 @@ public sealed partial class PricingViewModel : ViewModelBase
     [ObservableProperty]
     public partial string VolumeText { get; set; } = "—";
 
+    /// <summary>精炼后合计。</summary>
+    [ObservableProperty]
+    public partial string RefineTotalText { get; set; } = "—";
+
+    /// <summary>精炼产出率（百分比），默认 NPC 空间站基础值。</summary>
+    /// <remarks>
+    /// 默认用领域层的 <c>ReprocessingStationBase</c> 而不是写 50：
+    /// 那个常量将来若调整，这里跟着走，不会悄悄失配。
+    /// 角色技能与建筑改装件的下拉是后续项，先给可调输入。
+    /// </remarks>
+    [ObservableProperty]
+    public partial double RefineYieldPercent { get; set; } = Eve.Domain.Formulas.MarketFormulas.ReprocessingStationBase * 100;
+
     /// <summary>估价结果行。</summary>
     public ObservableCollection<AppraisalLineViewModel> Rows { get; } = [];
 
@@ -88,7 +101,10 @@ public sealed partial class PricingViewModel : ViewModelBase
             return;
         }
 
-        var result = _query.Appraise(parsed.Items.Select(item => (item.Name, item.Quantity)), JitaRegionId);
+        var result = _query.Appraise(
+            parsed.Items.Select(item => (item.Name, item.Quantity)),
+            JitaRegionId,
+            new AppraisalOptions(RefineYield: Math.Clamp(RefineYieldPercent, 0, 100) / 100.0));
 
         foreach (var line in result.Lines)
         {
@@ -98,6 +114,9 @@ public sealed partial class PricingViewModel : ViewModelBase
         TotalText = result.Total.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
         BuyTotalText = result.BuyTotal.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
         VolumeText = result.Volume.ToString("N1", System.Globalization.CultureInfo.CurrentCulture) + " m³";
+        RefineTotalText = result.RefineTotal > 0
+            ? result.RefineTotal.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK"
+            : "—";
 
         // 界面不渲染 Markdown，所以不能用 ** 强调 —— 会原样显示星号。
         // 用「↳」这类可读符号替代，重点靠措辞而不是标记。
@@ -123,6 +142,7 @@ public sealed partial class PricingViewModel : ViewModelBase
         TotalText = "—";
         BuyTotalText = "—";
         VolumeText = "—";
+        RefineTotalText = "—";
         StatusText = "已清空。";
     }
 }
@@ -161,12 +181,17 @@ public sealed class AppraisalLineViewModel
         // 体积为 0 多半是真没体积（蓝图之类），查不到也是 0；
         // 这里不区分，因为「一船装不装得下」用的是同一个 0。
         Volume = (line.Volume ?? 0).ToString("N1", System.Globalization.CultureInfo.CurrentCulture);
+        // 不可精炼显示「—」：0 会被读成「这些矿一文不值」。
+        RefineTotal = line.RefineTotal is { } rt
+            ? rt.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
+            : "—";
 
         QuantityValue = line.Quantity;
         UnitPriceValue = line.UnitPrice ?? double.MinValue;
         TotalValue = line.Total ?? double.MinValue;
         BuyTotalValue = line.BuyTotal ?? double.MinValue;
         VolumeValue = line.Volume ?? 0;
+        RefineTotalValue = line.RefineTotal ?? double.MinValue;
     }
 
     /// <summary>物品名。</summary>
@@ -193,6 +218,9 @@ public sealed class AppraisalLineViewModel
     /// <summary>体积（m³，已乘数量）。</summary>
     public string Volume { get; }
 
+    /// <summary>按当前产率精炼后的产出总价。</summary>
+    public string RefineTotal { get; }
+
     // ── 排序用数值属性 ────────────────────────────────────────
     // 上面那些是格式化后的字符串，供显示；DataGrid 若直接绑它们会按字典序排
     // （"9,000" < "10,000" 反过来）。这三列语义上是数字，必须用数值属性排序。
@@ -213,4 +241,7 @@ public sealed class AppraisalLineViewModel
 
     /// <summary>体积（排序用）。</summary>
     public double VolumeValue { get; init; }
+
+    /// <summary>精炼价值（排序用）。</summary>
+    public double RefineTotalValue { get; init; }
 }

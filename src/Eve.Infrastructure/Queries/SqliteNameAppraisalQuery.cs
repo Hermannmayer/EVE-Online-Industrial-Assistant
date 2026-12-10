@@ -18,17 +18,23 @@ namespace Eve.Infrastructure.Queries;
 public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
 {
     private readonly EveDatabase _database;
+    private readonly Eve.Application.Queries.IRefineQuery? _refine;
 
     /// <summary>创建查询。</summary>
     /// <param name="database">连接工厂。</param>
-    public SqliteNameAppraisalQuery(EveDatabase database)
+    public SqliteNameAppraisalQuery(
+        EveDatabase database,
+        Eve.Application.Queries.IRefineQuery? refine = null)
     {
-        ArgumentNullException.ThrowIfNull(database);
         _database = database;
+        _refine = refine;
     }
 
     /// <inheritdoc />
-    public AppraisalResult Appraise(IEnumerable<(string Name, long Quantity)> items, int regionId)
+    public AppraisalResult Appraise(
+        IEnumerable<(string Name, long Quantity)> items,
+        int regionId,
+        AppraisalOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(items);
 
@@ -69,6 +75,8 @@ public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
             }
         }
 
+        var settings = options ?? new AppraisalOptions();
+        double refineTotal = 0;
         var lines = new List<AppraisalLine>(requested.Count);
         double total = 0;
         double buyTotal = 0;
@@ -116,6 +124,12 @@ public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
                 }
             }
 
+            var lineRefine = ComputeRefine(typeId, quantity, regionId, settings);
+            if (lineRefine is { } refineValue)
+            {
+                refineTotal += refineValue;
+            }
+
             lines.Add(new AppraisalLine(
                 name,
                 typeId,
@@ -125,7 +139,8 @@ public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
                 reliable,
                 BuyUnitPrice: buyUnit,
                 BuyTotal: lineBuyTotal,
-                Volume: unitVolume * quantity));
+                Volume: unitVolume * quantity,
+                RefineTotal: lineRefine));
         }
 
         return new AppraisalResult(
@@ -136,7 +151,47 @@ public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
             unreliableTotal,
             unreliableCount,
             buyTotal,
-            volumeTotal);
+            volumeTotal,
+            refineTotal);
+    }
+
+    /// <summary>Refine value for one line, or null when it cannot be refined.</summary>
+    /// <param name="typeId">Item type id.</param>
+    /// <param name="quantity">Units being appraised.</param>
+    /// <param name="regionId">Region prices are read at.</param>
+    /// <param name="options">Yield settings.</param>
+    /// <returns>Refined output value, or null for "not refinable".</returns>
+    /// <remarks>
+    /// Null rather than 0 for non-refinable items: the table shows an em dash, while 0
+    /// would read as "worthless ore" and could tempt the user to refine a module.
+    /// </remarks>
+    private double? ComputeRefine(int typeId, long quantity, int regionId, AppraisalOptions options)
+    {
+        if (_refine is null || !options.ComputeRefine || options.RefineYield <= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var source = _refine.Load(typeId, regionId);
+            if (source.Materials.Count == 0)
+            {
+                return null;
+            }
+
+            var outcome = Eve.Domain.Formulas.RefineMath.Compute(
+                source.UnitPrice,
+                Math.Max(1, quantity),
+                options.RefineYield,
+                source.Materials);
+
+            return outcome.TotalValue;
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return null;
+        }
     }
 
     /// <summary>单位体积（m³/件）按类型 id 取。</summary>
