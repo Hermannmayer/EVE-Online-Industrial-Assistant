@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="using:Eve.Presentation.Shell"
+             x:Class="Eve.Desktop.Views.TabHostView"
+             x:DataType="shell:TabHostViewModel">
+
+  <!-- 子页各自沿用已有 DataTemplate：这里只做宿主，不复制任何界面。
+       v1 的购物车、蓝图库、资产、大盘本来是父页上的按钮/弹窗，
+       合并回父页时只要换这一层外壳，子页本身一行都不用改。 -->
+  <TabControl ItemsSource="{Binding Tabs}"
+              SelectedIndex="{Binding SelectedIndex}">
+    <TabControl.ItemTemplate>
+      <DataTemplate x:DataType="shell:PageTab">
+        <TextBlock Text="{Binding Title}" />
+      </DataTemplate>
+    </TabControl.ItemTemplate>
+    <TabControl.ContentTemplate>
+      <DataTemplate x:DataType="shell:PageTab">
+        <ContentControl Content="{Binding Page}" />
+      </DataTemplate>
+    </TabControl.ContentTemplate>
+  </TabControl>
+</UserControl>

@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace Eve.Presentation.Shell;
 
@@ -10,11 +11,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public MainWindowViewModel(
         IReadOnlyList<NavigationItem> navigationItems,
         string? initialKey = null,
-        Eve.Application.Ai.Tools.IMarketSnapshotClock? clock = null)
+        Eve.Application.Ai.Tools.IMarketSnapshotClock? clock = null,
+        ViewModelBase? chatPage = null,
+        ViewModelBase? settingsPage = null,
+        ViewModelBase? hangarPage = null,
+        ViewModelBase? characterPage = null)
     {
         ArgumentNullException.ThrowIfNull(navigationItems);
 
         _clock = clock;
+        ChatPage = chatPage;
+        SettingsPage = settingsPage;
+        HangarPage = hangarPage;
+        CharacterPage = characterPage;
 
         // Read synchronously here rather than on a window event: `Opened` can fire before
         // the DataContext is attached, in which case the footer silently stays "unknown".
@@ -40,6 +49,66 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         SelectedNavigation = initial;
     }
 
+
+    /// <summary>AI assistant page, shown in the right-hand drawer.</summary>
+    /// <remarks>
+    /// v1 keeps the assistant in an overlay rather than a page, so it can be opened while
+    /// looking at a blueprint or a contract without losing that context. A navigation entry
+    /// navigates away from what you were reading, which is the opposite of the intent.
+    /// </remarks>
+    public ViewModelBase? ChatPage { get; }
+
+    /// <summary>Settings page, shown from the bottom bar.</summary>
+    public ViewModelBase? SettingsPage { get; }
+
+    /// <summary>Hangar settings page, shown from the bottom bar.</summary>
+    public ViewModelBase? HangarPage { get; }
+
+    /// <summary>Character settings page, shown from the bottom bar.</summary>
+    public ViewModelBase? CharacterPage { get; }
+
+    /// <summary>Whether the AI drawer is open.</summary>
+    [ObservableProperty]
+    public partial bool IsAiDrawerOpen { get; set; }
+
+    /// <summary>Whether the bottom-panel page is open.</summary>
+    [ObservableProperty]
+    public partial bool IsBottomPanelOpen { get; set; }
+
+    /// <summary>The page shown in the bottom panel.</summary>
+    [ObservableProperty]
+    public partial ViewModelBase? BottomPanelPage { get; set; }
+
+    /// <summary>Open or close the AI drawer.</summary>
+    [RelayCommand]
+    private void ToggleAiDrawer() => IsAiDrawerOpen = !IsAiDrawerOpen;
+
+    /// <summary>Open a bottom-bar page, or close the panel when it is already showing.</summary>
+    /// <param name="page">Page to show; null closes the panel.</param>
+    /// <remarks>
+    /// Used by the three bottom buttons. Passing the currently shown page toggles it off,
+    /// which is what a second click on the same button should do.
+    /// </remarks>
+    [RelayCommand]
+    private void OpenBottomPanel(ViewModelBase? page)
+    {
+        if (page is null)
+        {
+            IsBottomPanelOpen = false;
+            BottomPanelPage = null;
+            return;
+        }
+
+        if (ReferenceEquals(BottomPanelPage, page) && IsBottomPanelOpen)
+        {
+            IsBottomPanelOpen = false;
+            BottomPanelPage = null;
+            return;
+        }
+
+        BottomPanelPage = page;
+        IsBottomPanelOpen = true;
+    }
     public static string Title => "EVE 商人助手";
 
     public static string Subtitle => "v2 骨架 · C# + Avalonia";

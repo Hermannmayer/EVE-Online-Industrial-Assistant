@@ -353,7 +353,23 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IBlueprintSyncCommand>(),
                 sp.GetService<IPlanEditCommand>()),
                 initialPageKey,
-                sp.GetService<IMarketSnapshotClock>());
+                sp.GetService<IMarketSnapshotClock>(),
+                // AI 助手与环境配置不再是导航页：前者是右侧浮层，后三者是底部按钮。
+                // v1 同样把它们放在外壳上 —— 在蓝图上问 AI 时不该先离开蓝图。
+                new Eve.Presentation.Chat.ChatViewModel(
+                    sp.GetService<IAiChatService>(), sp.GetService<IAppSettingsStore>()),
+                new Eve.Presentation.Settings.SettingsViewModel(
+                    sp.GetService<IAppSettingsStore>(),
+                    sp.GetService<IEsiLoginFlow>(),
+                    sp.GetService<IEsiTokenStore>(),
+                    sp.GetService<IEsiLoginOptionsFactory>(),
+                    sp.GetService<ISdeImportService>(),
+                    sp.GetService<IPriceRefreshService>(),
+                    sp.GetService<IPriceHistoryRefreshService>(),
+                    sp.GetService<IContractRefreshService>(),
+                    sp.GetService<IOrderImportService>()),
+                null,
+                null);
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 

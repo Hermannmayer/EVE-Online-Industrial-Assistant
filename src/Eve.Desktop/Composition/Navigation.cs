@@ -85,49 +85,37 @@ internal static class Navigation
         IBlueprintSyncCommand? blueprintSync = null,
         IPlanEditCommand? planEditCommand = null) =>
     [
+        // v1 的 NAV_TREE 是七页。子页（购物车 / 蓝图库 / 资产 / 大盘 / 传导链）在 v1 里是
+        // 父页上的按钮或页签，不是顶层导航项；这里用 TabHostViewModel 把外壳换回去，
+        // 子页各自的视图与视图模型一行不改。
         new NavigationItem(
-            "items",
+            "query",
             "物品查询",
             "◇",
-            "物品检索：按中英文名模糊搜索，展示分组与体积。",
-            new ItemBrowserViewModel(itemQuery, hubPriceQuery, recipeSource, marketPriceQuery, refineQuery, openOrderQuery)),
+            "物品检索与型号树：比价 / 制造材料 / 精炼产物 / 我的挂单 / 传导链。",
+            new TabHostViewModel(
+                new PageTab(
+                    "物品查询",
+                    new ItemBrowserViewModel(
+                        itemQuery, hubPriceQuery, recipeSource, marketPriceQuery, refineQuery, openOrderQuery),
+                    () => { }),
+                new PageTab(
+                    "传导链",
+                    new ChainViewModel(chain),
+                    () => { }))),
         new NavigationItem(
-            "pricing",
+            "estimate",
             "估价",
             "≈",
             "复制物品列表后估价，价格可信度三态在此展示。",
             new PricingViewModel(nameAppraisal)),
-        new NavigationItem(
-            "watchlist",
-            "市场监控",
-            "◭",
-            "关注列表：涨跌追踪与买卖价预警。",
-            new WatchlistViewModel(watchlistQuery, watchlistRepository)),
-        new NavigationItem(
-            "contracts",
-            "合同市场",
-            "◫",
-            "合同捡漏：内容物市价 vs 标价，含可信度三态。",
-            new ContractViewModel(contractQuery)),
-        new NavigationItem(
-            "market",
-            "市场贸易",
-            "⇄",
-            "跨星域套利扫描：从便宜的地方买，到贵的地方卖。",
-            new MarketViewModel(arbitrage)),
-        new NavigationItem(
-            "pulse",
-            "市场大盘",
-            "📈",
-            "价格走势与趋势/波动/流动性判定。",
-            new PulseViewModel(priceHistory, itemQuery, moverQuery)),
-        // v1 的工业制造是一页三视图，不是三个导航项：在数据视图筛好的条件，
-        // 切到甘特图仍然有效。拆成三页会丢掉这层关联。
+        // v1 的工业制造是一页多视图，不是多个导航项：在数据视图筛好的条件，
+        // 切到甘特图仍然有效。拆成多页会丢掉这层关联。
         new NavigationItem(
             "industry",
             "工业制造",
             "▤",
-            "一页三视图：数据视图（20 列计划表）/ 甘特图 / 可开工。",
+            "一页四视图：数据视图（20 列计划表）/ 甘特图 / 可开工 / 采购助手。",
             new IndustryViewModel(
                 new PlanTableViewModel(
                     planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand),
@@ -135,61 +123,62 @@ internal static class Navigation
                 new StartableViewModel(startableQuery, inventoryQuery),
                 new ProcurementViewModel(procurementQuery))),
         new NavigationItem(
-            "cart",
-            "购物车",
-            "🛒",
-            "贸易购物车：按方向分组的待采购清单，边扫市场边加。",
-            new CartViewModel(tradeCart)),
+            "trade",
+            "市场贸易",
+            "⇄",
+            "跨星域套利扫描与购物车。",
+            new TabHostViewModel(
+                new PageTab("套利扫描", new MarketViewModel(arbitrage), () => { }),
+                new PageTab("购物车", new CartViewModel(tradeCart), () => { }))),
         new NavigationItem(
-            "blueprints",
-            "蓝图库",
+            "watchlist",
+            "市场监控",
+            "◭",
+            "关注列表与市场大盘：涨跌追踪、买卖价预警、趋势判定。",
+            new TabHostViewModel(
+                new PageTab(
+                    "关注列表",
+                    new WatchlistViewModel(watchlistQuery, watchlistRepository),
+                    () => { }),
+                new PageTab(
+                    "市场大盘",
+                    new PulseViewModel(priceHistory, itemQuery, moverQuery),
+                    () => { }))),
+        new NavigationItem(
+            "contract",
+            "合同市场",
             "◫",
-            "蓝图库：v1 的 14 列 + 机库来源列。",
-            new BlueprintLibraryViewModel(
-                blueprintLibraryQuery, blueprintEconomicsQuery, pasteQuery, blueprintSync)),
+            "合同捡漏：内容物市价 vs 标价，含可信度三态。",
+            new ContractViewModel(contractQuery)),
         new NavigationItem(
-            "inventory",
-            "库存",
+            "storage",
+            "仓库管理",
             "▣",
-            "机库与仓库库存：v1 的 10 列 + 机库来源列。",
-            new InventoryViewModel(
-                inventoryQuery,
-                plannedUsageQuery,
-                marketValuationQuery,
-                assetSync,
-                inventoryCommand,
-                inventoryImport)
-            {
-                AuthorizedCharacters = authorizedCharacters,
-            }),
-        new NavigationItem(
-            "assets",
-            "资产",
-            "◈",
-            "资产快照与「钱在哪」的四项拆分。",
-            new AssetViewModel(assetSnapshots)),
-        new NavigationItem(
-            "chain",
-            "传导链",
-            "⌁",
-            "从产物逐级下钻材料：用量、成本占比、涨跌与「未跟涨度」。",
-            new ChainViewModel(chain)),
-        new NavigationItem(
-            "chat",
-            "AI 助手",
-            "◆",
-            "用自然语言问库存、行情、蓝图与计划；数字全部来自本地数据。",
-            new ChatViewModel(aiChat, settingsStore)),
-        new NavigationItem(
-            "settings",
-            "设置",
-            "⚙",
-            "ESI 应用配置与角色授权。",
-            new SettingsViewModel(
-                appSettings, esiLogin, esiTokens, esiOptionsFactory, sdeImport, prices,
-                priceHistoryRefresh, contractRefresh, orderImport)),
+            "机库库存 / 蓝图库 / 资产快照。",
+            new TabHostViewModel(
+                new PageTab(
+                    "机库库存",
+                    new InventoryViewModel(
+                        inventoryQuery,
+                        plannedUsageQuery,
+                        marketValuationQuery,
+                        assetSync,
+                        inventoryCommand,
+                        inventoryImport)
+                    {
+                        AuthorizedCharacters = authorizedCharacters,
+                    },
+                    () => { }),
+                new PageTab(
+                    "蓝图库",
+                    new BlueprintLibraryViewModel(
+                        blueprintLibraryQuery, blueprintEconomicsQuery, pasteQuery, blueprintSync),
+                    () => { }),
+                new PageTab(
+                    "资产",
+                    new AssetViewModel(assetSnapshots),
+                    () => { }))),
     ];
-
     private static NavigationItem Page(string key, string title, string glyph, string description, IReadOnlyList<string> environmentLines)
         => new(key, title, glyph, description, new ShellPageViewModel(title, description, environmentLines));
 }

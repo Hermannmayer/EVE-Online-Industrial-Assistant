@@ -1,7 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Eve.Presentation.Shell"
-        xmlns:sys="using:System"
         x:Class="Eve.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="EVE 商人助手"
@@ -29,49 +28,107 @@
                      FontSize="12"
                      Foreground="{DynamicResource EveTextSecondary}" />
         </StackPanel>
-        <Border Grid.Column="2"
-                Background="{DynamicResource EveBgSurfaceLight}"
-                BorderBrush="{DynamicResource EveBorder}"
-                BorderThickness="1"
-                CornerRadius="999"
-                Padding="12,5"
-                VerticalAlignment="Center">
-          <TextBlock Text="{Binding Badge}"
-                     FontSize="12"
-                     Foreground="{DynamicResource EvePrimary}" />
-        </Border>
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+
+          <!-- AI 助手是浮层而不是导航页：在蓝图上问 AI 时不该先离开蓝图。 -->
+          <Button x:Name="AiDrawerButton"
+                  Content="◆ AI 助手"
+                  Command="{Binding ToggleAiDrawerCommand}"
+                  Padding="12,5" />
+
+          <Border Background="{DynamicResource EveBgSurfaceLight}"
+                  BorderBrush="{DynamicResource EveBorder}"
+                  BorderThickness="1"
+                  CornerRadius="999"
+                  Padding="12,5"
+                  VerticalAlignment="Center">
+            <TextBlock Text="{Binding Badge}"
+                       FontSize="12"
+                       Foreground="{DynamicResource EvePrimary}" />
+          </Border>
+        </StackPanel>
       </Grid>
     </Border>
 
-    <!-- 导航 + 内容 -->
-    <Grid Grid.Row="1" ColumnDefinitions="224,*">
+    <!-- 导航 + 内容 + AI 抽屉 -->
+    <Grid Grid.Row="1" ColumnDefinitions="224,*,Auto">
 
+      <!-- 左：七个导航页 + 底部三按钮（v1 的 ShellNavPanel） -->
       <Border Background="{DynamicResource EveBgSurface}"
               BorderBrush="{DynamicResource EveBorder}"
               BorderThickness="0,0,1,0">
-        <ListBox ItemsSource="{Binding NavigationItems}"
-                 SelectedItem="{Binding SelectedNavigation}"
-                 Background="Transparent"
-                 BorderThickness="0"
-                 Padding="10,10">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:NavigationItem">
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,2">
-                <TextBlock Text="{Binding Glyph}"
-                           FontSize="15"
-                           Foreground="{DynamicResource EvePrimary}"
-                           VerticalAlignment="Center" />
-                <TextBlock Text="{Binding Title}"
-                           FontSize="13.5"
-                           Foreground="{DynamicResource EveTextPrimary}"
-                           VerticalAlignment="Center" />
-              </StackPanel>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+        <Grid RowDefinitions="*,Auto">
+
+          <ListBox x:Name="NavList"
+                   Grid.Row="0"
+                   ItemsSource="{Binding NavigationItems}"
+                   SelectedItem="{Binding SelectedNavigation}"
+                   Background="Transparent"
+                   BorderThickness="0"
+                   Padding="10,10">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:NavigationItem">
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,2">
+                  <TextBlock Text="{Binding Glyph}"
+                             FontSize="15"
+                             Foreground="{DynamicResource EvePrimary}"
+                             VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Title}"
+                             FontSize="13.5"
+                             Foreground="{DynamicResource EveTextPrimary}"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <!-- 底部三按钮：机库 / 人物 / 系统。
+               v1 用这三个图标承载配置，不占主导航格。 -->
+          <Border Grid.Row="1"
+                  BorderBrush="{DynamicResource EveBorder}"
+                  BorderThickness="0,1,0,0"
+                  Padding="10,8">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button x:Name="HangarButton" Content="机库" Padding="10,4" FontSize="12"
+                      ToolTip.Tip="机库与设施配置" />
+              <Button x:Name="CharacterButton" Content="人物" Padding="10,4" FontSize="12"
+                      ToolTip.Tip="人物产线容量" />
+              <Button x:Name="SystemButton" Content="系统" Padding="10,4" FontSize="12"
+                      ToolTip.Tip="ESI 配置与数据刷新" />
+            </StackPanel>
+          </Border>
+        </Grid>
       </Border>
 
+      <!-- 中：当前页 -->
       <ContentControl Grid.Column="1" Content="{Binding SelectedNavigation.Page}" />
+
+      <!-- 右：AI 抽屉 -->
+      <Border Grid.Column="2"
+              Width="380"
+              IsVisible="{Binding IsAiDrawerOpen}"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1,0,0,0">
+        <ContentControl Content="{Binding ChatPage}" />
+      </Border>
+
+      <!-- 底部配置面板：盖在内容区之上 -->
+      <Border Grid.Column="1" Grid.ColumnSpan="2"
+              IsVisible="{Binding IsBottomPanelOpen}"
+              Background="{DynamicResource EveBgDark}">
+        <Grid RowDefinitions="Auto,*">
+          <Border Background="{DynamicResource EveBgSurface}"
+                  BorderBrush="{DynamicResource EveBorder}"
+                  BorderThickness="0,0,0,1"
+                  Padding="18,8">
+            <Button Content="关闭" Command="{Binding OpenBottomPanelCommand}"
+                    CommandParameter="{x:Null}" HorizontalAlignment="Right" Padding="10,4" />
+          </Border>
+          <ContentControl Grid.Row="1" Content="{Binding BottomPanelPage}" />
+        </Grid>
+      </Border>
 
     </Grid>
 
