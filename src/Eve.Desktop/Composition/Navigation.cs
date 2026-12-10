@@ -132,13 +132,8 @@ internal static class Navigation
                 new PlanTableViewModel(
                     planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand),
                 new GanttViewModel(planQuery),
-                new StartableViewModel(startableQuery, inventoryQuery))),
-        new NavigationItem(
-            "procurement",
-            "采购助手",
-            "◱",
-            "按在产计划汇总待采料，扣除库存后给出采购清单与总成本。",
-            new ProcurementViewModel(procurementQuery)),
+                new StartableViewModel(startableQuery, inventoryQuery),
+                new ProcurementViewModel(procurementQuery))),
         new NavigationItem(
             "cart",
             "购物车",

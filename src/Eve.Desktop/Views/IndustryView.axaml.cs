@@ -18,6 +18,7 @@ public partial class IndustryView : UserControl
         this.FindControl<RadioButton>("ViewSwitch0")!.Click += (_, _) => Select(0);
         this.FindControl<RadioButton>("ViewSwitch1")!.Click += (_, _) => Select(1);
         this.FindControl<RadioButton>("ViewSwitch2")!.Click += (_, _) => Select(2);
+        this.FindControl<RadioButton>("ViewSwitch3")!.Click += (_, _) => Select(3);
 
         AttachedToVisualTree += (_, _) => (DataContext as Eve.Presentation.Plans.IndustryViewModel)?.EnsureLoaded();
     }

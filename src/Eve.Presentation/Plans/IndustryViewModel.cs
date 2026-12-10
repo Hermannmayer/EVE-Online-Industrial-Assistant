@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Eve.Presentation.Procurement;
 using Eve.Presentation.Startable;
 
 namespace Eve.Presentation.Plans;
@@ -24,7 +25,7 @@ public sealed partial class IndustryViewModel : ViewModelBase
     public partial int SelectedView { get; set; }
 
     /// <summary>Names of the three views, in switcher order.</summary>
-    public IReadOnlyList<string> ViewNames { get; } = ["数据视图", "甘特图", "可开工"];
+    public IReadOnlyList<string> ViewNames { get; } = ["数据视图", "甘特图", "可开工", "采购助手"];
 
 
     /// <summary>Status filter choices, matching v1's five labels.</summary>
@@ -58,6 +59,13 @@ public sealed partial class IndustryViewModel : ViewModelBase
     /// <summary>The startable-blueprints reverse lookup (可开工).</summary>
     public StartableViewModel Startable { get; }
 
+    /// <summary>Materials to buy for in-progress plans (采购助手).</summary>
+    /// <remarks>
+    /// v1 reaches this from a button on the industry page rather than from its own nav
+    /// entry: the list only means anything as a consequence of the plans above it.
+    /// </remarks>
+    public ProcurementViewModel Procurement { get; }
+
     /// <summary>Create the page.</summary>
     /// <param name="planTable">Data view.</param>
     /// <param name="gantt">Gantt view.</param>
@@ -65,7 +73,8 @@ public sealed partial class IndustryViewModel : ViewModelBase
     public IndustryViewModel(
         PlanTableViewModel planTable,
         GanttViewModel gantt,
-        StartableViewModel startable)
+        StartableViewModel startable,
+        ProcurementViewModel procurement)
     {
         ArgumentNullException.ThrowIfNull(planTable);
         ArgumentNullException.ThrowIfNull(gantt);
@@ -74,6 +83,7 @@ public sealed partial class IndustryViewModel : ViewModelBase
         PlanTable = planTable;
         Gantt = gantt;
         Startable = startable;
+        Procurement = procurement;
     }
 
     /// <summary>The view model currently shown.</summary>
@@ -85,6 +95,7 @@ public sealed partial class IndustryViewModel : ViewModelBase
     {
         1 => Gantt,
         2 => Startable,
+        3 => Procurement,
         _ => PlanTable,
     };
 
@@ -107,6 +118,9 @@ public sealed partial class IndustryViewModel : ViewModelBase
                 break;
             case 2:
                 Startable.EnsureLoaded();
+                break;
+            case 3:
+                Procurement.EnsureLoaded();
                 break;
             default:
                 PlanTable.EnsureLoaded();

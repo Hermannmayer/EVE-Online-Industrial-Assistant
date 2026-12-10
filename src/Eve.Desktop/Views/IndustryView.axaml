@@ -17,6 +17,7 @@
         <RadioButton x:Name="ViewSwitch0" Content="数据视图" GroupName="IndustryView" IsChecked="True" />
         <RadioButton x:Name="ViewSwitch1" Content="甘特图" GroupName="IndustryView" />
         <RadioButton x:Name="ViewSwitch2" Content="可开工" GroupName="IndustryView" />
+        <RadioButton x:Name="ViewSwitch3" Content="采购助手" GroupName="IndustryView" />
 
         <Rectangle Width="1" Height="18" Margin="8,0" Fill="{DynamicResource EveBorder}" />
 
