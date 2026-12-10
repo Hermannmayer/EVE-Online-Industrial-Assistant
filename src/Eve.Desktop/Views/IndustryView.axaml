@@ -4,7 +4,7 @@
              x:Class="Eve.Desktop.Views.IndustryView"
              x:DataType="vm:IndustryViewModel">
 
-  <Grid RowDefinitions="Auto,*">
+  <Grid RowDefinitions="Auto,Auto,*">
 
     <!-- 三视图切换器。v1 把「数据视图 / 甘特图 / 可开工」放在同一页顶部，
          而不是三个导航项 —— 在数据视图里筛好的条件，切到甘特图仍然有效。 -->
@@ -34,7 +34,35 @@
       </StackPanel>
     </Border>
 
+    <!-- 全局价格来源（规格 02 的设置）：材料与成品各取哪个枢纽的哪种价。
+         放在工业页顶部是因为这里最直接受影响 —— 计划表的成本/利润列全按它算。 -->
+    <Border Grid.Row="1" Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="20,8">
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <TextBlock Text="价格来源" FontSize="12" VerticalAlignment="Center"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+        <TextBlock Text="材料" FontSize="12" VerticalAlignment="Center"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+        <ComboBox Width="130" VerticalAlignment="Center"
+                  ItemsSource="{Binding HubNames}" SelectedIndex="{Binding MaterialHubIndex}" />
+        <ComboBox Width="80" VerticalAlignment="Center"
+                  ItemsSource="{Binding PriceTypeNames}" SelectedIndex="{Binding MaterialPriceTypeIndex}" />
+        <TextBox Width="60" VerticalAlignment="Center" Text="{Binding MaterialMultiplier}" />
+        <TextBlock Text="成品" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+        <ComboBox Width="130" VerticalAlignment="Center"
+                  ItemsSource="{Binding HubNames}" SelectedIndex="{Binding ProductHubIndex}" />
+        <ComboBox Width="80" VerticalAlignment="Center"
+                  ItemsSource="{Binding PriceTypeNames}" SelectedIndex="{Binding ProductPriceTypeIndex}" />
+        <TextBox Width="60" VerticalAlignment="Center" Text="{Binding ProductMultiplier}" />
+        <Button Content="保存价格" Command="{Binding SavePriceSettingsCommand}" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding PriceStatus}" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0"
+                   TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+    </Border>
+
     <!-- 三块视图各自的 DataTemplate 在 App.axaml 注册，这里只做宿主。 -->
-    <ContentControl Grid.Row="1" x:Name="ViewHost" Content="{Binding CurrentView}" />
+    <ContentControl Grid.Row="2" x:Name="ViewHost" Content="{Binding CurrentView}" />
   </Grid>
 </UserControl>

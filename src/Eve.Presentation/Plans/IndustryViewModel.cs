@@ -19,6 +19,108 @@ namespace Eve.Presentation.Plans;
 /// </remarks>
 public sealed partial class IndustryViewModel : ViewModelBase
 {
+
+    /// <summary>App settings, used to persist the price-source bar.</summary>
+    private readonly Eve.Application.Settings.IAppSettingsStore? _settings;
+
+    /// <summary>Hub names in the same order as <see cref="HubIds"/>.</summary>
+    public IReadOnlyList<string> HubNames { get; } =
+        [.. Eve.Domain.Market.TradeHubs.All.Select(hub => hub.FullName)];
+
+    /// <summary>Hub region ids, positionally matched to <see cref="HubNames"/>.</summary>
+    /// <remarks>
+    /// Kept as values rather than parsed back out of the labels: the label is display text
+    /// and may be retranslated, while the region id has to stay exact.
+    /// </remarks>
+    private static readonly int[] HubIds = [.. Eve.Domain.Market.TradeHubs.All.Select(hub => hub.RegionId)];
+
+    /// <summary>Price type choices.</summary>
+    public IReadOnlyList<string> PriceTypeNames { get; } = ["卖单", "买单"];
+
+    /// <summary>Price type values, positionally matched to <see cref="PriceTypeNames"/>.</summary>
+    private static readonly string[] PriceTypeValues = ["sell", "buy"];
+
+    /// <summary>Material hub index.</summary>
+    [ObservableProperty]
+    public partial int MaterialHubIndex { get; set; }
+
+    /// <summary>Product hub index.</summary>
+    [ObservableProperty]
+    public partial int ProductHubIndex { get; set; }
+
+    /// <summary>Material price type index.</summary>
+    [ObservableProperty]
+    public partial int MaterialPriceTypeIndex { get; set; }
+
+    /// <summary>Product price type index.</summary>
+    [ObservableProperty]
+    public partial int ProductPriceTypeIndex { get; set; }
+
+    /// <summary>Material price multiplier.</summary>
+    [ObservableProperty]
+    public partial double MaterialMultiplier { get; set; } = 1.0;
+
+    /// <summary>Product price multiplier.</summary>
+    [ObservableProperty]
+    public partial double ProductMultiplier { get; set; } = 1.0;
+
+    /// <summary>Status text for the price bar.</summary>
+    [ObservableProperty]
+    public partial string PriceStatus { get; set; } = string.Empty;
+
+    /// <summary>Load the saved price source into the bar.</summary>
+    private void LoadPriceSettings()
+    {
+        var current = _settings?.Load().EffectivePriceSettings
+            ?? Eve.Application.Queries.PriceSettings.Default;
+
+        MaterialHubIndex = Math.Max(0, Array.IndexOf(HubIds, current.MaterialHub));
+        ProductHubIndex = Math.Max(0, Array.IndexOf(HubIds, current.ProductHub));
+        MaterialPriceTypeIndex = Math.Max(0, Array.IndexOf(PriceTypeValues, current.MaterialPriceType));
+        ProductPriceTypeIndex = Math.Max(0, Array.IndexOf(PriceTypeValues, current.ProductPriceType));
+        MaterialMultiplier = current.MaterialMultiplier;
+        ProductMultiplier = current.ProductMultiplier;
+    }
+
+    /// <summary>Persist the price source and reload the data view.</summary>
+    /// <remarks>
+    /// Saving then reloading is the point: a price source the user cannot see the effect of
+    /// is a setting that looks saved and changes nothing. The plans' cost and profit columns
+    /// are recomputed from the new hubs on the spot.
+    /// </remarks>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    public void SavePriceSettings()
+    {
+        if (_settings is null)
+        {
+            PriceStatus = "设置不可用：数据库未就绪。";
+            return;
+        }
+
+        try
+        {
+            var current = _settings.Load();
+            var updated = new Eve.Application.Queries.PriceSettings(
+                MaterialHub: HubIds[Math.Clamp(MaterialHubIndex, 0, HubIds.Length - 1)],
+                ProductHub: HubIds[Math.Clamp(ProductHubIndex, 0, HubIds.Length - 1)],
+                MaterialPriceType: PriceTypeValues[Math.Clamp(MaterialPriceTypeIndex, 0, PriceTypeValues.Length - 1)],
+                ProductPriceType: PriceTypeValues[Math.Clamp(ProductPriceTypeIndex, 0, PriceTypeValues.Length - 1)],
+                MaterialMultiplier: MaterialMultiplier,
+                ProductMultiplier: ProductMultiplier);
+
+            _settings.Save(current with { PriceSettings = updated });
+            PlanTable.Reload();
+            PriceStatus = "价格来源已保存，计划已按新价格重算。";
+        }
+        catch (InvalidOperationException)
+        {
+            PriceStatus = "保存失败（数据库或设置文件不可写）。";
+        }
+        catch (IOException)
+        {
+            PriceStatus = "保存失败（设置文件不可写）。";
+        }
+    }
     /// <summary>The view currently shown.</summary>
     /// <remarks>0 = data, 1 = gantt, 2 = startable, matching v1's switcher order.</remarks>
     [ObservableProperty]
@@ -74,7 +176,8 @@ public sealed partial class IndustryViewModel : ViewModelBase
         PlanTableViewModel planTable,
         GanttViewModel gantt,
         StartableViewModel startable,
-        ProcurementViewModel procurement)
+        ProcurementViewModel procurement,
+        Eve.Application.Settings.IAppSettingsStore? settings = null)
     {
         ArgumentNullException.ThrowIfNull(planTable);
         ArgumentNullException.ThrowIfNull(gantt);
@@ -84,6 +187,9 @@ public sealed partial class IndustryViewModel : ViewModelBase
         Gantt = gantt;
         Startable = startable;
         Procurement = procurement;
+        _settings = settings;
+
+        LoadPriceSettings();
     }
 
     /// <summary>The view model currently shown.</summary>

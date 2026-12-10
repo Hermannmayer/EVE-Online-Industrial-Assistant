@@ -124,7 +124,8 @@ internal static class Navigation
                     planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand),
                 new GanttViewModel(planQuery),
                 new StartableViewModel(startableQuery, inventoryQuery),
-                new ProcurementViewModel(procurementQuery))),
+                new ProcurementViewModel(procurementQuery),
+                settingsStore)),
         new NavigationItem(
             "trade",
             "市场贸易",
