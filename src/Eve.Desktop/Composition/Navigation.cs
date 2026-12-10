@@ -85,7 +85,9 @@ internal static class Navigation
         IBlueprintSyncCommand? blueprintSync = null,
         IPlanEditCommand? planEditCommand = null,
         Eve.Application.Capacity.ICharCapacityQuery? charCapacity = null,
-        Eve.Application.Refining.IRefineYieldQuery? refineYields = null) =>
+        Eve.Application.Refining.IRefineYieldQuery? refineYields = null,
+        Eve.Application.Settings.IHangarConfigService? hangars = null,
+        Eve.Application.Rigs.IRigBonusQuery? rigs = null) =>
     [
         // v1 的 NAV_TREE 是七页。子页（购物车 / 蓝图库 / 资产 / 大盘 / 传导链）在 v1 里是
         // 父页上的按钮或页签，不是顶层导航项；这里用 TabHostViewModel 把外壳换回去，
@@ -125,7 +127,9 @@ internal static class Navigation
                 new GanttViewModel(planQuery),
                 new StartableViewModel(startableQuery, inventoryQuery),
                 new ProcurementViewModel(procurementQuery),
-                settingsStore)),
+                settingsStore,
+                hangars,
+                rigs)),
         new NavigationItem(
             "trade",
             "市场贸易",

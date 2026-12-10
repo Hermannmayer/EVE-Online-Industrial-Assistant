@@ -22,6 +22,8 @@ public sealed partial class IndustryViewModel : ViewModelBase
 
     /// <summary>App settings, used to persist the price-source bar.</summary>
     private readonly Eve.Application.Settings.IAppSettingsStore? _settings;
+    private readonly Eve.Application.Settings.IHangarConfigService? _hangars;
+    private readonly Eve.Application.Rigs.IRigBonusQuery? _rigs;
 
     /// <summary>Hub names in the same order as <see cref="HubIds"/>.</summary>
     public IReadOnlyList<string> HubNames { get; } =
@@ -121,6 +123,16 @@ public sealed partial class IndustryViewModel : ViewModelBase
             PriceStatus = "保存失败（设置文件不可写）。";
         }
     }
+    /// <summary>Build the hangar-settings dialog model.</summary>
+    /// <returns>A model wired to the same services this page uses.</returns>
+    /// <remarks>
+    /// The dialog is built here rather than in the view so the view never touches services:
+    /// keeping service lookups out of the view is what lets the dialogs be constructed in a
+    /// test without a running application.
+    /// </remarks>
+    public Eve.Presentation.Dialogs.HangarSettingsViewModel CreateHangarSettings() =>
+        new(_hangars, _rigs, _settings);
+
     /// <summary>The view currently shown.</summary>
     /// <remarks>0 = data, 1 = gantt, 2 = startable, matching v1's switcher order.</remarks>
     [ObservableProperty]
@@ -177,7 +189,9 @@ public sealed partial class IndustryViewModel : ViewModelBase
         GanttViewModel gantt,
         StartableViewModel startable,
         ProcurementViewModel procurement,
-        Eve.Application.Settings.IAppSettingsStore? settings = null)
+        Eve.Application.Settings.IAppSettingsStore? settings = null,
+        Eve.Application.Settings.IHangarConfigService? hangars = null,
+        Eve.Application.Rigs.IRigBonusQuery? rigs = null)
     {
         ArgumentNullException.ThrowIfNull(planTable);
         ArgumentNullException.ThrowIfNull(gantt);
@@ -188,6 +202,8 @@ public sealed partial class IndustryViewModel : ViewModelBase
         Startable = startable;
         Procurement = procurement;
         _settings = settings;
+        _hangars = hangars;
+        _rigs = rigs;
 
         LoadPriceSettings();
     }

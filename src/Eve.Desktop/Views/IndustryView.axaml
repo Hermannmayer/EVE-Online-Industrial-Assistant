@@ -56,6 +56,8 @@
                   ItemsSource="{Binding PriceTypeNames}" SelectedIndex="{Binding ProductPriceTypeIndex}" />
         <TextBox Width="60" VerticalAlignment="Center" Text="{Binding ProductMultiplier}" />
         <Button Content="保存价格" Command="{Binding SavePriceSettingsCommand}" VerticalAlignment="Center" />
+        <Button Content="机库设置" Click="OnHangarSettingsClick" VerticalAlignment="Center"
+                ToolTip.Tip="配置机库的设施类型、税率与改装件" />
         <TextBlock Text="{Binding PriceStatus}" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0"
                    TextTrimming="CharacterEllipsis"
                    Foreground="{DynamicResource EveTextSecondary}" />

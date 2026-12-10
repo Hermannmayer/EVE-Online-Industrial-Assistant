@@ -202,6 +202,10 @@ internal sealed class AppServices : IDisposable
         // 用建筑的人每一笔成本与利润都算错了。
         services.AddSingleton<IHangarConfigService, SqliteHangarConfigService>();
 
+        // 改装件目录：机库设置窗用它把 type_id 变成名字与加成。
+        services.AddSingleton<Eve.Application.Rigs.IRigBonusQuery>(sp =>
+            new Eve.Infrastructure.Rigs.SqliteRigBonusQuery(sp.GetRequiredService<EveDatabase>()));
+
         // 可制造品评分：全市场 4,800 张制造蓝图，实测 1.6 秒扫完。
         services.AddSingleton<IScoringQuery>(sp => new SqliteScoringQuery(
             sp.GetRequiredService<EveDatabase>(),
@@ -410,7 +414,9 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IBlueprintSyncCommand>(),
                 sp.GetService<IPlanEditCommand>(),
                 sp.GetService<ICharCapacityQuery>(),
-                sp.GetService<IRefineYieldQuery>()),
+                sp.GetService<IRefineYieldQuery>(),
+                sp.GetService<IHangarConfigService>(),
+                sp.GetService<Eve.Application.Rigs.IRigBonusQuery>()),
                 initialPageKey,
                 sp.GetService<IMarketSnapshotClock>(),
                 // AI 助手与环境配置不再是导航页：前者是右侧浮层，后三者是底部按钮。

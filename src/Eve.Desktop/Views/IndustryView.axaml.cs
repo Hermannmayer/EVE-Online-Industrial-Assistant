@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml;
 
 namespace Eve.Desktop.Views;
 
@@ -21,6 +22,25 @@ public partial class IndustryView : UserControl
         this.FindControl<RadioButton>("ViewSwitch3")!.Click += (_, _) => Select(3);
 
         AttachedToVisualTree += (_, _) => (DataContext as Eve.Presentation.Plans.IndustryViewModel)?.EnsureLoaded();
+    }
+
+    /// <summary>Open the hangar configuration dialog.</summary>
+    /// <param name="sender">The button.</param>
+    /// <param name="e">Event args.</param>
+    private async void OnHangarSettingsClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not Eve.Presentation.Plans.IndustryViewModel viewModel
+            || TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var dialog = new HangarSettingsWindow(viewModel.CreateHangarSettings());
+        if (await dialog.ShowDialog<bool>(owner))
+        {
+            // 机库倍率变了，计划表的成本列必须跟着重算。
+            viewModel.PlanTable.Reload();
+        }
     }
 
     private void Select(int index)

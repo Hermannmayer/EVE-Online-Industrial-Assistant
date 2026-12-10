@@ -295,6 +295,16 @@ public partial class PlanTableView : UserControl
         {
             lines.Add("ImportDiffWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
         }
+        try
+        {
+            var hangar = new HangarSettingsWindow(new Eve.Presentation.Dialogs.HangarSettingsViewModel(null, null, null));
+            lines.Add($"HangarSettingsWindow ok title={hangar.Title}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            lines.Add("HangarSettingsWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
+        }
+
         System.IO.File.WriteAllLines(path, lines);
     }
 

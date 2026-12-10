@@ -1,0 +1,70 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Views.HangarSettingsWindow"
+        x:DataType="dlg:HangarSettingsViewModel"
+        Width="880" Height="600"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Title="机库设施配置">
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="20" RowSpacing="10">
+
+    <TextBlock Grid.Row="0" FontSize="12" TextWrapping="Wrap"
+               Text="这里配置的设施类型、税率与改装件，决定计划成本里的材料/时间/安装费倍率。NPC 空间站没有任何加成。"
+               Foreground="{DynamicResource EveTextSecondary}" />
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto">
+      <ItemsControl x:Name="RowsHost" ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="dlg:HangarEditRow">
+            <Border BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="0,8">
+              <StackPanel Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Width="150"
+                             VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource EveTextPrimary}" />
+                  <TextBlock Text="{Binding HangarId}" FontSize="11" Width="50" VerticalAlignment="Center"
+                             Foreground="{DynamicResource EveTextSecondary}" />
+                  <ComboBox Width="170" VerticalAlignment="Center"
+                            ItemsSource="{x:Static dlg:HangarEditRow.FacilityLabels}"
+                            SelectedIndex="{Binding FacilityIndex}" />
+                  <TextBlock Text="税率%" FontSize="11" VerticalAlignment="Center"
+                             Foreground="{DynamicResource EveTextSecondary}" />
+                  <TextBox Width="70" VerticalAlignment="Center" Text="{Binding TaxPercent}" />
+                  <TextBlock Text="改装件" FontSize="11" VerticalAlignment="Center"
+                             Foreground="{DynamicResource EveTextSecondary}" />
+                  <TextBox Width="200" VerticalAlignment="Center" FontFamily="Consolas,monospace"
+                           Text="{Binding RigIdsText}" ToolTip.Tip="改装件 type_id，逗号分隔" />
+                </StackPanel>
+                <TextBlock Text="{Binding PreviewText}" FontSize="11"
+                           Foreground="{DynamicResource EveTextSecondary}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
+      <TextBlock Text="默认材料机库" FontSize="12" VerticalAlignment="Center"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <ComboBox Width="150" VerticalAlignment="Center"
+                ItemsSource="{Binding DefaultMaterialChoices}"
+                SelectedIndex="{Binding DefaultMaterialIndex}" />
+      <TextBlock Text="默认产出机库" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <ComboBox Width="150" VerticalAlignment="Center"
+                ItemsSource="{Binding DefaultProductChoices}"
+                SelectedIndex="{Binding DefaultProductIndex}" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <TextBlock x:Name="StatusText" FontSize="11" VerticalAlignment="Center"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button x:Name="ReloadButton" Content="重新读取" MinWidth="90" />
+      <Button x:Name="CloseButton" Content="关闭" MinWidth="80" />
+      <Button x:Name="SaveButton" Content="保存" MinWidth="80" Classes="accent" />
+    </StackPanel>
+  </Grid>
+</Window>
