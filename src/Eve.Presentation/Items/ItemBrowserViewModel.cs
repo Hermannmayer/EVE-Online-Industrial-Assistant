@@ -62,6 +62,74 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     /// <summary>Whether any character capacity is known.</summary>
     public bool HasCapacities => CharCapacities.Count > 0;
 
+
+    /// <summary>Names matching what the user has typed so far, shown as a drop-down.</summary>
+    /// <remarks>
+    /// <para>
+    /// Filled by the view's debounce timer rather than by the property setter: the debounce
+    /// needs a timer, and a timer here would pull Avalonia into the presentation project.
+    /// </para>
+    /// <para>
+    /// Suggestions are display names only. The list is a shortcut to a search, not a
+    /// result set -- duplicating results here would let the two disagree.
+    /// </para>
+    /// </remarks>
+    public ObservableCollection<string> Suggestions { get; } = [];
+
+    /// <summary>Whether there is anything to show in the drop-down.</summary>
+    public bool HasSuggestions => Suggestions.Count > 0;
+
+    /// <summary>Raised whenever <see cref="Keyword"/> changes, from any source.</summary>
+    /// <remarks>
+    /// The view uses this to restart its debounce timer. Going through the property rather
+    /// than a control event means the drop-down also reacts when the keyword is set
+    /// programmatically -- by a suggestion click, a shortcut, or the automation tree.
+    /// </remarks>
+    public event EventHandler? KeywordChanged;
+
+    partial void OnKeywordChanged(string value) => KeywordChanged?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Rebuild the suggestion list from the current keyword.</summary>
+    /// <remarks>纯查询；由视图的 200ms 防抖计时器调用，输入过程中不会每次按键都查库。</remarks>
+    public void UpdateSuggestions()
+    {
+        Suggestions.Clear();
+
+        var keyword = Keyword?.Trim() ?? string.Empty;
+        if (_query is null || keyword.Length == 0)
+        {
+            OnPropertyChanged(nameof(HasSuggestions));
+            return;
+        }
+
+        try
+        {
+            foreach (var item in _query.SearchByName(keyword, 15))
+            {
+                var name = item.ZhName ?? item.EnName;
+                if (!string.IsNullOrWhiteSpace(name) && !Suggestions.Contains(name))
+                {
+                    Suggestions.Add(name);
+                }
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // 联想失败不该影响主搜索。
+        }
+
+        OnPropertyChanged(nameof(HasSuggestions));
+    }
+
+    /// <summary>Clear the keyword and reload the unfiltered list.</summary>
+    [RelayCommand]
+    public void ClearKeyword()
+    {
+        Keyword = string.Empty;
+        Suggestions.Clear();
+        OnPropertyChanged(nameof(HasSuggestions));
+        Reload();
+    }
     /// <summary>Reload the per-character line usage.</summary>
     /// <remarks>Plans change while the page is open (starting or delivering a job), so this is callable on demand.</remarks>
     [RelayCommand]

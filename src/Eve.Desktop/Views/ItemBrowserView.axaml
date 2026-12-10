@@ -18,15 +18,47 @@
                      FontWeight="SemiBold"
                      VerticalAlignment="Center"
                      Foreground="{DynamicResource EveTextPrimary}" />
-          <TextBox x:Name="SearchBox"
-                   Text="{Binding Keyword}"
-                   PlaceholderText="输入中文或英文名，回车搜索"
-                   Width="320"
-                   VerticalAlignment="Center"
-                   KeyDown="OnSearchKeyDown" />
+          <Panel VerticalAlignment="Center">
+            <TextBox x:Name="SearchBox"
+                     Text="{Binding Keyword}"
+                     PlaceholderText="输入中文或英文名，回车搜索"
+                     Width="320"
+                     VerticalAlignment="Center"
+                     KeyDown="OnSearchKeyDown"
+                     TextChanged="OnKeywordTextChanged" />
+            <!-- 联想下拉：定位在搜索框正下方，不抢占焦点。 -->
+            <Popup x:Name="SuggestionPopup"
+                   PlacementTarget="{Binding #SearchBox}"
+                   Placement="Bottom"
+                   IsOpen="{Binding HasSuggestions, Mode=OneWay}"
+                   IsLightDismissEnabled="True">
+              <Border Background="{DynamicResource EveBgSurface}"
+                      BorderBrush="{DynamicResource EveBorder}"
+                      BorderThickness="1"
+                      Width="320" MaxHeight="280">
+                <ScrollViewer>
+                  <ItemsControl ItemsSource="{Binding Suggestions}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Padding="10,5" Background="Transparent"
+                                PointerPressed="OnSuggestionPressed">
+                          <TextBlock Text="{Binding}" FontSize="12"
+                                     Foreground="{DynamicResource EveTextPrimary}" />
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Border>
+            </Popup>
+          </Panel>
           <Button x:Name="SearchButton"
                   Content="搜索"
                   Command="{Binding ReloadCommand}"
+                  VerticalAlignment="Center" />
+          <Button x:Name="ClearButton"
+                  Content="清空"
+                  Command="{Binding ClearKeywordCommand}"
                   VerticalAlignment="Center" />
         </StackPanel>
         <TextBlock Grid.Column="1"
