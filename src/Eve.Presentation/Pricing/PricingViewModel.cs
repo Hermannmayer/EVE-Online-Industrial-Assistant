@@ -58,6 +58,19 @@ public sealed partial class PricingViewModel : ViewModelBase
     [ObservableProperty]
     public partial string RefineTotalText { get; set; } = "—";
 
+    /// <summary>估值保留百分比（100 = 不打折）。</summary>
+    /// <remarks>
+    /// 是「保留多少」不是「扣掉多少」：95 表示按市价 95% 估值。
+    /// 交易里口语也是这个方向（「这批按九五折估」）。
+    /// </remarks>
+    [ObservableProperty]
+    public partial double DiscountPercent { get; set; } = 100;
+
+    /// <summary>剪贴板文本：按当前折扣导出的「名字 TAB 单价」列表。</summary>
+    /// <remarks>由视图读取后写入系统剪贴板 —— Presentation 层不能引用 Avalonia。</remarks>
+    [ObservableProperty]
+    public partial string PriceClipboardText { get; set; } = string.Empty;
+
     /// <summary>精炼产出率（百分比），默认 NPC 空间站基础值。</summary>
     /// <remarks>
     /// 默认用领域层的 <c>ReprocessingStationBase</c> 而不是写 50：
@@ -111,8 +124,13 @@ public sealed partial class PricingViewModel : ViewModelBase
             Rows.Add(new AppraisalLineViewModel(line));
         }
 
-        TotalText = result.Total.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
-        BuyTotalText = result.BuyTotal.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
+        // 折扣只作用在金额上，不作用在体积/数量/精炼产物数上 ——
+        // 那些是物理量，打折不会让矿石变小。
+        var keep = DiscountPercent;
+        TotalText = Eve.Domain.Pricing.AppraisalMath.ApplyDiscount(result.Total, keep)
+            .ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
+        BuyTotalText = Eve.Domain.Pricing.AppraisalMath.ApplyDiscount(result.BuyTotal, keep)
+            .ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
         VolumeText = result.Volume.ToString("N1", System.Globalization.CultureInfo.CurrentCulture) + " m³";
         RefineTotalText = result.RefineTotal > 0
             ? result.RefineTotal.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK"
@@ -124,11 +142,24 @@ public sealed partial class PricingViewModel : ViewModelBase
             ? $"共 {result.Lines.Count} 种：匹配 {result.Matched}，{result.Unmatched} 种没匹配到（见上表「无数据」行）"
             : $"共 {result.Lines.Count} 种，全部匹配";
 
+        PriceClipboardText = Eve.Domain.Pricing.AppraisalMath.FormatPriceList(
+            result.Lines.Select(line => (line.Name, line.Quantity, line.UnitPrice)),
+            DiscountPercent);
+
         if (result.UnreliableCount > 0)
         {
             StatusText += $"；其中 {result.UnreliableCount} 种卖价不可信（挂单太少），合计 "
                 + result.UnreliableTotal.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
                 + " ISK";
+        }
+    }
+
+    /// <summary>折扣率变化后重算 —— 汇总与导出都吃这个值。</summary>
+    partial void OnDiscountPercentChanged(double value)
+    {
+        if (Rows.Count > 0)
+        {
+            Appraise();
         }
     }
 
@@ -143,6 +174,7 @@ public sealed partial class PricingViewModel : ViewModelBase
         BuyTotalText = "—";
         VolumeText = "—";
         RefineTotalText = "—";
+        PriceClipboardText = string.Empty;
         StatusText = "已清空。";
     }
 }

@@ -45,6 +45,12 @@
                  Foreground="{DynamicResource EveTextSecondary}" />
       <TextBox Width="70" VerticalAlignment="Center"
                Text="{Binding RefineYieldPercent}" />
+      <TextBlock Text="估值%" VerticalAlignment="Center" FontSize="12" Margin="12,0,0,0"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <TextBox x:Name="DiscountBox" Width="70" VerticalAlignment="Center"
+               Text="{Binding DiscountPercent}" />
+      <Button x:Name="CopyPricesButton" Content="卖价到剪贴板"
+              Click="OnCopyPricesClick" VerticalAlignment="Center" />
     </StackPanel>
 
     <DataGrid Grid.Row="3" x:Name="ResultGrid"
