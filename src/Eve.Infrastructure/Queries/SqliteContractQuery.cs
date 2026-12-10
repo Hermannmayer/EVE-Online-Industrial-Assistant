@@ -86,6 +86,8 @@ public sealed class SqliteContractQuery : IContractQuery
                 EndSystemId: endSystem,
                 Jumps: jumps,
                 RewardPerJump: rewardPerJump,
+                StartSystemName: SystemNameOf(startSystem),
+                EndSystemName: SystemNameOf(endSystem),
                 DiffPercent: percent));
         }
 
@@ -284,6 +286,44 @@ public sealed class SqliteContractQuery : IContractQuery
     }
 
     private readonly Dictionary<long, int?> _stationCache = [];
+    private readonly Dictionary<int, string?> _systemNameCache = [];
+
+    /// <summary>Display name of a solar system; null when unknown.</summary>
+    /// <remarks>
+    /// Chinese names come from <c>solar_system.solar_system_name</c>, which already holds the
+    /// localized text for this machine's SDE. Falling back to the id keeps the column filled
+    /// rather than blank, which would look like a data error.
+    /// </remarks>
+    private string? SystemNameOf(int? systemId)
+    {
+        if (systemId is not { } id || id <= 0)
+        {
+            return null;
+        }
+
+        if (_systemNameCache.TryGetValue(id, out var cached))
+        {
+            return cached;
+        }
+
+        string? name = null;
+        try
+        {
+            using var scope = _database.AcquireReadOnly(DatabaseAlias.Ref);
+            using var command = scope.CreateCommand(
+                "SELECT solar_system_name FROM solar_system WHERE solar_system_id = $id");
+            command.Parameters.AddWithValue("$id", id);
+
+            name = command.ExecuteScalar() as string;
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            name = null;
+        }
+
+        _systemNameCache[id] = name;
+        return name;
+    }
     private sealed record RawContract(
         long ContractId,
         string? Type,

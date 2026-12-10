@@ -28,6 +28,37 @@ public sealed class ContractRowViewModel(ContractRow source) : ViewModelBase
         _ => source.Type ?? "—",
     };
 
+    /// <summary>起点星系名（仅运输合同）。</summary>
+    public string StartSystemText => source.StartSystemName ?? "—";
+
+    /// <summary>终点星系名（仅运输合同）。</summary>
+    public string EndSystemText => source.EndSystemName ?? "—";
+
+    /// <summary>运输跳数。</summary>
+    /// <remarks>
+    /// 「—」而不是 0：起终点是玩家建筑时映射不到星系，跳数未知。
+    /// 显示 0 会被读成「同星系、不用飞」。
+    /// </remarks>
+    public string JumpsText => source.Jumps is null
+        ? "—"
+        : source.Jumps.Value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>运输报酬。</summary>
+    public string RewardText => source.Type == "courier"
+        ? (source.Reward ?? 0).ToString("N0", CultureInfo.InvariantCulture)
+        : "—";
+
+    /// <summary>运输押金。</summary>
+    /// <remarks>押金远高于报酬是常态，用户要一眼看出自己压多少进去。</remarks>
+    public string CollateralText => source.Type == "courier"
+        ? (source.Collateral ?? 0).ToString("N0", CultureInfo.InvariantCulture)
+        : "—";
+
+    /// <summary>每跳收益。</summary>
+    /// <remarks>这是运输合同之间唯一可比的指标 —— 总报酬高的往往也远得多。</remarks>
+    public string RewardPerJumpText => source.RewardPerJump is null
+        ? "—"
+        : source.RewardPerJump.Value.ToString("N0", CultureInfo.InvariantCulture);
     /// <summary>标价。</summary>
     public string PriceText => source.Price.ToString("N0", CultureInfo.InvariantCulture);
 

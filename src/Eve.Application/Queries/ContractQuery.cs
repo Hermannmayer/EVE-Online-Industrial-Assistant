@@ -22,6 +22,8 @@ namespace Eve.Application.Queries;
 /// <param name="EndSystemId">终点星系。</param>
 /// <param name="Jumps">最短跳数；无路线时为 null。</param>
 /// <param name="RewardPerJump">每跳报酬 = 报酬 / max(1, 跳数)。</param>
+/// <param name="StartSystemName">起点星系名。</param>
+/// <param name="EndSystemName">终点星系名。</param>
 public sealed record ContractRow(
     long ContractId,
     string? Type,
@@ -41,7 +43,9 @@ public sealed record ContractRow(
     int? StartSystemId = null,
     int? EndSystemId = null,
     int? Jumps = null,
-    double? RewardPerJump = null);
+    double? RewardPerJump = null,
+    string? StartSystemName = null,
+    string? EndSystemName = null);
 
 /// <summary>合同市场查询。</summary>
 /// <remarks>

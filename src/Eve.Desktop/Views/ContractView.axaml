@@ -45,6 +45,12 @@
         <DataGridTextColumn Header="价差%" Binding="{Binding DiffPercentText}" SortMemberPath="DiffPercent" Width="100" />
         <DataGridTextColumn Header="可信度" Binding="{Binding StatusText}" SortMemberPath="StatusText" Width="100" />
         <DataGridTextColumn Header="缺价" Binding="{Binding MissingText}" SortMemberPath="MissingText" Width="70" />
+        <DataGridTextColumn Header="起点" Binding="{Binding StartSystemText}" SortMemberPath="StartSystemText" Width="120" />
+        <DataGridTextColumn Header="终点" Binding="{Binding EndSystemText}" SortMemberPath="EndSystemText" Width="120" />
+        <DataGridTextColumn Header="跳数" Binding="{Binding JumpsText}" SortMemberPath="JumpsText" Width="70" />
+        <DataGridTextColumn Header="报酬" Binding="{Binding RewardText}" SortMemberPath="RewardText" Width="130" />
+        <DataGridTextColumn Header="押金" Binding="{Binding CollateralText}" SortMemberPath="CollateralText" Width="150" />
+        <DataGridTextColumn Header="每跳 ISK" Binding="{Binding RewardPerJumpText}" SortMemberPath="RewardPerJumpText" Width="120" />
         <DataGridTextColumn Header="体积" Binding="{Binding VolumeText}" SortMemberPath="VolumeText" Width="110" />
         <DataGridTextColumn Header="到期" Binding="{Binding ExpiredText}" SortMemberPath="ExpiredText" Width="170" />
       </DataGrid.Columns>
