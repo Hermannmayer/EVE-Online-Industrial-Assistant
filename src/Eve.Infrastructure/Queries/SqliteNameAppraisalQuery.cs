@@ -42,6 +42,7 @@ public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
         var typeIds = resolved.Values.Distinct().ToList();
 
         var quotes = new Dictionary<int, MarketPriceRow>();
+        var volumes = LoadVolumes(resolved.Values.Distinct().ToList());
         using (var scope = _database.AcquireReadOnly(DatabaseAlias.Market))
         using (var command = scope.CreateCommand(BuildPriceSql(typeIds.Count)))
         {
@@ -70,6 +71,8 @@ public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
 
         var lines = new List<AppraisalLine>(requested.Count);
         double total = 0;
+        double buyTotal = 0;
+        double volumeTotal = 0;
         double unreliableTotal = 0;
         var unreliableCount = 0;
         var matched = 0;
@@ -91,6 +94,18 @@ public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
             var unitPrice = quote.SellPrice;
             var lineTotal = unitPrice is null ? (double?)null : unitPrice.Value * quantity;
 
+            // 买价单独算：游戏里「我自己去挂单卖」按卖价、「立刻卖给收货单」按买价，
+            // 两者差一倍是常态，只给一个数会让人误判这批东西值多少。
+            var buyUnit = quote.BuyPrice;
+            var lineBuyTotal = buyUnit is null ? (double?)null : buyUnit.Value * quantity;
+            if (lineBuyTotal is { } buyValue)
+            {
+                buyTotal += buyValue;
+            }
+
+            var unitVolume = volumes.TryGetValue(typeId, out var v) ? v : 0;
+            volumeTotal += unitVolume * quantity;
+
             if (lineTotal is { } value)
             {
                 total += value;
@@ -101,7 +116,16 @@ public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
                 }
             }
 
-            lines.Add(new AppraisalLine(name, typeId, quantity, unitPrice, lineTotal, reliable));
+            lines.Add(new AppraisalLine(
+                name,
+                typeId,
+                quantity,
+                unitPrice,
+                lineTotal,
+                reliable,
+                BuyUnitPrice: buyUnit,
+                BuyTotal: lineBuyTotal,
+                Volume: unitVolume * quantity));
         }
 
         return new AppraisalResult(
@@ -110,7 +134,52 @@ public sealed class SqliteNameAppraisalQuery : INameAppraisalQuery
             requested.Count - matched,
             total,
             unreliableTotal,
-            unreliableCount);
+            unreliableCount,
+            buyTotal,
+            volumeTotal);
+    }
+
+    /// <summary>单位体积（m³/件）按类型 id 取。</summary>
+    /// <param name="typeIds">已解析出的类型 id。</param>
+    /// <returns>type_id → 单位体积；查不到的项不出现（按 0 计）。</returns>
+    /// <remarks>
+    /// 体积是估价页的必需列：一船货值多少，常被「装满一船没有」先卡住。
+    /// 查不到就不放进字典，由调用方按 0 计 —— 编一个平均体积比空着更误导。
+    /// </remarks>
+    private Dictionary<int, double> LoadVolumes(List<int> typeIds)
+    {
+        var volumes = new Dictionary<int, double>();
+        if (typeIds.Count == 0)
+        {
+            return volumes;
+        }
+
+        using var scope = _database.AcquireReadOnly(DatabaseAlias.Ref);
+
+        const int Chunk = 500;
+        for (var offset = 0; offset < typeIds.Count; offset += Chunk)
+        {
+            var chunk = typeIds.Skip(offset).Take(Chunk).ToList();
+            var placeholders = string.Join(", ", chunk.Select((_, i) => "$v" + i));
+            using var command = scope.CreateCommand(
+                $"SELECT type_id, volume FROM item WHERE type_id IN ({placeholders})");
+
+            for (var i = 0; i < chunk.Count; i++)
+            {
+                command.Parameters.AddWithValue("$v" + i, chunk[i]);
+            }
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (!reader.IsDBNull(1))
+                {
+                    volumes[reader.GetInt32(0)] = reader.GetDouble(1);
+                }
+            }
+        }
+
+        return volumes;
     }
 
     /// <summary>名字 → type_id（中英文名精确匹配，中文优先）。</summary>

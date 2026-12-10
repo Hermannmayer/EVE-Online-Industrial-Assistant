@@ -45,6 +45,15 @@ public sealed partial class PricingViewModel : ViewModelBase
     [ObservableProperty]
     public partial string TotalText { get; set; } = "—";
 
+    /// <summary>买价合计（立刻出货能拿到的钱）。</summary>
+    /// <remarks>与卖价合计并列：两者的差就是「挂单等成交」值多少钱。</remarks>
+    [ObservableProperty]
+    public partial string BuyTotalText { get; set; } = "—";
+
+    /// <summary>总体积。</summary>
+    [ObservableProperty]
+    public partial string VolumeText { get; set; } = "—";
+
     /// <summary>估价结果行。</summary>
     public ObservableCollection<AppraisalLineViewModel> Rows { get; } = [];
 
@@ -87,6 +96,8 @@ public sealed partial class PricingViewModel : ViewModelBase
         }
 
         TotalText = result.Total.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
+        BuyTotalText = result.BuyTotal.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
+        VolumeText = result.Volume.ToString("N1", System.Globalization.CultureInfo.CurrentCulture) + " m³";
 
         // 界面不渲染 Markdown，所以不能用 ** 强调 —— 会原样显示星号。
         // 用「↳」这类可读符号替代，重点靠措辞而不是标记。
@@ -110,6 +121,8 @@ public sealed partial class PricingViewModel : ViewModelBase
         ClipboardText = string.Empty;
         Rows.Clear();
         TotalText = "—";
+        BuyTotalText = "—";
+        VolumeText = "—";
         StatusText = "已清空。";
     }
 }
@@ -139,9 +152,21 @@ public sealed class AppraisalLineViewModel
             null => "无数据",
         };
 
+        BuyUnitPrice = line.BuyUnitPrice is { } bu
+            ? bu.ToString("N2", System.Globalization.CultureInfo.CurrentCulture)
+            : "—";
+        BuyTotal = line.BuyTotal is { } bt
+            ? bt.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
+            : "—";
+        // 体积为 0 多半是真没体积（蓝图之类），查不到也是 0；
+        // 这里不区分，因为「一船装不装得下」用的是同一个 0。
+        Volume = (line.Volume ?? 0).ToString("N1", System.Globalization.CultureInfo.CurrentCulture);
+
         QuantityValue = line.Quantity;
         UnitPriceValue = line.UnitPrice ?? double.MinValue;
         TotalValue = line.Total ?? double.MinValue;
+        BuyTotalValue = line.BuyTotal ?? double.MinValue;
+        VolumeValue = line.Volume ?? 0;
     }
 
     /// <summary>物品名。</summary>
@@ -159,6 +184,15 @@ public sealed class AppraisalLineViewModel
     /// <summary>卖价可信度三态。</summary>
     public string Reliability { get; }
 
+    /// <summary>买单单价（立刻卖掉的成交价）。</summary>
+    public string BuyUnitPrice { get; }
+
+    /// <summary>买单小计。</summary>
+    public string BuyTotal { get; }
+
+    /// <summary>体积（m³，已乘数量）。</summary>
+    public string Volume { get; }
+
     // ── 排序用数值属性 ────────────────────────────────────────
     // 上面那些是格式化后的字符串，供显示；DataGrid 若直接绑它们会按字典序排
     // （"9,000" < "10,000" 反过来）。这三列语义上是数字，必须用数值属性排序。
@@ -173,4 +207,10 @@ public sealed class AppraisalLineViewModel
 
     /// <summary>小计（排序用）。</summary>
     public double TotalValue { get; init; }
+
+    /// <summary>买单小计（排序用）。</summary>
+    public double BuyTotalValue { get; init; }
+
+    /// <summary>体积（排序用）。</summary>
+    public double VolumeValue { get; init; }
 }

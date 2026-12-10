@@ -15,7 +15,10 @@ public sealed record AppraisalLine(
     long Quantity,
     double? UnitPrice,
     double? Total,
-    bool? Reliable);
+    bool? Reliable,
+    double? BuyUnitPrice = null,
+    double? BuyTotal = null,
+    double? Volume = null);
 
 /// <summary>一次估价的汇总。</summary>
 /// <param name="Lines">逐行结果。</param>
@@ -30,7 +33,9 @@ public sealed record AppraisalResult(
     int Unmatched,
     double Total,
     double UnreliableTotal,
-    int UnreliableCount);
+    int UnreliableCount,
+    double BuyTotal = 0,
+    double Volume = 0);
 
 /// <summary>按物品名批量估价（估价页用）。</summary>
 /// <remarks>
