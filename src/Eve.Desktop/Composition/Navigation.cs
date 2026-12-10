@@ -89,7 +89,8 @@ internal static class Navigation
         Eve.Application.Settings.IHangarConfigService? hangars = null,
         Eve.Application.Rigs.IRigBonusQuery? rigs = null,
         Eve.Application.Commands.IPlanDecomposePreviewQuery? decomposePreview = null,
-        Eve.Application.Commands.IPlanDecomposeCommand? decompose = null) =>
+        Eve.Application.Commands.IPlanDecomposeCommand? decompose = null,
+        Eve.Application.Market.IContractItemsFiller? contractItemsFiller = null) =>
     [
         // v1 的 NAV_TREE 是七页。子页（购物车 / 蓝图库 / 资产 / 大盘 / 传导链）在 v1 里是
         // 父页上的按钮或页签，不是顶层导航项；这里用 TabHostViewModel 把外壳换回去，
@@ -163,7 +164,7 @@ internal static class Navigation
             "合同市场",
             "◫",
             "合同捡漏：内容物市价 vs 标价，含可信度三态。",
-            new ContractViewModel(contractQuery)),
+            new ContractViewModel(contractQuery, contractItemsFiller)),
         new NavigationItem(
             "storage",
             "仓库管理",

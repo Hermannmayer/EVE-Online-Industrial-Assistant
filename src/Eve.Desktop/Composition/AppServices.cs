@@ -439,7 +439,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IHangarConfigService>(),
                 sp.GetService<Eve.Application.Rigs.IRigBonusQuery>(),
                 sp.GetService<Eve.Application.Commands.IPlanDecomposePreviewQuery>(),
-                sp.GetService<Eve.Application.Commands.IPlanDecomposeCommand>()),
+                sp.GetService<Eve.Application.Commands.IPlanDecomposeCommand>(),
+                sp.GetService<Eve.Application.Market.IContractItemsFiller>()),
                 initialPageKey,
                 sp.GetService<IMarketSnapshotClock>(),
                 // AI 助手与环境配置不再是导航页：前者是右侧浮层，后三者是底部按钮。

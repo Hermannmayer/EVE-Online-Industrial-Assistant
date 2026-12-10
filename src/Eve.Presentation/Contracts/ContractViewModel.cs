@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Eve.Application.Market;
 using Eve.Application.Queries;
 using Eve.Domain.Contracts;
 
@@ -109,12 +110,15 @@ public sealed class ContractRowViewModel(ContractRow source) : ViewModelBase
 public sealed partial class ContractViewModel : ViewModelBase
 {
     private readonly IContractQuery? _query;
+    private readonly IContractItemsFiller? _itemsFiller;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">合同查询；null 表示数据库不可用。</param>
-    public ContractViewModel(IContractQuery? query)
+    /// <param name="itemsFiller">物品明细补齐；null 表示不可用（按钮会给出原因而不是静默无效）。</param>
+    public ContractViewModel(IContractQuery? query, IContractItemsFiller? itemsFiller = null)
     {
         _query = query;
+        _itemsFiller = itemsFiller;
         StatusText = query is null ? "数据库不可用：请检查数据目录下的 market.db" : "就绪";
     }
 
@@ -135,6 +139,14 @@ public sealed partial class ContractViewModel : ViewModelBase
     /// <summary>状态栏文案。</summary>
     [ObservableProperty]
     public partial string StatusText { get; set; } = string.Empty;
+
+    /// <summary>是否正在补齐物品明细。</summary>
+    /// <remarks>
+    /// 补齐要发几百次 HTTP 请求，几十秒到几分钟；按钮不禁用的话用户会连点，
+    /// 而每次都从头选同一批合同，等于把同一批请求发若干遍。
+    /// </remarks>
+    [ObservableProperty]
+    public partial bool IsFilling { get; set; }
 
     /// <summary>是否已做过首次加载。</summary>
     private bool _loaded;
@@ -193,6 +205,52 @@ public sealed partial class ContractViewModel : ViewModelBase
         catch (Exception ex) when (IsDatabaseFailure(ex))
         {
             StatusText = "读取失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>补齐没有物品明细的合同。</summary>
+    /// <returns>A task that completes when the pass is done.</returns>
+    /// <remarks>
+    /// 只拉「还没拉过」的那些：拉取标记由补齐器维护，失败的不标记，下一轮自然重试。
+    /// 完成后重新加载列表，否则用户看到的还是补齐前的明细状态。
+    /// </remarks>
+    [RelayCommand]
+    public async Task FillItemsAsync()
+    {
+        if (_itemsFiller is null)
+        {
+            StatusText = "补齐明细不可用：未配置 ESI 数据源";
+            return;
+        }
+
+        if (IsFilling)
+        {
+            return;
+        }
+
+        IsFilling = true;
+        try
+        {
+            var progress = new Progress<string>(message => StatusText = message);
+            var result = await _itemsFiller
+                .FillMissingAsync(maxContracts: 300, progress: progress)
+                .ConfigureAwait(true);
+
+            var summary = result.Requested == 0
+                ? "没有待补齐的合同"
+                : $"补齐完成：写入 {result.Filled} 条（{result.ItemsWritten} 行物品），"
+                  + $"已失效 {result.Gone}，待重试 {result.Failed}";
+
+            Reload();
+            StatusText = summary + " · " + StatusText;
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            StatusText = "补齐失败：" + ex.Message;
+        }
+        finally
+        {
+            IsFilling = false;
         }
     }
 
