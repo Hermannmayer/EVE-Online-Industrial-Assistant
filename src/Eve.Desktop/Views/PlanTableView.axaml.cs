@@ -127,7 +127,8 @@ public partial class PlanTableView : UserControl
 
         Add("项目启动", "StartContextPlanCommand");
         Add("撤销启动（返还材料）", "CancelContextPlanCommand");
-        Add("下线", "CompleteContextPlanCommand");
+        Add("完成（待下线）", "CompleteContextPlanCommand");
+        Add("下线入库", "DeliverContextPlanCommand");
         Add("设为待生产（复用）", "ResetContextPlanCommand");
 
         menu.Items.Add(new Separator());

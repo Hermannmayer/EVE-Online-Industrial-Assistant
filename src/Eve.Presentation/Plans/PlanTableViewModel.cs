@@ -229,6 +229,41 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         }
     }
 
+
+    /// <summary>当前目标行能否下线入库（仅待下线状态）。</summary>
+    /// <remarks>
+    /// 与 <see cref="CompleteContextPlan"/> 分工：那一步只把在产行置为待下线，
+    /// 这一步才把成品写进产出机库并置 completed。
+    /// </remarks>
+    public bool CanDeliverContextRow
+        => CanEditContextRow && _execution is not null && ContextRow?.StatusValue == "ready";
+
+    /// <summary>下线入库（右键菜单）。</summary>
+    /// <remarks>
+    /// 副作用：把成品写进计划的产出机库（加权平均成本），状态置 completed，释放蓝图绑定。
+    /// 未设产出机库时拒绝，而不是悄悄跳过 —— 「材料扣了但成品没进库」是用户最不能接受的中间态。
+    /// </remarks>
+    [RelayCommand]
+    public void DeliverContextPlan()
+    {
+        if (_execution is null || ContextRow is null)
+        {
+            MenuStatus = "不可用：状态迁移服务未就绪。";
+            return;
+        }
+
+        var result = _execution.Deliver(ContextRow.Id);
+
+        MenuStatus = result.Ok
+            ? result.Message
+            : $"下线入库失败（{result.Code}）：{result.Message}";
+
+        if (result.Ok)
+        {
+            Reload();
+        }
+    }
+
     /// <summary>添加备注（右键菜单）。</summary>
     /// <param name="notes">备注文本。</param>
     /// <returns>是否成功。</returns>

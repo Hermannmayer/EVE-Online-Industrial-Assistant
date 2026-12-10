@@ -336,6 +336,245 @@ public sealed class SqlitePlanExecutionCommand : IPlanExecutionCommand
     }
 
     /// <inheritdoc />
+    public PlanExecutionResult Deliver(long planId, int? productHangarId = null)
+    {
+        if (planId <= 0)
+        {
+            return PlanExecutionResult.Fail("no_id", "计划无 id", planId);
+        }
+
+        try
+        {
+            using var scope = _database.Acquire(DatabaseAlias.User);
+            using var transaction = scope.Connection.BeginTransaction();
+
+            var row = LoadPlan(scope, transaction, planId);
+            if (row is null)
+            {
+                return PlanExecutionResult.Fail("not_found", "计划不存在", planId);
+            }
+
+            var status = Normalize(row.Status);
+            if (!string.Equals(status, PlanStatus.Ready, StringComparison.Ordinal))
+            {
+                transaction.Rollback();
+                return PlanExecutionResult.Fail(
+                    "not_ready",
+                    "计划还没造完（需先完成到待下线状态）",
+                    planId,
+                    status);
+            }
+
+            var hangar = productHangarId is > 0
+                ? productHangarId.Value
+                : ReadDepositHangar(scope, transaction, planId);
+
+            if (hangar <= 0)
+            {
+                transaction.Rollback();
+                return PlanExecutionResult.Fail(
+                    "no_product_hangar",
+                    "未设置产出机库，无法入库。请先给计划设置产出机库后重试。",
+                    planId,
+                    status);
+            }
+
+            var perRun = ReadProductPerRun(row.ProductTypeId);
+            if (perRun <= 0)
+            {
+                transaction.Rollback();
+                return PlanExecutionResult.Fail(
+                    "no_product_recipe",
+                    "读不到该产物的每轮产出数量，无法入库",
+                    planId,
+                    status);
+            }
+
+            // 总倍数 = runs × parallels（PlanMetrics.TotalMultiplier 的同一口径）。
+            // 产出量按它计算，不能只乘 runs —— 并行线各造一份。
+            var runs = Math.Max(row.Runs, 1);
+            var parallels = Math.Max(row.Parallels, 1);
+            var outputQty = (long)runs * parallels * perRun;
+
+            // 单件成本 = 材料快照总额 / 产出量。
+            // 快照为空说明启动时没有扣料记录，此时入库成本记 0 而不是瞎猜市价 ——
+            // 猜出来的成本会让库存页的利润全是假的。
+            var totalCost = ParseSnapshotTotal(row.MaterialCostSnapshot);
+            var unitCost = outputQty > 0 ? totalCost / outputQty : 0;
+
+            UpsertInventory(scope, transaction, hangar, row.ProductTypeId, outputQty, unitCost);
+
+            // 条件 UPDATE 抢占，与 Complete 同一套写法。
+            var now = DateTime.UtcNow.ToString(TimeFormat, CultureInfo.InvariantCulture);
+            int affected;
+            using (var command = scope.CreateCommand(
+                "UPDATE user.production_plans SET status = $done, completed_at = COALESCE(completed_at, $now) " +
+                "WHERE id = $id AND status = $ready"))
+            {
+                command.Transaction = transaction;
+                command.Parameters.AddWithValue("$done", PlanStatus.Completed);
+                command.Parameters.AddWithValue("$now", now);
+                command.Parameters.AddWithValue("$id", planId);
+                command.Parameters.AddWithValue("$ready", PlanStatus.Ready);
+                affected = command.ExecuteNonQuery();
+            }
+
+            if (affected == 0)
+            {
+                transaction.Rollback();
+                return PlanExecutionResult.Fail(
+                    "concurrent",
+                    "计划状态在操作过程中被改变，已回滚，请刷新后重试",
+                    planId,
+                    status);
+            }
+
+            // 蓝图绑定在成品入库后释放：先放绑定再入库，中途失败会让 BPC 白丢。
+            using (var release = scope.CreateCommand(
+                "DELETE FROM user.plan_blueprint_bindings WHERE plan_id = $id"))
+            {
+                release.Transaction = transaction;
+                release.Parameters.AddWithValue("$id", planId);
+                release.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+
+            var message = string.Create(
+                CultureInfo.InvariantCulture,
+                $"已下线入库：{outputQty} 件进机库 {hangar}，单件成本 {unitCost:N2}");
+            return PlanExecutionResult.Success("ok", message, planId, status, PlanStatus.Completed);
+        }
+        catch (SqliteException ex)
+        {
+            return PlanExecutionResult.Fail("write_failed", "下线失败（数据库错误）：" + ex.Message, planId);
+        }
+    }
+
+    /// <summary>计划的产出机库。</summary>
+    private static int ReadDepositHangar(EveConnectionScope scope, SqliteTransaction transaction, long planId)
+    {
+        using var command = scope.CreateCommand(
+            "SELECT COALESCE(deposit_hangar_id, 0) FROM user.production_plans WHERE id = $id");
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("$id", planId);
+
+        var value = command.ExecuteScalar();
+        return value is null or DBNull ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>产物每轮的产出数量。</summary>
+    /// <remarks>读不到时返回 0，由调用方拒绝下线而不是按 1 猜测。</remarks>
+    private int ReadProductPerRun(int productTypeId)
+    {
+        if (productTypeId <= 0)
+        {
+            return 0;
+        }
+
+        // 独立只读作用域：写事务只打开了 user 库，bp 没有 ATTACH 进去。
+        // 读取的是只读库，与外层 user 事务互不干扰。
+        using var bpScope = _database.AcquireReadOnly(DatabaseAlias.Blueprint);
+        using var command = bpScope.CreateCommand(
+            "SELECT COALESCE(quantity, 0) FROM blueprint_products " +
+            "WHERE product_type_id = $type AND activity = 'manufacturing' LIMIT 1");
+        command.Parameters.AddWithValue("$type", productTypeId);
+
+        var value = command.ExecuteScalar();
+        return value is null or DBNull ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>成本快照里的材料总额。</summary>
+    /// <param name="raw">Snapshot JSON.</param>
+    /// <returns>Total, or 0 when the snapshot is missing or unreadable.</returns>
+    private static double ParseSnapshotTotal(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return 0;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            return document.RootElement.TryGetProperty("total", out var total)
+                && total.TryGetDouble(out var value)
+                ? value
+                : 0;
+        }
+        catch (JsonException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>按加权平均把成品写进库存。</summary>
+    /// <remarks>
+    /// 加权平均而不是覆盖：同一机库里可能已有同款存货，覆盖会把它们的成本抹成新值，
+    /// 库存页的利润随之全错。v1 的 <c>add_to_inventory</c> 用的是同一口径。
+    /// </remarks>
+    private static void UpsertInventory(
+        EveConnectionScope scope,
+        SqliteTransaction transaction,
+        int hangarId,
+        int typeId,
+        long quantity,
+        double unitCost)
+    {
+        if (quantity <= 0)
+        {
+            return;
+        }
+
+        long existingQty = 0;
+        double existingCost = 0;
+        long existingId = 0;
+
+        using (var select = scope.CreateCommand(
+            "SELECT id, quantity, COALESCE(cost_price, 0) FROM user.inventory_items " +
+            "WHERE hangar_id = $hangar AND type_id = $type LIMIT 1"))
+        {
+            select.Transaction = transaction;
+            select.Parameters.AddWithValue("$hangar", hangarId);
+            select.Parameters.AddWithValue("$type", typeId);
+
+            using var reader = select.ExecuteReader();
+            if (reader.Read())
+            {
+                existingId = reader.GetInt64(0);
+                existingQty = reader.GetInt64(1);
+                existingCost = reader.GetDouble(2);
+            }
+        }
+
+        var newQty = existingQty + quantity;
+        var newCost = newQty > 0
+            ? ((existingQty * existingCost) + (quantity * unitCost)) / newQty
+            : unitCost;
+
+        using var upsert = existingId > 0
+            ? scope.CreateCommand(
+                "UPDATE user.inventory_items SET quantity = $qty, cost_price = $cost WHERE id = $id")
+            : scope.CreateCommand(
+                "INSERT INTO user.inventory_items (hangar_id, type_id, quantity, cost_price) " +
+                "VALUES ($hangar, $type, $qty, $cost)");
+        upsert.Transaction = transaction;
+        upsert.Parameters.AddWithValue("$qty", newQty);
+        upsert.Parameters.AddWithValue("$cost", Math.Round(newCost, 2));
+        if (existingId > 0)
+        {
+            upsert.Parameters.AddWithValue("$id", existingId);
+        }
+        else
+        {
+            upsert.Parameters.AddWithValue("$hangar", hangarId);
+            upsert.Parameters.AddWithValue("$type", typeId);
+        }
+
+        upsert.ExecuteNonQuery();
+    }
+
+    /// <inheritdoc />
     public PlanExecutionResult Cancel(long planId)
     {
         if (planId <= 0)

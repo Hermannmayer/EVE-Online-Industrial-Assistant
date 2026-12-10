@@ -116,6 +116,25 @@ public interface IPlanExecutionCommand
     /// </remarks>
     PlanExecutionResult Complete(long planId);
 
+    /// <summary>下线入库：ready → completed，并把成品写进产出机库。</summary>
+    /// <param name="planId">Plan id.</param>
+    /// <param name="productHangarId">Hangar receiving the goods; null falls back to the default from settings.</param>
+    /// <returns>The outcome.</returns>
+    /// <remarks>
+    /// <para>
+    /// This is the step that turns "the plan says it is built" into "the goods are in the hangar".
+    /// Until it runs the materials are consumed and nothing has appeared: the user has paid
+    /// and owns nothing, which is the one state the inventory must never be left in.
+    /// </para>
+    /// <para>
+    /// Unit cost is <c>total cost / output quantity</c>, with total cost taken from the start
+    /// snapshot. The stored cost then drives the inventory page's profit numbers, so getting
+    /// it wrong here quietly corrupts every later calculation.
+    /// </para>
+    /// <para>Side effect: writes user.inventory_items and user.production_plans in one transaction.</para>
+    /// </remarks>
+    PlanExecutionResult Deliver(long planId, int? productHangarId = null);
+
     /// <summary>撤销启动：running/ready → <c>pending</c>，并把已扣材料按快照还给材料机库。</summary>
     /// <param name="planId">计划 id。</param>
     /// <returns>
