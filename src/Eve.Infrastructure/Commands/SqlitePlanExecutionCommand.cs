@@ -132,6 +132,13 @@ public sealed class SqlitePlanExecutionCommand : IPlanExecutionCommand
                 return PlanExecutionResult.Fail("material_hangar_missing", MaterialHangarMissing, planId, status);
             }
 
+            // 2.5 绑定的 BPC 流程够不够。绑了但流程不足时**必须拒绝启动** ——
+            //     放到下线时才失败，材料已经扣完了，用户退不回去。
+            var bpcShortfall = CheckBoundRuns(scope, transaction, planId);
+            if (bpcShortfall is not null)
+            {
+                return PlanExecutionResult.Fail("insufficient_bpc_runs", bpcShortfall, planId, status);
+            }
             // 3. 算材料需求。算不出就**拒绝启动**，不能按「零需求」静默放行 ——
             //    那会不校验、不扣料直接开产，材料守恒被无声破坏。
             IReadOnlyList<MaterialRequirement> requirements;
@@ -429,6 +436,10 @@ public sealed class SqlitePlanExecutionCommand : IPlanExecutionCommand
                     status);
             }
 
+            // 扣减绑定占用的 BPC 流程。放在释放绑定之前 ——
+            // 顺序反了就没有 runs_used 可读了，流程永远扣不掉。
+            ConsumeBoundRuns(scope, transaction, planId);
+
             // 蓝图绑定在成品入库后释放：先放绑定再入库，中途失败会让 BPC 白丢。
             using (var release = scope.CreateCommand(
                 "DELETE FROM user.plan_blueprint_bindings WHERE plan_id = $id"))
@@ -451,6 +462,166 @@ public sealed class SqlitePlanExecutionCommand : IPlanExecutionCommand
         }
     }
 
+
+    /// <summary>Check that every bound BPC still has the runs this plan reserves.</summary>
+    /// <param name="scope">Connection.</param>
+    /// <param name="transaction">Transaction.</param>
+    /// <param name="planId">Plan id.</param>
+    /// <returns>Null when fine, otherwise a message naming the short copy.</returns>
+    /// <remarks>
+    /// Blueprint originals (<c>is_bpo = 1</c>) have no run limit, so they are skipped.
+    /// A BPC with fewer runs than the plan needs would be consumed past zero, which the
+    /// database would happily do -- <c>runs</c> is just a number.
+    /// </remarks>
+    private static string? CheckBoundRuns(
+        EveConnectionScope scope,
+        SqliteTransaction transaction,
+        long planId)
+    {
+        using var command = scope.CreateCommand(
+            "SELECT b.blueprint_id, b.runs_used, u.runs, u.is_bpo " +
+            "FROM user.plan_blueprint_bindings b " +
+            "JOIN user.user_blueprints u ON u.id = b.blueprint_id " +
+            "WHERE b.plan_id = $id");
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("$id", planId);
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (!reader.IsDBNull(3) && reader.GetInt64(3) != 0)
+            {
+                continue;
+            }
+
+            var blueprintId = reader.GetInt64(0);
+            var needed = reader.GetInt32(1);
+            var available = reader.IsDBNull(2) ? 0 : reader.GetInt32(2);
+
+            if (available < needed)
+            {
+                return string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"绑定的蓝图副本 #{blueprintId} 只剩 {available} 个流程，本计划需要 {needed} 个。");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Deduct the runs each binding reserved.</summary>
+    /// <param name="scope">Connection.</param>
+    /// <param name="transaction">Transaction.</param>
+    /// <param name="planId">Plan id.</param>
+    /// <remarks>
+    /// The guarded UPDATE (<c>AND runs &gt;= $n</c>) means a concurrent delivery cannot
+    /// drive the count negative: whichever statement arrives second simply affects no rows.
+    /// </remarks>
+    private static void ConsumeBoundRuns(
+        EveConnectionScope scope,
+        SqliteTransaction transaction,
+        long planId)
+    {
+        var bindings = new List<(long BlueprintId, int RunsUsed)>();
+        using (var read = scope.CreateCommand(
+            "SELECT blueprint_id, runs_used FROM user.plan_blueprint_bindings WHERE plan_id = $id"))
+        {
+            read.Transaction = transaction;
+            read.Parameters.AddWithValue("$id", planId);
+
+            using var reader = read.ExecuteReader();
+            while (reader.Read())
+            {
+                bindings.Add((reader.GetInt64(0), reader.GetInt32(1)));
+            }
+        }
+
+        foreach (var (blueprintId, runsUsed) in bindings)
+        {
+            using var update = scope.CreateCommand(
+                "UPDATE user.user_blueprints SET runs = runs - $n " +
+                "WHERE id = $id AND is_bpo = 0 AND runs >= $n");
+            update.Transaction = transaction;
+            update.Parameters.AddWithValue("$n", runsUsed);
+            update.Parameters.AddWithValue("$id", blueprintId);
+            update.ExecuteNonQuery();
+        }
+    }
+
+    /// <inheritdoc />
+    public PlanExecutionResult BindBlueprint(long planId, long blueprintId, int runsUsed)
+    {
+        if (planId <= 0)
+        {
+            return PlanExecutionResult.Fail("no_id", "计划无 id", planId);
+        }
+
+        if (blueprintId <= 0)
+        {
+            return PlanExecutionResult.Fail("no_blueprint", "蓝图 id 无效", planId);
+        }
+
+        if (runsUsed <= 0)
+        {
+            return PlanExecutionResult.Fail("bad_runs", "占用的流程数必须大于 0", planId);
+        }
+
+        try
+        {
+            using var scope = _database.Acquire(DatabaseAlias.User);
+            using var transaction = scope.Connection.BeginTransaction();
+
+            // 先确认蓝图存在且流程够：绑定一条不存在的蓝图会让下线时静默扣不掉。
+            using (var check = scope.CreateCommand(
+                "SELECT is_bpo, runs FROM user.user_blueprints WHERE id = $id"))
+            {
+                check.Transaction = transaction;
+                check.Parameters.AddWithValue("$id", blueprintId);
+
+                using var reader = check.ExecuteReader();
+                if (!reader.Read())
+                {
+                    transaction.Rollback();
+                    return PlanExecutionResult.Fail("not_found", $"蓝图 {blueprintId} 不存在", planId);
+                }
+
+                var isBpo = !reader.IsDBNull(0) && reader.GetInt64(0) != 0;
+                var runs = reader.IsDBNull(1) ? 0 : reader.GetInt32(1);
+                if (!isBpo && runs < runsUsed)
+                {
+                    transaction.Rollback();
+                    return PlanExecutionResult.Fail(
+                        "insufficient_bpc_runs",
+                        $"该蓝图副本只剩 {runs} 个流程，无法占用 {runsUsed} 个",
+                        planId);
+                }
+            }
+
+            using (var upsert = scope.CreateCommand(
+                "INSERT INTO user.plan_blueprint_bindings (plan_id, blueprint_id, runs_used) " +
+                "VALUES ($plan, $bp, $runs) " +
+                "ON CONFLICT(plan_id, blueprint_id) DO UPDATE SET runs_used = excluded.runs_used"))
+            {
+                upsert.Transaction = transaction;
+                upsert.Parameters.AddWithValue("$plan", planId);
+                upsert.Parameters.AddWithValue("$bp", blueprintId);
+                upsert.Parameters.AddWithValue("$runs", runsUsed);
+                upsert.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            return PlanExecutionResult.Success(
+                "ok",
+                string.Create(CultureInfo.InvariantCulture, $"已绑定蓝图副本 #{blueprintId}，占用 {runsUsed} 个流程"),
+                planId,
+                before: null,
+                after: null);
+        }
+        catch (SqliteException ex)
+        {
+            return PlanExecutionResult.Fail("write_failed", "绑定失败（数据库错误）：" + ex.Message, planId);
+        }
+    }
     /// <summary>计划的产出机库。</summary>
     private static int ReadDepositHangar(EveConnectionScope scope, SqliteTransaction transaction, long planId)
     {

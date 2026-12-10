@@ -114,6 +114,24 @@ public interface IPlanExecutionCommand
     /// </para>
     /// <para>副作用：写 user.production_plans。已扣材料与启动快照**保持不动**（下线要用）。</para>
     /// </remarks>
+    /// <summary>Bind a blueprint copy to a plan, reserving some of its runs.</summary>
+    /// <param name="planId">Plan id.</param>
+    /// <param name="blueprintId">Row id in <c>user.user_blueprints</c>.</param>
+    /// <param name="runsUsed">How many of that copy's runs this binding reserves.</param>
+    /// <returns>The outcome.</returns>
+    /// <remarks>
+    /// <para>
+    /// The binding table's quota column is <c>runs_used</c>, not <c>runs_reserved</c> as the
+    /// migration notes say -- the column was checked against the real database.
+    /// </para>
+    /// <para>
+    /// A plan may hold several bindings: a line can be fed by more than one copy of the
+    /// blueprint. Reserving is bookkeeping; the runs are only deducted when the plan is
+    /// delivered, so a cancelled plan costs the user nothing.
+    /// </para>
+    /// <para>Side effect: writes user.plan_blueprint_bindings.</para>
+    /// </remarks>
+    PlanExecutionResult BindBlueprint(long planId, long blueprintId, int runsUsed);
     PlanExecutionResult Complete(long planId);
 
     /// <summary>下线入库：ready → completed，并把成品写进产出机库。</summary>
