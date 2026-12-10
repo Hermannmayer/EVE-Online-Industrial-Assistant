@@ -87,7 +87,9 @@ internal static class Navigation
         Eve.Application.Capacity.ICharCapacityQuery? charCapacity = null,
         Eve.Application.Refining.IRefineYieldQuery? refineYields = null,
         Eve.Application.Settings.IHangarConfigService? hangars = null,
-        Eve.Application.Rigs.IRigBonusQuery? rigs = null) =>
+        Eve.Application.Rigs.IRigBonusQuery? rigs = null,
+        Eve.Application.Commands.IPlanDecomposePreviewQuery? decomposePreview = null,
+        Eve.Application.Commands.IPlanDecomposeCommand? decompose = null) =>
     [
         // v1 的 NAV_TREE 是七页。子页（购物车 / 蓝图库 / 资产 / 大盘 / 传导链）在 v1 里是
         // 父页上的按钮或页签，不是顶层导航项；这里用 TabHostViewModel 把外壳换回去，
@@ -123,7 +125,8 @@ internal static class Navigation
             "一页四视图：数据视图（20 列计划表）/ 甘特图 / 可开工 / 采购助手。",
             new IndustryViewModel(
                 new PlanTableViewModel(
-                    planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand),
+                    planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand,
+                    decomposePreview, decompose),
                 new GanttViewModel(planQuery),
                 new StartableViewModel(startableQuery, inventoryQuery),
                 new ProcurementViewModel(procurementQuery),

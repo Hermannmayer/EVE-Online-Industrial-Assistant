@@ -153,6 +153,12 @@ public partial class PlanTableView : UserControl
         items["notes"] = notes;
         menu.Items.Add(notes);
 
+        // 母项调整：拆成子计划。先看预览再写 —— 写进去的行要手工删。
+        var decompose = new MenuItem { Header = "母项调整（递归拆解）" };
+        decompose.Click += OnDecomposeClick;
+        items["decompose"] = decompose;
+        menu.Items.Add(decompose);
+
         // 成本核算：数字都在计划行上，摊开给人看即可，不需要单独的查询或窗口。
         var breakdown = new MenuItem { Header = "查看核算" };
         breakdown.Click += OnShowCostBreakdownClick;
@@ -240,6 +246,7 @@ public partial class PlanTableView : UserControl
         Set("deliver", _viewModel.CanDeliverContextRow);
         Set("reset", _viewModel.CanResetContextRow);
         Set("cost", _viewModel.CanEditContextRow);
+        Set("decompose", _viewModel.CanEditContextRow);
 
         void Set(string capability, bool enabled)
         {
@@ -324,6 +331,17 @@ public partial class PlanTableView : UserControl
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             lines.Add("LauncherWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
+        }
+
+        try
+        {
+            var decomposeWindow = new ParentDecomposeWindow(
+                new Eve.Presentation.Dialogs.ParentDecomposeViewModel(0, null, null));
+            lines.Add($"ParentDecomposeWindow ok title={decomposeWindow.Title}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            lines.Add("ParentDecomposeWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
         }
 
         System.IO.File.WriteAllLines(path, lines);
@@ -522,6 +540,25 @@ public partial class PlanTableView : UserControl
             _viewModel?.SetContextRow(row);
         }
     }
+    /// <summary>Open the parent-decomposition dialog for the current row.</summary>
+    /// <param name="sender">The menu item.</param>
+    /// <param name="e">Event args.</param>
+    private async void OnDecomposeClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel?.CreateDecomposeViewModel() is not { } model
+            || TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var dialog = new ParentDecomposeWindow(model);
+        var created = await dialog.ShowDialog<int>(owner);
+        if (created > 0)
+        {
+            _viewModel.Reload();
+        }
+    }
+
     /// <summary>Show the plan's cost breakdown in the shared table dialog.</summary>
     /// <param name="sender">The menu item.</param>
     /// <param name="e">Event args.</param>

@@ -202,6 +202,16 @@ internal sealed class AppServices : IDisposable
         // 用建筑的人每一笔成本与利润都算错了。
         services.AddSingleton<IHangarConfigService, SqliteHangarConfigService>();
 
+        // 母项递归拆解：先预览「会生成哪些子计划」，确认后再单事务写入。
+        services.AddSingleton<Eve.Application.Commands.IPlanDecomposePreviewQuery>(sp =>
+            new Eve.Infrastructure.Commands.SqlitePlanDecomposePreviewQuery(
+                sp.GetRequiredService<EveDatabase>(),
+                sp.GetRequiredService<Eve.Application.Queries.IBlueprintQuery>()));
+        services.AddSingleton<Eve.Application.Commands.IPlanDecomposeCommand>(sp =>
+            new Eve.Infrastructure.Commands.SqlitePlanDecomposeCommand(
+                sp.GetRequiredService<EveDatabase>(),
+                sp.GetRequiredService<Eve.Application.Commands.IPlanDecomposePreviewQuery>()));
+
         // 改装件目录：机库设置窗用它把 type_id 变成名字与加成。
         services.AddSingleton<Eve.Application.Rigs.IRigBonusQuery>(sp =>
             new Eve.Infrastructure.Rigs.SqliteRigBonusQuery(sp.GetRequiredService<EveDatabase>()));
@@ -416,7 +426,9 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<ICharCapacityQuery>(),
                 sp.GetService<IRefineYieldQuery>(),
                 sp.GetService<IHangarConfigService>(),
-                sp.GetService<Eve.Application.Rigs.IRigBonusQuery>()),
+                sp.GetService<Eve.Application.Rigs.IRigBonusQuery>(),
+                sp.GetService<Eve.Application.Commands.IPlanDecomposePreviewQuery>(),
+                sp.GetService<Eve.Application.Commands.IPlanDecomposeCommand>()),
                 initialPageKey,
                 sp.GetService<IMarketSnapshotClock>(),
                 // AI 助手与环境配置不再是导航页：前者是右侧浮层，后三者是底部按钮。

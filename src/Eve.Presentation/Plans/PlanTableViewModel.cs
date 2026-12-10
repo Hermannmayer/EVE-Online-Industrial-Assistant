@@ -37,6 +37,8 @@ public sealed partial class PlanTableViewModel : ViewModelBase
     private readonly IStalePlanProfitQuery? _staleProfits;
     private readonly ITableLayoutStore? _layoutStore;
     private readonly IPlanExecutionCommand? _execution;
+    private readonly Eve.Application.Commands.IPlanDecomposePreviewQuery? _decomposePreview;
+    private readonly Eve.Application.Commands.IPlanDecomposeCommand? _decompose;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">计划查询；null 表示数据库不可用。</param>
@@ -49,8 +51,12 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         ITableLayoutStore? layoutStore = null,
         IPlanExecutionCommand? execution = null,
         IStalePlanProfitQuery? staleProfits = null,
-        Eve.Application.Commands.IPlanEditCommand? planEdit = null)
+        Eve.Application.Commands.IPlanEditCommand? planEdit = null,
+        Eve.Application.Commands.IPlanDecomposePreviewQuery? decomposePreview = null,
+        Eve.Application.Commands.IPlanDecomposeCommand? decompose = null)
     {
+        _decomposePreview = decomposePreview;
+        _decompose = decompose;
         _query = query;
         _repository = repository;
         _layoutStore = layoutStore;
@@ -110,6 +116,20 @@ public sealed partial class PlanTableViewModel : ViewModelBase
 
     /// <summary>当前目标行是否可编辑（有仓库且选中了行）。</summary>
     public bool CanEditContextRow => _repository is not null && ContextRow is not null;
+
+    /// <summary>Build the parent-decomposition dialog model for the current row.</summary>
+    /// <returns>The dialog model, or null when no row is targeted.</returns>
+    /// <remarks>
+    /// Built here rather than in the view so the view never touches services; keeping service
+    /// lookups out of views is what lets the dialogs be constructed without a running app.
+    /// </remarks>
+    public Eve.Presentation.Dialogs.ParentDecomposeViewModel? CreateDecomposeViewModel() =>
+        ContextRow is null
+            ? null
+            : new Eve.Presentation.Dialogs.ParentDecomposeViewModel(
+                ContextRow.Id,
+                _decomposePreview,
+                _decompose);
 
     /// <summary>当前目标行能否启动（仅 pending）。</summary>
     /// <remarks>

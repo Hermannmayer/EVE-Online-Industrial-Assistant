@@ -1,0 +1,60 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Views.ParentDecomposeWindow"
+        Width="760" Height="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Title="母项调整（递归拆解）">
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="20" RowSpacing="10">
+    <TextBlock x:Name="HeaderText" FontSize="12" TextWrapping="Wrap"
+               Foreground="{DynamicResource EveTextSecondary}" />
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto">
+      <ItemsControl x:Name="RowsHost">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="dlg:DecomposeChildRowViewModel">
+            <Border BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="0,6">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanBuild}"
+                          VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Name}" Width="240" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource EveTextPrimary}" />
+                <TextBlock Text="{Binding NeededText}" Width="110" VerticalAlignment="Center"
+                           Foreground="{DynamicResource EveTextSecondary}" />
+                <TextBlock Text="{Binding RunsText}" Width="90" VerticalAlignment="Center"
+                           Foreground="{DynamicResource EveTextSecondary}" />
+                <TextBlock Text="{Binding CannotReason}" VerticalAlignment="Center"
+                           Foreground="{DynamicResource EveWarning}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <ScrollViewer Grid.Row="2" MaxHeight="70" VerticalScrollBarVisibility="Auto">
+      <ItemsControl x:Name="NotesHost">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <TextBlock Text="{Binding}" FontSize="11" TextWrapping="Wrap"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <TextBlock x:Name="SummaryText" FontSize="11" VerticalAlignment="Center" MaxWidth="300"
+                 TextTrimming="CharacterEllipsis"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <TextBlock x:Name="StatusText" FontSize="11" VerticalAlignment="Center" MaxWidth="300"
+                 TextTrimming="CharacterEllipsis"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button x:Name="CloseButton" Content="关闭" MinWidth="80" />
+      <Button x:Name="ApplyButton" Content="生成子计划" MinWidth="110" Classes="accent" />
+    </StackPanel>
+  </Grid>
+</Window>
