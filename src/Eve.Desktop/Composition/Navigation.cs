@@ -64,6 +64,8 @@ internal static class Navigation
         IInventoryCommand? inventoryCommand,
         IInventoryImportService? inventoryImport,
         IHubPriceQuery? hubPriceQuery,
+        Eve.Domain.Planning.IRecipeSource? recipeSource,
+        IMarketPriceQuery? marketPriceQuery,
         IPlanExecutionCommand? planExecution,
         IWatchlistQuery? watchlistQuery,
         IWatchlistRepository? watchlistRepository,
@@ -86,7 +88,7 @@ internal static class Navigation
             "物品查询",
             "◇",
             "物品检索：按中英文名模糊搜索，展示分组与体积。",
-            new ItemBrowserViewModel(itemQuery, hubPriceQuery)),
+            new ItemBrowserViewModel(itemQuery, hubPriceQuery, recipeSource, marketPriceQuery)),
         new NavigationItem(
             "pricing",
             "估价",

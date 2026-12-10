@@ -59,43 +59,91 @@
     </DataGrid>
 
 
-    <!-- v1 的「5 个默认贸易中心的价格」面板：单个枢纽的价说明不了问题，
-         回答「该去哪买」必须并排看。缺价显示「—」而不是 0。 -->
-    <Grid Grid.Row="2" RowDefinitions="Auto,*"
+    <!-- v1 查询页详情区的两块面板：左「各贸易中心比价」、右「制造材料」。
+         单枢纽的价说明不了「该去哪买」；单层材料说明不了「真正要买什么」——
+         后者必须 BOM 展开，否则中间产品会被当成叶子直接报出来。 -->
+    <Grid Grid.Row="2" ColumnDefinitions="*,*"
           Background="{DynamicResource EveBgSurface}">
-      <Border BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0"
-              Padding="18,8,18,4">
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <TextBlock Text="各贸易中心比价" FontSize="12" FontWeight="SemiBold"
-                     Foreground="{DynamicResource EveTextPrimary}" />
-          <TextBlock Text="{Binding HubPriceHint}" FontSize="11"
-                     VerticalAlignment="Center"
-                     Foreground="{DynamicResource EveTextSecondary}" />
-        </StackPanel>
-      </Border>
 
-      <DataGrid Grid.Row="1" x:Name="HubGrid"
-                ItemsSource="{Binding HubPrices}"
-                IsReadOnly="True" CanUserSortColumns="True"
-                RowHeight="26" ColumnHeaderHeight="28"
-                GridLinesVisibility="Horizontal" HeadersVisibility="Column"
-                Background="{DynamicResource EveBgDark}">
-        <DataGrid.Columns>
-          <DataGridTextColumn Header="贸易中心" Binding="{Binding HubName}" Width="140" />
-          <DataGridTextColumn Header="买单价 ↓" Binding="{Binding BuyText}"
-                            SortMemberPath="BuyValue" Width="140" />
-          <DataGridTextColumn Header="卖单价 ↑" Binding="{Binding SellText}"
-                            SortMemberPath="SellValue" Width="140" />
-          <DataGridTextColumn Header="卖价可信" Binding="{Binding ReliableText}" Width="110" />
-        </DataGrid.Columns>
-      </DataGrid>
+      <!-- ① 五枢纽比价 -->
+      <Grid Grid.Column="0" RowDefinitions="Auto,*">
+        <Border BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0"
+                Padding="18,8,18,4">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="各贸易中心比价" FontSize="12" FontWeight="SemiBold"
+                       Foreground="{DynamicResource EveTextPrimary}" />
+            <TextBlock Text="{Binding HubPriceHint}" FontSize="11"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+          </StackPanel>
+        </Border>
+
+        <DataGrid Grid.Row="1" x:Name="HubGrid"
+                  ItemsSource="{Binding HubPrices}"
+                  IsReadOnly="True" CanUserSortColumns="True"
+                  RowHeight="26" ColumnHeaderHeight="28"
+                  GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                  Background="{DynamicResource EveBgDark}">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="贸易中心" Binding="{Binding HubName}" Width="130" />
+            <DataGridTextColumn Header="买单价 ↓" Binding="{Binding BuyText}"
+                              SortMemberPath="BuyValue" Width="120" />
+            <DataGridTextColumn Header="卖单价 ↑" Binding="{Binding SellText}"
+                              SortMemberPath="SellValue" Width="120" />
+            <DataGridTextColumn Header="卖价可信" Binding="{Binding ReliableText}" Width="100" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </Grid>
+
+      <!-- ② 制造材料（BOM 展开） -->
+      <Grid Grid.Column="1" RowDefinitions="Auto,*">
+        <Border BorderBrush="{DynamicResource EveBorder}" BorderThickness="1,1,0,0"
+                Padding="18,8,18,4">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="制造材料" FontSize="12" FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource EveTextPrimary}" />
+            <TextBlock Text="数量:" FontSize="11" VerticalAlignment="Center"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+            <NumericUpDown x:Name="RunsBox" Width="110" Minimum="1" Maximum="10000"
+                          Value="{Binding RecipeRuns}" />
+            <TextBlock Text="价格中心:" FontSize="11" VerticalAlignment="Center"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+            <ComboBox x:Name="RecipeHubBox" Width="150"
+                      ItemsSource="{Binding RecipeHubNames}"
+                      SelectedIndex="{Binding RecipeHubIndex}" />
+          </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="1" RowDefinitions="Auto,*">
+          <TextBlock Text="{Binding RecipeHint}" FontSize="11" Margin="18,4,18,4"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+          <DataGrid Grid.Row="1" x:Name="RecipeGrid"
+                    ItemsSource="{Binding RecipeMaterials}"
+                    IsReadOnly="True" CanUserSortColumns="True"
+                    RowHeight="26" ColumnHeaderHeight="28"
+                    GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                    Background="{DynamicResource EveBgDark}">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="材料" Binding="{Binding Name}" Width="*" />
+              <DataGridTextColumn Header="数量" Binding="{Binding QuantityText}"
+                                SortMemberPath="QuantityValue" Width="100" />
+              <DataGridTextColumn Header="单价" Binding="{Binding UnitPriceText}"
+                                SortMemberPath="UnitPriceValue" Width="100" />
+              <DataGridTextColumn Header="合计（卖价）" Binding="{Binding SubtotalText}"
+                                SortMemberPath="SubtotalValue" Width="130" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </Grid>
     </Grid>
     <Border Grid.Row="3"
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="0,1,0,0"
             Padding="18,6">
-      <TextBlock Text="数据来源：reference.db · 分组名取自 item.zh_group_name（category 表在当前数据里名称为空） · 比价读 market.db 的五个贸易中心"
+      <TextBlock Text="数据来源：reference.db / market.db / blueprint.db · 制造材料为 BOM 展开的叶子（ME=0，与 v1 一致）· 缺价显示「—」不计入合计"
                  FontSize="11"
                  Foreground="{DynamicResource EveTextSecondary}" />
     </Border>

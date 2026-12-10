@@ -17,13 +17,21 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
 
     private readonly IItemQuery? _query;
     private readonly IHubPriceQuery? _hubPrices;
+    private readonly Eve.Domain.Planning.IRecipeSource? _recipes;
+    private readonly IMarketPriceQuery? _prices;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">物品查询；null 表示数据库不可用（页面显示提示而不是崩溃）。</param>
-    public ItemBrowserViewModel(IItemQuery? query, IHubPriceQuery? hubPrices = null)
+    public ItemBrowserViewModel(
+        IItemQuery? query,
+        IHubPriceQuery? hubPrices = null,
+        Eve.Domain.Planning.IRecipeSource? recipes = null,
+        IMarketPriceQuery? prices = null)
     {
         _query = query;
         _hubPrices = hubPrices;
+        _recipes = recipes;
+        _prices = prices;
         StatusText = query is null
             ? "数据库不可用：请检查数据目录下的 reference.db"
             : "输入关键字开始搜索；留空显示前 " + PageSize.ToString(CultureInfo.InvariantCulture) + " 项";
@@ -48,6 +56,29 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     /// <summary>Divider text under the hub panel; explains an empty table.</summary>
     [ObservableProperty]
     public partial string HubPriceHint { get; set; } = "选择一行查看该物品在各贸易中心的价格";
+
+    /// <summary>How many of the product the material list is priced for.</summary>
+    /// <remarks>
+    /// Defaults to one so the panel first answers "what does one of these cost to make";
+    /// a batch size only means something once that baseline is visible.
+    /// </remarks>
+    [ObservableProperty]
+    public partial int RecipeRuns { get; set; } = 1;
+
+    /// <summary>Index into <see cref="RecipeHubNames"/> for the material price centre.</summary>
+    [ObservableProperty]
+    public partial int RecipeHubIndex { get; set; }
+
+    /// <summary>Hub names offered by the material panel's price centre selector.</summary>
+    public IReadOnlyList<string> RecipeHubNames { get; } =
+        Eve.Domain.Market.TradeHubs.All.Select(hub => hub.FullName).ToList();
+
+    /// <summary>Flattened materials of the selected item's manufacturing chain.</summary>
+    public ObservableCollection<RecipeMaterialRowViewModel> RecipeMaterials { get; } = [];
+
+    /// <summary>Divider text under the material panel; explains an empty table.</summary>
+    [ObservableProperty]
+    public partial string RecipeHint { get; set; } = "选择一行查看制造所需材料";
     /// <summary>是否已做过首次加载。</summary>
     /// <remarks>纯状态标记，无副作用。</remarks>
     private bool _loaded;
@@ -80,6 +111,7 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
                 HubPrices.Add(new HubPriceRowViewModel(hub));
             }
 
+            RefreshRecipe();
             HubPriceHint = HubPrices.Any(h => h.HasPrice)
                 ? $"{value.Name} · 五个贸易中心比价（缺价显示「—」，不当作 0）"
                 : $"{value.Name} · 五个贸易中心都没有报价";
@@ -89,6 +121,88 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
             HubPriceHint = "价格查询失败：数据库错误";
         }
     }
+
+    /// <summary>Reload the material panel for the current selection and settings.</summary>
+    /// <remarks>Side effect: reads bp / ref / mkt 库.</remarks>
+    private void RefreshRecipe()
+    {
+        RecipeMaterials.Clear();
+
+        if (SelectedItem is null)
+        {
+            RecipeHint = "选择一行查看制造所需材料";
+            return;
+        }
+
+        if (_recipes is null || _query is null)
+        {
+            RecipeHint = "配方查询不可用：请检查数据目录";
+            return;
+        }
+
+        try
+        {
+            var hub = RecipeHubIndex >= 0 && RecipeHubIndex < RecipeHubNames.Count
+                ? Eve.Domain.Market.TradeHubs.All[RecipeHubIndex]
+                : Eve.Domain.Market.TradeHubs.Jita;
+            var regionId = hub.RegionId;
+            var runs = Math.Max(1, RecipeRuns);
+
+            // Expand the whole chain, not just the first level: a battleship's direct materials
+            // include components that themselves need building, and v1 prices the flattened
+            // list -- showing only the first layer makes the total far too low.
+            //
+            // ME is deliberately 0: v1 passes bp_me=0 here, because the panel answers
+            // "what does the raw recipe need", not "what does my researched blueprint need".
+            var root = Eve.Domain.Planning.BomTree.Expand(
+                _recipes,
+                SelectedItem.TypeId,
+                runs,
+                meLevel: 0,
+                resolveName: typeId => _query.Find(typeId)?.ZhName ?? typeId.ToString(CultureInfo.InvariantCulture),
+                resolveUnitPrice: typeId => _prices?.Find(typeId, regionId)?.SellPrice);
+
+            var leaves = Eve.Domain.Planning.BomTree.Leaves(root).ToList();
+
+            // An item with no blueprint comes back as a single leaf that is the item itself.
+            // Rendering that reads as "三钛合金 needs 1 三钛合金", which looks like a recipe.
+            // v1 guards against exactly this; reproduce the guard rather than show nonsense.
+            if (leaves.Count == 0 || leaves.All(leaf => leaf.TypeId == SelectedItem.TypeId))
+            {
+                RecipeHint = $"{SelectedItem.Name} 没有制造配方（基础材料 / 无蓝图）";
+                return;
+            }
+
+            var total = 0.0;
+            var missing = 0;
+            foreach (var leaf in leaves)
+            {
+                var row = new RecipeMaterialRowViewModel(leaf);
+                RecipeMaterials.Add(row);
+                if (row.SubtotalValue is null)
+                {
+                    missing++;
+                }
+                else
+                {
+                    total += row.SubtotalValue.Value;
+                }
+            }
+
+            var summary = $"共 {leaves.Count} 种材料 · {hub.Name} · {runs} 个 · 合计（卖价）{total:N0} ISK";
+            RecipeHint = missing > 0
+                ? summary + $"（{missing} 种缺价未计入）"
+                : summary;
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            RecipeHint = "配方查询失败：数据库错误";
+        }
+    }
+
+    partial void OnRecipeRunsChanged(int value) => RefreshRecipe();
+
+    partial void OnRecipeHubIndexChanged(int value) => RefreshRecipe();
     /// <summary>首次显示时加载（幂等）。</summary>
     /// <remarks>副作用：读 ref 库。多次调用只生效一次。</remarks>
     public void EnsureLoaded()
@@ -250,4 +364,53 @@ public sealed class HubPriceRowViewModel
 
     private static string Format(double? value)
         => value is null ? "—" : value.Value.ToString("N2", CultureInfo.InvariantCulture);
+}
+
+/// <summary>One flattened material of a manufacturing chain.</summary>
+/// <remarks>
+/// Subtotal is null rather than 0 when the leaf has no price: a zero subtotal would read as
+/// "this material is free" and quietly understate the total.
+/// </remarks>
+public sealed class RecipeMaterialRowViewModel
+{
+    private readonly Eve.Domain.Planning.BomNode _source;
+
+    /// <summary>Create a row.</summary>
+    /// <param name="source">Leaf node from the expanded chain.</param>
+    public RecipeMaterialRowViewModel(Eve.Domain.Planning.BomNode source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _source = source;
+    }
+
+    /// <summary>Material name.</summary>
+    public string Name => _source.Name;
+
+    /// <summary>How many units the chain needs.</summary>
+    public string QuantityText => _source.Quantity.ToString("N0", CultureInfo.InvariantCulture);
+
+    /// <summary>Sort key for the quantity column.</summary>
+    public double QuantityValue => _source.Quantity;
+
+    /// <summary>Unit price at the chosen hub, or an em dash.</summary>
+    public string UnitPriceText
+        => _source.UnitPrice > 0
+            ? _source.UnitPrice.ToString("N2", CultureInfo.InvariantCulture)
+            : "—";
+
+    /// <summary>Value the unit-price column sorts on.</summary>
+    /// <remarks>
+    /// Separate from <see cref="UnitPriceText"/> because sorting the formatted text would order
+    /// "1,000.00" before "9.00" -- string order, not numeric order.
+    /// </remarks>
+    public double UnitPriceValue => _source.UnitPrice;
+
+    /// <summary>Subtotal, or an em dash when there is no price.</summary>
+    public string SubtotalText
+        => SubtotalValue is null
+            ? "—"
+            : SubtotalValue.Value.ToString("N0", CultureInfo.InvariantCulture);
+
+    /// <summary>Subtotal value; null when unpriced.</summary>
+    public double? SubtotalValue => _source.UnitPrice > 0 ? _source.UnitPrice * _source.Quantity : null;
 }
