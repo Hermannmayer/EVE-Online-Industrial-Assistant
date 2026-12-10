@@ -10,16 +10,14 @@ namespace Eve.Presentation.Plans;
 /// <summary>甘特图的一根柱形条（界面用）。</summary>
 /// <param name="source">排期结果。</param>
 /// <param name="colorIndex">配色索引（按行号循环取调色板）。</param>
-public sealed class GanttBarViewModel(GanttRow source, int colorIndex) : ViewModelBase
+public sealed class GanttBarViewModel(GanttRow source, int colorIndex, double pixelsPerHour) : ViewModelBase
 {
-    /// <summary>每小时占多少像素。</summary>
+    /// <summary>每小时占多少像素（由页面上的粒度滑块给出）。</summary>
     /// <remarks>
-    /// **固定 12 px/h**：与 v1 的默认粒度一致（改造前的隐式下限）。
-    /// 用固定值而不是「按容器宽度拉伸」是有意的 ——
-    /// 拉伸会让「时长翻倍」看起来和三小时的条一样长（因为都铺满宽度），
-    /// 那就失去了甘特图的意义。
+    /// 可调但**不按容器宽度拉伸** —— 拉伸会让「时长翻倍」看起来和三小时的条一样长，
+    /// 那就失去了甘特图的意义。缩放只改每小时的像素，比例关系始终成立。
     /// </remarks>
-    private const double PixelsPerHour = 12;
+    private readonly double _pixelsPerHour = pixelsPerHour;
 
     /// <summary>计划 id。</summary>
     public long PlanId => source.PlanId;
@@ -49,10 +47,10 @@ public sealed class GanttBarViewModel(GanttRow source, int colorIndex) : ViewMod
     /// 这里按 FixedPixelsPerHour 换算，并对极短的任务给一个最小可见宽度 ——
     /// 十分钟的条按比例只有 2 像素，用户会以为那里没东西。
     /// </remarks>
-    public double BarWidth => Math.Max(3, source.Duration * PixelsPerHour);
+    public double BarWidth => Math.Max(3, source.Duration * _pixelsPerHour);
 
     /// <summary>柱形条左侧留白（像素），代表起跑偏移。</summary>
-    public double BarOffset => Math.Max(0, source.Start * PixelsPerHour);
+    public double BarOffset => Math.Max(0, source.Start * _pixelsPerHour);
 
     /// <summary>起跑文案。</summary>
     public string StartText => source.Start <= 0
@@ -104,7 +102,39 @@ public sealed partial class GanttViewModel : ViewModelBase
     /// even though the view model produced bar widths of 150-823 px.
     /// Composition: 200 label + axis (12 px per hour) + 200 trailing text.
     /// </remarks>
-    public double CanvasWidth => 200 + (MaxHours * 12) + 200;
+    public double CanvasWidth => 200 + (MaxHours * PixelsPerHour) + 200;
+
+    /// <summary>Pixels per hour on the time axis.</summary>
+    /// <remarks>
+    /// 10-80 px/h. Below 10 a one-hour bar is a sliver, above 80 a long plan runs off
+    /// any screen. Zooming rebuilds the bars from the rows already loaded -- re-querying
+    /// the database on every slider step would make dragging unusable.
+    /// </remarks>
+    [ObservableProperty]
+    public partial double PixelsPerHour { get; set; } = 12;
+
+    /// <summary>Rows from the last load, kept so zooming need not re-query.</summary>
+    private IReadOnlyList<GanttRow> _rows = [];
+
+    /// <summary>Rebuild the bars at the current zoom.</summary>
+    /// <remarks>纯内存操作，无副作用。</remarks>
+    private void RebuildBars()
+    {
+        Bars.Clear();
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            Bars.Add(new GanttBarViewModel(_rows[i], i % 6, PixelsPerHour));
+        }
+    }
+
+    /// <summary>时间粒度变化后重画（含横轴总宽）。</summary>
+    /// <param name="value">New pixels per hour.</param>
+    /// <remarks>纯通知与内存重画。</remarks>
+    partial void OnPixelsPerHourChanged(double value)
+    {
+        OnPropertyChanged(nameof(CanvasWidth));
+        RebuildBars();
+    }
 
     /// <summary>Notify CanvasWidth when MaxHours changes.</summary>
     /// <param name="value">New value.</param>
@@ -144,10 +174,8 @@ public sealed partial class GanttViewModel : ViewModelBase
             var plans = _query.ListAll().Select(ToGanttPlan).ToList();
             var rows = PlanGantt.BuildRows(plans, now, TimeZoneInfo.Local.GetUtcOffset(now));
 
-            for (var i = 0; i < rows.Count; i++)
-            {
-                Bars.Add(new GanttBarViewModel(rows[i], i % 6));
-            }
+            _rows = rows;
+            RebuildBars();
 
             MaxHours = PlanGantt.MaxHours(rows);
 

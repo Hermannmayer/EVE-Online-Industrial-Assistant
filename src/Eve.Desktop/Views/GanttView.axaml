@@ -12,6 +12,15 @@
         <TextBlock Text="生产甘特图" FontSize="15" FontWeight="SemiBold"
                    VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
         <Button Content="刷新" Command="{Binding ReloadCommand}" />
+        <TextBlock Text="粒度" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+        <!-- 10-80 px/h：低于 10 一小时的条只剩一条缝，高于 80 长计划跑出屏幕。 -->
+        <Slider Width="160" Minimum="10" Maximum="80" TickFrequency="5" IsSnapToTickEnabled="True"
+                VerticalAlignment="Center"
+                Value="{Binding PixelsPerHour}"
+                ToolTip.Tip="每小时占多少像素（缩放横轴，比例不变）" />
+        <TextBlock Text="{Binding PixelsPerHour}" VerticalAlignment="Center" FontSize="11"
+                   Foreground="{DynamicResource EveTextSecondary}" />
         <TextBlock Text="{Binding StatusText}" Margin="12,0" VerticalAlignment="Center"
                    FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
       </StackPanel>
