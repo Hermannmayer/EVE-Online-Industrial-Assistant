@@ -66,6 +66,52 @@ public sealed partial class PricingViewModel : ViewModelBase
     [ObservableProperty]
     public partial double DiscountPercent { get; set; } = 100;
 
+    /// <summary>当前选中的行（数量翻倍用）。</summary>
+    [ObservableProperty]
+    public partial AppraisalLineViewModel? SelectedRow { get; set; }
+
+    /// <summary>把选中行的数量乘 2。</summary>
+    /// <remarks>纯本地重算：单价还是同一份行情，只改数量，不必重新查库。</remarks>
+    [RelayCommand]
+    public void DoubleSelectedQuantity() => ScaleSelected(2);
+
+    /// <summary>把选中行的数量乘 10。</summary>
+    [RelayCommand]
+    public void TenTimesSelectedQuantity() => ScaleSelected(10);
+
+    /// <summary>按系数改选中行的数量，并刷新受影响的汇总。</summary>
+    /// <param name="factor">倍数。</param>
+    private void ScaleSelected(int factor)
+    {
+        if (SelectedRow is null)
+        {
+            StatusText = "先选中一行再改数量。";
+            return;
+        }
+
+        SelectedRow.Scale(factor);
+        RecomputeTotalsFromRows();
+    }
+
+    /// <summary>由当前各行重算三个金额汇总（数量改动后调用）。</summary>
+    /// <remarks>
+    /// 只重算金额，不动行本身 —— 行的小计已经自己按新数量算好了。
+    /// 这里再乘一次就会重复计数。
+    /// </remarks>
+    private void RecomputeTotalsFromRows()
+    {
+        var sell = Rows.Where(r => r.TotalValue > double.MinValue).Sum(r => r.TotalValue);
+        var buy = Rows.Where(r => r.BuyTotalValue > double.MinValue).Sum(r => r.BuyTotalValue);
+        var volume = Rows.Sum(r => r.VolumeValue);
+
+        var keep = DiscountPercent;
+        TotalText = Eve.Domain.Pricing.AppraisalMath.ApplyDiscount(sell, keep)
+            .ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
+        BuyTotalText = Eve.Domain.Pricing.AppraisalMath.ApplyDiscount(buy, keep)
+            .ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
+        VolumeText = volume.ToString("N1", System.Globalization.CultureInfo.CurrentCulture) + " m³";
+    }
+
     /// <summary>剪贴板文本：按当前折扣导出的「名字 TAB 单价」列表。</summary>
     /// <remarks>由视图读取后写入系统剪贴板 —— Presentation 层不能引用 Avalonia。</remarks>
     [ObservableProperty]
@@ -180,23 +226,27 @@ public sealed partial class PricingViewModel : ViewModelBase
 }
 
 /// <summary>估价结果的一行。</summary>
-public sealed class AppraisalLineViewModel
+/// <remarks>
+/// 数量可改：估价页要在不重新查库的前提下做「数量翻倍」。
+/// 单价不动、数量变，小计按行重算 —— 只要单价还是同一份行情，这样算就是准的。
+/// </remarks>
+public sealed partial class AppraisalLineViewModel : ViewModelBase
 {
+    /// <summary>卖单单价原值（用于重算）。</summary>
+    private readonly double? _sellUnit;
+
+    /// <summary>买单单价原值（用于重算）。</summary>
+    private readonly double? _buyUnit;
+
+    /// <summary>单位体积（m³/件）。</summary>
+    private readonly double _unitVolume;
+
     /// <summary>创建一行。</summary>
     /// <param name="line">查询结果。</param>
     public AppraisalLineViewModel(AppraisalLine line)
     {
+        ArgumentNullException.ThrowIfNull(line);
         Name = line.Name;
-        Quantity = line.Quantity.ToString("N0", System.Globalization.CultureInfo.CurrentCulture);
-
-        // 缺值一律显示「—」而不是 0：0 会让人以为这东西不值钱，
-        // 而实际是「没有行情数据」。
-        UnitPrice = line.UnitPrice is { } unit
-            ? unit.ToString("N2", System.Globalization.CultureInfo.CurrentCulture)
-            : "—";
-        Total = line.Total is { } total
-            ? total.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
-            : "—";
         Reliability = line.Reliable switch
         {
             true => "可信",
@@ -204,76 +254,106 @@ public sealed class AppraisalLineViewModel
             null => "无数据",
         };
 
-        BuyUnitPrice = line.BuyUnitPrice is { } bu
-            ? bu.ToString("N2", System.Globalization.CultureInfo.CurrentCulture)
-            : "—";
-        BuyTotal = line.BuyTotal is { } bt
-            ? bt.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
-            : "—";
-        // 体积为 0 多半是真没体积（蓝图之类），查不到也是 0；
-        // 这里不区分，因为「一船装不装得下」用的是同一个 0。
-        Volume = (line.Volume ?? 0).ToString("N1", System.Globalization.CultureInfo.CurrentCulture);
-        // 不可精炼显示「—」：0 会被读成「这些矿一文不值」。
+        _sellUnit = line.UnitPrice;
+        _buyUnit = line.BuyUnitPrice;
+        _unitVolume = line.Volume is { } totalVolume && line.Quantity > 0
+            ? totalVolume / line.Quantity
+            : 0;
+
+        Count = line.Quantity;
         RefineTotal = line.RefineTotal is { } rt
             ? rt.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
             : "—";
-
-        QuantityValue = line.Quantity;
-        UnitPriceValue = line.UnitPrice ?? double.MinValue;
-        TotalValue = line.Total ?? double.MinValue;
-        BuyTotalValue = line.BuyTotal ?? double.MinValue;
-        VolumeValue = line.Volume ?? 0;
         RefineTotalValue = line.RefineTotal ?? double.MinValue;
+
+        Refresh();
     }
 
     /// <summary>物品名。</summary>
     public string Name { get; }
 
-    /// <summary>数量（已格式化）。</summary>
-    public string Quantity { get; }
-
-    /// <summary>单价（已格式化）。</summary>
-    public string UnitPrice { get; }
-
-    /// <summary>小计（已格式化）。</summary>
-    public string Total { get; }
+    /// <summary>当前数量（可改）。</summary>
+    [ObservableProperty]
+    public partial long Count { get; set; }
 
     /// <summary>卖价可信度三态。</summary>
     public string Reliability { get; }
 
-    /// <summary>买单单价（立刻卖掉的成交价）。</summary>
-    public string BuyUnitPrice { get; }
-
-    /// <summary>买单小计。</summary>
-    public string BuyTotal { get; }
-
-    /// <summary>体积（m³，已乘数量）。</summary>
-    public string Volume { get; }
-
-    /// <summary>按当前产率精炼后的产出总价。</summary>
+    /// <summary>精炼价值（显示）。</summary>
     public string RefineTotal { get; }
 
+    /// <summary>精炼价值（排序用）。</summary>
+    public double RefineTotalValue { get; }
+
+    /// <summary>数量（显示，已格式化）。</summary>
+    public string Quantity => Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture);
+
+    /// <summary>体积（显示）。</summary>
+    public string Volume => (_unitVolume * Count).ToString("N1", System.Globalization.CultureInfo.CurrentCulture);
+
+    /// <summary>买单单价（显示）。</summary>
+    public string BuyUnitPrice => _buyUnit is { } bu
+        ? bu.ToString("N2", System.Globalization.CultureInfo.CurrentCulture)
+        : "—";
+
+    /// <summary>卖单单价（显示）。</summary>
+    public string UnitPrice => _sellUnit is { } su
+        ? su.ToString("N2", System.Globalization.CultureInfo.CurrentCulture)
+        : "—";
+
+    /// <summary>买单小计（显示）。</summary>
+    public string BuyTotal => _buyUnit is { } bu
+        ? (bu * Count).ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
+        : "—";
+
+    /// <summary>卖单小计（显示）。</summary>
+    public string TotalLine => _sellUnit is { } su
+        ? (su * Count).ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
+        : "—";
+
     // ── 排序用数值属性 ────────────────────────────────────────
-    // 上面那些是格式化后的字符串，供显示；DataGrid 若直接绑它们会按字典序排
-    // （"9,000" < "10,000" 反过来）。这三列语义上是数字，必须用数值属性排序。
-    //
+    // 显示用字符串会被 DataGrid 按字典序排（"9,000" < "10,000" 反过来）。
     // 缺失值用 double.MinValue 让「无数据」沉底，而不是与「真的 0」混在一起。
 
     /// <summary>数量（排序用）。</summary>
-    public long QuantityValue { get; init; }
+    public long QuantityValue => Count;
 
     /// <summary>单价（排序用）。</summary>
-    public double UnitPriceValue { get; init; }
+    public double UnitPriceValue => _sellUnit ?? double.MinValue;
 
     /// <summary>小计（排序用）。</summary>
-    public double TotalValue { get; init; }
+    public double TotalValue => _sellUnit is { } su ? su * Count : double.MinValue;
 
     /// <summary>买单小计（排序用）。</summary>
-    public double BuyTotalValue { get; init; }
+    public double BuyTotalValue => _buyUnit is { } bu ? bu * Count : double.MinValue;
 
     /// <summary>体积（排序用）。</summary>
-    public double VolumeValue { get; init; }
+    public double VolumeValue => _unitVolume * Count;
 
-    /// <summary>精炼价值（排序用）。</summary>
-    public double RefineTotalValue { get; init; }
+    /// <summary>数量乘以一个系数。</summary>
+    /// <param name="factor">2 或 10 之类的整数倍。</param>
+    public void Scale(int factor)
+    {
+        if (factor <= 0)
+        {
+            return;
+        }
+
+        Count = Math.Min(Count * factor, long.MaxValue / factor);
+    }
+
+    /// <summary>数量变化后把所有派生列的通知一次性发出去。</summary>
+    partial void OnCountChanged(long value) => Refresh();
+
+    private void Refresh()
+    {
+        OnPropertyChanged(nameof(Quantity));
+        OnPropertyChanged(nameof(Volume));
+        OnPropertyChanged(nameof(TotalLine));
+        OnPropertyChanged(nameof(BuyTotal));
+        OnPropertyChanged(nameof(QuantityValue));
+        OnPropertyChanged(nameof(TotalValue));
+        OnPropertyChanged(nameof(BuyTotalValue));
+        OnPropertyChanged(nameof(VolumeValue));
+    }
 }

@@ -49,6 +49,9 @@
                  Foreground="{DynamicResource EveTextSecondary}" />
       <TextBox x:Name="DiscountBox" Width="70" VerticalAlignment="Center"
                Text="{Binding DiscountPercent}" />
+      <Button Content="粘贴剪贴板" Click="OnPasteClipboardClick" VerticalAlignment="Center" />
+      <Button Content="数量 ×2" Command="{Binding DoubleSelectedQuantityCommand}" VerticalAlignment="Center" />
+      <Button Content="×10" Command="{Binding TenTimesSelectedQuantityCommand}" VerticalAlignment="Center" />
       <Button x:Name="CopyPricesButton" Content="卖价到剪贴板"
               Click="OnCopyPricesClick" VerticalAlignment="Center" />
     </StackPanel>
@@ -56,6 +59,7 @@
     <DataGrid Grid.Row="3" x:Name="ResultGrid"
               AutomationProperties.AutomationId="ResultGrid"
               ItemsSource="{Binding Rows}"
+              SelectedItem="{Binding SelectedRow}"
               AutoGenerateColumns="False"
               IsReadOnly="True"
               CanUserSortColumns="True"
@@ -68,7 +72,7 @@
         <DataGridTextColumn Header="买单单价" Binding="{Binding BuyUnitPrice}" SortMemberPath="UnitPriceValue" Width="120" />
         <DataGridTextColumn Header="买单小计" Binding="{Binding BuyTotal}" SortMemberPath="BuyTotalValue" Width="140" />
         <DataGridTextColumn Header="卖单单价" Binding="{Binding UnitPrice}" SortMemberPath="UnitPriceValue" Width="120" />
-        <DataGridTextColumn Header="卖单小计" Binding="{Binding Total}" SortMemberPath="TotalValue" Width="140" />
+        <DataGridTextColumn Header="卖单小计" Binding="{Binding TotalLine}" SortMemberPath="TotalValue" Width="140" />
         <DataGridTextColumn Header="精炼价值" Binding="{Binding RefineTotal}" SortMemberPath="RefineTotalValue" Width="140" />
         <DataGridTextColumn Header="卖价可信" Binding="{Binding Reliability}" Width="90" />
       </DataGrid.Columns>
