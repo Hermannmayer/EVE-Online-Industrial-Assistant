@@ -167,6 +167,17 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IPriceRefreshService, EsiPriceRefreshService>();
         services.AddSingleton<IPriceHistoryRefreshService, EsiHistoryRefreshService>();
         services.AddSingleton<IContractRefreshService, EsiContractRefreshService>();
+
+        // 合同物品明细：先拉 ESI，再事务写入 contract_items 并回填 items_fetched_at。
+        // 拉取与写入拆开注册 —— 补齐逻辑（该问谁、404 怎么算、失败要不要重试）
+        // 不依赖网络，因此可以用夹具单独验证。
+        services.AddSingleton<Eve.Application.Market.IContractItemSource>(sp =>
+            new Eve.Infrastructure.Market.EsiContractItemSource(
+                sp.GetRequiredService<HttpClient>()));
+        services.AddSingleton<Eve.Application.Market.IContractItemsFiller>(sp =>
+            new Eve.Infrastructure.Market.SqliteContractItemsFiller(
+                sp.GetRequiredService<EveDatabase>(),
+                sp.GetRequiredService<Eve.Application.Market.IContractItemSource>()));
         services.AddSingleton<IMoverQuery, SqliteMoverQuery>();
         services.AddSingleton<IBlueprintSyncCommand, SqliteBlueprintSyncCommand>();
         // The edit command depends on the recalculation query, which in turn needs the
