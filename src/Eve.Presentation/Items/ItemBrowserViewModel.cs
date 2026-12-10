@@ -19,6 +19,7 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     private readonly IHubPriceQuery? _hubPrices;
     private readonly Eve.Domain.Planning.IRecipeSource? _recipes;
     private readonly IMarketPriceQuery? _prices;
+    private readonly IRefineQuery? _refine;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">物品查询；null 表示数据库不可用（页面显示提示而不是崩溃）。</param>
@@ -26,12 +27,14 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
         IItemQuery? query,
         IHubPriceQuery? hubPrices = null,
         Eve.Domain.Planning.IRecipeSource? recipes = null,
-        IMarketPriceQuery? prices = null)
+        IMarketPriceQuery? prices = null,
+        IRefineQuery? refine = null)
     {
         _query = query;
         _hubPrices = hubPrices;
         _recipes = recipes;
         _prices = prices;
+        _refine = refine;
         StatusText = query is null
             ? "数据库不可用：请检查数据目录下的 reference.db"
             : "输入关键字开始搜索；留空显示前 " + PageSize.ToString(CultureInfo.InvariantCulture) + " 项";
@@ -79,6 +82,27 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     /// <summary>Divider text under the material panel; explains an empty table.</summary>
     [ObservableProperty]
     public partial string RecipeHint { get; set; } = "选择一行查看制造所需材料";
+
+    /// <summary>How many units are being refined.</summary>
+    [ObservableProperty]
+    public partial int RefineQuantity { get; set; } = 100;
+
+    /// <summary>Yield used for the refine panel (0-1).</summary>
+    /// <remarks>
+    /// NPC station default. Player structures run higher (up to 90.6%), which the settings
+    /// page will drive once the hangar facility settings exist; until then the conservative
+    /// station rate is the honest default.
+    /// </remarks>
+    [ObservableProperty]
+    public partial double RefineYield { get; set; } =
+        Eve.Domain.Formulas.MarketFormulas.ReprocessingStationBase;
+
+    /// <summary>Refined output lines.</summary>
+    public ObservableCollection<RefineOutputRowViewModel> RefineOutput { get; } = [];
+
+    /// <summary>Divider text under the refine panel.</summary>
+    [ObservableProperty]
+    public partial string RefineHint { get; set; } = "选择一行查看精炼产物";
     /// <summary>是否已做过首次加载。</summary>
     /// <remarks>纯状态标记，无副作用。</remarks>
     private bool _loaded;
@@ -112,6 +136,7 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
             }
 
             RefreshRecipe();
+            RefreshRefine();
             HubPriceHint = HubPrices.Any(h => h.HasPrice)
                 ? $"{value.Name} · 五个贸易中心比价（缺价显示「—」，不当作 0）"
                 : $"{value.Name} · 五个贸易中心都没有报价";
@@ -203,6 +228,62 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     partial void OnRecipeRunsChanged(int value) => RefreshRecipe();
 
     partial void OnRecipeHubIndexChanged(int value) => RefreshRecipe();
+
+    /// <summary>Reload the refine panel for the current selection.</summary>
+    /// <remarks>Side effect: reads ref / mkt 库.</remarks>
+    private void RefreshRefine()
+    {
+        RefineOutput.Clear();
+
+        if (SelectedItem is null)
+        {
+            RefineHint = "选择一行查看精炼产物";
+            return;
+        }
+
+        if (_refine is null)
+        {
+            RefineHint = "精炼查询不可用：请检查数据目录下的 reference.db";
+            return;
+        }
+
+        try
+        {
+            var hub = RecipeHubIndex >= 0 && RecipeHubIndex < RecipeHubNames.Count
+                ? Eve.Domain.Market.TradeHubs.All[RecipeHubIndex]
+                : Eve.Domain.Market.TradeHubs.Jita;
+
+            var source = _refine.Load(SelectedItem.TypeId, hub.RegionId);
+            if (source.Materials.Count == 0)
+            {
+                RefineHint = $"{SelectedItem.Name} 不可精炼";
+                return;
+            }
+
+            var outcome = Eve.Domain.Formulas.RefineMath.Compute(
+                source.UnitPrice,
+                Math.Max(1, RefineQuantity),
+                RefineYield,
+                source.Materials);
+
+            foreach (var line in outcome.Output)
+            {
+                RefineOutput.Add(new RefineOutputRowViewModel(line));
+            }
+
+            RefineHint = string.Create(
+                CultureInfo.InvariantCulture,
+                $"产率 {outcome.YieldRate:P2} · 产出 {outcome.TotalValue:N0} / 输入 {outcome.InputValue:N0} ISK · 利润 {outcome.Profit:N0}（{outcome.MarginPercent:N1}%）");
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            RefineHint = "精炼查询失败：数据库错误";
+        }
+    }
+
+    partial void OnRefineQuantityChanged(int value) => RefreshRefine();
+
+    partial void OnRefineYieldChanged(double value) => RefreshRefine();
     /// <summary>首次显示时加载（幂等）。</summary>
     /// <remarks>副作用：读 ref 库。多次调用只生效一次。</remarks>
     public void EnsureLoaded()
@@ -413,4 +494,41 @@ public sealed class RecipeMaterialRowViewModel
 
     /// <summary>Subtotal value; null when unpriced.</summary>
     public double? SubtotalValue => _source.UnitPrice > 0 ? _source.UnitPrice * _source.Quantity : null;
+}
+
+/// <summary>One produced line of a refining breakdown.</summary>
+public sealed class RefineOutputRowViewModel
+{
+    private readonly Eve.Domain.Formulas.RefineOutputLine _source;
+
+    /// <summary>Create a row.</summary>
+    /// <param name="source">Computed output line.</param>
+    public RefineOutputRowViewModel(Eve.Domain.Formulas.RefineOutputLine source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _source = source;
+    }
+
+    /// <summary>Material name.</summary>
+    public string Name => _source.Name;
+
+    /// <summary>Units produced.</summary>
+    public string QuantityText => _source.Quantity.ToString("N2", CultureInfo.InvariantCulture);
+
+    /// <summary>Sort key for quantity.</summary>
+    public double QuantityValue => _source.Quantity;
+
+    /// <summary>Unit price, or an em dash when there is no listing.</summary>
+    public string UnitPriceText => _source.UnitPrice > 0
+        ? _source.UnitPrice.ToString("N2", CultureInfo.InvariantCulture)
+        : "—";
+
+    /// <summary>Unit price sort key.</summary>
+    public double UnitPriceValue => _source.UnitPrice;
+
+    /// <summary>Line total.</summary>
+    public string TotalText => _source.Total.ToString("N0", CultureInfo.InvariantCulture);
+
+    /// <summary>Sort key for the total.</summary>
+    public double TotalValue => _source.Total;
 }

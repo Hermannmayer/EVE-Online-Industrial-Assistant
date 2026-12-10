@@ -59,67 +59,49 @@
     </DataGrid>
 
 
-    <!-- v1 查询页详情区的两块面板：左「各贸易中心比价」、右「制造材料」。
-         单枢纽的价说明不了「该去哪买」；单层材料说明不了「真正要买什么」——
-         后者必须 BOM 展开，否则中间产品会被当成叶子直接报出来。 -->
-    <Grid Grid.Row="2" ColumnDefinitions="*,*"
-          Background="{DynamicResource EveBgSurface}">
+    <!-- v1 查询页详情区的三块面板，做成页签：并排三张表在小屏上会把列挤到看不清。 -->
+    <TabControl Grid.Row="2" Background="{DynamicResource EveBgSurface}">
 
-      <!-- ① 五枢纽比价 -->
-      <Grid Grid.Column="0" RowDefinitions="Auto,*">
-        <Border BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0"
-                Padding="18,8,18,4">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <TextBlock Text="各贸易中心比价" FontSize="12" FontWeight="SemiBold"
-                       Foreground="{DynamicResource EveTextPrimary}" />
-            <TextBlock Text="{Binding HubPriceHint}" FontSize="11"
-                       VerticalAlignment="Center"
-                       Foreground="{DynamicResource EveTextSecondary}" />
-          </StackPanel>
-        </Border>
+      <TabItem Header="各贸易中心比价">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Text="{Binding HubPriceHint}" FontSize="11" Margin="14,6,14,4"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+          <DataGrid Grid.Row="1" x:Name="HubGrid"
+                    ItemsSource="{Binding HubPrices}"
+                    IsReadOnly="True" CanUserSortColumns="True"
+                    RowHeight="26" ColumnHeaderHeight="28"
+                    GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                    Background="{DynamicResource EveBgDark}">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="贸易中心" Binding="{Binding HubName}" Width="140" />
+              <DataGridTextColumn Header="买单价 ↓" Binding="{Binding BuyText}"
+                                SortMemberPath="BuyValue" Width="140" />
+              <DataGridTextColumn Header="卖单价 ↑" Binding="{Binding SellText}"
+                                SortMemberPath="SellValue" Width="140" />
+              <DataGridTextColumn Header="卖价可信" Binding="{Binding ReliableText}" Width="110" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
 
-        <DataGrid Grid.Row="1" x:Name="HubGrid"
-                  ItemsSource="{Binding HubPrices}"
-                  IsReadOnly="True" CanUserSortColumns="True"
-                  RowHeight="26" ColumnHeaderHeight="28"
-                  GridLinesVisibility="Horizontal" HeadersVisibility="Column"
-                  Background="{DynamicResource EveBgDark}">
-          <DataGrid.Columns>
-            <DataGridTextColumn Header="贸易中心" Binding="{Binding HubName}" Width="130" />
-            <DataGridTextColumn Header="买单价 ↓" Binding="{Binding BuyText}"
-                              SortMemberPath="BuyValue" Width="120" />
-            <DataGridTextColumn Header="卖单价 ↑" Binding="{Binding SellText}"
-                              SortMemberPath="SellValue" Width="120" />
-            <DataGridTextColumn Header="卖价可信" Binding="{Binding ReliableText}" Width="100" />
-          </DataGrid.Columns>
-        </DataGrid>
-      </Grid>
-
-      <!-- ② 制造材料（BOM 展开） -->
-      <Grid Grid.Column="1" RowDefinitions="Auto,*">
-        <Border BorderBrush="{DynamicResource EveBorder}" BorderThickness="1,1,0,0"
-                Padding="18,8,18,4">
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <TextBlock Text="制造材料" FontSize="12" FontWeight="SemiBold"
-                       VerticalAlignment="Center"
-                       Foreground="{DynamicResource EveTextPrimary}" />
+      <TabItem Header="制造材料">
+        <Grid RowDefinitions="Auto,Auto,*">
+          <StackPanel Orientation="Horizontal" Spacing="10" Margin="14,6,14,2">
             <TextBlock Text="数量:" FontSize="11" VerticalAlignment="Center"
                        Foreground="{DynamicResource EveTextSecondary}" />
             <NumericUpDown x:Name="RunsBox" Width="110" Minimum="1" Maximum="10000"
                           Value="{Binding RecipeRuns}" />
             <TextBlock Text="价格中心:" FontSize="11" VerticalAlignment="Center"
                        Foreground="{DynamicResource EveTextSecondary}" />
-            <ComboBox x:Name="RecipeHubBox" Width="150"
+            <ComboBox x:Name="RecipeHubBox" Width="160"
                       ItemsSource="{Binding RecipeHubNames}"
                       SelectedIndex="{Binding RecipeHubIndex}" />
           </StackPanel>
-        </Border>
-
-        <Grid Grid.Row="1" RowDefinitions="Auto,*">
-          <TextBlock Text="{Binding RecipeHint}" FontSize="11" Margin="18,4,18,4"
+          <TextBlock Grid.Row="1" Text="{Binding RecipeHint}" FontSize="11" Margin="14,2,14,4"
                      TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource EveTextSecondary}" />
-          <DataGrid Grid.Row="1" x:Name="RecipeGrid"
+          <DataGrid Grid.Row="2" x:Name="RecipeGrid"
                     ItemsSource="{Binding RecipeMaterials}"
                     IsReadOnly="True" CanUserSortColumns="True"
                     RowHeight="26" ColumnHeaderHeight="28"
@@ -128,22 +110,57 @@
             <DataGrid.Columns>
               <DataGridTextColumn Header="材料" Binding="{Binding Name}" Width="*" />
               <DataGridTextColumn Header="数量" Binding="{Binding QuantityText}"
-                                SortMemberPath="QuantityValue" Width="100" />
+                                SortMemberPath="QuantityValue" Width="110" />
               <DataGridTextColumn Header="单价" Binding="{Binding UnitPriceText}"
-                                SortMemberPath="UnitPriceValue" Width="100" />
+                                SortMemberPath="UnitPriceValue" Width="110" />
               <DataGridTextColumn Header="合计（卖价）" Binding="{Binding SubtotalText}"
-                                SortMemberPath="SubtotalValue" Width="130" />
+                                SortMemberPath="SubtotalValue" Width="140" />
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
-      </Grid>
-    </Grid>
+      </TabItem>
+
+      <TabItem Header="精炼产物">
+        <Grid RowDefinitions="Auto,Auto,*">
+          <StackPanel Orientation="Horizontal" Spacing="10" Margin="14,6,14,2">
+            <TextBlock Text="数量:" FontSize="11" VerticalAlignment="Center"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+            <NumericUpDown x:Name="RefineQtyBox" Width="120" Minimum="1" Maximum="1000000"
+                          Value="{Binding RefineQuantity}" />
+            <TextBlock Text="产率:" FontSize="11" VerticalAlignment="Center"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+            <TextBlock Text="{Binding RefineYield, StringFormat={}{0:P2}}" FontSize="11"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource EveTextPrimary}" />
+          </StackPanel>
+          <TextBlock Grid.Row="1" Text="{Binding RefineHint}" FontSize="11" Margin="14,2,14,4"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+          <DataGrid Grid.Row="2" x:Name="RefineGrid"
+                    ItemsSource="{Binding RefineOutput}"
+                    IsReadOnly="True" CanUserSortColumns="True"
+                    RowHeight="26" ColumnHeaderHeight="28"
+                    GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                    Background="{DynamicResource EveBgDark}">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="材料" Binding="{Binding Name}" Width="*" />
+              <DataGridTextColumn Header="数量" Binding="{Binding QuantityText}"
+                                SortMemberPath="QuantityValue" Width="120" />
+              <DataGridTextColumn Header="单价" Binding="{Binding UnitPriceText}"
+                                SortMemberPath="UnitPriceValue" Width="110" />
+              <DataGridTextColumn Header="价值" Binding="{Binding TotalText}"
+                                SortMemberPath="TotalValue" Width="150" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
+    </TabControl>
     <Border Grid.Row="3"
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="0,1,0,0"
             Padding="18,6">
-      <TextBlock Text="数据来源：reference.db / market.db / blueprint.db · 制造材料为 BOM 展开的叶子（ME=0，与 v1 一致）· 缺价显示「—」不计入合计"
+      <TextBlock Text="数据来源：reference.db / market.db / blueprint.db · 制造材料为 BOM 展开的叶子（ME=0）· 精炼按 100 个一批折算（v1 漏了这一步，虚高 100 倍）· 缺价显示「—」"
                  FontSize="11"
                  Foreground="{DynamicResource EveTextSecondary}" />
     </Border>
