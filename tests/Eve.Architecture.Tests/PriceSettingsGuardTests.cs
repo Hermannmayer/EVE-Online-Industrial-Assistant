@@ -87,4 +87,72 @@ public sealed class PriceSettingsGuardTests
             "这些地方直接用了默认价格设置，用户的取价来源会被忽略：\n  "
             + string.Join("\n  ", offenders));
     }
+
+    [Fact]
+    public void Queries_do_not_hardcode_the_npc_facility_tax()
+    {
+        // FacilityTaxNpc is 0.25%, correct only for an NPC station. A structure user's costs
+        // and plan profits were all wrong while the queries kept that constant.
+        // Allowed: the constant's declaration, and the documented fallback in the hangar
+        // service when a hangar has no configuration.
+        var offenders = new List<string>();
+        var scanned = 0;
+
+        foreach (var file in Directory.EnumerateFiles(SourceRoot, "*.cs", SearchOption.AllDirectories))
+        {
+            if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                || file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                if (!line.Contains("FacilityTaxNpc", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                // Prose explaining the rule is not a violation -- the check is about code.
+                var trimmed = line.TrimStart();
+                if (trimmed.StartsWith("//", StringComparison.Ordinal)
+                    || trimmed.StartsWith("///", StringComparison.Ordinal)
+                    || trimmed.StartsWith('*', StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                scanned++;
+
+                // Declaration of the constant itself.
+                if (Regex.IsMatch(line, @"const\s+double\s+FacilityTaxNpc"))
+                {
+                    continue;
+                }
+
+                // Default parameter values on the pure domain functions: those are the
+                // documented fallback when a caller does not supply multipliers.
+                if (Regex.IsMatch(line, @"double\s+facilityTax\s*=|double\s+FacilityTax\s*="))
+                {
+                    continue;
+                }
+
+                // The hangar service's own fallback for an unconfigured hangar.
+                if (file.EndsWith("SqliteHangarConfigService.cs", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                offenders.Add($"{Path.GetRelativePath(SourceRoot, file)}:{i + 1}  {line.Trim()}");
+            }
+        }
+
+        Assert.True(scanned > 0, $"没有扫到任何 FacilityTaxNpc 引用（目录：{SourceRoot}）");
+        Assert.True(
+            offenders.Count == 0,
+            "这些地方把 NPC 税率当固定值用，建筑用户的成本会算错：\n  "
+            + string.Join("\n  ", offenders));
+    }
 }

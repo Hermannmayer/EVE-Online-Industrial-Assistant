@@ -17,17 +17,23 @@ public sealed class SqliteResearchCostQuery : IResearchCostQuery
     /// <summary>默认科研星系：吉他。</summary>
     public const int DefaultSolarSystemId = 30000142;
 
-    /// <summary>结构成本倍率（与 v1 的 _STRUCTURE_MULT 一致）。</summary>
-    public const double StructureMultiplier = 1.0;
-
     private readonly EveDatabase _database;
+    private readonly Eve.Application.Settings.IHangarConfigService? _hangars;
+    private readonly Eve.Application.Settings.IAppSettingsStore? _settings;
 
     /// <summary>创建查询。</summary>
     /// <param name="database">连接工厂。</param>
-    public SqliteResearchCostQuery(EveDatabase database)
+    /// <param name="hangars">Hangar configuration; null means fall back to defaults.</param>
+    /// <param name="settings">App settings, for the default material hangar.</param>
+    public SqliteResearchCostQuery(
+        EveDatabase database,
+        Eve.Application.Settings.IHangarConfigService? hangars = null,
+        Eve.Application.Settings.IAppSettingsStore? settings = null)
     {
         ArgumentNullException.ThrowIfNull(database);
         _database = database;
+        _hangars = hangars;
+        _settings = settings;
     }
 
     /// <inheritdoc />
@@ -79,8 +85,19 @@ public sealed class SqliteResearchCostQuery : IResearchCostQuery
             }
 
             var sci = ReadSci(scope, systemId, activity);
+
+            // 建筑加成与真实税率：此前写死 StructureMultiplier = 1.0 与 NPC 0.25%，
+            // 用建筑的人每一笔科研费用都算错了。
+            // 用哪个机库：优先设置里的「默认材料机库」，否则按未配置处理。
+            var hangarId = _settings?.Load().DefaultMaterialHangarId;
+            var multipliers = _hangars?.GetMultipliers(hangarId)
+                ?? Eve.Application.Settings.HangarMultipliers.Unconfigured;
+
             var fees = ManufacturingFormulas.CalcJobCostFees(
-                jobValue.Value, sci, StructureMultiplier);
+                jobValue.Value,
+                sci,
+                multipliers.Cost,
+                multipliers.TaxFraction);
 
             costRows.Add(new ResearchCostRow(typeId, fees.TotalFee, activity, null));
         }

@@ -152,7 +152,11 @@ internal sealed class AppServices : IDisposable
         // state that should survive a database rebuild.
         services.AddSingleton<ITradeCartStore>(_ => new JsonTradeCartStore(
             Path.Combine(paths.DataRoot, "data", "trade_cart.json")));
-        services.AddSingleton<IResearchCostQuery, SqliteResearchCostQuery>();
+        // 科研成本要吃建筑加成与真实税率，因此要拿到机库配置与设置。
+        services.AddSingleton<IResearchCostQuery>(sp => new SqliteResearchCostQuery(
+            sp.GetRequiredService<EveDatabase>(),
+            sp.GetService<IHangarConfigService>(),
+            sp.GetService<IAppSettingsStore>()));
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
         services.AddSingleton<IPriceRefreshService, EsiPriceRefreshService>();
         services.AddSingleton<IPriceHistoryRefreshService, EsiHistoryRefreshService>();

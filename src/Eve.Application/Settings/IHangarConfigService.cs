@@ -63,13 +63,14 @@ public interface IHangarConfigService
     /// <summary>Read every hangar's configuration.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Configurations, ordered by hangar id.</returns>
-    Task<IReadOnlyList<HangarIndustryConfig>> ListAllAsync(CancellationToken cancellationToken = default);
+    /// <remarks>The work is local SQLite; a Task wrapper would only add call-site noise.</remarks>
+    IReadOnlyList<HangarIndustryConfig> ListAll();
 
     /// <summary>Read one hangar's configuration.</summary>
     /// <param name="hangarId">Hangar id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The configuration, or null when the hangar does not exist.</returns>
-    Task<HangarIndustryConfig?> GetAsync(long hangarId, CancellationToken cancellationToken = default);
+    HangarIndustryConfig? GetByHangarId(long hangarId);
 
     /// <summary>Resolve the multipliers a hangar applies.</summary>
     /// <param name="hangarId">Hangar id, or null for an unconfigured job.</param>
@@ -80,12 +81,12 @@ public interface IHangarConfigService
     /// three hangars are NPC with NULL tax), and making callers handle that would push the
     /// fallback into every query.
     /// </remarks>
-    Task<HangarMultipliers> GetMultipliersAsync(long? hangarId, CancellationToken cancellationToken = default);
+    HangarMultipliers GetMultipliers(long? hangarId);
 
     /// <summary>Update a hangar's industry configuration.</summary>
     /// <param name="config">New values; only facility type, tax and rigs are written.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The updated configuration.</returns>
     /// <remarks>Writes in one explicit transaction. Name is not touched: it belongs to the inventory side.</remarks>
-    Task<HangarIndustryConfig> SaveAsync(HangarIndustryConfig config, CancellationToken cancellationToken = default);
+    HangarIndustryConfig Save(HangarIndustryConfig config);
 }

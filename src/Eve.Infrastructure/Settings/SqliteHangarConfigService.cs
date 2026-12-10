@@ -19,9 +19,16 @@ namespace Eve.Infrastructure.Settings;
 /// for a Raitaru configured at 1%. Conversion happens in
 /// <see cref="FacilityBonuses.TaxFraction"/>.
 /// </para>
+/// <para>
+/// Every method is synchronous: the work is local SQLite, and wrapping it in a Task only
+/// pushed the awkwardness into every call site.
+/// </para>
 /// </remarks>
 public sealed class SqliteHangarConfigService : IHangarConfigService
 {
+    private const string SelectColumns =
+        "SELECT id, name, solar_system_id, facility_type, facility_tax, rigs FROM user.hangars";
+
     private readonly EveDatabase _database;
 
     /// <summary>Create the service.</summary>
@@ -33,67 +40,55 @@ public sealed class SqliteHangarConfigService : IHangarConfigService
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<HangarIndustryConfig>> ListAllAsync(CancellationToken cancellationToken = default)
+    public IReadOnlyList<HangarIndustryConfig> ListAll()
     {
-        return Task.Run<IReadOnlyList<HangarIndustryConfig>>(() =>
+        try
         {
-            try
-            {
-                using var scope = _database.AcquireReadOnly(DatabaseAlias.User);
-                using var command = scope.CreateCommand(
-                    "SELECT id, name, solar_system_id, facility_type, facility_tax, rigs " +
-                    "FROM user.hangars ORDER BY id");
+            using var scope = _database.AcquireReadOnly(DatabaseAlias.User);
+            using var command = scope.CreateCommand(SelectColumns + " ORDER BY id");
 
-                var result = new List<HangarIndustryConfig>();
-                using var reader = command.ExecuteReader();
-                while (reader.Read())
-                {
-                    result.Add(Read(reader));
-                }
-
-                return result;
-            }
-            catch (SqliteException)
+            var result = new List<HangarIndustryConfig>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
             {
-                return [];
+                result.Add(Read(reader));
             }
-        }, cancellationToken);
+
+            return result;
+        }
+        catch (SqliteException)
+        {
+            return [];
+        }
     }
 
     /// <inheritdoc />
-    public Task<HangarIndustryConfig?> GetAsync(long hangarId, CancellationToken cancellationToken = default)
+    public HangarIndustryConfig? GetByHangarId(long hangarId)
     {
-        return Task.Run<HangarIndustryConfig?>(() =>
+        try
         {
-            try
-            {
-                using var scope = _database.AcquireReadOnly(DatabaseAlias.User);
-                using var command = scope.CreateCommand(
-                    "SELECT id, name, solar_system_id, facility_type, facility_tax, rigs " +
-                    "FROM user.hangars WHERE id = $id");
-                command.Parameters.AddWithValue("$id", hangarId);
+            using var scope = _database.AcquireReadOnly(DatabaseAlias.User);
+            using var command = scope.CreateCommand(SelectColumns + " WHERE id = $id");
+            command.Parameters.AddWithValue("$id", hangarId);
 
-                using var reader = command.ExecuteReader();
-                return reader.Read() ? Read(reader) : null;
-            }
-            catch (SqliteException)
-            {
-                return null;
-            }
-        }, cancellationToken);
+            using var reader = command.ExecuteReader();
+            return reader.Read() ? Read(reader) : null;
+        }
+        catch (SqliteException)
+        {
+            return null;
+        }
     }
 
     /// <inheritdoc />
-    public async Task<HangarMultipliers> GetMultipliersAsync(
-        long? hangarId,
-        CancellationToken cancellationToken = default)
+    public HangarMultipliers GetMultipliers(long? hangarId)
     {
         if (hangarId is not { } id)
         {
             return HangarMultipliers.Unconfigured;
         }
 
-        var config = await GetAsync(id, cancellationToken).ConfigureAwait(false);
+        var config = GetByHangarId(id);
         if (config is null)
         {
             return HangarMultipliers.Unconfigured;
@@ -123,45 +118,38 @@ public sealed class SqliteHangarConfigService : IHangarConfigService
     }
 
     /// <inheritdoc />
-    public Task<HangarIndustryConfig> SaveAsync(
-        HangarIndustryConfig config,
-        CancellationToken cancellationToken = default)
+    public HangarIndustryConfig Save(HangarIndustryConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        return Task.Run(() =>
+        using var scope = _database.Acquire(DatabaseAlias.User);
+        using var transaction = scope.Connection.BeginTransaction();
+
+        using (var command = scope.CreateCommand(
+            "UPDATE user.hangars SET facility_type = $type, facility_tax = $tax, rigs = $rigs " +
+            "WHERE id = $id"))
         {
-            using var scope = _database.Acquire(DatabaseAlias.User);
-            using var transaction = scope.Connection.BeginTransaction();
+            command.Transaction = transaction;
+            command.Parameters.AddWithValue("$type", config.FacilityType);
+            command.Parameters.AddWithValue(
+                "$tax",
+                config.FacilityTaxPercent is { } percent ? percent : DBNull.Value);
+            command.Parameters.AddWithValue("$rigs", JsonSerializer.Serialize(config.RigTypeIds));
+            command.Parameters.AddWithValue("$id", config.HangarId);
 
-            using (var command = scope.CreateCommand(
-                "UPDATE user.hangars SET facility_type = $type, facility_tax = $tax, rigs = $rigs " +
-                "WHERE id = $id"))
+            if (command.ExecuteNonQuery() == 0)
             {
-                command.Transaction = transaction;
-                command.Parameters.AddWithValue("$type", config.FacilityType);
-                command.Parameters.AddWithValue(
-                    "$tax",
-                    config.FacilityTaxPercent is { } percent ? percent : DBNull.Value);
-                command.Parameters.AddWithValue(
-                    "$rigs",
-                    JsonSerializer.Serialize(config.RigTypeIds));
-                command.Parameters.AddWithValue("$id", config.HangarId);
-
-                if (command.ExecuteNonQuery() == 0)
-                {
-                    throw new InvalidOperationException($"机库 {config.HangarId} 不存在");
-                }
+                throw new InvalidOperationException($"机库 {config.HangarId} 不存在");
             }
+        }
 
-            transaction.Commit();
-            return config;
-        }, cancellationToken);
+        transaction.Commit();
+        return config;
     }
 
     /// <summary>Read rig bonuses from <c>ref.structure_rigs</c>.</summary>
     /// <param name="rigTypeIds">Configured rig type ids.</param>
-    /// <returns>Bonuses in the same order as <paramref name="rigTypeIds"/>, missing rigs skipped.</returns>
+    /// <returns>Bonuses for the rigs that exist; missing rigs are skipped.</returns>
     /// <remarks>
     /// <c>cost_bonus</c> is read only when the column exists: this machine's table predates
     /// it. v1 treats the missing column as zero so the cost multiplier stays unchanged
