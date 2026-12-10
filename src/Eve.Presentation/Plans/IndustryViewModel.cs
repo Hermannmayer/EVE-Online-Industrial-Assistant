@@ -26,6 +26,29 @@ public sealed partial class IndustryViewModel : ViewModelBase
     /// <summary>Names of the three views, in switcher order.</summary>
     public IReadOnlyList<string> ViewNames { get; } = ["数据视图", "甘特图", "可开工"];
 
+
+    /// <summary>Status filter choices, matching v1's five labels.</summary>
+    public IReadOnlyList<string> StatusFilters { get; } = ["全部", "待排", "运行中", "待下线", "已完成"];
+
+    /// <summary>Capacity-line filter choices, matching v1's three lines.</summary>
+    public IReadOnlyList<string> LineFilters { get; } = ["全部", "制造", "科研", "反应"];
+
+    /// <summary>Selected status filter index.</summary>
+    [ObservableProperty]
+    public partial int StatusFilterIndex { get; set; }
+
+    /// <summary>Selected capacity-line filter index.</summary>
+    [ObservableProperty]
+    public partial int LineFilterIndex { get; set; }
+
+    /// <summary>Line labels paired with the values the domain uses.</summary>
+    /// <remarks>
+    /// Kept next to the labels rather than derived from them: a label is display text and
+    /// may be translated, while the value has to stay stable because the domain matches on
+    /// it. Deriving one from the other would break the filter the first time a label changed.
+    /// </remarks>
+    private static readonly string[] LineValues =
+        [string.Empty, "manufacturing", "research", "reaction"];
     /// <summary>The plan table (数据视图).</summary>
     public PlanTableViewModel PlanTable { get; }
 
@@ -72,6 +95,11 @@ public sealed partial class IndustryViewModel : ViewModelBase
     /// </remarks>
     public void EnsureLoaded()
     {
+        // Push before loading. A filter index assigned in a field initializer writes the
+        // backing field directly, so OnStatusFilterIndexChanged never runs and the child
+        // would load unfiltered while the combo box already showed a value.
+        PushFilters();
+
         switch (SelectedView)
         {
             case 1:
@@ -92,4 +120,25 @@ public sealed partial class IndustryViewModel : ViewModelBase
         OnPropertyChanged(nameof(CurrentView));
         EnsureLoaded();
     }
+
+    /// <summary>Push the current filters down to the views that honour them.</summary>
+    /// <remarks>
+    /// Only the plan-backed views filter: the startable view lists blueprints derivable from
+    /// inventory, which has nothing to do with a plan's status. v1 behaves the same way.
+    /// </remarks>
+    private void PushFilters()
+    {
+        var status = StatusFilterIndex >= 0 && StatusFilterIndex < StatusFilters.Count
+            ? StatusFilters[StatusFilterIndex]
+            : "全部";
+        var line = LineFilterIndex >= 0 && LineFilterIndex < LineValues.Length
+            ? LineValues[LineFilterIndex]
+            : string.Empty;
+
+        PlanTable.SetFilter(status, line);
+    }
+
+    partial void OnStatusFilterIndexChanged(int value) => PushFilters();
+
+    partial void OnLineFilterIndexChanged(int value) => PushFilters();
 }

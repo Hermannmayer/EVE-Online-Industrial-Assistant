@@ -57,6 +57,14 @@ public sealed partial class PlanRowViewModel : ViewModelBase
     /// </remarks>
     public string StatusValue => _source.Status ?? string.Empty;
 
+    /// <summary>Plan activity, used by the capacity-line filter.</summary>
+    /// <remarks>
+    /// Exposed raw rather than pre-mapped to a line: the mapping lives in the domain
+    /// (<c>PlanActivitySemantics.LineCategory</c>) where it is tested once, and pre-mapping
+    /// here would create a second copy that could drift.
+    /// </remarks>
+    public string Activity => _source.Activity ?? string.Empty;
+
     /// <summary>执行人物（可行内编辑）。</summary>
     [ObservableProperty]
     public partial string CharacterName { get; set; } = string.Empty;

@@ -20,6 +20,18 @@ public sealed partial class PlanTableViewModel : ViewModelBase
     /// <remarks>用物理表名而不是页面类名：同一张表将来在多个页面出现时共用一份布局。</remarks>
     public const string TableId = "production_plans";
 
+
+    private readonly List<PlanRowViewModel> _allRows = [];
+
+    /// <summary>Status filter, matching v1's five choices.</summary>
+    /// <remarks>
+    /// Owned by the industry page rather than this view, so switching to the gantt and back
+    /// does not silently reset it. v1 behaves the same way.
+    /// </remarks>
+    public string StatusFilter { get; private set; } = "全部";
+
+    /// <summary>Capacity-line filter (制造 / 科研 / 反应), empty meaning all.</summary>
+    public string LineFilter { get; private set; } = string.Empty;
     private readonly IPlanQuery? _query;
     private readonly IPlanRepository? _repository;
     private readonly IStalePlanProfitQuery? _staleProfits;
@@ -422,6 +434,70 @@ public sealed partial class PlanTableViewModel : ViewModelBase
     [ObservableProperty]
     public partial string StatusText { get; set; } = string.Empty;
 
+
+    /// <summary>Set the filters and re-apply them.</summary>
+    /// <param name="statusFilter">Status label, e.g. 运行中.</param>
+    /// <param name="lineFilter">Capacity line; empty for all.</param>
+    /// <remarks>Side effect: rebuilds <see cref="Rows"/> from the already-loaded plans.</remarks>
+    public void SetFilter(string statusFilter, string lineFilter)
+    {
+        StatusFilter = statusFilter ?? "全部";
+        LineFilter = lineFilter ?? string.Empty;
+        ApplyFilter();
+    }
+
+    /// <summary>Rebuild the visible rows from the filters.</summary>
+    /// <remarks>
+    /// Filters in memory rather than re-querying: the plan list is small (single digits here)
+    /// and a filter click should not wait on SQLite.
+    /// </remarks>
+    private void ApplyFilter()
+    {
+        Rows.Clear();
+
+        foreach (var row in _allRows)
+        {
+            if (!MatchesStatus(row))
+            {
+                continue;
+            }
+
+            if (LineFilter.Length > 0
+                && !string.Equals(
+                    Eve.Domain.Planning.PlanActivitySemantics.LineCategory(row.Activity),
+                    LineFilter,
+                    StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            Rows.Add(row);
+        }
+
+        StatusText = $"共 {Rows.Count} 条计划（20 列）"
+            + (Rows.Count == _allRows.Count ? string.Empty : $" · 全部 {_allRows.Count} 条");
+    }
+
+    /// <summary>Whether a row passes the status filter.</summary>
+    /// <param name="row">Row to test.</param>
+    /// <returns>True when the row is visible.</returns>
+    /// <remarks>
+    /// The buckets mirror v1's <c>_STATUS_FILTERS</c>. An unknown filter shows everything
+    /// rather than nothing, so a typo in a label never blanks the table.
+    /// </remarks>
+    private bool MatchesStatus(PlanRowViewModel row)
+    {
+        var status = row.StatusValue ?? string.Empty;
+
+        return StatusFilter switch
+        {
+            "待排" => status is "pending",
+            "运行中" => status is "in_progress" or "running",
+            "待下线" => status is "ready",
+            "已完成" => status is "completed" or "done",
+            _ => true,
+        };
+    }
     /// <summary>重新载入全部计划。</summary>
     /// <remarks>副作用：清空并重建 <see cref="Rows"/>，改写 <see cref="StatusText"/>。</remarks>
     [RelayCommand]
@@ -436,13 +512,13 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         try
         {
             var rows = _query.ListAll();
-            Rows.Clear();
+            _allRows.Clear();
             foreach (var row in rows)
             {
-                Rows.Add(new PlanRowViewModel(row));
+                _allRows.Add(new PlanRowViewModel(row));
             }
 
-            StatusText = string.Create(CultureInfo.InvariantCulture, $"共 {rows.Count} 条计划（20 列）");
+            ApplyFilter();
         }
         catch (InvalidOperationException ex)
         {

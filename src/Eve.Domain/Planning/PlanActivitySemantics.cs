@@ -56,4 +56,51 @@ public static class PlanActivitySemantics
     /// materials. Treating it as manufacturing prices a recipe the plan never uses.
     /// </remarks>
     public static bool ConsumesMaterials(string? activity) => StoresProductTypeId(activity);
+
+    /// <summary>Capacity line a plan occupies: manufacturing, research or reaction.</summary>
+    /// <param name="activity">Plan activity, any casing.</param>
+    /// <returns><c>manufacturing</c>, <c>research</c> or <c>reaction</c>.</returns>
+    /// <remarks>
+    /// <para>
+    /// Inductive activities share the research line, which is how the game's industry window
+    /// groups them: copying and invention are science jobs, and ME/TE research is too. Only
+    /// <c>reaction</c> and <c>manufacturing</c> get their own line.
+    /// </para>
+    /// <para>
+    /// v1's <c>services/char_capacity.py :: capacity_line_for_category</c> uses the same rule
+    /// and, importantly, the same fallback: an unfamiliar activity counts as manufacturing.
+    /// Falling back to research instead would quietly move plans into a line the user has
+    /// fewer slots for, and the plan would look started when it is not.
+    /// </para>
+    /// </remarks>
+    public static string LineCategory(string? activity)
+    {
+        var value = activity?.Trim() ?? string.Empty;
+
+        if (string.Equals(value, ReactionActivity, StringComparison.OrdinalIgnoreCase))
+        {
+            return ReactionActivity;
+        }
+
+        return ResearchActivities.Contains(value) ? ResearchLine : ManufacturingActivity;
+    }
+
+    /// <summary>Line name for research jobs (copying, invention, ME/TE research).</summary>
+    public const string ResearchLine = "research";
+
+    /// <summary>The reaction activity name.</summary>
+    public const string ReactionActivity = "reaction";
+
+    /// <summary>Activities that occupy the research line.</summary>
+    /// <remarks>Compared case-insensitively by <see cref="LineCategory"/>.</remarks>
+    public static IReadOnlySet<string> ResearchActivities { get; } =
+        new HashSet<string>(
+            [
+                "copying",
+                "invention",
+                "research",
+                "researching_material_efficiency",
+                "researching_time_efficiency",
+            ],
+            StringComparer.OrdinalIgnoreCase);
 }
