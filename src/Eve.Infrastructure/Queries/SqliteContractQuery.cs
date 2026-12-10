@@ -15,7 +15,17 @@ public sealed class SqliteContractQuery : IContractQuery
 
     /// <summary>创建查询。</summary>
     /// <param name="database">数据库。</param>
-    public SqliteContractQuery(EveDatabase database) => _database = database;
+    /// <summary>Logistics service for courier distances; null leaves jumps unknown.</summary>
+    private readonly Eve.Application.Logistics.ILogisticsService? _logistics;
+
+    /// <summary>Create the query.</summary>
+    /// <param name="database">Database gateway.</param>
+    /// <param name="logistics">Jump distance service; null leaves the courier columns empty.</param>
+    public SqliteContractQuery(EveDatabase database, Eve.Application.Logistics.ILogisticsService? logistics = null)
+    {
+        _database = database;
+        _logistics = logistics;
+    }
 
     /// <inheritdoc />
     public IReadOnlyList<ContractRow> List(string? contractType, double? minDiff, int limit)
@@ -43,6 +53,20 @@ public sealed class SqliteContractQuery : IContractQuery
             var status = ContractAnalysis.ValueStatus(contractItems.Count > 0, value.PricedItems, value.MissingItems);
             var (diff, percent) = ContractAnalysis.PriceDiff(value.Total, contract.Price);
 
+            // 只有运输合同有「跳数」的概念。物品交换合同的 start/end_location_id
+            // 也在同一批列里，但那是「物品放着的地方」，不是要走的路 ——
+            // 给它算跳数会让用户以为要看两个空间站之间的距离。
+            var isCourier = string.Equals(contract.Type, "courier", StringComparison.Ordinal);
+            var (startSystem, endSystem) = isCourier ? ResolveSystems(contract) : (null, null);
+            int? jumps = null;
+            double? rewardPerJump = null;
+            if (startSystem is { } from && endSystem is { } to && _logistics is not null)
+            {
+                var route = _logistics.ComputeRoute(from, to);
+                jumps = route.Jumps;
+                rewardPerJump = route.Jumps is > 0 ? contract.Reward / route.Jumps.Value : null;
+            }
+
             rows.Add(new ContractRow(
                 ContractId: contract.ContractId,
                 Type: contract.Type,
@@ -56,6 +80,12 @@ public sealed class SqliteContractQuery : IContractQuery
                 Volume: contract.Volume,
                 DateExpired: contract.DateExpired,
                 Diff: diff,
+                Reward: contract.Reward,
+                Collateral: contract.Collateral,
+                StartSystemId: startSystem,
+                EndSystemId: endSystem,
+                Jumps: jumps,
+                RewardPerJump: rewardPerJump,
                 DiffPercent: percent));
         }
 
@@ -74,7 +104,9 @@ public sealed class SqliteContractQuery : IContractQuery
     private static List<RawContract> LoadContracts(EveConnectionScope scope, string? contractType, int limit)
     {
         var sql = """
-            SELECT contract_id, type, title, price, volume, date_expired, items_fetched_at
+            SELECT contract_id, type, title, price, volume, date_expired, items_fetched_at,
+                   COALESCE(reward, 0), COALESCE(collateral, 0),
+                   start_location_id, end_location_id
             FROM mkt.public_contracts
             WHERE ($type IS NULL OR type = $type)
             ORDER BY (items_fetched_at IS NULL) ASC, price DESC
@@ -98,7 +130,11 @@ public sealed class SqliteContractQuery : IContractQuery
                 DateExpired: reader.IsDBNull(5) ? null : reader.GetString(5),
                 // **items_fetched_at 为空 = 还没拉过，不是「没有物品」**。
                 // 两者都会让市价为 0，但结论完全不同：前者是数据不全，后者是真的空。
-                ItemsFetched: !reader.IsDBNull(6)));
+                ItemsFetched: !reader.IsDBNull(6),
+                Reward: reader.IsDBNull(7) ? 0 : reader.GetDouble(7),
+                Collateral: reader.IsDBNull(8) ? 0 : reader.GetDouble(8),
+                StartLocationId: reader.IsDBNull(9) ? 0 : reader.GetInt64(9),
+                EndLocationId: reader.IsDBNull(10) ? 0 : reader.GetInt64(10)));
         }
 
         return rows;
@@ -194,6 +230,60 @@ public sealed class SqliteContractQuery : IContractQuery
         }
     }
 
+
+    /// <summary>Map a courier contract's station endpoints to solar systems.</summary>
+    /// <param name="contract">Raw contract.</param>
+    /// <returns>Start and end system ids; either is null when the station is unknown.</returns>
+    /// <remarks>
+    /// The endpoints are **station** ids, not system ids. Player-owned structures are not in
+    /// the NPC <c>ref.station</c> table, so 11 of the 92 courier contracts here resolve only
+    /// one end. Reporting a distance for those would mean inventing one.
+    /// </remarks>
+    private (int? Start, int? End) ResolveSystems(RawContract contract)
+    {
+        var start = SystemOf(contract.StartLocationId);
+        var end = SystemOf(contract.EndLocationId);
+        return (start, end);
+    }
+
+    /// <summary>Solar system a station belongs to.</summary>
+    private int? SystemOf(long stationId)
+    {
+        if (stationId <= 0)
+        {
+            return null;
+        }
+
+        // 缓存：同一批合同大量复用同一批站点（多数终点就是吉他）。
+        if (_stationCache.TryGetValue(stationId, out var cached))
+        {
+            return cached;
+        }
+
+        int? system = null;
+        try
+        {
+            using var scope = _database.AcquireReadOnly(DatabaseAlias.Ref);
+            using var command = scope.CreateCommand(
+                "SELECT solar_system_id FROM station WHERE station_id = $id");
+            command.Parameters.AddWithValue("$id", stationId);
+
+            var value = command.ExecuteScalar();
+            if (value is not null and not DBNull)
+            {
+                system = Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            system = null;
+        }
+
+        _stationCache[stationId] = system;
+        return system;
+    }
+
+    private readonly Dictionary<long, int?> _stationCache = [];
     private sealed record RawContract(
         long ContractId,
         string? Type,
@@ -201,6 +291,10 @@ public sealed class SqliteContractQuery : IContractQuery
         double Price,
         double Volume,
         string? DateExpired,
-        bool ItemsFetched);
+        bool ItemsFetched,
+        double Reward,
+        double Collateral,
+        long StartLocationId,
+        long EndLocationId);
 }
 

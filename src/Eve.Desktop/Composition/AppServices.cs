@@ -208,7 +208,10 @@ internal sealed class AppServices : IDisposable
             sp.GetRequiredService<HttpClient>()));
         services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
         services.AddSingleton<IWatchlistQuery, SqliteWatchlistQuery>();
-        services.AddSingleton<IContractQuery, SqliteContractQuery>();
+        // 合同查询要吃物流服务：运输合同要显示跳数与每跳收益。
+        services.AddSingleton<IContractQuery>(sp => new SqliteContractQuery(
+            sp.GetRequiredService<EveDatabase>(),
+            sp.GetService<ILogisticsService>()));
         services.AddSingleton<IWatchlistRepository, SqliteWatchlistRepository>();
 
         // 单实例锁：user.db 是唯一可写的库，两个进程同时开着会丢更新

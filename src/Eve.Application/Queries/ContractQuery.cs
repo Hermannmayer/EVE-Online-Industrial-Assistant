@@ -16,6 +16,12 @@ namespace Eve.Application.Queries;
 /// <param name="DateExpired">到期时间（原样字符串）。</param>
 /// <param name="Diff">价差。</param>
 /// <param name="DiffPercent">价差百分比。</param>
+/// <param name="Reward">运输报酬（仅 courier）。</param>
+/// <param name="Collateral">押金（仅 courier）。</param>
+/// <param name="StartSystemId">起点星系（站点映射得到；玩家建筑为空）。</param>
+/// <param name="EndSystemId">终点星系。</param>
+/// <param name="Jumps">最短跳数；无路线时为 null。</param>
+/// <param name="RewardPerJump">每跳报酬 = 报酬 / max(1, 跳数)。</param>
 public sealed record ContractRow(
     long ContractId,
     string? Type,
@@ -29,7 +35,13 @@ public sealed record ContractRow(
     double Volume,
     string? DateExpired,
     double? Diff,
-    double? DiffPercent);
+    double? DiffPercent,
+    double? Reward = null,
+    double? Collateral = null,
+    int? StartSystemId = null,
+    int? EndSystemId = null,
+    int? Jumps = null,
+    double? RewardPerJump = null);
 
 /// <summary>合同市场查询。</summary>
 /// <remarks>
