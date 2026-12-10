@@ -9,13 +9,19 @@ namespace Eve.Infrastructure.Data;
 public sealed class EveConnectionScope : IDisposable
 {
     private readonly bool _readOnly;
+    private readonly Action? _onCommitted;
     private bool _completed;
 
-    internal EveConnectionScope(SqliteConnection connection, DatabaseAlias primary, bool readOnly)
+    internal EveConnectionScope(
+        SqliteConnection connection,
+        DatabaseAlias primary,
+        bool readOnly,
+        Action? onCommitted = null)
     {
         Connection = connection;
         _readOnly = readOnly;
         Primary = primary;
+        _onCommitted = onCommitted;
     }
 
     /// <summary>已打开且完成 PRAGMA 与 ATTACH 的连接。</summary>
@@ -80,6 +86,14 @@ public sealed class EveConnectionScope : IDisposable
             {
                 // 连回滚都没有事务可回滚：连接仍是可用的，交给下一次使用。
             }
+        }
+        finally
+        {
+            // 无论走 COMMIT 分支，还是走「命令已自行提交、这里没有活动事务」的分支，
+            // 都必须让缓存里的**只读**连接失效 —— 它们按线程复用并持有旧快照。
+            // 不失效的话同进程内「写完再读」会读到旧数据：刚下线的计划在表里
+            // 还显示待下线，用户会以为按钮没反应。
+            _onCommitted?.Invoke();
         }
     }
 }

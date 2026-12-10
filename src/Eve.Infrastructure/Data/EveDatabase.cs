@@ -50,7 +50,10 @@ public sealed class EveDatabase : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         var connection = GetOrCreate(primary, attach, readOnly: false);
-        return new EveConnectionScope(connection, primary, readOnly: false);
+
+        // 提交后让按线程缓存的只读连接失效：它们持有旧快照，
+        // 不失效会让「写完再读」读到旧数据（下线成功但表格还显示待下线）。
+        return new EveConnectionScope(connection, primary, readOnly: false, ReleaseThreadConnections);
     }
 
     /// <summary>获取一个只读连接作用域；所有库都以 <c>mode=ro</c> 挂载，写入会被 SQLite 拒绝。</summary>
