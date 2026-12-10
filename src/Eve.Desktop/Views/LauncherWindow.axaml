@@ -1,0 +1,51 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Views.LauncherWindow"
+        Width="720" Height="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Title="产线启动小助手">
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="20" RowSpacing="10">
+    <TextBlock Grid.Row="0" FontSize="12" TextWrapping="Wrap"
+               Text="按 ISK/小时 从高到低，把待排计划放进当前空着的制造 / 科研 / 反应产线。计划优先进自己指定的角色。"
+               Foreground="{DynamicResource EveTextSecondary}" />
+
+    <DataGrid Grid.Row="1" x:Name="ResultGrid"
+              AutomationProperties.AutomationId="LauncherGrid"
+              x:DataType="dlg:LauncherRowViewModel"
+              AutoGenerateColumns="False"
+              IsReadOnly="True"
+              CanUserSortColumns="False"
+              GridLinesVisibility="Horizontal"
+              HeadersVisibility="Column">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="产物" Binding="{Binding Name}" Width="*" />
+        <DataGridTextColumn Header="角色" Binding="{Binding Character}" Width="140" />
+        <DataGridTextColumn Header="产线" Binding="{Binding LineLabel}" Width="90" />
+        <DataGridTextColumn Header="ISK/小时" Binding="{Binding IskPerHourText}" Width="140" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <ScrollViewer Grid.Row="2" MaxHeight="90" VerticalScrollBarVisibility="Auto">
+      <ItemsControl x:Name="SkippedHost">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <TextBlock Text="{Binding}" FontSize="11" TextWrapping="Wrap"
+                       Foreground="{DynamicResource EveWarning}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <TextBlock x:Name="StatusText" FontSize="11" VerticalAlignment="Center" MaxWidth="380"
+                 TextTrimming="CharacterEllipsis"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button x:Name="ReloadButton" Content="重新计算" MinWidth="90" />
+      <Button x:Name="CloseButton" Content="关闭" MinWidth="80" />
+      <Button x:Name="StartButton" Content="全部启动" MinWidth="90" Classes="accent" />
+    </StackPanel>
+  </Grid>
+</Window>

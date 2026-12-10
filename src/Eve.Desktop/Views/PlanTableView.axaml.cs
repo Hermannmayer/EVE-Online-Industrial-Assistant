@@ -316,6 +316,16 @@ public partial class PlanTableView : UserControl
             lines.Add("HangarSettingsWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
         }
 
+        try
+        {
+            var launcher = new LauncherWindow(new Eve.Presentation.Dialogs.LauncherViewModel(null, null, null));
+            lines.Add($"LauncherWindow ok title={launcher.Title}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            lines.Add("LauncherWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
+        }
+
         System.IO.File.WriteAllLines(path, lines);
     }
 

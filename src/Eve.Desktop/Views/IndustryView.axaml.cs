@@ -43,6 +43,24 @@ public partial class IndustryView : UserControl
         }
     }
 
+    /// <summary>Open the line launcher.</summary>
+    /// <param name="sender">The button.</param>
+    /// <param name="e">Event args.</param>
+    private async void OnLauncherClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not Eve.Presentation.Plans.IndustryViewModel viewModel
+            || TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var dialog = new LauncherWindow(viewModel.CreateLauncher());
+        await dialog.ShowDialog(owner);
+
+        // 启动会改变计划状态与产线占用，回到页面必须重读，否则表里还是旧状态。
+        viewModel.PlanTable.Reload();
+    }
+
     private void Select(int index)
     {
         if (DataContext is Eve.Presentation.Plans.IndustryViewModel viewModel)

@@ -24,6 +24,9 @@ public sealed partial class IndustryViewModel : ViewModelBase
     private readonly Eve.Application.Settings.IAppSettingsStore? _settings;
     private readonly Eve.Application.Settings.IHangarConfigService? _hangars;
     private readonly Eve.Application.Rigs.IRigBonusQuery? _rigs;
+    private readonly Eve.Application.Capacity.ICharCapacityQuery? _capacity;
+    private readonly Eve.Application.Queries.IPlanQuery? _planQuery;
+    private readonly Eve.Application.Commands.IPlanExecutionCommand? _execution;
 
     /// <summary>Hub names in the same order as <see cref="HubIds"/>.</summary>
     public IReadOnlyList<string> HubNames { get; } =
@@ -133,6 +136,31 @@ public sealed partial class IndustryViewModel : ViewModelBase
     public Eve.Presentation.Dialogs.HangarSettingsViewModel CreateHangarSettings() =>
         new(_hangars, _rigs, _settings);
 
+    /// <summary>Build the line launcher.</summary>
+    /// <returns>A model that recommends pending plans against free lines.</returns>
+    /// <remarks>
+    /// The start delegate reports the failure text rather than a bool: "materials short" and
+    /// "line full" need different fixes, and the launcher shows the reason.
+    /// </remarks>
+    public Eve.Presentation.Dialogs.LauncherViewModel CreateLauncher() =>
+        new(_capacity, _planQuery, StartPlan);
+
+    private string? StartPlan(long planId)
+    {
+        if (_execution is null)
+        {
+            return "启动功能不可用";
+        }
+
+        var result = _execution.Start(planId);
+        if (result.Ok)
+        {
+            return null;
+        }
+
+        return string.IsNullOrWhiteSpace(result.Message) ? "启动失败" : result.Message;
+    }
+
     /// <summary>The view currently shown.</summary>
     /// <remarks>0 = data, 1 = gantt, 2 = startable, matching v1's switcher order.</remarks>
     [ObservableProperty]
@@ -191,7 +219,10 @@ public sealed partial class IndustryViewModel : ViewModelBase
         ProcurementViewModel procurement,
         Eve.Application.Settings.IAppSettingsStore? settings = null,
         Eve.Application.Settings.IHangarConfigService? hangars = null,
-        Eve.Application.Rigs.IRigBonusQuery? rigs = null)
+        Eve.Application.Rigs.IRigBonusQuery? rigs = null,
+        Eve.Application.Capacity.ICharCapacityQuery? capacity = null,
+        Eve.Application.Queries.IPlanQuery? planQuery = null,
+        Eve.Application.Commands.IPlanExecutionCommand? execution = null)
     {
         ArgumentNullException.ThrowIfNull(planTable);
         ArgumentNullException.ThrowIfNull(gantt);
@@ -204,6 +235,9 @@ public sealed partial class IndustryViewModel : ViewModelBase
         _settings = settings;
         _hangars = hangars;
         _rigs = rigs;
+        _capacity = capacity;
+        _planQuery = planQuery;
+        _execution = execution;
 
         LoadPriceSettings();
     }

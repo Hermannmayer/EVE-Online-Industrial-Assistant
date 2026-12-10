@@ -129,7 +129,10 @@ internal static class Navigation
                 new ProcurementViewModel(procurementQuery),
                 settingsStore,
                 hangars,
-                rigs)),
+                rigs,
+                charCapacity,
+                planQuery,
+                planExecution)),
         new NavigationItem(
             "trade",
             "市场贸易",
