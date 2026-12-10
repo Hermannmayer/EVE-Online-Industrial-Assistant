@@ -123,6 +123,36 @@ public sealed class CharConfigReader
         }
     }
 
+    /// <summary>Every character name registered in the config file.</summary>
+    /// <returns>Names in file order; empty when the file or the section is missing.</returns>
+    /// <remarks>
+    /// Needed so the capacity panel can list characters that currently have nothing queued.
+    /// Showing only characters with plans would hide the spare capacity of everyone else,
+    /// which is exactly what the panel exists to show.
+    /// </remarks>
+    public IReadOnlyList<string> ListCharacters()
+    {
+        try
+        {
+            if (!File.Exists(_path))
+            {
+                return [];
+            }
+
+            var root = JsonNode.Parse(File.ReadAllText(_path)) as JsonObject;
+            if (root?["characters"] is not JsonObject characters)
+            {
+                return [];
+            }
+
+            return [.. characters.Select(property => property.Key)];
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
     private static (double Faction, double Corp) ReadStandings(JsonObject config, string hubKey)
     {
         if (config["market"] is not JsonObject market
