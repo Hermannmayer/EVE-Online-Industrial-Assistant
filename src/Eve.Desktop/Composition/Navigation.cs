@@ -172,7 +172,8 @@ internal static class Navigation
                 new PageTab(
                     "蓝图库",
                     new BlueprintLibraryViewModel(
-                        blueprintLibraryQuery, blueprintEconomicsQuery, pasteQuery, blueprintSync),
+                        blueprintLibraryQuery, blueprintEconomicsQuery, pasteQuery, blueprintSync,
+                        settingsStore: settingsStore),
                     () => { }),
                 new PageTab(
                     "资产",

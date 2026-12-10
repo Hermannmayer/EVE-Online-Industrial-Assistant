@@ -18,6 +18,7 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
 
     private readonly IBlueprintLibraryQuery? _query;
     private readonly IBlueprintEconomicsQuery? _economics;
+    private readonly Eve.Application.Settings.IAppSettingsStore? _settingsStore;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">蓝图查询；null 表示数据库不可用。</param>
@@ -44,10 +45,12 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
         IBlueprintEconomicsQuery? economics = null,
         Eve.Application.Queries.IBlueprintPasteQuery? pasteQuery = null,
         Eve.Application.Commands.IBlueprintSyncCommand? syncCommand = null,
-        Eve.Application.Commands.IBlueprintEditCommand? editCommand = null)
+        Eve.Application.Commands.IBlueprintEditCommand? editCommand = null,
+        Eve.Application.Settings.IAppSettingsStore? settingsStore = null)
     {
         _query = query;
         _edit = editCommand;
+        _settingsStore = settingsStore;
         _economics = economics;
         PasteQuery = pasteQuery;
         SyncCommand = syncCommand;
@@ -145,9 +148,15 @@ public sealed partial class BlueprintLibraryViewModel : ViewModelBase
             {
                 try
                 {
+                    // 价格来源来自设置，不再写死默认。
+                    // 用户在工业页或本页改了取价枢纽/倍率，这里必须跟着变 ——
+                    // 两份不同的价格口径会让「蓝图页说亏、计划页说赚」。
+                    var settings = _settingsStore?.Load().EffectivePriceSettings
+                        ?? PriceSettings.Default;
+
                     economics = _economics.Compute(
                         rows.Select(r => r.BlueprintTypeId).Distinct(),
-                        PriceSettings.Default);
+                        settings);
                 }
                 catch (Exception ex) when (IsDatabaseFailure(ex))
                 {

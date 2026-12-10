@@ -233,7 +233,8 @@ internal sealed class AppServices : IDisposable
             sp.GetRequiredService<IStartableQuery>(),
             sp.GetRequiredService<IBlueprintEconomicsQuery>(),
             sp.GetRequiredService<IBlueprintLibraryQuery>(),
-            sp.GetRequiredService<IResearchCostQuery>()));
+            sp.GetRequiredService<IResearchCostQuery>(),
+            sp.GetRequiredService<IAppSettingsStore>()));
 
         services.AddSingleton<IMarketSnapshotClock, SqliteMarketSnapshotClock>();
         services.AddSingleton<IAiToolRegistry, AiToolRegistry>();

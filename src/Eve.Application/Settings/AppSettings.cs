@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Eve.Application.Settings;
 
 /// <summary>应用设置（少量、可读、可手改）。</summary>
@@ -31,14 +33,30 @@ public sealed record AppSettings(
     string? EsiClientId,
     string? AiBaseUrl = null,
     string? AiModel = null,
-    string? AiApiKey = null)
+    string? AiApiKey = null,
+    Eve.Application.Queries.PriceSettings? PriceSettings = null,
+    long? DefaultMaterialHangarId = null,
+    long? DefaultProductHangarId = null,
+    int? DefaultPriceRegionId = null)
 {
     /// <summary>默认设置：未配置任何东西。</summary>
     /// <remarks>用显式类型标注：<c>new(null)</c> 在 record 上会与拷贝构造函数二义。</remarks>
     public static AppSettings Empty { get; } = new AppSettings(EsiClientId: null);
 
+    /// <summary>Price settings in force, falling back to the built-in default.</summary>
+    /// <remarks>
+    /// Null means "never configured", which is the state after a fresh install. Returning
+    /// the default here rather than at every call site keeps the fallback in one place --
+    /// the queries used to hardcode it, and that is exactly what made the setting
+    /// unreachable.
+    /// </remarks>
+    [JsonIgnore]
+    public Eve.Application.Queries.PriceSettings EffectivePriceSettings =>
+        PriceSettings ?? Eve.Application.Queries.PriceSettings.Default;
+
     /// <summary>AI 是否已配置完整（三项都有值）。</summary>
     /// <remarks>纯计算，无副作用。</remarks>
+    [JsonIgnore]
     public bool IsAiConfigured =>
         !string.IsNullOrWhiteSpace(AiBaseUrl)
         && !string.IsNullOrWhiteSpace(AiModel)

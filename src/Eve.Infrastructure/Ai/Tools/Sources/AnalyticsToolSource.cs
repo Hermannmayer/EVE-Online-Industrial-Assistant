@@ -29,6 +29,7 @@ public sealed class AnalyticsToolSource : IAiToolSource
     private readonly IItemQuery _items;
     private readonly IStartableQuery? _startable;
     private readonly IBlueprintEconomicsQuery? _economics;
+    private readonly Eve.Application.Settings.IAppSettingsStore? _settingsStore;
     private readonly IBlueprintLibraryQuery? _blueprints;
     private readonly IResearchCostQuery? _research;
 
@@ -44,9 +45,11 @@ public sealed class AnalyticsToolSource : IAiToolSource
         IStartableQuery? startable = null,
         IBlueprintEconomicsQuery? economics = null,
         IBlueprintLibraryQuery? blueprints = null,
-        IResearchCostQuery? research = null)
+        IResearchCostQuery? research = null,
+        Eve.Application.Settings.IAppSettingsStore? settingsStore = null)
     {
         _economics = economics;
+        _settingsStore = settingsStore;
         _blueprints = blueprints;
         _research = research;
         ArgumentNullException.ThrowIfNull(inventory);
@@ -197,9 +200,14 @@ public sealed class AnalyticsToolSource : IAiToolSource
         // **ListAll() 的四个经济字段恒为 null** —— 它们不是在 SQL 里算的，
         // 蓝图页是在 ViewModel 里把 IBlueprintEconomicsQuery.Compute 的结果合并进去的。
         // 直接读 ListAll() 会得到「1368 张蓝图全部无成本无收入」，看起来像数据缺失。
+        // 价格来源与界面同源。模型给出一套、界面给出另一套，是最伤信任的失败 ——
+        // 用户会开始怀疑整个程序的计算，包括算对的那些。
+        var priceSettings = _settingsStore?.Load().EffectivePriceSettings
+            ?? PriceSettings.Default;
+
         var economics = _economics!.Compute(
             owned.Select(row => row.BlueprintTypeId).Distinct(),
-            PriceSettings.Default);
+            priceSettings);
 
         // **按蓝图 id 去重**：同一张蓝图在多个机库各有一行（本机 1368 行只有 200 种），
         // 不去重会让排行榜里同一张蓝图出现多次，看起来像「有好几张一样的」。
