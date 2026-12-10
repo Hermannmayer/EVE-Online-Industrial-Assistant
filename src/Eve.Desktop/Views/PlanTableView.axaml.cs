@@ -208,6 +208,7 @@ public partial class PlanTableView : UserControl
             lines.Add($"  {item.Header} | enabled={item.IsEnabled}");
         }
 
+
         System.IO.File.WriteAllLines(path, lines);
     }
 
@@ -269,6 +270,16 @@ public partial class PlanTableView : UserControl
             lines.Add("SummaryGridWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
         }
 
+        try
+        {
+            var search = new EntitySearchWindow(new Eve.Presentation.Dialogs.EntitySearchViewModel(
+                "测试搜索", "挑一个", _ => [new Eve.Presentation.Dialogs.EntityRow(34, "三钛合金", "Tritanium")]));
+            lines.Add($"EntitySearchWindow ok title={search.Title}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            lines.Add("EntitySearchWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
+        }
         System.IO.File.WriteAllLines(path, lines);
     }
 
