@@ -64,14 +64,6 @@
               IsReadOnly="True" CanUserSortColumns="True" RowHeight="26" ColumnHeaderHeight="30"
               GridLinesVisibility="Horizontal" HeadersVisibility="Column"
               Background="{DynamicResource EveBgDark}">
-      <DataGrid.ContextMenu>
-        <ContextMenu x:Name="RowMenu">
-          <MenuItem x:Name="EditQuantityItem" Header="编辑数量…" />
-          <MenuItem x:Name="DeleteSelectedItem" Header="删除选中" />
-          <Separator />
-          <MenuItem x:Name="CopyNamesItem" Header="复制名称" />
-        </ContextMenu>
-      </DataGrid.ContextMenu>
       <DataGrid.Columns>
         <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
         <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="240" />

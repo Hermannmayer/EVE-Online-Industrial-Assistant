@@ -55,14 +55,6 @@
               IsReadOnly="True" CanUserSortColumns="True" RowHeight="26" ColumnHeaderHeight="30"
               GridLinesVisibility="Horizontal" HeadersVisibility="Column"
               Background="{DynamicResource EveBgDark}">
-      <DataGrid.ContextMenu>
-        <ContextMenu x:Name="BpRowMenu">
-          <MenuItem x:Name="BpDeleteItem" Header="删除行" />
-          <Separator />
-          <MenuItem x:Name="BpLevelItem" Header="修改蓝图等级…" />
-          <MenuItem x:Name="BpMoveItem" Header="修改蓝图所在机库…" />
-        </ContextMenu>
-      </DataGrid.ContextMenu>
       <DataGrid.Columns>
         <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
         <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="230" />
