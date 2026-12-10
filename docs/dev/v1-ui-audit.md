@@ -349,3 +349,38 @@ ManufacturingFormulas 的 facilityTax 默认 FormulaConstants.FacilityTaxNpc = 0
 
 `chat`（AI 助手）在 v1 是**全局浮层**（`AiChatOverlay.qml`），不占导航项。
 阶段四将改回浮层形态。
+
+## 九、物品查询页还原进度（2026-12-10）
+
+v1 的 `QueryDetailPane` 与 `QueryDashboard` 共四块内容，v2 现已全部具备：
+
+| v1 区块 | v2 实现 | 数据来源 |
+|---------|---------|---------|
+| 5 个默认贸易中心的价格 | ✅ 页签「各贸易中心比价」 | `mkt.market_prices` × 5 枢纽 |
+| 制造所需的材料 | ✅ 页签「制造材料」 | `BomTree` 展开 + `mkt` 价格 |
+| 精炼产物、价格 | ✅ 页签「精炼产物」 | `ref.reprocessing_materials` + `RefineMath` |
+| 挂单列表（自己的订单） | ✅ 页签「我的挂单」 | `user.open_orders` |
+| 订单列表（市场逐笔挂单） | ⚠️ 未做 | v1 实时调 ESI `/markets/{region}/orders/`；v2 无逐笔挂单存储 |
+
+### 还原过程中修正的三处 v1 缺陷
+
+1. **枢纽 region 写错**：市场页把赫克写成 `10000042`，而价格数据在 `10000028`。
+   选中赫克返回空表且无提示。已收敛到 `Domain/Market/TradeHubs.cs` 单一真源，
+   9 条测试钉死 + 注入验证。
+
+2. **制造材料只取单层**：抄成单层配方会漏掉 186/210 种需要二次展开的材料。
+   改为 `BomTree.Expand`，与 v1 的 `get_flat_materials` 同口径（ME=0）。
+
+3. **精炼量纲差 100 倍**：`reprocessing_materials.quantity` 是「每 100 个单位一批」的产出，
+   v1 当「每 1 个单位」用。证据是 v1 自己的研究脚本 `research/analysis/06_refine.py`
+   写 `ore_cost = sell_price * 100`，且注释警告制成品口径会把 T2 弹药算成 4000% 假利润。
+   修正后斜长岩从「+6589%」变为「-33.1%」—— **结论从「暴利」翻成「亏损」**。
+   同时按同一脚本的口径，只对 `category_id = 25`（矿石/冰矿）生效。
+
+### 唯一未做的部分及原因
+
+「订单列表」（市场逐笔挂单）依赖 v1 的 `OrderFetchWorker` 实时调 ESI。
+v2 当前架构下 market.db 只有聚合买卖价、没有逐笔挂单表，
+且 market.db 由 v1 导入器生成，v2 不宜擅自加表。
+若要补，需要新增「按需拉取 ESI 订单」的独立通道——属于新增网络路径，
+与既有「本地优先」的设计不同，需单独评估。

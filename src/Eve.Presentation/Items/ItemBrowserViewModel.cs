@@ -20,6 +20,7 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     private readonly Eve.Domain.Planning.IRecipeSource? _recipes;
     private readonly IMarketPriceQuery? _prices;
     private readonly IRefineQuery? _refine;
+    private readonly IOpenOrderQuery? _openOrders;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">物品查询；null 表示数据库不可用（页面显示提示而不是崩溃）。</param>
@@ -28,13 +29,15 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
         IHubPriceQuery? hubPrices = null,
         Eve.Domain.Planning.IRecipeSource? recipes = null,
         IMarketPriceQuery? prices = null,
-        IRefineQuery? refine = null)
+        IRefineQuery? refine = null,
+        IOpenOrderQuery? openOrders = null)
     {
         _query = query;
         _hubPrices = hubPrices;
         _recipes = recipes;
         _prices = prices;
         _refine = refine;
+        _openOrders = openOrders;
         StatusText = query is null
             ? "数据库不可用：请检查数据目录下的 reference.db"
             : "输入关键字开始搜索；留空显示前 " + PageSize.ToString(CultureInfo.InvariantCulture) + " 项";
@@ -103,6 +106,18 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     /// <summary>Divider text under the refine panel.</summary>
     [ObservableProperty]
     public partial string RefineHint { get; set; } = "选择一行查看精炼产物";
+
+    /// <summary>The character's own open orders.</summary>
+    /// <remarks>
+    /// Shown next to the lookup because "how much ISK is stuck in unfilled orders" is context
+    /// for every trade decision, and it is the only panel here that is about the player rather
+    /// than about the item.
+    /// </remarks>
+    public ObservableCollection<OpenOrderRowViewModel> OpenOrders { get; } = [];
+
+    /// <summary>Summary line under the open-order list.</summary>
+    [ObservableProperty]
+    public partial string OpenOrdersHint { get; set; } = "读取中…";
     /// <summary>是否已做过首次加载。</summary>
     /// <remarks>纯状态标记，无副作用。</remarks>
     private bool _loaded;
@@ -284,6 +299,44 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     partial void OnRefineQuantityChanged(int value) => RefreshRefine();
 
     partial void OnRefineYieldChanged(double value) => RefreshRefine();
+
+    /// <summary>Load the character's own open orders.</summary>
+    /// <remarks>Side effect: reads user 库.</remarks>
+    public void RefreshOpenOrders()
+    {
+        OpenOrders.Clear();
+
+        if (_openOrders is null)
+        {
+            OpenOrdersHint = "挂单读取不可用：请检查数据目录下的 user.db";
+            return;
+        }
+
+        try
+        {
+            var rows = _openOrders.ListAll();
+            foreach (var row in rows)
+            {
+                OpenOrders.Add(new OpenOrderRowViewModel(row));
+            }
+
+            if (rows.Count == 0)
+            {
+                OpenOrdersHint = "没有挂单 —— 可在「设置」里从 ESI 同步，或粘贴游戏内订单导入";
+                return;
+            }
+
+            var total = rows.Sum(row => row.RemainingValue);
+            var sells = rows.Count(row => !row.IsBuy);
+            OpenOrdersHint = string.Create(
+                CultureInfo.InvariantCulture,
+                $"共 {rows.Count} 笔（卖 {sells} / 买 {rows.Count - sells}）· 剩余价值 {total:N0} ISK");
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            OpenOrdersHint = "挂单读取失败：数据库错误";
+        }
+    }
     /// <summary>首次显示时加载（幂等）。</summary>
     /// <remarks>副作用：读 ref 库。多次调用只生效一次。</remarks>
     public void EnsureLoaded()
@@ -295,6 +348,7 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
 
         _loaded = true;
         Reload();
+        RefreshOpenOrders();
     }
 
     /// <summary>当前结果集。</summary>
@@ -531,4 +585,62 @@ public sealed class RefineOutputRowViewModel
 
     /// <summary>Sort key for the total.</summary>
     public double TotalValue => _source.Total;
+}
+
+/// <summary>One of the character's open market orders, formatted for display.</summary>
+public sealed class OpenOrderRowViewModel
+{
+    private readonly Eve.Application.Queries.OpenOrderRow _source;
+
+    /// <summary>Create a row.</summary>
+    /// <param name="source">Underlying order.</param>
+    public OpenOrderRowViewModel(Eve.Application.Queries.OpenOrderRow source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _source = source;
+    }
+
+    /// <summary>Buy or sell.</summary>
+    public string SideText => _source.IsBuy ? "买单" : "卖单";
+
+    /// <summary>Item name.</summary>
+    public string TypeName => _source.TypeName ?? $"#{_source.TypeId}";
+
+    /// <summary>Unit price.</summary>
+    public string PriceText => _source.Price.ToString("N0", CultureInfo.InvariantCulture);
+
+    /// <summary>Price sort key.</summary>
+    public double PriceValue => _source.Price;
+
+    /// <summary>Remaining over total.</summary>
+    public string VolumeText => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{_source.VolumeRemain:N0} / {_source.VolumeTotal:N0}");
+
+    /// <summary>Remaining units, for sorting the "remaining / total" column.</summary>
+    /// <remarks>
+    /// The column shows both numbers, so its own text cannot be ordered numerically;
+    /// sorting by what is left is the useful order (what still needs selling).
+    /// </remarks>
+    public long VolumeRemainValue => _source.VolumeRemain;
+
+    /// <summary>Fill percentage; how much is left to sell.</summary>
+    public double RemainingPercent => _source.RemainingPercent;
+
+    /// <summary>Fill percentage text.</summary>
+    public string RemainingText => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{_source.RemainingPercent:N1}%");
+
+    /// <summary>Value still tied up.</summary>
+    public string RemainingValueText => _source.RemainingValue.ToString("N0", CultureInfo.InvariantCulture);
+
+    /// <summary>Value sort key.</summary>
+    public double RemainingValue => _source.RemainingValue;
+
+    /// <summary>Where the order sits.</summary>
+    public string LocationName => _source.LocationName ?? "—";
+
+    /// <summary>Whether it is a corporation order.</summary>
+    public string Owner => _source.IsCorp ? "军团" : "个人";
 }

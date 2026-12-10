@@ -154,6 +154,35 @@
           </DataGrid>
         </Grid>
       </TabItem>
+
+      <TabItem Header="我的挂单">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Text="{Binding OpenOrdersHint}" FontSize="11" Margin="14,6,14,4"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+          <DataGrid Grid.Row="1" x:Name="OpenOrderGrid"
+                    ItemsSource="{Binding OpenOrders}"
+                    IsReadOnly="True" CanUserSortColumns="True"
+                    RowHeight="26" ColumnHeaderHeight="28"
+                    GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                    Background="{DynamicResource EveBgDark}">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="方向" Binding="{Binding SideText}" Width="70" />
+              <DataGridTextColumn Header="物品" Binding="{Binding TypeName}" Width="*" />
+              <DataGridTextColumn Header="价格" Binding="{Binding PriceText}"
+                                SortMemberPath="PriceValue" Width="140" />
+              <DataGridTextColumn Header="剩余 / 总量" Binding="{Binding VolumeText}"
+                                SortMemberPath="VolumeRemainValue" Width="130" />
+              <DataGridTextColumn Header="未成交占比" Binding="{Binding RemainingText}"
+                                SortMemberPath="RemainingPercent" Width="110" />
+              <DataGridTextColumn Header="占用资金" Binding="{Binding RemainingValueText}"
+                                SortMemberPath="RemainingValue" Width="150" />
+              <DataGridTextColumn Header="归属" Binding="{Binding Owner}" Width="70" />
+              <DataGridTextColumn Header="地点" Binding="{Binding LocationName}" Width="260" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
     </TabControl>
     <Border Grid.Row="3"
             Background="{DynamicResource EveBgSurface}"

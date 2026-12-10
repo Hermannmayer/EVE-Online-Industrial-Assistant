@@ -176,6 +176,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IHubPriceQuery, SqliteHubPriceQuery>();
         services.AddSingleton<Eve.Domain.Planning.IRecipeSource, SqliteRecipeSource>();
         services.AddSingleton<IRefineQuery, SqliteRefineQuery>();
+        services.AddSingleton<IOpenOrderQuery, SqliteOpenOrderQuery>();
         services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
         services.AddSingleton<IWatchlistQuery, SqliteWatchlistQuery>();
         services.AddSingleton<IContractQuery, SqliteContractQuery>();
@@ -334,6 +335,7 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<Eve.Domain.Planning.IRecipeSource>(),
                 sp.GetService<IMarketPriceQuery>(),
                 sp.GetService<IRefineQuery>(),
+                sp.GetService<IOpenOrderQuery>(),
                 sp.GetService<IPlanExecutionCommand>(),
                 readiness.AllPresent ? sp.GetRequiredService<IWatchlistQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IWatchlistRepository>() : null,
