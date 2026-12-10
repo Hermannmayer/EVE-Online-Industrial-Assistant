@@ -34,13 +34,9 @@ public sealed partial class MarketViewModel : ViewModelBase
     /// </para>
     /// </remarks>
     public static IReadOnlyList<HubOption> Hubs { get; } =
-    [
-        new HubOption(10000002, "吉他（伏尔戈）"),
-        new HubOption(10000043, "艾玛（多美）"),
-        new HubOption(10000032, "多迪克斯（金纳泽）"),
-        new HubOption(10000030, "海瑟（西玛特尔）"),
-        new HubOption(10000042, "赫克（美特伯里斯）"),
-    ];
+        Eve.Domain.Market.TradeHubs.All
+            .Select(hub => new HubOption(hub.RegionId, hub.FullName))
+            .ToList();
 
     private readonly IArbitrageQuery? _query;
 

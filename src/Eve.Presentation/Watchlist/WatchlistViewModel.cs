@@ -20,15 +20,7 @@ public sealed partial class WatchlistRowViewModel(WatchlistRow source) : ViewMod
     public string Note => string.IsNullOrWhiteSpace(source.Note) ? "—" : source.Note;
 
     /// <summary>区域名。</summary>
-    public string RegionText => source.RegionId switch
-    {
-        10000002 => "吉他",
-        10000043 => "艾玛",
-        10000032 => "多迪克斯",
-        10000030 => "海瑟",
-        10000042 => "赫克",
-        _ => "—",
-    };
+    public string RegionText => Eve.Domain.Market.TradeHubs.NameOf(source.RegionId);
 
     /// <summary>加入时的市价。</summary>
     /// <remarks>取不到时显示「—」而不是 0 —— 0 会被误读成「免费」。</remarks>

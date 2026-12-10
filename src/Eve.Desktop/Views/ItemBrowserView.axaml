@@ -4,7 +4,7 @@
              x:Class="Eve.Desktop.Views.ItemBrowserView"
              x:DataType="vm:ItemBrowserViewModel">
 
-  <Grid RowDefinitions="Auto,*,Auto">
+  <Grid RowDefinitions="Auto,*,200,Auto">
 
     <Border Grid.Row="0"
             Background="{DynamicResource EveBgSurface}"
@@ -42,6 +42,7 @@
     <DataGrid Grid.Row="1"
               x:Name="Grid"
               ItemsSource="{Binding Results}"
+              SelectedItem="{Binding SelectedItem}"
               IsReadOnly="True" CanUserSortColumns="True"
               RowHeight="26"
               ColumnHeaderHeight="30"
@@ -57,12 +58,44 @@
       </DataGrid.Columns>
     </DataGrid>
 
-    <Border Grid.Row="2"
+
+    <!-- v1 的「5 个默认贸易中心的价格」面板：单个枢纽的价说明不了问题，
+         回答「该去哪买」必须并排看。缺价显示「—」而不是 0。 -->
+    <Grid Grid.Row="2" RowDefinitions="Auto,*"
+          Background="{DynamicResource EveBgSurface}">
+      <Border BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,1,0,0"
+              Padding="18,8,18,4">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <TextBlock Text="各贸易中心比价" FontSize="12" FontWeight="SemiBold"
+                     Foreground="{DynamicResource EveTextPrimary}" />
+          <TextBlock Text="{Binding HubPriceHint}" FontSize="11"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+        </StackPanel>
+      </Border>
+
+      <DataGrid Grid.Row="1" x:Name="HubGrid"
+                ItemsSource="{Binding HubPrices}"
+                IsReadOnly="True" CanUserSortColumns="True"
+                RowHeight="26" ColumnHeaderHeight="28"
+                GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                Background="{DynamicResource EveBgDark}">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="贸易中心" Binding="{Binding HubName}" Width="140" />
+          <DataGridTextColumn Header="买单价 ↓" Binding="{Binding BuyText}"
+                            SortMemberPath="BuyValue" Width="140" />
+          <DataGridTextColumn Header="卖单价 ↑" Binding="{Binding SellText}"
+                            SortMemberPath="SellValue" Width="140" />
+          <DataGridTextColumn Header="卖价可信" Binding="{Binding ReliableText}" Width="110" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </Grid>
+    <Border Grid.Row="3"
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="0,1,0,0"
             Padding="18,6">
-      <TextBlock Text="数据来源：reference.db · 分组名取自 item.zh_group_name（category 表在当前数据里名称为空）"
+      <TextBlock Text="数据来源：reference.db · 分组名取自 item.zh_group_name（category 表在当前数据里名称为空） · 比价读 market.db 的五个贸易中心"
                  FontSize="11"
                  Foreground="{DynamicResource EveTextSecondary}" />
     </Border>

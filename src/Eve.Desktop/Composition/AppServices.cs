@@ -4,6 +4,7 @@ using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Esi;
 using Eve.Application.Market;
+using Eve.Domain.Market;
 using Eve.Application.Orders;
 using Eve.Application.Queries;
 using Eve.Application.Schema;
@@ -172,6 +173,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IInventoryCommand, SqliteInventoryCommand>();
         services.AddSingleton<IInventoryImportService, SqliteInventoryImportService>();
         services.AddSingleton<IBlueprintEditCommand, SqliteBlueprintEditCommand>();
+        services.AddSingleton<IHubPriceQuery, SqliteHubPriceQuery>();
         services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
         services.AddSingleton<IWatchlistQuery, SqliteWatchlistQuery>();
         services.AddSingleton<IContractQuery, SqliteContractQuery>();
@@ -326,6 +328,7 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IPriceRefreshService>(),
                 sp.GetService<IInventoryCommand>(),
                 sp.GetService<IInventoryImportService>(),
+                sp.GetService<IHubPriceQuery>(),
                 sp.GetService<IPlanExecutionCommand>(),
                 readiness.AllPresent ? sp.GetRequiredService<IWatchlistQuery>() : null,
                 readiness.AllPresent ? sp.GetRequiredService<IWatchlistRepository>() : null,

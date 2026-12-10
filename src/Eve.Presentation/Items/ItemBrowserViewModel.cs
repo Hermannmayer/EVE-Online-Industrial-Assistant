@@ -16,12 +16,14 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     private const int PageSize = 200;
 
     private readonly IItemQuery? _query;
+    private readonly IHubPriceQuery? _hubPrices;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">物品查询；null 表示数据库不可用（页面显示提示而不是崩溃）。</param>
-    public ItemBrowserViewModel(IItemQuery? query)
+    public ItemBrowserViewModel(IItemQuery? query, IHubPriceQuery? hubPrices = null)
     {
         _query = query;
+        _hubPrices = hubPrices;
         StatusText = query is null
             ? "数据库不可用：请检查数据目录下的 reference.db"
             : "输入关键字开始搜索；留空显示前 " + PageSize.ToString(CultureInfo.InvariantCulture) + " 项";
@@ -31,10 +33,62 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
         // 用户看到的是「双击图标后窗口迟迟不出来」。改为首次显示时由 View 调 EnsureLoaded。
     }
 
+
+    /// <summary>Row the detail panel describes.</summary>
+    [ObservableProperty]
+    public partial ItemRowViewModel? SelectedItem { get; set; }
+
+    /// <summary>This item's price at each trade hub.</summary>
+    /// <remarks>
+    /// The hub panel answers "where should I buy this", which a single price cannot:
+    /// the hub you are standing in says nothing about whether hauling pays.
+    /// </remarks>
+    public ObservableCollection<HubPriceRowViewModel> HubPrices { get; } = [];
+
+    /// <summary>Divider text under the hub panel; explains an empty table.</summary>
+    [ObservableProperty]
+    public partial string HubPriceHint { get; set; } = "选择一行查看该物品在各贸易中心的价格";
     /// <summary>是否已做过首次加载。</summary>
     /// <remarks>纯状态标记，无副作用。</remarks>
     private bool _loaded;
 
+
+    /// <summary>Reload the hub panel when the selection changes.</summary>
+    /// <param name="value">Newly selected row.</param>
+    /// <remarks>Side effect: reads mkt 库.</remarks>
+    partial void OnSelectedItemChanged(ItemRowViewModel? value)
+    {
+        HubPrices.Clear();
+
+        if (value is null)
+        {
+            HubPriceHint = "选择一行查看该物品在各贸易中心的价格";
+            return;
+        }
+
+        if (_hubPrices is null)
+        {
+            HubPriceHint = "价格查询不可用：请检查数据目录下的 market.db";
+            return;
+        }
+
+        try
+        {
+            var comparison = _hubPrices.Compare(value.TypeId);
+            foreach (var hub in comparison.Hubs)
+            {
+                HubPrices.Add(new HubPriceRowViewModel(hub));
+            }
+
+            HubPriceHint = HubPrices.Any(h => h.HasPrice)
+                ? $"{value.Name} · 五个贸易中心比价（缺价显示「—」，不当作 0）"
+                : $"{value.Name} · 五个贸易中心都没有报价";
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            HubPriceHint = "价格查询失败：数据库错误";
+        }
+    }
     /// <summary>首次显示时加载（幂等）。</summary>
     /// <remarks>副作用：读 ref 库。多次调用只生效一次。</remarks>
     public void EnsureLoaded()
@@ -144,4 +198,56 @@ public sealed class ItemRowViewModel
 
     /// <summary>体积展示文本；缺失显示为破折号而不是 0。</summary>
     public string VolumeText { get; }
+
+}
+
+/// <summary>One row of the cross-hub price panel.</summary>
+/// <remarks>
+/// Missing prices render as an em dash rather than 0: in this program a missing price is
+/// not the same fact as a price of zero, and showing 0 would read as "free" rather than
+/// "no data".
+/// </remarks>
+public sealed class HubPriceRowViewModel
+{
+    private readonly HubPriceRow _source;
+
+    /// <summary>Create a row.</summary>
+    /// <param name="source">Underlying price row.</param>
+    public HubPriceRowViewModel(HubPriceRow source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _source = source;
+    }
+
+    /// <summary>Hub name.</summary>
+    public string HubName => _source.HubName;
+
+    /// <summary>Whether this hub has any price at all.</summary>
+    public bool HasPrice => _source.BuyPrice is not null || _source.SellPrice is not null;
+
+    /// <summary>Highest buy order, or an em dash.</summary>
+    public string BuyText => Format(_source.BuyPrice);
+
+    /// <summary>Lowest sell order, or an em dash.</summary>
+    public string SellText => Format(_source.SellPrice);
+
+    /// <summary>Value the buy column sorts on.</summary>
+    public double BuyValue => _source.BuyPrice ?? double.NegativeInfinity;
+
+    /// <summary>Value the sell column sorts on.</summary>
+    public double SellValue => _source.SellPrice ?? double.NegativeInfinity;
+
+    /// <summary>Whether the sell price has enough depth to trust.</summary>
+    public string ReliableText => _source.SellPriceReliable switch
+    {
+        true => "可信",
+        false => "不可信",
+        _ => "—",
+    };
+
+    /// <summary>Whether the sell side is thin.</summary>
+    public bool IsUnreliable => _source.SellPriceReliable == false;
+
+    private static string Format(double? value)
+        => value is null ? "—" : value.Value.ToString("N2", CultureInfo.InvariantCulture);
 }

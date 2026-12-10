@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Esi;
 using Eve.Application.Market;
+using Eve.Domain.Market;
 using Eve.Application.Orders;
 using Eve.Application.Sde;
 using Eve.Application.Settings;

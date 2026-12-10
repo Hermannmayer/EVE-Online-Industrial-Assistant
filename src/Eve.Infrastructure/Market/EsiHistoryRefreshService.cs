@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Eve.Application.Market;
+using Eve.Domain.Market;
 using Eve.Infrastructure.Data;
 
 namespace Eve.Infrastructure.Market;

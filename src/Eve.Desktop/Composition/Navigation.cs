@@ -9,6 +9,7 @@ using Eve.Presentation.Inventory;
 using Eve.Presentation.Items;
 using Eve.Application.Ai;
 using Eve.Application.Market;
+using Eve.Domain.Market;
 using Eve.Application.Orders;
 using Eve.Presentation.Assets;
 using Eve.Presentation.Chain;
@@ -62,6 +63,7 @@ internal static class Navigation
         IPriceRefreshService? prices,
         IInventoryCommand? inventoryCommand,
         IInventoryImportService? inventoryImport,
+        IHubPriceQuery? hubPriceQuery,
         IPlanExecutionCommand? planExecution,
         IWatchlistQuery? watchlistQuery,
         IWatchlistRepository? watchlistRepository,
@@ -84,7 +86,7 @@ internal static class Navigation
             "物品查询",
             "◇",
             "物品检索：按中英文名模糊搜索，展示分组与体积。",
-            new ItemBrowserViewModel(itemQuery)),
+            new ItemBrowserViewModel(itemQuery, hubPriceQuery)),
         new NavigationItem(
             "pricing",
             "估价",
