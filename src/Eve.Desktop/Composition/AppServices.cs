@@ -4,6 +4,7 @@ using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Esi;
 using Eve.Application.Icons;
+using Eve.Application.Logistics;
 using Eve.Application.Market;
 using Eve.Domain.Market;
 using Eve.Application.Orders;
@@ -19,6 +20,7 @@ using Eve.Desktop.Views;
 using Eve.Infrastructure;
 using Eve.Infrastructure.Data;
 using Eve.Infrastructure.Icons;
+using Eve.Infrastructure.Logistics;
 using Eve.Infrastructure.Logging;
 using Eve.Infrastructure.Orders;
 using Eve.Infrastructure.Skills;
@@ -195,6 +197,9 @@ internal sealed class AppServices : IDisposable
         // 取代此前写死的 FormulaConstants.FacilityTaxNpc —— 那个常量只对 NPC 空间站成立，
         // 用建筑的人每一笔成本与利润都算错了。
         services.AddSingleton<IHangarConfigService, SqliteHangarConfigService>();
+
+        // 星门图 BFS：建图 65 ms，之后走内存。合同页的运输跳数靠它。
+        services.AddSingleton<ILogisticsService, SqliteLogisticsService>();
 
         // 图标是装饰性资源：共用 HttpClient、按需下载、失败静默。
         services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
