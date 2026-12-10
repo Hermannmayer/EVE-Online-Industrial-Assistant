@@ -99,4 +99,35 @@ public sealed class AvaloniaPitfallGuardTests
             "这些视图构建了右键菜单，但没有在 Tunnel 阶段锁定右键命中的行，菜单项会全部置灰：\n  "
             + string.Join("\n  ", missing));
     }
+
+    [Fact]
+    public void Icon_columns_must_render_a_real_icon()
+    {
+        // v1 ships type icons; v2 spent a long time showing a literal em-dash in the 图标
+        // column, which reads as "the app has no icons" rather than "not built yet".
+        // A text column bound to a fixed string is always that defect.
+        var offenders = new List<string>();
+        var scanned = 0;
+
+        foreach (var file in Directory.EnumerateFiles(ViewsDirectory, "*.axaml", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(file);
+            foreach (Match match in Regex.Matches(text, @"<DataGridTextColumn\s+Header=""图标""[^>]*>"))
+            {
+                scanned++;
+                offenders.Add($"{Path.GetFileName(file)}: {match.Value.Trim()}");
+            }
+        }
+
+        // Self-check only when some icon columns exist at all.
+        var hasTypeIcon = Directory
+            .EnumerateFiles(ViewsDirectory, "*.axaml", SearchOption.AllDirectories)
+            .Any(path => File.ReadAllText(path).Contains("ctrl:TypeIcon", StringComparison.Ordinal));
+
+        Assert.True(hasTypeIcon, "没有任何视图使用 ctrl:TypeIcon —— 图标列可能被整体删除了");
+        Assert.True(
+            offenders.Count == 0,
+            "这些图标列是静态文本列，必须改用 ctrl:TypeIcon 显示真实图标：\n  "
+            + string.Join("\n  ", offenders));
+    }
 }

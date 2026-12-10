@@ -35,6 +35,8 @@ dist/
 
 # 项目数据（图标缓存、运行时 JSON）
 data/caches/
+# 图标缓存（AppPaths.IconsDirectory）：二进制资源，不入库
+caches/
 
 # 运行日志和崩溃报告
 logs/

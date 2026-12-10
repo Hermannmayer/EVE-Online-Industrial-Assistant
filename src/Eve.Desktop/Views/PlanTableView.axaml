@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:Eve.Desktop.Controls"
              xmlns:vm="using:Eve.Presentation.Plans"
              x:Class="Eve.Desktop.Views.PlanTableView"
              x:DataType="vm:PlanTableViewModel">
@@ -69,7 +70,14 @@
       <DataGrid.Columns>
         <DataGridCheckBoxColumn Header="☐" Binding="{Binding MaterialsReady}" Tag="checkbox" Width="40" />
         <DataGridTextColumn Header="类别" Binding="{Binding CategoryText}" Tag="category" Width="50" />
-        <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Tag="icon" Width="50" />
+        <DataGridTemplateColumn Header="图标" Width="50" Tag="icon">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <ctrl:TypeIcon TypeId="{Binding ProductTypeId}" Kind="Item"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
         <DataGridTextColumn Header="产品" Binding="{Binding ProductName}" Tag="product" Width="240" />
         <DataGridTextColumn Header="备注" Binding="{Binding Notes}" Tag="notes" Width="130" />
         <DataGridTextColumn Header="组号" Binding="{Binding GroupText}" Tag="group" Width="70" />

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:Eve.Desktop.Controls"
              xmlns:vm="using:Eve.Presentation.Inventory"
              x:Class="Eve.Desktop.Views.InventoryView"
              x:DataType="vm:InventoryViewModel">
@@ -65,7 +66,14 @@
               GridLinesVisibility="Horizontal" HeadersVisibility="Column"
               Background="{DynamicResource EveBgDark}">
       <DataGrid.Columns>
-        <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
+        <DataGridTemplateColumn Header="图标" Width="50" Tag="icon">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <ctrl:TypeIcon TypeId="{Binding TypeId}" Kind="Item"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
         <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="240" />
         <DataGridTextColumn Header="库存数量" Binding="{Binding QuantityText}" SortMemberPath="QuantityValue" Width="110" />
         <DataGridTextColumn Header="单个成本记录" Binding="{Binding CostPriceText}" SortMemberPath="CostPriceValue" Width="132" />

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:Eve.Desktop.Controls"
              xmlns:vm="using:Eve.Presentation.Blueprints"
              x:Class="Eve.Desktop.Views.BlueprintLibraryView"
              x:DataType="vm:BlueprintLibraryViewModel">
@@ -56,7 +57,14 @@
               GridLinesVisibility="Horizontal" HeadersVisibility="Column"
               Background="{DynamicResource EveBgDark}">
       <DataGrid.Columns>
-        <DataGridTextColumn Header="图标" Binding="{Binding IconText}" Width="50" />
+        <DataGridTemplateColumn Header="图标" Width="50" Tag="icon">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <ctrl:TypeIcon TypeId="{Binding BlueprintTypeId}" Kind="Blueprint"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
         <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="230" />
         <DataGridTextColumn Header="类型" Binding="{Binding TypeText}" Width="90" />
         <DataGridTextColumn Header="材料等级" Binding="{Binding MeLevelText}" SortMemberPath="MeLevelValue" Width="92" />

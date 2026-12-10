@@ -3,6 +3,7 @@ using Eve.Application.Ai.Tools;
 using Eve.Application.Assets;
 using Eve.Application.Commands;
 using Eve.Application.Esi;
+using Eve.Application.Icons;
 using Eve.Application.Market;
 using Eve.Domain.Market;
 using Eve.Application.Orders;
@@ -17,6 +18,7 @@ using Eve.Application.Settings;
 using Eve.Desktop.Views;
 using Eve.Infrastructure;
 using Eve.Infrastructure.Data;
+using Eve.Infrastructure.Icons;
 using Eve.Infrastructure.Logging;
 using Eve.Infrastructure.Orders;
 using Eve.Infrastructure.Skills;
@@ -177,6 +179,12 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<Eve.Domain.Planning.IRecipeSource, SqliteRecipeSource>();
         services.AddSingleton<IRefineQuery, SqliteRefineQuery>();
         services.AddSingleton<IOpenOrderQuery, SqliteOpenOrderQuery>();
+
+        // 图标是装饰性资源：共用 HttpClient、按需下载、失败静默。
+        services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
+        services.AddSingleton<IIconCacheService>(sp => new IconCacheService(
+            Eve.Infrastructure.AppPaths.Resolve(),
+            sp.GetRequiredService<HttpClient>()));
         services.AddSingleton<IPlanExecutionCommand, SqlitePlanExecutionCommand>();
         services.AddSingleton<IWatchlistQuery, SqliteWatchlistQuery>();
         services.AddSingleton<IContractQuery, SqliteContractQuery>();
@@ -301,6 +309,10 @@ internal sealed class AppServices : IDisposable
             // **在构造任何页面之前**补索引：首屏查询就能用上。
             // 这里拿到的是真正的容器（sp），不是另建一个。
             sp.GetRequiredService<StartupTasks>().Run(sp);
+
+            // 图标控件是视图层的叶子组件，没有自己的 DI 作用域；
+            // 在这里把服务交过去，是唯一一处「视图层读静态」的地方。
+            Eve.Desktop.Controls.TypeIcon.Cache = sp.GetService<IIconCacheService>();
 
             return new MainWindowViewModel(
             Navigation.Build(

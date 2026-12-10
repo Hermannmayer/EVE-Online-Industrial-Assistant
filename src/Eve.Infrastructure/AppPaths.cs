@@ -18,6 +18,13 @@ public sealed class AppPaths
 
     public string DatabaseDirectory => Path.Combine(DataRoot, "database");
 
+    /// <summary>Type icon cache, one PNG per type id.</summary>
+    /// <remarks>
+    /// Mirrors v1's <c>data/caches/icons/{type_id}.png</c> layout, so a user migrating
+    /// from v1 can copy the folder across instead of re-downloading every icon.
+    /// </remarks>
+    public string IconsDirectory => Path.Combine(DataRoot, "caches", "icons");
+
     public string SettingsFile => Path.Combine(DataRoot, "settings.json");
 
     public static AppPaths Resolve(string? explicitRoot = null)
