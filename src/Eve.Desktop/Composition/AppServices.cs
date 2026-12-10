@@ -170,7 +170,14 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IBlueprintReader, SqliteBlueprintReader>();
         services.AddSingleton<CharConfigReader>(_ => new CharConfigReader(
             Path.Combine(paths.DataRoot, "data", "char_config.json")));
-        services.AddSingleton<IPlanRecalcQuery, SqlitePlanRecalcQuery>();
+        // 计划重算要吃建筑的材料减免，因此需要机库配置与设置。
+        services.AddSingleton<IPlanRecalcQuery>(sp => new SqlitePlanRecalcQuery(
+            sp.GetRequiredService<EveDatabase>(),
+            sp.GetRequiredService<IBlueprintReader>(),
+            sp.GetRequiredService<IMarketPriceQuery>(),
+            sp.GetService<CharConfigReader>(),
+            sp.GetService<IHangarConfigService>(),
+            sp.GetService<IAppSettingsStore>()));
         services.AddSingleton<IPlanEditCommand, SqlitePlanEditCommand>();
         services.AddSingleton<IBlueprintPasteQuery, SqliteBlueprintPasteQuery>();
         services.AddSingleton<IOrderImportService>(sp => new SqliteOrderImportService(

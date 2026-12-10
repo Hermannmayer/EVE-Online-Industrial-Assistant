@@ -17,6 +17,8 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
     private readonly IBlueprintReader _blueprints;
     private readonly IMarketPriceQuery _prices;
     private readonly CharConfigReader? _characters;
+    private readonly Eve.Application.Settings.IHangarConfigService? _hangars;
+    private readonly Eve.Application.Settings.IAppSettingsStore? _settings;
 
     /// <summary>Create the query.</summary>
     /// <param name="database">Database.</param>
@@ -27,12 +29,16 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
         EveDatabase database,
         IBlueprintReader blueprints,
         IMarketPriceQuery prices,
-        CharConfigReader? characters = null)
+        CharConfigReader? characters = null,
+        Eve.Application.Settings.IHangarConfigService? hangars = null,
+        Eve.Application.Settings.IAppSettingsStore? settings = null)
     {
         _database = database;
         _blueprints = blueprints;
         _prices = prices;
         _characters = characters;
+        _hangars = hangars;
+        _settings = settings;
     }
 
     /// <inheritdoc />
@@ -115,6 +121,11 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
         var feeRate = character.TotalFeeRate() / 100.0;
         var feesPerRun = revenuePerRun * feeRate;
 
+        // 结构材料减免与真实税率。此前写死 1.0（= 无减免），
+        // 用建筑的人材料成本系统性偏高。机库取设置里的「默认材料机库」。
+        var multipliers = _hangars?.GetMultipliers(_settings?.Load().DefaultMaterialHangarId)
+            ?? Eve.Application.Settings.HangarMultipliers.Unconfigured;
+
         var input = new PlanMetricsInput(
             RevenuePerRun: revenuePerRun,
             FeesPerRun: feesPerRun,
@@ -122,7 +133,7 @@ public sealed class SqlitePlanRecalcQuery : IPlanRecalcQuery
             Runs: runs,
             Parallels: parallels,
             BlueprintMe: me,
-            StructureMaterialSaving: 1.0,
+            StructureMaterialSaving: multipliers.Material,
             ProfitPerRun: revenuePerRun - materialCostPerRun - feesPerRun,
             MaterialCostPerRun: materialCostPerRun,
             HoursPerRun: hoursPerRun);

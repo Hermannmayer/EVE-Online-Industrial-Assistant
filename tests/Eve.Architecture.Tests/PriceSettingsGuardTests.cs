@@ -155,4 +155,45 @@ public sealed class PriceSettingsGuardTests
             "这些地方把 NPC 税率当固定值用，建筑用户的成本会算错：\n  "
             + string.Join("\n  ", offenders));
     }
+
+    [Fact]
+    public void Plan_totals_take_the_structure_material_saving_from_the_hangar()
+    {
+        // StructureMaterialSaving used to be the literal 1.0, meaning "no structure".
+        // A user building in a Raitaru/Azbel/Sotiyo therefore saw every material cost
+        // one percent too high -- and one percent of a billion isk is not noise.
+        var offenders = new List<string>();
+        var scanned = 0;
+
+        foreach (var file in Directory.EnumerateFiles(SourceRoot, "*.cs", SearchOption.AllDirectories))
+        {
+            if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                || file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            scanned++;
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var trimmed = lines[i].TrimStart();
+                if (trimmed.StartsWith("//", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (Regex.IsMatch(lines[i], @"StructureMaterialSaving\s*:\s*1(\.0+)?\s*[,\)]"))
+                {
+                    offenders.Add($"{Path.GetRelativePath(SourceRoot, file)}:{i + 1}  {lines[i].Trim()}");
+                }
+            }
+        }
+
+        Assert.True(scanned > 0, $"没有扫到任何源文件（目录：{SourceRoot}）");
+        Assert.True(
+            offenders.Count == 0,
+            "这些地方把结构材料减免写死成 1.0，建筑用户的材料成本会偏高：\n  "
+            + string.Join("\n  ", offenders));
+    }
 }
