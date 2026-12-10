@@ -136,7 +136,9 @@ public partial class PlanTableView : UserControl
             return item;
         }
 
-        Add("勾选/取消备料", "ToggleContextMaterialsReadyCommand", "edit");
+        // 能力键必须互不相同：早先备料/备注/删除都用 "edit"，字典后写覆盖前写，
+        // 实际只有最后一项被同步 —— 三者的启用条件恰好相同，所以 dump 也看不出来。
+        Add("勾选/取消备料", "ToggleContextMaterialsReadyCommand", "materials");
 
         // 复制物品名：菜单项本身不带命令 —— 复制要碰剪贴板，那是 Avalonia 的事。
         var copyName = new MenuItem { Header = "复制物品名" };
@@ -148,8 +150,14 @@ public partial class PlanTableView : UserControl
         // 而备注一旦写错，下次看计划时没人记得原意。
         var notes = new MenuItem { Header = "添加备注" };
         notes.Click += OnEditNotesClick;
-        items["edit"] = notes;
+        items["notes"] = notes;
         menu.Items.Add(notes);
+
+        // 成本核算：数字都在计划行上，摊开给人看即可，不需要单独的查询或窗口。
+        var breakdown = new MenuItem { Header = "查看核算" };
+        breakdown.Click += OnShowCostBreakdownClick;
+        items["cost"] = breakdown;
+        menu.Items.Add(breakdown);
 
         menu.Items.Add(new Separator());
 
@@ -161,7 +169,7 @@ public partial class PlanTableView : UserControl
 
         menu.Items.Add(new Separator());
 
-        Add("删除产线", "DeleteContextRowCommand", "edit");
+        Add("删除产线", "DeleteContextRowCommand", "delete");
 
         // 打开前刷新可用状态：菜单项没有 Binding，只能手工同步。
         menu.Opening += (_, _) => SyncMenuState(items);
@@ -222,13 +230,16 @@ public partial class PlanTableView : UserControl
             return;
         }
 
-        Set("edit", _viewModel.CanEditContextRow);
+        Set("materials", _viewModel.CanEditContextRow);
         Set("copy-name", _viewModel.CanEditContextRow);
+        Set("notes", _viewModel.CanEditContextRow);
+        Set("delete", _viewModel.CanEditContextRow);
         Set("start", _viewModel.CanStartContextRow);
         Set("cancel", _viewModel.CanCancelContextRow);
         Set("complete", _viewModel.CanCompleteContextRow);
         Set("deliver", _viewModel.CanDeliverContextRow);
         Set("reset", _viewModel.CanResetContextRow);
+        Set("cost", _viewModel.CanEditContextRow);
 
         void Set(string capability, bool enabled)
         {
@@ -501,6 +512,25 @@ public partial class PlanTableView : UserControl
             _viewModel?.SetContextRow(row);
         }
     }
+    /// <summary>Show the plan's cost breakdown in the shared table dialog.</summary>
+    /// <param name="sender">The menu item.</param>
+    /// <param name="e">Event args.</param>
+    /// <remarks>
+    /// Reuses <see cref="SummaryGridWindow"/> rather than a dedicated window: the numbers are
+    /// already on the row, so a bespoke layout would be a second rendering of the same values
+    /// and the two would eventually disagree.
+    /// </remarks>
+    private async void OnShowCostBreakdownClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel?.ContextRow is not { } row || TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var dialog = new SummaryGridWindow(Eve.Presentation.Plans.PlanCostBreakdown.Build(row));
+        await dialog.ShowDialog(owner);
+    }
+
     /// <summary>Ask for a note in the shared text-input dialog, then save it.</summary>
     /// <param name="sender">The menu item.</param>
     /// <param name="e">Event args.</param>

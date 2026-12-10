@@ -199,6 +199,29 @@ public sealed partial class PlanRowViewModel : ViewModelBase
     /// <summary>利润的排序值。</summary>
     public double ProfitValue => _source.Profit;
 
+    /// <summary>Facility the plan runs in, or an em dash when unset.</summary>
+    /// <remarks>
+    /// ★ 这是「用户在计划里选的那个设施名」，不是机库配置里的设施类型 ——
+    /// 后者决定倍率，前者只是记录。两者不一致时以机库配置为准（那是真正参与计算的），
+    /// 所以核算表把它标注清楚，免得用户以为是它决定了成本。
+    /// </remarks>
+    public string FacilityText => string.IsNullOrWhiteSpace(_source.Facility) ? "未指定" : _source.Facility;
+
+    /// <summary>Character the plan is assigned to.</summary>
+    public string CharacterText => string.IsNullOrWhiteSpace(_source.CharacterName) ? "未指定" : _source.CharacterName;
+
+    /// <summary>Free-form note.</summary>
+    public string NotesText => string.IsNullOrWhiteSpace(_source.Notes) ? "—" : _source.Notes;
+
+    /// <summary>Creation timestamp as stored.</summary>
+    public string CreatedAtText => string.IsNullOrWhiteSpace(_source.CreatedAt) ? "—" : _source.CreatedAt;
+
+    /// <summary>ISK per hour.</summary>
+    public double IskPerHourValue => _source.IskPerHour;
+
+    /// <summary>ISK per hour, formatted.</summary>
+    public string IskPerHourText => FormatIsk(_source.IskPerHour);
+
     /// <summary>市场利润率的排序值。</summary>
     public double MarketMarginValue => _source.MarketMargin;
 
