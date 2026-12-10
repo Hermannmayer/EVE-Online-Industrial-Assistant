@@ -1,0 +1,26 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Eve.Desktop.Views.SummaryGridWindow"
+        Width="760" Height="520"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Title="汇总">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="20" RowSpacing="10">
+    <TextBlock Grid.Row="0" x:Name="CaptionText" FontSize="12" TextWrapping="Wrap"
+               IsVisible="False"
+               Foreground="{DynamicResource EveTextSecondary}" />
+
+    <!-- 动态列：行类型不固定，代码里建表比绑一堆字符串索引干净。 -->
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto">
+      <Grid x:Name="TableHost" />
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <TextBlock x:Name="StatusText" FontSize="11" VerticalAlignment="Center"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button x:Name="CopyButton" Content="复制到剪贴板" MinWidth="120" />
+      <Button x:Name="CloseButton" Content="关闭" MinWidth="80" Classes="accent" />
+    </StackPanel>
+  </Grid>
+</Window>

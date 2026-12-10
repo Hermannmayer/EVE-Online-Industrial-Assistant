@@ -86,6 +86,14 @@ public partial class PlanTableView : UserControl
             {
                 grid.Loaded += (_, _) => DumpMenuState(grid);
             }
+
+            // 通用弹窗的 XAML 在编译期就验过语法，但 FindControl 取到 null 只有构造时才会炸。
+            // 这个开关把两个窗都构一遍（不显示），结果写文件 —— 没有它，弹窗要等到
+            // 用户真点到才发现打不开。
+            if (Environment.GetEnvironmentVariable("EVE_DEBUG_DIALOG") == "1")
+            {
+                grid.Loaded += (_, _) => DumpDialogConstruction();
+            }
         }
     }
 
@@ -136,7 +144,12 @@ public partial class PlanTableView : UserControl
         items["copy-name"] = copyName;
         menu.Items.Add(copyName);
 
-        Add("添加备注", "SetContextNotesCommand", "edit");
+        // 备注走通用文本输入窗：直接在单元格里改会让「改了什么」无从确认，
+        // 而备注一旦写错，下次看计划时没人记得原意。
+        var notes = new MenuItem { Header = "添加备注" };
+        notes.Click += OnEditNotesClick;
+        items["edit"] = notes;
+        menu.Items.Add(notes);
 
         menu.Items.Add(new Separator());
 
@@ -223,6 +236,40 @@ public partial class PlanTableView : UserControl
                 item.IsEnabled = enabled;
             }
         }
+    }
+
+    /// <summary>Construct every reusable dialog and record whether that worked.</summary>
+    /// <remarks>副作用：写临时文件。仅在 EVE_DEBUG_DIALOG=1 时调用。</remarks>
+    private static void DumpDialogConstruction()
+    {
+        var path = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "dialog-construction.log");
+
+        var lines = new List<string>();
+        try
+        {
+            var input = new TextInputWindow(new Eve.Presentation.Dialogs.TextInputViewModel(
+                "测试", "提示", "初始值", numeric: true));
+            lines.Add($"TextInputWindow ok title={input.Title}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            lines.Add("TextInputWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
+        }
+
+        try
+        {
+            var summary = new SummaryGridWindow(new Eve.Presentation.Dialogs.SummaryGridViewModel(
+                "测试表", ["A", "B"], [["1", "2"]]));
+            lines.Add($"SummaryGridWindow ok title={summary.Title}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            lines.Add("SummaryGridWindow FAILED " + ex.GetType().Name + ": " + ex.Message);
+        }
+
+        System.IO.File.WriteAllLines(path, lines);
     }
 
     /// <summary>右键按下时记录目标行。</summary>
@@ -418,6 +465,37 @@ public partial class PlanTableView : UserControl
             _viewModel?.SetContextRow(row);
         }
     }
+    /// <summary>Ask for a note in the shared text-input dialog, then save it.</summary>
+    /// <param name="sender">The menu item.</param>
+    /// <param name="e">Event args.</param>
+    /// <remarks>
+    /// Cancelling leaves the existing note untouched: an empty box closing on OK would
+    /// otherwise wipe a note the user meant to keep.
+    /// </remarks>
+    private async void OnEditNotesClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel is null || TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var dialog = new TextInputWindow(new Eve.Presentation.Dialogs.TextInputViewModel(
+            "添加备注",
+            "给这条计划写一句备注（留空会清空现有备注）。",
+            _viewModel.ContextNotesInput ?? string.Empty,
+            numeric: false,
+            allowEmpty: true));
+
+        var result = await dialog.ShowDialog<string?>(owner);
+        if (result is null)
+        {
+            return;
+        }
+
+        _viewModel.ContextNotesInput = result;
+        _viewModel.SetContextNotes();
+    }
+
     /// <summary>Copy the selected plan's product name to the clipboard.</summary>
     /// <param name="sender">The menu item.</param>
     /// <param name="e">Event args.</param>
