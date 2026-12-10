@@ -21,6 +21,7 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
     private readonly IMarketPriceQuery? _prices;
     private readonly IRefineQuery? _refine;
     private readonly IOpenOrderQuery? _openOrders;
+    private readonly Eve.Application.Capacity.ICharCapacityQuery? _capacity;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">物品查询；null 表示数据库不可用（页面显示提示而不是崩溃）。</param>
@@ -30,7 +31,8 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
         Eve.Domain.Planning.IRecipeSource? recipes = null,
         IMarketPriceQuery? prices = null,
         IRefineQuery? refine = null,
-        IOpenOrderQuery? openOrders = null)
+        IOpenOrderQuery? openOrders = null,
+        Eve.Application.Capacity.ICharCapacityQuery? capacity = null)
     {
         _query = query;
         _hubPrices = hubPrices;
@@ -38,6 +40,7 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
         _prices = prices;
         _refine = refine;
         _openOrders = openOrders;
+        _capacity = capacity;
         StatusText = query is null
             ? "数据库不可用：请检查数据目录下的 reference.db"
             : "输入关键字开始搜索；留空显示前 " + PageSize.ToString(CultureInfo.InvariantCulture) + " 项";
@@ -47,6 +50,45 @@ public sealed partial class ItemBrowserViewModel : ViewModelBase
         // 用户看到的是「双击图标后窗口迟迟不出来」。改为首次显示时由 View 调 EnsureLoaded。
     }
 
+
+    /// <summary>Line usage per character, shown in the left dashboard panel.</summary>
+    /// <remarks>
+    /// The dashboard answers "do I have a free line for this": a user looking at an item
+    /// needs to know whether starting a job now is even possible. It is loaded with the
+    /// page rather than per search because it does not depend on the keyword.
+    /// </remarks>
+    public ObservableCollection<CharCapacityRowViewModel> CharCapacities { get; } = [];
+
+    /// <summary>Whether any character capacity is known.</summary>
+    public bool HasCapacities => CharCapacities.Count > 0;
+
+    /// <summary>Reload the per-character line usage.</summary>
+    /// <remarks>Plans change while the page is open (starting or delivering a job), so this is callable on demand.</remarks>
+    [RelayCommand]
+    public void ReloadCapacities()
+    {
+        CharCapacities.Clear();
+
+        if (_capacity is null)
+        {
+            OnPropertyChanged(nameof(HasCapacities));
+            return;
+        }
+
+        try
+        {
+            foreach (var row in _capacity.ListAll())
+            {
+                CharCapacities.Add(new CharCapacityRowViewModel(row));
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // 容量读不到时面板留空即可，不影响物品查询本身。
+        }
+
+        OnPropertyChanged(nameof(HasCapacities));
+    }
 
     /// <summary>Row the detail panel describes.</summary>
     [ObservableProperty]

@@ -401,7 +401,8 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IOrderImportService>(),
                 sp.GetService<IBlueprintPasteQuery>(),
                 sp.GetService<IBlueprintSyncCommand>(),
-                sp.GetService<IPlanEditCommand>()),
+                sp.GetService<IPlanEditCommand>(),
+                sp.GetService<ICharCapacityQuery>()),
                 initialPageKey,
                 sp.GetService<IMarketSnapshotClock>(),
                 // AI 助手与环境配置不再是导航页：前者是右侧浮层，后三者是底部按钮。

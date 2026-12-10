@@ -39,7 +39,64 @@
       </Grid>
     </Border>
 
-    <DataGrid Grid.Row="1"
+    <Grid Grid.Row="1" ColumnDefinitions="300,4,*">
+
+      <!-- v1 的 QueryDashboard：逐角色显示制造/科研/反应占用与待下线数。
+           用户看物品时最需要知道的是「我现在有免费产的线吗」。 -->
+      <Border Grid.Column="0" Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,1,0">
+        <Grid RowDefinitions="Auto,*">
+          <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="12,10,12,6">
+            <TextBlock Text="产线详情" FontSize="13" FontWeight="SemiBold"
+                       VerticalAlignment="Center" Foreground="{DynamicResource EveTextPrimary}" />
+            <Button Content="刷新" FontSize="11" Padding="8,2"
+                    Command="{Binding ReloadCapacitiesCommand}" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock Grid.Row="0" Text="暂无角色容量数据" FontSize="11" Margin="12,10,12,6"
+                     IsVisible="{Binding !HasCapacities}"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+          <ScrollViewer Grid.Row="1" Margin="12,0,8,8">
+            <ItemsControl ItemsSource="{Binding CharCapacities}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:CharCapacityRowViewModel">
+                  <Border Margin="0,0,0,10" Padding="8" CornerRadius="4"
+                          Background="{DynamicResource EveBgDark}">
+                    <StackPanel Spacing="4">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{Binding CharacterName}" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource EveTextPrimary}" />
+                        <TextBlock Text="{Binding ReadyText}" FontSize="11"
+                                   Foreground="{DynamicResource EveWarning}"
+                                   IsVisible="{Binding HasReady}" />
+                      </StackPanel>
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding ManufacturingText, StringFormat='制造 {0}'}"
+                                   FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                        <ProgressBar Value="{Binding ManufacturingPercent}" Maximum="100" Height="4" />
+                      </StackPanel>
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding ResearchText, StringFormat='科研 {0}'}"
+                                   FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                        <ProgressBar Value="{Binding ResearchPercent}" Maximum="100" Height="4" />
+                      </StackPanel>
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding ReactionText, StringFormat='反应 {0}'}"
+                                   FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                        <ProgressBar Value="{Binding ReactionPercent}" Maximum="100" Height="4" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+
+      <GridSplitter Grid.Column="1" Width="4" ResizeDirection="Columns"
+                    Background="{DynamicResource EveBorder}" />
+
+    <DataGrid Grid.Column="2"
               x:Name="Grid"
               ItemsSource="{Binding Results}"
               SelectedItem="{Binding SelectedItem}"
@@ -57,6 +114,7 @@
         <DataGridTextColumn Header="体积" Binding="{Binding VolumeText}" Width="120" />
       </DataGrid.Columns>
     </DataGrid>
+    </Grid>
 
 
     <!-- v1 查询页详情区的三块面板，做成页签：并排三张表在小屏上会把列挤到看不清。 -->
