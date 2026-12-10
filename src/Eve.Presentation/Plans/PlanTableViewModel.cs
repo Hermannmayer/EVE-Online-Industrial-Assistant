@@ -230,6 +230,15 @@ public sealed partial class PlanTableViewModel : ViewModelBase
     }
 
 
+    /// <summary>当前行的物品名，供「复制物品名」使用。</summary>
+    /// <remarks>
+    /// 复制的是**产物名**不是蓝图名：用户拿这个进游戏搜市场/组织合同，
+    /// 搜的是成品。名字为空时返回空串，调用方据此提示而不是粘一个「(未命名)」。
+    /// </remarks>
+    public string ContextProductName => ContextRow is null || string.IsNullOrWhiteSpace(ContextRow.ProductName)
+        ? string.Empty
+        : ContextRow.ProductName;
+
     /// <summary>当前目标行能否下线入库（仅待下线状态）。</summary>
     /// <remarks>
     /// 与 <see cref="CompleteContextPlan"/> 分工：那一步只把在产行置为待下线，

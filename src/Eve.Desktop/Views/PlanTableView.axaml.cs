@@ -1,3 +1,4 @@
+using Avalonia.Input.Platform;
 using System.Linq;
 using System.Collections.Generic;
 using System.Collections;
@@ -32,7 +33,13 @@ public partial class PlanTableView : UserControl
     private PlanTableViewModel? _viewModel;
 
     /// <summary>菜单项（按添加顺序，供状态同步用）。</summary>
-    private List<MenuItem> _menuItems = [];
+    /// <summary>菜单项按「它能做什么」索引，而不是按添加顺序。</summary>
+    /// <remarks>
+    /// 早先用下标同步可用状态，插入两项后 5 个菜单项的启用条件整体错位：
+    /// 「添加备注」跟着「撤销启动」的判定走，「完成」跟着「编辑」的判定走。
+    /// 菜单照样弹得出来，只是哪些能点全错 —— 按键名查表才不会因为增删项而静默错位。
+    /// </remarks>
+    private Dictionary<string, MenuItem> _menuItems = new(StringComparer.Ordinal);
 
     /// <summary>创建视图。</summary>
     public PlanTableView()
@@ -94,10 +101,10 @@ public partial class PlanTableView : UserControl
     private ContextMenu BuildRowMenu()
     {
         var menu = new ContextMenu();
-        var items = new List<MenuItem>();
+        var items = new Dictionary<string, MenuItem>(StringComparer.Ordinal);
         _menuItems = items;
 
-        MenuItem Add(string header, string commandName)
+        MenuItem Add(string header, string commandName, string capability)
         {
             var item = new MenuItem { Header = header };
             item.Click += (_, _) =>
@@ -116,24 +123,32 @@ public partial class PlanTableView : UserControl
                 }
             };
 
-            items.Add(item);
+            items[capability] = item;
             menu.Items.Add(item);
             return item;
         }
 
-        Add("勾选/取消备料", "ToggleContextMaterialsReadyCommand");
+        Add("勾选/取消备料", "ToggleContextMaterialsReadyCommand", "edit");
+
+        // 复制物品名：菜单项本身不带命令 —— 复制要碰剪贴板，那是 Avalonia 的事。
+        var copyName = new MenuItem { Header = "复制物品名" };
+        copyName.Click += OnCopyProductNameClick;
+        items["copy-name"] = copyName;
+        menu.Items.Add(copyName);
+
+        Add("添加备注", "SetContextNotesCommand", "edit");
 
         menu.Items.Add(new Separator());
 
-        Add("项目启动", "StartContextPlanCommand");
-        Add("撤销启动（返还材料）", "CancelContextPlanCommand");
-        Add("完成（待下线）", "CompleteContextPlanCommand");
-        Add("下线入库", "DeliverContextPlanCommand");
-        Add("设为待生产（复用）", "ResetContextPlanCommand");
+        Add("项目启动", "StartContextPlanCommand", "start");
+        Add("撤销启动（返还材料）", "CancelContextPlanCommand", "cancel");
+        Add("完成（待下线）", "CompleteContextPlanCommand", "complete");
+        Add("下线入库", "DeliverContextPlanCommand", "deliver");
+        Add("设为待生产（复用）", "ResetContextPlanCommand", "reset");
 
         menu.Items.Add(new Separator());
 
-        Add("删除产线", "DeleteContextRowCommand");
+        Add("删除产线", "DeleteContextRowCommand", "edit");
 
         // 打开前刷新可用状态：菜单项没有 Binding，只能手工同步。
         menu.Opening += (_, _) => SyncMenuState(items);
@@ -184,21 +199,30 @@ public partial class PlanTableView : UserControl
     }
 
     /// <summary>按当前目标行刷新菜单项可用性。</summary>
-    /// <param name="items">菜单项（与 <see cref="BuildRowMenu"/> 的添加顺序一致）。</param>
-    /// <remarks>纯内存操作。顺序：备料 / 分隔 / 启动 / 撤销 / 下线 / 分隔 / 删除。</remarks>
-    private void SyncMenuState(List<MenuItem> items)
+    /// <param name="items">菜单项，按能力键索引。</param>
+    /// <remarks>纯内存操作，无副作用。</remarks>
+    private void SyncMenuState(Dictionary<string, MenuItem> items)
     {
-        if (_viewModel is null || items.Count < 5)
+        if (_viewModel is null)
         {
             return;
         }
 
-        items[0].IsEnabled = _viewModel.CanEditContextRow;
-        items[1].IsEnabled = _viewModel.CanStartContextRow;
-        items[2].IsEnabled = _viewModel.CanCancelContextRow;
-        items[3].IsEnabled = _viewModel.CanCompleteContextRow;
-        items[4].IsEnabled = _viewModel.CanResetContextRow;
-        items[5].IsEnabled = _viewModel.CanEditContextRow;
+        Set("edit", _viewModel.CanEditContextRow);
+        Set("copy-name", _viewModel.CanEditContextRow);
+        Set("start", _viewModel.CanStartContextRow);
+        Set("cancel", _viewModel.CanCancelContextRow);
+        Set("complete", _viewModel.CanCompleteContextRow);
+        Set("deliver", _viewModel.CanDeliverContextRow);
+        Set("reset", _viewModel.CanResetContextRow);
+
+        void Set(string capability, bool enabled)
+        {
+            if (items.TryGetValue(capability, out var item))
+            {
+                item.IsEnabled = enabled;
+            }
+        }
     }
 
     /// <summary>右键按下时记录目标行。</summary>
@@ -393,4 +417,44 @@ public partial class PlanTableView : UserControl
         {
             _viewModel?.SetContextRow(row);
         }
-    }}
+    }
+    /// <summary>Copy the selected plan's product name to the clipboard.</summary>
+    /// <param name="sender">The menu item.</param>
+    /// <param name="e">Event args.</param>
+    /// <remarks>
+    /// What gets copied is the <b>product</b> name, not the blueprint: the user pastes it
+    /// into the in-game market search or a contract, where the finished item is what is
+    /// searched for.
+    /// </remarks>
+    private async void OnCopyProductNameClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        var name = _viewModel.ContextProductName;
+        if (string.IsNullOrEmpty(name))
+        {
+            _viewModel.MenuStatus = "这一行没有物品名可复制。";
+            return;
+        }
+
+        var topLevel = Avalonia.Controls.TopLevel.GetTopLevel(this);
+        if (topLevel?.Clipboard is null)
+        {
+            _viewModel.MenuStatus = "剪贴板不可用。";
+            return;
+        }
+
+        try
+        {
+            await topLevel.Clipboard.SetTextAsync(name);
+            _viewModel.MenuStatus = $"已复制「{name}」。";
+        }
+        catch (InvalidOperationException)
+        {
+            _viewModel.MenuStatus = "复制失败（剪贴板可能被占用）。";
+        }
+    }
+}
