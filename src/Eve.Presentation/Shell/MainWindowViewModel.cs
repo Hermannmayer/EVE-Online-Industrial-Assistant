@@ -32,8 +32,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         }
 
         NavigationItems = navigationItems;
-        var initial = navigationItems.Count > 0 && initialKey is not null
-            ? navigationItems.FirstOrDefault(item => item.Key == initialKey) ?? navigationItems[0]
+        var wantedKey = MapLegacyPageKey(initialKey);
+        var initial = navigationItems.Count > 0 && wantedKey is not null
+            ? navigationItems.FirstOrDefault(item => item.Key == wantedKey) ?? navigationItems[0]
             : navigationItems.Count > 0 ? navigationItems[0] : null;
 
         SelectedNavigation = initial;
@@ -100,4 +101,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         StatusText = value is null ? "就绪" : $"已切换到「{value.Title}」";
     }
+
+    /// <summary>Map a page key that no longer exists onto its replacement.</summary>
+    /// <param name="pageKey">Previously stored key.</param>
+    /// <returns>The key to use, or the input unchanged.</returns>
+    /// <remarks>
+    /// The industry page used to be three navigation entries (plans / startable / gantt).
+    /// A session that saved one of those keys would otherwise open the item browser, which
+    /// looks like the app forgot where you were rather than like a rename.
+    /// </remarks>
+    private static string? MapLegacyPageKey(string? pageKey) => pageKey switch
+    {
+        "plans" or "startable" or "gantt" => "industry",
+        _ => pageKey,
+    };
 }

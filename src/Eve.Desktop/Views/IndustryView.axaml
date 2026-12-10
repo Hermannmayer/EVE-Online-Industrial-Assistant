@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eve.Presentation.Plans"
+             x:Class="Eve.Desktop.Views.IndustryView"
+             x:DataType="vm:IndustryViewModel">
+
+  <Grid RowDefinitions="Auto,*">
+
+    <!-- 三视图切换器。v1 把「数据视图 / 甘特图 / 可开工」放在同一页顶部，
+         而不是三个导航项 —— 在数据视图里筛好的条件，切到甘特图仍然有效。 -->
+    <Border Grid.Row="0" Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}" BorderThickness="0,0,0,1" Padding="20,10">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="工业制造" FontSize="15" FontWeight="SemiBold"
+                   VerticalAlignment="Center" Margin="0,0,12,0"
+                   Foreground="{DynamicResource EveTextPrimary}" />
+        <RadioButton x:Name="ViewSwitch0" Content="数据视图" GroupName="IndustryView" IsChecked="True" />
+        <RadioButton x:Name="ViewSwitch1" Content="甘特图" GroupName="IndustryView" />
+        <RadioButton x:Name="ViewSwitch2" Content="可开工" GroupName="IndustryView" />
+      </StackPanel>
+    </Border>
+
+    <!-- 三块视图各自的 DataTemplate 在 App.axaml 注册，这里只做宿主。 -->
+    <ContentControl Grid.Row="1" x:Name="ViewHost" Content="{Binding CurrentView}" />
+  </Grid>
+</UserControl>

@@ -36,6 +36,9 @@
     <DataTemplate DataType="items:ItemBrowserViewModel">
       <views:ItemBrowserView />
     </DataTemplate>
+    <DataTemplate DataType="plans:IndustryViewModel">
+      <views:IndustryView />
+    </DataTemplate>
     <DataTemplate DataType="plans:PlanTableViewModel">
       <views:PlanTableView />
     </DataTemplate>

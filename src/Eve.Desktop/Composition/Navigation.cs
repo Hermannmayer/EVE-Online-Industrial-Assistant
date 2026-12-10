@@ -121,25 +121,18 @@ internal static class Navigation
             "📈",
             "价格走势与趋势/波动/流动性判定。",
             new PulseViewModel(priceHistory, itemQuery, moverQuery)),
+        // v1 的工业制造是一页三视图，不是三个导航项：在数据视图筛好的条件，
+        // 切到甘特图仍然有效。拆成三页会丢掉这层关联。
         new NavigationItem(
-            "plans",
-            "工业计划",
+            "industry",
+            "工业制造",
             "▤",
-            "制造计划表：20 列（与 v1 plan_table_constants.py 一致），备注/人物/设施/轮数可行内编辑。",
-            new PlanTableViewModel(
-                planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand)),
-        new NavigationItem(
-            "startable",
-            "可开工",
-            "▶",
-            "按现有库存反查能开工哪些蓝图（v1 工业页的「可开工」视图）。",
-            new StartableViewModel(startableQuery, inventoryQuery)),
-        new NavigationItem(
-            "gantt",
-            "生产甘特图",
-            "▦",
-            "按 BOM 依赖排期：母项接在子项之后，在产只画剩余时长。",
-            new GanttViewModel(planQuery)),
+            "一页三视图：数据视图（20 列计划表）/ 甘特图 / 可开工。",
+            new IndustryViewModel(
+                new PlanTableViewModel(
+                    planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand),
+                new GanttViewModel(planQuery),
+                new StartableViewModel(startableQuery, inventoryQuery))),
         new NavigationItem(
             "procurement",
             "采购助手",
