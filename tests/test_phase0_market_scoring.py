@@ -172,13 +172,17 @@ def test_4_p0_4_market_index_splits_region_and_plex_anchors():
     for d_off in range(10):
         day = (base + timedelta(days=d_off)).isoformat()
         for tid in mineral_ids:
-            mkt.execute("INSERT INTO price_history VALUES (?, ?, ?, ?, ?)", (tid, mis.JITA_RID, day, 10.0 + d_off, 1000))
+            mkt.execute(
+                "INSERT INTO price_history VALUES (?, ?, ?, ?, ?)", (tid, mis.JITA_RID, day, 10.0 + d_off, 1000)
+            )
             if d_off == 0:
                 ref.execute("INSERT INTO item VALUES (?, ?, ?, ?)", (tid, 1857, f"M{tid}", f"M{tid}"))
         mkt.execute("INSERT INTO global_price_daily VALUES (?, ?, ?)", (mis.PLEX_TYPE_ID, day, 5_000_000.0 + d_off))
 
     partial_day = (base + timedelta(days=10)).isoformat()
-    mkt.execute("INSERT INTO price_history VALUES (?, ?, ?, ?, ?)", (mineral_ids[0], mis.JITA_RID, partial_day, 99.0, 10))
+    mkt.execute(
+        "INSERT INTO price_history VALUES (?, ?, ?, ?, ?)", (mineral_ids[0], mis.JITA_RID, partial_day, 99.0, 10)
+    )
     mkt.execute("INSERT INTO global_price_daily VALUES (?, ?, ?)", (mis.PLEX_TYPE_ID, partial_day, 5_100_000.0))
 
     conn_mgr = _FakeConnMgr(mkt, ref)
@@ -265,12 +269,20 @@ def test_4_p0_5_zero_volume_populates_metrics_with_zero_score():
 
 def test_3_p0_2_te_research_converts_pct_to_0_10_levels():
     conn = sqlite3.connect(":memory:")
-    conn.execute("CREATE TABLE blueprint_materials (blueprint_type_id INTEGER, activity TEXT, material_type_id INTEGER, quantity INTEGER)")
-    conn.execute("CREATE TABLE blueprint_activities (blueprint_type_id INTEGER, activity TEXT, time INTEGER, max_production_limit INTEGER)")
-    conn.execute("CREATE TABLE blueprint_skills (blueprint_type_id INTEGER, activity TEXT, skill_type_id INTEGER, level INTEGER)")
+    conn.execute(
+        "CREATE TABLE blueprint_materials (blueprint_type_id INTEGER, activity TEXT, material_type_id INTEGER, quantity INTEGER)"
+    )
+    conn.execute(
+        "CREATE TABLE blueprint_activities (blueprint_type_id INTEGER, activity TEXT, time INTEGER, max_production_limit INTEGER)"
+    )
+    conn.execute(
+        "CREATE TABLE blueprint_skills (blueprint_type_id INTEGER, activity TEXT, skill_type_id INTEGER, level INTEGER)"
+    )
     conn.execute("CREATE TABLE item (type_id INTEGER PRIMARY KEY, zh_name TEXT, en_name TEXT)")
     conn.execute("CREATE TABLE market_prices (type_id INTEGER, sell_price REAL, buy_price REAL)")
-    conn.execute("CREATE TABLE user_hangars (id INTEGER PRIMARY KEY, solar_system_id INTEGER, facility_type TEXT, rig_1 TEXT, rig_2 TEXT, rig_3 TEXT, facility_tax REAL)")
+    conn.execute(
+        "CREATE TABLE user_hangars (id INTEGER PRIMARY KEY, solar_system_id INTEGER, facility_type TEXT, rig_1 TEXT, rig_2 TEXT, rig_3 TEXT, facility_tax REAL)"
+    )
     conn.execute("INSERT INTO blueprint_activities VALUES (998, ?, 1000, 10)", (ACTIVITY_RESEARCH_TE,))
 
     class _FakeDb:
@@ -286,12 +298,15 @@ def test_3_p0_2_te_research_converts_pct_to_0_10_levels():
 
     with (
         patch("core.container.get_container", return_value=_FakeContainer()),
-        patch("services.hangar_industry_config.resolve_hangar_industry_config", return_value={
-            "structure_cost_mult": 1.0,
-            "structure_time_mod": 1.0,
-            "structure_mat_saving": 1.0,
-            "facility_tax": 0.0,
-        }),
+        patch(
+            "services.hangar_industry_config.resolve_hangar_industry_config",
+            return_value={
+                "structure_cost_mult": 1.0,
+                "structure_time_mod": 1.0,
+                "structure_mat_saving": 1.0,
+                "facility_tax": 0.0,
+            },
+        ),
         patch("services.scoring_service.get_system_cost_index", return_value=0.05),
         patch("services.scoring_service.get_price", return_value=0.0),
     ):

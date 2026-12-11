@@ -193,7 +193,10 @@ def test_b05_chat_worker_round_cap_8_and_total_cap_24() -> None:
         AiResponse(
             content="",
             tool_calls=[
-                {"id": f"r{r}_{i}", "function": {"name": "market.price", "arguments": json.dumps({"type_id": r * 10 + i + 1})}}
+                {
+                    "id": f"r{r}_{i}",
+                    "function": {"name": "market.price", "arguments": json.dumps({"type_id": r * 10 + i + 1})},
+                }
                 for i in range(8)
             ],
             usage=AiUsage(1, 1),

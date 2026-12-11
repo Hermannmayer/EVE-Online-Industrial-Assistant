@@ -248,4 +248,4 @@ def test_qml_shortcuts_have_visible_guard() -> None:
     pulse_qml = Path("ui_qml/qml/pages/MarketPulsePane.qml").read_text(encoding="utf-8")
     detail_qml = Path("ui_qml/qml/pages/watchlist/WatchlistDetailPane.qml").read_text(encoding="utf-8")
     assert "enabled: page.visible &&" in pulse_qml
-    assert "enabled: pane.visible && pane.expandedChart !== \"\"" in detail_qml
+    assert 'enabled: pane.visible && pane.expandedChart !== ""' in detail_qml

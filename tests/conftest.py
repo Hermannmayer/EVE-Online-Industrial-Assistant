@@ -931,15 +931,6 @@ def sample_char_config():
     }
 
 
-@pytest.fixture
-def sample_market_prices(temp_db):
-    """插入示例市场价格数据并返回 type_id。
-
-    使用 temp_db fixture（含完整测试数据库），直接返回无人机 type_id=2002。
-    """
-    return 2002
-
-
 # ════════════════════════════════════════════════════════════════
 #  Fixtures — UI Pages
 # ════════════════════════════════════════════════════════════════
@@ -957,57 +948,3 @@ def main_window(app, mock_db, monkeypatch):
     window = ShellWindow()
     yield window
     window.close()
-
-
-@pytest.fixture
-def industry_page(main_window):
-    """创建工业页**控制器**（`IndustryPage`）用于 UI 测试。
-
-    批次 7.4 起它是纯 `QObject` 控制器：**不再自建 QML 宿主**（`_host` / `make_qml_host`
-    已删），渲染面由外壳决定。需要渲染 `IndustryPage.qml` 的用例得自己造宿主
-    （`ui_qml.host.PageHost`，或外壳的 `ui_qml.registry.build_qml_page`）。
-    """
-    from ui_qml.views.industry_view import IndustryPage
-
-    page = IndustryPage(main_window)
-    yield page
-    page.deleteLater()
-
-
-# ════════════════════════════════════════════════════════════════
-#  共享蓝图测试数据 — plan_decompose / parent_decompose 等复用
-# ════════════════════════════════════════════════════════════════
-
-
-@pytest.fixture
-def seed_bp_blueprints():
-    """返回在指定 connection 上建立 bp 蓝图表并注入渡鸦级/组件数据的函数。
-
-    bp3001 → 产物 2001，材料 1001×5 + 35×10；bp3002 → 产物 1001，材料 34×2。
-    跨测试文件共享，避免 _build_dbs 逐行复制。
-    """
-
-    def _seed(conn):
-        conn.execute(
-            "CREATE TABLE blueprint_products (blueprint_type_id INTEGER, activity TEXT, "
-            "product_type_id INTEGER, quantity INTEGER)"
-        )
-        conn.execute(
-            "CREATE TABLE blueprint_materials (blueprint_type_id INTEGER, activity TEXT, "
-            "material_type_id INTEGER, quantity INTEGER)"
-        )
-        # 评分链路会读 blueprint_skills 算所需技能的 1%/级时间减免；留空 = 无减免
-        conn.execute(
-            "CREATE TABLE blueprint_skills (blueprint_type_id INTEGER, activity TEXT, "
-            "skill_type_id INTEGER, level INTEGER)"
-        )
-        conn.execute("CREATE TABLE blueprint_activities (blueprint_type_id INTEGER, activity TEXT, time REAL)")
-        conn.execute("INSERT INTO blueprint_products VALUES (3001,'manufacturing',2001,1)")
-        conn.execute("INSERT INTO blueprint_products VALUES (3002,'manufacturing',1001,1)")
-        conn.execute("INSERT INTO blueprint_materials VALUES (3001,'manufacturing',1001,5)")
-        conn.execute("INSERT INTO blueprint_materials VALUES (3001,'manufacturing',35,10)")
-        conn.execute("INSERT INTO blueprint_materials VALUES (3002,'manufacturing',34,2)")
-        conn.execute("INSERT INTO blueprint_activities VALUES (3001,'manufacturing',3600)")
-        conn.execute("INSERT INTO blueprint_activities VALUES (3002,'manufacturing',1800)")
-
-    return _seed

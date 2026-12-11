@@ -145,6 +145,7 @@ def test_sde_cache_json_zip_validation_and_https_enforced(tmp_path, monkeypatch)
 @pytest.mark.asyncio
 async def test_esi_token_encryption_and_refresh_lock_prevents_stale_delete(tmp_path, monkeypatch):
     db_path = tmp_path / "user.db"
+
     def conn_factory(_alias):
         return sqlite3.connect(str(db_path))
 
@@ -158,9 +159,7 @@ async def test_esi_token_encryption_and_refresh_lock_prevents_stale_delete(tmp_p
 
     esi_skill_worker.save_token_row(1001, "Tester", "ref_old", "acc_old", "2000-01-01T00:00:00Z")
     raw_conn = sqlite3.connect(str(db_path))
-    stored = raw_conn.execute(
-        "SELECT refresh_token, access_token FROM esi_tokens WHERE character_id = 1001"
-    ).fetchone()
+    stored = raw_conn.execute("SELECT refresh_token, access_token FROM esi_tokens WHERE character_id = 1001").fetchone()
     assert stored[0] != "ref_old" and stored[0].startswith(("dpapi:", "b64:"))
     assert stored[1] != "acc_old" and stored[1].startswith(("dpapi:", "b64:"))
 
