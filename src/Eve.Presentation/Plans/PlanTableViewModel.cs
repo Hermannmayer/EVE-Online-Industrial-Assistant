@@ -908,7 +908,7 @@ public sealed partial class PlanTableViewModel : ViewModelBase
                         continue;
                     }
 
-                    PlanEdit.Apply(new EditPlanCommand(row.Id, Parallels: vm.Parallels));
+                    PlanEdit.Apply(new EditPlanCommand(row.Id, Parallels: Math.Max(1, (int)Math.Round(vm.Parallels))));
                 }
             }
 

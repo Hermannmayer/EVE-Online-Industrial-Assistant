@@ -62,7 +62,7 @@ public sealed partial class MarketViewModel : ViewModelBase
 
     /// <summary>最小毛利率（百分数）。</summary>
     [ObservableProperty]
-    public partial double MinMargin { get; set; } = 10.0;
+    public partial decimal MinMargin { get; set; } = 10.0m;
 
     /// <summary>状态栏。</summary>
     [ObservableProperty]
@@ -112,7 +112,7 @@ public sealed partial class MarketViewModel : ViewModelBase
         IsScanning = true;
         try
         {
-            var opportunities = _query.Scan(buy.RegionId, sell.RegionId, MinMargin, 200);
+            var opportunities = _query.Scan(buy.RegionId, sell.RegionId, (double)MinMargin, 200);
 
             foreach (var item in opportunities)
             {

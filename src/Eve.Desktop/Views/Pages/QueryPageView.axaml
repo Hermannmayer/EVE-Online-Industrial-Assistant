@@ -99,7 +99,9 @@
     <Grid>
       <q:QueryDashboardPane IsVisible="{Binding IsDashboard}" />
       <q:QueryDetailPane IsVisible="{Binding IsDetail}" />
-      <q:AllItemsPane IsVisible="{Binding IsAllItems}" />
+      <Border IsVisible="{Binding IsAllItems}">
+        <q:AllItemsPane DataContext="{Binding AllItems}" />
+      </Border>
     </Grid>
   </DockPanel>
 </UserControl>

@@ -14,6 +14,7 @@ public partial class WatchlistPane : UserControl
     {
         InitializeComponent();
         ApplyDarkTheme();
+        Loaded += (_, _) => OnWatchlistChartUpdated();
 
         WatchlistSuggestList.SelectionChanged += (_, _) =>
         {
@@ -65,6 +66,11 @@ public partial class WatchlistPane : UserControl
 
     private void OnWatchlistChartUpdated()
     {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
         WatchlistPlot.Plot.Clear();
         ApplyDarkTheme();
 
@@ -109,5 +115,29 @@ public partial class WatchlistPane : UserControl
 
         WatchlistPlot.Plot.Axes.AutoScale();
         WatchlistPlot.Refresh();
+    }
+
+    private void OnSetBuyThresholdClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_vm is not null && sender is MenuItem { DataContext: Eve.Presentation.Watchlist.WatchlistRowViewModel row })
+        {
+            _vm.SetWatchlistBuyThresholdCommand.Execute(row);
+        }
+    }
+
+    private void OnSetSellThresholdClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_vm is not null && sender is MenuItem { DataContext: Eve.Presentation.Watchlist.WatchlistRowViewModel row })
+        {
+            _vm.SetWatchlistSellThresholdCommand.Execute(row);
+        }
+    }
+
+    private void OnDeleteWatchlistClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_vm is not null && sender is MenuItem { DataContext: Eve.Presentation.Watchlist.WatchlistRowViewModel row })
+        {
+            _vm.DeleteWatchlistItemCommand.Execute(row);
+        }
     }
 }

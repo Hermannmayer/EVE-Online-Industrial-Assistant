@@ -34,13 +34,13 @@ public sealed partial class ProcurementRowViewModel(ProcurementListRow source) :
     [NotifyPropertyChangedFor(nameof(TotalText))]
     [NotifyPropertyChangedFor(nameof(VolumeText))]
     [NotifyPropertyChangedFor(nameof(NeedsBuying))]
-    public partial double ToBuy { get; set; } = source.ToBuy;
+    public partial decimal ToBuy { get; set; } = (decimal)source.ToBuy;
 
     /// <summary>Line subtotal numeric value.</summary>
-    public double TotalAmount => ToBuy > 0 ? Price * ToBuy : 0;
+    public double TotalAmount => ToBuy > 0 ? Price * (double)ToBuy : 0;
 
     /// <summary>Line volume numeric value.</summary>
-    public double TotalVolume => ToBuy > 0 ? _unitVolume * ToBuy : 0;
+    public double TotalVolume => ToBuy > 0 ? _unitVolume * (double)ToBuy : 0;
 
     /// <summary>Unit price.</summary>
     public string PriceText => ToBuy > 0

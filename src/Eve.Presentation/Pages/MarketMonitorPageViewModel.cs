@@ -389,16 +389,25 @@ public sealed partial class MarketMonitorPageViewModel : ViewModelBase, Eve.Pres
             return;
         }
 
-        foreach (var item in _itemQuery.SearchByName(kw, 12))
+        try
         {
-            var name = item.ZhName ?? item.EnName;
-            if (!string.IsNullOrWhiteSpace(name))
+            foreach (var item in _itemQuery.SearchByName(kw, 12))
             {
-                WatchlistSuggestions.Add(new QuerySuggestItem(item.TypeId, name, $"#{item.TypeId}"));
+                var name = item.ZhName ?? item.EnName;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    WatchlistSuggestions.Add(new QuerySuggestItem(item.TypeId, name, $"#{item.TypeId}"));
+                }
             }
-        }
 
-        IsWatchlistSuggestOpen = WatchlistSuggestions.Count > 0;
+            IsWatchlistSuggestOpen = WatchlistSuggestions.Count > 0;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            WatchlistSuggestions.Clear();
+            IsWatchlistSuggestOpen = false;
+            Chain.StatusText = $"本地物品库未就绪或查询失败：{ex.Message}";
+        }
     }
 
     [RelayCommand]
@@ -670,10 +679,15 @@ public sealed partial class MarketMonitorPageViewModel : ViewModelBase, Eve.Pres
     private void CloseBomDrawer() => IsDetailDrawerOpen = false;
 
     /// <summary>Sets the lookback window and refreshes indices.</summary>
-    /// <param name="days">30, 90, or 180.</param>
+    /// <param name="daysText">7, 30, 90, or 180.</param>
     [RelayCommand]
-    private async Task SetRangeDaysAsync(int days)
+    private async Task SetRangeDaysAsync(string? daysText)
     {
+        if (!int.TryParse(daysText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var days) || days <= 0)
+        {
+            return;
+        }
+
         RangeDays = days;
         await RefreshIndicesAsync().ConfigureAwait(true);
     }

@@ -85,8 +85,15 @@ public sealed partial class InitWizardViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ForceReinitCommand))]
     [NotifyCanExecuteChangedFor(nameof(RetryFailedCommand))]
     public partial bool IsRunning { get; set; }
+
+    public bool AllStepsReady => Steps.Count > 0 && Steps.All(s => s.State == InitStepState.Completed);
+
+    public string StartButtonText => AllStepsReady
+        ? "全部已就绪"
+        : (Steps.Any(s => s.State == InitStepState.Completed) ? "补齐未完成项" : "开始初始化");
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(EnterMainCommand))]
@@ -107,18 +114,41 @@ public sealed partial class InitWizardViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var status = await _pipeline.CheckStepStatusAsync();
+        var details = await _pipeline.CheckStepDetailsAsync();
         foreach (var row in Steps)
         {
-            if (status.TryGetValue(row.Key, out var ready) && ready)
+            if (details.TryGetValue(row.Key, out var detail))
             {
-                row.State = InitStepState.Completed;
-                row.Progress = 1.0;
-                row.Message = "已就绪";
+                if (detail.IsReady)
+                {
+                    row.State = InitStepState.Completed;
+                    row.Progress = 1.0;
+                }
+                else
+                {
+                    row.State = InitStepState.Pending;
+                    row.Progress = 0;
+                }
+
+                row.Message = detail.DetailMessage;
             }
         }
 
         UpdateOverallProgress();
+        NotifyStepSummaryProperties();
+
+        var missing = Steps.Where(s => s.State != InitStepState.Completed).ToList();
+        SummaryText = missing.Count == 0
+            ? $"数据完整（{Steps.Count}/{Steps.Count} 项已就绪），无需重复初始化，可直接关闭或进入主界面。"
+            : $"检测到 {missing.Count} 项未就绪：{string.Join("、", missing.Select(s => s.Name))}，点击「补齐未完成项」仅执行缺失步骤。";
+    }
+
+    private void NotifyStepSummaryProperties()
+    {
+        OnPropertyChanged(nameof(AllStepsReady));
+        OnPropertyChanged(nameof(StartButtonText));
+        StartCommand.NotifyCanExecuteChanged();
+        ForceReinitCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>取消正在运行的初始化任务。</summary>
@@ -127,22 +157,26 @@ public sealed partial class InitWizardViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanStart))]
     private Task StartAsync()
     {
-        if (AutoMode && Steps.Any(s => s.State == InitStepState.Completed))
+        var remaining = Steps
+            .Where(s => s.State != InitStepState.Completed)
+            .Select(s => s.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        if (remaining.Count == 0)
         {
-            var remaining = Steps
-                .Where(s => s.State != InitStepState.Completed)
-                .Select(s => s.Key)
-                .ToHashSet(StringComparer.Ordinal);
-            if (remaining.Count > 0)
-            {
-                return RunPipelineAsync(onlySteps: remaining);
-            }
+            SummaryText = $"所有 {Steps.Count} 项数据均已验证完整，无需重复初始化。";
+            NotifyStepSummaryProperties();
+            return Task.CompletedTask;
         }
 
-        return RunPipelineAsync(onlySteps: null);
+        return RunPipelineAsync(onlySteps: remaining);
     }
 
-    private bool CanStart() => !IsRunning;
+    private bool CanStart() => !IsRunning && !AllStepsReady;
+
+    [RelayCommand(CanExecute = nameof(CanForceReinit))]
+    private Task ForceReinitAsync() => RunPipelineAsync(onlySteps: null);
+
+    private bool CanForceReinit() => !IsRunning;
 
     [RelayCommand(CanExecute = nameof(CanRetryFailed))]
     private Task RetryFailedAsync()
@@ -230,6 +264,7 @@ public sealed partial class InitWizardViewModel : ViewModelBase, IDisposable
 
         HasFailedSteps = Steps.Any(s => s.State is InitStepState.Failed or InitStepState.Cancelled);
         UpdateOverallProgress();
+        NotifyStepSummaryProperties();
 
         if (allCriticalOk)
         {

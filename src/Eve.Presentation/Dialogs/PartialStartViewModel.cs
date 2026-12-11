@@ -18,14 +18,14 @@ public sealed partial class PartialStartViewModel : ViewModelBase
 
     public long PlanId { get; }
     public string ProductName { get; }
-    public int TotalParallels { get; }
+    public decimal TotalParallels { get; }
 
     [ObservableProperty]
-    public partial int LinesToStart { get; set; } = 1;
+    public partial decimal LinesToStart { get; set; } = 1m;
 
     public string SummaryText => $"计划 #{PlanId}（{ProductName}）共 {TotalParallels} 条并行线，本次启动 {LinesToStart} 条。";
 
-    partial void OnLinesToStartChanged(int value) => OnPropertyChanged(nameof(SummaryText));
+    partial void OnLinesToStartChanged(decimal value) => OnPropertyChanged(nameof(SummaryText));
 
     [RelayCommand]
     private void Confirm() => RequestClose?.Invoke(true);

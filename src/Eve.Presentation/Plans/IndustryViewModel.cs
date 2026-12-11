@@ -84,11 +84,11 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
 
     /// <summary>Material price multiplier.</summary>
     [ObservableProperty]
-    public partial double MaterialMultiplier { get; set; } = 1.0;
+    public partial decimal MaterialMultiplier { get; set; } = 1.0m;
 
     /// <summary>Product price multiplier.</summary>
     [ObservableProperty]
-    public partial double ProductMultiplier { get; set; } = 1.0;
+    public partial decimal ProductMultiplier { get; set; } = 1.0m;
 
     /// <summary>Status text for the price bar.</summary>
     [ObservableProperty]
@@ -104,8 +104,8 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
         ProductHubIndex = Math.Max(0, Array.IndexOf(HubIds, current.ProductHub));
         MaterialPriceTypeIndex = Math.Max(0, Array.IndexOf(PriceTypeValues, current.MaterialPriceType));
         ProductPriceTypeIndex = Math.Max(0, Array.IndexOf(PriceTypeValues, current.ProductPriceType));
-        MaterialMultiplier = current.MaterialMultiplier;
-        ProductMultiplier = current.ProductMultiplier;
+        MaterialMultiplier = (decimal)current.MaterialMultiplier;
+        ProductMultiplier = (decimal)current.ProductMultiplier;
     }
 
     /// <summary>Persist the price source and reload the data view.</summary>
@@ -131,8 +131,8 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
                 ProductHub: HubIds[Math.Clamp(ProductHubIndex, 0, HubIds.Length - 1)],
                 MaterialPriceType: PriceTypeValues[Math.Clamp(MaterialPriceTypeIndex, 0, PriceTypeValues.Length - 1)],
                 ProductPriceType: PriceTypeValues[Math.Clamp(ProductPriceTypeIndex, 0, PriceTypeValues.Length - 1)],
-                MaterialMultiplier: MaterialMultiplier,
-                ProductMultiplier: ProductMultiplier);
+                MaterialMultiplier: (double)MaterialMultiplier,
+                ProductMultiplier: (double)ProductMultiplier);
 
             _settings.Save(current with { PriceSettings = updated });
             PlanTable.Reload();
@@ -422,9 +422,11 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
 
             IsBlueprintSuggestOpen = BlueprintSuggestions.Count > 0;
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            BlueprintSuggestions.Clear();
             IsBlueprintSuggestOpen = false;
+            PlanTable.MenuStatus = $"本地物品库未就绪或查询失败：{ex.Message}";
         }
     }
 

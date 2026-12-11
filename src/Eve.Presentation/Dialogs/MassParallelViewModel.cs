@@ -17,7 +17,7 @@ public sealed partial class MassParallelViewModel : ViewModelBase
     public int TargetPlanCount { get; }
 
     [ObservableProperty]
-    public partial int Parallels { get; set; } = 1;
+    public partial decimal Parallels { get; set; } = 1m;
 
     [ObservableProperty]
     public partial bool OnlyPending { get; set; } = true;

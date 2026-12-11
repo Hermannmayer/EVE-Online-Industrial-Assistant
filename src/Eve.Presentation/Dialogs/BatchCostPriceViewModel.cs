@@ -25,10 +25,10 @@ public sealed partial class BatchCostPriceViewModel : ViewModelBase
     public bool IsMarketDiscountMode => ModeIndex == 1;
 
     [ObservableProperty]
-    public partial double FixedCostPrice { get; set; }
+    public partial decimal FixedCostPrice { get; set; }
 
     [ObservableProperty]
-    public partial double DiscountPercent { get; set; } = 90.0;
+    public partial decimal DiscountPercent { get; set; } = 90m;
 
     [RelayCommand]
     private void SelectFixedMode() => ModeIndex = 0;

@@ -130,7 +130,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     /// <summary>自动刷新行情间隔（分钟）。</summary>
     [ObservableProperty]
-    public partial int AutoUpdateIntervalMinutes { get; set; } = 30;
+    public partial decimal AutoUpdateIntervalMinutes { get; set; } = 30m;
 
     partial void OnIsDarkThemeChanged(bool value)
     {
@@ -147,14 +147,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
         }
     }
 
-    partial void OnAutoUpdateIntervalMinutesChanged(int value)
+    partial void OnAutoUpdateIntervalMinutesChanged(decimal value)
     {
         if (_settings is null)
         {
             return;
         }
 
-        var clamped = Math.Clamp(value, 1, 240);
+        var clamped = Math.Clamp((int)Math.Round(value), 1, 240);
         var current = _settings.Load();
         if (current.AutoUpdateIntervalMinutes != clamped)
         {

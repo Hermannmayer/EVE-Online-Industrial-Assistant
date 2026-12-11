@@ -160,7 +160,7 @@ public sealed partial class EstimatePageViewModel : ViewModelBase, Eve.Presentat
                 return "—";
             }
 
-            var keep = Pricing.DiscountPercent / 100.0;
+            var keep = (double)Pricing.DiscountPercent / 100.0;
             var sell = Pricing.Rows.Where(r => r.TotalValue > double.MinValue).Sum(r => r.TotalValue) * keep;
             var buy = Pricing.Rows.Where(r => r.BuyTotalValue > double.MinValue).Sum(r => r.BuyTotalValue) * keep;
             var mid = (sell + buy) / 2.0;
@@ -170,14 +170,14 @@ public sealed partial class EstimatePageViewModel : ViewModelBase, Eve.Presentat
 
     public string GetSellClipboardTotal()
     {
-        var keep = Pricing.DiscountPercent / 100.0;
+        var keep = (double)Pricing.DiscountPercent / 100.0;
         var sell = Pricing.Rows.Where(r => r.TotalValue > double.MinValue).Sum(r => r.TotalValue) * keep;
         return Math.Round(sell).ToString("N0", CultureInfo.InvariantCulture);
     }
 
     public string GetBuyClipboardTotal()
     {
-        var keep = Pricing.DiscountPercent / 100.0;
+        var keep = (double)Pricing.DiscountPercent / 100.0;
         var buy = Pricing.Rows.Where(r => r.BuyTotalValue > double.MinValue).Sum(r => r.BuyTotalValue) * keep;
         return Math.Round(buy).ToString("N0", CultureInfo.InvariantCulture);
     }

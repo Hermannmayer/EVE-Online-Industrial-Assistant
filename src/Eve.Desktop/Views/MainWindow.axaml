@@ -11,8 +11,7 @@
         Title="EVE 商人助手"
         Width="1180" Height="760"
         MinWidth="960" MinHeight="600"
-        ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="-1"
+        WindowDecorations="BorderOnly"
         Background="{DynamicResource EveBgDark}"
         FontFamily="{DynamicResource EveFontFamily}"
         WindowStartupLocation="CenterScreen">

@@ -309,8 +309,9 @@ public sealed partial class AllItemsViewModel : ViewModelBase
                 StatusText = $"评分模式：共 {Items.Count} 项（ME={_scoringParams.MeLevel}）";
                 return;
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
+                Items.Clear();
                 StatusText = $"评分查询失败：{ex.Message}";
                 return;
             }
@@ -334,13 +335,22 @@ public sealed partial class AllItemsViewModel : ViewModelBase
             }
             : keyword;
 
-        var found = _itemQuery.SearchByName(effectiveKeyword, 200);
-        foreach (var item in found)
+        try
         {
-            if (MatchesCategoryFilter(item, SelectedCategoryFilter))
+            var found = _itemQuery.SearchByName(effectiveKeyword, 200);
+            foreach (var item in found)
             {
-                Items.Add(new AllItemRow(item));
+                if (MatchesCategoryFilter(item, SelectedCategoryFilter))
+                {
+                    Items.Add(new AllItemRow(item));
+                }
             }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Items.Clear();
+            StatusText = $"本地物品库未就绪或查询失败：{ex.Message}";
+            return;
         }
 
         StatusText = $"共找到 {Items.Count} 个物品";

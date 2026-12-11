@@ -36,7 +36,7 @@ public sealed partial class CartLineViewModel(CartLine source, string groupKey) 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ProfitText))]
     [NotifyPropertyChangedFor(nameof(VolumeText))]
-    public partial int Quantity { get; set; } = source.Quantity;
+    public partial decimal Quantity { get; set; } = source.Quantity;
 
     /// <summary>Whether the line is bought.</summary>
     [ObservableProperty]
@@ -50,10 +50,10 @@ public sealed partial class CartLineViewModel(CartLine source, string groupKey) 
     public string SpreadText => source.Spread.ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>Total profit = spread x quantity.</summary>
-    public string ProfitText => (source.Spread * Quantity).ToString("N0", CultureInfo.InvariantCulture);
+    public string ProfitText => (source.Spread * (double)Quantity).ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>Total volume = unit volume x quantity.</summary>
-    public string VolumeText => (source.Volume * Quantity).ToString("N1", CultureInfo.InvariantCulture);
+    public string VolumeText => (source.Volume * (double)Quantity).ToString("N1", CultureInfo.InvariantCulture);
 }
 
 /// <summary>One direction group with its own header line.</summary>
@@ -72,12 +72,12 @@ public sealed class CartGroupViewModel(CartGroup source) : ViewModelBase
 
     /// <summary>Group subtotal profit.</summary>
     public string SubtotalText => Lines
-        .Sum(l => l.UnitSpread * l.Quantity)
+        .Sum(l => l.UnitSpread * (double)l.Quantity)
         .ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>Group total volume.</summary>
     public string TotalVolumeText => Lines
-        .Sum(l => l.UnitVolume * l.Quantity)
+        .Sum(l => l.UnitVolume * (double)l.Quantity)
         .ToString("N1", CultureInfo.InvariantCulture);
 
     /// <summary>Header text with the line count.</summary>
@@ -177,7 +177,7 @@ public sealed partial class CartViewModel : ViewModelBase
             return;
         }
 
-        var clamped = Math.Max(1, line.Quantity);
+        var clamped = Math.Max(1, (int)Math.Round(line.Quantity));
         if (line.Quantity != clamped)
         {
             line.Quantity = clamped;

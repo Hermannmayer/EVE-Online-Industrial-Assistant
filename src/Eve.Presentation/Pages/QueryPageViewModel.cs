@@ -111,7 +111,17 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
         _priceRefresh = priceRefresh;
         _scoringQuery = scoringQuery;
         _changeFeed = changeFeed;
+
+        AllItems = new AllItemsViewModel(
+            itemQuery: _itemQuery,
+            onItemActivated: row => SelectSuggestCommand.Execute(
+                new QuerySuggestItem(row.TypeId, row.Name, row.GroupName)),
+            scoringQuery: _scoringQuery,
+            dialogs: _dialogs);
     }
+
+    /// <summary>Embedded all-items browser ViewModel.</summary>
+    public AllItemsViewModel AllItems { get; }
 
     /// <summary>Raised after <see cref="AssetHistoryPoints"/> is refreshed.</summary>
     public event Action? AssetChartUpdated;
@@ -350,10 +360,10 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
     public partial string SelectedRefineFacility { get; set; } = "NPC 空间站 (50%)";
 
     [ObservableProperty]
-    public partial int RefineQuantity { get; set; } = 100;
+    public partial decimal RefineQuantity { get; set; } = 100m;
 
     [ObservableProperty]
-    public partial int CraftQuantity { get; set; } = 1;
+    public partial decimal CraftQuantity { get; set; } = 1m;
 
     [ObservableProperty]
     public partial int SelectedMaterialHubIndex { get; set; }
@@ -365,14 +375,14 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
             : Eve.Domain.Formulas.MarketFormulas.ReprocessingStationBase;
     }
 
-    partial void OnRefineQuantityChanged(int value)
+    partial void OnRefineQuantityChanged(decimal value)
     {
-        Browser.RefineQuantity = Math.Max(1, value);
+        Browser.RefineQuantity = Math.Max(1, (int)Math.Round(value));
     }
 
-    partial void OnCraftQuantityChanged(int value)
+    partial void OnCraftQuantityChanged(decimal value)
     {
-        Browser.RecipeRuns = Math.Max(1, value);
+        Browser.RecipeRuns = Math.Max(1, (int)Math.Round(value));
     }
 
     partial void OnSelectedMaterialHubIndexChanged(int value)
@@ -1010,9 +1020,11 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
 
             IsSuggestOpen = SuggestItems.Count > 0;
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            SuggestItems.Clear();
             IsSuggestOpen = false;
+            StatusText = $"本地物品库未就绪或查询失败：{ex.Message}";
         }
     }
 

@@ -58,6 +58,11 @@ public sealed record InitStepProgress(
     string Message,
     TimeSpan? Elapsed = null);
 
+/// <summary>单步数据完整性检测结果。</summary>
+/// <param name="IsReady">该步骤是否达到就绪门槛。</param>
+/// <param name="DetailMessage">带真实数据量与门槛说明的详情文案。</param>
+public sealed record InitStepCheckResult(bool IsReady, string DetailMessage);
+
 /// <summary>10 步 DAG 数据初始化流水线。</summary>
 public interface IInitPipelineService
 {
@@ -69,6 +74,15 @@ public interface IInitPipelineService
 
     /// <summary>检查各步骤当前是否已就绪。</summary>
     Task<IReadOnlyDictionary<string, bool>> CheckStepStatusAsync(CancellationToken ct = default);
+
+    /// <summary>检查各步骤当前是否已就绪及真实数据量明细。</summary>
+    Task<IReadOnlyDictionary<string, InitStepCheckResult>> CheckStepDetailsAsync(CancellationToken ct = default)
+        => CheckStepStatusAsync(ct).ContinueWith(
+            t => (IReadOnlyDictionary<string, InitStepCheckResult>)t.Result.ToDictionary(
+                kv => kv.Key,
+                kv => new InitStepCheckResult(kv.Value, kv.Value ? "已就绪" : "未就绪"),
+                StringComparer.Ordinal),
+            TaskScheduler.Default);
 
     /// <summary>按 DAG 依赖并发执行初始化步骤；所有 critical 步骤完成则返回 true。</summary>
     Task<bool> RunAsync(

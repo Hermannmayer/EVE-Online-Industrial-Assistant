@@ -76,26 +76,85 @@ public sealed class InitPipelineService : IInitPipelineService
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<string, bool>> CheckStepStatusAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<string, bool>> CheckStepStatusAsync(CancellationToken ct = default)
+    {
+        var details = await CheckStepDetailsAsync(ct).ConfigureAwait(false);
+        return details.ToDictionary(kv => kv.Key, kv => kv.Value.IsReady, StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, InitStepCheckResult>> CheckStepDetailsAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         var readiness = DatabaseReadiness.InspectContent(_paths);
-        var map = new Dictionary<string, bool>(StringComparer.Ordinal)
+        var industryCount = QueryTableCount(_paths.Ref, "industry_system_costs");
+        var solarCount = QueryTableCount(_paths.Ref, "solar_system");
+        var stationCount = QueryTableCount(_paths.Ref, "station");
+        var dogmaCount = QueryTableCount(_paths.Ref, "item_dogma");
+        var rigsCount = QueryTableCount(_paths.Ref, "structure_rigs");
+        var marketTreeCount = QueryTableCount(_paths.Ref, "market_tree");
+        var refineCount = QueryTableCount(_paths.Ref, "type_materials");
+        var iconCount = CountCachedIcons(_paths.Ref);
+
+        var itemsReady = readiness.NamedItemsCount >= BootstrapReadiness.ItemsNamedReadyThreshold
+                         && readiness.MissingNameRatio < BootstrapReadiness.MaxMissingNameRatio;
+        var bpReady = readiness.BlueprintActivitiesCount > BootstrapReadiness.MinBlueprintActivities;
+        var sdeCoreReady = solarCount >= 5000;
+        var sdeDataReady = marketTreeCount >= 500;
+
+        var map = new Dictionary<string, InitStepCheckResult>(StringComparer.Ordinal)
         {
-            ["schema"] = readiness.AllFilesPresent,
-            ["items"] = readiness.NamedItemsCount >= BootstrapReadiness.ItemsNamedReadyThreshold
-                        && readiness.MissingNameRatio < BootstrapReadiness.MaxMissingNameRatio,
-            ["price_baseline"] = readiness.MarketPricesCount > 0,
-            ["industry"] = QueryTablePositive(_paths.Ref, "industry_system_costs"),
-            ["blueprints"] = readiness.BlueprintActivitiesCount > BootstrapReadiness.MinBlueprintActivities,
-            ["sde_core"] = QueryTablePositive(_paths.Ref, "solar_system"),
-            ["implants"] = QueryTablePositive(_paths.Ref, "item_dogma"),
-            ["rigs"] = QueryTablePositive(_paths.Ref, "structure_rigs"),
-            ["icons"] = true,
-            ["sde_data"] = QueryTablePositive(_paths.Ref, "market_tree"),
+            ["schema"] = new(
+                readiness.AllFilesPresent,
+                readiness.AllFilesPresent ? "4/4 数据库文件完整" : $"缺失部分数据库（{string.Join(", ", readiness.MissingAliases)}）"),
+            ["items"] = new(
+                itemsReady,
+                itemsReady
+                    ? $"已就绪 · {readiness.NamedItemsCount:N0} 条物品（缺名率 {readiness.MissingNameRatio:P1}）"
+                    : $"未完成 · 当前 {readiness.NamedItemsCount:N0} 条（需 ≥ {BootstrapReadiness.ItemsNamedReadyThreshold:N0}）"),
+            ["price_baseline"] = new(
+                readiness.MarketPricesCount > 0,
+                readiness.MarketPricesCount > 0
+                    ? $"已就绪 · {readiness.MarketPricesCount:N0} 条行情基准"
+                    : "未完成 · 0 条"),
+            ["industry"] = new(
+                industryCount > 0,
+                industryCount > 0
+                    ? $"已就绪 · {industryCount:N0} 条星系工业指数"
+                    : "未完成 · 0 条"),
+            ["blueprints"] = new(
+                bpReady,
+                bpReady
+                    ? $"已就绪 · {readiness.BlueprintActivitiesCount:N0} 条蓝图活动"
+                    : $"未完成 · 当前 {readiness.BlueprintActivitiesCount:N0} 条（需 > {BootstrapReadiness.MinBlueprintActivities:N0}）"),
+            ["sde_core"] = new(
+                sdeCoreReady,
+                sdeCoreReady
+                    ? $"已就绪 · {solarCount:N0} 星系 / {stationCount:N0} 空间站"
+                    : $"未完成 · 当前 {solarCount:N0} 星系（需 ≥ 5,000）"),
+            ["implants"] = new(
+                dogmaCount > 0,
+                dogmaCount > 0
+                    ? $"已就绪 · {dogmaCount:N0} 条植入体属性"
+                    : "未完成 · 0 条"),
+            ["rigs"] = new(
+                rigsCount > 0,
+                rigsCount > 0
+                    ? $"已就绪 · {rigsCount:N0} 条建筑改装件"
+                    : "未完成 · 0 条"),
+            ["icons"] = new(
+                true,
+                iconCount > 0
+                    ? $"本地已缓存 {iconCount:N0} 个图标"
+                    : "本地已缓存 0 个图标（按需下载）"),
+            ["sde_data"] = new(
+                sdeDataReady,
+                sdeDataReady
+                    ? $"已就绪 · {marketTreeCount:N0} 个市场分类 / {refineCount:N0} 条回收配方"
+                    : $"未完成 · 当前 {marketTreeCount:N0} 个市场分类（需 ≥ 500）"),
         };
 
-        return Task.FromResult<IReadOnlyDictionary<string, bool>>(map);
+        return Task.FromResult<IReadOnlyDictionary<string, InitStepCheckResult>>(map);
     }
 
     /// <inheritdoc />
@@ -402,11 +461,11 @@ public sealed class InitPipelineService : IInitPipelineService
         return $"已更新 {rows:N0} 条星系工业指数";
     }
 
-    private static bool QueryTablePositive(string dbPath, string tableName)
+    private static long QueryTableCount(string dbPath, string tableName)
     {
         if (!File.Exists(dbPath))
         {
-            return false;
+            return 0;
         }
 
         try
@@ -421,11 +480,32 @@ public sealed class InitPipelineService : IInitPipelineService
             using var cmd = conn.CreateCommand();
             cmd.CommandText = $"SELECT COUNT(*) FROM {tableName}";
             var res = cmd.ExecuteScalar();
-            return res is long l && l > 0;
+            return res is long l ? l : 0;
         }
         catch (Microsoft.Data.Sqlite.SqliteException)
         {
-            return false;
+            return 0;
+        }
+    }
+
+    private static int CountCachedIcons(string refDbPath)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(refDbPath);
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                return 0;
+            }
+
+            var iconsDir = Path.Combine(dir, "caches", "icons");
+            return Directory.Exists(iconsDir)
+                ? Directory.EnumerateFiles(iconsDir, "*.png").Count()
+                : 0;
+        }
+        catch (IOException)
+        {
+            return 0;
         }
     }
 }

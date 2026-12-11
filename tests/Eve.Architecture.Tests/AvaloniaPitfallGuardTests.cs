@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Xunit;
 
 namespace Eve.Architecture.Tests;
@@ -20,6 +22,9 @@ public sealed class AvaloniaPitfallGuardTests
 {
     /// <summary>Views directory, resolved from the test assembly location.</summary>
     private static string ViewsDirectory => Path.Combine(RepositoryRoot, "src", "Eve.Desktop", "Views");
+
+    /// <summary>Desktop root directory, covering both Views and Dialogs.</summary>
+    private static string DesktopDirectory => Path.Combine(RepositoryRoot, "src", "Eve.Desktop");
 
     /// <summary>Repository root.</summary>
     private static string RepositoryRoot
@@ -129,5 +134,274 @@ public sealed class AvaloniaPitfallGuardTests
             offenders.Count == 0,
             "这些图标列是静态文本列，必须改用 ctrl:TypeIcon 显示真实图标：\n  "
             + string.Join("\n  ", offenders));
+    }
+
+    [Fact]
+    public void ExtendClientArea_windows_must_disable_system_chrome()
+    {
+        var offenders = new List<string>();
+        var customChromeWindows = 0;
+
+        foreach (var file in Directory.EnumerateFiles(DesktopDirectory, "*.axaml", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(file);
+            if (text.Contains("WindowDecorations=\"BorderOnly\"", StringComparison.Ordinal)
+                || text.Contains("WindowDecorations=\"None\"", StringComparison.Ordinal))
+            {
+                customChromeWindows++;
+            }
+
+            if (text.Contains("ExtendClientAreaToDecorationsHint=\"True\"", StringComparison.Ordinal)
+                && !text.Contains("WindowDecorations=\"BorderOnly\"", StringComparison.Ordinal)
+                && !text.Contains("WindowDecorations=\"None\"", StringComparison.Ordinal))
+            {
+                offenders.Add(Path.GetRelativePath(DesktopDirectory, file));
+            }
+        }
+
+        Assert.True(customChromeWindows > 0, "没有扫到任何使用 WindowDecorations=\"BorderOnly\" 或 \"None\" 的自绘标题栏窗口");
+        Assert.True(
+            offenders.Count == 0,
+            "以下窗口开启了 ExtendClientAreaToDecorationsHint=\"True\" 但未通过 WindowDecorations=\"BorderOnly\"/\"None\" 关闭原生标题栏，会导致文字重影与多余全屏按钮：\n  "
+            + string.Join("\n  ", offenders));
+    }
+
+    [Fact]
+    public void Numeric_CommandParameter_must_not_target_int_or_double_RelayCommand()
+    {
+        var presentationAssembly = typeof(Eve.Presentation.ViewModelBase).Assembly;
+        var offenders = new List<string>();
+
+        foreach (var file in Directory.EnumerateFiles(DesktopDirectory, "*.axaml", SearchOption.AllDirectories))
+        {
+            var doc = XDocument.Load(file);
+            var nsMap = BuildClrNamespaceMap(doc.Root);
+            ScanNumericCommandParameters(doc.Root, currentDataType: null, nsMap, presentationAssembly, file, offenders);
+        }
+
+        Assert.True(
+            offenders.Count == 0,
+            "以下 XAML 将数字字面量 CommandParameter=\"...\" 传给了强类型 numeric RelayCommand，运行时会抛 ArgumentException 闪退（请改用 string? 参数解析）：\n  "
+            + string.Join("\n  ", offenders));
+    }
+
+    [Fact]
+    public void NumericUpDown_Value_bindings_must_bind_to_decimal_properties()
+    {
+        var presentationAssembly = typeof(Eve.Presentation.ViewModelBase).Assembly;
+        var offenders = new List<string>();
+        var scanned = 0;
+
+        foreach (var file in Directory.EnumerateFiles(DesktopDirectory, "*.axaml", SearchOption.AllDirectories))
+        {
+            var doc = XDocument.Load(file);
+            var nsMap = BuildClrNamespaceMap(doc.Root);
+            ScanNumericUpDowns(doc.Root, currentDataType: null, nsMap, presentationAssembly, file, offenders, ref scanned);
+        }
+
+        Assert.True(scanned > 0, "没有扫到任何 NumericUpDown 绑定");
+        Assert.True(
+            offenders.Count == 0,
+            "以下 NumericUpDown.Value 绑定到非 decimal/decimal? 属性，编译绑定写回时会抛 InvalidCastException 红框报错：\n  "
+            + string.Join("\n  ", offenders));
+    }
+
+    [Fact]
+    public void Code_behind_must_not_reassign_DataContext_in_OnDataContextChanged()
+    {
+        var offenders = new List<string>();
+
+        foreach (var file in Directory.EnumerateFiles(DesktopDirectory, "*.axaml.cs", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(file);
+            var match = Regex.Match(text, @"protected\s+override\s+void\s+OnDataContextChanged\s*\([^)]*\)\s*\{");
+            if (!match.Success)
+            {
+                continue;
+            }
+
+            var body = ExtractBraceBlock(text, match.Index + match.Length - 1);
+            if (Regex.IsMatch(body, @"\b(?:this\.)?DataContext\s*="))
+            {
+                offenders.Add(Path.GetRelativePath(DesktopDirectory, file));
+            }
+        }
+
+        Assert.True(
+            offenders.Count == 0,
+            "禁止在 OnDataContextChanged 内覆写 DataContext，请改为由父 ViewModel 持有子 ViewModel 并在父 XAML 显式绑定：\n  "
+            + string.Join("\n  ", offenders));
+    }
+
+    private static Dictionary<string, string> BuildClrNamespaceMap(XElement? root)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (root is null)
+        {
+            return map;
+        }
+
+        foreach (var attr in root.Attributes())
+        {
+            if (attr.IsNamespaceDeclaration && attr.Value.StartsWith("using:", StringComparison.Ordinal))
+            {
+                map[attr.Name.LocalName] = attr.Value["using:".Length..];
+            }
+        }
+
+        return map;
+    }
+
+    private static Type? ResolveDataType(string? xDataType, Dictionary<string, string> nsMap, Assembly assembly)
+    {
+        if (string.IsNullOrWhiteSpace(xDataType))
+        {
+            return null;
+        }
+
+        var parts = xDataType.Split(':', 2);
+        if (parts.Length != 2 || !nsMap.TryGetValue(parts[0], out var clrNs))
+        {
+            return null;
+        }
+
+        return assembly.GetType($"{clrNs}.{parts[1]}");
+    }
+
+    private static void ScanNumericCommandParameters(
+        XElement? element,
+        Type? currentDataType,
+        Dictionary<string, string> nsMap,
+        Assembly assembly,
+        string file,
+        List<string> offenders)
+    {
+        if (element is null)
+        {
+            return;
+        }
+
+        var xNs = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var dataTypeAttr = element.Attribute(xNs + "DataType")?.Value;
+        var effectiveType = ResolveDataType(dataTypeAttr, nsMap, assembly) ?? currentDataType;
+
+        var cmdAttr = element.Attribute("Command")?.Value;
+        var paramAttr = element.Attribute("CommandParameter")?.Value;
+        if (effectiveType is not null
+            && !string.IsNullOrWhiteSpace(cmdAttr)
+            && !string.IsNullOrWhiteSpace(paramAttr)
+            && Regex.IsMatch(paramAttr.Trim(), @"^-?\d+(?:\.\d+)?$"))
+        {
+            var bindingMatch = Regex.Match(cmdAttr, @"\{Binding\s+([A-Za-z0-9_.]+)");
+            if (bindingMatch.Success)
+            {
+                var cmdPath = bindingMatch.Groups[1].Value;
+                var cmdName = cmdPath.Split('.').Last();
+                if (cmdName.EndsWith("Command", StringComparison.Ordinal))
+                {
+                    var methodBase = cmdName[..^"Command".Length];
+                    var methods = effectiveType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                        .Where(m => m.Name == methodBase || m.Name == methodBase + "Async");
+                    foreach (var m in methods)
+                    {
+                        var p = m.GetParameters();
+                        if (p.Length > 0 && (p[0].ParameterType == typeof(int) || p[0].ParameterType == typeof(long) || p[0].ParameterType == typeof(double)))
+                        {
+                            offenders.Add($"{Path.GetFileName(file)}: {effectiveType.Name}.{m.Name}({p[0].ParameterType.Name}) <- CommandParameter=\"{paramAttr}\"");
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach (var child in element.Elements())
+        {
+            ScanNumericCommandParameters(child, effectiveType, nsMap, assembly, file, offenders);
+        }
+    }
+
+    private static void ScanNumericUpDowns(
+        XElement? element,
+        Type? currentDataType,
+        Dictionary<string, string> nsMap,
+        Assembly assembly,
+        string file,
+        List<string> offenders,
+        ref int scanned)
+    {
+        if (element is null)
+        {
+            return;
+        }
+
+        var xNs = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var dataTypeAttr = element.Attribute(xNs + "DataType")?.Value;
+        var effectiveType = ResolveDataType(dataTypeAttr, nsMap, assembly) ?? currentDataType;
+
+        if (element.Name.LocalName == "NumericUpDown")
+        {
+            var valueAttr = element.Attribute("Value")?.Value;
+            if (!string.IsNullOrWhiteSpace(valueAttr))
+            {
+                var bindingMatch = Regex.Match(valueAttr, @"\{Binding\s+([A-Za-z0-9_.]+)");
+                if (bindingMatch.Success && effectiveType is not null)
+                {
+                    var path = bindingMatch.Groups[1].Value;
+                    var propType = ResolvePropertyType(effectiveType, path);
+                    if (propType is not null)
+                    {
+                        scanned++;
+                        if (propType != typeof(decimal) && propType != typeof(decimal?))
+                        {
+                            offenders.Add($"{Path.GetFileName(file)}: {effectiveType.Name}.{path} is {propType.Name} (expected decimal/decimal?)");
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach (var child in element.Elements())
+        {
+            ScanNumericUpDowns(child, effectiveType, nsMap, assembly, file, offenders, ref scanned);
+        }
+    }
+
+    private static Type? ResolvePropertyType(Type rootType, string path)
+    {
+        var current = rootType;
+        foreach (var segment in path.Split('.'))
+        {
+            var prop = current.GetProperty(segment, BindingFlags.Instance | BindingFlags.Public);
+            if (prop is null)
+            {
+                return null;
+            }
+
+            current = prop.PropertyType;
+        }
+
+        return current;
+    }
+
+    private static string ExtractBraceBlock(string text, int openBraceIndex)
+    {
+        var depth = 0;
+        for (var i = openBraceIndex; i < text.Length; i++)
+        {
+            if (text[i] == '{')
+            {
+                depth++;
+            }
+            else if (text[i] == '}')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return text[openBraceIndex..(i + 1)];
+                }
+            }
+        }
+
+        return text[openBraceIndex..];
     }
 }

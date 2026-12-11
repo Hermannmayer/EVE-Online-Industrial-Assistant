@@ -45,18 +45,18 @@ public sealed partial class ScoreParamsViewModel : ViewModelBase
     public partial int SelectedProductQuoteIndex { get; set; } = 1;
 
     [ObservableProperty]
-    public partial int MeLevel { get; set; }
+    public partial decimal MeLevel { get; set; }
 
     [ObservableProperty]
-    public partial int MaxResults { get; set; } = 300;
+    public partial decimal MaxResults { get; set; } = 300m;
 
     /// <summary>Builds the resulting <see cref="ScoringParams"/>.</summary>
     public ScoringParams BuildParams() => new(
         RegionId: RegionIds[Math.Clamp(SelectedRegionIndex, 0, RegionIds.Length - 1)],
         MaterialPriceType: QuoteTypes[Math.Clamp(SelectedMaterialQuoteIndex, 0, QuoteTypes.Length - 1)],
         ProductPriceType: QuoteTypes[Math.Clamp(SelectedProductQuoteIndex, 0, QuoteTypes.Length - 1)],
-        MeLevel: Math.Clamp(MeLevel, 0, 10),
-        MaxResults: Math.Clamp(MaxResults, 20, 2000));
+        MeLevel: Math.Clamp((int)Math.Round(MeLevel), 0, 10),
+        MaxResults: Math.Clamp((int)Math.Round(MaxResults), 20, 2000));
 
     [RelayCommand]
     private void Confirm() => RequestClose?.Invoke(true);

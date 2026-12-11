@@ -16,6 +16,7 @@ public partial class MarketPulsePane : UserControl
     {
         InitializeComponent();
         ApplyDarkTheme();
+        Loaded += (_, _) => OnIndexChartUpdated();
 
         GainersGrid.RowDoubleClickCommand = new CommunityToolkit.Mvvm.Input.RelayCommand<MoverRowViewModel>(row =>
         {
@@ -75,6 +76,11 @@ public partial class MarketPulsePane : UserControl
 
     private void OnIndexChartUpdated()
     {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
         MerIndexPlot.Plot.Clear();
         ApplyDarkTheme();
 

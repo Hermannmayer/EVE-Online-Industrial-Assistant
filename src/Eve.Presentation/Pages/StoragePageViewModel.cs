@@ -345,9 +345,9 @@ public sealed partial class StoragePageViewModel : ViewModelBase, Eve.Presentati
             foreach (var row in Inventory.SelectedRows)
             {
                 var unitCost = vm.IsFixedMode
-                    ? vm.FixedCostPrice
+                    ? (double)vm.FixedCostPrice
                     : (row.SellValueValue > 0 && row.QuantityValue > 0
-                        ? (row.SellValueValue / row.QuantityValue) * (vm.DiscountPercent / 100.0)
+                        ? (row.SellValueValue / row.QuantityValue) * ((double)vm.DiscountPercent / 100.0)
                         : row.CostPriceValue);
                 _inventoryCommand?.SetQuantity(hangarId, row.TypeId, row.QuantityValue, unitCost);
             }

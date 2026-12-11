@@ -134,15 +134,12 @@
                   <Border.ContextMenu>
                     <ContextMenu>
                       <MenuItem Header="设置买价阈值…"
-                                Command="{Binding $parent[UserControl].((pages:MarketMonitorPageViewModel)DataContext).SetWatchlistBuyThresholdCommand}"
-                                CommandParameter="{Binding}" />
+                                Click="OnSetBuyThresholdClick" />
                       <MenuItem Header="设置卖价阈值…"
-                                Command="{Binding $parent[UserControl].((pages:MarketMonitorPageViewModel)DataContext).SetWatchlistSellThresholdCommand}"
-                                CommandParameter="{Binding}" />
+                                Click="OnSetSellThresholdClick" />
                       <Separator />
                       <MenuItem Header="删除"
-                                Command="{Binding $parent[UserControl].((pages:MarketMonitorPageViewModel)DataContext).DeleteWatchlistItemCommand}"
-                                CommandParameter="{Binding}"
+                                Click="OnDeleteWatchlistClick"
                                 Foreground="{DynamicResource EveAccentRed}" />
                     </ContextMenu>
                   </Border.ContextMenu>

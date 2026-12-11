@@ -57,7 +57,7 @@ public sealed partial class ManufacturableItemsViewModel : ViewModelBase
     public partial string SearchKeyword { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial double MinScore { get; set; }
+    public partial decimal MinScore { get; set; }
 
     [ObservableProperty]
     public partial bool IsPinned { get; set; }
@@ -66,7 +66,7 @@ public sealed partial class ManufacturableItemsViewModel : ViewModelBase
     public partial string StatusText { get; set; } = "就绪";
 
     partial void OnSearchKeywordChanged(string value) => ApplyFilter();
-    partial void OnMinScoreChanged(double value) => ApplyFilter();
+    partial void OnMinScoreChanged(decimal value) => ApplyFilter();
 
     [RelayCommand]
     public void Reload()
@@ -87,7 +87,7 @@ public sealed partial class ManufacturableItemsViewModel : ViewModelBase
         var kw = SearchKeyword.Trim();
         foreach (var r in _all)
         {
-            if (r.Score < MinScore)
+            if (r.Score < (double)MinScore)
             {
                 continue;
             }

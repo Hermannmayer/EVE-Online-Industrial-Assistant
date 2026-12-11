@@ -70,7 +70,7 @@ public sealed partial class PricingViewModel : ViewModelBase
     /// 交易里口语也是这个方向（「这批按九五折估」）。
     /// </remarks>
     [ObservableProperty]
-    public partial double DiscountPercent { get; set; } = 100;
+    public partial decimal DiscountPercent { get; set; } = 100m;
 
     /// <summary>可选角色名。</summary>
     public System.Collections.ObjectModel.ObservableCollection<string> Characters { get; } = [];
@@ -197,7 +197,7 @@ public sealed partial class PricingViewModel : ViewModelBase
         var buy = Rows.Where(r => r.BuyTotalValue > double.MinValue).Sum(r => r.BuyTotalValue);
         var volume = Rows.Sum(r => r.VolumeValue);
 
-        var keep = DiscountPercent;
+        var keep = (double)DiscountPercent;
         TotalText = Eve.Domain.Pricing.AppraisalMath.ApplyDiscount(sell, keep)
             .ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
         BuyTotalText = Eve.Domain.Pricing.AppraisalMath.ApplyDiscount(buy, keep)
@@ -265,7 +265,7 @@ public sealed partial class PricingViewModel : ViewModelBase
 
         // 折扣只作用在金额上，不作用在体积/数量/精炼产物数上 ——
         // 那些是物理量，打折不会让矿石变小。
-        var keep = DiscountPercent;
+        var keep = (double)DiscountPercent;
         TotalText = Eve.Domain.Pricing.AppraisalMath.ApplyDiscount(result.Total, keep)
             .ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + " ISK";
         BuyTotalText = Eve.Domain.Pricing.AppraisalMath.ApplyDiscount(result.BuyTotal, keep)
@@ -283,7 +283,7 @@ public sealed partial class PricingViewModel : ViewModelBase
 
         PriceClipboardText = Eve.Domain.Pricing.AppraisalMath.FormatPriceList(
             result.Lines.Select(line => (line.Name, line.Quantity, line.UnitPrice)),
-            DiscountPercent);
+            (double)DiscountPercent);
 
         if (result.UnreliableCount > 0)
         {
@@ -294,7 +294,7 @@ public sealed partial class PricingViewModel : ViewModelBase
     }
 
     /// <summary>折扣率变化后重算 —— 汇总与导出都吃这个值。</summary>
-    partial void OnDiscountPercentChanged(double value)
+    partial void OnDiscountPercentChanged(decimal value)
     {
         if (Rows.Count > 0)
         {

@@ -96,18 +96,22 @@
     </StackPanel>
 
     <!-- 底部按钮栏 -->
-    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
-      <Button Grid.Column="1"
-              Content="开始初始化"
+    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
+      <Button Grid.Column="0"
+              Content="强制全量重跑"
+              Command="{Binding ForceReinitCommand}"
+              Padding="12,7" />
+      <Button Grid.Column="2"
+              Content="{Binding StartButtonText}"
               Command="{Binding StartCommand}"
               Padding="14,7"
               Background="{DynamicResource EvePrimary}"
               Foreground="{DynamicResource EveTextOnPrimary}" />
-      <Button Grid.Column="2"
+      <Button Grid.Column="3"
               Content="重试失败项"
               Command="{Binding RetryFailedCommand}"
               Padding="14,7" />
-      <Button Grid.Column="3"
+      <Button Grid.Column="4"
               Content="进入主界面"
               Command="{Binding EnterMainCommand}"
               Padding="14,7" />

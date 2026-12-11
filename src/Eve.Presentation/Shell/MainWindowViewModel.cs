@@ -15,14 +15,14 @@ namespace Eve.Presentation.Shell;
 /// <summary>顶栏区域多选下拉项。</summary>
 public sealed partial class RegionOptionViewModel : ObservableObject
 {
-    private readonly Action _onChanged;
+    private readonly Action? _onChanged;
 
     public RegionOptionViewModel(int regionId, string name, bool isSelected, Action onChanged)
     {
         RegionId = regionId;
         Name = name;
-        _onChanged = onChanged;
         IsSelected = isSelected;
+        _onChanged = onChanged;
     }
 
     public int RegionId { get; }
@@ -32,7 +32,7 @@ public sealed partial class RegionOptionViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
 
-    partial void OnIsSelectedChanged(bool value) => _onChanged();
+    partial void OnIsSelectedChanged(bool value) => _onChanged?.Invoke();
 }
 
 /// <summary>主窗 ViewModel：导航状态与状态栏；页面内容由 SelectedNavigation.Page 提供。</summary>
@@ -130,6 +130,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private void SaveSelectedRegions()
     {
+        if (RegionOptions is null)
+        {
+            return;
+        }
+
         OnPropertyChanged(nameof(RegionSummaryText));
         if (_settingsStore is null)
         {
@@ -494,7 +499,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 await monitorVm.TriggerPriceCheckAsync().ConfigureAwait(true);
             }
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException)
         {
             StatusText = $"页面刷新异常：{ex.Message}";
         }

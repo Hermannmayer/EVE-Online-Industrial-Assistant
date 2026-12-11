@@ -268,7 +268,7 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
 
     /// <summary>Minimum security threshold when custom routing is selected.</summary>
     [ObservableProperty]
-    public partial double MinSecurityThreshold { get; set; } = 0.5;
+    public partial decimal MinSecurityThreshold { get; set; } = 0.5m;
 
     /// <summary>预设星域列表。</summary>
     public IReadOnlyList<ContractRegionOption> RegionPresets { get; } =
@@ -438,10 +438,15 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
     ];
 
     /// <summary>Switches between 拍卖 / 物品交换 / 运输 tabs.</summary>
-    /// <param name="tabIndex">0, 1, or 2.</param>
+    /// <param name="tabIndexText">0, 1, or 2.</param>
     [RelayCommand]
-    private void SelectTab(int tabIndex)
+    private void SelectTab(string? tabIndexText)
     {
+        if (!int.TryParse(tabIndexText, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var tabIndex))
+        {
+            return;
+        }
+
         ActiveTabIndex = tabIndex;
         SelectedType = tabIndex switch
         {
