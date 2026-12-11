@@ -7,6 +7,7 @@ handler 必须只读（有静态测试扫描写 SQL）；参数先按 JSON Schem
 
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 from collections.abc import Callable
@@ -31,6 +32,7 @@ __all__ = [
     "call",
     "tool_names",
     "tool_schemas",
+    "truncate_tool_result",
 ]
 
 #: 吉他（The Forge）—— 与 `services.price_history.REGION_ID` 同值
@@ -399,6 +401,112 @@ def _h_plan_propose_build(args: dict[str, Any]) -> dict[str, Any]:
     return build_proposal(rows, hangar_id=hangar_id, limit=limit)
 
 
+def _h_item_search(args: dict[str, Any]) -> list[dict[str, Any]]:
+    query = str(args["query"]).strip()
+    if not query:
+        return []
+    limit = max(1, min(50, int(args.get("limit") or 10)))
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    pattern = f"%{escaped}%"
+    with get_db().connect("ref", "bp") as conn:
+        rows = conn.execute(
+            "SELECT i.type_id, i.zh_name, i.en_name,"
+            " COALESCE(NULLIF(i.zh_market_group_name, ''), NULLIF(i.en_market_group_name, ''),"
+            "          NULLIF(i.zh_group_name, ''), i.en_group_name, '') AS category,"
+            " (SELECT bp.blueprint_type_id FROM bp.blueprint_products bp"
+            "  WHERE bp.product_type_id = i.type_id AND bp.activity = 'manufacturing' LIMIT 1)"
+            " FROM item i"
+            " WHERE i.zh_name LIKE ? ESCAPE '\\' OR i.en_name LIKE ? ESCAPE '\\'"
+            " ORDER BY CASE WHEN i.zh_name = ? OR i.en_name = ? THEN 0 ELSE 1 END,"
+            "          LENGTH(COALESCE(NULLIF(i.zh_name, ''), i.en_name)) ASC, i.type_id ASC"
+            " LIMIT ?",
+            (pattern, pattern, query, query, limit),
+        ).fetchall()
+    return [
+        {
+            "type_id": int(r[0]),
+            "zh_name": str(r[1] or ""),
+            "en_name": str(r[2] or ""),
+            "category": str(r[3] or ""),
+            "blueprint_type_id": int(r[4]) if r[4] is not None else None,
+        }
+        for r in rows
+    ]
+
+
+def _h_inventory_hangars(args: dict[str, Any]) -> list[dict[str, Any]]:
+    from services import inventory_manager
+
+    return [dict(h) for h in inventory_manager.get_hangars()]
+
+
+def _h_character_capacity(args: dict[str, Any]) -> list[dict[str, Any]]:
+    from services import char_capacity, plan_service
+
+    include_pending = True if args.get("include_pending") is None else bool(args["include_pending"])
+    statuses = char_capacity.PLANNED_STATUSES if include_pending else char_capacity.RUNNING_STATUSES
+    plans = plan_service.load_plans_for_wizard()
+    per_char, _line_caps = char_capacity.char_line_usage(plans, statuses=statuses)
+    return [
+        {
+            "char_name": char,
+            "manufacturing": {
+                "used": per_line[char_capacity.CAPACITY_LINE_MANUFACTURING][0],
+                "max": per_line[char_capacity.CAPACITY_LINE_MANUFACTURING][1],
+            },
+            "research": {
+                "used": per_line[char_capacity.CAPACITY_LINE_RESEARCH][0],
+                "max": per_line[char_capacity.CAPACITY_LINE_RESEARCH][1],
+            },
+            "reaction": {
+                "used": per_line[char_capacity.CAPACITY_LINE_REACTION][0],
+                "max": per_line[char_capacity.CAPACITY_LINE_REACTION][1],
+            },
+        }
+        for char, per_line in per_char
+    ]
+
+
+def _h_orders_open(args: dict[str, Any]) -> list[dict[str, Any]]:
+    from services.query_dashboard_service import load_open_orders
+
+    rows = load_open_orders() or []
+    is_buy = args.get("is_buy")
+    type_id = args.get("type_id")
+    limit = max(1, min(200, int(args.get("limit") or 100)))
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if is_buy is not None and bool(row.get("is_buy")) != bool(is_buy):
+            continue
+        if type_id is not None and int(row.get("type_id") or 0) != int(type_id):
+            continue
+        out.append(dict(row))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _h_watchlist_list(args: dict[str, Any]) -> list[dict[str, Any]]:
+    from services import watchlist_manager
+
+    return [dict(item) for item in watchlist_manager.get_watchlist()]
+
+
+def _h_market_movers(args: dict[str, Any]) -> list[dict[str, Any]]:
+    from services import market_movers_service
+
+    days = max(1, min(30, int(args.get("days") or 3)))
+    limit = max(1, min(100, int(args.get("limit") or 20)))
+    region_id = int(args.get("region_id") or JITA_RID)
+    qualified_only = bool(args.get("qualified_only") or False)
+    return market_movers_service.get_movers(
+        days=days,
+        limit=limit,
+        region_id=region_id,
+        qualified_only=qualified_only,
+    )
+
+
 def _h_analytics_blueprints(args: dict[str, Any]) -> dict[str, Any]:
     from services import inventory_manager, plan_service
 
@@ -695,6 +803,77 @@ TOOLS: dict[str, ToolSpec] = {
         max_rows=20,
         sources=("user.db.inventory_items", "mkt"),
     ),
+    "item.search": ToolSpec(
+        name="item.search",
+        description="按中英文名模糊搜索物品，返回 type_id、中英文名、分类与对应制造蓝图 blueprint_type_id。查任何不确定的物品前必须先调此工具确认 type_id。",
+        params=_obj(
+            {
+                "query": {"type": "string", "description": "物品中英文名称关键词"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "最多返回条数，默认 10"},
+            },
+            ["query"],
+        ),
+        handler=_h_item_search,
+        max_rows=50,
+        sources=("ref.item", "blueprint.db.blueprint_products"),
+    ),
+    "inventory.hangars": ToolSpec(
+        name="inventory.hangars",
+        description="列出用户所有机库的配置信息（id、名称、星系、设施类型、设施税、改件）。",
+        params=_obj({}),
+        handler=_h_inventory_hangars,
+        sources=("user.db.hangars",),
+    ),
+    "character.capacity": ToolSpec(
+        name="character.capacity",
+        description="各角色的三类产线（制造 / 科研 / 反应）已占用与最大并行槽位数。",
+        params=_obj(
+            {
+                "include_pending": {
+                    "type": "boolean",
+                    "description": "是否包含待生产/待下线计划（默认 true；false=仅统计运行中）",
+                }
+            }
+        ),
+        handler=_h_character_capacity,
+        sources=("char_config.json", "user.db.production_plans"),
+    ),
+    "orders.open": ToolSpec(
+        name="orders.open",
+        description="当前活跃挂单列表（买单/卖单、价格、剩余量、地点、角色归属）。",
+        params=_obj(
+            {
+                "is_buy": {"type": "boolean", "description": "true=只看买单，false=只看卖单，不传=全部"},
+                "type_id": {"type": "integer", "minimum": 1, "description": "按物品 type_id 筛选"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "最多返回条数，默认 100"},
+            }
+        ),
+        handler=_h_orders_open,
+        max_rows=200,
+        sources=("user.db.open_orders",),
+    ),
+    "watchlist.list": ToolSpec(
+        name="watchlist.list",
+        description="市场关注列表（关注物品、阈值、最新买卖价、加入时价格与备注）。",
+        params=_obj({}),
+        handler=_h_watchlist_list,
+        sources=("user.db.watchlist_items", "mkt.market_prices", "ref.item"),
+    ),
+    "market.movers": ToolSpec(
+        name="market.movers",
+        description="近 N 天市场成交均价异动榜（涨跌幅、日均成交量、放量倍数、指数成分）。",
+        params=_obj(
+            {
+                "days": {"type": "integer", "minimum": 1, "maximum": 30, "description": "对比窗口天数，默认 3"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "最多返回条数，默认 20"},
+                "region_id": _REGION_PARAM,
+                "qualified_only": {"type": "boolean", "description": "是否仅返回通过指数准入的物品，默认 false"},
+            }
+        ),
+        handler=_h_market_movers,
+        max_rows=100,
+        sources=("mkt.price_history", "ref.item"),
+    ),
 }
 
 
@@ -867,6 +1046,81 @@ def tool_names() -> list[str]:
     return list(TOOLS)
 
 
+def _truncate_list(envelope: dict[str, Any], items: list[Any], max_chars: int) -> str:
+    total = len(items)
+    lo, hi = 0, total
+    best_json = ""
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        candidate = dict(envelope)
+        meta = dict(candidate.get("meta") or {})
+        meta["truncated"] = True
+        meta["omitted_rows"] = total - mid
+        candidate["meta"] = meta
+        candidate["data"] = items[:mid]
+        encoded = json.dumps(candidate, ensure_ascii=False)
+        if len(encoded) <= max_chars:
+            best_json = encoded
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best_json:
+        return best_json
+    fallback = dict(envelope)
+    meta = dict(fallback.get("meta") or {})
+    meta["truncated"] = True
+    meta["omitted_rows"] = total
+    fallback["meta"] = meta
+    fallback["data"] = []
+    return json.dumps(fallback, ensure_ascii=False)
+
+
+def truncate_tool_result(envelope: dict[str, Any], max_chars: int = 8000) -> str:
+    """将工具信封序列化为不超过 `max_chars` 的合法 JSON；超限时按条目裁剪并标明 `omitted_rows`。"""
+    raw = json.dumps(envelope, ensure_ascii=False)
+    if len(raw) <= max_chars:
+        return raw
+
+    data = envelope.get("data")
+    if isinstance(data, list):
+        return _truncate_list(envelope, data, max_chars)
+
+    if isinstance(data, dict):
+        list_keys = [k for k, v in data.items() if isinstance(v, list)]
+        list_keys.sort(key=lambda k: len(data[k]), reverse=True)
+        for key in list_keys:
+            orig_list = data[key]
+            total = len(orig_list)
+            lo, hi = 0, total
+            best_json = ""
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                candidate = dict(envelope)
+                meta = dict(candidate.get("meta") or {})
+                meta["truncated"] = True
+                meta["omitted_rows"] = total - mid
+                new_data = dict(data)
+                new_data[key] = orig_list[:mid]
+                candidate["meta"] = meta
+                candidate["data"] = new_data
+                encoded = json.dumps(candidate, ensure_ascii=False)
+                if len(encoded) <= max_chars:
+                    best_json = encoded
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            if best_json:
+                return best_json
+
+    fallback = dict(envelope)
+    meta = dict(fallback.get("meta") or {})
+    meta["truncated"] = True
+    meta["omitted_rows"] = 1
+    fallback["meta"] = meta
+    fallback["data"] = None
+    return json.dumps(fallback, ensure_ascii=False)
+
+
 #: 系统提示词 —— 逐字对应 `docs/dev/ai-plan.md` 7.1 节。
 #: **改这里要同步改文档**；`tests/test_ai_tools.py` 断言关键句子还在。
 SYSTEM_PROMPT = """你是「EVE 商人助手」内置的工业数据分析助手，运行在用户本机的桌面程序里。
@@ -876,6 +1130,7 @@ SYSTEM_PROMPT = """你是「EVE 商人助手」内置的工业数据分析助手
 2. 你不能执行任何写操作：不能下单、不能改库存、不能启动产线、不能改蓝图。
    所有写操作由用户在界面手工完成；需要时你只**列出清单**，由用户点按钮落库。
 3. 你不能生成或执行 SQL。需要数据就调工具；工具没提供的，直接说「查不到」。
+4. 涉及具体物品时，必须先调用 `item.search` 确认 `type_id`（以及对应的 `blueprint_type_id`），严禁凭记忆猜测或编造 ID。
 
 ## 数据口径
 - 价格来自本机 market.db 快照，不是实时行情。若 meta.as_of 距今超过 30 分钟，

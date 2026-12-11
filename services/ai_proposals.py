@@ -10,9 +10,13 @@
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Iterable, Mapping
 from typing import Any
 
-__all__ = ["build_proposal", "build_purchase_proposal", "plan_rows", "summarize"]
+from core.logger import log
+
+__all__ = ["build_proposal", "build_purchase_proposal", "format_purchase_multibuy", "plan_rows", "summarize"]
 
 
 def _item(row: dict[str, Any]) -> dict[str, Any]:
@@ -41,6 +45,7 @@ def build_proposal(rows: list[dict[str, Any]], *, hangar_id: int, limit: int = 5
     """可开工榜单 → 提案。`rows` 来自 `bom_expander.reverse_lookup`。"""
     items = [_item(row) for row in rows[: max(1, int(limit))]]
     return {
+        "proposal_id": str(uuid.uuid4()),
         "kind": "build",
         "hangar_id": int(hangar_id),
         "title": f"能造什么（机库 #{int(hangar_id)}）",
@@ -49,17 +54,83 @@ def build_proposal(rows: list[dict[str, Any]], *, hangar_id: int, limit: int = 5
     }
 
 
-def plan_rows(proposal: dict[str, Any], indices: list[int], *, mat_hub: str = "Jita", sell_hub: str = "Jita") -> list[dict[str, Any]]:
-    """按勾选的下标把提案转成 `insert_plans_batch` 的行。
+def _resolve_hubs(mat_hub: str | None, sell_hub: str | None) -> tuple[str, str]:
+    if mat_hub is not None and sell_hub is not None:
+        return mat_hub, sell_hub
+    from services import user_settings
+
+    try:
+        ps = user_settings.get_price_settings()
+    except Exception:
+        # 吞的是设置文件读取/解析异常：回落默认 Jita，不阻断提案转计划
+        log.debug("读取默认枢纽配置失败，回落 Jita", exc_info=True)
+        ps = {}
+    return (
+        mat_hub if mat_hub is not None else str(ps.get("mat_hub") or "Jita"),
+        sell_hub if sell_hub is not None else str(ps.get("prod_hub") or "Jita"),
+    )
+
+
+def _owned_blueprint_index() -> dict[int, list[dict[str, Any]]]:
+    from services import inventory_manager
+
+    try:
+        rows = inventory_manager.get_blueprints(None)
+    except Exception:
+        # 吞的是蓝图库读取异常：未初始化测试库或缺表时按无蓝图处理（回落 me=0, te=0）
+        log.debug("读取已拥有蓝图失败，回落 ME=0/TE=0", exc_info=True)
+        return {}
+    by_bp_id: dict[int, list[dict[str, Any]]] = {}
+    for row in rows:
+        bp_id = int(row.get("blueprint_type_id") or 0)
+        if bp_id > 0:
+            by_bp_id.setdefault(bp_id, []).append(row)
+    return by_bp_id
+
+
+def _best_me_te(
+    bp_id: int,
+    hangar_id: int,
+    by_bp_id: dict[int, list[dict[str, Any]]],
+) -> tuple[int, int]:
+    candidates = by_bp_id.get(bp_id)
+    if not candidates:
+        return 0, 0
+    best = max(
+        candidates,
+        key=lambda r: (
+            int(r.get("hangar_id") or 0) == hangar_id,
+            bool(r.get("is_bpo")),
+            int(r.get("me_level") or 0),
+            int(r.get("te_level") or 0),
+        ),
+    )
+    return int(best.get("me_level") or 0), int(best.get("te_level") or 0)
+
+
+def plan_rows(
+    proposal: dict[str, Any],
+    indices: list[int],
+    *,
+    mat_hub: str | None = None,
+    sell_hub: str | None = None,
+) -> list[dict[str, Any]]:
+    """按勾选的下标把提案转成 `insert_plans_batch` 的行，并自动关联已有蓝图 ME/TE 与默认枢纽。
 
     越界下标直接忽略（QML 那边数量可能已经变了，宁可少加也不要插错）。
     """
     items = proposal.get("items") or []
+    hangar_id = int(proposal.get("hangar_id") or 0)
+    resolved_mat_hub, resolved_sell_hub = _resolve_hubs(mat_hub, sell_hub)
+    by_bp_id = _owned_blueprint_index() if any(isinstance(i, int) and 0 <= i < len(items) for i in indices) else {}
+
     rows: list[dict[str, Any]] = []
     for index in indices:
         if not isinstance(index, int) or index < 0 or index >= len(items):
             continue
         item = items[index]
+        bp_id = int(item.get("blueprint_type_id") or 0)
+        me, te = _best_me_te(bp_id, hangar_id, by_bp_id) if bp_id > 0 else (0, 0)
         rows.append(
             {
                 "type_id": int(item["type_id"]),
@@ -67,13 +138,13 @@ def plan_rows(proposal: dict[str, Any], indices: list[int], *, mat_hub: str = "J
                 "data": {
                     "runs": int(item.get("runs") or 1),
                     "parallels": 1,
-                    "me": 0,
-                    "te": 0,
+                    "me": me,
+                    "te": te,
                 },
-                "mat_hub": mat_hub,
-                "sell_hub": sell_hub,
-                "mat_hangar_id": int(proposal.get("hangar_id") or 0) or None,
-                "deposit_hangar_id": int(proposal.get("hangar_id") or 0) or None,
+                "mat_hub": resolved_mat_hub,
+                "sell_hub": resolved_sell_hub,
+                "mat_hangar_id": hangar_id or None,
+                "deposit_hangar_id": hangar_id or None,
             }
         )
     return rows
@@ -111,6 +182,7 @@ def build_purchase_proposal(
         )
         total += float(material.get("subtotal") or 0.0)
     return {
+        "proposal_id": str(uuid.uuid4()),
         "kind": "purchase",
         "hangar_id": int(hangar_id),
         "title": f"采购清单（{product_name}）",
@@ -118,4 +190,19 @@ def build_purchase_proposal(
         "budget_isk": round(budget_isk or total, 2),
         "items": items,
     }
+
+
+def format_purchase_multibuy(items: Iterable[Mapping[str, Any]]) -> str:
+    """将采购提案条目格式化为 EVE 客户端可粘贴的 Multibuy 文本（`物品名 数量`）。"""
+    from services.multibuy_helper import format_multibuy
+
+    normalized = []
+    for item in items:
+        qty = item.get("quantity")
+        if qty is None:
+            qty = item.get("short")
+        if qty is None:
+            qty = item.get("runs", 0)
+        normalized.append({"name": item.get("name") or "", "quantity": qty})
+    return format_multibuy(normalized)
 

@@ -18,10 +18,21 @@ Rectangle {
     property bool imageSupported: false
     //: 待发送图片的本地路径（空串 = 没附图）
     property string pendingImagePath: ""
+    //: 是否有待发送图片（含剪贴板贴图，无本地路径时也为 true）
+    property bool hasPendingImage: (typeof ai !== "undefined" && ai && ai.hasPendingImage !== undefined)
+                                   ? ai.hasPendingImage
+                                   : (pendingImagePath !== "")
+    //: 场景一键提问列表
+    property var quickPrompts: (typeof ai !== "undefined" && ai && ai.quickPrompts !== undefined)
+                               ? ai.quickPrompts
+                               : []
     //: 最近一次计划提案（桥的 lastProposal）+ 应用结果回显
     property var proposal: ({})
     property string proposalNote: ""
     signal proposalApplyRequested(var indices)
+    signal proposalDismissRequested()
+    signal proposalMultibuyRequested()
+    signal cancelRequested()
     signal pasteImageRequested()
     signal attachImageRequested()
     signal clearImageRequested()
@@ -192,7 +203,7 @@ Rectangle {
                 Text {
                     id: readOnlyText
                     anchors.centerIn: parent
-                    text: qsTr("只读")
+                    text: qsTr("不直连 ESI · 写入需确认")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(10.5)
@@ -243,193 +254,229 @@ Rectangle {
     }
 
     // ═══════════════════════════════════════════════════════════
-    //  消息区
+    //  消息区 + 流式提案卡片（ColumnLayout 防止提案遮挡最新消息）
     // ═══════════════════════════════════════════════════════════
 
-    Item {
+    ColumnLayout {
         id: body
         objectName: "aiChatBody"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: header.bottom
-        anchors.bottom: inputRow.top
-        clip: true
+        anchors.bottom: quickPromptsBar.visible ? quickPromptsBar.top : inputRow.top
+        spacing: 0
 
-        ListView {
-            id: messageList
-            objectName: "aiChatMessages"
-            anchors.fill: parent
-            anchors.margins: Theme.spacingMd
-            visible: root.configured
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             clip: true
-            spacing: Theme.spacingSm
-            model: root.messages
-            boundsBehavior: Flickable.StopAtBounds
 
-            ScrollBar.vertical: ScrollBar {
-                policy: ScrollBar.AsNeeded
-            }
+            ListView {
+                id: messageList
+                objectName: "aiChatMessages"
+                anchors.fill: parent
+                anchors.margins: Theme.spacingMd
+                visible: root.configured
+                clip: true
+                spacing: Theme.spacingSm
+                model: root.messages
+                boundsBehavior: Flickable.StopAtBounds
 
-            /* 换数组（载入历史 / 追加一条）后滚到底：对话窗的默认位置就是最新一条。 */
-            onCountChanged: root.scrollToBottom()
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                }
 
-            delegate: Item {
-                id: messageRow
+                /* 换数组（载入历史 / 追加一条）后滚到底：对话窗的默认位置就是最新一条。 */
+                onCountChanged: root.scrollToBottom()
 
-                required property int index
-                required property var modelData
+                delegate: Item {
+                    id: messageRow
 
-                readonly property bool isUser: messageRow.modelData.role === "user"
-                readonly property bool isPending: messageRow.modelData.pending === true
-                readonly property string metaText: messageRow.modelData.meta
-                                                   ? messageRow.modelData.meta : ""
-                readonly property var evidenceItems: messageRow.modelData.evidence
-                                                     ? messageRow.modelData.evidence : []
+                    required property int index
+                    required property var modelData
 
-                width: messageList.width
-                height: bubble.height
+                    readonly property bool isUser: messageRow.modelData.role === "user"
+                    readonly property bool isPending: messageRow.modelData.pending === true
+                    readonly property string metaText: messageRow.modelData.meta
+                                                       ? messageRow.modelData.meta : ""
+                    readonly property var evidenceItems: messageRow.modelData.evidence
+                                                         ? messageRow.modelData.evidence : []
 
-                /* 气泡。用户右对齐靠**左边留白**（40px）而不是收缩到内容宽：
-                 * 收缩宽要自己量换行后的文字宽，窄窗口下会算出负宽度。 */
-                Rectangle {
-                    id: bubble
-                    anchors.left: parent.left
-                    anchors.leftMargin: messageRow.isUser ? Math.round(40 * Theme.fontScale) : 0
-                    anchors.right: parent.right
-                    anchors.rightMargin: messageRow.isUser ? 0 : Math.round(14 * Theme.fontScale)
-                    height: bubbleContent.implicitHeight + 2 * Theme.spacingSm
-                    radius: Theme.radiusSmall + 2
-                    color: messageRow.isUser ? Theme.bgSurfaceLight : Theme.bgSurface
-                    border.width: 1
-                    border.color: Theme.border
+                    width: messageList.width
+                    height: bubble.height
 
-                    /* AI 气泡左侧 3px 强调条（用户气泡没有）。计算中转黄 ——
-                     * 与 ai-plan 5.6「对话中」一态对应。 */
+                    /* 气泡。用户右对齐靠**左边留白**（40px）而不是收缩到内容宽：
+                     * 收缩宽要自己量换行后的文字宽，窄窗口下会算出负宽度。 */
                     Rectangle {
-                        id: bubbleAccent
-                        visible: !messageRow.isUser
+                        id: bubble
                         anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        width: 3
-                        topLeftRadius: bubble.radius
-                        bottomLeftRadius: bubble.radius
-                        color: messageRow.isPending ? Theme.accentYellow : Theme.accentPurple
-                    }
-
-                    /* 用 ColumnLayout 而不是 Column：谁/工具痕迹那一行与正文都要
-                     * 「跟着气泡宽」，Column 不给孩子分配宽度（会溢出到气泡外）。 */
-                    ColumnLayout {
-                        id: bubbleContent
-                        anchors.left: parent.left
+                        anchors.leftMargin: messageRow.isUser ? Math.round(40 * Theme.fontScale) : 0
                         anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.leftMargin: (messageRow.isUser ? 0 : bubbleAccent.width)
-                                          + Theme.spacingSm
-                        anchors.rightMargin: Theme.spacingSm
-                        anchors.topMargin: Theme.spacingSm
-                        spacing: Theme.spacingXs
+                        anchors.rightMargin: messageRow.isUser ? 0 : Math.round(14 * Theme.fontScale)
+                        height: bubbleContent.implicitHeight + 2 * Theme.spacingSm
+                        radius: Theme.radiusSmall + 2
+                        color: messageRow.isUser ? Theme.bgSurfaceLight : Theme.bgSurface
+                        border.width: 1
+                        border.color: Theme.border
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Theme.spacingSm
-
-                            Text {
-                                objectName: "aiChatMessageWho" + messageRow.index
-                                text: messageRow.isUser ? qsTr("你") : qsTr("AI")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(10.5)
-                            }
-
-                            // 工具痕迹（调了哪些、多少 token、多少钱）
-                            Text {
-                                objectName: "aiChatMessageMeta" + messageRow.index
-                                Layout.fillWidth: true
-                                visible: text !== ""
-                                text: messageRow.metaText
-                                color: Theme.textPrimary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(10.5)
-                                elide: Text.ElideRight
-                            }
+                        /* AI 气泡左侧 3px 强调条（用户气泡没有）。计算中转黄 ——
+                         * 与 ai-plan 5.6「对话中」一态对应。 */
+                        Rectangle {
+                            id: bubbleAccent
+                            visible: !messageRow.isUser
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: 3
+                            topLeftRadius: bubble.radius
+                            bottomLeftRadius: bubble.radius
+                            color: messageRow.isPending ? Theme.accentYellow : Theme.accentPurple
                         }
 
-                        // 正文
-                        Text {
-                            objectName: "aiChatMessageText" + messageRow.index
-                            Layout.fillWidth: true
-                            visible: text !== ""
-                            text: messageRow.modelData.text ? messageRow.modelData.text : ""
-                            color: Theme.textPrimary
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(12)
-                            wrapMode: Text.WordWrap
-                            lineHeight: 1.4
-                        }
-
-                        /* 思考过程：**默认折叠**，点标题展开。模型不回 reasoning 就整块不出现。
-                           不折叠的话一屏全是推理，正文反而看不见。 */
+                        /* 用 ColumnLayout 而不是 Column：谁/工具痕迹那一行与正文都要
+                         * 「跟着气泡宽」，Column 不给孩子分配宽度（会溢出到气泡外）。 */
                         ColumnLayout {
-                            Layout.fillWidth: true
-                            visible: (messageRow.modelData.reasoning || "") !== ""
-                            spacing: 2
+                            id: bubbleContent
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.leftMargin: (messageRow.isUser ? 0 : bubbleAccent.width)
+                                              + Theme.spacingSm
+                            anchors.rightMargin: Theme.spacingSm
+                            anchors.topMargin: Theme.spacingSm
+                            spacing: Theme.spacingXs
 
-                            property bool shown: false
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.spacingSm
 
-                            Text {
-                                objectName: "aiChatReasoningToggle" + messageRow.index
-                                text: (parent.shown ? "▾ " : "▸ ") + qsTr("思考过程")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(11)
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: parent.parent.shown = !parent.parent.shown
+                                Text {
+                                    objectName: "aiChatMessageWho" + messageRow.index
+                                    text: messageRow.isUser ? qsTr("你") : qsTr("AI")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fs(10.5)
+                                }
+
+                                // 工具痕迹（调了哪些、多少 token、多少钱）
+                                Text {
+                                    objectName: "aiChatMessageMeta" + messageRow.index
+                                    Layout.fillWidth: true
+                                    visible: text !== ""
+                                    text: messageRow.metaText
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fs(10.5)
+                                    elide: Text.ElideRight
+                                }
+
+                                FButton {
+                                    id: copyBubbleButton
+                                    objectName: "aiChatCopy" + messageRow.index
+                                    compact: true
+                                    visible: !messageRow.isUser
+                                             && !messageRow.isPending
+                                             && (messageRow.modelData.text || "") !== ""
+                                    text: copied ? qsTr("已复制") : qsTr("复制")
+                                    property bool copied: false
+
+                                    Timer {
+                                        id: copyResetTimer
+                                        interval: 1500
+                                        onTriggered: copyBubbleButton.copied = false
+                                    }
+
+                                    onClicked: {
+                                        messageTextEdit.selectAll()
+                                        messageTextEdit.copy()
+                                        messageTextEdit.deselect()
+                                        copied = true
+                                        copyResetTimer.restart()
+                                    }
                                 }
                             }
 
-                            Text {
+                            // 正文（Markdown 渲染 + 鼠标划选复制）
+                            TextEdit {
+                                id: messageTextEdit
+                                objectName: "aiChatMessageText" + messageRow.index
                                 Layout.fillWidth: true
-                                visible: parent.shown
-                                text: messageRow.modelData.reasoning || ""
-                                color: Theme.textSecondary
+                                visible: text !== ""
+                                readOnly: true
+                                selectByMouse: true
+                                textFormat: TextEdit.MarkdownText
+                                text: messageRow.modelData.text ? messageRow.modelData.text : ""
+                                color: Theme.textPrimary
+                                selectionColor: Theme.accentCyan
+                                selectedTextColor: Theme.bgDark
                                 font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(11)
-                                wrapMode: Text.WordWrap
-                                lineHeight: 1.35
+                                font.pixelSize: Theme.fs(12)
+                                wrapMode: TextEdit.Wrap
                             }
-                        }
 
-                        /* 证据 chip：Flow + Repeater（一行放不下自动折行）。
-                         * 点一下跳到对应页面那一行 —— 动作由桥接（本组件只画）。 */
-                        Flow {
-                            objectName: "aiChatEvidence" + messageRow.index
-                            Layout.fillWidth: true
-                            visible: messageRow.evidenceItems.length > 0
-                            spacing: Theme.spacingXs
+                            /* 思考过程：**默认折叠**，点标题展开。模型不回 reasoning 就整块不出现。
+                               不折叠的话一屏全是推理，正文反而看不见。 */
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                visible: (messageRow.modelData.reasoning || "") !== ""
+                                spacing: 2
 
-                            Repeater {
-                                model: messageRow.evidenceItems
+                                property bool shown: false
 
-                                Rectangle {
-                                    required property var modelData
+                                Text {
+                                    objectName: "aiChatReasoningToggle" + messageRow.index
+                                    text: (parent.shown ? "− " : "+ ") + qsTr("思考过程")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fs(11)
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: parent.parent.shown = !parent.parent.shown
+                                    }
+                                }
 
-                                    radius: Theme.radiusSmall
-                                    color: Theme.bgSurfaceLight
-                                    border.width: 1
-                                    border.color: Theme.accentCyan
-                                    implicitWidth: chipText.implicitWidth + 2 * Theme.spacingSm
-                                    implicitHeight: chipText.implicitHeight + 2
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: parent.shown
+                                    text: messageRow.modelData.reasoning || ""
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fs(11)
+                                    wrapMode: Text.WordWrap
+                                    lineHeight: 1.35
+                                }
+                            }
 
-                                    Text {
-                                        id: chipText
-                                        anchors.centerIn: parent
-                                        text: parent.modelData
-                                        color: Theme.accentCyan
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fs(10.5)
+                            /* 证据 chip：Flow + Repeater（一行放不下自动折行）。
+                             * 点一下跳到对应页面那一行 —— 动作由桥接（本组件只画）。 */
+                            Flow {
+                                objectName: "aiChatEvidence" + messageRow.index
+                                Layout.fillWidth: true
+                                visible: messageRow.evidenceItems.length > 0
+                                spacing: Theme.spacingXs
+
+                                Repeater {
+                                    model: messageRow.evidenceItems
+
+                                    Rectangle {
+                                        required property var modelData
+
+                                        radius: Theme.radiusSmall
+                                        color: Theme.bgSurfaceLight
+                                        border.width: 1
+                                        border.color: Theme.accentCyan
+                                        implicitWidth: chipText.implicitWidth + 2 * Theme.spacingSm
+                                        implicitHeight: chipText.implicitHeight + 2
+
+                                        Text {
+                                            id: chipText
+                                            anchors.centerIn: parent
+                                            text: parent.modelData
+                                            color: Theme.accentCyan
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fs(10.5)
+                                        }
                                     }
                                 }
                             }
@@ -437,179 +484,263 @@ Rectangle {
                     }
                 }
             }
-        }
 
-        /* 空态：已配置但还没有对话 —— 给一句「能问什么」，不是一片空白。 */
-        Text {
-            objectName: "aiChatEmpty"
-            anchors.centerIn: parent
-            width: Math.max(120, parent.width - 2 * Theme.spacingLg)
-            visible: root.configured && messageList.count === 0
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            text: qsTr("问我库存、蓝图或行情——我只读本机 4 个数据库。")
-            color: Theme.textSecondary
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fs(12)
-        }
-
-        /* 未配置：**明确引导，不给假结论**（ai-plan 5.5「出厂 = 未配置」）。 */
-        Column {
-            id: unconfiguredPane
-            objectName: "aiChatUnconfigured"
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 2 * Theme.spacingLg,
-                            Math.round(260 * Theme.fontScale))
-            spacing: Theme.spacingMd
-            visible: !root.configured
-
+            /* 空态：已配置但还没有对话 —— 给一句「能问什么」，不是一片空白。 */
             Text {
-                objectName: "aiChatUnconfiguredText"
-                width: parent.width
+                objectName: "aiChatEmpty"
+                anchors.centerIn: parent
+                width: Math.max(120, parent.width - 2 * Theme.spacingLg)
+                visible: root.configured && messageList.count === 0
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: qsTr("先配置 API Key")
-                color: Theme.textPrimary
+                text: qsTr("问我库存、蓝图或行情——我只读本机 4 个数据库。")
+                color: Theme.textSecondary
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fs(13)
+                font.pixelSize: Theme.fs(12)
             }
 
-            Item {
-                width: parent.width
-                height: configureButton.height
+            /* 未配置：**明确引导，不给假结论**（ai-plan 5.5「出厂 = 未配置」）。 */
+            Column {
+                id: unconfiguredPane
+                objectName: "aiChatUnconfigured"
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 2 * Theme.spacingLg,
+                                Math.round(260 * Theme.fontScale))
+                spacing: Theme.spacingMd
+                visible: !root.configured
 
-                FButton {
-                    id: configureButton
-                    objectName: "aiChatConfigure"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    primary: true
-                    text: qsTr("去配置")
-                    onClicked: root.settingsRequested()
+                Text {
+                    objectName: "aiChatUnconfiguredText"
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: qsTr("先配置 API Key")
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(13)
+                }
+
+                Item {
+                    width: parent.width
+                    height: configureButton.height
+
+                    FButton {
+                        id: configureButton
+                        objectName: "aiChatConfigure"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        primary: true
+                        text: qsTr("去配置")
+                        onClicked: root.settingsRequested()
+                    }
+                }
+            }
+        }
+
+        /* ── 计划/采购提案卡片（流式置于消息区下方，不遮挡最新消息）── */
+        Rectangle {
+            id: proposalCard
+            objectName: "aiProposalCard"
+            // !! 不能省：proposal 是空对象时整个表达式会得到 undefined，赋给 bool 会刷告警
+            visible: !!(root.proposal && root.proposal.items && root.proposal.items.length > 0)
+            Layout.fillWidth: true
+            Layout.margins: Theme.spacingMd
+            Layout.topMargin: 0
+            Layout.bottomMargin: Theme.spacingSm
+            Layout.preferredHeight: visible
+                                    ? Math.min(240, proposalHeader.implicitHeight + proposalList.contentHeight + proposalFooter.implicitHeight + 3 * Theme.spacingSm)
+                                    : 0
+            radius: Theme.radius
+            color: Theme.bgSurfaceLight
+            border.width: 1
+            border.color: Theme.border
+
+            property var items: root.proposal && root.proposal.items ? root.proposal.items : []
+            property var checked: ({})
+
+            function resetChecked() {
+                const next = ({});
+                const list = root.proposal && root.proposal.items ? root.proposal.items : [];
+                for (let i = 0; i < list.length; i++) {
+                    next[i] = true;
+                }
+                checked = next;
+            }
+
+            Connections {
+                target: root
+                function onProposalChanged() {
+                    proposalCard.resetChecked()
+                }
+            }
+
+            Component.onCompleted: resetChecked()
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: Theme.spacingSm
+                spacing: Theme.spacingXs
+
+                RowLayout {
+                    id: proposalHeader
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingXs
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.proposal ? (root.proposal.title || "") : ""
+                        color: Theme.textPrimary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        text: root.proposal ? (root.proposal.summary || "") : ""
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(10)
+                    }
+                    FButton {
+                        objectName: "aiProposalDismiss"
+                        compact: true
+                        text: qsTr("关闭")
+                        onClicked: {
+                            root.proposalDismissRequested()
+                            if (typeof ai !== "undefined" && ai && ai.dismissProposal)
+                                ai.dismissProposal()
+                        }
+                    }
+                }
+
+                ListView {
+                    id: proposalList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    model: proposalCard.items
+                    spacing: 2
+
+                    delegate: RowLayout {
+                        width: proposalList.width
+                        spacing: Theme.spacingXs
+                        required property var modelData
+                        required property int index
+
+                        FCheckBox {
+                            checked: !!proposalCard.checked[index]
+                            onToggled: {
+                                const next = Object.assign({}, proposalCard.checked);
+                                next[index] = checked;
+                                proposalCard.checked = next;
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.name + "  ×" + modelData.runs
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(11)
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            text: modelData.note
+                                  ? modelData.note
+                                  : (modelData.missing_count > 0 ? qsTr("缺 %1").arg(modelData.missing_count) : qsTr("齐"))
+                            color: modelData.missing_count > 0 ? Theme.textSecondary : Theme.accentGreen
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(10)
+                        }
+                    }
+                }
+
+                RowLayout {
+                    id: proposalFooter
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingXs
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.proposalNote
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(10)
+                        elide: Text.ElideRight
+                    }
+                    FButton {
+                        objectName: "aiProposalMultibuy"
+                        compact: true
+                        text: qsTr("复制 Multibuy")
+                        visible: !!(root.proposal && root.proposal.kind === "purchase")
+                        onClicked: {
+                            root.proposalMultibuyRequested()
+                            if (typeof ai !== "undefined" && ai && ai.copyProposalMultibuy)
+                                ai.copyProposalMultibuy()
+                        }
+                    }
+                    FButton {
+                        objectName: "aiProposalApply"
+                        compact: true
+                        primary: true
+                        text: qsTr("应用")
+                        /* 采购提案不可应用：采购清单由计划派生，硬加会造出一份没有计划支撑的待采购 */
+                        visible: !root.proposal || root.proposal.kind !== "purchase"
+                        enabled: !root.busy && !root.proposalNote
+                        onClicked: {
+                            const picked = [];
+                            for (const key in proposalCard.checked) {
+                                if (proposalCard.checked[key])
+                                    picked.push(parseInt(key));
+                            }
+                            root.proposalApplyRequested(picked);
+                        }
+                    }
                 }
             }
         }
     }
 
     // ═══════════════════════════════════════════════════════════
-    //  输入行
+    //  场景快捷提问栏 + 输入行
     // ═══════════════════════════════════════════════════════════
 
-    /* ── 计划提案卡片 ──
-       模型只能**提议**：这里的数字全部来自本地工具（库存/蓝图/行情），
-       勾选后点「应用」才真的落库；卡片本身就是那次确认，
-       所以不再弹二次对话框（用户 2026-12-01 拍板）。 */
-    Rectangle {
-        id: proposalCard
-        objectName: "aiProposalCard"
-        // !! 不能省：proposal 是空对象时整个表达式会得到 undefined，赋给 bool 会刷告警
-        visible: !!(root.proposal && root.proposal.items && root.proposal.items.length > 0)
+    Flow {
+        id: quickPromptsBar
+        objectName: "aiQuickPromptsBar"
+        visible: root.configured && !root.busy && !!(root.quickPrompts && root.quickPrompts.length > 0)
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: inputRow.top
-        anchors.margins: Theme.spacingMd
-        anchors.bottomMargin: Theme.spacingSm
-        height: visible ? Math.min(260, proposalHeader.height + proposalList.contentHeight + proposalFooter.height + 3 * Theme.spacingSm) : 0
-        radius: Theme.radius
-        color: Theme.bgSurfaceLight
-        border.width: 1
-        border.color: Theme.border
+        anchors.leftMargin: Theme.spacingMd
+        anchors.rightMargin: Theme.spacingMd
+        anchors.bottomMargin: visible ? Theme.spacingXs : 0
+        spacing: Theme.spacingXs
 
-        property var items: root.proposal && root.proposal.items ? root.proposal.items : []
-        property var checked: ({})
+        Repeater {
+            model: root.quickPrompts || []
 
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: Theme.spacingSm
-            spacing: Theme.spacingXs
+            Rectangle {
+                required property var modelData
 
-            RowLayout {
-                id: proposalHeader
-                Layout.fillWidth: true
+                radius: Theme.radiusSmall
+                color: Theme.bgSurfaceLight
+                border.width: 1
+                border.color: Theme.border
+                implicitWidth: promptLabel.implicitWidth + 2 * Theme.spacingSm
+                implicitHeight: promptLabel.implicitHeight + Theme.spacingXs
+
                 Text {
-                    Layout.fillWidth: true
-                    text: root.proposal ? (root.proposal.title || "") : ""
+                    id: promptLabel
+                    anchors.centerIn: parent
+                    text: parent.modelData
                     color: Theme.textPrimary
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(12)
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
+                    font.pixelSize: Theme.fs(10.5)
                 }
-                Text {
-                    text: root.proposal ? (root.proposal.summary || "") : ""
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(10)
-                }
-            }
 
-            ListView {
-                id: proposalList
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                model: proposalCard.items
-                spacing: 2
-
-                delegate: RowLayout {
-                    width: proposalList.width
-                    spacing: Theme.spacingXs
-                    required property var modelData
-                    required property int index
-
-                    FCheckBox {
-                        checked: !!proposalCard.checked[index]
-                        onToggled: {
-                            const next = Object.assign({}, proposalCard.checked);
-                            next[index] = checked;
-                            proposalCard.checked = next;
-                        }
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: modelData.name + "  ×" + modelData.runs
-                        color: Theme.textPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(11)
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        text: modelData.note
-                              ? modelData.note
-                              : (modelData.missing_count > 0 ? qsTr("缺 %1").arg(modelData.missing_count) : qsTr("齐"))
-                        color: modelData.missing_count > 0 ? Theme.textSecondary : Theme.accentGreen
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(10)
-                    }
-                }
-            }
-
-            RowLayout {
-                id: proposalFooter
-                Layout.fillWidth: true
-                Text {
-                    Layout.fillWidth: true
-                    text: root.proposalNote
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(10)
-                    elide: Text.ElideRight
-                }
-                FButton {
-                    objectName: "aiProposalApply"
-                    compact: true
-                    primary: true
-                    text: qsTr("应用")
-                    /* 采购提案不可应用：采购清单由计划派生，硬加会造出一份没有计划支撑的待采购 */
-                    visible: !root.proposal || root.proposal.kind !== "purchase"
-                    enabled: !root.busy && !root.proposalNote
-                    onClicked: {
-                        const picked = [];
-                        for (const key in proposalCard.checked) {
-                            if (proposalCard.checked[key])
-                                picked.push(parseInt(key));
-                        }
-                        root.proposalApplyRequested(picked);
-                    }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.sendRequested(parent.modelData)
                 }
             }
         }
@@ -635,7 +766,7 @@ Rectangle {
             objectName: "aiChatAttach"
             Layout.alignment: Qt.AlignVCenter
             compact: true
-            text: root.pendingImagePath !== "" ? qsTr("换图") : qsTr("附图")
+            text: root.hasPendingImage ? qsTr("换图") : qsTr("附图")
             enabled: root.configured && root.imageSupported && !root.busy
             onClicked: root.attachImageRequested()
         }
@@ -651,6 +782,34 @@ Rectangle {
             fillMode: Image.PreserveAspectCrop
             width: 28
             height: 28
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.clearImageRequested()
+            }
+        }
+
+        Rectangle {
+            id: pastedBadge
+            objectName: "aiChatPastedBadge"
+            Layout.alignment: Qt.AlignVCenter
+            visible: root.hasPendingImage && root.pendingImagePath === ""
+            radius: Theme.radiusSmall
+            color: Theme.bgSurfaceLight
+            border.width: 1
+            border.color: Theme.accentCyan
+            implicitWidth: pastedLabel.implicitWidth + 2 * Theme.spacingSm
+            implicitHeight: pastedLabel.implicitHeight + 4
+
+            Text {
+                id: pastedLabel
+                anchors.centerIn: parent
+                text: qsTr("已贴图 ✕")
+                color: Theme.accentCyan
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(10.5)
+            }
+
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
@@ -682,11 +841,26 @@ Rectangle {
         }
 
         FButton {
+            id: stopButton
+            objectName: "aiChatStop"
+            Layout.alignment: Qt.AlignVCenter
+            compact: true
+            visible: root.busy
+            text: qsTr("停止")
+            onClicked: {
+                root.cancelRequested()
+                if (typeof ai !== "undefined" && ai && ai.cancel)
+                    ai.cancel()
+            }
+        }
+
+        FButton {
             id: sendButton
             objectName: "aiChatSend"
             Layout.alignment: Qt.AlignVCenter
             compact: true
             primary: true
+            visible: !root.busy
             text: qsTr("发送")
             // 空串不发、计算中不发（重复点只会多烧一次 token）
             enabled: root.configured && !root.busy && chatInput.text.trim() !== ""
@@ -749,11 +923,11 @@ Rectangle {
                 elide: Text.ElideRight
             }
 
-            //: 这一条是产品承诺，不是我随口加的：AI 层零网络（ai-plan 7.5）
+            //: 这一条是产品承诺，不是我随口加的：AI 层不直连 ESI（ai-plan 7.5）
             Text {
                 objectName: "aiChatReadOnly"
                 Layout.alignment: Qt.AlignVCenter
-                text: qsTr("只读 · 不联网")
+                text: qsTr("不直连 ESI · 写入需确认")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fs(11)

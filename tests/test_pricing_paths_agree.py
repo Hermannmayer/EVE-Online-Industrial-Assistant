@@ -13,29 +13,93 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import sqlite3
 
 import pytest
 
-from core.paths import market_db_path, reference_db_path
-
 pytestmark = pytest.mark.fast
 
-# 需要**真实数据库**：本测试的意义就是「两条取价路径在真库上给出同一结果」，桩上比对测不出
-# 差异（见文件头）。而 `database/` 是 gitignored、CI 上不生成这些库 —— 缺库时整模块 skip，
-# 否则 CI 的测试 job 会因为这 4 条一直红（2026-09-20 查实：CI 连续多次 failure 的成因之一）。
-if not (Path(market_db_path()).is_file() and Path(reference_db_path()).is_file()):
-    pytest.skip("需要真实 database/（market.db + reference.db）；CI 上不生成这些库", allow_module_level=True)
+
+def _create_temp_market_db(db_path) -> None:
+    """在临时路径创建包含 Jita/Amarr 多星域价格与成交量的 market.db。"""
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            """
+            CREATE TABLE market_prices (
+                type_id INTEGER NOT NULL,
+                region_id INTEGER NOT NULL,
+                buy_price REAL,
+                sell_price REAL,
+                adjusted_price REAL DEFAULT 0.0,
+                buy_volume BIGINT DEFAULT 0,
+                sell_volume BIGINT DEFAULT 0,
+                fetch_time TIMESTAMP NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (type_id, region_id)
+            )
+            """
+        )
+        conn.executemany(
+            """
+            INSERT INTO market_prices
+                (type_id, region_id, buy_price, sell_price, adjusted_price, buy_volume, sell_volume)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (34, 10000002, 4.10, 4.55, 4.30, 12000000, 35000000),
+                (34, 10000043, 3.95, 4.80, 4.30, 2500000, 6000000),
+                (35, 10000002, 11.20, 12.40, 11.80, 800000, 1900000),
+            ],
+        )
 
 
-@pytest.fixture(scope="module")
-def paths():
-    """(scoring_service 模块, PricingService 实例)。"""
+def _create_temp_reference_db(db_path) -> None:
+    """在临时路径创建包含 Jita/Amarr SCI 数据的 reference.db。"""
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            """
+            CREATE TABLE industry_system_costs (
+                solar_system_id INTEGER,
+                activity TEXT,
+                cost_index REAL,
+                fetch_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (solar_system_id, activity)
+            )
+            """
+        )
+        conn.executemany(
+            """
+            INSERT INTO industry_system_costs (solar_system_id, activity, cost_index)
+            VALUES (?, ?, ?)
+            """,
+            [
+                (30000142, "manufacturing", 0.0412),
+                (30000142, "researching_time_efficiency", 0.0234),
+                (30002187, "manufacturing", 0.0195),
+            ],
+        )
+
+
+@pytest.fixture
+def paths(tmp_path, monkeypatch):
+    """构造临时 market.db + reference.db 并绑定临时 DatabaseManager。"""
     import services.scoring_service as ss
-    from bootstrap.container import get_container
+    from services.database_manager import DB_PATH_MAP, DatabaseManager
     from services.pricing_service import PricingService
 
-    return ss, PricingService(get_container().db)
+    mkt_db = tmp_path / "market.db"
+    ref_db = tmp_path / "reference.db"
+    _create_temp_market_db(mkt_db)
+    _create_temp_reference_db(ref_db)
+
+    monkeypatch.setitem(DB_PATH_MAP, "mkt", str(mkt_db))
+    monkeypatch.setitem(DB_PATH_MAP, "ref", str(ref_db))
+
+    db = DatabaseManager()
+    monkeypatch.setattr(ss, "_default_db", lambda: db)
+    try:
+        yield ss, PricingService(db)
+    finally:
+        db.close_all()
 
 
 #: 覆盖边界：非法 price_type / 不存在的物品 / 不存在的星系 / hub=None / 未知 hub

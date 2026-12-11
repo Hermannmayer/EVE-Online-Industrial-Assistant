@@ -77,3 +77,72 @@ def test_layers_do_not_depend_upward():
         + "\n".join(violations)
         + "\n把共享件下沉到 core/ 或 domain/，不要从低层 import 高层。"
     )
+
+
+def _parse_ast(path: Path) -> ast.Module | None:
+    """解析 Python 文件 AST，语法或编码异常时返回 None。"""
+    try:
+        return ast.parse(path.read_text(encoding="utf-8"))
+    except (SyntaxError, UnicodeDecodeError):
+        return None
+
+
+def test_bridge_has_no_raw_sql():
+    """ui_qml/bridge/*.py 严禁 import sqlite3 与任何 .execute() / .executemany() 调用。"""
+    bridge_dir = _REPO / "ui_qml" / "bridge"
+    violations: list[str] = []
+
+    for path in sorted(bridge_dir.glob("*.py")):
+        tree = _parse_ast(path)
+        if tree is None:
+            continue
+        rel = path.relative_to(_REPO).as_posix()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "sqlite3" or alias.name.startswith("sqlite3."):
+                        violations.append(f"  {rel}:{node.lineno} import {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if mod == "sqlite3" or mod.startswith("sqlite3."):
+                    violations.append(f"  {rel}:{node.lineno} from {mod} import ...")
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr in ("execute", "executemany"):
+                    violations.append(f"  {rel}:{node.lineno} .{node.func.attr}()")
+
+    assert not violations, (
+        f"{len(violations)} 处 Bridge 直连 SQL 违规（请下沉到 services/repositories/）：\n"
+        + "\n".join(violations)
+    )
+
+
+def test_ui_qml_forbids_qmessagebox():
+    """ui_qml/**/*.py 严禁导入或使用 QMessageBox（统一使用 FMessageDialog）。"""
+    ui_qml_dir = _REPO / "ui_qml"
+    violations: list[str] = []
+
+    for path in sorted(ui_qml_dir.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        tree = _parse_ast(path)
+        if tree is None:
+            continue
+        rel = path.relative_to(_REPO).as_posix()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if "QMessageBox" in alias.name.split("."):
+                        violations.append(f"  {rel}:{node.lineno} import {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if "QMessageBox" in mod.split(".") or any(a.name == "QMessageBox" for a in node.names):
+                    violations.append(f"  {rel}:{node.lineno} from {mod} import ...")
+            elif isinstance(node, ast.Name) and node.id == "QMessageBox":
+                violations.append(f"  {rel}:{node.lineno} QMessageBox")
+            elif isinstance(node, ast.Attribute) and node.attr == "QMessageBox":
+                violations.append(f"  {rel}:{node.lineno} .{node.attr}")
+
+    assert not violations, (
+        f"{len(violations)} 处 QMessageBox 违规（请统一使用 FMessageDialog）：\n"
+        + "\n".join(violations)
+    )

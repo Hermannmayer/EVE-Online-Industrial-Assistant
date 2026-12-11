@@ -6,19 +6,35 @@
 from __future__ import annotations
 
 import json
+import re
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from core.logger import log
 from services.ai_settings import AiConfig, validate_base_url
 
-__all__ = ["AiClient", "AiClientError", "AiResponse", "AiUsage"]
+__all__ = ["AiClient", "AiClientError", "AiResponse", "AiUsage", "is_reasoning_model"]
 
 #: 重试次数（不含首次）
-MAX_RETRIES = 1
+MAX_RETRIES = 2
+
+_REASONING_MODEL_RE = re.compile(r"(?:^|[/:-])(o[134](?:$|[-_.])|deepseek-r1|deepseek-reasoner|qwq)")
+
+
+def is_reasoning_model(model: str) -> bool:
+    """判断模型是否为推理模型（DeepSeek-R1 / OpenAI o1/o3/o4 / QwQ 等）。"""
+    name = str(model or "").strip().lower()
+    if not name:
+        return False
+    return bool(_REASONING_MODEL_RE.search(name))
 
 
 class AiClientError(RuntimeError):
@@ -88,6 +104,44 @@ def _int_or_zero(value: Any) -> int:
         return 0
 
 
+def _parse_retry_after(headers: Any) -> float | None:
+    if not headers:
+        return None
+    raw = headers.get("Retry-After")
+    if not raw:
+        return None
+    text = str(raw).strip()
+    try:
+        return max(0.0, min(30.0, float(text)))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    delta = (dt - datetime.now(UTC)).total_seconds()
+    return max(0.0, min(30.0, delta))
+
+
+def _cancelled_error() -> AiClientError:
+    err = AiClientError("已取消生成")
+    err.retryable = False  # type: ignore[attr-defined]
+    return err
+
+
+def _sleep_backoff(attempt: int, retry_after: float | None, cancel_event: threading.Event | None) -> None:
+    delay = retry_after if retry_after is not None else min(30.0, float(2**attempt))
+    if delay <= 0:
+        return
+    if cancel_event is not None:
+        if cancel_event.wait(delay):
+            raise _cancelled_error()
+    else:
+        time.sleep(delay)
+
+
 class AiClient:
     """`/v1/chat/completions` 的最小客户端。"""
 
@@ -95,6 +149,39 @@ class AiClient:
         self._config = config
 
     # ── 公开接口 ──
+
+    def _build_payload(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = None,
+        response_format: dict[str, Any] | None = None,
+        stream: bool = False,
+    ) -> bytes:
+        payload: dict[str, Any] = {
+            "model": self._config.model,
+            "messages": messages,
+            "max_tokens": int(self._config.max_tokens),
+        }
+        if not is_reasoning_model(self._config.model):
+            payload["temperature"] = float(self._config.temperature)
+        if tools:
+            payload["tools"] = tools
+        if tool_choice:
+            payload["tool_choice"] = tool_choice
+        if response_format:
+            payload["response_format"] = response_format
+        if stream:
+            payload["stream"] = True
+        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    def _auth_headers(self) -> dict[str, str]:
+        return {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self._config.api_key}",
+            "User-Agent": "EVE-Industrial-Assistant/ai",
+        }
 
     def chat(
         self,
@@ -109,26 +196,15 @@ class AiClient:
         if not self._config.configured:
             raise AiClientError("还没配置 API Key，先在设置里填一个")
 
-        payload: dict[str, Any] = {
-            "model": self._config.model,
-            "messages": messages,
-            "max_tokens": int(self._config.max_tokens),
-            "temperature": float(self._config.temperature),
-        }
-        if tools:
-            payload["tools"] = tools
-        if tool_choice:
-            payload["tool_choice"] = tool_choice
-        if response_format:
-            payload["response_format"] = response_format
-
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        body = self._build_payload(
+            messages,
+            tools=tools,
+            tool_choice=tool_choice,
+            response_format=response_format,
+            stream=False,
+        )
         url = f"{self._config.base_url}/chat/completions"
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self._config.api_key}",
-            "User-Agent": "EVE-Industrial-Assistant/ai",
-        }
+        headers = self._auth_headers()
 
         last_error = ""
         for attempt in range(MAX_RETRIES + 1):
@@ -136,19 +212,64 @@ class AiClient:
                 raw = self._post(url, body, headers, timeout or self._config.timeout)
                 return self._parse(raw)
             except AiClientError as exc:
-                # 4xx 是配置/参数问题，重试没意义
                 if getattr(exc, "retryable", False) is False:
                     raise
                 last_error = str(exc)
                 log.warning("AI 调用失败（第 %d 次）：%s", attempt + 1, last_error)
+                if attempt < MAX_RETRIES:
+                    _sleep_backoff(attempt, getattr(exc, "retry_after", None), None)
+        raise AiClientError(last_error or "AI 调用失败")
+
+    def chat_stream(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = None,
+        response_format: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        on_delta: Callable[[str, str], Any] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> AiResponse:
+        """流式对话（SSE）。`on_delta(kind, text)` 实时回调 `reasoning` / `content` 增量。"""
+        if not self._config.configured:
+            raise AiClientError("还没配置 API Key，先在设置里填一个")
+        if cancel_event is not None and cancel_event.is_set():
+            raise _cancelled_error()
+
+        body = self._build_payload(
+            messages,
+            tools=tools,
+            tool_choice=tool_choice,
+            response_format=response_format,
+            stream=True,
+        )
+        url = f"{self._config.base_url}/chat/completions"
+        headers = self._auth_headers()
+        req_timeout = timeout or self._config.timeout
+
+        last_error = ""
+        for attempt in range(MAX_RETRIES + 1):
+            if cancel_event is not None and cancel_event.is_set():
+                raise _cancelled_error()
+            try:
+                return self._post_stream(url, body, headers, req_timeout, on_delta=on_delta, cancel_event=cancel_event)
+            except AiClientError as exc:
+                if getattr(exc, "retryable", False) is False:
+                    raise
+                last_error = str(exc)
+                log.warning("AI 流式调用失败（第 %d 次）：%s", attempt + 1, last_error)
+                if attempt < MAX_RETRIES:
+                    _sleep_backoff(attempt, getattr(exc, "retry_after", None), cancel_event)
         raise AiClientError(last_error or "AI 调用失败")
 
     def test_connection(self) -> tuple[bool, str]:
         """配置页的「测试连接」。**不抛异常**，返回 (是否成功, 文案)。"""
+        cap = 30.0 if is_reasoning_model(self._config.model) else 15.0
         try:
             response = self.chat(
                 [{"role": "user", "content": "ping"}],
-                timeout=min(15.0, self._config.timeout),
+                timeout=min(cap, self._config.timeout),
             )
         except AiClientError as exc:
             return False, str(exc)
@@ -184,6 +305,138 @@ class AiClient:
     def _post(self, url: str, body: bytes, headers: dict[str, str], timeout: float) -> bytes:
         return self._request("POST", url, body, headers, timeout)
 
+    def _post_stream(
+        self,
+        url: str,
+        body: bytes,
+        headers: dict[str, str],
+        timeout: float,
+        *,
+        on_delta: Callable[[str, str], Any] | None,
+        cancel_event: threading.Event | None,
+    ) -> AiResponse:
+        try:
+            validate_base_url(self._config.base_url)
+            validate_base_url(url)
+        except ValueError as exc:
+            error = AiClientError(str(exc))
+            error.retryable = False  # type: ignore[attr-defined]
+            raise error from exc
+
+        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        opener = urllib.request.build_opener(_NoCrossOriginRedirectHandler())
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_calls_by_idx: dict[int, dict[str, Any]] = {}
+        usage = AiUsage()
+        model = ""
+        finish_reason = ""
+
+        try:
+            response = opener.open(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            raise self._http_error(exc) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            error = AiClientError(f"连不上模型服务：{exc}")
+            error.retryable = True  # type: ignore[attr-defined]
+            raise error from exc
+
+        try:
+            for raw_line in response:
+                if cancel_event is not None and cancel_event.is_set():
+                    response.close()
+                    raise _cancelled_error()
+                line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
+                if not line or line.startswith(":") or not line.startswith("data:"):
+                    continue
+                payload_str = line[5:].lstrip()
+                if not payload_str:
+                    continue
+                if payload_str == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(payload_str)
+                except json.JSONDecodeError as exc:
+                    raise AiClientError("模型返回的流式数据不是合法 JSON") from exc
+                if not isinstance(chunk, dict):
+                    continue
+                if chunk.get("error"):
+                    err_obj = chunk["error"]
+                    msg = err_obj.get("message") or err_obj if isinstance(err_obj, dict) else err_obj
+                    err = AiClientError(f"模型报错：{msg}")
+                    err.retryable = False  # type: ignore[attr-defined]
+                    raise err
+                if chunk.get("model"):
+                    model = str(chunk["model"])
+                if isinstance(chunk.get("usage"), dict):
+                    u = chunk["usage"]
+                    usage = AiUsage(
+                        prompt_tokens=_int_or_zero(u.get("prompt_tokens")),
+                        completion_tokens=_int_or_zero(u.get("completion_tokens")),
+                    )
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                first = choices[0] if isinstance(choices[0], dict) else {}
+                if first.get("finish_reason"):
+                    finish_reason = str(first["finish_reason"])
+                delta = first.get("delta") or {}
+                if not isinstance(delta, dict):
+                    continue
+                r_piece = delta.get("reasoning_content") or delta.get("reasoning")
+                if r_piece:
+                    text = str(r_piece)
+                    reasoning_parts.append(text)
+                    if on_delta is not None:
+                        on_delta("reasoning", text)
+                c_piece = delta.get("content")
+                if c_piece:
+                    text = str(c_piece)
+                    content_parts.append(text)
+                    if on_delta is not None:
+                        on_delta("content", text)
+                for tc in delta.get("tool_calls") or []:
+                    if not isinstance(tc, dict):
+                        continue
+                    idx = _int_or_zero(tc.get("index"))
+                    entry = tool_calls_by_idx.setdefault(
+                        idx,
+                        {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                    )
+                    if tc.get("id"):
+                        entry["id"] = str(tc["id"])
+                    if tc.get("type"):
+                        entry["type"] = str(tc["type"])
+                    fn = tc.get("function") or {}
+                    if isinstance(fn, dict):
+                        if fn.get("name"):
+                            entry["function"]["name"] += str(fn["name"])
+                        if fn.get("arguments") is not None:
+                            entry["function"]["arguments"] += str(fn["arguments"])
+        finally:
+            response.close()
+
+        return AiResponse(
+            content="".join(content_parts),
+            reasoning="".join(reasoning_parts),
+            tool_calls=[tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx)],
+            usage=usage,
+            model=model,
+            finish_reason=finish_reason,
+        )
+
+    def _http_error(self, exc: urllib.error.HTTPError) -> AiClientError:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+        except OSError:
+            detail = ""
+        message = _http_message(exc.code, detail)
+        error = AiClientError(message)
+        error.retryable = exc.code >= 500 or exc.code == 429  # type: ignore[attr-defined]
+        error.retry_after = _parse_retry_after(getattr(exc, "headers", None))  # type: ignore[attr-defined]
+        return error
+
     def _request(self, method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float) -> bytes:
         try:
             validate_base_url(self._config.base_url)
@@ -198,16 +451,7 @@ class AiClient:
             with opener.open(request, timeout=timeout) as response:
                 return response.read()
         except urllib.error.HTTPError as exc:
-            detail = ""
-            try:
-                detail = exc.read().decode("utf-8", "replace")[:300]
-            except OSError:
-                detail = ""
-            message = _http_message(exc.code, detail)
-            error = AiClientError(message)
-            # 5xx / 429 可重试；其余 4xx 不重试
-            error.retryable = exc.code >= 500 or exc.code == 429  # type: ignore[attr-defined]
-            raise error from exc
+            raise self._http_error(exc) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             error = AiClientError(f"连不上模型服务：{exc}")
             error.retryable = True  # type: ignore[attr-defined]

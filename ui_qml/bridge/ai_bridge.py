@@ -6,8 +6,11 @@ LLM 调用在子线程（`_ChatWorker`）跑函数调用循环，结果用信号
 
 from __future__ import annotations
 
+import hashlib
+import inspect
 import json
 import re
+import threading
 import weakref
 from typing import Any
 
@@ -37,11 +40,24 @@ MAX_REPEAT_TOOL_CALLS = 2
 MAX_TOOL_RESULT_CHARS = 8000
 MAX_USER_INPUT_CHARS = 4000
 MAX_PAGE_CONTEXT_CHARS = 120
+DEFAULT_HISTORY_TOKEN_BUDGET = 24000
+MAX_HISTORY_TOKEN_BUDGET = 24000
+HISTORY_CONTEXT_RATIO = 0.65
 
 _PAGE_CONTEXT_WHITELIST: dict[str, str] = {key: label for key, label, _icon, _color in NAV_TREE}
 _AI_PANEL_PAGE_KEYS: frozenset[str] = frozenset({"storage", "industry", "watchlist"})
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SINGLE_LINE_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_QUICK_PROMPTS_BY_PAGE: dict[str, list[str]] = {
+    "storage": ["当前机库总价值多少？", "哪些物料值得保留或出售？", "当前库存能造什么？"],
+    "industry": ["当前机库能造什么？", "分析当前计划的材料缺口", "哪些蓝图还没投入生产？"],
+    "watchlist": ["对比观察列表近期行情", "哪些关注物品利润率最高？", "生成采购预算建议"],
+}
+_DEFAULT_QUICK_PROMPTS: list[str] = [
+    "当前机库能造什么？",
+    "盘点当前机库资产",
+    "哪些蓝图可以直接开工？",
+]
 
 
 def _sanitize_text(text: str, max_len: int, *, single_line: bool = False) -> str:
@@ -95,11 +111,129 @@ def _history_payload(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _estimate_text_tokens(text: str) -> int:
+    """按中英文字符粗估文本 token 数。"""
+    if not text:
+        return 0
+    total = 0.0
+    for ch in text:
+        total += 1.5 if ord(ch) > 127 else 0.35
+    return max(1, int(total))
+
+
+def _estimate_message_tokens(message: dict[str, Any]) -> int:
+    """估算单条 API 消息的 token 数，图片块按固定开销计价而非 base64 长度。"""
+    content = message.get("content")
+    tokens = 4
+    if isinstance(content, str):
+        tokens += _estimate_text_tokens(content)
+    elif isinstance(content, list):
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "text":
+                tokens += _estimate_text_tokens(str(block.get("text") or ""))
+            elif block.get("type") == "image_url":
+                tokens += 512
+    return tokens
+
+
+def _trim_history(messages: list[dict[str, Any]], context_window: int = 0) -> list[dict[str, Any]]:
+    """按 `min(context_window * 0.65, 24000)` 动态裁剪历史，从最新消息向前保留至少 1 条。"""
+    if not messages:
+        return []
+    budget = (
+        min(int(context_window * HISTORY_CONTEXT_RATIO), MAX_HISTORY_TOKEN_BUDGET)
+        if context_window and context_window > 0
+        else DEFAULT_HISTORY_TOKEN_BUDGET
+    )
+    kept: list[dict[str, Any]] = []
+    used_tokens = 0
+    for msg in reversed(messages):
+        cost = _estimate_message_tokens(msg)
+        if kept and used_tokens + cost > budget:
+            break
+        kept.append(msg)
+        used_tokens += cost
+    kept.reverse()
+    return kept
+
+
+def _truncate_tool_result(result: Any, max_chars: int = MAX_TOOL_RESULT_CHARS) -> str:
+    """结构化截断工具返回为合法 JSON 字符串；优先调用 `services.ai_tools.truncate_tool_result`。"""
+    from services import ai_tools
+
+    external = getattr(ai_tools, "truncate_tool_result", None)
+    if callable(external):
+        try:
+            res = external(result, max_chars=max_chars)
+        except TypeError:
+            res = external(result, max_chars)
+        return res if isinstance(res, str) else json.dumps(res, ensure_ascii=False)
+
+    raw = json.dumps(result, ensure_ascii=False)
+    if len(raw) <= max_chars:
+        return raw
+
+    if isinstance(result, dict):
+        trimmed = dict(result)
+        trimmed["_truncated"] = True
+        for key in ("data", "items", "rows", "materials"):
+            val = trimmed.get(key)
+            if isinstance(val, list) and val:
+                trimmed[f"_{key}_total"] = len(val)
+                lo, hi = 0, len(val)
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    trimmed[key] = val[:mid]
+                    if len(json.dumps(trimmed, ensure_ascii=False)) <= max_chars:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                trimmed[key] = val[:lo]
+                candidate = json.dumps(trimmed, ensure_ascii=False)
+                if len(candidate) <= max_chars:
+                    return candidate
+        fallback = {
+            "ok": bool(result.get("ok", True)),
+            "_truncated": True,
+            "preview": raw[: max(0, max_chars - 80)],
+        }
+        return json.dumps(fallback, ensure_ascii=False)[:max_chars]
+
+    if isinstance(result, list):
+        lo, hi = 0, len(result)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            candidate = json.dumps({"_truncated": True, "total": len(result), "items": result[:mid]}, ensure_ascii=False)
+            if len(candidate) <= max_chars:
+                lo = mid
+            else:
+                hi = mid - 1
+        return json.dumps({"_truncated": True, "total": len(result), "items": result[:lo]}, ensure_ascii=False)
+
+    return json.dumps({"_truncated": True, "preview": raw[: max(0, max_chars - 60)]}, ensure_ascii=False)
+
+
+def _has_chat_stream(client: Any) -> bool:
+    """判断客户端是否显式提供 `chat_stream`（兼容未配置流式桩的 MagicMock）。"""
+    cls_stream = getattr(type(client), "chat_stream", None)
+    if callable(cls_stream):
+        return True
+    mock_children = getattr(client, "_mock_children", None)
+    if isinstance(mock_children, dict):
+        return "chat_stream" in mock_children
+    return callable(getattr(client, "chat_stream", None))
+
+
 class _ChatWorker(QThread):
-    """在子线程里跑「模型 → 工具 → 模型」的循环。"""
+    """在子线程里跑「模型 → 工具 → 模型」的循环，支持流式输出与协作式取消。"""
 
     finished_ok = Signal(dict)
     failed = Signal(str)
+    cancelled = Signal(dict)
+    #: 流式增量输出：(reasoning_delta, content_delta)
+    stream_chunk = Signal(str, str)
     #: 进行中提示（"正在查 market.advice（3/16）"）—— 长任务时让用户知道在干什么
     progress = Signal(str)
 
@@ -115,6 +249,126 @@ class _ChatWorker(QThread):
         self._config = config
         self._history = history
         self._page_context = page_context
+        self._cancel_event = threading.Event()
+
+    def cancel(self) -> None:
+        """请求中止当前对话循环与流式读取。"""
+        self._cancel_event.set()
+
+    def _call_model(
+        self,
+        client: AiClient,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> tuple[Any, bool]:
+        """调用模型（优先流式 `chat_stream`，不可用时回退 `chat`）；返回 `(response, was_cancelled)`。"""
+        if not _has_chat_stream(client):
+            kwargs: dict[str, Any] = {}
+            if tools is not None:
+                kwargs["tools"] = tools
+            return client.chat(messages, **kwargs), self._cancel_event.is_set()
+
+        stream_fn = client.chat_stream  # type: ignore[attr-defined]
+        kwargs = {}
+        if tools is not None:
+            kwargs["tools"] = tools
+        try:
+            sig = inspect.signature(stream_fn)
+            params = sig.parameters
+            if "cancel_event" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                kwargs["cancel_event"] = self._cancel_event
+        except (TypeError, ValueError):
+            pass
+
+        stream = stream_fn(messages, **kwargs)
+        if not hasattr(stream, "__iter__"):
+            return stream, self._cancel_event.is_set()
+
+        from services.ai_client import AiResponse, AiUsage
+
+        acc_content: list[str] = []
+        acc_reasoning: list[str] = []
+        final_response: Any = None
+        tool_calls: list[dict[str, Any]] = []
+        usage = AiUsage()
+
+        for chunk in stream:
+            if self._cancel_event.is_set():
+                partial = AiResponse(
+                    content="".join(acc_content),
+                    reasoning="".join(acc_reasoning),
+                    tool_calls=tool_calls,
+                    usage=usage,
+                )
+                return partial, True
+
+            r_delta = ""
+            c_delta = ""
+            if isinstance(chunk, dict):
+                ctype = chunk.get("type")
+                if ctype == "done" and "response" in chunk:
+                    final_response = chunk["response"]
+                    break
+                if ctype == "reasoning":
+                    r_delta = str(chunk.get("delta") or chunk.get("reasoning") or "")
+                elif ctype == "content":
+                    c_delta = str(chunk.get("delta") or chunk.get("content") or "")
+                else:
+                    r_delta = str(chunk.get("reasoning_delta") or chunk.get("reasoning") or "")
+                    c_delta = str(chunk.get("content_delta") or chunk.get("delta") or chunk.get("content") or "")
+                if chunk.get("tool_calls"):
+                    tool_calls = list(chunk["tool_calls"])
+                if isinstance(chunk.get("usage"), AiUsage):
+                    usage = chunk["usage"]
+            else:
+                if isinstance(chunk, AiResponse) and (
+                    chunk.tool_calls or chunk.finish_reason or (not acc_content and not acc_reasoning and (chunk.content or chunk.reasoning))
+                ):
+                    if getattr(chunk, "done", True):
+                        final_response = chunk
+                        if chunk.reasoning and not acc_reasoning:
+                            r_delta = chunk.reasoning
+                        if chunk.content and not acc_content:
+                            c_delta = chunk.content
+                        if r_delta or c_delta:
+                            self.stream_chunk.emit(r_delta, c_delta)
+                        break
+                r_delta = str(getattr(chunk, "reasoning_delta", None) or getattr(chunk, "reasoning", None) or "")
+                c_delta = str(getattr(chunk, "content_delta", None) or getattr(chunk, "content", None) or "")
+                if getattr(chunk, "tool_calls", None):
+                    tool_calls = list(chunk.tool_calls)
+                if isinstance(getattr(chunk, "usage", None), AiUsage):
+                    usage = chunk.usage
+
+            if r_delta:
+                acc_reasoning.append(r_delta)
+            if c_delta:
+                acc_content.append(c_delta)
+            if r_delta or c_delta:
+                self.stream_chunk.emit(r_delta, c_delta)
+
+        if self._cancel_event.is_set():
+            partial = final_response or AiResponse(
+                content="".join(acc_content),
+                reasoning="".join(acc_reasoning),
+                tool_calls=tool_calls,
+                usage=usage,
+            )
+            return partial, True
+
+        if final_response is not None:
+            return final_response, False
+
+        return (
+            AiResponse(
+                content="".join(acc_content),
+                reasoning="".join(acc_reasoning),
+                tool_calls=tool_calls,
+                usage=usage,
+            ),
+            False,
+        )
 
     def run(self) -> None:
         client = AiClient(self._config)
@@ -126,18 +380,44 @@ class _ChatWorker(QThread):
                 f"{safe_context}\n"
                 "优先结合这一页的数据回答；需要具体数字时照常用工具查，不要凭空猜。"
             )
-        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *self._history]
+        trimmed_history = _trim_history(self._history, int(getattr(self._config, "context_window", 0) or 0))
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *trimmed_history]
         used: list[str] = []
         call_counts: dict[tuple[str, str], int] = {}
         prompt_tokens = 0
         completion_tokens = 0
         proposal: dict[str, Any] | None = None
         reasoning_parts: list[str] = []
+        last_partial_content = ""
+
+        def _emit_cancelled(partial_content: str = "", partial_reasoning: str = "") -> None:
+            if partial_reasoning.strip():
+                reasoning_parts.append(partial_reasoning)
+            self.cancelled.emit(
+                {
+                    "content": partial_content or last_partial_content,
+                    "used_tools": used,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "proposal": proposal,
+                    "reasoning": "\n\n".join(reasoning_parts),
+                    "cancelled": True,
+                }
+            )
+
         try:
             for _ in range(MAX_TOOL_ROUNDS):
-                response = client.chat(messages, tools=tool_schemas())
+                if self._cancel_event.is_set():
+                    _emit_cancelled()
+                    return
+                response, was_cancelled = self._call_model(client, messages, tools=tool_schemas())
                 prompt_tokens += response.usage.prompt_tokens
                 completion_tokens += response.usage.completion_tokens
+                if response.content:
+                    last_partial_content = response.content
+                if was_cancelled or self._cancel_event.is_set():
+                    _emit_cancelled(response.content or "", response.reasoning or "")
+                    return
                 if response.reasoning:
                     reasoning_parts.append(response.reasoning)
                 if not response.tool_calls:
@@ -168,6 +448,9 @@ class _ChatWorker(QThread):
                 )
                 force_converge = False
                 for round_idx, tool_call in enumerate(response.tool_calls):
+                    if self._cancel_event.is_set():
+                        _emit_cancelled()
+                        return
                     name, args = _parse_tool_call(tool_call)
                     call_id = str((tool_call or {}).get("id") or "")
                     if round_idx >= MAX_ROUND_TOOL_CALLS:
@@ -195,21 +478,27 @@ class _ChatWorker(QThread):
                             used.append(name)
                             self.progress.emit(f"正在查 {name}（第 {len(used)} 个工具）…")
                             result = call_tool(name, args)
-                            if name == "plan.propose_build" and isinstance(result, dict):
+                            if name in ("plan.propose_build", "purchase.propose") and isinstance(result, dict):
                                 data = result.get("data")
-                                if isinstance(data, dict) and data.get("kind") == "build":
+                                if isinstance(data, dict) and data.get("kind") in ("build", "purchase"):
                                     proposal = data
                     messages.append(
                         {
                             "role": "tool",
                             "tool_call_id": call_id,
-                            "content": json.dumps(result, ensure_ascii=False)[:MAX_TOOL_RESULT_CHARS],
+                            "content": _truncate_tool_result(result, MAX_TOOL_RESULT_CHARS),
                         }
                     )
                 if force_converge:
-                    final = client.chat(messages)
+                    if self._cancel_event.is_set():
+                        _emit_cancelled()
+                        return
+                    final, was_cancelled = self._call_model(client, messages)
                     prompt_tokens += final.usage.prompt_tokens
                     completion_tokens += final.usage.completion_tokens
+                    if was_cancelled or self._cancel_event.is_set():
+                        _emit_cancelled(final.content or "", final.reasoning or "")
+                        return
                     if final.reasoning:
                         reasoning_parts.append(final.reasoning)
                     content = final.content.strip() or (
@@ -228,8 +517,14 @@ class _ChatWorker(QThread):
                     return
             self.failed.emit(f"工具调用超过 {MAX_TOOL_ROUNDS} 轮，已中断")
         except AiClientError as exc:
+            if self._cancel_event.is_set():
+                _emit_cancelled()
+                return
             self.failed.emit(str(exc))
         except Exception as exc:
+            if self._cancel_event.is_set():
+                _emit_cancelled()
+                return
             log.exception("AI 对话线程异常")
             self.failed.emit(f"内部错误（{type(exc).__name__}）")
 
@@ -400,6 +695,7 @@ class AiBridge(QObject):
     blueprintsChanged = Signal()
     investmentChanged = Signal()
     drawerChanged = Signal()
+    quickPromptsChanged = Signal()
     _domainEventTriggered = Signal(str)
     _refreshSucceeded = Signal(int, object)
     _refreshFailed = Signal(int, str)
@@ -434,6 +730,7 @@ class AiBridge(QObject):
         self._current_page_key = ""
         self._page_context = ""
         self._applied_note = ""
+        self._applied_proposal_ids: set[str] = set()
         self._event_unsubs: list[Any] = []
         self._domainEventTriggered.connect(self._on_domain_event)
         self._refreshSucceeded.connect(self._on_refresh_succeeded)
@@ -482,14 +779,45 @@ class AiBridge(QObject):
         """应用结果回显（如「已新增 3 条计划：#12 #13 #14」）。"""
         return self._applied_note
 
+    @staticmethod
+    def _proposal_key(proposal: dict[str, Any]) -> str:
+        """提取提案幂等键：优先用服务端 `proposal_id`，缺失时对内容做确定性摘要。"""
+        if not proposal:
+            return ""
+        pid = str(proposal.get("proposal_id") or "").strip()
+        if pid:
+            return pid
+        raw = json.dumps(
+            {
+                "kind": proposal.get("kind"),
+                "hangar_id": proposal.get("hangar_id"),
+                "title": proposal.get("title"),
+                "items": proposal.get("items"),
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+            default=str,
+        )
+        return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
     @Slot("QVariantList", result=str)
     def applyProposal(self, indices: list[Any]) -> str:
         """把勾选的提案项落成 pending 计划 —— **本桥唯一的写库点**。
 
-        只在用户点「应用」时调用；提案本身从不自动落库。
+        按 `proposal_id` 做幂等防重放；只在用户点「应用」时调用，提案本身从不自动落库。
         """
         from services import plan_service
         from services.ai_proposals import plan_rows
+
+        if not self._last_proposal or not self._last_proposal.get("items"):
+            self._applied_note = "没有可应用的提案"
+            self.proposalChanged.emit()
+            return self._applied_note
+        pid = self._proposal_key(self._last_proposal)
+        if pid and pid in self._applied_proposal_ids:
+            self._applied_note = "该提案已应用，勿重复提交"
+            self.proposalChanged.emit()
+            return self._applied_note
 
         rows = plan_rows(self._last_proposal, [int(i) for i in indices])
         if not rows:
@@ -503,6 +831,8 @@ class AiBridge(QObject):
             self._applied_note = f"写入失败（{type(exc).__name__}），看日志"
             self.proposalChanged.emit()
             return self._applied_note
+        if pid:
+            self._applied_proposal_ids.add(pid)
         self._applied_note = f"已新增 {len(ids)} 条计划：" + " ".join(f"#{i}" for i in ids)
         self.proposalChanged.emit()
         self._status_text = self._applied_note
@@ -510,6 +840,48 @@ class AiBridge(QObject):
         if ids:
             get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal", "count": len(ids)})
         return self._applied_note
+
+    @Slot()
+    def dismissProposal(self) -> None:
+        """关闭当前提案卡片并清空回显提示。"""
+        if not self._last_proposal and not self._applied_note:
+            return
+        self._last_proposal = {}
+        self._applied_note = ""
+        self.proposalChanged.emit()
+
+    @Slot(result=str)
+    def copyProposalMultibuy(self) -> str:
+        """把当前提案格式化为 EVE Multibuy 文本并复制到系统剪贴板。"""
+        from PySide6.QtGui import QGuiApplication
+
+        from services import ai_proposals
+
+        formatter = getattr(ai_proposals, "format_purchase_multibuy", None)
+        if callable(formatter):
+            text = str(formatter(self._last_proposal) or "")
+        else:
+            items = self._last_proposal.get("items") or []
+            text = "\n".join(
+                f"{item.get('name', '')} {int(item.get('runs') or 0)}"
+                for item in items
+                if item.get("name") and int(item.get("runs") or 0) > 0
+            )
+        if not text:
+            self._status_text = "没有可复制的采购条目"
+            self.statusTextChanged.emit()
+            return ""
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(text)
+        self._status_text = "已复制 Multibuy 清单到剪贴板"
+        self.statusTextChanged.emit()
+        return text
+
+    @Property(bool, notify=pendingImageChanged)
+    def hasPendingImage(self) -> bool:
+        """当前是否有待发送图片（含剪贴板贴图，无本地路径时也为 True）。"""
+        return bool(self._pending_image)
 
     @Property(str, notify=pendingImageChanged)
     def pendingImagePath(self) -> str:
@@ -689,6 +1061,11 @@ class AiBridge(QObject):
     def investmentRows(self) -> list[dict[str, Any]]:
         return self._investment_rows
 
+    @Property(list, notify=quickPromptsChanged)
+    def quickPrompts(self) -> list[str]:
+        """按当前页面返回场景一键提问列表。"""
+        return list(_QUICK_PROMPTS_BY_PAGE.get(self._current_page_key, _DEFAULT_QUICK_PROMPTS))
+
     # ── 机库 ──
 
     def _ensure_hangars(self) -> None:
@@ -842,12 +1219,17 @@ class AiBridge(QObject):
         """
         key = _sanitize_text(page_key, 40, single_line=True)
         label = _PAGE_CONTEXT_WHITELIST.get(key)
+        prev_key = self._current_page_key
         if not label:
             self._current_page_key = ""
             self._page_context = ""
+            if prev_key != "":
+                self.quickPromptsChanged.emit()
             return
         self._current_page_key = key
         self._page_context = f"{label}（key={key}）"
+        if prev_key != key:
+            self.quickPromptsChanged.emit()
         if key in _AI_PANEL_PAGE_KEYS and self._dirty:
             self.refresh(force=False)
 
@@ -899,8 +1281,19 @@ class AiBridge(QObject):
         self._worker = _ChatWorker(config, history, self, page_context=self._page_context)
         self._worker.finished_ok.connect(self._on_chat_ok)
         self._worker.failed.connect(self._on_chat_failed)
+        self._worker.cancelled.connect(self._on_chat_cancelled)
+        self._worker.stream_chunk.connect(self._on_stream_chunk)
         self._worker.progress.connect(self._on_progress)
         self._worker.start()
+
+    @Slot()
+    def cancel(self) -> None:
+        """中止当前正在进行的 AI 生成，保留已输出内容并标记「已中止」。"""
+        if not self._busy or self._worker is None:
+            return
+        self._worker.cancel()
+        self._status_text = "正在中止…"
+        self.statusTextChanged.emit()
 
     def _append(self, message: dict[str, Any]) -> None:
         self._messages.append(message)
@@ -914,6 +1307,19 @@ class AiBridge(QObject):
             ai_chat_store.append_message(message)
         except OSError:
             log.debug("写对话历史失败", exc_info=True)
+
+    @Slot(str, str)
+    def _on_stream_chunk(self, reasoning_delta: str, content_delta: str) -> None:
+        """把子线程流式增量追加到最后一条 pending AI 消息并通知 QML 刷新。"""
+        if not self._messages or not self._messages[-1].get("pending"):
+            return
+        last = dict(self._messages[-1])
+        if reasoning_delta:
+            last["reasoning"] = str(last.get("reasoning") or "") + reasoning_delta
+        if content_delta:
+            last["text"] = str(last.get("text") or "") + content_delta
+        self._messages = [*self._messages[:-1], last]
+        self.messagesChanged.emit()
 
     @Slot(str)
     def _on_progress(self, text: str) -> None:
@@ -940,7 +1346,40 @@ class AiBridge(QObject):
         self._append(message)
         if payload.get("proposal"):
             self._last_proposal = payload["proposal"]
-            self._applied_note = ""
+            pid = self._proposal_key(self._last_proposal)
+            self._applied_note = "该提案已应用" if (pid and pid in self._applied_proposal_ids) else ""
+            self.proposalChanged.emit()
+        self._finish_chat(payload)
+
+    @Slot(dict)
+    def _on_chat_cancelled(self, payload: dict[str, Any]) -> None:
+        """处理用户中止生成：保留已输出内容并标记「已中止」。"""
+        pending_text = ""
+        pending_reasoning = ""
+        for msg in reversed(self._messages):
+            if msg.get("pending"):
+                pending_text = str(msg.get("text") or "")
+                pending_reasoning = str(msg.get("reasoning") or "")
+                break
+        used = payload.get("used_tools") or []
+        content = str(payload.get("content") or "").strip() or pending_text.strip() or "（已中止生成）"
+        meta = f"已中止 · 调了 {len(used)} 个工具" if used else "已中止"
+        message: dict[str, Any] = {
+            "role": "assistant",
+            "text": content,
+            "meta": meta,
+            "evidence": used,
+        }
+        reasoning = str(payload.get("reasoning") or "").strip() or pending_reasoning.strip()
+        if reasoning:
+            message["reasoning"] = reasoning
+        self._messages = [m for m in self._messages if not m.get("pending")]
+        self.messagesChanged.emit()
+        self._append(message)
+        if payload.get("proposal"):
+            self._last_proposal = payload["proposal"]
+            pid = self._proposal_key(self._last_proposal)
+            self._applied_note = "该提案已应用" if (pid and pid in self._applied_proposal_ids) else ""
             self.proposalChanged.emit()
         self._finish_chat(payload)
 
