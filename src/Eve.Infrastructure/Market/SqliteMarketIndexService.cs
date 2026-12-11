@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Eve.Application.Market;
 using Eve.Domain.Market;
 using Eve.Infrastructure.Data;
@@ -5,12 +6,14 @@ using Microsoft.Data.Sqlite;
 
 namespace Eve.Infrastructure.Market;
 
-/// <summary>Computes the five market indices from <c>mkt.price_history</c>.</summary>
+/// <summary>Computes the five market indices from <c>mkt.price_history</c> with a 600s cache.</summary>
 /// <param name="database">Connection factory.</param>
 public sealed class SqliteMarketIndexService(EveDatabase database) : IMarketIndexService
 {
     private const int PlexTypeId = 44992;
     private const int GlobalPlexRegionId = 19000001;
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(600);
+    private readonly ConcurrentDictionary<int, (DateTimeOffset CachedAt, MarketIndexSnapshot Snapshot)> _cache = new();
 
     private static readonly (string Code, string Name, int[] TypeIds)[] IndexDefinitions =
     [
@@ -25,6 +28,12 @@ public sealed class SqliteMarketIndexService(EveDatabase database) : IMarketInde
     public Task<MarketIndexSnapshot> ComputeSnapshotAsync(int regionId = 10000002, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+
+        var now = DateTimeOffset.UtcNow;
+        if (_cache.TryGetValue(regionId, out var entry) && (now - entry.CachedAt) < CacheTtl)
+        {
+            return Task.FromResult(entry.Snapshot);
+        }
 
         var cards = new List<MarketIndexCard>(IndexDefinitions.Length);
         foreach (var (code, name, typeIds) in IndexDefinitions)
@@ -42,7 +51,9 @@ public sealed class SqliteMarketIndexService(EveDatabase database) : IMarketInde
             cards.Add(MarketIndexCalculator.BuildCard(code, name, series));
         }
 
-        return Task.FromResult(new MarketIndexSnapshot(DateTimeOffset.UtcNow, cards));
+        var snapshot = new MarketIndexSnapshot(now, cards);
+        _cache[regionId] = (now, snapshot);
+        return Task.FromResult(snapshot);
     }
 
     private List<double> LoadDailyComposite(int[] typeIds, int regionId)

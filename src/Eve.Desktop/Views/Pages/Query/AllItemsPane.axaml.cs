@@ -20,7 +20,7 @@ public partial class AllItemsPane : UserControl
         if (DataContext is QueryPageViewModel qvm)
         {
             DataContext = new AllItemsViewModel(
-                itemQuery: null,
+                itemQuery: qvm.ItemQuery,
                 onItemActivated: row => qvm.SelectSuggestCommand.Execute(
                     new QuerySuggestItem(row.TypeId, row.Name, row.GroupName)));
         }

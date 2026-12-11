@@ -86,28 +86,90 @@
       </StackPanel>
     </Border>
 
-    <!-- 底部状态与内联数量编辑器 -->
+    <!-- 底部 3 区汇总条 + 内联编辑器 -->
     <Border DockPanel.Dock="Bottom"
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="0,1,0,0"
-            Padding="12,6">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Grid.Column="0"
-                   Text="{Binding Pricing.StatusText}"
-                   FontSize="12"
-                   Foreground="{DynamicResource EveTextSecondary}"
-                   VerticalAlignment="Center" />
-        <StackPanel Grid.Column="1"
-                    Orientation="Horizontal"
+            Padding="12,8">
+      <StackPanel Spacing="6">
+        <StackPanel Orientation="Horizontal"
                     Spacing="6"
+                    HorizontalAlignment="Right"
                     IsVisible="{Binding IsQtyEditorOpen}">
           <TextBlock Text="修改数量：" FontSize="12" VerticalAlignment="Center" />
           <TextBox Text="{Binding QtyEditorText}" Width="90" />
           <Button Content="确定" Command="{Binding CommitEditQuantityCommand}" Padding="8,3" />
           <Button Content="取消" Command="{Binding CancelEditQuantityCommand}" Padding="8,3" />
         </StackPanel>
-      </Grid>
+
+        <StackPanel Orientation="Horizontal"
+                    Spacing="6"
+                    HorizontalAlignment="Right"
+                    IsVisible="{Binding IsBpEditorOpen}">
+          <TextBlock Text="修改蓝图 ME：" FontSize="12" VerticalAlignment="Center" />
+          <TextBox Text="{Binding BpMeText}" Width="60" />
+          <TextBlock Text="TE：" FontSize="12" VerticalAlignment="Center" />
+          <TextBox Text="{Binding BpTeText}" Width="60" />
+          <Button Content="确定" Command="{Binding CommitEditBlueprintCommand}" Padding="8,3" />
+          <Button Content="取消" Command="{Binding CancelEditBlueprintCommand}" Padding="8,3" />
+        </StackPanel>
+
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+          <!-- 左区：体积（精炼前） -->
+          <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+            <TextBlock Text="体积（精炼前）" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+            <TextBlock Text="{Binding Pricing.VolumeText}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+            <TextBlock Text="{Binding Pricing.StatusText}" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+          </StackPanel>
+
+          <!-- 中区：卖价合计 / 买价合计 / 买卖均价 -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel Spacing="2">
+              <TextBlock Text="卖价合计" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding Pricing.TotalText}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentGreen}" />
+            </StackPanel>
+            <StackPanel Spacing="2">
+              <TextBlock Text="买价合计" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding Pricing.BuyTotalText}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentRed}" />
+            </StackPanel>
+            <StackPanel Spacing="2">
+              <TextBlock Text="买卖均价" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding MidTotalText}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- 右区：2×2 等宽网格（剪贴板与入库） -->
+          <Grid Grid.Column="2" ColumnDefinitions="130,130" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+            <Button Grid.Row="0" Grid.Column="0"
+                    x:Name="CopySellButton"
+                    Content="卖价到剪贴板"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="8,5"
+                    FontSize="11.5" />
+            <Button Grid.Row="0" Grid.Column="1"
+                    x:Name="CopyBuyButton"
+                    Content="买价到剪贴板"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="8,5"
+                    FontSize="11.5" />
+            <ComboBox Grid.Row="1" Grid.Column="0"
+                      ItemsSource="{Binding Pricing.Hangars}"
+                      SelectedItem="{Binding Pricing.SelectedHangar}"
+                      HorizontalAlignment="Stretch"
+                      FontSize="11.5" />
+            <Button Grid.Row="1" Grid.Column="1"
+                    Content="添加到机库"
+                    Command="{Binding AddToHangarCommand}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="8,5"
+                    FontSize="11.5" />
+          </Grid>
+        </Grid>
+      </StackPanel>
     </Border>
 
     <!-- 精确 8 列估价表 -->

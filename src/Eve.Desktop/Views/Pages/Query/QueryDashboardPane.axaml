@@ -6,9 +6,9 @@
              xmlns:controls="using:Eve.Desktop.Controls"
              x:Class="Eve.Desktop.Views.Pages.Query.QueryDashboardPane"
              x:DataType="pages:QueryPageViewModel">
-  <!-- 24* : 52* : 34* 三栏仪表盘 -->
-  <Grid ColumnDefinitions="24*,52*,34*" Margin="12">
-    <!-- 左：角色产线容量 -->
+  <!-- 22* : 54* : 24* 三栏仪表盘 -->
+  <Grid ColumnDefinitions="22*,54*,24*" Margin="12">
+    <!-- 左 (22%)：角色产线容量 -->
     <Border Grid.Column="0"
             Margin="0,0,8,0"
             Padding="12"
@@ -17,46 +17,78 @@
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top"
-                   Text="角色产线容量"
-                   FontSize="13.5"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource EveTextPrimary}"
-                   Margin="0,0,0,8" />
-        <ItemsControl ItemsSource="{Binding LineCapacities}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="queries:CharacterLineCapacity">
-              <Border Padding="8,6"
-                      Margin="0,0,0,6"
-                      CornerRadius="4"
-                      Background="{DynamicResource EveBgSurfaceLight}">
-                <StackPanel Spacing="2">
-                  <TextBlock Text="{Binding CharacterName}"
-                             FontWeight="SemiBold"
-                             FontSize="12.5"
-                             Foreground="{DynamicResource EveTextPrimary}" />
-                  <TextBlock FontSize="11.5"
-                             Foreground="{DynamicResource EveTextSecondary}">
-                    <TextBlock.Text>
-                      <MultiBinding StringFormat="制造 {0}/{1} · 科研 {2}/{3} · 反应 {4}/{5}">
-                        <Binding Path="ManufacturingUsed" />
-                        <Binding Path="ManufacturingMax" />
-                        <Binding Path="ScienceUsed" />
-                        <Binding Path="ScienceMax" />
-                        <Binding Path="ReactionUsed" />
-                        <Binding Path="ReactionMax" />
-                      </MultiBinding>
-                    </TextBlock.Text>
-                  </TextBlock>
-                </StackPanel>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+          <TextBlock Grid.Column="0"
+                     Text="角色产线容量"
+                     FontSize="13.5"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource EveTextPrimary}" />
+          <TextBlock Grid.Column="1"
+                     Text="{Binding TotalUsedSlotsText}"
+                     FontSize="11"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+        </Grid>
+
+        <ScrollViewer>
+          <ItemsControl ItemsSource="{Binding LineCapacities}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="queries:CharacterLineCapacity">
+                <Border Padding="8,6"
+                        Margin="0,0,0,6"
+                        CornerRadius="4"
+                        Background="{DynamicResource EveBgSurfaceLight}">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding CharacterName}"
+                               FontWeight="SemiBold"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource EveTextPrimary}" />
+                    <Grid ColumnDefinitions="34,*,36" ColumnSpacing="4">
+                      <TextBlock Grid.Column="0" Text="制造" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                      <ProgressBar Grid.Column="1" Minimum="0" Maximum="{Binding ManufacturingMax}" Value="{Binding ManufacturingUsed}" Height="6" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" FontSize="11" HorizontalAlignment="Right" Foreground="{DynamicResource EveTextSecondary}">
+                        <TextBlock.Text>
+                          <MultiBinding StringFormat="{}{0}/{1}">
+                            <Binding Path="ManufacturingUsed" />
+                            <Binding Path="ManufacturingMax" />
+                          </MultiBinding>
+                        </TextBlock.Text>
+                      </TextBlock>
+                    </Grid>
+                    <Grid ColumnDefinitions="34,*,36" ColumnSpacing="4">
+                      <TextBlock Grid.Column="0" Text="科研" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                      <ProgressBar Grid.Column="1" Minimum="0" Maximum="{Binding ScienceMax}" Value="{Binding ScienceUsed}" Height="6" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" FontSize="11" HorizontalAlignment="Right" Foreground="{DynamicResource EveTextSecondary}">
+                        <TextBlock.Text>
+                          <MultiBinding StringFormat="{}{0}/{1}">
+                            <Binding Path="ScienceUsed" />
+                            <Binding Path="ScienceMax" />
+                          </MultiBinding>
+                        </TextBlock.Text>
+                      </TextBlock>
+                    </Grid>
+                    <Grid ColumnDefinitions="34,*,36" ColumnSpacing="4">
+                      <TextBlock Grid.Column="0" Text="反应" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                      <ProgressBar Grid.Column="1" Minimum="0" Maximum="{Binding ReactionMax}" Value="{Binding ReactionUsed}" Height="6" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" FontSize="11" HorizontalAlignment="Right" Foreground="{DynamicResource EveTextSecondary}">
+                        <TextBlock.Text>
+                          <MultiBinding StringFormat="{}{0}/{1}">
+                            <Binding Path="ReactionUsed" />
+                            <Binding Path="ReactionMax" />
+                          </MultiBinding>
+                        </TextBlock.Text>
+                      </TextBlock>
+                    </Grid>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
       </DockPanel>
     </Border>
 
-    <!-- 中：资产走势 -->
+    <!-- 中 (54%)：资产走势 -->
     <Border Grid.Column="1"
             Margin="0,0,8,0"
             Padding="12"
@@ -64,12 +96,23 @@
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
-      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
-        <TextBlock Grid.Row="0"
-                   Text="资产与现金流走势"
-                   FontSize="13.5"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource EveTextPrimary}" />
+      <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0"
+                     Text="资产与现金流走势"
+                     FontSize="13.5"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource EveTextPrimary}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+            <Button Content="近7天" Command="{Binding SetAssetTimeRangeCommand}" CommandParameter="7d" Padding="7,3" FontSize="11" />
+            <Button Content="本月" Command="{Binding SetAssetTimeRangeCommand}" CommandParameter="30d" Padding="7,3" FontSize="11" />
+            <Button Content="半年" Command="{Binding SetAssetTimeRangeCommand}" CommandParameter="180d" Padding="7,3" FontSize="11" />
+            <Button Content="总" Command="{Binding SetAssetTimeRangeCommand}" CommandParameter="all" Padding="7,3" FontSize="11" />
+            <Button Content="刷新" Command="{Binding RefreshDashboardCommand}" Padding="8,3" FontSize="11" />
+          </StackPanel>
+        </Grid>
+
         <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
           <Border Grid.Column="0" Padding="8,6" CornerRadius="4" Background="{DynamicResource EveBgSurfaceLight}">
             <StackPanel Spacing="2">
@@ -96,35 +139,96 @@
             </StackPanel>
           </Border>
         </Grid>
-        <Border Grid.Row="2"
+
+        <!-- 5 条折线图例开关 -->
+        <WrapPanel Grid.Row="2" Orientation="Horizontal" ItemSpacing="6">
+          <Button Content="● 总资产" Command="{Binding ToggleAssetSeriesCommand}" CommandParameter="total" Padding="6,2" FontSize="11" />
+          <Button Content="● 挂单金额" Command="{Binding ToggleAssetSeriesCommand}" CommandParameter="orders" Padding="6,2" FontSize="11" />
+          <Button Content="● 库存材料" Command="{Binding ToggleAssetSeriesCommand}" CommandParameter="inventory" Padding="6,2" FontSize="11" />
+          <Button Content="● 产线价值" Command="{Binding ToggleAssetSeriesCommand}" CommandParameter="line" Padding="6,2" FontSize="11" />
+          <Button Content="● 钱包余额" Command="{Binding ToggleAssetSeriesCommand}" CommandParameter="wallet" Padding="6,2" FontSize="11" />
+        </WrapPanel>
+
+        <Border Grid.Row="3"
                 CornerRadius="4"
                 Background="{DynamicResource EveBgDark}"
                 BorderBrush="{DynamicResource EveBorder}"
                 BorderThickness="1"
                 Padding="4">
-          <sp:AvaPlot x:Name="AssetPlot" />
+          <Grid>
+            <sp:AvaPlot x:Name="AssetPlot" IsVisible="{Binding HasAssetSnapshots}" />
+            <TextBlock Text="暂无资产快照，点击右侧「记录」或刷新订单后生成今日资产快照"
+                       IsVisible="{Binding !HasAssetSnapshots}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+          </Grid>
         </Border>
       </Grid>
     </Border>
 
-    <!-- 右：挂单列表 -->
+    <!-- 右 (24%)：订单列表（卖单升序 + 买单降序） -->
     <Border Grid.Column="2"
             Padding="12"
             CornerRadius="6"
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
-      <DockPanel>
-        <TextBlock DockPanel.Dock="Top"
-                   Text="当前市场挂单"
-                   FontSize="13.5"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource EveTextPrimary}"
-                   Margin="0,0,0,8" />
-        <controls:EveDataGrid ItemsSource="{Binding OpenOrders}"
-                              Columns="{Binding OpenOrderColumns}"
-                              TableId="query.dashboard.orders" />
-      </DockPanel>
+      <Grid RowDefinitions="Auto,Auto,*,*" RowSpacing="6">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0"
+                     Text="当前市场挂单"
+                     FontSize="13.5"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource EveTextPrimary}" />
+          <Button Grid.Column="1"
+                  Content="刷新订单"
+                  Command="{Binding RefreshDashboardCommand}"
+                  Padding="8,3"
+                  FontSize="11" />
+        </Grid>
+
+        <StackPanel Grid.Row="1" Spacing="4">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBox Grid.Column="0"
+                     Text="{Binding WalletInputText}"
+                     PlaceholderText="钱包余额 (ISK)..."
+                     FontSize="11.5" />
+            <Button Grid.Column="1"
+                    Content="记录"
+                    Command="{Binding RecordWalletSnapshotCommand}"
+                    Padding="8,4"
+                    FontSize="11.5" />
+          </Grid>
+          <CheckBox Content="钱包余额含军团钱包"
+                    IsChecked="{Binding IncludeCorpWallet}"
+                    FontSize="11" />
+        </StackPanel>
+
+        <DockPanel Grid.Row="2">
+          <TextBlock DockPanel.Dock="Top"
+                     Text="卖单（价格升序）"
+                     FontSize="11.5"
+                     Margin="0,0,0,4"
+                     Foreground="{DynamicResource EveAccentRed}" />
+          <controls:EveDataGrid ItemsSource="{Binding SellOpenOrders}"
+                                Columns="{Binding OpenOrderColumns}"
+                                TableId="query.dashboard.orders.sell" />
+        </DockPanel>
+
+        <DockPanel Grid.Row="3">
+          <TextBlock DockPanel.Dock="Top"
+                     Text="买单（价格降序）"
+                     FontSize="11.5"
+                     Margin="0,0,0,4"
+                     Foreground="{DynamicResource EveAccentGreen}" />
+          <controls:EveDataGrid ItemsSource="{Binding BuyOpenOrders}"
+                                Columns="{Binding OpenOrderColumns}"
+                                TableId="query.dashboard.orders.buy" />
+        </DockPanel>
+      </Grid>
     </Border>
   </Grid>
 </UserControl>

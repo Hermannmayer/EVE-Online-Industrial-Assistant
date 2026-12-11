@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Threading;
+using Eve.Desktop.Platform;
 using Eve.Desktop.Views;
 using Eve.Presentation.Dialogs;
 using Eve.Presentation.Plans;
@@ -9,11 +11,22 @@ namespace Eve.Desktop.Views.Pages;
 public partial class IndustryPageView : UserControl
 {
     private IndustryViewModel? _vm;
+    private LauncherWindow? _launcherWindow;
+    private readonly DispatcherTimer _countdownTimer;
 
     /// <summary>创建工业制造视图。</summary>
     public IndustryPageView()
     {
         InitializeComponent();
+
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _countdownTimer.Tick += (_, _) =>
+        {
+            if (IsVisible && DataContext is IndustryViewModel vm)
+            {
+                vm.PlanTable.TickCountdown();
+            }
+        };
 
         GanttChart.PlanSelected += (_, planId) =>
         {
@@ -25,11 +38,14 @@ public partial class IndustryPageView : UserControl
 
         AttachedToVisualTree += (_, _) =>
         {
+            _countdownTimer.Start();
             if (DataContext is IndustryViewModel vm)
             {
                 vm.EnsureLoaded();
             }
         };
+
+        DetachedFromVisualTree += (_, _) => _countdownTimer.Stop();
     }
 
     /// <inheritdoc />
@@ -54,13 +70,22 @@ public partial class IndustryPageView : UserControl
 
     private void OnOpenLauncherRequested(LauncherViewModel launcherVm)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
+        if (_launcherWindow is not null)
         {
+            _launcherWindow.DataContext = launcherVm;
+            if (!_launcherWindow.IsVisible)
+            {
+                _launcherWindow.Show();
+            }
+
+            _launcherWindow.Activate();
+            WindowPinHelper.ApplyPin(_launcherWindow, _launcherWindow.Topmost);
             return;
         }
 
-        var win = new LauncherWindow { DataContext = launcherVm };
-        _ = win.ShowDialog<bool?>(owner);
+        _launcherWindow = new LauncherWindow { DataContext = launcherVm };
+        _launcherWindow.Closed += (_, _) => _launcherWindow = null;
+        _launcherWindow.Show();
     }
 
     private void OnOpenCreatePlanRequested(CreatePlanViewModel createVm)
@@ -70,7 +95,11 @@ public partial class IndustryPageView : UserControl
             return;
         }
 
-        var win = new CreatePlanWindow { DataContext = createVm };
+        var win = new CreatePlanWindow
+        {
+            DataContext = createVm,
+            Topmost = WindowPinHelper.IsWindowTopmost(owner),
+        };
         _ = win.ShowDialog<bool?>(owner);
     }
 
@@ -81,7 +110,11 @@ public partial class IndustryPageView : UserControl
             return;
         }
 
-        var win = new SummaryGridWindow { DataContext = summaryVm };
+        var win = new SummaryGridWindow
+        {
+            DataContext = summaryVm,
+            Topmost = WindowPinHelper.IsWindowTopmost(owner),
+        };
         _ = win.ShowDialog<bool?>(owner);
     }
 }

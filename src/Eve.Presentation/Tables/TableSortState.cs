@@ -47,6 +47,108 @@ public sealed record TableSortState(string ColumnKey, TableSortDirection Directi
             ? [.. rows.OrderBy(keySelector)]
             : [.. rows.OrderByDescending(keySelector)];
     }
+
+    /// <summary>智能首点排序切换：支持数值列首次点击默认降序（如合同表），文本列默认升序。</summary>
+    public static TableSortState ToggleSort(
+        TableSortState? current,
+        string columnKey,
+        bool isNumeric,
+        bool numericFirstDesc = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(columnKey);
+
+        if (current is not null && string.Equals(current.ColumnKey, columnKey, StringComparison.Ordinal))
+        {
+            return current.NextDirection();
+        }
+
+        var initialDirection = numericFirstDesc && isNumeric
+            ? TableSortDirection.Descending
+            : TableSortDirection.Ascending;
+        return new TableSortState(columnKey, initialDirection);
+    }
+
+    /// <summary>值类型可空键排序（null 与 NaN 无论升降序恒排表尾，绝不以 0 冒充）。</summary>
+    public static IReadOnlyList<TRow> SortWithNullsLast<TRow, TKey>(
+        IEnumerable<TRow> rows,
+        Func<TRow, TKey?> keySelector,
+        bool descending)
+        where TKey : struct, IComparable<TKey>
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(keySelector);
+
+        var present = new List<(TRow Row, TKey Key)>();
+        var missing = new List<TRow>();
+
+        foreach (var row in rows)
+        {
+            var key = keySelector(row);
+            if (!key.HasValue || IsNaN(key.Value))
+            {
+                missing.Add(row);
+            }
+            else
+            {
+                present.Add((row, key.Value));
+            }
+        }
+
+        var ordered = descending
+            ? present.OrderByDescending(x => x.Key).Select(x => x.Row)
+            : present.OrderBy(x => x.Key).Select(x => x.Row);
+
+        var result = new List<TRow>(present.Count + missing.Count);
+        result.AddRange(ordered);
+        result.AddRange(missing);
+        return result;
+    }
+
+    /// <summary>引用类型可空键排序（null 无论升降序恒排表尾）。</summary>
+    public static IReadOnlyList<TRow> SortWithNullsLast<TRow, TKey>(
+        IEnumerable<TRow> rows,
+        Func<TRow, TKey?> keySelector,
+        bool descending,
+        IComparer<TKey>? comparer = null)
+        where TKey : class
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(keySelector);
+
+        var present = new List<(TRow Row, TKey Key)>();
+        var missing = new List<TRow>();
+
+        foreach (var row in rows)
+        {
+            var key = keySelector(row);
+            if (key is null)
+            {
+                missing.Add(row);
+            }
+            else
+            {
+                present.Add((row, key));
+            }
+        }
+
+        var cmp = comparer ?? Comparer<TKey>.Default;
+        var ordered = descending
+            ? present.OrderByDescending(x => x.Key, cmp).Select(x => x.Row)
+            : present.OrderBy(x => x.Key, cmp).Select(x => x.Row);
+
+        var result = new List<TRow>(present.Count + missing.Count);
+        result.AddRange(ordered);
+        result.AddRange(missing);
+        return result;
+    }
+
+    private static bool IsNaN<TKey>(TKey value) where TKey : struct
+        => value switch
+        {
+            double d => double.IsNaN(d),
+            float f => float.IsNaN(f),
+            _ => false,
+        };
 }
 
 /// <summary>

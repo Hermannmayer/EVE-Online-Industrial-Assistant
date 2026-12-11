@@ -56,4 +56,9 @@ public interface IDialogService
     /// <param name="topmost">Whether the window stays on top.</param>
     void ShowToolWindow<TViewModel>(string windowKey, TViewModel viewModel, bool topmost = false)
         where TViewModel : ViewModelBase;
+
+    /// <summary>Close all open non-modal tool windows during application shutdown.</summary>
+    void CloseAllToolWindows()
+    {
+    }
 }

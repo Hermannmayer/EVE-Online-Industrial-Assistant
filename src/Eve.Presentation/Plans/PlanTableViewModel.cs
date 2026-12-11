@@ -833,6 +833,46 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         new("删除计划", DeleteContextRowWithConfirmCommand, IsDestructive: true),
     ];
 
+    /// <summary>每秒倒计时 tick：推进运行中产线剩余时间，到期自动转待下线。</summary>
+    public void TickCountdown()
+    {
+        if (_execution is null)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var completedAny = false;
+
+        foreach (var row in Rows)
+        {
+            if (!string.Equals(row.StatusValue, "running", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(row.StatusValue, "in_progress", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(row.StartedAt)
+                || !DateTimeOffset.TryParse(row.StartedAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var started))
+            {
+                continue;
+            }
+
+            if (started.AddSeconds(Math.Max(0, row.TimeValue)) <= now)
+            {
+                if (_execution.Complete(row.Id).Ok)
+                {
+                    completedAny = true;
+                }
+            }
+        }
+
+        if (completedAny)
+        {
+            Reload();
+        }
+    }
+
     private static bool IsDatabaseFailure(Exception exception)
         => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
 }

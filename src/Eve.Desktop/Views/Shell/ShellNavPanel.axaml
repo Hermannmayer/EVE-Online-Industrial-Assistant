@@ -7,19 +7,57 @@
   <Border Background="{DynamicResource EveBgSurface}"
           BorderBrush="{DynamicResource EveBorder}"
           BorderThickness="0,0,1,0">
-    <Grid RowDefinitions="*,Auto">
+    <Grid RowDefinitions="Auto,*,54">
+      <!-- 顶部居中 Logo 区 (Height=40, topMargin=12) -->
+      <Border Grid.Row="0"
+              Height="40"
+              Margin="0,12,0,4"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+          <Border Width="24" Height="24" CornerRadius="5"
+                  Background="{DynamicResource EvePrimary}">
+            <TextBlock Text="E"
+                       FontSize="14"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource EveTextOnPrimary}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+          </Border>
+          <TextBlock Text="MERCHANT"
+                     FontSize="12"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource EveTextPrimary}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <!-- 导航列表：行高 28px，左右边距 4px，图标 16x16 左缩 8px（对齐 x=12px） -->
       <ListBox x:Name="NavList"
-               Grid.Row="0"
+               Grid.Row="1"
                ItemsSource="{Binding NavigationItems}"
                SelectedItem="{Binding SelectedNavigation}"
                Background="Transparent"
                BorderThickness="0"
-               Padding="8,10">
+               Padding="4,6">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="CornerRadius" Value="4" />
+          </Style>
+        </ListBox.Styles>
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:NavigationItem">
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,3">
+            <StackPanel Orientation="Horizontal" Spacing="8" Height="28" VerticalAlignment="Center">
               <TextBlock Text="{Binding Glyph}"
+                         Width="16"
+                         Height="16"
+                         Margin="8,0,0,0"
                          FontSize="14"
+                         TextAlignment="Center"
                          Foreground="{DynamicResource EvePrimary}"
                          VerticalAlignment="Center" />
               <TextBlock Text="{Binding Title}"
@@ -31,14 +69,16 @@
         </ListBox.ItemTemplate>
       </ListBox>
 
-      <Border Grid.Row="1"
+      <!-- 底部三按钮区 (Height=54) -->
+      <Border Grid.Row="2"
+              Height="54"
               BorderBrush="{DynamicResource EveBorder}"
               BorderThickness="0,1,0,0"
-              Padding="6,8">
-        <UniformGrid Columns="3" HorizontalAlignment="Stretch">
+              Padding="6,0">
+        <UniformGrid Columns="3" HorizontalAlignment="Center" VerticalAlignment="Center">
           <Button x:Name="HangarButton"
                   Content="机库"
-                  Padding="4,6"
+                  Padding="6,6"
                   Margin="2,0"
                   FontSize="12"
                   HorizontalAlignment="Stretch"
@@ -46,7 +86,7 @@
                   ToolTip.Tip="机库与设施配置" />
           <Button x:Name="CharacterButton"
                   Content="人物"
-                  Padding="4,6"
+                  Padding="6,6"
                   Margin="2,0"
                   FontSize="12"
                   HorizontalAlignment="Stretch"
@@ -54,7 +94,7 @@
                   ToolTip.Tip="人物产线与技能配置" />
           <Button x:Name="SystemButton"
                   Content="系统"
-                  Padding="4,6"
+                  Padding="6,6"
                   Margin="2,0"
                   FontSize="12"
                   HorizontalAlignment="Stretch"

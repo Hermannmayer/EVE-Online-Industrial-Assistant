@@ -4,7 +4,7 @@ using ScottPlot;
 
 namespace Eve.Desktop.Views.Pages.Query;
 
-/// <summary>物品查询页空闲态仪表盘（24* : 52* : 34*）。</summary>
+/// <summary>物品查询页空闲态仪表盘（22* : 54* : 24*）。</summary>
 public partial class QueryDashboardPane : UserControl
 {
     private QueryPageViewModel? _vm;
@@ -66,12 +66,46 @@ public partial class QueryDashboardPane : UserControl
         }
 
         var xs = _vm.AssetHistoryPoints.Select(static p => p.Date.ToOADate()).ToArray();
-        var ys = _vm.AssetHistoryPoints.Select(static p => p.TotalIsk).ToArray();
 
-        var line = AssetPlot.Plot.Add.Scatter(xs, ys);
-        line.LegendText = "总资产 (ISK)";
-        line.Color = ResolvePlotColor("EveAccentGreen", Colors.LimeGreen);
-        line.LineWidth = 2;
+        if (_vm.ShowTotalSeries)
+        {
+            var line = AssetPlot.Plot.Add.Scatter(xs, _vm.AssetHistoryPoints.Select(static p => p.TotalIsk).ToArray());
+            line.LegendText = "总资产";
+            line.Color = ResolvePlotColor("EveAccentGreen", Colors.LimeGreen);
+            line.LineWidth = 2;
+        }
+
+        if (_vm.ShowOrdersSeries)
+        {
+            var line = AssetPlot.Plot.Add.Scatter(xs, _vm.AssetHistoryPoints.Select(static p => p.OrdersIsk).ToArray());
+            line.LegendText = "挂单金额";
+            line.Color = Colors.CornflowerBlue;
+            line.LineWidth = 1.6f;
+        }
+
+        if (_vm.ShowInventorySeries)
+        {
+            var line = AssetPlot.Plot.Add.Scatter(xs, _vm.AssetHistoryPoints.Select(static p => p.InventoryIsk).ToArray());
+            line.LegendText = "库存材料";
+            line.Color = Colors.Orange;
+            line.LineWidth = 1.6f;
+        }
+
+        if (_vm.ShowLineValueSeries)
+        {
+            var line = AssetPlot.Plot.Add.Scatter(xs, _vm.AssetHistoryPoints.Select(static p => p.LineValueIsk).ToArray());
+            line.LegendText = "产线价值";
+            line.Color = Colors.MediumPurple;
+            line.LineWidth = 1.6f;
+        }
+
+        if (_vm.ShowWalletSeries)
+        {
+            var line = AssetPlot.Plot.Add.Scatter(xs, _vm.AssetHistoryPoints.Select(static p => p.WalletIsk).ToArray());
+            line.LegendText = "钱包余额";
+            line.Color = Colors.Gold;
+            line.LineWidth = 1.6f;
+        }
 
         AssetPlot.Plot.Axes.DateTimeTicksBottom();
         AssetPlot.Plot.Axes.AutoScale();

@@ -40,8 +40,19 @@ public sealed record IndexBasketMemberRow(
     double WeightValue);
 
 /// <summary>ViewModel for Page 5: 市场监控 (MarketMonitorPage).</summary>
-public sealed partial class MarketMonitorPageViewModel : ViewModelBase
+public sealed partial class MarketMonitorPageViewModel : ViewModelBase, Eve.Presentation.Shell.IPageLifecycle
 {
+    public string? UpdateStatusBar() => "市场监控 · MER 脉搏与关注列表";
+
+    public Task OnShownAsync(CancellationToken ct = default) => RefreshIndicesAsync();
+
+    /// <summary>切换到市场监控页时巡检关注列表预警。</summary>
+    public Task TriggerPriceCheckAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        Watchlist.Reload();
+        return Task.CompletedTask;
+    }
     private readonly IMarketIndexService? _indexService;
     private readonly IPriceHistoryQuery? _priceHistory;
 

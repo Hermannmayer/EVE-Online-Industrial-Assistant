@@ -266,6 +266,9 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<ISingleInstanceLock>(_ => new FileSingleInstanceLock(paths.DataRoot));
         services.AddSingleton<ISchemaVersionCheck, SqliteSchemaVersionCheck>();
         services.AddSingleton<ISchemaInitializer, SqliteSchemaInitializer>();
+        services.AddSingleton<Eve.Application.IChangeFeed, Eve.Infrastructure.ChangeFeed>();
+        services.AddSingleton<IHangarConfigRepository, SqliteHangarConfigRepository>();
+        services.AddSingleton<ILineCapacityQuery, SqliteLineCapacityQuery>();
         services.AddSingleton<Eve.Presentation.Services.IDialogService, Eve.Desktop.Services.AvaloniaDialogService>();
         services.AddSingleton<SqliteBlueprintReader>();
         // **接口也要注册**：SqliteMarketChainQuery 的构造函数要 IBlueprintReader，
@@ -354,6 +357,7 @@ internal sealed class AppServices : IDisposable
             sp.GetRequiredService<HttpClient>(),
             Path.Combine(paths.DatabaseDirectory, "sde")));
         services.AddSingleton<ISdeImportService, SdeImportService>();
+        services.AddSingleton<IInitPipelineService, InitPipelineService>();
         // EsiLoginFlow 需要每次按当前设置造 options，所以用工厂解析而不是注入固定实例。
         services.AddSingleton<IEsiLoginFlow>(sp => new EsiLoginFlow(
             sp.GetRequiredService<IEsiLoginOptionsFactory>().Create(),
@@ -389,30 +393,32 @@ internal sealed class AppServices : IDisposable
             // 在这里把服务交过去，是唯一一处「视图层读静态」的地方。
             Eve.Desktop.Controls.TypeIcon.Cache = sp.GetService<IIconCacheService>();
 
+            var authorizedChars = LoadAuthorizedCharacters(sp, readiness, sp.GetService<ILogger<MainWindow>>());
+
             return new MainWindowViewModel(
             Navigation.Build(
                 environmentLines,
-                readiness.AllPresent ? sp.GetRequiredService<IItemQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IPlanQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IPlanRepository>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<ITableLayoutStore>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IInventoryQuery>() : null,
+                sp.GetRequiredService<IItemQuery>(),
+                sp.GetRequiredService<IPlanQuery>(),
+                sp.GetRequiredService<IPlanRepository>(),
+                sp.GetRequiredService<ITableLayoutStore>(),
+                sp.GetRequiredService<IInventoryQuery>(),
                 // 角色来自令牌仓储（解密后的）。读失败就当空 —— 库存页仍能显示手工数据。
-                LoadAuthorizedCharacters(sp, readiness, sp.GetService<ILogger<MainWindow>>()),
-                readiness.AllPresent ? sp.GetRequiredService<IPlannedUsageQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IMarketValuationQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IBlueprintLibraryQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IBlueprintEconomicsQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IAssetSyncService>() : null,
+                authorizedChars,
+                sp.GetRequiredService<IPlannedUsageQuery>(),
+                sp.GetRequiredService<IMarketValuationQuery>(),
+                sp.GetRequiredService<IBlueprintLibraryQuery>(),
+                sp.GetRequiredService<IBlueprintEconomicsQuery>(),
+                sp.GetRequiredService<IAssetSyncService>(),
                 sp.GetService<IAppSettingsStore>(),
                 sp.GetService<IEsiLoginFlow>(),
-                readiness.AllPresent ? sp.GetRequiredService<IEsiTokenStore>() : null,
+                sp.GetRequiredService<IEsiTokenStore>(),
                 sp.GetService<IEsiLoginOptionsFactory>(),
                 sp.GetService<ISdeImportService>(),
-                readiness.AllPresent ? sp.GetRequiredService<INameAppraisalQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IAssetSnapshotQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IArbitrageQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IMarketChainQuery>() : null,
+                sp.GetRequiredService<INameAppraisalQuery>(),
+                sp.GetRequiredService<IAssetSnapshotQuery>(),
+                sp.GetRequiredService<IArbitrageQuery>(),
+                sp.GetRequiredService<IMarketChainQuery>(),
                 sp.GetService<IAiChatService>(),
                 sp.GetService<IAppSettingsStore>(),
                 sp.GetService<IPriceRefreshService>(),
@@ -424,11 +430,11 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<IRefineQuery>(),
                 sp.GetService<IOpenOrderQuery>(),
                 sp.GetService<IPlanExecutionCommand>(),
-                readiness.AllPresent ? sp.GetRequiredService<IWatchlistQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IWatchlistRepository>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IContractQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IStartableQuery>() : null,
-                readiness.AllPresent ? sp.GetRequiredService<IProcurementQuery>() : null,
+                sp.GetRequiredService<IWatchlistQuery>(),
+                sp.GetRequiredService<IWatchlistRepository>(),
+                sp.GetRequiredService<IContractQuery>(),
+                sp.GetRequiredService<IStartableQuery>(),
+                sp.GetRequiredService<IProcurementQuery>(),
                 sp.GetService<ITradeCartStore>(),
                 sp.GetService<IPriceHistoryQuery>(),
                 sp.GetService<IStalePlanProfitQuery>(),
@@ -461,9 +467,22 @@ internal sealed class AppServices : IDisposable
                     sp.GetService<IPriceRefreshService>(),
                     sp.GetService<IPriceHistoryRefreshService>(),
                     sp.GetService<IContractRefreshService>(),
-                    sp.GetService<IOrderImportService>()),
-                null,
-                null);
+                    sp.GetService<IOrderImportService>(),
+                    sp.GetService<Eve.Presentation.Services.IDialogService>(),
+                    sp.GetService<IInitPipelineService>()),
+                new Eve.Presentation.Dialogs.HangarManagerViewModel(
+                    sp.GetService<IHangarConfigRepository>()),
+                new Eve.Presentation.Dialogs.CharacterManagerViewModel(
+                    sp.GetService<IEsiTokenStore>(),
+                    sp.GetService<ICharacterSkillSyncService>(),
+                    sp.GetService<IEsiLoginFlow>(),
+                    sp.GetService<IEsiLoginOptionsFactory>(),
+                    sp.GetService<ILineCapacityQuery>()),
+                sp.GetService<IPriceRefreshService>(),
+                sp.GetService<IAppSettingsStore>(),
+                authorizedChars.Count,
+                sp.GetService<Eve.Presentation.Services.IDialogService>(),
+                sp.GetService<Eve.Application.IChangeFeed>());
         });
         services.AddSingleton(sp => new MainWindow { DataContext = sp.GetRequiredService<MainWindowViewModel>() });
 
@@ -521,6 +540,15 @@ internal sealed class AppServices : IDisposable
     }
 
     public MainWindow CreateMainWindow() => _provider.GetRequiredService<MainWindow>();
+
+    public void EnsureSchemasInitialized()
+        => _provider.GetRequiredService<ISchemaInitializer>().EnsureInitializedAsync().GetAwaiter().GetResult();
+
+    public BootstrapReadiness CheckDataReadiness()
+        => DatabaseReadiness.InspectContent(_provider.GetRequiredService<EveDatabasePaths>());
+
+    public Eve.Presentation.Dialogs.InitWizardViewModel CreateInitWizardViewModel(bool autoMode)
+        => new(_provider.GetRequiredService<IInitPipelineService>(), autoMode);
 
     public void Dispose()
     {

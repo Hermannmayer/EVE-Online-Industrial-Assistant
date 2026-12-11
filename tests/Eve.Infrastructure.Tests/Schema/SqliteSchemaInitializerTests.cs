@@ -29,7 +29,7 @@ public sealed class SqliteSchemaInitializerTests : IDisposable
     }
 
     [Fact]
-    public async Task Empty_databases_get_tables_and_default_hangar_and_ref_is_untouched()
+    public async Task Empty_databases_get_tables_and_default_hangar_across_all_four_dbs()
     {
         var paths = new EveDatabasePaths(
             Path.Combine(_dir, "reference.db"),
@@ -42,12 +42,25 @@ public sealed class SqliteSchemaInitializerTests : IDisposable
         await initializer.EnsureInitializedAsync(TestContext.Current.CancellationToken);
         await initializer.EnsureInitializedAsync(TestContext.Current.CancellationToken);
 
-        using var scope = db.AcquireReadOnly(DatabaseAlias.User, DatabaseAlias.Market);
+        Assert.True(File.Exists(paths.Ref));
+        Assert.True(File.Exists(paths.Market));
+        Assert.True(File.Exists(paths.User));
+        Assert.True(File.Exists(paths.Blueprint));
+
+        using var scope = db.AcquireReadOnly(DatabaseAlias.User, DatabaseAlias.Market, DatabaseAlias.Ref, DatabaseAlias.Blueprint);
         using var count = scope.CreateCommand("SELECT COUNT(*), MIN(name) FROM user.hangars");
         using var reader = count.ExecuteReader();
         Assert.True(reader.Read());
         Assert.Equal(1, reader.GetInt32(0));
         Assert.Equal("默认机库", reader.GetString(1));
-        Assert.False(File.Exists(paths.Ref));
+
+        using var refCmd = scope.CreateCommand("SELECT COUNT(*) FROM ref.item");
+        Assert.Equal(0L, refCmd.ExecuteScalar());
+
+        using var mktCmd = scope.CreateCommand("SELECT COUNT(*) FROM mkt.market_prices");
+        Assert.Equal(0L, mktCmd.ExecuteScalar());
+
+        using var bpCmd = scope.CreateCommand("SELECT COUNT(*) FROM bp.blueprint_activities");
+        Assert.Equal(0L, bpCmd.ExecuteScalar());
     }
 }

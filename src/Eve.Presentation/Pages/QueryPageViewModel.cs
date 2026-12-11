@@ -28,10 +28,14 @@ public enum QueryWorkState
 /// <param name="Subtitle">Optional group or history tag.</param>
 public sealed record QuerySuggestItem(int TypeId, string Name, string Subtitle);
 
-/// <summary>Asset history point for the dashboard chart.</summary>
-/// <param name="Date">Snapshot date.</param>
-/// <param name="TotalIsk">Total asset value in ISK.</param>
-public sealed record AssetPointDto(DateTime Date, double TotalIsk);
+/// <summary>Asset history point for the dashboard chart (5 series).</summary>
+public sealed record AssetPointDto(
+    DateTime Date,
+    double TotalIsk,
+    double OrdersIsk = 0,
+    double InventoryIsk = 0,
+    double LineValueIsk = 0,
+    double WalletIsk = 0);
 
 /// <summary>Compact order depth row for the item detail view.</summary>
 public sealed record OrderDepthRow(
@@ -55,8 +59,11 @@ public sealed record OpenOrderSummaryRow(
     double TotalValue);
 
 /// <summary>ViewModel for Page 1: 物品查询 (QueryPage).</summary>
-public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
+public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve.Presentation.Shell.IPageLifecycle
 {
+    public string? UpdateStatusBar() => "物品查询 · 仪表盘与市场详情";
+
+    public Task OnShownAsync(CancellationToken ct = default) => RefreshDashboardAsync();
     private const int MaxHistory = 12;
     private readonly IItemQuery? _itemQuery;
     private readonly ILineCapacityQuery? _lineCapacity;
@@ -113,11 +120,104 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
     /// <summary>Underlying item browser ViewModel.</summary>
     public ItemBrowserViewModel Browser { get; }
 
+    /// <summary>Underlying item query for embedded all-items browser.</summary>
+    public IItemQuery? ItemQuery => _itemQuery;
+
     /// <summary>Per-character line capacities shown on the dashboard.</summary>
     public ObservableCollection<CharacterLineCapacity> LineCapacities { get; } = [];
 
     /// <summary>Asset history points shown on the dashboard chart.</summary>
     public ObservableCollection<AssetPointDto> AssetHistoryPoints { get; } = [];
+
+    private bool _suppressSuggest;
+    private IReadOnlyList<AssetSnapshotRow> _allAssetSnapshots = [];
+
+    /// <summary>Total characters count for dashboard capacity summary.</summary>
+    [ObservableProperty]
+    public partial int TotalCharactersCount { get; set; }
+
+    /// <summary>Total used slots summary text for dashboard capacity column.</summary>
+    [ObservableProperty]
+    public partial string TotalUsedSlotsText { get; set; } = "0/0 槽位";
+
+    [ObservableProperty]
+    public partial bool ShowTotalSeries { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool ShowOrdersSeries { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool ShowInventorySeries { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool ShowLineValueSeries { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool ShowWalletSeries { get; set; } = true;
+
+    [ObservableProperty]
+    public partial string AssetTimeRange { get; set; } = "30d";
+
+    [ObservableProperty]
+    public partial bool HasAssetSnapshots { get; set; }
+
+    [ObservableProperty]
+    public partial string WalletInputText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool IncludeCorpWallet { get; set; }
+
+    /// <summary>Sell open orders sorted ascending by price (untruncated).</summary>
+    public ObservableCollection<OpenOrderSummaryRow> SellOpenOrders { get; } = [];
+
+    /// <summary>Buy open orders sorted descending by price (untruncated).</summary>
+    public ObservableCollection<OpenOrderSummaryRow> BuyOpenOrders { get; } = [];
+
+    /// <summary>Toggles one of the 5 asset chart series; refuses to hide the last visible series.</summary>
+    [RelayCommand]
+    private void ToggleAssetSeries(string? key)
+    {
+        var visibleCount = (ShowTotalSeries ? 1 : 0)
+            + (ShowOrdersSeries ? 1 : 0)
+            + (ShowInventorySeries ? 1 : 0)
+            + (ShowLineValueSeries ? 1 : 0)
+            + (ShowWalletSeries ? 1 : 0);
+
+        bool CanTurnOff(bool current) => !current || visibleCount > 1;
+
+        switch (key)
+        {
+            case "total" when CanTurnOff(ShowTotalSeries): ShowTotalSeries = !ShowTotalSeries; break;
+            case "orders" when CanTurnOff(ShowOrdersSeries): ShowOrdersSeries = !ShowOrdersSeries; break;
+            case "inventory" when CanTurnOff(ShowInventorySeries): ShowInventorySeries = !ShowInventorySeries; break;
+            case "line" when CanTurnOff(ShowLineValueSeries): ShowLineValueSeries = !ShowLineValueSeries; break;
+            case "wallet" when CanTurnOff(ShowWalletSeries): ShowWalletSeries = !ShowWalletSeries; break;
+            default: return;
+        }
+
+        AssetChartUpdated?.Invoke();
+    }
+
+    /// <summary>Switches the asset chart time window in memory without re-querying DB.</summary>
+    [RelayCommand]
+    private void SetAssetTimeRange(string? range)
+    {
+        if (string.IsNullOrWhiteSpace(range))
+        {
+            return;
+        }
+
+        AssetTimeRange = range;
+        RebuildAssetSeriesFromCache();
+    }
+
+    [RelayCommand]
+    private void RecordWalletSnapshot()
+    {
+        StatusText = string.IsNullOrWhiteSpace(WalletInputText)
+            ? "请输入钱包余额后记录"
+            : $"已记录钱包余额 {WalletInputText}（含军团={IncludeCorpWallet}）";
+    }
 
     /// <summary>Open orders shown on the dashboard right pane.</summary>
     public ObservableCollection<OpenOrderSummaryRow> OpenOrders { get; } = [];
@@ -280,6 +380,11 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
 
     partial void OnSearchKeywordChanged(string value)
     {
+        if (_suppressSuggest)
+        {
+            return;
+        }
+
         RefreshSuggestions(value);
     }
 
@@ -328,7 +433,15 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
         IsSuggestOpen = false;
         SelectedTypeId = item.TypeId;
         SelectedItemName = item.Name;
-        SearchKeyword = item.Name;
+        _suppressSuggest = true;
+        try
+        {
+            SearchKeyword = item.Name;
+        }
+        finally
+        {
+            _suppressSuggest = false;
+        }
         RecordHistory(item);
 
         Browser.Keyword = item.Name;
@@ -542,7 +655,7 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
                 ? _lineCapacity.GetAllAsync(ct)
                 : Task.FromResult<IReadOnlyList<CharacterLineCapacity>>([]);
             var assetTask = _assetSnapshots is not null
-                ? Task.Run(() => _assetSnapshots.ListRecent(90), ct)
+                ? Task.Run(() => _assetSnapshots.ListRecent(3650), ct)
                 : Task.FromResult<IReadOnlyList<AssetSnapshotRow>>([]);
             var orderTask = _openOrders is not null
                 ? Task.Run(() => _openOrders.ListAll(), ct)
@@ -551,28 +664,26 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
             await Task.WhenAll(capTask, assetTask, orderTask).ConfigureAwait(true);
 
             LineCapacities.Clear();
+            var usedTotal = 0;
+            var maxTotal = 0;
             foreach (var row in capTask.Result)
             {
                 LineCapacities.Add(row);
+                usedTotal += row.ManufacturingUsed + row.ScienceUsed + row.ReactionUsed;
+                maxTotal += row.ManufacturingMax + row.ScienceMax + row.ReactionMax;
             }
 
-            var snapshots = assetTask.Result;
-            AssetHistoryPoints.Clear();
-            if (snapshots.Count > 0)
+            TotalCharactersCount = LineCapacities.Count;
+            TotalUsedSlotsText = $"{usedTotal}/{maxTotal} 槽位";
+
+            _allAssetSnapshots = assetTask.Result;
+            if (_allAssetSnapshots.Count > 0)
             {
-                var latest = snapshots[0];
+                var latest = _allAssetSnapshots[0];
                 TotalAssetText = FormatCompactIsk(latest.Total);
                 WalletIskText = FormatCompactIsk(latest.Wallet);
                 OrderEscrowText = FormatCompactIsk(latest.Orders);
                 InventoryValueText = FormatCompactIsk(latest.Inventory);
-
-                foreach (var snap in snapshots.Reverse())
-                {
-                    if (DateTime.TryParse(snap.Date, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
-                    {
-                        AssetHistoryPoints.Add(new AssetPointDto(dt, snap.Total));
-                    }
-                }
             }
             else
             {
@@ -582,21 +693,36 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
                 InventoryValueText = "—";
             }
 
+            RebuildAssetSeriesFromCache();
+
             OpenOrders.Clear();
-            foreach (var o in orderTask.Result)
+            SellOpenOrders.Clear();
+            BuyOpenOrders.Clear();
+
+            var allOrders = orderTask.Result.Select(o => new OpenOrderSummaryRow(
+                o.TypeName ?? $"#{o.TypeId}",
+                o.IsBuy ? "买" : "卖",
+                o.Price.ToString("N2", CultureInfo.InvariantCulture),
+                o.Price,
+                o.VolumeRemain.ToString("N0", CultureInfo.InvariantCulture),
+                o.VolumeRemain,
+                FormatCompactIsk(o.RemainingValue),
+                o.RemainingValue)).ToList();
+
+            foreach (var row in allOrders)
             {
-                OpenOrders.Add(new OpenOrderSummaryRow(
-                    o.TypeName ?? $"#{o.TypeId}",
-                    o.IsBuy ? "买" : "卖",
-                    o.Price.ToString("N2", CultureInfo.InvariantCulture),
-                    o.Price,
-                    o.VolumeRemain.ToString("N0", CultureInfo.InvariantCulture),
-                    o.VolumeRemain,
-                    FormatCompactIsk(o.RemainingValue),
-                    o.RemainingValue));
+                OpenOrders.Add(row);
             }
 
-            AssetChartUpdated?.Invoke();
+            foreach (var row in allOrders.Where(r => r.SideText == "卖").OrderBy(r => r.PriceValue))
+            {
+                SellOpenOrders.Add(row);
+            }
+
+            foreach (var row in allOrders.Where(r => r.SideText == "买").OrderByDescending(r => r.PriceValue))
+            {
+                BuyOpenOrders.Add(row);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -606,6 +732,49 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
         {
             StatusText = $"仪表盘读取失败：{ex.Message}";
         }
+    }
+
+    private void RebuildAssetSeriesFromCache()
+    {
+        AssetHistoryPoints.Clear();
+        if (_allAssetSnapshots.Count == 0)
+        {
+            HasAssetSnapshots = false;
+            AssetChartUpdated?.Invoke();
+            return;
+        }
+
+        DateTime? cutoff = AssetTimeRange switch
+        {
+            "7d" => DateTime.Today.AddDays(-7),
+            "30d" => DateTime.Today.AddDays(-30),
+            "180d" => DateTime.Today.AddDays(-180),
+            _ => null,
+        };
+
+        foreach (var snap in _allAssetSnapshots.Reverse())
+        {
+            if (!DateTime.TryParse(snap.Date, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+            {
+                continue;
+            }
+
+            if (cutoff.HasValue && dt < cutoff.Value)
+            {
+                continue;
+            }
+
+            AssetHistoryPoints.Add(new AssetPointDto(
+                dt,
+                snap.Total,
+                snap.Orders,
+                snap.Inventory,
+                snap.LineValue,
+                snap.Wallet));
+        }
+
+        HasAssetSnapshots = AssetHistoryPoints.Count > 0;
+        AssetChartUpdated?.Invoke();
     }
 
     private static string FormatCompactIsk(double value)

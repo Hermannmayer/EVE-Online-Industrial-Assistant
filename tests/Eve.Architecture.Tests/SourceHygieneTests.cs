@@ -147,6 +147,8 @@ public class SourceHygieneTests
             + "与 item 导入器对称 —— 它是这三张表的唯一正当写入者，写入范围严格限定在"
             + " blueprint_products / blueprint_materials / blueprint_activities 三表，"
             + "且只在用户显式触发导入时执行。",
+        ["src/Eve.Infrastructure/Sde/InitPipelineService.cs"] =
+            "初始化流水线：向导 industry 步骤从 ESI 拉取星系工业成本指数写入 ref.industry_system_costs。",
     };
 
     /// <summary>ref / mkt / bp 三个库是只读派生数据，源码里不允许对它们写（已登记的例外除外）。</summary>

@@ -21,8 +21,15 @@ namespace Eve.Presentation.Plans;
 /// own loading, so switching views does not rebuild the ones you left.
 /// </para>
 /// </remarks>
-public sealed partial class IndustryViewModel : ViewModelBase
+public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.Shell.IPageLifecycle
 {
+    public string? UpdateStatusBar() => "工业制造 · 生产计划与排程";
+
+    public Task OnShownAsync(CancellationToken ct = default)
+    {
+        EnsureLoaded();
+        return Task.CompletedTask;
+    }
 
     /// <summary>App settings, used to persist the price-source bar.</summary>
     private readonly Eve.Application.Settings.IAppSettingsStore? _settings;

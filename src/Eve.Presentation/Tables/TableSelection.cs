@@ -168,5 +168,121 @@ public sealed class TableSelection<TKey>
         return _keySet.Contains(key);
     }
 
+    /// <summary>锚点行主键（用于 Shift+左键区间多选）。</summary>
+    public TKey? AnchorKey { get; private set; }
+
+    /// <summary>当前是否存在有效锚点。</summary>
+    public bool HasAnchor { get; private set; }
+
+    /// <summary>按 Ctrl / Shift 锚点规则处理左键点击。</summary>
+    public void ClickRow(TKey key, bool ctrl, bool shift, IReadOnlyList<TKey> orderedKeys)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(orderedKeys);
+
+        if (shift && HasAnchor && AnchorKey is { } anchor)
+        {
+            var anchorIdx = IndexOfKey(orderedKeys, anchor);
+            var targetIdx = IndexOfKey(orderedKeys, key);
+            if (anchorIdx >= 0 && targetIdx >= 0)
+            {
+                var start = Math.Min(anchorIdx, targetIdx);
+                var end = Math.Max(anchorIdx, targetIdx);
+                _keys.Clear();
+                _keySet.Clear();
+                for (var i = start; i <= end; i++)
+                {
+                    var k = orderedKeys[i];
+                    if (_keySet.Add(k))
+                    {
+                        _keys.Add(k);
+                    }
+                }
+
+                RaiseChanged();
+                return;
+            }
+        }
+
+        if (ctrl && !shift)
+        {
+            Toggle(key);
+            AnchorKey = key;
+            HasAnchor = true;
+            return;
+        }
+
+        SelectSingle(key);
+        AnchorKey = key;
+        HasAnchor = true;
+    }
+
+    /// <summary>右键保护：若命中行已在多选中则保留全部选中，否则切为单选。</summary>
+    public void RightClickRow(TKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (Contains(key))
+        {
+            return;
+        }
+
+        SelectSingle(key);
+        AnchorKey = key;
+        HasAnchor = true;
+    }
+
+    /// <summary>跨 Reset / 排序后按主键集合保留仍在当前数据集中的选中项并更新锚点。</summary>
+    public IReadOnlyList<TRow> PreserveSelectionByKey<TRow>(IEnumerable<TRow> newRows, Func<TRow, TKey> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(newRows);
+        ArgumentNullException.ThrowIfNull(keySelector);
+
+        var matchedRows = new List<TRow>();
+        var survivingKeys = new List<TKey>();
+
+        foreach (var row in newRows)
+        {
+            var key = keySelector(row);
+            if (_keySet.Contains(key))
+            {
+                matchedRows.Add(row);
+                survivingKeys.Add(key);
+            }
+        }
+
+        _keys.Clear();
+        _keySet.Clear();
+        foreach (var key in survivingKeys)
+        {
+            if (_keySet.Add(key))
+            {
+                _keys.Add(key);
+            }
+        }
+
+        if (HasAnchor && AnchorKey is { } anchor && !_keySet.Contains(anchor))
+        {
+            HasAnchor = _keys.Count > 0;
+            AnchorKey = _keys.Count > 0 ? _keys[0] : default;
+        }
+
+        RaiseChanged();
+        return matchedRows;
+    }
+
+    private static int IndexOfKey(IReadOnlyList<TKey> orderedKeys, TKey target)
+    {
+        var cmp = EqualityComparer<TKey>.Default;
+        for (var i = 0; i < orderedKeys.Count; i++)
+        {
+            if (cmp.Equals(orderedKeys[i], target))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
     private void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
 }

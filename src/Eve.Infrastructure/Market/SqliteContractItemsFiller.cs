@@ -121,9 +121,15 @@ public sealed class SqliteContractItemsFiller : IContractItemsFiller
 
     private List<long> LoadPending(int? regionId, string? contractType, int limit)
     {
+        // 铁律：type = 'courier' 永远不调用 ESI /contracts/public/items/。
+        if (string.Equals(contractType, "courier", StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+
         using var scope = _database.AcquireReadOnly(DatabaseAlias.Market);
 
-        var sql = "SELECT contract_id FROM public_contracts WHERE items_fetched_at IS NULL";
+        var sql = "SELECT contract_id FROM public_contracts WHERE items_fetched_at IS NULL AND LOWER(COALESCE(type, '')) != 'courier'";
         if (regionId is > 0)
         {
             sql += " AND region_id = $region";

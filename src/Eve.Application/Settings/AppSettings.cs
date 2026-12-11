@@ -75,6 +75,15 @@ public sealed record AppSettings(
     /// <summary>Active hangar id (defaults to 1).</summary>
     public long ActiveHangarId { get; init; } = 1;
 
+    /// <summary>Whether to automatically back up user.db once per day on startup.</summary>
+    public bool AutoDailyBackup { get; init; } = true;
+
+    /// <summary>Selected trade hub region ids for global price refresh.</summary>
+    public IReadOnlyList<int>? SelectedRegionIds { get; init; }
+
+    /// <summary>Auto-update price interval in minutes.</summary>
+    public int AutoUpdateIntervalMinutes { get; init; } = 30;
+
     /// <summary>AI 是否已配置完整（三项都有值）。</summary>
     /// <remarks>纯计算，无副作用。</remarks>
     [JsonIgnore]

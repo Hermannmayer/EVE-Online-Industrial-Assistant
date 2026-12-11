@@ -98,8 +98,9 @@ public sealed class TradeRankRowViewModel
 }
 
 /// <summary>ViewModel for Page 4: 市场贸易 (TradePage).</summary>
-public sealed partial class TradePageViewModel : ViewModelBase
+public sealed partial class TradePageViewModel : ViewModelBase, Eve.Presentation.Shell.IPageLifecycle
 {
+    public string? UpdateStatusBar() => "市场贸易 · 跨区价差排行";
     private readonly IDialogService? _dialogs;
 
     /// <summary>Creates the trade page ViewModel.</summary>
@@ -188,21 +189,28 @@ public sealed partial class TradePageViewModel : ViewModelBase
         (SelectedBuySide, SelectedSellSide) = (SelectedSellSide, SelectedBuySide);
     }
 
-    /// <summary>Runs local arbitrage calculation without triggering network refresh.</summary>
+    [ObservableProperty]
+    public partial string CartSummaryText { get; set; } = "购物车：0 项";
+
+    /// <summary>Runs local arbitrage calculation without triggering network refresh, sorted by Profit/m³ desc with nulls last.</summary>
     [RelayCommand]
     private void ScanLocal()
     {
         Market.ScanCommand.Execute(null);
         Rows.Clear();
 
-        var rank = 1;
-        foreach (var row in Market.Rows)
-        {
-            if (OnlyProfitable && row.ProfitTotalValue <= 0)
-            {
-                continue;
-            }
+        var filtered = Market.Rows
+            .Where(r => !OnlyProfitable || r.ProfitTotalValue > 0);
+        var sorted = Eve.Presentation.Tables.TableSortState.SortWithNullsLast(
+            filtered,
+            r => double.IsNaN(r.ProfitPerUnitValue) || r.ProfitPerUnitValue <= double.MinValue
+                ? (double?)null
+                : r.ProfitPerUnitValue,
+            descending: true);
 
+        var rank = 1;
+        foreach (var row in sorted)
+        {
             Rows.Add(new TradeRankRowViewModel(row, rank++));
         }
     }
@@ -240,6 +248,8 @@ public sealed partial class TradePageViewModel : ViewModelBase
             1,
             false);
         group.Lines.Add(new CartLineViewModel(line, key));
+        var totalLines = Cart.Groups.Sum(g => g.Lines.Count);
+        CartSummaryText = $"购物车：{totalLines} 项";
         Market.StatusText = $"已加入购物车：{SelectedRow.Name} ({fromHub} → {toHub})";
     }
 

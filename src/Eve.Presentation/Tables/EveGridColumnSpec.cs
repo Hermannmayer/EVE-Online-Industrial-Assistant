@@ -72,4 +72,8 @@ public sealed record EveGridColumnSpec(
     bool DefaultVisible = true,
     EveColumnKind Kind = EveColumnKind.Text,
     string? ActionCommandPath = null,
-    string? ActionVisiblePath = null);
+    string? ActionVisiblePath = null)
+{
+    /// <summary>Whether this column can be sorted by clicking the header.</summary>
+    public bool IsSortable => CanUserSort;
+}

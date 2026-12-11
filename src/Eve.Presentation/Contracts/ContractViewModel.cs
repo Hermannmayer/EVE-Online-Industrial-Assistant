@@ -163,8 +163,15 @@ public sealed record ContractDetailItemRow(
 /// 数据在 mkt.public_contracts / mkt.contract_items（与 v1 同表同列）。
 /// 判定算术在 <see cref="ContractAnalysis"/>，本类只做展示与筛选。
 /// </remarks>
-public sealed partial class ContractViewModel : ViewModelBase
+public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.Shell.IPageLifecycle
 {
+    public string? UpdateStatusBar() => "合同市场 · 拍卖 / 交换 / 运输";
+
+    public Task OnShownAsync(CancellationToken ct = default)
+    {
+        EnsureLoaded();
+        return Task.CompletedTask;
+    }
     private readonly IContractQuery? _query;
     private readonly IContractItemsFiller? _itemsFiller;
     private readonly ISystemJumpRouter? _jumpRouter;

@@ -5,8 +5,8 @@
              xmlns:sp="clr-namespace:ScottPlot.Avalonia;assembly=ScottPlot.Avalonia"
              x:Class="Eve.Desktop.Views.Pages.Query.QueryDetailPane"
              x:DataType="pages:QueryPageViewModel">
-  <!-- 28* : 72* × 58* : 42* 4 面板详情 -->
-  <Grid ColumnDefinitions="28*,72*" RowDefinitions="58*,42*" Margin="12">
+  <!-- 38* : 62* × 58* : 42* 4 面板详情 -->
+  <Grid ColumnDefinitions="38*,62*" RowDefinitions="58*,42*" Margin="12">
     <!-- 左上：物品卡 + 5 Hub 价 -->
     <Border Grid.Row="0" Grid.Column="0"
             Margin="0,0,8,8"
@@ -53,16 +53,21 @@
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
-      <Grid RowDefinitions="160,*" RowSpacing="8">
-        <Border Grid.Row="0"
+      <Grid RowDefinitions="Auto,140,*" RowSpacing="6">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+          <TextBlock Grid.Column="0" Text="价格走势与盘口深度" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Button Grid.Column="1" x:Name="CopySellPriceButton" Content="复制卖单价" Padding="8,3" FontSize="11" />
+          <Button Grid.Column="2" x:Name="CopyBuyPriceButton" Content="复制买单价" Padding="8,3" FontSize="11" />
+        </Grid>
+        <Border Grid.Row="1"
                 CornerRadius="4"
                 Background="{DynamicResource EveBgDark}"
                 BorderBrush="{DynamicResource EveBorder}"
                 BorderThickness="1"
                 Padding="4">
-          <sp:AvaPlot x:Name="ItemHistoryPlot" Height="152" />
+          <sp:AvaPlot x:Name="ItemHistoryPlot" Height="132" />
         </Border>
-        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8">
+        <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8">
           <controls:EveDataGrid Grid.Column="0"
                                 ItemsSource="{Binding SellDepthOrders}"
                                 Columns="{Binding SellDepthColumns}"

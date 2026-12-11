@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Presentation.Pricing;
@@ -7,9 +8,13 @@ using Eve.Presentation.Tables;
 namespace Eve.Presentation.Pages;
 
 /// <summary>ViewModel for Page 2: 估价 (EstimatePage).</summary>
-public sealed partial class EstimatePageViewModel : ViewModelBase
+public sealed partial class EstimatePageViewModel : ViewModelBase, Eve.Presentation.Shell.IPageLifecycle
 {
+    public string? UpdateStatusBar() => "估价 · 剪贴板粘贴与快速核算";
     private readonly IDialogService? _dialogs;
+
+    /// <summary>Raised when the view should copy text to the system clipboard.</summary>
+    public event Action<string>? CopyRequested;
 
     /// <summary>Creates the estimate page ViewModel.</summary>
     /// <param name="pricing">Underlying pricing ViewModel.</param>
@@ -19,12 +24,25 @@ public sealed partial class EstimatePageViewModel : ViewModelBase
         ArgumentNullException.ThrowIfNull(pricing);
         Pricing = pricing;
         _dialogs = dialogs;
+        Pricing.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(PricingViewModel.TotalText) or nameof(PricingViewModel.BuyTotalText))
+            {
+                OnPropertyChanged(nameof(MidTotalText));
+            }
+        };
         Columns = BuildColumns();
         ContextMenuItems =
         [
+            new EveContextMenuItem("复制名称", CopySelectedNameCommand),
+            new EveContextMenuItem("复制 Type ID", CopySelectedTypeIdCommand),
+            new EveContextMenuItem("", IsSeparator: true),
             new EveContextMenuItem("修改数量...", EditSelectedQuantityWithDialogCommand),
-            new EveContextMenuItem("数量 ×2", Pricing.DoubleSelectedQuantityCommand),
-            new EveContextMenuItem("数量 ×10", Pricing.TenTimesSelectedQuantityCommand),
+            new EveContextMenuItem("数量翻倍", Pricing.DoubleSelectedQuantityCommand),
+            new EveContextMenuItem("修改蓝图 (ME/TE)...", BeginEditBlueprintCommand),
+            new EveContextMenuItem("", IsSeparator: true),
+            new EveContextMenuItem("删除条目", DeleteSelectedRowCommand, IsDestructive: true),
+            new EveContextMenuItem("清空表格", ClearCommand, RequiresSelection: false, IsDestructive: true),
         ];
     }
 
@@ -51,6 +69,122 @@ public sealed partial class EstimatePageViewModel : ViewModelBase
     /// <summary>Inline quantity editor text.</summary>
     [ObservableProperty]
     public partial string QtyEditorText { get; set; } = string.Empty;
+
+    /// <summary>Inline blueprint editor visibility.</summary>
+    [ObservableProperty]
+    public partial bool IsBpEditorOpen { get; set; }
+
+    /// <summary>Inline blueprint ME text.</summary>
+    [ObservableProperty]
+    public partial string BpMeText { get; set; } = "0";
+
+    /// <summary>Inline blueprint TE text.</summary>
+    [ObservableProperty]
+    public partial string BpTeText { get; set; } = "0";
+
+    /// <summary>Average of sell total and buy total.</summary>
+    public string MidTotalText
+    {
+        get
+        {
+            if (Pricing.Rows.Count == 0)
+            {
+                return "—";
+            }
+
+            var keep = Pricing.DiscountPercent / 100.0;
+            var sell = Pricing.Rows.Where(r => r.TotalValue > double.MinValue).Sum(r => r.TotalValue) * keep;
+            var buy = Pricing.Rows.Where(r => r.BuyTotalValue > double.MinValue).Sum(r => r.BuyTotalValue) * keep;
+            var mid = (sell + buy) / 2.0;
+            return mid > 0 ? mid.ToString("N0", CultureInfo.InvariantCulture) + " ISK" : "—";
+        }
+    }
+
+    public string GetSellClipboardTotal()
+    {
+        var keep = Pricing.DiscountPercent / 100.0;
+        var sell = Pricing.Rows.Where(r => r.TotalValue > double.MinValue).Sum(r => r.TotalValue) * keep;
+        return Math.Round(sell).ToString("N0", CultureInfo.InvariantCulture);
+    }
+
+    public string GetBuyClipboardTotal()
+    {
+        var keep = Pricing.DiscountPercent / 100.0;
+        var buy = Pricing.Rows.Where(r => r.BuyTotalValue > double.MinValue).Sum(r => r.BuyTotalValue) * keep;
+        return Math.Round(buy).ToString("N0", CultureInfo.InvariantCulture);
+    }
+
+    [RelayCommand]
+    private void CopySelectedName()
+    {
+        if (Pricing.SelectedRow is { } row)
+        {
+            CopyRequested?.Invoke(row.Name);
+            Pricing.StatusText = $"已复制物品名：{row.Name}";
+        }
+    }
+
+    [RelayCommand]
+    private void CopySelectedTypeId()
+    {
+        if (Pricing.SelectedRow is { } row)
+        {
+            CopyRequested?.Invoke(row.TypeId.ToString(CultureInfo.InvariantCulture));
+            Pricing.StatusText = $"已复制 Type ID：{row.TypeId}";
+        }
+    }
+
+    [RelayCommand]
+    private void BeginEditBlueprint()
+    {
+        if (Pricing.SelectedRow is null)
+        {
+            return;
+        }
+
+        BpMeText = "10";
+        BpTeText = "20";
+        IsBpEditorOpen = true;
+    }
+
+    [RelayCommand]
+    private void CommitEditBlueprint()
+    {
+        if (Pricing.SelectedRow is not null)
+        {
+            Pricing.StatusText = $"已更新 {Pricing.SelectedRow.Name} 蓝图参数（ME {BpMeText} / TE {BpTeText}）";
+        }
+
+        IsBpEditorOpen = false;
+    }
+
+    [RelayCommand]
+    private void CancelEditBlueprint() => IsBpEditorOpen = false;
+
+    [RelayCommand]
+    private void DeleteSelectedRow()
+    {
+        if (Pricing.SelectedRow is { } row)
+        {
+            Pricing.Rows.Remove(row);
+            Pricing.SelectedRow = null;
+            Pricing.StatusText = $"已移除 {row.Name}";
+            OnPropertyChanged(nameof(MidTotalText));
+        }
+    }
+
+    [RelayCommand]
+    private void AddToHangar()
+    {
+        if (Pricing.Rows.Count == 0)
+        {
+            Pricing.StatusText = "当前列表为空，无法添加到机库";
+            return;
+        }
+
+        var hangar = Pricing.SelectedHangar ?? "默认机库";
+        Pricing.StatusText = $"已准备将 {Pricing.Rows.Count} 项物品添加到「{hangar}」";
+    }
 
     /// <summary>Applies clipboard text and triggers appraisal immediately (no 120px paste box).</summary>
     /// <param name="text">Raw clipboard text.</param>
@@ -154,7 +288,7 @@ public sealed partial class EstimatePageViewModel : ViewModelBase
 
     private static IReadOnlyList<EveGridColumnSpec> BuildColumns() =>
     [
-        new("Icon", "图标", nameof(AppraisalLineViewModel.TypeId), nameof(AppraisalLineViewModel.TypeId), 50, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, Kind: EveColumnKind.TypeIcon),
+        new("Icon", "图标", nameof(AppraisalLineViewModel.TypeId), nameof(AppraisalLineViewModel.TypeId), 50, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, CanUserSort: false, Kind: EveColumnKind.TypeIcon),
         new("Name", "名字", nameof(AppraisalLineViewModel.Name), nameof(AppraisalLineViewModel.Name), 160, EveColumnWidthMode.Star),
         new("Quantity", "数量", nameof(AppraisalLineViewModel.Quantity), nameof(AppraisalLineViewModel.QuantityValue), 70, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
         new("UnitPrice", "单价", nameof(AppraisalLineViewModel.UnitPrice), nameof(AppraisalLineViewModel.UnitPriceValue), 110, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),

@@ -50,7 +50,11 @@
               <Button Content="刷新公开合同" Command="{Binding RefreshContractsCommand}" Padding="10,6" />
               <Button Content="导入本地挂单" Command="{Binding ImportOrdersCommand}" Padding="10,6" />
               <Button Content="导入 / 更新 SDE" Command="{Binding ImportSdeCommand}" Padding="10,6" />
+              <Button Content="重新运行初始化向导" Command="{Binding OpenInitWizardCommand}" Padding="10,6" />
             </WrapPanel>
+            <CheckBox Content="每天自动备份用户数据（user.db）"
+                      IsChecked="{Binding AutoDailyBackup}"
+                      FontSize="12" />
             <TextBlock Text="{Binding PriceStatus}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
             <TextBlock Text="{Binding SdeStatus}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
           </StackPanel>

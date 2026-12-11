@@ -3,13 +3,16 @@
              xmlns:vm="using:Eve.Presentation.Shell"
              x:Class="Eve.Desktop.Views.Shell.ShellStatusBar"
              x:DataType="vm:MainWindowViewModel"
-             Height="26">
+             Height="24">
   <Border Background="{DynamicResource EveBgSurface}"
           BorderBrush="{DynamicResource EveBorder}"
-          BorderThickness="0,1,0,0"
-          Padding="12,0">
-    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          BorderThickness="0,1,0,0">
+    <Grid ColumnDefinitions="*,Auto,Auto">
+      <StackPanel Grid.Column="0"
+                  Orientation="Horizontal"
+                  Spacing="6"
+                  Margin="10,0,8,0"
+                  VerticalAlignment="Center">
         <Ellipse Width="8" Height="8"
                  Fill="{DynamicResource EveAccentGreen}"
                  IsVisible="{Binding DatabaseReady}"
@@ -19,28 +22,34 @@
                  IsVisible="{Binding !DatabaseReady}"
                  VerticalAlignment="Center" />
         <TextBlock Text="{Binding StatusText}"
-                   FontSize="11.5"
+                   FontSize="11"
+                   TextTrimming="CharacterEllipsis"
                    Foreground="{DynamicResource EveTextSecondary}"
                    VerticalAlignment="Center" />
         <TextBlock Text="{Binding EsiCharacterCount, StringFormat='· ESI 角色 {0} 个'}"
-                   FontSize="11.5"
+                   FontSize="11"
                    Foreground="{DynamicResource EveTextSecondary}"
                    VerticalAlignment="Center" />
       </StackPanel>
 
-      <ProgressBar Grid.Column="2"
-                   Width="110"
-                   Height="6"
-                   Margin="0,0,10,0"
-                   IsIndeterminate="True"
-                   IsVisible="{Binding IsBackgroundBusy}"
-                   VerticalAlignment="Center" />
-
-      <TextBlock Grid.Column="3"
+      <TextBlock Grid.Column="1"
                  Text="{Binding FooterText}"
-                 FontSize="11.5"
+                 FontSize="11"
+                 Margin="0,0,10,0"
                  Foreground="{DynamicResource EveTextSecondary}"
                  VerticalAlignment="Center" />
+
+      <ProgressBar Grid.Column="2"
+                   Width="160"
+                   Height="16"
+                   Margin="0,0,10,0"
+                   CornerRadius="2"
+                   Minimum="0"
+                   Maximum="100"
+                   Value="{Binding BackgroundProgressValue}"
+                   IsIndeterminate="{Binding IsProgressIndeterminate}"
+                   IsVisible="{Binding IsBackgroundBusy}"
+                   VerticalAlignment="Center" />
     </Grid>
   </Border>
 </UserControl>

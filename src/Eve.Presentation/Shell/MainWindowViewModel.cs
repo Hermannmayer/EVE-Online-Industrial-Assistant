@@ -1,11 +1,39 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Eve.Application;
 using Eve.Presentation.Chat;
 using Eve.Presentation.Dialogs;
+using Eve.Presentation.Pages;
+using Eve.Presentation.Plans;
 using Eve.Presentation.Services;
 using Eve.Presentation.Settings;
 
 namespace Eve.Presentation.Shell;
+
+/// <summary>顶栏区域多选下拉项。</summary>
+public sealed partial class RegionOptionViewModel : ObservableObject
+{
+    private readonly Action _onChanged;
+
+    public RegionOptionViewModel(int regionId, string name, bool isSelected, Action onChanged)
+    {
+        RegionId = regionId;
+        Name = name;
+        _onChanged = onChanged;
+        IsSelected = isSelected;
+    }
+
+    public int RegionId { get; }
+
+    public string Name { get; }
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+
+    partial void OnIsSelectedChanged(bool value) => _onChanged();
+}
 
 /// <summary>主窗 ViewModel：导航状态与状态栏；页面内容由 SelectedNavigation.Page 提供。</summary>
 public sealed partial class MainWindowViewModel : ViewModelBase
@@ -14,6 +42,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly Eve.Application.Market.IPriceRefreshService? _priceRefresh;
     private readonly Eve.Application.Settings.IAppSettingsStore? _settingsStore;
     private readonly IDialogService? _dialogs;
+    private readonly IChangeFeed? _changeFeed;
 
     public MainWindowViewModel(
         IReadOnlyList<NavigationItem> navigationItems,
@@ -26,7 +55,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Eve.Application.Market.IPriceRefreshService? priceRefresh = null,
         Eve.Application.Settings.IAppSettingsStore? settingsStore = null,
         int esiCharacterCount = 0,
-        IDialogService? dialogs = null)
+        IDialogService? dialogs = null,
+        IChangeFeed? changeFeed = null)
     {
         ArgumentNullException.ThrowIfNull(navigationItems);
 
@@ -34,11 +64,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _priceRefresh = priceRefresh;
         _settingsStore = settingsStore;
         _dialogs = dialogs;
+        _changeFeed = changeFeed;
         ChatPage = chatPage;
         SettingsPage = settingsPage;
         HangarPage = hangarPage;
         CharacterPage = characterPage;
         EsiCharacterCount = esiCharacterCount;
+
+        var loadedSettings = _settingsStore?.Load();
+        AutoUpdateIntervalMinutes = Math.Max(1, loadedSettings?.AutoUpdateIntervalMinutes ?? 30);
+        var savedRegions = loadedSettings?.SelectedRegionIds is { Count: > 0 } ids
+            ? ids.ToHashSet()
+            : new HashSet<int> { 10000002 };
+
+        RegionOptions =
+        [
+            new RegionOptionViewModel(10000002, "吉他 (Jita)", savedRegions.Contains(10000002), SaveSelectedRegions),
+            new RegionOptionViewModel(10000043, "艾玛 (Amarr)", savedRegions.Contains(10000043), SaveSelectedRegions),
+            new RegionOptionViewModel(10000032, "多迪谢 (Dodixie)", savedRegions.Contains(10000032), SaveSelectedRegions),
+            new RegionOptionViewModel(10000030, "伦斯 (Rens)", savedRegions.Contains(10000030), SaveSelectedRegions),
+            new RegionOptionViewModel(10000042, "赫克 (Hek)", savedRegions.Contains(10000042), SaveSelectedRegions),
+        ];
 
         // Read synchronously here rather than on a window event: `Opened` can fire before
         // the DataContext is attached, in which case the footer silently stays "unknown".
@@ -64,6 +110,37 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         SelectedNavigation = initial;
     }
 
+    public ObservableCollection<RegionOptionViewModel> RegionOptions { get; }
+
+    public int AutoUpdateIntervalMinutes { get; private set; } = 30;
+
+    public string RegionSummaryText
+    {
+        get
+        {
+            var selected = RegionOptions.Where(r => r.IsSelected).Select(r => r.Name.Split(' ')[0]).ToList();
+            return selected.Count switch
+            {
+                0 => "未选区域",
+                1 => selected[0],
+                _ => $"{selected[0]} 等{selected.Count}区",
+            };
+        }
+    }
+
+    private void SaveSelectedRegions()
+    {
+        OnPropertyChanged(nameof(RegionSummaryText));
+        if (_settingsStore is null)
+        {
+            return;
+        }
+
+        var ids = RegionOptions.Where(r => r.IsSelected).Select(r => r.RegionId).ToList();
+        var current = _settingsStore.Load();
+        _settingsStore.Save(current with { SelectedRegionIds = ids });
+    }
+
 
     /// <summary>AI assistant page, shown in the right-hand drawer.</summary>
     /// <remarks>
@@ -81,6 +158,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>Character settings page, shown from the bottom bar.</summary>
     public ViewModelBase? CharacterPage { get; }
+
+    /// <summary>Session-only window pin state (never persisted to AppSettings).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PinButtonLabel))]
+    public partial bool IsPinned { get; set; }
+
+    public string PinButtonLabel => IsPinned ? "📌 已置顶" : "📌 置顶";
+
+    /// <summary>Toggle session-only window pinning.</summary>
+    [RelayCommand]
+    private void TogglePin() => IsPinned = !IsPinned;
+
+    /// <summary>Close all non-modal tool windows during main window shutdown.</summary>
+    public void CloseAllToolWindows() => _dialogs?.CloseAllToolWindows();
 
     /// <summary>Whether the AI drawer is open.</summary>
     [ObservableProperty]
@@ -119,6 +210,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                     if (HangarPage is HangarManagerViewModel hangarVm)
                     {
                         await _dialogs.ShowCustomAsync<HangarManagerViewModel, bool?>(hangarVm).ConfigureAwait(true);
+                        BroadcastHangarSettingsChanged();
                         return;
                     }
                     break;
@@ -212,6 +304,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     public partial string BackgroundProgressText { get; set; } = string.Empty;
 
+    /// <summary>Determinate progress bar value (0-100).</summary>
+    [ObservableProperty]
+    public partial double BackgroundProgressValue { get; set; }
+
+    /// <summary>Whether the status progress bar is indeterminate.</summary>
+    [ObservableProperty]
+    public partial bool IsProgressIndeterminate { get; set; } = true;
+
+    /// <summary>Price age label shown next to the status dot in the tool row.</summary>
+    public string PriceAgeText => _marketAsOf is { Length: > 0 } asOf
+        ? $"价格：{asOf}"
+        : "价格：未知";
+
     partial void OnIsDarkThemeChanged(bool value) => OnPropertyChanged(nameof(ThemeLabel));
 
     /// <summary>Toggle between dark and light themes.</summary>
@@ -230,7 +335,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         StatusText = AutoUpdateEnabled ? "已开启自动更新价格" : "已关闭自动更新价格";
     }
 
-    /// <summary>Refresh global market prices from ESI.</summary>
+    /// <summary>Refresh global market prices from ESI across all checked regions.</summary>
     [RelayCommand]
     private async Task RefreshPricesAsync()
     {
@@ -245,16 +350,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        var regionIds = RegionOptions.Where(r => r.IsSelected).Select(r => r.RegionId).ToList();
+        if (regionIds.Count == 0)
+        {
+            regionIds.Add(10000002);
+        }
+
         IsRefreshingPrices = true;
         IsBackgroundBusy = true;
-        BackgroundProgressText = $"正在刷新 {SelectedPriceSource} 行情...";
+        BackgroundProgressText = $"正在刷新 {RegionSummaryText} 行情...";
         StatusText = BackgroundProgressText;
 
         try
         {
-            await _priceRefresh.RefreshAsync().ConfigureAwait(true);
+            foreach (var regionId in regionIds)
+            {
+                await _priceRefresh.RefreshAsync(regionId).ConfigureAwait(true);
+            }
+
             await LoadMarketAsOfAsync().ConfigureAwait(true);
-            StatusText = $"已完成 {SelectedPriceSource} 价格刷新";
+            _changeFeed?.Publish(ChangeTopic.Prices);
+            StatusText = $"已完成 {RegionSummaryText} 价格刷新";
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TimeoutException)
         {
@@ -302,6 +418,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         _marketAsOf = value;
         OnPropertyChanged(nameof(FooterText));
+        OnPropertyChanged(nameof(PriceAgeText));
     }
 
     /// <summary>Load the price snapshot time for the status bar.</summary>
@@ -325,9 +442,80 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    /// <summary>按页面键切换到指定主页，严格执行可见性切换 → 状态栏更新 → OnShownAsync 钩子。</summary>
+    [RelayCommand]
+    public void NavigateTo(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return;
+        }
+
+        var mapped = MapLegacyPageKey(key);
+        var target = NavigationItems.FirstOrDefault(i => string.Equals(i.Key, mapped, StringComparison.Ordinal));
+        if (target is not null)
+        {
+            SelectedNavigation = target;
+        }
+    }
+
     partial void OnSelectedNavigationChanged(NavigationItem? value)
     {
-        StatusText = value is null ? "就绪" : $"已切换到「{value.Title}」";
+        foreach (var item in NavigationItems)
+        {
+            item.IsActive = ReferenceEquals(item, value);
+        }
+
+        if (value is null)
+        {
+            StatusText = "就绪";
+            return;
+        }
+
+        if (value.Page is IPageLifecycle lifecycle)
+        {
+            StatusText = lifecycle.UpdateStatusBar() ?? $"已切换到「{value.Title}」";
+            _ = RunPageShownSafeAsync(lifecycle, value.Key, value.Page);
+        }
+        else
+        {
+            StatusText = $"已切换到「{value.Title}」";
+        }
+    }
+
+    private async Task RunPageShownSafeAsync(IPageLifecycle lifecycle, string key, ViewModelBase page)
+    {
+        try
+        {
+            await lifecycle.OnShownAsync().ConfigureAwait(true);
+            if (string.Equals(key, "monitor", StringComparison.Ordinal)
+                && page is MarketMonitorPageViewModel monitorVm)
+            {
+                await monitorVm.TriggerPriceCheckAsync().ConfigureAwait(true);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            StatusText = $"页面刷新异常：{ex.Message}";
+        }
+    }
+
+    private void BroadcastHangarSettingsChanged()
+    {
+        _changeFeed?.Publish(ChangeTopic.Settings);
+        _changeFeed?.Publish(ChangeTopic.Inventory);
+
+        foreach (var item in NavigationItems)
+        {
+            if (item.Page is IndustryViewModel industryVm)
+            {
+                industryVm.EnsureLoaded();
+            }
+            else if (item.Page is StoragePageViewModel storageVm)
+            {
+                _ = storageVm.ReloadHangarsAsync();
+            }
+        }
     }
 
     /// <summary>Map a page key that no longer exists onto its replacement.</summary>

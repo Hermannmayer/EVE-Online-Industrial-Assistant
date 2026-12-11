@@ -447,4 +447,50 @@ public partial class EveDataGrid : UserControl
 
         menu.Open(anchor);
     }
+
+    /// <summary>跨 Reset / 刷新保留选中行（按主键）与垂直滚动位置。</summary>
+    public void PreserveScrollAndSelection(Action refreshAction, Func<object, object?> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(refreshAction);
+        ArgumentNullException.ThrowIfNull(keySelector);
+
+        var scrollViewer = InnerGrid.FindDescendantOfType<ScrollViewer>();
+        var savedOffset = scrollViewer?.Offset ?? default;
+
+        var selectedKeys = new HashSet<object?>();
+        foreach (var item in InnerGrid.SelectedItems)
+        {
+            if (item is not null)
+            {
+                selectedKeys.Add(keySelector(item));
+            }
+        }
+
+        refreshAction();
+
+        if (selectedKeys.Count > 0 && ItemsSource is { } source)
+        {
+            _syncingSelection = true;
+            try
+            {
+                InnerGrid.SelectedItems.Clear();
+                foreach (var row in source)
+                {
+                    if (row is not null && selectedKeys.Contains(keySelector(row)))
+                    {
+                        InnerGrid.SelectedItems.Add(row);
+                    }
+                }
+            }
+            finally
+            {
+                _syncingSelection = false;
+            }
+        }
+
+        if (scrollViewer is not null)
+        {
+            scrollViewer.Offset = savedOffset;
+        }
+    }
 }

@@ -82,6 +82,7 @@ public partial class StoragePageView : UserControl
         var dialog = new SummaryGridWindow(summary);
         if (TopLevel.GetTopLevel(this) is Window owner)
         {
+            dialog.Topmost = Eve.Desktop.Platform.WindowPinHelper.IsWindowTopmost(owner);
             _ = dialog.ShowDialog(owner);
         }
         else

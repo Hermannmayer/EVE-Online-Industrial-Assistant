@@ -11,6 +11,8 @@
         Title="EVE 商人助手"
         Width="1180" Height="760"
         MinWidth="960" MinHeight="600"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="-1"
         Background="{DynamicResource EveBgDark}"
         FontFamily="{DynamicResource EveFontFamily}"
         WindowStartupLocation="CenterScreen">
@@ -53,8 +55,19 @@
     <!-- 4. 主内容 + AI 侧边抽屉 + 底部配置浮层 -->
     <Grid ColumnDefinitions="*,Auto">
 
-      <!-- 当前页 -->
-      <ContentControl Grid.Column="0" Content="{Binding SelectedNavigation.Page}" />
+      <!-- 当前页（7 页启动时全部实例化，仅按 IsVisible 切换以保留状态） -->
+      <ItemsControl Grid.Column="0" ItemsSource="{Binding NavigationItems}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <Grid />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:NavigationItem">
+            <ContentControl Content="{Binding Page}" IsVisible="{Binding IsActive}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
 
       <!-- 右：AI 抽屉 -->
       <Border Grid.Column="1"

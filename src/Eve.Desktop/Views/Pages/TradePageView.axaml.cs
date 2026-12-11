@@ -1,10 +1,11 @@
 using Avalonia.Controls;
 using Eve.Desktop.Dialogs;
+using Eve.Desktop.Platform;
 using Eve.Presentation.Pages;
 
 namespace Eve.Desktop.Views.Pages;
 
-/// <summary>页面 4：市场贸易视图（170px 分类树 + 12 列套利表 + 置顶购物车浮窗）。</summary>
+/// <summary>页面 4：市场贸易视图（170px 分类树 + 12 列套利表 + 独立可置顶购物车浮窗）。</summary>
 public partial class TradePageView : UserControl
 {
     private TradeCartWindow? _cartWindow;
@@ -14,30 +15,31 @@ public partial class TradePageView : UserControl
     {
         InitializeComponent();
 
-        CartButton.Click += (_, _) =>
+        CartButton.Click += (_, _) => OpenCartWindow();
+        BottomCartButton.Click += (_, _) => OpenCartWindow();
+    }
+
+    private void OpenCartWindow()
+    {
+        if (DataContext is not TradePageViewModel vm)
         {
-            if (DataContext is not TradePageViewModel vm)
-            {
-                return;
-            }
+            return;
+        }
 
-            if (_cartWindow is not null && _cartWindow.IsVisible)
-            {
-                _cartWindow.Activate();
-                return;
-            }
-
-            _cartWindow = new TradeCartWindow { DataContext = vm.Cart };
-            _cartWindow.Closed += (_, _) => _cartWindow = null;
-
-            if (TopLevel.GetTopLevel(this) is Window owner)
-            {
-                _cartWindow.Show(owner);
-            }
-            else
+        if (_cartWindow is not null)
+        {
+            if (!_cartWindow.IsVisible)
             {
                 _cartWindow.Show();
             }
-        };
+
+            _cartWindow.Activate();
+            WindowPinHelper.ApplyPin(_cartWindow, _cartWindow.Topmost);
+            return;
+        }
+
+        _cartWindow = new TradeCartWindow { DataContext = vm.Cart };
+        _cartWindow.Closed += (_, _) => _cartWindow = null;
+        _cartWindow.Show();
     }
 }

@@ -48,7 +48,6 @@ public sealed class SqliteLineCapacityQueryTests : IDisposable
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
                 """
-                ALTER TABLE production_plans ADD COLUMN status TEXT;
                 INSERT INTO production_plans (char_name, activity, status) VALUES
                     ('PilotA', 'manufacturing', 'running'),
                     ('PilotA', 'manufacturing', 'ready'),

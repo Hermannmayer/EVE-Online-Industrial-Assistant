@@ -1,10 +1,12 @@
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Eve.Desktop.Dialogs;
+using Eve.Desktop.Platform;
 using Eve.Desktop.Views;
 using Eve.Presentation;
 using Eve.Presentation.Assets;
 using Eve.Presentation.Blueprints;
+using Eve.Presentation.Cart;
 using Eve.Presentation.Chat;
 using Eve.Presentation.Dialogs;
 using Eve.Presentation.Procurement;
@@ -26,7 +28,10 @@ public sealed class AvaloniaDialogService : IDialogService
         RegisterView<HangarManagerViewModel>(static () => new HangarManagerWindow());
         RegisterView<CharacterManagerViewModel>(static () => new CharacterManagerWindow());
         RegisterView<SettingsViewModel>(static () => new SystemSettingsWindow());
+        RegisterView<InitWizardViewModel>(static () => new InitWizardWindow());
         RegisterView<ProcurementViewModel>(static () => new ProcurementWindow());
+        RegisterView<LauncherViewModel>(static () => new LauncherWindow());
+        RegisterView<CartViewModel>(static () => new TradeCartWindow());
         RegisterView<StartableViewModel>(static () => new StartableWindow());
         RegisterView<BomBreakdownViewModel>(static () => new BomBreakdownWindow());
         RegisterView<ResearchCostViewModel>(static () => new ResearchCostWindow());
@@ -101,15 +106,39 @@ public sealed class AvaloniaDialogService : IDialogService
     {
         if (_toolWindows.TryGetValue(windowKey, out var existing))
         {
+            if (!existing.IsVisible)
+            {
+                existing.Show();
+            }
+
             existing.Activate();
+            WindowPinHelper.ApplyPin(existing, existing.Topmost);
             return;
         }
 
         var window = CreateWindow(viewModel);
-        window.Topmost = topmost;
         window.Closed += (_, _) => _toolWindows.Remove(windowKey);
         _toolWindows[windowKey] = window;
+        WindowPinHelper.AttachPinReassertion(window, () => window.Topmost);
         window.Show();
+        WindowPinHelper.ApplyPin(window, topmost);
+    }
+
+    /// <inheritdoc />
+    public void CloseAllToolWindows()
+    {
+        foreach (var window in _toolWindows.Values.ToArray())
+        {
+            try
+            {
+                window.Close();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        _toolWindows.Clear();
     }
 
     private static Window? Owner =>
@@ -118,6 +147,11 @@ public sealed class AvaloniaDialogService : IDialogService
     private static Task<T> ShowModalAsync<T>(Window window)
     {
         var owner = Owner ?? throw new InvalidOperationException("没有可用的主窗口作为弹窗所有者。");
+        if (WindowPinHelper.IsWindowTopmost(owner))
+        {
+            window.Topmost = true;
+        }
+
         return window.ShowDialog<T>(owner);
     }
 

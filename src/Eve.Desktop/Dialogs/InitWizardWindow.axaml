@@ -1,0 +1,109 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Eve.Presentation.Dialogs"
+        mc:Ignorable="d"
+        x:Class="Eve.Desktop.Dialogs.InitWizardWindow"
+        x:DataType="vm:InitWizardViewModel"
+        Title="EVE 商人助手 — 数据初始化向导"
+        Width="660"
+        Height="580"
+        MinWidth="580"
+        MinHeight="500"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="18" RowSpacing="12">
+    <!-- 顶部说明 -->
+    <StackPanel Grid.Row="0" Spacing="4">
+      <TextBlock Text="数据初始化流水线（10 步 DAG 并发导入）"
+                 FontSize="16"
+                 FontWeight="SemiBold" />
+      <TextBlock Text="{Binding SummaryText}"
+                 FontSize="12"
+                 TextWrapping="Wrap"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+    </StackPanel>
+
+    <!-- 10 行步骤状态列表 -->
+    <Border Grid.Row="1"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="10">
+      <ScrollViewer>
+        <ItemsControl ItemsSource="{Binding Steps}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:InitStepRowViewModel">
+              <Border Padding="8,6"
+                      BorderBrush="{DynamicResource EveBorder}"
+                      BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="24,180,46,*,60" ColumnSpacing="8">
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding StatusIcon}"
+                             VerticalAlignment="Center"
+                             HorizontalAlignment="Center"
+                             FontSize="13" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding Name}"
+                             VerticalAlignment="Center"
+                             FontWeight="Medium" />
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding CriticalLabel}"
+                             VerticalAlignment="Center"
+                             FontSize="11"
+                             Foreground="{DynamicResource EveTextSecondary}" />
+                  <TextBlock Grid.Column="3"
+                             Text="{Binding Message}"
+                             VerticalAlignment="Center"
+                             FontSize="12"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource EveTextSecondary}" />
+                  <TextBlock Grid.Column="4"
+                             Text="{Binding ElapsedText}"
+                             VerticalAlignment="Center"
+                             HorizontalAlignment="Right"
+                             FontSize="11"
+                             Foreground="{DynamicResource EveTextSecondary}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+
+    <!-- 总进度条 -->
+    <StackPanel Grid.Row="2" Spacing="4">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0" Text="总进度" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <TextBlock Grid.Column="1" Text="{Binding OverallProgress, StringFormat={}{0:F0}%}" FontSize="12" />
+      </Grid>
+      <ProgressBar Minimum="0"
+                   Maximum="100"
+                   Height="8"
+                   Value="{Binding OverallProgress}" />
+    </StackPanel>
+
+    <!-- 底部按钮栏 -->
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
+      <Button Grid.Column="1"
+              Content="开始初始化"
+              Command="{Binding StartCommand}"
+              Padding="14,7"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}" />
+      <Button Grid.Column="2"
+              Content="重试失败项"
+              Command="{Binding RetryFailedCommand}"
+              Padding="14,7" />
+      <Button Grid.Column="3"
+              Content="进入主界面"
+              Command="{Binding EnterMainCommand}"
+              Padding="14,7" />
+    </Grid>
+  </Grid>
+</Window>

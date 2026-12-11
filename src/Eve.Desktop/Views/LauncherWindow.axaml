@@ -4,13 +4,16 @@
         x:Class="Eve.Desktop.Views.LauncherWindow"
         Width="720" Height="560"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Background="{DynamicResource EveBgDark}"
         Title="产线启动小助手">
   <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="20" RowSpacing="10">
-    <TextBlock Grid.Row="0" FontSize="12" TextWrapping="Wrap"
-               Text="按 ISK/小时 从高到低，把待排计划放进当前空着的制造 / 科研 / 反应产线。计划优先进自己指定的角色。"
-               Foreground="{DynamicResource EveTextSecondary}" />
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock Grid.Column="0" FontSize="12" TextWrapping="Wrap"
+                 Text="按 ISK/小时 从高到低，把待排计划放进当前空着的制造 / 科研 / 反应产线。计划优先进自己指定的角色。"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <CheckBox Grid.Column="1" x:Name="PinCheckBox" Content="置顶" IsChecked="False" FontSize="12" VerticalAlignment="Top" />
+    </Grid>
 
     <DataGrid Grid.Row="1" x:Name="ResultGrid"
               AutomationProperties.AutomationId="LauncherGrid"

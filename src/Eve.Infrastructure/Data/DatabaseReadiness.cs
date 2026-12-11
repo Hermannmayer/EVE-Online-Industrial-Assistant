@@ -1,3 +1,6 @@
+using Eve.Application.Schema;
+using Microsoft.Data.Sqlite;
+
 namespace Eve.Infrastructure.Data;
 
 /// <summary>四个库的存在性与 schema 版本快照，用于启动自检与诊断输出。</summary>
@@ -41,6 +44,89 @@ public sealed record DatabaseReadiness(
             DatabaseFileStatus.Inspect(paths.Market),
             DatabaseFileStatus.Inspect(paths.User),
             DatabaseFileStatus.Inspect(paths.Blueprint));
+    }
+
+    /// <summary>检查四项核心数据内容门槛（对照 v1 init_check）。</summary>
+    public static BootstrapReadiness InspectContent(EveDatabasePaths paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+
+        var fileStatus = Inspect(paths);
+        var (namedItems, missingRatio) = InspectItems(paths.Ref);
+        var marketPrices = QueryCount(paths.Market, "SELECT COUNT(*) FROM market_prices");
+        var blueprintActivities = QueryCount(paths.Blueprint, "SELECT COUNT(*) FROM blueprint_activities");
+
+        return new BootstrapReadiness(
+            NamedItemsCount: namedItems,
+            MissingNameRatio: missingRatio,
+            MarketPricesCount: marketPrices,
+            BlueprintActivitiesCount: blueprintActivities,
+            AllFilesPresent: fileStatus.AllPresent,
+            MissingAliases: fileStatus.MissingAliases);
+    }
+
+    private static (int NamedCount, double MissingRatio) InspectItems(string refPath)
+    {
+        if (!File.Exists(refPath))
+        {
+            return (0, 1.0);
+        }
+
+        try
+        {
+            using var connection = OpenReadOnly(refPath);
+            var total = ExecuteScalarInt(connection, "SELECT COUNT(*) FROM item");
+            if (total < BootstrapReadiness.ItemsNamedReadyThreshold)
+            {
+                var named = ExecuteScalarInt(connection, "SELECT COUNT(*) FROM item WHERE en_name IS NOT NULL AND en_name != ''");
+                return (named, 1.0);
+            }
+
+            var namedCount = ExecuteScalarInt(connection, "SELECT COUNT(*) FROM item WHERE en_name IS NOT NULL AND en_name != ''");
+            var missingCount = ExecuteScalarInt(connection, "SELECT COUNT(*) FROM item WHERE en_name IS NULL OR en_name = ''");
+            return (namedCount, (double)missingCount / Math.Max(total, 1));
+        }
+        catch (SqliteException)
+        {
+            return (0, 1.0);
+        }
+    }
+
+    private static int QueryCount(string dbPath, string sql)
+    {
+        if (!File.Exists(dbPath))
+        {
+            return 0;
+        }
+
+        try
+        {
+            using var connection = OpenReadOnly(dbPath);
+            return ExecuteScalarInt(connection, sql);
+        }
+        catch (SqliteException)
+        {
+            return 0;
+        }
+    }
+
+    private static SqliteConnection OpenReadOnly(string path)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadOnly,
+        }.ToString());
+        connection.Open();
+        return connection;
+    }
+
+    private static int ExecuteScalarInt(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        var result = command.ExecuteScalar();
+        return result is long l ? (int)l : result is int i ? i : 0;
     }
 }
 

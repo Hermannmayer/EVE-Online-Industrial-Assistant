@@ -6,8 +6,11 @@ using Eve.Application.Esi;
 using Eve.Application.Market;
 using Eve.Domain.Market;
 using Eve.Application.Orders;
+using Eve.Application.Schema;
 using Eve.Application.Sde;
 using Eve.Application.Settings;
+using Eve.Presentation.Dialogs;
+using Eve.Presentation.Services;
 
 namespace Eve.Presentation.Settings;
 
@@ -34,6 +37,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly IPriceHistoryRefreshService? _history;
     private readonly IContractRefreshService? _contracts;
     private readonly IOrderImportService? _orderImport;
+    private readonly IDialogService? _dialogs;
+    private readonly IInitPipelineService? _initPipeline;
 
     /// <summary>创建页面。</summary>
     /// <param name="settings">设置读写。</param>
@@ -49,12 +54,16 @@ public sealed partial class SettingsViewModel : ViewModelBase
         IPriceRefreshService? prices = null,
         IPriceHistoryRefreshService? history = null,
         IContractRefreshService? contracts = null,
-        IOrderImportService? orderImport = null)
+        IOrderImportService? orderImport = null,
+        IDialogService? dialogs = null,
+        IInitPipelineService? initPipeline = null)
     {
         _prices = prices;
         _history = history;
         _contracts = contracts;
         _orderImport = orderImport;
+        _dialogs = dialogs;
+        _initPipeline = initPipeline;
         _sde = sde;
         _settings = settings;
         _login = login;
@@ -67,7 +76,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
             return;
         }
 
-        EsiClientId = settings.Load().EsiClientId ?? string.Empty;
+        var loaded = settings.Load();
+        EsiClientId = loaded.EsiClientId ?? string.Empty;
+        AutoDailyBackup = loaded.AutoDailyBackup;
         StatusText = string.IsNullOrWhiteSpace(EsiClientId)
             ? "尚未配置 ESI 应用。填入 client id 后即可授权角色。"
             : "就绪";
@@ -92,6 +103,39 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>AI 配置的保存状态。</summary>
     [ObservableProperty]
     public partial string AiStatus { get; set; } = string.Empty;
+
+    /// <summary>是否每天自动备份用户数据。</summary>
+    [ObservableProperty]
+    public partial bool AutoDailyBackup { get; set; } = true;
+
+    partial void OnAutoDailyBackupChanged(bool value)
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        var current = _settings.Load();
+        if (current.AutoDailyBackup != value)
+        {
+            _settings.Save(current with { AutoDailyBackup = value });
+        }
+    }
+
+    /// <summary>打开 10 步 DAG 数据初始化向导。</summary>
+    [RelayCommand]
+    private async Task OpenInitWizardAsync()
+    {
+        if (_dialogs is null || _initPipeline is null)
+        {
+            SdeStatus = "初始化向导服务不可用。";
+            return;
+        }
+
+        await _dialogs.ShowCustomAsync<InitWizardViewModel, bool>(
+            new InitWizardViewModel(_initPipeline, autoMode: false));
+        await RefreshSdeStateAsync();
+    }
 
     /// <summary>保存 AI 配置。</summary>
     /// <remarks>副作用：写设置文件。</remarks>

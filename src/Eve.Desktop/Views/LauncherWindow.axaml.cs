@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
+using Eve.Desktop.Platform;
 using Eve.Presentation.Dialogs;
 
 namespace Eve.Desktop.Views;
@@ -31,6 +32,9 @@ public partial class LauncherWindow : Window
         DataContext = viewModel;
         this.FindControl<DataGrid>("ResultGrid")!.ItemsSource = viewModel.Rows;
         this.FindControl<ItemsControl>("SkippedHost")!.ItemsSource = viewModel.Skipped;
+        var pinBox = this.FindControl<CheckBox>("PinCheckBox")!;
+        WindowPinHelper.AttachPinReassertion(this, () => pinBox.IsChecked == true);
+        pinBox.IsCheckedChanged += (_, _) => WindowPinHelper.ApplyPin(this, pinBox.IsChecked == true);
         RefreshStatus();
 
         this.FindControl<Button>("ReloadButton")!.Click += (_, _) =>

@@ -65,6 +65,31 @@
       </StackPanel>
     </Border>
 
+    <!-- 底部命中统计与购物车摘要栏 -->
+    <Border DockPanel.Dock="Bottom"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,1,0,0"
+            Padding="12,6">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+        <TextBlock Grid.Column="0"
+                   Text="{Binding Market.StatusText}"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}"
+                   VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding CartSummaryText}"
+                   FontSize="12"
+                   Foreground="{DynamicResource EvePrimary}"
+                   VerticalAlignment="Center" />
+        <Button Grid.Column="2"
+                x:Name="BottomCartButton"
+                Content="购物车"
+                Padding="10,4"
+                FontSize="12" />
+      </Grid>
+    </Border>
+
     <!-- 左 170px 分类树 + 右 12 列套利表 -->
     <Grid ColumnDefinitions="170,*">
       <Border Grid.Column="0"

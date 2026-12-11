@@ -18,6 +18,26 @@ public partial class QueryDetailPane : UserControl
     {
         InitializeComponent();
         ApplyDarkTheme();
+
+        CopySellPriceButton.Click += async (_, _) =>
+        {
+            if (_vm?.SellDepthOrders.FirstOrDefault() is { } top
+                && TopLevel.GetTopLevel(this)?.Clipboard is { } cb)
+            {
+                await cb.SetTextAsync(top.PriceValue.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+                _vm.StatusText = $"已复制卖一单价：{top.PriceValue:N2}";
+            }
+        };
+
+        CopyBuyPriceButton.Click += async (_, _) =>
+        {
+            if (_vm?.BuyDepthOrders.FirstOrDefault() is { } top
+                && TopLevel.GetTopLevel(this)?.Clipboard is { } cb)
+            {
+                await cb.SetTextAsync(top.PriceValue.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+                _vm.StatusText = $"已复制买一单价：{top.PriceValue:N2}";
+            }
+        };
     }
 
     /// <inheritdoc />
@@ -95,6 +115,7 @@ public partial class QueryDetailPane : UserControl
         var win = new PriceHistoryChartWindow
         {
             DataContext = new PriceHistoryChartViewModel(typeId, itemName, regionId, historyQuery),
+            Topmost = Eve.Desktop.Platform.WindowPinHelper.IsWindowTopmost(owner),
         };
         _ = win.ShowDialog<bool?>(owner);
     }

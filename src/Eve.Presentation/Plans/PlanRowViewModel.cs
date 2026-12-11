@@ -184,6 +184,8 @@ public sealed partial class PlanRowViewModel : ViewModelBase
     /// <summary>时长的排序值（秒）。</summary>
     public double TimeValue => _source.CalculatedTime;
 
+    public string? StartedAt => _source.StartedAt;
+
     /// <summary>产能（日产出）的排序值。</summary>
     public double OutputRateValue => _source.DailyOutput;
 

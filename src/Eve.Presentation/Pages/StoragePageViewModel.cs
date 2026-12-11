@@ -14,8 +14,18 @@ using Eve.Presentation.Tables;
 namespace Eve.Presentation.Pages;
 
 /// <summary>ViewModel for Page 7: 仓库管理 (StoragePage).</summary>
-public sealed partial class StoragePageViewModel : ViewModelBase
+public sealed partial class StoragePageViewModel : ViewModelBase, Eve.Presentation.Shell.IPageLifecycle
 {
+    public string? UpdateStatusBar() => "仓库管理 · 机库库存与蓝图库";
+
+    public Task OnShownAsync(CancellationToken ct = default) => EnsureLoadedAsync();
+
+    /// <summary>机库设置关闭后强制重载机库与仓库视图。</summary>
+    public async Task ReloadHangarsAsync()
+    {
+        Inventory.Reload();
+        await EnsureLoadedAsync().ConfigureAwait(true);
+    }
     private readonly IHangarConfigRepository? _hangarRepo;
     private readonly IDialogService? _dialogs;
     private readonly IResearchCostQuery? _researchCostQuery;
