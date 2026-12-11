@@ -15,6 +15,7 @@ from core.constants import (
 )
 from core.container import get_container
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 from services.char_config_resolver import resolve_char_config
 
 
@@ -398,16 +399,19 @@ def _attach_group_make_costs(rows: list[dict], service, *, price_type: str, mat_
     if not gids or service is None:
         return
 
-    placeholders = ",".join("?" for _ in gids)
+    sorted_gids = sorted(gids)
     try:
         with get_container().db.connect("user") as conn:
             cur = conn.cursor()
-            cur.execute(
-                f"SELECT * FROM production_plans WHERE group_number IN ({placeholders})",
-                tuple(sorted(gids)),
-            )
-            cols = [d[0] for d in cur.description]
-            group_rows = [dict(zip(cols, r, strict=False)) for r in cur.fetchall()]
+            group_rows = []
+            for batch in chunked(sorted_gids):
+                placeholders = in_placeholders(len(batch))
+                cur.execute(
+                    f"SELECT * FROM production_plans WHERE group_number IN ({placeholders})",
+                    tuple(batch),
+                )
+                cols = [d[0] for d in cur.description]
+                group_rows.extend(dict(zip(cols, r, strict=False)) for r in cur.fetchall())
     except Exception:
         # 组内行取不到只是少一列精度（母项回退市价），不能让整张计划表加载失败
         log.exception("读拆解组计划行失败，「自制成本/件」按市价口径")
@@ -652,29 +656,31 @@ def collect_refresh_type_ids() -> tuple[set[int], int]:
     material_ids: set[int] = set()
     if product_ids:
         with get_container().db.connect("bp") as conn:
-            placeholders = ",".join("?" for _ in product_ids)
-            material_rows = conn.execute(
-                "SELECT DISTINCT bm.material_type_id "
-                "FROM blueprint_products bp "
-                "JOIN blueprint_materials bm ON bm.blueprint_type_id=bp.blueprint_type_id "
-                "AND bm.activity=bp.activity "
-                f"WHERE bp.product_type_id IN ({placeholders}) AND bp.activity='manufacturing'",
-                list(product_ids),
-            ).fetchall()
-            material_ids = {r[0] for r in material_rows}
+            for batch in chunked(list(product_ids)):
+                placeholders = in_placeholders(len(batch))
+                material_rows = conn.execute(
+                    "SELECT DISTINCT bm.material_type_id "
+                    "FROM blueprint_products bp "
+                    "JOIN blueprint_materials bm ON bm.blueprint_type_id=bp.blueprint_type_id "
+                    "AND bm.activity=bp.activity "
+                    f"WHERE bp.product_type_id IN ({placeholders}) AND bp.activity='manufacturing'",
+                    batch,
+                ).fetchall()
+                material_ids.update(r[0] for r in material_rows)
 
     all_ids = product_ids | material_ids
     is_cached = 0
     if all_ids:
         with get_container().db.connect("mkt") as conn:
-            ph = ",".join("?" for _ in all_ids)
-            row = conn.execute(
-                f"SELECT COUNT(*) FROM market_prices WHERE type_id IN ({ph}) "
-                "AND region_id=10000002 "
-                "AND fetch_time > datetime('now', '-5 minutes', 'utc')",
-                list(all_ids),
-            ).fetchone()
-            is_cached = int(row[0]) if row else 0
+            for batch in chunked(list(all_ids)):
+                ph = in_placeholders(len(batch))
+                row = conn.execute(
+                    f"SELECT COUNT(*) FROM market_prices WHERE type_id IN ({ph}) "
+                    "AND region_id=10000002 "
+                    "AND fetch_time > datetime('now', '-5 minutes', 'utc')",
+                    batch,
+                ).fetchone()
+                is_cached += int(row[0]) if row else 0
     return all_ids, is_cached
 
 
@@ -686,21 +692,23 @@ def save_price_snapshots() -> int:
             f"SELECT product_type_id FROM production_plans WHERE status IN ({_placeholders(PLAN_UNFINISHED_STATUSES)})",
             PLAN_UNFINISHED_STATUSES,
         )
-        plan_pids = [r[0] for r in c.fetchall()]
+        plan_pids = list(dict.fromkeys(r[0] for r in c.fetchall()))
         if not plan_pids:
             return 0
-        placeholders = ",".join("?" for _ in plan_pids)
-        c.execute(
-            "SELECT DISTINCT bm.material_type_id "
-            "FROM bp.blueprint_products bp "
-            "JOIN bp.blueprint_materials bm "
-            "ON bm.blueprint_type_id=bp.blueprint_type_id "
-            "AND bm.activity=bp.activity "
-            f"WHERE bp.product_type_id IN ({placeholders}) "
-            "AND bp.activity='manufacturing'",
-            plan_pids,
-        )
-        type_ids = {r[0] for r in c.fetchall()}
+        type_ids: set[int] = set()
+        for batch in chunked(plan_pids):
+            placeholders = in_placeholders(len(batch))
+            c.execute(
+                "SELECT DISTINCT bm.material_type_id "
+                "FROM bp.blueprint_products bp "
+                "JOIN bp.blueprint_materials bm "
+                "ON bm.blueprint_type_id=bp.blueprint_type_id "
+                "AND bm.activity=bp.activity "
+                f"WHERE bp.product_type_id IN ({placeholders}) "
+                "AND bp.activity='manufacturing'",
+                batch,
+            )
+            type_ids.update(r[0] for r in c.fetchall())
         type_ids.update(plan_pids)
         count = 0
         for tid in type_ids:

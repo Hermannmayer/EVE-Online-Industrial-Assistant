@@ -147,7 +147,7 @@ def auction_metrics(
     entry_cost = buyout if buyout > 0 else current_bid
 
     out = _base_metrics(contract, items, price_map, now)
-    diff, pct = price_diff(out["market_value"], entry_cost)
+    diff, pct = price_diff(out["market_value"], entry_cost) if out["status"] == STATUS_OK else (None, None)
     out.update(
         {
             "buyout": buyout,
@@ -170,7 +170,7 @@ def exchange_metrics(
     """物品交换合同：内容物市价 vs 合同标价 `price`。"""
     cost = float(contract.get("price") or 0)
     out = _base_metrics(contract, items, price_map, now)
-    diff, pct = price_diff(out["market_value"], cost)
+    diff, pct = price_diff(out["market_value"], cost) if out["status"] == STATUS_OK else (None, None)
     out.update({"entry_cost": cost, "price_diff": diff, "diff_pct": pct})
     return out
 
@@ -234,13 +234,15 @@ def blueprint_exchange_metrics(
         type_id = int(it.get("type_id") or 0)
         quantity = int(it.get("quantity") or 0)
         unit = price_map.get(type_id)
+        recipe = recipes.get(type_id)
 
         if unit is None or unit <= 0:
             missing += 1
+            if recipe is not None:
+                blueprint_profit += manufacturing_profit(it, recipe, price_map) * quantity
             continue
         priced += 1
 
-        recipe = recipes.get(type_id)
         if recipe is None and type_id not in blueprint_ids:
             other_value += float(unit) * quantity
             continue
@@ -252,7 +254,8 @@ def blueprint_exchange_metrics(
 
     cost = float(contract.get("price") or 0)
     value = blueprint_value + blueprint_profit + other_value
-    diff, pct = price_diff(value, cost)
+    status = _value_status(items, priced, missing)
+    diff, pct = price_diff(value, cost) if status == STATUS_OK else (None, None)
 
     return {
         "market_value": value,
@@ -268,7 +271,7 @@ def blueprint_exchange_metrics(
         "entry_cost": cost,
         "price_diff": diff,
         "diff_pct": pct,
-        "status": _value_status(items, priced, missing),
+        "status": status,
     }
 
 

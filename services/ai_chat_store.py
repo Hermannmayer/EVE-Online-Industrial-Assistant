@@ -36,7 +36,10 @@ def history_path() -> str:
 
 
 def _empty() -> dict[str, Any]:
-    return {"messages": [], "usage": {"date": "", "count": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_cny": 0.0}}
+    return {
+        "messages": [],
+        "usage": {"date": "", "count": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_cny": 0.0},
+    }
 
 
 def _read() -> dict[str, Any]:

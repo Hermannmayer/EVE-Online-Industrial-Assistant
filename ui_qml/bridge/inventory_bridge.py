@@ -23,6 +23,12 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QWidget
 
 from core.constants import TRADE_HUB_IDS, TRADE_HUBS
+from services.event_bus import (
+    EVENT_HANGAR_CONFIG_CHANGED,
+    EVENT_INVENTORY_CHANGED,
+    EVENT_PLANS_CHANGED,
+    get_event_bus,
+)
 from services.user_settings import get_price_settings, save_settings
 from ui_qml.bridge.industry_bridge import PRICE_TYPES
 from ui_qml.models.inventory_qml_models import BlueprintQmlModel, InvQmlModel
@@ -75,6 +81,7 @@ class InventoryBridge(QObject):
     blueprintsChanged = Signal()  # 蓝图表 + 统计 + 过滤器
     selectionChanged = Signal()  # 选中集（含修订号）
     priceSettingsChanged = Signal()  # 蓝图管理的价格来源设置变化（QML 重读 priceSettings）
+    _domainEventTriggered = Signal(str)
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -116,6 +123,29 @@ class InventoryBridge(QObject):
         self.refreshItems()  # 构造时就把当前机库的物品表填上（否则首次进页面是空的）
         self._load_market_categories()
         self.loadBlueprints()
+        self._event_unsubs: list[Any] = []
+        self._domainEventTriggered.connect(self._on_domain_event)
+        bus = get_event_bus()
+        for event_name in (EVENT_PLANS_CHANGED, EVENT_HANGAR_CONFIG_CHANGED):
+            self._event_unsubs.append(
+                bus.subscribe(event_name, lambda _payload, ev=event_name: self._domainEventTriggered.emit(ev))
+            )
+        unsubs = self._event_unsubs
+        self.destroyed.connect(lambda: [u() for u in unsubs])
+
+    @Slot(str)
+    def _on_domain_event(self, event_name: str) -> None:
+        """响应领域事件：计划变化刷新蓝图占用，机库变更整页重载。"""
+        if event_name == EVENT_PLANS_CHANGED:
+            self.loadBlueprints()
+        elif event_name == EVENT_HANGAR_CONFIG_CHANGED:
+            self.refreshAll()
+
+    def shutdown(self) -> None:
+        """取消领域事件订阅。"""
+        while self._event_unsubs:
+            unsub = self._event_unsubs.pop()
+            unsub()
 
     # ═══════════════════════════════════════════════════════════
     #  选中集（两个 Tab 共用一套实现，各自持一份）
@@ -383,6 +413,7 @@ class InventoryBridge(QObject):
             mode=mode,
         )
         self.refreshItems()
+        get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
 
     @Slot()
     def importPurchasesFromClipboard(self) -> None:
@@ -399,6 +430,7 @@ class InventoryBridge(QObject):
         if summary:
             self.refreshItems()
             self._set_items_hint(summary)
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
 
     @Slot()
     def openMaterialCoverage(self) -> None:
@@ -424,16 +456,21 @@ class InventoryBridge(QObject):
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.quantity() >= 0:
             update_quantity(item["id"], dialog.quantity())
             self.refreshItems()
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
 
     @Slot("QVariantList")
     def deleteItems(self, rows: list) -> None:
         from services.inventory_manager import remove_item
 
+        removed = False
         for row in rows:
             item = self._items.item_at(int(row))
             if item:
                 remove_item(item["id"])
+                removed = True
         self.refreshItems()
+        if removed:
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
 
     @Slot("QVariantList", int)
     def moveItems(self, rows: list, target_id: int) -> None:
@@ -447,6 +484,7 @@ class InventoryBridge(QObject):
         if ids:
             move_items(ids, target_id)
             self.refreshItems()
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
 
     @Slot("QVariantList")
     def editItemsCost(self, rows: list) -> None:
@@ -495,6 +533,8 @@ class InventoryBridge(QObject):
                 updated += 1
 
         self.refreshItems()
+        if updated:
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
         message = f"已更新 {updated} 项成本价"
         if skipped:
             shown = "、".join(skipped[:3])
@@ -838,9 +878,13 @@ class InventoryBridge(QObject):
     def deleteBlueprints(self, rows: list) -> None:
         from services.inventory_manager import delete_blueprint
 
+        deleted = False
         for bp in self._blueprints_at(rows):
             delete_blueprint(bp["id"])
+            deleted = True
         self.loadBlueprints()
+        if deleted:
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
 
     @Slot("QVariantList")
     def moveBlueprints(self, rows: list) -> None:
@@ -861,6 +905,7 @@ class InventoryBridge(QObject):
             target_id = next(h["id"] for h in targets if h["label"] == name)
             move_blueprints_to_hangar([bp["id"] for bp in blueprints], target_id)
             self.loadBlueprints()
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
 
     @Slot("QVariantList")
     def setBlueprintCostPerRun(self, rows: list) -> None:
@@ -877,6 +922,7 @@ class InventoryBridge(QObject):
         if ok:
             update_blueprints_batch([bp["id"] for bp in blueprints], cost_per_run=float(value))
             self.loadBlueprints()
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
 
     @Slot("QVariantList")
     def autoFillCostPerRun(self, rows: list) -> None:
@@ -913,6 +959,7 @@ class InventoryBridge(QObject):
         if ok:
             update_blueprints_batch([bp["id"] for bp in blueprints], **{field: value})
             self.loadBlueprints()
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"hangar_id": self._current_hangar_id})
 
     @Slot("QVariantList")
     def showResearchAnalysis(self, rows: list) -> None:
@@ -932,24 +979,28 @@ class InventoryBridge(QObject):
         from ui_qml.bridge.blueprint_actions import add_blueprints_to_plan
 
         add_blueprints_to_plan(self, self._blueprints_at(rows))
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "inventory_blueprint"})
 
     @Slot("QVariantList")
     def addCopyPlan(self, rows: list) -> None:
         from ui_qml.bridge.blueprint_actions import add_research_plan
 
         add_research_plan(self, self._blueprints_at(rows), "copy")
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "inventory_blueprint"})
 
     @Slot("QVariantList")
     def addInventionPlan(self, rows: list) -> None:
         from ui_qml.bridge.blueprint_actions import add_research_plan
 
         add_research_plan(self, self._blueprints_at(rows), "invention")
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "inventory_blueprint"})
 
     @Slot("QVariantList")
     def addResearchPlan(self, rows: list) -> None:
         from ui_qml.bridge.blueprint_actions import add_research_plan
 
         add_research_plan(self, self._blueprints_at(rows), "research")
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "inventory_blueprint"})
 
     @Slot()
     def pasteBlueprints(self) -> None:

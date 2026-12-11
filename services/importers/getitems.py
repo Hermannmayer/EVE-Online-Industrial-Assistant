@@ -18,6 +18,7 @@ from tqdm import tqdm
 
 from core.logger import log
 from core.paths import reference_db_path
+from core.sql_utils import chunked, in_placeholders
 from services.db_locks import get_db_write_lock
 from services.importers.sde_cache import ensure_sde_cache, load_yaml_async, warn_if_sde_stale
 from services.init_check import ITEMS_NAMED_READY
@@ -127,9 +128,12 @@ async def write_items(progress_cb: Callable[[int, str], None] | None = None):
 
         en_group, zh_group = group_names.get(group_id, ("", ""))
         en_mkt, zh_mkt = mg_names.get(market_group_id, ("", ""))
-        icon_id = (tdata.get("iconID") or 0) or (
-            mg_names.get(market_group_id) and mkt_groups.get(str(market_group_id), {}).get("iconID", 0) or 0
+        mg_entry = (
+            (mkt_groups.get(market_group_id) or mkt_groups.get(str(market_group_id)) or {})
+            if market_group_id is not None
+            else {}
         )
+        icon_id = (tdata.get("iconID") or 0) or (mg_entry.get("iconID", 0) if isinstance(mg_entry, dict) else 0) or 0
 
         items.append(
             (
@@ -158,11 +162,22 @@ async def write_items(progress_cb: Callable[[int, str], None] | None = None):
         for i in tqdm(range(0, len(items), BATCH_SIZE), desc="物品"):
             batch = items[i : i + BATCH_SIZE]
             await db.executemany(
-                """INSERT OR REPLACE INTO item
+                """INSERT INTO item
                    (en_name, zh_name, group_id, en_group_name, zh_group_name,
                     market_group_id, en_market_group_name, zh_market_group_name,
                     volume, iconID, type_id)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(type_id) DO UPDATE SET
+                       en_name = excluded.en_name,
+                       zh_name = excluded.zh_name,
+                       group_id = excluded.group_id,
+                       en_group_name = excluded.en_group_name,
+                       zh_group_name = excluded.zh_group_name,
+                       market_group_id = excluded.market_group_id,
+                       en_market_group_name = excluded.en_market_group_name,
+                       zh_market_group_name = excluded.zh_market_group_name,
+                       volume = excluded.volume,
+                       iconID = excluded.iconID""",
                 batch,
             )
             # 每批提交一次：把单事务写锁持有时间从数秒降到 <200ms，
@@ -282,16 +297,19 @@ async def fill_missing_blueprint_names():
         from core.paths import blueprint_db_path
 
         bp_db = blueprint_db_path()
-        await db.execute(f"ATTACH DATABASE '{bp_db.replace(chr(92), '/')}' AS bp")
-        c = await db.execute("SELECT DISTINCT blueprint_type_id FROM bp.blueprint_activities")
+        await db.execute("ATTACH DATABASE ? AS bp_db", (bp_db,))
+        c = await db.execute("SELECT DISTINCT blueprint_type_id FROM bp_db.blueprint_activities")
         all_bp_ids = [r[0] async for r in c]
+        await db.execute("DETACH DATABASE bp_db")
 
-        ph = ",".join("?" * len(all_bp_ids))
-        c = await db.execute(
-            f"SELECT type_id FROM item WHERE type_id IN ({ph}) AND (zh_name IS NULL OR zh_name = '')",
-            all_bp_ids,
-        )
-        missing = [r[0] async for r in c]
+        missing: list[int] = []
+        for batch_ids in chunked(all_bp_ids, 450):
+            ph = in_placeholders(len(batch_ids))
+            c = await db.execute(
+                f"SELECT type_id FROM item WHERE type_id IN ({ph}) AND (zh_name IS NULL OR zh_name = '')",
+                batch_ids,
+            )
+            missing.extend([r[0] async for r in c])
 
     if not missing:
         log.info("所有蓝图名称已完整，无需补拉")

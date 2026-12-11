@@ -7,24 +7,27 @@ from datetime import UTC, datetime
 import aiosqlite
 
 from core.paths import market_db_path
+from core.sql_utils import SQLITE_IN_CHUNK, chunked, in_placeholders
 from services.db_locks import get_db_write_lock
 
 MKT_DB = market_db_path()
 CACHE_TTL_SECONDS = 300
 
 
-async def check_stale_type_ids(type_ids: set[int]) -> set[int]:
+async def check_stale_type_ids(type_ids: set[int], region_id: int = 10000002) -> set[int]:
     """返回需要刷新的 type_id（无数据或超过 TTL）。"""
     if not type_ids:
         return set()
     stale: set[int] = set()
+    rows: list[tuple[int, str]] = []
     async with aiosqlite.connect(MKT_DB) as db:
-        ph = ",".join("?" for _ in type_ids)
-        cursor = await db.execute(
-            f"SELECT type_id, fetch_time FROM market_prices WHERE type_id IN ({ph}) AND region_id=10000002",
-            list(type_ids),
-        )
-        rows = await cursor.fetchall()
+        for batch in chunked(type_ids, SQLITE_IN_CHUNK):
+            ph = in_placeholders(len(batch))
+            cursor = await db.execute(
+                f"SELECT type_id, fetch_time FROM market_prices WHERE type_id IN ({ph}) AND region_id=?",
+                [*batch, region_id],
+            )
+            rows.extend(await cursor.fetchall())
     fetched = {r[0] for r in rows}
     stale.update(type_ids - fetched)
     now = datetime.now(UTC)

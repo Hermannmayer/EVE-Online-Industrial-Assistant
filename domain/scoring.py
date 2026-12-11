@@ -7,6 +7,7 @@ application/scoring_facade.py 在调用前完成并注入。
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -46,6 +47,11 @@ class BlueprintRecipe:
     prod_qty: int
     base_time: int
     materials: tuple[Material, ...]
+
+
+def _finite(value: float, default: float = 0.0) -> float:
+    """非有限浮点（NaN / Inf）回退到默认值，防止污染评分结果。"""
+    return value if math.isfinite(value) else default
 
 
 def calc_manufacturing_score(
@@ -92,6 +98,15 @@ def calc_manufacturing_score(
         "status": "",
         "breakdown": {},
     }
+    if recipe.prod_qty <= 0 or not math.isfinite(prod_price):
+        return result
+
+    research_cost = _finite(research_cost)
+    mat_price_mult = _finite(mat_price_mult, 1.0)
+    structure_bonus = _finite(structure_bonus)
+    structure_time_mod = _finite(structure_time_mod, 1.0)
+    structure_mat_saving = _finite(structure_mat_saving, 1.0)
+    facility_tax_pct = _finite(facility_tax_pct)
 
     # 材料成本计算（使用正确的浪费公式 + ceil 取整）
     total_mat_cost = 0.0
@@ -104,9 +119,9 @@ def calc_manufacturing_score(
     missing_adjusted = False
     for mat in recipe.materials:
         wastefactor = mat.wastefactor or 10  # 兜底 T1
-        mat_price = (prices.get_price(mat.type_id, price_type_mat, mat_source_hub) or 0.0) * mat_price_mult
+        mat_price = _finite((prices.get_price(mat.type_id, price_type_mat, mat_source_hub) or 0.0) * mat_price_mult)
         adj_price = prices.get_adjusted_price(mat.type_id)
-        if adj_price is None:
+        if adj_price is None or not math.isfinite(adj_price):
             missing_adjusted = True
             adj_price = 0.0
         # 单件材料(基础量=1)不受ME影响——如T1舰船、矿物、组件等
@@ -146,7 +161,7 @@ def calc_manufacturing_score(
 
     revenue = prod_price * recipe.prod_qty
     total_cost = total_mat_cost
-    sci = prices.get_system_cost_index(system_id, "manufacturing", hub=sell_hub)
+    sci = _finite(prices.get_system_cost_index(system_id, "manufacturing", hub=sell_hub))
 
     # EIV 计算 & 安装费（加法结构）
     # 单一来源：全部材料都有 adjusted_price 才用官方 EIV，否则整项回退到市价 EIV。
@@ -243,36 +258,38 @@ def calc_manufacturing_score(
         "research_cost": round(research_cost, 2),  # 拷贝/发明研究成本
     }
 
+    cost_per_unit = round(total_cost / recipe.prod_qty, 2) if recipe.prod_qty > 0 and math.isfinite(total_cost) else 0.0
+
     if profit <= 0:
         result.update(
             {
-                "margin_pct": round(margin_pct, 2),
-                "profit_per_run": round(profit, 2),
-                "cost_per_unit": round(total_cost / recipe.prod_qty, 2),
+                "margin_pct": round(_finite(margin_pct), 2),
+                "profit_per_run": round(_finite(profit), 2),
+                "cost_per_unit": cost_per_unit,
                 # 负利润分支同样给「自己造一件」的个人口径成本（料钱 + 作业费 + 研究费，
                 # 不含经纪费/改单费/销售税）—— 拆解母项常常是负市场利润，这里漏了就没数
                 "make_cost_per_unit": make_cost_per_unit,
-                "hours_per_run": round(hours_per_run, 2),
+                "hours_per_run": round(_finite(hours_per_run), 2),
                 "revenue_per_unit": round(prod_price, 2),
                 "breakdown": breakdown,
             }
         )
         return result
 
-    isk_per_hour = profit / hours_per_run if hours_per_run > 0 else 0
+    isk_per_hour = _finite(profit / hours_per_run if hours_per_run > 0 else 0)
     volume = prices.get_volume(recipe.product_type_id, "total", sell_hub)
     if volume == 0:
         breakdown.update({"isk_per_hour": round(isk_per_hour, 2)})
         result.update(
             {
                 "score": 0.0,
-                "profit_per_run": round(profit, 2),
-                "margin_pct": round(margin_pct, 2),
+                "profit_per_run": round(_finite(profit), 2),
+                "margin_pct": round(_finite(margin_pct), 2),
                 "isk_per_hour": round(isk_per_hour, 2),
-                "cost_per_unit": round(total_cost / recipe.prod_qty, 2),
+                "cost_per_unit": cost_per_unit,
                 "make_cost_per_unit": make_cost_per_unit,
                 "revenue_per_unit": round(prod_price, 2),
-                "hours_per_run": round(hours_per_run, 2),
+                "hours_per_run": round(_finite(hours_per_run), 2),
                 "status": "",
                 "breakdown": breakdown,
             }
@@ -283,7 +300,7 @@ def calc_manufacturing_score(
     volume_factor = min(volume / 5_000_000, 1.0)
     volume_score = volume_factor * 30
     efficiency_score = min(isk_per_hour / 50_000_000 * 30, 30)
-    total_score = profit_score + volume_score + efficiency_score
+    total_score = _finite(profit_score + volume_score + efficiency_score)
 
     breakdown.update(
         {
@@ -297,13 +314,13 @@ def calc_manufacturing_score(
     result.update(
         {
             "score": round(total_score, 1),
-            "profit_per_run": round(profit, 2),
-            "margin_pct": round(margin_pct, 2),
+            "profit_per_run": round(_finite(profit), 2),
+            "margin_pct": round(_finite(margin_pct), 2),
             "isk_per_hour": round(isk_per_hour, 2),
-            "cost_per_unit": round(total_cost / recipe.prod_qty, 2),
+            "cost_per_unit": cost_per_unit,
             "make_cost_per_unit": make_cost_per_unit,
             "revenue_per_unit": round(prod_price, 2),
-            "hours_per_run": round(hours_per_run, 2),
+            "hours_per_run": round(_finite(hours_per_run), 2),
             "status": "",
             "breakdown": breakdown,
         }
@@ -342,6 +359,8 @@ def calc_trade_score(
         "profit_per_m3": 0.0,
         "status": "",
     }
+    if not (math.isfinite(buy_price) and math.isfinite(sell_price) and math.isfinite(volume_m3)) or quantity <= 0:
+        return result
 
     skills = char_config.get("skills", {}) if char_config else {}
     market_data_buy = char_config.get("market", {}).get(buy_hub.lower(), {}) if char_config else {}
@@ -451,6 +470,11 @@ def calc_reaction_score(
         "status": "",
         "breakdown": {},
     }
+    if prod_qty <= 0 or not math.isfinite(prod_price):
+        return result
+    mat_price_mult = _finite(mat_price_mult, 1.0)
+    facility_tax_pct = _finite(facility_tax_pct)
+    structure_cost_mult = _finite(structure_cost_mult, 1.0)
 
     total_mat_cost = 0.0
     mat_detail = []
@@ -534,14 +558,16 @@ def calc_reaction_score(
         "relist_discount": round(relist_discount, 1),
     }
 
+    cost_per_unit = round(total_cost / prod_qty, 2) if prod_qty > 0 and math.isfinite(total_cost) else 0.0
+
     if profit <= 0:
         result.update(
             {
-                "margin_pct": round(margin_pct, 2),
-                "profit_per_run": round(profit, 2),
-                "cost_per_unit": round(total_cost / prod_qty, 2),
+                "margin_pct": round(_finite(margin_pct), 2),
+                "profit_per_run": round(_finite(profit), 2),
+                "cost_per_unit": cost_per_unit,
                 "make_cost_per_unit": make_cost_per_unit,
-                "hours_per_run": round(hours_per_run, 2),
+                "hours_per_run": round(_finite(hours_per_run), 2),
                 "revenue_per_unit": round(prod_price, 2),
                 "breakdown": breakdown,
             }
@@ -553,13 +579,13 @@ def calc_reaction_score(
         result.update(
             {
                 "score": 0.0,
-                "profit_per_run": round(profit, 2),
-                "margin_pct": round(margin_pct, 2),
-                "isk_per_hour": round(isk_per_hour, 2),
-                "cost_per_unit": round(total_cost / prod_qty, 2),
+                "profit_per_run": round(_finite(profit), 2),
+                "margin_pct": round(_finite(margin_pct), 2),
+                "isk_per_hour": round(_finite(isk_per_hour), 2),
+                "cost_per_unit": cost_per_unit,
                 "make_cost_per_unit": make_cost_per_unit,
                 "revenue_per_unit": round(prod_price, 2),
-                "hours_per_run": round(hours_per_run, 2),
+                "hours_per_run": round(_finite(hours_per_run), 2),
                 "status": "",
                 "breakdown": breakdown,
             }
@@ -571,7 +597,7 @@ def calc_reaction_score(
     volume_score = volume_factor * 30  # 500万 = 30分
     efficiency_score = min(isk_per_hour / 50_000_000 * 30, 30)  # 5000万/h = 30分
 
-    total_score = profit_score + volume_score + efficiency_score
+    total_score = _finite(profit_score + volume_score + efficiency_score)
     breakdown.update(
         {
             "profit_score": round(profit_score, 1),
@@ -583,13 +609,13 @@ def calc_reaction_score(
     result.update(
         {
             "score": round(total_score, 1),
-            "profit_per_run": round(profit, 2),
-            "margin_pct": round(margin_pct, 2),
-            "isk_per_hour": round(isk_per_hour, 2),
-            "cost_per_unit": round(total_cost / prod_qty, 2),
+            "profit_per_run": round(_finite(profit), 2),
+            "margin_pct": round(_finite(margin_pct), 2),
+            "isk_per_hour": round(_finite(isk_per_hour), 2),
+            "cost_per_unit": cost_per_unit,
             "make_cost_per_unit": make_cost_per_unit,
             "revenue_per_unit": round(prod_price, 2),
-            "hours_per_run": round(hours_per_run, 2),
+            "hours_per_run": round(_finite(hours_per_run), 2),
             "status": "",
             "breakdown": breakdown,
         }

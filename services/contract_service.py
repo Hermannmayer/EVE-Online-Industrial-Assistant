@@ -22,6 +22,7 @@ from typing import Any
 from core.constants import TRADE_HUB_IDS
 from core.container import get_container
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 from domain import contract_analysis as ca
 from services import item_kind
 from services.logistics import compute_jumps
@@ -51,18 +52,13 @@ JUMP_NOT_COMPUTED = "not_computed"
 JUMP_UNKNOWN_ENDPOINT = "unknown_endpoint"
 JUMP_UNROUTABLE = "unroutable"
 
-#: SQLite 变量上限防护（与 `market_repository._SQL_VAR_CHUNK` 同因）。
-_SQL_VAR_CHUNK = 500
-
-
 # ════════════════════════════════════════════════════
 #  取数辅助
 # ════════════════════════════════════════════════════
 
 
 def _chunks(ids: list[int]) -> Iterable[list[int]]:
-    for i in range(0, len(ids), _SQL_VAR_CHUNK):
-        yield ids[i : i + _SQL_VAR_CHUNK]
+    return chunked(ids)
 
 
 def _build_where(region_id: int, contract_type: str, filters: dict[str, Any] | None) -> tuple[str, list]:
@@ -125,7 +121,7 @@ def _items_by_contract(contract_ids: Sequence[int]) -> dict[int, list[dict]]:
     out: dict[int, list[dict]] = {}
     with get_container().db.connect("mkt", "ref") as conn:
         for chunk in _chunks(ids):
-            ph = ",".join("?" * len(chunk))
+            ph = in_placeholders(len(chunk))
             rows = conn.execute(
                 f"SELECT ci.*, r.zh_name, r.en_name FROM contract_items ci "
                 f"LEFT JOIN ref.item r ON ci.type_id = r.type_id "
@@ -147,11 +143,21 @@ def price_map_for(type_ids: Iterable[int], region_id: int, price_type: str = "se
     if not ids:
         return {}
     repo = get_container().market_repo
-    prices: dict[int, float] = repo.get_prices_by_region(ids, region_id, price_type)
+    use_reliable = price_type == "sell"
+
+    def _fetch(target_ids: list[int], rid: int) -> dict[int, float]:
+        if use_reliable:
+            try:
+                return repo.get_prices_by_region(target_ids, rid, price_type, reliable_only=True)
+            except TypeError:
+                pass
+        return repo.get_prices_by_region(target_ids, rid, price_type)
+
+    prices: dict[int, float] = _fetch(ids, region_id)
     if region_id != FALLBACK_REGION_ID:
         missing = [t for t in ids if t not in prices]
         if missing:
-            prices.update(repo.get_prices_by_region(missing, FALLBACK_REGION_ID, price_type))
+            prices.update(_fetch(missing, FALLBACK_REGION_ID))
     return prices
 
 
@@ -168,7 +174,7 @@ def _station_lookup(location_ids: Iterable[int]) -> dict[int, dict]:
     out: dict[int, dict] = {}
     with get_container().db.connect("ref") as conn:
         for chunk in _chunks(ids):
-            ph = ",".join("?" * len(chunk))
+            ph = in_placeholders(len(chunk))
             rows = conn.execute(
                 f"SELECT s.station_id, s.station_name, ss.solar_system_name, ss.security "
                 f"FROM station s LEFT JOIN solar_system ss ON ss.solar_system_id = s.solar_system_id "
@@ -204,7 +210,7 @@ def _recipes_for(blueprint_ids: Iterable[int]) -> dict[int, dict]:
     recipes: dict[int, dict] = {b: {"materials": []} for b in ids}
     with get_container().db.connect("bp") as conn:
         for chunk in _chunks(ids):
-            ph = ",".join("?" * len(chunk))
+            ph = in_placeholders(len(chunk))
             for bp_id, product_id, qty in conn.execute(
                 f"SELECT blueprint_type_id, product_type_id, quantity FROM blueprint_products "
                 f"WHERE activity = 'manufacturing' AND blueprint_type_id IN ({ph})",
@@ -264,7 +270,7 @@ def _attach_issuers(rows: list[dict]) -> None:
     if ids:
         with get_container().db.connect("mkt") as conn:
             for chunk in _chunks(ids):
-                ph = ",".join("?" * len(chunk))
+                ph = in_placeholders(len(chunk))
                 try:
                     found = conn.execute(
                         f"SELECT issuer_id, name FROM contract_issuers WHERE issuer_id IN ({ph})", tuple(chunk)
@@ -284,7 +290,13 @@ def count_tab(region_id: int, contract_type: str, filters: dict[str, Any] | None
     """
     clause, params = _build_where(region_id, contract_type, filters)
     with get_container().db.connect("mkt") as conn:
-        row = conn.execute(f"SELECT COUNT(*) FROM public_contracts WHERE {clause}", params).fetchone()
+        try:
+            row = conn.execute(f"SELECT COUNT(*) FROM public_contracts WHERE {clause}", params).fetchone()
+        except sqlite3.OperationalError as ex:
+            if "contract_issuers" not in str(ex):
+                raise
+            log.warning("发布者表尚不存在（还没拉过合同），计数返回 0")
+            return 0
     return int(row[0]) if row else 0
 
 
@@ -393,7 +405,7 @@ def _system_ids_for(rows: list[dict]) -> dict[int, int]:
     out: dict[int, int] = {}
     with get_container().db.connect("ref") as conn:
         for chunk in _chunks(ids):
-            ph = ",".join("?" * len(chunk))
+            ph = in_placeholders(len(chunk))
             for sid, ssid in conn.execute(
                 f"SELECT station_id, solar_system_id FROM station WHERE station_id IN ({ph})", tuple(chunk)
             ):

@@ -165,7 +165,7 @@ class TestAuctionMetrics:
     def test_no_price_at_all(self):
         out = auction_metrics(_contract(price=100.0), [_item(34, 1)], {}, _NOW)
         assert out["status"] == STATUS_NO_PRICE
-        assert out["price_diff"] == -100.0  # 总市价 0，价差就是负的合同价
+        assert out["price_diff"] is None
 
     def test_status_ok_and_carries_timer_volume(self):
         out = auction_metrics(_contract(price=50.0, volume=12.5), [_item(34, 1)], {34: 100.0}, _NOW)

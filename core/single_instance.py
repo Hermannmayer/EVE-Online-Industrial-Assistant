@@ -109,6 +109,11 @@ def try_lock(force: bool = False, lock_file: Path | str | None = None) -> bool:
     if mutex_ok is False:
         return False
 
+    def _deny() -> bool:
+        if mutex_ok is True:
+            _release_mutex(mutex_name)
+        return False
+
     # 1) 原子获取（O_CREAT|O_EXCL）：成功即拿到锁，无双开竞态
     got = _try_exclusive_acquire(own_pid, target)
     if got is True:
@@ -127,13 +132,15 @@ def try_lock(force: bool = False, lock_file: Path | str | None = None) -> bool:
         if got is True:
             _OWNED_LOCKS.add(str(target))
             return True
-        return got is not False
+        if got is None:
+            return True
+        return _deny()
 
     if pid == own_pid:
         _OWNED_LOCKS.add(str(target))
         return True  # 自身已持有（重入）
     if _is_pid_alive(pid) and not _is_reused_pid(pid, stored_start):
-        return False  # 另一实例正在运行
+        return _deny()
     # 残留锁（进程已死，或 pid 被系统复用给了别的进程）→ 清理后原子重取
     _safe_unlink(target)
     got = _try_exclusive_acquire(own_pid, target)
@@ -144,13 +151,26 @@ def try_lock(force: bool = False, lock_file: Path | str | None = None) -> bool:
         return True
     # 极窄窗口：清理后又被另一进程占住 → 按其是否存活判定
     try:
-        data = target.read_text().strip()
-        pid = int(data.split(":", 1)[0])
-        return not _is_pid_alive(pid)
+        race_pid, race_start = _parse_lock(target.read_text().strip())
+        if _is_pid_alive(race_pid) and not _is_reused_pid(race_pid, race_start):
+            return _deny()
+        _safe_unlink(target)
+        got2 = _try_exclusive_acquire(own_pid, target)
+        if got2 is True:
+            _OWNED_LOCKS.add(str(target))
+            return True
+        if got2 is None:
+            return True
+        try:
+            target.write_text(_lock_payload(own_pid))
+            _OWNED_LOCKS.add(str(target))
+        except OSError:
+            pass
+        return True
     except Exception:
         # 吞的是锁文件读取/解析异常：文件损坏时按无锁处理（宁可放行也不阻止启动）
         log.warning("单实例锁文件解析失败，按「未持有」继续", exc_info=True)
-        return False
+        return _deny()
 
 
 def _try_exclusive_acquire(own_pid: int, target: Path) -> bool | None:
@@ -342,11 +362,13 @@ def unlock(lock_file: Path | str | None = None):
     """
     target = _resolve(lock_file)
     key = str(target)
+    mutex_name = _mutex_name(target)
     if key not in _OWNED_LOCKS:
-        # force 模式或未成功持有锁的进程不应删除他人锁文件。
+        if mutex_name in _MUTEX_HANDLES:
+            _release_mutex(mutex_name)
         return
     _OWNED_LOCKS.discard(key)
-    _release_mutex(_mutex_name(target))
+    _release_mutex(mutex_name)
     try:
         target.unlink(missing_ok=True)
     except OSError as e:

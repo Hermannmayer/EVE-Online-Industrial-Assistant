@@ -18,6 +18,12 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from core.constants import TRADE_HUBS
 from core.logger import log
 from services.char_capacity import LINE_TYPES, line_label
+from services.event_bus import (
+    EVENT_CHAR_CONFIG_CHANGED,
+    EVENT_HANGAR_CONFIG_CHANGED,
+    EVENT_PLANS_CHANGED,
+    get_event_bus,
+)
 from services.terminology import term
 from services.user_settings import get_price_settings, save_settings
 
@@ -68,6 +74,7 @@ class IndustryBridge(QObject):
     ganttChanged = Signal()
     #: 「从库存填充」候选列表 / 开关变化
     startableFillChanged = Signal()
+    _domainEventTriggered = Signal(str)
 
     def __init__(self, page: Any, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -94,6 +101,32 @@ class IndustryBridge(QObject):
         self._message_timer = QTimer(self)
         self._message_timer.setSingleShot(True)
         self._message_timer.timeout.connect(self.clear_message)
+        self._event_unsubs: list[Any] = []
+        self._domainEventTriggered.connect(self._on_domain_event)
+        bus = get_event_bus()
+        for event_name in (EVENT_CHAR_CONFIG_CHANGED, EVENT_HANGAR_CONFIG_CHANGED):
+            self._event_unsubs.append(
+                bus.subscribe(event_name, lambda _payload, ev=event_name: self._domainEventTriggered.emit(ev))
+            )
+        unsubs = self._event_unsubs
+        self.destroyed.connect(lambda: [u() for u in unsubs])
+
+    @Slot(str)
+    def _on_domain_event(self, _event_name: str) -> None:
+        """人物或机库配置变更后刷新计划指标与展示。"""
+        load_plans = getattr(self._page, "load_plans", None)
+        if callable(load_plans):
+            load_plans()
+            return
+        refresh_display = getattr(self._page, "refresh_display", None)
+        if callable(refresh_display):
+            refresh_display()
+
+    def shutdown(self) -> None:
+        """取消领域事件订阅。"""
+        while self._event_unsubs:
+            unsub = self._event_unsubs.pop()
+            unsub()
 
     # ── 页面抬头 ──────────────────────────────────────────────
 
@@ -299,6 +332,7 @@ class IndustryBridge(QObject):
         self.startableFillChanged.emit()
         if created:
             self._page.load_plans()
+            get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "fill_from_stock", "count": created})
         return created
 
     # ── 蓝图导入 ──────────────────────────────────────────────
@@ -352,6 +386,7 @@ class IndustryBridge(QObject):
             return
         self.clearSuggestions()
         self._page.add_plan(text)
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "add_plan"})
 
     @Slot()
     def openManufacturableBrowser(self) -> None:
@@ -426,6 +461,7 @@ class IndustryBridge(QObject):
         self._complete_all_text = f"全部下线 ({ready})" if ready else "全部下线"
         self.statsChanged.emit()
         self.statusChanged.emit()
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "stats_sync", "total": len(plans)})
 
     def update_material(self, total_cost: float, volume: float) -> None:
         self._material_text = f"备料中采购: {total_cost:,.0f} ISK | 体积: {volume:,.1f} m3"
@@ -453,6 +489,7 @@ class IndustryBridge(QObject):
     @Slot()
     def completeAll(self) -> None:
         self._page.complete_all()
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "complete_all"})
 
     # ── 功能按钮 ──────────────────────────────────────────────
 

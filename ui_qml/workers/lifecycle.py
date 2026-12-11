@@ -30,13 +30,43 @@ BLOCKING_WAIT_MS = 500
 _DETACHED: set[Any] = set()
 
 
-def _detach(worker: Any) -> None:
-    """把 worker 摘出对话树并挂到模块级集合上保活。"""
-    _DETACHED.add(worker)
-    worker.setParent(None)
-    worker.finished.connect(lambda: _DETACHED.discard(worker))
-    if not worker.isRunning():
+def _is_running(worker: Any) -> bool:
+    """安全检查 worker 是否处于运行态。"""
+    is_running = getattr(worker, "isRunning", None)
+    return worker is not None and callable(is_running) and bool(is_running())
+
+
+def _request_cancel(worker: Any, *, cancel: bool = False) -> None:
+    """统一执行协作取消：按需调用 cancel()，并请求 Qt 线程中断。"""
+    if cancel:
+        cancel_fn = getattr(worker, "cancel", None)
+        if callable(cancel_fn):
+            cancel_fn()
+    req_fn = getattr(worker, "requestInterruption", None)
+    if callable(req_fn):
+        req_fn()
+
+
+def _finalize_detached(worker: Any) -> None:
+    """从保活集合移除已结束的摘除线程并触发 deleteLater()。"""
+    if worker in _DETACHED:
         _DETACHED.discard(worker)
+        delete_later = getattr(worker, "deleteLater", None)
+        if callable(delete_later):
+            delete_later()
+
+
+def _detach(worker: Any) -> None:
+    """把 worker 摘出对话树并挂到模块级集合上保活，结束后自动释放。"""
+    _DETACHED.add(worker)
+    set_parent = getattr(worker, "setParent", None)
+    if callable(set_parent):
+        set_parent(None)
+    finished = getattr(worker, "finished", None)
+    if finished is not None and callable(getattr(finished, "connect", None)):
+        finished.connect(lambda: _finalize_detached(worker))
+    if not _is_running(worker):
+        _finalize_detached(worker)
 
 
 def drop_worker(worker: Any, *, cancel: bool = False, wait_ms: int = DEFAULT_WAIT_MS) -> None:
@@ -44,30 +74,29 @@ def drop_worker(worker: Any, *, cancel: bool = False, wait_ms: int = DEFAULT_WAI
 
     Args:
         worker: 目标线程；None 或已结束直接返回（调用方不必先判空）。
-        cancel: 调不调 `worker.cancel()`（worker 自带这个方法时才传 True）。
+        cancel: 调不调 `worker.cancel()`（worker 自带这个方法时才生效）。
         wait_ms: 等待上限，超过就摘出去保活。
     """
-    if worker is None or not worker.isRunning():
+    if not _is_running(worker):
         return
-    if cancel:
-        worker.cancel()
-    worker.requestInterruption()
-    if worker.wait(wait_ms):
+    _request_cancel(worker, cancel=cancel)
+    wait_fn = getattr(worker, "wait", None)
+    if callable(wait_fn) and wait_fn(wait_ms):
         return
     _detach(worker)
 
 
-def detach_worker(worker: Any) -> None:
+def detach_worker(worker: Any, *, cancel: bool = False) -> None:
     """中断不了就直接保活（阻塞式请求专用）。
 
-    与 `drop_worker` 的区别：短超时（`BLOCKING_WAIT_MS`），且不假设 worker 有 `cancel()`。
+    与 `drop_worker` 的区别：短超时（`BLOCKING_WAIT_MS`）。
     还会跳过非 QThread 的对象（`getattr` 守卫，见 `price_chart_bridge` 的历史写法）。
     """
-    is_running = getattr(worker, "isRunning", None)
-    if worker is None or not callable(is_running) or not is_running():
+    if not _is_running(worker):
         return
-    worker.requestInterruption()
-    if worker.wait(BLOCKING_WAIT_MS):
+    _request_cancel(worker, cancel=cancel)
+    wait_fn = getattr(worker, "wait", None)
+    if callable(wait_fn) and wait_fn(BLOCKING_WAIT_MS):
         return
     _detach(worker)
 
@@ -99,18 +128,15 @@ def wait_detached(timeout_ms: int = 15_000) -> int:
         wait_fn = getattr(worker, "wait", None)
         if callable(wait_fn):
             if wait_fn(remaining_ms):
-                _DETACHED.discard(worker)
-        else:
-            is_running = getattr(worker, "isRunning", None)
-            if not callable(is_running) or not is_running():
-                _DETACHED.discard(worker)
+                _finalize_detached(worker)
+        elif not _is_running(worker):
+            _finalize_detached(worker)
 
     if app is not None:
         app.processEvents()
 
     for worker in list(_DETACHED):
-        is_running = getattr(worker, "isRunning", None)
-        if not callable(is_running) or not is_running():
-            _DETACHED.discard(worker)
+        if not _is_running(worker):
+            _finalize_detached(worker)
 
     return len(_DETACHED)

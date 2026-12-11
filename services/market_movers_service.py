@@ -170,6 +170,7 @@ def get_movers(
     w30_start = (today - timedelta(days=ADMISSION_DAYS - 1)).isoformat()
     today_s = today.isoformat()
     scan_start = min(prev_start, w30_start)
+    actual_window_days = max(ADMISSION_DAYS, 2 * window)
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref", "bp") as conn:
@@ -220,7 +221,7 @@ def get_movers(
 
             volume = sum(vol for _d, _a, vol in recent) / window
             base_volume = sum(vol for _d, _a, vol in base_rows) / window
-            volume_ratio = volume / (vol_w30 / ADMISSION_DAYS) if vol_w30 > 0 else None
+            volume_ratio = volume / (vol_w30 / actual_window_days) if vol_w30 > 0 else None
             # 上榜下限（用户口径：「没什么参考性的产品就不要上榜了」）：两边窗口都要有量、
             # 近期要有 ≥ `MIN_TRADING_DAYS` 天成交 —— 单笔成交/只有一天成交的一律不上榜。
             if (

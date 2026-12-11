@@ -3,20 +3,10 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
 
 from core.constants import TRADE_HUB_IDS
-
-#: SQLite 的绑定变量上限（`MAX_VARIABLE_NUMBER`，本机 32766）。`get_*_prices` 的
-#: `IN (?)` 是按 type_id 个数拼的问号，合同页一次要几百上千个 —— 不分块会直接抛
-#: `too many SQL variables`（实测 3.4 万个 type_id 必炸）。
-_SQL_VAR_CHUNK = 500
-
-
-def _chunked(ids: list[int]) -> Iterator[list[int]]:
-    """按绑定变量上限切批，供批量查询的 `IN (?)` 使用。"""
-    for i in range(0, len(ids), _SQL_VAR_CHUNK):
-        yield ids[i : i + _SQL_VAR_CHUNK]
+from core.sql_utils import chunked, in_placeholders
+from domain.market_depth import sell_price_reliable
 
 
 class MarketRepository:
@@ -36,22 +26,22 @@ class MarketRepository:
             if hub:
                 rid = TRADE_HUB_IDS.get(hub, TRADE_HUB_IDS["Jita"])
                 r = conn.execute(
-                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND region_id = ? LIMIT 1",
+                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND region_id = ? AND {col} > 0 LIMIT 1",
                     (type_id, rid),
                 ).fetchone()
-                if r and r[0] is not None:
+                if r and r[0] is not None and float(r[0]) > 0:
                     return float(r[0])
                 # 降级：该区域无数据，尝试其他区域
                 r = conn.execute(
-                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND {col} IS NOT NULL LIMIT 1",
+                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND {col} IS NOT NULL AND {col} > 0 LIMIT 1",
                     (type_id,),
                 ).fetchone()
             else:
                 r = conn.execute(
-                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND {col} IS NOT NULL LIMIT 1",
+                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND {col} IS NOT NULL AND {col} > 0 LIMIT 1",
                     (type_id,),
                 ).fetchone()
-            return float(r[0]) if r and r[0] is not None else None
+            return float(r[0]) if r and r[0] is not None and float(r[0]) > 0 else None
 
     def get_volume(self, type_id: int, vol_type: str = "total", hub: str | None = None) -> int:
         """获取成交量。vol_type: 'buy' / 'sell' / 'total'"""
@@ -103,25 +93,37 @@ class MarketRepository:
         """
         if not type_ids:
             return {}
-        ph = ",".join("?" * len(type_ids))
+        tids = list(dict.fromkeys(type_ids))
         result: dict[int, dict[str, float | int | None]] = {}
         with self._db.connect("mkt") as conn:
-            rows = conn.execute(
-                f"SELECT type_id, buy_price, sell_price, buy_volume, sell_volume "
-                f"FROM market_prices WHERE region_id=? AND type_id IN ({ph})",
-                (region_id, *type_ids),
-            ).fetchall()
-            for r in rows:
-                result[int(r[0])] = {
-                    "bp": r[1],
-                    "sp": r[2],
-                    "bv": r[3] or 0,
-                    "sv": r[4] or 0,
-                }
+            for chunk in chunked(tids):
+                ph = in_placeholders(len(chunk))
+                rows = conn.execute(
+                    f"SELECT type_id, buy_price, sell_price, buy_volume, sell_volume "
+                    f"FROM market_prices WHERE region_id=? AND type_id IN ({ph})",
+                    (region_id, *chunk),
+                ).fetchall()
+                for r in rows:
+                    result[int(r[0])] = {
+                        "bp": r[1],
+                        "sp": r[2],
+                        "bv": r[3] or 0,
+                        "sv": r[4] or 0,
+                    }
         return result
 
-    def get_prices_by_region(self, type_ids: list[int], region_id: int, price_type: str) -> dict[int, float]:
-        """批量获取指定区域价格（buy/sell/avg）。"""
+    def get_prices_by_region(
+        self,
+        type_ids: list[int],
+        region_id: int,
+        price_type: str,
+        *,
+        reliable_only: bool = False,
+    ) -> dict[int, float]:
+        """批量获取指定区域价格（buy/sell/avg）；<= 0 视为无价。
+
+        reliable_only 为 True 且 price_type == 'sell' 时按 sell_price_reliable 过滤。
+        """
         if not type_ids:
             return {}
         tids = list(dict.fromkeys(type_ids))
@@ -129,8 +131,8 @@ class MarketRepository:
         avg = price_type == "avg"
         col = "sell_price" if price_type == "sell" else "buy_price"
         with self._db.connect("mkt") as conn:
-            for chunk in _chunked(tids):
-                ph = ",".join("?" * len(chunk))
+            for chunk in chunked(tids):
+                ph = in_placeholders(len(chunk))
                 if avg:
                     rows = conn.execute(
                         f"SELECT type_id, sell_price, buy_price FROM market_prices"
@@ -138,38 +140,49 @@ class MarketRepository:
                         (*chunk, region_id),
                     ).fetchall()
                     for tid, sell, buy in rows:
-                        if sell and buy:
-                            result[int(tid)] = (sell + buy) / 2
-                        elif sell or buy:
-                            result[int(tid)] = sell or buy
+                        sell_ok = sell is not None and float(sell) > 0
+                        buy_ok = buy is not None and float(buy) > 0
+                        if sell_ok and buy_ok:
+                            result[int(tid)] = (float(sell) + float(buy)) / 2
+                        elif sell_ok:
+                            result[int(tid)] = float(sell)
+                        elif buy_ok:
+                            result[int(tid)] = float(buy)
+                elif reliable_only and price_type == "sell":
+                    rows = conn.execute(
+                        f"SELECT type_id, sell_price, buy_price, buy_volume, sell_volume "
+                        f"FROM market_prices WHERE type_id IN ({ph}) AND region_id = ?",
+                        (*chunk, region_id),
+                    ).fetchall()
+                    for tid, sell, buy, bv, sv in rows:
+                        if sell is not None and float(sell) > 0:
+                            ok = sell_price_reliable(
+                                {"sell_price": sell, "buy_price": buy, "buy_volume": bv, "sell_volume": sv}
+                            )
+                            if ok is True:
+                                result[int(tid)] = float(sell)
                 else:
                     rows = conn.execute(
                         f"SELECT type_id, {col} FROM market_prices WHERE type_id IN ({ph}) AND region_id = ?",
                         (*chunk, region_id),
                     ).fetchall()
                     for tid, price in rows:
-                        if price is not None:
+                        if price is not None and float(price) > 0:
                             result[int(tid)] = float(price)
         return result
 
-    def get_sell_prices(self, type_ids: list[int], region_id: int) -> dict[int, float]:
-        """批量获取指定区域卖单价。"""
-        if not type_ids:
-            return {}
-        tids = list(dict.fromkeys(type_ids))
-        result: dict[int, float] = {}
-        with self._db.connect("mkt") as conn:
-            for chunk in _chunked(tids):
-                ph = ",".join("?" * len(chunk))
-                rows = conn.execute(
-                    f"SELECT type_id, sell_price FROM market_prices WHERE type_id IN ({ph}) AND region_id = ?",
-                    (*chunk, region_id),
-                ).fetchall()
-                result.update({int(r[0]): float(r[1]) for r in rows if r[1]})
-        return result
+    def get_sell_prices(
+        self,
+        type_ids: list[int],
+        region_id: int,
+        *,
+        reliable_only: bool = False,
+    ) -> dict[int, float]:
+        """批量获取指定区域卖单价（<= 0 视为无价）。"""
+        return self.get_prices_by_region(type_ids, region_id, "sell", reliable_only=reliable_only)
 
     def get_price_by_region(self, type_id: int, price_type: str, region_id: int) -> float | None:
-        """获取指定区域的价格；price_type: 'buy' / 'sell' / 'avg'。"""
+        """获取指定区域的价格；price_type: 'buy' / 'sell' / 'avg'，<= 0 返回 None。"""
         with self._db.connect("mkt") as conn:
             if price_type == "avg":
                 r = conn.execute(
@@ -178,7 +191,7 @@ class MarketRepository:
                 ).fetchone()
                 if not r:
                     return None
-                vals = [v for v in (r[0], r[1]) if v is not None]
+                vals = [float(v) for v in (r[0], r[1]) if v is not None and float(v) > 0]
                 return float(sum(vals) / len(vals)) if vals else None
             col = self.VALID_PRICE_COLS.get(price_type)
             if col is None:
@@ -187,7 +200,7 @@ class MarketRepository:
                 f"SELECT {col} FROM market_prices WHERE type_id=? AND region_id=? LIMIT 1",
                 (type_id, region_id),
             ).fetchone()
-            return float(r[0]) if r and r[0] is not None else None
+            return float(r[0]) if r and r[0] is not None and float(r[0]) > 0 else None
 
     def get_latest_price(self, type_id: int) -> tuple[float | None, float | None, int, int] | None:
         """获取指定物品最新一条价格记录 (buy_price, sell_price, buy_volume, sell_volume)。"""
@@ -234,16 +247,21 @@ class MarketRepository:
         if not type_ids:
             return {}
         tids = list(dict.fromkeys(type_ids))
-        ph = ",".join("?" * len(tids))
+        result: dict[int, float] = {}
         with self._db.connect("mkt") as conn:
-            try:
-                rows = conn.execute(
-                    f"SELECT type_id, adjusted_price FROM market_prices WHERE type_id IN ({ph}) AND adjusted_price > 0",
-                    tuple(tids),
-                ).fetchall()
-            except sqlite3.OperationalError:
-                return None
-        return {int(tid): float(price) for tid, price in rows if price}
+            for chunk in chunked(tids):
+                ph = in_placeholders(len(chunk))
+                try:
+                    rows = conn.execute(
+                        f"SELECT type_id, adjusted_price FROM market_prices WHERE type_id IN ({ph}) AND adjusted_price > 0",
+                        tuple(chunk),
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    return None
+                for tid, price in rows:
+                    if price is not None and float(price) > 0:
+                        result[int(tid)] = float(price)
+        return result
 
     def get_system_cost_index(
         self,

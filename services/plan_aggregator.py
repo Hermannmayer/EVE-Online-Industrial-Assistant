@@ -25,6 +25,7 @@ import math
 from typing import Any
 
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 from domain.bom import walk_bom
 from domain.formulas import calc_material_for_runs
 from domain.research import (
@@ -62,7 +63,7 @@ def _resolve_bp_name(conn, bp_type_id: int) -> str:
     if name == str(bp_type_id):
         prod = conn.execute(
             "SELECT product_type_id FROM blueprint_products "
-            "WHERE blueprint_type_id = ? AND activity = 'manufacturing' LIMIT 1",
+            "WHERE blueprint_type_id = ? AND activity IN ('manufacturing', 'reaction') LIMIT 1",
             (bp_type_id,),
         ).fetchone()
         if prod:
@@ -318,22 +319,26 @@ def check_user_blueprints(
     if not bp_type_ids:
         return {}
 
-    placeholders = ",".join("?" for _ in bp_type_ids)
-    rows = conn.execute(
-        f"""
-        SELECT blueprint_type_id,
-               SUM(quantity),
-               MAX(CASE WHEN is_bpo = 1 THEN 1 ELSE 0 END),
-               MAX(me_level),
-               MAX(te_level),
-               SUM(CASE WHEN is_bpo = 0 THEN quantity * runs ELSE 0 END),
-               SUM(CASE WHEN is_bpo = 1 THEN quantity ELSE 0 END)
-        FROM user_blueprints
-        WHERE blueprint_type_id IN ({placeholders})
-        GROUP BY blueprint_type_id
-        """,
-        tuple(bp_type_ids),
-    ).fetchall()
+    rows = []
+    for batch in chunked(bp_type_ids):
+        placeholders = in_placeholders(len(batch))
+        rows.extend(
+            conn.execute(
+                f"""
+                SELECT blueprint_type_id,
+                       SUM(quantity),
+                       MAX(CASE WHEN is_bpo = 1 THEN 1 ELSE 0 END),
+                       MAX(me_level),
+                       MAX(te_level),
+                       SUM(CASE WHEN is_bpo = 0 THEN quantity * runs ELSE 0 END),
+                       SUM(CASE WHEN is_bpo = 1 THEN quantity ELSE 0 END)
+                FROM user_blueprints
+                WHERE blueprint_type_id IN ({placeholders})
+                GROUP BY blueprint_type_id
+                """,
+                batch,
+            ).fetchall()
+        )
 
     result: dict[int, dict[str, Any]] = {}
     for (
@@ -394,16 +399,20 @@ def check_inventory(
     if not type_ids:
         return {}
 
-    placeholders = ",".join("?" for _ in type_ids)
-    rows = conn.execute(
-        f"""
-        SELECT type_id, SUM(quantity)
-        FROM inventory_items
-        WHERE type_id IN ({placeholders})
-        GROUP BY type_id
-        """,
-        tuple(type_ids),
-    ).fetchall()
+    rows = []
+    for batch in chunked(type_ids):
+        placeholders = in_placeholders(len(batch))
+        rows.extend(
+            conn.execute(
+                f"""
+                SELECT type_id, SUM(quantity)
+                FROM inventory_items
+                WHERE type_id IN ({placeholders})
+                GROUP BY type_id
+                """,
+                batch,
+            ).fetchall()
+        )
 
     return {r[0]: r[1] or 0 for r in rows}
 
@@ -422,15 +431,19 @@ def get_market_prices(
     if not type_ids:
         return {}
 
-    placeholders = ",".join("?" for _ in type_ids)
-    rows = conn.execute(
-        f"""
-        SELECT type_id, sell_price, buy_price
-        FROM market_prices
-        WHERE type_id IN ({placeholders}) AND region_id = ?
-        """,
-        tuple(type_ids) + (region_id,),
-    ).fetchall()
+    rows = []
+    for batch in chunked(type_ids):
+        placeholders = in_placeholders(len(batch))
+        rows.extend(
+            conn.execute(
+                f"""
+                SELECT type_id, sell_price, buy_price
+                FROM market_prices
+                WHERE type_id IN ({placeholders}) AND region_id = ?
+                """,
+                (*batch, region_id),
+            ).fetchall()
+        )
 
     result: dict[int, dict[str, float]] = {}
     for tid, sell, buy in rows:
@@ -488,7 +501,14 @@ def calculate_output_with_overflow(
         runs = plan.get("runs", 1) or 1
         parallels = plan.get("parallels", 1) or 1
         me = plan.get("me_level", me_level) or me_level
-        total_qty = runs * parallels
+        activity = normalize(plan.get("activity"))
+        per_run = 1
+        if not is_science(activity):
+            act = activity if activity == ACTIVITY_REACTION else ACTIVITY_MANUFACTURING
+            bp_row = get_blueprint_products(conn, pid, act)
+            if bp_row and bp_row[1]:
+                per_run = max(int(bp_row[1]), 1)
+        total_qty = runs * parallels * per_run
         mat_cost = plan.get("material_cost", 0) or 0
         profit = plan.get("profit", 0) or 0
         name = plan.get("product_name", _resolve_name(conn, pid) if pid else "?")
@@ -665,6 +685,20 @@ def _cache_item_meta(conn, mid: int, names: dict, volumes: dict, zh_en: dict) ->
     volumes[mid] = float(r[2]) if r and r[2] else 0.0
 
 
+def _direct_recipe_materials(conn, pid: int, activity: str | None) -> tuple[str, list[tuple[int, int, int]]]:
+    """查询制造/反应计划的直接配方材料，返回 (规范化活动名, [(material_type_id, qty, wastefactor)])。"""
+    act = ACTIVITY_REACTION if normalize(activity) == ACTIVITY_REACTION else ACTIVITY_MANUFACTURING
+    bp = get_blueprint_products(conn, pid, act)
+    if not bp:
+        return act, []
+    mats = conn.execute(
+        "SELECT material_type_id, quantity, COALESCE(wastefactor,10) FROM blueprint_materials "
+        "WHERE blueprint_type_id=? AND activity=?",
+        (bp[0], act),
+    ).fetchall()
+    return act, mats
+
+
 def aggregate_procurement(
     conn,
     plans: list[dict],
@@ -718,19 +752,15 @@ def aggregate_procurement(
         me = int(plan.get("me_level") or 0)
         runs = max(int(plan.get("runs") or 0), 0)
         parallels = max(int(plan.get("parallels") or 1), 1)
-        bp = get_blueprint_products(conn, pid, ACTIVITY_MANUFACTURING)
-        if not bp:
+        act, mats = _direct_recipe_materials(conn, pid, plan.get("activity"))
+        if not mats:
             continue
-        mats = conn.execute(
-            "SELECT material_type_id, quantity, COALESCE(wastefactor,10) FROM blueprint_materials "
-            "WHERE blueprint_type_id=? AND activity='manufacturing'",
-            (bp[0],),
-        ).fetchall()
+        eff_me = 0 if act == ACTIVITY_REACTION else me
         for mid, qty, wf in mats:
             if mid in sub_prod_ids:
                 continue  # 自制组件：由子项产线覆盖，买其原材料（子线计划已计入）
             # 逐线（逐作业）取整再求和：与启动闸门 `material_requirements` 同口径
-            need = _manufacturing_need(qty, wf, me, runs, parallels)
+            need = _manufacturing_need(qty, wf, eff_me, runs, parallels)
             bucket[mid] = bucket.get(mid, 0.0) + float(need)
             _cache_item_meta(conn, mid, names, volumes, zh_en)
 
@@ -869,19 +899,15 @@ def collect_direct_materials(conn, plans: list[dict]) -> dict[int, dict]:
         me = int(plan.get("me_level") or 0)
         runs = max(int(plan.get("runs") or 0), 0)
         parallels = max(int(plan.get("parallels") or 1), 1)
-        bp = get_blueprint_products(conn, pid, ACTIVITY_MANUFACTURING)
-        if not bp:
+        act, mats = _direct_recipe_materials(conn, pid, plan.get("activity"))
+        if not mats:
             continue
-        mats = conn.execute(
-            "SELECT material_type_id, quantity, COALESCE(wastefactor,10) FROM blueprint_materials "
-            "WHERE blueprint_type_id=? AND activity='manufacturing'",
-            (bp[0],),
-        ).fetchall()
+        eff_me = 0 if act == ACTIVITY_REACTION else me
         for mid, qty, wf in mats:
             if mid in sub_prod_ids:
                 continue  # 自制组件：由子项产线覆盖，买其原材料（子线计划已计入）
             # 逐线（逐作业）取整再求和：与 aggregate_procurement / 启动闸门同口径
-            need = _manufacturing_need(qty, wf, me, runs, parallels)
+            need = _manufacturing_need(qty, wf, eff_me, runs, parallels)
             entry = result.get(mid)
             if entry is None:
                 entry = result[mid] = _item_meta_entry(conn, mid)

@@ -14,6 +14,7 @@ from sqlite3 import Connection
 from core.constants import DEFAULT_SYSTEM_COST_INDEX
 from core.container import get_container
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 from domain.formulas import calc_job_cost_fees
 from services import user_settings
 
@@ -101,16 +102,19 @@ def _batch_installation_sci(solar_system_id: int | None) -> dict[str, float]:
 
 def _prices(type_ids: list[int]) -> dict[int, float]:
     """批量取 adjusted_price（mkt 库）；缺失按 0。"""
-    ids = [t for t in type_ids if t]
+    ids = list(dict.fromkeys(t for t in type_ids if t))
     if not ids:
         return {}
-    ph = ",".join("?" * len(ids))
+    result: dict[int, float] = {}
     with get_container().db.connect("mkt") as conn:
-        rows = conn.execute(
-            f"SELECT type_id, adjusted_price FROM market_prices WHERE type_id IN ({ph}) AND adjusted_price > 0",
-            ids,
-        ).fetchall()
-    return {r[0]: float(r[1]) for r in rows}
+        for batch in chunked(ids):
+            ph = in_placeholders(len(batch))
+            for r in conn.execute(
+                f"SELECT type_id, adjusted_price FROM market_prices WHERE type_id IN ({ph}) AND adjusted_price > 0",
+                batch,
+            ).fetchall():
+                result[r[0]] = float(r[1])
+    return result
 
 
 def _material_cost(conn: Connection, prices: dict[int, float], blueprint_type_id: int, activity: str) -> float:
@@ -162,53 +166,62 @@ def research_costs_batch(
     ids = [t for t in type_ids if t]
     if not ids:
         return {}
-    ph = ",".join("?" * len(ids))
+    unique_ids = list(dict.fromkeys(ids))
     # 物品 → 制造蓝图
-    prod_bp = bp_conn.execute(
-        f"SELECT product_type_id, blueprint_type_id FROM blueprint_products "
-        f"WHERE activity='manufacturing' AND product_type_id IN ({ph})",
-        ids,
-    ).fetchall()
+    prod_bp = []
+    for batch in chunked(unique_ids):
+        ph = in_placeholders(len(batch))
+        prod_bp.extend(
+            bp_conn.execute(
+                f"SELECT product_type_id, blueprint_type_id FROM blueprint_products "
+                f"WHERE activity='manufacturing' AND product_type_id IN ({ph})",
+                batch,
+            ).fetchall()
+        )
     prod_to_bp: dict[int, int] = {}
     for prod_id, bp_id in prod_bp:
         if prod_id and bp_id and int(prod_id) not in prod_to_bp:
             prod_to_bp[int(prod_id)] = int(bp_id)
     # 物品自身是否蓝图原图
-    bp_self = {
-        r[0]
-        for r in bp_conn.execute(
-            f"SELECT blueprint_type_id FROM blueprint_activities WHERE blueprint_type_id IN ({ph})", ids
-        ).fetchall()
-    }
+    bp_self: set[int] = set()
+    for batch in chunked(unique_ids):
+        ph = in_placeholders(len(batch))
+        bp_self.update(
+            r[0]
+            for r in bp_conn.execute(
+                f"SELECT blueprint_type_id FROM blueprint_activities WHERE blueprint_type_id IN ({ph})", batch
+            ).fetchall()
+        )
     # 发明产物集合（T2/T3 判定）：invention 产物的 product_type_id 是 T2/T3 蓝图 type_id
     bp_ids = list(dict.fromkeys(prod_to_bp.values()))
     inv_bps: dict[int, tuple[int, float]] = {}
     if bp_ids:
         bp_cols = {r[1] for r in bp_conn.execute("PRAGMA table_info(blueprint_products)").fetchall()}
         prob_expr = "probability" if "probability" in bp_cols else "1.0"
-        bp_ph = ",".join("?" * len(bp_ids))
-        for t2_bp_id, t1_bp_id, prob in bp_conn.execute(
-            f"SELECT product_type_id, blueprint_type_id, {prob_expr} FROM blueprint_products "
-            f"WHERE activity='invention' AND product_type_id IN ({bp_ph})",
-            bp_ids,
-        ).fetchall():
-            if int(t2_bp_id) not in inv_bps:
-                inv_bps[int(t2_bp_id)] = (int(t1_bp_id), float(prob) if prob else 1.0)
+        for batch in chunked(bp_ids):
+            bp_ph = in_placeholders(len(batch))
+            for t2_bp_id, t1_bp_id, prob in bp_conn.execute(
+                f"SELECT product_type_id, blueprint_type_id, {prob_expr} FROM blueprint_products "
+                f"WHERE activity='invention' AND product_type_id IN ({bp_ph})",
+                batch,
+            ).fetchall():
+                if int(t2_bp_id) not in inv_bps:
+                    inv_bps[int(t2_bp_id)] = (int(t1_bp_id), float(prob) if prob else 1.0)
     # 材料 id（拷贝/发明活动）一并取价；按制造蓝图 id 与 T1 发明蓝图 id 查
     inv_t1_ids = {t1_bp_id for t1_bp_id, _ in inv_bps.values()}
     mat_bp_ids = set(bp_ids) | inv_t1_ids
+    mat_ids: set[int] = set()
     if mat_bp_ids:
-        mat_ph = ",".join("?" * len(mat_bp_ids))
-        mat_ids = {
-            r[0]
-            for r in bp_conn.execute(
-                f"SELECT material_type_id FROM blueprint_materials "
-                f"WHERE activity IN ('copying','invention','manufacturing') AND blueprint_type_id IN ({mat_ph})",
-                tuple(mat_bp_ids),
-            ).fetchall()
-        }
-    else:
-        mat_ids = set()
+        for batch in chunked(list(mat_bp_ids)):
+            mat_ph = in_placeholders(len(batch))
+            mat_ids.update(
+                r[0]
+                for r in bp_conn.execute(
+                    f"SELECT material_type_id FROM blueprint_materials "
+                    f"WHERE activity IN ('copying','invention','manufacturing') AND blueprint_type_id IN ({mat_ph})",
+                    batch,
+                ).fetchall()
+            )
     prices = _prices(list(set(ids) | mat_ids))
     result: dict[int, float | None] = {}
     sci = _batch_installation_sci(solar_system_id)  # 整批一次，不随循环重查

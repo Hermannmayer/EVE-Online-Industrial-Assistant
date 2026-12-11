@@ -87,6 +87,7 @@ def backup_user_db(*, keep: int = BACKUP_KEEP_DEFAULT) -> str | None:
     if not os.path.exists(src):
         log.warning("备份用户数据：%s 不存在，跳过", src)
         return None
+    tmp_target: str | None = None
     try:
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
         target = os.path.join(backup_dir(), f"user-{ts}.db")
@@ -100,16 +101,26 @@ def backup_user_db(*, keep: int = BACKUP_KEEP_DEFAULT) -> str | None:
                 if not os.path.exists(alt):
                     target = alt
                     break
-        conn = sqlite3.connect(src)
+        tmp_target = f"{target}.tmp"
+        if os.path.exists(tmp_target):
+            os.remove(tmp_target)
+        conn = sqlite3.connect(src, timeout=30.0)
         try:
-            conn.execute("VACUUM INTO ?", (target,))
+            conn.execute("PRAGMA busy_timeout=30000")
+            conn.execute("VACUUM INTO ?", (tmp_target,))
         finally:
             conn.close()
+        os.replace(tmp_target, target)
         dropped = _cleanup(keep)
         log.info("已备份用户数据 → %s（清理 %d 份旧备份）", target, dropped)
         return target
     except Exception:
         # sqlite3.Error + OSError：库被占用 / 磁盘满 / 权限不足 —— 备份失败不该拖垮调用方
+        if tmp_target and os.path.exists(tmp_target):
+            try:
+                os.remove(tmp_target)
+            except OSError:
+                pass
         log.exception("备份用户数据失败")
         return None
 
@@ -139,20 +150,24 @@ def export_user_db(dest_path: str) -> str | None:
     src = user_db_path()
     if not os.path.exists(src):
         return None
+    tmp_dest: str | None = None
     try:
         dest = os.path.abspath(dest_path)
         parent = os.path.dirname(dest)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        if os.path.exists(dest):
-            os.unlink(dest)
-        conn = sqlite3.connect(src)
+        tmp_dest = f"{dest}.tmp"
+        if os.path.exists(tmp_dest):
+            os.remove(tmp_dest)
+        conn = sqlite3.connect(src, timeout=30.0)
         try:
-            conn.execute("VACUUM INTO ?", (dest,))
+            conn.execute("PRAGMA busy_timeout=30000")
+            conn.execute("VACUUM INTO ?", (tmp_dest,))
         finally:
             conn.close()
-        export_conn = sqlite3.connect(dest)
+        export_conn = sqlite3.connect(tmp_dest, timeout=30.0)
         try:
+            export_conn.execute("PRAGMA busy_timeout=30000")
             has_tokens = export_conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='esi_tokens'"
             ).fetchone()
@@ -161,9 +176,15 @@ def export_user_db(dest_path: str) -> str | None:
                 export_conn.commit()
         finally:
             export_conn.close()
+        os.replace(tmp_dest, dest)
         log.info("已导出用户数据 → %s", dest)
         return dest
     except Exception:
+        if tmp_dest and os.path.exists(tmp_dest):
+            try:
+                os.remove(tmp_dest)
+            except OSError:
+                pass
         log.exception("导出用户数据失败：%s", dest_path)
         return None
 

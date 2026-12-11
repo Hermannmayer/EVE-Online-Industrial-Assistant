@@ -31,25 +31,25 @@ DB_PATH_MAP = {
 # 各库的 WAL 模式初始化 SQL
 _DB_INIT_SQL = {
     "ref": """
+        PRAGMA busy_timeout=30000;
         PRAGMA journal_mode=WAL;
         PRAGMA cache_size=-8000;
-        PRAGMA busy_timeout=30000;
     """,
     "mkt": """
+        PRAGMA busy_timeout=30000;
         PRAGMA journal_mode=WAL;
         PRAGMA cache_size=-8000;
-        PRAGMA busy_timeout=30000;
     """,
     "user": """
+        PRAGMA busy_timeout=30000;
         PRAGMA journal_mode=WAL;
         PRAGMA cache_size=-4000;
         PRAGMA foreign_keys=ON;
-        PRAGMA busy_timeout=30000;
     """,
     "bp": """
+        PRAGMA busy_timeout=30000;
         PRAGMA journal_mode=WAL;
         PRAGMA cache_size=-8000;
-        PRAGMA busy_timeout=30000;
     """,
 }
 
@@ -111,7 +111,7 @@ class DatabaseManager:
             return cache[key]
 
         db_path = DB_PATH_MAP[primary]
-        conn = sqlite3.connect(db_path, check_same_thread=False)
+        conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
 
         # 初始化 PRAGMA（首次连接时设置，后续复用跳过）
         init_sql = _DB_INIT_SQL.get(primary, "")
@@ -127,6 +127,8 @@ class DatabaseManager:
             other_path = DB_PATH_MAP[alias]
             safe_path = other_path.replace("\\", "/").replace("'", "''")
             conn.execute(f"ATTACH DATABASE '{safe_path}' AS {alias}")
+        if "user" in attached:
+            conn.execute("PRAGMA foreign_keys=ON")
 
         conn.row_factory = sqlite3.Row
         cache[key] = conn
@@ -183,12 +185,16 @@ class DatabaseManager:
         注意：调用方负责 close()，此连接不会被缓存。
         """
         db_path = DB_PATH_MAP[db_alias]
-        conn = sqlite3.connect(db_path)
+        conn = sqlite3.connect(db_path, timeout=30.0)
         conn.row_factory = sqlite3.Row
-        # 与缓存连接保持一致：WAL 下写锁等待 30s（避免并发 DELETE+INSERT 时报 database is locked）
-        init_sql = _DB_INIT_SQL.get(db_alias, "")
-        if init_sql:
-            conn.executescript(init_sql)
+        conn.execute("PRAGMA busy_timeout=30000")
+        mode_row = conn.execute("PRAGMA journal_mode").fetchone()
+        if not mode_row or str(mode_row[0]).lower() != "wal":
+            conn.execute("PRAGMA journal_mode=WAL")
+        cache_size = -4000 if db_alias == "user" else -8000
+        conn.execute(f"PRAGMA cache_size={cache_size}")
+        if db_alias == "user":
+            conn.execute("PRAGMA foreign_keys=ON")
         return conn
 
     def close_all(self):

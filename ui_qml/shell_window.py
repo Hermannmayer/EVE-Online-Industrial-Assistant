@@ -31,6 +31,12 @@ from core.container import get_container
 from core.logger import log
 from core.paths import ensure_dirs_exist, window_geometry_file
 from domain.theme_contrast import ensure_contrast
+from services.event_bus import (
+    EVENT_CHAR_CONFIG_CHANGED,
+    EVENT_HANGAR_CONFIG_CHANGED,
+    EVENT_PRICES_UPDATED,
+    get_event_bus,
+)
 from ui_qml.app_icon import ASSETS_DIR
 from ui_qml.bridge import CONTEXT_NAME, theme_singleton
 from ui_qml.constants import NAV_TREE
@@ -959,6 +965,7 @@ class ShellWindow(QQuickView):
             log.exception("价格更新后清缓存失败")
         self._refresh_price_age()
         self._refresh_pages_after_price_update()
+        get_event_bus().publish(EVENT_PRICES_UPDATED, {"message": message})
         self._check_and_notify_price_changes()
 
     def _refresh_pages_after_price_update(self) -> None:
@@ -1323,7 +1330,42 @@ class ShellWindow(QQuickView):
     def show_char_settings(self) -> None:
         from ui_qml.bridge.char_settings_bridge import CharSettingsQmlDialog
 
-        CharSettingsQmlDialog(self).exec()
+        dlg = CharSettingsQmlDialog(self)
+        dlg.accepted.connect(self._on_char_settings_accepted)
+        dlg.exec()
+
+    def _on_char_settings_accepted(self) -> None:
+        """人物配置保存后发射领域事件并联动刷新当前页与工业/估价/AI 状态。"""
+        get_event_bus().publish(EVENT_CHAR_CONFIG_CHANGED, {})
+        refreshed_hooks: set[int] = set()
+        pages = getattr(self, "_pages", {})
+        current_key = getattr(self, "_current_key", "")
+
+        def _refresh_page(key: str) -> None:
+            page = pages.get(key)
+            hooks = getattr(page, "hooks", None) if page is not None else None
+            if hooks is None or id(hooks) in refreshed_hooks:
+                return
+            refreshed_hooks.add(id(hooks))
+            for attr in ("on_shown", _HOOK_REFRESH, "refresh", _HOOK_STATUS):
+                fn = getattr(hooks, attr, None)
+                if callable(fn):
+                    fn()
+            char_changed = getattr(hooks, "characterChanged", None)
+            emit_fn = getattr(char_changed, "emit", None) if char_changed is not None else None
+            if callable(emit_fn):
+                emit_fn()
+
+        if current_key:
+            _refresh_page(current_key)
+        _refresh_page("industry")
+        _refresh_page("estimate")
+
+        ai_bridge = getattr(self, "_ai_bridge", None)
+        if ai_bridge is not None:
+            refresh_ai = getattr(ai_bridge, "refresh", None)
+            if callable(refresh_ai):
+                refresh_ai()
 
     def show_sys_settings(self, initial_tab: int = 0) -> None:
         from ui_qml.bridge.settings_bridge import SettingsQmlDialog
@@ -1346,6 +1388,7 @@ class ShellWindow(QQuickView):
         refresh_all = getattr(storage.hooks, "refreshAll", None) if storage else None
         if callable(refresh_all):
             refresh_all()
+        get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {})
 
     def _show_init_wizard(self, auto_mode: bool = False) -> None:
         from ui_qml.bridge.init_wizard_bridge import InitWizardQmlDialog

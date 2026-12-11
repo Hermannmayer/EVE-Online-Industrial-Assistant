@@ -11,6 +11,7 @@ from typing import Any
 from core.constants import PLAN_LOCKED_STATUSES, PLAN_RUNNING_STATUSES
 from core.container import get_container
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 from domain.market_depth import sell_price_reliable
 from services.database_manager import DatabaseManager
 from services.plan_category import (
@@ -322,7 +323,7 @@ def get_items(
     """
     with _default_db().connect("user", "ref", "mkt", "bp") as conn:
         c = conn.cursor()
-        sql = """
+        base_sql = """
             SELECT ii.id, ii.type_id, ii.quantity, ii.cost_price,
                    i.zh_name, i.en_name,
                    mp.sell_price, mp.buy_price, mp.buy_volume, mp.sell_volume
@@ -332,38 +333,41 @@ def get_items(
                 AND mp.region_id = 10000002
             WHERE ii.hangar_id = ?
             """
-        params: list[object] = [hangar_id]
         if need_ids:
-            placeholders = ",".join("?" * len(need_ids))
-            sql += f" AND ii.type_id IN ({placeholders})"
-            params.extend(sorted(need_ids))
-        c.execute(sql, params)
-        rows = c.fetchall()
-        type_ids = [r[1] for r in rows]
+            rows = []
+            for batch in chunked(sorted(need_ids)):
+                placeholders = in_placeholders(len(batch))
+                c.execute(f"{base_sql} AND ii.type_id IN ({placeholders})", [hangar_id, *batch])
+                rows.extend(c.fetchall())
+        else:
+            c.execute(base_sql, [hangar_id])
+            rows = c.fetchall()
+        type_ids = list(dict.fromkeys(r[1] for r in rows))
         # 生产计划占用批量聚合：pending 为待启动预留；在产/待下线（PLAN_LOCKED）已物理扣减，作核对参考
         usage_map: dict[int, tuple[int, int]] = {}
         if include_derived and type_ids:
-            placeholders = ",".join("?" * len(type_ids))
-            locked_placeholders = ",".join("?" * len(PLAN_LOCKED_STATUSES))
-            c.execute(
-                f"""
-                SELECT bm.material_type_id,
-                    COALESCE(SUM(CASE WHEN pp.status = 'pending'
-                                     THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0),
-                    COALESCE(SUM(CASE WHEN pp.status IN ({locked_placeholders})
-                                     THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0)
-                FROM production_plans pp
-                JOIN bp.blueprint_products bp ON bp.product_type_id = pp.product_type_id
-                    AND bp.activity = 'manufacturing'
-                JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = bp.blueprint_type_id
-                    AND bm.activity = 'manufacturing'
-                WHERE bm.material_type_id IN ({placeholders})
-                GROUP BY bm.material_type_id
-            """,
-                (*PLAN_LOCKED_STATUSES, *type_ids),
-            )
-            for row in c.fetchall():
-                usage_map[int(row[0])] = (int(row[1] or 0), int(row[2] or 0))
+            locked_placeholders = in_placeholders(len(PLAN_LOCKED_STATUSES))
+            for batch in chunked(type_ids):
+                placeholders = in_placeholders(len(batch))
+                c.execute(
+                    f"""
+                    SELECT bm.material_type_id,
+                        COALESCE(SUM(CASE WHEN pp.status = 'pending'
+                                         THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN pp.status IN ({locked_placeholders})
+                                         THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0)
+                    FROM production_plans pp
+                    JOIN bp.blueprint_products bp ON bp.product_type_id = pp.product_type_id
+                        AND bp.activity = 'manufacturing'
+                    JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = bp.blueprint_type_id
+                        AND bm.activity = 'manufacturing'
+                    WHERE bm.material_type_id IN ({placeholders})
+                    GROUP BY bm.material_type_id
+                """,
+                    (*PLAN_LOCKED_STATUSES, *batch),
+                )
+                for row in c.fetchall():
+                    usage_map[int(row[0])] = (int(row[1] or 0), int(row[2] or 0))
 
         items = []
         for r in rows:
@@ -642,6 +646,7 @@ def move_items(item_ids: list[int], to_hangar_id: int):
             if not row or row[0] == to_hangar_id:
                 continue
             _, type_id, qty, cost = row
+            cost = float(cost or 0.0)
             c.execute("DELETE FROM inventory_items WHERE id = ?", (item_id,))
             c.execute(
                 "SELECT id, quantity, cost_price FROM inventory_items WHERE hangar_id = ? AND type_id = ?",
@@ -650,9 +655,9 @@ def move_items(item_ids: list[int], to_hangar_id: int):
             existing = c.fetchone()
             if existing:
                 tid, old_q, old_c = existing
-                old_c = old_c or 0
+                old_c = float(old_c or 0.0)
                 total_q = old_q + qty
-                avg_cost = (old_q * old_c + qty * cost) / total_q if total_q > 0 else 0
+                avg_cost = (old_q * old_c + qty * cost) / total_q if total_q > 0 else 0.0
                 c.execute(
                     "UPDATE inventory_items SET quantity = ?, cost_price = ? WHERE id = ?",
                     (total_q, round(avg_cost, 2), tid),
@@ -1076,20 +1081,23 @@ def delete_blueprints_batch(ids: list[int]) -> int:
         return 0
     with _default_db().connect("user") as conn:
         c = conn.cursor()
-        placeholders = ",".join("?" * len(ids))
-        try:
-            c.execute(f"DELETE FROM plan_blueprint_bindings WHERE blueprint_id IN ({placeholders})", tuple(ids))
-        except Exception:
-            log.debug("旧库无 plan_blueprint_bindings 表，跳过清理", exc_info=True)
-        try:
-            c.execute(
-                f"UPDATE production_plans SET assigned_blueprint_id=NULL WHERE assigned_blueprint_id IN ({placeholders})",
-                tuple(ids),
-            )
-        except Exception:
-            log.debug("旧库无 production_plans 表，跳过单列清理", exc_info=True)
-        c.execute(f"DELETE FROM user_blueprints WHERE id IN ({placeholders})", tuple(ids))
-        return c.rowcount
+        deleted = 0
+        for batch in chunked(ids):
+            placeholders = in_placeholders(len(batch))
+            try:
+                c.execute(f"DELETE FROM plan_blueprint_bindings WHERE blueprint_id IN ({placeholders})", tuple(batch))
+            except Exception:
+                log.debug("旧库无 plan_blueprint_bindings 表，跳过清理", exc_info=True)
+            try:
+                c.execute(
+                    f"UPDATE production_plans SET assigned_blueprint_id=NULL WHERE assigned_blueprint_id IN ({placeholders})",
+                    tuple(batch),
+                )
+            except Exception:
+                log.debug("旧库无 production_plans 表，跳过单列清理", exc_info=True)
+            c.execute(f"DELETE FROM user_blueprints WHERE id IN ({placeholders})", tuple(batch))
+            deleted += c.rowcount
+        return deleted
 
 
 def move_blueprints_to_hangar(ids: list[int], hangar_id: int) -> int:
@@ -1098,9 +1106,12 @@ def move_blueprints_to_hangar(ids: list[int], hangar_id: int) -> int:
         return 0
     with _default_db().connect("user") as conn:
         c = conn.cursor()
-        placeholders = ",".join("?" * len(ids))
-        c.execute(f"UPDATE user_blueprints SET hangar_id = ? WHERE id IN ({placeholders})", (hangar_id, *ids))
-        return c.rowcount
+        updated = 0
+        for batch in chunked(ids):
+            placeholders = in_placeholders(len(batch))
+            c.execute(f"UPDATE user_blueprints SET hangar_id = ? WHERE id IN ({placeholders})", (hangar_id, *batch))
+            updated += c.rowcount
+        return updated
 
 
 def update_blueprints_batch(ids: list[int], **kwargs) -> int:
@@ -1114,10 +1125,13 @@ def update_blueprints_batch(ids: list[int], **kwargs) -> int:
     with _default_db().connect("user") as conn:
         c = conn.cursor()
         sets = ", ".join(f"{k} = ?" for k in updates)
-        placeholders = ",".join("?" * len(ids))
-        vals = list(updates.values()) + ids
-        c.execute(f"UPDATE user_blueprints SET {sets} WHERE id IN ({placeholders})", vals)
-        return c.rowcount
+        updated = 0
+        for batch in chunked(ids):
+            placeholders = in_placeholders(len(batch))
+            vals = list(updates.values()) + batch
+            c.execute(f"UPDATE user_blueprints SET {sets} WHERE id IN ({placeholders})", vals)
+            updated += c.rowcount
+        return updated
 
 
 def get_blueprint_product_info(blueprint_type_id: int) -> dict | None:
@@ -1159,25 +1173,26 @@ def get_blueprint_product_info_batch(bp_ids: list[int]) -> dict[int, dict]:
     result = {}
     with _default_db().connect("bp", "ref") as conn:
         c = conn.cursor()
-        placeholders = ",".join("?" * len(bp_ids))
-        c.execute(
-            f"""
-            SELECT bp.blueprint_type_id, bp.product_type_id, bp.quantity, ba.time
-            FROM blueprint_products bp
-            JOIN blueprint_activities ba ON ba.blueprint_type_id = bp.blueprint_type_id
-                AND ba.activity = bp.activity
-            WHERE bp.blueprint_type_id IN ({placeholders}) AND bp.activity = 'manufacturing'
-        """,
-            tuple(bp_ids),
-        )
-        for bpid, prod_id, prod_qty, base_time in c.fetchall():
-            prod_name = resolve_item_name(c, prod_id)
-            result[bpid] = {
-                "product_type_id": prod_id,
-                "product_name": prod_name,
-                "product_quantity": prod_qty or 1,
-                "base_time": base_time,
-            }
+        for batch in chunked(list(dict.fromkeys(bp_ids))):
+            placeholders = in_placeholders(len(batch))
+            c.execute(
+                f"""
+                SELECT bp.blueprint_type_id, bp.product_type_id, bp.quantity, ba.time
+                FROM blueprint_products bp
+                JOIN blueprint_activities ba ON ba.blueprint_type_id = bp.blueprint_type_id
+                    AND ba.activity = bp.activity
+                WHERE bp.blueprint_type_id IN ({placeholders}) AND bp.activity = 'manufacturing'
+            """,
+                tuple(batch),
+            )
+            for bpid, prod_id, prod_qty, base_time in c.fetchall():
+                prod_name = resolve_item_name(c, prod_id)
+                result[bpid] = {
+                    "product_type_id": prod_id,
+                    "product_name": prod_name,
+                    "product_quantity": prod_qty or 1,
+                    "base_time": base_time,
+                }
     return result
 
 
@@ -1188,17 +1203,18 @@ def get_blueprint_materials_batch(bp_ids: list[int]) -> dict[int, list[tuple[int
     result: dict[int, list[tuple[int, int]]] = {bpid: [] for bpid in bp_ids}
     with _default_db().connect("bp") as conn:
         c = conn.cursor()
-        placeholders = ",".join("?" * len(bp_ids))
-        c.execute(
-            f"""
-            SELECT blueprint_type_id, material_type_id, quantity
-            FROM blueprint_materials
-            WHERE blueprint_type_id IN ({placeholders}) AND activity = 'manufacturing'
-        """,
-            tuple(bp_ids),
-        )
-        for bpid, mid, qty in c.fetchall():
-            result.setdefault(bpid, []).append((mid, qty))
+        for batch in chunked(list(dict.fromkeys(bp_ids))):
+            placeholders = in_placeholders(len(batch))
+            c.execute(
+                f"""
+                SELECT blueprint_type_id, material_type_id, quantity
+                FROM blueprint_materials
+                WHERE blueprint_type_id IN ({placeholders}) AND activity = 'manufacturing'
+            """,
+                tuple(batch),
+            )
+            for bpid, mid, qty in c.fetchall():
+                result.setdefault(bpid, []).append((mid, qty))
     return result
 
 
@@ -1479,16 +1495,20 @@ def get_blueprint_status_map(rows: Iterable[dict[str, Any]]) -> dict[int, str]:
                 if product_id in listed:
                     _add(row_id, BLUEPRINT_STATUS_ORDERED)
 
-        row_placeholders = ",".join("?" * len(row_ids))
-        status_placeholders = ",".join("?" * len(_RUNNING_PLAN_STATUSES))
-        plan_rows = conn.execute(
-            f"SELECT COALESCE(b.blueprint_id, pp.assigned_blueprint_id) AS ub_id, pp.activity "
-            f"FROM production_plans pp "
-            f"LEFT JOIN plan_blueprint_bindings b ON b.plan_id = pp.id "
-            f"WHERE pp.status IN ({status_placeholders}) "
-            f"AND COALESCE(b.blueprint_id, pp.assigned_blueprint_id) IN ({row_placeholders})",
-            (*_RUNNING_PLAN_STATUSES, *row_ids),
-        ).fetchall()
+        status_placeholders = in_placeholders(len(_RUNNING_PLAN_STATUSES))
+        plan_rows = []
+        for batch in chunked(row_ids):
+            row_placeholders = in_placeholders(len(batch))
+            plan_rows.extend(
+                conn.execute(
+                    f"SELECT COALESCE(b.blueprint_id, pp.assigned_blueprint_id) AS ub_id, pp.activity "
+                    f"FROM production_plans pp "
+                    f"LEFT JOIN plan_blueprint_bindings b ON b.plan_id = pp.id "
+                    f"WHERE pp.status IN ({status_placeholders}) "
+                    f"AND COALESCE(b.blueprint_id, pp.assigned_blueprint_id) IN ({row_placeholders})",
+                    (*_RUNNING_PLAN_STATUSES, *batch),
+                ).fetchall()
+            )
         blank_activity_ids: list[int] = []
         for ub_id, activity in plan_rows:
             if not str(activity or "").strip():

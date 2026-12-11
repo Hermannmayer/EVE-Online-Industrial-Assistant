@@ -8,7 +8,6 @@ import threading
 import time
 
 import aiohttp
-from tenacity import retry, stop_after_attempt, wait_exponential
 
 from core.logger import log
 
@@ -80,6 +79,26 @@ def _rate_reset_seconds(headers) -> int | None:
         return None
 
 
+def _error_limit_remain(headers) -> int | None:
+    """`X-ESI-Error-Limit-Remain` → int（缺失/非法 → None）。"""
+    try:
+        return int(headers.get("X-ESI-Error-Limit-Remain"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _error_limit_reset(headers) -> int | None:
+    """`X-ESI-Error-Limit-Reset`（距错误窗口重置的秒数）→ int（缺失/非法 → None）。"""
+    try:
+        return int(float(headers.get("X-ESI-Error-Limit-Reset")))
+    except (TypeError, ValueError):
+        return None
+
+
+class _NonRetryableError(aiohttp.ClientError):
+    """确定性不可重试错误（如长 429）。"""
+
+
 class APIClient:
     """异步 HTTP 客户端（含重试、并发控制、按限流组排队）"""
 
@@ -144,8 +163,39 @@ class APIClient:
         wait = max(1, min(wait, 900))
         if wait > 300:
             log.warning("ESI 429 要求等待 %ss（>300s），本轮不阻塞、按失败处理", wait)
-            raise aiohttp.ClientError(f"rate limited, retry-after={wait}s")
+            raise _NonRetryableError(f"rate limited, retry-after={wait}s")
         await asyncio.sleep(wait)
+
+    @staticmethod
+    async def _handle_error_limit(url: str, resp: aiohttp.ClientResponse) -> None:
+        """检查 `X-ESI-Error-Limit-Remain/Reset` 与 HTTP 420，触发退避。"""
+        remain = _error_limit_remain(resp.headers)
+        reset = _error_limit_reset(resp.headers)
+        if resp.status == 420:
+            wait = max(1, min(reset or 30, 300))
+            log.warning("ESI 420 错误限流触发，等待 %ss 后重试: %s", wait, url)
+            await asyncio.sleep(wait)
+        elif remain is not None and remain <= 20:
+            wait = max(1, min(reset or 5, 60)) if remain <= 5 else min(max(1, reset or 1), 5)
+            log.warning("ESI 错误配额余量低 (remain=%s, reset=%ss)，退避 %ss: %s", remain, reset, wait, url)
+            await asyncio.sleep(wait)
+
+    async def _check_response_status(self, url: str, resp: aiohttp.ClientResponse) -> str:
+        """统一处理限流头、420/429 退避、404 与确定性 400/401/403。"""
+        self._note_rate_headers(url, resp.headers)
+        await self._handle_error_limit(url, resp)
+        if resp.status == 429:
+            await self._handle_rate_limit(resp)
+            return "retry"
+        if resp.status == 420:
+            return "retry"
+        if resp.status == 404:
+            return "not_found"
+        if resp.status in (400, 401, 403):
+            log.warning("ESI 确定性客户端错误 HTTP %s（不重试）: %s", resp.status, url)
+            return "client_error"
+        resp.raise_for_status()
+        return "ok"
 
     @staticmethod
     def _note_rate_headers(url: str, headers) -> None:
@@ -162,57 +212,59 @@ class APIClient:
             )
 
     async def fetch(self, url: str) -> dict | None:
-        """GET 请求，返回解析后的 JSON，404/超时返回 None"""
-        retry_deco = retry(
-            stop=stop_after_attempt(self._retries),
-            wait=wait_exponential(multiplier=1, min=1, max=5),
-            reraise=True,
-        )
-
-        @retry_deco
-        async def _do_fetch() -> dict | None:
-            await self._limiter_for(url).acquire()
-            async with self.semaphore:  # type: ignore[union-attr]
-                async with self.session.get(url, timeout=self._timeout) as resp:  # type: ignore[union-attr]
-                    self._note_rate_headers(url, resp.headers)
-                    if resp.status == 429:
-                        await self._handle_rate_limit(resp)
-                        raise aiohttp.ClientError("Rate limited, retrying...")
-                    if resp.status == 404:
-                        return None
-                    resp.raise_for_status()
-                    text = await resp.text()
-                    if not text.strip():
-                        return None
-                    parsed = json.loads(text)
-                    return parsed if isinstance(parsed, dict) else None
-
-        try:
-            return await _do_fetch()
-        except (TimeoutError, aiohttp.ClientError):
-            return None
-
-    async def fetch_raw(self, url: str) -> list | None:
-        """GET 请求，返回原始 JSON（列表响应，如订单簿页），404/超时返回 None"""
+        """GET 请求，返回解析后的 JSON，404/超时/不可重试错误返回 None"""
         for attempt in range(self._retries):
             try:
                 await self._limiter_for(url).acquire()
                 async with self.semaphore:  # type: ignore[union-attr]
                     async with self.session.get(url, timeout=self._timeout) as resp:  # type: ignore[union-attr]
-                        self._note_rate_headers(url, resp.headers)
-                        if resp.status == 429:
-                            await self._handle_rate_limit(resp)
+                        state = await self._check_response_status(url, resp)
+                        if state == "retry":
                             if attempt + 1 < self._retries:
                                 continue
                             return None
-                        if resp.status == 404:
+                        if state in ("not_found", "client_error"):
                             return None
-                        resp.raise_for_status()
+                        text = await resp.text()
+                        if not text.strip():
+                            return None
+                        parsed = json.loads(text)
+                        return parsed if isinstance(parsed, dict) else None
+            except _NonRetryableError:
+                return None
+            except json.JSONDecodeError:
+                log.warning("ESI 响应 JSON 解析失败: %s", url)
+                return None
+            except (TimeoutError, aiohttp.ClientError):
+                if attempt + 1 >= self._retries:
+                    return None
+                await asyncio.sleep(min(2**attempt, 5))
+        return None
+
+    async def fetch_raw(self, url: str) -> list | None:
+        """GET 请求，返回原始 JSON（列表响应，如订单簿页），404/超时/不可重试错误返回 None"""
+        for attempt in range(self._retries):
+            try:
+                await self._limiter_for(url).acquire()
+                async with self.semaphore:  # type: ignore[union-attr]
+                    async with self.session.get(url, timeout=self._timeout) as resp:  # type: ignore[union-attr]
+                        state = await self._check_response_status(url, resp)
+                        if state == "retry":
+                            if attempt + 1 < self._retries:
+                                continue
+                            return None
+                        if state in ("not_found", "client_error"):
+                            return None
                         text = await resp.text()
                         if not text.strip():
                             return None
                         parsed = json.loads(text)
                         return parsed if isinstance(parsed, list) else None
+            except _NonRetryableError:
+                return None
+            except json.JSONDecodeError:
+                log.warning("ESI 响应 JSON 解析失败: %s", url)
+                return None
             except (TimeoutError, aiohttp.ClientError):
                 if attempt + 1 >= self._retries:
                     return None
@@ -224,7 +276,7 @@ class APIClient:
 
         - `(200, list, headers)`：成功（`list` 可能是 `[]`，那是**合法空**）；
         - `(404, None, headers)`：资源不存在（不重试）；
-        - `(None, None, {})`：429 重试耗尽 / 5xx / 网络 / 超时 / 非列表载荷（可重试失败）。
+        - `(None, None, {})`：429 重试耗尽 / 400/401/403 / 5xx / 网络 / 超时 / 非列表或非法载荷。
 
         与 `fetch_raw` 的区别：不把「失败」和「空数组」压平成同一个 `None`，
         用户可见的读端（订单详情/定向刷新）才能分别显示「空」与「拉取失败」。
@@ -236,20 +288,28 @@ class APIClient:
                 async with self.semaphore:  # type: ignore[union-attr]
                     async with self.session.get(url, timeout=self._timeout) as resp:  # type: ignore[union-attr]
                         headers = dict(resp.headers)
-                        self._note_rate_headers(url, resp.headers)
-                        if resp.status == 429:
-                            await self._handle_rate_limit(resp)
+                        state = await self._check_response_status(url, resp)
+                        if state == "retry":
                             if attempt + 1 < self._retries:
                                 continue
                             return None, None, {}
-                        if resp.status == 404:
+                        if state == "not_found":
                             return 404, None, headers
-                        resp.raise_for_status()
+                        if state == "client_error":
+                            return None, None, {}
                         text = await resp.text()
                         if not text.strip():
                             return int(resp.status), [], headers
                         parsed = json.loads(text)
-                        return int(resp.status), (parsed if isinstance(parsed, list) else None), headers
+                        if not isinstance(parsed, list):
+                            log.warning("ESI 列表接口返回非列表载荷 (%s): %s", type(parsed).__name__, url)
+                            return None, None, {}
+                        return int(resp.status), parsed, headers
+            except _NonRetryableError:
+                return None, None, {}
+            except json.JSONDecodeError:
+                log.warning("ESI 响应 JSON 解析失败: %s", url)
+                return None, None, {}
             except (TimeoutError, aiohttp.ClientError):
                 if attempt + 1 >= self._retries:
                     return None, None, {}
@@ -263,14 +323,22 @@ class APIClient:
                 await self._limiter_for(url).acquire()
                 async with self.semaphore:  # type: ignore[union-attr]
                     async with self.session.get(url, timeout=self._timeout) as resp:  # type: ignore[union-attr]
+                        self._note_rate_headers(url, resp.headers)
+                        await self._handle_error_limit(url, resp)
                         if resp.status == 429:
                             await self._handle_rate_limit(resp)
+                            if attempt + 1 < self._retries:
+                                continue
+                            return None
+                        if resp.status == 420:
                             if attempt + 1 < self._retries:
                                 continue
                             return None
                         if resp.status != 200:
                             return None
                         return dict(resp.headers)
+            except _NonRetryableError:
+                return None
             except (TimeoutError, aiohttp.ClientError):
                 if attempt + 1 >= self._retries:
                     return None
@@ -278,42 +346,61 @@ class APIClient:
         return None
 
     async def fetch_required(self, url: str):
-        """GET 请求，失败时抛出异常"""
-        retries_left = max(self._retries, 3)
+        """GET 请求，失败时抛出异常（400/401/403 与长 429 不重试）"""
+        max_attempts = max(self._retries, 3)
+        retries_left = max_attempts
         while retries_left > 0:
             try:
                 await self._limiter_for(url).acquire()
                 async with self.semaphore:  # type: ignore[union-attr]
                     async with self.session.get(url, timeout=self._timeout) as resp:  # type: ignore[union-attr]
-                        if resp.status == 429:
-                            await self._handle_rate_limit(resp)
+                        state = await self._check_response_status(url, resp)
+                        if state == "retry":
                             retries_left -= 1
                             continue
-                        resp.raise_for_status()
-                        return await resp.json()
+                        if state in ("not_found", "client_error"):
+                            resp.raise_for_status()
+                        text = await resp.text()
+                        return json.loads(text)
+            except _NonRetryableError:
+                raise
+            except aiohttp.ClientResponseError as exc:
+                if exc.status in (400, 401, 403, 404):
+                    raise
+                retries_left -= 1
+                if retries_left <= 0:
+                    raise
+                await asyncio.sleep(min(2 ** (max_attempts - retries_left), 5))
+            except json.JSONDecodeError as exc:
+                log.warning("ESI 响应 JSON 解析失败: %s", url)
+                raise aiohttp.ClientError(f"Invalid JSON from {url}") from exc
             except (TimeoutError, aiohttp.ClientError):
                 retries_left -= 1
                 if retries_left <= 0:
                     raise
-                await asyncio.sleep(min(2 ** (max(self._retries, 3) - retries_left), 5))
+                await asyncio.sleep(min(2 ** (max_attempts - retries_left), 5))
         raise aiohttp.ClientError("Rate limit retries exhausted")
 
     async def post(self, url: str, json: dict | list | None = None):
-        """POST JSON 请求，返回解析后的 JSON；404/超时返回 None。"""
+        """POST JSON 请求，返回解析后的 JSON；404/超时/不可重试错误返回 None。"""
         for attempt in range(self._retries):
             try:
                 await self._limiter_for(url).acquire()
                 async with self.semaphore:  # type: ignore[union-attr]
                     async with self.session.post(url, json=json, timeout=self._timeout) as resp:  # type: ignore[union-attr]
-                        if resp.status == 429:
-                            await self._handle_rate_limit(resp)
+                        state = await self._check_response_status(url, resp)
+                        if state == "retry":
                             if attempt + 1 < self._retries:
                                 continue
                             return None
-                        if resp.status == 404:
+                        if state in ("not_found", "client_error"):
                             return None
-                        resp.raise_for_status()
                         return await resp.json()
+            except _NonRetryableError:
+                return None
+            except (ValueError, aiohttp.ContentTypeError):
+                log.warning("ESI POST 响应 JSON 解析失败: %s", url)
+                return None
             except (TimeoutError, aiohttp.ClientError):
                 if attempt + 1 >= self._retries:
                     return None
@@ -322,23 +409,25 @@ class APIClient:
 
     async def get_text(self, url: str) -> str | None:
         """GET 请求，返回原始文本"""
-        retries_left = max(self._retries, 3)
+        max_attempts = max(self._retries, 3)
+        retries_left = max_attempts
         while retries_left > 0:
             try:
                 await self._limiter_for(url).acquire()
                 async with self.semaphore:  # type: ignore[union-attr]
                     async with self.session.get(url, timeout=self._timeout) as resp:  # type: ignore[union-attr]
-                        if resp.status == 429:
-                            await self._handle_rate_limit(resp)
+                        state = await self._check_response_status(url, resp)
+                        if state == "retry":
                             retries_left -= 1
                             continue
-                        if resp.status == 404:
+                        if state in ("not_found", "client_error"):
                             return None
-                        resp.raise_for_status()
                         return await resp.text()
+            except _NonRetryableError:
+                return None
             except (TimeoutError, aiohttp.ClientError):
                 retries_left -= 1
                 if retries_left <= 0:
                     return None
-                await asyncio.sleep(min(2 ** (max(self._retries, 3) - retries_left), 5))
+                await asyncio.sleep(min(2 ** (max_attempts - retries_left), 5))
         return None

@@ -127,8 +127,7 @@ def _h_inventory_cost_map(args: dict[str, Any]) -> list[dict[str, Any]]:
     costs = inventory_manager.get_hangar_cost_map(hangar_id)
     names = _names(list(costs))
     return [
-        {"type_id": tid, "name": names.get(tid, str(tid)), "cost_price": cost}
-        for tid, cost in sorted(costs.items())
+        {"type_id": tid, "name": names.get(tid, str(tid)), "cost_price": cost} for tid, cost in sorted(costs.items())
     ]
 
 
@@ -186,7 +185,12 @@ def _h_bom_expand(args: dict[str, Any]) -> dict[str, Any]:
         "name": str(result.get("name") or ""),
         "full_cost": result.get("full_cost"),
         "raw_materials": [
-            {"type_id": int(item.get("type_id") or 0), "name": str(item.get("name") or ""), "quantity": item.get("quantity"), "subtotal": item.get("subtotal")}
+            {
+                "type_id": int(item.get("type_id") or 0),
+                "name": str(item.get("name") or ""),
+                "quantity": item.get("quantity"),
+                "subtotal": item.get("subtotal"),
+            }
             for item in (result.get("raw_materials") or [])[:120]
         ],
     }
@@ -370,9 +374,7 @@ def _h_market_analyze(args: dict[str, Any]) -> dict[str, Any]:
             (type_id, region_id),
         ).fetchone()
 
-    history = [
-        {"date": row[0], "average": row[1], "volume": row[2], "order_count": row[3]} for row in reversed(rows)
-    ]
+    history = [{"date": row[0], "average": row[1], "volume": row[2], "order_count": row[3]} for row in reversed(rows)]
     order_volume = float(current[2]) if (current and current[2]) else None
     result = analyze(history, order_volume=order_volume, days=days)
     result["type_id"] = type_id
@@ -510,7 +512,13 @@ TOOLS: dict[str, ToolSpec] = {
     "blueprint.owned": ToolSpec(
         name="blueprint.owned",
         description="用户拥有的蓝图（BPO / BPC、ME / TE、可跑次数）。可按是否原版、ME 下限筛选。",
-        params=_obj({"hangar_id": _HANGAR_PARAM, "is_bpo": {"type": "boolean"}, "me_min": {"type": "integer", "minimum": 0, "maximum": 10}}),
+        params=_obj(
+            {
+                "hangar_id": _HANGAR_PARAM,
+                "is_bpo": {"type": "boolean"},
+                "me_min": {"type": "integer", "minimum": 0, "maximum": 10},
+            }
+        ),
         handler=_h_blueprint_owned,
         sources=("user.db.user_blueprints",),
     ),
@@ -520,7 +528,10 @@ TOOLS: dict[str, ToolSpec] = {
         params=_obj(
             {
                 "blueprint_type_id": {"type": "integer", "minimum": 1},
-                "activity": {"type": "string", "enum": ["manufacturing", "reaction", "invention", "copying", "research_material", "research_time"]},
+                "activity": {
+                    "type": "string",
+                    "enum": ["manufacturing", "reaction", "invention", "copying", "research_material", "research_time"],
+                },
             },
             ["blueprint_type_id"],
         ),
@@ -544,14 +555,18 @@ TOOLS: dict[str, ToolSpec] = {
     "market.price": ToolSpec(
         name="market.price",
         description="某物品在指定星域的买价 / 卖价 / 买卖挂单量与快照时间。",
-        params=_obj({"type_id": {"type": "integer", "minimum": 1}, "region_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
+        params=_obj(
+            {"type_id": {"type": "integer", "minimum": 1}, "region_id": {"type": "integer", "minimum": 1}}, ["type_id"]
+        ),
         handler=_h_market_price,
         sources=("mkt.market_prices",),
     ),
     "market.advice": ToolSpec(
         name="market.advice",
         description="单个物品「挂单还是直接吃单」的判定，含 verdict（no_data / avoid_thin / two_sided / take_orders）与理由。",
-        params=_obj({"type_id": {"type": "integer", "minimum": 1}, "region_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
+        params=_obj(
+            {"type_id": {"type": "integer", "minimum": 1}, "region_id": {"type": "integer", "minimum": 1}}, ["type_id"]
+        ),
         handler=_h_market_advice,
         sources=("mkt.price_history", "mkt.market_volume_snapshots"),
     ),
@@ -606,7 +621,13 @@ TOOLS: dict[str, ToolSpec] = {
     "analytics.startable": ToolSpec(
         name="analytics.startable",
         description="库存能立刻开工的蓝图榜单：可跑次数、缺口材料、材料数。用户问「现在能造什么」时用。",
-        params=_obj({"hangar_id": {"type": "integer", "minimum": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, ["hangar_id"]),
+        params=_obj(
+            {
+                "hangar_id": {"type": "integer", "minimum": 1},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+            },
+            ["hangar_id"],
+        ),
         handler=_h_analytics_startable,
         max_rows=50,
         sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),

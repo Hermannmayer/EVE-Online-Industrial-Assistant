@@ -38,9 +38,9 @@ class AiUsage:
 
     def cost_cny(self, price_in: float, price_out: float) -> float:
         """按「元 / 百万 token」折算人民币。"""
-        return (self.prompt_tokens / 1_000_000.0) * float(price_in) + (
-            self.completion_tokens / 1_000_000.0
-        ) * float(price_out)
+        return (self.prompt_tokens / 1_000_000.0) * float(price_in) + (self.completion_tokens / 1_000_000.0) * float(
+            price_out
+        )
 
 
 @dataclass(slots=True)
@@ -69,7 +69,9 @@ def _origin(url: str) -> tuple[str, str, int | None]:
 class _NoCrossOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
     """禁止自动跟随跨域 HTTP 重定向，且重定向目标仍须通过 Base URL 安全校验。"""
 
-    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> urllib.request.Request | None:
+    def redirect_request(
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> urllib.request.Request | None:
         try:
             validate_base_url(newurl)
         except ValueError as exc:
@@ -182,9 +184,7 @@ class AiClient:
     def _post(self, url: str, body: bytes, headers: dict[str, str], timeout: float) -> bytes:
         return self._request("POST", url, body, headers, timeout)
 
-    def _request(
-        self, method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float
-    ) -> bytes:
+    def _request(self, method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float) -> bytes:
         try:
             validate_base_url(self._config.base_url)
             validate_base_url(url)

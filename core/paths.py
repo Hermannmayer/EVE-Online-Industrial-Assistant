@@ -62,6 +62,33 @@ def blueprint_db_path() -> str:
     return os.path.join(database_dir(), "blueprint.db")
 
 
+_DB_ALIAS_FUNCS = {
+    "ref": reference_db_path,
+    "reference": reference_db_path,
+    "mkt": market_db_path,
+    "market": market_db_path,
+    "user": user_db_path,
+    "bp": blueprint_db_path,
+    "blueprint": blueprint_db_path,
+}
+
+
+def db_path(alias: str) -> str:
+    """按库别名动态返回数据库文件路径（响应 EVE_ASSISTANT_APP_ROOT 变化）。
+
+    参数:
+        alias: 库别名，支持 'ref'/'reference'、'mkt'/'market'、'user'、'bp'/'blueprint'。
+    返回:
+        对应数据库文件的路径。
+    异常:
+        ValueError: 传入未知别名时抛出。
+    """
+    fn = _DB_ALIAS_FUNCS.get(alias)
+    if fn is None:
+        raise ValueError(f"Unknown database alias: {alias}")
+    return fn()
+
+
 def data_dir() -> str:
     """数据目录（图标缓存、搜索历史等）"""
     return os.path.join(app_root(), "data")

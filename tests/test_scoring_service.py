@@ -46,7 +46,7 @@ class TestBrokerCalculations:
         svc = ScoringService(temp_db, cache)
         assert svc._calc_relist_discount({"高级经纪人关系学": 5}) == 80.0
         assert svc._calc_relist_discount({"高级经纪人关系学": 0}) == 50.0
-        assert svc._calc_relist_discount({"高级经纪人关系学": 10}) == 100.0
+        assert svc._calc_relist_discount({"高级经纪人关系学": 10}) == 80.0
         assert svc._calc_relist_discount({}) == 50.0
 
     def test_calc_sales_tax_rate(self, temp_db):

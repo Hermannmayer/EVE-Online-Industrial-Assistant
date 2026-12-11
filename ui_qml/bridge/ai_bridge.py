@@ -18,6 +18,13 @@ from services import ai_chat_store, ai_settings, inventory_manager
 from services.ai_client import AiClient, AiClientError
 from services.ai_tools import SYSTEM_PROMPT, tool_schemas
 from services.ai_tools import call as call_tool
+from services.event_bus import (
+    EVENT_HANGAR_CONFIG_CHANGED,
+    EVENT_INVENTORY_CHANGED,
+    EVENT_PLANS_CHANGED,
+    EVENT_PRICES_UPDATED,
+    get_event_bus,
+)
 from ui_qml.constants import NAV_TREE
 
 __all__ = ["AiBridge"]
@@ -259,6 +266,7 @@ class AiBridge(QObject):
     blueprintsChanged = Signal()
     investmentChanged = Signal()
     drawerChanged = Signal()
+    _domainEventTriggered = Signal(str)
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -285,6 +293,37 @@ class AiBridge(QObject):
         #: 用户当前所在页面（由外壳在导航时推过来），发消息时拼进 system prompt
         self._page_context = ""
         self._applied_note = ""
+        self._event_unsubs: list[Any] = []
+        self._domainEventTriggered.connect(self._on_domain_event)
+        self._subscribe_domain_events()
+        unsubs = self._event_unsubs
+        self.destroyed.connect(lambda: [u() for u in unsubs])
+
+    def _subscribe_domain_events(self) -> None:
+        """订阅机库/库存/计划/价格领域事件，跨线程时经 Qt 信号切回主线程。"""
+        bus = get_event_bus()
+        for event_name in (
+            EVENT_HANGAR_CONFIG_CHANGED,
+            EVENT_INVENTORY_CHANGED,
+            EVENT_PLANS_CHANGED,
+            EVENT_PRICES_UPDATED,
+        ):
+            self._event_unsubs.append(
+                bus.subscribe(event_name, lambda _payload, ev=event_name: self._domainEventTriggered.emit(ev))
+            )
+
+    @Slot(str)
+    def _on_domain_event(self, event_name: str) -> None:
+        """在主线程处理领域事件：机库变更先重载机库列表，再刷新 AI 面板。"""
+        if event_name == EVENT_HANGAR_CONFIG_CHANGED:
+            self._reload_hangars()
+        self.refresh()
+
+    def shutdown(self) -> None:
+        """取消领域事件订阅。"""
+        while self._event_unsubs:
+            unsub = self._event_unsubs.pop()
+            unsub()
 
     # ── 属性 ──
 
@@ -323,6 +362,8 @@ class AiBridge(QObject):
         self.proposalChanged.emit()
         self._status_text = self._applied_note
         self.statusTextChanged.emit()
+        if ids:
+            get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal", "count": len(ids)})
         return self._applied_note
 
     @Property(str, notify=pendingImageChanged)
@@ -504,6 +545,13 @@ class AiBridge(QObject):
             log.debug("读取机库列表失败", exc_info=True)
             self._hangars = []
 
+    def _reload_hangars(self) -> None:
+        """清空机库缓存并重新加载机库列表。"""
+        self._hangars = []
+        self._ensure_hangars()
+        self._hangar_index = max(0, min(len(self._hangars) - 1, self._hangar_index)) if self._hangars else 0
+        self.hangarChanged.emit()
+
     @Slot(int)
     def setHangarIndex(self, index: int) -> None:
         total = len(self.hangarNames)
@@ -574,9 +622,7 @@ class AiBridge(QObject):
                 for row in rows
             ]
         )
-        self._appraisal_summary = [
-            {**item, "value": str(item.get("value") or "")} for item in result.summary_pairs()
-        ]
+        self._appraisal_summary = [{**item, "value": str(item.get("value") or "")} for item in result.summary_pairs()]
         self._appraisal_rows = [
             {
                 "category": share.category,

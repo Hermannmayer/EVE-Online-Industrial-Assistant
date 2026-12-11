@@ -1531,7 +1531,9 @@ def get_index_cards(region_id: int = JITA_RID, _db=None) -> list[dict]:
     走进程内 TTL 缓存（`_db` 显式注入时不缓存，见模块 docstring「进程内缓存」）。
     """
     conn_mgr = _db or get_db()
-    region_anchor, plex_anchor = _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
+    region_anchor, plex_anchor = (
+        _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
+    )
     key: tuple[Any, ...] | None = None
     if _db is None:
         key = ("cards", region_id, _anchor_key(region_anchor), _anchor_key(plex_anchor))
@@ -1566,7 +1568,9 @@ def get_index_series(keys: Sequence[str] | None = None, region_id: int = JITA_RI
     wanted = [key for key in (keys if keys is not None else INDEX_KEYS) if key in INDEX_LABELS]
     if not wanted:
         return []
-    region_anchor, plex_anchor = _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
+    region_anchor, plex_anchor = (
+        _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
+    )
     overall_end = max((d for d in (region_anchor, plex_anchor) if d is not None), default=None)
     key: tuple[Any, ...] | None = None
     if _db is None:
@@ -1615,7 +1619,9 @@ def get_dashboard(region_id: int = JITA_RID, _db=None) -> dict:
     结果进进程内 TTL 缓存（切页/重开大盘命中 ~ms；`refresh_index_daily` 成功后清空）。
     """
     conn_mgr = _db or get_db()
-    region_anchor, plex_anchor = _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
+    region_anchor, plex_anchor = (
+        _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
+    )
     overall_end = max((d for d in (region_anchor, plex_anchor) if d is not None), default=None)
     key: tuple[Any, ...] | None = None
     if _db is None:

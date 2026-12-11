@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 
 
 class PlanRepository:
@@ -193,20 +194,23 @@ class PlanRepository:
         with self._db.connect("user") as conn:
             sets = ", ".join(f"{k} = ?" for k in fields)
             vals = list(fields.values()) + [plan_id]
-            conn.execute(f"UPDATE production_plans SET {sets} WHERE id = ?", vals)
-            return conn.total_changes > 0  # type: ignore[no-any-return]
+            cur = conn.execute(f"UPDATE production_plans SET {sets} WHERE id = ?", vals)
+            return cur.rowcount > 0
 
     def update_many(self, plan_ids: list[int], **fields) -> int:
         """批量更新多条计划的同一组字段（列名来自内部，参数化值）。返回受影响行数。"""
         fields = self._allowed_fields(fields)
         if not plan_ids or not fields:
             return 0
+        total = 0
         with self._db.connect("user") as conn:
             sets = ", ".join(f"{k} = ?" for k in fields)
-            ph = ",".join("?" * len(plan_ids))
-            vals = list(fields.values()) + list(plan_ids)
-            cur = conn.execute(f"UPDATE production_plans SET {sets} WHERE id IN ({ph})", vals)
-            return int(cur.rowcount)
+            field_vals = list(fields.values())
+            for batch in chunked(plan_ids):
+                ph = in_placeholders(len(batch))
+                cur = conn.execute(f"UPDATE production_plans SET {sets} WHERE id IN ({ph})", field_vals + batch)
+                total += int(cur.rowcount)
+        return total
 
     def update_batch(self, rows: list[tuple[int, dict]]) -> int:
         """批量异构更新：rows = [(plan_id, {field: value}), ...]，单连接单事务。返回更新行数。"""
@@ -376,29 +380,39 @@ class PlanRepository:
         try:
             from services.plan_execution import snapshot_subitem_costs
 
-            ph = ",".join("?" for _ in ids)
+            children = []
             with self._db.connect("user") as conn:
-                cur = conn.execute(f"SELECT * FROM production_plans WHERE id IN ({ph})", ids)
-                cols = [d[0] for d in cur.description]
-                children = [
-                    row_dict
-                    for row in cur.fetchall()
-                    if (row_dict := dict(zip(cols, row, strict=False))).get("sub_level", 0)
-                ]
+                for batch in chunked(ids):
+                    ph = in_placeholders(len(batch))
+                    cur = conn.execute(f"SELECT * FROM production_plans WHERE id IN ({ph})", batch)
+                    cols = [d[0] for d in cur.description]
+                    for row in cur.fetchall():
+                        row_dict = dict(zip(cols, row, strict=False))
+                        if row_dict.get("sub_level", 0):
+                            children.append(row_dict)
             if children:
                 snapshot_subitem_costs(children)
         except Exception:
             log.exception("删除计划前固化子项成本失败（跳过，不阻断删除） ids=%s", ids)
 
     def delete_many(self, plan_ids: list[int]) -> int:
-        """批量删除计划（蓝图表关联清理由调用方 release_blueprint 处理）。返回删除行数。"""
+        """批量删除计划并同步清理蓝图绑定关联表。返回删除行数。"""
         if not plan_ids:
             return 0
-        self._snapshot_child_costs_before_delete(list(plan_ids))
+        ids = list(plan_ids)
+        self._snapshot_child_costs_before_delete(ids)
+        total = 0
         with self._db.connect("user") as conn:
-            ph = ",".join("?" for _ in plan_ids)
-            cur = conn.execute(f"DELETE FROM production_plans WHERE id IN ({ph})", list(plan_ids))
-            return int(cur.rowcount)
+            has_bindings = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='plan_blueprint_bindings'"
+            ).fetchone()
+            for batch in chunked(ids):
+                ph = in_placeholders(len(batch))
+                if has_bindings:
+                    conn.execute(f"DELETE FROM plan_blueprint_bindings WHERE plan_id IN ({ph})", batch)
+                cur = conn.execute(f"DELETE FROM production_plans WHERE id IN ({ph})", batch)
+                total += int(cur.rowcount)
+        return total
 
     def delete(self, plan_id: int) -> bool:
         self._snapshot_child_costs_before_delete([plan_id])
@@ -409,5 +423,5 @@ class PlanRepository:
             ).fetchone()
             if has_bindings:
                 conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id = ?", (plan_id,))
-            conn.execute("DELETE FROM production_plans WHERE id = ?", (plan_id,))
-            return conn.total_changes > 0  # type: ignore[no-any-return]
+            cur = conn.execute("DELETE FROM production_plans WHERE id = ?", (plan_id,))
+            return cur.rowcount > 0

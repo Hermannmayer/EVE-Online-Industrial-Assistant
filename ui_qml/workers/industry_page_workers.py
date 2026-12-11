@@ -75,6 +75,8 @@ class PlanPriceRefreshWorker(QThread):
         if not stale_ids:
             log.info("定向价格: 所有物品均在缓存有效期内，跳过刷新")
             return 0
+        if self.isInterruptionRequested():
+            return 0
 
         ESI_BASE = "https://esi.evetech.net/latest"
         REGION_JITA = 10000002
@@ -108,6 +110,8 @@ class PlanPriceRefreshWorker(QThread):
                 return rows
 
             async def fetch_item_orders(tid: int) -> tuple[int, dict] | None:
+                if self.isInterruptionRequested():
+                    return None
                 buy_data, sell_data = await asyncio.gather(fetch_side(tid, "buy"), fetch_side(tid, "sell"))
                 if buy_data is None or sell_data is None:
                     return None
@@ -122,10 +126,11 @@ class PlanPriceRefreshWorker(QThread):
                     "sell_volume": sum(v for _, v in sell_levels),
                 }
 
-            tasks = [fetch_item_orders(tid) for tid in stale_ids]
+            ordered_ids = sorted(stale_ids)
+            tasks = [fetch_item_orders(tid) for tid in ordered_ids]
             gathered = await asyncio.gather(*tasks, return_exceptions=True)
 
-            for tid, g in zip(sorted(stale_ids), gathered, strict=True):
+            for tid, g in zip(ordered_ids, gathered, strict=True):
                 if isinstance(g, Exception):
                     log.warning("物品订单拉取异常: %s", g)
                     failed.append(tid)

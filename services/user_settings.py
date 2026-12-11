@@ -6,6 +6,7 @@
 
 import json
 import os
+import threading
 from collections.abc import Callable
 from datetime import datetime
 
@@ -13,6 +14,7 @@ from core.logger import log
 from core.paths import data_dir
 
 SETTINGS_PATH = os.path.join(data_dir(), "settings.json")
+_SETTINGS_LOCK = threading.RLock()
 
 # settings.json 结构版本：键结构变更时 +1，并在 _SETTINGS_MIGRATIONS 注册升级函数。
 # v0→v1：无实际结构变更，仅落 settings_version 键，为后续迁移留版本基准。
@@ -66,19 +68,33 @@ def _backup_corrupt() -> None:
 
 def load_settings() -> dict:
     """读取 settings.json，文件不存在或损坏时返回 {}；结构过期时先升级再返回。"""
-    if not os.path.exists(SETTINGS_PATH):
-        return {}  # 不存在 → 不触发迁移写盘（保持与历史行为一致）
-    data = _read_raw()
-    if data is None:
-        return {}
-    return _migrate_settings(data)
+    with _SETTINGS_LOCK:
+        if not os.path.exists(SETTINGS_PATH):
+            return {}
+        data = _read_raw()
+        if data is None:
+            return {}
+        return _migrate_settings(data)
 
 
 def _write_all(data: dict) -> None:
-    """全量写盘（含删除键）。"""
-    os.makedirs(os.path.dirname(SETTINGS_PATH) or ".", exist_ok=True)
-    with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    """全量写盘（含删除键），通过临时文件 + fsync + os.replace 原子替换。"""
+    with _SETTINGS_LOCK:
+        os.makedirs(os.path.dirname(SETTINGS_PATH) or ".", exist_ok=True)
+        tmp_path = f"{SETTINGS_PATH}.tmp.{os.getpid()}.{threading.get_ident()}"
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, SETTINGS_PATH)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
 
 
 def save_settings(data: dict) -> None:
@@ -87,12 +103,13 @@ def save_settings(data: dict) -> None:
     读取失败（文件损坏/被占用）时先备份现场再重建，绝不用空字典静默覆盖——
     否则一次读失败就会丢掉用户全部设置。
     """
-    merged = _read_raw()
-    if merged is None:
-        _backup_corrupt()
-        merged = {}
-    merged.update(data or {})
-    _write_all(merged)
+    with _SETTINGS_LOCK:
+        merged = _read_raw()
+        if merged is None:
+            _backup_corrupt()
+            merged = {}
+        merged.update(data or {})
+        _write_all(merged)
 
 
 def get_default_hangar_id(key: str) -> int | None:
@@ -107,15 +124,16 @@ def set_default_hangar_id(key: str, hangar_id: int | None) -> None:
     注意：删除键必须全量写盘，不能走 save_settings 的 read-modify-write
     （后者会重新读盘，把待删除的键又合并回来）。
     """
-    data = _read_raw()
-    if data is None:
-        _backup_corrupt()
-        data = {}
-    if hangar_id is None:
-        data.pop(key, None)
-    else:
-        data[key] = int(hangar_id)
-    _write_all(data)
+    with _SETTINGS_LOCK:
+        data = _read_raw()
+        if data is None:
+            _backup_corrupt()
+            data = {}
+        if hangar_id is None:
+            data.pop(key, None)
+        else:
+            data[key] = int(hangar_id)
+        _write_all(data)
 
 
 # ════════════════════════════════════════════════════════════════
@@ -167,10 +185,11 @@ def get_material_price_mult() -> float:
 
 def set_material_price_mult(value: float) -> None:
     """写回材料价格调整系数（读-改-写，只动 price_settings.mat_mult，保留其它键）。"""
-    settings = load_settings()
-    price_settings = dict(settings.get("price_settings") or {})
-    price_settings["mat_mult"] = float(value)
-    save_settings({"price_settings": price_settings})
+    with _SETTINGS_LOCK:
+        settings = load_settings()
+        price_settings = dict(settings.get("price_settings") or {})
+        price_settings["mat_mult"] = float(value)
+        save_settings({"price_settings": price_settings})
 
 
 #: ESI 同步是否把军团钱包计入总资产。**默认关**：军团钱包是共享账户，不是个人净资产；

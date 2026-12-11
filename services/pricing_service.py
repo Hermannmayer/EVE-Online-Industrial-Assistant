@@ -41,3 +41,16 @@ class PricingService:
     def get_adjusted_price(self, type_id: int) -> float | None:
         """获取 ESI adjusted price（EIV 计算用）"""
         return self._market_repo.get_adjusted_price(type_id)
+
+    def get_prices_by_region(
+        self,
+        type_ids: list[int],
+        region_id: int,
+        price_type: str = "sell",
+        *,
+        reliable_only: bool = False,
+    ) -> dict[int, float]:
+        """批量获取指定区域价格；reliable_only=True 时卖单价按 sell_price_reliable 过滤。"""
+        return self._market_repo.get_prices_by_region(
+            type_ids, region_id, price_type, reliable_only=reliable_only
+        )

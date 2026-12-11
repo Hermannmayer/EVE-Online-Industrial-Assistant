@@ -13,9 +13,11 @@
 """
 
 import json
+import sqlite3
 
 from core.container import get_container
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 from domain.rigs import rig_category_applies, rig_category_for_product
 from services.database_manager import DatabaseManager
 from services.terminology import term
@@ -280,32 +282,36 @@ def _load_rig_bonuses(
     conn_mgr = _db or _default_db()
     try:
         with conn_mgr.connect("ref") as conn:
-            placeholders = ",".join("?" * len(rig_ids))
             columns = {str(r[1]) for r in conn.execute("PRAGMA table_info(structure_rigs)")}
             cost_col = ", cost_bonus" if "cost_bonus" in columns else ""
-            rows = conn.execute(
-                f"SELECT type_id, mat_bonus, time_bonus{cost_col}"
-                f" FROM structure_rigs WHERE type_id IN ({placeholders})",
-                rig_ids,
-            ).fetchall()
+            rows = []
+            for batch in chunked(rig_ids):
+                rig_ph = in_placeholders(len(batch))
+                rows.extend(
+                    conn.execute(
+                        f"SELECT type_id, mat_bonus, time_bonus{cost_col}"
+                        f" FROM structure_rigs WHERE type_id IN ({rig_ph})",
+                        batch,
+                    ).fetchall()
+                )
             groups: dict[int, int] | None = None
             if activity is not None and rows:
                 # 需要 group_id 才能按活动/类别筛改件；结构表可能来自不含 item 表的测试库，
                 # 查不到时退回「不筛活动」（与旧行为一致，不会丢加成）。
+                row_ids = [int(r[0]) for r in rows]
                 try:
-                    groups = {
-                        int(r[0]): int(r[1])
+                    groups = {}
+                    for batch in chunked(row_ids):
+                        item_ph = in_placeholders(len(batch))
                         for r in conn.execute(
-                            f"SELECT type_id, group_id FROM item WHERE type_id IN ({placeholders})",
-                            tuple(int(r[0]) for r in rows),
-                        ).fetchall()
-                    }
-                except Exception:  # sqlite3.OperationalError：测试库缺 item 表
-                    # 吞的是 sqlite3.OperationalError（测试库/旧库缺 item 表）：按无加成继续
+                            f"SELECT type_id, group_id FROM item WHERE type_id IN ({item_ph})",
+                            batch,
+                        ).fetchall():
+                            groups[int(r[0])] = int(r[1])
+                except sqlite3.OperationalError:
                     log.debug("改件查询失败，按无 item 归属处理", exc_info=True)
                     groups = None
-    except Exception:
-        # structure_rigs 表未初始化（未运行改件数据拉取）→ 无加成
+    except sqlite3.OperationalError:
         log.warning("structure_rigs 表未就绪，改件加成按 0")
         return None
     bonus: dict[int, tuple[float, float, float]] = {}

@@ -11,19 +11,56 @@ asyncio.run()，跨循环复用同一把锁会抛 "bound to a different event lo
 """
 
 import asyncio
+import threading
+import weakref
 
-_locks: dict[str, asyncio.Lock] = {}
+_loop_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Lock]] = (
+    weakref.WeakKeyDictionary()
+)
+_default_locks: dict[str, asyncio.Lock] = {}
+_sync_locks: dict[str, threading.RLock] = {}
+_sync_locks_guard = threading.Lock()
 
 
 def get_db_write_lock(alias: str) -> asyncio.Lock:
-    """返回指定库的写锁（惰性创建，同一事件循环内所有写者共享）"""
-    lock = _locks.get(alias)
+    """返回指定库的异步写锁（按当前运行事件循环隔离，无运行循环时使用默认表）。"""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        locks = _default_locks
+    else:
+        locks = _loop_locks.get(loop)
+        if locks is None:
+            locks = {}
+            _loop_locks[loop] = locks
+    lock = locks.get(alias)
     if lock is None:
         lock = asyncio.Lock()
-        _locks[alias] = lock
+        locks[alias] = lock
+    return lock
+
+
+def get_sync_db_write_lock(alias: str) -> threading.RLock:
+    """返回指定库的进程内同步可重入写锁（线程安全惰性创建）。"""
+    lock = _sync_locks.get(alias)
+    if lock is None:
+        with _sync_locks_guard:
+            lock = _sync_locks.get(alias)
+            if lock is None:
+                lock = threading.RLock()
+                _sync_locks[alias] = lock
     return lock
 
 
 def reset_db_locks() -> None:
-    """清空所有写锁（每次 asyncio.run 前调用，避免跨事件循环复用）"""
-    _locks.clear()
+    """清理未处于锁定状态的异步写锁，保留仍在途的锁避免破坏互斥。"""
+    for alias in [k for k, lock in _default_locks.items() if not lock.locked()]:
+        del _default_locks[alias]
+    for loop in list(_loop_locks.keys()):
+        locks = _loop_locks.get(loop)
+        if not locks:
+            continue
+        for alias in [k for k, lock in locks.items() if not lock.locked()]:
+            del locks[alias]
+        if not locks or loop.is_closed():
+            _loop_locks.pop(loop, None)

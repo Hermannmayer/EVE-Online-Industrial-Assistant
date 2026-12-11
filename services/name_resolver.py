@@ -12,11 +12,9 @@ import re
 import sqlite3
 
 from core.logger import log
+from core.sql_utils import SQLITE_IN_CHUNK, chunked, in_placeholders
 from services.item_kind import ensure_item_name_indexes
 from services.terminology import term
-
-#: 精确匹配的 IN 分块大小 —— 名字数量 ÷ 块数 = SQL 往返次数，块只影响往返延迟，不改语义
-_NAME_CHUNK = 500
 
 
 def _ensure_name_indexes(conn: sqlite3.Connection | sqlite3.Cursor) -> None:
@@ -69,10 +67,9 @@ def _exact_type_ids_batch(
     """
     uniq = list(dict.fromkeys(n for n in names if n))
     found: dict[str, int] = {}
-    for i in range(0, len(uniq), _NAME_CHUNK):
-        chunk = uniq[i : i + _NAME_CHUNK]
+    for chunk in chunked(uniq, SQLITE_IN_CHUNK):
         chunk_set = set(chunk)
-        ph = ",".join("?" * len(chunk))
+        ph = in_placeholders(len(chunk))
         rows = conn.execute(
             f"SELECT zh_name, en_name, type_id FROM item WHERE zh_name IN ({ph}) OR en_name IN ({ph})",
             [*chunk, *chunk],
@@ -226,15 +223,18 @@ def resolve_item_names_batch(
     if not remaining:
         return result
 
-    # 剩下的查数据库
-    placeholders = ",".join("?" * len(remaining))
-    cur = conn.execute(
-        f"SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})",
-        remaining,
-    )
-    for row in cur.fetchall():
-        result[row[0]] = row[1] or row[2]
-    # 未查到的用 str(id)
+    # 剩下的查数据库（按 SQLITE_IN_CHUNK 分块）
+    for chunk in chunked(list(dict.fromkeys(remaining))):
+        placeholders = in_placeholders(len(chunk))
+        cur = conn.execute(
+            f"SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})",
+            chunk,
+        )
+        for row in cur.fetchall():
+            name = row[1] or row[2]
+            if name:
+                result[int(row[0])] = name
+    # 未查到或中英文皆空的用 str(id)
     for tid in remaining:
         if tid not in result:
             result[tid] = str(tid)
@@ -274,17 +274,18 @@ def resolve_system_names_batch(
     """批量查询星系显示名（中英对照），减少数据库往返。"""
     if not solar_system_ids:
         return {}
-    placeholders = ",".join("?" * len(solar_system_ids))
-    rows = conn.execute(
-        f"SELECT solar_system_id, solar_system_name FROM solar_system WHERE solar_system_id IN ({placeholders})",
-        solar_system_ids,
-    ).fetchall()
     result: dict[int, str] = {}
-    for sid, en in rows:
-        sid = int(sid)
-        en = en or ""
-        zh = term.system_name(en) if en else None
-        result[sid] = f"{zh} ({en})" if zh else (en or str(sid))
+    for chunk in chunked(list(dict.fromkeys(solar_system_ids))):
+        placeholders = in_placeholders(len(chunk))
+        rows = conn.execute(
+            f"SELECT solar_system_id, solar_system_name FROM solar_system WHERE solar_system_id IN ({placeholders})",
+            chunk,
+        ).fetchall()
+        for sid, en in rows:
+            sid = int(sid)
+            en = en or ""
+            zh = term.system_name(en) if en else None
+            result[sid] = f"{zh} ({en})" if zh else (en or str(sid))
     return result
 
 
@@ -318,14 +319,18 @@ def resolve_stations(conn: sqlite3.Connection, location_ids: set[int]) -> dict[i
     location_ids = {lid for lid in location_ids if lid}
     if not location_ids:
         return {}
-    placeholders = ",".join("?" * len(location_ids))
-    rows = conn.execute(
-        f"SELECT s.station_id, s.station_name, ss.solar_system_name "
-        f"FROM station s LEFT JOIN solar_system ss ON ss.solar_system_id = s.solar_system_id "
-        f"WHERE s.station_id IN ({placeholders})",
-        tuple(location_ids),
-    ).fetchall()
-    return {r[0]: (r[1] or "", r[2] or "") for r in rows}
+    result: dict[int, tuple[str, str]] = {}
+    for chunk in chunked(sorted(location_ids)):
+        placeholders = in_placeholders(len(chunk))
+        rows = conn.execute(
+            f"SELECT s.station_id, s.station_name, ss.solar_system_name "
+            f"FROM station s LEFT JOIN solar_system ss ON ss.solar_system_id = s.solar_system_id "
+            f"WHERE s.station_id IN ({placeholders})",
+            tuple(chunk),
+        ).fetchall()
+        for r in rows:
+            result[r[0]] = (r[1] or "", r[2] or "")
+    return result
 
 
 def resolve_stations_by_ids(location_ids: set[int]) -> dict[int, tuple[str, str]]:

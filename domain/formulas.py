@@ -14,6 +14,12 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from core.eve_formulas import (
+    ADV_INDUSTRY_SKILL_MULT,
+    INDUSTRY_SKILL_MULT,
+    TE_MULT_PER_LEVEL,
+)
+
 # 浮点精度补偿：避免 1.1 * 100 = 110.00000000000001 → ceil 到 111
 _FP_EPSILON = 1e-10
 
@@ -31,9 +37,7 @@ ALPHA_TAX = 0.0025
 #: 结构/改装件的材料与时间倍率唯一来源是 `services.hangar_industry_config.STRUCTURE_BASE`
 #: （值来自 SDE 属性 2600/2601/2602）。这里不再保留 Athanor/Tatara 等历史死常量：
 #: 它们零引用，且 Athanor/Tatara 在 SDE 里没有 `strEngTimeBonus` 属性（属精炼结构）。
-INDUSTRY_SKILL_MULT = 0.04  # 工业理论 (3380) 每级 -4% 时间
-ADV_INDUSTRY_SKILL_MULT = 0.03  # 高级工业理论 (3388) 每级 -3% 时间
-TE_MULT_PER_LEVEL = 0.01  # TE 每级 -1% 时间（TE 存 0-20 的百分比，故等价于游戏里每级 2%×10 级）
+# 制造技能/TE 系数常量统一在 core.eve_formulas 定义并在此 re-export。
 # 科研/反应系数取自客户端 SDE 技能描述（第一方文案）：
 #   3403 研究概论「每升一级，蓝图时间效率研究的速度提升 5%」
 #   3409 冶金学「每升一级，材料效率研究的速度提升 5%」
@@ -246,11 +250,14 @@ def calc_production_time(
 
     完整说明见 docs/dev/module-notes.md 的 domain/formulas.py :: calc_production_time 一节。
     """
-    skill_mod = (1.0 - INDUSTRY_SKILL_MULT * max(0, industry_skill)) * (
-        1.0 - ADV_INDUSTRY_SKILL_MULT * max(0, adv_industry_skill)
+    ind_lvl = min(max(0, int(industry_skill)), 5)
+    adv_lvl = min(max(0, int(adv_industry_skill)), 5)
+    te_clamped = min(max(0, int(te_level)), 20)
+    skill_mod = (1.0 - INDUSTRY_SKILL_MULT * ind_lvl) * (
+        1.0 - ADV_INDUSTRY_SKILL_MULT * adv_lvl
     )
     bp_mod = 1.0
     for lvl in required_skill_levels or ():
         bp_mod *= 1.0 - BP_SKILL_TIME_MULT * min(max(0, int(lvl)), 5)
-    te_mod = 1.0 - TE_MULT_PER_LEVEL * max(0, te_level)
+    te_mod = 1.0 - TE_MULT_PER_LEVEL * te_clamped
     return base_time * skill_mod * bp_mod * te_mod * structure_time_mod

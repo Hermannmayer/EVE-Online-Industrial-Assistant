@@ -76,7 +76,7 @@ RIG_CATEGORY_BY_CATEGORY_ID: dict[int, str] = {
     20: "equipment",  # Implant（M-Set Equipment 描述含 implants）
     22: "equipment",  # Deployable（含 personal deployables）
     23: "structure",  # Starbase（M-Set Structure 描述含 starbase structures）
-    32: "advanced_medium",  # Subsystem（Tech 3 subsystems → Advanced Medium Ship）
+    32: "advanced_medium_ship",  # Subsystem（Tech 3 subsystems → Advanced Medium Ship）
     65: "structure",  # Structure（Upwell structures）
     66: "structure",  # Structure Module（含 structure rigs 本体）
     87: "drone_fighter",  # Fighter

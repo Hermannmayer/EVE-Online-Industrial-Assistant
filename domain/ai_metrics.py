@@ -193,11 +193,7 @@ def appraise(rows: Iterable[AppraisalRow]) -> AppraisalResult:
             total += amount
             if is_dead_money(row.day_volume, row.sell_volume):
                 dead_total += amount
-        if (
-            row.cost_price is not None
-            and row.unit_price is not None
-            and float(row.cost_price) > float(row.unit_price)
-        ):
+        if row.cost_price is not None and row.unit_price is not None and float(row.cost_price) > float(row.unit_price):
             inversion += 1
 
     return AppraisalResult(

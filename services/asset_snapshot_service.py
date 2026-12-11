@@ -9,6 +9,8 @@ import sqlite3
 
 from core.container import get_container
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
+from domain.market_depth import sell_price_reliable
 from services import inventory_manager, user_settings
 from services.database_manager import DatabaseManager
 
@@ -117,16 +119,26 @@ def _orders_value() -> float:
 
 
 def _sell_prices(type_ids: set[int]) -> dict[int, float]:
-    """market.db 里这批 type_id 的 Jita 卖单价（缺失/为 0 的不进结果）。"""
+    """market.db 里这批 type_id 的 Jita 可信卖单价（缺失/<=0/不可信不进结果）。"""
     if not type_ids:
         return {}
-    marks = ",".join("?" * len(type_ids))
+    prices: dict[int, float] = {}
     with _default_db().connect("mkt") as conn:
-        rows = conn.execute(
-            f"SELECT type_id, sell_price FROM market_prices WHERE region_id = ? AND type_id IN ({marks})",
-            (_REGION_ID, *sorted(type_ids)),
-        ).fetchall()
-    return {int(r[0]): float(r[1]) for r in rows if r[1]}
+        for chunk in chunked(sorted(type_ids)):
+            marks = in_placeholders(len(chunk))
+            rows = conn.execute(
+                f"SELECT type_id, sell_price, buy_price, buy_volume, sell_volume "
+                f"FROM market_prices WHERE region_id = ? AND type_id IN ({marks})",
+                (_REGION_ID, *chunk),
+            ).fetchall()
+            for tid, sell, buy, bv, sv in rows:
+                if sell is not None and float(sell) > 0:
+                    ok = sell_price_reliable(
+                        {"sell_price": sell, "buy_price": buy, "buy_volume": bv, "sell_volume": sv}
+                    )
+                    if ok is True:
+                        prices[int(tid)] = float(sell)
+    return prices
 
 
 def _line_value() -> float:

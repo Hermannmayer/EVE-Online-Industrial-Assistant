@@ -163,12 +163,16 @@ class BlueprintRepository:
         return row[0] or row[1] or None
 
     def get_manufacturing_materials(
-        self, product_type_id: int
+        self, product_type_id: int, region_id: int = 10000002
     ) -> tuple[int, list[tuple[int, int, str, str, float | None]]] | None:
         """查询产品制造材料及最新卖价。
 
-        返回 (blueprint_type_id, [(material_type_id, quantity, zh_name, en_name, sell_price), ...])；
-        无制造蓝图时返回 None。
+        参数:
+            product_type_id: 产物 type_id。
+            region_id: 行情星域 ID，默认吉他 10000002。
+        返回:
+            (blueprint_type_id, [(material_type_id, quantity, zh_name, en_name, sell_price), ...])；
+            无制造蓝图时返回 None。
         """
         with self._db.connect("ref", "mkt", "bp") as conn:
             bp = get_blueprint_products(conn, product_type_id, "manufacturing")
@@ -179,9 +183,10 @@ class BlueprintRepository:
                 """SELECT bm.material_type_id,bm.quantity,i.zh_name,i.en_name,mp.sell_price
                 FROM blueprint_materials bm JOIN item i ON bm.material_type_id=i.type_id
                 LEFT JOIN mkt.market_prices mp ON mp.type_id=i.type_id
-                AND mp.fetch_time=(SELECT MAX(fetch_time) FROM mkt.market_prices WHERE type_id=i.type_id)
+                AND mp.region_id=?
+                AND mp.fetch_time=(SELECT MAX(fetch_time) FROM mkt.market_prices WHERE type_id=i.type_id AND region_id=?)
                 WHERE bm.blueprint_type_id=? AND bm.activity='manufacturing' ORDER BY i.zh_name""",
-                (bp_id,),
+                (region_id, region_id, bp_id),
             ).fetchall()
             return bp_id, [
                 (int(r[0]), int(r[1]), str(r[2] or ""), str(r[3] or ""), float(r[4]) if r[4] is not None else None)

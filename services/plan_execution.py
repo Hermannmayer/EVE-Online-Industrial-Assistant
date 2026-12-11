@@ -1772,8 +1772,8 @@ def cancel_plan(plan: dict) -> dict:
         if row is None:
             return {"ok": False, "message": "计划不存在", "returned": 0, "returned_list": []}
         db_status, mat_hangar_id, material_short, deducted_materials, cost_snap = row
-        if db_status not in PLAN_RUNNING_STATUSES:
-            return {"ok": False, "message": "仅生产中计划可撤销", "returned": 0, "returned_list": []}
+        if db_status not in PLAN_LOCKED_STATUSES:
+            return {"ok": False, "message": "仅生产中或待下线计划可撤销", "returned": 0, "returned_list": []}
 
         # 已扣减量优先取启动时持久化的快照（精确还原，不依赖评分重算——评分失败不再丢材料）；
         # 旧计划无快照 → 回退「需求 − 缺口」推导（material_short JSON {type_id: missing_qty}）
@@ -1823,11 +1823,11 @@ def cancel_plan(plan: dict) -> dict:
         cur = conn.execute(
             "UPDATE production_plans SET status='pending', started_at=NULL, material_short='', "
             "deducted_materials='', material_cost_snapshot='', assigned_blueprint_id=NULL "
-            f"WHERE id=? AND status IN ({_placeholders(PLAN_RUNNING_STATUSES)})",
-            (plan_id, *PLAN_RUNNING_STATUSES),
+            f"WHERE id=? AND status IN ({_placeholders(PLAN_LOCKED_STATUSES)})",
+            (plan_id, *PLAN_LOCKED_STATUSES),
         )
         if cur.rowcount == 0:
-            return {"ok": False, "message": "仅生产中计划可撤销", "returned": 0, "returned_list": []}
+            return {"ok": False, "message": "仅生产中或待下线计划可撤销", "returned": 0, "returned_list": []}
 
         for r in returned_list:
             inventory_manager.add_item(mat_hangar_id, r["type_id"], r["qty"], cost_map.get(r["type_id"], 0), conn=conn)

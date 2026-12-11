@@ -154,7 +154,7 @@ def test_rig_cost_attr_parsing_and_old_cache_degradation(tmp_path):
         (17, 913, "advanced_component", ("structure_component",)),
         (17, 334, None, ()),  # T1 Construction Components：rig 描述未提及
         (65, 1657, "structure", ("structure_component",)),
-        (32, 954, "advanced_medium", ()),  # Subsystem
+        (32, 954, "advanced_medium_ship", ("ship",)),  # Subsystem
         (4, 1136, "structure", ("structure_component",)),  # Fuel Block
         (4, 18, None, ()),  # Mineral（非 rig 覆盖的材料产物）
     ],
