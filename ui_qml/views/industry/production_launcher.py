@@ -9,7 +9,7 @@ import os
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication
-from PySide6.QtQml import QQmlComponent, QQmlEngine
+from PySide6.QtQml import QQmlComponent, QQmlContext, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtWidgets import QDialog
 
@@ -196,6 +196,7 @@ class ProductionLauncher(QObject):
         self._window: QQuickWindow | None = None
         self._engine: QQmlEngine | None = None
         self._component: QQmlComponent | None = None
+        self._context: QQmlContext | None = None
 
         self._all_plans: list[dict] = []
         self._visible_plans: list[dict] = []
@@ -257,37 +258,15 @@ class ProductionLauncher(QObject):
     # `industry_view.py` 调用的 `show()` / `raise_()` / `activateWindow()` 因此一行未改。
 
     def _build_window(self) -> None:
-        """把 `LauncherWindow.qml`（根元素是 `Window`）实例化成本窗。
-
-        ⚠️ 根是 `Window` 时 `QQuickView` / `QQuickWidget` 都用不了（两者的根必须是 `Item`），
-        只能走 `QQmlEngine` + `QQmlComponent` —— 与 `ui_qml/splash_window.py` 同法，
-        也从 `component.errors()` 里拿结构化错误（加载失败**直接抛**，不静默成空白窗口）。
-        """
-        from ui_qml.bridge import CONTEXT_NAME, theme_singleton
+        """把 `LauncherWindow.qml`（根元素是 `Window`）实例化成本窗。"""
         from ui_qml.bridge.launcher_bridge import LauncherBridge
-        from ui_qml.host import QML_ROOT
+        from ui_qml.window_host import create_qml_window
 
         self._bridge = LauncherBridge(self, self)
-        engine = QQmlEngine()
+        window, component, ctx, engine = create_qml_window(LAUNCHER_QML, bridge=self._bridge)
         self._engine = engine
-        ctx = engine.rootContext()
-        ctx.setContextProperty(CONTEXT_NAME, theme_singleton())
-        ctx.setContextProperty("bridge", self._bridge)
-        path = QML_ROOT / LAUNCHER_QML
-        component = QQmlComponent(engine)
-        component.setData(path.read_bytes(), QUrl.fromLocalFile(str(path)))
-        if component.isError():
-            raise RuntimeError("; ".join(e.toString() for e in component.errors()))
         self._component = component
-        window = component.create(ctx)
-        if not isinstance(window, QQuickWindow):
-            raise RuntimeError(f"{LAUNCHER_QML} 的根元素不是 Window：{window!r}")
-        # 所有权：**引擎挂到窗口名下**（`QQuickView` 自己就是 `new QQmlEngine(view)` 这么干的）。
-        # 于是「窗口先销毁、引擎随后跟着走」由 Qt 的父子关系保证，不依赖 Python 的析构顺序 ——
-        # 反过来（引擎先走、场景还在）时，任何一次绑定重算都会撞上被拆掉的上下文。
-        # ⚠️ 不能反过来把窗口挂到控制器名下：PySide 的 `QWindow.setParent` 只收 `QWindow`。
-        component.setParent(engine)
-        engine.setParent(window)
+        self._context = ctx
         self._window = window
 
     # ── 窗口命令（转发给 QML 的 `Window`）──────────────────
@@ -334,6 +313,7 @@ class ProductionLauncher(QObject):
             return
         self._window = None
         self._component = None
+        self._context = None
         self._engine = None
         window.close()
         # ⚠️ **不能靠丢引用析构**：window 是 engine 的 QObject 父，而 engine 又持有根对象

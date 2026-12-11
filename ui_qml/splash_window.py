@@ -366,7 +366,8 @@ class SplashScreen(QObject):
         if window is None:
             self._finish()
             return
-        anim = QPropertyAnimation(window, b"opacity", self)
+        prop = b"windowOpacity" if isinstance(window, QWidget) else b"opacity"
+        anim = QPropertyAnimation(window, prop, self)
         anim.setDuration(300)
         anim.setStartValue(1.0)
         anim.setEndValue(0.0)

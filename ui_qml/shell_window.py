@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QRect, QSize, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtQuick import QQuickItem, QQuickView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -101,6 +101,22 @@ class _StatusLabelShim:
         self._window.set_status(text)
 
 
+class _DailyBackupWorker(QThread):
+    """后台执行每日 user.db 自动备份，避免阻塞 UI 主线程。"""
+
+    def __init__(self, keep: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._keep = keep
+
+    def run(self) -> None:
+        from services import db_backup
+
+        try:
+            db_backup.maybe_daily_backup(keep=self._keep)
+        except Exception:
+            log.exception("每日自动备份线程失败")
+
+
 class ShellWindowBridge(QObject):
     """外壳自己的桥：导航 / 窗口控制 / 状态栏 / 价格信息，全部面向 `shell/Main.qml`。
 
@@ -109,16 +125,26 @@ class ShellWindowBridge(QObject):
     """
 
     stateChanged = Signal()
+    navChanged = Signal()
+    statusChanged = Signal()
+    progressChanged = Signal()
+    priceAgeChanged = Signal()
+    regionChanged = Signal()
+    autoUpdateChanged = Signal()
+    pinnedChanged = Signal()
+    maximizedChanged = Signal()
+    themeChanged = Signal()
 
     def __init__(self, window: ShellWindow) -> None:
         super().__init__(window)
         self._window = window
+        self._logo_source_cache: dict[str, str] = {}
 
     # ── QML 读 ────────────────────────────────────────────────
 
     appTitle = Property(str, lambda self: "EVE 商人助手", constant=True)
 
-    @Property(list, notify=stateChanged)
+    @Property(list, notify=themeChanged)
     def navItems(self) -> list[dict]:
         # `icon` 一律发**文件名**（不是 NAV_TREE 里的语义键），见 `iconFile`
         return [
@@ -150,7 +176,7 @@ class ShellWindowBridge(QObject):
             return theme.TEXT_SECONDARY
         return ensure_contrast(color, theme.BG_SURFACE)
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=themeChanged)
     def logoSource(self) -> str:
         """侧栏 logo 的 `file://` URL —— 按深/浅主题二选一。
 
@@ -162,8 +188,13 @@ class ShellWindowBridge(QObject):
         文件缺失时返回 `""`：`Image` 空 source 只是不画，不报错。
         """
         name = "logo_dark.png" if theme.is_dark_mode() else "logo_light.png"
+        cached = self._logo_source_cache.get(name)
+        if cached is not None:
+            return cached
         path = Path(ASSETS_DIR) / name
-        return QUrl.fromLocalFile(str(path)).toString() if path.exists() else ""
+        url = QUrl.fromLocalFile(str(path)).toString() if path.exists() else ""
+        self._logo_source_cache[name] = url
+        return url
 
     @Slot(str, result=str)
     def iconFile(self, key: str) -> str:
@@ -176,55 +207,55 @@ class ShellWindowBridge(QObject):
         """
         return ICON_MAP.get(key, key)
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=navChanged)
     def currentKey(self) -> str:
         return self._window.current_page_key()
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=statusChanged)
     def statusText(self) -> str:
         return self._window._status_text
 
-    @Property(bool, notify=stateChanged)
+    @Property(bool, notify=progressChanged)
     def progressVisible(self) -> bool:
         return self._window._progress_visible
 
-    @Property(int, notify=stateChanged)
+    @Property(int, notify=progressChanged)
     def progressValue(self) -> int:
         return self._window._progress_value
 
-    @Property(int, notify=stateChanged)
+    @Property(int, notify=progressChanged)
     def progressMaximum(self) -> int:
         return self._window._progress_maximum
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=priceAgeChanged)
     def priceAgeText(self) -> str:
         return self._window._price_age_text
 
-    @Property(QColor, notify=stateChanged)
+    @Property(QColor, notify=priceAgeChanged)
     def priceAgeColor(self) -> QColor:
         return self._window._price_age_color
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=regionChanged)
     def regionText(self) -> str:
         return self._window.region_text()
 
-    @Property(list, notify=stateChanged)
+    @Property(list, notify=regionChanged)
     def regions(self) -> list[dict]:
         return [{"name": name, "checked": name in self._window._update_regions} for name in TRADE_HUBS]
 
-    @Property(bool, notify=stateChanged)
+    @Property(bool, notify=autoUpdateChanged)
     def autoUpdate(self) -> bool:
         return self._window._auto_update_enabled
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=autoUpdateChanged)
     def autoUpdateText(self) -> str:
         return self._window.auto_update_text()
 
-    @Property(bool, notify=stateChanged)
+    @Property(bool, notify=pinnedChanged)
     def pinned(self) -> bool:
         return self._window.is_pinned()
 
-    @Property(bool, notify=stateChanged)
+    @Property(bool, notify=maximizedChanged)
     def maximized(self) -> bool:
         return self._window.windowState() == Qt.WindowState.WindowMaximized
 
@@ -310,6 +341,13 @@ class ShellWindowBridge(QObject):
     def startResize(self, edges: int) -> None:
         self._window.startSystemResize(Qt.Edge(edges))
 
+    def _emit(self, signal: Any) -> None:
+        from core.qt_noise import shutting_down
+
+        if shutting_down():
+            return
+        signal.emit()
+
     def notify(self) -> None:
         """外壳状态变了 → 让 QML 重新取一遍（绑定靠这个信号）。
 
@@ -317,11 +355,34 @@ class ShellWindowBridge(QObject):
         `Theme` / `shell` 已经取不到的时候求值，成片抛
         「Cannot read property 'xxx' of null」（实测退出时能刷出两百多行）。
         """
-        from core.qt_noise import shutting_down
+        self._emit(self.stateChanged)
 
-        if shutting_down():
-            return
-        self.stateChanged.emit()
+    def notify_nav(self) -> None:
+        self._emit(self.navChanged)
+
+    def notify_status(self) -> None:
+        self._emit(self.statusChanged)
+
+    def notify_progress(self) -> None:
+        self._emit(self.progressChanged)
+
+    def notify_price_age(self) -> None:
+        self._emit(self.priceAgeChanged)
+
+    def notify_region(self) -> None:
+        self._emit(self.regionChanged)
+
+    def notify_auto_update(self) -> None:
+        self._emit(self.autoUpdateChanged)
+
+    def notify_pinned(self) -> None:
+        self._emit(self.pinnedChanged)
+
+    def notify_maximized(self) -> None:
+        self._emit(self.maximizedChanged)
+
+    def notify_theme(self) -> None:
+        self._emit(self.themeChanged)
 
 
 class ShellWindow(QQuickView):
@@ -360,6 +421,7 @@ class ShellWindow(QQuickView):
         self._price_timer: QTimer | None = None
         self._price_worker: Any = None
         self._check_worker: Any = None
+        self._backup_worker: QThread | None = None
         #: 正在跑的那一轮价格更新：(regions, 完成回调列表)
         self._price_active: tuple[Any, list[Any]] | None = None
         #: 排队等着的下一轮 —— 串行化，避免两处同时写 market.db / 撞 ESI 限流
@@ -415,7 +477,7 @@ class ShellWindow(QQuickView):
         self._register_pages()
 
         # ── 窗口状态 ──
-        self.windowStateChanged.connect(lambda _state: self._bridge.notify())
+        self.windowStateChanged.connect(lambda _state: self._bridge.notify_maximized())
         theme.restore_window_geometry(self)
         #: 「最大化前的尺寸」——`showMaximized()` 不改 geometry()，所以这里读到的就是
         #: 还原后该回的尺寸；`QWindow` 没有 `normalGeometry()`（实测），只能自己记。
@@ -493,7 +555,7 @@ class ShellWindow(QQuickView):
         try:
             self._sync_window_color()
             self._apply_window_backdrop()
-            self._bridge.notify()
+            self._bridge.notify_theme()
         except RuntimeError:
             # 这三个调用里唯一会抛 RuntimeError 的情形就是「底层 C++ 对象已被销毁」，
             # 而 PySide 的包装器还活着（弱引用因此尚未失效，剪除逻辑够不到它）。
@@ -748,26 +810,29 @@ class ShellWindow(QQuickView):
 
     def set_status(self, text: str) -> None:
         self._status_text = str(text)
-        self._bridge.notify()
+        self._bridge.notify_status()
 
     def show_progress(self, text: str = "", maximum: int = 0) -> None:
         self._status_text = text or "处理中..."
         self._progress_visible = True
         self._progress_maximum = max(0, int(maximum))
         self._progress_value = 0
-        self._bridge.notify()
+        self._bridge.notify_status()
+        self._bridge.notify_progress()
 
     def update_progress(self, value: int, text: str = "") -> None:
         self._progress_value = int(value)
         if text:
             self._status_text = text
-        self._bridge.notify()
+            self._bridge.notify_status()
+        self._bridge.notify_progress()
 
     def hide_progress(self, text: str = "就绪") -> None:
         self._progress_visible = False
         self._progress_maximum = 0
         self._status_text = text
-        self._bridge.notify()
+        self._bridge.notify_status()
+        self._bridge.notify_progress()
 
     def navigate_to(self, key: str) -> bool:
         """切到某个导航页（找不到返回 False）。"""
@@ -797,7 +862,7 @@ class ShellWindow(QQuickView):
             trigger = getattr(hooks, "trigger_price_check", None)
             if callable(trigger):
                 trigger()
-        self._bridge.notify()
+        self._bridge.notify_nav()
         return True
 
     def _refresh_ai_panels(self) -> None:
@@ -885,12 +950,19 @@ class ShellWindow(QQuickView):
     #  价格
     # ══════════════════════════════════════════════════════════
 
+    def _clear_worker_ref(self, attr: str, worker: QThread) -> None:
+        if getattr(self, attr, None) is worker:
+            setattr(self, attr, None)
+
     def _init_price_check(self) -> None:
         from ui_qml.workers.main_window_workers import PriceCheckWorker
 
-        self._check_worker = PriceCheckWorker(self._update_interval_minutes, self)
-        self._check_worker.result.connect(self._on_price_check_done)
-        self._check_worker.start()
+        worker = PriceCheckWorker(self._update_interval_minutes, self)
+        self._check_worker = worker
+        worker.result.connect(self._on_price_check_done)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(lambda w=worker: self._clear_worker_ref("_check_worker", w))
+        worker.start()
 
     def _on_price_check_done(self, needs_update: bool, status_text: str) -> None:
         self.set_status(status_text)
@@ -934,10 +1006,13 @@ class ShellWindow(QQuickView):
         from ui_qml.workers.main_window_workers import PriceUpdateWorker
 
         self._price_active = (regions, [on_done] if on_done is not None else [])
-        self._price_worker = PriceUpdateWorker(regions, self)
-        self._price_worker.finished_signal.connect(self._on_price_update_done)
-        self._price_worker.progress.connect(self._on_price_update_progress)
-        self._price_worker.start()
+        worker = PriceUpdateWorker(regions, self)
+        self._price_worker = worker
+        worker.finished_signal.connect(self._on_price_update_done)
+        worker.progress.connect(self._on_price_update_progress)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(lambda w=worker: self._clear_worker_ref("_price_worker", w))
+        worker.start()
 
     def _on_price_update_progress(self, value: int, maximum: int, message: str) -> None:
         """价格更新中途的进度 → 状态栏（不确定态 → 确定态）。
@@ -1070,7 +1145,7 @@ class ShellWindow(QQuickView):
     def _set_price_age(self, text: str, color: str) -> None:
         self._price_age_text = text
         self._price_age_color = QColor(color)
-        self._bridge.notify()
+        self._bridge.notify_price_age()
 
     def _refresh_price_age(self) -> None:
         try:
@@ -1120,7 +1195,7 @@ class ShellWindow(QQuickView):
         elif not checked and name in self._update_regions:
             self._update_regions.remove(name)
         self._save_settings()
-        self._bridge.notify()
+        self._bridge.notify_region()
 
     def set_auto_update(self, enabled: bool) -> None:
         self._auto_update_enabled = bool(enabled)
@@ -1131,11 +1206,10 @@ class ShellWindow(QQuickView):
         else:
             self._stop_price_timer()
             self.set_status("已关闭自动更新")
-        self._bridge.notify()
+        self._bridge.notify_auto_update()
 
     def _start_price_timer(self) -> None:
-        if self._price_timer is not None:
-            self._price_timer.stop()
+        self._stop_price_timer()
         if self._update_interval_minutes <= 0:
             return
         self._price_timer = QTimer(self)
@@ -1145,6 +1219,7 @@ class ShellWindow(QQuickView):
     def _stop_price_timer(self) -> None:
         if self._price_timer is not None:
             self._price_timer.stop()
+            self._price_timer.deleteLater()
             self._price_timer = None
 
     # ── 设置读写（与 Widgets 版同一套键，来回切外壳不会丢设置）──
@@ -1312,7 +1387,7 @@ class ShellWindow(QQuickView):
         """只改本次会话状态 —— 不落盘，窗口一律以不置顶启动（见 `_pinned` 的初始化注释）。"""
         self._pinned = bool(pinned)
         self._apply_pin(self._pinned)
-        self._bridge.notify()
+        self._bridge.notify_pinned()
 
     def _apply_pin(self, checked: bool) -> None:
         from ui_qml.pin_utils import apply_window_pin
@@ -1418,11 +1493,19 @@ class ShellWindow(QQuickView):
         东西；行情与 SDE 是可重下发的缓存，重建即可。失败只记日志：备份没成功
         不该影响启动，也不该挡住任何界面。
         """
-        from services import db_backup, user_settings
+        if self._closing:
+            return
+        if self._backup_worker is not None and self._backup_worker.isRunning():
+            return
+        from services import user_settings
 
         if not user_settings.get_backup_enabled():
             return
-        db_backup.maybe_daily_backup(keep=user_settings.get_backup_keep())
+        worker = _DailyBackupWorker(user_settings.get_backup_keep(), self)
+        self._backup_worker = worker
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(lambda w=worker: self._clear_worker_ref("_backup_worker", w))
+        worker.start()
 
     def _check_first_run(self) -> None:
         from services.init_check import check_all

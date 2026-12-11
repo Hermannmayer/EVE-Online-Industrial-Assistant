@@ -363,6 +363,8 @@ Item {
                         anchors.top: itemHeader.bottom
                         anchors.bottom: parent.bottom
 
+                        property real _savedContentY: 0
+
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         model: page.inv ? page.inv.itemModel : null
@@ -370,6 +372,23 @@ Item {
                         reuseItems: true
                         rowHeightProvider: function (row) { return page.rowH }
                         columnWidthProvider: function (col) { return page.itemColWidth(col) }
+
+                        Connections {
+                            target: itemTable.model
+                            function onModelAboutToBeReset() {
+                                itemTable._savedContentY = itemTable.contentY
+                            }
+                            function onModelReset() {
+                                const saved = itemTable._savedContentY
+                                if (saved <= itemTable.originY)
+                                    return
+                                Qt.callLater(function () {
+                                    const minY = itemTable.originY
+                                    const maxY = Math.max(minY, itemTable.originY + itemTable.contentHeight - itemTable.height)
+                                    itemTable.contentY = Math.max(minY, Math.min(saved, maxY))
+                                })
+                            }
+                        }
 
                         ScrollBar.vertical: ScrollBar {
                             policy: ScrollBar.AsNeeded
@@ -673,6 +692,8 @@ Item {
                         anchors.top: bpHeader.bottom
                         anchors.bottom: parent.bottom
 
+                        property real _savedContentY: 0
+
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         model: page.inv ? page.inv.blueprintModel : null
@@ -680,6 +701,23 @@ Item {
                         reuseItems: true
                         rowHeightProvider: function (row) { return page.rowH }
                         columnWidthProvider: function (col) { return page.bpColWidth(col) }
+
+                        Connections {
+                            target: bpTable.model
+                            function onModelAboutToBeReset() {
+                                bpTable._savedContentY = bpTable.contentY
+                            }
+                            function onModelReset() {
+                                const saved = bpTable._savedContentY
+                                if (saved <= bpTable.originY)
+                                    return
+                                Qt.callLater(function () {
+                                    const minY = bpTable.originY
+                                    const maxY = Math.max(minY, bpTable.originY + bpTable.contentHeight - bpTable.height)
+                                    bpTable.contentY = Math.max(minY, Math.min(saved, maxY))
+                                })
+                            }
+                        }
 
                         ScrollBar.vertical: ScrollBar {
                             policy: ScrollBar.AsNeeded

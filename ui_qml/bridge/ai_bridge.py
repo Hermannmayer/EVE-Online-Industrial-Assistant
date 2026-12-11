@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import json
 import re
+import weakref
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QThread, Signal, Slot
+from PySide6.QtCore import Property, QObject, QRunnable, QThread, QThreadPool, Signal, Slot
 
 from core.logger import log
 from domain.ai_metrics import appraise
@@ -38,6 +39,7 @@ MAX_USER_INPUT_CHARS = 4000
 MAX_PAGE_CONTEXT_CHARS = 120
 
 _PAGE_CONTEXT_WHITELIST: dict[str, str] = {key: label for key, label, _icon, _color in NAV_TREE}
+_AI_PANEL_PAGE_KEYS: frozenset[str] = frozenset({"storage", "industry", "watchlist"})
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SINGLE_LINE_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -249,6 +251,137 @@ def _parse_tool_call(tool_call: Any) -> tuple[str, dict[str, Any]]:
     return name, dict(parsed) if isinstance(parsed, dict) else {}
 
 
+def _build_appraisal_data(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """根据库存行计算盘点摘要与分类占比列表，无副作用。"""
+    from domain.ai_metrics import AppraisalRow
+
+    result = appraise(
+        [
+            AppraisalRow(
+                type_id=int(row["type_id"]),
+                name=str(row.get("name") or ""),
+                quantity=int(row.get("quantity") or 0),
+                unit_price=row.get("unit_price"),
+                reliable=row.get("reliable"),
+                category=str(row.get("category") or "其他"),
+                cost_price=row.get("cost_price"),
+                day_volume=row.get("day_volume"),
+                sell_volume=row.get("sell_volume"),
+            )
+            for row in rows
+        ]
+    )
+    summary = [{**item, "value": str(item.get("value") or "")} for item in result.summary_pairs()]
+    by_category = [
+        {
+            "category": share.category,
+            "count": share.count,
+            "total": share.total,
+            "share": round(share.share, 4),
+        }
+        for share in result.by_category
+    ]
+    return summary, by_category
+
+
+def _build_startable_data(hangar_id: int) -> list[dict[str, Any]]:
+    """根据机库库存反查可开工配方列表，在当前线程使用独立只读 DB 连接。"""
+    from services.bom_expander import reverse_lookup
+
+    stock = inventory_manager.get_hangar_stock(hangar_id)
+    rows = reverse_lookup(stock, limit=30)
+    return [
+        {
+            "product_type_id": int(row["product_type_id"]),
+            "name": str(row["product_name"]),
+            "runs": int(row["runs"]),
+            "missing_count": len(row["missing"]),
+            "material_count": int(row["material_count"]),
+        }
+        for row in rows
+    ]
+
+
+def _build_blueprint_data(hangar_id: int) -> dict[str, Any]:
+    """统计机库蓝图总数、BPO/BPC 与未使用数量，在当前线程使用独立只读 DB 连接。"""
+    from services import plan_service
+
+    rows = inventory_manager.get_blueprints(hangar_id)
+    used = {int(row.get("blueprint_type_id") or 0) for row in plan_service.load_plans_for_wizard()}
+    bpo = sum(1 for row in rows if row.get("is_bpo"))
+    return {
+        "total": len(rows),
+        "bpo": bpo,
+        "bpc": len(rows) - bpo,
+        "unused": sum(1 for row in rows if int(row.get("blueprint_type_id") or 0) not in used),
+    }
+
+
+def _build_investment_data(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """根据库存行计算前 10 高价值物料的投资评分，在副本上排序且无副作用。"""
+    from domain.ai_metrics import competitiveness, score_investment
+
+    sorted_rows = sorted(rows, key=lambda row: -((row.get("unit_price") or 0.0) * int(row.get("quantity") or 0)))
+    out: list[dict[str, Any]] = []
+    for row in sorted_rows[:10]:
+        price = row.get("unit_price")
+        cost = row.get("cost_price")
+        margin = ((float(price) - float(cost)) / float(cost)) if (price and cost) else None
+        score = score_investment(
+            margin_pct=margin, day_volume=row.get("day_volume"), order_volume=row.get("sell_volume")
+        )
+        out.append(
+            {
+                "type_id": int(row["type_id"]),
+                "name": str(row.get("name") or ""),
+                "verdict": score.verdict,
+                "label": score.label,
+                "reason": "；".join(score.reasons[:1]),
+                "margin": round(margin, 4) if margin is not None else None,
+                "order_ratio": competitiveness(row.get("sell_volume"), row.get("day_volume")),
+            }
+        )
+    return out
+
+
+def _compute_panel_snapshot(hangar_id: int) -> dict[str, Any]:
+    """在工作线程使用独立只读 DB 连接计算四个面板数据。"""
+    rows = inventory_manager.get_inventory_rows(hangar_id)
+    appraisal_summary, appraisal_rows = _build_appraisal_data(rows)
+    return {
+        "appraisal_summary": appraisal_summary,
+        "appraisal_rows": appraisal_rows,
+        "startable_rows": _build_startable_data(hangar_id),
+        "blueprint_summary": _build_blueprint_data(hangar_id),
+        "investment_rows": _build_investment_data(rows),
+    }
+
+
+class _RefreshTask(QRunnable):
+    """在 QThreadPool 工作线程执行面板只读计算并通过信号回主线程。"""
+
+    def __init__(self, bridge: AiBridge, seq: int, hangar_id: int) -> None:
+        super().__init__()
+        self.setAutoDelete(True)
+        self._bridge_ref = weakref.ref(bridge)
+        self._seq = seq
+        self._hangar_id = hangar_id
+
+    def run(self) -> None:
+        """执行后台只读计算并将结果或错误发回主线程。"""
+        try:
+            payload = _compute_panel_snapshot(self._hangar_id)
+        except Exception as exc:
+            log.exception("AI 面板后台刷新失败")
+            bridge = self._bridge_ref()
+            if bridge is not None:
+                bridge._refreshFailed.emit(self._seq, f"刷新失败（{type(exc).__name__}），看日志")
+            return
+        bridge = self._bridge_ref()
+        if bridge is not None:
+            bridge._refreshSucceeded.emit(self._seq, payload)
+
+
 class AiBridge(QObject):
     """AI 面板 + 对话的全局面。"""
 
@@ -257,6 +390,7 @@ class AiBridge(QObject):
     proposalChanged = Signal()
     configuredChanged = Signal()
     busyChanged = Signal()
+    refreshingChanged = Signal()
     statusTextChanged = Signal()
     usageTextChanged = Signal()
     messagesChanged = Signal()
@@ -267,12 +401,18 @@ class AiBridge(QObject):
     investmentChanged = Signal()
     drawerChanged = Signal()
     _domainEventTriggered = Signal(str)
+    _refreshSucceeded = Signal(int, object)
+    _refreshFailed = Signal(int, str)
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._shell = shell
         self._chat_opened = False
         self._busy = False
+        self._refreshing = False
+        self._dirty = False
+        self._refresh_seq = 0
+        self._refresh_pool = QThreadPool.globalInstance()
         self._status_text = ""
         self._messages: list[dict[str, Any]] = _restore_history_messages()
         self._hangars: list[dict[str, Any]] = []
@@ -291,10 +431,13 @@ class AiBridge(QObject):
         #: 最近一次提案（只在本次会话里活着；应用后由 QML 置灰，不落盘）
         self._last_proposal: dict[str, Any] = {}
         #: 用户当前所在页面（由外壳在导航时推过来），发消息时拼进 system prompt
+        self._current_page_key = ""
         self._page_context = ""
         self._applied_note = ""
         self._event_unsubs: list[Any] = []
         self._domainEventTriggered.connect(self._on_domain_event)
+        self._refreshSucceeded.connect(self._on_refresh_succeeded)
+        self._refreshFailed.connect(self._on_refresh_failed)
         self._subscribe_domain_events()
         unsubs = self._event_unsubs
         self.destroyed.connect(lambda: [u() for u in unsubs])
@@ -314,13 +457,15 @@ class AiBridge(QObject):
 
     @Slot(str)
     def _on_domain_event(self, event_name: str) -> None:
-        """在主线程处理领域事件：机库变更先重载机库列表，再刷新 AI 面板。"""
+        """在主线程处理领域事件：机库变更先重载机库列表，再置脏标记并触发刷新。"""
         if event_name == EVENT_HANGAR_CONFIG_CHANGED:
             self._reload_hangars()
+        self.mark_dirty()
         self.refresh()
 
     def shutdown(self) -> None:
-        """取消领域事件订阅。"""
+        """取消领域事件订阅并使在途后台刷新结果失效。"""
+        self._refresh_seq += 1
         while self._event_unsubs:
             unsub = self._event_unsubs.pop()
             unsub()
@@ -483,6 +628,16 @@ class AiBridge(QObject):
     def busy(self) -> bool:
         return self._busy
 
+    @Property(bool, notify=refreshingChanged)
+    def refreshing(self) -> bool:
+        """AI 面板后台是否正在重算中。"""
+        return self._refreshing
+
+    def _set_refreshing(self, value: bool) -> None:
+        if bool(value) != self._refreshing:
+            self._refreshing = bool(value)
+            self.refreshingChanged.emit()
+
     @Property(str, notify=statusTextChanged)
     def statusText(self) -> str:
         return self._status_text
@@ -582,114 +737,93 @@ class AiBridge(QObject):
         self.refresh()
 
     @Slot()
-    def refresh(self) -> None:
-        """重算四个面板（**本地**，不调模型、不花 token）。"""
+    def mark_dirty(self) -> None:
+        """标记 AI 面板数据已过期，待切到相关页或显式刷新时重算。"""
+        self._dirty = True
+
+    @Slot()
+    @Slot(bool)
+    @Slot(bool, bool)
+    def refresh(self, force: bool = True, sync: bool = False) -> None:
+        """重算四个面板（**本地**，不调模型、不花 token）。
+
+        默认投递到后台线程池异步执行并递增版本号 `_refresh_seq` 防止过期结果覆盖；
+        `force=False` 时仅在 `_dirty` 为真时执行；`sync=True` 时在当前线程同步执行。
+        """
+        if not force and not self._dirty:
+            return
         hangar_id = self._current_hangar_id()
         if hangar_id is None:
             self._status_text = "还没有机库，先去「仓库管理」建一个"
             self.statusTextChanged.emit()
             return
-        try:
-            # 库存行只取一次：appraisal 与 investment 都要用同一份，各取一次等于白查一遍库。
-            rows = inventory_manager.get_inventory_rows(hangar_id)
-            self._refresh_appraisal(rows)
-            self._refresh_startable(hangar_id)
-            self._refresh_blueprints(hangar_id)
-            self._refresh_investment(rows)
-            self._status_text = ""
-        except Exception as exc:
-            log.exception("AI 面板刷新失败")
-            self._status_text = f"刷新失败（{type(exc).__name__}），看日志"
+        self._refresh_seq += 1
+        seq = self._refresh_seq
+        self._set_refreshing(True)
+        if sync:
+            try:
+                payload = _compute_panel_snapshot(hangar_id)
+            except Exception as exc:
+                log.exception("AI 面板刷新失败")
+                if seq == self._refresh_seq:
+                    self._status_text = f"刷新失败（{type(exc).__name__}），看日志"
+                    self._set_refreshing(False)
+                    self.statusTextChanged.emit()
+                return
+            self._on_refresh_succeeded(seq, payload)
+            return
+        self._refresh_pool.start(_RefreshTask(self, seq, hangar_id))
+
+    @Slot(int, object)
+    def _on_refresh_succeeded(self, seq: int, payload: object) -> None:
+        """在主线程应用最新版本号的后台计算结果，丢弃过期批次。"""
+        if seq != self._refresh_seq or not isinstance(payload, dict):
+            return
+        self._apply_snapshot(payload)
+        self._dirty = False
+        self._status_text = ""
+        self._set_refreshing(False)
         self.statusTextChanged.emit()
+
+    @Slot(int, str)
+    def _on_refresh_failed(self, seq: int, error_text: str) -> None:
+        """在主线程处理后台刷新异常，仅当版本号匹配时更新状态。"""
+        if seq != self._refresh_seq:
+            return
+        self._status_text = error_text
+        self._set_refreshing(False)
+        self.statusTextChanged.emit()
+
+    def _apply_snapshot(self, payload: dict[str, Any]) -> None:
+        """将计算完成的面板快照写入属性并通知 QML。"""
+        self._appraisal_summary = payload["appraisal_summary"]
+        self._appraisal_rows = payload["appraisal_rows"]
+        self.appraisalChanged.emit()
+        self._startable_rows = payload["startable_rows"]
+        self.startableChanged.emit()
+        self._blueprint_summary = payload["blueprint_summary"]
+        self.blueprintsChanged.emit()
+        self._investment_rows = payload["investment_rows"]
+        self.investmentChanged.emit()
 
     def _refresh_appraisal(self, rows: list[dict[str, Any]]) -> None:
         """按已取好的库存行算盘点（避免与 investment 各查一次库）。"""
-        from domain.ai_metrics import AppraisalRow
-
-        result = appraise(
-            [
-                AppraisalRow(
-                    type_id=int(row["type_id"]),
-                    name=str(row.get("name") or ""),
-                    quantity=int(row.get("quantity") or 0),
-                    unit_price=row.get("unit_price"),
-                    reliable=row.get("reliable"),
-                    category=str(row.get("category") or "其他"),
-                    cost_price=row.get("cost_price"),
-                    day_volume=row.get("day_volume"),
-                    sell_volume=row.get("sell_volume"),
-                )
-                for row in rows
-            ]
-        )
-        self._appraisal_summary = [{**item, "value": str(item.get("value") or "")} for item in result.summary_pairs()]
-        self._appraisal_rows = [
-            {
-                "category": share.category,
-                "count": share.count,
-                "total": share.total,
-                "share": round(share.share, 4),
-            }
-            for share in result.by_category
-        ]
+        self._appraisal_summary, self._appraisal_rows = _build_appraisal_data(rows)
         self.appraisalChanged.emit()
 
     def _refresh_startable(self, hangar_id: int) -> None:
-        from services.bom_expander import reverse_lookup
-
-        stock = inventory_manager.get_hangar_stock(hangar_id)
-        rows = reverse_lookup(stock, limit=30)
-        self._startable_rows = [
-            {
-                "product_type_id": int(row["product_type_id"]),
-                "name": str(row["product_name"]),
-                "runs": int(row["runs"]),
-                "missing_count": len(row["missing"]),
-                "material_count": int(row["material_count"]),
-            }
-            for row in rows
-        ]
+        """重算可开工列表并通知 QML。"""
+        self._startable_rows = _build_startable_data(hangar_id)
         self.startableChanged.emit()
 
     def _refresh_blueprints(self, hangar_id: int) -> None:
-        from services import plan_service
-
-        rows = inventory_manager.get_blueprints(hangar_id)
-        used = {int(row.get("blueprint_type_id") or 0) for row in plan_service.load_plans_for_wizard()}
-        bpo = sum(1 for row in rows if row.get("is_bpo"))
-        self._blueprint_summary = {
-            "total": len(rows),
-            "bpo": bpo,
-            "bpc": len(rows) - bpo,
-            "unused": sum(1 for row in rows if int(row.get("blueprint_type_id") or 0) not in used),
-        }
+        """重算蓝图概览并通知 QML。"""
+        self._blueprint_summary = _build_blueprint_data(hangar_id)
         self.blueprintsChanged.emit()
 
     def _refresh_investment(self, rows: list[dict[str, Any]]) -> None:
         """按已取好的库存行给投资建议；排序在副本上做，不改调用方的列表。"""
-        from domain.ai_metrics import competitiveness, score_investment
-
-        rows = sorted(rows, key=lambda row: -((row.get("unit_price") or 0.0) * int(row.get("quantity") or 0)))
-        out: list[dict[str, Any]] = []
-        for row in rows[:10]:
-            price = row.get("unit_price")
-            cost = row.get("cost_price")
-            margin = ((float(price) - float(cost)) / float(cost)) if (price and cost) else None
-            score = score_investment(
-                margin_pct=margin, day_volume=row.get("day_volume"), order_volume=row.get("sell_volume")
-            )
-            out.append(
-                {
-                    "type_id": int(row["type_id"]),
-                    "name": str(row.get("name") or ""),
-                    "verdict": score.verdict,
-                    "label": score.label,
-                    "reason": "；".join(score.reasons[:1]),
-                    "margin": round(margin, 4) if margin is not None else None,
-                    "order_ratio": competitiveness(row.get("sell_volume"), row.get("day_volume")),
-                }
-            )
-        self._investment_rows = out
+        self._investment_rows = _build_investment_data(rows)
         self.investmentChanged.emit()
 
     # ── 抽屉 ──
@@ -702,13 +836,20 @@ class AiBridge(QObject):
 
     @Slot(str, str)
     def setPageContext(self, page_key: str, page_title: str) -> None:
-        """按白名单映射当前所在页面；未登记的 page_key 一律置空。"""
+        """按白名单映射当前所在页面；未登记的 page_key 一律置空。
+
+        仅当目标页与 AI 面板相关且 `_dirty` 为真时触发后台重算，避免切到无关页反复重算。
+        """
         key = _sanitize_text(page_key, 40, single_line=True)
         label = _PAGE_CONTEXT_WHITELIST.get(key)
         if not label:
+            self._current_page_key = ""
             self._page_context = ""
             return
+        self._current_page_key = key
         self._page_context = f"{label}（key={key}）"
+        if key in _AI_PANEL_PAGE_KEYS and self._dirty:
+            self.refresh(force=False)
 
     @Slot()
     def notifyConfigChanged(self) -> None:

@@ -56,14 +56,17 @@ Item {
     }
 
     // ── 键盘快捷键（原 `keyPressEvent`）──
+    // 当搜索框或利润率输入框拥有焦点时放行，不劫持输入框文本的复制与全选
     Shortcut {
         sequences: ["Ctrl+C"]
+        enabled: !searchField.activeFocus && !marginField.activeFocus
         onActivated: if (page.mi)
             page.mi.copySelection()
     }
 
     Shortcut {
         sequences: ["Ctrl+A"]
+        enabled: !searchField.activeFocus && !marginField.activeFocus
         onActivated: if (page.mi)
             page.mi.copyAll()
     }

@@ -21,7 +21,7 @@ import weakref
 from dataclasses import replace
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, QThread, QTimer, Signal, Slot
 from PySide6.QtWidgets import QWidget
 
 from services import ai_chat_store, ai_settings, db_backup, user_settings
@@ -37,6 +37,84 @@ _QML_FILE = "dialogs/SettingsDialog.qml"
 
 #: 卡片上预览的三个色块（与 Widgets 版 `_SWATCH_KEYS` 同序同源）
 _SWATCH_KEYS = ("BG_SURFACE", "PRIMARY", "TEXT_PRIMARY")
+
+_INFLIGHT_WORKERS: set[QThread] = set()
+
+
+class _AiModelsWorker(QThread):
+    """后台拉取 AI 模型列表。"""
+
+    resultReady = Signal(bool, list, str)
+
+    def __init__(self, config: ai_settings.AiConfig) -> None:
+        super().__init__(None)
+        self._config = config
+
+    def run(self) -> None:
+        from services.ai_client import AiClient, AiClientError
+
+        try:
+            models = AiClient(self._config).list_models()
+        except AiClientError as exc:
+            self.resultReady.emit(False, [], str(exc))
+            return
+        self.resultReady.emit(True, models, f"拿到 {len(models)} 个模型")
+
+
+class _AiTestWorker(QThread):
+    """后台测试 AI 连通性。"""
+
+    resultReady = Signal(bool, str)
+
+    def __init__(self, config: ai_settings.AiConfig) -> None:
+        super().__init__(None)
+        self._config = config
+
+    def run(self) -> None:
+        from services.ai_client import AiClient
+
+        ok, message = AiClient(self._config).test_connection()
+        self.resultReady.emit(ok, ("成功：" if ok else "失败：") + message)
+
+
+class _BackupWorker(QThread):
+    """后台执行用户数据备份、导出或还原。"""
+
+    resultReady = Signal(bool, str, list, list)
+
+    def __init__(self, op: str, *, keep: int = 0, dest: str = "", target: str = "") -> None:
+        super().__init__(None)
+        self._op = op
+        self._keep = keep
+        self._dest = dest
+        self._target = target
+
+    def run(self) -> None:
+        if self._op == "backup":
+            path = db_backup.backup_user_db(keep=self._keep)
+            paths = list(db_backup.list_backups())
+            items = [os.path.basename(p) for p in paths]
+            if path is None:
+                self.resultReady.emit(False, "备份失败，详见日志", items, paths)
+            else:
+                self.resultReady.emit(True, f"已备份 {os.path.basename(path)}（现有 {len(items)} 份）", items, paths)
+            return
+        if self._op == "export":
+            path = db_backup.export_user_db(self._dest)
+            paths = list(db_backup.list_backups())
+            items = [os.path.basename(p) for p in paths]
+            if path:
+                self.resultReady.emit(True, f"已导出到 {path}", items, paths)
+            else:
+                self.resultReady.emit(False, "导出失败，详见日志", items, paths)
+            return
+        ok = db_backup.restore_user_db(self._target)
+        paths = list(db_backup.list_backups())
+        items = [os.path.basename(p) for p in paths]
+        if not ok:
+            self.resultReady.emit(False, "还原失败，详见日志", items, paths)
+        else:
+            self.resultReady.emit(True, f"已还原 {os.path.basename(self._target)} —— 请重启应用让界面读到新数据", items, paths)
 
 
 class ThemeSelectorBridge(QObject):
@@ -131,6 +209,15 @@ class SettingsBridge(DialogBridge):
     """系统设置对话框的桥。宿主 main_window 可为 None（只读展示，不落设置）。"""
 
     stateChanged = Signal()
+    backupItemsChanged = Signal()
+    backupStatusChanged = Signal()
+    backupBusyChanged = Signal()
+    backupFinished = Signal(bool, str)
+    aiStateChanged = Signal()
+    aiModelsLoadingChanged = Signal()
+    aiTestLoadingChanged = Signal()
+    aiModelsFetched = Signal(bool, list, str)
+    aiConnectionTested = Signal(bool, str)
 
     def __init__(self, main_window: Any = None, *, initial_tab: int = 0) -> None:
         super().__init__()
@@ -148,6 +235,13 @@ class SettingsBridge(DialogBridge):
         self._backup_keep = BACKUP_KEEP_DEFAULT
         #: 「立即备份 / 导出」的结果回显（失败也要说话，否则用户以为点了没反应）
         self._backup_status = ""
+        self._backup_items: list[str] = []
+        self._backup_paths: list[str] = []
+        self._backup_busy = False
+        self._ai_models: list[str] = []
+        self._ai_usage_text = ""
+        self._ai_models_loading = False
+        self._ai_test_loading = False
         self.reload_state()
 
     @property
@@ -217,10 +311,15 @@ class SettingsBridge(DialogBridge):
     #: 保留份数的可选项 —— 设置页的下拉只给这几个（白名单在 `user_settings` 里兜底）
     backupKeepOptions = Property(list, lambda self: list(BACKUP_KEEP_ALLOWED), constant=True)
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=backupStatusChanged)
     def backupStatus(self) -> str:
         """上一次「立即备份 / 导出」的结果文案；空串 = 本次打开还没操作过。"""
         return self._backup_status
+
+    @Property(bool, notify=backupBusyChanged)
+    def backupBusy(self) -> bool:
+        """是否有备份/导出/还原任务正在后台执行。"""
+        return self._backup_busy
 
     @Slot(bool)
     def setBackupEnabled(self, enabled: bool) -> None:
@@ -239,29 +338,29 @@ class SettingsBridge(DialogBridge):
     @Slot()
     def backupNow(self) -> None:
         """立即备份一份 —— 手动入口**不受「每天一次」限制**（用户点了就该备）。"""
-        path = db_backup.backup_user_db(keep=self._backup_keep)
-        if path is None:
-            self._set_backup_status("备份失败，详见日志")
+        if self._backup_busy:
             return
-        self._set_backup_status(f"已备份 {os.path.basename(path)}（现有 {len(db_backup.list_backups())} 份）")
+        self._backup_busy = True
+        self.backupBusyChanged.emit()
+        self._start_worker(_BackupWorker("backup", keep=self._backup_keep), self._on_backup_finished)
 
     @Slot()
     def exportNow(self) -> None:
         """把 user.db 导出到用户选定的位置（原生保存框）。"""
+        if self._backup_busy:
+            return
         parent = self._mw if isinstance(self._mw, QWidget) else None
         dest = get_save_filename(parent, "eve-user-data.db", "SQLite 数据库 (*.db)")
         if not dest:
             return
-        path = db_backup.export_user_db(dest)
-        self._set_backup_status(f"已导出到 {path}" if path else "导出失败，详见日志")
+        self._backup_busy = True
+        self.backupBusyChanged.emit()
+        self._start_worker(_BackupWorker("export", dest=dest), self._on_backup_finished)
 
-    @Property(list, notify=stateChanged)
+    @Property(list, notify=backupItemsChanged)
     def backupItems(self) -> list[str]:
-        """已有备份的**文件名**（新的在前）—— 设置页那个「还原到」下拉直接用。
-
-        随 `stateChanged` 重读：点完「立即备份」列表立刻多一份，不用重开设置。
-        """
-        return [os.path.basename(p) for p in db_backup.list_backups()]
+        """已有备份的**文件名**（新的在前）—— 设置页那个「还原到」下拉直接用。"""
+        return list(self._backup_items)
 
     @Slot(int)
     def restoreBackup(self, index: int) -> None:
@@ -271,18 +370,29 @@ class SettingsBridge(DialogBridge):
         还原成功后**必须重启应用**：外壳/页面/桥里全是旧库的数据与缓存，不重启会看到
         「还原了但界面没变」，之后任何一次写回都可能把旧数据盖到新库上。
         """
-        paths = db_backup.list_backups()
+        if self._backup_busy:
+            return
+        paths = self._backup_paths or db_backup.list_backups()
         if not 0 <= index < len(paths):
             return
         target = paths[index]
-        if not db_backup.restore_user_db(target):
-            self._set_backup_status("还原失败，详见日志")
-            return
-        self._set_backup_status(f"已还原 {os.path.basename(target)} —— 请重启应用让界面读到新数据")
+        self._backup_busy = True
+        self.backupBusyChanged.emit()
+        self._start_worker(_BackupWorker("restore", target=target), self._on_backup_finished)
+
+    @Slot(bool, str, list, list)
+    def _on_backup_finished(self, ok: bool, message: str, items: list[str], paths: list[str]) -> None:
+        self._backup_busy = False
+        self.backupBusyChanged.emit()
+        self._backup_items = list(items)
+        self._backup_paths = list(paths)
+        self.backupItemsChanged.emit()
+        self._set_backup_status(message)
+        self.backupFinished.emit(ok, message)
 
     def _set_backup_status(self, text: str) -> None:
         self._backup_status = text
-        self.stateChanged.emit()
+        self.backupStatusChanged.emit()
 
     # ── 状态同步 ──────────────────────────────────────────────
 
@@ -292,10 +402,20 @@ class SettingsBridge(DialogBridge):
     # `services.ai_settings`，调用点只此一处。表单值由 QML 持有（打开时用
     # `loadAiConfig()` 回填），点「应用 / 确定」才落盘（`saveAiConfig`）。
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=aiStateChanged)
     def aiUsageText(self) -> str:
         """今日用量文案（如「今日 37 次 · 62k tokens · ¥0.42」）。"""
-        return ai_chat_store.usage_text()
+        return self._ai_usage_text
+
+    @Property(bool, notify=aiModelsLoadingChanged)
+    def aiModelsLoading(self) -> bool:
+        """是否正在后台拉取 AI 模型列表。"""
+        return self._ai_models_loading
+
+    @Property(bool, notify=aiTestLoadingChanged)
+    def aiTestLoading(self) -> bool:
+        """是否正在后台测试 AI 连接。"""
+        return self._ai_test_loading
 
     @Slot(result="QVariantMap")
     def loadAiConfig(self) -> dict[str, Any]:
@@ -316,16 +436,16 @@ class SettingsBridge(DialogBridge):
             for item in AI_PROVIDERS
         ]
 
-    @Property(list, notify=stateChanged)
+    @Property(list, notify=aiStateChanged)
     def aiModels(self) -> list[str]:
         """上次「获取模型」拉到的 id 列表（打开设置时用已存的候选回填下拉）。"""
-        return list(ai_settings.load_ai_config().models)
+        return list(self._ai_models)
 
-    @Slot(str, str, result="QVariantMap")
-    def fetchAiModels(self, base_url: str, api_key: str) -> dict[str, Any]:
-        """「获取模型」：拉 `GET {base}/models`，**不抛异常**，返回 {ok, models, message}。"""
-        from services.ai_client import AiClient, AiClientError
-
+    @Slot(str, str)
+    def fetchAiModels(self, base_url: str, api_key: str) -> None:
+        """后台拉取 `GET {base}/models`，完成后发射 `aiModelsFetched(ok, models, message)`。"""
+        if self._ai_models_loading:
+            return
         current = ai_settings.load_ai_config()
         config = replace(
             current,
@@ -333,11 +453,18 @@ class SettingsBridge(DialogBridge):
             api_key=(api_key or current.api_key),
             timeout=20.0,
         )
-        try:
-            models = AiClient(config).list_models()
-        except AiClientError as exc:
-            return {"ok": False, "models": [], "message": str(exc)}
-        return {"ok": True, "models": models, "message": f"拿到 {len(models)} 个模型"}
+        self._ai_models_loading = True
+        self.aiModelsLoadingChanged.emit()
+        self._start_worker(_AiModelsWorker(config), self._on_ai_models_fetched)
+
+    @Slot(bool, list, str)
+    def _on_ai_models_fetched(self, ok: bool, models: list[str], message: str) -> None:
+        self._ai_models_loading = False
+        self.aiModelsLoadingChanged.emit()
+        if ok:
+            self._ai_models = list(models)
+            self.aiStateChanged.emit()
+        self.aiModelsFetched.emit(ok, list(models), message)
 
     @Slot(str, str, str, float, float, "QVariantMap", result=bool)
     def saveAiConfig(
@@ -379,14 +506,16 @@ class SettingsBridge(DialogBridge):
         notify = getattr(getattr(self._mw, "_ai_bridge", None), "notifyConfigChanged", None)
         if callable(notify):
             notify()
-        self.stateChanged.emit()
+        self._ai_models = list(config.models)
+        self._ai_usage_text = ai_chat_store.usage_text()
+        self.aiStateChanged.emit()
         return True
 
-    @Slot(str, str, str, result=str)
-    def testAiConnection(self, base_url: str, model: str, api_key: str) -> str:
-        """「测试连接」—— **不抛异常**，返回一句可显示的结果。"""
-        from services.ai_client import AiClient
-
+    @Slot(str, str, str)
+    def testAiConnection(self, base_url: str, model: str, api_key: str) -> None:
+        """后台测试 AI 连通性，完成后发射 `aiConnectionTested(ok, message)`。"""
+        if self._ai_test_loading:
+            return
         current = ai_settings.load_ai_config()
         config = ai_settings.AiConfig(
             base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
@@ -398,8 +527,27 @@ class SettingsBridge(DialogBridge):
             price_out=current.price_out,
             timeout=15.0,
         )
-        ok, message = AiClient(config).test_connection()
-        return ("成功：" if ok else "失败：") + message
+        self._ai_test_loading = True
+        self.aiTestLoadingChanged.emit()
+        self._start_worker(_AiTestWorker(config), self._on_ai_connection_tested)
+
+    @Slot(bool, str)
+    def _on_ai_connection_tested(self, ok: bool, message: str) -> None:
+        self._ai_test_loading = False
+        self.aiTestLoadingChanged.emit()
+        self.aiConnectionTested.emit(ok, message)
+
+    def _start_worker(self, worker: QThread, on_result: Any) -> None:
+        """保活并启动后台线程，完成后安全释放。"""
+        _INFLIGHT_WORKERS.add(worker)
+        worker.resultReady.connect(on_result)  # type: ignore[attr-defined]
+
+        def _cleanup(w: QThread = worker) -> None:
+            _INFLIGHT_WORKERS.discard(w)
+            w.deleteLater()
+
+        worker.finished.connect(_cleanup)
+        worker.start()
 
     @Slot(result=str)
     def previewAiPrompt(self) -> str:
@@ -422,8 +570,14 @@ class SettingsBridge(DialogBridge):
         self._font_size = round(theme.BASE_FONT_PX * theme.FONT_SCALE)
         self._backup_enabled = user_settings.get_backup_enabled()
         self._backup_keep = user_settings.get_backup_keep()
+        self._backup_paths = list(db_backup.list_backups())
+        self._backup_items = [os.path.basename(p) for p in self._backup_paths]
+        self._ai_models = list(ai_settings.load_ai_config().models)
+        self._ai_usage_text = ai_chat_store.usage_text()
         self._themes.set_current(theme.current_theme())
         self.stateChanged.emit()
+        self.backupItemsChanged.emit()
+        self.aiStateChanged.emit()
 
     # ── 按钮 ──────────────────────────────────────────────────
 
@@ -441,15 +595,18 @@ class SettingsBridge(DialogBridge):
 
         # 主题：卡片点击已即时生效，这里只兜底（例如 Python 侧改了选择器状态）
         new_theme = self._themes.current_theme_id()
-        if new_theme != theme.current_theme():
+        theme_changed = new_theme != theme.current_theme()
+        if theme_changed:
             theme.apply_theme(new_theme)
-            self._notify_theme_changed()
 
         # 全局字号：改缩放并重放主题（`set_font_scale` 内部就会重放，各页面随之重套样式）
         new_scale = self._font_size / theme.BASE_FONT_PX
-        if abs(new_scale - theme.FONT_SCALE) > 1e-6:
+        scale_changed = abs(new_scale - theme.FONT_SCALE) > 1e-6
+        if scale_changed:
             theme.set_font_scale(new_scale)
             theme.save_font_scale(new_scale)
+
+        if theme_changed or scale_changed:
             self._notify_theme_changed()
 
         if hasattr(mw, "_save_settings"):

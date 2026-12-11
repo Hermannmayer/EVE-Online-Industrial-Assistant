@@ -18,9 +18,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from PySide6.QtCore import QObject, QUrl, Signal
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlComponent, QQmlEngine
+from PySide6.QtQml import QQmlComponent, QQmlContext, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 
 from core.logger import log
@@ -68,6 +68,7 @@ class TradeCartController(QObject):
         self._window: QQuickWindow | None = None
         self._engine: QQmlEngine | None = None
         self._component: QQmlComponent | None = None
+        self._context: QQmlContext | None = None
         self._bridge: Any = None
         self._items: list[dict] = []
         self._groups: list[dict] = []
@@ -306,33 +307,15 @@ class TradeCartController(QObject):
             reassert_pin(self._window, self._pinned)
 
     def _build_window(self) -> None:
-        """实例化 `TradeCartWindow.qml`（根元素是 `Window`）。
-
-        根是 `Window` 时 `QQuickView` / `QQuickWidget` 都用不了（两者根必须是 `Item`），
-        只能走 `QQmlEngine` + `QQmlComponent`，与 `procurement_tab` / `splash_window` 同法。
-        """
-        from ui_qml.bridge import CONTEXT_NAME, theme_singleton
+        """实例化 `TradeCartWindow.qml`（根元素是 `Window`）。"""
         from ui_qml.bridge.trade_cart_bridge import TradeCartBridge
-        from ui_qml.host import QML_ROOT
+        from ui_qml.window_host import create_qml_window
 
         bridge = TradeCartBridge(self, self)
-        engine = QQmlEngine()
+        window, component, ctx, engine = create_qml_window(_QML_FILE, bridge=bridge)
         self._engine = engine
-        ctx = engine.rootContext()
-        ctx.setContextProperty(CONTEXT_NAME, theme_singleton())
-        ctx.setContextProperty("bridge", bridge)
-        path = QML_ROOT / _QML_FILE
-        component = QQmlComponent(engine)
-        component.setData(path.read_bytes(), QUrl.fromLocalFile(str(path)))
-        if component.isError():
-            raise RuntimeError("; ".join(e.toString() for e in component.errors()))
         self._component = component
-        window = component.create(ctx)
-        if not isinstance(window, QQuickWindow):
-            raise RuntimeError(f"{_QML_FILE} 的根元素不是 Window：{window!r}")
-        # 所有权：引擎挂到窗口名下（与 `procurement_tab._build_window` 同一条父子链）
-        component.setParent(engine)
-        engine.setParent(window)
+        self._context = ctx
         self._window = window
         self._bridge = bridge
 
@@ -354,6 +337,7 @@ class TradeCartController(QObject):
             return
         self._window = None
         self._component = None
+        self._context = None
         self._engine = None
         self._bridge = None
         window.close()

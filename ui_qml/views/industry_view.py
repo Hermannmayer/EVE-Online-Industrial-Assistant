@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, QThread, QTimer
+from PySide6.QtCore import QObject, Qt, QThread, QTimer
 
 from core.constants import (
     PLAN_AWAITING_STATUSES,
@@ -165,6 +165,30 @@ class IndustryPage(QObject):
 
     # ── 倒计时 ────────────────────────────────────────────────
 
+    def _is_page_active(self) -> bool:
+        """当前页是否处于可见且激活态（切页、隐藏或最小化时跳过周期同步重算）。"""
+        main = getattr(self, "_main", None)
+        if main is None:
+            return True
+        current_key_fn = getattr(main, "current_page_key", None)
+        if callable(current_key_fn):
+            key = current_key_fn()
+            if key and key != "industry":
+                return False
+        elif hasattr(main, "_current_key"):
+            key = getattr(main, "_current_key", "")
+            if key and key != "industry":
+                return False
+        is_visible_fn = getattr(main, "isVisible", None)
+        if callable(is_visible_fn) and not is_visible_fn():
+            return False
+        window_state_fn = getattr(main, "windowState", None)
+        if callable(window_state_fn):
+            state = window_state_fn()
+            if isinstance(state, Qt.WindowState) and bool(state & Qt.WindowState.WindowMinimized):
+                return False
+        return True
+
     def _on_countdown_tick(self) -> None:
         """倒计时：刷新时长列 + 到期的进行中计划转 ready。
 
@@ -174,6 +198,8 @@ class IndustryPage(QObject):
         另外两件事挂在这条 30s 心跳上（都靠指纹「变了才动」，否则就是空转）：
         「材料不足」标注（`_refresh_material_status`）与库存变化后的成本/利润重算。
         """
+        if not self._is_page_active():
+            return
         model = self._plan_table_widget.get_model()
         if model is None:
             return
@@ -227,6 +253,13 @@ class IndustryPage(QObject):
         # `Theme` 单例（`theme_bridge._singleton`）回收掉，场景里那些 `Theme.xxx` 绑定
         # 重算就会对着 null 求值，一次退出刷出几百条 `Cannot read property 'xxx' of null`。
         # 必须趁 QApplication 还活着时做，所以挂在关机钩子里（两条退出路径都会到这里）。
+        from shiboken6 import isValid
+
+        from ui_qml.workers.lifecycle import drop_worker
+
+        timer = getattr(self, "_countdown_timer", None)
+        if timer is not None and isValid(timer):
+            timer.stop()
         for attr in ("_launcher", "_procurement"):
             window = getattr(self, attr, None)
             dispose = getattr(window, "dispose", None)
@@ -237,15 +270,10 @@ class IndustryPage(QObject):
                     log.exception("工具窗 QML 场景拆除失败：%s", attr)
         for name in ("_industry_worker", "_refresh_worker", "_score_worker", "_proc_worker", "_recalc_worker"):
             worker = getattr(self, name, None)
-            if worker is None:
+            setattr(self, name, None)
+            if worker is None or not isValid(worker):
                 continue
-            try:
-                if worker.isRunning():
-                    worker.requestInterruption()
-                    worker.wait(3000)
-            except RuntimeError:
-                # 底层 C++ 对象已被销毁（PySide 包装器还在）—— 没什么可等的
-                continue
+            drop_worker(worker, wait_ms=3000)
 
     def on_shown(self) -> None:
         """页面重新可见时的同步（由外壳在切页时按名调用）。

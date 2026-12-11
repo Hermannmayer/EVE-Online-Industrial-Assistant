@@ -283,7 +283,8 @@ FDialogFrame {
 
                     FButton {
                         objectName: "backupNowButton"
-                        text: qsTr("立即备份")
+                        text: frame.sb && frame.sb.backupBusy ? qsTr("处理中…") : qsTr("立即备份")
+                        enabled: !frame.sb || !frame.sb.backupBusy
                         onClicked: if (frame.sb)
                             frame.sb.backupNow()
                     }
@@ -291,6 +292,7 @@ FDialogFrame {
                     FButton {
                         objectName: "exportNowButton"
                         text: qsTr("导出用户数据…")
+                        enabled: !frame.sb || !frame.sb.backupBusy
                         onClicked: if (frame.sb)
                             frame.sb.exportNow()
                     }
@@ -320,7 +322,7 @@ FDialogFrame {
                     FButton {
                         objectName: "restoreNowButton"
                         text: qsTr("还原选中备份")
-                        enabled: backupRestoreCombo.count > 0
+                        enabled: backupRestoreCombo.count > 0 && (!frame.sb || !frame.sb.backupBusy)
                         onClicked: if (frame.sb)
                             frame.sb.restoreBackup(backupRestoreCombo.currentIndex)
                     }
@@ -424,19 +426,16 @@ FDialogFrame {
 
                         FButton {
                             objectName: "aiFetchModels"
-                            text: qsTr("获取模型")
+                            text: frame.sb && frame.sb.aiModelsLoading ? qsTr("获取中…") : qsTr("获取模型")
                             compact: true
+                            enabled: !frame.sb || !frame.sb.aiModelsLoading
                             onClicked: {
-                                const r = frame.sb
-                                    ? frame.sb.fetchAiModels(aiBaseUrlField.text, aiKeyField.text)
-                                    : { ok: false, message: qsTr("没有桥") };
-                                aiStatusLabel.text = r.message;
-                                if (r.ok && r.models) {
-                                    aiModelCombo.model = r.models;
-                                    aiFetchedModels = r.models;
-                                    if (!aiModelCombo.editText && r.models.length > 0)
-                                        aiModelCombo.editText = r.models[0];
+                                if (!frame.sb) {
+                                    aiStatusLabel.text = qsTr("没有桥");
+                                    return;
                                 }
+                                aiStatusLabel.text = qsTr("正在获取模型…");
+                                frame.sb.fetchAiModels(aiBaseUrlField.text, aiKeyField.text);
                             }
                         }
                     }
@@ -489,13 +488,16 @@ FDialogFrame {
 
                     FButton {
                         objectName: "aiTestConnection"
-                        text: qsTr("测试连接")
+                        text: frame.sb && frame.sb.aiTestLoading ? qsTr("测试中…") : qsTr("测试连接")
                         compact: true
+                        enabled: !frame.sb || !frame.sb.aiTestLoading
                         onClicked: {
-                            aiStatusLabel.text = qsTr("正在测试…")
-                            aiStatusLabel.text = frame.sb
-                                ? frame.sb.testAiConnection(aiBaseUrlField.text, aiModelCombo.editText, aiKeyField.text)
-                                : qsTr("没有桥")
+                            if (!frame.sb) {
+                                aiStatusLabel.text = qsTr("没有桥");
+                                return;
+                            }
+                            aiStatusLabel.text = qsTr("正在测试…");
+                            frame.sb.testAiConnection(aiBaseUrlField.text, aiModelCombo.editText, aiKeyField.text);
                         }
                     }
                     FButton {
@@ -638,10 +640,17 @@ FDialogFrame {
     }
 
     Connections {
-        target: tabBar
-        function onCurrentIndexChanged() {
-            if (tabBar.currentIndex === 4)
-                frame.refreshAiFields();
+        target: frame.sb
+        function onAiModelsFetched(ok, models, message) {
+            aiStatusLabel.text = message;
+            if (ok && models && models.length > 0) {
+                frame.aiFetchedModels = models;
+                if (!aiModelCombo.editText)
+                    aiModelCombo.editText = models[0];
+            }
+        }
+        function onAiConnectionTested(ok, message) {
+            aiStatusLabel.text = message;
         }
     }
 }
