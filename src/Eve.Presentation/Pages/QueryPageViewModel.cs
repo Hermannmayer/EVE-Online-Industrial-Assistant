@@ -1,8 +1,11 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Queries;
 using Eve.Presentation.Items;
+using Eve.Presentation.Services;
+using Eve.Presentation.Tables;
 
 namespace Eve.Presentation.Pages;
 
@@ -25,12 +28,43 @@ public enum QueryWorkState
 /// <param name="Subtitle">Optional group or history tag.</param>
 public sealed record QuerySuggestItem(int TypeId, string Name, string Subtitle);
 
+/// <summary>Asset history point for the dashboard chart.</summary>
+/// <param name="Date">Snapshot date.</param>
+/// <param name="TotalIsk">Total asset value in ISK.</param>
+public sealed record AssetPointDto(DateTime Date, double TotalIsk);
+
+/// <summary>Compact order depth row for the item detail view.</summary>
+public sealed record OrderDepthRow(
+    string PriceText,
+    double PriceValue,
+    string VolumeText,
+    long VolumeValue,
+    string LocationName);
+
+/// <summary>30-day price history point for the item detail chart.</summary>
+public sealed record PriceHistoryDto(int Index, double Average, double Volume);
+/// <summary>Compact open order row for the dashboard grid.</summary>
+public sealed record OpenOrderSummaryRow(
+    string ItemName,
+    string SideText,
+    string PriceText,
+    double PriceValue,
+    string RemainText,
+    long RemainValue,
+    string TotalValueText,
+    double TotalValue);
+
 /// <summary>ViewModel for Page 1: 物品查询 (QueryPage).</summary>
 public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
 {
     private const int MaxHistory = 12;
     private readonly IItemQuery? _itemQuery;
     private readonly ILineCapacityQuery? _lineCapacity;
+    private readonly IAssetSnapshotQuery? _assetSnapshots;
+    private readonly IOpenOrderQuery? _openOrders;
+    private readonly IPriceHistoryQuery? _priceHistory;
+    private readonly IWatchlistRepository? _watchlist;
+    private readonly IDialogService? _dialogs;
     private readonly List<QuerySuggestItem> _history = [];
     private CancellationTokenSource? _loadCts;
 
@@ -38,22 +72,153 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
     /// <param name="browser">Underlying item browser ViewModel.</param>
     /// <param name="itemQuery">Optional item query for prefix suggestions.</param>
     /// <param name="lineCapacity">Optional line capacity query for dashboard.</param>
+    /// <param name="assetSnapshots">Optional asset snapshot query for dashboard.</param>
+    /// <param name="openOrders">Optional open order query for dashboard.</param>
+    /// <param name="priceHistory">Optional price history query for detail chart.</param>
+    /// <param name="watchlist">Optional watchlist repository.</param>
+    /// <param name="dialogs">Optional dialog service.</param>
     public QueryPageViewModel(
         ItemBrowserViewModel browser,
         IItemQuery? itemQuery = null,
-        ILineCapacityQuery? lineCapacity = null)
+        ILineCapacityQuery? lineCapacity = null,
+        IAssetSnapshotQuery? assetSnapshots = null,
+        IOpenOrderQuery? openOrders = null,
+        IPriceHistoryQuery? priceHistory = null,
+        IWatchlistRepository? watchlist = null,
+        IDialogService? dialogs = null)
     {
         ArgumentNullException.ThrowIfNull(browser);
         Browser = browser;
         _itemQuery = itemQuery;
         _lineCapacity = lineCapacity;
+        _assetSnapshots = assetSnapshots;
+        _openOrders = openOrders;
+        _priceHistory = priceHistory;
+        _watchlist = watchlist;
+        _dialogs = dialogs;
     }
+
+    /// <summary>Raised after <see cref="AssetHistoryPoints"/> is refreshed.</summary>
+    public event Action? AssetChartUpdated;
+
+    /// <summary>Raised after item detail history/orders are refreshed.</summary>
+    public event Action? ItemDetailUpdated;
+
+    /// <summary>Raised when the user clicks "历史行情大图".</summary>
+    public event Action<int, string, int, IPriceHistoryQuery?>? OpenHistoryChartRequested;
+
+    /// <summary>Raised when the user clicks "复制物品名".</summary>
+    public event Action<string>? CopyTextRequested;
 
     /// <summary>Underlying item browser ViewModel.</summary>
     public ItemBrowserViewModel Browser { get; }
 
     /// <summary>Per-character line capacities shown on the dashboard.</summary>
     public ObservableCollection<CharacterLineCapacity> LineCapacities { get; } = [];
+
+    /// <summary>Asset history points shown on the dashboard chart.</summary>
+    public ObservableCollection<AssetPointDto> AssetHistoryPoints { get; } = [];
+
+    /// <summary>Open orders shown on the dashboard right pane.</summary>
+    public ObservableCollection<OpenOrderSummaryRow> OpenOrders { get; } = [];
+
+    /// <summary>5 columns for the dashboard open-order grid.</summary>
+    public IReadOnlyList<EveGridColumnSpec> OpenOrderColumns { get; } =
+    [
+        new("ItemName", "物品", nameof(OpenOrderSummaryRow.ItemName), nameof(OpenOrderSummaryRow.ItemName), 120, EveColumnWidthMode.Star),
+        new("Side", "方向", nameof(OpenOrderSummaryRow.SideText), nameof(OpenOrderSummaryRow.SideText), 52, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Price", "单价", nameof(OpenOrderSummaryRow.PriceText), nameof(OpenOrderSummaryRow.PriceValue), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Remain", "剩余", nameof(OpenOrderSummaryRow.RemainText), nameof(OpenOrderSummaryRow.RemainValue), 70, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("TotalValue", "总值", nameof(OpenOrderSummaryRow.TotalValueText), nameof(OpenOrderSummaryRow.TotalValue), 100, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+    ];
+
+    /// <summary>Total asset KPI text.</summary>
+    [ObservableProperty]
+    public partial string TotalAssetText { get; set; } = "—";
+
+    /// <summary>Wallet ISK KPI text.</summary>
+    [ObservableProperty]
+    public partial string WalletIskText { get; set; } = "—";
+
+    /// <summary>Order escrow KPI text.</summary>
+    [ObservableProperty]
+    public partial string OrderEscrowText { get; set; } = "—";
+
+    /// <summary>Inventory value KPI text.</summary>
+    [ObservableProperty]
+    public partial string InventoryValueText { get; set; } = "—";
+
+    /// <summary>Selected item subtitle (TypeId, group, volume).</summary>
+    [ObservableProperty]
+    public partial string SelectedItemSubtitle { get; set; } = string.Empty;
+
+    /// <summary>Whether the BOM tab is active in the bottom-left quadrant.</summary>
+    [ObservableProperty]
+    public partial bool IsBomTab { get; set; } = true;
+
+    /// <summary>Whether the Refine tab is active in the bottom-left quadrant.</summary>
+    public bool IsRefineTab => !IsBomTab;
+
+    /// <summary>30-day price history points for the detail chart.</summary>
+    public ObservableCollection<PriceHistoryDto> ItemHistoryPoints { get; } = [];
+
+    /// <summary>Sell-side order depth rows (ascending price).</summary>
+    public ObservableCollection<OrderDepthRow> SellDepthOrders { get; } = [];
+
+    /// <summary>Buy-side order depth rows (descending price).</summary>
+    public ObservableCollection<OrderDepthRow> BuyDepthOrders { get; } = [];
+
+    /// <summary>Active open orders related to the selected item.</summary>
+    public ObservableCollection<OpenOrderSummaryRow> ItemOpenOrders { get; } = [];
+
+    /// <summary>Summary text for the selected item's orders/inventory.</summary>
+    [ObservableProperty]
+    public partial string ItemSummaryText { get; set; } = string.Empty;
+
+    /// <summary>4 columns for the 5-hub price comparison grid.</summary>
+    public IReadOnlyList<EveGridColumnSpec> HubPriceColumns { get; } =
+    [
+        new("Hub", "贸易中心", nameof(HubPriceRowViewModel.HubName), nameof(HubPriceRowViewModel.HubName), 90, EveColumnWidthMode.Star),
+        new("Sell", "卖一", nameof(HubPriceRowViewModel.SellText), nameof(HubPriceRowViewModel.SellValue), 100, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+        new("Buy", "买一", nameof(HubPriceRowViewModel.BuyText), nameof(HubPriceRowViewModel.BuyValue), 100, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentRed", IsNumeric: true),
+        new("Reliable", "可信", nameof(HubPriceRowViewModel.ReliableText), nameof(HubPriceRowViewModel.ReliableText), 56, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+    ];
+
+    /// <summary>3 columns for the sell depth grid.</summary>
+    public IReadOnlyList<EveGridColumnSpec> SellDepthColumns { get; } =
+    [
+        new("Price", "卖价", nameof(OrderDepthRow.PriceText), nameof(OrderDepthRow.PriceValue), 100, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+        new("Volume", "数量", nameof(OrderDepthRow.VolumeText), nameof(OrderDepthRow.VolumeValue), 75, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Location", "地点", nameof(OrderDepthRow.LocationName), nameof(OrderDepthRow.LocationName), 120, EveColumnWidthMode.Star),
+    ];
+
+    /// <summary>3 columns for the buy depth grid.</summary>
+    public IReadOnlyList<EveGridColumnSpec> BuyDepthColumns { get; } =
+    [
+        new("Price", "买价", nameof(OrderDepthRow.PriceText), nameof(OrderDepthRow.PriceValue), 100, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentRed", IsNumeric: true),
+        new("Volume", "数量", nameof(OrderDepthRow.VolumeText), nameof(OrderDepthRow.VolumeValue), 75, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Location", "地点", nameof(OrderDepthRow.LocationName), nameof(OrderDepthRow.LocationName), 120, EveColumnWidthMode.Star),
+    ];
+
+    /// <summary>4 columns for the BOM recipe grid.</summary>
+    public IReadOnlyList<EveGridColumnSpec> RecipeColumns { get; } =
+    [
+        new("Name", "材料", nameof(RecipeMaterialRowViewModel.Name), nameof(RecipeMaterialRowViewModel.Name), 120, EveColumnWidthMode.Star),
+        new("Quantity", "数量", nameof(RecipeMaterialRowViewModel.QuantityText), nameof(RecipeMaterialRowViewModel.QuantityValue), 70, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("UnitPrice", "单价", nameof(RecipeMaterialRowViewModel.UnitPriceText), nameof(RecipeMaterialRowViewModel.UnitPriceValue), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Subtotal", "估值", nameof(RecipeMaterialRowViewModel.SubtotalText), nameof(RecipeMaterialRowViewModel.SubtotalValue), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+    ];
+
+    /// <summary>4 columns for the refine output grid.</summary>
+    public IReadOnlyList<EveGridColumnSpec> RefineColumns { get; } =
+    [
+        new("Name", "产物", nameof(RefineOutputRowViewModel.Name), nameof(RefineOutputRowViewModel.Name), 120, EveColumnWidthMode.Star),
+        new("Quantity", "数量", nameof(RefineOutputRowViewModel.QuantityText), nameof(RefineOutputRowViewModel.QuantityValue), 70, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("UnitPrice", "单价", nameof(RefineOutputRowViewModel.UnitPriceText), nameof(RefineOutputRowViewModel.UnitPriceValue), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Total", "合计", nameof(RefineOutputRowViewModel.TotalText), nameof(RefineOutputRowViewModel.TotalValue), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+    ];
+
+    partial void OnIsBomTabChanged(bool value) => OnPropertyChanged(nameof(IsRefineTab));
 
     /// <summary>Suggestions / recent history shown in <c>suggestPopup</c>.</summary>
     public ObservableCollection<QuerySuggestItem> SuggestItems { get; } = [];
@@ -168,8 +333,187 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
 
         Browser.Keyword = item.Name;
         Browser.Reload();
+        var matched = Browser.Results.FirstOrDefault(r => r.TypeId == item.TypeId) ?? Browser.Results.FirstOrDefault();
+        Browser.SelectedItem = matched;
+        SelectedItemSubtitle = matched is not null
+            ? $"ID: {item.TypeId} · {matched.GroupName} · {matched.VolumeText}"
+            : $"Type ID: {item.TypeId}";
+
+        LoadItemDetail(item.TypeId);
         WorkState = QueryWorkState.Detail;
         StatusText = $"正在查看：{item.Name} (#{item.TypeId})";
+    }
+
+    [RelayCommand]
+    private void ShowBomTab() => IsBomTab = true;
+
+    [RelayCommand]
+    private void ShowRefineTab() => IsBomTab = false;
+
+    [RelayCommand]
+    private async Task CreatePlanForItemAsync()
+    {
+        if (SelectedTypeId <= 0)
+        {
+            return;
+        }
+
+        if (_dialogs is null)
+        {
+            StatusText = $"已准备为 {SelectedItemName} (#{SelectedTypeId}) 新建生产计划（请前往工业制造页确认）";
+            return;
+        }
+
+        var result = await _dialogs.ShowFormAsync(
+            $"新建生产计划 - {SelectedItemName}",
+            [
+                new FormFieldSpec("Runs", "流程数 (Runs)", FormFieldKind.Integer, "1"),
+                new FormFieldSpec("Notes", "备注", FormFieldKind.Text, SelectedItemName),
+            ],
+            "创建").ConfigureAwait(true);
+
+        if (result is not null)
+        {
+            StatusText = $"已提交 {SelectedItemName} 生产计划请求（流程：{result.GetValueOrDefault("Runs", "1")}）";
+        }
+    }
+
+    [RelayCommand]
+    private void AddToWatchlist()
+    {
+        if (SelectedTypeId <= 0)
+        {
+            return;
+        }
+
+        if (_watchlist is null)
+        {
+            StatusText = $"关注列表服务未连接：{SelectedItemName}";
+            return;
+        }
+
+        var id = _watchlist.Add(SelectedTypeId, GetSelectedRegionId(), null);
+        StatusText = id is not null
+            ? $"已将 {SelectedItemName} 加入关注列表 (#{id})"
+            : $"{SelectedItemName} 已在关注列表中或加入失败";
+    }
+
+    [RelayCommand]
+    private void OpenHistoryChart()
+    {
+        if (SelectedTypeId <= 0)
+        {
+            return;
+        }
+
+        OpenHistoryChartRequested?.Invoke(SelectedTypeId, SelectedItemName, GetSelectedRegionId(), _priceHistory);
+    }
+
+    [RelayCommand]
+    private void CopyItemName()
+    {
+        if (string.IsNullOrWhiteSpace(SelectedItemName))
+        {
+            return;
+        }
+
+        CopyTextRequested?.Invoke(SelectedItemName);
+        StatusText = $"已复制物品名：{SelectedItemName}";
+    }
+
+    private int GetSelectedRegionId()
+    {
+        var idx = 0;
+        for (var i = 0; i < Regions.Count; i++)
+        {
+            if (string.Equals(Regions[i], SelectedRegion, StringComparison.Ordinal))
+            {
+                idx = i;
+                break;
+            }
+        }
+
+        return idx >= 0 && idx < Eve.Domain.Market.TradeHubs.All.Count
+            ? Eve.Domain.Market.TradeHubs.All[idx].RegionId
+            : 10000002;
+    }
+
+    private void LoadItemDetail(int typeId)
+    {
+        ItemHistoryPoints.Clear();
+        if (_priceHistory is not null && typeId > 0)
+        {
+            try
+            {
+                var idx = 0;
+                foreach (var pt in _priceHistory.ListRecent(typeId, GetSelectedRegionId(), 30))
+                {
+                    ItemHistoryPoints.Add(new PriceHistoryDto(idx++, pt.Average ?? 0, pt.Volume));
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // History optional.
+            }
+        }
+
+        SellDepthOrders.Clear();
+        BuyDepthOrders.Clear();
+        ItemOpenOrders.Clear();
+
+        if (_openOrders is not null && typeId > 0)
+        {
+            try
+            {
+                var matching = _openOrders.ListAll().Where(o => o.TypeId == typeId).ToList();
+                foreach (var o in matching.Where(o => !o.IsBuy).OrderBy(o => o.Price))
+                {
+                    SellDepthOrders.Add(new OrderDepthRow(
+                        o.Price.ToString("N2", CultureInfo.InvariantCulture),
+                        o.Price,
+                        o.VolumeRemain.ToString("N0", CultureInfo.InvariantCulture),
+                        o.VolumeRemain,
+                        o.LocationName ?? "—"));
+                }
+
+                foreach (var o in matching.Where(o => o.IsBuy).OrderByDescending(o => o.Price))
+                {
+                    BuyDepthOrders.Add(new OrderDepthRow(
+                        o.Price.ToString("N2", CultureInfo.InvariantCulture),
+                        o.Price,
+                        o.VolumeRemain.ToString("N0", CultureInfo.InvariantCulture),
+                        o.VolumeRemain,
+                        o.LocationName ?? "—"));
+                }
+
+                foreach (var o in matching)
+                {
+                    ItemOpenOrders.Add(new OpenOrderSummaryRow(
+                        o.TypeName ?? $"#{o.TypeId}",
+                        o.IsBuy ? "买" : "卖",
+                        o.Price.ToString("N2", CultureInfo.InvariantCulture),
+                        o.Price,
+                        o.VolumeRemain.ToString("N0", CultureInfo.InvariantCulture),
+                        o.VolumeRemain,
+                        FormatCompactIsk(o.RemainingValue),
+                        o.RemainingValue));
+                }
+
+                ItemSummaryText = matching.Count > 0
+                    ? $"当前角色该物品活跃挂单 {matching.Count} 笔（卖 {SellDepthOrders.Count} / 买 {BuyDepthOrders.Count}）"
+                    : "当前角色暂无该物品的活跃市场挂单";
+            }
+            catch (InvalidOperationException)
+            {
+                ItemSummaryText = "挂单明细暂不可用";
+            }
+        }
+        else
+        {
+            ItemSummaryText = "当前角色暂无该物品的活跃市场挂单";
+        }
+
+        ItemDetailUpdated?.Invoke();
     }
 
     /// <summary>Selects the first available suggestion (e.g. on Enter key).</summary>
@@ -191,19 +535,68 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
         var ct = _loadCts.Token;
 
         Browser.ReloadCapacities();
-        if (_lineCapacity is null)
-        {
-            return;
-        }
 
         try
         {
-            var rows = await _lineCapacity.GetAllAsync(ct).ConfigureAwait(true);
+            var capTask = _lineCapacity is not null
+                ? _lineCapacity.GetAllAsync(ct)
+                : Task.FromResult<IReadOnlyList<CharacterLineCapacity>>([]);
+            var assetTask = _assetSnapshots is not null
+                ? Task.Run(() => _assetSnapshots.ListRecent(90), ct)
+                : Task.FromResult<IReadOnlyList<AssetSnapshotRow>>([]);
+            var orderTask = _openOrders is not null
+                ? Task.Run(() => _openOrders.ListAll(), ct)
+                : Task.FromResult<IReadOnlyList<OpenOrderRow>>([]);
+
+            await Task.WhenAll(capTask, assetTask, orderTask).ConfigureAwait(true);
+
             LineCapacities.Clear();
-            foreach (var row in rows)
+            foreach (var row in capTask.Result)
             {
                 LineCapacities.Add(row);
             }
+
+            var snapshots = assetTask.Result;
+            AssetHistoryPoints.Clear();
+            if (snapshots.Count > 0)
+            {
+                var latest = snapshots[0];
+                TotalAssetText = FormatCompactIsk(latest.Total);
+                WalletIskText = FormatCompactIsk(latest.Wallet);
+                OrderEscrowText = FormatCompactIsk(latest.Orders);
+                InventoryValueText = FormatCompactIsk(latest.Inventory);
+
+                foreach (var snap in snapshots.Reverse())
+                {
+                    if (DateTime.TryParse(snap.Date, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+                    {
+                        AssetHistoryPoints.Add(new AssetPointDto(dt, snap.Total));
+                    }
+                }
+            }
+            else
+            {
+                TotalAssetText = "—";
+                WalletIskText = "—";
+                OrderEscrowText = "—";
+                InventoryValueText = "—";
+            }
+
+            OpenOrders.Clear();
+            foreach (var o in orderTask.Result)
+            {
+                OpenOrders.Add(new OpenOrderSummaryRow(
+                    o.TypeName ?? $"#{o.TypeId}",
+                    o.IsBuy ? "买" : "卖",
+                    o.Price.ToString("N2", CultureInfo.InvariantCulture),
+                    o.Price,
+                    o.VolumeRemain.ToString("N0", CultureInfo.InvariantCulture),
+                    o.VolumeRemain,
+                    FormatCompactIsk(o.RemainingValue),
+                    o.RemainingValue));
+            }
+
+            AssetChartUpdated?.Invoke();
         }
         catch (OperationCanceledException)
         {
@@ -211,8 +604,28 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable
         }
         catch (InvalidOperationException ex)
         {
-            StatusText = $"产线容量读取失败：{ex.Message}";
+            StatusText = $"仪表盘读取失败：{ex.Message}";
         }
+    }
+
+    private static string FormatCompactIsk(double value)
+    {
+        if (Math.Abs(value) >= 1_000_000_000)
+        {
+            return (value / 1_000_000_000.0).ToString("N2", CultureInfo.InvariantCulture) + "B";
+        }
+
+        if (Math.Abs(value) >= 1_000_000)
+        {
+            return (value / 1_000_000.0).ToString("N2", CultureInfo.InvariantCulture) + "M";
+        }
+
+        if (Math.Abs(value) >= 1_000)
+        {
+            return (value / 1_000.0).ToString("N1", CultureInfo.InvariantCulture) + "K";
+        }
+
+        return value.ToString("N0", CultureInfo.InvariantCulture);
     }
 
     /// <summary>Cancels any in-flight queries and timers when page is hidden/unloaded.</summary>

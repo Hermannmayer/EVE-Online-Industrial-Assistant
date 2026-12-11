@@ -98,7 +98,9 @@ internal static class Navigation
             "query", "物品查询", "◇", "物品检索与型号树。",
             new QueryPageViewModel(
                 new ItemBrowserViewModel(itemQuery, hubPriceQuery, recipeSource, marketPriceQuery, refineQuery, openOrderQuery, charCapacity),
-                itemQuery)),
+                itemQuery,
+                assetSnapshots: assetSnapshots,
+                openOrders: openOrderQuery)),
         new NavigationItem(
             "estimate", "估价", "≈", "复制物品列表后估价。",
             new EstimatePageViewModel(new PricingViewModel(nameAppraisal, refineYields))),

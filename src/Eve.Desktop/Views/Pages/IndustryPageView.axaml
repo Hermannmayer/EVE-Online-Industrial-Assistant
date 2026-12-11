@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:plans="using:Eve.Presentation.Plans"
              xmlns:ind="using:Eve.Desktop.Views.Pages.Industry"
+             xmlns:controls="using:Eve.Desktop.Controls"
              x:Class="Eve.Desktop.Views.Pages.IndustryPageView"
              x:DataType="plans:IndustryViewModel">
   <DockPanel LastChildFill="True">
@@ -17,6 +18,7 @@
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Button x:Name="AddFromAllButton"
                     Content="从全物品添加"
+                    Command="{Binding AddFromAllCommand}"
                     Height="30"
                     Padding="10,0"
                     VerticalContentAlignment="Center" />
@@ -27,6 +29,7 @@
                      VerticalContentAlignment="Center" />
             <Button x:Name="AddBlueprintButton"
                     Content="添加"
+                    Command="{Binding AddBlueprintCommand}"
                     Height="30"
                     Padding="10,0"
                     VerticalContentAlignment="Center" />
@@ -51,7 +54,9 @@
           </StackPanel>
 
           <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Content="{Binding CompleteAllText}"
+            <Button x:Name="CompleteAllButton"
+                    Content="{Binding CompleteAllText}"
+                    Command="{Binding CompleteAllCommand}"
                     IsVisible="{Binding CompleteAllVisible}"
                     Height="30"
                     Padding="10,0"
@@ -111,12 +116,12 @@
             BorderThickness="0,1,0,0"
             Padding="12,6">
       <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button x:Name="LauncherButton" Content="产线启动小助手" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
-        <Button x:Name="ProcurementButton" Content="采购小助手" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
-        <Button Content="所需蓝图表" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
-        <Button Content="填料总表" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
-        <Button Content="产出总表" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
-        <Button Content="人物占用" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
+        <Button x:Name="LauncherButton" Content="产线启动小助手" Command="{Binding OpenLauncherCommand}" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
+        <Button x:Name="ProcurementButton" Content="采购小助手" Command="{Binding OpenProcurementDialogCommand}" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
+        <Button Content="所需蓝图表" Command="{Binding ShowRequiredBlueprintsCommand}" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
+        <Button Content="填料总表" Command="{Binding ShowRequiredMaterialsCommand}" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
+        <Button Content="产出总表" Command="{Binding ShowProductOutputsCommand}" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
+        <Button Content="人物占用" Command="{Binding ShowCharacterOccupancyCommand}" Height="28" Padding="10,0" VerticalContentAlignment="Center" />
       </StackPanel>
     </Border>
 
@@ -128,19 +133,15 @@
                               ItemsSource="{Binding PlanTable.Rows}"
                               IsVisible="{Binding IsGanttView}" />
 
-      <Border IsVisible="{Binding IsStartableView}" Padding="16">
-        <TextBlock Text="可开工蓝图反向检索视图"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
-                   Foreground="{DynamicResource EveTextSecondary}" />
-      </Border>
+      <controls:EveDataGrid IsVisible="{Binding IsStartableView}"
+                            ItemsSource="{Binding Startable.Rows}"
+                            Columns="{Binding StartableColumns}"
+                            TableId="industry.startable" />
 
-      <Border IsVisible="{Binding IsProcurementView}" Padding="16">
-        <TextBlock Text="在途计划材料采购清单"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
-                   Foreground="{DynamicResource EveTextSecondary}" />
-      </Border>
+      <controls:EveDataGrid IsVisible="{Binding IsProcurementView}"
+                            ItemsSource="{Binding Procurement.ToBuy}"
+                            Columns="{Binding ProcurementColumns}"
+                            TableId="industry.procurement" />
     </Grid>
   </DockPanel>
 </UserControl>

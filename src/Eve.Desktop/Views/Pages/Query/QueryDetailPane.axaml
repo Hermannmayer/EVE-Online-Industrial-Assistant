@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:controls="using:Eve.Desktop.Controls"
+             xmlns:sp="clr-namespace:ScottPlot.Avalonia;assembly=ScottPlot.Avalonia"
              x:Class="Eve.Desktop.Views.Pages.Query.QueryDetailPane"
              x:DataType="pages:QueryPageViewModel">
   <!-- 28* : 72* × 58* : 42* 4 面板详情 -->
@@ -13,19 +15,34 @@
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
-      <StackPanel Spacing="6">
-        <TextBlock Text="{Binding SelectedItemName}"
-                   FontSize="15"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource EveTextPrimary}" />
-        <TextBlock Text="{Binding SelectedTypeId, StringFormat='Type ID: {0}'}"
-                   FontSize="12"
-                   Foreground="{DynamicResource EvePrimary}" />
-        <TextBlock Text="五大贸易中心（Jita / Amarr / Dodixie / Rens / Hek）买一 / 卖一对照"
-                   FontSize="11.5"
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource EveTextSecondary}" />
-      </StackPanel>
+      <Grid RowDefinitions="Auto,*" RowSpacing="10">
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+          <Border Grid.Column="0"
+                  Width="64" Height="64"
+                  CornerRadius="6"
+                  Background="{DynamicResource EveBgDark}"
+                  BorderBrush="{DynamicResource EveBorder}"
+                  BorderThickness="1">
+            <controls:TypeIcon TypeId="{Binding SelectedTypeId}" Width="64" Height="64" />
+          </Border>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+            <TextBlock Text="{Binding SelectedItemName}"
+                       FontSize="15"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource EveTextPrimary}" />
+            <TextBlock Text="{Binding SelectedItemSubtitle}"
+                       FontSize="11.5"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+          </StackPanel>
+        </Grid>
+
+        <controls:EveDataGrid Grid.Row="1"
+                              ItemsSource="{Binding Browser.HubPrices}"
+                              Columns="{Binding HubPriceColumns}"
+                              TableId="query.detail.hubs" />
+      </Grid>
     </Border>
 
     <!-- 右上：价格走势 / 订单深度 -->
@@ -36,17 +53,26 @@
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
-      <DockPanel>
-        <TextBlock DockPanel.Dock="Top"
-                   Text="价格走势与实时订单深度"
-                   FontSize="13.5"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource EveTextPrimary}"
-                   Margin="0,0,0,8" />
-        <TextBlock Text="{Binding SelectedRegion, StringFormat='当前星域：{0}'}"
-                   FontSize="12"
-                   Foreground="{DynamicResource EveTextSecondary}" />
-      </DockPanel>
+      <Grid RowDefinitions="160,*" RowSpacing="8">
+        <Border Grid.Row="0"
+                CornerRadius="4"
+                Background="{DynamicResource EveBgDark}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1"
+                Padding="4">
+          <sp:AvaPlot x:Name="ItemHistoryPlot" Height="152" />
+        </Border>
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8">
+          <controls:EveDataGrid Grid.Column="0"
+                                ItemsSource="{Binding SellDepthOrders}"
+                                Columns="{Binding SellDepthColumns}"
+                                TableId="query.detail.sell" />
+          <controls:EveDataGrid Grid.Column="1"
+                                ItemsSource="{Binding BuyDepthOrders}"
+                                Columns="{Binding BuyDepthColumns}"
+                                TableId="query.detail.buy" />
+        </Grid>
+      </Grid>
     </Border>
 
     <!-- 左下：配方 / 精炼 -->
@@ -57,15 +83,28 @@
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
-      <StackPanel Spacing="6">
-        <TextBlock Text="配方与精炼产出"
-                   FontSize="13.5"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource EveTextPrimary}" />
-        <TextBlock Text="制造材料 BOM / 化矿精炼产率"
-                   FontSize="12"
-                   Foreground="{DynamicResource EveTextSecondary}" />
-      </StackPanel>
+      <Grid RowDefinitions="Auto,*" RowSpacing="8">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6">
+          <Button Content="制造配方"
+                  Command="{Binding ShowBomTabCommand}"
+                  Padding="10,4"
+                  FontSize="12" />
+          <Button Content="化矿精炼"
+                  Command="{Binding ShowRefineTabCommand}"
+                  Padding="10,4"
+                  FontSize="12" />
+        </StackPanel>
+        <Grid Grid.Row="1">
+          <controls:EveDataGrid IsVisible="{Binding IsBomTab}"
+                                ItemsSource="{Binding Browser.RecipeMaterials}"
+                                Columns="{Binding RecipeColumns}"
+                                TableId="query.detail.recipe" />
+          <controls:EveDataGrid IsVisible="{Binding IsRefineTab}"
+                                ItemsSource="{Binding Browser.RefineOutput}"
+                                Columns="{Binding RefineColumns}"
+                                TableId="query.detail.refine" />
+        </Grid>
+      </Grid>
     </Border>
 
     <!-- 右下：相关订单 / 操作按钮 -->
@@ -75,15 +114,22 @@
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
-      <StackPanel Spacing="6">
-        <TextBlock Text="相关订单与快捷操作"
-                   FontSize="13.5"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource EveTextPrimary}" />
-        <TextBlock Text="支持加入生产计划、添加关注列表、查看历史行情"
+      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
+          <Button Content="新建生产计划" Command="{Binding CreatePlanForItemCommand}" Padding="10,5" />
+          <Button Content="加入关注列表" Command="{Binding AddToWatchlistCommand}" Padding="10,5" />
+          <Button Content="历史行情大图" Command="{Binding OpenHistoryChartCommand}" Padding="10,5" />
+          <Button Content="复制物品名" Command="{Binding CopyItemNameCommand}" Padding="10,5" />
+        </StackPanel>
+        <TextBlock Grid.Row="1"
+                   Text="{Binding ItemSummaryText}"
                    FontSize="12"
                    Foreground="{DynamicResource EveTextSecondary}" />
-      </StackPanel>
+        <controls:EveDataGrid Grid.Row="2"
+                              ItemsSource="{Binding ItemOpenOrders}"
+                              Columns="{Binding OpenOrderColumns}"
+                              TableId="query.detail.orders" />
+      </Grid>
     </Border>
   </Grid>
 </UserControl>

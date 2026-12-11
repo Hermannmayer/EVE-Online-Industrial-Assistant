@@ -154,7 +154,7 @@ public sealed partial class EstimatePageViewModel : ViewModelBase
 
     private static IReadOnlyList<EveGridColumnSpec> BuildColumns() =>
     [
-        new("Icon", "图标", nameof(AppraisalLineViewModel.Reliability), nameof(AppraisalLineViewModel.Reliability), 50, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Icon", "图标", nameof(AppraisalLineViewModel.TypeId), nameof(AppraisalLineViewModel.TypeId), 50, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, Kind: EveColumnKind.TypeIcon),
         new("Name", "名字", nameof(AppraisalLineViewModel.Name), nameof(AppraisalLineViewModel.Name), 160, EveColumnWidthMode.Star),
         new("Quantity", "数量", nameof(AppraisalLineViewModel.Quantity), nameof(AppraisalLineViewModel.QuantityValue), 70, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
         new("UnitPrice", "单价", nameof(AppraisalLineViewModel.UnitPrice), nameof(AppraisalLineViewModel.UnitPriceValue), 110, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),

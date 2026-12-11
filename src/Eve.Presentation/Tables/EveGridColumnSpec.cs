@@ -26,6 +26,19 @@ public enum EveColumnWidthMode
     Auto,
 }
 
+/// <summary>Rendering kind of a grid column.</summary>
+public enum EveColumnKind
+{
+    /// <summary>Standard text column.</summary>
+    Text,
+
+    /// <summary>Async EVE type icon column bound to an integer TypeId.</summary>
+    TypeIcon,
+
+    /// <summary>Inline action button column.</summary>
+    ActionButton,
+}
+
 /// <summary>Declarative column description consumed by the shared data grid control.</summary>
 /// <param name="Key">Stable column key.</param>
 /// <param name="Header">Header text.</param>
@@ -40,6 +53,9 @@ public enum EveColumnWidthMode
 /// <param name="IsReadOnly">Whether the column is read-only.</param>
 /// <param name="CanUserSort">Whether clicking the header sorts.</param>
 /// <param name="DefaultVisible">Whether the column is visible by default.</param>
+/// <param name="Kind">Column rendering kind.</param>
+/// <param name="ActionCommandPath">Command property path for <see cref="EveColumnKind.ActionButton"/>.</param>
+/// <param name="ActionVisiblePath">Visibility property path for <see cref="EveColumnKind.ActionButton"/>.</param>
 public sealed record EveGridColumnSpec(
     string Key,
     string Header,
@@ -53,4 +69,7 @@ public sealed record EveGridColumnSpec(
     bool IsNumeric = false,
     bool IsReadOnly = true,
     bool CanUserSort = true,
-    bool DefaultVisible = true);
+    bool DefaultVisible = true,
+    EveColumnKind Kind = EveColumnKind.Text,
+    string? ActionCommandPath = null,
+    string? ActionVisiblePath = null);

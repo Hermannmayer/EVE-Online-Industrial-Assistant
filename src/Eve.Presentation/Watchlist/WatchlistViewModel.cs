@@ -13,6 +13,24 @@ public sealed partial class WatchlistRowViewModel(WatchlistRow source) : ViewMod
     /// <summary>关注项 id。</summary>
     public long Id => source.Id;
 
+    /// <summary>物品类型 ID。</summary>
+    public int TypeId => source.TypeId;
+
+    /// <summary>关注区域 ID。</summary>
+    public int RegionId => source.RegionId;
+
+    /// <summary>买入预警阈值。</summary>
+    public double? ThresholdBuy => source.ThresholdBuy;
+
+    /// <summary>卖出预警阈值。</summary>
+    public double? ThresholdSell => source.ThresholdSell;
+
+    /// <summary>上次记录买价。</summary>
+    public double? LastBuyPrice => source.LastBuyPrice;
+
+    /// <summary>上次记录卖价。</summary>
+    public double? LastSellPrice => source.LastSellPrice;
+
     /// <summary>物品名。</summary>
     public string ItemName => string.IsNullOrWhiteSpace(source.ItemName) ? $"#{source.TypeId}" : source.ItemName;
 
@@ -243,6 +261,37 @@ public sealed partial class WatchlistViewModel : ViewModelBase
         }
     }
 
+    /// <summary>保存买卖价预警阈值。</summary>
+    /// <param name="row">目标关注行。</param>
+    /// <param name="buy">低价/买入阈值；null 表示清除。</param>
+    /// <param name="sell">高价/卖出阈值；null 表示清除。</param>
+    /// <returns>是否保存成功。</returns>
+    public bool SaveThresholds(WatchlistRowViewModel? row, double? buy, double? sell)
+    {
+        if (_repository is null || row is null)
+        {
+            StatusText = "只读模式或未选中关注项。";
+            return false;
+        }
+
+        try
+        {
+            var ok = _repository.SetThresholds(row.Id, buy, sell);
+            StatusText = ok ? $"已保存 {row.ItemName} 的预警阈值。" : "未更新任何预警行。";
+            if (ok)
+            {
+                Reload();
+            }
+
+            return ok;
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex))
+        {
+            StatusText = "保存预警失败：" + ex.Message;
+            return false;
+        }
+    }
+
     /// <summary>判断异常是否来自 SQLite。</summary>
     /// <param name="exception">异常。</param>
     /// <returns>是数据库异常时为 true。</returns>
@@ -254,4 +303,3 @@ public sealed partial class WatchlistViewModel : ViewModelBase
     private static bool IsDatabaseFailure(Exception exception)
         => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
 }
-

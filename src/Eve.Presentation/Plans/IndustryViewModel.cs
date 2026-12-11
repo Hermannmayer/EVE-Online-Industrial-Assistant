@@ -4,6 +4,7 @@ using Eve.Presentation.Dialogs;
 using Eve.Presentation.Procurement;
 using Eve.Presentation.Services;
 using Eve.Presentation.Startable;
+using Eve.Presentation.Tables;
 
 namespace Eve.Presentation.Plans;
 
@@ -370,6 +371,134 @@ public sealed partial class IndustryViewModel : ViewModelBase
         {
             PlanTable.ContextRow = match;
         }
+    }
+
+    /// <summary>Raised when the user clicks "产线启动小助手".</summary>
+    public event Action<LauncherViewModel>? OpenLauncherRequested;
+
+    /// <summary>Raised when the user clicks "从全物品添加".</summary>
+    public event Action<CreatePlanViewModel>? OpenCreatePlanRequested;
+
+    /// <summary>Raised when the user opens a summary table dialog.</summary>
+    public event Action<SummaryGridViewModel>? OpenSummaryGridRequested;
+
+    /// <summary>Columns for the embedded Startable EveDataGrid.</summary>
+    public IReadOnlyList<EveGridColumnSpec> StartableColumns { get; } =
+    [
+        new("Product", "产物", nameof(StartableRowViewModel.ProductName), nameof(StartableRowViewModel.ProductName), 160, EveColumnWidthMode.Star),
+        new("Runs", "可做轮次", nameof(StartableRowViewModel.Runs), nameof(StartableRowViewModel.Runs), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("MissingKinds", "缺料种数", nameof(StartableRowViewModel.MissingKinds), nameof(StartableRowViewModel.MissingKinds), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("MissingDetail", "缺料明细", nameof(StartableRowViewModel.MissingDetailText), nameof(StartableRowViewModel.MissingDetailText), 200, EveColumnWidthMode.Star),
+        new("MaterialCost", "材料成本", nameof(StartableRowViewModel.MaterialCostText), nameof(StartableRowViewModel.MaterialCostText), 105, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
+        new("OutputValue", "产出估值", nameof(StartableRowViewModel.OutputValueText), nameof(StartableRowViewModel.OutputValueText), 105, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen"),
+        new("Profit", "预估利润", nameof(StartableRowViewModel.ProfitText), nameof(StartableRowViewModel.ProfitText), 105, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen"),
+    ];
+
+    /// <summary>Columns for the embedded Procurement EveDataGrid.</summary>
+    public IReadOnlyList<EveGridColumnSpec> ProcurementColumns { get; } =
+    [
+        new("Name", "材料名称", nameof(ProcurementRowViewModel.Name), nameof(ProcurementRowViewModel.Name), 180, EveColumnWidthMode.Star),
+        new("Need", "总需求", nameof(ProcurementRowViewModel.Need), nameof(ProcurementRowViewModel.Need), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Owned", "库存已有", nameof(ProcurementRowViewModel.Owned), nameof(ProcurementRowViewModel.Owned), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("ToBuy", "需采购", nameof(ProcurementRowViewModel.ToBuy), nameof(ProcurementRowViewModel.ToBuy), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentOrange", IsNumeric: true),
+        new("Price", "参考单价", nameof(ProcurementRowViewModel.PriceText), nameof(ProcurementRowViewModel.PriceText), 100, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
+        new("Total", "采购总额", nameof(ProcurementRowViewModel.TotalText), nameof(ProcurementRowViewModel.TotalText), 115, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen"),
+        new("Volume", "总体积 m³", nameof(ProcurementRowViewModel.VolumeText), nameof(ProcurementRowViewModel.VolumeText), 95, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
+    ];
+
+    /// <summary>Opens the create-plan dialog from the toolbar.</summary>
+    [RelayCommand]
+    private void AddFromAll() => OpenCreatePlanRequested?.Invoke(PlanTable.BuildCreatePlanModel());
+
+    /// <summary>Creates a plan from <see cref="BlueprintInputText"/>.</summary>
+    [RelayCommand]
+    private void AddBlueprint()
+    {
+        if (PlanTable.CreateQuickPlan(BlueprintInputText))
+        {
+            BlueprintInputText = string.Empty;
+            OnPropertyChanged(nameof(CompleteAllVisible));
+            OnPropertyChanged(nameof(CompleteAllText));
+        }
+    }
+
+    /// <summary>Batch-delivers all ready plans.</summary>
+    [RelayCommand]
+    private void CompleteAll()
+    {
+        PlanTable.CompleteAllReady();
+        OnPropertyChanged(nameof(CompleteAllVisible));
+        OnPropertyChanged(nameof(CompleteAllText));
+    }
+
+    /// <summary>Opens the line launcher dialog.</summary>
+    [RelayCommand]
+    private void OpenLauncher() => OpenLauncherRequested?.Invoke(CreateLauncher());
+
+    /// <summary>Shows required blueprints summary table.</summary>
+    [RelayCommand]
+    private void ShowRequiredBlueprints()
+    {
+        var rows = PlanTable.Rows
+            .Select(r => (IReadOnlyList<string>)[r.BlueprintText, r.ProductName, r.RunsText, r.Status])
+            .ToList();
+        OpenSummaryGridRequested?.Invoke(new SummaryGridViewModel(
+            "所需蓝图表",
+            ["蓝图", "产品", "流程", "状态"],
+            rows,
+            $"共 {rows.Count} 条在途计划"));
+    }
+
+    /// <summary>Shows required materials summary table.</summary>
+    [RelayCommand]
+    private void ShowRequiredMaterials()
+    {
+        Procurement.EnsureLoaded();
+        var rows = Procurement.ToBuy
+            .Select(r => (IReadOnlyList<string>)[r.Name, r.Need.ToString("N0"), r.Owned.ToString("N0"), r.ToBuy.ToString("N0"), r.TotalText])
+            .ToList();
+        OpenSummaryGridRequested?.Invoke(new SummaryGridViewModel(
+            "填料总表",
+            ["材料", "总需求", "库存已有", "需采购", "采购总额"],
+            rows,
+            $"共 {rows.Count} 种材料"));
+    }
+
+    /// <summary>Shows product outputs summary table.</summary>
+    [RelayCommand]
+    private void ShowProductOutputs()
+    {
+        var rows = PlanTable.Rows
+            .Select(r => (IReadOnlyList<string>)[r.ProductName, r.RunsText, r.OutputText, r.CostText, r.ProfitText])
+            .ToList();
+        OpenSummaryGridRequested?.Invoke(new SummaryGridViewModel(
+            "产出总表",
+            ["产品", "流程", "输出", "成本", "利润"],
+            rows,
+            $"共 {rows.Count} 条计划"));
+    }
+
+    /// <summary>Shows character slot occupancy summary table.</summary>
+    [RelayCommand]
+    private void ShowCharacterOccupancy()
+    {
+        var caps = _capacity?.ListAll() ?? [];
+        var rows = caps
+            .Select(c =>
+            {
+                string LineText(string key) => c.Lines.FirstOrDefault(l => l.Line == key) is { } l ? $"{l.Used}/{l.Max}" : "—";
+                return (IReadOnlyList<string>)[
+                    c.CharacterName,
+                    LineText("manufacturing"),
+                    LineText("research"),
+                    LineText("reaction")];
+            })
+            .ToList();
+        OpenSummaryGridRequested?.Invoke(new SummaryGridViewModel(
+            "人物占用",
+            ["角色", "制造", "科研", "反应"],
+            rows,
+            $"共 {rows.Count} 名角色"));
     }
 
     /// <summary>Refreshes the active view and notifies ready-plan indicators.</summary>

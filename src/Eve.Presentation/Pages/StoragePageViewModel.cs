@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Commands;
@@ -19,6 +20,9 @@ public sealed partial class StoragePageViewModel : ViewModelBase
     private readonly IDialogService? _dialogs;
     private readonly IResearchCostQuery? _researchCostQuery;
     private readonly AssetViewModel? _assetVm;
+    private readonly IInventoryCommand? _inventoryCommand;
+    private readonly IInventoryImportService? _importService;
+    private readonly IBlueprintSyncCommand? _blueprintSync;
 
     /// <summary>Creates the storage page ViewModel.</summary>
     /// <param name="inventory">Inventory ViewModel.</param>
@@ -27,13 +31,19 @@ public sealed partial class StoragePageViewModel : ViewModelBase
     /// <param name="dialogs">Optional dialog service for lightweight prompts.</param>
     /// <param name="researchCostQuery">Optional research cost query.</param>
     /// <param name="assetVm">Optional asset snapshot ViewModel.</param>
+    /// <param name="inventoryCommand">Optional inventory write command.</param>
+    /// <param name="importService">Optional inventory clipboard import service.</param>
+    /// <param name="blueprintSync">Optional blueprint sync command.</param>
     public StoragePageViewModel(
         InventoryViewModel inventory,
         BlueprintLibraryViewModel blueprints,
         IHangarConfigRepository? hangarRepo = null,
         IDialogService? dialogs = null,
         IResearchCostQuery? researchCostQuery = null,
-        AssetViewModel? assetVm = null)
+        AssetViewModel? assetVm = null,
+        IInventoryCommand? inventoryCommand = null,
+        IInventoryImportService? importService = null,
+        IBlueprintSyncCommand? blueprintSync = null)
     {
         ArgumentNullException.ThrowIfNull(inventory);
         ArgumentNullException.ThrowIfNull(blueprints);
@@ -44,12 +54,30 @@ public sealed partial class StoragePageViewModel : ViewModelBase
         _dialogs = dialogs;
         _researchCostQuery = researchCostQuery;
         _assetVm = assetVm;
+        _inventoryCommand = inventoryCommand;
+        _importService = importService;
+        _blueprintSync = blueprintSync;
 
         InventoryColumns = BuildInventoryColumns();
         InventoryContextMenu = BuildInventoryContextMenu();
         BlueprintColumns = BuildBlueprintColumns();
         BlueprintContextMenu = BuildBlueprintContextMenu();
+
+        InventorySelectedItems.CollectionChanged += (_, _) =>
+        {
+            Inventory.SelectedRows = InventorySelectedItems.OfType<InventoryRowViewModel>().ToList();
+        };
+        BlueprintSelectedItems.CollectionChanged += (_, _) =>
+        {
+            Blueprints.SelectedRows = BlueprintSelectedItems.OfType<BlueprintRowViewModel>().ToList();
+        };
     }
+
+    /// <summary>Multi-selection list bound to the inventory grid.</summary>
+    public ObservableCollection<object> InventorySelectedItems { get; } = [];
+
+    /// <summary>Multi-selection list bound to the blueprint grid.</summary>
+    public ObservableCollection<object> BlueprintSelectedItems { get; } = [];
 
     /// <summary>Inventory child ViewModel.</summary>
     public InventoryViewModel Inventory { get; }
@@ -107,6 +135,28 @@ public sealed partial class StoragePageViewModel : ViewModelBase
     [ObservableProperty]
     public partial string SelectedBpStatusFilter { get; set; } = "全部状态";
 
+    /// <summary>Price hub options for the blueprint 2-line reference bar.</summary>
+    public IReadOnlyList<string> PriceHubChoices { get; } = ["Jita", "Amarr", "Dodixie", "Rens", "Hek"];
+
+    /// <summary>Price side options for the blueprint 2-line reference bar.</summary>
+    public IReadOnlyList<string> PriceSideChoices { get; } = ["卖一", "买一"];
+
+    /// <summary>Selected material valuation hub.</summary>
+    [ObservableProperty]
+    public partial string MaterialPriceHub { get; set; } = "Jita";
+
+    /// <summary>Selected material valuation side.</summary>
+    [ObservableProperty]
+    public partial string MaterialPriceSide { get; set; } = "卖一";
+
+    /// <summary>Selected product valuation hub.</summary>
+    [ObservableProperty]
+    public partial string ProductPriceHub { get; set; } = "Jita";
+
+    /// <summary>Selected product valuation side.</summary>
+    [ObservableProperty]
+    public partial string ProductPriceSide { get; set; } = "卖一";
+
     /// <summary>Switches to 物品库存 tab.</summary>
     [RelayCommand]
     private void SelectInventoryTab()
@@ -153,7 +203,7 @@ public sealed partial class StoragePageViewModel : ViewModelBase
 
     private static IReadOnlyList<EveGridColumnSpec> BuildInventoryColumns() =>
     [
-        new("Icon", "图标", nameof(InventoryRowViewModel.IconText), nameof(InventoryRowViewModel.IconText), 42, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Icon", "图标", nameof(InventoryRowViewModel.TypeId), nameof(InventoryRowViewModel.TypeId), 42, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, Kind: EveColumnKind.TypeIcon),
         new("Name", "名称", nameof(InventoryRowViewModel.Name), nameof(InventoryRowViewModel.Name), 160, EveColumnWidthMode.Star),
         new("Quantity", "库存数量", nameof(InventoryRowViewModel.QuantityText), nameof(InventoryRowViewModel.QuantityValue), 95, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
         new("CostPrice", "单个成本记录", nameof(InventoryRowViewModel.CostPriceText), nameof(InventoryRowViewModel.CostPriceValue), 115, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
@@ -177,7 +227,7 @@ public sealed partial class StoragePageViewModel : ViewModelBase
 
     private static IReadOnlyList<EveGridColumnSpec> BuildBlueprintColumns() =>
     [
-        new("Icon", "图标", nameof(BlueprintRowViewModel.IconText), nameof(BlueprintRowViewModel.IconText), 42, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Icon", "图标", nameof(BlueprintRowViewModel.BlueprintTypeId), nameof(BlueprintRowViewModel.BlueprintTypeId), 42, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, Kind: EveColumnKind.TypeIcon),
         new("Name", "名称", nameof(BlueprintRowViewModel.Name), nameof(BlueprintRowViewModel.Name), 160, EveColumnWidthMode.Star),
         new("Type", "类型", nameof(BlueprintRowViewModel.TypeText), nameof(BlueprintRowViewModel.TypeText), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
         new("Me", "材料等级", nameof(BlueprintRowViewModel.MeLevelText), nameof(BlueprintRowViewModel.MeLevelValue), 72, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
@@ -343,6 +393,9 @@ public sealed partial class StoragePageViewModel : ViewModelBase
         await _dialogs.ShowCustomAsync<ResearchCostViewModel, bool?>(vm).ConfigureAwait(true);
     }
 
+    /// <summary>Raised when the shortfall summary grid modal should be opened.</summary>
+    public event Action<SummaryGridViewModel>? SummaryGridRequested;
+
     /// <summary>Opens the asset snapshot modal window.</summary>
     [RelayCommand]
     private async Task OpenAssetSnapshotDialogAsync()
@@ -354,5 +407,218 @@ public sealed partial class StoragePageViewModel : ViewModelBase
 
         var vm = _assetVm ?? new AssetViewModel();
         await _dialogs.ShowCustomAsync<AssetViewModel, bool?>(vm).ConfigureAwait(true);
+    }
+
+    /// <summary>Adjusts quantity and cost price for the selected inventory row.</summary>
+    [RelayCommand]
+    private async Task AdjustInventoryAsync()
+    {
+        var row = Inventory.ContextRow ?? (Inventory.SelectedRows.Count > 0 ? Inventory.SelectedRows[0] : null);
+        if (row is null)
+        {
+            Inventory.StatusText = "请先选中一条库存物品再进行修正。";
+            return;
+        }
+
+        if (_dialogs is null)
+        {
+            Inventory.StatusText = "弹窗服务不可用。";
+            return;
+        }
+
+        var fields = new[]
+        {
+            new FormFieldSpec("quantity", "库存数量", FormFieldKind.Text, row.QuantityValue.ToString(CultureInfo.InvariantCulture)),
+            new FormFieldSpec("cost", "单个成本 (ISK)", FormFieldKind.Text, row.CostPriceValue > 0 ? row.CostPriceValue.ToString("0.##", CultureInfo.InvariantCulture) : "0"),
+        };
+
+        var result = await _dialogs.ShowFormAsync($"库存修正 · {row.Name}", fields).ConfigureAwait(true);
+        if (result is null)
+        {
+            return;
+        }
+
+        if (!long.TryParse(result.GetValueOrDefault("quantity", string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var newQty))
+        {
+            Inventory.StatusText = "请输入有效的整数数量。";
+            return;
+        }
+
+        double? newCost = null;
+        var costText = result.GetValueOrDefault("cost", string.Empty).Trim();
+        if (!string.IsNullOrWhiteSpace(costText) && double.TryParse(costText, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsedCost) && parsedCost >= 0)
+        {
+            newCost = parsedCost;
+        }
+
+        var hangarId = Inventory.SelectedHangarId > 0 ? Inventory.SelectedHangarId : 1;
+        _inventoryCommand?.SetQuantity(hangarId, row.TypeId, newQty, newCost);
+        Inventory.Reload();
+        Inventory.StatusText = $"已修正 {row.Name} 数量为 {newQty:N0}。";
+    }
+
+    /// <summary>Previews and incrementally imports inventory text from the clipboard.</summary>
+    /// <param name="raw">Clipboard text.</param>
+    public async Task ImportIncrementalTextAsync(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            if (_dialogs is null)
+            {
+                Inventory.StatusText = "剪贴板为空，请先在游戏中 Ctrl+C 复制物品列表。";
+                return;
+            }
+
+            raw = await _dialogs.PromptPasteImportAsync("增量粘贴库存").ConfigureAwait(true);
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return;
+            }
+        }
+
+        var hangarId = Inventory.SelectedHangarId > 0 ? Inventory.SelectedHangarId : 1;
+        var lines = raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (_dialogs is not null && lines.Length > 0)
+        {
+            var previewRows = lines
+                .Select(l => new DiffRow(DiffKind.Added, l, string.Empty, "增量累加"))
+                .ToList();
+            var diffVm = new ImportDiffViewModel("增量粘贴预览", $"共解析 {previewRows.Count} 行，确认后累加到当前机库：", previewRows);
+            var accepted = await _dialogs.ShowCustomAsync<ImportDiffViewModel, IReadOnlyList<DiffRow>?>(diffVm).ConfigureAwait(true);
+            if (accepted is null || accepted.Count == 0)
+            {
+                return;
+            }
+        }
+
+        if (_importService is not null)
+        {
+            var res = _importService.Import(hangarId, raw, incremental: true);
+            Inventory.Reload();
+            Inventory.StatusText = $"增量入库完成：新增 {res.Added} 项 / 更新 {res.Updated} 项" + (res.Unresolved.Count > 0 ? $"，未识别 {res.Unresolved.Count} 项" : string.Empty);
+        }
+        else
+        {
+            Inventory.ImportClipboard(raw);
+        }
+    }
+
+    /// <summary>Parses negative ISK wallet transaction lines and imports purchases into the selected hangar.</summary>
+    /// <param name="raw">Clipboard wallet text.</param>
+    public void ImportWalletTransactions(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            Inventory.StatusText = "剪贴板为空：请在游戏「钱包 → 交易记录」中 Ctrl+A/C 后再点此按钮。";
+            return;
+        }
+
+        var lines = raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var buyLines = 0;
+        var importedText = new List<string>();
+
+        foreach (var line in lines)
+        {
+            var cols = line.Split('\t');
+            if (cols.Length < 4)
+            {
+                continue;
+            }
+
+            // Detect negative ISK amount in wallet transaction row (buy order / purchase).
+            var hasNegativeIsk = cols.Any(c => c.Contains('-', StringComparison.Ordinal) && c.Contains("ISK", StringComparison.OrdinalIgnoreCase));
+            if (!hasNegativeIsk)
+            {
+                continue;
+            }
+
+            buyLines++;
+            // Standard EVE wallet paste has Quantity & Item Name columns; pass tab-normalized name+qty for resolver.
+            if (long.TryParse(cols[1].Replace(",", string.Empty, StringComparison.Ordinal).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var qty) && qty > 0)
+            {
+                importedText.Add($"{cols[2].Trim()}\t{qty}");
+            }
+        }
+
+        if (buyLines == 0)
+        {
+            Inventory.StatusText = "未在剪贴板中识别到负 ISK 的买入交易行。";
+            return;
+        }
+
+        if (importedText.Count > 0 && _importService is not null)
+        {
+            var hangarId = Inventory.SelectedHangarId > 0 ? Inventory.SelectedHangarId : 1;
+            var res = _importService.Import(hangarId, string.Join(Environment.NewLine, importedText), incremental: true);
+            Inventory.Reload();
+            Inventory.StatusText = $"钱包买入记录已入库：识别 {buyLines} 条负 ISK 行，新增 {res.Added} 项 / 更新 {res.Updated} 项。";
+        }
+        else
+        {
+            Inventory.StatusText = $"已解析 {buyLines} 条负 ISK 买入记录（请确认格式包含数量与物品名列）。";
+        }
+    }
+
+    /// <summary>Aggregates plan shortfall materials and opens the summary grid modal.</summary>
+    [RelayCommand]
+    private void ShowShortfallSummary()
+    {
+        var rows = Inventory.Rows
+            .Where(r => r.HasShortfall)
+            .Select(r => (IReadOnlyList<string>)[r.Name, r.QuantityText, r.PlannedUsageText, r.ShortfallText])
+            .ToList();
+
+        var caption = rows.Count == 0
+            ? "当前库存已满足所有在途规划需求。"
+            : $"共 {rows.Count} 种材料存在规划缺口：";
+
+        var vm = new SummaryGridViewModel(
+            "规划缺失材料汇总",
+            ["物品名称", "当前库存", "规划占用", "缺口数量"],
+            rows,
+            caption);
+
+        SummaryGridRequested?.Invoke(vm);
+    }
+
+    /// <summary>Parses pasted blueprint text and opens <see cref="BlueprintReviewWindow"/>.</summary>
+    /// <param name="raw">Clipboard text.</param>
+    public async Task ImportBlueprintsTextAsync(string? raw)
+    {
+        if (_dialogs is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            raw = await _dialogs.PromptPasteImportAsync("粘贴导入蓝图").ConfigureAwait(true);
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return;
+            }
+        }
+
+        var hangarId = Blueprints.SelectedHangarId > 0 ? Blueprints.SelectedHangarId : 1;
+        var parsedRows = Array.Empty<BlueprintReviewRowViewModel>();
+        if (Blueprints.PasteQuery is not null)
+        {
+            var plan = Blueprints.PasteQuery.BuildReview(raw, hangarId);
+            parsedRows = plan.Groups
+                .Select(g => new BlueprintReviewRowViewModel(
+                    g.BlueprintTypeId,
+                    g.Name,
+                    g.IsBpo,
+                    g.MeLevel,
+                    g.TeLevel,
+                    g.ClipRuns,
+                    g.Existing,
+                    plan.OccupiedRowIds))
+                .ToArray();
+        }
+
+        var reviewVm = new BlueprintReviewViewModel(hangarId, parsedRows, _blueprintSync, Blueprints.Reload);
+        await _dialogs.ShowCustomAsync<BlueprintReviewViewModel, bool?>(reviewVm).ConfigureAwait(true);
     }
 }

@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:sp="clr-namespace:ScottPlot.Avalonia;assembly=ScottPlot.Avalonia"
+             xmlns:controls="using:Eve.Desktop.Controls"
              x:Class="Eve.Desktop.Views.Pages.Monitor.MarketPulsePane"
              x:DataType="pages:MarketMonitorPageViewModel">
   <Grid>
@@ -68,12 +70,16 @@
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="pages:MerIndexCardViewModel">
-              <Border Margin="0,0,8,0"
+              <Button Margin="0,0,8,0"
                       Padding="10"
                       CornerRadius="6"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Left"
                       Background="{DynamicResource EveBgSurface}"
                       BorderBrush="{DynamicResource EveBorder}"
                       BorderThickness="1"
+                      Command="{Binding $parent[UserControl].((pages:MarketMonitorPageViewModel)DataContext).SelectIndexCardCommand}"
+                      CommandParameter="{Binding Code}"
                       ToolTip.Tip="{Binding Description}"
                       ToolTip.ShowDelay="400">
                 <StackPanel Spacing="4">
@@ -81,36 +87,102 @@
                   <TextBlock Text="{Binding ValueText}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
                   <TextBlock Text="{Binding ChangeText}" FontSize="12" Foreground="{DynamicResource EvePrimary}" />
                 </StackPanel>
-              </Border>
+              </Button>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
         <!-- 4. 主折线图区 -->
-        <Border Height="180"
-                Padding="12"
+        <Border Height="220"
+                Padding="6"
                 CornerRadius="6"
-                Background="{DynamicResource EveBgSurface}"
+                Background="{DynamicResource EveBgDark}"
                 BorderBrush="{DynamicResource EveBorder}"
                 BorderThickness="1">
-          <TextBlock Text="{Binding RangeDays, StringFormat='MER 五指数基期=100 走势（近 {0} 天）'}"
-                     HorizontalAlignment="Center"
-                     VerticalAlignment="Center"
-                     Foreground="{DynamicResource EveTextSecondary}" />
+          <sp:AvaPlot x:Name="MerIndexPlot" />
         </Border>
 
-        <!-- 5-8. 量价广度 / 篮子成员 / 异动榜双区 -->
-        <Border Padding="12"
+        <!-- 5. 量价广度条 -->
+        <Border Padding="12,8"
                 CornerRadius="6"
                 Background="{DynamicResource EveBgSurface}"
                 BorderBrush="{DynamicResource EveBorder}"
                 BorderThickness="1">
-          <StackPanel Spacing="6">
-            <TextBlock Text="量价广度与异动榜" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
-            <TextBlock Text="{Binding Pulse.VolatilityText, StringFormat='波动率：{0}'}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
-            <TextBlock Text="{Binding Pulse.LiquidityText, StringFormat='流动性：{0}'}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
-          </StackPanel>
+          <Grid ColumnDefinitions="*,*,*,*">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="上涨家数" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding UpCountText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentGreen}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="下跌家数" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding DownCountText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentRed}" />
+            </StackPanel>
+            <TextBlock Grid.Column="2" Text="{Binding Pulse.VolatilityText, StringFormat='波动率：{0}'}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+            <TextBlock Grid.Column="3" Text="{Binding Pulse.LiquidityText, StringFormat='流动性：{0}'}" FontSize="12" Foreground="{DynamicResource EvePrimary}" />
+          </Grid>
         </Border>
+
+        <!-- 6. 选中指数篮子成分表 -->
+        <Border Height="210"
+                Padding="10"
+                CornerRadius="6"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top"
+                       Text="{Binding SelectedIndexCode, StringFormat='指数篮子成分 ({0})'}"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource EveTextPrimary}"
+                       Margin="0,0,0,6" />
+            <controls:EveDataGrid ItemsSource="{Binding BasketMembers}"
+                                  Columns="{Binding BasketColumns}"
+                                  TableId="monitor.basket" />
+          </DockPanel>
+        </Border>
+
+        <!-- 7-8. 异动榜双栏（左涨幅 Top 15 / 右跌幅 Top 15） -->
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Height="280">
+          <Border Grid.Column="0"
+                  Padding="10"
+                  CornerRadius="6"
+                  Background="{DynamicResource EveBgSurface}"
+                  BorderBrush="{DynamicResource EveBorder}"
+                  BorderThickness="1">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Top"
+                         Text="涨幅异动 Top 15"
+                         FontSize="13"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource EveAccentGreen}"
+                         Margin="0,0,0,6" />
+              <controls:EveDataGrid x:Name="GainersGrid"
+                                    ItemsSource="{Binding TopGainers}"
+                                    Columns="{Binding MoverColumns}"
+                                    TableId="monitor.gainers" />
+            </DockPanel>
+          </Border>
+          <Border Grid.Column="1"
+                  Padding="10"
+                  CornerRadius="6"
+                  Background="{DynamicResource EveBgSurface}"
+                  BorderBrush="{DynamicResource EveBorder}"
+                  BorderThickness="1">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Top"
+                         Text="跌幅异动 Top 15"
+                         FontSize="13"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource EveAccentRed}"
+                         Margin="0,0,0,6" />
+              <controls:EveDataGrid x:Name="LosersGrid"
+                                    ItemsSource="{Binding TopLosers}"
+                                    Columns="{Binding MoverColumns}"
+                                    TableId="monitor.losers" />
+            </DockPanel>
+          </Border>
+        </Grid>
       </StackPanel>
     </ScrollViewer>
 
@@ -139,13 +211,20 @@
           <TextBlock Text="产物 ID" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
           <NumericUpDown Value="{Binding Chain.ProductId}" Minimum="1" Maximum="99999999" Width="130" />
           <TextBlock Text="层数" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
-          <NumericUpDown Value="{Binding Chain.Depth}" Minimum="1" Maximum="4" Width="90" />
+          <NumericUpDown Value="{Binding Chain.Depth}" Minimum="1" Maximum="4" Width="80" />
+          <Button Content="分析传导链" Command="{Binding Chain.ExpandCommand}" Padding="10,4" />
         </StackPanel>
 
-        <TextBlock Text="{Binding Chain.StatusText}"
-                   FontSize="12.5"
+        <TextBlock DockPanel.Dock="Top"
+                   Text="{Binding Chain.StatusText}"
+                   FontSize="12"
                    TextWrapping="Wrap"
+                   Margin="0,0,0,8"
                    Foreground="{DynamicResource EveTextSecondary}" />
+
+        <controls:EveDataGrid ItemsSource="{Binding Chain.Rows}"
+                              Columns="{Binding ChainColumns}"
+                              TableId="monitor.bom_chain" />
       </DockPanel>
     </Border>
   </Grid>

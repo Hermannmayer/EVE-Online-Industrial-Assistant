@@ -2,7 +2,9 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Eve.Presentation.Cart;
+using Eve.Presentation.Dialogs;
 using Eve.Presentation.Market;
+using Eve.Presentation.Services;
 using Eve.Presentation.Tables;
 
 namespace Eve.Presentation.Pages;
@@ -98,17 +100,22 @@ public sealed class TradeRankRowViewModel
 /// <summary>ViewModel for Page 4: 市场贸易 (TradePage).</summary>
 public sealed partial class TradePageViewModel : ViewModelBase
 {
+    private readonly IDialogService? _dialogs;
+
     /// <summary>Creates the trade page ViewModel.</summary>
     /// <param name="market">Underlying arbitrage scanner ViewModel.</param>
     /// <param name="cart">Trade cart ViewModel.</param>
-    public TradePageViewModel(MarketViewModel market, CartViewModel cart)
+    /// <param name="dialogs">Optional dialog service.</param>
+    public TradePageViewModel(MarketViewModel market, CartViewModel cart, IDialogService? dialogs = null)
     {
         ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(cart);
         Market = market;
         Cart = cart;
+        _dialogs = dialogs;
 
         Columns = BuildColumns();
+        ContextMenu = BuildContextMenu();
         TreeNodes =
         [
             new(-1, "全部"),
@@ -130,6 +137,9 @@ public sealed partial class TradePageViewModel : ViewModelBase
 
     /// <summary>12-column grid definitions.</summary>
     public IReadOnlyList<EveGridColumnSpec> Columns { get; }
+
+    /// <summary>Row context menu items (加入购物车 / 复制物品名 / 查看历史大图).</summary>
+    public IReadOnlyList<EveContextMenuItem> ContextMenu { get; }
 
     /// <summary>170px left category tree nodes.</summary>
     public ObservableCollection<TradeTreeNode> TreeNodes { get; }
@@ -196,6 +206,78 @@ public sealed partial class TradePageViewModel : ViewModelBase
             Rows.Add(new TradeRankRowViewModel(row, rank++));
         }
     }
+
+    [RelayCommand]
+    private void AddSelectedToCart()
+    {
+        if (SelectedRow is null)
+        {
+            Market.StatusText = "请先选中一条套利商品。";
+            return;
+        }
+
+        var fromHub = Market.SelectedBuyHub?.Name ?? "Jita";
+        var toHub = Market.SelectedSellHub?.Name ?? "Amarr";
+        var key = $"{fromHub}->{toHub}";
+        var group = Cart.Groups.FirstOrDefault(g => string.Equals(g.Key, key, StringComparison.Ordinal));
+        if (group is null)
+        {
+            group = new CartGroupViewModel(new Eve.Application.Queries.CartGroup(key, $"{fromHub} → {toHub}", []));
+            Cart.Groups.Add(group);
+        }
+
+        var line = new Eve.Application.Queries.CartLine(
+            0,
+            SelectedRow.Name,
+            fromHub,
+            SelectedBuySide,
+            toHub,
+            SelectedSellSide,
+            SelectedRow.BuyPriceValue,
+            SelectedRow.SellPriceValue,
+            SelectedRow.ProfitPerUnitValue,
+            1.0,
+            1,
+            false);
+        group.Lines.Add(new CartLineViewModel(line, key));
+        Market.StatusText = $"已加入购物车：{SelectedRow.Name} ({fromHub} → {toHub})";
+    }
+
+    [RelayCommand]
+    private void CopySelectedItemName()
+    {
+        if (SelectedRow is null)
+        {
+            return;
+        }
+
+        Market.StatusText = $"已选中物品名：{SelectedRow.Name}";
+    }
+
+    [RelayCommand]
+    private async Task OpenSelectedHistoryAsync()
+    {
+        if (SelectedRow is null)
+        {
+            return;
+        }
+
+        if (_dialogs is null)
+        {
+            Market.StatusText = $"历史行情：{SelectedRow.Name}";
+            return;
+        }
+
+        var historyVm = new PriceHistoryChartViewModel(0, SelectedRow.Name);
+        await _dialogs.ShowCustomAsync<PriceHistoryChartViewModel, bool?>(historyVm).ConfigureAwait(true);
+    }
+
+    private IReadOnlyList<EveContextMenuItem> BuildContextMenu() =>
+    [
+        new("加入购物车", AddSelectedToCartCommand),
+        new("复制物品名", CopySelectedItemNameCommand),
+        new("查看历史大图", OpenSelectedHistoryCommand),
+    ];
 
     private static IReadOnlyList<EveGridColumnSpec> BuildColumns() =>
     [

@@ -588,7 +588,13 @@ public sealed partial class PlanTableViewModel : ViewModelBase
             _allRows.Clear();
             foreach (var row in rows)
             {
-                _allRows.Add(new PlanRowViewModel(row));
+                var vm = new PlanRowViewModel(row);
+                vm.StatusActionCommand = new RelayCommand(() =>
+                {
+                    ContextRow = vm;
+                    DeliverContextPlan();
+                });
+                _allRows.Add(vm);
             }
 
             ApplyFilter();
@@ -672,12 +678,12 @@ public sealed partial class PlanTableViewModel : ViewModelBase
     [
         new("MaterialsReady", "☐", nameof(PlanRowViewModel.MaterialsReady), nameof(PlanRowViewModel.MaterialsReady), 34, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
         new("Category", "类别", nameof(PlanRowViewModel.CategoryText), nameof(PlanRowViewModel.CategoryText), 40, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
-        new("Icon", "图标", nameof(PlanRowViewModel.IconText), nameof(PlanRowViewModel.IconText), 40, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Icon", "图标", nameof(PlanRowViewModel.ProductTypeId), nameof(PlanRowViewModel.ProductTypeId), 40, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, Kind: EveColumnKind.TypeIcon),
         new("Product", "产品", nameof(PlanRowViewModel.ProductName), nameof(PlanRowViewModel.ProductName), 160, EveColumnWidthMode.Star),
         new("Notes", "备注", nameof(PlanRowViewModel.Notes), nameof(PlanRowViewModel.Notes), 120, EveColumnWidthMode.Pixel, MaxWidth: 160, IsReadOnly: false),
         new("Group", "组号", nameof(PlanRowViewModel.GroupText), nameof(PlanRowViewModel.GroupText), 60, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
         new("ChildLevel", "子级", nameof(PlanRowViewModel.ChildLevelText), nameof(PlanRowViewModel.ChildLevelText), 55, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
-        new("Status", "状态", nameof(PlanRowViewModel.Status), nameof(PlanRowViewModel.Status), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, ForegroundResourceKey: "EveAccentOrange"),
+        new("Status", "状态", nameof(PlanRowViewModel.Status), nameof(PlanRowViewModel.Status), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, ForegroundResourceKey: "EveAccentOrange", Kind: EveColumnKind.ActionButton, ActionCommandPath: nameof(PlanRowViewModel.StatusActionCommand), ActionVisiblePath: nameof(PlanRowViewModel.IsReady)),
         new("Character", "人物", nameof(PlanRowViewModel.CharacterName), nameof(PlanRowViewModel.CharacterName), 95, EveColumnWidthMode.Pixel, IsReadOnly: false),
         new("Runs", "流程", nameof(PlanRowViewModel.RunsText), nameof(PlanRowViewModel.RunsValue), 65, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true, IsReadOnly: false),
         new("Blueprint", "蓝图", nameof(PlanRowViewModel.BlueprintText), nameof(PlanRowViewModel.BlueprintText), 90, EveColumnWidthMode.Pixel, MaxWidth: 150),
@@ -691,6 +697,78 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         new("MarketMargin", "市场利润率%", nameof(PlanRowViewModel.MarketMarginText), nameof(PlanRowViewModel.MarketMarginValue), 95, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
         new("PersonalMargin", "个人利润率%", nameof(PlanRowViewModel.PersonalMarginText), nameof(PlanRowViewModel.PersonalMarginValue), 95, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
     ];
+
+    /// <summary>Delivers all plans currently in ready status.</summary>
+    public int CompleteAllReady()
+    {
+        if (_execution is null)
+        {
+            StatusText = "执行服务不可用";
+            return 0;
+        }
+
+        var readyIds = _allRows.Where(r => r.IsReady).Select(r => r.Id).ToList();
+        var ok = 0;
+        foreach (var id in readyIds)
+        {
+            if (_execution.Deliver(id).Ok)
+            {
+                ok++;
+            }
+        }
+
+        if (ok > 0)
+        {
+            Reload();
+        }
+
+        StatusText = ok > 0 ? $"已批量下线入库 {ok} 条计划" : "暂无可下线的计划";
+        return ok;
+    }
+
+    /// <summary>Creates a quick plan from pasted blueprint/item text or numeric type ID.</summary>
+    public bool CreateQuickPlan(string? rawInput)
+    {
+        var text = rawInput?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            StatusText = "请输入蓝图名或物品 ID";
+            return false;
+        }
+
+        if (_repository is null)
+        {
+            StatusText = "计划写入服务不可用";
+            return false;
+        }
+
+        var firstLine = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)[0].Trim();
+        var typeId = int.TryParse(firstLine, out var parsed) ? parsed : 0;
+        var cmd = new CreatePlanCommand(
+            ProductTypeId: typeId,
+            ProductName: firstLine,
+            BlueprintTypeId: null,
+            Runs: 1,
+            Parallels: 1,
+            MeLevel: 10,
+            TeLevel: 20,
+            MaterialHub: "Jita",
+            SellHub: "Jita",
+            Facility: "NPC Station",
+            CharacterName: string.Empty,
+            Status: "pending",
+            Profit: 0,
+            Margin: 0,
+            Score: 0,
+            MaterialCost: 0);
+        var id = _repository.Create(cmd);
+        Reload();
+        StatusText = $"已创建生产计划 #{id}：{firstLine}";
+        return true;
+    }
+
+    /// <summary>Creates a <see cref="CreatePlanViewModel"/> bound to this table's repository.</summary>
+    public CreatePlanViewModel BuildCreatePlanModel() => new(_repository, onCreated: Reload);
 
     /// <summary>通过标准弹窗编辑当前选中计划的备注。</summary>
     [RelayCommand]

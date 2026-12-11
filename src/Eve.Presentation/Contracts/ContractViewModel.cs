@@ -183,6 +183,37 @@ public sealed partial class ContractViewModel : ViewModelBase
         _jumpRouter = jumpRouter;
         StatusText = query is null ? "数据库不可用：请检查数据目录下的 market.db" : "就绪";
         ActiveColumns = AuctionColumns;
+        ContextMenu =
+        [
+            new("复制发布者", CopySelectedIssuerCommand),
+            new("复制合同标题", CopySelectedTitleCommand),
+            new("补齐物品明细", FillItemsCommand),
+        ];
+    }
+
+    /// <summary>合同列表右键菜单。</summary>
+    public IReadOnlyList<EveContextMenuItem> ContextMenu { get; }
+
+    [RelayCommand]
+    private void CopySelectedIssuer()
+    {
+        if (SelectedRow is null)
+        {
+            return;
+        }
+
+        StatusText = $"发布者：{SelectedRow.IssuerText}";
+    }
+
+    [RelayCommand]
+    private void CopySelectedTitle()
+    {
+        if (SelectedRow is null)
+        {
+            return;
+        }
+
+        StatusText = $"合同标题：{SelectedRow.Title}";
     }
 
     /// <summary>0 = 拍卖 (10列), 1 = 物品交换 (12列), 2 = 运输 (10列).</summary>

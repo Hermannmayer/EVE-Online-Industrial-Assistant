@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:pages="using:Eve.Presentation.Pages"
              xmlns:q="using:Eve.Desktop.Views.Pages.Query"
+             xmlns:controls="using:Eve.Desktop.Controls"
              x:Class="Eve.Desktop.Views.Pages.QueryPageView"
              x:DataType="pages:QueryPageViewModel">
   <DockPanel LastChildFill="True">
@@ -43,12 +44,18 @@
                          BorderThickness="0">
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="pages:QuerySuggestItem">
-                      <Grid ColumnDefinitions="*,Auto" Margin="4,3">
-                        <TextBlock Grid.Column="0"
+                      <Grid ColumnDefinitions="Auto,*,Auto" Margin="4,3">
+                        <controls:TypeIcon Grid.Column="0"
+                                           TypeId="{Binding TypeId}"
+                                           Width="16"
+                                           Height="16"
+                                           Margin="0,0,6,0"
+                                           VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
                                    Text="{Binding Name}"
                                    Foreground="{DynamicResource EveTextPrimary}"
                                    FontSize="13" />
-                        <TextBlock Grid.Column="1"
+                        <TextBlock Grid.Column="2"
                                    Text="{Binding Subtitle}"
                                    Foreground="{DynamicResource EveTextSecondary}"
                                    FontSize="11.5"

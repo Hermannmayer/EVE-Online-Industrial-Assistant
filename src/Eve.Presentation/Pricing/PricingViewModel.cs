@@ -339,6 +339,7 @@ public sealed partial class AppraisalLineViewModel : ViewModelBase
     public AppraisalLineViewModel(AppraisalLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
+        TypeId = line.TypeId ?? 0;
         Name = line.Name;
         Reliability = line.Reliable switch
         {
@@ -361,6 +362,9 @@ public sealed partial class AppraisalLineViewModel : ViewModelBase
 
         Refresh();
     }
+
+    /// <summary>物品 TypeId（用于图标列）。</summary>
+    public int TypeId { get; }
 
     /// <summary>物品名。</summary>
     public string Name { get; }

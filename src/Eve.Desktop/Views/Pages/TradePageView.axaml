@@ -92,6 +92,7 @@
                             ItemsSource="{Binding Rows}"
                             SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
                             Columns="{Binding Columns}"
+                            RowContextMenuItems="{Binding ContextMenu}"
                             TableId="trade.opportunities" />
     </Grid>
   </DockPanel>

@@ -2,6 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:pages="using:Eve.Presentation.Pages"
              xmlns:queries="using:Eve.Application.Queries"
+             xmlns:sp="clr-namespace:ScottPlot.Avalonia;assembly=ScottPlot.Avalonia"
+             xmlns:controls="using:Eve.Desktop.Controls"
              x:Class="Eve.Desktop.Views.Pages.Query.QueryDashboardPane"
              x:DataType="pages:QueryPageViewModel">
   <!-- 24* : 52* : 34* 三栏仪表盘 -->
@@ -62,23 +64,45 @@
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
-      <Grid RowDefinitions="Auto,*">
+      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
         <TextBlock Grid.Row="0"
                    Text="资产与现金流走势"
                    FontSize="13.5"
                    FontWeight="SemiBold"
-                   Foreground="{DynamicResource EveTextPrimary}"
-                   Margin="0,0,0,8" />
-        <Border Grid.Row="1"
+                   Foreground="{DynamicResource EveTextPrimary}" />
+        <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+          <Border Grid.Column="0" Padding="8,6" CornerRadius="4" Background="{DynamicResource EveBgSurfaceLight}">
+            <StackPanel Spacing="2">
+              <TextBlock Text="总资产" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding TotalAssetText}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentGreen}" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="1" Padding="8,6" CornerRadius="4" Background="{DynamicResource EveBgSurfaceLight}">
+            <StackPanel Spacing="2">
+              <TextBlock Text="钱包" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding WalletIskText}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="2" Padding="8,6" CornerRadius="4" Background="{DynamicResource EveBgSurfaceLight}">
+            <StackPanel Spacing="2">
+              <TextBlock Text="挂单" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding OrderEscrowText}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="3" Padding="8,6" CornerRadius="4" Background="{DynamicResource EveBgSurfaceLight}">
+            <StackPanel Spacing="2">
+              <TextBlock Text="库存" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding InventoryValueText}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+            </StackPanel>
+          </Border>
+        </Grid>
+        <Border Grid.Row="2"
                 CornerRadius="4"
                 Background="{DynamicResource EveBgDark}"
                 BorderBrush="{DynamicResource EveBorder}"
-                BorderThickness="1">
-          <TextBlock Text="在上方搜索栏输入物品名称或 ID，可直接进入 4 面板详情"
-                     HorizontalAlignment="Center"
-                     VerticalAlignment="Center"
-                     FontSize="12.5"
-                     Foreground="{DynamicResource EveTextSecondary}" />
+                BorderThickness="1"
+                Padding="4">
+          <sp:AvaPlot x:Name="AssetPlot" />
         </Border>
       </Grid>
     </Border>
@@ -97,10 +121,9 @@
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource EveTextPrimary}"
                    Margin="0,0,0,8" />
-        <TextBlock Text="60 秒自动刷新角色与市场快照"
-                   FontSize="12"
-                   Foreground="{DynamicResource EveTextSecondary}"
-                   VerticalAlignment="Top" />
+        <controls:EveDataGrid ItemsSource="{Binding OpenOrders}"
+                              Columns="{Binding OpenOrderColumns}"
+                              TableId="query.dashboard.orders" />
       </DockPanel>
     </Border>
   </Grid>

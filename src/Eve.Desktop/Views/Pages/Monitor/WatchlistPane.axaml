@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Eve.Desktop.Controls"
              xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:sp="using:ScottPlot.Avalonia"
              xmlns:wl="using:Eve.Presentation.Watchlist"
              x:Class="Eve.Desktop.Views.Pages.Monitor.WatchlistPane"
              x:DataType="pages:MarketMonitorPageViewModel">
@@ -29,13 +31,20 @@
                       Margin="0,0,0,4"
                       CornerRadius="4"
                       Background="{DynamicResource EveBgSurfaceLight}">
-                <StackPanel Spacing="2">
-                  <TextBlock Text="{Binding ItemName}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource EveTextPrimary}" />
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Text="{Binding CurrentPriceText}" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" />
-                    <TextBlock Grid.Column="1" Text="{Binding ChangeText}" FontSize="11.5" Foreground="{DynamicResource EvePrimary}" />
-                  </Grid>
-                </StackPanel>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                  <controls:TypeIcon Grid.Column="0"
+                                     TypeId="{Binding TypeId}"
+                                     Width="24"
+                                     Height="24"
+                                     VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Text="{Binding ItemName}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource EveTextPrimary}" TextTrimming="CharacterEllipsis" />
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{Binding CurrentPriceText}" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" />
+                      <TextBlock Grid.Column="1" Text="{Binding ChangeText}" FontSize="11.5" Foreground="{DynamicResource EvePrimary}" />
+                    </Grid>
+                  </StackPanel>
+                </Grid>
               </Border>
             </DataTemplate>
           </ListBox.ItemTemplate>
@@ -53,17 +62,42 @@
           <TextBox Text="{Binding AlertHighText}" Width="120" PlaceholderText="ISK" />
           <TextBlock Text="低价预警" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
           <TextBox Text="{Binding AlertLowText}" Width="120" PlaceholderText="ISK" />
+          <Button Content="保存预警" Command="{Binding SaveWatchlistAlertCommand}" />
+          <Button Content="取消关注" Command="{Binding RemoveSelectedWatchlistCommand}" />
         </StackPanel>
 
-        <Border Height="220"
+        <Border Height="240"
                 CornerRadius="6"
                 Background="{DynamicResource EveBgSurface}"
                 BorderBrush="{DynamicResource EveBorder}"
-                BorderThickness="1">
-          <TextBlock Text="关注物品价格走势图与触发历史"
-                     HorizontalAlignment="Center"
-                     VerticalAlignment="Center"
-                     Foreground="{DynamicResource EveTextSecondary}" />
+                BorderThickness="1"
+                Padding="4">
+          <sp:AvaPlot x:Name="WatchlistPlot" />
+        </Border>
+
+        <Border CornerRadius="6"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1"
+                Padding="12,8">
+          <Grid ColumnDefinitions="*,*,*,*">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <TextBlock Text="近期买一" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding WatchlistBuyText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentGreen}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="2">
+              <TextBlock Text="近期卖一" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding WatchlistSellText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentRed}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="2">
+              <TextBlock Text="30日高点" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding WatchlistHigh30dText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+            </StackPanel>
+            <StackPanel Grid.Column="3" Spacing="2">
+              <TextBlock Text="30日低点" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Text="{Binding WatchlistLow30dText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+            </StackPanel>
+          </Grid>
         </Border>
 
         <TextBlock Text="{Binding Watchlist.StatusText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />

@@ -565,6 +565,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             StatusText = "读取角色失败：" + ex.Message;
         }
+        catch (Exception ex) when (ex.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true)
+        {
+            StatusText = "令牌库尚未初始化，请先导入数据或进行首次授权。";
+        }
     }
 
     /// <summary>尽力打开系统浏览器；失败不影响流程。</summary>
@@ -594,4 +598,3 @@ public sealed partial class SettingsViewModel : ViewModelBase
 /// 单独抽出来是因为 client id 会在设置页被改：授权流程若在构造时就吃掉一个固定值，
 /// 用户改完 client id 还得重启程序才生效。
 /// </remarks>
-

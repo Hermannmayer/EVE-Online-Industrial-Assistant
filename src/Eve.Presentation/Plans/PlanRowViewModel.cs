@@ -53,6 +53,12 @@ public sealed partial class PlanRowViewModel : ViewModelBase
     /// <summary>状态。</summary>
     public string Status => _source.Status ?? "—";
 
+    /// <summary>Whether the plan is ready for delivery.</summary>
+    public bool IsReady => string.Equals(_source.Status, "ready", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Inline action command for the Status column button.</summary>
+    public System.Windows.Input.ICommand? StatusActionCommand { get; set; }
+
     /// <summary>状态的原始值（未格式化，用于判断而不是显示）。</summary>
     /// <remarks>
     /// **不能用 <see cref="Status"/> 判断**：它在空值时返回「—」，

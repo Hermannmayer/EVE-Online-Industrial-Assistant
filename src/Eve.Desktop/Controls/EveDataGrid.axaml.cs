@@ -3,9 +3,11 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -54,7 +56,7 @@ public partial class EveDataGrid : UserControl
     /// <summary>Creates the control.</summary>
     public EveDataGrid()
     {
-        AvaloniaXamlLoader.Load(this);
+        InitializeComponent();
 
         InnerGrid.SelectionChanged += OnSelectionChanged;
         InnerGrid.DoubleTapped += OnDoubleTapped;
@@ -156,36 +158,110 @@ public partial class EveDataGrid : UserControl
 
         foreach (var spec in specs)
         {
-            var column = new DataGridTextColumn
+            var sortPath = spec.SortMemberPath ?? (spec.IsNumeric ? spec.BindingPath : null);
+            DataGridColumn column;
+
+            if (spec.Kind == EveColumnKind.TypeIcon)
             {
-                Header = spec.Header,
-                Tag = spec.Key,
-                Binding = new Binding(spec.BindingPath),
-                Width = ToLength(spec),
-                IsReadOnly = spec.IsReadOnly,
-                CanUserSort = spec.CanUserSort,
-                IsVisible = spec.DefaultVisible,
-                // Numeric columns must sort by the underlying value, never the formatted text.
-                SortMemberPath = spec.SortMemberPath ?? (spec.IsNumeric ? spec.BindingPath : null),
-            };
+                var bindingPath = spec.BindingPath;
+                column = new DataGridTemplateColumn
+                {
+                    Header = spec.Header,
+                    Tag = spec.Key,
+                    Width = ToLength(spec),
+                    IsReadOnly = spec.IsReadOnly,
+                    CanUserSort = spec.CanUserSort,
+                    IsVisible = spec.DefaultVisible,
+                    SortMemberPath = sortPath,
+                    CellTemplate = new FuncDataTemplate<object>((_, _) =>
+                    {
+                        var icon = new TypeIcon
+                        {
+                            Width = 24,
+                            Height = 24,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center,
+                        };
+                        icon.Bind(TypeIcon.TypeIdProperty, new Binding(bindingPath));
+                        return icon;
+                    }),
+                };
+            }
+            else if (spec.Kind == EveColumnKind.ActionButton)
+            {
+                var bindingPath = spec.BindingPath;
+                var commandPath = spec.ActionCommandPath;
+                var visiblePath = spec.ActionVisiblePath;
+                column = new DataGridTemplateColumn
+                {
+                    Header = spec.Header,
+                    Tag = spec.Key,
+                    Width = ToLength(spec),
+                    IsReadOnly = spec.IsReadOnly,
+                    CanUserSort = spec.CanUserSort,
+                    IsVisible = spec.DefaultVisible,
+                    SortMemberPath = sortPath,
+                    CellTemplate = new FuncDataTemplate<object>((_, _) =>
+                    {
+                        var btn = new Button
+                        {
+                            Padding = new Thickness(8, 2),
+                            FontSize = 11.5,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center,
+                        };
+                        btn.Bind(ContentControl.ContentProperty, new Binding(bindingPath));
+                        if (!string.IsNullOrWhiteSpace(commandPath))
+                        {
+                            btn.Bind(Button.CommandProperty, new Binding(commandPath));
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(visiblePath))
+                        {
+                            btn.Bind(Visual.IsVisibleProperty, new Binding(visiblePath));
+                        }
+
+                        btn.Bind(TemplatedControl.ForegroundProperty, this.GetResourceObservable("EveAccentOrange"));
+                        btn.Bind(TemplatedControl.BorderBrushProperty, this.GetResourceObservable("EveAccentOrange"));
+                        return btn;
+                    }),
+                };
+            }
+            else
+            {
+                var textColumn = new DataGridTextColumn
+                {
+                    Header = spec.Header,
+                    Tag = spec.Key,
+                    Binding = new Binding(spec.BindingPath),
+                    Width = ToLength(spec),
+                    IsReadOnly = spec.IsReadOnly,
+                    CanUserSort = spec.CanUserSort,
+                    IsVisible = spec.DefaultVisible,
+                    // Numeric columns must sort by the underlying value, never the formatted text.
+                    SortMemberPath = sortPath,
+                };
+
+                if (spec.Align == EveColumnAlign.Right)
+                {
+                    textColumn.CellStyleClasses.Add("right");
+                }
+                else if (spec.Align == EveColumnAlign.Center)
+                {
+                    textColumn.CellStyleClasses.Add("center");
+                }
+
+                if (spec.ForegroundResourceKey is { } key)
+                {
+                    textColumn.Bind(DataGridTextColumn.ForegroundProperty, this.GetResourceObservable(key));
+                }
+
+                column = textColumn;
+            }
 
             if (spec.MaxWidth is { } max)
             {
                 column.MaxWidth = max;
-            }
-
-            if (spec.Align == EveColumnAlign.Right)
-            {
-                column.CellStyleClasses.Add("right");
-            }
-            else if (spec.Align == EveColumnAlign.Center)
-            {
-                column.CellStyleClasses.Add("center");
-            }
-
-            if (spec.ForegroundResourceKey is { } key)
-            {
-                column.Bind(DataGridTextColumn.ForegroundProperty, this.GetResourceObservable(key));
             }
 
             InnerGrid.Columns.Add(column);

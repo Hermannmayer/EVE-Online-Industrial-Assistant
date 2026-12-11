@@ -213,7 +213,6 @@ internal sealed class AppServices : IDisposable
         // 取代此前写死的 FormulaConstants.FacilityTaxNpc —— 那个常量只对 NPC 空间站成立，
         // 用建筑的人每一笔成本与利润都算错了。
         services.AddSingleton<IHangarConfigService, SqliteHangarConfigService>();
-        services.AddSingleton<IHangarConfigRepository, SqliteHangarConfigRepository>();
 
         // 母项递归拆解：先预览「会生成哪些子计划」，确认后再单事务写入。
         services.AddSingleton<Eve.Application.Commands.IPlanDecomposePreviewQuery>(sp =>
@@ -244,12 +243,10 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<ICharCapacityQuery>(sp => new SqliteCharCapacityQuery(
             sp.GetRequiredService<EveDatabase>(),
             sp.GetService<CharConfigReader>()));
-        services.AddSingleton<ILineCapacityQuery, SqliteLineCapacityQuery>();
         services.AddSingleton<IMarketSuggestionQuery, SqliteMarketSuggestionQuery>();
 
         // 星门图 BFS：建图 65 ms，之后走内存。合同页的运输跳数靠它。
         services.AddSingleton<ILogisticsService, SqliteLogisticsService>();
-        services.AddSingleton<ISystemJumpRouter, SqliteSystemJumpRouter>();
 
         // 图标是装饰性资源：共用 HttpClient、按需下载、失败静默。
         services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
