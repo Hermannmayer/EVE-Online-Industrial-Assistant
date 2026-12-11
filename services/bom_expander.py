@@ -450,13 +450,15 @@ def reverse_lookup(
             plan["needs"].append(MaterialNeed(type_id=int(material_id), per_run=int(material_qty)))
             needed_ids.add(int(material_id))
 
+        # 产品 id 也要查名字：早先只查材料，成品那一列就退化成 type_id（界面上显示成 165、166）
+        named_ids = needed_ids | {int(plan["product_type_id"]) for plan in plans.values()}
         names: dict[int, str] = {}
-        if needed_ids:
-            placeholders = ",".join("?" * len(needed_ids))
+        if named_ids:
+            placeholders = ",".join("?" * len(named_ids))
             cursor.execute(
                 f"SELECT type_id, COALESCE(NULLIF(zh_name, ''), en_name, CAST(type_id AS TEXT))"
                 f" FROM ref.item WHERE type_id IN ({placeholders})",
-                tuple(needed_ids),
+                tuple(named_ids),
             )
             names = {int(tid): str(name) for tid, name in cursor.fetchall()}
 

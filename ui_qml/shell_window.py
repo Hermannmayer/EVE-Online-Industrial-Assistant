@@ -784,12 +784,30 @@ class ShellWindow(QQuickView):
         shown = getattr(hooks, _HOOK_SHOWN, None)
         if callable(shown):
             shown()
+        # AI 页内面板（仓库页盘点 / 工业页可开工 / 监控页投资建议）的数据来自全局 AI 桥，
+        # 桥不监听切页，所以由这里推一次；它只读本机库、不调模型，重复调用不会花 token。
+        self._refresh_ai_panels()
         if key == "watchlist":
             trigger = getattr(hooks, "trigger_price_check", None)
             if callable(trigger):
                 trigger()
         self._bridge.notify()
         return True
+
+    def _refresh_ai_panels(self) -> None:
+        """让全局 AI 桥按当前机库重算页内面板（幂等；没有 AI 桥时静默跳过）。
+
+        机库选择在仓库页，工业页与监控页共用同一份结果 —— 用户在某页改了机库再切页，
+        这三块必须跟着走，否则显示的是上一个机库的数。
+        """
+        bridge = getattr(self, "_ai_bridge", None)
+        refresh = getattr(bridge, "refresh", None)
+        if not callable(refresh):
+            return
+        try:
+            refresh()
+        except Exception:  # 吞的是「AI 面板重算失败」：它不该拖垮切页，界面另有状态文案兜底
+            log.exception("AI 面板刷新失败，本页面板可能停在旧数据")
 
     def current_page_key(self) -> str:
         return self._current_key
