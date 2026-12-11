@@ -1,0 +1,35 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace Eve.Presentation.Dialogs;
+
+/// <summary>ViewModel for <c>PartialStartWindow</c> (部分启动产线弹窗).</summary>
+public sealed partial class PartialStartViewModel : ViewModelBase
+{
+    public Action<bool?>? RequestClose { get; set; }
+
+    public PartialStartViewModel(long planId, string productName, int totalParallels)
+    {
+        PlanId = planId;
+        ProductName = productName;
+        TotalParallels = Math.Max(1, totalParallels);
+        LinesToStart = TotalParallels;
+    }
+
+    public long PlanId { get; }
+    public string ProductName { get; }
+    public int TotalParallels { get; }
+
+    [ObservableProperty]
+    public partial int LinesToStart { get; set; } = 1;
+
+    public string SummaryText => $"计划 #{PlanId}（{ProductName}）共 {TotalParallels} 条并行线，本次启动 {LinesToStart} 条。";
+
+    partial void OnLinesToStartChanged(int value) => OnPropertyChanged(nameof(SummaryText));
+
+    [RelayCommand]
+    private void Confirm() => RequestClose?.Invoke(true);
+
+    [RelayCommand]
+    private void Cancel() => RequestClose?.Invoke(false);
+}

@@ -17,15 +17,22 @@
 
   <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="18" RowSpacing="12">
     <!-- 顶部说明 -->
-    <StackPanel Grid.Row="0" Spacing="4">
-      <TextBlock Text="数据初始化流水线（10 步 DAG 并发导入）"
-                 FontSize="16"
-                 FontWeight="SemiBold" />
-      <TextBlock Text="{Binding SummaryText}"
-                 FontSize="12"
-                 TextWrapping="Wrap"
-                 Foreground="{DynamicResource EveTextSecondary}" />
-    </StackPanel>
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Grid.Column="0" Spacing="4">
+        <TextBlock Text="数据初始化流水线（10 步 DAG 并发导入）"
+                   FontSize="16"
+                   FontWeight="SemiBold" />
+        <TextBlock Text="{Binding SummaryText}"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+      <Button Grid.Column="1"
+              Content="查看日志目录"
+              Click="OnOpenLogsClick"
+              VerticalAlignment="Top"
+              Padding="10,6" />
+    </Grid>
 
     <!-- 10 行步骤状态列表 -->
     <Border Grid.Row="1"

@@ -158,12 +158,14 @@ public sealed record ContractDetailItemRow(
     string RunsText,
     string NoteText);
 
+/// <summary>星域候选项。</summary>
+public sealed record ContractRegionOption(int RegionId, string EnName, string ZhName)
+{
+    public string DisplayText => RegionId == 0 ? ZhName : $"{ZhName} ({EnName})";
+}
+
 /// <summary>合同市场页（v1 七个主导航里的最后一个）。</summary>
-/// <remarks>
-/// 数据在 mkt.public_contracts / mkt.contract_items（与 v1 同表同列）。
-/// 判定算术在 <see cref="ContractAnalysis"/>，本类只做展示与筛选。
-/// </remarks>
-public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.Shell.IPageLifecycle
+public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.Shell.IPageLifecycle, IDisposable
 {
     public string? UpdateStatusBar() => "合同市场 · 拍卖 / 交换 / 运输";
 
@@ -175,21 +177,23 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
     private readonly IContractQuery? _query;
     private readonly IContractItemsFiller? _itemsFiller;
     private readonly ISystemJumpRouter? _jumpRouter;
+    private readonly IContractRefreshService? _refreshService;
+    private CancellationTokenSource? _activeCts;
 
     /// <summary>创建页面。</summary>
-    /// <param name="query">合同查询；null 表示数据库不可用。</param>
-    /// <param name="itemsFiller">物品明细补齐；null 表示不可用（按钮会给出原因而不是静默无效）。</param>
-    /// <param name="jumpRouter">可选星系跳数路由器。</param>
     public ContractViewModel(
         IContractQuery? query,
         IContractItemsFiller? itemsFiller = null,
-        ISystemJumpRouter? jumpRouter = null)
+        ISystemJumpRouter? jumpRouter = null,
+        IContractRefreshService? refreshService = null)
     {
         _query = query;
         _itemsFiller = itemsFiller;
         _jumpRouter = jumpRouter;
+        _refreshService = refreshService;
         StatusText = query is null ? "数据库不可用：请检查数据目录下的 market.db" : "就绪";
         ActiveColumns = AuctionColumns;
+        SelectedRegionPreset = RegionPresets[0];
         ContextMenu =
         [
             new("复制发布者", CopySelectedIssuerCommand),
@@ -252,15 +256,114 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
     public partial bool OnlyBlueprintContracts { get; set; }
 
     /// <summary>Jump routing mode choices for courier tab.</summary>
-    public IReadOnlyList<string> JumpModes { get; } = ["最短路", "高安安全路"];
+    public IReadOnlyList<string> JumpModes { get; } = ["高安安全路", "最短路", "低安最短", "自定义"];
 
     /// <summary>Selected jump routing mode.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCustomSecurityMode))]
     public partial string SelectedJumpMode { get; set; } = "高安安全路";
 
-    /// <summary>Minimum security threshold when safe routing is selected.</summary>
+    /// <summary>Only enabled when "自定义" jump mode is selected.</summary>
+    public bool IsCustomSecurityMode => string.Equals(SelectedJumpMode, "自定义", StringComparison.Ordinal);
+
+    /// <summary>Minimum security threshold when custom routing is selected.</summary>
     [ObservableProperty]
     public partial double MinSecurityThreshold { get; set; } = 0.5;
+
+    /// <summary>预设星域列表。</summary>
+    public IReadOnlyList<ContractRegionOption> RegionPresets { get; } =
+    [
+        new(0, "All Hubs", "全部枢纽"),
+        new(10000002, "The Forge", "吉他 · 伏尔戈"),
+        new(10000043, "Domain", "艾玛 · 域外"),
+        new(10000032, "Sinq Laison", "多迪谢 · 辛克莱森"),
+        new(10000030, "Heimatar", "伦斯 · 海玛特尔"),
+        new(10000042, "Metropolis", "赫克 · 美特罗波利斯"),
+    ];
+
+    [ObservableProperty]
+    public partial ContractRegionOption? SelectedRegionPreset { get; set; }
+
+    [ObservableProperty]
+    public partial string RegionSearchText { get; set; } = string.Empty;
+
+    public ObservableCollection<ContractRegionOption> RegionSuggestions { get; } = [];
+
+    [ObservableProperty]
+    public partial bool IsRegionSuggestOpen { get; set; }
+
+    [ObservableProperty]
+    public partial string CurrentRegionLabel { get; set; } = "全部枢纽";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAuctionCount))]
+    public partial int AuctionCount { get; set; }
+
+    public bool HasAuctionCount => AuctionCount > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasExchangeCount))]
+    public partial int ExchangeCount { get; set; }
+
+    public bool HasExchangeCount => ExchangeCount > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCourierCount))]
+    public partial int CourierCount { get; set; }
+
+    public bool HasCourierCount => CourierCount > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBusy))]
+    [NotifyPropertyChangedFor(nameof(IsNotBusy))]
+    public partial bool IsFetching { get; set; }
+
+    public bool IsBusy => IsFetching || IsFilling;
+
+    public bool IsNotBusy => !IsBusy;
+
+    partial void OnSelectedRegionPresetChanged(ContractRegionOption? value)
+    {
+        if (value is not null)
+        {
+            CurrentRegionLabel = value.DisplayText;
+        }
+    }
+
+    partial void OnRegionSearchTextChanged(string value)
+    {
+        RegionSuggestions.Clear();
+        var q = value?.Trim() ?? string.Empty;
+        if (q.Length == 0)
+        {
+            IsRegionSuggestOpen = false;
+            return;
+        }
+
+        foreach (var opt in RegionPresets)
+        {
+            if (opt.ZhName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || opt.EnName.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                RegionSuggestions.Add(opt);
+            }
+        }
+
+        IsRegionSuggestOpen = RegionSuggestions.Count > 0;
+    }
+
+    [RelayCommand]
+    private void SelectRegion(ContractRegionOption? option)
+    {
+        if (option is null)
+        {
+            return;
+        }
+
+        SelectedRegionPreset = option;
+        RegionSearchText = option.DisplayText;
+        IsRegionSuggestOpen = false;
+    }
 
     /// <summary>Active columns for the selected tab.</summary>
     [ObservableProperty]
@@ -387,6 +490,8 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
     /// 而每次都从头选同一批合同，等于把同一批请求发若干遍。
     /// </remarks>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBusy))]
+    [NotifyPropertyChangedFor(nameof(IsNotBusy))]
     public partial bool IsFilling { get; set; }
 
     /// <summary>是否已做过首次加载。</summary>
@@ -435,10 +540,31 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
 
         try
         {
-            foreach (var row in _query.List(type, minDiff, 500))
+            var allRows = _query.List(type, minDiff, 500);
+            var issuerFilter = IssuerSearchText?.Trim();
+
+            foreach (var row in allRows)
             {
-                Rows.Add(new ContractRowViewModel(row));
+                var vm = new ContractRowViewModel(row);
+                if (!string.IsNullOrWhiteSpace(issuerFilter)
+                    && !vm.IssuerText.Contains(issuerFilter, StringComparison.OrdinalIgnoreCase)
+                    && !vm.Title.Contains(issuerFilter, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (IsExchangeTab && OnlyBlueprintContracts && !vm.Title.Contains("蓝图", StringComparison.OrdinalIgnoreCase) && !vm.Title.Contains("Blueprint", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                Rows.Add(vm);
             }
+
+            var allForCounts = _query.List(null, null, 2000);
+            AuctionCount = allForCounts.Count(r => string.Equals(r.Type, "auction", StringComparison.Ordinal));
+            ExchangeCount = allForCounts.Count(r => string.Equals(r.Type, "item_exchange", StringComparison.Ordinal));
+            CourierCount = allForCounts.Count(r => string.Equals(r.Type, "courier", StringComparison.Ordinal));
 
             var fetched = Rows.Count(r => r.StatusText != "未拉取");
             StatusText = $"共 {Rows.Count} 条合同（{fetched} 条有物品明细）";
@@ -449,12 +575,71 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
         }
     }
 
+    /// <summary>从 ESI 拉取公开合同。</summary>
+    [RelayCommand]
+    public async Task FetchContractsAsync()
+    {
+        if (_refreshService is null)
+        {
+            StatusText = "拉取合同不可用：未配置 ESI 合同刷新服务";
+            return;
+        }
+
+        if (IsBusy)
+        {
+            return;
+        }
+
+        _activeCts?.Dispose();
+        _activeCts = new CancellationTokenSource();
+        IsFetching = true;
+        StatusText = $"正在从 ESI 拉取 {CurrentRegionLabel} 合同…";
+
+        try
+        {
+            IReadOnlyCollection<int>? regionIds = SelectedRegionPreset is { RegionId: > 0 } reg
+                ? [reg.RegionId]
+                : null;
+            var res = await _refreshService.RefreshAsync(regionIds, _activeCts.Token).ConfigureAwait(true);
+            Reload();
+            StatusText = $"拉取完成：扫描 {res.RegionsScanned} 星域，写入 {res.ContractsWritten} 条合同 · {StatusText}";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "已停止拉取合同。";
+        }
+        catch (Exception ex) when (IsDatabaseFailure(ex) || ex is HttpRequestException)
+        {
+            StatusText = "拉取失败：" + ex.Message;
+        }
+        finally
+        {
+            IsFetching = false;
+        }
+    }
+
+    /// <summary>停止当前正在进行的拉取或补齐任务。</summary>
+    [RelayCommand]
+    public void Stop()
+    {
+        _activeCts?.Cancel();
+        StatusText = "正在停止…";
+    }
+
+    /// <summary>格式化明细表全部物品为可复制文本。</summary>
+    public string FormatAllDetailItemsText()
+    {
+        if (DetailItems.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        return string.Join(
+            Environment.NewLine,
+            DetailItems.Select(d => $"{d.Name}\t{d.Quantity}\t{d.UnitPriceText}\t{d.TotalPriceText}"));
+    }
+
     /// <summary>补齐没有物品明细的合同。</summary>
-    /// <returns>A task that completes when the pass is done.</returns>
-    /// <remarks>
-    /// 只拉「还没拉过」的那些：拉取标记由补齐器维护，失败的不标记，下一轮自然重试。
-    /// 完成后重新加载列表，否则用户看到的还是补齐前的明细状态。
-    /// </remarks>
     [RelayCommand]
     public async Task FillItemsAsync()
     {
@@ -464,17 +649,19 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
             return;
         }
 
-        if (IsFilling)
+        if (IsBusy)
         {
             return;
         }
 
+        _activeCts?.Dispose();
+        _activeCts = new CancellationTokenSource();
         IsFilling = true;
         try
         {
             var progress = new Progress<string>(message => StatusText = message);
             var result = await _itemsFiller
-                .FillMissingAsync(maxContracts: 300, progress: progress)
+                .FillMissingAsync(maxContracts: 300, progress: progress, ct: _activeCts.Token)
                 .ConfigureAwait(true);
 
             var summary = result.Requested == 0
@@ -484,6 +671,10 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
 
             Reload();
             StatusText = summary + " · " + StatusText;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "已停止补齐合同明细。";
         }
         catch (Exception ex) when (IsDatabaseFailure(ex))
         {
@@ -515,4 +706,10 @@ public sealed partial class ContractViewModel : ViewModelBase, Eve.Presentation.
     /// </remarks>
     private static bool IsDatabaseFailure(Exception exception)
         => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
+
+    public void Dispose()
+    {
+        _activeCts?.Cancel();
+        _activeCts?.Dispose();
+    }
 }

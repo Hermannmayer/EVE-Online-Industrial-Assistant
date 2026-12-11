@@ -1,0 +1,52 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.CompareWindow"
+        x:DataType="dlg:CompareViewModel"
+        Title="批量物品对比"
+        Width="860"
+        Height="520"
+        MinWidth="680"
+        MinHeight="380"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="10">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <TextBlock Grid.Column="0"
+                 Text="{Binding Rows.Count, StringFormat='已选 {0} 项物品横向对比'}"
+                 FontSize="14"
+                 FontWeight="SemiBold"
+                 VerticalAlignment="Center" />
+      <Button Grid.Column="1" Content="复制选中行 (TSV)" Command="{Binding CopySelectedTsvCommand}" Padding="10,5" />
+      <Button Grid.Column="2" Content="复制全表 (CSV)" Command="{Binding CopyAllCsvCommand}" Padding="10,5" />
+    </Grid>
+
+    <DataGrid Grid.Row="1"
+              ItemsSource="{Binding Rows}"
+              SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+              AutoGenerateColumns="False"
+              IsReadOnly="True"
+              GridLinesVisibility="Horizontal"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="ID" Binding="{Binding TypeId}" Width="75" />
+        <DataGridTextColumn Header="物品名称" Binding="{Binding Name}" Width="*" />
+        <DataGridTextColumn Header="分组" Binding="{Binding GroupName}" Width="120" />
+        <DataGridTextColumn Header="综合评分" Binding="{Binding ScoreText}" Width="85" />
+        <DataGridTextColumn Header="单轮利润" Binding="{Binding ProfitPerRunText}" Width="110" />
+        <DataGridTextColumn Header="毛利率" Binding="{Binding MarginText}" Width="80" />
+        <DataGridTextColumn Header="ISK/h" Binding="{Binding IskPerHourText}" Width="105" />
+        <DataGridTextColumn Header="体积" Binding="{Binding VolumeText}" Width="90" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+      <TextBlock Grid.Column="0" Text="{Binding StatusText}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource EvePrimary}" />
+      <Button Grid.Column="1" Content="关闭" Command="{Binding CloseCommand}" Padding="14,6" />
+    </Grid>
+  </Grid>
+</Window>

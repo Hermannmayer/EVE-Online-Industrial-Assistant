@@ -54,11 +54,12 @@ public sealed partial class InitWizardViewModel : ViewModelBase, IDisposable
     private readonly IInitPipelineService _pipeline;
     private CancellationTokenSource? _cts;
 
-    public InitWizardViewModel(IInitPipelineService pipeline, bool autoMode = false)
+    public InitWizardViewModel(IInitPipelineService pipeline, bool autoMode = false, string? logDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(pipeline);
         _pipeline = pipeline;
         AutoMode = autoMode;
+        LogDirectory = logDirectory;
 
         foreach (var step in _pipeline.Steps)
         {
@@ -71,6 +72,8 @@ public sealed partial class InitWizardViewModel : ViewModelBase, IDisposable
     }
 
     public bool AutoMode { get; }
+
+    public string? LogDirectory { get; }
 
     public ObservableCollection<InitStepRowViewModel> Steps { get; } = [];
 
@@ -96,8 +99,48 @@ public sealed partial class InitWizardViewModel : ViewModelBase, IDisposable
     /// <summary>当向导完成或用户选择进入主界面时触发。</summary>
     public event Action<bool>? CloseRequested;
 
+    /// <summary>检测当前已就绪的步骤并更新状态。</summary>
+    public async Task RefreshStepStatusAsync()
+    {
+        if (IsRunning)
+        {
+            return;
+        }
+
+        var status = await _pipeline.CheckStepStatusAsync();
+        foreach (var row in Steps)
+        {
+            if (status.TryGetValue(row.Key, out var ready) && ready)
+            {
+                row.State = InitStepState.Completed;
+                row.Progress = 1.0;
+                row.Message = "已就绪";
+            }
+        }
+
+        UpdateOverallProgress();
+    }
+
+    /// <summary>取消正在运行的初始化任务。</summary>
+    public void CancelRunning() => _cts?.Cancel();
+
     [RelayCommand(CanExecute = nameof(CanStart))]
-    private Task StartAsync() => RunPipelineAsync(onlySteps: null);
+    private Task StartAsync()
+    {
+        if (AutoMode && Steps.Any(s => s.State == InitStepState.Completed))
+        {
+            var remaining = Steps
+                .Where(s => s.State != InitStepState.Completed)
+                .Select(s => s.Key)
+                .ToHashSet(StringComparer.Ordinal);
+            if (remaining.Count > 0)
+            {
+                return RunPipelineAsync(onlySteps: remaining);
+            }
+        }
+
+        return RunPipelineAsync(onlySteps: null);
+    }
 
     private bool CanStart() => !IsRunning;
 
@@ -192,12 +235,8 @@ public sealed partial class InitWizardViewModel : ViewModelBase, IDisposable
         {
             CanEnterMain = true;
             SummaryText = HasFailedSteps
-                ? "关键步骤已全部就绪（部分非必需步骤可稍后重试）。"
-                : "全部初始化步骤已完成！";
-            if (AutoMode)
-            {
-                CloseRequested?.Invoke(true);
-            }
+                ? "关键步骤已全部就绪（部分非必需步骤可稍后重试），请点击「进入主界面」继续。"
+                : "全部必需步骤已就绪，请点击「进入主界面」继续。";
         }
         else
         {

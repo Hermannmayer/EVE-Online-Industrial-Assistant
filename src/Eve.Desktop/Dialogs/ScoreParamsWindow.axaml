@@ -1,0 +1,56 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.ScoreParamsWindow"
+        x:DataType="dlg:ScoreParamsViewModel"
+        Title="评分参数设置"
+        Width="420"
+        Height="340"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="*,Auto" Margin="18" RowSpacing="14">
+    <StackPanel Grid.Row="0" Spacing="10">
+      <TextBlock Text="{Binding ModeLabel, StringFormat='{}{0} · 计算参数'}"
+                 FontSize="14"
+                 FontWeight="SemiBold"
+                 Foreground="{DynamicResource EvePrimary}" />
+
+      <Grid ColumnDefinitions="110,*" ColumnSpacing="10">
+        <TextBlock Grid.Column="0" Text="价格中心" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding RegionNames}" SelectedIndex="{Binding SelectedRegionIndex}" HorizontalAlignment="Stretch" />
+      </Grid>
+
+      <Grid ColumnDefinitions="110,*" ColumnSpacing="10">
+        <TextBlock Grid.Column="0" Text="材料取价口径" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding QuoteLabels}" SelectedIndex="{Binding SelectedMaterialQuoteIndex}" HorizontalAlignment="Stretch" />
+      </Grid>
+
+      <Grid ColumnDefinitions="110,*" ColumnSpacing="10">
+        <TextBlock Grid.Column="0" Text="成品取价口径" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding QuoteLabels}" SelectedIndex="{Binding SelectedProductQuoteIndex}" HorizontalAlignment="Stretch" />
+      </Grid>
+
+      <Grid ColumnDefinitions="110,*" ColumnSpacing="10">
+        <TextBlock Grid.Column="0" Text="假设蓝图 ME" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <NumericUpDown Grid.Column="1" Value="{Binding MeLevel}" Minimum="0" Maximum="10" Increment="1" />
+      </Grid>
+
+      <Grid ColumnDefinitions="110,*" ColumnSpacing="10">
+        <TextBlock Grid.Column="0" Text="最大返回条数" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <NumericUpDown Grid.Column="1" Value="{Binding MaxResults}" Minimum="20" Maximum="2000" Increment="50" />
+      </Grid>
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="取消" Command="{Binding CancelCommand}" Padding="14,6" />
+      <Button Content="应用并重算"
+              Command="{Binding ConfirmCommand}"
+              Padding="14,6"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}"
+              FontWeight="SemiBold" />
+    </StackPanel>
+  </Grid>
+</Window>

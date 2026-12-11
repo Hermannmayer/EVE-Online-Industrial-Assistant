@@ -1,28 +1,16 @@
 using System.Globalization;
 using Eve.Infrastructure.Data;
-using YamlDotNet.RepresentationModel;
+using Microsoft.Data.Sqlite;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 
 namespace Eve.Infrastructure.Sde;
 
 /// <summary>把 SDE 的 blueprints.yaml 导入 bp 库的三张表。</summary>
-/// <remarks>
-/// <para>
-/// SDE 结构：蓝图 → activities → {manufacturing, reaction, invention, copying,
-/// research_material, research_time} → {materials, products, time}。
-/// 三张目标表分别承接产物、材料、活动时长。
-/// </para>
-/// <para>
-/// **wastefactor 写 10**：SDE 的 blueprints.yaml 不提供这个字段，而表 DDL 默认值就是 10。
-/// 写 0 会让 ApplyMe 少算废料、成本系统性偏低 —— 这是「用 0 冒充未知」的陷阱。
-/// </para>
-/// <para>
-/// **每批提交**：单事务持锁数秒会让并行初始化撞 database is locked。
-/// </para>
-/// </remarks>
 public sealed class SdeBlueprintImporter
 {
     /// <summary>每批写入条数。</summary>
-    public const int BatchSize = 500;
+    public const int BatchSize = 2000;
 
     /// <summary>SDE 不提供 wastefactor，用表 DDL 的默认值。</summary>
     public const int DefaultWasteFactor = 10;
@@ -56,55 +44,14 @@ public sealed class SdeBlueprintImporter
             return SdeBlueprintImportResult.Empty;
         }
 
-        using var reader = new StreamReader(path);
-        var yaml = new YamlStream();
-        yaml.Load(reader);
-
-        if (yaml.Documents.Count == 0 || yaml.Documents[0].RootNode is not YamlMappingNode root)
-        {
-            return SdeBlueprintImportResult.Empty;
-        }
-
         var products = new List<Row>();
         var materials = new List<Row>();
         var activities = new List<Row>();
 
-        foreach (var entry in root.Children)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (entry.Key is not YamlScalarNode keyNode
-                || !int.TryParse(keyNode.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var blueprintId)
-                || entry.Value is not YamlMappingNode body)
-            {
-                continue;
-            }
-
-            var maxLimit = ReadInt(body, KeyMaxProductionLimit) ?? 0;
-
-            if (!body.Children.TryGetValue(new YamlScalarNode(KeyActivities), out var activitiesNode)
-                || activitiesNode is not YamlMappingNode activitiesMap)
-            {
-                continue;
-            }
-
-            foreach (var activityEntry in activitiesMap.Children)
-            {
-                if (activityEntry.Key is not YamlScalarNode activityKey
-                    || activityEntry.Value is not YamlMappingNode activityBody)
-                {
-                    continue;
-                }
-
-                var activity = activityKey.Value ?? string.Empty;
-                activities.Add(new Row(blueprintId, activity, ReadInt(activityBody, KeyTime) ?? 0, maxLimit));
-
-                CollectSequence(activityBody, KeyProducts, blueprintId, activity, products);
-                CollectSequence(activityBody, KeyMaterials, blueprintId, activity, materials);
-            }
-        }
+        ReadBlueprints(path, products, materials, activities, cancellationToken);
 
         using var scope = _database.Acquire(DatabaseAlias.Blueprint);
+        Execute(scope, "PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
 
         // **先清空再写**：SDE 是蓝图权威来源，过期行留着会让 BOM 展开到已不存在的配方。
         Execute(scope, DeleteProducts);
@@ -119,51 +66,315 @@ public sealed class SdeBlueprintImporter
         return new SdeBlueprintImportResult(products.Count, materials.Count, activities.Count);
     }
 
-    /// <summary>读 materials 或 products 数组。</summary>
-    private static void CollectSequence(
-        YamlMappingNode activityBody,
-        string key,
-        int blueprintId,
-        string activity,
-        List<Row> target)
+    private static void ReadBlueprints(
+        string path,
+        List<Row> products,
+        List<Row> materials,
+        List<Row> activities,
+        CancellationToken cancellationToken)
     {
-        if (!activityBody.Children.TryGetValue(new YamlScalarNode(key), out var node)
-            || node is not YamlSequenceNode list)
+        using var reader = new StreamReader(path);
+        var parser = new Parser(reader);
+
+        while (parser.MoveNext())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (parser.Current is MappingStart)
+            {
+                break;
+            }
+        }
+
+        if (parser.Current is not MappingStart)
         {
             return;
         }
 
-        foreach (var item in list.Children)
+        while (parser.MoveNext() && parser.Current is not MappingEnd)
         {
-            if (item is YamlMappingNode row && ReadInt(row, KeyTypeId) is { } typeId)
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (parser.Current is not Scalar keyScalar
+                || !int.TryParse(keyScalar.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var blueprintId))
             {
-                target.Add(new Row(blueprintId, activity, typeId, ReadInt(row, KeyQuantity) ?? 0));
+                if (parser.MoveNext())
+                {
+                    SkipNode(parser);
+                }
+
+                continue;
+            }
+
+            if (!parser.MoveNext())
+            {
+                break;
+            }
+
+            if (parser.Current is not MappingStart)
+            {
+                SkipNode(parser);
+                continue;
+            }
+
+            var maxLimit = 0;
+            var bpActivitiesStartIdx = activities.Count;
+
+            while (parser.MoveNext() && parser.Current is not MappingEnd)
+            {
+                if (parser.Current is not Scalar propKey)
+                {
+                    SkipNode(parser);
+                    continue;
+                }
+
+                var propName = propKey.Value;
+                if (!parser.MoveNext())
+                {
+                    break;
+                }
+
+                if (string.Equals(propName, KeyMaxProductionLimit, StringComparison.Ordinal))
+                {
+                    if (parser.Current is Scalar limitScalar
+                        && int.TryParse(limitScalar.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                    {
+                        maxLimit = parsed;
+                    }
+                    else
+                    {
+                        SkipNode(parser);
+                    }
+                }
+                else if (string.Equals(propName, KeyActivities, StringComparison.Ordinal))
+                {
+                    ReadActivities(parser, blueprintId, products, materials, activities);
+                }
+                else
+                {
+                    SkipNode(parser);
+                }
+            }
+
+            // Backfill maxLimit in case maxProductionLimit appeared after activities in YAML.
+            if (maxLimit != 0)
+            {
+                for (var i = bpActivitiesStartIdx; i < activities.Count; i++)
+                {
+                    activities[i] = activities[i] with { Quantity = maxLimit };
+                }
             }
         }
     }
 
-    /// <summary>分批次写入。</summary>
+    private static void ReadActivities(
+        IParser parser,
+        int blueprintId,
+        List<Row> products,
+        List<Row> materials,
+        List<Row> activities)
+    {
+        if (parser.Current is not MappingStart)
+        {
+            SkipNode(parser);
+            return;
+        }
+
+        while (parser.MoveNext() && parser.Current is not MappingEnd)
+        {
+            if (parser.Current is not Scalar actKey)
+            {
+                SkipNode(parser);
+                continue;
+            }
+
+            var activity = actKey.Value ?? string.Empty;
+            if (!parser.MoveNext())
+            {
+                break;
+            }
+
+            if (parser.Current is not MappingStart)
+            {
+                SkipNode(parser);
+                continue;
+            }
+
+            var time = 0;
+            while (parser.MoveNext() && parser.Current is not MappingEnd)
+            {
+                if (parser.Current is not Scalar fieldKey)
+                {
+                    SkipNode(parser);
+                    continue;
+                }
+
+                var fieldName = fieldKey.Value;
+                if (!parser.MoveNext())
+                {
+                    break;
+                }
+
+                if (string.Equals(fieldName, KeyTime, StringComparison.Ordinal))
+                {
+                    if (parser.Current is Scalar timeScalar
+                        && int.TryParse(timeScalar.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedTime))
+                    {
+                        time = parsedTime;
+                    }
+                    else
+                    {
+                        SkipNode(parser);
+                    }
+                }
+                else if (string.Equals(fieldName, KeyProducts, StringComparison.Ordinal))
+                {
+                    CollectSequence(parser, blueprintId, activity, products);
+                }
+                else if (string.Equals(fieldName, KeyMaterials, StringComparison.Ordinal))
+                {
+                    CollectSequence(parser, blueprintId, activity, materials);
+                }
+                else
+                {
+                    SkipNode(parser);
+                }
+            }
+
+            activities.Add(new Row(blueprintId, activity, time, 0));
+        }
+    }
+
+    private static void CollectSequence(
+        IParser parser,
+        int blueprintId,
+        string activity,
+        List<Row> target)
+    {
+        if (parser.Current is not SequenceStart)
+        {
+            SkipNode(parser);
+            return;
+        }
+
+        while (parser.MoveNext() && parser.Current is not SequenceEnd)
+        {
+            if (parser.Current is not MappingStart)
+            {
+                SkipNode(parser);
+                continue;
+            }
+
+            int? typeId = null;
+            var quantity = 0;
+
+            while (parser.MoveNext() && parser.Current is not MappingEnd)
+            {
+                if (parser.Current is not Scalar itemKey)
+                {
+                    SkipNode(parser);
+                    continue;
+                }
+
+                var key = itemKey.Value;
+                if (!parser.MoveNext())
+                {
+                    break;
+                }
+
+                if (string.Equals(key, KeyTypeId, StringComparison.Ordinal))
+                {
+                    if (parser.Current is Scalar idScalar
+                        && int.TryParse(idScalar.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedId))
+                    {
+                        typeId = parsedId;
+                    }
+                    else
+                    {
+                        SkipNode(parser);
+                    }
+                }
+                else if (string.Equals(key, KeyQuantity, StringComparison.Ordinal))
+                {
+                    if (parser.Current is Scalar qtyScalar
+                        && int.TryParse(qtyScalar.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedQty))
+                    {
+                        quantity = parsedQty;
+                    }
+                    else
+                    {
+                        SkipNode(parser);
+                    }
+                }
+                else
+                {
+                    SkipNode(parser);
+                }
+            }
+
+            if (typeId is { } tid)
+            {
+                target.Add(new Row(blueprintId, activity, tid, quantity));
+            }
+        }
+    }
+
+    private static void SkipNode(IParser parser)
+    {
+        if (parser.Current is Scalar)
+        {
+            return;
+        }
+
+        if (parser.Current is not (MappingStart or SequenceStart))
+        {
+            return;
+        }
+
+        var depth = 1;
+        while (depth > 0 && parser.MoveNext())
+        {
+            depth += parser.Current switch
+            {
+                MappingStart or SequenceStart => 1,
+                MappingEnd or SequenceEnd => -1,
+                _ => 0,
+            };
+        }
+    }
+
+    /// <summary>分批次写入（复用 Prepared Command）。</summary>
     private static void WriteInBatches(
         EveConnectionScope scope,
         IReadOnlyList<Row> rows,
         string sql,
         CancellationToken cancellationToken)
     {
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        using var command = scope.CreateCommand(sql);
+        var pBp = command.Parameters.Add(ParamBlueprint, SqliteType.Integer);
+        var pAct = command.Parameters.Add(ParamActivity, SqliteType.Text);
+        var pType = command.Parameters.Add(ParamTypeId, SqliteType.Integer);
+        var pQty = command.Parameters.Add(ParamQuantity, SqliteType.Integer);
+        command.Prepare();
+
         for (var offset = 0; offset < rows.Count; offset += BatchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             using var transaction = scope.Connection.BeginTransaction();
+            command.Transaction = transaction;
             var end = Math.Min(offset + BatchSize, rows.Count);
 
             for (var i = offset; i < end; i++)
             {
-                using var command = scope.CreateCommand(sql);
-                command.Transaction = transaction;
-                command.Parameters.AddWithValue(ParamBlueprint, rows[i].Blueprint);
-                command.Parameters.AddWithValue(ParamActivity, rows[i].Activity);
-                command.Parameters.AddWithValue(ParamTypeId, rows[i].TypeId);
-                command.Parameters.AddWithValue(ParamQuantity, rows[i].Quantity);
+                pBp.Value = rows[i].Blueprint;
+                pAct.Value = rows[i].Activity;
+                pType.Value = rows[i].TypeId;
+                pQty.Value = rows[i].Quantity;
                 command.ExecuteNonQuery();
             }
 
@@ -193,20 +404,6 @@ public sealed class SdeBlueprintImporter
         }
 
         return null;
-    }
-
-    private static int? ReadInt(YamlMappingNode body, string key)
-    {
-        if (!body.Children.TryGetValue(new YamlScalarNode(key), out var node)
-            || node is not YamlScalarNode scalar
-            || scalar.Value is not { } text)
-        {
-            return null;
-        }
-
-        return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
-            ? value
-            : null;
     }
 
     private const string BlueprintsFile = "blueprints.yaml";

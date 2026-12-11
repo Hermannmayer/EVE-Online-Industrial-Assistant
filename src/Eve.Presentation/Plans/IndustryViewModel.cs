@@ -1,6 +1,10 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Eve.Application;
 using Eve.Presentation.Dialogs;
+using Eve.Presentation.Pages;
 using Eve.Presentation.Procurement;
 using Eve.Presentation.Services;
 using Eve.Presentation.Startable;
@@ -40,6 +44,10 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
     private readonly Eve.Application.Commands.IPlanExecutionCommand? _execution;
     private readonly Eve.Application.Commands.IPlanDecomposePreviewQuery? _decomposePreview;
     private readonly IDialogService? _dialogs;
+    private readonly Eve.Application.Queries.IItemQuery? _itemQuery;
+    private readonly Eve.Application.Queries.IScoringQuery? _scoringQuery;
+    private readonly IChangeFeed? _changeFeed;
+    private bool _suppressBlueprintSuggest;
 
     /// <summary>Hub names in the same order as <see cref="HubIds"/>.</summary>
     public IReadOnlyList<string> HubNames { get; } =
@@ -156,7 +164,7 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
     /// "line full" need different fixes, and the launcher shows the reason.
     /// </remarks>
     public Eve.Presentation.Dialogs.LauncherViewModel CreateLauncher() =>
-        new(_capacity, _planQuery, StartPlan);
+        new(_capacity, _planQuery, StartPlan, _execution);
 
     /// <summary>Opens the modal procurement helper window.</summary>
     [RelayCommand]
@@ -276,7 +284,10 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
         Eve.Application.Queries.IPlanQuery? planQuery = null,
         Eve.Application.Commands.IPlanExecutionCommand? execution = null,
         Eve.Application.Commands.IPlanDecomposePreviewQuery? decomposePreview = null,
-        IDialogService? dialogs = null)
+        IDialogService? dialogs = null,
+        Eve.Application.Queries.IItemQuery? itemQuery = null,
+        Eve.Application.Queries.IScoringQuery? scoringQuery = null,
+        IChangeFeed? changeFeed = null)
     {
         ArgumentNullException.ThrowIfNull(planTable);
         ArgumentNullException.ThrowIfNull(gantt);
@@ -294,6 +305,9 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
         _execution = execution;
         _decomposePreview = decomposePreview;
         _dialogs = dialogs;
+        _itemQuery = itemQuery;
+        _scoringQuery = scoringQuery;
+        _changeFeed = changeFeed;
 
         LoadPriceSettings();
     }
@@ -356,6 +370,114 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     public partial string BlueprintInputText { get; set; } = string.Empty;
 
+    /// <summary>Autocomplete suggestions under BlueprintInputText.</summary>
+    public ObservableCollection<QuerySuggestItem> BlueprintSuggestions { get; } = [];
+
+    [ObservableProperty]
+    public partial bool IsBlueprintSuggestOpen { get; set; }
+
+    public string TotalMaterialCostText
+    {
+        get
+        {
+            var total = PlanTable.Rows.Sum(r => r.CostValue);
+            return total > 0 ? total.ToString("N0", CultureInfo.InvariantCulture) + " ISK" : "0 ISK";
+        }
+    }
+
+    public string TotalVolumeText
+    {
+        get
+        {
+            var vol = Procurement.ToBuy.Sum(r => r.TotalVolume);
+            return vol.ToString("N2", CultureInfo.InvariantCulture) + " m³";
+        }
+    }
+
+    partial void OnBlueprintInputTextChanged(string value)
+    {
+        if (_suppressBlueprintSuggest)
+        {
+            return;
+        }
+
+        BlueprintSuggestions.Clear();
+        var kw = value?.Trim() ?? string.Empty;
+        if (_itemQuery is null || kw.Length == 0)
+        {
+            IsBlueprintSuggestOpen = false;
+            return;
+        }
+
+        try
+        {
+            foreach (var item in _itemQuery.SearchByName(kw, 12))
+            {
+                var name = item.ZhName ?? item.EnName;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    BlueprintSuggestions.Add(new QuerySuggestItem(item.TypeId, name, $"#{item.TypeId}"));
+                }
+            }
+
+            IsBlueprintSuggestOpen = BlueprintSuggestions.Count > 0;
+        }
+        catch (InvalidOperationException)
+        {
+            IsBlueprintSuggestOpen = false;
+        }
+    }
+
+    [RelayCommand]
+    private void SelectBlueprintSuggestion(QuerySuggestItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        IsBlueprintSuggestOpen = false;
+        _suppressBlueprintSuggest = true;
+        try
+        {
+            BlueprintInputText = item.Name;
+        }
+        finally
+        {
+            _suppressBlueprintSuggest = false;
+        }
+
+        AddBlueprint();
+    }
+
+    public void SelectFirstBlueprintSuggestion()
+    {
+        if (BlueprintSuggestions.Count > 0)
+        {
+            SelectBlueprintSuggestion(BlueprintSuggestions[0]);
+        }
+        else
+        {
+            AddBlueprint();
+        }
+    }
+
+    [RelayCommand]
+    private void SelectDataView() => SelectedView = 0;
+
+    [RelayCommand]
+    private void SelectGanttView() => SelectedView = 1;
+
+    [RelayCommand]
+    private void FillFromInventory()
+    {
+        Procurement.EnsureLoaded();
+        PlanTable.Reload();
+        PriceStatus = "已按当前机库库存重新核算备料占用与缺口";
+        OnPropertyChanged(nameof(TotalMaterialCostText));
+        OnPropertyChanged(nameof(TotalVolumeText));
+    }
+
     /// <summary>Whether any ready plans exist for one-click delivery.</summary>
     public bool CompleteAllVisible => PlanTable.Rows.Any(r => r.StatusValue == "ready");
 
@@ -413,29 +535,87 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
         new("Volume", "总体积 m³", nameof(ProcurementRowViewModel.VolumeText), nameof(ProcurementRowViewModel.VolumeText), 95, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
     ];
 
-    /// <summary>Opens the create-plan dialog from the toolbar.</summary>
+    /// <summary>Opens the non-modal singleton manufacturable-items browser window.</summary>
     [RelayCommand]
-    private void AddFromAll() => OpenCreatePlanRequested?.Invoke(PlanTable.BuildCreatePlanModel());
+    private void AddFromAll()
+    {
+        if (_dialogs is not null)
+        {
+            var vm = new ManufacturableItemsViewModel(
+                _scoringQuery,
+                onCreatePlan: row =>
+                {
+                    BlueprintInputText = row.Name;
+                    AddBlueprint();
+                });
+            _dialogs.ShowToolWindow("mfg_browser", vm);
+            return;
+        }
+
+        OpenCreatePlanRequested?.Invoke(PlanTable.BuildCreatePlanModel());
+    }
 
     /// <summary>Creates a plan from <see cref="BlueprintInputText"/>.</summary>
     [RelayCommand]
     private void AddBlueprint()
     {
+        IsBlueprintSuggestOpen = false;
         if (PlanTable.CreateQuickPlan(BlueprintInputText))
         {
-            BlueprintInputText = string.Empty;
+            _suppressBlueprintSuggest = true;
+            try
+            {
+                BlueprintInputText = string.Empty;
+            }
+            finally
+            {
+                _suppressBlueprintSuggest = false;
+            }
+
+            _changeFeed?.Publish(ChangeTopic.Plans);
             OnPropertyChanged(nameof(CompleteAllVisible));
             OnPropertyChanged(nameof(CompleteAllText));
+            OnPropertyChanged(nameof(TotalMaterialCostText));
+            OnPropertyChanged(nameof(TotalVolumeText));
         }
     }
 
-    /// <summary>Batch-delivers all ready plans.</summary>
+    /// <summary>Batch-delivers all ready plans (with hangar confirmation + invention outcome entry).</summary>
     [RelayCommand]
-    private void CompleteAll()
+    private async Task CompleteAllAsync()
     {
+        var ready = PlanTable.Rows.Where(r => r.StatusValue == "ready").ToList();
+        if (ready.Count == 0)
+        {
+            return;
+        }
+
+        if (_dialogs is not null)
+        {
+            var completeVm = new CompletePlansViewModel(ready);
+            if (await _dialogs.ShowCustomAsync<CompletePlansViewModel, bool?>(completeVm).ConfigureAwait(true) != true)
+            {
+                return;
+            }
+
+            if (completeVm.HasInventionPlans)
+            {
+                var invRows = completeVm.Plans
+                    .Where(p => p.Include && p.IsInvention)
+                    .Select(p => new InventionOutcomeRow(p.PlanId, p.ProductName, 1))
+                    .ToList();
+                var invVm = new InventionOutcomeListViewModel(invRows);
+                await _dialogs.ShowCustomAsync<InventionOutcomeListViewModel, bool?>(invVm).ConfigureAwait(true);
+            }
+        }
+
         PlanTable.CompleteAllReady();
+        _changeFeed?.Publish(ChangeTopic.Plans);
+        _changeFeed?.Publish(ChangeTopic.Inventory);
         OnPropertyChanged(nameof(CompleteAllVisible));
         OnPropertyChanged(nameof(CompleteAllText));
+        OnPropertyChanged(nameof(TotalMaterialCostText));
+        OnPropertyChanged(nameof(TotalVolumeText));
     }
 
     /// <summary>Opens the line launcher dialog.</summary>
@@ -515,6 +695,8 @@ public sealed partial class IndustryViewModel : ViewModelBase, Eve.Presentation.
         PlanTable.Reload();
         OnPropertyChanged(nameof(CompleteAllVisible));
         OnPropertyChanged(nameof(CompleteAllText));
+        OnPropertyChanged(nameof(TotalMaterialCostText));
+        OnPropertyChanged(nameof(TotalVolumeText));
     }
 
     partial void OnSelectedViewChanged(int value)

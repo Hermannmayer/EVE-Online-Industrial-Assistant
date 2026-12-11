@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.BlueprintPickerWindow"
+        x:DataType="dlg:BlueprintPickerViewModel"
+        Title="绑定蓝图"
+        Width="660"
+        Height="440"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="10">
+    <TextBlock Grid.Row="0" Text="{Binding StatusText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EvePrimary}" />
+
+    <DataGrid Grid.Row="1"
+              ItemsSource="{Binding Candidates}"
+              AutoGenerateColumns="False"
+              GridLinesVisibility="Horizontal"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1">
+      <DataGrid.Columns>
+        <DataGridCheckBoxColumn Header="选用" Binding="{Binding IsSelected}" Width="56" />
+        <DataGridTextColumn Header="蓝图名称" Binding="{Binding Name}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="类型" Binding="{Binding TypeText}" Width="110" IsReadOnly="True" />
+        <DataGridTextColumn Header="ME/TE" Binding="{Binding MeTeText}" Width="110" IsReadOnly="True" />
+        <DataGridTextColumn Header="分配轮数" Binding="{Binding RunsAssigned}" Width="90" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="取消" Command="{Binding CancelCommand}" Padding="14,6" />
+      <Button Content="确认绑定"
+              Command="{Binding ConfirmCommand}"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}"
+              FontWeight="SemiBold"
+              Padding="14,6" />
+    </StackPanel>
+  </Grid>
+</Window>

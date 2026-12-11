@@ -1,6 +1,8 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using Eve.Desktop.Composition;
 using Eve.Desktop.Dialogs;
 using Eve.Desktop.Diagnostics;
@@ -17,6 +19,8 @@ public partial class App : Avalonia.Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
             _services = AppServices.Create(Program.InitialPageKey());
             CrashReporter.Install(_services.Paths, _services.Logger);
 
@@ -25,7 +29,7 @@ public partial class App : Avalonia.Application
 
             if (readiness.IsReady)
             {
-                desktop.MainWindow = _services.CreateMainWindow();
+                LaunchMainWindow(desktop);
             }
             else
             {
@@ -34,16 +38,7 @@ public partial class App : Avalonia.Application
                     DataContext = _services.CreateInitWizardViewModel(autoMode: true),
                 };
 
-                wizard.Closed += (_, _) =>
-                {
-                    var previous = _services;
-                    _services = AppServices.Create(Program.InitialPageKey());
-                    var mainWindow = _services.CreateMainWindow();
-                    desktop.MainWindow = mainWindow;
-                    mainWindow.Show();
-                    previous?.Dispose();
-                };
-
+                wizard.Closed += (_, _) => LaunchMainWindow(desktop, previous: _services);
                 desktop.MainWindow = wizard;
             }
 
@@ -51,5 +46,24 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private void LaunchMainWindow(IClassicDesktopStyleApplicationLifetime desktop, AppServices? previous = null)
+    {
+        if (previous is not null)
+        {
+            _services = AppServices.Create(Program.InitialPageKey());
+        }
+
+        var mainWindow = _services!.CreateMainWindow();
+        mainWindow.Closed += (_, _) => desktop.Shutdown();
+        desktop.MainWindow = mainWindow;
+        mainWindow.Show();
+        desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+
+        if (previous is not null)
+        {
+            Dispatcher.UIThread.Post(previous.Dispose, DispatcherPriority.Background);
+        }
     }
 }

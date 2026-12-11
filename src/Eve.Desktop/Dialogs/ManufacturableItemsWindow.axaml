@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        xmlns:controls="using:Eve.Desktop.Controls"
+        x:Class="Eve.Desktop.Dialogs.ManufacturableItemsWindow"
+        x:DataType="dlg:ManufacturableItemsViewModel"
+        Title="可制造物品浏览器"
+        Width="860"
+        Height="560"
+        MinWidth="660"
+        MinHeight="400"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="14" RowSpacing="10">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+      <TextBox Grid.Column="0"
+               Text="{Binding SearchKeyword}"
+               PlaceholderText="搜索可制造物品名称..." />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <TextBlock Text="最低评分" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+        <NumericUpDown Value="{Binding MinScore}" Minimum="0" Maximum="100" Increment="5" Width="92" />
+      </StackPanel>
+      <Button Grid.Column="2" Content="刷新" Command="{Binding ReloadCommand}" Padding="10,5" />
+      <Button Grid.Column="3" Content="加入制造计划" Command="{Binding AddSelectedToPlanCommand}" Padding="10,5" />
+      <CheckBox Grid.Column="4"
+                x:Name="PinCheckBox"
+                Content="置顶"
+                IsChecked="{Binding IsPinned}"
+                VerticalAlignment="Center" />
+    </Grid>
+
+    <controls:EveDataGrid Grid.Row="1"
+                          TableId="industry.mfg_browser"
+                          Columns="{Binding Columns}"
+                          ItemsSource="{Binding Rows}"
+                          SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                          RowContextMenuItems="{Binding ContextMenuItems}"
+                          RowDoubleClickCommand="{Binding AddSelectedToPlanCommand}" />
+
+    <TextBlock Grid.Row="2"
+               Text="{Binding StatusText}"
+               FontSize="12"
+               Foreground="{DynamicResource EveTextSecondary}" />
+  </Grid>
+</Window>

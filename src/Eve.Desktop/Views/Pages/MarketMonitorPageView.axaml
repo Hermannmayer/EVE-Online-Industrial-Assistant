@@ -12,10 +12,10 @@
             BorderThickness="0,0,0,1"
             Padding="12,8">
       <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left">
-        <Button Content="大盘"
+        <Button Content="市场脉搏"
                 Command="{Binding SelectPulseTabCommand}"
                 Padding="14,6" />
-        <Button Content="关注物品"
+        <Button Content="关注列表"
                 Command="{Binding SelectWatchlistTabCommand}"
                 Padding="14,6" />
       </StackPanel>

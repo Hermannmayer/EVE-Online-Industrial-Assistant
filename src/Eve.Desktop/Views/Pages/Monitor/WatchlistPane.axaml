@@ -6,102 +6,233 @@
              xmlns:wl="using:Eve.Presentation.Watchlist"
              x:Class="Eve.Desktop.Views.Pages.Monitor.WatchlistPane"
              x:DataType="pages:MarketMonitorPageViewModel">
-  <Grid ColumnDefinitions="240,*">
-    <!-- 左：240px 关注物品卡片 ListBox -->
-    <Border Grid.Column="0"
-            Width="240"
+  <DockPanel LastChildFill="True">
+    <!-- 顶部添加栏 -->
+    <Border DockPanel.Dock="Top"
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
-            BorderThickness="0,0,1,0"
-            Padding="8">
-      <DockPanel LastChildFill="True">
-        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
-          <TextBox Text="{Binding Watchlist.InputTypeId}" PlaceholderText="物品 ID" />
-          <TextBox Text="{Binding Watchlist.InputNote}" PlaceholderText="备注" />
-          <Button Content="添加关注" Command="{Binding Watchlist.AddCommand}" HorizontalAlignment="Stretch" />
-        </StackPanel>
-
-        <ListBox ItemsSource="{Binding Watchlist.Rows}"
-                 SelectedItem="{Binding SelectedWatchlistRow}"
-                 Background="Transparent"
-                 BorderThickness="0">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="wl:WatchlistRowViewModel">
-              <Border Padding="8,6"
-                      Margin="0,0,0,4"
-                      CornerRadius="4"
-                      Background="{DynamicResource EveBgSurfaceLight}">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                  <controls:TypeIcon Grid.Column="0"
-                                     TypeId="{Binding TypeId}"
-                                     Width="24"
-                                     Height="24"
-                                     VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="1" Spacing="2">
-                    <TextBlock Text="{Binding ItemName}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource EveTextPrimary}" TextTrimming="CharacterEllipsis" />
-                    <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock Grid.Column="0" Text="{Binding CurrentPriceText}" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" />
-                      <TextBlock Grid.Column="1" Text="{Binding ChangeText}" FontSize="11.5" Foreground="{DynamicResource EvePrimary}" />
+            BorderThickness="0,0,0,1"
+            Padding="12,8">
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Grid>
+          <TextBox x:Name="WatchlistSearchBox"
+                   Text="{Binding WatchlistSearchText}"
+                   Width="280"
+                   PlaceholderText="搜索物品名称添加关注..." />
+          <Popup x:Name="WatchlistSuggestPopup"
+                 PlacementTarget="{Binding #WatchlistSearchBox}"
+                 Placement="BottomEdgeAlignedLeft"
+                 IsOpen="{Binding IsWatchlistSuggestOpen, Mode=TwoWay}"
+                 IsLightDismissEnabled="True">
+            <Border Width="300"
+                    MaxHeight="220"
+                    Background="{DynamicResource EveBgSurface}"
+                    BorderBrush="{DynamicResource EveBorder}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="4">
+              <ListBox x:Name="WatchlistSuggestList"
+                       ItemsSource="{Binding WatchlistSuggestions}"
+                       Background="Transparent"
+                       BorderThickness="0">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="pages:QuerySuggestItem">
+                    <Grid ColumnDefinitions="*,Auto" Margin="4,2">
+                      <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" Foreground="{DynamicResource EveTextPrimary}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" Margin="8,0,0,0" />
                     </Grid>
-                  </StackPanel>
-                </Grid>
-              </Border>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-      </DockPanel>
-    </Border>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Border>
+          </Popup>
+        </Grid>
 
-    <!-- 右：详情区（价格走势 + 预警线编辑 + 历史记录） -->
-    <Border Grid.Column="1" Padding="14">
-      <StackPanel Spacing="12">
-        <TextBlock Text="关注物品详情与价格预警" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+        <TextBlock Text="{Binding PendingWatchlistItemName}"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EvePrimary}"
+                   VerticalAlignment="Center"
+                   MaxWidth="180"
+                   TextTrimming="CharacterEllipsis" />
 
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Text="高价预警" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
-          <TextBox Text="{Binding AlertHighText}" Width="120" PlaceholderText="ISK" />
-          <TextBlock Text="低价预警" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
-          <TextBox Text="{Binding AlertLowText}" Width="120" PlaceholderText="ISK" />
-          <Button Content="保存预警" Command="{Binding SaveWatchlistAlertCommand}" />
-          <Button Content="取消关注" Command="{Binding RemoveSelectedWatchlistCommand}" />
-        </StackPanel>
+        <ComboBox ItemsSource="{Binding WatchlistRegions}"
+                  SelectedIndex="{Binding SelectedWatchlistRegionIndex}"
+                  MinWidth="135" />
 
-        <Border Height="240"
-                CornerRadius="6"
-                Background="{DynamicResource EveBgSurface}"
-                BorderBrush="{DynamicResource EveBorder}"
-                BorderThickness="1"
-                Padding="4">
-          <sp:AvaPlot x:Name="WatchlistPlot" />
-        </Border>
+        <TextBox Text="{Binding Watchlist.InputNote}"
+                 Width="150"
+                 PlaceholderText="备注..." />
 
-        <Border CornerRadius="6"
-                Background="{DynamicResource EveBgSurface}"
-                BorderBrush="{DynamicResource EveBorder}"
-                BorderThickness="1"
-                Padding="12,8">
-          <Grid ColumnDefinitions="*,*,*,*">
-            <StackPanel Grid.Column="0" Spacing="2">
-              <TextBlock Text="近期买一" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
-              <TextBlock Text="{Binding WatchlistBuyText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentGreen}" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="2">
-              <TextBlock Text="近期卖一" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
-              <TextBlock Text="{Binding WatchlistSellText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentRed}" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="2">
-              <TextBlock Text="30日高点" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
-              <TextBlock Text="{Binding WatchlistHigh30dText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
-            </StackPanel>
-            <StackPanel Grid.Column="3" Spacing="2">
-              <TextBlock Text="30日低点" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
-              <TextBlock Text="{Binding WatchlistLow30dText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
-            </StackPanel>
-          </Grid>
-        </Border>
-
-        <TextBlock Text="{Binding Watchlist.StatusText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <Button Content="添加关注"
+                Command="{Binding AddWatchlistItemCommand}"
+                Background="{DynamicResource EvePrimary}"
+                Foreground="{DynamicResource EveTextOnPrimary}"
+                FontWeight="SemiBold"
+                Padding="12,5" />
       </StackPanel>
     </Border>
-  </Grid>
+
+    <!-- 底部操作与统计栏 -->
+    <Border DockPanel.Dock="Bottom"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,1,0,0"
+            Padding="12,6">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+        <Button Grid.Column="0" Content="刷新价格" Command="{Binding RefreshWatchlistPricesCommand}" Padding="10,4" />
+        <Button Grid.Column="1" Content="删除选中" Command="{Binding RemoveSelectedWatchlistCommand}" Padding="10,4" />
+        <TextBlock Grid.Column="2" Text="{Binding Watchlist.StatusText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0" />
+        <TextBlock Grid.Column="3" Text="{Binding WatchlistCountText}" FontSize="12" Foreground="{DynamicResource EvePrimary}" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <!-- 主体：左(240) + GridSplitter(5) + 右(*) -->
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="240" MinWidth="220" MaxWidth="260" />
+        <ColumnDefinition Width="5" />
+        <ColumnDefinition Width="*" MinWidth="320" />
+      </Grid.ColumnDefinitions>
+
+      <!-- 左栏：排序 + 关注卡片列表 -->
+      <Border Grid.Column="0"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="0,0,1,0"
+              Padding="8">
+        <DockPanel LastChildFill="True">
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="0,0,0,8">
+            <TextBlock Grid.Column="0" Text="排序:" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding WatchlistSortOptions}"
+                      SelectedItem="{Binding SelectedWatchlistSort}"
+                      HorizontalAlignment="Stretch" />
+          </Grid>
+
+          <ListBox ItemsSource="{Binding Watchlist.Rows}"
+                   SelectedItem="{Binding SelectedWatchlistRow}"
+                   Background="Transparent"
+                   BorderThickness="0">
+            <ListBox.Styles>
+              <Style Selector="Border.alertCard">
+                <Setter Property="BorderThickness" Value="0" />
+              </Style>
+              <Style Selector="Border.alertCard.triggered">
+                <Setter Property="BorderThickness" Value="1.5" />
+              </Style>
+            </ListBox.Styles>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="wl:WatchlistRowViewModel">
+                <Border Padding="8,6"
+                        Margin="0,0,0,4"
+                        CornerRadius="4"
+                        Background="{DynamicResource EveBgSurfaceLight}"
+                        BorderBrush="{DynamicResource EveAccentOrange}"
+                        Classes="alertCard"
+                        Classes.triggered="{Binding IsAlertTriggered}">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="设置买价阈值…"
+                                Command="{Binding $parent[UserControl].((pages:MarketMonitorPageViewModel)DataContext).SetWatchlistBuyThresholdCommand}"
+                                CommandParameter="{Binding}" />
+                      <MenuItem Header="设置卖价阈值…"
+                                Command="{Binding $parent[UserControl].((pages:MarketMonitorPageViewModel)DataContext).SetWatchlistSellThresholdCommand}"
+                                CommandParameter="{Binding}" />
+                      <Separator />
+                      <MenuItem Header="删除"
+                                Command="{Binding $parent[UserControl].((pages:MarketMonitorPageViewModel)DataContext).DeleteWatchlistItemCommand}"
+                                CommandParameter="{Binding}"
+                                Foreground="{DynamicResource EveAccentRed}" />
+                    </ContextMenu>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <controls:TypeIcon Grid.Column="0"
+                                       TypeId="{Binding TypeId}"
+                                       Width="24"
+                                       Height="24"
+                                       VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="2">
+                      <TextBlock Text="{Binding ItemName}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource EveTextPrimary}" TextTrimming="CharacterEllipsis" />
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding CurrentPriceText}" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" />
+                        <TextBlock Grid.Column="1" Text="{Binding ChangeText}" FontSize="11.5" Foreground="{DynamicResource EvePrimary}" />
+                      </Grid>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent" />
+
+      <!-- 右栏：详情、预警、走势图与懒加载 BOM Expander -->
+      <ScrollViewer Grid.Column="2" Padding="14">
+        <StackPanel Spacing="12">
+          <TextBlock Text="关注物品详情与价格预警" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="高价预警" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+            <TextBox Text="{Binding AlertHighText}" Width="120" PlaceholderText="ISK" />
+            <TextBlock Text="低价预警" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+            <TextBox Text="{Binding AlertLowText}" Width="120" PlaceholderText="ISK" />
+            <Button Content="保存预警" Command="{Binding SaveWatchlistAlertCommand}" />
+            <Button Content="取消关注" Command="{Binding RemoveSelectedWatchlistCommand}" />
+          </StackPanel>
+
+          <Border Height="220"
+                  CornerRadius="6"
+                  Background="{DynamicResource EveBgSurface}"
+                  BorderBrush="{DynamicResource EveBorder}"
+                  BorderThickness="1"
+                  Padding="4">
+            <sp:AvaPlot x:Name="WatchlistPlot" />
+          </Border>
+
+          <Border CornerRadius="6"
+                  Background="{DynamicResource EveBgSurface}"
+                  BorderBrush="{DynamicResource EveBorder}"
+                  BorderThickness="1"
+                  Padding="12,8">
+            <Grid ColumnDefinitions="*,*,*,*">
+              <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="近期买一" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                <TextBlock Text="{Binding WatchlistBuyText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentGreen}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Text="近期卖一" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                <TextBlock Text="{Binding WatchlistSellText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentRed}" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="2">
+                <TextBlock Text="30日高点" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                <TextBlock Text="{Binding WatchlistHigh30dText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+              </StackPanel>
+              <StackPanel Grid.Column="3" Spacing="2">
+                <TextBlock Text="30日低点" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                <TextBlock Text="{Binding WatchlistLow30dText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <Expander Header="制造材料 BOM"
+                    IsExpanded="{Binding IsWatchlistBomExpanded, Mode=TwoWay}"
+                    HorizontalAlignment="Stretch">
+            <ItemsControl ItemsSource="{Binding WatchlistBomRows}" Margin="0,6,0,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="pages:WatchlistBomRow">
+                  <Grid ColumnDefinitions="*,Auto" Margin="4,2">
+                    <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" Foreground="{DynamicResource EveTextPrimary}" />
+                    <TextBlock Grid.Column="1" Text="{Binding QuantityText}" FontSize="12" Foreground="{DynamicResource EvePrimary}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </DockPanel>
 </UserControl>

@@ -1,0 +1,68 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.OrderChangeDialog"
+        x:DataType="dlg:OrderChangeViewModel"
+        Title="挂单变动确认"
+        Width="720"
+        Height="480"
+        MinWidth="560"
+        MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="16" RowSpacing="10">
+    <Border Grid.Row="0"
+            Padding="10,8"
+            CornerRadius="6"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1">
+      <TextBlock Text="{Binding SummaryText}"
+                 FontSize="13"
+                 FontWeight="SemiBold"
+                 Foreground="{DynamicResource EvePrimary}"
+                 TextWrapping="Wrap" />
+    </Border>
+
+    <DataGrid Grid.Row="1"
+              ItemsSource="{Binding Rows}"
+              AutoGenerateColumns="False"
+              IsReadOnly="True"
+              GridLinesVisibility="Horizontal"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="变动类型" Binding="{Binding Category}" Width="125" />
+        <DataGridTextColumn Header="物品名称" Binding="{Binding ItemName}" Width="*" />
+        <DataGridTextColumn Header="方向" Binding="{Binding SideText}" Width="64" />
+        <DataGridTextColumn Header="单价" Binding="{Binding PriceText}" Width="110" />
+        <DataGridTextColumn Header="变动量" Binding="{Binding VolumeText}" Width="85" />
+        <DataGridTextColumn Header="钱包影响" Binding="{Binding DeltaText}" Width="120" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+      <TextBlock Grid.Column="0"
+                 Text="当前钱包余额 (可选，用于记录今日资产快照)："
+                 VerticalAlignment="Center"
+                 FontSize="12"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <TextBox Grid.Column="1"
+               Text="{Binding WalletText}"
+               PlaceholderText="输入钱包 ISK 余额..." />
+    </Grid>
+
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="取消" Command="{Binding CancelCommand}" Padding="14,6" />
+      <Button Content="确认并刷新仪表盘"
+              Command="{Binding ConfirmCommand}"
+              Padding="14,6"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}"
+              FontWeight="SemiBold" />
+    </StackPanel>
+  </Grid>
+</Window>

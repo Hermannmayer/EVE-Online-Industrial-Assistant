@@ -3,60 +3,180 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:Eve.Presentation.Procurement"
+        xmlns:controls="using:Eve.Desktop.Controls"
         mc:Ignorable="d"
         x:Class="Eve.Desktop.Dialogs.ProcurementWindow"
         x:DataType="vm:ProcurementViewModel"
         Title="采购清单助手"
-        Width="760"
-        Height="560"
+        Width="860"
+        Height="600"
+        MinWidth="680"
+        MinHeight="380"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="True"
         Background="{DynamicResource EveBgDark}"
         Foreground="{DynamicResource EveTextPrimary}">
 
-  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="12">
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
-      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16" RowSpacing="10">
+    <!-- 顶栏第 1 行：价格口径 / 来源中心 / 总计 / 置顶 -->
+    <Grid Grid.Row="0" ColumnDefinitions="84,92,*,Auto" ColumnSpacing="8">
+      <ComboBox Grid.Column="0"
+                ItemsSource="{Binding PriceSideOptions}"
+                SelectedItem="{Binding SelectedPriceSide}"
+                Width="84" />
+      <ComboBox Grid.Column="1"
+                ItemsSource="{Binding HubOptions}"
+                SelectedItem="{Binding SelectedHub}"
+                Width="92" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center" Margin="8,0,0,0">
         <TextBlock Text="{Binding TotalCostText, StringFormat='预计采购总价：{0}'}" FontWeight="SemiBold" />
         <TextBlock Text="{Binding TotalVolumeText, StringFormat='总体积：{0}'}" Foreground="{DynamicResource EveTextSecondary}" />
       </StackPanel>
-      <Button Grid.Column="1" x:Name="CopyMultibuyButton" Content="复制到剪贴板" Padding="10,6" ToolTip.Tip="复制为 EVE 游戏内多重购买格式" />
-      <Button Grid.Column="2" Content="刷新清单" Command="{Binding ReloadCommand}" Padding="10,6" />
-      <Button Grid.Column="3" x:Name="CloseButton" Content="关闭" Padding="12,6" />
-      <CheckBox Grid.Column="4" x:Name="PinCheckBox" Content="置顶" IsChecked="False" FontSize="12" VerticalAlignment="Center" />
+      <CheckBox Grid.Column="3"
+                x:Name="PinCheckBox"
+                Content="置顶"
+                IsChecked="False"
+                FontSize="12"
+                VerticalAlignment="Center" />
     </Grid>
 
-    <TabControl Grid.Row="1">
-      <TabItem Header="待采购材料">
-        <ListBox ItemsSource="{Binding ToBuy}" Background="{DynamicResource EveBgSurface}">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:ProcurementRowViewModel">
-              <Grid ColumnDefinitions="*,90,90,110,90" Margin="4,4">
-                <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="1" Text="{Binding ToBuy, StringFormat='缺 {0:N0}'}" Foreground="{DynamicResource EveAccentRed}" HorizontalAlignment="Right" />
-                <TextBlock Grid.Column="2" Text="{Binding PriceText}" HorizontalAlignment="Right" />
-                <TextBlock Grid.Column="3" Text="{Binding TotalText}" Foreground="{DynamicResource EveAccentYellow}" HorizontalAlignment="Right" />
-                <TextBlock Grid.Column="4" Text="{Binding VolumeText}" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Right" />
-              </Grid>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-      </TabItem>
-      <TabItem Header="库存已覆盖">
-        <ListBox ItemsSource="{Binding Covered}" Background="{DynamicResource EveBgSurface}">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:ProcurementRowViewModel">
-              <Grid ColumnDefinitions="*,100,100" Margin="4,4">
-                <TextBlock Grid.Column="0" Text="{Binding Name}" />
-                <TextBlock Grid.Column="1" Text="{Binding Need, StringFormat='需 {0:N0}'}" HorizontalAlignment="Right" />
-                <TextBlock Grid.Column="2" Text="{Binding Owned, StringFormat='有 {0:N0}'}" Foreground="{DynamicResource EveAccentGreen}" HorizontalAlignment="Right" />
-              </Grid>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-      </TabItem>
-    </TabControl>
+    <!-- 顶栏第 2 行：操作按钮组 -->
+    <WrapPanel Grid.Row="1" Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+      <Button Content="刷新计算" Command="{Binding ReloadCommand}" Padding="10,5" />
+      <Button x:Name="CopyMultibuyButton"
+              Content="复制到剪贴板"
+              Padding="10,5"
+              ToolTip.Tip="复制为 EVE 游戏内多重购买格式" />
+      <Button Content="增量添加到仓库"
+              Command="{Binding AddAllToInventoryCommand}"
+              Padding="10,5" />
+      <Button x:Name="PasteWalletButton"
+              Content="从钱包交易记录粘贴"
+              Padding="10,5" />
+      <Button Content="{Binding CompleteReadyLabel}"
+              Command="{Binding CompleteAllReadyCommand}"
+              IsVisible="{Binding HasReadyPlans}"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}"
+              Padding="10,5" />
+      <Button x:Name="CloseButton" Content="关闭" Padding="12,5" />
+    </WrapPanel>
 
-    <TextBlock Grid.Row="2" Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+    <!-- 中部多分区 -->
+    <ScrollViewer Grid.Row="2">
+      <StackPanel Spacing="10">
+        <!-- 全空提示 -->
+        <Border IsVisible="{Binding IsAllEmpty}"
+                Padding="24"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1"
+                CornerRadius="6">
+          <TextBlock Text="暂无在产计划需要备料。"
+                     HorizontalAlignment="Center"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+        </Border>
+
+        <!-- 分区 1：待采购材料 -->
+        <Expander IsExpanded="True"
+                  IsVisible="{Binding HasToBuy}"
+                  HorizontalAlignment="Stretch">
+          <Expander.Header>
+            <TextBlock Text="{Binding ToBuy.Count, StringFormat='待采购材料 ({0})'}"
+                       FontWeight="SemiBold" />
+          </Expander.Header>
+          <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="24,*,72,72,102,88,100,76" ColumnSpacing="6" Margin="6,2">
+              <TextBlock Grid.Column="1" Text="材料名称（双击复制）" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Grid.Column="2" Text="需求" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="3" Text="库存" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="4" Text="待采购" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Center" />
+              <TextBlock Grid.Column="5" Text="单价" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="6" Text="小计" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="7" Text="体积" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Right" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding ToBuy}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ProcurementRowViewModel">
+                  <Border Padding="6,4"
+                          Background="{DynamicResource EveBgSurface}"
+                          BorderBrush="{DynamicResource EveBorder}"
+                          BorderThickness="0,0,0,1"
+                          DoubleTapped="OnRowDoubleTapped">
+                    <Border.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="删除此行（临时移除）" Click="OnRemoveRowClick" />
+                        <MenuItem Header="复制数量" Click="OnCopyQuantityClick" />
+                        <MenuItem Header="复制整行" Click="OnCopyFullRowClick" />
+                      </ContextMenu>
+                    </Border.ContextMenu>
+                    <Grid ColumnDefinitions="24,*,72,72,102,88,100,76" ColumnSpacing="6">
+                      <controls:TypeIcon Grid.Column="0" TypeId="{Binding TypeId}" Width="20" Height="20" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="2" Text="{Binding Need, StringFormat='{}{0:N0}'}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="3" Text="{Binding Owned, StringFormat='{}{0:N0}'}" Foreground="{DynamicResource EveAccentGreen}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                      <NumericUpDown Grid.Column="4"
+                                     Value="{Binding ToBuy, Mode=TwoWay}"
+                                     Minimum="0"
+                                     Maximum="999999999"
+                                     Increment="1"
+                                     FormatString="N0"
+                                     ValueChanged="OnToBuyValueChanged"
+                                     VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="5" Text="{Binding PriceText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="6" Text="{Binding TotalText}" Foreground="{DynamicResource EveAccentYellow}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="7" Text="{Binding VolumeText}" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Expander>
+
+        <!-- 分区 2：库存已覆盖 -->
+        <Expander IsExpanded="False"
+                  IsVisible="{Binding HasCovered}"
+                  HorizontalAlignment="Stretch">
+          <Expander.Header>
+            <TextBlock Text="{Binding Covered.Count, StringFormat='库存已覆盖 ({0})'}"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource EveAccentGreen}" />
+          </Expander.Header>
+          <ItemsControl ItemsSource="{Binding Covered}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ProcurementRowViewModel">
+                <Border Padding="6,4"
+                        Background="{DynamicResource EveBgSurface}"
+                        BorderBrush="{DynamicResource EveBorder}"
+                        BorderThickness="0,0,0,1"
+                        DoubleTapped="OnRowDoubleTapped">
+                  <Grid ColumnDefinitions="24,*,100,100" ColumnSpacing="6">
+                    <controls:TypeIcon Grid.Column="0" TypeId="{Binding TypeId}" Width="20" Height="20" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding Need, StringFormat='需 {0:N0}'}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding Owned, StringFormat='有 {0:N0}'}" Foreground="{DynamicResource EveAccentGreen}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Expander>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- 底栏状态 + 复制提示 -->
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock Grid.Column="0"
+                 Text="{Binding StatusText}"
+                 FontSize="12"
+                 Foreground="{DynamicResource EveTextSecondary}"
+                 VerticalAlignment="Center" />
+      <TextBlock Grid.Column="1"
+                 Text="{Binding CopyHintText}"
+                 FontSize="12"
+                 Foreground="{DynamicResource EveAccentGreen}"
+                 VerticalAlignment="Center" />
+    </Grid>
   </Grid>
 </Window>

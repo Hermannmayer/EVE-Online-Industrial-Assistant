@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Eve.Presentation.Pages;
 using ScottPlot;
 
@@ -14,6 +15,15 @@ public partial class QueryDashboardPane : UserControl
     {
         InitializeComponent();
         ApplyDarkTheme();
+
+        ImportOrdersClipboardButton.Click += async (_, _) =>
+        {
+            if (_vm is not null && TopLevel.GetTopLevel(this)?.Clipboard is { } cb)
+            {
+                var text = await cb.TryGetTextAsync();
+                await _vm.ImportOrdersFromClipboardAsync(text).ConfigureAwait(true);
+            }
+        };
     }
 
     /// <inheritdoc />

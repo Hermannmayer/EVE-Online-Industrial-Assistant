@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:plans="using:Eve.Presentation.Plans"
+             xmlns:pages="using:Eve.Presentation.Pages"
              xmlns:ind="using:Eve.Desktop.Views.Pages.Industry"
              xmlns:controls="using:Eve.Desktop.Controls"
              x:Class="Eve.Desktop.Views.Pages.IndustryPageView"
@@ -13,7 +14,7 @@
             BorderThickness="0,0,0,1"
             Padding="12,8">
       <StackPanel Spacing="8">
-        <!-- 行 1：建单 + 视图切换 + 筛选 + 刷新 -->
+        <!-- 行 1：建单 + 分段视图切换 + 筛选 + 从库存填充 + 刷新 -->
         <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Button x:Name="AddFromAllButton"
@@ -22,11 +23,41 @@
                     Height="30"
                     Padding="10,0"
                     VerticalContentAlignment="Center" />
-            <TextBox Text="{Binding BlueprintInputText}"
-                     Width="240"
-                     Height="30"
-                     PlaceholderText="粘贴蓝图名或剪贴板内容"
-                     VerticalContentAlignment="Center" />
+            <Grid>
+              <TextBox x:Name="BlueprintInputBox"
+                       Text="{Binding BlueprintInputText}"
+                       Width="240"
+                       Height="30"
+                       PlaceholderText="粘贴蓝图名或剪贴板内容"
+                       VerticalContentAlignment="Center" />
+              <Popup x:Name="BlueprintSuggestPopup"
+                     PlacementTarget="{Binding #BlueprintInputBox}"
+                     Placement="BottomEdgeAlignedLeft"
+                     IsOpen="{Binding IsBlueprintSuggestOpen, Mode=TwoWay}"
+                     IsLightDismissEnabled="True">
+                <Border Width="280"
+                        MaxHeight="240"
+                        Background="{DynamicResource EveBgSurface}"
+                        BorderBrush="{DynamicResource EveBorder}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="4">
+                  <ListBox x:Name="BlueprintSuggestList"
+                           ItemsSource="{Binding BlueprintSuggestions}"
+                           Background="Transparent"
+                           BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="pages:QuerySuggestItem">
+                        <Grid ColumnDefinitions="*,Auto" Margin="4,2">
+                          <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" Foreground="{DynamicResource EveTextPrimary}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="1" Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" Margin="8,0,0,0" />
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Border>
+              </Popup>
+            </Grid>
             <Button x:Name="AddBlueprintButton"
                     Content="添加"
                     Command="{Binding AddBlueprintCommand}"
@@ -35,12 +66,19 @@
                     VerticalContentAlignment="Center" />
           </StackPanel>
 
-          <ComboBox Grid.Column="1"
-                    ItemsSource="{Binding ViewNames}"
-                    SelectedIndex="{Binding SelectedView}"
+          <!-- 紧凑分段按钮：数据视图 / 甘特图 -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="12,0,0,0" VerticalAlignment="Center">
+            <Button Content="数据视图"
+                    Command="{Binding SelectDataViewCommand}"
                     Height="30"
-                    Margin="12,0,0,0"
-                    MinWidth="110" />
+                    Padding="10,0"
+                    VerticalContentAlignment="Center" />
+            <Button Content="甘特图"
+                    Command="{Binding SelectGanttViewCommand}"
+                    Height="30"
+                    Padding="10,0"
+                    VerticalContentAlignment="Center" />
+          </StackPanel>
 
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" Margin="10,0,0,0" VerticalAlignment="Center">
             <ComboBox ItemsSource="{Binding StatusFilters}"
@@ -51,6 +89,12 @@
                       SelectedIndex="{Binding LineFilterIndex}"
                       Height="30"
                       MinWidth="84" />
+            <Button Content="从库存填充"
+                    Command="{Binding FillFromInventoryCommand}"
+                    Height="30"
+                    Padding="10,0"
+                    VerticalContentAlignment="Center"
+                    ToolTip.Tip="按当前机库库存重新核算材料占用与采购缺口" />
           </StackPanel>
 
           <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -82,30 +126,43 @@
           <ComboBox ItemsSource="{Binding PriceTypeNames}" SelectedIndex="{Binding ProductPriceTypeIndex}" Height="28" MinWidth="72" />
           <NumericUpDown Value="{Binding ProductMultiplier}" Minimum="0.1" Maximum="5.0" Increment="0.05" Height="28" Width="100" />
 
-          <Button Content="保存价格"
-                  Command="{Binding SavePriceSettingsCommand}"
-                  Height="28"
-                  Padding="10,0"
-                  VerticalContentAlignment="Center" />
+          <TextBlock Text="{Binding PriceStatus}"
+                     FontSize="12"
+                     Margin="8,0,0,0"
+                     Foreground="{DynamicResource EvePrimary}"
+                     VerticalAlignment="Center" />
         </StackPanel>
       </StackPanel>
     </Border>
 
-    <!-- 区 5：底部汇总统计条 -->
+    <!-- 区 5：底部汇总统计条（含 备料总花费 | 体积 + 保存价格） -->
     <Border DockPanel.Dock="Bottom"
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="0,1,0,0"
             Padding="12,5">
-      <Grid ColumnDefinitions="*,Auto">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
         <TextBlock Grid.Column="0"
                    Text="{Binding PlanTable.StatusText}"
                    FontSize="12"
+                   VerticalAlignment="Center"
                    Foreground="{DynamicResource EveTextSecondary}" />
-        <TextBlock Grid.Column="1"
-                   Text="{Binding PriceStatus}"
-                   FontSize="12"
-                   Foreground="{DynamicResource EvePrimary}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="{Binding TotalMaterialCostText, StringFormat='备料总花费：{0}'}"
+                     FontSize="12"
+                     Foreground="{DynamicResource EveAccentGreen}" />
+          <TextBlock Text="|" FontSize="12" Foreground="{DynamicResource EveBorder}" />
+          <TextBlock Text="{Binding TotalVolumeText, StringFormat='体积：{0}'}"
+                     FontSize="12"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+        </StackPanel>
+        <Button Grid.Column="2"
+                Content="保存价格"
+                Command="{Binding SavePriceSettingsCommand}"
+                Height="26"
+                Padding="10,0"
+                FontSize="12"
+                VerticalContentAlignment="Center" />
       </Grid>
     </Border>
 
@@ -125,13 +182,33 @@
       </StackPanel>
     </Border>
 
-    <!-- 区 3：主内容区（数据视图 | 甘特图 | 可开工 | 采购助手） -->
+    <!-- 区 3：主内容区（数据视图 | 甘特图） -->
     <Grid>
       <ind:PlanTablePane DataContext="{Binding PlanTable}" IsVisible="{Binding $parent[UserControl].((plans:IndustryViewModel)DataContext).IsDataView}" />
 
-      <ind:FGanttChartControl x:Name="GanttChart"
-                              ItemsSource="{Binding PlanTable.Rows}"
-                              IsVisible="{Binding IsGanttView}" />
+      <DockPanel IsVisible="{Binding IsGanttView}" LastChildFill="True">
+        <Border DockPanel.Dock="Top"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="0,0,0,1"
+                Padding="12,6">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <TextBlock Text="时间粒度" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+            <Slider Minimum="10"
+                    Maximum="80"
+                    Width="200"
+                    Value="{Binding Gantt.PixelsPerHour}"
+                    VerticalAlignment="Center" />
+            <TextBlock Text="{Binding Gantt.PixelsPerHour, StringFormat='每小时 {0:F0} px'}"
+                       FontSize="12"
+                       Foreground="{DynamicResource EvePrimary}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+        <ind:FGanttChartControl x:Name="GanttChart"
+                                ItemsSource="{Binding PlanTable.Rows}"
+                                PixelsPerHour="{Binding Gantt.PixelsPerHour}" />
+      </DockPanel>
 
       <controls:EveDataGrid IsVisible="{Binding IsStartableView}"
                             ItemsSource="{Binding Startable.Rows}"

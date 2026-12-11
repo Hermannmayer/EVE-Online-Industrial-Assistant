@@ -45,10 +45,6 @@
                     IsEnabled="{Binding !Market.IsScanning}"
                     Padding="12,6"
                     FontWeight="SemiBold" />
-            <Button x:Name="CartButton"
-                    Content="购物车"
-                    Padding="12,6"
-                    ToolTip.Tip="打开置顶贸易购物车浮窗" />
           </StackPanel>
         </Grid>
 
@@ -98,19 +94,35 @@
               BorderBrush="{DynamicResource EveBorder}"
               BorderThickness="0,0,1,0"
               Padding="6,8">
-        <ListBox ItemsSource="{Binding TreeNodes}"
-                 SelectedItem="{Binding SelectedTreeNode}"
-                 Background="Transparent"
-                 BorderThickness="0">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="pages:TradeTreeNode">
-              <TextBlock Text="{Binding Name}"
-                         FontSize="12.5"
-                         Foreground="{DynamicResource EveTextPrimary}"
-                         Margin="2,2" />
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+        <DockPanel LastChildFill="True">
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="4,0,2,6">
+            <TextBlock Grid.Column="0"
+                       Text="市场分类"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource EveTextSecondary}"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Content="全部"
+                    Command="{Binding ClearTreeFilterCommand}"
+                    Padding="8,2"
+                    FontSize="11" />
+          </Grid>
+          <ListBox ItemsSource="{Binding TreeNodes}"
+                   SelectedItem="{Binding SelectedTreeNode}"
+                   Background="Transparent"
+                   BorderThickness="0">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="pages:TradeTreeNode">
+                <TextBlock Text="{Binding Name}"
+                           Opacity="{Binding NodeOpacity}"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource EveTextPrimary}"
+                           Margin="2,2" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
       </Border>
 
       <controls:EveDataGrid Grid.Column="1"

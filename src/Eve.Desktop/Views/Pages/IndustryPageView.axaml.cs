@@ -1,8 +1,10 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Eve.Desktop.Platform;
 using Eve.Desktop.Views;
 using Eve.Presentation.Dialogs;
+using Eve.Presentation.Pages;
 using Eve.Presentation.Plans;
 
 namespace Eve.Desktop.Views.Pages;
@@ -33,6 +35,41 @@ public partial class IndustryPageView : UserControl
             if (DataContext is IndustryViewModel vm)
             {
                 vm.SelectPlanById(planId);
+            }
+        };
+
+        BlueprintInputBox.KeyDown += (_, e) =>
+        {
+            if (DataContext is not IndustryViewModel vm)
+            {
+                return;
+            }
+
+            if (e.Key == Key.Enter)
+            {
+                vm.SelectFirstBlueprintSuggestion();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                vm.IsBlueprintSuggestOpen = false;
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down && vm.BlueprintSuggestions.Count > 0)
+            {
+                vm.IsBlueprintSuggestOpen = true;
+                BlueprintSuggestList.SelectedIndex = 0;
+                BlueprintSuggestList.Focus();
+                e.Handled = true;
+            }
+        };
+
+        BlueprintSuggestList.SelectionChanged += (_, _) =>
+        {
+            if (DataContext is IndustryViewModel vm && BlueprintSuggestList.SelectedItem is QuerySuggestItem item)
+            {
+                vm.SelectBlueprintSuggestionCommand.Execute(item);
+                BlueprintSuggestList.SelectedItem = null;
             }
         };
 

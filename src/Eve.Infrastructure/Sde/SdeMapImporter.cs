@@ -1,5 +1,6 @@
 using System.Globalization;
 using Eve.Infrastructure.Data;
+using Microsoft.Data.Sqlite;
 using YamlDotNet.RepresentationModel;
 
 namespace Eve.Infrastructure.Sde;
@@ -26,7 +27,7 @@ namespace Eve.Infrastructure.Sde;
 public sealed class SdeMapImporter
 {
     /// <summary>每批写入条数。</summary>
-    public const int BatchSize = 500;
+    public const int BatchSize = 2000;
 
     private readonly EveDatabase _database;
 
@@ -135,6 +136,7 @@ public sealed class SdeMapImporter
         var names = ReadNames(Path.Combine(sdeRoot, DirBsd, NamesFile), cancellationToken);
 
         using var scope = _database.Acquire(DatabaseAlias.Ref);
+        Execute(scope, "PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
 
         WriteRegions(scope, regions, names, cancellationToken);
         WriteConstellations(scope, constellations, names, cancellationToken);
@@ -255,19 +257,27 @@ public sealed class SdeMapImporter
         CancellationToken cancellationToken)
     {
         Execute(scope, SqlDeleteRegions);
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        using var command = scope.CreateCommand(SqlInsertRegion);
+        var pA = command.Parameters.Add(ParamA, SqliteType.Integer);
+        var pB = command.Parameters.Add(ParamB, SqliteType.Text);
+        command.Prepare();
 
         for (var offset = 0; offset < rows.Count; offset += BatchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var transaction = scope.Connection.BeginTransaction();
+            command.Transaction = transaction;
             var end = Math.Min(offset + BatchSize, rows.Count);
 
             for (var i = offset; i < end; i++)
             {
-                using var command = scope.CreateCommand(SqlInsertRegion);
-                command.Transaction = transaction;
-                command.Parameters.AddWithValue(ParamA, rows[i].RegionId);
-                command.Parameters.AddWithValue(ParamB, Lookup(names, rows[i].RegionId));
+                pA.Value = rows[i].RegionId;
+                pB.Value = Lookup(names, rows[i].RegionId);
                 command.ExecuteNonQuery();
             }
 
@@ -282,20 +292,29 @@ public sealed class SdeMapImporter
         CancellationToken cancellationToken)
     {
         Execute(scope, SqlDeleteConstellations);
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        using var command = scope.CreateCommand(SqlInsertConstellation);
+        var pA = command.Parameters.Add(ParamA, SqliteType.Integer);
+        var pB = command.Parameters.Add(ParamB, SqliteType.Text);
+        var pC = command.Parameters.Add(ParamC, SqliteType.Integer);
+        command.Prepare();
 
         for (var offset = 0; offset < rows.Count; offset += BatchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var transaction = scope.Connection.BeginTransaction();
+            command.Transaction = transaction;
             var end = Math.Min(offset + BatchSize, rows.Count);
 
             for (var i = offset; i < end; i++)
             {
-                using var command = scope.CreateCommand(SqlInsertConstellation);
-                command.Transaction = transaction;
-                command.Parameters.AddWithValue(ParamA, rows[i].ConstellationId);
-                command.Parameters.AddWithValue(ParamB, Lookup(names, rows[i].ConstellationId));
-                command.Parameters.AddWithValue(ParamC, rows[i].RegionId);
+                pA.Value = rows[i].ConstellationId;
+                pB.Value = Lookup(names, rows[i].ConstellationId);
+                pC.Value = rows[i].RegionId;
                 command.ExecuteNonQuery();
             }
 
@@ -309,30 +328,36 @@ public sealed class SdeMapImporter
         IReadOnlyDictionary<int, string> names,
         CancellationToken cancellationToken)
     {
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        using var command = scope.CreateCommand(SqlInsertSystem);
+        var pA = command.Parameters.Add(ParamA, SqliteType.Integer);
+        var pB = command.Parameters.Add(ParamB, SqliteType.Text);
+        var pC = command.Parameters.Add(ParamC, SqliteType.Integer);
+        var pD = command.Parameters.Add(ParamD, SqliteType.Integer);
+        var pE = command.Parameters.Add(ParamE, SqliteType.Real);
+        command.Prepare();
+
         for (var offset = 0; offset < rows.Count; offset += BatchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var transaction = scope.Connection.BeginTransaction();
+            command.Transaction = transaction;
             var end = Math.Min(offset + BatchSize, rows.Count);
 
             for (var i = offset; i < end; i++)
             {
                 var row = rows[i];
-
-                // **用星系 id 本身去 invNames 查，不是 solarSystemNameID**。
-                // 实测：吉他的 solarsystem.yaml 写 solarSystemNameID=269099，
-                // 而 invNames 里的键是 itemID=30000142（就是 solarSystemId）。
-                // 按 nameID 查会一个都查不到 —— 表现为「5433 个星系名全空」，
-                // 而代码不报错、导入照样成功。这类静默失配最难发现。
                 var name = names.TryGetValue(row.SystemId, out var found) ? found : string.Empty;
 
-                using var command = scope.CreateCommand(SqlInsertSystem);
-                command.Transaction = transaction;
-                command.Parameters.AddWithValue(ParamA, row.SystemId);
-                command.Parameters.AddWithValue(ParamB, name);
-                command.Parameters.AddWithValue(ParamC, row.RegionId);
-                command.Parameters.AddWithValue(ParamD, row.ConstellationId);
-                command.Parameters.AddWithValue(ParamE, row.Security);
+                pA.Value = row.SystemId;
+                pB.Value = name;
+                pC.Value = row.RegionId;
+                pD.Value = row.ConstellationId;
+                pE.Value = row.Security;
                 command.ExecuteNonQuery();
             }
 

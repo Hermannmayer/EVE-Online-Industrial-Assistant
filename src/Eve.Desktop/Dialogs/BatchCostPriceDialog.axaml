@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.BatchCostPriceDialog"
+        x:DataType="dlg:BatchCostPriceViewModel"
+        Title="批量设置成本价"
+        Width="420"
+        Height="260"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="*,Auto" Margin="18" RowSpacing="12">
+    <StackPanel Grid.Row="0" Spacing="10">
+      <TextBlock Text="{Binding SelectedCount, StringFormat='为选中的 {0} 项库存物品批量设置单个成本价'}"
+                 FontSize="13"
+                 FontWeight="SemiBold"
+                 Foreground="{DynamicResource EvePrimary}" />
+
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <Button Content="市价 × 折扣%" Command="{Binding SelectMarketDiscountModeCommand}" Padding="10,5" />
+        <Button Content="手动固定单价" Command="{Binding SelectFixedModeCommand}" Padding="10,5" />
+      </StackPanel>
+
+      <Grid ColumnDefinitions="120,*" ColumnSpacing="8" IsVisible="{Binding IsMarketDiscountMode}">
+        <TextBlock Grid.Column="0" Text="市价折扣 (%)" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <NumericUpDown Grid.Column="1" Value="{Binding DiscountPercent}" Minimum="1" Maximum="200" Increment="5" />
+      </Grid>
+
+      <Grid ColumnDefinitions="120,*" ColumnSpacing="8" IsVisible="{Binding IsFixedMode}">
+        <TextBlock Grid.Column="0" Text="固定单价 (ISK)" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <NumericUpDown Grid.Column="1" Value="{Binding FixedCostPrice}" Minimum="0" Maximum="100000000000" Increment="100" />
+      </Grid>
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="取消" Command="{Binding CancelCommand}" Padding="14,6" />
+      <Button Content="应用"
+              Command="{Binding ConfirmCommand}"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}"
+              FontWeight="SemiBold"
+              Padding="14,6" />
+    </StackPanel>
+  </Grid>
+</Window>

@@ -24,6 +24,9 @@ public sealed partial class PlanRowViewModel : ViewModelBase
     /// <summary>计划 id。</summary>
     public long Id => _source.Id;
 
+    /// <summary>并行数。</summary>
+    public int ParallelsValue => _source.Parallels;
+
     /// <summary>Product type id, used by the icon column.</summary>
     /// <remarks>Shows what the plan builds rather than the blueprint -- that is what</remarks>
     public int ProductTypeId => _source.ProductTypeId;

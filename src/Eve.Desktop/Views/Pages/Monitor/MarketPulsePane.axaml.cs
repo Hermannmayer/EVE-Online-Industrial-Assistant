@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Eve.Presentation.Pages;
 using Eve.Presentation.Pulse;
 using ScottPlot;
@@ -24,6 +25,14 @@ public partial class MarketPulsePane : UserControl
         {
             _vm?.OpenBomForMoverCommand.Execute(row);
         });
+        CopyDrawerItemNameButton.Click += async (_, _) =>
+        {
+            if (_vm is not null && TopLevel.GetTopLevel(this)?.Clipboard is { } cb)
+            {
+                await cb.SetTextAsync(_vm.DrawerItemName);
+                _vm.Chain.StatusText = $"已复制物品名：{_vm.DrawerItemName}";
+            }
+        };
     }
 
     /// <inheritdoc />

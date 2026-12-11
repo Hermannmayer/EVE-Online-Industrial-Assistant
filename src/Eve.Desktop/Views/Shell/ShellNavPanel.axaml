@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Eve.Presentation.Shell"
+             xmlns:shell="using:Eve.Desktop.Views.Shell"
              x:Class="Eve.Desktop.Views.Shell.ShellNavPanel"
              x:DataType="vm:MainWindowViewModel"
              Width="160">
@@ -52,14 +53,12 @@
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:NavigationItem">
             <StackPanel Orientation="Horizontal" Spacing="8" Height="28" VerticalAlignment="Center">
-              <TextBlock Text="{Binding Glyph}"
-                         Width="16"
-                         Height="16"
-                         Margin="8,0,0,0"
-                         FontSize="14"
-                         TextAlignment="Center"
-                         Foreground="{DynamicResource EvePrimary}"
-                         VerticalAlignment="Center" />
+              <PathIcon Data="{Binding IconData, Converter={x:Static shell:NavIconGeometryConverter.Instance}}"
+                        Width="16"
+                        Height="16"
+                        Margin="8,0,0,0"
+                        Foreground="{Binding IconBrushKey, Converter={x:Static shell:NavIconBrushConverter.Instance}}"
+                        VerticalAlignment="Center" />
               <TextBlock Text="{Binding Title}"
                          FontSize="13"
                          Foreground="{DynamicResource EveTextPrimary}"

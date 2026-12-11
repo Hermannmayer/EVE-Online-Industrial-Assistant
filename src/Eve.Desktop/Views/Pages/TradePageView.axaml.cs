@@ -15,7 +15,6 @@ public partial class TradePageView : UserControl
     {
         InitializeComponent();
 
-        CartButton.Click += (_, _) => OpenCartWindow();
         BottomCartButton.Click += (_, _) => OpenCartWindow();
     }
 

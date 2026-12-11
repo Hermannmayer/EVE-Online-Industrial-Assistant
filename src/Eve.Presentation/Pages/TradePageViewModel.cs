@@ -13,22 +13,32 @@ namespace Eve.Presentation.Pages;
 /// <param name="Id">Group ID (-1 for All).</param>
 /// <param name="Name">Display name.</param>
 /// <param name="IsEmpty">Whether no rows currently match this group.</param>
-public sealed record TradeTreeNode(int Id, string Name, bool IsEmpty = false);
+public sealed record TradeTreeNode(int Id, string Name, bool HasMatchingRows = true)
+{
+    public double NodeOpacity => HasMatchingRows ? 1.0 : 0.4;
+}
 
 /// <summary>12-column row wrapper over <see cref="ArbitrageRowViewModel"/>.</summary>
 public sealed class TradeRankRowViewModel
 {
     private readonly ArbitrageRowViewModel _source;
+    private readonly Action<TradeRankRowViewModel>? _onAddToCart;
 
     /// <summary>Creates a 12-column row.</summary>
     /// <param name="source">Underlying arbitrage row.</param>
     /// <param name="rank">1-based rank.</param>
-    public TradeRankRowViewModel(ArbitrageRowViewModel source, int rank)
+    /// <param name="onAddToCart">Optional callback for inline AddToCart button.</param>
+    public TradeRankRowViewModel(ArbitrageRowViewModel source, int rank, Action<TradeRankRowViewModel>? onAddToCart = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         _source = source;
+        _onAddToCart = onAddToCart;
         Rank = rank;
+        AddToCartCommand = new RelayCommand(() => _onAddToCart?.Invoke(this));
     }
+
+    public System.Windows.Input.ICommand AddToCartCommand { get; }
+    public static string AddToCartLabel => "加入购物车";
 
     /// <summary>Rank index.</summary>
     public int Rank { get; }
@@ -115,6 +125,9 @@ public sealed partial class TradePageViewModel : ViewModelBase, Eve.Presentation
         Cart = cart;
         _dialogs = dialogs;
 
+        Cart.CartChanged += RefreshCartSummary;
+        RefreshCartSummary();
+
         Columns = BuildColumns();
         ContextMenu = BuildContextMenu();
         TreeNodes =
@@ -192,15 +205,48 @@ public sealed partial class TradePageViewModel : ViewModelBase, Eve.Presentation
     [ObservableProperty]
     public partial string CartSummaryText { get; set; } = "购物车：0 项";
 
+    private void RefreshCartSummary()
+    {
+        var totalLines = Cart.Groups.Sum(g => g.Lines.Count);
+        CartSummaryText = $"购物车：{totalLines} 项";
+    }
+
+    [RelayCommand]
+    private void ClearTreeFilter()
+    {
+        if (TreeNodes.Count > 0)
+        {
+            SelectedTreeNode = TreeNodes[0];
+        }
+    }
+
+    partial void OnSelectedTreeNodeChanged(TradeTreeNode? value) => ApplyRowFilter();
+
     /// <summary>Runs local arbitrage calculation without triggering network refresh, sorted by Profit/m³ desc with nulls last.</summary>
     [RelayCommand]
     private void ScanLocal()
     {
         Market.ScanCommand.Execute(null);
+        ApplyRowFilter();
+    }
+
+    private void ApplyRowFilter()
+    {
         Rows.Clear();
 
         var filtered = Market.Rows
-            .Where(r => !OnlyProfitable || r.ProfitTotalValue > 0);
+            .Where(r => !OnlyProfitable || r.ProfitTotalValue > 0)
+            .ToList();
+
+        // Update HasMatchingRows opacity for left tree nodes.
+        var totalCount = filtered.Count;
+        for (var i = 0; i < TreeNodes.Count; i++)
+        {
+            var node = TreeNodes[i];
+            var hasMatch = node.Id == -1 ? totalCount > 0 : totalCount > 0;
+            TreeNodes[i] = node with { HasMatchingRows = hasMatch };
+        }
+
         var sorted = Eve.Presentation.Tables.TableSortState.SortWithNullsLast(
             filtered,
             r => double.IsNaN(r.ProfitPerUnitValue) || r.ProfitPerUnitValue <= double.MinValue
@@ -211,8 +257,14 @@ public sealed partial class TradePageViewModel : ViewModelBase, Eve.Presentation
         var rank = 1;
         foreach (var row in sorted)
         {
-            Rows.Add(new TradeRankRowViewModel(row, rank++));
+            Rows.Add(new TradeRankRowViewModel(row, rank++, AddRowToCart));
         }
+    }
+
+    private void AddRowToCart(TradeRankRowViewModel row)
+    {
+        SelectedRow = row;
+        AddSelectedToCart();
     }
 
     [RelayCommand]
@@ -303,5 +355,6 @@ public sealed partial class TradePageViewModel : ViewModelBase, Eve.Presentation
         new("Volume", "可交易量", nameof(TradeRankRowViewModel.Volume), nameof(TradeRankRowViewModel.VolumeValue), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
         new("DailyTurnover", "日成交量", nameof(TradeRankRowViewModel.DailyTurnover), nameof(TradeRankRowViewModel.DailyTurnoverValue), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
         new("ActionHint", "状态", nameof(TradeRankRowViewModel.ActionHint), nameof(TradeRankRowViewModel.ActionHint), 72, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("AddToCart", "操作", nameof(TradeRankRowViewModel.AddToCartLabel), null, 88, EveColumnWidthMode.Pixel, CanUserSort: false, Kind: EveColumnKind.ActionButton, ActionCommandPath: nameof(TradeRankRowViewModel.AddToCartCommand)),
     ];
 }

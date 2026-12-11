@@ -14,6 +14,15 @@ public partial class WatchlistPane : UserControl
     {
         InitializeComponent();
         ApplyDarkTheme();
+
+        WatchlistSuggestList.SelectionChanged += (_, _) =>
+        {
+            if (_vm is not null && WatchlistSuggestList.SelectedItem is QuerySuggestItem item)
+            {
+                _vm.SelectWatchlistSuggestionCommand.Execute(item);
+                WatchlistSuggestList.SelectedItem = null;
+            }
+        };
     }
 
     /// <inheritdoc />

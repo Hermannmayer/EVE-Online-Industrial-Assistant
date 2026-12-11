@@ -1,0 +1,38 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.ChildParallelWindow"
+        x:DataType="dlg:ChildParallelViewModel"
+        Title="子计划智能并行调整"
+        Width="580"
+        Height="420"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="10">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <TextBlock Grid.Column="0" Text="{Binding ParentName, StringFormat='{}{0} · 子计划并行配置'}" VerticalAlignment="Center" FontSize="13.5" FontWeight="SemiBold" />
+      <Button Grid.Column="2" Content="按轮数自动平衡" Command="{Binding AutoBalanceCommand}" Padding="10,5" />
+    </Grid>
+
+    <DataGrid Grid.Row="1"
+              ItemsSource="{Binding Items}"
+              AutoGenerateColumns="False"
+              GridLinesVisibility="Horizontal"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="子计划产物" Binding="{Binding ProductName}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="轮数" Binding="{Binding Runs}" Width="80" IsReadOnly="True" />
+        <DataGridTextColumn Header="并行线数" Binding="{Binding Parallels}" Width="100" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="取消" Command="{Binding CancelCommand}" Padding="14,6" />
+      <Button Content="应用" Command="{Binding ConfirmCommand}" Background="{DynamicResource EvePrimary}" Foreground="{DynamicResource EveTextOnPrimary}" FontWeight="SemiBold" Padding="14,6" />
+    </StackPanel>
+  </Grid>
+</Window>

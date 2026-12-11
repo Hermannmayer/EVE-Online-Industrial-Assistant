@@ -1,6 +1,8 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Eve.Application;
+using Eve.Application.Market;
 using Eve.Presentation.Pricing;
 using Eve.Presentation.Services;
 using Eve.Presentation.Tables;
@@ -12,6 +14,8 @@ public sealed partial class EstimatePageViewModel : ViewModelBase, Eve.Presentat
 {
     public string? UpdateStatusBar() => "估价 · 剪贴板粘贴与快速核算";
     private readonly IDialogService? _dialogs;
+    private readonly IPriceRefreshService? _priceRefresh;
+    private readonly IChangeFeed? _changeFeed;
 
     /// <summary>Raised when the view should copy text to the system clipboard.</summary>
     public event Action<string>? CopyRequested;
@@ -19,11 +23,20 @@ public sealed partial class EstimatePageViewModel : ViewModelBase, Eve.Presentat
     /// <summary>Creates the estimate page ViewModel.</summary>
     /// <param name="pricing">Underlying pricing ViewModel.</param>
     /// <param name="dialogs">Optional dialog service for lightweight prompts.</param>
-    public EstimatePageViewModel(PricingViewModel pricing, IDialogService? dialogs = null)
+    /// <param name="priceRefresh">Optional price refresh service.</param>
+    /// <param name="changeFeed">Optional change feed.</param>
+    public EstimatePageViewModel(
+        PricingViewModel pricing,
+        IDialogService? dialogs = null,
+        IPriceRefreshService? priceRefresh = null,
+        IChangeFeed? changeFeed = null)
     {
         ArgumentNullException.ThrowIfNull(pricing);
         Pricing = pricing;
         _dialogs = dialogs;
+        _priceRefresh = priceRefresh;
+        _changeFeed = changeFeed;
+        Pricing.Rows.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CanUpdatePrices));
         Pricing.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(PricingViewModel.TotalText) or nameof(PricingViewModel.BuyTotalText))
@@ -61,6 +74,61 @@ public sealed partial class EstimatePageViewModel : ViewModelBase, Eve.Presentat
     /// <summary>Selected trade hub.</summary>
     [ObservableProperty]
     public partial string SelectedHub { get; set; } = "吉他 (Jita)";
+
+    /// <summary>Whether price update is currently running.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUpdatePrices))]
+    public partial bool IsUpdatingPrices { get; set; }
+
+    /// <summary>Whether the 更新价格 button is enabled.</summary>
+    public bool CanUpdatePrices => !IsUpdatingPrices && Pricing.Rows.Count > 0;
+
+    [RelayCommand]
+    private async Task UpdatePricesAsync()
+    {
+        if (!CanUpdatePrices)
+        {
+            return;
+        }
+
+        if (_priceRefresh is null)
+        {
+            Pricing.AppraiseCommand.Execute(null);
+            Pricing.StatusText = "已按本地最新快照重算估价";
+            return;
+        }
+
+        IsUpdatingPrices = true;
+        try
+        {
+            var hubIndex = 0;
+            for (var i = 0; i < Hubs.Count; i++)
+            {
+                if (string.Equals(Hubs[i], SelectedHub, StringComparison.Ordinal))
+                {
+                    hubIndex = i;
+                    break;
+                }
+            }
+
+            var regionId = hubIndex < Eve.Domain.Market.TradeHubs.All.Count
+                ? Eve.Domain.Market.TradeHubs.All[hubIndex].RegionId
+                : 10000002;
+
+            await _priceRefresh.RefreshAsync(regionId).ConfigureAwait(true);
+            _changeFeed?.Publish(ChangeTopic.Prices);
+            Pricing.AppraiseCommand.Execute(null);
+            Pricing.StatusText = $"已更新 {SelectedHub} 行情并重算 {Pricing.Rows.Count} 项估价";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TimeoutException)
+        {
+            Pricing.StatusText = $"更新价格失败：{ex.Message}";
+        }
+        finally
+        {
+            IsUpdatingPrices = false;
+        }
+    }
 
     /// <summary>Inline quantity editor visibility.</summary>
     [ObservableProperty]

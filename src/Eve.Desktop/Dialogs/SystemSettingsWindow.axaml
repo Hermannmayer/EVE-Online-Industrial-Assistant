@@ -60,6 +60,28 @@
           </StackPanel>
         </Border>
 
+        <!-- 界面与刷新 -->
+        <Border Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="14">
+          <StackPanel Spacing="10">
+            <TextBlock Text="界面与自动刷新" FontWeight="SemiBold" FontSize="14" />
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+              <CheckBox Grid.Column="0"
+                        Content="使用深色主题 (Dark)"
+                        IsChecked="{Binding IsDarkTheme}"
+                        VerticalAlignment="Center" />
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="自动刷新间隔 (分钟)" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+                <NumericUpDown Value="{Binding AutoUpdateIntervalMinutes}" Minimum="1" Maximum="240" Increment="5" Width="100" />
+              </StackPanel>
+              <Button Grid.Column="3" Content="关于…" Command="{Binding ShowAboutCommand}" Padding="12,5" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
         <!-- AI 助手配置 -->
         <Border Background="{DynamicResource EveBgSurface}"
                 BorderBrush="{DynamicResource EveBorder}"

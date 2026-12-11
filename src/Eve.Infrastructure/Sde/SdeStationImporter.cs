@@ -1,5 +1,6 @@
 using System.Globalization;
 using Eve.Infrastructure.Data;
+using Microsoft.Data.Sqlite;
 using YamlDotNet.RepresentationModel;
 
 namespace Eve.Infrastructure.Sde;
@@ -22,7 +23,7 @@ namespace Eve.Infrastructure.Sde;
 public sealed class SdeStationImporter
 {
     /// <summary>每批写入条数。</summary>
-    public const int BatchSize = 500;
+    public const int BatchSize = 2000;
 
     private readonly EveDatabase _database;
 
@@ -89,6 +90,19 @@ public sealed class SdeStationImporter
         }
 
         using var scope = _database.Acquire(DatabaseAlias.Ref);
+        using (var pragma = scope.CreateCommand("PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;"))
+        {
+            pragma.ExecuteNonQuery();
+        }
+
+        using var command = scope.CreateCommand(InsertSql);
+        var pStationId = command.Parameters.Add(ParamStationId, SqliteType.Integer);
+        var pStationName = command.Parameters.Add(ParamStationName, SqliteType.Text);
+        var pSolarSystemId = command.Parameters.Add(ParamSolarSystemId, SqliteType.Integer);
+        var pOperationId = command.Parameters.Add(ParamOperationId, SqliteType.Integer);
+        var pStationTypeId = command.Parameters.Add(ParamStationTypeId, SqliteType.Integer);
+        var pCorporationId = command.Parameters.Add(ParamCorporationId, SqliteType.Integer);
+        command.Prepare();
 
         // 用 INSERT OR REPLACE 而不是先清表：station_id 是主键，
         // 重复导入自然覆盖；先清表会在中途失败时留下空表。
@@ -97,20 +111,18 @@ public sealed class SdeStationImporter
             cancellationToken.ThrowIfCancellationRequested();
 
             using var transaction = scope.Connection.BeginTransaction();
+            command.Transaction = transaction;
             var end = Math.Min(offset + BatchSize, rows.Count);
 
             for (var i = offset; i < end; i++)
             {
                 var row = rows[i];
-
-                using var command = scope.CreateCommand(InsertSql);
-                command.Transaction = transaction;
-                command.Parameters.AddWithValue(ParamStationId, row.StationId);
-                command.Parameters.AddWithValue(ParamStationName, row.StationName);
-                command.Parameters.AddWithValue(ParamSolarSystemId, (object?)row.SolarSystemId ?? DBNull.Value);
-                command.Parameters.AddWithValue(ParamOperationId, (object?)row.OperationId ?? DBNull.Value);
-                command.Parameters.AddWithValue(ParamStationTypeId, (object?)row.StationTypeId ?? DBNull.Value);
-                command.Parameters.AddWithValue(ParamCorporationId, (object?)row.CorporationId ?? DBNull.Value);
+                pStationId.Value = row.StationId;
+                pStationName.Value = row.StationName;
+                pSolarSystemId.Value = (object?)row.SolarSystemId ?? DBNull.Value;
+                pOperationId.Value = (object?)row.OperationId ?? DBNull.Value;
+                pStationTypeId.Value = (object?)row.StationTypeId ?? DBNull.Value;
+                pCorporationId.Value = (object?)row.CorporationId ?? DBNull.Value;
                 command.ExecuteNonQuery();
             }
 

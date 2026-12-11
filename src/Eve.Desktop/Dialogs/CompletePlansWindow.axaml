@@ -1,0 +1,36 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.CompletePlansWindow"
+        x:DataType="dlg:CompletePlansViewModel"
+        Title="批量下线入库确认"
+        Width="640"
+        Height="420"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="10">
+    <TextBlock Grid.Row="0" Text="请确认各待下线计划的产出目标机库：" FontSize="13.5" FontWeight="SemiBold" />
+
+    <DataGrid Grid.Row="1"
+              ItemsSource="{Binding Plans}"
+              AutoGenerateColumns="False"
+              GridLinesVisibility="Horizontal"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1">
+      <DataGrid.Columns>
+        <DataGridCheckBoxColumn Header="下线" Binding="{Binding Include}" Width="56" />
+        <DataGridTextColumn Header="产物" Binding="{Binding ProductName}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="产出数量" Binding="{Binding OutputText}" Width="100" IsReadOnly="True" />
+        <DataGridTextColumn Header="入库机库" Binding="{Binding TargetHangar}" Width="150" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="取消" Command="{Binding CancelCommand}" Padding="14,6" />
+      <Button Content="确认下线" Command="{Binding ConfirmCommand}" Background="{DynamicResource EvePrimary}" Foreground="{DynamicResource EveTextOnPrimary}" FontWeight="SemiBold" Padding="14,6" />
+    </StackPanel>
+  </Grid>
+</Window>

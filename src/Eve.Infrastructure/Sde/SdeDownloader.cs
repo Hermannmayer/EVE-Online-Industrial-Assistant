@@ -27,17 +27,24 @@ public sealed class SdeDownloader : ISdeDownloader, IDisposable
 
     private readonly HttpClient _http;
     private readonly string _root;
+    private readonly bool _ownsHttpClient;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _subLock = new();
+    private readonly List<IProgress<double>> _subscribers = [];
+    private long _lastReportTicks;
+    private double _lastReportedValue = -1;
 
     /// <summary>创建下载器。</summary>
     /// <param name="http">HTTP 客户端（需要较长超时，112 MB）。</param>
     /// <param name="root">SDE 缓存根目录，通常放在数据目录下的 sde/。</param>
-    public SdeDownloader(HttpClient http, string root)
+    /// <param name="ownsHttpClient">是否在释放时一并释放 <paramref name="http"/>。</param>
+    public SdeDownloader(HttpClient http, string root, bool ownsHttpClient = false)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         _http = http;
         _root = root;
+        _ownsHttpClient = ownsHttpClient;
     }
 
     private string ZipPath => Path.Combine(_root, "sde.zip");
@@ -84,34 +91,55 @@ public sealed class SdeDownloader : ISdeDownloader, IDisposable
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (progress is not null)
+        {
+            lock (_subLock)
+            {
+                _subscribers.Add(progress);
+            }
+        }
+
         try
         {
-            var status = await GetStatusAsync(cancellationToken).ConfigureAwait(false);
-            if (status.IsReady)
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                progress?.Report(1.0);
+                var status = await GetStatusAsync(cancellationToken).ConfigureAwait(false);
+                if (status.IsReady)
+                {
+                    BroadcastProgress(1.0, force: true);
+                    return ExtractDir;
+                }
+
+                Directory.CreateDirectory(_root);
+
+                if (!File.Exists(ZipPath))
+                {
+                    await DownloadAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                Extract();
                 return ExtractDir;
             }
-
-            Directory.CreateDirectory(_root);
-
-            if (!File.Exists(ZipPath))
+            finally
             {
-                await DownloadAsync(progress, cancellationToken).ConfigureAwait(false);
+                _gate.Release();
             }
-
-            Extract(progress);
-            return ExtractDir;
         }
         finally
         {
-            _gate.Release();
+            if (progress is not null)
+            {
+                lock (_subLock)
+                {
+                    _subscribers.Remove(progress);
+                }
+            }
         }
     }
 
     /// <summary>下载到 .part，完成后才改名为正式文件。</summary>
-    private async Task DownloadAsync(IProgress<double>? progress, CancellationToken cancellationToken)
+    private async Task DownloadAsync(CancellationToken cancellationToken)
     {
         var resumeFrom = File.Exists(PartPath) ? new FileInfo(PartPath).Length : 0;
 
@@ -167,7 +195,7 @@ public sealed class SdeDownloader : ISdeDownloader, IDisposable
             // 下载占进度的 0–0.9，解压占 0.9–1.0。
             if (total is > 0)
             {
-                progress?.Report(Math.Min(0.9, (double)written / total.Value * 0.9));
+                BroadcastProgress(Math.Min(0.9, (double)written / total.Value * 0.9));
             }
         }
 
@@ -176,11 +204,11 @@ public sealed class SdeDownloader : ISdeDownloader, IDisposable
 
         // 只有全部写完才改名：中途失败留下 .part，下次接着续。
         File.Move(PartPath, ZipPath, overwrite: true);
-        progress?.Report(0.9);
+        BroadcastProgress(0.9, force: true);
     }
 
     /// <summary>解压并最后写完成标记。</summary>
-    private void Extract(IProgress<double>? progress)
+    private void Extract()
     {
         // 先清掉上次的残留目录，避免旧文件混进新数据。
         if (Directory.Exists(ExtractDir))
@@ -220,7 +248,7 @@ public sealed class SdeDownloader : ISdeDownloader, IDisposable
                 done++;
                 if (total > 0)
                 {
-                    progress?.Report(0.9 + (double)done / total * 0.1);
+                    BroadcastProgress(0.9 + (double)done / total * 0.1);
                 }
             }
         }
@@ -230,16 +258,47 @@ public sealed class SdeDownloader : ISdeDownloader, IDisposable
         var marker = new Marker(DateTimeOffset.UtcNow);
         File.WriteAllText(MarkerPath, JsonSerializer.Serialize(marker));
 
-        progress?.Report(1.0);
+        BroadcastProgress(1.0, force: true);
     }
 
-    /// <summary>释放内部信号量。</summary>
-    /// <remarks>
-    /// _gate 是 SemaphoreSlim（实现了 IDisposable）。它只持有计数、不持有句柄，
-    /// 不释放也不会泄漏 —— 但类型持有可释放字段却不实现 IDisposable 会触发 CA1001，
-    /// 而关掉那条规则等于把「真的漏了句柄」也一起放过。所以实现它，代价为零。
-    /// </remarks>
-    public void Dispose() => _gate.Dispose();
+    private void BroadcastProgress(double value, bool force = false)
+    {
+        var now = Environment.TickCount64;
+        IProgress<double>[] snapshot;
+        lock (_subLock)
+        {
+            if (_subscribers.Count == 0)
+            {
+                return;
+            }
+
+            if (!force
+                && now - _lastReportTicks < 200
+                && Math.Abs(value - _lastReportedValue) < 0.01)
+            {
+                return;
+            }
+
+            _lastReportTicks = now;
+            _lastReportedValue = value;
+            snapshot = [.. _subscribers];
+        }
+
+        foreach (var sub in snapshot)
+        {
+            sub.Report(value);
+        }
+    }
+
+    /// <summary>释放内部信号量（以及由本实例拥有的 HttpClient）。</summary>
+    public void Dispose()
+    {
+        _gate.Dispose();
+        if (_ownsHttpClient)
+        {
+            _http.Dispose();
+        }
+    }
 
     /// <summary>解压完成标记的内容。</summary>
     /// <param name="ExtractedAt">解压完成时间。</param>

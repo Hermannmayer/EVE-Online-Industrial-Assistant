@@ -1,13 +1,15 @@
 namespace Eve.Application.Schema;
 
-/// <summary>四大数据库内容就绪检测结果（对照 v1 init_check 四项硬门槛）。</summary>
+/// <summary>四大数据库内容就绪检测结果（对照 v1 init_check 六项硬门槛）。</summary>
 public sealed record BootstrapReadiness(
     int NamedItemsCount,
     double MissingNameRatio,
     int MarketPricesCount,
     int BlueprintActivitiesCount,
     bool AllFilesPresent,
-    IReadOnlyList<string> MissingAliases)
+    IReadOnlyList<string> MissingAliases,
+    int SolarSystemsCount = 0,
+    int MarketGroupsCount = 0)
 {
     /// <summary>item 表已填名称达标阈值（v1 ITEMS_NAMED_READY）。</summary>
     public const int ItemsNamedReadyThreshold = 50_000;
@@ -18,13 +20,15 @@ public sealed record BootstrapReadiness(
     /// <summary>blueprint_activities 记录数门槛（&gt; 1,000）。</summary>
     public const int MinBlueprintActivities = 1_000;
 
-    /// <summary>四项硬门槛全部满足时返回 true。</summary>
+    /// <summary>六项硬门槛全部满足时返回 true。</summary>
     public bool IsReady =>
         AllFilesPresent
         && NamedItemsCount >= ItemsNamedReadyThreshold
         && MissingNameRatio < MaxMissingNameRatio
         && MarketPricesCount > 0
-        && BlueprintActivitiesCount > MinBlueprintActivities;
+        && BlueprintActivitiesCount > MinBlueprintActivities
+        && SolarSystemsCount > 0
+        && MarketGroupsCount > 0;
 }
 
 /// <summary>初始化流水线单步状态。</summary>

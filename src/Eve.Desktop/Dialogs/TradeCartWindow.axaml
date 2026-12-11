@@ -1,23 +1,28 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:cart="using:Eve.Presentation.Cart"
+        xmlns:controls="using:Eve.Desktop.Controls"
         x:Class="Eve.Desktop.Dialogs.TradeCartWindow"
         x:DataType="cart:CartViewModel"
         Title="贸易购物车"
-        Width="520"
-        Height="600"
+        Width="820"
+        Height="560"
+        MinWidth="660"
+        MinHeight="300"
         ShowInTaskbar="True"
         Background="{DynamicResource EveBgDark}"
         FontFamily="{DynamicResource EveFontFamily}"
         WindowStartupLocation="CenterOwner">
-  <DockPanel LastChildFill="True" Margin="12">
+  <DockPanel LastChildFill="True" Margin="14">
+    <!-- 顶栏 -->
     <Border DockPanel.Dock="Top"
-            Padding="0,0,0,8"
+            Padding="0,0,0,10"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-        <TextBlock Text="贸易采购清单（按航线分组）"
-                   FontSize="14"
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+        <TextBlock Grid.Column="0"
+                   Text="贸易采购清单（按航线分组）"
+                   FontSize="15"
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource EveTextPrimary}"
                    VerticalAlignment="Center" />
@@ -25,37 +30,129 @@
                    Text="{Binding StatusText}"
                    FontSize="12"
                    Foreground="{DynamicResource EveTextSecondary}"
-                   VerticalAlignment="Center" />
-        <CheckBox Grid.Column="2" x:Name="PinCheckBox" Content="置顶" IsChecked="False" FontSize="12" VerticalAlignment="Center" />
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
+        <Button Grid.Column="2"
+                Content="清理已购买"
+                Command="{Binding ClearPurchasedCommand}"
+                Padding="10,5" />
+        <CheckBox Grid.Column="3"
+                  x:Name="PinCheckBox"
+                  Content="置顶"
+                  IsChecked="False"
+                  FontSize="12"
+                  VerticalAlignment="Center" />
       </Grid>
     </Border>
 
-    <ScrollViewer Margin="0,8,0,0">
+    <!-- 底栏复制提示 -->
+    <Border DockPanel.Dock="Bottom"
+            Padding="0,8,0,0">
+      <TextBlock Text="{Binding CopyHintText}"
+                 FontSize="12"
+                 Foreground="{DynamicResource EveAccentGreen}"
+                 MinHeight="18" />
+    </Border>
+
+    <!-- 主体：按方向分组 -->
+    <ScrollViewer Margin="0,10,0,0">
       <ItemsControl ItemsSource="{Binding Groups}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="cart:CartGroupViewModel">
-            <Border Margin="0,0,0,10"
-                    Padding="10"
+            <Border Margin="0,0,0,12"
+                    Padding="12"
                     CornerRadius="6"
                     Background="{DynamicResource EveBgSurface}"
                     BorderBrush="{DynamicResource EveBorder}"
                     BorderThickness="1">
-              <StackPanel Spacing="6">
-                <TextBlock Text="{Binding HeaderText}"
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Label}"
                            FontWeight="SemiBold"
-                           FontSize="13"
+                           FontSize="13.5"
                            Foreground="{DynamicResource EvePrimary}" />
+
+                <!-- 固定列宽表头 -->
+                <Border Padding="4,4"
+                        BorderBrush="{DynamicResource EveBorder}"
+                        BorderThickness="0,0,0,1">
+                  <Grid ColumnDefinitions="28,*,90,104,110,76" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Text="" />
+                    <TextBlock Grid.Column="1" Text="物品名称（双击复制）" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" />
+                    <TextBlock Grid.Column="2" Text="单件价差" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="3" Text="数量" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="总计金额" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="5" Text="已购买" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" HorizontalAlignment="Center" />
+                  </Grid>
+                </Border>
+
                 <ItemsControl ItemsSource="{Binding Lines}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="cart:CartLineViewModel">
-                      <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
-                        <TextBlock Grid.Column="0" Text="{Binding Name}" Foreground="{DynamicResource EveTextPrimary}" />
-                        <TextBlock Grid.Column="1" Text="{Binding Quantity, StringFormat='x{0}'}" Foreground="{DynamicResource EveTextSecondary}" Margin="8,0" />
-                        <TextBlock Grid.Column="2" Text="{Binding ProfitText}" Foreground="{DynamicResource EveAccentGreen}" />
-                      </Grid>
+                      <Border Padding="4,4"
+                              Background="Transparent"
+                              BorderBrush="{DynamicResource EveBorder}"
+                              BorderThickness="0,0,0,1">
+                        <Border.ContextMenu>
+                          <ContextMenu>
+                            <MenuItem Header="复制名称" Click="OnCopyLineNameClick" />
+                            <MenuItem Header="从购物车移除" Click="OnRemoveLineClick" />
+                          </ContextMenu>
+                        </Border.ContextMenu>
+                        <Grid ColumnDefinitions="28,*,90,104,110,76" ColumnSpacing="8">
+                          <controls:TypeIcon Grid.Column="0"
+                                             TypeId="{Binding TypeId}"
+                                             Width="22"
+                                             Height="22"
+                                             VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding Name}"
+                                     Foreground="{DynamicResource EveTextPrimary}"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis"
+                                     DoubleTapped="OnLineNameDoubleTapped" />
+                          <TextBlock Grid.Column="2"
+                                     Text="{Binding SpreadText}"
+                                     Foreground="{DynamicResource EveTextSecondary}"
+                                     HorizontalAlignment="Right"
+                                     VerticalAlignment="Center" />
+                          <NumericUpDown Grid.Column="3"
+                                         Value="{Binding Quantity, Mode=TwoWay}"
+                                         Minimum="1"
+                                         Maximum="9999999"
+                                         Increment="1"
+                                         FormatString="N0"
+                                         ValueChanged="OnQuantityValueChanged"
+                                         VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="4"
+                                     Text="{Binding ProfitText}"
+                                     Foreground="{DynamicResource EveAccentGreen}"
+                                     FontWeight="SemiBold"
+                                     HorizontalAlignment="Right"
+                                     VerticalAlignment="Center" />
+                          <CheckBox Grid.Column="5"
+                                    IsChecked="{Binding Purchased, Mode=OneWay}"
+                                    Click="OnPurchasedCheckClick"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center" />
+                        </Grid>
+                      </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
+
+                <!-- 组底小计 -->
+                <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                  <TextBlock Grid.Column="1"
+                             FontSize="12"
+                             Foreground="{DynamicResource EveTextSecondary}">
+                    <TextBlock.Text>
+                      <MultiBinding StringFormat="小计：{0} ISK · 总体积 {1} m³">
+                        <Binding Path="SubtotalText" />
+                        <Binding Path="TotalVolumeText" />
+                      </MultiBinding>
+                    </TextBlock.Text>
+                  </TextBlock>
+                </Grid>
               </StackPanel>
             </Border>
           </DataTemplate>

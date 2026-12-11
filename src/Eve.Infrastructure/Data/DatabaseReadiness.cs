@@ -46,7 +46,7 @@ public sealed record DatabaseReadiness(
             DatabaseFileStatus.Inspect(paths.Blueprint));
     }
 
-    /// <summary>检查四项核心数据内容门槛（对照 v1 init_check）。</summary>
+    /// <summary>检查六项核心数据内容门槛（对照 v1 init_check）。</summary>
     public static BootstrapReadiness InspectContent(EveDatabasePaths paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
@@ -55,6 +55,8 @@ public sealed record DatabaseReadiness(
         var (namedItems, missingRatio) = InspectItems(paths.Ref);
         var marketPrices = QueryCount(paths.Market, "SELECT COUNT(*) FROM market_prices");
         var blueprintActivities = QueryCount(paths.Blueprint, "SELECT COUNT(*) FROM blueprint_activities");
+        var solarSystems = QueryCount(paths.Ref, "SELECT COUNT(*) FROM solar_system");
+        var marketGroups = QueryCount(paths.Ref, "SELECT COUNT(*) FROM market_tree");
 
         return new BootstrapReadiness(
             NamedItemsCount: namedItems,
@@ -62,7 +64,9 @@ public sealed record DatabaseReadiness(
             MarketPricesCount: marketPrices,
             BlueprintActivitiesCount: blueprintActivities,
             AllFilesPresent: fileStatus.AllPresent,
-            MissingAliases: fileStatus.MissingAliases);
+            MissingAliases: fileStatus.MissingAliases,
+            SolarSystemsCount: solarSystems,
+            MarketGroupsCount: marketGroups);
     }
 
     private static (int NamedCount, double MissingRatio) InspectItems(string refPath)

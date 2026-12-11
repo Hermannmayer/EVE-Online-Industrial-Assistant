@@ -5,30 +5,128 @@
              x:Class="Eve.Desktop.Views.Pages.ContractPageView"
              x:DataType="contracts:ContractViewModel">
   <DockPanel LastChildFill="True">
-    <!-- 顶部栏 + 左对齐紧凑分段页签 + 页签专属筛选栏 -->
+    <!-- 顶部 3 行控制区 -->
     <Border DockPanel.Dock="Top"
             Background="{DynamicResource EveBgSurface}"
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="0,0,0,1"
             Padding="12,8">
       <StackPanel Spacing="8">
-        <!-- 行 1：发布者搜索 + 状态 -->
-        <Grid ColumnDefinitions="Auto,*,Auto">
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Button Content="拍卖" Command="{Binding SelectTabCommand}" CommandParameter="0" Padding="12,5" />
-            <Button Content="物品交换" Command="{Binding SelectTabCommand}" CommandParameter="1" Padding="12,5" />
-            <Button Content="运输" Command="{Binding SelectTabCommand}" CommandParameter="2" Padding="12,5" />
+        <!-- 行 1：星域选择 + 发布者筛选 + ESI 控制按钮 -->
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <TextBlock Text="星域:" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding RegionPresets}"
+                      SelectedItem="{Binding SelectedRegionPreset}"
+                      Width="145">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="contracts:ContractRegionOption">
+                  <TextBlock Text="{Binding DisplayText}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <Grid>
+              <TextBox x:Name="RegionSearchBox"
+                       Text="{Binding RegionSearchText}"
+                       Width="160"
+                       PlaceholderText="搜索星域中英文..." />
+              <Popup PlacementTarget="{Binding #RegionSearchBox}"
+                     IsOpen="{Binding IsRegionSuggestOpen, Mode=TwoWay}"
+                     IsLightDismissEnabled="True">
+                <Border Background="{DynamicResource EveBgSurface}"
+                        BorderBrush="{DynamicResource EveBorder}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        MaxHeight="180"
+                        MinWidth="180">
+                  <ListBox ItemsSource="{Binding RegionSuggestions}"
+                           SelectionChanged="OnRegionSuggestionSelected">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="contracts:ContractRegionOption">
+                        <TextBlock Text="{Binding DisplayText}" Padding="6,4" />
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Border>
+              </Popup>
+            </Grid>
+
+            <TextBlock Text="{Binding CurrentRegionLabel, StringFormat='当前: {0}'}"
+                       FontSize="12"
+                       Foreground="{DynamicResource EvePrimary}"
+                       VerticalAlignment="Center"
+                       Margin="4,0,8,0" />
+
+            <TextBlock Text="发布者:" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+            <TextBox x:Name="IssuerSearchBox"
+                     Text="{Binding IssuerSearchText}"
+                     Width="140"
+                     PlaceholderText="回车筛选" />
           </StackPanel>
 
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <TextBox Text="{Binding IssuerSearchText}" Width="180" PlaceholderText="发布者名字" />
-            <Button Content="应用筛选" Command="{Binding ReloadCommand}" Padding="10,5" />
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Content="拉取合同"
+                    Command="{Binding FetchContractsCommand}"
+                    IsEnabled="{Binding IsNotBusy}"
+                    Background="{DynamicResource EvePrimary}"
+                    Foreground="{DynamicResource EveTextOnPrimary}"
+                    Padding="10,5" />
+            <Button Content="补齐全部物品"
+                    Command="{Binding FillItemsCommand}"
+                    IsEnabled="{Binding IsNotBusy}"
+                    Padding="10,5" />
+            <Button Content="停止"
+                    Command="{Binding StopCommand}"
+                    IsVisible="{Binding IsBusy}"
+                    Background="{DynamicResource EveAccentRed}"
+                    Foreground="{DynamicResource EveTextOnPrimary}"
+                    Padding="10,5" />
           </StackPanel>
         </Grid>
 
-        <!-- 行 2：页签专属筛选 + 状态 -->
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <!-- 行 2：状态文案 + 细忙态进度条 -->
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding StatusText}"
+                     FontSize="12"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+          <ProgressBar IsIndeterminate="True"
+                       Height="4"
+                       IsVisible="{Binding IsBusy}" />
+        </StackPanel>
+
+        <!-- 行 3：带计数徽章的分段 Tab + 页签专属筛选 -->
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Command="{Binding SelectTabCommand}" CommandParameter="0" Padding="10,5">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="拍卖" VerticalAlignment="Center" />
+                <Border Padding="5,1" CornerRadius="8" Background="{DynamicResource EveBgDark}" IsVisible="{Binding HasAuctionCount}">
+                  <TextBlock Text="{Binding AuctionCount}" FontSize="11" Foreground="{DynamicResource EvePrimary}" />
+                </Border>
+              </StackPanel>
+            </Button>
+
+            <Button Command="{Binding SelectTabCommand}" CommandParameter="1" Padding="10,5">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="物品交换" VerticalAlignment="Center" />
+                <Border Padding="5,1" CornerRadius="8" Background="{DynamicResource EveBgDark}" IsVisible="{Binding HasExchangeCount}">
+                  <TextBlock Text="{Binding ExchangeCount}" FontSize="11" Foreground="{DynamicResource EvePrimary}" />
+                </Border>
+              </StackPanel>
+            </Button>
+
+            <Button Command="{Binding SelectTabCommand}" CommandParameter="2" Padding="10,5">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="运输" VerticalAlignment="Center" />
+                <Border Padding="5,1" CornerRadius="8" Background="{DynamicResource EveBgDark}" IsVisible="{Binding HasCourierCount}">
+                  <TextBlock Text="{Binding CourierCount}" FontSize="11" Foreground="{DynamicResource EvePrimary}" />
+                </Border>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <CheckBox Content="只看蓝图合同"
                       IsChecked="{Binding OnlyBlueprintContracts}"
                       IsVisible="{Binding IsExchangeTab}" />
@@ -37,21 +135,20 @@
               <TextBlock Text="跳数口径" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
               <ComboBox ItemsSource="{Binding JumpModes}" SelectedItem="{Binding SelectedJumpMode}" MinWidth="115" />
               <TextBlock Text="最低安等" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
-              <NumericUpDown Value="{Binding MinSecurityThreshold}" Minimum="-1.0" Maximum="1.0" Increment="0.1" Width="100" />
+              <NumericUpDown Value="{Binding MinSecurityThreshold}"
+                             IsEnabled="{Binding IsCustomSecurityMode}"
+                             Minimum="-1.0"
+                             Maximum="1.0"
+                             Increment="0.1"
+                             Width="100" />
             </StackPanel>
           </StackPanel>
-
-          <TextBlock Grid.Column="1"
-                     Text="{Binding StatusText}"
-                     FontSize="12"
-                     Foreground="{DynamicResource EveTextSecondary}"
-                     VerticalAlignment="Center" />
         </Grid>
       </StackPanel>
     </Border>
 
-    <!-- 主表格 + 可隐藏的 13 列物品明细面板 -->
-    <Grid RowDefinitions="*,Auto">
+    <!-- 主表格 + 可拖拽 GridSplitter + 13 列物品明细面板 -->
+    <Grid RowDefinitions="*,Auto,220">
       <controls:EveDataGrid x:Name="ContractsGrid"
                             Grid.Row="0"
                             ItemsSource="{Binding Rows}"
@@ -60,8 +157,14 @@
                             RowContextMenuItems="{Binding ContextMenu}"
                             TableId="contracts.main" />
 
-      <Border Grid.Row="1"
-              Height="220"
+      <GridSplitter Grid.Row="1"
+                    Height="6"
+                    HorizontalAlignment="Stretch"
+                    ResizeDirection="Rows"
+                    Background="{DynamicResource EveBorder}"
+                    IsVisible="{Binding ShowDetailPanel}" />
+
+      <Border Grid.Row="2"
               IsVisible="{Binding ShowDetailPanel}"
               BorderBrush="{DynamicResource EveBorder}"
               BorderThickness="0,1,0,0">
@@ -69,10 +172,24 @@
           <Border DockPanel.Dock="Top"
                   Background="{DynamicResource EveBgSurface}"
                   Padding="10,5">
-            <TextBlock Text="合同物品明细（13 列）"
-                       FontSize="12.5"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource EveTextPrimary}" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBlock Grid.Column="0"
+                         Text="合同物品明细（13 列）"
+                         FontSize="12.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource EveTextPrimary}"
+                         VerticalAlignment="Center" />
+              <Button Grid.Column="1"
+                      x:Name="CopyIssuerButton"
+                      Content="复制发布者"
+                      Padding="8,3"
+                      FontSize="11.5" />
+              <Button Grid.Column="2"
+                      x:Name="CopyAllItemsButton"
+                      Content="复制全部物品"
+                      Padding="8,3"
+                      FontSize="11.5" />
+            </Grid>
           </Border>
           <controls:EveDataGrid ItemsSource="{Binding DetailItems}"
                                 Columns="{Binding DetailColumns}"

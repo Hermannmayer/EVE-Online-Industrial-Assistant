@@ -1,0 +1,36 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.InventionOutcomeListWindow"
+        x:DataType="dlg:InventionOutcomeListViewModel"
+        Title="发明结果回填"
+        Width="560"
+        Height="380"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="10">
+    <TextBlock Grid.Row="0" Text="批次内含发明计划，请录入各线实际成功张数（勾选跳过则不扣减）：" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+
+    <DataGrid Grid.Row="1"
+              ItemsSource="{Binding Rows}"
+              AutoGenerateColumns="False"
+              GridLinesVisibility="Horizontal"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="发明目标" Binding="{Binding ProductName}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="尝试次数" Binding="{Binding Attempts}" Width="85" IsReadOnly="True" />
+        <DataGridTextColumn Header="实际成功张数" Binding="{Binding SucceededCount}" Width="110" />
+        <DataGridCheckBoxColumn Header="跳过" Binding="{Binding SkipPlan}" Width="64" />
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="取消" Command="{Binding CancelCommand}" Padding="14,6" />
+      <Button Content="确认回填" Command="{Binding ConfirmCommand}" Background="{DynamicResource EvePrimary}" Foreground="{DynamicResource EveTextOnPrimary}" FontWeight="SemiBold" Padding="14,6" />
+    </StackPanel>
+  </Grid>
+</Window>

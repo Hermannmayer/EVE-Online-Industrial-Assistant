@@ -22,7 +22,9 @@ public partial class AllItemsPane : UserControl
             DataContext = new AllItemsViewModel(
                 itemQuery: qvm.ItemQuery,
                 onItemActivated: row => qvm.SelectSuggestCommand.Execute(
-                    new QuerySuggestItem(row.TypeId, row.Name, row.GroupName)));
+                    new QuerySuggestItem(row.TypeId, row.Name, row.GroupName)),
+                scoringQuery: qvm.ScoringQuery,
+                dialogs: qvm.Dialogs);
         }
     }
 }

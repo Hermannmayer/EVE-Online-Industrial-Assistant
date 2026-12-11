@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.PartialStartWindow"
+        x:DataType="dlg:PartialStartViewModel"
+        Title="部分启动产线"
+        Width="400"
+        Height="210"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="*,Auto" Margin="18" RowSpacing="12">
+    <StackPanel Grid.Row="0" Spacing="10">
+      <TextBlock Text="{Binding SummaryText}" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource EveTextPrimary}" />
+      <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
+        <TextBlock Grid.Column="0" Text="本次启动线数" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <NumericUpDown Grid.Column="1" Value="{Binding LinesToStart}" Minimum="1" Maximum="{Binding TotalParallels}" Increment="1" />
+      </Grid>
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="取消" Command="{Binding CancelCommand}" Padding="14,6" />
+      <Button Content="启动" Command="{Binding ConfirmCommand}" Background="{DynamicResource EvePrimary}" Foreground="{DynamicResource EveTextOnPrimary}" FontWeight="SemiBold" Padding="14,6" />
+    </StackPanel>
+  </Grid>
+</Window>

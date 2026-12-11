@@ -39,6 +39,17 @@ public sealed class AvaloniaDialogService : IDialogService
         RegisterView<BlueprintReviewViewModel>(static () => new BlueprintReviewWindow());
         RegisterView<PriceHistoryChartViewModel>(static () => new PriceHistoryChartWindow());
         RegisterView<ChatViewModel>(static () => new AiAssistantWindow());
+        RegisterView<OrderChangeViewModel>(static () => new OrderChangeDialog());
+        RegisterView<ScoreParamsViewModel>(static () => new ScoreParamsWindow());
+        RegisterView<CompareViewModel>(static () => new CompareWindow());
+        RegisterView<BlueprintPickerViewModel>(static () => new BlueprintPickerWindow());
+        RegisterView<ChildParallelViewModel>(static () => new ChildParallelWindow());
+        RegisterView<MassParallelViewModel>(static () => new MassParallelWindow());
+        RegisterView<PartialStartViewModel>(static () => new PartialStartWindow());
+        RegisterView<CompletePlansViewModel>(static () => new CompletePlansWindow());
+        RegisterView<InventionOutcomeListViewModel>(static () => new InventionOutcomeListWindow());
+        RegisterView<ManufacturableItemsViewModel>(static () => new ManufacturableItemsWindow());
+        RegisterView<BatchCostPriceViewModel>(static () => new BatchCostPriceDialog());
         RegisterView<AllItemsViewModel>(static () => new Window
         {
             Title = "全物品浏览器",

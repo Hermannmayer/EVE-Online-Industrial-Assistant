@@ -351,11 +351,11 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IEsiLoginOptionsFactory, EsiLoginOptionsFactory>();
 
         // ── SDE 静态数据 ──
-        // 112 MB 的下载 + 解压，超时必须给足；默认 100 秒会在慢网络上必然失败。
-        services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromMinutes(10) });
-        services.AddSingleton<ISdeDownloader>(sp => new SdeDownloader(
-            sp.GetRequiredService<HttpClient>(),
-            Path.Combine(paths.DatabaseDirectory, "sde")));
+        // 112 MB 的下载 + 解压，超时必须给足；独立构造 HttpClient，避免污染公共 15s 单例。
+        services.AddSingleton<ISdeDownloader>(_ => new SdeDownloader(
+            new HttpClient { Timeout = TimeSpan.FromMinutes(10) },
+            Path.Combine(paths.DatabaseDirectory, "sde"),
+            ownsHttpClient: true));
         services.AddSingleton<ISdeImportService, SdeImportService>();
         services.AddSingleton<IInitPipelineService, InitPipelineService>();
         // EsiLoginFlow 需要每次按当前设置造 options，所以用工厂解析而不是注入固定实例。
@@ -451,7 +451,13 @@ internal sealed class AppServices : IDisposable
                 sp.GetService<Eve.Application.Rigs.IRigBonusQuery>(),
                 sp.GetService<Eve.Application.Commands.IPlanDecomposePreviewQuery>(),
                 sp.GetService<Eve.Application.Commands.IPlanDecomposeCommand>(),
-                sp.GetService<Eve.Application.Market.IContractItemsFiller>()),
+                sp.GetService<Eve.Application.Market.IContractItemsFiller>(),
+                sp.GetService<Eve.Application.IChangeFeed>(),
+                sp.GetService<IScoringQuery>(),
+                sp.GetService<Eve.Presentation.Services.IDialogService>(),
+                sp.GetService<IMarketIndexService>(),
+                sp.GetService<IHangarConfigRepository>(),
+                sp.GetService<IResearchCostQuery>()),
                 initialPageKey,
                 sp.GetService<IMarketSnapshotClock>(),
                 // AI 助手与环境配置不再是导航页：前者是右侧浮层，后三者是底部按钮。
@@ -548,7 +554,7 @@ internal sealed class AppServices : IDisposable
         => DatabaseReadiness.InspectContent(_provider.GetRequiredService<EveDatabasePaths>());
 
     public Eve.Presentation.Dialogs.InitWizardViewModel CreateInitWizardViewModel(bool autoMode)
-        => new(_provider.GetRequiredService<IInitPipelineService>(), autoMode);
+        => new(_provider.GetRequiredService<IInitPipelineService>(), autoMode, Paths.LogsDirectory);
 
     public void Dispose()
     {

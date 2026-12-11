@@ -109,6 +109,21 @@ public sealed partial class WatchlistRowViewModel(WatchlistRow source) : ViewMod
 
     /// <summary>预警状态文案。</summary>
     public string AlertText => BuyAlert ? "可买入" : SellAlert ? "可卖出" : "—";
+
+    /// <summary>是否触发任意价格预警（用于卡片高亮）。</summary>
+    public bool IsAlertTriggered => BuyAlert || SellAlert;
+
+    /// <summary>买价数值（排序用）。</summary>
+    public double BuyPriceValue => source.LastBuyPrice ?? 0;
+
+    /// <summary>卖价数值（排序用）。</summary>
+    public double SellPriceValue => source.LastSellPrice ?? 0;
+
+    /// <summary>买卖价差百分比（排序用）。</summary>
+    public double SpreadPercentValue =>
+        source.LastBuyPrice is > 0 && source.LastSellPrice is > 0
+            ? (source.LastSellPrice.Value - source.LastBuyPrice.Value) / source.LastBuyPrice.Value * 100.0
+            : 0;
 }
 
 /// <summary>市场监控页（v1 的 watchlist）。</summary>

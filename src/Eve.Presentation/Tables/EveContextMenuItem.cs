@@ -17,4 +17,5 @@ public sealed record EveContextMenuItem(
     bool IsSeparator = false,
     bool IsDestructive = false,
     bool RequiresSelection = true,
-    bool SupportsMultiSelect = false);
+    bool SupportsMultiSelect = false,
+    IReadOnlyList<EveContextMenuItem>? Children = null);

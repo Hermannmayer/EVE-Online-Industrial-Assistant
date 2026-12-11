@@ -44,10 +44,12 @@ public sealed class DatabaseReadinessTests : IDisposable
         Assert.Equal(1.0, readiness.MissingNameRatio);
         Assert.Equal(0, readiness.MarketPricesCount);
         Assert.Equal(0, readiness.BlueprintActivitiesCount);
+        Assert.Equal(0, readiness.SolarSystemsCount);
+        Assert.Equal(0, readiness.MarketGroupsCount);
     }
 
     [Fact]
-    public void Readiness_gate_passes_only_when_all_four_thresholds_are_met()
+    public void Readiness_gate_passes_only_when_all_six_thresholds_are_met()
     {
         var ready = new BootstrapReadiness(
             NamedItemsCount: 50_000,
@@ -55,7 +57,9 @@ public sealed class DatabaseReadinessTests : IDisposable
             MarketPricesCount: 1,
             BlueprintActivitiesCount: 1_001,
             AllFilesPresent: true,
-            MissingAliases: []);
+            MissingAliases: [],
+            SolarSystemsCount: 1,
+            MarketGroupsCount: 1);
         Assert.True(ready.IsReady);
 
         Assert.False((ready with { NamedItemsCount = 49_999 }).IsReady);
@@ -63,5 +67,7 @@ public sealed class DatabaseReadinessTests : IDisposable
         Assert.False((ready with { MarketPricesCount = 0 }).IsReady);
         Assert.False((ready with { BlueprintActivitiesCount = 1_000 }).IsReady);
         Assert.False((ready with { AllFilesPresent = false }).IsReady);
+        Assert.False((ready with { SolarSystemsCount = 0 }).IsReady);
+        Assert.False((ready with { MarketGroupsCount = 0 }).IsReady);
     }
 }

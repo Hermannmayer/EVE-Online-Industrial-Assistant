@@ -230,6 +230,13 @@ public sealed class InitPipelineService : IInitPipelineService
             results[step.Key] = InitStepState.Failed;
             progress?.Report(new InitStepProgress(step.Key, InitStepState.Failed, 0, ex.Message, sw.Elapsed));
         }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            sw.Stop();
+            _logger.LogError(ex, "初始化步骤 {Step} 失败", step.Key);
+            results[step.Key] = InitStepState.Failed;
+            progress?.Report(new InitStepProgress(step.Key, InitStepState.Failed, 0, $"{ex.GetType().Name}: {ex.Message}", sw.Elapsed));
+        }
     }
 
     private async Task<string> RunSingleStepAsync(
@@ -264,7 +271,9 @@ public sealed class InitPipelineService : IInitPipelineService
 
             case "blueprints":
             {
-                var root = await _downloader.EnsureAsync(null, ct).ConfigureAwait(false);
+                var dlProgress = new Progress<double>(p =>
+                    progress?.Report(new InitStepProgress(key, InitStepState.Running, p * 0.4, $"等待 SDE 准备… {(int)(p * 100)}%")));
+                var root = await _downloader.EnsureAsync(dlProgress, ct).ConfigureAwait(false);
                 progress?.Report(new InitStepProgress(key, InitStepState.Running, 0.5, "导入蓝图数据…"));
                 var bp = await Task.Run(() => new SdeBlueprintImporter(_database).Import(root, null, ct), ct).ConfigureAwait(false);
                 return $"已导入 {bp.Activities:N0} 条蓝图活动";
@@ -272,7 +281,9 @@ public sealed class InitPipelineService : IInitPipelineService
 
             case "sde_core":
             {
-                var root = await _downloader.EnsureAsync(null, ct).ConfigureAwait(false);
+                var dlProgress = new Progress<double>(p =>
+                    progress?.Report(new InitStepProgress(key, InitStepState.Running, p * 0.4, $"等待 SDE 准备… {(int)(p * 100)}%")));
+                var root = await _downloader.EnsureAsync(dlProgress, ct).ConfigureAwait(false);
                 progress?.Report(new InitStepProgress(key, InitStepState.Running, 0.5, "导入星图与空间站…"));
                 var (stations, systems) = await Task.Run(() =>
                 {
@@ -284,10 +295,20 @@ public sealed class InitPipelineService : IInitPipelineService
             }
 
             case "implants":
-                return "植入体加成表就绪";
+            {
+                var root = await _downloader.EnsureAsync(null, ct).ConfigureAwait(false);
+                progress?.Report(new InitStepProgress(key, InitStepState.Running, 0.5, "导入植入体加成…"));
+                var count = await Task.Run(() => new SdeDogmaImporter(_database).ImportImplants(root, ct), ct).ConfigureAwait(false);
+                return $"已导入 {count:N0} 条植入体属性";
+            }
 
             case "rigs":
-                return "建筑改装件表就绪";
+            {
+                var root = await _downloader.EnsureAsync(null, ct).ConfigureAwait(false);
+                progress?.Report(new InitStepProgress(key, InitStepState.Running, 0.5, "导入建筑改装件…"));
+                var count = await Task.Run(() => new SdeDogmaImporter(_database).ImportRigs(root, ct), ct).ConfigureAwait(false);
+                return $"已导入 {count:N0} 条结构改装件";
+            }
 
             case "icons":
                 if (_icons is not null)
@@ -300,7 +321,9 @@ public sealed class InitPipelineService : IInitPipelineService
 
             case "sde_data":
             {
-                var root = await _downloader.EnsureAsync(null, ct).ConfigureAwait(false);
+                var dlProgress = new Progress<double>(p =>
+                    progress?.Report(new InitStepProgress(key, InitStepState.Running, p * 0.4, $"等待 SDE 准备… {(int)(p * 100)}%")));
+                var root = await _downloader.EnsureAsync(dlProgress, ct).ConfigureAwait(false);
                 progress?.Report(new InitStepProgress(key, InitStepState.Running, 0.5, "导入回收配方与市场分类树…"));
                 var (matRows, groupCount) = await Task.Run(() =>
                 {

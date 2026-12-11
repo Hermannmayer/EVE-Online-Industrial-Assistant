@@ -5,18 +5,16 @@ using Eve.Application.Commands;
 
 namespace Eve.Presentation.Plans;
 
-/// <summary>Edit dialog for one production plan.</summary>
-/// <remarks>
-/// <para>
-/// Saving applies the field changes and then recalculates the derived columns from current
-/// prices, so the profit figure always matches the runs and ME it claims to come from.
-/// </para>
-/// <para>
-/// Runs and parallels are rejected rather than clamped when non-positive: a plan with zero
-/// runs would sit in the list contributing nothing, and the user would not know why.
-/// ME and TE are clamped to their legal ranges, matching the spin boxes in v1.
-/// </para>
-/// </remarks>
+/// <summary>Decryptor choice for T2 invention plans.</summary>
+public sealed record DecryptorOption(string Name, double ProbabilityMultiplier, int RunModifier, int MeModifier, int TeModifier)
+{
+    public override string ToString()
+        => RunModifier == 0 && MeModifier == 0 && TeModifier == 0
+            ? Name
+            : $"{Name} (成功率×{ProbabilityMultiplier:0.##}, 流程{RunModifier:+#;-#;0}, ME{MeModifier:+#;-#;0}, TE{TeModifier:+#;-#;0})";
+}
+
+/// <summary>Edit dialog for one production plan (Manufacturing / Invention / Copying).</summary>
 public sealed partial class PlanEditViewModel : ViewModelBase
 {
     /// <summary>ME upper bound.</summary>
@@ -30,15 +28,6 @@ public sealed partial class PlanEditViewModel : ViewModelBase
     private readonly long _planId;
 
     /// <summary>Create the dialog.</summary>
-    /// <param name="planId">Plan id.</param>
-    /// <param name="runs">Current runs.</param>
-    /// <param name="parallels">Current parallels.</param>
-    /// <param name="meLevel">Current ME.</param>
-    /// <param name="teLevel">Current TE.</param>
-    /// <param name="notes">Current note.</param>
-    /// <param name="characterName">Current character.</param>
-    /// <param name="command">Edit command.</param>
-    /// <param name="onSaved">Called after a successful save.</param>
     public PlanEditViewModel(
         long planId,
         int runs,
@@ -48,26 +37,80 @@ public sealed partial class PlanEditViewModel : ViewModelBase
         string? notes,
         string? characterName,
         IPlanEditCommand? command = null,
-        Action? onSaved = null)
+        Action? onSaved = null,
+        string activityType = "manufacturing",
+        IReadOnlyList<string>? hangars = null,
+        string? materialHangar = null,
+        string? outputHangar = null)
     {
         _planId = planId;
         _command = command;
         _onSaved = onSaved;
 
+        ActivityType = string.IsNullOrWhiteSpace(activityType) ? "manufacturing" : activityType;
         Runs = runs.ToString(CultureInfo.InvariantCulture);
         Parallels = parallels.ToString(CultureInfo.InvariantCulture);
         MeLevel = meLevel.ToString(CultureInfo.InvariantCulture);
         TeLevel = teLevel.ToString(CultureInfo.InvariantCulture);
         Notes = notes ?? string.Empty;
         CharacterName = characterName ?? string.Empty;
+
+        Hangars = hangars is { Count: > 0 } ? hangars : ["主材料机库", "成品机库"];
+        SelectedMaterialHangar = materialHangar ?? Hangars[0];
+        SelectedOutputHangar = outputHangar ?? Hangars[^1];
+        SelectedDecryptor = Decryptors[0];
     }
+
+    public string ActivityType { get; }
+    public bool IsInvention => string.Equals(ActivityType, "invention", StringComparison.OrdinalIgnoreCase);
+    public bool IsCopying => string.Equals(ActivityType, "copying", StringComparison.OrdinalIgnoreCase);
+    public bool IsManufacturing => !IsInvention && !IsCopying;
+
+    public string RunsLabel => IsCopying ? "每份流程" : IsInvention ? "每线尝试次数" : "轮数";
+    public string ParallelsLabel => IsCopying ? "产出份数" : "并行数";
+
+    public string TotalAttemptsText
+    {
+        get
+        {
+            var r = TryPositive(Runs, out var rv) ? rv : 0;
+            var p = TryPositive(Parallels, out var pv) ? pv : 0;
+            return $"总尝试次数：{r * p} 次（{r} × {p}）";
+        }
+    }
+
+    public IReadOnlyList<DecryptorOption> Decryptors { get; } =
+    [
+        new("不使用解密器", 1.0, 0, 0, 0),
+        new("加速解密器 (Accelerant)", 1.2, 1, 2, 10),
+        new("成就解密器 (Attainment)", 1.8, 4, -1, 4),
+        new("增强解密器 (Augmentation)", 0.6, 9, -2, 2),
+        new("优化解密器 (Optimized Attainment)", 1.9, 2, 1, -2),
+        new("最优增强解密器 (Optimized Augmentation)", 0.9, 7, 2, 0),
+        new("宇航解密器 (Parity)", 1.5, 3, 1, -2),
+        new("精密解密器 (Process)", 1.1, 0, 3, 6),
+        new("对称解密器 (Symmetry)", 1.0, 2, 1, 8),
+    ];
+
+    [ObservableProperty]
+    public partial DecryptorOption? SelectedDecryptor { get; set; }
+
+    public IReadOnlyList<string> Hangars { get; }
+
+    [ObservableProperty]
+    public partial string SelectedMaterialHangar { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string SelectedOutputHangar { get; set; } = string.Empty;
 
     /// <summary>Runs.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TotalAttemptsText))]
     public partial string Runs { get; set; } = "1";
 
     /// <summary>Parallel lines.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TotalAttemptsText))]
     public partial string Parallels { get; set; } = "1";
 
     /// <summary>Material efficiency.</summary>
@@ -94,7 +137,6 @@ public sealed partial class PlanEditViewModel : ViewModelBase
     public event EventHandler? Saved;
 
     /// <summary>Save the changes and recalculate.</summary>
-    /// <remarks>Side effect: writes user.production_plans.</remarks>
     [RelayCommand]
     public void Save()
     {
@@ -106,13 +148,13 @@ public sealed partial class PlanEditViewModel : ViewModelBase
 
         if (!TryPositive(Runs, out var runs))
         {
-            StatusText = "轮数必须是正整数。";
+            StatusText = $"{RunsLabel}必须是正整数。";
             return;
         }
 
         if (!TryPositive(Parallels, out var parallels))
         {
-            StatusText = "并行数必须是正整数。";
+            StatusText = $"{ParallelsLabel}必须是正整数。";
             return;
         }
 
@@ -143,14 +185,6 @@ public sealed partial class PlanEditViewModel : ViewModelBase
     private static bool TryPositive(string text, out int value)
         => int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value) && value > 0;
 
-    /// <summary>Clamp a level into [0, max], treating junk as 0.</summary>
-    /// <param name="text">Raw text.</param>
-    /// <param name="max">Upper bound.</param>
-    /// <returns>Clamped level.</returns>
-    /// <remarks>
-    /// Clamped rather than rejected because that is what v1's spin boxes did: typing 15 for
-    /// ME silently became 10, and users already expect it.
-    /// </remarks>
     private static int Clamp(string text, int max)
         => int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
             ? Math.Clamp(value, 0, max)

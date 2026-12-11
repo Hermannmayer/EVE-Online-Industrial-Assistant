@@ -31,6 +31,7 @@
         <!-- 工具栏：7日均线 + 周期胶囊 + BOM 抽屉入口 + 刷新指数 -->
         <Grid ColumnDefinitions="Auto,*,Auto">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Content="7 天" Command="{Binding SetRangeDaysCommand}" CommandParameter="7" Padding="10,4" />
             <Button Content="30 天" Command="{Binding SetRangeDaysCommand}" CommandParameter="30" Padding="10,4" />
             <Button Content="90 天" Command="{Binding SetRangeDaysCommand}" CommandParameter="90" Padding="10,4" />
             <Button Content="180 天" Command="{Binding SetRangeDaysCommand}" CommandParameter="180" Padding="10,4" />
@@ -221,6 +222,18 @@
                    TextWrapping="Wrap"
                    Margin="0,0,0,8"
                    Foreground="{DynamicResource EveTextSecondary}" />
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,10,0,0">
+          <Button x:Name="CopyDrawerItemNameButton"
+                  Content="复制名称"
+                  Padding="10,5" />
+          <Button Content="加入制造计划"
+                  Command="{Binding AddDrawerItemToPlanCommand}"
+                  Background="{DynamicResource EvePrimary}"
+                  Foreground="{DynamicResource EveTextOnPrimary}"
+                  FontWeight="SemiBold"
+                  Padding="12,5" />
+        </StackPanel>
 
         <controls:EveDataGrid ItemsSource="{Binding Chain.Rows}"
                               Columns="{Binding ChainColumns}"

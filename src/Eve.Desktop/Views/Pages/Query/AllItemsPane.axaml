@@ -23,21 +23,44 @@
     </Border>
 
     <DockPanel Grid.Column="1" LastChildFill="True">
-      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,0,8">
-        <TextBox Grid.Column="0"
-                 Text="{Binding SearchKeyword}"
-                 PlaceholderText="在分类中搜索物品名称或 ID..." />
-        <TextBlock Grid.Column="1"
-                   Text="{Binding StatusText}"
-                   VerticalAlignment="Center"
-                   FontSize="12"
-                   Foreground="{DynamicResource EveTextSecondary}" />
-      </Grid>
+      <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="分类" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding CategoryFilters}"
+                      SelectedItem="{Binding SelectedCategoryFilter}"
+                      MinWidth="115" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <Button Content="基础" Command="{Binding SetBasicModeCommand}" Padding="10,5" />
+            <Button Content="制造评分" Command="{Binding SetManufacturingModeCommand}" Padding="10,5" />
+            <Button Content="贸易评分" Command="{Binding SetTradeModeCommand}" Padding="10,5" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Content="评分参数" Command="{Binding OpenScoreParamsCommand}" Padding="10,5" />
+            <Button Content="批量对比" Command="{Binding OpenCompareCommand}" Padding="10,5" />
+          </StackPanel>
+        </Grid>
+
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox Grid.Column="0"
+                   Text="{Binding SearchKeyword}"
+                   PlaceholderText="在分类中搜索物品名称或 ID..." />
+          <TextBlock Grid.Column="1"
+                     Text="{Binding StatusText}"
+                     VerticalAlignment="Center"
+                     FontSize="12"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+        </Grid>
+      </StackPanel>
 
       <controls:EveDataGrid TableId="all_items_browser"
                             Columns="{Binding Columns}"
                             ItemsSource="{Binding Items}"
                             SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                            SelectedItems="{Binding SelectedItems}"
                             RowDoubleClickCommand="{Binding ActivateSelectedCommand}" />
     </DockPanel>
   </Grid>

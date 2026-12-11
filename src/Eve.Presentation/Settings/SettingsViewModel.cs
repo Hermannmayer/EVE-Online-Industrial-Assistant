@@ -79,6 +79,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         var loaded = settings.Load();
         EsiClientId = loaded.EsiClientId ?? string.Empty;
         AutoDailyBackup = loaded.AutoDailyBackup;
+        IsDarkTheme = !string.Equals(loaded.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase);
+        AutoUpdateIntervalMinutes = Math.Clamp(loaded.AutoUpdateIntervalMinutes, 1, 240);
         StatusText = string.IsNullOrWhiteSpace(EsiClientId)
             ? "尚未配置 ESI 应用。填入 client id 后即可授权角色。"
             : "就绪";
@@ -120,6 +122,60 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             _settings.Save(current with { AutoDailyBackup = value });
         }
+    }
+
+    /// <summary>是否启用深色主题。</summary>
+    [ObservableProperty]
+    public partial bool IsDarkTheme { get; set; } = true;
+
+    /// <summary>自动刷新行情间隔（分钟）。</summary>
+    [ObservableProperty]
+    public partial int AutoUpdateIntervalMinutes { get; set; } = 30;
+
+    partial void OnIsDarkThemeChanged(bool value)
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        var mode = value ? "Dark" : "Light";
+        var current = _settings.Load();
+        if (!string.Equals(current.ThemeMode, mode, StringComparison.OrdinalIgnoreCase))
+        {
+            _settings.Save(current with { ThemeMode = mode });
+        }
+    }
+
+    partial void OnAutoUpdateIntervalMinutesChanged(int value)
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        var clamped = Math.Clamp(value, 1, 240);
+        var current = _settings.Load();
+        if (current.AutoUpdateIntervalMinutes != clamped)
+        {
+            _settings.Save(current with { AutoUpdateIntervalMinutes = clamped });
+        }
+    }
+
+    /// <summary>显示关于弹窗。</summary>
+    [RelayCommand]
+    private async Task ShowAboutAsync()
+    {
+        if (_dialogs is null)
+        {
+            return;
+        }
+
+        var info = $"EVE 商人助手 (v2 C# / Avalonia)\n" +
+                   $"运行环境：.NET {Environment.Version}\n" +
+                   $"当前主题：{(IsDarkTheme ? "深色" : "浅色")}\n" +
+                   $"自动刷新间隔：{AutoUpdateIntervalMinutes} 分钟";
+        await _dialogs.AlertAsync("关于 EVE 商人助手", info).ConfigureAwait(true);
     }
 
     /// <summary>打开 10 步 DAG 数据初始化向导。</summary>

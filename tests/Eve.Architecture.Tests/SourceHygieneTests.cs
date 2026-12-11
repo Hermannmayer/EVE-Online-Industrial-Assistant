@@ -149,6 +149,8 @@ public class SourceHygieneTests
             + "且只在用户显式触发导入时执行。",
         ["src/Eve.Infrastructure/Sde/InitPipelineService.cs"] =
             "初始化流水线：向导 industry 步骤从 ESI 拉取星系工业成本指数写入 ref.industry_system_costs。",
+        ["src/Eve.Infrastructure/Sde/SdeDogmaImporter.cs"] =
+            "SDE 导入：ref.item_dogma 与 ref.structure_rigs 同样是从 SDE typeDogma.yaml 生成的派生数据，仅在初始化/导入时重建。",
     };
 
     /// <summary>ref / mkt / bp 三个库是只读派生数据，源码里不允许对它们写（已登记的例外除外）。</summary>

@@ -41,6 +41,7 @@ public sealed partial class PlanTableViewModel : ViewModelBase
     private readonly Eve.Application.Commands.IPlanDecomposePreviewQuery? _decomposePreview;
     private readonly Eve.Application.Commands.IPlanDecomposeCommand? _decompose;
     private readonly IDialogService? _dialogs;
+    private readonly IBlueprintLibraryQuery? _blueprintLibrary;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">计划查询；null 表示数据库不可用。</param>
@@ -61,11 +62,13 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         Eve.Application.Commands.IPlanEditCommand? planEdit = null,
         Eve.Application.Commands.IPlanDecomposePreviewQuery? decomposePreview = null,
         Eve.Application.Commands.IPlanDecomposeCommand? decompose = null,
-        IDialogService? dialogs = null)
+        IDialogService? dialogs = null,
+        IBlueprintLibraryQuery? blueprintLibrary = null)
     {
         _decomposePreview = decomposePreview;
         _decompose = decompose;
         _dialogs = dialogs;
+        _blueprintLibrary = blueprintLibrary;
         _query = query;
         _repository = repository;
         _layoutStore = layoutStore;
@@ -811,10 +814,114 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         DeleteContextRow();
     }
 
+    [RelayCommand]
+    private async Task BindBlueprintWithDialogAsync()
+    {
+        if (ContextRow is null || _dialogs is null)
+        {
+            return;
+        }
+
+        var vm = new Eve.Presentation.Dialogs.BlueprintPickerViewModel(
+            ContextRow.Id,
+            ContextRow.BlueprintText,
+            ContextRow.RunsValue,
+            _blueprintLibrary);
+        if (await _dialogs.ShowCustomAsync<Eve.Presentation.Dialogs.BlueprintPickerViewModel, bool?>(vm).ConfigureAwait(true) == true)
+        {
+            var picked = vm.Candidates.Count(c => c.IsSelected);
+            MenuStatus = $"已为计划 #{ContextRow.Id} 绑定 {picked} 张蓝图";
+            Reload();
+        }
+    }
+
+    [RelayCommand]
+    private async Task PartialStartWithDialogAsync()
+    {
+        if (ContextRow is null || _dialogs is null)
+        {
+            return;
+        }
+
+        var vm = new Eve.Presentation.Dialogs.PartialStartViewModel(
+            ContextRow.Id,
+            ContextRow.ProductName,
+            ContextRow.ParallelsValue);
+        if (await _dialogs.ShowCustomAsync<Eve.Presentation.Dialogs.PartialStartViewModel, bool?>(vm).ConfigureAwait(true) == true)
+        {
+            if (_execution is not null)
+            {
+                var res = _execution.Start(ContextRow.Id);
+                MenuStatus = res.Ok
+                    ? $"已部分启动 {vm.LinesToStart} 条产线"
+                    : $"部分启动失败：{res.Message}";
+                if (res.Ok)
+                {
+                    Reload();
+                }
+            }
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenChildParallelAsync()
+    {
+        if (ContextRow is null || _dialogs is null)
+        {
+            return;
+        }
+
+        var children = Rows.Where(r => r.Id != ContextRow.Id).Take(12).ToList();
+        var vm = new Eve.Presentation.Dialogs.ChildParallelViewModel(ContextRow.ProductName, children);
+        if (await _dialogs.ShowCustomAsync<Eve.Presentation.Dialogs.ChildParallelViewModel, bool?>(vm).ConfigureAwait(true) == true)
+        {
+            if (PlanEdit is not null)
+            {
+                foreach (var item in vm.Items)
+                {
+                    PlanEdit.Apply(new EditPlanCommand(item.PlanId, Parallels: item.Parallels));
+                }
+            }
+
+            Reload();
+            MenuStatus = $"已更新 {vm.Items.Count} 条子计划并行数";
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenMassParallelAsync()
+    {
+        if (_dialogs is null)
+        {
+            return;
+        }
+
+        var vm = new Eve.Presentation.Dialogs.MassParallelViewModel(Rows.Count, ContextRow?.ParallelsValue ?? 1);
+        if (await _dialogs.ShowCustomAsync<Eve.Presentation.Dialogs.MassParallelViewModel, bool?>(vm).ConfigureAwait(true) == true)
+        {
+            if (PlanEdit is not null)
+            {
+                foreach (var row in Rows)
+                {
+                    if (vm.OnlyPending && row.StatusValue != "pending")
+                    {
+                        continue;
+                    }
+
+                    PlanEdit.Apply(new EditPlanCommand(row.Id, Parallels: vm.Parallels));
+                }
+            }
+
+            Reload();
+            MenuStatus = $"已批量设置并行数为 {vm.Parallels}";
+        }
+    }
+
     /// <summary>17-item context menu for production plan rows.</summary>
     public IReadOnlyList<EveContextMenuItem> BuildContextMenuItems() =>
     [
         new("开始生产", StartContextPlanCommand),
+        new("部分启动…", PartialStartWithDialogCommand),
         new("标记待下线", CompleteContextPlanCommand),
         new("交付入库", DeliverContextPlanCommand),
         new("取消生产", CancelContextPlanCommand),
@@ -822,7 +929,12 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         new(string.Empty, IsSeparator: true),
         new("切换备料勾选", ToggleContextMaterialsReadyCommand),
         new("编辑备注", EditContextNotesWithDialogCommand),
-        new("绑定蓝图", ReloadCommand),
+        new("绑定蓝图…", BindBlueprintWithDialogCommand),
+        new("智能调整", Children:
+        [
+            new("子计划并行数…", OpenChildParallelCommand),
+            new("批量调整并行数…", OpenMassParallelCommand, RequiresSelection: false),
+        ]),
         new("重算选中计划", ReloadCommand),
         new("拆解子计划", ReloadCommand),
         new(string.Empty, IsSeparator: true),

@@ -1,57 +1,86 @@
 using Avalonia.Controls;
-using Avalonia.Markup.Xaml;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Eve.Desktop.Platform;
 using Eve.Presentation.Dialogs;
 
 namespace Eve.Desktop.Views;
 
-/// <summary>The line launcher.</summary>
-/// <remarks>
-/// "Start all" stays on the window after a partial failure: the failing plans are named in the
-/// status line, and the user decides whether to fix materials or skip them. Closing on the
-/// first error would hide the rest.
-/// </remarks>
+/// <summary>The line launcher floating window.</summary>
 public partial class LauncherWindow : Window
 {
-    private readonly LauncherViewModel _viewModel;
-
-    /// <summary>Create the dialog for the XAML loader.</summary>
     public LauncherWindow()
-        : this(new LauncherViewModel(null, null, null))
     {
+        InitializeComponent();
+        WindowPinHelper.AttachPinReassertion(this, () => PinCheckBox.IsChecked == true);
+        PinCheckBox.IsCheckedChanged += (_, _) => WindowPinHelper.ApplyPin(this, PinCheckBox.IsChecked == true);
+
+        ReloadButton.Click += (_, _) =>
+        {
+            if (DataContext is LauncherViewModel vm)
+            {
+                vm.Reload();
+            }
+        };
+
+        StartButton.Click += (_, _) =>
+        {
+            if (DataContext is LauncherViewModel vm)
+            {
+                vm.StartAll();
+            }
+        };
+
+        CopySelectedNameButton.Click += async (_, _) =>
+        {
+            if (DataContext is LauncherViewModel vm && vm.SelectedCard is { } card)
+            {
+                await CopyTextAsync(card.Name, vm);
+            }
+        };
+
+        CloseButton.Click += (_, _) => Close();
     }
 
-    /// <summary>Create the dialog bound to a model.</summary>
-    /// <param name="viewModel">The launcher model.</param>
     public LauncherWindow(LauncherViewModel viewModel)
+        : this()
     {
         ArgumentNullException.ThrowIfNull(viewModel);
-        _viewModel = viewModel;
-
-        AvaloniaXamlLoader.Load(this);
         DataContext = viewModel;
-        this.FindControl<DataGrid>("ResultGrid")!.ItemsSource = viewModel.Rows;
-        this.FindControl<ItemsControl>("SkippedHost")!.ItemsSource = viewModel.Skipped;
-        var pinBox = this.FindControl<CheckBox>("PinCheckBox")!;
-        WindowPinHelper.AttachPinReassertion(this, () => pinBox.IsChecked == true);
-        pinBox.IsCheckedChanged += (_, _) => WindowPinHelper.ApplyPin(this, pinBox.IsChecked == true);
-        RefreshStatus();
-
-        this.FindControl<Button>("ReloadButton")!.Click += (_, _) =>
-        {
-            viewModel.Reload();
-            RefreshStatus();
-        };
-
-        this.FindControl<Button>("CloseButton")!.Click += (_, _) => Close();
-
-        this.FindControl<Button>("StartButton")!.Click += (_, _) =>
-        {
-            viewModel.StartAll();
-            RefreshStatus();
-        };
     }
 
-    private void RefreshStatus() =>
-        this.FindControl<TextBlock>("StatusText")!.Text = _viewModel.StatusText;
+    private void OnStartCardClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is LauncherViewModel vm && sender is Control { DataContext: LauncherCardViewModel card })
+        {
+            vm.StartCardCommand.Execute(card);
+        }
+    }
+
+    private void OnCompleteCardClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is LauncherViewModel vm && sender is Control { DataContext: LauncherCardViewModel card })
+        {
+            vm.CompleteCardCommand.Execute(card);
+        }
+    }
+
+    private async void OnCopyCardNameClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is LauncherViewModel vm && sender is Control { DataContext: LauncherCardViewModel card })
+        {
+            await CopyTextAsync(card.Name, vm);
+        }
+    }
+
+    private async Task CopyTextAsync(string text, LauncherViewModel vm)
+    {
+        var cb = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (cb is not null)
+        {
+            await cb.SetTextAsync(text);
+        }
+
+        vm.StatusText = $"已复制：{text}";
+    }
 }

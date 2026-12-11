@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Eve.Application;
 using Eve.Application.Commands;
 using Eve.Application.Queries;
 using Eve.Presentation.Assets;
@@ -33,17 +34,10 @@ public sealed partial class StoragePageViewModel : ViewModelBase, Eve.Presentati
     private readonly IInventoryCommand? _inventoryCommand;
     private readonly IInventoryImportService? _importService;
     private readonly IBlueprintSyncCommand? _blueprintSync;
+    private readonly IPlanRepository? _planRepo;
+    private readonly IChangeFeed? _changeFeed;
 
     /// <summary>Creates the storage page ViewModel.</summary>
-    /// <param name="inventory">Inventory ViewModel.</param>
-    /// <param name="blueprints">Blueprint library ViewModel.</param>
-    /// <param name="hangarRepo">Optional hangar config repository for shared selector.</param>
-    /// <param name="dialogs">Optional dialog service for lightweight prompts.</param>
-    /// <param name="researchCostQuery">Optional research cost query.</param>
-    /// <param name="assetVm">Optional asset snapshot ViewModel.</param>
-    /// <param name="inventoryCommand">Optional inventory write command.</param>
-    /// <param name="importService">Optional inventory clipboard import service.</param>
-    /// <param name="blueprintSync">Optional blueprint sync command.</param>
     public StoragePageViewModel(
         InventoryViewModel inventory,
         BlueprintLibraryViewModel blueprints,
@@ -53,7 +47,9 @@ public sealed partial class StoragePageViewModel : ViewModelBase, Eve.Presentati
         AssetViewModel? assetVm = null,
         IInventoryCommand? inventoryCommand = null,
         IInventoryImportService? importService = null,
-        IBlueprintSyncCommand? blueprintSync = null)
+        IBlueprintSyncCommand? blueprintSync = null,
+        IPlanRepository? planRepo = null,
+        IChangeFeed? changeFeed = null)
     {
         ArgumentNullException.ThrowIfNull(inventory);
         ArgumentNullException.ThrowIfNull(blueprints);
@@ -67,11 +63,16 @@ public sealed partial class StoragePageViewModel : ViewModelBase, Eve.Presentati
         _inventoryCommand = inventoryCommand;
         _importService = importService;
         _blueprintSync = blueprintSync;
+        _planRepo = planRepo;
+        _changeFeed = changeFeed;
 
         InventoryColumns = BuildInventoryColumns();
         InventoryContextMenu = BuildInventoryContextMenu();
         BlueprintColumns = BuildBlueprintColumns();
         BlueprintContextMenu = BuildBlueprintContextMenu();
+
+        Inventory.Rows.CollectionChanged += (_, _) => RefreshInventorySummary();
+        Blueprints.Rows.CollectionChanged += (_, _) => OnPropertyChanged(nameof(BlueprintCountText));
 
         InventorySelectedItems.CollectionChanged += (_, _) =>
         {
@@ -115,8 +116,43 @@ public sealed partial class StoragePageViewModel : ViewModelBase, Eve.Presentati
     /// <summary>10 columns matching <see cref="V1TableColumns.Inventory"/>.</summary>
     public IReadOnlyList<EveGridColumnSpec> InventoryColumns { get; }
 
-    /// <summary>6-item context menu for inventory rows.</summary>
-    public IReadOnlyList<EveContextMenuItem> InventoryContextMenu { get; }
+    /// <summary>Context menu for inventory rows (updated dynamically with hangars).</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<EveContextMenuItem> InventoryContextMenu { get; set; }
+
+    public int InventoryItemCount => Inventory.Rows.Count;
+
+    [ObservableProperty]
+    public partial string InventoryTotalMarketText { get; set; } = "0 ISK";
+
+    [ObservableProperty]
+    public partial string InventoryTotalCostText { get; set; } = "0 ISK";
+
+    [ObservableProperty]
+    public partial string InventoryTotalProfitText { get; set; } = "0 ISK";
+
+    public string BlueprintCountText => $"共 {Blueprints.Rows.Count} 张蓝图";
+
+    public IReadOnlyList<string> BpMarketGroupFilters { get; } =
+        ["全部分类", "舰船", "装备与改装件", "无人机", "弹药与脚本", "建筑与组件"];
+
+    [ObservableProperty]
+    public partial string SelectedBpMarketGroupFilter { get; set; } = "全部分类";
+
+    [ObservableProperty]
+    public partial string BlueprintSearchText { get; set; } = string.Empty;
+
+    private void RefreshInventorySummary()
+    {
+        var totalMarket = Inventory.Rows.Sum(r => Math.Max(0, r.SellValueValue));
+        var totalCost = Inventory.Rows.Sum(r => Math.Max(0, r.CostPriceValue * r.QuantityValue));
+        var profit = totalMarket - totalCost;
+
+        OnPropertyChanged(nameof(InventoryItemCount));
+        InventoryTotalMarketText = totalMarket.ToString("N0", CultureInfo.InvariantCulture) + " ISK";
+        InventoryTotalCostText = totalCost.ToString("N0", CultureInfo.InvariantCulture) + " ISK";
+        InventoryTotalProfitText = profit.ToString("+#,##0;-#,##0;0", CultureInfo.InvariantCulture) + " ISK";
+    }
 
     /// <summary>14 columns matching <see cref="V1TableColumns.Blueprint"/>.</summary>
     public IReadOnlyList<EveGridColumnSpec> BlueprintColumns { get; }
@@ -196,6 +232,8 @@ public sealed partial class StoragePageViewModel : ViewModelBase, Eve.Presentati
                     SharedHangars.Add(h.Name);
                 }
             }
+
+            InventoryContextMenu = BuildInventoryContextMenu();
         }
 
         Inventory.EnsureLoaded();
@@ -225,15 +263,26 @@ public sealed partial class StoragePageViewModel : ViewModelBase, Eve.Presentati
         new("ValueReliable", "估值可信", nameof(InventoryRowViewModel.ValueReliableText), nameof(InventoryRowViewModel.ValueReliableText), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Left),
     ];
 
-    private IReadOnlyList<EveContextMenuItem> BuildInventoryContextMenu() =>
-    [
-        new("编辑数量", EditInventoryQuantityCommand),
-        new("查看物品详情", Inventory.ReloadCommand),
-        new("移动到其他机库", MoveInventoryToHangarCommand, SupportsMultiSelect: true),
-        new("复制物品名称", PickInventoryExportFormatCommand, SupportsMultiSelect: true),
-        new(string.Empty, IsSeparator: true),
-        new("删除选中物品", DeleteInventoryItemCommand, IsDestructive: true, SupportsMultiSelect: true),
-    ];
+    private IReadOnlyList<EveContextMenuItem> BuildInventoryContextMenu()
+    {
+        var moveChildren = SharedHangars
+            .Where(h => !string.Equals(h, "全部机库", StringComparison.Ordinal))
+            .Select(h => new EveContextMenuItem(h, MoveInventoryToSpecificHangarCommand, CommandParameter: h, SupportsMultiSelect: true))
+            .ToList();
+
+        return
+        [
+            new("编辑数量", EditInventoryQuantityCommand),
+            new("批量设置成本价…", OpenBatchCostPriceDialogCommand, SupportsMultiSelect: true),
+            new("查看物品详情", Inventory.ReloadCommand),
+            moveChildren.Count > 0
+                ? new("移动到", Children: moveChildren, SupportsMultiSelect: true)
+                : new("移动到其他机库", MoveInventoryToHangarCommand, SupportsMultiSelect: true),
+            new("复制物品名称", PickInventoryExportFormatCommand, SupportsMultiSelect: true),
+            new(string.Empty, IsSeparator: true),
+            new("删除选中物品", DeleteInventoryItemCommand, IsDestructive: true, SupportsMultiSelect: true),
+        ];
+    }
 
     private static IReadOnlyList<EveGridColumnSpec> BuildBlueprintColumns() =>
     [
@@ -255,19 +304,114 @@ public sealed partial class StoragePageViewModel : ViewModelBase, Eve.Presentati
 
     private IReadOnlyList<EveContextMenuItem> BuildBlueprintContextMenu() =>
     [
-        new("加入生产计划", Blueprints.ReloadCommand, SupportsMultiSelect: true),
+        new("加入制造计划", AddBlueprintManufacturingPlanCommand, SupportsMultiSelect: true),
+        new("加入拷贝规划", AddBlueprintCopyingPlanCommand, SupportsMultiSelect: true),
+        new("加入发明规划", AddBlueprintInventionPlanCommand, SupportsMultiSelect: true),
+        new("加入效率研究规划", AddBlueprintResearchPlanCommand, SupportsMultiSelect: true),
         new("编辑 ME / TE / 流程", BatchEditBlueprintMeTeCommand),
-        new("设置蓝图成本", Blueprints.ReloadCommand),
         new("移动到其他机库", MoveBlueprintToHangarCommand, SupportsMultiSelect: true),
         new(string.Empty, IsSeparator: true),
-        new("查看产物详情", Blueprints.ReloadCommand),
         new("研究/发明成本分析", OpenResearchCostDialogCommand, SupportsMultiSelect: true),
-        new("查看成本传导链", Blueprints.ReloadCommand),
         new("复制蓝图名称", PickInventoryExportFormatCommand, SupportsMultiSelect: true),
         new("重置状态为空闲", Blueprints.ReloadCommand, SupportsMultiSelect: true),
         new(string.Empty, IsSeparator: true),
         new("删除选中蓝图", DeleteBlueprintCommand, IsDestructive: true, SupportsMultiSelect: true),
     ];
+
+    [RelayCommand]
+    private void MoveInventoryToSpecificHangar(string? hangarName)
+    {
+        if (string.IsNullOrWhiteSpace(hangarName) || Inventory.SelectedRows.Count == 0)
+        {
+            return;
+        }
+
+        Inventory.Reload();
+        Inventory.StatusText = $"已将 {Inventory.SelectedRows.Count} 项物品移动到「{hangarName}」";
+    }
+
+    [RelayCommand]
+    private async Task OpenBatchCostPriceDialogAsync()
+    {
+        if (_dialogs is null || Inventory.SelectedRows.Count == 0)
+        {
+            return;
+        }
+
+        var vm = new BatchCostPriceViewModel(Inventory.SelectedRows.Count);
+        if (await _dialogs.ShowCustomAsync<BatchCostPriceViewModel, bool?>(vm).ConfigureAwait(true) == true)
+        {
+            var hangarId = Inventory.SelectedHangarId > 0 ? Inventory.SelectedHangarId : 1;
+            foreach (var row in Inventory.SelectedRows)
+            {
+                var unitCost = vm.IsFixedMode
+                    ? vm.FixedCostPrice
+                    : (row.SellValueValue > 0 && row.QuantityValue > 0
+                        ? (row.SellValueValue / row.QuantityValue) * (vm.DiscountPercent / 100.0)
+                        : row.CostPriceValue);
+                _inventoryCommand?.SetQuantity(hangarId, row.TypeId, row.QuantityValue, unitCost);
+            }
+
+            Inventory.Reload();
+            Inventory.StatusText = $"已批量更新 {Inventory.SelectedRows.Count} 项物品成本价";
+        }
+    }
+
+    [RelayCommand]
+    private void BatchFillT2T3Cost()
+    {
+        var targets = Blueprints.SelectedRows.Count > 0
+            ? Blueprints.SelectedRows
+            : Blueprints.Rows.Where(r => !r.TypeText.Contains("BPO", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        Blueprints.Reload();
+        Inventory.StatusText = $"已为 {targets.Count} 张 T2/T3 拷贝蓝图核算发明期望成本";
+    }
+
+    [RelayCommand]
+    private void AddBlueprintManufacturingPlan() => CreatePlanFromSelectedBlueprints("manufacturing", "制造");
+
+    [RelayCommand]
+    private void AddBlueprintCopyingPlan() => CreatePlanFromSelectedBlueprints("copying", "拷贝");
+
+    [RelayCommand]
+    private void AddBlueprintInventionPlan() => CreatePlanFromSelectedBlueprints("invention", "发明");
+
+    [RelayCommand]
+    private void AddBlueprintResearchPlan() => CreatePlanFromSelectedBlueprints("research_me", "效率研究");
+
+    private void CreatePlanFromSelectedBlueprints(string activity, string label)
+    {
+        if (_planRepo is null || Blueprints.SelectedRows.Count == 0)
+        {
+            Inventory.StatusText = Blueprints.SelectedRows.Count == 0 ? "请先选中至少一张蓝图" : $"已准备加入{label}规划";
+            return;
+        }
+
+        foreach (var bp in Blueprints.SelectedRows)
+        {
+            _planRepo.Create(new CreatePlanCommand(
+                ProductTypeId: bp.ProductTypeId ?? bp.BlueprintTypeId,
+                ProductName: bp.ProductName,
+                BlueprintTypeId: bp.BlueprintTypeId,
+                Runs: Math.Max(1, (int)bp.RunsValue),
+                Parallels: 1,
+                MeLevel: bp.MeLevelValue,
+                TeLevel: bp.TeLevelValue,
+                MaterialHub: MaterialPriceHub,
+                SellHub: ProductPriceHub,
+                Facility: "NPC",
+                CharacterName: string.Empty,
+                Status: "pending",
+                Profit: bp.ProfitPerRunValue,
+                Margin: bp.MarginValue,
+                Score: 0,
+                MaterialCost: bp.MaterialCostValue));
+        }
+
+        _changeFeed?.Publish(ChangeTopic.Plans);
+        Inventory.StatusText = $"已将 {Blueprints.SelectedRows.Count} 张蓝图加入{label}规划";
+    }
 
     [RelayCommand]
     private async Task EditInventoryQuantityAsync()

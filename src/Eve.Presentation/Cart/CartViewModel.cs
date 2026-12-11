@@ -26,24 +26,34 @@ public sealed partial class CartLineViewModel(CartLine source, string groupKey) 
     /// <summary>Destination hub.</summary>
     public string ToHub => source.ToHub;
 
+    /// <summary>Unit spread numeric value.</summary>
+    public double UnitSpread => source.Spread;
+
+    /// <summary>Unit volume numeric value.</summary>
+    public double UnitVolume => source.Volume;
+
     /// <summary>Quantity.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProfitText))]
+    [NotifyPropertyChangedFor(nameof(VolumeText))]
     public partial int Quantity { get; set; } = source.Quantity;
 
     /// <summary>Whether the line is bought.</summary>
-    public bool Purchased => source.Purchased;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PurchasedText))]
+    public partial bool Purchased { get; set; } = source.Purchased;
 
     /// <summary>Purchased marker text.</summary>
-    public string PurchasedText => source.Purchased ? "已购" : "";
+    public string PurchasedText => Purchased ? "已购" : "";
 
     /// <summary>Unit spread.</summary>
     public string SpreadText => source.Spread.ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>Total profit = spread x quantity.</summary>
-    public string ProfitText => (source.Spread * source.Quantity).ToString("N0", CultureInfo.InvariantCulture);
+    public string ProfitText => (source.Spread * Quantity).ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>Total volume = unit volume x quantity.</summary>
-    public string VolumeText => (source.Volume * source.Quantity).ToString("N1", CultureInfo.InvariantCulture);
+    public string VolumeText => (source.Volume * Quantity).ToString("N1", CultureInfo.InvariantCulture);
 }
 
 /// <summary>One direction group with its own header line.</summary>
@@ -61,25 +71,28 @@ public sealed class CartGroupViewModel(CartGroup source) : ViewModelBase
         new(source.Lines.Select(line => new CartLineViewModel(line, source.Key)));
 
     /// <summary>Group subtotal profit.</summary>
-    public string SubtotalText => source.Lines
-        .Sum(l => l.Spread * l.Quantity)
+    public string SubtotalText => Lines
+        .Sum(l => l.UnitSpread * l.Quantity)
         .ToString("N0", CultureInfo.InvariantCulture);
 
+    /// <summary>Group total volume.</summary>
+    public string TotalVolumeText => Lines
+        .Sum(l => l.UnitVolume * l.Quantity)
+        .ToString("N1", CultureInfo.InvariantCulture);
+
     /// <summary>Header text with the line count.</summary>
-    public string HeaderText => $"{source.Label} · {source.Lines.Count} 项 · 小计 {SubtotalText} ISK";
+    public string HeaderText => $"{source.Label} · {Lines.Count} 项 · 小计 {SubtotalText} ISK";
+
+    /// <summary>Notifies bindings that computed totals changed.</summary>
+    public void RefreshTotals()
+    {
+        OnPropertyChanged(nameof(SubtotalText));
+        OnPropertyChanged(nameof(TotalVolumeText));
+        OnPropertyChanged(nameof(HeaderText));
+    }
 }
 
 /// <summary>Trade cart page (v1 TradeCartWindow).</summary>
-/// <remarks>
-/// <para>
-/// A scratch pad filled while scanning the market and read while typing orders into
-/// the game, so the list has to be glanceable and the quantity editable.
-/// </para>
-/// <para>
-/// Grouped by direction: A->B, B->A and B->C are different trades and must not be
-/// summed into one total.
-/// </para>
-/// </remarks>
 public sealed partial class CartViewModel : ViewModelBase
 {
     private readonly ITradeCartStore? _store;
@@ -92,12 +105,19 @@ public sealed partial class CartViewModel : ViewModelBase
         StatusText = store is null ? "购物车不可用：请检查数据目录" : "就绪";
     }
 
+    /// <summary>Raised whenever cart lines or quantities change.</summary>
+    public event Action? CartChanged;
+
     /// <summary>Direction groups.</summary>
     public ObservableCollection<CartGroupViewModel> Groups { get; } = [];
 
     /// <summary>Status line.</summary>
     [ObservableProperty]
     public partial string StatusText { get; set; } = string.Empty;
+
+    /// <summary>Transient copy feedback text.</summary>
+    [ObservableProperty]
+    public partial string CopyHintText { get; set; } = string.Empty;
 
     private bool _loaded;
 
@@ -124,6 +144,7 @@ public sealed partial class CartViewModel : ViewModelBase
         if (_store is null)
         {
             StatusText = "购物车不可用：请检查数据目录";
+            CartChanged?.Invoke();
             return;
         }
 
@@ -144,46 +165,84 @@ public sealed partial class CartViewModel : ViewModelBase
         {
             StatusText = "读取失败：" + ex.Message;
         }
+
+        CartChanged?.Invoke();
+    }
+
+    /// <summary>Persist a quantity edit on a cart line and refresh totals.</summary>
+    public void UpdateQuantity(CartLineViewModel? line)
+    {
+        if (line is null)
+        {
+            return;
+        }
+
+        var clamped = Math.Max(1, line.Quantity);
+        if (line.Quantity != clamped)
+        {
+            line.Quantity = clamped;
+        }
+
+        _store?.SetQuantity(line.TypeId, line.GroupKey, clamped);
+        var group = Groups.FirstOrDefault(g => string.Equals(g.Key, line.GroupKey, StringComparison.Ordinal));
+        group?.RefreshTotals();
+        CartChanged?.Invoke();
     }
 
     /// <summary>Mark a line as bought or not.</summary>
-    /// <param name="line">Line to toggle.</param>
-    /// <returns>Nothing.</returns>
-    /// <remarks>Side effect: rewrites the cart file.</remarks>
     [RelayCommand]
     public void TogglePurchased(CartLineViewModel? line)
     {
-        if (_store is null || line is null)
+        if (line is null)
         {
             return;
         }
 
-        _store.TogglePurchased(line.TypeId, line.GroupKey);
-        Reload();
+        if (_store is not null)
+        {
+            _store.TogglePurchased(line.TypeId, line.GroupKey);
+            Reload();
+            return;
+        }
+
+        line.Purchased = !line.Purchased;
+        CartChanged?.Invoke();
     }
 
     /// <summary>Remove a line.</summary>
-    /// <param name="line">Line to remove.</param>
-    /// <returns>Nothing.</returns>
-    /// <remarks>Side effect: rewrites the cart file.</remarks>
     [RelayCommand]
     public void RemoveLine(CartLineViewModel? line)
     {
-        if (_store is null || line is null)
+        if (line is null)
         {
             return;
         }
 
-        _store.Remove(line.TypeId, line.GroupKey);
-        Reload();
+        if (_store is not null)
+        {
+            _store.Remove(line.TypeId, line.GroupKey);
+            Reload();
+            return;
+        }
+
+        var group = Groups.FirstOrDefault(g => string.Equals(g.Key, line.GroupKey, StringComparison.Ordinal));
+        if (group is not null)
+        {
+            group.Lines.Remove(line);
+            if (group.Lines.Count == 0)
+            {
+                Groups.Remove(group);
+            }
+            else
+            {
+                group.RefreshTotals();
+            }
+        }
+
+        CartChanged?.Invoke();
     }
 
-    /// <summary>Drop every bought line.</summary>
-    /// <returns>Nothing.</returns>
-    /// <remarks>
-    /// Kept separate from Remove: after shopping the user wants to clear the
-    /// bought ones in one go, not click each line.
-    /// </remarks>
+    /// <summary>Drop every line already marked as bought.</summary>
     [RelayCommand]
     public void ClearPurchased()
     {

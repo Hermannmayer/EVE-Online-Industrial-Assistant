@@ -2,12 +2,16 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Eve.Application;
+using Eve.Application.Commands;
 using Eve.Application.Market;
 using Eve.Application.Queries;
 using Eve.Domain.Analytics;
 using Eve.Domain.Market;
+using Eve.Domain.Planning;
 using Eve.Presentation.Chain;
 using Eve.Presentation.Pulse;
+using Eve.Presentation.Services;
 using Eve.Presentation.Tables;
 using Eve.Presentation.Watchlist;
 
@@ -39,6 +43,9 @@ public sealed record IndexBasketMemberRow(
     string WeightText,
     double WeightValue);
 
+/// <summary>Lazy-loaded BOM material row inside <c>WatchlistPane</c>.</summary>
+public sealed record WatchlistBomRow(string Name, string QuantityText);
+
 /// <summary>ViewModel for Page 5: 市场监控 (MarketMonitorPage).</summary>
 public sealed partial class MarketMonitorPageViewModel : ViewModelBase, Eve.Presentation.Shell.IPageLifecycle
 {
@@ -51,23 +58,30 @@ public sealed partial class MarketMonitorPageViewModel : ViewModelBase, Eve.Pres
     {
         ct.ThrowIfCancellationRequested();
         Watchlist.Reload();
+        OnPropertyChanged(nameof(WatchlistCountText));
         return Task.CompletedTask;
     }
     private readonly IMarketIndexService? _indexService;
     private readonly IPriceHistoryQuery? _priceHistory;
+    private readonly IItemQuery? _itemQuery;
+    private readonly IPlanRepository? _planRepo;
+    private readonly IChangeFeed? _changeFeed;
+    private readonly IRecipeSource? _recipes;
+    private readonly IDialogService? _dialogs;
+    private bool _suppressWatchlistSuggest;
 
     /// <summary>Creates the market monitor page ViewModel.</summary>
-    /// <param name="pulse">Market pulse ViewModel.</param>
-    /// <param name="watchlist">Watchlist ViewModel.</summary>
-    /// <param name="chain">BOM cost transmission chain ViewModel.</param>
-    /// <param name="indexService">Optional MER 5-index engine.</param>
-    /// <param name="priceHistory">Optional 90-day price history query for watchlist charts.</param>
     public MarketMonitorPageViewModel(
         PulseViewModel pulse,
         WatchlistViewModel watchlist,
         ChainViewModel chain,
         IMarketIndexService? indexService = null,
-        IPriceHistoryQuery? priceHistory = null)
+        IPriceHistoryQuery? priceHistory = null,
+        IItemQuery? itemQuery = null,
+        IPlanRepository? planRepo = null,
+        IChangeFeed? changeFeed = null,
+        IRecipeSource? recipes = null,
+        IDialogService? dialogs = null)
     {
         ArgumentNullException.ThrowIfNull(pulse);
         ArgumentNullException.ThrowIfNull(watchlist);
@@ -78,6 +92,11 @@ public sealed partial class MarketMonitorPageViewModel : ViewModelBase, Eve.Pres
         Chain = chain;
         _indexService = indexService;
         _priceHistory = priceHistory;
+        _itemQuery = itemQuery;
+        _planRepo = planRepo;
+        _changeFeed = changeFeed;
+        _recipes = recipes;
+        _dialogs = dialogs;
 
         IndexCards =
         [
@@ -314,6 +333,261 @@ public sealed partial class MarketMonitorPageViewModel : ViewModelBase, Eve.Pres
         var target = SelectedWatchlistRow;
         Watchlist.Remove(target);
         SelectedWatchlistRow = Watchlist.Rows.FirstOrDefault();
+        OnPropertyChanged(nameof(WatchlistCountText));
+    }
+
+    // ── Watchlist Top Add Bar, Sort, Context Menu & Lazy BOM ──
+    public ObservableCollection<QuerySuggestItem> WatchlistSuggestions { get; } = [];
+
+    [ObservableProperty]
+    public partial string WatchlistSearchText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool IsWatchlistSuggestOpen { get; set; }
+
+    [ObservableProperty]
+    public partial int PendingWatchlistTypeId { get; set; }
+
+    [ObservableProperty]
+    public partial string PendingWatchlistItemName { get; set; } = "未选择物品";
+
+    public IReadOnlyList<string> WatchlistRegions { get; } =
+        [.. TradeHubs.All.Select(h => h.FullName)];
+
+    [ObservableProperty]
+    public partial int SelectedWatchlistRegionIndex { get; set; }
+
+    public IReadOnlyList<string> WatchlistSortOptions { get; } = ["名称", "差价%", "买价", "卖价", "区域"];
+
+    [ObservableProperty]
+    public partial string SelectedWatchlistSort { get; set; } = "名称";
+
+    [ObservableProperty]
+    public partial bool IsWatchlistBomExpanded { get; set; }
+
+    public ObservableCollection<WatchlistBomRow> WatchlistBomRows { get; } = [];
+
+    public string WatchlistCountText => $"共 {Watchlist.Rows.Count} 项关注";
+
+    public string DrawerItemName =>
+        _itemQuery?.Find((int)Chain.ProductId)?.ZhName
+        ?? _itemQuery?.Find((int)Chain.ProductId)?.EnName
+        ?? $"#{(int)Chain.ProductId}";
+
+    partial void OnWatchlistSearchTextChanged(string value)
+    {
+        if (_suppressWatchlistSuggest)
+        {
+            return;
+        }
+
+        WatchlistSuggestions.Clear();
+        var kw = value?.Trim() ?? string.Empty;
+        if (_itemQuery is null || kw.Length == 0)
+        {
+            IsWatchlistSuggestOpen = false;
+            return;
+        }
+
+        foreach (var item in _itemQuery.SearchByName(kw, 12))
+        {
+            var name = item.ZhName ?? item.EnName;
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                WatchlistSuggestions.Add(new QuerySuggestItem(item.TypeId, name, $"#{item.TypeId}"));
+            }
+        }
+
+        IsWatchlistSuggestOpen = WatchlistSuggestions.Count > 0;
+    }
+
+    [RelayCommand]
+    private void SelectWatchlistSuggestion(QuerySuggestItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        IsWatchlistSuggestOpen = false;
+        PendingWatchlistTypeId = item.TypeId;
+        PendingWatchlistItemName = item.Name;
+        Watchlist.InputTypeId = item.TypeId.ToString(CultureInfo.InvariantCulture);
+        _suppressWatchlistSuggest = true;
+        try
+        {
+            WatchlistSearchText = item.Name;
+        }
+        finally
+        {
+            _suppressWatchlistSuggest = false;
+        }
+    }
+
+    [RelayCommand]
+    private void AddWatchlistItem()
+    {
+        if (PendingWatchlistTypeId > 0)
+        {
+            Watchlist.InputTypeId = PendingWatchlistTypeId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        Watchlist.AddCommand.Execute(null);
+        SortWatchlistRows();
+        OnPropertyChanged(nameof(WatchlistCountText));
+    }
+
+    [RelayCommand]
+    private void RefreshWatchlistPrices()
+    {
+        Watchlist.Reload();
+        SortWatchlistRows();
+        OnPropertyChanged(nameof(WatchlistCountText));
+    }
+
+    [RelayCommand]
+    private async Task SetWatchlistBuyThresholdAsync(WatchlistRowViewModel? row)
+    {
+        row ??= SelectedWatchlistRow;
+        if (row is null || _dialogs is null)
+        {
+            return;
+        }
+
+        var input = await _dialogs.PromptTextAsync("设置买价阈值", $"物品：{row.ItemName}", row.ThresholdBuy?.ToString("0.##", CultureInfo.InvariantCulture)).ConfigureAwait(true);
+        if (input is not null && double.TryParse(input.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var val) && val > 0)
+        {
+            Watchlist.SaveThresholds(row, val, row.ThresholdSell);
+            SortWatchlistRows();
+        }
+    }
+
+    [RelayCommand]
+    private async Task SetWatchlistSellThresholdAsync(WatchlistRowViewModel? row)
+    {
+        row ??= SelectedWatchlistRow;
+        if (row is null || _dialogs is null)
+        {
+            return;
+        }
+
+        var input = await _dialogs.PromptTextAsync("设置卖价阈值", $"物品：{row.ItemName}", row.ThresholdSell?.ToString("0.##", CultureInfo.InvariantCulture)).ConfigureAwait(true);
+        if (input is not null && double.TryParse(input.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var val) && val > 0)
+        {
+            Watchlist.SaveThresholds(row, row.ThresholdBuy, val);
+            SortWatchlistRows();
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteWatchlistItemAsync(WatchlistRowViewModel? row)
+    {
+        row ??= SelectedWatchlistRow;
+        if (row is null)
+        {
+            return;
+        }
+
+        if (_dialogs is not null && !await _dialogs.ConfirmDeleteAsync("关注物品", row.ItemName).ConfigureAwait(true))
+        {
+            return;
+        }
+
+        Watchlist.Remove(row);
+        SelectedWatchlistRow = Watchlist.Rows.FirstOrDefault();
+        OnPropertyChanged(nameof(WatchlistCountText));
+    }
+
+    partial void OnSelectedWatchlistSortChanged(string value) => SortWatchlistRows();
+
+    private void SortWatchlistRows()
+    {
+        var sorted = SelectedWatchlistSort switch
+        {
+            "差价%" => Watchlist.Rows.OrderByDescending(r => r.SpreadPercentValue).ToList(),
+            "买价" => Watchlist.Rows.OrderByDescending(r => r.BuyPriceValue).ToList(),
+            "卖价" => Watchlist.Rows.OrderByDescending(r => r.SellPriceValue).ToList(),
+            "区域" => Watchlist.Rows.OrderBy(r => r.RegionText, StringComparer.Ordinal).ToList(),
+            _ => Watchlist.Rows.OrderBy(r => r.ItemName, StringComparer.Ordinal).ToList(),
+        };
+
+        Watchlist.Rows.Clear();
+        foreach (var r in sorted)
+        {
+            Watchlist.Rows.Add(r);
+        }
+    }
+
+    partial void OnIsWatchlistBomExpandedChanged(bool value)
+    {
+        if (value)
+        {
+            LoadWatchlistBom();
+        }
+    }
+
+    private void LoadWatchlistBom()
+    {
+        WatchlistBomRows.Clear();
+        if (_recipes is null || SelectedWatchlistRow is null)
+        {
+            return;
+        }
+
+        var root = BomTree.Expand(
+            _recipes,
+            SelectedWatchlistRow.TypeId,
+            1,
+            meLevel: 0,
+            resolveName: id => _itemQuery?.Find(id)?.ZhName ?? id.ToString(CultureInfo.InvariantCulture),
+            resolveUnitPrice: _ => null);
+
+        foreach (var leaf in BomTree.Leaves(root))
+        {
+            if (leaf.TypeId == SelectedWatchlistRow.TypeId)
+            {
+                continue;
+            }
+
+            WatchlistBomRows.Add(new WatchlistBomRow(leaf.Name, leaf.Quantity.ToString("N0", CultureInfo.InvariantCulture)));
+        }
+    }
+
+    [RelayCommand]
+    private void AddDrawerItemToPlan()
+    {
+        if (Chain.ProductId <= 0)
+        {
+            return;
+        }
+
+        if (_planRepo is not null)
+        {
+            var cmd = new CreatePlanCommand(
+                ProductTypeId: (int)Chain.ProductId,
+                ProductName: DrawerItemName,
+                BlueprintTypeId: null,
+                Runs: 1,
+                Parallels: 1,
+                MeLevel: 0,
+                TeLevel: 0,
+                MaterialHub: "Jita",
+                SellHub: "Jita",
+                Facility: "NPC",
+                CharacterName: string.Empty,
+                Status: "pending",
+                Profit: 0,
+                Margin: 0,
+                Score: 0,
+                MaterialCost: 0);
+            _planRepo.Create(cmd);
+            _changeFeed?.Publish(ChangeTopic.Plans);
+            Chain.StatusText = $"已将 {DrawerItemName} 加入制造计划";
+        }
+        else
+        {
+            Chain.StatusText = $"制造计划服务未连接：{DrawerItemName}";
+        }
     }
 
     partial void OnSelectedWatchlistRowChanged(WatchlistRowViewModel? value)
@@ -357,6 +631,10 @@ public sealed partial class MarketMonitorPageViewModel : ViewModelBase, Eve.Pres
         WatchlistLow30dText = last30.Length > 0 ? last30.Min().ToString("N2", CultureInfo.InvariantCulture) : "—";
 
         WatchlistChartUpdated?.Invoke();
+        if (IsWatchlistBomExpanded)
+        {
+            LoadWatchlistBom();
+        }
     }
 
     /// <summary>Whether index calculation is running.</summary>

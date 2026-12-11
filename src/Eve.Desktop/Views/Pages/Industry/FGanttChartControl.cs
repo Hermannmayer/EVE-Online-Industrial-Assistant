@@ -18,6 +18,10 @@ public sealed class FGanttChartControl : Control
     public static readonly StyledProperty<double> ZoomScaleProperty =
         AvaloniaProperty.Register<FGanttChartControl, double>(nameof(ZoomScale), 1.0);
 
+    /// <summary>Pixels per hour bound from the zoom slider (10-80).</summary>
+    public static readonly StyledProperty<double> PixelsPerHourProperty =
+        AvaloniaProperty.Register<FGanttChartControl, double>(nameof(PixelsPerHour), 12.0);
+
     /// <summary>Currently selected plan ID.</summary>
     public static readonly StyledProperty<long> SelectedPlanIdProperty =
         AvaloniaProperty.Register<FGanttChartControl, long>(nameof(SelectedPlanId));
@@ -26,7 +30,7 @@ public sealed class FGanttChartControl : Control
 
     static FGanttChartControl()
     {
-        AffectsRender<FGanttChartControl>(ItemsSourceProperty, ZoomScaleProperty, SelectedPlanIdProperty);
+        AffectsRender<FGanttChartControl>(ItemsSourceProperty, ZoomScaleProperty, PixelsPerHourProperty, SelectedPlanIdProperty);
     }
 
     /// <summary>Raised when the user clicks a plan bar.</summary>
@@ -44,6 +48,13 @@ public sealed class FGanttChartControl : Control
     {
         get => GetValue(ZoomScaleProperty);
         set => SetValue(ZoomScaleProperty, Math.Clamp(value, 0.5, 4.0));
+    }
+
+    /// <summary>Pixels per hour (10-80).</summary>
+    public double PixelsPerHour
+    {
+        get => GetValue(PixelsPerHourProperty);
+        set => SetValue(PixelsPerHourProperty, Math.Clamp(value, 10.0, 80.0));
     }
 
     /// <summary>Currently selected plan ID.</summary>
@@ -103,7 +114,8 @@ public sealed class FGanttChartControl : Control
         context.FillRectangle(surfaceBrush, new Rect(0, 0, width, height));
 
         var gridPen = new Pen(borderBrush, 1);
-        var stepX = Math.Max(48, 90 * ZoomScale);
+        var effectiveScale = ZoomScale * (PixelsPerHour / 12.0);
+        var stepX = Math.Max(48, 90 * effectiveScale);
         for (double x = 160; x < width; x += stepX)
         {
             context.DrawLine(gridPen, new Point(x, 0), new Point(x, height));

@@ -363,6 +363,9 @@ public sealed class BlueprintRowViewModel
         _economics = economics;
     }
 
+    /// <summary>产物类型 ID。</summary>
+    public int? ProductTypeId => _source.ProductTypeId;
+
     /// <summary>第 0 列：图标。</summary>
     public static string IconText => "—";
 

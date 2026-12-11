@@ -55,6 +55,23 @@
           </StackPanel>
         </Border>
 
+        <!-- Tab 1 底部汇总条 -->
+        <Border DockPanel.Dock="Bottom"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="0,1,0,0"
+                Padding="12,6">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="{Binding InventoryItemCount, StringFormat='共 {0} 种物品'}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+            <TextBlock Text="|" FontSize="12" Foreground="{DynamicResource EveBorder}" />
+            <TextBlock Text="{Binding InventoryTotalMarketText, StringFormat='总市价: {0}'}" FontSize="12" Foreground="{DynamicResource EveAccentGreen}" />
+            <TextBlock Text="|" FontSize="12" Foreground="{DynamicResource EveBorder}" />
+            <TextBlock Text="{Binding InventoryTotalCostText, StringFormat='总成本: {0}'}" FontSize="12" Foreground="{DynamicResource EveTextPrimary}" />
+            <TextBlock Text="|" FontSize="12" Foreground="{DynamicResource EveBorder}" />
+            <TextBlock Text="{Binding InventoryTotalProfitText, StringFormat='预计利润: {0}'}" FontSize="12" Foreground="{DynamicResource EvePrimary}" />
+          </StackPanel>
+        </Border>
+
         <controls:EveDataGrid ItemsSource="{Binding Inventory.Rows}"
                               SelectedItem="{Binding Inventory.ContextRow, Mode=TwoWay}"
                               SelectedItems="{Binding InventorySelectedItems}"
@@ -71,13 +88,16 @@
                 BorderThickness="0,0,0,1"
                 Padding="12,6">
           <StackPanel Spacing="6">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <ComboBox ItemsSource="{Binding BpTypeFilters}" SelectedItem="{Binding SelectedBpTypeFilter}" MinWidth="110" />
-              <ComboBox ItemsSource="{Binding BpTechFilters}" SelectedItem="{Binding SelectedBpTechFilter}" MinWidth="100" />
-              <ComboBox ItemsSource="{Binding BpStatusFilters}" SelectedItem="{Binding SelectedBpStatusFilter}" MinWidth="100" />
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+              <ComboBox ItemsSource="{Binding BpTypeFilters}" SelectedItem="{Binding SelectedBpTypeFilter}" MinWidth="105" />
+              <ComboBox ItemsSource="{Binding BpTechFilters}" SelectedItem="{Binding SelectedBpTechFilter}" MinWidth="95" />
+              <ComboBox ItemsSource="{Binding BpStatusFilters}" SelectedItem="{Binding SelectedBpStatusFilter}" MinWidth="95" />
+              <ComboBox ItemsSource="{Binding BpMarketGroupFilters}" SelectedItem="{Binding SelectedBpMarketGroupFilter}" MinWidth="115" />
+              <TextBox Text="{Binding BlueprintSearchText}" Width="220" PlaceholderText="输入蓝图/产物名称..." />
               <Button x:Name="PasteBlueprintButton" Content="粘贴导入蓝图" Padding="10,5" />
+              <Button Content="批量填充 T2/T3 蓝图成本" Command="{Binding BatchFillT2T3CostCommand}" Padding="10,5" />
               <Button Content="刷新蓝图" Command="{Binding Blueprints.ReloadCommand}" Padding="10,5" />
-            </StackPanel>
+            </WrapPanel>
 
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBlock Text="材料价格参考:" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
@@ -89,6 +109,14 @@
               <ComboBox ItemsSource="{Binding PriceSideChoices}" SelectedItem="{Binding ProductPriceSide}" MinWidth="70" />
             </StackPanel>
           </StackPanel>
+        </Border>
+
+        <Border DockPanel.Dock="Bottom"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="0,1,0,0"
+                Padding="12,6">
+          <TextBlock Text="{Binding BlueprintCountText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
         </Border>
 
         <controls:EveDataGrid ItemsSource="{Binding Blueprints.Rows}"

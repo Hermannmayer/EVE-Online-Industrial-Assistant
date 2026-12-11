@@ -2,7 +2,11 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Eve.Application;
+using Eve.Application.Market;
+using Eve.Application.Orders;
 using Eve.Application.Queries;
+using Eve.Presentation.Dialogs;
 using Eve.Presentation.Items;
 using Eve.Presentation.Services;
 using Eve.Presentation.Tables;
@@ -72,18 +76,14 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
     private readonly IPriceHistoryQuery? _priceHistory;
     private readonly IWatchlistRepository? _watchlist;
     private readonly IDialogService? _dialogs;
+    private readonly IOrderImportService? _orderImport;
+    private readonly IPriceRefreshService? _priceRefresh;
+    private readonly IScoringQuery? _scoringQuery;
+    private readonly IChangeFeed? _changeFeed;
     private readonly List<QuerySuggestItem> _history = [];
     private CancellationTokenSource? _loadCts;
 
     /// <summary>Creates the query page ViewModel.</summary>
-    /// <param name="browser">Underlying item browser ViewModel.</param>
-    /// <param name="itemQuery">Optional item query for prefix suggestions.</param>
-    /// <param name="lineCapacity">Optional line capacity query for dashboard.</param>
-    /// <param name="assetSnapshots">Optional asset snapshot query for dashboard.</param>
-    /// <param name="openOrders">Optional open order query for dashboard.</param>
-    /// <param name="priceHistory">Optional price history query for detail chart.</param>
-    /// <param name="watchlist">Optional watchlist repository.</param>
-    /// <param name="dialogs">Optional dialog service.</param>
     public QueryPageViewModel(
         ItemBrowserViewModel browser,
         IItemQuery? itemQuery = null,
@@ -92,7 +92,11 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
         IOpenOrderQuery? openOrders = null,
         IPriceHistoryQuery? priceHistory = null,
         IWatchlistRepository? watchlist = null,
-        IDialogService? dialogs = null)
+        IDialogService? dialogs = null,
+        IOrderImportService? orderImport = null,
+        IPriceRefreshService? priceRefresh = null,
+        IScoringQuery? scoringQuery = null,
+        IChangeFeed? changeFeed = null)
     {
         ArgumentNullException.ThrowIfNull(browser);
         Browser = browser;
@@ -103,6 +107,10 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
         _priceHistory = priceHistory;
         _watchlist = watchlist;
         _dialogs = dialogs;
+        _orderImport = orderImport;
+        _priceRefresh = priceRefresh;
+        _scoringQuery = scoringQuery;
+        _changeFeed = changeFeed;
     }
 
     /// <summary>Raised after <see cref="AssetHistoryPoints"/> is refreshed.</summary>
@@ -122,6 +130,12 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
 
     /// <summary>Underlying item query for embedded all-items browser.</summary>
     public IItemQuery? ItemQuery => _itemQuery;
+
+    /// <summary>Optional scoring query for embedded all-items browser.</summary>
+    public IScoringQuery? ScoringQuery => _scoringQuery;
+
+    /// <summary>Optional dialog service for embedded all-items browser.</summary>
+    public IDialogService? Dialogs => _dialogs;
 
     /// <summary>Per-character line capacities shown on the dashboard.</summary>
     public ObservableCollection<CharacterLineCapacity> LineCapacities { get; } = [];
@@ -217,6 +231,153 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
         StatusText = string.IsNullOrWhiteSpace(WalletInputText)
             ? "请输入钱包余额后记录"
             : $"已记录钱包余额 {WalletInputText}（含军团={IncludeCorpWallet}）";
+    }
+
+    [RelayCommand]
+    private async Task ReadOrdersAsync()
+    {
+        if (_orderImport is null)
+        {
+            StatusText = "挂单导入服务未就绪";
+            return;
+        }
+
+        IsLoadingOrders = true;
+        try
+        {
+            var result = await _orderImport.ImportLatestAsync().ConfigureAwait(true);
+            StatusText = result.Message;
+            if (result.Ok && _dialogs is not null)
+            {
+                var dlgVm = new OrderChangeViewModel(result.Changes ?? [], result.Imported, WalletInputText);
+                var confirmed = await _dialogs.ShowCustomAsync<OrderChangeViewModel, bool?>(dlgVm).ConfigureAwait(true);
+                if (confirmed == true && !string.IsNullOrWhiteSpace(dlgVm.WalletText))
+                {
+                    WalletInputText = dlgVm.WalletText;
+                }
+            }
+
+            await RefreshDashboardAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            StatusText = $"读取订单失败：{ex.Message}";
+        }
+        finally
+        {
+            IsLoadingOrders = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task SyncEsiOrdersAsync()
+    {
+        IsLoadingOrders = true;
+        try
+        {
+            await RefreshDashboardAsync().ConfigureAwait(true);
+            StatusText = "已完成角色市场挂单同步";
+        }
+        finally
+        {
+            IsLoadingOrders = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshOrderMarketAsync()
+    {
+        if (_priceRefresh is null)
+        {
+            await RefreshDashboardAsync().ConfigureAwait(true);
+            return;
+        }
+
+        IsLoadingOrders = true;
+        try
+        {
+            await _priceRefresh.RefreshAsync(GetSelectedRegionId()).ConfigureAwait(true);
+            _changeFeed?.Publish(ChangeTopic.Prices);
+            await RefreshDashboardAsync().ConfigureAwait(true);
+            StatusText = "已刷新挂单关联市场行情";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TimeoutException)
+        {
+            StatusText = $"刷新行情失败：{ex.Message}";
+        }
+        finally
+        {
+            IsLoadingOrders = false;
+        }
+    }
+
+    /// <summary>Parses pasted order text and opens confirmation dialog.</summary>
+    public async Task ImportOrdersFromClipboardAsync(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            StatusText = "剪贴板为空，无法导入挂单";
+            return;
+        }
+
+        var parsed = Eve.Domain.Orders.OrderExportParser.Parse(text);
+        if (parsed.Orders.Count == 0)
+        {
+            StatusText = "未在剪贴板中识别到有效挂单行";
+            return;
+        }
+
+        if (_dialogs is not null)
+        {
+            var dlgVm = new OrderChangeViewModel([], parsed.Orders.Count, WalletInputText);
+            await _dialogs.ShowCustomAsync<OrderChangeViewModel, bool?>(dlgVm).ConfigureAwait(true);
+        }
+
+        StatusText = $"从剪贴板解析到 {parsed.Orders.Count} 笔挂单（跳过 {parsed.Skipped} 行）";
+        await RefreshDashboardAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>Available refine character profiles.</summary>
+    public ObservableCollection<string> RefineCharacters { get; } = ["默认角色"];
+
+    [ObservableProperty]
+    public partial string SelectedRefineCharacter { get; set; } = "默认角色";
+
+    /// <summary>Refine facility choices.</summary>
+    public IReadOnlyList<string> RefineFacilities { get; } = ["NPC 空间站 (50%)", "玩家设施 (54%)"];
+
+    [ObservableProperty]
+    public partial string SelectedRefineFacility { get; set; } = "NPC 空间站 (50%)";
+
+    [ObservableProperty]
+    public partial int RefineQuantity { get; set; } = 100;
+
+    [ObservableProperty]
+    public partial int CraftQuantity { get; set; } = 1;
+
+    [ObservableProperty]
+    public partial int SelectedMaterialHubIndex { get; set; }
+
+    partial void OnSelectedRefineFacilityChanged(string value)
+    {
+        Browser.RefineYield = value.Contains("玩家", StringComparison.Ordinal)
+            ? 0.54
+            : Eve.Domain.Formulas.MarketFormulas.ReprocessingStationBase;
+    }
+
+    partial void OnRefineQuantityChanged(int value)
+    {
+        Browser.RefineQuantity = Math.Max(1, value);
+    }
+
+    partial void OnCraftQuantityChanged(int value)
+    {
+        Browser.RecipeRuns = Math.Max(1, value);
+    }
+
+    partial void OnSelectedMaterialHubIndexChanged(int value)
+    {
+        Browser.RecipeHubIndex = Math.Max(0, value);
     }
 
     /// <summary>Open orders shown on the dashboard right pane.</summary>
@@ -675,6 +836,14 @@ public sealed partial class QueryPageViewModel : ViewModelBase, IDisposable, Eve
 
             TotalCharactersCount = LineCapacities.Count;
             TotalUsedSlotsText = $"{usedTotal}/{maxTotal} 槽位";
+
+            foreach (var cap in LineCapacities)
+            {
+                if (!RefineCharacters.Contains(cap.CharacterName))
+                {
+                    RefineCharacters.Add(cap.CharacterName);
+                }
+            }
 
             _allAssetSnapshots = assetTask.Result;
             if (_allAssetSnapshots.Count > 0)

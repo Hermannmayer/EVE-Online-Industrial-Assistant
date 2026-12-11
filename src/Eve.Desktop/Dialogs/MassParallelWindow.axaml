@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dlg="using:Eve.Presentation.Dialogs"
+        x:Class="Eve.Desktop.Dialogs.MassParallelWindow"
+        x:DataType="dlg:MassParallelViewModel"
+        Title="批量调整并行数"
+        Width="380"
+        Height="220"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+  <Grid RowDefinitions="*,Auto" Margin="18" RowSpacing="12">
+    <StackPanel Grid.Row="0" Spacing="10">
+      <TextBlock Text="{Binding TargetPlanCount, StringFormat='将对 {0} 条计划统一设置并行线数'}" FontSize="13" FontWeight="SemiBold" />
+      <Grid ColumnDefinitions="100,*" ColumnSpacing="8">
+        <TextBlock Grid.Column="0" Text="目标并行数" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <NumericUpDown Grid.Column="1" Value="{Binding Parallels}" Minimum="1" Maximum="50" Increment="1" />
+      </Grid>
+      <CheckBox Content="仅修改「待排」状态的计划" IsChecked="{Binding OnlyPending}" FontSize="12" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="取消" Command="{Binding CancelCommand}" Padding="14,6" />
+      <Button Content="应用" Command="{Binding ConfirmCommand}" Background="{DynamicResource EvePrimary}" Foreground="{DynamicResource EveTextOnPrimary}" FontWeight="SemiBold" Padding="14,6" />
+    </StackPanel>
+  </Grid>
+</Window>

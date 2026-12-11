@@ -389,30 +389,42 @@ public partial class EveDataGrid : UserControl
 
         foreach (var item in items)
         {
-            if (item.IsSeparator)
-            {
-                menu.Items.Add(new Separator());
-                continue;
-            }
-
-            var entry = new MenuItem
-            {
-                Header = item.Header,
-                Command = item.Command,
-                CommandParameter = item.CommandParameter ?? InnerGrid.SelectedItem,
-                IsEnabled = (!item.RequiresSelection || selectedCount > 0)
-                    && (item.SupportsMultiSelect || selectedCount <= 1),
-            };
-
-            if (item.IsDestructive)
-            {
-                entry.Bind(TemplatedControl.ForegroundProperty, this.GetResourceObservable("EveAccentRed"));
-            }
-
-            menu.Items.Add(entry);
+            menu.Items.Add(BuildMenuItem(item, selectedCount));
         }
 
         menu.Open(anchor);
+    }
+
+    private object BuildMenuItem(EveContextMenuItem item, int selectedCount)
+    {
+        if (item.IsSeparator)
+        {
+            return new Separator();
+        }
+
+        var entry = new MenuItem
+        {
+            Header = item.Header,
+            Command = item.Command,
+            CommandParameter = item.CommandParameter ?? InnerGrid.SelectedItem,
+            IsEnabled = (!item.RequiresSelection || selectedCount > 0)
+                && (item.SupportsMultiSelect || selectedCount <= 1),
+        };
+
+        if (item.IsDestructive)
+        {
+            entry.Bind(TemplatedControl.ForegroundProperty, this.GetResourceObservable("EveAccentRed"));
+        }
+
+        if (item.Children is { Count: > 0 } children)
+        {
+            foreach (var child in children)
+            {
+                entry.Items.Add(BuildMenuItem(child, selectedCount));
+            }
+        }
+
+        return entry;
     }
 
     private void ShowHeaderMenu(Control anchor)

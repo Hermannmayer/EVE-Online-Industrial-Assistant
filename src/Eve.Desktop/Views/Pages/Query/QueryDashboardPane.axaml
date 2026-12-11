@@ -176,19 +176,41 @@
             BorderBrush="{DynamicResource EveBorder}"
             BorderThickness="1">
       <Grid RowDefinitions="Auto,Auto,*,*" RowSpacing="6">
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-          <TextBlock Grid.Column="0"
-                     Text="当前市场挂单"
-                     FontSize="13.5"
-                     FontWeight="SemiBold"
-                     VerticalAlignment="Center"
-                     Foreground="{DynamicResource EveTextPrimary}" />
-          <Button Grid.Column="1"
-                  Content="刷新订单"
-                  Command="{Binding RefreshDashboardCommand}"
-                  Padding="8,3"
-                  FontSize="11" />
-        </Grid>
+        <StackPanel Grid.Row="0" Spacing="6">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="当前市场挂单"
+                       FontSize="13.5"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource EveTextPrimary}" />
+          </Grid>
+          <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4">
+            <Button Content="读取订单"
+                    Command="{Binding ReadOrdersCommand}"
+                    IsEnabled="{Binding !IsLoadingOrders}"
+                    Padding="7,3"
+                    FontSize="11" />
+            <Button Content="从 ESI 同步"
+                    Command="{Binding SyncEsiOrdersCommand}"
+                    IsEnabled="{Binding !IsLoadingOrders}"
+                    Background="{DynamicResource EvePrimary}"
+                    Foreground="{DynamicResource EveTextOnPrimary}"
+                    Padding="7,3"
+                    FontSize="11"
+                    FontWeight="SemiBold" />
+            <Button Content="刷新行情"
+                    Command="{Binding RefreshOrderMarketCommand}"
+                    IsEnabled="{Binding !IsLoadingOrders}"
+                    Padding="7,3"
+                    FontSize="11" />
+            <Button x:Name="ImportOrdersClipboardButton"
+                    Content="从剪贴板导入"
+                    IsEnabled="{Binding !IsLoadingOrders}"
+                    Padding="7,3"
+                    FontSize="11" />
+          </WrapPanel>
+        </StackPanel>
 
         <StackPanel Grid.Row="1" Spacing="4">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">

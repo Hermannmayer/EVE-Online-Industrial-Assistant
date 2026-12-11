@@ -1,4 +1,8 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Eve.Infrastructure;
 using Eve.Presentation.Dialogs;
 
 namespace Eve.Desktop.Dialogs;
@@ -12,6 +16,47 @@ public partial class InitWizardWindow : Window
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        Loaded += OnLoaded;
+    }
+
+    private void OnLoaded(object? sender, RoutedEventArgs e)
+    {
+        if (_hookedVm is not null)
+        {
+            _ = _hookedVm.RefreshStepStatusAsync();
+        }
+    }
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        if (_hookedVm?.IsRunning == true)
+        {
+            _hookedVm.CancelRunning();
+        }
+
+        base.OnClosing(e);
+    }
+
+    private void OnOpenLogsClick(object? sender, RoutedEventArgs e)
+    {
+        var dir = !string.IsNullOrWhiteSpace(_hookedVm?.LogDirectory)
+            ? _hookedVm.LogDirectory
+            : AppPaths.Resolve().LogsDirectory;
+
+        try
+        {
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+        }
+        catch (Win32Exception)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (IOException)
+        {
+        }
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
