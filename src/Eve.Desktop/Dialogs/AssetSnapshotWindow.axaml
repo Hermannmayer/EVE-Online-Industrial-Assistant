@@ -1,0 +1,58 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Eve.Presentation.Assets"
+        mc:Ignorable="d"
+        x:Class="Eve.Desktop.Dialogs.AssetSnapshotWindow"
+        x:DataType="vm:AssetViewModel"
+        Title="资产快照与四项拆分"
+        Width="740"
+        Height="520"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="12">
+    <Border Grid.Row="0"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="12">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+        <StackPanel Grid.Column="0" Spacing="4">
+          <TextBlock Text="{Binding LatestTotal, StringFormat='最新总资产：{0}'}" FontSize="15" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding Breakdown}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" TextWrapping="Wrap" />
+        </StackPanel>
+        <Button Grid.Column="1" Content="刷新" Command="{Binding ReloadCommand}" Padding="10,6" />
+        <Button Grid.Column="2" x:Name="CloseButton" Content="关闭" Padding="12,6" />
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="8">
+      <ListBox ItemsSource="{Binding Rows}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:AssetSnapshotViewModel">
+            <Grid ColumnDefinitions="100,*,*,*,*,*" Margin="4,5" ColumnSpacing="6">
+              <TextBlock Grid.Column="0" Text="{Binding Date}" FontWeight="SemiBold" />
+              <TextBlock Grid.Column="1" Text="{Binding Total}" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="2" Text="{Binding Inventory}" HorizontalAlignment="Right" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Grid.Column="3" Text="{Binding Orders}" HorizontalAlignment="Right" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Grid.Column="4" Text="{Binding LineValue}" HorizontalAlignment="Right" Foreground="{DynamicResource EveTextSecondary}" />
+              <TextBlock Grid.Column="5" Text="{Binding Wallet}" HorizontalAlignment="Right" Foreground="{DynamicResource EveTextSecondary}" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+
+    <TextBlock Grid.Row="2" Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+  </Grid>
+</Window>

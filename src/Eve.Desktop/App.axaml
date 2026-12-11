@@ -36,60 +36,6 @@
     <DataTemplate DataType="shell:TabHostViewModel">
       <views:TabHostView />
     </DataTemplate>
-    <DataTemplate DataType="items:ItemBrowserViewModel">
-      <views:ItemBrowserView />
-    </DataTemplate>
-    <DataTemplate DataType="plans:IndustryViewModel">
-      <views:IndustryView />
-    </DataTemplate>
-    <DataTemplate DataType="plans:PlanTableViewModel">
-      <views:PlanTableView />
-    </DataTemplate>
-    <DataTemplate DataType="inv:InventoryViewModel">
-      <views:InventoryView />
-    </DataTemplate>
-    <DataTemplate DataType="bp:BlueprintLibraryViewModel">
-      <views:BlueprintLibraryView />
-    </DataTemplate>
-    <DataTemplate DataType="settings:SettingsViewModel">
-      <views:SettingsView />
-    </DataTemplate>
-    <DataTemplate DataType="pricing:PricingViewModel">
-      <views:PricingView />
-    </DataTemplate>
-    <DataTemplate DataType="chain:ChainViewModel">
-      <views:ChainView />
-    </DataTemplate>
-    <DataTemplate DataType="assets:AssetViewModel">
-      <views:AssetView />
-    </DataTemplate>
-    <DataTemplate DataType="plans:GanttViewModel">
-      <views:GanttView />
-    </DataTemplate>
-    <DataTemplate DataType="pulse:PulseViewModel">
-      <views:PulseView />
-    </DataTemplate>
-    <DataTemplate DataType="cart:CartViewModel">
-      <views:CartView />
-    </DataTemplate>
-    <DataTemplate DataType="procurement:ProcurementViewModel">
-      <views:ProcurementView />
-    </DataTemplate>
-    <DataTemplate DataType="startable:StartableViewModel">
-      <views:StartableView />
-    </DataTemplate>
-    <DataTemplate DataType="contracts:ContractViewModel">
-      <views:ContractView />
-    </DataTemplate>
-    <DataTemplate DataType="watchlist:WatchlistViewModel">
-      <views:WatchlistView />
-    </DataTemplate>
-    <DataTemplate DataType="market:MarketViewModel">
-      <views:MarketView />
-    </DataTemplate>
-    <DataTemplate DataType="chat:ChatViewModel">
-      <views:ChatView />
-    </DataTemplate>
   </Application.DataTemplates>
 
   <Application.Styles>

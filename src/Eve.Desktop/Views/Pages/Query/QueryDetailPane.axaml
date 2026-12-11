@@ -1,0 +1,89 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:Eve.Presentation.Pages"
+             x:Class="Eve.Desktop.Views.Pages.Query.QueryDetailPane"
+             x:DataType="pages:QueryPageViewModel">
+  <!-- 28* : 72* × 58* : 42* 4 面板详情 -->
+  <Grid ColumnDefinitions="28*,72*" RowDefinitions="58*,42*" Margin="12">
+    <!-- 左上：物品卡 + 5 Hub 价 -->
+    <Border Grid.Row="0" Grid.Column="0"
+            Margin="0,0,8,8"
+            Padding="12"
+            CornerRadius="6"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding SelectedItemName}"
+                   FontSize="15"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}" />
+        <TextBlock Text="{Binding SelectedTypeId, StringFormat='Type ID: {0}'}"
+                   FontSize="12"
+                   Foreground="{DynamicResource EvePrimary}" />
+        <TextBlock Text="五大贸易中心（Jita / Amarr / Dodixie / Rens / Hek）买一 / 卖一对照"
+                   FontSize="11.5"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+    </Border>
+
+    <!-- 右上：价格走势 / 订单深度 -->
+    <Border Grid.Row="0" Grid.Column="1"
+            Margin="0,0,0,8"
+            Padding="12"
+            CornerRadius="6"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top"
+                   Text="价格走势与实时订单深度"
+                   FontSize="13.5"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}"
+                   Margin="0,0,0,8" />
+        <TextBlock Text="{Binding SelectedRegion, StringFormat='当前星域：{0}'}"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </DockPanel>
+    </Border>
+
+    <!-- 左下：配方 / 精炼 -->
+    <Border Grid.Row="1" Grid.Column="0"
+            Margin="0,0,8,0"
+            Padding="12"
+            CornerRadius="6"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1">
+      <StackPanel Spacing="6">
+        <TextBlock Text="配方与精炼产出"
+                   FontSize="13.5"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}" />
+        <TextBlock Text="制造材料 BOM / 化矿精炼产率"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+    </Border>
+
+    <!-- 右下：相关订单 / 操作按钮 -->
+    <Border Grid.Row="1" Grid.Column="1"
+            Padding="12"
+            CornerRadius="6"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1">
+      <StackPanel Spacing="6">
+        <TextBlock Text="相关订单与快捷操作"
+                   FontSize="13.5"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}" />
+        <TextBlock Text="支持加入生产计划、添加关注列表、查看历史行情"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

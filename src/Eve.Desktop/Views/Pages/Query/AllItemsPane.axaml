@@ -1,0 +1,44 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dlg="using:Eve.Presentation.Dialogs"
+             xmlns:controls="using:Eve.Desktop.Controls"
+             x:Class="Eve.Desktop.Views.Pages.Query.AllItemsPane"
+             x:DataType="dlg:AllItemsViewModel">
+  <Grid ColumnDefinitions="200,*" ColumnSpacing="10" Margin="12">
+    <Border Grid.Column="0"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="6">
+      <TreeView ItemsSource="{Binding Categories}"
+                SelectedItem="{Binding SelectedCategory}"
+                Background="Transparent">
+        <TreeView.ItemTemplate>
+          <TreeDataTemplate ItemsSource="{Binding Children}" x:DataType="dlg:AllItemCategoryNode">
+            <TextBlock Text="{Binding Name}" Margin="2,3" />
+          </TreeDataTemplate>
+        </TreeView.ItemTemplate>
+      </TreeView>
+    </Border>
+
+    <DockPanel Grid.Column="1" LastChildFill="True">
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,0,8">
+        <TextBox Grid.Column="0"
+                 Text="{Binding SearchKeyword}"
+                 PlaceholderText="在分类中搜索物品名称或 ID..." />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding StatusText}"
+                   VerticalAlignment="Center"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </Grid>
+
+      <controls:EveDataGrid TableId="all_items_browser"
+                            Columns="{Binding Columns}"
+                            ItemsSource="{Binding Items}"
+                            SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                            RowDoubleClickCommand="{Binding ActivateSelectedCommand}" />
+    </DockPanel>
+  </Grid>
+</UserControl>

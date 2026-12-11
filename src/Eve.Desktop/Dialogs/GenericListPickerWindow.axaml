@@ -1,0 +1,16 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Eve.Desktop.Dialogs.GenericListPickerWindow"
+        Width="460" Height="520"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource EveBgDark}"
+        Title="选择">
+  <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+    <TextBox x:Name="SearchBox" Grid.Row="0" />
+    <ListBox x:Name="OptionList" Grid.Row="1" Background="Transparent" />
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" Content="取消" MinWidth="80" />
+      <Button x:Name="OkButton" Content="确定" MinWidth="80" Classes="accent" />
+    </StackPanel>
+  </Grid>
+</Window>

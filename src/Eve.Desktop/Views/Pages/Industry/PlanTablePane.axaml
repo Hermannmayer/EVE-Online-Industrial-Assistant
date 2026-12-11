@@ -1,0 +1,12 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:plans="using:Eve.Presentation.Plans"
+             xmlns:controls="using:Eve.Desktop.Controls"
+             x:Class="Eve.Desktop.Views.Pages.Industry.PlanTablePane"
+             x:DataType="plans:PlanTableViewModel">
+  <controls:EveDataGrid x:Name="PlanGrid"
+                        ItemsSource="{Binding Rows}"
+                        SelectedItem="{Binding ContextRow, Mode=TwoWay}"
+                        Columns="{Binding Columns}"
+                        TableId="production_plans" />
+</UserControl>

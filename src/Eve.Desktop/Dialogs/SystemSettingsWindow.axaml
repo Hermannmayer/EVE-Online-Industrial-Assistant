@@ -1,0 +1,95 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Eve.Presentation.Settings"
+        mc:Ignorable="d"
+        x:Class="Eve.Desktop.Dialogs.SystemSettingsWindow"
+        x:DataType="vm:SettingsViewModel"
+        Title="系统设置与数据维护"
+        Width="740"
+        Height="580"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+
+  <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
+    <ScrollViewer Grid.Row="0">
+      <StackPanel Spacing="14">
+        <!-- ESI 应用配置 -->
+        <Border Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="14">
+          <StackPanel Spacing="8">
+            <TextBlock Text="ESI 应用配置" FontWeight="SemiBold" FontSize="14" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBox Grid.Column="0"
+                       Text="{Binding EsiClientId}"
+                       PlaceholderText="输入 EVE Developers Client ID" />
+              <Button Grid.Column="1" Content="保存 Client ID" Command="{Binding SaveClientIdCommand}" Padding="10,6" />
+              <Button Grid.Column="2" Content="授权新角色" Command="{Binding AuthorizeCommand}" Padding="10,6" />
+            </Grid>
+            <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          </StackPanel>
+        </Border>
+
+        <!-- 市场行情与 SDE 数据 -->
+        <Border Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="14">
+          <StackPanel Spacing="10">
+            <TextBlock Text="市场价格刷新与 SDE 导入" FontWeight="SemiBold" FontSize="14" />
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+              <Button Content="刷新市场快照" Command="{Binding RefreshPricesCommand}" Padding="10,6" />
+              <Button Content="刷新历史价格" Command="{Binding RefreshHistoryCommand}" Padding="10,6" />
+              <Button Content="刷新公开合同" Command="{Binding RefreshContractsCommand}" Padding="10,6" />
+              <Button Content="导入本地挂单" Command="{Binding ImportOrdersCommand}" Padding="10,6" />
+              <Button Content="导入 / 更新 SDE" Command="{Binding ImportSdeCommand}" Padding="10,6" />
+            </WrapPanel>
+            <TextBlock Text="{Binding PriceStatus}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+            <TextBlock Text="{Binding SdeStatus}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          </StackPanel>
+        </Border>
+
+        <!-- AI 助手配置 -->
+        <Border Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="14">
+          <StackPanel Spacing="8">
+            <TextBlock Text="AI 工业助手配置" FontWeight="SemiBold" FontSize="14" />
+            <TextBox Text="{Binding AiBaseUrl}" PlaceholderText="Base URL（例如 https://api.openai.com/v1）" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <TextBox Grid.Column="0" Text="{Binding AiModel}" PlaceholderText="模型 ID" />
+              <TextBox Grid.Column="1" Text="{Binding AiApiKey}" PlaceholderText="API Key" PasswordChar="*" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Button Content="保存 AI 配置" Command="{Binding SaveAiCommand}" Padding="12,6" />
+              <TextBlock Text="{Binding AiStatus}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock Grid.Column="0"
+                 Text="提示：修改 ESI 或价格来源后，状态栏将自动同步。"
+                 VerticalAlignment="Center"
+                 FontSize="12"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button Grid.Column="1"
+              x:Name="CloseButton"
+              Content="完成"
+              Padding="16,6"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}" />
+    </Grid>
+  </Grid>
+</Window>

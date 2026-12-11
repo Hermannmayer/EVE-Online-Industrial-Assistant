@@ -1,0 +1,83 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:contracts="using:Eve.Presentation.Contracts"
+             xmlns:controls="using:Eve.Desktop.Controls"
+             x:Class="Eve.Desktop.Views.Pages.ContractPageView"
+             x:DataType="contracts:ContractViewModel">
+  <DockPanel LastChildFill="True">
+    <!-- 顶部栏 + 左对齐紧凑分段页签 + 页签专属筛选栏 -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,0,1"
+            Padding="12,8">
+      <StackPanel Spacing="8">
+        <!-- 行 1：发布者搜索 + 状态 -->
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Content="拍卖" Command="{Binding SelectTabCommand}" CommandParameter="0" Padding="12,5" />
+            <Button Content="物品交换" Command="{Binding SelectTabCommand}" CommandParameter="1" Padding="12,5" />
+            <Button Content="运输" Command="{Binding SelectTabCommand}" CommandParameter="2" Padding="12,5" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <TextBox Text="{Binding IssuerSearchText}" Width="180" PlaceholderText="发布者名字" />
+            <Button Content="应用筛选" Command="{Binding ReloadCommand}" Padding="10,5" />
+          </StackPanel>
+        </Grid>
+
+        <!-- 行 2：页签专属筛选 + 状态 -->
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <CheckBox Content="只看蓝图合同"
+                      IsChecked="{Binding OnlyBlueprintContracts}"
+                      IsVisible="{Binding IsExchangeTab}" />
+
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsCourierTab}" VerticalAlignment="Center">
+              <TextBlock Text="跳数口径" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding JumpModes}" SelectedItem="{Binding SelectedJumpMode}" MinWidth="115" />
+              <TextBlock Text="最低安等" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+              <NumericUpDown Value="{Binding MinSecurityThreshold}" Minimum="-1.0" Maximum="1.0" Increment="0.1" Width="100" />
+            </StackPanel>
+          </StackPanel>
+
+          <TextBlock Grid.Column="1"
+                     Text="{Binding StatusText}"
+                     FontSize="12"
+                     Foreground="{DynamicResource EveTextSecondary}"
+                     VerticalAlignment="Center" />
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- 主表格 + 可隐藏的 13 列物品明细面板 -->
+    <Grid RowDefinitions="*,Auto">
+      <controls:EveDataGrid x:Name="ContractsGrid"
+                            Grid.Row="0"
+                            ItemsSource="{Binding Rows}"
+                            SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                            Columns="{Binding ActiveColumns}"
+                            TableId="contracts.main" />
+
+      <Border Grid.Row="1"
+              Height="220"
+              IsVisible="{Binding ShowDetailPanel}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="0,1,0,0">
+        <DockPanel LastChildFill="True">
+          <Border DockPanel.Dock="Top"
+                  Background="{DynamicResource EveBgSurface}"
+                  Padding="10,5">
+            <TextBlock Text="合同物品明细（13 列）"
+                       FontSize="12.5"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource EveTextPrimary}" />
+          </Border>
+          <controls:EveDataGrid ItemsSource="{Binding DetailItems}"
+                                Columns="{Binding DetailColumns}"
+                                TableId="contracts.details" />
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

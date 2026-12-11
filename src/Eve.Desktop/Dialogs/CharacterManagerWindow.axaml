@@ -1,0 +1,93 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Eve.Presentation.Dialogs"
+        xmlns:esi="using:Eve.Application.Esi"
+        mc:Ignorable="d"
+        x:Class="Eve.Desktop.Dialogs.CharacterManagerWindow"
+        x:DataType="vm:CharacterManagerViewModel"
+        Title="人物与 ESI 授权管理"
+        Width="720"
+        Height="480"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="16" RowSpacing="12">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+      <TextBlock Grid.Column="0"
+                 Text="已授权 ESI 角色"
+                 FontSize="15"
+                 FontWeight="SemiBold"
+                 VerticalAlignment="Center" />
+      <Button Grid.Column="1"
+              Content="新增 ESI 授权"
+              Command="{Binding AuthorizeNewCommand}"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}"
+              Padding="12,6" />
+      <Button Grid.Column="2"
+              Content="同步技能"
+              Command="{Binding SyncSkillsCommand}"
+              Padding="12,6" />
+      <Button Grid.Column="3"
+              Content="解绑角色"
+              Command="{Binding UnlinkCommand}"
+              Padding="12,6" />
+    </Grid>
+
+    <Border Grid.Row="1"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="8">
+      <ListBox ItemsSource="{Binding Characters}"
+               SelectedItem="{Binding SelectedCharacter}"
+               Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="esi:EsiToken">
+            <Grid ColumnDefinitions="*,Auto" Margin="4,6">
+              <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="{Binding CharacterName}" FontWeight="SemiBold" FontSize="13" />
+                <TextBlock Text="{Binding CharacterId, StringFormat='角色 ID: {0}'}"
+                           FontSize="11"
+                           Foreground="{DynamicResource EveTextSecondary}" />
+              </StackPanel>
+              <TextBlock Grid.Column="1"
+                         Text="已授权"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource EveAccentGreen}"
+                         FontSize="12" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+
+    <Border Grid.Row="2"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="10">
+      <StackPanel Spacing="4">
+        <TextBlock Text="产线槽位预览" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        <TextBlock Text="{Binding CapacityPreviewText}" FontWeight="SemiBold" />
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock Grid.Column="0"
+                 Text="{Binding StatusText}"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button Grid.Column="1"
+              Content="关闭"
+              Command="{Binding CloseCommand}"
+              Padding="14,6" />
+    </Grid>
+  </Grid>
+</Window>

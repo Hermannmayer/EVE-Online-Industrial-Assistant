@@ -1,6 +1,11 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Eve.Presentation.Shell"
+        xmlns:pages="using:Eve.Presentation.Pages"
+        xmlns:plans="using:Eve.Presentation.Plans"
+        xmlns:contracts="using:Eve.Presentation.Contracts"
+        xmlns:shell="using:Eve.Desktop.Views.Shell"
+        xmlns:views="using:Eve.Desktop.Views.Pages"
         x:Class="Eve.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="EVE 商人助手"
@@ -10,102 +15,49 @@
         FontFamily="{DynamicResource EveFontFamily}"
         WindowStartupLocation="CenterScreen">
 
-  <Grid RowDefinitions="Auto,*,Auto">
+  <Window.DataTemplates>
+    <DataTemplate DataType="pages:QueryPageViewModel">
+      <views:QueryPageView />
+    </DataTemplate>
+    <DataTemplate DataType="pages:EstimatePageViewModel">
+      <views:EstimatePageView />
+    </DataTemplate>
+    <DataTemplate DataType="plans:IndustryViewModel">
+      <views:IndustryPageView />
+    </DataTemplate>
+    <DataTemplate DataType="pages:TradePageViewModel">
+      <views:TradePageView />
+    </DataTemplate>
+    <DataTemplate DataType="pages:MarketMonitorPageViewModel">
+      <views:MarketMonitorPageView />
+    </DataTemplate>
+    <DataTemplate DataType="contracts:ContractViewModel">
+      <views:ContractPageView />
+    </DataTemplate>
+    <DataTemplate DataType="pages:StoragePageViewModel">
+      <views:StoragePageView />
+    </DataTemplate>
+  </Window.DataTemplates>
 
-    <!-- 顶栏 -->
-    <Border Grid.Row="0"
-            Background="{DynamicResource EveBgSurface}"
-            BorderBrush="{DynamicResource EveBorder}"
-            BorderThickness="0,0,0,1"
-            Padding="20,12">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <StackPanel Spacing="2">
-          <TextBlock Text="{Binding Title}"
-                     FontSize="18"
-                     FontWeight="SemiBold"
-                     Foreground="{DynamicResource EveTextPrimary}" />
-          <TextBlock Text="{Binding Subtitle}"
-                     FontSize="12"
-                     Foreground="{DynamicResource EveTextSecondary}" />
-        </StackPanel>
+  <DockPanel LastChildFill="True">
 
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+    <!-- 1. 顶栏（40px） -->
+    <shell:ShellTitleBar DockPanel.Dock="Top" />
 
-          <!-- AI 助手是浮层而不是导航页：在蓝图上问 AI 时不该先离开蓝图。 -->
-          <Button x:Name="AiDrawerButton"
-                  Content="◆ AI 助手"
-                  Command="{Binding ToggleAiDrawerCommand}"
-                  Padding="12,5" />
+    <!-- 2. 底栏（26px） -->
+    <shell:ShellStatusBar DockPanel.Dock="Bottom" />
 
-          <Border Background="{DynamicResource EveBgSurfaceLight}"
-                  BorderBrush="{DynamicResource EveBorder}"
-                  BorderThickness="1"
-                  CornerRadius="999"
-                  Padding="12,5"
-                  VerticalAlignment="Center">
-            <TextBlock Text="{Binding Badge}"
-                       FontSize="12"
-                       Foreground="{DynamicResource EvePrimary}" />
-          </Border>
-        </StackPanel>
-      </Grid>
-    </Border>
+    <!-- 3. 左栏（160px 导航 + 底部 3 按钮） -->
+    <shell:ShellNavPanel x:Name="NavPanel" DockPanel.Dock="Left" />
 
-    <!-- 导航 + 内容 + AI 抽屉 -->
-    <Grid Grid.Row="1" ColumnDefinitions="224,*,Auto">
+    <!-- 4. 主内容 + AI 侧边抽屉 + 底部配置浮层 -->
+    <Grid ColumnDefinitions="*,Auto">
 
-      <!-- 左：七个导航页 + 底部三按钮（v1 的 ShellNavPanel） -->
-      <Border Background="{DynamicResource EveBgSurface}"
-              BorderBrush="{DynamicResource EveBorder}"
-              BorderThickness="0,0,1,0">
-        <Grid RowDefinitions="*,Auto">
-
-          <ListBox x:Name="NavList"
-                   Grid.Row="0"
-                   ItemsSource="{Binding NavigationItems}"
-                   SelectedItem="{Binding SelectedNavigation}"
-                   Background="Transparent"
-                   BorderThickness="0"
-                   Padding="10,10">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:NavigationItem">
-                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,2">
-                  <TextBlock Text="{Binding Glyph}"
-                             FontSize="15"
-                             Foreground="{DynamicResource EvePrimary}"
-                             VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding Title}"
-                             FontSize="13.5"
-                             Foreground="{DynamicResource EveTextPrimary}"
-                             VerticalAlignment="Center" />
-                </StackPanel>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-
-          <!-- 底部三按钮：机库 / 人物 / 系统。
-               v1 用这三个图标承载配置，不占主导航格。 -->
-          <Border Grid.Row="1"
-                  BorderBrush="{DynamicResource EveBorder}"
-                  BorderThickness="0,1,0,0"
-                  Padding="10,8">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <Button x:Name="HangarButton" Content="机库" Padding="10,4" FontSize="12"
-                      ToolTip.Tip="机库与设施配置" />
-              <Button x:Name="CharacterButton" Content="人物" Padding="10,4" FontSize="12"
-                      ToolTip.Tip="人物产线容量" />
-              <Button x:Name="SystemButton" Content="系统" Padding="10,4" FontSize="12"
-                      ToolTip.Tip="ESI 配置与数据刷新" />
-            </StackPanel>
-          </Border>
-        </Grid>
-      </Border>
-
-      <!-- 中：当前页 -->
-      <ContentControl Grid.Column="1" Content="{Binding SelectedNavigation.Page}" />
+      <!-- 当前页 -->
+      <ContentControl Grid.Column="0" Content="{Binding SelectedNavigation.Page}" />
 
       <!-- 右：AI 抽屉 -->
-      <Border Grid.Column="2"
+      <Border Grid.Column="1"
               Width="380"
               IsVisible="{Binding IsAiDrawerOpen}"
               Background="{DynamicResource EveBgSurface}"
@@ -115,7 +67,7 @@
       </Border>
 
       <!-- 底部配置面板：盖在内容区之上 -->
-      <Border Grid.Column="1" Grid.ColumnSpan="2"
+      <Border Grid.Column="0" Grid.ColumnSpan="2"
               IsVisible="{Binding IsBottomPanelOpen}"
               Background="{DynamicResource EveBgDark}">
         <Grid RowDefinitions="Auto,*">
@@ -132,23 +84,5 @@
 
     </Grid>
 
-    <!-- 状态栏 -->
-    <Border Grid.Row="2"
-            Background="{DynamicResource EveBgSurface}"
-            BorderBrush="{DynamicResource EveBorder}"
-            BorderThickness="0,1,0,0"
-            Padding="18,8">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="{Binding StatusText}"
-                   FontSize="12"
-                   Foreground="{DynamicResource EveTextSecondary}" />
-        <TextBlock Grid.Column="1"
-                   Text="{Binding FooterText}"
-                   FontSize="12"
-                   Foreground="{DynamicResource EveTextSecondary}" />
-      </Grid>
-    </Border>
-
-  </Grid>
-
+  </DockPanel>
 </Window>

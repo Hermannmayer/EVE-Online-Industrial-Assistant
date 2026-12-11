@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:wl="using:Eve.Presentation.Watchlist"
+             x:Class="Eve.Desktop.Views.Pages.Monitor.WatchlistPane"
+             x:DataType="pages:MarketMonitorPageViewModel">
+  <Grid ColumnDefinitions="240,*">
+    <!-- 左：240px 关注物品卡片 ListBox -->
+    <Border Grid.Column="0"
+            Width="240"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,1,0"
+            Padding="8">
+      <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+          <TextBox Text="{Binding Watchlist.InputTypeId}" PlaceholderText="物品 ID" />
+          <TextBox Text="{Binding Watchlist.InputNote}" PlaceholderText="备注" />
+          <Button Content="添加关注" Command="{Binding Watchlist.AddCommand}" HorizontalAlignment="Stretch" />
+        </StackPanel>
+
+        <ListBox ItemsSource="{Binding Watchlist.Rows}"
+                 SelectedItem="{Binding SelectedWatchlistRow}"
+                 Background="Transparent"
+                 BorderThickness="0">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="wl:WatchlistRowViewModel">
+              <Border Padding="8,6"
+                      Margin="0,0,0,4"
+                      CornerRadius="4"
+                      Background="{DynamicResource EveBgSurfaceLight}">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding ItemName}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource EveTextPrimary}" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding CurrentPriceText}" FontSize="11.5" Foreground="{DynamicResource EveTextSecondary}" />
+                    <TextBlock Grid.Column="1" Text="{Binding ChangeText}" FontSize="11.5" Foreground="{DynamicResource EvePrimary}" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+
+    <!-- 右：详情区（价格走势 + 预警线编辑 + 历史记录） -->
+    <Border Grid.Column="1" Padding="14">
+      <StackPanel Spacing="12">
+        <TextBlock Text="关注物品详情与价格预警" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="高价预警" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          <TextBox Text="{Binding AlertHighText}" Width="120" PlaceholderText="ISK" />
+          <TextBlock Text="低价预警" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          <TextBox Text="{Binding AlertLowText}" Width="120" PlaceholderText="ISK" />
+        </StackPanel>
+
+        <Border Height="220"
+                CornerRadius="6"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1">
+          <TextBlock Text="关注物品价格走势图与触发历史"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+        </Border>
+
+        <TextBlock Text="{Binding Watchlist.StatusText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

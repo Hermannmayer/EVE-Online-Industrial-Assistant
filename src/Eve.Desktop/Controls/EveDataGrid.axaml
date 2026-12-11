@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Eve.Desktop.Controls.EveDataGrid">
+
+  <UserControl.Styles>
+    <Style Selector="DataGridCell.right TextBlock">
+      <Setter Property="TextAlignment" Value="Right" />
+    </Style>
+    <Style Selector="DataGridCell.center TextBlock">
+      <Setter Property="TextAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <DataGrid x:Name="InnerGrid"
+            AutoGenerateColumns="False"
+            CanUserReorderColumns="True"
+            CanUserResizeColumns="True"
+            CanUserSortColumns="True"
+            IsReadOnly="True"
+            SelectionMode="Extended"
+            GridLinesVisibility="None"
+            HeadersVisibility="Column"
+            Background="{DynamicResource EveBgDark}"
+            Foreground="{DynamicResource EveTextPrimary}"
+            BorderBrush="{DynamicResource EveBorder}" />
+
+</UserControl>

@@ -1,0 +1,17 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Eve.Desktop.Dialogs.GenericTextInputWindow"
+        Width="440" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource EveBgDark}"
+        Title="输入">
+  <StackPanel Margin="24" Spacing="12">
+    <TextBlock x:Name="LabelText" FontSize="13" TextWrapping="Wrap"
+               Foreground="{DynamicResource EveTextPrimary}" />
+    <TextBox x:Name="InputBox" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" Content="取消" MinWidth="80" />
+      <Button x:Name="OkButton" Content="确定" MinWidth="80" Classes="accent" />
+    </StackPanel>
+  </StackPanel>
+</Window>

@@ -140,6 +140,8 @@ public class SourceHygieneTests
             + "与 item / station 导入器对称 —— 它是该表的唯一正当写入者，写入范围严格限定在"
             + " market_tree 表，以及按 market_group_id 回填 item 的两个市场分组名列"
             + "（那两列本身也是 SDE 派生数据），且只在用户显式触发导入时执行。",
+        ["src/Eve.Infrastructure/Schema/SqliteSchemaInitializer.cs"] =
+            "空库初始化：只对 user / mkt 做 CREATE TABLE IF NOT EXISTS 与缺列补全，绝不写 ref 库。",
         ["src/Eve.Infrastructure/Sde/SdeBlueprintImporter.cs"] =
             "SDE 导入：bp 库的三张蓝图表同样是从 SDE 生成出来的派生数据。"
             + "与 item 导入器对称 —— 它是这三张表的唯一正当写入者，写入范围严格限定在"

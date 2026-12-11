@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eve.Presentation.Shell"
+             x:Class="Eve.Desktop.Views.Shell.ShellTitleBar"
+             x:DataType="vm:MainWindowViewModel"
+             Height="40">
+  <Border Background="{DynamicResource EveBgSurface}"
+          BorderBrush="{DynamicResource EveBorder}"
+          BorderThickness="0,0,0,1"
+          Padding="14,0">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <TextBlock Text="{Binding Title}"
+                   FontSize="15"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}"
+                   VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Subtitle}"
+                   FontSize="11.5"
+                   Foreground="{DynamicResource EveTextSecondary}"
+                   VerticalAlignment="Center" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <ComboBox ItemsSource="{Binding PriceSources}"
+                  SelectedItem="{Binding SelectedPriceSource}"
+                  MinWidth="136"
+                  Height="28"
+                  FontSize="12"
+                  VerticalAlignment="Center"
+                  ToolTip.Tip="全局价格来源星域" />
+
+        <Button Content="自动更新"
+                Command="{Binding ToggleAutoUpdateCommand}"
+                Height="28"
+                Padding="10,0"
+                FontSize="12"
+                VerticalContentAlignment="Center"
+                ToolTip.Tip="切换定时自动刷新价格" />
+
+        <Button Content="更新价格"
+                Command="{Binding RefreshPricesCommand}"
+                IsEnabled="{Binding !IsRefreshingPrices}"
+                Height="28"
+                Padding="12,0"
+                FontSize="12"
+                VerticalContentAlignment="Center"
+                ToolTip.Tip="全站唯一价格刷新总闸" />
+
+        <Border Width="1" Height="18"
+                Background="{DynamicResource EveBorder}"
+                VerticalAlignment="Center" />
+
+        <Button Content="{Binding ThemeLabel}"
+                Command="{Binding ToggleThemeCommand}"
+                Height="28"
+                Padding="10,0"
+                FontSize="12"
+                VerticalContentAlignment="Center"
+                ToolTip.Tip="切换深色/浅色主题" />
+
+        <Button x:Name="AiDrawerButton"
+                Content="AI 助手"
+                Command="{Binding ToggleAiDrawerCommand}"
+                Height="28"
+                Padding="10,0"
+                FontSize="12"
+                VerticalContentAlignment="Center"
+                ToolTip.Tip="打开或收起右侧 AI 助手抽屉" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

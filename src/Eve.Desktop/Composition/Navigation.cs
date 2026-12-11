@@ -23,6 +23,7 @@ using Eve.Presentation.Startable;
 using Eve.Presentation.Contracts;
 using Eve.Presentation.Watchlist;
 using Eve.Presentation.Pricing;
+using Eve.Presentation.Pages;
 using Eve.Presentation.Settings;
 using Eve.Presentation.Shell;
 
@@ -92,42 +93,19 @@ internal static class Navigation
         Eve.Application.Commands.IPlanDecomposeCommand? decompose = null,
         Eve.Application.Market.IContractItemsFiller? contractItemsFiller = null) =>
     [
-        // v1 的 NAV_TREE 是七页。子页（购物车 / 蓝图库 / 资产 / 大盘 / 传导链）在 v1 里是
-        // 父页上的按钮或页签，不是顶层导航项；这里用 TabHostViewModel 把外壳换回去，
-        // 子页各自的视图与视图模型一行不改。
+        // T01：收口为 7 项骨架，临时都指向 ShellPageViewModel，待 T13–T19 逐页替换。
         new NavigationItem(
-            "query",
-            "物品查询",
-            "◇",
-            "物品检索与型号树：比价 / 制造材料 / 精炼产物 / 我的挂单 / 传导链。",
-            new TabHostViewModel(
-                new PageTab(
-                    "物品查询",
-                    new ItemBrowserViewModel(
-                        itemQuery, hubPriceQuery, recipeSource, marketPriceQuery, refineQuery, openOrderQuery,
-                        capacity: charCapacity),
-                    () => { }),
-                new PageTab(
-                    "传导链",
-                    new ChainViewModel(chain),
-                    () => { }))),
+            "query", "物品查询", "◇", "物品检索与型号树。",
+            new QueryPageViewModel(
+                new ItemBrowserViewModel(itemQuery, hubPriceQuery, recipeSource, marketPriceQuery, refineQuery, openOrderQuery, charCapacity),
+                itemQuery)),
         new NavigationItem(
-            "estimate",
-            "估价",
-            "≈",
-            "复制物品列表后估价，价格可信度三态在此展示。",
-            new PricingViewModel(nameAppraisal, refineYields)),
-        // v1 的工业制造是一页多视图，不是多个导航项：在数据视图筛好的条件，
-        // 切到甘特图仍然有效。拆成多页会丢掉这层关联。
+            "estimate", "估价", "≈", "复制物品列表后估价。",
+            new EstimatePageViewModel(new PricingViewModel(nameAppraisal, refineYields))),
         new NavigationItem(
-            "industry",
-            "工业制造",
-            "▤",
-            "一页四视图：数据视图（20 列计划表）/ 甘特图 / 可开工 / 采购助手。",
+            "industry", "工业制造", "▤", "生产计划与甘特图。",
             new IndustryViewModel(
-                new PlanTableViewModel(
-                    planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand,
-                    decomposePreview, decompose),
+                new PlanTableViewModel(planQuery, planRepository, layoutStore, planExecution, staleProfits, planEditCommand, decomposePreview, decompose),
                 new GanttViewModel(planQuery),
                 new StartableViewModel(startableQuery, inventoryQuery),
                 new ProcurementViewModel(procurementQuery),
@@ -138,63 +116,23 @@ internal static class Navigation
                 planQuery,
                 planExecution)),
         new NavigationItem(
-            "trade",
-            "市场贸易",
-            "⇄",
-            "跨星域套利扫描与购物车。",
-            new TabHostViewModel(
-                new PageTab("套利扫描", new MarketViewModel(arbitrage), () => { }),
-                new PageTab("购物车", new CartViewModel(tradeCart), () => { }))),
+            "trade", "市场贸易", "⇄", "跨星域套利扫描与购物车。",
+            new TradePageViewModel(
+                new MarketViewModel(arbitrage),
+                new CartViewModel(tradeCart))),
         new NavigationItem(
-            "watchlist",
-            "市场监控",
-            "◭",
-            "关注列表与市场大盘：涨跌追踪、买卖价预警、趋势判定。",
-            new TabHostViewModel(
-                new PageTab(
-                    "关注列表",
-                    new WatchlistViewModel(watchlistQuery, watchlistRepository),
-                    () => { }),
-                new PageTab(
-                    "市场大盘",
-                    new PulseViewModel(priceHistory, itemQuery, moverQuery),
-                    () => { }))),
+            "monitor", "市场监控", "◭", "关注列表与市场大盘。",
+            new MarketMonitorPageViewModel(
+                new PulseViewModel(priceHistory, itemQuery, moverQuery),
+                new WatchlistViewModel(watchlistQuery, watchlistRepository),
+                new ChainViewModel(chain))),
         new NavigationItem(
-            "contract",
-            "合同市场",
-            "◫",
-            "合同捡漏：内容物市价 vs 标价，含可信度三态。",
+            "contract", "合同市场", "◫", "合同捡漏。",
             new ContractViewModel(contractQuery, contractItemsFiller)),
         new NavigationItem(
-            "storage",
-            "仓库管理",
-            "▣",
-            "机库库存 / 蓝图库 / 资产快照。",
-            new TabHostViewModel(
-                new PageTab(
-                    "机库库存",
-                    new InventoryViewModel(
-                        inventoryQuery,
-                        plannedUsageQuery,
-                        marketValuationQuery,
-                        assetSync,
-                        inventoryCommand,
-                        inventoryImport)
-                    {
-                        AuthorizedCharacters = authorizedCharacters,
-                    },
-                    () => { }),
-                new PageTab(
-                    "蓝图库",
-                    new BlueprintLibraryViewModel(
-                        blueprintLibraryQuery, blueprintEconomicsQuery, pasteQuery, blueprintSync,
-                        settingsStore: settingsStore),
-                    () => { }),
-                new PageTab(
-                    "资产",
-                    new AssetViewModel(assetSnapshots),
-                    () => { }))),
+            "storage", "仓库管理", "▣", "机库库存 / 蓝图库 / 资产快照。",
+            new StoragePageViewModel(
+                new InventoryViewModel(inventoryQuery, plannedUsageQuery, marketValuationQuery, assetSync, inventoryCommand, inventoryImport),
+                new BlueprintLibraryViewModel(blueprintLibraryQuery, blueprintEconomicsQuery, pasteQuery, blueprintSync, null, settingsStore))),
     ];
-    private static NavigationItem Page(string key, string title, string glyph, string description, IReadOnlyList<string> environmentLines)
-        => new(key, title, glyph, description, new ShellPageViewModel(title, description, environmentLines));
 }

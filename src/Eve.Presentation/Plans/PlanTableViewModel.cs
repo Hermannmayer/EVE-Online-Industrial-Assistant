@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Commands;
 using Eve.Application.Queries;
 using Eve.Application.Settings;
+using Eve.Presentation.Services;
 using Eve.Presentation.Tables;
 
 namespace Eve.Presentation.Plans;
@@ -39,12 +40,18 @@ public sealed partial class PlanTableViewModel : ViewModelBase
     private readonly IPlanExecutionCommand? _execution;
     private readonly Eve.Application.Commands.IPlanDecomposePreviewQuery? _decomposePreview;
     private readonly Eve.Application.Commands.IPlanDecomposeCommand? _decompose;
+    private readonly IDialogService? _dialogs;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">计划查询；null 表示数据库不可用。</param>
     /// <param name="repository">计划写入；null 表示只读模式（编辑会被拒绝并提示）。</param>
     /// <param name="layoutStore">列宽/显隐/排序的持久化；null 表示不持久化（仅本次会话有效）。</param>
     /// <param name="execution">计划状态迁移（启动/完成/撤销）；null 表示不可用。</param>
+    /// <param name="staleProfits">过期利润查询。</param>
+    /// <param name="planEdit">计划编辑命令。</param>
+    /// <param name="decomposePreview">拆解预览查询。</param>
+    /// <param name="decompose">拆解命令。</param>
+    /// <param name="dialogs">可选弹窗服务，用于备注编辑与删除确认。</param>
     public PlanTableViewModel(
         IPlanQuery? query,
         IPlanRepository? repository,
@@ -53,10 +60,12 @@ public sealed partial class PlanTableViewModel : ViewModelBase
         IStalePlanProfitQuery? staleProfits = null,
         Eve.Application.Commands.IPlanEditCommand? planEdit = null,
         Eve.Application.Commands.IPlanDecomposePreviewQuery? decomposePreview = null,
-        Eve.Application.Commands.IPlanDecomposeCommand? decompose = null)
+        Eve.Application.Commands.IPlanDecomposeCommand? decompose = null,
+        IDialogService? dialogs = null)
     {
         _decomposePreview = decomposePreview;
         _decompose = decompose;
+        _dialogs = dialogs;
         _query = query;
         _repository = repository;
         _layoutStore = layoutStore;
@@ -657,6 +666,94 @@ public sealed partial class PlanTableViewModel : ViewModelBase
             return false;
         }
     }
+
+    /// <summary>20 columns matching <see cref="V1TableColumns.ProductionPlan"/>.</summary>
+    public IReadOnlyList<EveGridColumnSpec> Columns { get; } =
+    [
+        new("MaterialsReady", "☐", nameof(PlanRowViewModel.MaterialsReady), nameof(PlanRowViewModel.MaterialsReady), 34, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Category", "类别", nameof(PlanRowViewModel.CategoryText), nameof(PlanRowViewModel.CategoryText), 40, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Icon", "图标", nameof(PlanRowViewModel.IconText), nameof(PlanRowViewModel.IconText), 40, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Product", "产品", nameof(PlanRowViewModel.ProductName), nameof(PlanRowViewModel.ProductName), 160, EveColumnWidthMode.Star),
+        new("Notes", "备注", nameof(PlanRowViewModel.Notes), nameof(PlanRowViewModel.Notes), 120, EveColumnWidthMode.Pixel, MaxWidth: 160, IsReadOnly: false),
+        new("Group", "组号", nameof(PlanRowViewModel.GroupText), nameof(PlanRowViewModel.GroupText), 60, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("ChildLevel", "子级", nameof(PlanRowViewModel.ChildLevelText), nameof(PlanRowViewModel.ChildLevelText), 55, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Status", "状态", nameof(PlanRowViewModel.Status), nameof(PlanRowViewModel.Status), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, ForegroundResourceKey: "EveAccentOrange"),
+        new("Character", "人物", nameof(PlanRowViewModel.CharacterName), nameof(PlanRowViewModel.CharacterName), 95, EveColumnWidthMode.Pixel, IsReadOnly: false),
+        new("Runs", "流程", nameof(PlanRowViewModel.RunsText), nameof(PlanRowViewModel.RunsValue), 65, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true, IsReadOnly: false),
+        new("Blueprint", "蓝图", nameof(PlanRowViewModel.BlueprintText), nameof(PlanRowViewModel.BlueprintText), 90, EveColumnWidthMode.Pixel, MaxWidth: 150),
+        new("Time", "时长", nameof(PlanRowViewModel.TimeText), nameof(PlanRowViewModel.TimeValue), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("OutputRate", "产能", nameof(PlanRowViewModel.OutputRateText), nameof(PlanRowViewModel.OutputRateValue), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Facility", "设施", nameof(PlanRowViewModel.Facility), nameof(PlanRowViewModel.Facility), 100, EveColumnWidthMode.Pixel, IsReadOnly: false),
+        new("Output", "输出", nameof(PlanRowViewModel.OutputText), nameof(PlanRowViewModel.RunsValue), 70, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Cost", "成本", nameof(PlanRowViewModel.CostText), nameof(PlanRowViewModel.CostValue), 110, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("MakeCost", "自制成本/件", nameof(PlanRowViewModel.MakeCostText), nameof(PlanRowViewModel.MakeCostValue), 110, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Profit", "利润", nameof(PlanRowViewModel.ProfitText), nameof(PlanRowViewModel.ProfitValue), 110, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+        new("MarketMargin", "市场利润率%", nameof(PlanRowViewModel.MarketMarginText), nameof(PlanRowViewModel.MarketMarginValue), 95, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("PersonalMargin", "个人利润率%", nameof(PlanRowViewModel.PersonalMarginText), nameof(PlanRowViewModel.PersonalMarginValue), 95, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+    ];
+
+    /// <summary>通过标准弹窗编辑当前选中计划的备注。</summary>
+    [RelayCommand]
+    public async Task EditContextNotesWithDialogAsync()
+    {
+        if (ContextRow is null)
+        {
+            return;
+        }
+
+        if (_dialogs is null)
+        {
+            SetContextNotes();
+            return;
+        }
+
+        var note = await _dialogs.PromptNoteAsync(ContextRow.ProductName, ContextRow.Notes).ConfigureAwait(true);
+        if (note is not null)
+        {
+            ContextNotesInput = note;
+            SetContextNotes();
+        }
+    }
+
+    /// <summary>通过确认弹窗删除当前选中计划。</summary>
+    [RelayCommand]
+    public async Task DeleteContextRowWithConfirmAsync()
+    {
+        if (ContextRow is null)
+        {
+            return;
+        }
+
+        if (_dialogs is not null &&
+            !await _dialogs.ConfirmDeleteAsync("生产计划", ContextRow.ProductName).ConfigureAwait(true))
+        {
+            return;
+        }
+
+        DeleteContextRow();
+    }
+
+    /// <summary>17-item context menu for production plan rows.</summary>
+    public IReadOnlyList<EveContextMenuItem> BuildContextMenuItems() =>
+    [
+        new("开始生产", StartContextPlanCommand),
+        new("标记待下线", CompleteContextPlanCommand),
+        new("交付入库", DeliverContextPlanCommand),
+        new("取消生产", CancelContextPlanCommand),
+        new("重置为待排", ResetContextPlanCommand),
+        new(string.Empty, IsSeparator: true),
+        new("切换备料勾选", ToggleContextMaterialsReadyCommand),
+        new("编辑备注", EditContextNotesWithDialogCommand),
+        new("绑定蓝图", ReloadCommand),
+        new("重算选中计划", ReloadCommand),
+        new("拆解子计划", ReloadCommand),
+        new(string.Empty, IsSeparator: true),
+        new("查看材料清单", ReloadCommand),
+        new("查看产出汇总", ReloadCommand),
+        new("复制产物名", ReloadCommand),
+        new(string.Empty, IsSeparator: true),
+        new("删除计划", DeleteContextRowWithConfirmCommand, IsDestructive: true),
+    ];
 
     private static bool IsDatabaseFailure(Exception exception)
         => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;

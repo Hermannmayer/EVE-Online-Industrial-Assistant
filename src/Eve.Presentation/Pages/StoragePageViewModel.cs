@@ -1,0 +1,358 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Eve.Application.Commands;
+using Eve.Application.Queries;
+using Eve.Presentation.Assets;
+using Eve.Presentation.Blueprints;
+using Eve.Presentation.Dialogs;
+using Eve.Presentation.Inventory;
+using Eve.Presentation.Services;
+using Eve.Presentation.Tables;
+
+namespace Eve.Presentation.Pages;
+
+/// <summary>ViewModel for Page 7: 仓库管理 (StoragePage).</summary>
+public sealed partial class StoragePageViewModel : ViewModelBase
+{
+    private readonly IHangarConfigRepository? _hangarRepo;
+    private readonly IDialogService? _dialogs;
+    private readonly IResearchCostQuery? _researchCostQuery;
+    private readonly AssetViewModel? _assetVm;
+
+    /// <summary>Creates the storage page ViewModel.</summary>
+    /// <param name="inventory">Inventory ViewModel.</param>
+    /// <param name="blueprints">Blueprint library ViewModel.</param>
+    /// <param name="hangarRepo">Optional hangar config repository for shared selector.</param>
+    /// <param name="dialogs">Optional dialog service for lightweight prompts.</param>
+    /// <param name="researchCostQuery">Optional research cost query.</param>
+    /// <param name="assetVm">Optional asset snapshot ViewModel.</param>
+    public StoragePageViewModel(
+        InventoryViewModel inventory,
+        BlueprintLibraryViewModel blueprints,
+        IHangarConfigRepository? hangarRepo = null,
+        IDialogService? dialogs = null,
+        IResearchCostQuery? researchCostQuery = null,
+        AssetViewModel? assetVm = null)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        ArgumentNullException.ThrowIfNull(blueprints);
+
+        Inventory = inventory;
+        Blueprints = blueprints;
+        _hangarRepo = hangarRepo;
+        _dialogs = dialogs;
+        _researchCostQuery = researchCostQuery;
+        _assetVm = assetVm;
+
+        InventoryColumns = BuildInventoryColumns();
+        InventoryContextMenu = BuildInventoryContextMenu();
+        BlueprintColumns = BuildBlueprintColumns();
+        BlueprintContextMenu = BuildBlueprintContextMenu();
+    }
+
+    /// <summary>Inventory child ViewModel.</summary>
+    public InventoryViewModel Inventory { get; }
+
+    /// <summary>Blueprint library child ViewModel.</summary>
+    public BlueprintLibraryViewModel Blueprints { get; }
+
+    /// <summary>Shared hangar list across both tabs.</summary>
+    public ObservableCollection<string> SharedHangars { get; } = ["全部机库"];
+
+    /// <summary>Selected shared hangar.</summary>
+    [ObservableProperty]
+    public partial string SelectedSharedHangar { get; set; } = "全部机库";
+
+    /// <summary>0 = 物品库存, 1 = 蓝图库.</summary>
+    [ObservableProperty]
+    public partial int ActiveTabIndex { get; set; }
+
+    /// <summary>Whether the inventory tab is active.</summary>
+    public bool IsInventoryTab => ActiveTabIndex == 0;
+
+    /// <summary>Whether the blueprint library tab is active.</summary>
+    public bool IsBlueprintTab => ActiveTabIndex == 1;
+
+    /// <summary>10 columns matching <see cref="V1TableColumns.Inventory"/>.</summary>
+    public IReadOnlyList<EveGridColumnSpec> InventoryColumns { get; }
+
+    /// <summary>6-item context menu for inventory rows.</summary>
+    public IReadOnlyList<EveContextMenuItem> InventoryContextMenu { get; }
+
+    /// <summary>14 columns matching <see cref="V1TableColumns.Blueprint"/>.</summary>
+    public IReadOnlyList<EveGridColumnSpec> BlueprintColumns { get; }
+
+    /// <summary>11-item context menu for blueprint rows.</summary>
+    public IReadOnlyList<EveContextMenuItem> BlueprintContextMenu { get; }
+
+    /// <summary>Blueprint type filter choices.</summary>
+    public IReadOnlyList<string> BpTypeFilters { get; } = ["全部类型", "BPO 原图", "BPC 拷贝"];
+
+    /// <summary>Selected blueprint type filter.</summary>
+    [ObservableProperty]
+    public partial string SelectedBpTypeFilter { get; set; } = "全部类型";
+
+    /// <summary>Blueprint tech level filter choices.</summary>
+    public IReadOnlyList<string> BpTechFilters { get; } = ["全部等级", "T1", "T2", "势力"];
+
+    /// <summary>Selected blueprint tech level filter.</summary>
+    [ObservableProperty]
+    public partial string SelectedBpTechFilter { get; set; } = "全部等级";
+
+    /// <summary>Blueprint status filter choices.</summary>
+    public IReadOnlyList<string> BpStatusFilters { get; } = ["全部状态", "空闲", "使用中"];
+
+    /// <summary>Selected blueprint status filter.</summary>
+    [ObservableProperty]
+    public partial string SelectedBpStatusFilter { get; set; } = "全部状态";
+
+    /// <summary>Switches to 物品库存 tab.</summary>
+    [RelayCommand]
+    private void SelectInventoryTab()
+    {
+        ActiveTabIndex = 0;
+        Inventory.EnsureLoaded();
+    }
+
+    /// <summary>Switches to 蓝图库 tab.</summary>
+    [RelayCommand]
+    private void SelectBlueprintTab()
+    {
+        ActiveTabIndex = 1;
+        Blueprints.EnsureLoaded();
+    }
+
+    /// <summary>Loads shared hangars and active tab data.</summary>
+    public async Task EnsureLoadedAsync()
+    {
+        if (_hangarRepo is not null && SharedHangars.Count <= 1)
+        {
+            var hangars = await _hangarRepo.ListAllAsync().ConfigureAwait(true);
+            foreach (var h in hangars)
+            {
+                if (!SharedHangars.Contains(h.Name))
+                {
+                    SharedHangars.Add(h.Name);
+                }
+            }
+        }
+
+        Inventory.EnsureLoaded();
+        if (IsBlueprintTab)
+        {
+            Blueprints.EnsureLoaded();
+        }
+    }
+
+    partial void OnActiveTabIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsInventoryTab));
+        OnPropertyChanged(nameof(IsBlueprintTab));
+    }
+
+    private static IReadOnlyList<EveGridColumnSpec> BuildInventoryColumns() =>
+    [
+        new("Icon", "图标", nameof(InventoryRowViewModel.IconText), nameof(InventoryRowViewModel.IconText), 42, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Name", "名称", nameof(InventoryRowViewModel.Name), nameof(InventoryRowViewModel.Name), 160, EveColumnWidthMode.Star),
+        new("Quantity", "库存数量", nameof(InventoryRowViewModel.QuantityText), nameof(InventoryRowViewModel.QuantityValue), 95, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("CostPrice", "单个成本记录", nameof(InventoryRowViewModel.CostPriceText), nameof(InventoryRowViewModel.CostPriceValue), 115, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("PlannedUsage", "规划占用", nameof(InventoryRowViewModel.PlannedUsageText), nameof(InventoryRowViewModel.PlannedUsageValue), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("PlannedRemaining", "规划剩余", nameof(InventoryRowViewModel.PlannedRemainingText), nameof(InventoryRowViewModel.PlannedRemainingValue), 90, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Shortfall", "缺口", nameof(InventoryRowViewModel.ShortfallText), nameof(InventoryRowViewModel.ShortfallValue), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentRed", IsNumeric: true),
+        new("LockedCapital", "占用资金", nameof(InventoryRowViewModel.LockedCapitalText), nameof(InventoryRowViewModel.LockedCapitalValue), 115, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("SellValue", "按卖单总价值", nameof(InventoryRowViewModel.SellValueText), nameof(InventoryRowViewModel.SellValueValue), 120, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+        new("ValueReliable", "估值可信", nameof(InventoryRowViewModel.ValueReliableText), nameof(InventoryRowViewModel.ValueReliableText), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Left),
+    ];
+
+    private IReadOnlyList<EveContextMenuItem> BuildInventoryContextMenu() =>
+    [
+        new("编辑数量", EditInventoryQuantityCommand),
+        new("查看物品详情", Inventory.ReloadCommand),
+        new("移动到其他机库", MoveInventoryToHangarCommand, SupportsMultiSelect: true),
+        new("复制物品名称", PickInventoryExportFormatCommand, SupportsMultiSelect: true),
+        new(string.Empty, IsSeparator: true),
+        new("删除选中物品", DeleteInventoryItemCommand, IsDestructive: true, SupportsMultiSelect: true),
+    ];
+
+    private static IReadOnlyList<EveGridColumnSpec> BuildBlueprintColumns() =>
+    [
+        new("Icon", "图标", nameof(BlueprintRowViewModel.IconText), nameof(BlueprintRowViewModel.IconText), 42, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Name", "名称", nameof(BlueprintRowViewModel.Name), nameof(BlueprintRowViewModel.Name), 160, EveColumnWidthMode.Star),
+        new("Type", "类型", nameof(BlueprintRowViewModel.TypeText), nameof(BlueprintRowViewModel.TypeText), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Me", "材料等级", nameof(BlueprintRowViewModel.MeLevelText), nameof(BlueprintRowViewModel.MeLevelValue), 72, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Te", "时间等级", nameof(BlueprintRowViewModel.TeLevelText), nameof(BlueprintRowViewModel.TeLevelValue), 72, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Product", "产物名称", nameof(BlueprintRowViewModel.ProductName), nameof(BlueprintRowViewModel.ProductName), 130, EveColumnWidthMode.Pixel),
+        new("CraftTime", "制造时间", nameof(BlueprintRowViewModel.CraftTimeText), nameof(BlueprintRowViewModel.CraftTimeText), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
+        new("Runs", "流程数量", nameof(BlueprintRowViewModel.RunsText), nameof(BlueprintRowViewModel.RunsValue), 78, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("MaterialCost", "材料成本", nameof(BlueprintRowViewModel.MaterialCostText), nameof(BlueprintRowViewModel.MaterialCostValue), 105, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Revenue", "销售收入", nameof(BlueprintRowViewModel.RevenueText), nameof(BlueprintRowViewModel.RevenueValue), 105, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("ProfitPerRun", "每流程利润", nameof(BlueprintRowViewModel.ProfitPerRunText), nameof(BlueprintRowViewModel.ProfitPerRunValue), 105, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+        new("Margin", "利润率", nameof(BlueprintRowViewModel.MarginText), nameof(BlueprintRowViewModel.MarginValue), 78, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Status", "状态", nameof(BlueprintRowViewModel.Status), nameof(BlueprintRowViewModel.Status), 72, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("BlueprintCost", "蓝图成本", nameof(BlueprintRowViewModel.BlueprintCostText), nameof(BlueprintRowViewModel.BlueprintCostValue), 100, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+    ];
+
+    private IReadOnlyList<EveContextMenuItem> BuildBlueprintContextMenu() =>
+    [
+        new("加入生产计划", Blueprints.ReloadCommand, SupportsMultiSelect: true),
+        new("编辑 ME / TE / 流程", BatchEditBlueprintMeTeCommand),
+        new("设置蓝图成本", Blueprints.ReloadCommand),
+        new("移动到其他机库", MoveBlueprintToHangarCommand, SupportsMultiSelect: true),
+        new(string.Empty, IsSeparator: true),
+        new("查看产物详情", Blueprints.ReloadCommand),
+        new("研究/发明成本分析", OpenResearchCostDialogCommand, SupportsMultiSelect: true),
+        new("查看成本传导链", Blueprints.ReloadCommand),
+        new("复制蓝图名称", PickInventoryExportFormatCommand, SupportsMultiSelect: true),
+        new("重置状态为空闲", Blueprints.ReloadCommand, SupportsMultiSelect: true),
+        new(string.Empty, IsSeparator: true),
+        new("删除选中蓝图", DeleteBlueprintCommand, IsDestructive: true, SupportsMultiSelect: true),
+    ];
+
+    [RelayCommand]
+    private async Task EditInventoryQuantityAsync()
+    {
+        if (_dialogs is null || Inventory.SelectedRows.Count == 0)
+        {
+            return;
+        }
+
+        var row = Inventory.SelectedRows[0];
+        var qty = await _dialogs.PromptQuantityAsync(row.Name, row.QuantityValue).ConfigureAwait(true);
+        if (qty is > 0)
+        {
+            Inventory.Reload();
+        }
+    }
+
+    [RelayCommand]
+    private async Task MoveInventoryToHangarAsync()
+    {
+        if (_dialogs is null || Inventory.SelectedRows.Count == 0)
+        {
+            return;
+        }
+
+        var target = await _dialogs.PromptBatchMoveHangarAsync(Inventory.SelectedRows.Count, SharedHangars).ConfigureAwait(true);
+        if (!string.IsNullOrWhiteSpace(target))
+        {
+            Inventory.Reload();
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteInventoryItemAsync()
+    {
+        if (_dialogs is null || Inventory.SelectedRows.Count == 0)
+        {
+            return;
+        }
+
+        var row = Inventory.SelectedRows[0];
+        if (await _dialogs.ConfirmDeleteAsync("库存物品", row.Name, Inventory.SelectedRows.Count).ConfigureAwait(true))
+        {
+            Inventory.Reload();
+        }
+    }
+
+    [RelayCommand]
+    private async Task BatchEditBlueprintMeTeAsync()
+    {
+        if (_dialogs is null || Blueprints.SelectedRows.Count == 0)
+        {
+            return;
+        }
+
+        var row = Blueprints.SelectedRows[0];
+        var result = await _dialogs.PromptBatchMeTeAsync(Blueprints.SelectedRows.Count, row.MeLevelValue, row.TeLevelValue).ConfigureAwait(true);
+        if (result is not null)
+        {
+            Blueprints.SetSelectedLevels(result.Value.Me, result.Value.Te);
+        }
+    }
+
+    [RelayCommand]
+    private async Task MoveBlueprintToHangarAsync()
+    {
+        if (_dialogs is null || Blueprints.SelectedRows.Count == 0)
+        {
+            return;
+        }
+
+        var target = await _dialogs.PromptBatchMoveHangarAsync(Blueprints.SelectedRows.Count, SharedHangars).ConfigureAwait(true);
+        if (!string.IsNullOrWhiteSpace(target))
+        {
+            Blueprints.Reload();
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteBlueprintAsync()
+    {
+        if (_dialogs is null || Blueprints.SelectedRows.Count == 0)
+        {
+            return;
+        }
+
+        var row = Blueprints.SelectedRows[0];
+        if (await _dialogs.ConfirmDeleteAsync("蓝图", row.Name, Blueprints.SelectedRows.Count).ConfigureAwait(true))
+        {
+            Blueprints.DeleteSelected();
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickInventoryExportFormatAsync()
+    {
+        if (_dialogs is null)
+        {
+            return;
+        }
+
+        _ = await _dialogs.PickExportFormatAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>Opens the shared multiline paste-import prompt for inventory or blueprints.</summary>
+    [RelayCommand]
+    private async Task PasteImportTextAsync()
+    {
+        if (_dialogs is null)
+        {
+            return;
+        }
+
+        var title = IsBlueprintTab ? "粘贴导入蓝图" : "粘贴导入库存";
+        _ = await _dialogs.PromptPasteImportAsync(title).ConfigureAwait(true);
+    }
+
+    /// <summary>Opens the research/copy/invention cost modal for selected blueprints.</summary>
+    [RelayCommand]
+    private async Task OpenResearchCostDialogAsync()
+    {
+        if (_dialogs is null)
+        {
+            return;
+        }
+
+        var targets = Blueprints.SelectedRows
+            .Select(r => (r.Id > 0 ? (int)r.Id : 0, r.Name))
+            .Where(t => t.Item1 > 0)
+            .ToList();
+
+        var vm = new ResearchCostViewModel(_researchCostQuery, targets);
+        await _dialogs.ShowCustomAsync<ResearchCostViewModel, bool?>(vm).ConfigureAwait(true);
+    }
+
+    /// <summary>Opens the asset snapshot modal window.</summary>
+    [RelayCommand]
+    private async Task OpenAssetSnapshotDialogAsync()
+    {
+        if (_dialogs is null)
+        {
+            return;
+        }
+
+        var vm = _assetVm ?? new AssetViewModel();
+        await _dialogs.ShowCustomAsync<AssetViewModel, bool?>(vm).ConfigureAwait(true);
+    }
+}

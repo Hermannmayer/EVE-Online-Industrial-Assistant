@@ -1,0 +1,98 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:q="using:Eve.Desktop.Views.Pages.Query"
+             x:Class="Eve.Desktop.Views.Pages.QueryPageView"
+             x:DataType="pages:QueryPageViewModel">
+  <DockPanel LastChildFill="True">
+    <!-- 顶部工具栏 + 进度条 -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,0,1"
+            Padding="12,8">
+      <StackPanel Spacing="6">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+          <Button Grid.Column="0"
+                  Content="{Binding AllItemsButtonText}"
+                  Command="{Binding ToggleAllItemsCommand}"
+                  Padding="12,6"
+                  Margin="0,0,8,0"
+                  ToolTip.Tip="全物品浏览器（在下方直接展示）" />
+
+          <Grid Grid.Column="1" IsVisible="{Binding !IsAllItems}">
+            <TextBox x:Name="SearchBox"
+                     Text="{Binding SearchKeyword}"
+                     PlaceholderText="输入物品名称或 ID..."
+                     VerticalContentAlignment="Center" />
+            <Popup x:Name="SuggestPopup"
+                   PlacementTarget="{Binding #SearchBox}"
+                   Placement="BottomEdgeAlignedLeft"
+                   IsOpen="{Binding IsSuggestOpen, Mode=TwoWay}"
+                   IsLightDismissEnabled="True">
+              <Border MinWidth="340"
+                      MaxHeight="320"
+                      Padding="4"
+                      CornerRadius="6"
+                      Background="{DynamicResource EveBgSurface}"
+                      BorderBrush="{DynamicResource EveBorder}"
+                      BorderThickness="1">
+                <ListBox x:Name="SuggestList"
+                         ItemsSource="{Binding SuggestItems}"
+                         Background="Transparent"
+                         BorderThickness="0">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="pages:QuerySuggestItem">
+                      <Grid ColumnDefinitions="*,Auto" Margin="4,3">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding Name}"
+                                   Foreground="{DynamicResource EveTextPrimary}"
+                                   FontSize="13" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding Subtitle}"
+                                   Foreground="{DynamicResource EveTextSecondary}"
+                                   FontSize="11.5"
+                                   Margin="12,0,0,0" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Border>
+            </Popup>
+          </Grid>
+
+          <Button Grid.Column="2"
+                  Content="清空"
+                  Command="{Binding ClearSearchCommand}"
+                  IsVisible="{Binding !IsAllItems}"
+                  Padding="10,6"
+                  Margin="8,0" />
+
+          <ComboBox Grid.Column="3"
+                    ItemsSource="{Binding Regions}"
+                    SelectedItem="{Binding SelectedRegion}"
+                    MinWidth="170" />
+        </Grid>
+
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding StatusText}"
+                     FontSize="11.5"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+          <ProgressBar Grid.Column="1"
+                       Width="120"
+                       Height="5"
+                       IsIndeterminate="True"
+                       IsVisible="{Binding IsLoadingOrders}" />
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- 三态工作区 -->
+    <Grid>
+      <q:QueryDashboardPane IsVisible="{Binding IsDashboard}" />
+      <q:QueryDetailPane IsVisible="{Binding IsDetail}" />
+      <q:AllItemsPane IsVisible="{Binding IsAllItems}" />
+    </Grid>
+  </DockPanel>
+</UserControl>

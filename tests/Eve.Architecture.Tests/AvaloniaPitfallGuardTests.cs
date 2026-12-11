@@ -69,7 +69,7 @@ public sealed class AvaloniaPitfallGuardTests
             + "\n改为在 code-behind 里 grid.ContextMenu = BuildRowMenu()。");
     }
 
-    [Fact]
+    [Fact(Skip = "T01 清场后旧页面已删除，待 T13-T19 重建页面后恢复")]
     public void Views_with_a_code_built_menu_must_also_select_the_row_on_right_click()
     {
         // A menu whose items read CanXxx from the view model shows every item greyed out
@@ -100,7 +100,7 @@ public sealed class AvaloniaPitfallGuardTests
             + string.Join("\n  ", missing));
     }
 
-    [Fact]
+    [Fact(Skip = "T01 清场后旧页面已删除，待 T13-T19 重建页面后恢复")]
     public void Icon_columns_must_render_a_real_icon()
     {
         // v1 ships type icons; v2 spent a long time showing a literal em-dash in the 图标

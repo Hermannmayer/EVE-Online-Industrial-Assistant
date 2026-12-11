@@ -1,0 +1,118 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Eve.Presentation.Dialogs"
+        xmlns:domain="using:Eve.Domain.Industry"
+        mc:Ignorable="d"
+        x:Class="Eve.Desktop.Dialogs.HangarManagerWindow"
+        x:DataType="vm:HangarManagerViewModel"
+        Title="机库与设施管理"
+        Width="780"
+        Height="520"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+
+  <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
+    <Grid Grid.Row="0" ColumnDefinitions="220,*" ColumnSpacing="14">
+      <!-- 左侧机库列表 -->
+      <Border Grid.Column="0"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="8">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+          <TextBlock Grid.Row="0" Text="机库列表" FontWeight="SemiBold" FontSize="13" />
+          <ListBox Grid.Row="1"
+                   ItemsSource="{Binding Hangars}"
+                   SelectedItem="{Binding SelectedHangar}"
+                   Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="domain:HangarFacilityConfig">
+                <StackPanel Spacing="2" Margin="2,4">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding FacilityType}" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+            <Button Content="新建" Command="{Binding AddCommand}" Padding="10,4" />
+            <Button Content="删除" Command="{Binding DeleteCommand}" Padding="10,4" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- 右侧设施与改装件编辑器 -->
+      <Border Grid.Column="1"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="14">
+        <ScrollViewer>
+          <StackPanel Spacing="10">
+            <TextBlock Text="设施与税率配置" FontWeight="SemiBold" FontSize="14" />
+
+            <StackPanel Spacing="4">
+              <TextBlock Text="机库名称" Foreground="{DynamicResource EveTextSecondary}" FontSize="12" />
+              <TextBox Text="{Binding Name}" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="设施类型" Foreground="{DynamicResource EveTextSecondary}" FontSize="12" />
+                <ComboBox ItemsSource="{Binding FacilityTypes}"
+                          SelectedItem="{Binding FacilityType}"
+                          HorizontalAlignment="Stretch" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock Text="设施税率 (%)" Foreground="{DynamicResource EveTextSecondary}" FontSize="12" />
+                <TextBox Text="{Binding FacilityTaxText}" />
+              </StackPanel>
+            </Grid>
+
+            <StackPanel Spacing="4">
+              <TextBlock Text="所在星系 ID（可选）" Foreground="{DynamicResource EveTextSecondary}" FontSize="12" />
+              <TextBox Text="{Binding SolarSystemIdText}" PlaceholderText="例如：30000142 (Jita)" />
+            </StackPanel>
+
+            <StackPanel Spacing="4">
+              <TextBlock Text="改装件 JSON 数组" Foreground="{DynamicResource EveTextSecondary}" FontSize="12" />
+              <TextBox Text="{Binding RigsJson}"
+                       AcceptsReturn="True"
+                       Height="72"
+                       TextWrapping="Wrap"
+                       PlaceholderText='["Standup M-Set Basic Medium Ship Manufacturing Material Efficiency I"]' />
+            </StackPanel>
+
+            <StackPanel Spacing="4">
+              <TextBlock Text="备注" Foreground="{DynamicResource EveTextSecondary}" FontSize="12" />
+              <TextBox Text="{Binding Notes}" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <TextBlock Grid.Column="0"
+                 Text="{Binding StatusText}"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button Grid.Column="1"
+              Content="保存机库"
+              Command="{Binding SaveCommand}"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}"
+              Padding="14,6" />
+      <Button Grid.Column="2"
+              Content="关闭"
+              Command="{Binding CloseCommand}"
+              Padding="14,6" />
+    </Grid>
+  </Grid>
+</Window>

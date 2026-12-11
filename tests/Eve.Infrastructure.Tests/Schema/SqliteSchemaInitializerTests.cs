@@ -1,0 +1,53 @@
+using Eve.Infrastructure.Data;
+using Eve.Infrastructure.Schema;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Eve.Infrastructure.Tests.Schema;
+
+/// <summary>Schema initialiser: empty database creation and idempotency.</summary>
+public sealed class SqliteSchemaInitializerTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "eve-schema-" + Guid.NewGuid().ToString("N"));
+
+    /// <summary>Creates the temp directory.</summary>
+    public SqliteSchemaInitializerTests() => Directory.CreateDirectory(_dir);
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        try
+        {
+            Directory.Delete(_dir, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Temp files still locked by SQLite; the OS temp cleaner will remove them.
+        }
+    }
+
+    [Fact]
+    public async Task Empty_databases_get_tables_and_default_hangar_and_ref_is_untouched()
+    {
+        var paths = new EveDatabasePaths(
+            Path.Combine(_dir, "reference.db"),
+            Path.Combine(_dir, "market.db"),
+            Path.Combine(_dir, "user.db"),
+            Path.Combine(_dir, "blueprint.db"));
+        using var db = new EveDatabase(paths);
+        var initializer = new SqliteSchemaInitializer(db, NullLogger<SqliteSchemaInitializer>.Instance);
+
+        await initializer.EnsureInitializedAsync(TestContext.Current.CancellationToken);
+        await initializer.EnsureInitializedAsync(TestContext.Current.CancellationToken);
+
+        using var scope = db.AcquireReadOnly(DatabaseAlias.User, DatabaseAlias.Market);
+        using var count = scope.CreateCommand("SELECT COUNT(*), MIN(name) FROM user.hangars");
+        using var reader = count.ExecuteReader();
+        Assert.True(reader.Read());
+        Assert.Equal(1, reader.GetInt32(0));
+        Assert.Equal("默认机库", reader.GetString(1));
+        Assert.False(File.Exists(paths.Ref));
+    }
+}

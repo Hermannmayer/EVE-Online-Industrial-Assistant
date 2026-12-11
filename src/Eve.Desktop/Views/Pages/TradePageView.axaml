@@ -1,0 +1,98 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:market="using:Eve.Presentation.Market"
+             xmlns:controls="using:Eve.Desktop.Controls"
+             x:Class="Eve.Desktop.Views.Pages.TradePageView"
+             x:DataType="pages:TradePageViewModel">
+  <DockPanel LastChildFill="True">
+    <!-- 顶部两行工具栏 -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,0,1"
+            Padding="12,8">
+      <StackPanel Spacing="8">
+        <!-- 行 1：贸易方向 + 计算 + 购物车 -->
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <TextBlock Text="从" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding Market.Hubs}" SelectedItem="{Binding Market.SelectedBuyHub}" MinWidth="135">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="market:HubOption">
+                  <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox ItemsSource="{Binding BuySideLabels}" SelectedItem="{Binding SelectedBuySide}" MinWidth="95" />
+
+            <Button Content="⇄ 切换方向" Command="{Binding SwapDirectionCommand}" Padding="10,5" Margin="4,0" />
+
+            <TextBlock Text="到" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding Market.Hubs}" SelectedItem="{Binding Market.SelectedSellHub}" MinWidth="135">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="market:HubOption">
+                  <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox ItemsSource="{Binding SellSideLabels}" SelectedItem="{Binding SelectedSellSide}" MinWidth="95" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Content="开始计算"
+                    Command="{Binding ScanLocalCommand}"
+                    IsEnabled="{Binding !Market.IsScanning}"
+                    Padding="12,6"
+                    FontWeight="SemiBold" />
+            <Button x:Name="CartButton"
+                    Content="购物车"
+                    Padding="12,6"
+                    ToolTip.Tip="打开置顶贸易购物车浮窗" />
+          </StackPanel>
+        </Grid>
+
+        <!-- 行 2：独立筛选行 -->
+        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <CheckBox Content="只看赚钱的" IsChecked="{Binding OnlyProfitable}" />
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="最小毛利率%" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+            <NumericUpDown Value="{Binding Market.MinMargin}" Minimum="0" Maximum="200" Increment="1" Width="100" />
+          </StackPanel>
+          <ComboBox ItemsSource="{Binding LiquidityOptions}" SelectedItem="{Binding SelectedLiquidity}" MinWidth="130" />
+          <TextBlock Text="{Binding Market.StatusText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- 左 170px 分类树 + 右 12 列套利表 -->
+    <Grid ColumnDefinitions="170,*">
+      <Border Grid.Column="0"
+              Width="170"
+              Background="{DynamicResource EveBgSurface}"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="0,0,1,0"
+              Padding="6,8">
+        <ListBox ItemsSource="{Binding TreeNodes}"
+                 SelectedItem="{Binding SelectedTreeNode}"
+                 Background="Transparent"
+                 BorderThickness="0">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="pages:TradeTreeNode">
+              <TextBlock Text="{Binding Name}"
+                         FontSize="12.5"
+                         Foreground="{DynamicResource EveTextPrimary}"
+                         Margin="2,2" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+
+      <controls:EveDataGrid Grid.Column="1"
+                            ItemsSource="{Binding Rows}"
+                            SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                            Columns="{Binding Columns}"
+                            TableId="trade.opportunities" />
+    </Grid>
+  </DockPanel>
+</UserControl>

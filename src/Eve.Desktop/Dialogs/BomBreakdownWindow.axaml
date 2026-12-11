@@ -1,0 +1,65 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Eve.Presentation.Dialogs"
+        mc:Ignorable="d"
+        x:Class="Eve.Desktop.Dialogs.BomBreakdownWindow"
+        x:DataType="vm:BomBreakdownViewModel"
+        Title="BOM 逐级展开与成本分解"
+        Width="740"
+        Height="520"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="12">
+    <Border Grid.Row="0"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="12">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="16">
+        <StackPanel Grid.Column="0" Spacing="4">
+          <TextBlock Text="{Binding ProductTitle}" FontSize="15" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding RunsSummary}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+          <TextBlock Text="自制单件成本" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+          <TextBlock Text="{Binding MaterialCostText}" FontWeight="SemiBold" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" HorizontalAlignment="Right">
+          <TextBlock Text="预计净利" FontSize="11" Foreground="{DynamicResource EveTextSecondary}" />
+          <TextBlock Text="{Binding ProfitText}" FontWeight="SemiBold" Foreground="{DynamicResource EveAccentGreen}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="6">
+      <ListBox ItemsSource="{Binding Nodes}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:BomNodeRow">
+            <Grid ColumnDefinitions="*,100,100,80" Margin="4,5" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold" />
+              <TextBlock Grid.Column="1" Text="{Binding QuantityText}" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="2" Text="{Binding TotalCostText}" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="3" Text="{Binding SourceBadge}" Foreground="{DynamicResource EveAccentCyan}" HorizontalAlignment="Center" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock Grid.Column="0" Text="{Binding StatusText}" VerticalAlignment="Center" Foreground="{DynamicResource EveTextSecondary}" />
+      <Button Grid.Column="1" Content="关闭" Command="{Binding CloseCommand}" Padding="14,6" />
+    </Grid>
+  </Grid>
+</Window>

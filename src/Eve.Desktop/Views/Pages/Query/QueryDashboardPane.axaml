@@ -1,0 +1,107 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:queries="using:Eve.Application.Queries"
+             x:Class="Eve.Desktop.Views.Pages.Query.QueryDashboardPane"
+             x:DataType="pages:QueryPageViewModel">
+  <!-- 24* : 52* : 34* 三栏仪表盘 -->
+  <Grid ColumnDefinitions="24*,52*,34*" Margin="12">
+    <!-- 左：角色产线容量 -->
+    <Border Grid.Column="0"
+            Margin="0,0,8,0"
+            Padding="12"
+            CornerRadius="6"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top"
+                   Text="角色产线容量"
+                   FontSize="13.5"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}"
+                   Margin="0,0,0,8" />
+        <ItemsControl ItemsSource="{Binding LineCapacities}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="queries:CharacterLineCapacity">
+              <Border Padding="8,6"
+                      Margin="0,0,0,6"
+                      CornerRadius="4"
+                      Background="{DynamicResource EveBgSurfaceLight}">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding CharacterName}"
+                             FontWeight="SemiBold"
+                             FontSize="12.5"
+                             Foreground="{DynamicResource EveTextPrimary}" />
+                  <TextBlock FontSize="11.5"
+                             Foreground="{DynamicResource EveTextSecondary}">
+                    <TextBlock.Text>
+                      <MultiBinding StringFormat="制造 {0}/{1} · 科研 {2}/{3} · 反应 {4}/{5}">
+                        <Binding Path="ManufacturingUsed" />
+                        <Binding Path="ManufacturingMax" />
+                        <Binding Path="ScienceUsed" />
+                        <Binding Path="ScienceMax" />
+                        <Binding Path="ReactionUsed" />
+                        <Binding Path="ReactionMax" />
+                      </MultiBinding>
+                    </TextBlock.Text>
+                  </TextBlock>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </DockPanel>
+    </Border>
+
+    <!-- 中：资产走势 -->
+    <Border Grid.Column="1"
+            Margin="0,0,8,0"
+            Padding="12"
+            CornerRadius="6"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1">
+      <Grid RowDefinitions="Auto,*">
+        <TextBlock Grid.Row="0"
+                   Text="资产与现金流走势"
+                   FontSize="13.5"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}"
+                   Margin="0,0,0,8" />
+        <Border Grid.Row="1"
+                CornerRadius="4"
+                Background="{DynamicResource EveBgDark}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1">
+          <TextBlock Text="在上方搜索栏输入物品名称或 ID，可直接进入 4 面板详情"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     FontSize="12.5"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- 右：挂单列表 -->
+    <Border Grid.Column="2"
+            Padding="12"
+            CornerRadius="6"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top"
+                   Text="当前市场挂单"
+                   FontSize="13.5"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}"
+                   Margin="0,0,0,8" />
+        <TextBlock Text="60 秒自动刷新角色与市场快照"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}"
+                   VerticalAlignment="Top" />
+      </DockPanel>
+    </Border>
+  </Grid>
+</UserControl>

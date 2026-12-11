@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Eve.Application.Market;
 using Eve.Application.Queries;
 using Eve.Domain.Contracts;
+using Eve.Presentation.Tables;
 
 namespace Eve.Presentation.Contracts;
 
@@ -100,7 +101,62 @@ public sealed class ContractRowViewModel(ContractRow source) : ViewModelBase
 
     /// <summary>到期时间。</summary>
     public string ExpiredText => string.IsNullOrWhiteSpace(source.DateExpired) ? "—" : source.DateExpired;
+
+    /// <summary>发布者（双击复制）。</summary>
+    public string IssuerText => $"发布者 #{source.ContractId}";
+
+    /// <summary>地点描述。</summary>
+    public string LocationText => source.StartSystemName ?? "—";
+
+    /// <summary>当前出价文本。</summary>
+    public string CurrentBidText => source.Type == "auction" ? PriceText : "—";
+
+    /// <summary>含蓝图标记。</summary>
+    public string BlueprintFlagText => source.PricedItems > 0 ? "含物品" : "—";
+
+    /// <summary>4 态跳数文本（未计算 / 未知地点 / 需穿低安 / N 跳）。</summary>
+    public string FourStateJumpText => source.Jumps switch
+    {
+        null when string.IsNullOrWhiteSpace(source.StartSystemName) || string.IsNullOrWhiteSpace(source.EndSystemName) => "未知地点",
+        null => "未计算",
+        < 0 => "需穿低安",
+        var j => $"{j.Value} 跳",
+    };
+
+    /// <summary>排序键：标价。</summary>
+    public double PriceValue => source.Price;
+
+    /// <summary>排序键：市价。</summary>
+    public double MarketValueNum => source.PricedItems > 0 ? source.MarketValue : double.MinValue;
+
+    /// <summary>排序键：价差。</summary>
+    public double DiffValue => source.Diff ?? double.MinValue;
+
+    /// <summary>排序键：价差%。</summary>
+    public double DiffPercentValue => source.DiffPercent ?? double.MinValue;
+
+    /// <summary>排序键：跳数。</summary>
+    public int JumpsValue => source.Jumps ?? int.MaxValue;
+
+    /// <summary>排序键：每跳收益。</summary>
+    public double RewardPerJumpValue => source.RewardPerJump ?? double.MinValue;
 }
+
+/// <summary>One item inside a contract's 13-column detail breakdown.</summary>
+public sealed record ContractDetailItemRow(
+    int TypeId,
+    string Name,
+    string Category,
+    long Quantity,
+    string UnitPriceText,
+    string TotalPriceText,
+    string VolumeText,
+    string IsIncludedText,
+    string IsBlueprintCopyText,
+    string MeText,
+    string TeText,
+    string RunsText,
+    string NoteText);
 
 /// <summary>合同市场页（v1 七个主导航里的最后一个）。</summary>
 /// <remarks>
@@ -111,15 +167,162 @@ public sealed partial class ContractViewModel : ViewModelBase
 {
     private readonly IContractQuery? _query;
     private readonly IContractItemsFiller? _itemsFiller;
+    private readonly ISystemJumpRouter? _jumpRouter;
 
     /// <summary>创建页面。</summary>
     /// <param name="query">合同查询；null 表示数据库不可用。</param>
     /// <param name="itemsFiller">物品明细补齐；null 表示不可用（按钮会给出原因而不是静默无效）。</param>
-    public ContractViewModel(IContractQuery? query, IContractItemsFiller? itemsFiller = null)
+    /// <param name="jumpRouter">可选星系跳数路由器。</param>
+    public ContractViewModel(
+        IContractQuery? query,
+        IContractItemsFiller? itemsFiller = null,
+        ISystemJumpRouter? jumpRouter = null)
     {
         _query = query;
         _itemsFiller = itemsFiller;
+        _jumpRouter = jumpRouter;
         StatusText = query is null ? "数据库不可用：请检查数据目录下的 market.db" : "就绪";
+        ActiveColumns = AuctionColumns;
+    }
+
+    /// <summary>0 = 拍卖 (10列), 1 = 物品交换 (12列), 2 = 运输 (10列).</summary>
+    [ObservableProperty]
+    public partial int ActiveTabIndex { get; set; }
+
+    /// <summary>Whether 拍卖 tab is active.</summary>
+    public bool IsAuctionTab => ActiveTabIndex == 0;
+
+    /// <summary>Whether 物品交换 tab is active.</summary>
+    public bool IsExchangeTab => ActiveTabIndex == 1;
+
+    /// <summary>Whether 运输 tab is active.</summary>
+    public bool IsCourierTab => ActiveTabIndex == 2;
+
+    /// <summary>Bottom 13-column detail panel is hidden on the 运输 tab.</summary>
+    public bool ShowDetailPanel => !IsCourierTab;
+
+    /// <summary>Selected contract row.</summary>
+    [ObservableProperty]
+    public partial ContractRowViewModel? SelectedRow { get; set; }
+
+    /// <summary>Issuer search text.</summary>
+    [ObservableProperty]
+    public partial string IssuerSearchText { get; set; } = string.Empty;
+
+    /// <summary>Only show blueprint contracts on the exchange tab.</summary>
+    [ObservableProperty]
+    public partial bool OnlyBlueprintContracts { get; set; }
+
+    /// <summary>Jump routing mode choices for courier tab.</summary>
+    public IReadOnlyList<string> JumpModes { get; } = ["最短路", "高安安全路"];
+
+    /// <summary>Selected jump routing mode.</summary>
+    [ObservableProperty]
+    public partial string SelectedJumpMode { get; set; } = "高安安全路";
+
+    /// <summary>Minimum security threshold when safe routing is selected.</summary>
+    [ObservableProperty]
+    public partial double MinSecurityThreshold { get; set; } = 0.5;
+
+    /// <summary>Active columns for the selected tab.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<EveGridColumnSpec> ActiveColumns { get; set; }
+
+    /// <summary>13-column detail items for the selected contract.</summary>
+    public ObservableCollection<ContractDetailItemRow> DetailItems { get; } = [];
+
+    /// <summary>拍卖 Tab 10 列。</summary>
+    public IReadOnlyList<EveGridColumnSpec> AuctionColumns { get; } =
+    [
+        new("Title", "物品 / 标题", nameof(ContractRowViewModel.Title), nameof(ContractRowViewModel.Title), 180, EveColumnWidthMode.Star),
+        new("Issuer", "发布者", nameof(ContractRowViewModel.IssuerText), nameof(ContractRowViewModel.IssuerText), 120, EveColumnWidthMode.Pixel),
+        new("Buyout", "一口价", nameof(ContractRowViewModel.PriceText), nameof(ContractRowViewModel.PriceValue), 115, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Bid", "当前出价", nameof(ContractRowViewModel.CurrentBidText), nameof(ContractRowViewModel.PriceValue), 115, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("MarketValue", "内容物市价", nameof(ContractRowViewModel.MarketValueText), nameof(ContractRowViewModel.MarketValueNum), 120, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Diff", "价差", nameof(ContractRowViewModel.DiffText), nameof(ContractRowViewModel.DiffValue), 110, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+        new("DiffPct", "价差%", nameof(ContractRowViewModel.DiffPercentText), nameof(ContractRowViewModel.DiffPercentValue), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Status", "状态", nameof(ContractRowViewModel.StatusText), nameof(ContractRowViewModel.StatusText), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Expired", "剩余", nameof(ContractRowViewModel.ExpiredText), nameof(ContractRowViewModel.ExpiredText), 100, EveColumnWidthMode.Pixel),
+        new("Location", "地点", nameof(ContractRowViewModel.LocationText), nameof(ContractRowViewModel.LocationText), 140, EveColumnWidthMode.Pixel),
+    ];
+
+    /// <summary>物品交换 Tab 12 列。</summary>
+    public IReadOnlyList<EveGridColumnSpec> ExchangeColumns { get; } =
+    [
+        new("Title", "物品 / 标题", nameof(ContractRowViewModel.Title), nameof(ContractRowViewModel.Title), 180, EveColumnWidthMode.Star),
+        new("Type", "类型", nameof(ContractRowViewModel.TypeText), nameof(ContractRowViewModel.TypeText), 80, EveColumnWidthMode.Pixel),
+        new("Issuer", "发布者", nameof(ContractRowViewModel.IssuerText), nameof(ContractRowViewModel.IssuerText), 110, EveColumnWidthMode.Pixel),
+        new("Price", "一口价", nameof(ContractRowViewModel.PriceText), nameof(ContractRowViewModel.PriceValue), 115, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("MarketValue", "内容物市价", nameof(ContractRowViewModel.MarketValueText), nameof(ContractRowViewModel.MarketValueNum), 120, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Diff", "价差", nameof(ContractRowViewModel.DiffText), nameof(ContractRowViewModel.DiffValue), 110, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+        new("DiffPct", "价差%", nameof(ContractRowViewModel.DiffPercentText), nameof(ContractRowViewModel.DiffPercentValue), 80, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Missing", "缺价", nameof(ContractRowViewModel.MissingText), nameof(ContractRowViewModel.MissingText), 60, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Blueprint", "蓝图", nameof(ContractRowViewModel.BlueprintFlagText), nameof(ContractRowViewModel.BlueprintFlagText), 70, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Volume", "体积 m³", nameof(ContractRowViewModel.VolumeText), nameof(ContractRowViewModel.VolumeText), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
+        new("Expired", "剩余", nameof(ContractRowViewModel.ExpiredText), nameof(ContractRowViewModel.ExpiredText), 95, EveColumnWidthMode.Pixel),
+        new("Location", "地点", nameof(ContractRowViewModel.LocationText), nameof(ContractRowViewModel.LocationText), 140, EveColumnWidthMode.Pixel),
+    ];
+
+    /// <summary>运输 Tab 10 列。</summary>
+    public IReadOnlyList<EveGridColumnSpec> CourierColumns { get; } =
+    [
+        new("Title", "标题", nameof(ContractRowViewModel.Title), nameof(ContractRowViewModel.Title), 160, EveColumnWidthMode.Star),
+        new("Issuer", "发布者", nameof(ContractRowViewModel.IssuerText), nameof(ContractRowViewModel.IssuerText), 110, EveColumnWidthMode.Pixel),
+        new("Start", "起点", nameof(ContractRowViewModel.StartSystemText), nameof(ContractRowViewModel.StartSystemText), 110, EveColumnWidthMode.Pixel),
+        new("End", "终点", nameof(ContractRowViewModel.EndSystemText), nameof(ContractRowViewModel.EndSystemText), 110, EveColumnWidthMode.Pixel),
+        new("Jumps", "跳数", nameof(ContractRowViewModel.FourStateJumpText), nameof(ContractRowViewModel.JumpsValue), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center, IsNumeric: true),
+        new("Reward", "报酬", nameof(ContractRowViewModel.RewardText), nameof(ContractRowViewModel.RewardPerJumpValue), 110, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, ForegroundResourceKey: "EveAccentGreen", IsNumeric: true),
+        new("Collateral", "押金", nameof(ContractRowViewModel.CollateralText), nameof(ContractRowViewModel.PriceValue), 115, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("PerJump", "每跳收益", nameof(ContractRowViewModel.RewardPerJumpText), nameof(ContractRowViewModel.RewardPerJumpValue), 105, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("Volume", "体积 m³", nameof(ContractRowViewModel.VolumeText), nameof(ContractRowViewModel.VolumeText), 85, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
+        new("Expired", "剩余", nameof(ContractRowViewModel.ExpiredText), nameof(ContractRowViewModel.ExpiredText), 95, EveColumnWidthMode.Pixel),
+    ];
+
+    /// <summary>13 列合同物品明细。</summary>
+    public IReadOnlyList<EveGridColumnSpec> DetailColumns { get; } =
+    [
+        new("TypeId", "ID", nameof(ContractDetailItemRow.TypeId), nameof(ContractDetailItemRow.TypeId), 65, EveColumnWidthMode.Pixel, IsNumeric: true),
+        new("Name", "物品名称", nameof(ContractDetailItemRow.Name), nameof(ContractDetailItemRow.Name), 160, EveColumnWidthMode.Star),
+        new("Category", "分类", nameof(ContractDetailItemRow.Category), nameof(ContractDetailItemRow.Category), 90, EveColumnWidthMode.Pixel),
+        new("Quantity", "数量", nameof(ContractDetailItemRow.Quantity), nameof(ContractDetailItemRow.Quantity), 75, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right, IsNumeric: true),
+        new("UnitPrice", "单价", nameof(ContractDetailItemRow.UnitPriceText), nameof(ContractDetailItemRow.UnitPriceText), 100, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
+        new("TotalPrice", "合计", nameof(ContractDetailItemRow.TotalPriceText), nameof(ContractDetailItemRow.TotalPriceText), 110, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
+        new("Volume", "体积", nameof(ContractDetailItemRow.VolumeText), nameof(ContractDetailItemRow.VolumeText), 75, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Right),
+        new("Included", "包含", nameof(ContractDetailItemRow.IsIncludedText), nameof(ContractDetailItemRow.IsIncludedText), 55, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Bpc", "拷贝", nameof(ContractDetailItemRow.IsBlueprintCopyText), nameof(ContractDetailItemRow.IsBlueprintCopyText), 55, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Me", "ME", nameof(ContractDetailItemRow.MeText), nameof(ContractDetailItemRow.MeText), 50, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Te", "TE", nameof(ContractDetailItemRow.TeText), nameof(ContractDetailItemRow.TeText), 50, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Runs", "流程", nameof(ContractDetailItemRow.RunsText), nameof(ContractDetailItemRow.RunsText), 55, EveColumnWidthMode.Pixel, Align: EveColumnAlign.Center),
+        new("Note", "备注", nameof(ContractDetailItemRow.NoteText), nameof(ContractDetailItemRow.NoteText), 100, EveColumnWidthMode.Pixel),
+    ];
+
+    /// <summary>Switches between 拍卖 / 物品交换 / 运输 tabs.</summary>
+    /// <param name="tabIndex">0, 1, or 2.</param>
+    [RelayCommand]
+    private void SelectTab(int tabIndex)
+    {
+        ActiveTabIndex = tabIndex;
+        SelectedType = tabIndex switch
+        {
+            0 => "拍卖",
+            1 => "物品交换",
+            2 => "运输",
+            _ => "全部",
+        };
+    }
+
+    partial void OnActiveTabIndexChanged(int value)
+    {
+        ActiveColumns = value switch
+        {
+            1 => ExchangeColumns,
+            2 => CourierColumns,
+            _ => AuctionColumns,
+        };
+        OnPropertyChanged(nameof(IsAuctionTab));
+        OnPropertyChanged(nameof(IsExchangeTab));
+        OnPropertyChanged(nameof(IsCourierTab));
+        OnPropertyChanged(nameof(ShowDetailPanel));
     }
 
     /// <summary>合同行。</summary>
@@ -275,4 +478,3 @@ public sealed partial class ContractViewModel : ViewModelBase
     private static bool IsDatabaseFailure(Exception exception)
         => exception.GetType().Namespace?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true;
 }
-

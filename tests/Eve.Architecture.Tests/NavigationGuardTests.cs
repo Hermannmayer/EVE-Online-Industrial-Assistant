@@ -19,7 +19,7 @@ public sealed class NavigationGuardTests
 {
     /// <summary>Keys v1 uses, in v1's order.</summary>
     private static readonly string[] ExpectedKeys =
-        ["query", "estimate", "industry", "trade", "watchlist", "contract", "storage"];
+        ["query", "estimate", "industry", "trade", "monitor", "contract", "storage"];
 
     private static string NavigationSourcePath => Path.Combine(
         RepositoryRoot, "src", "Eve.Desktop", "Composition", "Navigation.cs");

@@ -1,0 +1,122 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:controls="using:Eve.Desktop.Controls"
+             x:Class="Eve.Desktop.Views.Pages.EstimatePageView"
+             x:DataType="pages:EstimatePageViewModel">
+  <DockPanel LastChildFill="True">
+    <!-- 顶部 2 行 3 组紧凑工具栏 -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,0,1"
+            Padding="12,8">
+      <StackPanel Spacing="8">
+        <!-- 行 1：数据进出 + 取价口径 -->
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button x:Name="PasteButton"
+                    Content="粘贴剪贴板"
+                    Padding="14,6"
+                    FontWeight="SemiBold"
+                    ToolTip.Tip="直接读取剪贴板中的游戏物品列表（Ctrl+C）并估价" />
+            <Button Content="清空"
+                    Command="{Binding ClearCommand}"
+                    Padding="10,6" />
+            <Border Padding="6,3"
+                    CornerRadius="999"
+                    Background="{DynamicResource EveBgSurfaceLight}"
+                    ToolTip.Tip="从游戏内复制物品列表（Ctrl+C），然后点击「粘贴剪贴板」即可自动估价。&#10;「精炼价值」列按下方人物与场地的技能/设施算。">
+              <TextBlock Text="?" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+            </Border>
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="贸易中心" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding Hubs}"
+                        SelectedItem="{Binding SelectedHub}"
+                        MinWidth="130" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="折扣 %" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+              <NumericUpDown Value="{Binding Pricing.DiscountPercent}"
+                             Minimum="1" Maximum="200" Increment="1"
+                             Width="110" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+
+        <!-- 行 2：精炼口径 + 汇总 KPI 徽章 -->
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="精炼人物" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding Pricing.Characters}"
+                        SelectedItem="{Binding Pricing.SelectedCharacter}"
+                        MinWidth="120" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="精炼场地" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding Pricing.Hangars}"
+                        SelectedItem="{Binding Pricing.SelectedHangar}"
+                        MinWidth="140" />
+            </StackPanel>
+            <TextBlock Text="{Binding Pricing.RefineYieldPercent, StringFormat='产率 {0:N2}%'}"
+                       FontSize="12"
+                       Foreground="{DynamicResource EvePrimary}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Pricing.TotalText, StringFormat='卖价 {0}'}"
+                       FontSize="12.5" FontWeight="SemiBold"
+                       Foreground="{DynamicResource EveAccentGreen}" />
+            <TextBlock Text="{Binding Pricing.BuyTotalText, StringFormat='买价 {0}'}"
+                       FontSize="12.5" FontWeight="SemiBold"
+                       Foreground="{DynamicResource EveAccentRed}" />
+            <TextBlock Text="{Binding Pricing.RefineTotalText, StringFormat='精炼 {0}'}"
+                       FontSize="12.5"
+                       Foreground="{DynamicResource EveTextPrimary}" />
+            <TextBlock Text="{Binding Pricing.VolumeText, StringFormat='体积 {0}'}"
+                       FontSize="12"
+                       Foreground="{DynamicResource EveTextSecondary}" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- 底部状态与内联数量编辑器 -->
+    <Border DockPanel.Dock="Bottom"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,1,0,0"
+            Padding="12,6">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0"
+                   Text="{Binding Pricing.StatusText}"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}"
+                   VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    IsVisible="{Binding IsQtyEditorOpen}">
+          <TextBlock Text="修改数量：" FontSize="12" VerticalAlignment="Center" />
+          <TextBox Text="{Binding QtyEditorText}" Width="90" />
+          <Button Content="确定" Command="{Binding CommitEditQuantityCommand}" Padding="8,3" />
+          <Button Content="取消" Command="{Binding CancelEditQuantityCommand}" Padding="8,3" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- 精确 8 列估价表 -->
+    <controls:EveDataGrid x:Name="EstimateGrid"
+                          ItemsSource="{Binding Pricing.Rows}"
+                          SelectedItem="{Binding Pricing.SelectedRow, Mode=TwoWay}"
+                          Columns="{Binding Columns}"
+                          RowContextMenuItems="{Binding ContextMenuItems}"
+                          RowDoubleClickCommand="{Binding BeginEditQuantityCommand}"
+                          TableId="estimate.rows" />
+  </DockPanel>
+</UserControl>

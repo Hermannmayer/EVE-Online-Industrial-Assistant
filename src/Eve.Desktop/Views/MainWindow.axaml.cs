@@ -14,9 +14,9 @@ public partial class MainWindow : Window
         // 底部三按钮：v1 用它们承载配置，不占主导航格。
         // 机库与人物页还没实现（规格 01 / 05），先给明确提示而不是静默无反应 ——
         // 「点了没动静」和「还没做」是两种不同的信息。
-        this.FindControl<Button>("HangarButton")!.Click += (_, _) => OpenBottomPage("HangarPage", "机库配置");
-        this.FindControl<Button>("CharacterButton")!.Click += (_, _) => OpenBottomPage("CharacterPage", "人物容量");
-        this.FindControl<Button>("SystemButton")!.Click += (_, _) => OpenBottomPage("SettingsPage", "系统设置");
+        NavPanel.HangarClicked += (_, _) => OpenBottomPage("HangarPage", "机库配置");
+        NavPanel.CharacterClicked += (_, _) => OpenBottomPage("CharacterPage", "人物容量");
+        NavPanel.SystemClicked += (_, _) => OpenBottomPage("SettingsPage", "系统设置");
 
         Opened += (_, _) => FitToScreen();
 
@@ -90,4 +90,3 @@ public partial class MainWindow : Window
         viewModel.OpenBottomPanelCommand.Execute(page);
     }
 }
-

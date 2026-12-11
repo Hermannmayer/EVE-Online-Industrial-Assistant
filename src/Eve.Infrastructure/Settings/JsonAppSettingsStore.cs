@@ -22,6 +22,9 @@ public sealed class JsonAppSettingsStore : IAppSettingsStore
     private readonly string _path;
     private readonly object _gate = new();
 
+    /// <inheritdoc />
+    public event Action<AppSettings>? SettingsChanged;
+
     /// <summary>创建存储。</summary>
     /// <param name="paths">数据目录解析器。</param>
     public JsonAppSettingsStore(EveDatabasePaths paths)
@@ -68,6 +71,7 @@ public sealed class JsonAppSettingsStore : IAppSettingsStore
     {
         ArgumentNullException.ThrowIfNull(settings);
 
+        var saved = false;
         lock (_gate)
         {
             var temporary = _path + ".tmp";
@@ -79,6 +83,7 @@ public sealed class JsonAppSettingsStore : IAppSettingsStore
                 }
 
                 File.Move(temporary, _path, overwrite: true);
+                saved = true;
             }
             catch (IOException)
             {
@@ -101,5 +106,18 @@ public sealed class JsonAppSettingsStore : IAppSettingsStore
                 }
             }
         }
+
+        if (saved)
+        {
+            SettingsChanged?.Invoke(settings);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task SaveAsync(AppSettings settings, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        Save(settings);
+        return Task.CompletedTask;
     }
 }

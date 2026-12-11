@@ -1,0 +1,152 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:Eve.Presentation.Pages"
+             x:Class="Eve.Desktop.Views.Pages.Monitor.MarketPulsePane"
+             x:DataType="pages:MarketMonitorPageViewModel">
+  <Grid>
+    <!-- 主纵向 8 区块 -->
+    <ScrollViewer Padding="14,10">
+      <StackPanel Spacing="12">
+        <!-- 1. 首次使用引导条 -->
+        <Border IsVisible="{Binding ShowGuideBanner}"
+                Padding="12,8"
+                CornerRadius="6"
+                Background="{DynamicResource EveBgSurfaceLight}"
+                BorderBrush="{DynamicResource EvePrimary}"
+                BorderThickness="1">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="市场大盘基于本地行情快照计算 5 大 MER 指数与异动榜；点击右上「BOM 成本传导」可打开 560px 分析抽屉。"
+                       FontSize="12"
+                       Foreground="{DynamicResource EveTextPrimary}"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Content="知道了"
+                    Command="{Binding DismissGuideCommand}"
+                    Padding="10,4" />
+          </Grid>
+        </Border>
+
+        <!-- 工具栏：7日均线 + 周期胶囊 + BOM 抽屉入口 + 刷新指数 -->
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Content="30 天" Command="{Binding SetRangeDaysCommand}" CommandParameter="30" Padding="10,4" />
+            <Button Content="90 天" Command="{Binding SetRangeDaysCommand}" CommandParameter="90" Padding="10,4" />
+            <Button Content="180 天" Command="{Binding SetRangeDaysCommand}" CommandParameter="180" Padding="10,4" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <CheckBox Content="7 日均线" IsChecked="{Binding ShowMovingAverage7}" />
+            <Button Content="BOM 成本传导"
+                    Command="{Binding OpenBomDrawerCommand}"
+                    Padding="10,5" />
+            <Button Content="刷新指数"
+                    Command="{Binding RefreshIndicesCommand}"
+                    IsEnabled="{Binding !IsCalculatingIndices}"
+                    Padding="12,5" />
+          </StackPanel>
+        </Grid>
+
+        <!-- 2. 市场诊断卡 -->
+        <Border Padding="12"
+                CornerRadius="6"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1">
+          <StackPanel Spacing="4">
+            <TextBlock Text="市场诊断结论" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+            <TextBlock Text="{Binding Pulse.TrendText, StringFormat='趋势：{0}'}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+            <TextBlock Text="{Binding Pulse.StatusText}" FontSize="12" Foreground="{DynamicResource EvePrimary}" />
+          </StackPanel>
+        </Border>
+
+        <!-- 3. 5 张 MER 指数卡 -->
+        <ItemsControl ItemsSource="{Binding IndexCards}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Columns="5" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="pages:MerIndexCardViewModel">
+              <Border Margin="0,0,8,0"
+                      Padding="10"
+                      CornerRadius="6"
+                      Background="{DynamicResource EveBgSurface}"
+                      BorderBrush="{DynamicResource EveBorder}"
+                      BorderThickness="1"
+                      ToolTip.Tip="{Binding Description}"
+                      ToolTip.ShowDelay="400">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{Binding Title}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+                  <TextBlock Text="{Binding ValueText}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+                  <TextBlock Text="{Binding ChangeText}" FontSize="12" Foreground="{DynamicResource EvePrimary}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- 4. 主折线图区 -->
+        <Border Height="180"
+                Padding="12"
+                CornerRadius="6"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1">
+          <TextBlock Text="{Binding RangeDays, StringFormat='MER 五指数基期=100 走势（近 {0} 天）'}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource EveTextSecondary}" />
+        </Border>
+
+        <!-- 5-8. 量价广度 / 篮子成员 / 异动榜双区 -->
+        <Border Padding="12"
+                CornerRadius="6"
+                Background="{DynamicResource EveBgSurface}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="1">
+          <StackPanel Spacing="6">
+            <TextBlock Text="量价广度与异动榜" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource EveTextPrimary}" />
+            <TextBlock Text="{Binding Pulse.VolatilityText, StringFormat='波动率：{0}'}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+            <TextBlock Text="{Binding Pulse.LiquidityText, StringFormat='流动性：{0}'}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- 右侧覆盖式 560px BOM 传导抽屉（不单列导航页） -->
+    <Border Width="560"
+            HorizontalAlignment="Right"
+            IsVisible="{Binding IsDetailDrawerOpen}"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1,0,0,0"
+            Padding="14">
+      <DockPanel LastChildFill="True">
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+          <TextBlock Text="BOM 成本传导链分析"
+                     FontSize="15"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource EveTextPrimary}"
+                     VerticalAlignment="Center" />
+          <Button Grid.Column="1"
+                  Content="关闭"
+                  Command="{Binding CloseBomDrawerCommand}"
+                  Padding="10,4" />
+        </Grid>
+
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+          <TextBlock Text="产物 ID" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          <NumericUpDown Value="{Binding Chain.ProductId}" Minimum="1" Maximum="99999999" Width="130" />
+          <TextBlock Text="层数" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+          <NumericUpDown Value="{Binding Chain.Depth}" Minimum="1" Maximum="4" Width="90" />
+        </StackPanel>
+
+        <TextBlock Text="{Binding Chain.StatusText}"
+                   FontSize="12.5"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource EveTextSecondary}" />
+      </DockPanel>
+    </Border>
+  </Grid>
+</UserControl>

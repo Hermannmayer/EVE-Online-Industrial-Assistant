@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eve.Presentation.Shell"
+             x:Class="Eve.Desktop.Views.Shell.ShellNavPanel"
+             x:DataType="vm:MainWindowViewModel"
+             Width="160">
+  <Border Background="{DynamicResource EveBgSurface}"
+          BorderBrush="{DynamicResource EveBorder}"
+          BorderThickness="0,0,1,0">
+    <Grid RowDefinitions="*,Auto">
+      <ListBox x:Name="NavList"
+               Grid.Row="0"
+               ItemsSource="{Binding NavigationItems}"
+               SelectedItem="{Binding SelectedNavigation}"
+               Background="Transparent"
+               BorderThickness="0"
+               Padding="8,10">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:NavigationItem">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,3">
+              <TextBlock Text="{Binding Glyph}"
+                         FontSize="14"
+                         Foreground="{DynamicResource EvePrimary}"
+                         VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Title}"
+                         FontSize="13"
+                         Foreground="{DynamicResource EveTextPrimary}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <Border Grid.Row="1"
+              BorderBrush="{DynamicResource EveBorder}"
+              BorderThickness="0,1,0,0"
+              Padding="6,8">
+        <UniformGrid Columns="3" HorizontalAlignment="Stretch">
+          <Button x:Name="HangarButton"
+                  Content="机库"
+                  Padding="4,6"
+                  Margin="2,0"
+                  FontSize="12"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  ToolTip.Tip="机库与设施配置" />
+          <Button x:Name="CharacterButton"
+                  Content="人物"
+                  Padding="4,6"
+                  Margin="2,0"
+                  FontSize="12"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  ToolTip.Tip="人物产线与技能配置" />
+          <Button x:Name="SystemButton"
+                  Content="系统"
+                  Padding="4,6"
+                  Margin="2,0"
+                  FontSize="12"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  ToolTip.Tip="ESI 配置、主题与数据刷新" />
+        </UniformGrid>
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>

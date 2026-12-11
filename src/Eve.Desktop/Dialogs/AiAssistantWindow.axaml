@@ -1,0 +1,82 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:chat="using:Eve.Presentation.Chat"
+        mc:Ignorable="d"
+        x:Class="Eve.Desktop.Dialogs.AiAssistantWindow"
+        x:DataType="chat:ChatViewModel"
+        Title="AI 工业助手"
+        Width="520"
+        Height="680"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="14" RowSpacing="10">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock Grid.Column="0"
+                 Text="{Binding StatusText}"
+                 FontSize="12"
+                 Foreground="{DynamicResource EveTextSecondary}"
+                 VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" />
+      <Button Grid.Column="1"
+              Content="刷新状态"
+              Command="{Binding RefreshReadinessCommand}"
+              Padding="8,4"
+              FontSize="12" />
+    </Grid>
+
+    <Border Grid.Row="1"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="8">
+      <ScrollViewer>
+        <ItemsControl ItemsSource="{Binding Bubbles}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="chat:ChatBubble">
+              <Border Margin="0,0,0,8"
+                      Padding="10,8"
+                      CornerRadius="6"
+                      Background="{DynamicResource EveBgSurfaceLight}"
+                      BorderBrush="{DynamicResource EveBorder}"
+                      BorderThickness="1">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{Binding Role}"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource EveAccentCyan}" />
+                  <TextBlock Text="{Binding Text}"
+                             TextWrapping="Wrap"
+                             FontSize="13" />
+                  <TextBlock Text="{Binding ToolSummary}"
+                             FontSize="11"
+                             Foreground="{DynamicResource EveTextSecondary}"
+                             IsVisible="{Binding ToolSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBox Grid.Column="0"
+               Text="{Binding InputText}"
+               PlaceholderText="向 AI 工业助手提问（输入制造/利润/行情问题）..."
+               AcceptsReturn="False" />
+      <Button Grid.Column="1"
+              Content="发送"
+              Command="{Binding SendCommand}"
+              IsEnabled="{Binding !IsBusy}"
+              Background="{DynamicResource EvePrimary}"
+              Foreground="{DynamicResource EveTextOnPrimary}"
+              Padding="14,6" />
+    </Grid>
+  </Grid>
+</Window>

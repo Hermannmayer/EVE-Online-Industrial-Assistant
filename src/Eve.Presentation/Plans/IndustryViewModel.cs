@@ -1,5 +1,8 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Eve.Presentation.Dialogs;
 using Eve.Presentation.Procurement;
+using Eve.Presentation.Services;
 using Eve.Presentation.Startable;
 
 namespace Eve.Presentation.Plans;
@@ -27,6 +30,8 @@ public sealed partial class IndustryViewModel : ViewModelBase
     private readonly Eve.Application.Capacity.ICharCapacityQuery? _capacity;
     private readonly Eve.Application.Queries.IPlanQuery? _planQuery;
     private readonly Eve.Application.Commands.IPlanExecutionCommand? _execution;
+    private readonly Eve.Application.Commands.IPlanDecomposePreviewQuery? _decomposePreview;
+    private readonly IDialogService? _dialogs;
 
     /// <summary>Hub names in the same order as <see cref="HubIds"/>.</summary>
     public IReadOnlyList<string> HubNames { get; } =
@@ -145,6 +150,45 @@ public sealed partial class IndustryViewModel : ViewModelBase
     public Eve.Presentation.Dialogs.LauncherViewModel CreateLauncher() =>
         new(_capacity, _planQuery, StartPlan);
 
+    /// <summary>Opens the modal procurement helper window.</summary>
+    [RelayCommand]
+    private async Task OpenProcurementDialogAsync()
+    {
+        if (_dialogs is not null)
+        {
+            await _dialogs.ShowCustomAsync<ProcurementViewModel, bool?>(Procurement).ConfigureAwait(true);
+            return;
+        }
+
+        SelectedView = 3;
+    }
+
+    /// <summary>Opens the modal startable blueprint window.</summary>
+    [RelayCommand]
+    private async Task OpenStartableDialogAsync()
+    {
+        if (_dialogs is not null)
+        {
+            await _dialogs.ShowCustomAsync<StartableViewModel, bool?>(Startable).ConfigureAwait(true);
+            return;
+        }
+
+        SelectedView = 2;
+    }
+
+    /// <summary>Opens the BOM breakdown modal window for the selected plan.</summary>
+    [RelayCommand]
+    private async Task OpenBomBreakdownDialogAsync()
+    {
+        if (_dialogs is null)
+        {
+            return;
+        }
+
+        var vm = new BomBreakdownViewModel(PlanTable.ContextRow, _decomposePreview);
+        await _dialogs.ShowCustomAsync<BomBreakdownViewModel, bool?>(vm).ConfigureAwait(true);
+    }
+
     private string? StartPlan(long planId)
     {
         if (_execution is null)
@@ -222,7 +266,9 @@ public sealed partial class IndustryViewModel : ViewModelBase
         Eve.Application.Rigs.IRigBonusQuery? rigs = null,
         Eve.Application.Capacity.ICharCapacityQuery? capacity = null,
         Eve.Application.Queries.IPlanQuery? planQuery = null,
-        Eve.Application.Commands.IPlanExecutionCommand? execution = null)
+        Eve.Application.Commands.IPlanExecutionCommand? execution = null,
+        Eve.Application.Commands.IPlanDecomposePreviewQuery? decomposePreview = null,
+        IDialogService? dialogs = null)
     {
         ArgumentNullException.ThrowIfNull(planTable);
         ArgumentNullException.ThrowIfNull(gantt);
@@ -238,6 +284,8 @@ public sealed partial class IndustryViewModel : ViewModelBase
         _capacity = capacity;
         _planQuery = planQuery;
         _execution = execution;
+        _decomposePreview = decomposePreview;
+        _dialogs = dialogs;
 
         LoadPriceSettings();
     }
@@ -284,10 +332,63 @@ public sealed partial class IndustryViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Whether the data table view is active.</summary>
+    public bool IsDataView => SelectedView == 0;
+
+    /// <summary>Whether the gantt chart view is active.</summary>
+    public bool IsGanttView => SelectedView == 1;
+
+    /// <summary>Whether the startable view is active.</summary>
+    public bool IsStartableView => SelectedView == 2;
+
+    /// <summary>Whether the procurement view is active.</summary>
+    public bool IsProcurementView => SelectedView == 3;
+
+    /// <summary>Blueprint input box text.</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    public partial string BlueprintInputText { get; set; } = string.Empty;
+
+    /// <summary>Whether any ready plans exist for one-click delivery.</summary>
+    public bool CompleteAllVisible => PlanTable.Rows.Any(r => r.StatusValue == "ready");
+
+    /// <summary>Dynamic text for the complete-all button.</summary>
+    public string CompleteAllText
+    {
+        get
+        {
+            var count = PlanTable.Rows.Count(r => r.StatusValue == "ready");
+            return count > 0 ? $"全部下线 ({count})" : "全部下线";
+        }
+    }
+
+    /// <summary>Selects a plan row by ID (used when clicking a bar in the Gantt chart).</summary>
+    /// <param name="planId">Plan ID.</param>
+    public void SelectPlanById(long planId)
+    {
+        var match = PlanTable.Rows.FirstOrDefault(r => r.Id == planId);
+        if (match is not null)
+        {
+            PlanTable.ContextRow = match;
+        }
+    }
+
+    /// <summary>Refreshes the active view and notifies ready-plan indicators.</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    public void RefreshActiveView()
+    {
+        PlanTable.Reload();
+        OnPropertyChanged(nameof(CompleteAllVisible));
+        OnPropertyChanged(nameof(CompleteAllText));
+    }
+
     partial void OnSelectedViewChanged(int value)
     {
         // Re-raise so the content host swaps; the child's own load is idempotent.
         OnPropertyChanged(nameof(CurrentView));
+        OnPropertyChanged(nameof(IsDataView));
+        OnPropertyChanged(nameof(IsGanttView));
+        OnPropertyChanged(nameof(IsStartableView));
+        OnPropertyChanged(nameof(IsProcurementView));
         EnsureLoaded();
     }
 

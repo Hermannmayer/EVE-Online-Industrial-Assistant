@@ -415,7 +415,7 @@ public sealed class SqlitePlanExecutionCommand : IPlanExecutionCommand
             var now = DateTime.UtcNow.ToString(TimeFormat, CultureInfo.InvariantCulture);
             int affected;
             using (var command = scope.CreateCommand(
-                "UPDATE user.production_plans SET status = $done, completed_at = COALESCE(completed_at, $now) " +
+                "UPDATE user.production_plans SET status = $done, deposited = 1, completed_at = COALESCE(completed_at, $now) " +
                 "WHERE id = $id AND status = $ready"))
             {
                 command.Transaction = transaction;

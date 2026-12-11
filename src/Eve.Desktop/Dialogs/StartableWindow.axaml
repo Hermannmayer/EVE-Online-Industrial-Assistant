@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Eve.Presentation.Startable"
+        mc:Ignorable="d"
+        x:Class="Eve.Desktop.Dialogs.StartableWindow"
+        x:DataType="vm:StartableViewModel"
+        Title="可开工蓝图检查"
+        Width="780"
+        Height="540"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="12">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <TextBlock Grid.Column="0" Text="基于当前全部机库库存的可开工评估" VerticalAlignment="Center" FontWeight="SemiBold" />
+      <Button Grid.Column="1" Content="重新评估" Command="{Binding ReloadCommand}" Padding="10,6" />
+      <Button Grid.Column="2" x:Name="CloseButton" Content="关闭" Padding="12,6" />
+    </Grid>
+
+    <Border Grid.Row="1"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="6">
+      <ListBox ItemsSource="{Binding Rows}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:StartableRowViewModel">
+            <Grid ColumnDefinitions="*,70,220,90,90" Margin="4,5" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Text="{Binding ProductName}" FontWeight="SemiBold" />
+              <TextBlock Grid.Column="1" Text="{Binding Runs, StringFormat='{}{0} 次'}" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="2" Text="{Binding MissingDetailText}" Foreground="{DynamicResource EveTextSecondary}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="3" Text="{Binding MaterialCostText}" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="4" Text="{Binding ProfitText}" Foreground="{DynamicResource EveAccentGreen}" HorizontalAlignment="Right" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+
+    <TextBlock Grid.Row="2" Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" />
+  </Grid>
+</Window>

@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:controls="using:Eve.Desktop.Controls"
+             x:Class="Eve.Desktop.Views.Pages.StoragePageView"
+             x:DataType="pages:StoragePageViewModel">
+  <DockPanel LastChildFill="True">
+    <!-- 顶部共享机库选择器 + 双 Tab 切换 -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,0,1"
+            Padding="12,8">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="当前机库" FontSize="12" Foreground="{DynamicResource EveTextSecondary}" VerticalAlignment="Center" />
+          <ComboBox ItemsSource="{Binding SharedHangars}"
+                    SelectedItem="{Binding SelectedSharedHangar}"
+                    MinWidth="150" />
+
+          <Border Width="1" Height="18" Background="{DynamicResource EveBorder}" Margin="4,0" />
+
+          <Button Content="物品库存" Command="{Binding SelectInventoryTabCommand}" Padding="12,5" />
+          <Button Content="蓝图库" Command="{Binding SelectBlueprintTabCommand}" Padding="12,5" />
+        </StackPanel>
+
+        <TextBlock Grid.Column="2"
+                   Text="{Binding Inventory.StatusText}"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <Grid>
+      <!-- Tab 1：物品库存（10 列 + 多选 + 钱包粘贴） -->
+      <DockPanel IsVisible="{Binding IsInventoryTab}" LastChildFill="True">
+        <Border DockPanel.Dock="Top"
+                Background="{DynamicResource EveBgSurfaceLight}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="0,0,0,1"
+                Padding="12,6">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="库存修正" Padding="10,5" />
+            <Button Content="增量粘贴"
+                    Padding="10,5"
+                    ToolTip.Tip="读取剪贴板（游戏内复制物品 Ctrl+C），按增量累加的方式加入当前机库（只增不减）" />
+            <Button Content="从钱包交易记录粘贴"
+                    Padding="10,5"
+                    ToolTip.Tip="在游戏「钱包 → 交易记录」里 Ctrl+A/C 复制后点这里：把负 ISK 的买入行按单价（成本）入到指定机库" />
+            <Button Content="查看规划缺失材料" Padding="10,5" />
+            <Button Content="刷新" Command="{Binding Inventory.ReloadCommand}" Padding="10,5" />
+          </StackPanel>
+        </Border>
+
+        <controls:EveDataGrid ItemsSource="{Binding Inventory.Rows}"
+                              SelectedItem="{Binding Inventory.ContextRow, Mode=TwoWay}"
+                              Columns="{Binding InventoryColumns}"
+                              RowContextMenuItems="{Binding InventoryContextMenu}"
+                              TableId="storage.inventory" />
+      </DockPanel>
+
+      <!-- Tab 2：蓝图库（14 列 + 3 筛选下拉 + 多选） -->
+      <DockPanel IsVisible="{Binding IsBlueprintTab}" LastChildFill="True">
+        <Border DockPanel.Dock="Top"
+                Background="{DynamicResource EveBgSurfaceLight}"
+                BorderBrush="{DynamicResource EveBorder}"
+                BorderThickness="0,0,0,1"
+                Padding="12,6">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ComboBox ItemsSource="{Binding BpTypeFilters}" SelectedItem="{Binding SelectedBpTypeFilter}" MinWidth="110" />
+            <ComboBox ItemsSource="{Binding BpTechFilters}" SelectedItem="{Binding SelectedBpTechFilter}" MinWidth="100" />
+            <ComboBox ItemsSource="{Binding BpStatusFilters}" SelectedItem="{Binding SelectedBpStatusFilter}" MinWidth="100" />
+            <Button Content="刷新蓝图" Command="{Binding Blueprints.ReloadCommand}" Padding="10,5" />
+          </StackPanel>
+        </Border>
+
+        <controls:EveDataGrid ItemsSource="{Binding Blueprints.Rows}"
+                              Columns="{Binding BlueprintColumns}"
+                              RowContextMenuItems="{Binding BlueprintContextMenu}"
+                              TableId="storage.blueprints" />
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</UserControl>

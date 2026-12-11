@@ -24,6 +24,9 @@ public sealed record StartupTasks(bool DatabaseReady, string UserDatabasePath, s
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        // 0) 最早期：空库建表 / 老库补列（幂等）。必须在 DatabaseReady 判断之前，否则空库永远建不起来。
+        services.GetRequiredService<ISchemaInitializer>().EnsureInitializedAsync().GetAwaiter().GetResult();
+
         if (!DatabaseReady)
         {
             return 0;

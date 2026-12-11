@@ -164,6 +164,7 @@ internal sealed class AppServices : IDisposable
             sp.GetService<IHangarConfigService>(),
             sp.GetService<IAppSettingsStore>()));
         services.AddSingleton<IMarketChainQuery, SqliteMarketChainQuery>();
+        services.AddSingleton<IMarketIndexService, SqliteMarketIndexService>();
         services.AddSingleton<IPriceRefreshService, EsiPriceRefreshService>();
         services.AddSingleton<IPriceHistoryRefreshService, EsiHistoryRefreshService>();
         services.AddSingleton<IContractRefreshService, EsiContractRefreshService>();
@@ -212,6 +213,7 @@ internal sealed class AppServices : IDisposable
         // 取代此前写死的 FormulaConstants.FacilityTaxNpc —— 那个常量只对 NPC 空间站成立，
         // 用建筑的人每一笔成本与利润都算错了。
         services.AddSingleton<IHangarConfigService, SqliteHangarConfigService>();
+        services.AddSingleton<IHangarConfigRepository, SqliteHangarConfigRepository>();
 
         // 母项递归拆解：先预览「会生成哪些子计划」，确认后再单事务写入。
         services.AddSingleton<Eve.Application.Commands.IPlanDecomposePreviewQuery>(sp =>
@@ -242,9 +244,12 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<ICharCapacityQuery>(sp => new SqliteCharCapacityQuery(
             sp.GetRequiredService<EveDatabase>(),
             sp.GetService<CharConfigReader>()));
+        services.AddSingleton<ILineCapacityQuery, SqliteLineCapacityQuery>();
+        services.AddSingleton<IMarketSuggestionQuery, SqliteMarketSuggestionQuery>();
 
         // 星门图 BFS：建图 65 ms，之后走内存。合同页的运输跳数靠它。
         services.AddSingleton<ILogisticsService, SqliteLogisticsService>();
+        services.AddSingleton<ISystemJumpRouter, SqliteSystemJumpRouter>();
 
         // 图标是装饰性资源：共用 HttpClient、按需下载、失败静默。
         services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
@@ -263,6 +268,8 @@ internal sealed class AppServices : IDisposable
         // （A 读 100、B 读 100、A 写 90、B 写 95 —— 用户只会发现数据莫名其妙不对）。
         services.AddSingleton<ISingleInstanceLock>(_ => new FileSingleInstanceLock(paths.DataRoot));
         services.AddSingleton<ISchemaVersionCheck, SqliteSchemaVersionCheck>();
+        services.AddSingleton<ISchemaInitializer, SqliteSchemaInitializer>();
+        services.AddSingleton<Eve.Presentation.Services.IDialogService, Eve.Desktop.Services.AvaloniaDialogService>();
         services.AddSingleton<SqliteBlueprintReader>();
         // **接口也要注册**：SqliteMarketChainQuery 的构造函数要 IBlueprintReader，
         // 只注册具体类会让它在 ValidateOnBuild 时抛 —— 而 ValidateOnBuild 的抛出
@@ -340,6 +347,7 @@ internal sealed class AppServices : IDisposable
         services.AddSingleton<IEsiSession, EsiSession>();
         services.AddSingleton<IAssetSyncService, AssetSyncService>();
         services.AddSingleton<ICorpAssetSyncService, CorpAssetSyncService>();
+        services.AddSingleton<ICharacterSkillSyncService, EsiCharacterSkillSyncService>();
         services.AddSingleton<IEsiLoginOptionsFactory, EsiLoginOptionsFactory>();
 
         // ── SDE 静态数据 ──

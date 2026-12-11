@@ -1,0 +1,65 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:cart="using:Eve.Presentation.Cart"
+        x:Class="Eve.Desktop.Dialogs.TradeCartWindow"
+        x:DataType="cart:CartViewModel"
+        Title="贸易购物车"
+        Width="520"
+        Height="600"
+        Topmost="True"
+        Background="{DynamicResource EveBgDark}"
+        FontFamily="{DynamicResource EveFontFamily}"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel LastChildFill="True" Margin="12">
+    <Border DockPanel.Dock="Top"
+            Padding="0,0,0,8"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="贸易采购清单（按航线分组）"
+                   FontSize="14"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource EveTextPrimary}"
+                   VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding StatusText}"
+                   FontSize="12"
+                   Foreground="{DynamicResource EveTextSecondary}"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <ScrollViewer Margin="0,8,0,0">
+      <ItemsControl ItemsSource="{Binding Groups}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="cart:CartGroupViewModel">
+            <Border Margin="0,0,0,10"
+                    Padding="10"
+                    CornerRadius="6"
+                    Background="{DynamicResource EveBgSurface}"
+                    BorderBrush="{DynamicResource EveBorder}"
+                    BorderThickness="1">
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding HeaderText}"
+                           FontWeight="SemiBold"
+                           FontSize="13"
+                           Foreground="{DynamicResource EvePrimary}" />
+                <ItemsControl ItemsSource="{Binding Lines}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="cart:CartLineViewModel">
+                      <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+                        <TextBlock Grid.Column="0" Text="{Binding Name}" Foreground="{DynamicResource EveTextPrimary}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Quantity, StringFormat='x{0}'}" Foreground="{DynamicResource EveTextSecondary}" Margin="8,0" />
+                        <TextBlock Grid.Column="2" Text="{Binding ProfitText}" Foreground="{DynamicResource EveAccentGreen}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

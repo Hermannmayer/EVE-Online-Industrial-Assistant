@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Eve.Presentation.Dialogs"
+        xmlns:sp="clr-namespace:ScottPlot.Avalonia;assembly=ScottPlot.Avalonia"
+        mc:Ignorable="d"
+        x:Class="Eve.Desktop.Dialogs.PriceHistoryChartWindow"
+        x:DataType="vm:PriceHistoryChartViewModel"
+        Title="市场历史价格曲线"
+        Width="880"
+        Height="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource EveBgDark}"
+        Foreground="{DynamicResource EveTextPrimary}">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="10">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+      <TextBlock Grid.Column="0"
+                 Text="{Binding ItemName}"
+                 FontSize="15"
+                 FontWeight="SemiBold"
+                 VerticalAlignment="Center" />
+      <Button Grid.Column="1" Content="30 天" Command="{Binding SetDays30Command}" Padding="10,5" />
+      <Button Grid.Column="2" Content="90 天" Command="{Binding SetDays90Command}" Padding="10,5" />
+      <Button Grid.Column="3" Content="365 天" Command="{Binding SetDays365Command}" Padding="10,5" />
+    </Grid>
+
+    <Border Grid.Row="1"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="6">
+      <sp:AvaPlot x:Name="ChartPlot" />
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock Grid.Column="0"
+                 Text="{Binding StatusText}"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource EveTextSecondary}" />
+      <Button Grid.Column="1" Content="关闭" Command="{Binding CloseCommand}" Padding="14,6" />
+    </Grid>
+  </Grid>
+</Window>

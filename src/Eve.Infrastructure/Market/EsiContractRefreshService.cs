@@ -89,6 +89,28 @@ public sealed class EsiContractRefreshService : IContractRefreshService
         return new ContractRefreshResult(regions.Count, written, removed, incomplete);
     }
 
+    /// <summary>Return contract ids whose items still need to be fetched, excluding <c>courier</c> contracts.</summary>
+    /// <param name="limit">Maximum number of contract ids to return.</param>
+    /// <returns>Pending contract ids.</returns>
+    public IReadOnlyList<long> GetPendingItemContractIds(int limit = 200)
+    {
+        using var scope = _database.AcquireReadOnly(DatabaseAlias.Market);
+        using var command = scope.CreateCommand(
+            "SELECT contract_id FROM mkt.public_contracts " +
+            "WHERE COALESCE(type, '') <> 'courier' AND items_fetched_at IS NULL " +
+            "ORDER BY contract_id LIMIT $limit");
+        command.Parameters.AddWithValue("$limit", Math.Max(1, limit));
+
+        var ids = new List<long>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetInt64(0));
+        }
+
+        return ids;
+    }
+
     private async Task<(List<JsonObject> Contracts, bool Complete)> FetchRegionAsync(
         int regionId,
         CancellationToken cancellationToken)

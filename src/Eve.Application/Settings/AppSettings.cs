@@ -54,6 +54,27 @@ public sealed record AppSettings(
     public Eve.Application.Queries.PriceSettings EffectivePriceSettings =>
         PriceSettings ?? Eve.Application.Queries.PriceSettings.Default;
 
+    /// <summary>Global market region id (defaults to The Forge / Jita = 10000002).</summary>
+    public int GlobalMarketRegionId { get; init; } = 10000002;
+
+    /// <summary>Global price source key (<c>sell_min</c>, <c>buy_max</c>, <c>sell_5pct</c>, <c>buy_5pct</c>, <c>avg</c>).</summary>
+    public string GlobalPriceSource { get; init; } = "sell_min";
+
+    /// <summary>Global broker mode (defaults to <c>jita</c>).</summary>
+    public string GlobalBrokerMode { get; init; } = "jita";
+
+    /// <summary>Default sales tax rate (defaults to 0.036).</summary>
+    public double DefaultSalesTaxRate { get; init; } = 0.036;
+
+    /// <summary>Default broker fee rate (defaults to 0.03).</summary>
+    public double DefaultBrokerFeeRate { get; init; } = 0.03;
+
+    /// <summary>UI theme mode (<c>Dark</c> or <c>Light</c>).</summary>
+    public string ThemeMode { get; init; } = "Dark";
+
+    /// <summary>Active hangar id (defaults to 1).</summary>
+    public long ActiveHangarId { get; init; } = 1;
+
     /// <summary>AI 是否已配置完整（三项都有值）。</summary>
     /// <remarks>纯计算，无副作用。</remarks>
     [JsonIgnore]
@@ -66,6 +87,9 @@ public sealed record AppSettings(
 /// <summary>应用设置的读写口。</summary>
 public interface IAppSettingsStore
 {
+    /// <summary>Raised after settings are persisted.</summary>
+    event Action<AppSettings>? SettingsChanged;
+
     /// <summary>读取设置。</summary>
     /// <returns>设置；文件不存在或损坏时返回 <see cref="AppSettings.Empty"/>。</returns>
     /// <remarks>读取不应抛异常：配置坏了要能用默认值起来，否则程序打不开。</remarks>
@@ -75,4 +99,15 @@ public interface IAppSettingsStore
     /// <param name="settings">要保存的设置。</param>
     /// <remarks>副作用：写设置文件。</remarks>
     void Save(AppSettings settings);
+
+    /// <summary>异步保存设置并通知订阅者。</summary>
+    /// <param name="settings">要保存的设置。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>表示异步保存操作的任务。</returns>
+    Task SaveAsync(AppSettings settings, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        Save(settings);
+        return Task.CompletedTask;
+    }
 }

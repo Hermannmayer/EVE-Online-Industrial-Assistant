@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:Eve.Presentation.Pages"
+             xmlns:mon="using:Eve.Desktop.Views.Pages.Monitor"
+             x:Class="Eve.Desktop.Views.Pages.MarketMonitorPageView"
+             x:DataType="pages:MarketMonitorPageViewModel">
+  <DockPanel LastChildFill="True">
+    <!-- 顶部左对齐紧凑分段 Tab -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource EveBgSurface}"
+            BorderBrush="{DynamicResource EveBorder}"
+            BorderThickness="0,0,0,1"
+            Padding="12,8">
+      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left">
+        <Button Content="大盘"
+                Command="{Binding SelectPulseTabCommand}"
+                Padding="14,6" />
+        <Button Content="关注物品"
+                Command="{Binding SelectWatchlistTabCommand}"
+                Padding="14,6" />
+      </StackPanel>
+    </Border>
+
+    <Grid>
+      <mon:MarketPulsePane IsVisible="{Binding IsPulseTab}" />
+      <mon:WatchlistPane IsVisible="{Binding IsWatchlistTab}" />
+    </Grid>
+  </DockPanel>
+</UserControl>
