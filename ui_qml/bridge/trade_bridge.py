@@ -256,13 +256,10 @@ class TradeBridge(QObject):
         if self._items_by_group:
             return self._items_by_group
         from core.container import get_container
+        from services.bridge_queries import get_items_by_market_group
 
         try:
-            with get_container().db.connect("ref") as conn:
-                for gid, tid in conn.execute(
-                    "SELECT market_group_id, type_id FROM item WHERE market_group_id IS NOT NULL"
-                ):
-                    self._items_by_group.setdefault(int(gid), set()).add(int(tid))
+            self._items_by_group = get_items_by_market_group(get_container().db)
         except Exception:
             log.exception("读取「市场分组 → 物品」映射失败，左树过滤会退化成空")
         return self._items_by_group

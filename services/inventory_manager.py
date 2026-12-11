@@ -1,26 +1,43 @@
 """
-库存管理数据层 — 机库 CRUD / 物品入库 / 加权平均成本 / 移动
+库存管理数据层 — 物品入库 / 加权平均成本 / 移动 / 估值 / 计划占用（机库与蓝图委托对应服务）
 """
 
-import json
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from core.constants import PLAN_LOCKED_STATUSES, PLAN_RUNNING_STATUSES
+from core.constants import PLAN_LOCKED_STATUSES
 from core.container import get_container
-from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain.market_depth import sell_price_reliable
-from services.database_manager import DatabaseManager
-from services.plan_category import (
-    CATEGORY_COPYING,
-    CATEGORY_INVENTION,
-    CATEGORY_MANUFACTURING,
-    category_for_activity,
+from services import blueprint_inventory_service as _blueprint_service
+from services import hangar_service as _hangar_service
+from services.blueprint_inventory_service import (  # noqa: F401
+    _CATEGORY_STATUS,
+    _IN_BATCH_SIZE,
+    _RUNNING_PLAN_STATUSES,
+    BLUEPRINT_STATUS_COPYING,
+    BLUEPRINT_STATUS_INVENTION,
+    BLUEPRINT_STATUS_MANUFACTURING,
+    BLUEPRINT_STATUS_ORDERED,
+    BLUEPRINT_STATUS_STOCKED,
+    BLUEPRINT_STATUSES,
+    STATE_BPC_INVENTABLE,
+    STATE_BPO,
+    STATE_IN_PLAN,
+    STATE_NO_BLUEPRINT,
+    STATE_STOCKED,
+    _in_batches,
+    _listed_type_ids,
+    _stocked_type_ids,
+    format_blueprint_status,
 )
-from services.plan_job_kinds import is_science
+from services.database_manager import DatabaseManager
+from services.hangar_service import (  # noqa: F401
+    _DEFAULT_HANGAR_SETTING_KEYS,
+    DEFAULT_HANGARS,
+)
 from services.terminology import term
 
 
@@ -28,8 +45,6 @@ def _default_db() -> DatabaseManager:
     """惰性获取 DatabaseManager（经容器，消除模块级单例双轨）。"""
     return get_container().db
 
-
-# ── Schema ──
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS hangars (
@@ -69,14 +84,11 @@ CREATE TABLE IF NOT EXISTS user_blueprints (
 );
 """
 
-DEFAULT_HANGARS = ["矿仓", "组件仓", "产品仓", "通用仓库"]
-
 
 def init_db():
+    """初始化用户库库存相关表结构并填充默认机库。"""
     with _default_db().connect("user") as conn:
         conn.executescript(SCHEMA)
-        # 新建库的 cost_per_run 已在 SCHEMA 里（上表）；历史库由
-        # `schema_migrations` user v1→v2 的 ALTER 补列（两条建库路径必须同形）。
         c = conn.cursor()
         c.execute("SELECT COUNT(*) FROM hangars")
         if c.fetchone()[0] == 0:
@@ -85,106 +97,44 @@ def init_db():
             conn.commit()
 
 
-# 注意：蓝图名称补拉由 InitWizard「蓝图数据」步骤中的
-# run_blueprint_update() 末尾自动调用 fill_missing_blueprint_names()，
-# 不需要在启动时冗余触发。
-
-
 def get_hangars() -> list[dict]:
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        c.execute("SELECT id, name, notes, solar_system_id, facility_type, facility_tax, rigs FROM hangars ORDER BY id")
-        return [
-            {
-                "id": r[0],
-                "name": r[1],
-                "notes": r[2],
-                "solar_system_id": r[3],
-                "facility_type": r[4],
-                "facility_tax": r[5],
-                "rigs": r[6],
-            }
-            for r in c.fetchall()
-        ]
+    """委托 hangar_service.get_hangars。"""
+    return _hangar_service.get_hangars(_db=_default_db())
 
 
 def create_hangar(name: str, solar_system_id: int | None = None) -> int:
-    try:
-        with _default_db().connect("user") as conn:
-            c = conn.cursor()
-            c.execute("INSERT INTO hangars (name, solar_system_id) VALUES (?, ?)", (name, solar_system_id))
-            return c.lastrowid or 0
-    except Exception:
-        # 吞的是写库异常（INSERT hangars 失败）：返回 -1 是既有错误码，但写库失败必须留堆栈
-        log.exception("创建机库失败 name=%s", name)
-        return -1
+    """委托 hangar_service.create_hangar。"""
+    return _hangar_service.create_hangar(name, solar_system_id, _db=_default_db())
 
 
 def rename_hangar(hangar_id: int, name: str) -> bool:
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        c.execute("UPDATE hangars SET name = ? WHERE id = ?", (name, hangar_id))
-        return c.rowcount > 0
+    """委托 hangar_service.rename_hangar。"""
+    return _hangar_service.rename_hangar(hangar_id, name, _db=_default_db())
 
 
 def update_hangar_system(hangar_id: int, solar_system_id: int | None) -> bool:
-    """设置机库所在星系（None 清除）。"""
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        c.execute("UPDATE hangars SET solar_system_id = ? WHERE id = ?", (solar_system_id, hangar_id))
-        return c.rowcount > 0
+    """委托 hangar_service.update_hangar_system。"""
+    return _hangar_service.update_hangar_system(hangar_id, solar_system_id, _db=_default_db())
 
 
 def get_hangar_system_id(hangar_id: int | None, *, _db: DatabaseManager | None = None) -> int | None:
-    """读取机库所在星系的 solar_system_id（无机库/未设置返回 None）。"""
-    if not hangar_id:
-        return None
-    conn_mgr = _db or _default_db()
-    with conn_mgr.connect("user") as conn:
-        row = conn.execute("SELECT solar_system_id FROM hangars WHERE id = ?", (hangar_id,)).fetchone()
-        return row[0] if row and row[0] is not None else None
+    """委托 hangar_service.get_hangar_system_id。"""
+    return _hangar_service.get_hangar_system_id(hangar_id, _db=_db or _default_db())
 
 
 def get_hangar_name(hangar_id: int | None) -> str:
-    """读取机库名称（无机库/未设置返回空串）。"""
-    if not hangar_id:
-        return ""
-    try:
-        with _default_db().connect("user") as conn:
-            row = conn.execute("SELECT name FROM hangars WHERE id = ?", (hangar_id,)).fetchone()
-            return row[0] if row else ""
-    except Exception:
-        # 吞的是 sqlite 查询异常：返回空串是展示层降级，不阻断调用方
-        log.warning("读取机库名失败 id=%s", hangar_id, exc_info=True)
-        return ""
+    """委托 hangar_service.get_hangar_name。"""
+    return _hangar_service.get_hangar_name(hangar_id, _db=_default_db())
 
 
 def get_default_mat_hangar_and_system() -> tuple[int | None, int | None]:
-    """返回 (默认材料机库 id, 其所在星系 id)。settings 未配置/读取失败 → (None, None)。
-
-    供新建计划/加单写路径同时写 mat_hangar_id + solar_system_id 使用。
-    星系查询失败（如 hangars 表未就绪）时降级返回 (机库 id, None)，不抛异常。
-    """
-    from services import user_settings
-
-    try:
-        settings = user_settings.load_settings()
-    except Exception:
-        # 吞的是用户设置读取/解析异常：返回 (None, None) 是既有降级（按未设置处理）
-        log.warning("读取默认材料机库设置失败，按未设置处理", exc_info=True)
-        return None, None
-    hid = settings.get("default_mat_hangar_id")
-    try:
-        return hid, get_hangar_system_id(hid)
-    except Exception:
-        # 吞的是机库星系查询异常（如 hangars/solar_system 表未就绪）：降级返回 (机库 id, None)
-        log.warning("读取机库星系失败 hid=%s", hid, exc_info=True)
-        return hid, None
+    """委托 hangar_service.get_default_mat_hangar_and_system。"""
+    return _hangar_service.get_default_mat_hangar_and_system(_db=_default_db())
 
 
 def get_default_mat_hangar_system_id() -> int | None:
-    """从 settings.json 默认材料机库带出星系（无计划上下文的 SCI 依据）。"""
-    return get_default_mat_hangar_and_system()[1]
+    """委托 hangar_service.get_default_mat_hangar_system_id。"""
+    return _hangar_service.get_default_mat_hangar_system_id(_db=_default_db())
 
 
 def update_hangar_config(
@@ -193,119 +143,30 @@ def update_hangar_config(
     facility_tax: float | None,
     rigs: list[int] | None,
 ) -> bool:
-    """更新机库工业配置（设施类型/设施税/改件）。rigs 存 JSON 数组。"""
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        c.execute(
-            "UPDATE hangars SET facility_type=?, facility_tax=?, rigs=? WHERE id=?",
-            (facility_type, facility_tax, json.dumps(rigs or []) if rigs is not None else None, hangar_id),
-        )
-        return c.rowcount > 0
+    """委托 hangar_service.update_hangar_config。"""
+    return _hangar_service.update_hangar_config(
+        hangar_id, facility_type, facility_tax, rigs, _db=_default_db()
+    )
 
 
 def get_hangar_config(hangar_id: int | None) -> dict:
-    """读取机库工业配置 {facility_type, facility_tax, rigs: list[int]}；无机库/未配置返回默认。"""
-    default: dict = {"facility_type": None, "facility_tax": None, "rigs": []}
-    if not hangar_id:
-        return default
-    with _default_db().connect("user") as conn:
-        row = conn.execute(
-            "SELECT facility_type, facility_tax, rigs FROM hangars WHERE id = ?",
-            (hangar_id,),
-        ).fetchone()
-    if not row:
-        return default
-    try:
-        rigs = json.loads(row[2]) if row[2] else []
-        rigs = [int(r) for r in rigs] if isinstance(rigs, list) else []
-    except (ValueError, TypeError):
-        rigs = []
-    return {"facility_type": row[0], "facility_tax": row[1], "rigs": rigs}
-
-
-# 默认机库设置键 → 提示用中文名（删除机库时检查引用）
-_DEFAULT_HANGAR_SETTING_KEYS: dict[str, str] = {
-    "default_research_hangar_id": "默认科研机库",
-    "default_mat_hangar_id": "默认材料机库",
-    "default_deposit_hangar_id": "默认产出机库",
-    "default_trade_hangar_id": "默认商业机库",
-}
+    """委托 hangar_service.get_hangar_config。"""
+    return _hangar_service.get_hangar_config(hangar_id, _db=_default_db())
 
 
 def hangar_references(hangar_id: int) -> list[str]:
-    """返回引用该机库的位置描述，如 ['默认材料机库', '3 条计划的材料机库']。
-
-    用于删除机库前提示用户——删除会留下悬空引用（物品/蓝图由
-    ON DELETE CASCADE 连带删除，但 settings 与计划的机库列不会）。
-    """
-    from services import user_settings
-
-    refs: list[str] = []
-    settings = user_settings.load_settings()
-    for key, label in _DEFAULT_HANGAR_SETTING_KEYS.items():
-        val = settings.get(key)
-        if val is not None and int(val) == hangar_id:
-            refs.append(label)
-
-    with _default_db().connect("user") as conn:
-        mat_plans = conn.execute(
-            "SELECT COUNT(*) FROM production_plans WHERE mat_hangar_id = ?", (hangar_id,)
-        ).fetchone()[0]
-        dep_plans = conn.execute(
-            "SELECT COUNT(*) FROM production_plans WHERE deposit_hangar_id = ?", (hangar_id,)
-        ).fetchone()[0]
-    if mat_plans:
-        refs.append(f"{mat_plans} 条计划的材料机库")
-    if dep_plans:
-        refs.append(f"{dep_plans} 条计划的产出机库")
-    return refs
+    """委托 hangar_service.hangar_references。"""
+    return _hangar_service.hangar_references(hangar_id, _db=_default_db())
 
 
 def repoint_hangar_references(old_id: int, new_id: int) -> int:
-    """把指向 old_id 的引用改指到 new_id，返回改动处数。
-
-    材料机库改指时同步 `production_plans.solar_system_id`：评分链路优先用计划的
-    星系快照算系统成本指数，只改机库会让 SCI 与设施加成错配。
-    """
-    from services import user_settings
-
-    changed = 0
-    settings = user_settings.load_settings()
-    for key in _DEFAULT_HANGAR_SETTING_KEYS:
-        val = settings.get(key)
-        if val is not None and int(val) == old_id:
-            user_settings.set_default_hangar_id(key, new_id)
-            changed += 1
-
-    new_system = get_hangar_system_id(new_id)
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        c.execute(
-            "UPDATE production_plans SET mat_hangar_id = ?, solar_system_id = ? WHERE mat_hangar_id = ?",
-            (new_id, new_system, old_id),
-        )
-        changed += c.rowcount
-        c.execute(
-            "UPDATE production_plans SET deposit_hangar_id = ? WHERE deposit_hangar_id = ?",
-            (new_id, old_id),
-        )
-        changed += c.rowcount
-    return changed
+    """委托 hangar_service.repoint_hangar_references。"""
+    return _hangar_service.repoint_hangar_references(old_id, new_id, _db=_default_db())
 
 
 def delete_hangar(hangar_id: int, *, repoint_to: int | None = None) -> bool:
-    """删除机库及其物品（蓝图/物品由 ON DELETE CASCADE 连带删除）。
-
-    repoint_to 非空时先把引用改指到该机库（见 repoint_hangar_references），
-    避免留下悬空引用——历史上悬空引用会导致默认机库设置在下次保存时被静默清空。
-    """
-    if repoint_to is not None:
-        repoint_hangar_references(hangar_id, repoint_to)
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        c.execute("DELETE FROM inventory_items WHERE hangar_id = ?", (hangar_id,))
-        c.execute("DELETE FROM hangars WHERE id = ?", (hangar_id,))
-        return c.rowcount > 0
+    """委托 hangar_service.delete_hangar。"""
+    return _hangar_service.delete_hangar(hangar_id, repoint_to=repoint_to, _db=_default_db())
 
 
 def get_items(
@@ -343,7 +204,6 @@ def get_items(
             c.execute(base_sql, [hangar_id])
             rows = c.fetchall()
         type_ids = list(dict.fromkeys(r[1] for r in rows))
-        # 生产计划占用批量聚合：pending 为待启动预留；在产/待下线（PLAN_LOCKED）已物理扣减，作核对参考
         usage_map: dict[int, tuple[int, int]] = {}
         if include_derived and type_ids:
             locked_placeholders = in_placeholders(len(PLAN_LOCKED_STATUSES))
@@ -372,7 +232,6 @@ def get_items(
         items = []
         for r in rows:
             tid = r[1]
-            # 名称统一：terminology.item_overrides 优先（基础矿物 34-40 等不在 item 表，仅在此注册）
             override = term.item_override(tid)
             display_name = override or (r[4] or r[5]) or str(tid)
             plan_qty, plan_active = usage_map.get(tid, (0, 0))
@@ -393,9 +252,6 @@ def get_items(
                     "buy_price": r[7],
                     "buy_volume": r[8],
                     "sell_volume": r[9],
-                    # True 可信 / False 有价但立不住 / None 无卖价（三态语义见
-                    # domain/market_depth.sell_price_reliable）—— 仓库页据此标「估值可信」，
-                    # 并保证底部总额与该列口径一致（见 get_total_value）。
                     "price_credible": sell_price_reliable(
                         {
                             "sell_price": r[6],
@@ -409,12 +265,12 @@ def get_items(
                     "plan_remain": remain,
                 }
             )
-        # 名称排序（terminology 覆盖项 SQL 无法排序，Python 端统一排）
         items.sort(key=lambda it: it["display_name"])
         return items
 
 
 def get_item_price(type_id: int) -> float | None:
+    """获取 Jita 星域物品最低卖单价，无数据时返回 None。"""
     with _default_db().connect("mkt") as conn:
         c = conn.cursor()
         c.execute("SELECT sell_price FROM market_prices WHERE type_id = ? AND region_id = 10000002 LIMIT 1", (type_id,))
@@ -619,6 +475,7 @@ def deduct_item(hangar_id: int, type_id: int, quantity: int, *, conn=None) -> in
 
 
 def remove_item(item_id: int) -> bool:
+    """删除指定库存行，返回是否命中删除。"""
     with _default_db().connect("user") as conn:
         c = conn.cursor()
         c.execute("DELETE FROM inventory_items WHERE id = ?", (item_id,))
@@ -626,6 +483,7 @@ def remove_item(item_id: int) -> bool:
 
 
 def update_quantity(item_id: int, quantity: int) -> bool:
+    """更新指定库存行数量；quantity == 0 时删除该行，负数返回 False。"""
     if quantity < 0:
         return False
     with _default_db().connect("user") as conn:
@@ -638,6 +496,7 @@ def update_quantity(item_id: int, quantity: int) -> bool:
 
 
 def move_items(item_ids: list[int], to_hangar_id: int):
+    """将指定库存行移动到目标机库，并按加权平均成本合并同物品。"""
     with _default_db().connect("user") as conn:
         c = conn.cursor()
         for item_id in item_ids:
@@ -779,8 +638,6 @@ def apply_inventory_import(
                 if rid != -1:
                     added += 1
         if mode == "full" and clear_missing:
-            # 反向差集：剪贴板里根本没有的既有行 → 数量归零（`set_item_quantity` 见 0 就 DELETE）。
-            # 保留原成本价（传 None）；与剪贴板目标撞车时跳过，避免把用户刚 set 的值清掉。
             for type_id in clear_missing:
                 if targets and type_id in targets:
                     continue
@@ -866,7 +723,6 @@ def get_inventory_rows(hangar_id: int, *, region_id: int = 10000002) -> list[dic
                 "unit_price": price,
                 "reliable": credible,
                 "category": str(category or "其他"),
-                # 成本价为 0 与「没填成本」同义：都当作不知道，避免把倒挂刷成满屏
                 "cost_price": float(cost) if cost else None,
                 "day_volume": (volumes[int(type_id)] / 7.0) if int(type_id) in volumes else None,
                 "sell_volume": float(sell_volume) if sell_volume is not None else None,
@@ -941,9 +797,6 @@ def get_total_value(hangar_id: int, price_type: str = "sell", discount: float = 
         }
 
 
-# ── 用户蓝图管理 ──
-
-
 def add_blueprint(
     hangar_id: int,
     blueprint_type_id: int,
@@ -957,577 +810,96 @@ def add_blueprint(
     *,
     conn=None,
 ) -> int:
-    """新增蓝图。conn 传入时在同一连接执行且不提交（由调用方统一事务）。
-
-    ``cost_per_run``：发明的期望单流程成本（T2 BPC 用；T1/原图留 0）。
-    """
-
-    def _do(c) -> int:
-        cur = c.execute(
-            """INSERT INTO user_blueprints (hangar_id, blueprint_type_id, is_bpo,
-                     me_level, te_level, runs, quantity, notes, cost_per_run)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                hangar_id,
-                blueprint_type_id,
-                int(is_bpo),
-                me_level,
-                te_level,
-                runs,
-                quantity,
-                notes,
-                float(cost_per_run or 0.0),
-            ),
-        )
-        return cur.lastrowid or 0
-
-    if conn is not None:
-        return _do(conn)
-    with _default_db().connect("user") as conn:
-        return _do(conn)
+    """委托 blueprint_inventory_service.add_blueprint。"""
+    return _blueprint_service.add_blueprint(
+        hangar_id,
+        blueprint_type_id,
+        is_bpo,
+        me_level,
+        te_level,
+        runs,
+        quantity,
+        notes,
+        cost_per_run,
+        conn=conn,
+        _db=_default_db(),
+    )
 
 
 def get_blueprints(hangar_id: int | None = None) -> list[dict]:
-    """获取用户蓝图列表，可指定机库或全部"""
-    with _default_db().connect("user", "ref") as conn:
-        c = conn.cursor()
-        if hangar_id is not None:
-            c.execute(
-                """SELECT ub.id, ub.hangar_id, ub.blueprint_type_id, ub.is_bpo,
-                         ub.me_level, ub.te_level, ub.runs, ub.quantity, ub.notes,
-                         i.zh_name, i.en_name, ub.cost_per_run
-                         FROM user_blueprints ub
-                         LEFT JOIN ref.item i ON ub.blueprint_type_id = i.type_id
-                         WHERE ub.hangar_id = ?
-                         ORDER BY i.zh_name""",
-                (hangar_id,),
-            )
-        else:
-            c.execute("""SELECT ub.id, ub.hangar_id, ub.blueprint_type_id, ub.is_bpo,
-                         ub.me_level, ub.te_level, ub.runs, ub.quantity, ub.notes,
-                         i.zh_name, i.en_name, ub.cost_per_run
-                         FROM user_blueprints ub
-                         LEFT JOIN ref.item i ON ub.blueprint_type_id = i.type_id
-                         ORDER BY i.zh_name""")
-        return [
-            {
-                "id": r[0],
-                "hangar_id": r[1],
-                "blueprint_type_id": r[2],
-                "is_bpo": bool(r[3]),
-                "me_level": r[4],
-                "te_level": r[5],
-                "runs": r[6],
-                "quantity": r[7],
-                "notes": r[8],
-                "zh_name": r[9] or "",
-                "en_name": r[10] or "",
-                "cost_per_run": float(r[11] or 0.0),
-            }
-            for r in c.fetchall()
-        ]
+    """委托 blueprint_inventory_service.get_blueprints。"""
+    return _blueprint_service.get_blueprints(hangar_id, _db=_default_db())
 
 
 def update_blueprint(bp_id: int, *, conn=None, **kwargs) -> bool:
-    """更新蓝图属性，kwargs 可含 is_bpo, me_level, te_level, runs, quantity, notes
-
-    conn 传入时在同一连接执行且不提交（由调用方统一事务）——蓝图剪贴板同步
-    需要在「更新既有行」与「增删」之间保持单一事务，不能各自开连接提交。
-    """
-    allowed = {"is_bpo", "me_level", "te_level", "runs", "quantity", "notes", "hangar_id"}
-    updates = {k: v for k, v in kwargs.items() if k in allowed}
-    if not updates:
-        return False
-    if "is_bpo" in updates:
-        updates["is_bpo"] = int(updates["is_bpo"])
-
-    def _do(c) -> bool:
-        sets = ", ".join(f"{k} = ?" for k in updates)
-        vals = list(updates.values()) + [bp_id]
-        cur = c.execute(f"UPDATE user_blueprints SET {sets} WHERE id = ?", vals)
-        return bool(cur.rowcount > 0)
-
-    if conn is not None:
-        return _do(conn)
-    with _default_db().connect("user") as c:
-        return _do(c)
+    """委托 blueprint_inventory_service.update_blueprint。"""
+    return _blueprint_service.update_blueprint(bp_id, conn=conn, _db=_default_db(), **kwargs)
 
 
 def delete_blueprint(bp_id: int, *, conn=None) -> bool:
-    """删除蓝图。conn 传入时在同一连接执行且不提交（由调用方统一事务）。"""
-
-    def _do(c) -> bool:
-        try:
-            c.execute("DELETE FROM plan_blueprint_bindings WHERE blueprint_id=?", (bp_id,))
-        except Exception:
-            log.debug("旧库无 plan_blueprint_bindings 表，跳过清理", exc_info=True)
-        # 清理引用该蓝图的旧单值列镜像，避免悬空引用（修 E）；无 production_plans 表时跳过
-        try:
-            c.execute("UPDATE production_plans SET assigned_blueprint_id=NULL WHERE assigned_blueprint_id=?", (bp_id,))
-        except Exception:
-            log.debug("旧库无 production_plans 表，跳过单列清理", exc_info=True)
-        cur = c.execute("DELETE FROM user_blueprints WHERE id = ?", (bp_id,))
-        return bool(cur.rowcount > 0)
-
-    if conn is not None:
-        return _do(conn)
-    with _default_db().connect("user") as conn:
-        return _do(conn)
+    """委托 blueprint_inventory_service.delete_blueprint。"""
+    return _blueprint_service.delete_blueprint(bp_id, conn=conn, _db=_default_db())
 
 
 def delete_blueprints_batch(ids: list[int]) -> int:
-    """批量删除蓝图，返回删除行数"""
-    if not ids:
-        return 0
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        deleted = 0
-        for batch in chunked(ids):
-            placeholders = in_placeholders(len(batch))
-            try:
-                c.execute(f"DELETE FROM plan_blueprint_bindings WHERE blueprint_id IN ({placeholders})", tuple(batch))
-            except Exception:
-                log.debug("旧库无 plan_blueprint_bindings 表，跳过清理", exc_info=True)
-            try:
-                c.execute(
-                    f"UPDATE production_plans SET assigned_blueprint_id=NULL WHERE assigned_blueprint_id IN ({placeholders})",
-                    tuple(batch),
-                )
-            except Exception:
-                log.debug("旧库无 production_plans 表，跳过单列清理", exc_info=True)
-            c.execute(f"DELETE FROM user_blueprints WHERE id IN ({placeholders})", tuple(batch))
-            deleted += c.rowcount
-        return deleted
+    """委托 blueprint_inventory_service.delete_blueprints_batch。"""
+    return _blueprint_service.delete_blueprints_batch(ids, _db=_default_db())
 
 
 def move_blueprints_to_hangar(ids: list[int], hangar_id: int) -> int:
-    """批量移动蓝图到目标机库"""
-    if not ids:
-        return 0
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        updated = 0
-        for batch in chunked(ids):
-            placeholders = in_placeholders(len(batch))
-            c.execute(f"UPDATE user_blueprints SET hangar_id = ? WHERE id IN ({placeholders})", (hangar_id, *batch))
-            updated += c.rowcount
-        return updated
+    """委托 blueprint_inventory_service.move_blueprints_to_hangar。"""
+    return _blueprint_service.move_blueprints_to_hangar(ids, hangar_id, _db=_default_db())
 
 
 def update_blueprints_batch(ids: list[int], **kwargs) -> int:
-    """批量更新蓝图属性（me_level, te_level, runs, cost_per_run 等）"""
-    if not ids or not kwargs:
-        return 0
-    allowed = {"me_level", "te_level", "runs", "cost_per_run"}
-    updates = {k: v for k, v in kwargs.items() if k in allowed}
-    if not updates:
-        return 0
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        sets = ", ".join(f"{k} = ?" for k in updates)
-        updated = 0
-        for batch in chunked(ids):
-            placeholders = in_placeholders(len(batch))
-            vals = list(updates.values()) + batch
-            c.execute(f"UPDATE user_blueprints SET {sets} WHERE id IN ({placeholders})", vals)
-            updated += c.rowcount
-        return updated
+    """委托 blueprint_inventory_service.update_blueprints_batch。"""
+    return _blueprint_service.update_blueprints_batch(ids, _db=_default_db(), **kwargs)
 
 
 def get_blueprint_product_info(blueprint_type_id: int) -> dict | None:
-    """获取蓝图的产物信息（名称、产量、制造时间）"""
-    from services.name_resolver import resolve_item_name
-
-    with _default_db().connect("bp", "ref") as conn:
-        c = conn.cursor()
-        c.execute(
-            """
-            SELECT bp.product_type_id, bp.quantity, ba.time
-            FROM blueprint_products bp
-            JOIN blueprint_activities ba ON ba.blueprint_type_id = bp.blueprint_type_id
-                AND ba.activity = bp.activity
-            WHERE bp.blueprint_type_id = ? AND bp.activity = 'manufacturing'
-            LIMIT 1
-        """,
-            (blueprint_type_id,),
-        )
-        row = c.fetchone()
-        if not row:
-            return None
-        prod_id, prod_qty, base_time = row
-        prod_name = resolve_item_name(c, prod_id)
-        return {
-            "product_type_id": prod_id,
-            "product_name": prod_name,
-            "product_quantity": prod_qty or 1,
-            "base_time": base_time,
-        }
+    """委托 blueprint_inventory_service.get_blueprint_product_info。"""
+    return _blueprint_service.get_blueprint_product_info(blueprint_type_id, _db=_default_db())
 
 
 def get_blueprint_product_info_batch(bp_ids: list[int]) -> dict[int, dict]:
-    """批量获取蓝图产物信息，返回 {blueprint_type_id: {product_type_id, product_name, product_quantity, base_time}}"""
-    from services.name_resolver import resolve_item_name
-
-    if not bp_ids:
-        return {}
-    result = {}
-    with _default_db().connect("bp", "ref") as conn:
-        c = conn.cursor()
-        for batch in chunked(list(dict.fromkeys(bp_ids))):
-            placeholders = in_placeholders(len(batch))
-            c.execute(
-                f"""
-                SELECT bp.blueprint_type_id, bp.product_type_id, bp.quantity, ba.time
-                FROM blueprint_products bp
-                JOIN blueprint_activities ba ON ba.blueprint_type_id = bp.blueprint_type_id
-                    AND ba.activity = bp.activity
-                WHERE bp.blueprint_type_id IN ({placeholders}) AND bp.activity = 'manufacturing'
-            """,
-                tuple(batch),
-            )
-            for bpid, prod_id, prod_qty, base_time in c.fetchall():
-                prod_name = resolve_item_name(c, prod_id)
-                result[bpid] = {
-                    "product_type_id": prod_id,
-                    "product_name": prod_name,
-                    "product_quantity": prod_qty or 1,
-                    "base_time": base_time,
-                }
-    return result
+    """委托 blueprint_inventory_service.get_blueprint_product_info_batch。"""
+    return _blueprint_service.get_blueprint_product_info_batch(bp_ids, _db=_default_db())
 
 
 def get_blueprint_materials_batch(bp_ids: list[int]) -> dict[int, list[tuple[int, int]]]:
-    """批量获取蓝图材料，返回 {blueprint_type_id: [(material_type_id, quantity), ...]}"""
-    if not bp_ids:
-        return {}
-    result: dict[int, list[tuple[int, int]]] = {bpid: [] for bpid in bp_ids}
-    with _default_db().connect("bp") as conn:
-        c = conn.cursor()
-        for batch in chunked(list(dict.fromkeys(bp_ids))):
-            placeholders = in_placeholders(len(batch))
-            c.execute(
-                f"""
-                SELECT blueprint_type_id, material_type_id, quantity
-                FROM blueprint_materials
-                WHERE blueprint_type_id IN ({placeholders}) AND activity = 'manufacturing'
-            """,
-                tuple(batch),
-            )
-            for bpid, mid, qty in c.fetchall():
-                result.setdefault(bpid, []).append((mid, qty))
-    return result
+    """委托 blueprint_inventory_service.get_blueprint_materials_batch。"""
+    return _blueprint_service.get_blueprint_materials_batch(bp_ids, _db=_default_db())
 
 
 def check_blueprint_exists(blueprint_type_id: int) -> bool:
-    """检查用户蓝图库中是否已存在指定类型的蓝图"""
-    with _default_db().connect("user") as conn:
-        c = conn.cursor()
-        c.execute("SELECT COUNT(*) FROM user_blueprints WHERE blueprint_type_id = ?", (blueprint_type_id,))
-        return bool(c.fetchone()[0])
+    """委托 blueprint_inventory_service.check_blueprint_exists。"""
+    return _blueprint_service.check_blueprint_exists(blueprint_type_id, _db=_default_db())
 
 
 def get_blueprint_tech_levels():
-    """从 reference.db 获取各蓝图的科技等级
-
-    返回 dict[blueprint_type_id, int] — 1=T1, 2=T2, 3=T3
-
-    T3 的判定口径（2026-10-17 修）：**发明输入是「古文物类」物品**的产物。
-    古文物在 SDE 里只有 `invention` 活动（没有 manufacturing/copying），例如
-    「完整的船体舱段」(30752) → 金鹏/圣卒/海神/洛基级 T3 船体蓝图。旧口径
-    「invention 产物再作为 invention 输入」（T3 从 T2 BPC 发明）在真实 SDE 上
-    **恒为空**（实测 t3_ids=0），导致 72 张 T3 蓝图全部被误判成 T2。
-    """
-    levels = {}
-    with _default_db().connect("bp") as conn:
-        c = conn.cursor()
-        # T2: 作为 invention 产物的 blueprint_type_id（含 T3 产物，下列再用 t3_ids 覆盖）
-        c.execute("SELECT DISTINCT product_type_id FROM blueprint_products WHERE activity = 'invention'")
-        t2_ids = {r[0] for r in c.fetchall()}
-        # T3: 输入（古文物类）只有 invention 活动、没有 manufacturing/copying 的发明产物
-        c.execute(
-            "SELECT DISTINCT bp.product_type_id FROM blueprint_products bp"
-            " WHERE bp.activity = 'invention' AND NOT EXISTS ("
-            "   SELECT 1 FROM blueprint_activities ba"
-            "   WHERE ba.blueprint_type_id = bp.blueprint_type_id"
-            "     AND ba.activity IN ('manufacturing', 'copying'))"
-        )
-        t3_ids = {r[0] for r in c.fetchall()}
-        # 所有有 manufacturing 活动的蓝图
-        c.execute(
-            "SELECT DISTINCT blueprint_type_id"
-            " FROM blueprint_activities"
-            " WHERE activity IN ('manufacturing', 'reaction')"
-        )
-        for (bpid,) in c.fetchall():
-            if bpid in t3_ids:
-                levels[bpid] = 3
-            elif bpid in t2_ids:
-                levels[bpid] = 2
-            else:
-                levels[bpid] = 1
-    return levels
+    """委托 blueprint_inventory_service.get_blueprint_tech_levels。"""
+    return _blueprint_service.get_blueprint_tech_levels(_db=_default_db())
 
 
 def get_blueprint_reaction_ids() -> set[int]:
-    """获取所有反应公式的 blueprint_type_id"""
-    with _default_db().connect("bp") as conn:
-        c = conn.cursor()
-        c.execute("SELECT DISTINCT blueprint_type_id FROM blueprint_activities WHERE activity = 'reaction'")
-        return {r[0] for r in c.fetchall()}
-
-
-# ── 蓝图「状态」列 ──────────────────────────────────────────────
-# 顺序 = 展示顺序（用户列举顺序），别改；显示串同时是该列的排序键。
-
-BLUEPRINT_STATUS_STOCKED = "库中有成品"
-BLUEPRINT_STATUS_ORDERED = "有挂单"
-BLUEPRINT_STATUS_INVENTION = "正在发明"
-BLUEPRINT_STATUS_COPYING = "正在拷贝"
-BLUEPRINT_STATUS_MANUFACTURING = "正在制造"
-
-BLUEPRINT_STATUSES: tuple[str, ...] = (
-    BLUEPRINT_STATUS_STOCKED,
-    BLUEPRINT_STATUS_ORDERED,
-    BLUEPRINT_STATUS_INVENTION,
-    BLUEPRINT_STATUS_COPYING,
-    BLUEPRINT_STATUS_MANUFACTURING,
-)
-
-#: 「正在」只算在跑的计划（与 `plan_service.load_running` 同口径）；pending（待排）不算
-_RUNNING_PLAN_STATUSES: tuple[str, ...] = PLAN_RUNNING_STATUSES
-
-#: plan_category 类别 → 状态文本。反应/研究不在用户列举的状态里，不显示。
-_CATEGORY_STATUS: dict[str, str] = {
-    CATEGORY_MANUFACTURING: BLUEPRINT_STATUS_MANUFACTURING,
-    CATEGORY_COPYING: BLUEPRINT_STATUS_COPYING,
-    CATEGORY_INVENTION: BLUEPRINT_STATUS_INVENTION,
-}
-
-
-def format_blueprint_status(statuses: Iterable[str]) -> str:
-    """状态集合 → 显示串：按 `BLUEPRINT_STATUSES` 顺序以 ` · ` 连接；全未命中 → `-`。
-
-    纯函数（无 DB）。显示串同时是「状态」列的排序键，所以顺序必须稳定。
-    """
-    hit = set(statuses)
-    return " · ".join(s for s in BLUEPRINT_STATUSES if s in hit) or "-"
-
-
-# ── 库存 / 挂单标记 ────────────────────────────────────────────
-# 「库中有成品」「有挂单」两条口径的唯一实现：仓库页的状态列（`get_blueprint_status_map`）
-# 与可制造物品窗口的库存标记（`get_stock_and_order_flags`）共用，不写第二套 SQL。
-
-#: `IN (...)` 分批上限（SQLite 变量上限 999，留余量）
-_IN_BATCH_SIZE = 900
-
-
-def _in_batches(type_ids: list[int]) -> Iterator[list[int]]:
-    for start in range(0, len(type_ids), _IN_BATCH_SIZE):
-        yield type_ids[start : start + _IN_BATCH_SIZE]
-
-
-def _stocked_type_ids(conn: sqlite3.Connection, type_ids: list[int]) -> set[int]:
-    """库中有成品：`inventory_items.quantity > 0`，**全部机库合计**（不限当前机库）。"""
-    out: set[int] = set()
-    for batch in _in_batches(type_ids):
-        placeholders = ",".join("?" * len(batch))
-        out.update(
-            row[0]
-            for row in conn.execute(
-                f"SELECT DISTINCT type_id FROM inventory_items WHERE quantity > 0 AND type_id IN ({placeholders})",
-                batch,
-            ).fetchall()
-        )
-    return out
-
-
-def _listed_type_ids(conn: sqlite3.Connection, type_ids: list[int]) -> set[int]:
-    """有挂单：`open_orders.volume_remain > 0`，**买单卖单都算**（没筛 `is_buy`）。"""
-    out: set[int] = set()
-    for batch in _in_batches(type_ids):
-        placeholders = ",".join("?" * len(batch))
-        out.update(
-            row[0]
-            for row in conn.execute(
-                f"SELECT DISTINCT type_id FROM open_orders WHERE volume_remain > 0 AND type_id IN ({placeholders})",
-                batch,
-            ).fetchall()
-        )
-    return out
+    """委托 blueprint_inventory_service.get_blueprint_reaction_ids。"""
+    return _blueprint_service.get_blueprint_reaction_ids(_db=_default_db())
 
 
 def get_stock_and_order_flags(
     type_ids: Iterable[int], db: DatabaseManager | None = None
 ) -> dict[int, tuple[bool, bool]]:
-    """批量取 `{type_id: (库中有, 有挂单)}`，只含命中项（未命中视为 `(False, False)`）。
-
-    口径与仓库页「状态」列逐字一致（`inventory_items.quantity > 0` 全机库合计、
-    `open_orders.volume_remain > 0` 不筛买卖方向）。空输入 → `{}`；
-    `db` 缺省走 `_default_db()`（测试可注入）。
-    """
-    ids = sorted({int(t) for t in type_ids})
-    if not ids:
-        return {}
-    with (db or _default_db()).connect("user") as conn:
-        stocked = _stocked_type_ids(conn, ids)
-        listed = _listed_type_ids(conn, ids)
-    return {tid: (tid in stocked, tid in listed) for tid in ids if tid in stocked or tid in listed}
+    """委托 blueprint_inventory_service.get_stock_and_order_flags。"""
+    return _blueprint_service.get_stock_and_order_flags(type_ids, db=db or _default_db())
 
 
-#: 「状态」筛选项的标记键（可制造物品窗口用；它把这几个并进「库存」同一个下拉）
-STATE_NO_BLUEPRINT = "no_blueprint"
-STATE_BPO = "bpo"
-STATE_BPC_INVENTABLE = "bpc_inventable"
-STATE_STOCKED = "stocked"
-STATE_IN_PLAN = "in_plan"
-
-
-def get_production_state_flags(type_ids: Iterable[int], db: DatabaseManager | None = None) -> dict[int, frozenset[str]]:
-    """批量取「这个产物现在处于什么状态」：`{product_type_id: {标记…}}`。
-
-    完整说明见 docs/dev/module-notes.md 的 services/inventory_manager.py :: get_production_state_flags 一节。
-    """
-    ids = sorted({int(t) for t in type_ids})
-    if not ids:
-        return {}
-
-    flags: dict[int, set[str]] = {tid: set() for tid in ids}
-    with (db or _default_db()).connect("user") as conn:
-        for tid in _stocked_type_ids(conn, ids):
-            if tid in flags:
-                flags[tid].add(STATE_STOCKED)
-        status_placeholders = ",".join("?" * len(_RUNNING_PLAN_STATUSES))
-        for activity, product_id in conn.execute(
-            f"SELECT DISTINCT activity, product_type_id FROM production_plans WHERE status IN ({status_placeholders})",
-            _RUNNING_PLAN_STATUSES,
-        ).fetchall():
-            # 科研作业（拷贝/发明/ME-TE 研究）的 `product_type_id` 是**蓝图**，不是物品：
-            # 不排掉的话「正在拷贝某蓝图」会被算成「正在制造该物品」。
-            if product_id in flags and not is_science(activity):
-                flags[int(product_id)].add(STATE_IN_PLAN)
-
-    # 蓝图侧要跨库（user_blueprints 在 user.db，blueprint_products 在 blueprint.db）。
-    # 「能不能拷 / 能不能发明」各自一条**全表**小查询先取成集合，再逐行判 —— 逐行单点查
-    # 就是 N+1（产物上千，`blueprint_products` 只有千余行，全表取一次更便宜）。
-    with (db or _default_db()).connect("user", "bp") as conn:
-        copyable_bps: set[int] = {
-            int(row[0])
-            for row in conn.execute(
-                "SELECT DISTINCT blueprint_type_id FROM blueprint_activities WHERE activity = 'copying'"
-            ).fetchall()
-        }
-        inventable_bps: set[int] = {
-            int(row[0])
-            for row in conn.execute(
-                "SELECT DISTINCT blueprint_type_id FROM blueprint_products WHERE activity = 'invention'"
-            ).fetchall()
-        }
-        owned_products: set[int] = set()
-        for batch in _in_batches(ids):
-            placeholders = ",".join("?" * len(batch))
-            rows = conn.execute(
-                f"SELECT ub.is_bpo, ub.runs, ub.quantity, bpr.product_type_id, ub.blueprint_type_id "
-                f"FROM user_blueprints ub "
-                f"JOIN blueprint_products bpr ON bpr.blueprint_type_id = ub.blueprint_type_id "
-                f"  AND bpr.activity IN ('manufacturing', 'reaction') "
-                f"WHERE bpr.product_type_id IN ({placeholders})",
-                batch,
-            ).fetchall()
-            for is_bpo, runs, quantity, product_id, blueprint_type_id in rows:
-                product_id = int(product_id)
-                if product_id not in flags:
-                    continue
-                owned_products.add(product_id)
-                bp_id = int(blueprint_type_id)
-                if is_bpo:
-                    # 原图（`is_bpo=1` 时 `runs` 恒 0，见 docs/dev/data.md 的不变量）。
-                    # ⚠️ 库**没有**「剩余可拷贝次数」：可实现的判据只有「是原图 ∧ 该蓝图存在拷贝活动」
-                    # （`max_production_limit` 是单次拷贝的流程上限，不是消耗计数）。
-                    if bp_id in copyable_bps:
-                        flags[product_id].add(STATE_BPO)
-                    continue
-                # 拷贝：可用流程 = `quantity × runs`（`plan_execution._bp_available_runs` 同口径）
-                if int(quantity or 0) <= 0 or int(runs or 0) <= 0:
-                    continue  # 用尽的拷贝：既不能造也不能发明
-                if bp_id in inventable_bps:
-                    flags[product_id].add(STATE_BPC_INVENTABLE)
-        for tid in ids:
-            if tid not in owned_products:
-                flags[tid].add(STATE_NO_BLUEPRINT)
-
-    return {tid: frozenset(hit) for tid, hit in flags.items() if hit}
+def get_production_state_flags(
+    type_ids: Iterable[int], db: DatabaseManager | None = None
+) -> dict[int, frozenset[str]]:
+    """委托 blueprint_inventory_service.get_production_state_flags。"""
+    return _blueprint_service.get_production_state_flags(type_ids, db=db or _default_db())
 
 
 def get_blueprint_status_map(rows: Iterable[dict[str, Any]]) -> dict[int, str]:
-    """批量取蓝图「状态」列显示串，返回 `{user_blueprints.id: 显示串}`。
-
-    完整说明见 docs/dev/module-notes.md 的 services/inventory_manager.py :: get_blueprint_status_map 一节。
-    """
-    product_by_row: dict[int, int | None] = {}
-    bp_type_by_row: dict[int, int] = {}
-    for row in rows:
-        row_id = row.get("id")
-        if not row_id:
-            continue
-        product_by_row[int(row_id)] = row.get("product_type_id")
-        bp_type_by_row[int(row_id)] = int(row.get("blueprint_type_id") or 0)
-    if not product_by_row:
-        return {}
-
-    row_ids = sorted(product_by_row)
-    product_ids = sorted({p for p in product_by_row.values() if p})
-    hits: dict[int, list[str]] = {row_id: [] for row_id in row_ids}
-
-    def _add(row_id: int, text: str) -> None:
-        if text not in hits[row_id]:
-            hits[row_id].append(text)
-
-    with _default_db().connect("user", "bp") as conn:
-        if product_ids:
-            stocked = _stocked_type_ids(conn, product_ids)
-            listed = _listed_type_ids(conn, product_ids)
-            for row_id in row_ids:
-                product_id = product_by_row.get(row_id)
-                if product_id is None:
-                    continue
-                if product_id in stocked:
-                    _add(row_id, BLUEPRINT_STATUS_STOCKED)
-                if product_id in listed:
-                    _add(row_id, BLUEPRINT_STATUS_ORDERED)
-
-        status_placeholders = in_placeholders(len(_RUNNING_PLAN_STATUSES))
-        plan_rows = []
-        for batch in chunked(row_ids):
-            row_placeholders = in_placeholders(len(batch))
-            plan_rows.extend(
-                conn.execute(
-                    f"SELECT COALESCE(b.blueprint_id, pp.assigned_blueprint_id) AS ub_id, pp.activity "
-                    f"FROM production_plans pp "
-                    f"LEFT JOIN plan_blueprint_bindings b ON b.plan_id = pp.id "
-                    f"WHERE pp.status IN ({status_placeholders}) "
-                    f"AND COALESCE(b.blueprint_id, pp.assigned_blueprint_id) IN ({row_placeholders})",
-                    (*_RUNNING_PLAN_STATUSES, *batch),
-                ).fetchall()
-            )
-        blank_activity_ids: list[int] = []
-        for ub_id, activity in plan_rows:
-            if not str(activity or "").strip():
-                blank_activity_ids.append(int(ub_id))
-                continue
-            text = _CATEGORY_STATUS.get(category_for_activity(activity))
-            if text:
-                _add(int(ub_id), text)
-
-        if blank_activity_ids:
-            # 历史行兜底：与 `plan_service._enrich_rows` 同一套蓝图反查（不写第二套）
-            from services.plan_category import load_category_map
-
-            bp_types = sorted({bp_type_by_row.get(row_id, 0) for row_id in blank_activity_ids} - {0})
-            if bp_types:
-                category_by_bp_type = load_category_map(conn, bp_types)
-                for row_id in blank_activity_ids:
-                    text = _CATEGORY_STATUS.get(category_by_bp_type.get(bp_type_by_row.get(row_id, 0), ""))
-                    if text:
-                        _add(row_id, text)
-
-    return {row_id: format_blueprint_status(hits[row_id]) for row_id in row_ids}
+    """委托 blueprint_inventory_service.get_blueprint_status_map。"""
+    return _blueprint_service.get_blueprint_status_map(rows, _db=_default_db())

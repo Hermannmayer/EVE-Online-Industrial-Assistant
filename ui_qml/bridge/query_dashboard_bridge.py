@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import math
-import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -17,9 +16,8 @@ from PySide6.QtCore import Property, QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import QApplication, QWidget
 
 import ui_qml.theme.registry as theme
-from core.constants import TRADE_HUB_IDS, TRADE_HUB_SYSTEM_IDS
-from core.container import get_container
 from core.logger import log
+from services import query_dashboard_service
 from services.char_capacity import (
     LINE_TYPES,
     char_line_usage,
@@ -27,6 +25,12 @@ from services.char_capacity import (
 )
 from services.char_config_resolver import get_character_list, load_all_data
 from services.plan_service import load_plans_for_wizard
+from services.query_dashboard_service import (
+    as_float as _as_float,
+)
+from services.query_dashboard_service import (
+    normalize_order as _normalize_order,
+)
 from services.user_settings import (
     get_esi_orders_synced_at,
     get_include_corp_wallet,
@@ -98,22 +102,6 @@ _EMPTY_ASSET_TEXT = "还没有资产快照 —— 数据从首次记录开始按
 #: 「位次」放在**物品之后**（不是末尾）：1024 窄窗口下右栏会被窗口右边裁掉，末尾那列
 #: （角色）整列都看不见 —— 而「不在首位」必须在窄窗口里也完整可见（用户要求）。
 _ORDER_HEADS_LIST: tuple[str, ...] = ("物品", "位次", "价格", "剩余/总量", "位置", "角色")
-_ORDER_DB_COLUMNS: tuple[str, ...] = (
-    "order_id",
-    "is_buy",
-    "price",
-    "volume_total",
-    "volume_remain",
-    "location_id",
-    "location_name",
-    "type_id",
-    "type_name",
-    "issued",
-    "duration",
-    "char_id",
-    "is_corp",
-    "imported_at",
-)
 _TOKEN_PLAIN = "TEXT_PRIMARY"
 #: 挂单表里「排在自己这张表第二位及以后」的行标成这个色（用户要求：
 #: 「如果当前挂单不在首位，就给它标红。括号里写上不在首位」）。
@@ -219,43 +207,12 @@ def _open_change_dialog(
 
 def _user_conn() -> Any:
     """user.db 连接上下文（测试替换点）。"""
-    return get_container().db.connect("user")
+    return query_dashboard_service.user_conn()
 
 
 # ════════════════════════════════════════════════════════════
 #  纯函数（可脱离 Qt 单测）
 # ════════════════════════════════════════════════════════════
-
-
-def _as_float(value: Any) -> float:
-    """尽力转 float（容忍千分位/空格/下划线），失败给 0.0。"""
-    if value is None:
-        return 0.0
-    if isinstance(value, bool):
-        return 1.0 if value else 0.0
-    if isinstance(value, (int, float)):
-        return float(value)
-    text = str(value).strip().replace(",", "").replace("_", "").replace(" ", "")
-    if not text:
-        return 0.0
-    try:
-        return float(text)
-    except ValueError:
-        return 0.0
-
-
-def _as_int(value: Any) -> int:
-    return int(_as_float(value))
-
-
-def _as_buy(value: Any) -> bool:
-    """买/卖标记 → bool（解析器给 bool / 0·1 / "buy"·"买" 都认）。"""
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return value != 0
-    text = str(value or "").strip().lower()
-    return text in {"1", "true", "buy", "买", "买单", "yes"}
 
 
 def format_axis_value(value: float) -> str:
@@ -802,7 +759,7 @@ class QueryDashboardBridge(QObject):
         if self._market_busy:
             return
         self._ensure_orders()
-        region_by_order = _regions_by_order(self._order_records)
+        region_by_order = query_dashboard_service.regions_by_order(self._order_records)
         pairs = sorted(
             {
                 (int(r["type_id"]), region_by_order[int(r["order_id"])])
@@ -830,7 +787,7 @@ class QueryDashboardBridge(QObject):
             self._market_status = error
             self.changed.emit()
             return
-        region_by_order = _regions_by_order(self._order_records)
+        region_by_order = query_dashboard_service.regions_by_order(self._order_records)
         applied = 0
         for record in self._order_records:
             order_id = int(record.get("order_id") or 0)
@@ -955,7 +912,7 @@ class QueryDashboardBridge(QObject):
         imported_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         try:
             self._write_orders(records, imported_at)
-        except sqlite3.Error:
+        except Exception:  # 吞的是 user.db 挂单写入失败（DB 异常）
             log.exception("挂单写入 user.db 失败 count=%s", len(records))
             self._status = "挂单写入本地库失败，详见日志"
             self.changed.emit()
@@ -1022,7 +979,7 @@ class QueryDashboardBridge(QObject):
         # 不会被删；仍开着的会被主键 INSERT OR REPLACE 改写成真归属。
         try:
             self._replace_order_groups(covered | {(0, 0)}, records)
-        except sqlite3.Error:
+        except Exception:  # 吞的是 user.db 挂单替换写入失败（DB 异常）
             log.exception("ESI 挂单写入 user.db 失败 count=%s", len(records))
             self._status = "ESI 挂单写入本地库失败，详见日志"
             self.changed.emit()
@@ -1078,17 +1035,7 @@ class QueryDashboardBridge(QObject):
         （日志路径靠 `_apply_outcomes` 删掉已结束的，这条路径没有确认框）。
         `groups` 里含**同步成功但当前无挂单**的组 —— 少了它就会留下幽灵行。
         """
-        if not groups:
-            return
-        imported_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        with _user_conn() as conn:
-            for char_id, is_corp in sorted(groups):
-                conn.execute(
-                    "DELETE FROM open_orders WHERE char_id = ? AND is_corp = ?",
-                    (int(char_id), int(is_corp)),
-                )
-            if records:
-                self._write_orders(records, imported_at, conn=conn)
+        query_dashboard_service.replace_order_groups(groups, records, conn_factory=_user_conn)
 
     @Slot()
     def shutdown(self) -> None:
@@ -1161,20 +1108,7 @@ class QueryDashboardBridge(QObject):
             return
         wallet_delta = round(sum(float(o.get("delta") or 0.0) for o in outcomes), 2)
         filled = [o for o in outcomes if str(o.get("outcome")) == "filled"]
-        try:
-            with _user_conn() as conn:
-                for outcome in outcomes:
-                    order_id = int(outcome["order_id"])
-                    remain = outcome.get("new_remain")
-                    if remain is None:
-                        conn.execute("DELETE FROM open_orders WHERE order_id = ?", (order_id,))
-                    else:
-                        conn.execute(
-                            "UPDATE open_orders SET volume_remain = ? WHERE order_id = ?",
-                            (int(remain), order_id),
-                        )
-        except sqlite3.Error:
-            log.exception("订单变动落库失败 count=%s", len(outcomes))
+        if not query_dashboard_service.apply_order_outcomes_db(outcomes, conn_factory=_user_conn):
             self._status = "订单变动应用失败（本地库写入异常，详见日志）"
             self.changed.emit()
             return
@@ -1208,30 +1142,7 @@ class QueryDashboardBridge(QObject):
 
     def _write_order_events(self, outcomes: Sequence[Mapping[str, Any]]) -> None:
         """落 `order_events` 台账。**失败只记日志**：台账丢一条不该拦住钱包落账。"""
-        applied_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        try:
-            with _user_conn() as conn:
-                if not _table_exists(conn, "order_events"):
-                    return
-                conn.executemany(
-                    "INSERT OR REPLACE INTO order_events "
-                    "(order_id, applied_at, outcome, is_buy, price, volume, delta) "
-                    "VALUES (?,?,?,?,?,?,?)",
-                    [
-                        (
-                            int(o["order_id"]),
-                            applied_at,
-                            str(o.get("outcome") or ""),
-                            int(o.get("is_buy") or 0),
-                            float(o.get("price") or 0.0),
-                            int(o.get("volume") or 0),
-                            float(o.get("delta") or 0.0),
-                        )
-                        for o in outcomes
-                    ],
-                )
-        except sqlite3.Error:
-            log.exception("订单变动台账写入失败 count=%s", len(outcomes))
+        query_dashboard_service.write_order_events(outcomes, conn_factory=_user_conn)
 
     def _review_changes(self, prefix: str, *, ledger_only: bool = False) -> None:
         """导入成功后的收尾编排：有变动才弹「订单变动」确认框（**确认框在桥里弹**）。
@@ -1268,15 +1179,7 @@ class QueryDashboardBridge(QObject):
 
     def _snapshot_orders(self) -> list[dict]:
         """当前 `open_orders` 全量行（变动分类的「前 / 后」两份快照都取自它）。"""
-        try:
-            with _user_conn() as conn:
-                if not _table_exists(conn, "open_orders"):
-                    return []
-                raw = conn.execute(f"SELECT {', '.join(_ORDER_DB_COLUMNS)} FROM open_orders").fetchall()
-        except sqlite3.Error:
-            log.exception("挂单快照读取失败")
-            return []
-        return [_normalize_order(_row_to_dict(row)) for row in raw]
+        return query_dashboard_service.snapshot_orders(conn_factory=_user_conn)
 
     # ── 状态 ──────────────────────────────────────────────────
 
@@ -1392,27 +1295,11 @@ class QueryDashboardBridge(QObject):
 
     def _snapshot_signature(self) -> tuple:
         """快照行数 + 最新日期（只读 user.db，最便宜的一查）。"""
-        try:
-            with _user_conn() as conn:
-                if not _table_exists(conn, "asset_snapshots"):
-                    return ()
-                row = conn.execute("SELECT COUNT(*), COALESCE(MAX(snap_date), '') FROM asset_snapshots").fetchone()
-        except sqlite3.Error:
-            log.exception("资产快照指纹读取失败")
-            return ()
-        return (int(row[0]), str(row[1])) if row else ()
+        return query_dashboard_service.snapshot_signature(conn_factory=_user_conn)
 
     def _orders_signature(self) -> tuple:
         """挂单行数 + 最近导入时间（同样是便宜的一查）。"""
-        try:
-            with _user_conn() as conn:
-                if not _table_exists(conn, "open_orders"):
-                    return ()
-                row = conn.execute("SELECT COUNT(*), COALESCE(MAX(imported_at), '') FROM open_orders").fetchone()
-        except sqlite3.Error:
-            log.exception("挂单指纹读取失败")
-            return ()
-        return (int(row[0]), str(row[1])) if row else ()
+        return query_dashboard_service.orders_signature(conn_factory=_user_conn)
 
     # ── 产线详情 ──────────────────────────────────────────────
 
@@ -1593,24 +1480,18 @@ class QueryDashboardBridge(QObject):
         if self._orders_loaded and not force:
             return
         self._orders_loaded = True
-        try:
-            with _user_conn() as conn:
-                if not _table_exists(conn, "open_orders"):
-                    self._order_records = []
-                    self._buy_rows = []
-                    self._sell_rows = []
-                    return
-                raw = conn.execute(
-                    f"SELECT {', '.join(_ORDER_DB_COLUMNS)} FROM open_orders ORDER BY order_id DESC"
-                ).fetchall()
-        except sqlite3.Error:
-            log.exception("挂单列表读取失败")
+        records = query_dashboard_service.load_open_orders(conn_factory=_user_conn)
+        if records is None:
             return
-        self._order_records = [_normalize_order(_row_to_dict(row)) for row in raw]
-        self._order_records = [r for r in self._order_records if r["order_id"]]
+        if not records:
+            self._order_records = []
+            self._buy_rows = []
+            self._sell_rows = []
+            return
+        self._order_records = records
         # 位次判定的默认依据：本地缓存行情（market_prices / 最新成交量快照）。
         # 用户拍板：默认不自动拉 ESI，实时行情只在点「刷新行情」时拉（见 refreshMarketQuotes）。
-        self._local_market = _load_market_quotes(self._order_records)
+        self._local_market = query_dashboard_service.load_market_quotes(self._order_records)
         live_ids = {int(r["order_id"]) for r in self._order_records}
         self._live_market = {oid: quote for oid, quote in self._live_market.items() if oid in live_ids}
         self._rebuild_order_rows()
@@ -1632,17 +1513,7 @@ class QueryDashboardBridge(QObject):
 
     def _write_orders(self, records: list[dict], imported_at: str, conn: Any = None) -> None:
         """`INSERT OR REPLACE`（order_id 主键 → 重复导入同一份文件是幂等的）。"""
-        placeholders = ", ".join("?" for _ in _ORDER_DB_COLUMNS)
-        sql = f"INSERT OR REPLACE INTO open_orders ({', '.join(_ORDER_DB_COLUMNS)}) VALUES ({placeholders})"
-        rows = [
-            tuple(imported_at if column == "imported_at" else record[column] for column in _ORDER_DB_COLUMNS)
-            for record in records
-        ]
-        if conn is not None:
-            conn.executemany(sql, rows)
-            return
-        with _user_conn() as new_conn:
-            new_conn.executemany(sql, rows)
+        query_dashboard_service.write_orders(records, imported_at, conn=conn, conn_factory=_user_conn)
 
     def _fill_location_names(self, records: list[dict]) -> None:
         """`location_name` 为空的，用 `location_id` 去本地空间站表补（解析器不碰这件事）。"""
@@ -1670,26 +1541,7 @@ class QueryDashboardBridge(QObject):
         **必须补**：真实导出文件里只有 ``typeID``、**没有物品名列**（实测表头
         ``orderID,typeID,charID,…``），不补的话「物品」整列是空的。
         """
-        missing = {int(r["type_id"]) for r in records if not r["type_name"] and r["type_id"]}
-        if not missing:
-            return
-        names: dict[int, str] = {}
-        try:
-            with get_container().db.connect("ref") as conn:
-                marks = ",".join("?" * len(missing))
-                rows = conn.execute(
-                    f"SELECT type_id, zh_name FROM item WHERE type_id IN ({marks})", tuple(missing)
-                ).fetchall()
-            names = {int(r[0]): str(r[1] or "") for r in rows}
-        except sqlite3.Error:
-            log.exception("物品名补全失败 count=%s", len(missing))
-            return
-        for record in records:
-            if record["type_name"] or not record["type_id"]:
-                continue
-            found = names.get(int(record["type_id"]))
-            if found:
-                record["type_name"] = found
+        query_dashboard_service.fill_type_names(records)
 
     @staticmethod
     def _order_cell_rows(
@@ -1808,115 +1660,6 @@ def _order_position_text(price: float, is_buy: bool, quote: Mapping[str, Any] | 
     return f"{_NOT_FIRST_TEXT}（{detail}）", _TOKEN_NOT_FIRST
 
 
-def _regions_by_location(location_ids: set[int]) -> dict[int, int]:
-    """`location_id → region_id`（优先 `reference.db.station → solar_system.region_id`）。
-
-    兜底：当前真实库 `solar_system.region_id` **全部为 NULL**（SDE 解析没把 regionID 写进去，
-    实测 8,437/8,437 行都是 NULL），所以再用 `core.constants` 的贸易中心「星系 → 区域」映射
-    兜住 Jita/Amarr/Dodixie/Rens/Hek 这 5 个星系里的 NPC 空间站。都不是 → 不返回（无法判定）。
-    玩家建筑（id ≥ 1e12）不在 NPC station 表里、拿不到区域 → 同样无法判定。
-    """
-    ids = {int(lid) for lid in location_ids if lid and int(lid) < 10**12}
-    if not ids:
-        return {}
-    try:
-        with get_container().db.connect("ref") as conn:
-            marks = ",".join("?" * len(ids))
-            rows = conn.execute(
-                "SELECT s.station_id, s.solar_system_id, ss.region_id FROM station s "
-                "LEFT JOIN solar_system ss ON ss.solar_system_id = s.solar_system_id "
-                f"WHERE s.station_id IN ({marks})",
-                tuple(ids),
-            ).fetchall()
-    except sqlite3.Error:
-        log.exception("挂单地点→区域查询失败（位次显示为无法判定）")
-        return {}
-    hub_region_by_system = {int(sys_id): TRADE_HUB_IDS[name] for name, sys_id in TRADE_HUB_SYSTEM_IDS.items()}
-    out: dict[int, int] = {}
-    for station_id, solar_system_id, region_id in rows:
-        resolved = int(region_id) if region_id is not None else hub_region_by_system.get(int(solar_system_id or 0))
-        if resolved:
-            out[int(station_id)] = resolved
-    return out
-
-
-def _regions_by_order(records: Sequence[Mapping[str, Any]]) -> dict[int, int]:
-    """`order_id → region_id`（地点查不到区域的不出现在结果里）。"""
-    locations = {int(record.get("location_id") or 0) for record in records}
-    region_by_location = _regions_by_location(locations)
-    out: dict[int, int] = {}
-    for record in records:
-        order_id = int(record.get("order_id") or 0)
-        region_id = region_by_location.get(int(record.get("location_id") or 0))
-        if order_id and region_id:
-            out[order_id] = region_id
-    return out
-
-
-def _load_market_quotes(records: Sequence[Mapping[str, Any]]) -> dict[int, dict]:
-    """为每条挂单取**本地缓存**行情最优买/卖价 → `{order_id: {"sell","buy","time"}}`。
-
-    价格优先 `market_prices`（带 fetch_time），缺失再取 `market_volume_snapshots` 最新一天。
-    区域由挂单地点反查；查不到区域/两表都没有 → 该 order_id 不在返回里（行内显示无法判定）。
-    """
-    region_by_order = _regions_by_order(records)
-    pairs: dict[tuple[int, int], list[int]] = {}
-    for record in records:
-        order_id = int(record.get("order_id") or 0)
-        region_id = region_by_order.get(order_id)
-        type_id = int(record.get("type_id") or 0)
-        if order_id and region_id and type_id:
-            pairs.setdefault((type_id, region_id), []).append(order_id)
-    out: dict[int, dict] = {}
-    if not pairs:
-        return out
-    by_region: dict[int, set[int]] = {}
-    for type_id, region_id in pairs:
-        by_region.setdefault(region_id, set()).add(type_id)
-    raw_by_pair: dict[tuple[int, int], dict] = {}
-    try:
-        with get_container().db.connect("mkt") as conn:
-            has_prices = _table_exists(conn, "market_prices")
-            has_snapshots = _table_exists(conn, "market_volume_snapshots")
-            for region_id, type_ids in by_region.items():
-                marks = ",".join("?" * len(type_ids))
-                if has_prices:
-                    rows = conn.execute(
-                        "SELECT type_id, sell_price, buy_price, fetch_time FROM market_prices "
-                        f"WHERE region_id = ? AND type_id IN ({marks})",
-                        (region_id, *sorted(type_ids)),
-                    ).fetchall()
-                    for row in rows:
-                        raw_by_pair[(int(row[0]), region_id)] = {
-                            "sell": row[1],
-                            "buy": row[2],
-                            "time": str(row[3] or ""),
-                        }
-                missing = [tid for tid in type_ids if (tid, region_id) not in raw_by_pair]
-                if has_snapshots and missing:
-                    marks = ",".join("?" * len(missing))
-                    rows = conn.execute(
-                        "SELECT type_id, date, sell_price, buy_price FROM market_volume_snapshots "
-                        f"WHERE region_id = ? AND type_id IN ({marks}) ORDER BY date DESC",
-                        (region_id, *sorted(missing)),
-                    ).fetchall()
-                    for row in rows:
-                        key = (int(row[0]), region_id)
-                        if key in raw_by_pair:
-                            continue
-                        raw_by_pair[key] = {"sell": row[2], "buy": row[3], "time": str(row[1] or "")}
-    except sqlite3.Error:
-        log.exception("本地行情读取失败（位次显示为无法判定）")
-        return out
-    for (type_id, region_id), order_ids in pairs.items():
-        raw = raw_by_pair.get((type_id, region_id))
-        if raw is None:
-            raw = {"sell": None, "buy": None, "time": "", "reason": "无本地行情"}
-        for order_id in order_ids:
-            out[order_id] = raw
-    return out
-
-
 class _MarketQuoteWorker(QThread):
     """显式刷新行情：对一批 `(type_id, region_id)` 拉 ESI 订单簿，取最优买/卖价。
 
@@ -1969,42 +1712,3 @@ class _MarketQuoteWorker(QThread):
                     "time": now_text,
                 }
         return quotes
-
-
-def _normalize_order(row: Mapping[str, Any]) -> dict:
-    """任意来源（解析器 / DB 行）→ 本模块统一口径的记录 dict（全部字段都强制有值）。"""
-    return {
-        "order_id": _as_int(row.get("order_id")),
-        "is_buy": 1 if _as_buy(row.get("is_buy")) else 0,
-        "price": _as_float(row.get("price")),
-        "volume_total": _as_int(row.get("volume_total")),
-        "volume_remain": _as_int(row.get("volume_remain")),
-        "location_id": _as_int(row.get("location_id")),
-        "location_name": str(row.get("location_name") or ""),
-        "type_id": _as_int(row.get("type_id")),
-        "type_name": str(row.get("type_name") or ""),
-        "issued": str(row.get("issued") or ""),
-        "duration": _as_int(row.get("duration")),
-        "char_id": _as_int(row.get("char_id")),
-        "is_corp": _as_int(row.get("is_corp")),
-        "imported_at": str(row.get("imported_at") or ""),
-    }
-
-
-def _row_to_dict(row: Any) -> dict[str, Any]:
-    """sqlite3.Row / tuple → dict（列名按 `_ORDER_DB_COLUMNS` 顺序兜底）。"""
-    if isinstance(row, Mapping):
-        return dict(row)
-    try:
-        return dict(row)  # sqlite3.Row 支持 keys()/__getitem__
-    except (TypeError, ValueError):
-        return dict(zip(_ORDER_DB_COLUMNS, tuple(row), strict=False))
-
-
-def _table_exists(conn: Any, name: str) -> bool:
-    """表在不在（`open_orders` / `asset_snapshots` 由 schema 迁移 #17 建）。
-
-    迁移还没跑到的库上，读这两张表会直接抛 `no such table` —— 先问一句更省事。
-    """
-    row = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
-    return row is not None

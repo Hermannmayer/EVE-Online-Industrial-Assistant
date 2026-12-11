@@ -309,24 +309,11 @@ class ParentDecomposeBridge(DialogBridge):
             return 0
         from core.logger import log
         from services import plan_execution
+        from services.bridge_queries import get_child_and_active_mother_plans
 
         scope = {int(i) for i in mother_ids if i}
         scope_groups = {int(gnum) for _plan, gnum, _lines in self._assignments}
-        with get_container().db.connect("user") as conn:
-            rows = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT id, product_type_id, group_number, sub_level, component_parent_type_id, "
-                    "source_mother_ids, status FROM production_plans WHERE sub_level > 0"
-                ).fetchall()
-            ]
-            # 全库活跃母项：判断「这一行还有没有别的（作用域外的）母项在引用」
-            active_mothers = {
-                int(r[0])
-                for r in conn.execute(
-                    "SELECT id FROM production_plans WHERE sub_level = 0 AND status NOT IN ('completed','done')"
-                ).fetchall()
-            }
+        rows, active_mothers = get_child_and_active_mother_plans(get_container().db)
         outside_active = active_mothers - scope
 
         ids = collect_removed_child_ids(rows, removed_types)

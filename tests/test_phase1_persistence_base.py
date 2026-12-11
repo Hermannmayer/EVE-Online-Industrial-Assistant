@@ -46,11 +46,11 @@ def test_db_locks_sync_and_async_isolation():
     async def _acquire_and_return():
         lock = db_locks.get_db_write_lock("ref")
         async with lock:
-            return id(lock)
+            return lock
 
-    first_id = asyncio.run(_acquire_and_return())
-    second_id = asyncio.run(_acquire_and_return())
-    assert first_id != second_id
+    first_lock = asyncio.run(_acquire_and_return())
+    second_lock = asyncio.run(_acquire_and_return())
+    assert first_lock is not second_lock
 
     async def _reset_while_locked():
         lock = db_locks.get_db_write_lock("mkt")

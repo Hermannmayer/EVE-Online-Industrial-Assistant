@@ -159,6 +159,7 @@ def _add_copy_plan(bridge: Any, bp: dict) -> None:
     from PySide6.QtWidgets import QDialog
 
     from core.container import get_container
+    from services.bridge_queries import get_copying_max_limit
     from ui_qml.bridge.research_plan_bridge import CopyPlanDialogQmlDialog
 
     if not bp.get("is_bpo"):
@@ -167,20 +168,15 @@ def _add_copy_plan(bridge: Any, bp: dict) -> None:
 
     bid = int(bp["blueprint_type_id"])
     try:
-        with get_container().db.connect("bp") as conn:
-            row = conn.execute(
-                "SELECT max_production_limit FROM blueprint_activities "
-                "WHERE blueprint_type_id = ? AND activity = 'copying' LIMIT 1",
-                (bid,),
-            ).fetchone()
+        max_limit = get_copying_max_limit(get_container().db, bid)
     except Exception:
-        row = None
-    if not row:
+        max_limit = None
+    if max_limit is None:
         bridge._set_bp_hint("该蓝图没有拷贝活动")
         return
 
     name = bp.get("display_name") or bp.get("zh_name") or str(bid)
-    dialog = CopyPlanDialogQmlDialog(name, max_production_limit=int(row[0] or 1), parent=_parent(bridge))
+    dialog = CopyPlanDialogQmlDialog(name, max_production_limit=max_limit, parent=_parent(bridge))
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return
     data = dialog.result_data() or {}
@@ -201,21 +197,16 @@ def _add_invention_plan(bridge: Any, bp: dict) -> None:
 
     from core.container import get_container
     from core.logger import log
-    from services.research_plans import invention_base_runs, resolve_invention_source
+    from services.bridge_queries import get_invention_source_bundle
     from ui_qml.bridge.research_plan_bridge import InventionPlanDialogQmlDialog
 
     bid = int(bp["blueprint_type_id"])
     try:
-        with get_container().db.connect("bp", "ref") as conn:
-            src = resolve_invention_source(conn, bid)
-            if src is None:
-                bridge._set_bp_hint("该蓝图不是发明产物（T2/T3），无法发明")
-                return
-            t1_id = int(src["t1_blueprint_type_id"])
-            base_runs = {
-                int(oc["blueprint_type_id"]): invention_base_runs(conn, int(oc["blueprint_type_id"]), t1_id)
-                for oc in src["outcomes"]
-            }
+        src, base_runs = get_invention_source_bundle(get_container().db, bid)
+        if src is None:
+            bridge._set_bp_hint("该蓝图不是发明产物（T2/T3），无法发明")
+            return
+        t1_id = int(src["t1_blueprint_type_id"])
     except Exception:
         log.exception("读取发明来源失败 bp=%s", bid)
         bridge._set_bp_hint("读取发明数据失败，见日志")

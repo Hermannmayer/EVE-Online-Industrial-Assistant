@@ -1,0 +1,237 @@
+"""机库管理数据层 — 机库 CRUD、默认机库解析、工业配置与删除前引用改指。"""
+
+import json
+
+from core.container import get_container
+from core.logger import log
+from services.database_manager import DatabaseManager
+
+DEFAULT_HANGARS = ["矿仓", "组件仓", "产品仓", "通用仓库"]
+
+_DEFAULT_HANGAR_SETTING_KEYS: dict[str, str] = {
+    "default_research_hangar_id": "默认科研机库",
+    "default_mat_hangar_id": "默认材料机库",
+    "default_deposit_hangar_id": "默认产出机库",
+    "default_trade_hangar_id": "默认商业机库",
+}
+
+
+def _default_db() -> DatabaseManager:
+    """惰性获取 DatabaseManager（经容器，消除模块级单例双轨）。"""
+    return get_container().db
+
+
+def get_hangars(*, _db: DatabaseManager | None = None) -> list[dict]:
+    """获取全部机库列表，按 id 升序返回。"""
+    with (_db or _default_db()).connect("user") as conn:
+        c = conn.cursor()
+        c.execute("SELECT id, name, notes, solar_system_id, facility_type, facility_tax, rigs FROM hangars ORDER BY id")
+        return [
+            {
+                "id": r[0],
+                "name": r[1],
+                "notes": r[2],
+                "solar_system_id": r[3],
+                "facility_type": r[4],
+                "facility_tax": r[5],
+                "rigs": r[6],
+            }
+            for r in c.fetchall()
+        ]
+
+
+def create_hangar(name: str, solar_system_id: int | None = None, *, _db: DatabaseManager | None = None) -> int:
+    """新建机库，返回新 id；写库失败时记录异常并返回 -1。"""
+    try:
+        with (_db or _default_db()).connect("user") as conn:
+            c = conn.cursor()
+            c.execute("INSERT INTO hangars (name, solar_system_id) VALUES (?, ?)", (name, solar_system_id))
+            return c.lastrowid or 0
+    except Exception:
+        # 吞的是写库异常（INSERT hangars 失败）：返回 -1 是既有错误码，但写库失败必须留堆栈
+        log.exception("创建机库失败 name=%s", name)
+        return -1
+
+
+def rename_hangar(hangar_id: int, name: str, *, _db: DatabaseManager | None = None) -> bool:
+    """重命名机库，返回是否命中更新。"""
+    with (_db or _default_db()).connect("user") as conn:
+        c = conn.cursor()
+        c.execute("UPDATE hangars SET name = ? WHERE id = ?", (name, hangar_id))
+        return c.rowcount > 0
+
+
+def update_hangar_system(
+    hangar_id: int, solar_system_id: int | None, *, _db: DatabaseManager | None = None
+) -> bool:
+    """设置机库所在星系（None 清除）。"""
+    with (_db or _default_db()).connect("user") as conn:
+        c = conn.cursor()
+        c.execute("UPDATE hangars SET solar_system_id = ? WHERE id = ?", (solar_system_id, hangar_id))
+        return c.rowcount > 0
+
+
+def get_hangar_system_id(hangar_id: int | None, *, _db: DatabaseManager | None = None) -> int | None:
+    """读取机库所在星系的 solar_system_id（无机库/未设置返回 None）。"""
+    if not hangar_id:
+        return None
+    conn_mgr = _db or _default_db()
+    with conn_mgr.connect("user") as conn:
+        row = conn.execute("SELECT solar_system_id FROM hangars WHERE id = ?", (hangar_id,)).fetchone()
+        return row[0] if row and row[0] is not None else None
+
+
+def get_hangar_name(hangar_id: int | None, *, _db: DatabaseManager | None = None) -> str:
+    """读取机库名称（无机库/未设置返回空串）。"""
+    if not hangar_id:
+        return ""
+    try:
+        with (_db or _default_db()).connect("user") as conn:
+            row = conn.execute("SELECT name FROM hangars WHERE id = ?", (hangar_id,)).fetchone()
+            return row[0] if row else ""
+    except Exception:
+        # 吞的是 sqlite 查询异常：返回空串是展示层降级，不阻断调用方
+        log.warning("读取机库名失败 id=%s", hangar_id, exc_info=True)
+        return ""
+
+
+def get_default_mat_hangar_and_system(*, _db: DatabaseManager | None = None) -> tuple[int | None, int | None]:
+    """返回 (默认材料机库 id, 其所在星系 id)。settings 未配置/读取失败 → (None, None)。
+
+    供新建计划/加单写路径同时写 mat_hangar_id + solar_system_id 使用。
+    星系查询失败（如 hangars 表未就绪）时降级返回 (机库 id, None)，不抛异常。
+    """
+    from services import user_settings
+
+    try:
+        settings = user_settings.load_settings()
+    except Exception:
+        # 吞的是用户设置读取/解析异常：返回 (None, None) 是既有降级（按未设置处理）
+        log.warning("读取默认材料机库设置失败，按未设置处理", exc_info=True)
+        return None, None
+    hid = settings.get("default_mat_hangar_id")
+    try:
+        return hid, get_hangar_system_id(hid, _db=_db)
+    except Exception:
+        # 吞的是机库星系查询异常（如 hangars/solar_system 表未就绪）：降级返回 (机库 id, None)
+        log.warning("读取机库星系失败 hid=%s", hid, exc_info=True)
+        return hid, None
+
+
+def get_default_mat_hangar_system_id(*, _db: DatabaseManager | None = None) -> int | None:
+    """从 settings.json 默认材料机库带出星系（无计划上下文的 SCI 依据）。"""
+    return get_default_mat_hangar_and_system(_db=_db)[1]
+
+
+def update_hangar_config(
+    hangar_id: int,
+    facility_type: str | None,
+    facility_tax: float | None,
+    rigs: list[int] | None,
+    *,
+    _db: DatabaseManager | None = None,
+) -> bool:
+    """更新机库工业配置（设施类型/设施税/改件）。rigs 存 JSON 数组。"""
+    with (_db or _default_db()).connect("user") as conn:
+        c = conn.cursor()
+        c.execute(
+            "UPDATE hangars SET facility_type=?, facility_tax=?, rigs=? WHERE id=?",
+            (facility_type, facility_tax, json.dumps(rigs or []) if rigs is not None else None, hangar_id),
+        )
+        return c.rowcount > 0
+
+
+def get_hangar_config(hangar_id: int | None, *, _db: DatabaseManager | None = None) -> dict:
+    """读取机库工业配置 {facility_type, facility_tax, rigs: list[int]}；无机库/未配置返回默认。"""
+    default: dict = {"facility_type": None, "facility_tax": None, "rigs": []}
+    if not hangar_id:
+        return default
+    with (_db or _default_db()).connect("user") as conn:
+        row = conn.execute(
+            "SELECT facility_type, facility_tax, rigs FROM hangars WHERE id = ?",
+            (hangar_id,),
+        ).fetchone()
+    if not row:
+        return default
+    try:
+        rigs = json.loads(row[2]) if row[2] else []
+        rigs = [int(r) for r in rigs] if isinstance(rigs, list) else []
+    except (ValueError, TypeError):
+        rigs = []
+    return {"facility_type": row[0], "facility_tax": row[1], "rigs": rigs}
+
+
+def hangar_references(hangar_id: int, *, _db: DatabaseManager | None = None) -> list[str]:
+    """返回引用该机库的位置描述，如 ['默认材料机库', '3 条计划的材料机库']。
+
+    用于删除机库前提示用户——删除会留下悬空引用（物品/蓝图由
+    ON DELETE CASCADE 连带删除，但 settings 与计划的机库列不会）。
+    """
+    from services import user_settings
+
+    refs: list[str] = []
+    settings = user_settings.load_settings()
+    for key, label in _DEFAULT_HANGAR_SETTING_KEYS.items():
+        val = settings.get(key)
+        if val is not None and int(val) == hangar_id:
+            refs.append(label)
+
+    with (_db or _default_db()).connect("user") as conn:
+        mat_plans = conn.execute(
+            "SELECT COUNT(*) FROM production_plans WHERE mat_hangar_id = ?", (hangar_id,)
+        ).fetchone()[0]
+        dep_plans = conn.execute(
+            "SELECT COUNT(*) FROM production_plans WHERE deposit_hangar_id = ?", (hangar_id,)
+        ).fetchone()[0]
+    if mat_plans:
+        refs.append(f"{mat_plans} 条计划的材料机库")
+    if dep_plans:
+        refs.append(f"{dep_plans} 条计划的产出机库")
+    return refs
+
+
+def repoint_hangar_references(old_id: int, new_id: int, *, _db: DatabaseManager | None = None) -> int:
+    """把指向 old_id 的引用改指到 new_id，返回改动处数。
+
+    材料机库改指时同步 `production_plans.solar_system_id`：评分链路优先用计划的
+    星系快照算系统成本指数，只改机库会让 SCI 与设施加成错配。
+    """
+    from services import user_settings
+
+    changed = 0
+    settings = user_settings.load_settings()
+    for key in _DEFAULT_HANGAR_SETTING_KEYS:
+        val = settings.get(key)
+        if val is not None and int(val) == old_id:
+            user_settings.set_default_hangar_id(key, new_id)
+            changed += 1
+
+    new_system = get_hangar_system_id(new_id, _db=_db)
+    with (_db or _default_db()).connect("user") as conn:
+        c = conn.cursor()
+        c.execute(
+            "UPDATE production_plans SET mat_hangar_id = ?, solar_system_id = ? WHERE mat_hangar_id = ?",
+            (new_id, new_system, old_id),
+        )
+        changed += c.rowcount
+        c.execute(
+            "UPDATE production_plans SET deposit_hangar_id = ? WHERE deposit_hangar_id = ?",
+            (new_id, old_id),
+        )
+        changed += c.rowcount
+    return changed
+
+
+def delete_hangar(hangar_id: int, *, repoint_to: int | None = None, _db: DatabaseManager | None = None) -> bool:
+    """删除机库及其物品（蓝图/物品由 ON DELETE CASCADE 连带删除）。
+
+    repoint_to 非空时先把引用改指到该机库（见 repoint_hangar_references），
+    避免留下悬空引用——历史上悬空引用会导致默认机库设置在下次保存时被静默清空。
+    """
+    if repoint_to is not None:
+        repoint_hangar_references(hangar_id, repoint_to, _db=_db)
+    with (_db or _default_db()).connect("user") as conn:
+        c = conn.cursor()
+        c.execute("DELETE FROM inventory_items WHERE hangar_id = ?", (hangar_id,))
+        c.execute("DELETE FROM hangars WHERE id = ?", (hangar_id,))
+        return c.rowcount > 0

@@ -352,38 +352,17 @@ def read_snapshots(
     days: int = CHART_DAYS,
     today: date | None = None,
 ) -> dict[int, list[tuple[str, float]]]:
-    """`{type_id: [(date, 挂单价)]}` —— 来自 `market_volume_snapshots`（升序）。
+    """`{type_id: [(date, 挂单价)]}` —— 来自 `market_volume_snapshots`（升序，仅保留 > 0）。"""
+    from services.bridge_queries import read_market_snapshots
 
-    材料在 `price_history` 里多半没有记录（只有被拉取过的产物/材料才进那里），
-    所以材料走势统一走这张表的 `sell_price`。**只保留 > 0 的日子**：
-    没有挂单的那天没有价格，塞 0 会把归一化曲线的基期打成 0。
-    """
-    ids = sorted({int(t) for t in type_ids if t})
-    out: dict[int, list[tuple[str, float]]] = {}
-    if not ids:
-        return out
-    end = (today or date.today()).isoformat()
-    start = ((today or date.today()) - timedelta(days=max(1, int(days)) - 1)).isoformat()
-    with _market_db().connect("mkt") as conn:
-        if not conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='market_volume_snapshots'"
-        ).fetchone():
-            return out
-        for offset in range(0, len(ids), _SQL_PARAM_CHUNK):
-            chunk = ids[offset : offset + _SQL_PARAM_CHUNK]
-            placeholders = ",".join("?" * len(chunk))
-            rows = conn.execute(
-                f"SELECT type_id, date, sell_price FROM market_volume_snapshots "
-                f"WHERE region_id = ? AND type_id IN ({placeholders}) "
-                f"AND date >= ? AND date <= ? ORDER BY type_id, date",
-                (int(region_id), *chunk, start, end),
-            ).fetchall()
-            for type_id, day, price in rows:
-                value = _num(price)
-                if value is None:
-                    continue
-                out.setdefault(int(type_id), []).append((str(day)[:10], value))
-    return out
+    return read_market_snapshots(
+        _market_db(),
+        type_ids,
+        region_id,
+        days=days,
+        today=today,
+        chunk_size=_SQL_PARAM_CHUNK,
+    )
 
 
 def load_materials(

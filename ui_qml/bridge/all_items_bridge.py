@@ -17,7 +17,6 @@ from core.cache import TtlLRUCache
 from core.container import get_container
 from core.logger import log
 from core.paths import data_dir
-from services.blueprint_reader import get_blueprint_products
 from ui_qml.bridge.message_dialog import FMessageDialog
 from ui_qml.constants import CATEGORIES, MFG_CATEGORIES
 from ui_qml.dialog_host import DialogBridge, QmlDialog
@@ -918,11 +917,8 @@ def _add_research_plan(parent: Any, type_id: int, name: str, kind: str) -> None:
     其余情况给出提示（不是所有物品都能拷贝 / 发明 / 研究）。
     与 Widgets 版的**唯一差别**是三个计划对话框换成已迁好的 QML 版。
     """
-    from services.research_plans import (
-        create_research_plan,
-        invention_base_runs,
-        resolve_invention_source,
-    )
+    from services.bridge_queries import get_research_dialog_context
+    from services.research_plans import create_research_plan
     from ui_qml.bridge.research_plan_bridge import (
         CopyPlanDialogQmlDialog,
         InventionPlanDialogQmlDialog,
@@ -930,41 +926,16 @@ def _add_research_plan(parent: Any, type_id: int, name: str, kind: str) -> None:
     )
 
     db = get_container().db
-    bp_id = int(type_id)
     try:
-        with db.connect("bp", "ref") as conn:
-            is_bp_item = bool(
-                conn.execute(
-                    "SELECT 1 FROM blueprint_activities WHERE blueprint_type_id = ? LIMIT 1", (bp_id,)
-                ).fetchone()
-            )
-            if not is_bp_item:
-                # 统一入口：排除 CCP 测试蓝图，并在同一产物挂多张时取确定的一张
-                row = get_blueprint_products(conn, bp_id, "manufacturing")
-                if not row:
-                    FMessageDialog.information(parent, "提示", f"「{name}」没有蓝图，无法加入科研规划")
-                    return
-                bp_id = int(row[0])
-            src = resolve_invention_source(conn, bp_id) if kind == "invention" else None
-            copy_row = conn.execute(
-                "SELECT max_production_limit FROM blueprint_activities "
-                "WHERE blueprint_type_id = ? AND activity = 'copying' LIMIT 1",
-                (bp_id,),
-            ).fetchone()
-            base_runs = (
-                {
-                    int(oc["blueprint_type_id"]): invention_base_runs(
-                        conn, int(oc["blueprint_type_id"]), int(src["t1_blueprint_type_id"])
-                    )
-                    for oc in src["outcomes"]
-                }
-                if src
-                else {}
-            )
+        ctx = get_research_dialog_context(db, int(type_id), kind)
     except Exception:
         log.exception("读取蓝图信息失败 type_id=%s", type_id)
         FMessageDialog.warning(parent, "提示", "读取蓝图信息失败，见日志")
         return
+    if ctx is None:
+        FMessageDialog.information(parent, "提示", f"「{name}」没有蓝图，无法加入科研规划")
+        return
+    bp_id, src, copy_limit, base_runs = ctx
 
     if kind == "invention":
         if src is None:
@@ -1003,10 +974,10 @@ def _add_research_plan(parent: Any, type_id: int, name: str, kind: str) -> None:
         return
 
     if kind == "copying":
-        if not copy_row:
+        if copy_limit is None:
             FMessageDialog.information(parent, "提示", f"「{name}」没有拷贝活动")
             return
-        copy_dlg = CopyPlanDialogQmlDialog(name, max_production_limit=int(copy_row[0] or 1), parent=parent)
+        copy_dlg = CopyPlanDialogQmlDialog(name, max_production_limit=copy_limit, parent=parent)
         if copy_dlg.exec() != QDialog.DialogCode.Accepted:
             return
         data = copy_dlg.result_data() or {}

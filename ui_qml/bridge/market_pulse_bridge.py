@@ -132,86 +132,18 @@ def _blueprint_repo() -> Any:
 # ═══════════════════════════════════════════════════════════
 
 
-def _has_table(conn: Any, name: str) -> bool:
-    """只读路径先探表存不存在 —— 同 `services.price_history.get_history_summary` 的口径。
-
-    页面的读路径**不做 DDL**：本地从没点过「更新价格」就是没有数据，不该顺手建表。
-    """
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
-
-
 def _hub_snapshot_rows() -> list[dict]:
-    """各贸易中心「快照天数 / 最后日期」—— 就地一次 SQL，**临时**。
+    """各贸易中心「快照天数 / 最后日期」。"""
+    from services.market_pulse_service import get_hub_snapshot_rows
 
-    ⚠️ 为什么要在这里查：计划 §4.1 要求页面底部把「各中心快照天数与最后日期」写出来
-    （只有 Jita 够长，其余 5–9 天必须让用户看见），而三个后端服务都不提供这个
-    「数据状态」接口。等 `market_index_service`（或市场浏览服务）给出统一入口后，
-    本函数应删掉。
-
-    表不存在（从没更新过价格）返回空列表，由页面显示「先去更新价格」。
-    """
-    try:
-        from services.database_manager import get_db
-
-        with get_db().connect("mkt") as conn:
-            if not _has_table(conn, "market_volume_snapshots"):
-                return []
-            rows = conn.execute(
-                "SELECT region_id, COUNT(DISTINCT date) AS days, MAX(date) AS last_date "
-                "FROM market_volume_snapshots GROUP BY region_id"
-            ).fetchall()
-    except Exception:
-        # 吞的是 sqlite3.Error（表缺失/被写锁住）与 market.db 打不开 —— 状态行是附属信息，
-        # 读不到就退化成一屏空状态，不该让整个大盘页打不开。
-        log.exception("读取各中心快照天数失败")
-        return []
-
-    by_region = {int(r["region_id"]): (int(r["days"] or 0), str(r["last_date"] or "")) for r in rows}
-    out: list[dict] = []
-    for hub, region_id in TRADE_HUB_IDS.items():
-        days, last = by_region.get(int(region_id), (0, ""))
-        out.append({"hub": hub, "days": days, "last": last, "short": days < _HUB_MIN_DAYS})
-    return out
+    return get_hub_snapshot_rows(_HUB_MIN_DAYS)
 
 
 def _turnover_series(region_id: int, days: int = _TURNOVER_DAYS) -> list[dict]:
-    """近 `days` 天的**日成交额**（Σ 成交均价 × 成交量）—— 就地一次 SQL，**临时**。
+    """近 `days` 天的日成交额（Σ 成交均价 × 成交量）。"""
+    from services.market_pulse_service import get_turnover_series
 
-    ⚠️ 为什么要自己算：计划 §4.1 的「量价背离提示」要比**今天和之前的成交额**，
-    而后端契约 `get_breadth()` 只给当日一个 `turnover`，没有历史。
-    `price_history.average × volume` 就是成交额（计划 §0 用「成交额」替代 CCP 的货币流速），
-    一次按日聚合即可。等后端补出成交额序列后应删掉本函数（与 `_hub_snapshot_rows` 同一处境）。
-
-    返回按日期升序的 `[{date, isk}]`；表不存在返回空列表。
-
-    **尾部残缺日会被丢掉**：ESI 的历史按天逐步出，最后一天常常只有几百个 type
-    （实测 2026-10-04 只有 434 个、前一天 2,926 个），把它算进环比会得到
-    「−83.6%」这种纯属数据没补齐的假信号。
-    """
-    try:
-        from services.database_manager import get_db
-
-        with get_db().connect("mkt") as conn:
-            if not _has_table(conn, "price_history"):
-                return []
-            rows = conn.execute(
-                "SELECT date, COUNT(*) AS n, SUM(average * volume) AS isk FROM price_history "
-                "WHERE region_id = ? AND date >= date((SELECT MAX(date) FROM price_history WHERE region_id = ?), ?) "
-                "GROUP BY date ORDER BY date ASC",
-                (region_id, region_id, f"-{max(1, int(days))} days"),
-            ).fetchall()
-    except Exception:
-        # 同上：读不到就不给「量价背离」提示，页面其余部分照常。
-        log.exception("读取日成交额序列失败")
-        return []
-
-    out: list[tuple[str, float, int]] = [(str(r["date"]), float(r["isk"] or 0.0), int(r["n"] or 0)) for r in rows]
-    # 尾部残缺日：覆盖 type 数明显低于窗口常态的日子（通常是还没补齐的当天/昨天），直接丢掉
-    if len(out) >= 3:
-        typical = max(n for _day, _isk, n in out[:-1])
-        while len(out) >= 3 and out[-1][2] < 0.5 * typical:
-            out.pop()
-    return [{"date": day, "isk": isk} for day, isk, _n in out]
+    return get_turnover_series(region_id, days)
 
 
 # ═══════════════════════════════════════════════════════════
