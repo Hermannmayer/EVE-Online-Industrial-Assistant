@@ -52,6 +52,11 @@ SHOTS: list[tuple[str, str, tuple[str, ...]]] = [
     # 仓库页第 1 行是「类银超金属」——卖侧仅 3 件挂单的离群价，正好展示「⚠ 市价不可信」
     ("storage", "storage", ("call:setHangarIndex(0)",)),
     ("storage-blueprint", "storage", ("qml:storageTabBar=1",)),
+    # AI 盘点抽屉：**纯本地计算**（不调模型、不花钱），演示库里就有真实数字。
+    # 动作顺序有依赖：先切机库（刷新库存），再让 AI 桥加载并展开抽屉。
+    ("storage-ai", "storage", ("call:setHangarIndex(0)", "shell:setHangarIndex(0)", "shell:toggleDrawer()")),
+    # 工业页第三视图「可开工」：库存够开哪些蓝图
+    ("industry-startable", "industry", ("shell:setHangarIndex(0)", "call:bridge.setViewMode(startable)")),
 ]
 
 
@@ -121,6 +126,8 @@ def _run_action(hooks: object, win: object, action: str) -> str:
       （实测 `industry` 页的 hooks 是 `IndustryPage` 控制器、桥挂在它 `.bridge` 上，
       而 `watchlist` 页的 hooks 只是个生命周期容器）。
     - `qml:<objectName>=<值>` —— 设 QML 节点属性（如页签 `currentIndex`）。
+    - `shell:<方法>(<参数,...>)` —— 调**外壳级**桥：AI 桥（`win._ai_bridge`）挂在全局
+      context property 上，不属于任何页面 hooks，页内动作够不着。
     """
     if not action:
         return "（原样）"
@@ -164,6 +171,20 @@ def _run_action(hooks: object, win: object, action: str) -> str:
                 return f"❌ QML 里找不到 objectName={name}"
             node.setProperty("currentIndex", int(value))
             return f"{name}.currentIndex={value}"
+        if kind == "shell":
+            method, _, raw_args = rest.partition("(")
+            args_txt = raw_args.rstrip(")")
+            args: list[object] = []
+            if args_txt.strip():
+                for piece in args_txt.split(","):
+                    piece = piece.strip()
+                    args.append(int(piece) if piece.isdigit() else piece)
+            target = getattr(win, "_ai_bridge", None)
+            fn = getattr(target, method, None) if target is not None else None
+            if fn is None:
+                return f"❌ 外壳上没有 AI 桥方法 {method}"
+            fn(*args)
+            return f"shell.ai.{method}({args_txt})"
     except Exception as exc:
         return f"❌ {type(exc).__name__}: {exc}"
     return f"❌ 认不出的动作 {action}"
