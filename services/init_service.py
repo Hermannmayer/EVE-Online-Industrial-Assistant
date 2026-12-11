@@ -156,8 +156,8 @@ class InitService(QObject):
         self._task_map: dict[str, asyncio.Task] = {}
         # 是否已取消
         self._cancelled = False
-        # 本轮网络检查单飞任务（多个网络步骤并发时只查一次）
         self._net_task: asyncio.Task[bool] | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
 
         # CLI 模式回调
         self.on_step_started: StepStartedCb = _noop
@@ -223,18 +223,32 @@ class InitService(QObject):
         return True
 
     def cancel(self):
-        """取消当前执行：所有未完成步骤（含等待依赖的）置 CANCELLED。
-
-        并行调度下，依赖步骤（如 icons 等 items）可能尚未启动——协程未执行，
-        task.cancel() 不会触发协程内 except 更新状态，故在此统一标记。
-        """
+        """取消当前执行：所有未完成步骤置 CANCELLED，跨线程通过事件循环取消任务。"""
         self._cancelled = True
         for key, st in list(self._status.items()):
             if st not in (StepStatus.COMPLETED, StepStatus.FAILED, StepStatus.CANCELLED):
                 self._status[key] = StepStatus.CANCELLED
-        for task in self._task_map.values():
-            if not task.done():
-                task.cancel()
+
+        def _cancel_tasks() -> None:
+            for task in self._task_map.values():
+                if not task.done():
+                    task.cancel()
+
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            try:
+                running = asyncio.get_running_loop()
+            except RuntimeError:
+                running = None
+            if running is loop:
+                _cancel_tasks()
+            else:
+                try:
+                    loop.call_soon_threadsafe(_cancel_tasks)
+                except RuntimeError:
+                    pass
+        else:
+            _cancel_tasks()
 
     def get_status(self) -> dict[str, StepStatus]:
         """返回所有步骤的当前状态"""
@@ -299,6 +313,7 @@ class InitService(QObject):
         self._running.clear()
         self._task_map.clear()
         self._net_task = None
+        self._loop = asyncio.get_running_loop()
         self._prepare_ref_db_for_parallel()
 
         tasks: dict[str, asyncio.Task] = {}
@@ -309,17 +324,23 @@ class InitService(QObject):
             tasks[key] = asyncio.create_task(self._run_one(key))
         self._task_map = tasks
 
-        await asyncio.gather(*tasks.values(), return_exceptions=True)
+        try:
+            await asyncio.gather(*tasks.values(), return_exceptions=True)
+        finally:
+            self._loop = None
 
         success_count = sum(1 for st in self._status.values() if st == StepStatus.COMPLETED)
         fail_count = sum(1 for st in self._status.values() if st == StepStatus.FAILED)
-        # 只有关键步骤失败才阻止进入主窗口；非关键步骤（icons/implants/rigs）失败可跳过
-        # —— 否则个别可选步骤失败会让启动对话框永远不关闭、主窗口不出现
+        cancelled_count = sum(1 for st in self._status.values() if st == StepStatus.CANCELLED)
         critical_failed = any(self._status[k] == StepStatus.FAILED and bool(STEP_MAP[k].critical) for k in self._status)
-        all_done = not critical_failed
-        summary = f"完成 {success_count}/{success_count + fail_count}"
-        if fail_count == 0:
-            summary = "全部初始化完成"
+        if self._cancelled or cancelled_count > 0:
+            all_done = False
+            summary = "初始化已取消"
+        else:
+            all_done = not critical_failed
+            summary = f"完成 {success_count}/{success_count + fail_count}"
+            if fail_count == 0:
+                summary = "全部初始化完成"
         self._emit_all_completed(all_done, summary)
 
         # 初始化结束，释放 YAML 解析缓存（typeIDs.yaml 148MB 等大文件）

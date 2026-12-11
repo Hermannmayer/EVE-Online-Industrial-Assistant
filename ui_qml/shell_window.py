@@ -958,11 +958,42 @@ class ShellWindow(QQuickView):
         except Exception:
             log.exception("价格更新后清缓存失败")
         self._refresh_price_age()
-        page = self._pages.get("query")
-        refresh = getattr(page.hooks, _HOOK_REFRESH, None) if page else None
-        if callable(refresh):
-            refresh()
+        self._refresh_pages_after_price_update()
         self._check_and_notify_price_changes()
+
+    def _refresh_pages_after_price_update(self) -> None:
+        query_page = self._pages.get("query")
+        if query_page is not None and query_page.hooks is not None:
+            detail = getattr(query_page.hooks, "detail", None)
+            reload_detail = getattr(detail, "reload", None) if detail is not None else None
+            if callable(reload_detail):
+                reload_detail()
+            dashboard = getattr(query_page.hooks, "dashboard", None)
+            refresh_dash = getattr(dashboard, "refresh", None) if dashboard is not None else None
+            if callable(refresh_dash):
+                refresh_dash()
+
+        watchlist_page = self._pages.get("watchlist")
+        if watchlist_page is not None and watchlist_page.hooks is not None:
+            refresh_watch = getattr(watchlist_page.hooks, "refresh", None)
+            if callable(refresh_watch):
+                refresh_watch()
+            pulse = getattr(watchlist_page.hooks, "_pulse", None)
+            refresh_pulse = getattr(pulse, "refresh", None) if pulse is not None else None
+            if callable(refresh_pulse):
+                refresh_pulse(force=True)
+
+        industry_page = self._pages.get("industry")
+        if industry_page is not None and industry_page.hooks is not None:
+            refresh_industry = getattr(industry_page.hooks, _HOOK_REFRESH, None)
+            if callable(refresh_industry):
+                refresh_industry()
+
+        ai_bridge = getattr(self, "_ai_bridge", None)
+        if ai_bridge is not None:
+            refresh_ai = getattr(ai_bridge, "refresh", None)
+            if callable(refresh_ai):
+                refresh_ai()
 
     @staticmethod
     def _fire_price_callbacks(active: Any, message: str) -> None:

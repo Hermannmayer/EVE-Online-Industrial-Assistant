@@ -615,13 +615,6 @@ Rectangle {
         }
     }
 
-    /* Ctrl+V 直接附图：剪贴板截图是最常见的输入方式，比点「附图」再选文件快得多。 */
-    Shortcut {
-        sequences: ["Ctrl+V", "Ctrl+Shift+V"]
-        enabled: root.imageSupported && root.configured
-        onActivated: root.pasteImageRequested()
-    }
-
     RowLayout {
         id: inputRow
         objectName: "aiChatInputRow"
@@ -671,9 +664,17 @@ Rectangle {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
             placeholderText: root.busy ? qsTr("正在查询…") : qsTr("再问点什么…")
-            // 回车 = 发送（与点按钮同一条路径）
+            Keys.onPressed: event => {
+                if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V
+                        && chatInput.activeFocus && root.configured && root.imageSupported) {
+                    if (typeof ai !== "undefined" && ai && ai.hasClipboardImage && ai.hasClipboardImage()) {
+                        root.pasteImageRequested()
+                        event.accepted = true
+                    }
+                }
+            }
             onAccepted: {
-                if (chatInput.text.trim() !== "") {
+                if (!root.busy && chatInput.text.trim() !== "") {
                     root.sendRequested(chatInput.text)
                     root.clearInput()
                 }

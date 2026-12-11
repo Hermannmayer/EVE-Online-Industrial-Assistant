@@ -74,16 +74,16 @@ async def create_tables(db: aiosqlite.Connection):
 
 def _extract_blueprints_yaml() -> str:
     """从共享 SDE zip 提取 blueprints.yaml 写入缓存，返回缓存文件路径。"""
+    from services.importers.sde_cache import extract_zip_member_atomic
+
     with zipfile.ZipFile(SDE_ZIP_PATH, "r") as zf:
         candidates = [p for p in zf.namelist() if p.endswith("blueprints.yaml")]
         if not candidates:
             raise FileNotFoundError("SDE 包中未找到 blueprints.yaml")
         yaml_path = candidates[0]
         log.info(f"找到: {yaml_path}")
-        raw = zf.read(yaml_path).decode("utf-8")
-    with open(CACHE_FILE, "w", encoding="utf-8") as f:
-        f.write(raw)
-    log.info(f"缓存已保存: {CACHE_FILE} ({len(raw) / 1024 / 1024:.1f} MB)")
+        size = extract_zip_member_atomic(zf, yaml_path, CACHE_FILE)
+    log.info(f"缓存已保存: {CACHE_FILE} ({size / 1024 / 1024:.1f} MB)")
     return CACHE_FILE
 
 

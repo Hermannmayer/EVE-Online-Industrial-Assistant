@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from datetime import date
 from typing import Any
 
@@ -68,12 +69,22 @@ def _backup_corrupt(path: str) -> None:
 
 def _write(data: dict[str, Any]) -> None:
     path = history_path()
+    parent = os.path.dirname(path) or "."
+    tmp_path = ""
     try:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".ai_chat_history_", suffix=".tmp", dir=parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
     except OSError:
-        # 吞的是写盘异常：历史不是关键数据，写不进去只记日志，不能把对话打挂
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
         log.warning("写入对话历史失败：%s", path, exc_info=True)
 
 
@@ -82,11 +93,20 @@ def load_messages() -> list[dict[str, Any]]:
     return list(_read().get("messages") or [])
 
 
+def _sanitize_for_disk(message: dict[str, Any]) -> dict[str, Any]:
+    """落盘前剔除 base64 图片字段，避免历史文件膨胀。"""
+    cleaned = dict(message)
+    image = cleaned.get("image")
+    if isinstance(image, str) and image.startswith("data:"):
+        cleaned.pop("image", None)
+    return cleaned
+
+
 def append_message(message: dict[str, Any]) -> None:
     """追加一条消息，超出 `MAX_MESSAGES` 时丢最旧的。"""
     data = _read()
     messages = list(data.get("messages") or [])
-    messages.append(message)
+    messages.append(_sanitize_for_disk(message))
     data["messages"] = messages[-MAX_MESSAGES:]
     _write(data)
 

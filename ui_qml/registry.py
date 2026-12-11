@@ -65,6 +65,8 @@ class QmlPage:
     #: 造出这个 Item 的组件。**必须持有**：丢了它，Python 包装析构会连带删掉 C++
     #: 的 `QQmlComponent`，页面上的绑定与连接可能随之失效（现象是「渲染出来了但点不动」）。
     component: QQmlComponent | None = None
+    qml_context: Any = None
+    context_objects: dict[str, Any] = field(default_factory=dict)
 
 
 # nav key → QML 文件（相对 ui_qml/qml/）。迁移期逐页加入。
@@ -204,7 +206,18 @@ def build_qml_page(
     if spec.object_name:
         item.setObjectName(spec.object_name)
     item.setParentItem(parent_item)
-    return QmlPage(key=key, item=item, hooks=spec.hooks, component=component)
+    ctx.setParent(item)
+    shutdown = getattr(spec.hooks, "shutdown", None)
+    if callable(shutdown):
+        item.destroyed.connect(lambda *_args, fn=shutdown: fn())
+    return QmlPage(
+        key=key,
+        item=item,
+        hooks=spec.hooks,
+        component=component,
+        qml_context=ctx,
+        context_objects=dict(spec.context),
+    )
 
 
 def build_page_spec(key: str, shell: object) -> PageSpec | None:

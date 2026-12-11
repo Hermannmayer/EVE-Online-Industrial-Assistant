@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Property, QEventLoop, Qt, Signal, Slot
+from PySide6.QtCore import Property, QEventLoop, QObject, Qt, Signal, Slot
 from PySide6.QtWidgets import QApplication, QDialog
 
 from core.constants import TRADE_HUB_IDS
@@ -1111,6 +1111,33 @@ def _set_busy(on: bool) -> None:
         QApplication.restoreOverrideCursor()
 
 
+class _WorkerWaiter(QObject):
+    """在主线程事件循环上接收后台 worker 的完成/失败信号。"""
+
+    def __init__(self, loop: QEventLoop) -> None:
+        super().__init__(loop)
+        self.loop = loop
+        self.result: dict[str, Any] = {}
+        self.done = False
+
+    @Slot(dict)
+    def on_done(self, payload: dict) -> None:
+        self.result["payload"] = payload
+        self.done = True
+        self.loop.quit()
+
+    @Slot(str)
+    def on_failed(self, message: str) -> None:
+        self.result["error"] = message
+        self.done = True
+        self.loop.quit()
+
+    @Slot()
+    def on_finished(self) -> None:
+        self.done = True
+        self.loop.quit()
+
+
 def _wait_worker(worker: InventoryImportFetchWorker | InventoryImportApplyWorker, parent: Any, what: str) -> Any:
     """起线程 + 嵌套事件循环等它结束，返回结果（`None` = 失败，已弹提示）。
 
@@ -1121,33 +1148,25 @@ def _wait_worker(worker: InventoryImportFetchWorker | InventoryImportApplyWorker
     `inventory_bridge.runClipboardImport`）。
     """
     loop = QEventLoop()
-    result: dict[str, Any] = {}
-
-    def _done(payload: dict) -> None:
-        result["payload"] = payload
-        loop.quit()
-
-    def _failed(message: str) -> None:
-        result["error"] = message
-        loop.quit()
-
-    worker.finished_signal.connect(_done)
-    worker.error_signal.connect(_failed)
-    worker.finished.connect(loop.quit)  # worker 线程异常退出兜底，别把主线程挂死
+    waiter = _WorkerWaiter(loop)
+    worker.finished_signal.connect(waiter.on_done, Qt.ConnectionType.QueuedConnection)
+    worker.error_signal.connect(waiter.on_failed, Qt.ConnectionType.QueuedConnection)
+    worker.finished.connect(waiter.on_finished, Qt.ConnectionType.QueuedConnection)
     _ACTIVE_WORKERS.add(worker)
     try:
         worker.start()
-        loop.exec()
+        if not waiter.done:
+            loop.exec()
     finally:
         _ACTIVE_WORKERS.discard(worker)
         worker.wait(5000)
-    if "error" in result:
-        FMessageDialog.warning(parent, "导入失败", f"{what}失败：{result['error']}\n（详见日志，库存未被修改）")
+    if "error" in waiter.result:
+        FMessageDialog.warning(parent, "导入失败", f"{what}失败：{waiter.result['error']}\n（详见日志，库存未被修改）")
         return None
-    if "payload" not in result:
+    if "payload" not in waiter.result:
         FMessageDialog.warning(parent, "导入失败", f"{what}未完成（后台线程异常退出），库存未被修改")
         return None
-    return result["payload"]
+    return waiter.result["payload"]
 
 
 def run_clipboard_import(

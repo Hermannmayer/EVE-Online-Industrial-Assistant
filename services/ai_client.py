@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
 
 from core.logger import log
-from services.ai_settings import AiConfig
+from services.ai_settings import AiConfig, validate_base_url
 
 __all__ = ["AiClient", "AiClientError", "AiResponse", "AiUsage"]
 
@@ -53,6 +54,29 @@ class AiResponse:
     usage: AiUsage = field(default_factory=AiUsage)
     model: str = ""
     finish_reason: str = ""
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parsed = urllib.parse.urlsplit(url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    port = parsed.port
+    if port is None:
+        port = 443 if scheme == "https" else (80 if scheme == "http" else None)
+    return scheme, host, port
+
+
+class _NoCrossOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """禁止自动跟随跨域 HTTP 重定向，且重定向目标仍须通过 Base URL 安全校验。"""
+
+    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> urllib.request.Request | None:
+        try:
+            validate_base_url(newurl)
+        except ValueError as exc:
+            raise urllib.error.HTTPError(req.full_url, code, str(exc), headers, fp) from exc
+        if _origin(req.full_url) != _origin(newurl):
+            raise urllib.error.HTTPError(req.full_url, code, f"禁止跨域重定向：{newurl}", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _int_or_zero(value: Any) -> int:
@@ -161,9 +185,17 @@ class AiClient:
     def _request(
         self, method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float
     ) -> bytes:
-        request = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            validate_base_url(self._config.base_url)
+            validate_base_url(url)
+        except ValueError as exc:
+            error = AiClientError(str(exc))
+            error.retryable = False  # type: ignore[attr-defined]
+            raise error from exc
+        request = urllib.request.Request(url, data=body, headers=headers, method=method)
+        opener = urllib.request.build_opener(_NoCrossOriginRedirectHandler())
+        try:
+            with opener.open(request, timeout=timeout) as response:
                 return response.read()
         except urllib.error.HTTPError as exc:
             detail = ""

@@ -1901,7 +1901,7 @@ Item {
     /* Esc 退出：放大视图优先于取消钉住（按键时用户看到的是放大视图）。 */
     Shortcut {
         sequence: "Esc"
-        enabled: page.itemChartExpanded || page.pinnedIndex >= 0 || page.rangeDetail.ok === true
+        enabled: page.visible && (page.itemChartExpanded || page.pinnedIndex >= 0 || page.rangeDetail.ok === true)
         onActivated: {
             if (page.itemChartExpanded) {
                 page.itemChartExpanded = false

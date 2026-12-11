@@ -1087,8 +1087,8 @@ class QueryDashboardBridge(QObject):
                     "DELETE FROM open_orders WHERE char_id = ? AND is_corp = ?",
                     (int(char_id), int(is_corp)),
                 )
-        if records:
-            self._write_orders(records, imported_at)
+            if records:
+                self._write_orders(records, imported_at, conn=conn)
 
     @Slot()
     def shutdown(self) -> None:
@@ -1630,7 +1630,7 @@ class QueryDashboardBridge(QObject):
             (r for r in self._order_records if not r["is_buy"]), char_names, market=market
         )
 
-    def _write_orders(self, records: list[dict], imported_at: str) -> None:
+    def _write_orders(self, records: list[dict], imported_at: str, conn: Any = None) -> None:
         """`INSERT OR REPLACE`（order_id 主键 → 重复导入同一份文件是幂等的）。"""
         placeholders = ", ".join("?" for _ in _ORDER_DB_COLUMNS)
         sql = f"INSERT OR REPLACE INTO open_orders ({', '.join(_ORDER_DB_COLUMNS)}) VALUES ({placeholders})"
@@ -1638,8 +1638,11 @@ class QueryDashboardBridge(QObject):
             tuple(imported_at if column == "imported_at" else record[column] for column in _ORDER_DB_COLUMNS)
             for record in records
         ]
-        with _user_conn() as conn:
+        if conn is not None:
             conn.executemany(sql, rows)
+            return
+        with _user_conn() as new_conn:
+            new_conn.executemany(sql, rows)
 
     def _fill_location_names(self, records: list[dict]) -> None:
         """`location_name` 为空的，用 `location_id` 去本地空间站表补（解析器不碰这件事）。"""

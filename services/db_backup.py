@@ -20,6 +20,7 @@ import os
 import shutil
 import sqlite3
 from datetime import date, datetime
+from urllib.parse import quote
 
 from core.logger import log
 from services.user_settings import BACKUP_KEEP_DEFAULT
@@ -150,6 +151,16 @@ def export_user_db(dest_path: str) -> str | None:
             conn.execute("VACUUM INTO ?", (dest,))
         finally:
             conn.close()
+        export_conn = sqlite3.connect(dest)
+        try:
+            has_tokens = export_conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='esi_tokens'"
+            ).fetchone()
+            if has_tokens:
+                export_conn.execute("DELETE FROM esi_tokens")
+                export_conn.commit()
+        finally:
+            export_conn.close()
         log.info("已导出用户数据 → %s", dest)
         return dest
     except Exception:
@@ -174,37 +185,85 @@ def restore_user_db(backup_path: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> boo
     if not os.path.exists(source):
         log.warning("还原失败：备份不存在 %s", source)
         return False
+    target = user_db_path()
+    tmp_restore = f"{target}.restore.tmp"
     try:
-        # 先确认这是一份能打开的 sqlite 库：拿坏文件覆盖上去等于把用户数据直接毁掉
-        probe = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+        uri_path = quote(os.path.abspath(source).replace("\\", "/"), safe="/:")
+        probe = sqlite3.connect(f"file:{uri_path}?mode=ro", uri=True)
         try:
-            probe.execute("PRAGMA schema_version").fetchone()
+            quick = probe.execute("PRAGMA quick_check").fetchone()
+            if not quick or quick[0] != "ok":
+                log.warning("还原失败：备份完整性校验未通过 %s (%s)", source, quick)
+                return False
+            source_tables = {
+                r[0]
+                for r in probe.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+            }
         finally:
             probe.close()
 
-        # 留退路：把「现在这个库」也备一份（保留策略与常规备份同一套）
-        backup_user_db(keep=keep)
+        if not source_tables:
+            log.warning("还原失败：备份库没有任何业务表 %s", source)
+            return False
 
-        # ⚠️ 先把连接关掉。不关就会踩到 **WAL**：旧连接里未 checkpoint 的事务在下次读时
-        # 会盖过刚写进去的数据 —— 实测还原「成功」了、读出来却仍是还原前的值。
-        # 真实应用里 user 库只有 `get_db()` 这一个单例，这一句就够了；测试里的独立
-        # `DatabaseManager` 实例由调用方自己先关（见 `tests/test_db_backup.py`）。
+        core_tables = {"inventory_items", "production_plans"}
+        other_db_tables = {"item", "market_prices", "blueprint_materials"}
+        if (source_tables & other_db_tables) and not (source_tables & core_tables):
+            log.warning("还原失败：备份库不是 user.db（检测到其他库表）%s", source)
+            return False
+
+        if os.path.exists(target):
+            target_core: set[str] = set()
+            try:
+                t_uri = quote(os.path.abspath(target).replace("\\", "/"), safe="/:")
+                t_probe = sqlite3.connect(f"file:{t_uri}?mode=ro", uri=True)
+                try:
+                    t_tables = {
+                        r[0]
+                        for r in t_probe.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                        ).fetchall()
+                    }
+                    target_core = t_tables & core_tables
+                finally:
+                    t_probe.close()
+            except sqlite3.Error:
+                target_core = set()
+            if target_core and not target_core.issubset(source_tables):
+                log.warning("还原失败：备份缺少核心业务表 %s", sorted(target_core - source_tables))
+                return False
+
+        pre_backup = backup_user_db(keep=keep)
+        if pre_backup is None:
+            log.warning("还原失败：前置备份失败，已中止还原")
+            return False
+
         from services.database_manager import get_db
 
         get_db().close_all()
 
-        # 连接关掉之后，把目标库连同它的 `-wal` / `-shm` 一起删掉再拷 ——
-        # **必须删 `-wal`**：它是「比主库更新的已提交事务」，留着的话 SQLite 下次打开
-        # 会把旧事务重放到刚拷进来的备份上（实测还原「成功」了、读出来仍是旧值）。
-        target = user_db_path()
-        for path in (target, target + "-wal", target + "-shm"):
+        if os.path.exists(tmp_restore):
+            os.remove(tmp_restore)
+        shutil.copyfile(source, tmp_restore)
+        with open(tmp_restore, "r+b") as f:
+            f.flush()
+            os.fsync(f.fileno())
+
+        for path in (target + "-wal", target + "-shm"):
             if os.path.exists(path):
                 os.remove(path)
-        shutil.copyfile(source, target)
+        os.replace(tmp_restore, target)
 
         log.info("已从备份还原用户数据：%s → %s", source, target)
         return True
     except Exception:
-        # sqlite3.Error / OSError：备份损坏、库被占用、磁盘满、权限不足
+        # 吞的是 sqlite3.Error / OSError：备份损坏、库被占用、磁盘满、权限不足
+        if os.path.exists(tmp_restore):
+            try:
+                os.remove(tmp_restore)
+            except OSError:
+                pass
         log.exception("还原用户数据失败：%s", source)
         return False

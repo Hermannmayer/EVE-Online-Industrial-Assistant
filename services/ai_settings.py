@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import base64
 import ctypes
+import ipaddress
 import sys
+import urllib.parse
 from ctypes import wintypes
 from dataclasses import asdict, dataclass, field
 
@@ -25,7 +27,11 @@ __all__ = [
     "load_ai_config",
     "mask_key",
     "save_ai_config",
+    "validate_base_url",
 ]
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
+_LINK_LOCAL_NET = ipaddress.ip_network("169.254.0.0/16")
 
 #: settings.json 里 AI 配置所在的键
 SETTINGS_KEY = "ai"
@@ -181,6 +187,37 @@ def _raw_section() -> dict:
     return section if isinstance(section, dict) else {}
 
 
+def validate_base_url(url: str) -> str:
+    """校验 AI Base URL，仅放行 https:// 与显式回环 http://127.0.0.1 / http://localhost。
+
+    拒绝 file://、ftp://、data:// 等协议及 169.254.0.0/16 链路本地地址；
+    合法时返回去除首尾空白与末尾斜杠的 URL，非法时抛出 ValueError。
+    """
+    text = (url or "").strip()
+    if not text:
+        raise ValueError("Base URL 不能为空")
+    parsed = urllib.parse.urlsplit(text)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("https", "http"):
+        raise ValueError("Base URL 仅支持 https:// 或本地回环 http://127.0.0.1 / http://localhost")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("Base URL 端口格式无效") from exc
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("Base URL 缺少主机名")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and (ip in _LINK_LOCAL_NET or ip.is_link_local):
+        raise ValueError("Base URL 禁止指向链路本地地址 169.254.0.0/16")
+    if scheme == "http" and host not in _LOOPBACK_HOSTS:
+        raise ValueError("非回环地址仅允许使用 https://")
+    return text.rstrip("/")
+
+
 def load_ai_config() -> AiConfig:
     """读配置。任何字段缺失/类型不对都回落到默认值，**不抛异常**。"""
     section = _raw_section()
@@ -197,8 +234,15 @@ def load_ai_config() -> AiConfig:
         except (TypeError, ValueError):
             return default
 
+    raw_base_url = str(section.get("base_url") or DEFAULT_BASE_URL).rstrip("/")
+    try:
+        base_url = validate_base_url(raw_base_url)
+    except ValueError:
+        log.warning("AI Base URL 不合法，已回落默认值：%s", raw_base_url)
+        base_url = DEFAULT_BASE_URL
+
     return AiConfig(
-        base_url=str(section.get("base_url") or DEFAULT_BASE_URL).rstrip("/"),
+        base_url=base_url,
         model=str(section.get("model") or DEFAULT_MODEL),
         api_key=decrypt_secret(str(section.get("api_key_enc") or "")),
         max_tokens=max(64, _int("max_tokens", DEFAULT_MAX_TOKENS)),
@@ -215,9 +259,10 @@ def load_ai_config() -> AiConfig:
 
 def save_ai_config(config: AiConfig) -> None:
     """写配置。只覆盖 `ai` 这一段，其它设置原样保留。"""
+    base_url = validate_base_url(config.base_url)
     data = user_settings.load_settings()
     data[SETTINGS_KEY] = {
-        "base_url": config.base_url.rstrip("/"),
+        "base_url": base_url,
         "model": config.model,
         "api_key_enc": encrypt_secret(config.api_key),
         "max_tokens": int(config.max_tokens),

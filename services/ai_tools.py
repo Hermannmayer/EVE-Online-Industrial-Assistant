@@ -7,11 +7,13 @@ handler 必须只读（有静态测试扫描写 SQL）；参数先按 JSON Schem
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.constants import PLAN_ACTIVE_STATUSES, PLAN_TERMINAL_STATUSES
 from core.logger import log
 from domain.ai_metrics import (
     AppraisalRow,
@@ -487,7 +489,13 @@ TOOLS: dict[str, ToolSpec] = {
     "inventory.stock": ToolSpec(
         name="inventory.stock",
         description="某机库的库存清单（type_id / 名称 / 数量），按数量降序。用户问「我有什么」「哪个仓库的矿最多」时用。",
-        params=_obj({"hangar_id": {"type": "integer", "minimum": 1}, "type_ids": {"type": "array", "items": {"type": "integer"}}}, ["hangar_id"]),
+        params=_obj(
+            {
+                "hangar_id": {"type": "integer", "minimum": 1},
+                "type_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 200},
+            },
+            ["hangar_id"],
+        ),
         handler=_h_inventory_stock,
         max_rows=200,
         sources=("user.db.inventory_items",),
@@ -525,7 +533,7 @@ TOOLS: dict[str, ToolSpec] = {
         params=_obj(
             {
                 "type_id": {"type": "integer", "minimum": 1},
-                "quantity": {"type": "integer", "minimum": 1},
+                "quantity": {"type": "integer", "minimum": 1, "maximum": 10000},
                 "bp_me": {"type": "integer", "minimum": 0, "maximum": 10},
             },
             ["type_id"],
@@ -550,7 +558,13 @@ TOOLS: dict[str, ToolSpec] = {
     "market.chain": ToolSpec(
         name="market.chain",
         description="从某产物逐级下钻的成本传导链：各材料的用量、成本占比、30/90/180 天涨跌与「未跟涨度」。",
-        params=_obj({"type_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "max_depth_rows": {"type": "integer", "minimum": 1, "maximum": 60},
+            },
+            ["type_id"],
+        ),
         handler=_h_market_chain,
         max_rows=60,
         sources=("mkt.price_history", "blueprint.db"),
@@ -558,7 +572,7 @@ TOOLS: dict[str, ToolSpec] = {
     "plan.list": ToolSpec(
         name="plan.list",
         description="生产计划列表（产品、可跑次数、状态、利润、利润率、ISK/小时）。可按状态筛选。",
-        params=_obj({"status": {"type": "string"}}),
+        params=_obj({"status": {"type": "string", "enum": [*PLAN_ACTIVE_STATUSES, *PLAN_TERMINAL_STATUSES]}}),
         handler=_h_plan_list,
         sources=("user.db.production_plans",),
     ),
@@ -572,7 +586,13 @@ TOOLS: dict[str, ToolSpec] = {
     "research.cost": ToolSpec(
         name="research.cost",
         description="某物品的拷贝 / 发明成本（含数据核心、安装费、成功率折算）。",
-        params=_obj({"type_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "max_depth_rows": {"type": "integer", "minimum": 1, "maximum": 60},
+            },
+            ["type_id"],
+        ),
         handler=_h_research_cost,
         sources=("blueprint.db", "mkt.market_prices"),
     ),
@@ -667,20 +687,39 @@ def _coerce(name: str, raw: Any, schema: dict[str, Any]) -> Any:
     if kind == "integer":
         if isinstance(raw, bool) or not isinstance(raw, int | float | str):
             raise ToolArgumentError(f"参数 {name} 应该是整数")
+        if isinstance(raw, float) and (not math.isfinite(raw) or not raw.is_integer()):
+            raise ToolArgumentError(f"参数 {name} 应该是整数")
         try:
             value: Any = int(raw)
         except (TypeError, ValueError) as exc:
             raise ToolArgumentError(f"参数 {name} 应该是整数") from exc
     elif kind == "number":
+        if isinstance(raw, bool) or not isinstance(raw, int | float | str):
+            raise ToolArgumentError(f"参数 {name} 应该是数字")
         try:
             value = float(raw)
         except (TypeError, ValueError) as exc:
             raise ToolArgumentError(f"参数 {name} 应该是数字") from exc
+        if not math.isfinite(value):
+            raise ToolArgumentError(f"参数 {name} 必须是有限数字")
     elif kind == "boolean":
-        value = bool(raw)
+        if isinstance(raw, bool):
+            value = raw
+        elif isinstance(raw, str):
+            lowered = raw.strip().lower()
+            if lowered == "true":
+                value = True
+            elif lowered == "false":
+                value = False
+            else:
+                raise ToolArgumentError(f"参数 {name} 应该是布尔值")
+        else:
+            raise ToolArgumentError(f"参数 {name} 应该是布尔值")
     elif kind == "array":
         if not isinstance(raw, list):
             raise ToolArgumentError(f"参数 {name} 应该是数组")
+        if "maxItems" in schema and len(raw) > int(schema["maxItems"]):
+            raise ToolArgumentError(f"参数 {name} 最多允许 {schema['maxItems']} 项")
         item_schema = schema.get("items") or {}
         value = [_coerce(f"{name}[]", item, item_schema) for item in raw]
     else:
@@ -697,12 +736,17 @@ def _coerce(name: str, raw: Any, schema: dict[str, Any]) -> Any:
 
 def _validate(spec: ToolSpec, args: dict[str, Any]) -> dict[str, Any]:
     properties = spec.params.get("properties") or {}
+    required = set(spec.params.get("required") or [])
     cleaned: dict[str, Any] = {}
     for key, raw in args.items():
         if key not in properties:
             raise ToolArgumentError(f"不认识的参数：{key}")
+        if raw is None:
+            if key in required:
+                raise ToolArgumentError(f"缺少必填参数：{key}")
+            continue
         cleaned[key] = _coerce(key, raw, properties[key])
-    for key in spec.params.get("required") or []:
+    for key in required:
         if key not in cleaned:
             raise ToolArgumentError(f"缺少必填参数：{key}")
     return cleaned
@@ -719,22 +763,31 @@ def _as_of() -> str | None:
         return None
 
 
+_NAME_CHUNK_SIZE = 500
+
+
 def _names(type_ids: list[int]) -> dict[int, str]:
-    """批量取中文名（`ref.item`，空名回落到英文名）。"""
-    if not type_ids:
+    """批量取中文名（`ref.item`，空名回落到英文名），按 500 分块避免超出 SQLite 变量上限。"""
+    unique_ids = list(dict.fromkeys(int(tid) for tid in type_ids))
+    if not unique_ids:
         return {}
+    result: dict[int, str] = {}
     try:
         with get_db().connect("ref") as conn:
-            placeholders = ",".join("?" * len(type_ids))
-            rows = conn.execute(
-                f"SELECT type_id, COALESCE(NULLIF(zh_name, ''), en_name, CAST(type_id AS TEXT))"
-                f" FROM item WHERE type_id IN ({placeholders})",
-                tuple(type_ids),
-            ).fetchall()
-        return {int(tid): str(name) for tid, name in rows}
+            for offset in range(0, len(unique_ids), _NAME_CHUNK_SIZE):
+                chunk = unique_ids[offset : offset + _NAME_CHUNK_SIZE]
+                placeholders = ",".join("?" * len(chunk))
+                rows = conn.execute(
+                    f"SELECT type_id, COALESCE(NULLIF(zh_name, ''), en_name, CAST(type_id AS TEXT))"
+                    f" FROM item WHERE type_id IN ({placeholders})",
+                    tuple(chunk),
+                ).fetchall()
+                for tid, name in rows:
+                    result[int(tid)] = str(name)
+        return result
     except sqlite3.Error:
         log.debug("批量取物品名失败", exc_info=True)
-        return {}
+        return result
 
 
 def call(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:

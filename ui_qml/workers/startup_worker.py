@@ -26,7 +26,9 @@ class StartupCheckWorker(QThread):
             self.finished_all.emit(all(status.values()), missing)
         except Exception:
             log.exception("启动检查失败")
-            self.finished_all.emit(False, [])
+            from services.init_service import STEPS
+
+            self.finished_all.emit(False, [s.key for s in STEPS])
 
     # ── 内部步骤（延迟 import，避免 import 循环） ──
 

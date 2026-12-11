@@ -63,15 +63,30 @@ class DatabaseManager:
 
     def __init__(self):
         self._local = threading.local()
+        self._registry_lock = threading.Lock()
+        self._all_connections: list[sqlite3.Connection] = []
+        self._thread_caches: list[dict[str, sqlite3.Connection]] = []
+        self._thread_depths: list[dict[str, int]] = []
 
     # ---- 内部：按线程缓存连接 ----
 
     def _get_cache(self) -> dict[str, sqlite3.Connection]:
         """获取当前线程的连接缓存字典"""
         if not hasattr(self._local, "connections"):
-            self._local.connections = {}
-        cache: dict[str, sqlite3.Connection] = self._local.connections
-        return cache
+            cache: dict[str, sqlite3.Connection] = {}
+            self._local.connections = cache
+            with self._registry_lock:
+                self._thread_caches.append(cache)
+        return self._local.connections
+
+    def _get_depths(self) -> dict[str, int]:
+        """获取当前线程按连接 key 维护的事务嵌套深度字典。"""
+        if not hasattr(self._local, "depths"):
+            depths: dict[str, int] = {}
+            self._local.depths = depths
+            with self._registry_lock:
+                self._thread_depths.append(depths)
+        return self._local.depths
 
     @staticmethod
     def _cache_key(primary: str, attach: tuple[str, ...]) -> str:
@@ -96,7 +111,7 @@ class DatabaseManager:
             return cache[key]
 
         db_path = DB_PATH_MAP[primary]
-        conn = sqlite3.connect(db_path)
+        conn = sqlite3.connect(db_path, check_same_thread=False)
 
         # 初始化 PRAGMA（首次连接时设置，后续复用跳过）
         init_sql = _DB_INIT_SQL.get(primary, "")
@@ -115,6 +130,8 @@ class DatabaseManager:
 
         conn.row_factory = sqlite3.Row
         cache[key] = conn
+        with self._registry_lock:
+            self._all_connections.append(conn)
         return conn
 
     # ---- 公开 API ----
@@ -135,14 +152,30 @@ class DatabaseManager:
             primary: 主数据库 ('ref', 'mkt', 'user', 'bp')
             attach:  需要 ATTACH 的辅助库列表（自动去重）
         """
+        key = self._cache_key(primary, tuple(attach))
         conn = self._get_or_create(primary, tuple(attach))
+        depths = self._get_depths()
+        prev_depth = depths.get(key, 0)
+        depth = prev_depth + 1
+        depths[key] = depth
+        sp_name = f"sp_{depth}"
+        if prev_depth > 0:
+            conn.execute(f"SAVEPOINT {sp_name}")
         try:
             yield conn
-            conn.commit()
+            if prev_depth > 0:
+                conn.execute(f"RELEASE SAVEPOINT {sp_name}")
+            else:
+                conn.commit()
         except Exception:
-            conn.rollback()
+            if prev_depth > 0:
+                conn.execute(f"ROLLBACK TO SAVEPOINT {sp_name}")
+                conn.execute(f"RELEASE SAVEPOINT {sp_name}")
+            else:
+                conn.rollback()
             raise
-        # 注意：不再 conn.close()，连接留待复用
+        finally:
+            depths[key] = prev_depth
 
     def direct_connect(self, db_alias: DB_ALIAS) -> sqlite3.Connection:
         """直接连接（不经过 context manager，不走缓存），用于 Worker/后台线程等简单场景。
@@ -159,16 +192,20 @@ class DatabaseManager:
         return conn
 
     def close_all(self):
-        """关闭当前线程的所有缓存连接（应用退出时调用）"""
-        if hasattr(self._local, "connections"):
-            for conn in self._local.connections.values():
-                try:
-                    conn.close()
-                except Exception:
-                    # 吞的是 sqlite 连接关闭异常：退出清理阶段，连接随进程释放
-                    log.debug("连接关闭失败（忽略，避免退出期抛错）", exc_info=True)
-                    pass
-            self._local.connections.clear()
+        """安全关闭所有线程的缓存连接（应用退出或还原时调用）。"""
+        with self._registry_lock:
+            conns = list(self._all_connections)
+            self._all_connections.clear()
+            for cache in self._thread_caches:
+                cache.clear()
+            for depths in self._thread_depths:
+                depths.clear()
+        for conn in conns:
+            try:
+                conn.close()
+            except Exception:
+                # 吞的是 sqlite 连接关闭异常：退出清理阶段，连接随进程释放
+                log.debug("连接关闭失败（忽略，避免退出期抛错）", exc_info=True)
 
 
 # 全局单例

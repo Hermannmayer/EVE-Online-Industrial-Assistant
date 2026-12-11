@@ -100,14 +100,20 @@ def _char_config_fingerprint(char_config: dict | None) -> str:
         return "unknown"
 
 
-def _research_costs_fingerprint(research_costs: dict[int, float | None] | None) -> str:
+def _research_costs_fingerprint(
+    research_costs: dict[int, float | None] | None,
+    type_id: int | None = None,
+) -> str:
     """研究成本覆盖值的缓存指纹（必须进 cache key）。
 
     同一 product/me/te 的两条计划可能绑定不同 BPC（各自 cost_per_run 不同）——
     不把覆盖值写进 key 就会互相串缓存，利润数字跟着上一档计划走。
+    仅编码当前 type_id 对应值，避免批量评分时 O(N^2) 字符串拼接。
     """
-    if not research_costs:
+    if research_costs is None:
         return ""
+    if type_id is not None:
+        return str(round(float(research_costs.get(type_id) or 0.0), 4))
     return ",".join(f"{tid}:{round(float(value or 0.0), 4)}" for tid, value in sorted(research_costs.items()))
 
 
@@ -152,7 +158,7 @@ def calc_manufacturing_score(
         f"mfg|{mat_source_hub}|{sell_hub}|{bp_me}|{bp_te}|{price_type_mat}|{price_type_prod}|{system_id or ''}"
         f"|{structure_bonus}|{structure_time_mod}|{structure_mat_saving}|{facility_tax_pct}|{int(is_alpha)}"
         f"|{round(mat_price_mult, 4)}|{round(prod_price_mult, 4)}"
-        f"|rc={_research_costs_fingerprint(research_costs)}"
+        f"|rc={_research_costs_fingerprint(research_costs, type_id)}"
         f"|{_char_config_fingerprint(char_config)}",
         "hub",
         char_name,
@@ -346,9 +352,17 @@ def calc_reaction_score(
     price_type_mat: str,
     price_type_prod: str,
     system_id: int | None,
-    structure_bonus: float,
+    structure_bonus: float = 0.0,
+    structure_cost_mult: float | None = None,
+    mat_price_mult: float = 1.0,
 ) -> dict[str, Any]:
     """反应评分用例：编排 DB 读取 + 领域纯函数（反应无缓存）。"""
+    resolved_structure_mult = (
+        max(0.0, float(structure_cost_mult))
+        if structure_cost_mult is not None
+        else max(0.0, 1.0 + float(structure_bonus or 0.0))
+    )
+    mat_price_mult = mat_price_mult if mat_price_mult and mat_price_mult > 0 else 1.0
     result: dict[str, Any] = {
         "score": 0.0,
         "profit_per_run": 0.0,
@@ -405,8 +419,9 @@ def calc_reaction_score(
             sell_hub=sell_hub,
             price_type_mat=price_type_mat,
             system_id=system_id,
-            structure_bonus=structure_bonus,
+            structure_cost_mult=resolved_structure_mult,
             facility_tax_pct=facility_tax_pct,
+            mat_price_mult=mat_price_mult,
         )
 
     return result

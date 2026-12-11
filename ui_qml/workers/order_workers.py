@@ -93,6 +93,147 @@ async def _shared_client() -> APIClient:
     return client
 
 
+async def _fetch_side_for_type(
+    client: APIClient,
+    url: str,
+    type_id: int,
+    order_type: str,
+    cancel_event: threading.Event | None = None,
+) -> tuple[int | None, list]:
+    """取一个方向的全部页；返回 (status, rows)。"""
+    if cancel_event is not None and cancel_event.is_set():
+        return None, []
+    base = f"{url}?type_id={type_id}&order_type={order_type}"
+    status, first, headers = await client.fetch_state(f"{base}&page=1")
+    if status is None:
+        return None, []
+    if status == 404:
+        return 404, []
+    try:
+        pages = min(int(headers.get("X-Pages", 1)), 20)
+    except (TypeError, ValueError):
+        pages = 1
+    rows = list(first or [])
+    for page in range(2, pages + 1):
+        if cancel_event is not None and cancel_event.is_set():
+            return None, []
+        st, chunk, _ = await client.fetch_state(f"{base}&page={page}")
+        if st is None:
+            return None, []
+        rows.extend(chunk or [])
+    return status, rows
+
+
+async def _resolve_names_one_by_one(
+    client,
+    ids: list[int],
+    url: str,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    for lid in ids:
+        if lid in _station_name_cache:
+            continue
+        if cancel_event is not None and cancel_event.is_set():
+            return
+        try:
+            data = await client.post(url, json=[lid])
+        except Exception:
+            log.exception("ESI /universe/names/ 单个取名失败 location_id=%s", lid)
+            data = None
+        if isinstance(data, list) and data:
+            OrderFetchWorker._absorb(data)
+        if lid not in _station_name_cache:
+            log.warning("空间站名解析失败，下次开窗会重试 location_id=%s", lid)
+
+
+async def _resolve_names_remote(
+    client: APIClient,
+    ids: list[int],
+    cancel_event: threading.Event | None = None,
+) -> None:
+    url = f"{ESI_BASE_URL}/universe/names/"
+    for start in range(0, len(ids), 1000):
+        if cancel_event is not None and cancel_event.is_set():
+            return
+        chunk = ids[start : start + 1000]
+        try:
+            data = await client.post(url, json=chunk)
+        except Exception:
+            log.exception("ESI /universe/names/ 批量取名失败，转逐个重试")
+            data = None
+        if isinstance(data, list):
+            OrderFetchWorker._absorb(data)
+        if any(lid not in _station_name_cache for lid in chunk):
+            await _resolve_names_one_by_one(client, chunk, url, cancel_event)
+
+
+async def _resolve_station_names(
+    location_ids: list[int],
+    client: APIClient | None = None,
+    cancel_event: threading.Event | None = None,
+    remote_resolver: Any = None,
+) -> None:
+    from services.name_resolver import resolve_stations_by_ids
+
+    need = [lid for lid in location_ids if lid and lid not in _station_name_cache]
+    if not need:
+        return
+
+    local = resolve_stations_by_ids(set(need))
+    for lid in need:
+        name = (local.get(lid) or ("", ""))[0]
+        if name:
+            _station_name_cache[lid] = name
+
+    missing = [lid for lid in need if lid not in _station_name_cache]
+    if not missing or (cancel_event is not None and cancel_event.is_set()):
+        return
+    resolver = remote_resolver or OrderFetchWorker._resolve_names_remote
+    if client is not None:
+        await resolver(client, missing)
+        return
+    from services.client import APIClient as _Client
+
+    async with _Client(timeout=30) as owned:
+        await resolver(owned, missing)
+
+
+async def _fetch_orders_for_type(
+    client: APIClient,
+    type_id: int,
+    region_id: int,
+    cancel_event: threading.Event | None = None,
+    name_resolver: Any = None,
+) -> tuple[list, list]:
+    if cancel_event is not None and cancel_event.is_set():
+        return [], []
+
+    url = f"{ESI_BASE_URL}/markets/{region_id}/orders/"
+    (buy_status, buy_data), (sell_status, sell_data) = await asyncio.gather(
+        _fetch_side_for_type(client, url, type_id, "buy", cancel_event),
+        _fetch_side_for_type(client, url, type_id, "sell", cancel_event),
+    )
+
+    if cancel_event is not None and cancel_event.is_set():
+        return [], []
+    if buy_status is None or sell_status is None:
+        raise RuntimeError("订单拉取失败（网络/限流），请稍后重试")
+
+    buy_orders = sorted(buy_data, key=lambda o: o["price"], reverse=True)[:_ORDER_BOOK_ROWS]
+    sell_orders = sorted(sell_data, key=lambda o: o["price"])[:_ORDER_BOOK_ROWS]
+
+    all_loc_ids = {o["location_id"] for o in buy_orders + sell_orders}
+    if name_resolver is not None:
+        await name_resolver(list(all_loc_ids), client)
+    else:
+        await _resolve_station_names(list(all_loc_ids), client, cancel_event)
+    return buy_orders, sell_orders
+
+
+async def _fetch_shared_orders(type_id: int, region_id: int, cancel_event: threading.Event) -> tuple[list, list]:
+    return await _fetch_orders_for_type(await _shared_client(), type_id, region_id, cancel_event)
+
+
 class OrderFetchWorker(QThread):
     """后台获取 ESI 订单数据"""
 
@@ -103,15 +244,17 @@ class OrderFetchWorker(QThread):
         super().__init__(parent)
         self._type_id = type_id
         self._region_id = region_id
+        self._cancel_event = threading.Event()
 
     def run(self):
-        """把取数交给常驻循环（共享 session），**边等边轮询中断**。"""
+        """把取数交给常驻循环（共享 session），边等边轮询中断。"""
         try:
             loop = _shared_loop()
-            future = asyncio.run_coroutine_threadsafe(self._fetch_shared(), loop)
+            future = asyncio.run_coroutine_threadsafe(
+                _fetch_shared_orders(self._type_id, self._region_id, self._cancel_event),
+                loop,
+            )
             outcome = self._await_interruptible(future)
-            # 被请求中断（页面销毁/退出）时**不要**再发信号：那时接收方的 C++ 对象
-            # 可能已经析构，`emit` 会踩空。结果本身就是不要了。
             if outcome is None or self.isInterruptionRequested():
                 return
             buy, sell = outcome
@@ -124,29 +267,17 @@ class OrderFetchWorker(QThread):
     def _await_interruptible(
         self, future: concurrent.futures.Future[tuple[list[Any], list[Any]]]
     ) -> tuple[list[Any], list[Any]] | None:
-        """轮询等结果；期间 `requestInterruption()` 就取消并返回 None。
-
-        **不能**写成无超时的 `future.result()`：`QueryDetailBridge.shutdown()` 会
-        `requestInterruption()` + `wait()`，页面销毁时这条线程必须能自己收尾。
-        """
+        """轮询等结果；期间 requestInterruption() 就置位取消令牌并返回 None。"""
         while True:
             try:
                 return future.result(timeout=_POLL_S)
             except concurrent.futures.TimeoutError:
                 if self.isInterruptionRequested():
+                    self._cancel_event.set()
                     future.cancel()
                     return None
 
-    async def _fetch_shared(self) -> tuple[list, list]:
-        """常驻循环里跑：拿共享 client（懒建）→ 取数。session 不随本次取数关闭。"""
-        return await self._fetch(await _shared_client())
-
     async def _fetch(self, client: APIClient | None = None) -> tuple[list, list]:
-        """取买单 / 卖单。
-
-        `client` 由常驻循环注入（共享 session → TCP+TLS 只付一次）；**不传**时自己建一个
-        临时的（测试直调 `_fetch()` 的路径与改动前一致：用完即关）。
-        """
         if client is not None:
             return await self._fetch_orders(client)
         from services.client import APIClient as _Client
@@ -155,145 +286,39 @@ class OrderFetchWorker(QThread):
             return await self._fetch_orders(owned)
 
     async def _fetch_side(self, client: APIClient, url: str, order_type: str) -> tuple[int | None, list]:
-        """取一个方向的**全部页**；返回 `(status, rows)`（02-08/02-11）。
-
-        - `status is None` ⇒ 网络/限流/5xx 失败（调用方必须报错，不能当空盘口）；
-        - `404` ⇒ 该市场没有此 type 的订单（合法空）；
-        - `200` ⇒ `X-Pages` 大于 1 时继续翻页（PLEX 全域单 type 实测 2 页）。
-        """
-        base = f"{url}?type_id={self._type_id}&order_type={order_type}"
-        status, first, headers = await client.fetch_state(f"{base}&page=1")
-        if status is None:
-            return None, []
-        if status == 404:
-            return 404, []
-        try:
-            pages = min(int(headers.get("X-Pages", 1)), 20)  # 上限防御：不无限翻页
-        except (TypeError, ValueError):
-            pages = 1
-        rows = list(first or [])
-        for page in range(2, pages + 1):
-            st, chunk, _ = await client.fetch_state(f"{base}&page={page}")
-            if st is None:
-                return None, []  # 宁可不展示，也不用残缺页冒充完整盘口
-            rows.extend(chunk or [])
-        return status, rows
+        if self.isInterruptionRequested():
+            self._cancel_event.set()
+        return await _fetch_side_for_type(client, url, self._type_id, order_type, self._cancel_event)
 
     async def _fetch_orders(self, client: APIClient) -> tuple[list, list]:
         if self.isInterruptionRequested():
+            self._cancel_event.set()
             return [], []
-
-        url = f"{ESI_BASE_URL}/markets/{self._region_id}/orders/"
-        # 买 / 卖**并发**取：两个 order_type 互不依赖（各自一次 GET）。
-        # 串行 vs 并发在**共享 session**（本模块的常驻循环路径）下实测，每次都取「买+卖」：
-        #   串行：第 1 次 905~1197ms，稳态(第 2..4 次) 440~488ms
-        #   并发：第 1 次 492~662ms，稳态(第 2..4 次) **166~221ms**
-        # 并发稳态仍快约 2.3×（第一条连接握手之后两条连接都在池里），所以保留并发。
-        # ⚠️ 这跟「每次新建 session」的旧条件不同：那时并发要新开连接、TLS 另算，收益很小。
-        (buy_status, buy_data), (sell_status, sell_data) = await asyncio.gather(
-            self._fetch_side(client, url, "buy"),
-            self._fetch_side(client, url, "sell"),
+        return await _fetch_orders_for_type(
+            client,
+            self._type_id,
+            self._region_id,
+            self._cancel_event,
+            name_resolver=self._resolve_names,
         )
 
-        if self.isInterruptionRequested():
-            return [], []
-        if buy_status is None or sell_status is None:
-            # 02-08：失败必须可见 —— 不能把「拉取失败」压成空盘口
-            self.error_signal.emit(self._type_id, "订单拉取失败（网络/限流），请稍后重试")
-            return [], []
-        buy_orders = sorted(buy_data, key=lambda o: o["price"], reverse=True)[:_ORDER_BOOK_ROWS]
-        sell_orders = sorted(sell_data, key=lambda o: o["price"])[:_ORDER_BOOK_ROWS]
-
-        all_loc_ids = set()
-        for o in buy_orders + sell_orders:
-            all_loc_ids.add(o["location_id"])
-
-        await self._resolve_names(list(all_loc_ids), client)
-        return buy_orders, sell_orders
-
-    # ── 站名解析 ─────────────────────────────────────────────
-
     async def _resolve_names(self, location_ids: list[int], client: APIClient | None = None) -> None:
-        """location_id → 站名：**先查本地 SDE，只有本地没有的才打 ESI**。
+        if self.isInterruptionRequested():
+            self._cancel_event.set()
+        await _resolve_station_names(
+            location_ids,
+            client,
+            self._cancel_event,
+            remote_resolver=self._resolve_names_remote,
+        )
 
-        本地 `reference.db.station` 表存着全部 5154 个 NPC 空间站（由 SDE
-        `staStations.yaml` 导入），而市场订单的 location 绝大多数就是这些。
-        本地查完通常不剩需要联网的，于是「离线也能显示站名」，
-        也不再有「网络抖一次就永远显示编号」的问题。
+    @staticmethod
+    async def _resolve_names_remote(client: APIClient, ids: list[int]) -> None:
+        await _resolve_names_remote(client, ids)
 
-        剩下的只有玩家建筑（structure）：`station` 表里没有，只能问
-        `/universe/names/`。`client` 传进来就用它（共享 session，不再开第二条连接）；
-        不传就临时建一个（测试直调路径）。
-        """
-        from services.name_resolver import resolve_stations_by_ids
-
-        need = [lid for lid in location_ids if lid and lid not in _station_name_cache]
-        if not need:
-            return
-
-        local = resolve_stations_by_ids(set(need))
-        for lid in need:
-            name = (local.get(lid) or ("", ""))[0]
-            if name:
-                _station_name_cache[lid] = name
-
-        missing = [lid for lid in need if lid not in _station_name_cache]
-        if not missing or self.isInterruptionRequested():
-            return
-        if client is not None:
-            await self._resolve_names_remote(client, missing)
-            return
-        from services.client import APIClient as _Client
-
-        async with _Client(timeout=30) as owned:
-            await self._resolve_names_remote(owned, missing)
-
-    async def _resolve_names_remote(self, client: APIClient, ids: list[int]) -> None:
-        """ESI `/universe/names/` 兜底（实际只会走到玩家建筑）。
-
-        `client` 由调用方给（共享 session，见 `_resolve_names`）—— 原先这里**又**新建一个
-        `APIClient`，等于为极少数玩家建筑再付一次 TCP+TLS。
-
-        两条要点，都是踩过的坑：
-
-        1. **整批会因一个坏 ID 全塌**：ESI 对无权访问的建筑返回 400，
-           而这一批是一个 POST —— `raise_for_status()` 抛错 → `post()` 返回 `None`
-           → 同批里那些**本来查得到的** station id 一起没了。所以整批没解出来时
-           退化成逐个重试。
-        2. **失败绝不写缓存**：写 `str(lid)` 进去等于把「解析失败」记成解析结果，
-           而 `_resolve_names` 开头的 `lid not in _station_name_cache` 过滤之后
-           永远跳过它 —— 实测表现就是站名列**永远**是编号，重启前好不了。
-        """
-        url = f"{ESI_BASE_URL}/universe/names/"
-        for start in range(0, len(ids), 1000):
-            if self.isInterruptionRequested():
-                return
-            chunk = ids[start : start + 1000]
-            try:
-                data = await client.post(url, json=chunk)
-            except Exception:  # 外部 HTTP：任何异常都不该让整次订单取数失败
-                log.exception("ESI /universe/names/ 批量取名失败，转逐个重试")
-                data = None
-            if isinstance(data, list):
-                self._absorb(data)
-            if any(lid not in _station_name_cache for lid in chunk):
-                await self._resolve_names_one_by_one(client, chunk, url)
-
-    async def _resolve_names_one_by_one(self, client, ids: list[int], url: str) -> None:
-        for lid in ids:
-            if lid in _station_name_cache:
-                continue
-            if self.isInterruptionRequested():
-                return
-            try:
-                data = await client.post(url, json=[lid])
-            except Exception:  # 同上：外部 HTTP
-                log.exception("ESI /universe/names/ 单个取名失败 location_id=%s", lid)
-                data = None
-            if isinstance(data, list) and data:
-                self._absorb(data)
-            if lid not in _station_name_cache:
-                log.warning("空间站名解析失败，下次开窗会重试 location_id=%s", lid)
+    @staticmethod
+    async def _resolve_names_one_by_one(client, ids: list[int], url: str) -> None:
+        await _resolve_names_one_by_one(client, ids, url)
 
     @staticmethod
     def _absorb(payload: list) -> None:

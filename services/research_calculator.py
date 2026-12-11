@@ -169,6 +169,10 @@ def research_costs_batch(
         f"WHERE activity='manufacturing' AND product_type_id IN ({ph})",
         ids,
     ).fetchall()
+    prod_to_bp: dict[int, int] = {}
+    for prod_id, bp_id in prod_bp:
+        if prod_id and bp_id and int(prod_id) not in prod_to_bp:
+            prod_to_bp[int(prod_id)] = int(bp_id)
     # 物品自身是否蓝图原图
     bp_self = {
         r[0]
@@ -176,23 +180,23 @@ def research_costs_batch(
             f"SELECT blueprint_type_id FROM blueprint_activities WHERE blueprint_type_id IN ({ph})", ids
         ).fetchall()
     }
-    # 发明产物集合（T2/T3 判定）
-    inv_products = {
-        r[0]
-        for r in bp_conn.execute(
-            f"SELECT product_type_id FROM blueprint_products WHERE activity='invention' AND product_type_id IN ({ph})",
-            ids,
-        ).fetchall()
-    }
+    # 发明产物集合（T2/T3 判定）：invention 产物的 product_type_id 是 T2/T3 蓝图 type_id
+    bp_ids = list(dict.fromkeys(prod_to_bp.values()))
+    inv_bps: dict[int, tuple[int, float]] = {}
+    if bp_ids:
+        bp_cols = {r[1] for r in bp_conn.execute("PRAGMA table_info(blueprint_products)").fetchall()}
+        prob_expr = "probability" if "probability" in bp_cols else "1.0"
+        bp_ph = ",".join("?" * len(bp_ids))
+        for t2_bp_id, t1_bp_id, prob in bp_conn.execute(
+            f"SELECT product_type_id, blueprint_type_id, {prob_expr} FROM blueprint_products "
+            f"WHERE activity='invention' AND product_type_id IN ({bp_ph})",
+            bp_ids,
+        ).fetchall():
+            if int(t2_bp_id) not in inv_bps:
+                inv_bps[int(t2_bp_id)] = (int(t1_bp_id), float(prob) if prob else 1.0)
     # 材料 id（拷贝/发明活动）一并取价；按制造蓝图 id 与 T1 发明蓝图 id 查
-    inv_t1_ids = {
-        r[0]
-        for r in bp_conn.execute(
-            f"SELECT blueprint_type_id FROM blueprint_products WHERE activity='invention' AND product_type_id IN ({ph})",
-            ids,
-        ).fetchall()
-    }
-    mat_bp_ids = {b for _p, b in prod_bp} | inv_t1_ids
+    inv_t1_ids = {t1_bp_id for t1_bp_id, _ in inv_bps.values()}
+    mat_bp_ids = set(bp_ids) | inv_t1_ids
     if mat_bp_ids:
         mat_ph = ",".join("?" * len(mat_bp_ids))
         mat_ids = {
@@ -212,20 +216,15 @@ def research_costs_batch(
         if tid in bp_self:
             result[tid] = None  # 蓝图原图不写成本
             continue
-        bp_id = next((b for p, b in prod_bp if p == tid), None)
+        bp_id = prod_to_bp.get(tid)
         if not bp_id:
             result[tid] = None  # 无制造蓝图
             continue
-        if tid in inv_products:
+        if bp_id in inv_bps:
             # T2/T3 → 发明成本：T1 蓝图的 invention 行（材料+成功率），产出即本物品。
             # 安装费 job value = 2%×EIV(T2 成品的制造投入)（官方口径，审计 01-7）。
-            t1_row = bp_conn.execute(
-                "SELECT blueprint_type_id, probability FROM blueprint_products "
-                "WHERE activity='invention' AND product_type_id=? LIMIT 1",
-                (tid,),
-            ).fetchone()
-            probability = float(t1_row[1]) if t1_row and t1_row[1] else 1.0
-            mat = _material_cost(bp_conn, prices, t1_row[0], "invention") if t1_row else 0.0
+            t1_bp_id, probability = inv_bps[bp_id]
+            mat = _material_cost(bp_conn, prices, t1_bp_id, "invention")
             job_value = 0.02 * _manufacturing_eiv(bp_conn, prices, bp_id)
             fee = _installation_fee("invention", job_value, solar_system_id, sci.get("invention"))
             result[tid] = round((mat + fee) / max(probability, 0.01), 2)

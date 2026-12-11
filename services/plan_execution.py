@@ -1319,19 +1319,22 @@ def _input_blueprint_me_te(conn, plan_id: int) -> tuple[int, int]:
     return (int(row[0] or 0), int(row[1] or 0))
 
 
-def output_per_run(product_type_id: int) -> int:
-    """蓝图单流程产出量（按产物取配方，缺省 1）。
+def output_per_run(product_type_id: int, activity: str = "manufacturing") -> int:
+    """蓝图单流程产出量（按产物与活动取配方，缺省 1）。
 
     走统一入口 `get_blueprint_products`：同一产物挂测试蓝图与真实蓝图时取真实蓝图
     （碳化钨 16672 的测试蓝图是 20/轮，真实配方是 10000/轮）。连接必须带 `ref`，
     否则没有 `item` 表可用来排除测试蓝图。
     """
+    from services.plan_job_kinds import normalize as normalize_activity
+
+    act = normalize_activity(activity)
     try:
         with _container().db.connect("ref", "bp") as bp_conn:
-            row = get_blueprint_products(bp_conn, product_type_id, "manufacturing")
+            row = get_blueprint_products(bp_conn, product_type_id, act)
             return int(row[1]) if row and row[1] else 1
     except Exception:
-        log.exception("查询产出量失败 type_id=%s", product_type_id)
+        log.exception("查询产出量失败 type_id=%s activity=%s", product_type_id, act)
         return 1
 
 
@@ -1615,7 +1618,7 @@ def complete_plan(
             )
         elif deposit_hangar_id and deposit_hangar_id > 0 and product_type_id:
             total_mult = max(int(runs or 1), 1) * max(int(parallels or 1), 1)
-            total_qty = total_mult * output_per_run(product_type_id)
+            total_qty = total_mult * output_per_run(product_type_id, activity=activity)
             # 成本口径：优先用**启动时**的快照（不受在产期间价格重算影响）；
             # 旧计划无快照 → 回退 material_cost（最后一次重算的口径）
             snap_total = _snapshot_total(cost_snap)
@@ -1658,14 +1661,22 @@ def complete_plan(
                     f"⚠ 输入流程仅够 {plan_runs * plan_parallels - need_left} 次尝试，缺口 {need_left} 已记审计列"
                 )
         elif not is_science(activity):
+            lines_left = plan_parallels
             for bid in bound_ids:
-                brow = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bid,)).fetchone()
+                if lines_left <= 0:
+                    break
+                brow = conn.execute("SELECT is_bpo, quantity FROM user_blueprints WHERE id=?", (bid,)).fetchone()
                 if not brow:
                     continue
                 if brow[0]:
+                    lines_left -= blueprint_line_capacity(brow[1])
                     messages.append("BPO 可无限次使用，跳过消耗")
                     continue
-                res = consume_bpc_runs(conn, bid, plan_runs)
+                cover = min(lines_left, blueprint_line_capacity(brow[1]))
+                if cover <= 0:
+                    continue
+                lines_left -= cover
+                res = consume_bpc_runs(conn, bid, plan_runs * cover)
                 if res.get("skipped"):
                     continue
                 if res.get("deleted"):
@@ -2497,6 +2508,27 @@ def _auto_bind_blueprints(plan: dict) -> list[int]:
     return out
 
 
+def _load_plan_binding_context(plan_id: int) -> dict | None:
+    """加载自动绑定与重对齐共用的计划最小上下文。"""
+    with _container().db.connect("user") as conn:
+        row = conn.execute(
+            "SELECT product_type_id, blueprint_type_id, COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'') "
+            "FROM production_plans WHERE id=?",
+            (plan_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    product_type_id, blueprint_type_id, runs, parallels, activity = row
+    return {
+        "id": plan_id,
+        "product_type_id": product_type_id,
+        "blueprint_type_id": blueprint_type_id,
+        "runs": max(int(runs), 1),
+        "parallels": max(int(parallels), 1),
+        "activity": activity,
+    }
+
+
 def ensure_plan_auto_bind(plan_id: int) -> bool:
     """计划尚无绑定且库存有可用蓝图时，自动绑定并行所需张数。返回是否新绑。
 
@@ -2506,13 +2538,9 @@ def ensure_plan_auto_bind(plan_id: int) -> bool:
         return False
     if get_plan_binding_state(plan_id)["bound"]:
         return False
-    with _container().db.connect("user") as conn:
-        row = conn.execute(
-            "SELECT product_type_id, runs, parallels FROM production_plans WHERE id=?", (plan_id,)
-        ).fetchone()
-    if not row:
+    plan = _load_plan_binding_context(plan_id)
+    if plan is None:
         return False
-    plan = {"product_type_id": row[0], "runs": row[1], "parallels": row[2]}
     picks = _auto_bind_blueprints(plan)
     if not picks:
         return False
@@ -2534,17 +2562,12 @@ def resync_plan_bindings(plan_id: int) -> bool:
 
     if not plan_id or plan_id <= 0:
         return False
-    with _container().db.connect("user") as conn:
-        row = conn.execute(
-            "SELECT product_type_id, blueprint_type_id, COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'') "
-            "FROM production_plans WHERE id=?",
-            (plan_id,),
-        ).fetchone()
-    if row is None:
+    plan = _load_plan_binding_context(plan_id)
+    if plan is None:
         return False
-    product_type_id, blueprint_type_id, runs, parallels, activity = row
-    runs = max(int(runs), 1)
-    parallels = max(int(parallels), 1)
+    runs = plan["runs"]
+    parallels = plan["parallels"]
+    activity = plan["activity"]
     rule = input_blueprint_rule(activity)
     # 拷贝/研究是单作业（拷贝的 parallels 是**产出份数**）→ 只要能覆盖 1 条线；
     # 其余按**覆盖条数**凑够 parallels（BPO 一条顶全部、BPC 行按份数顶）。
@@ -2552,15 +2575,6 @@ def resync_plan_bindings(plan_id: int) -> bool:
     target_lines = binding_line_need(activity, parallels)
     current = get_plan_binding_state(plan_id)["bound"]
 
-    # 计划 dict 一次建好，供取选项与补选共用（`id` 是拷贝行解析已绑 BPO 用的）
-    plan = {
-        "id": plan_id,
-        "product_type_id": product_type_id,
-        "blueprint_type_id": blueprint_type_id,
-        "runs": runs,
-        "parallels": parallels,
-        "activity": activity,
-    }
     options = _available_blueprint_options(plan)
     by_id = {int(o["id"]): o for o in options}
 

@@ -8,16 +8,18 @@ JPEG 质量 0.82、原文上限 10 MB / 1600 万像素。这些数字不是随�
 from __future__ import annotations
 
 import base64
+import os
 
-from PySide6.QtCore import QBuffer, QIODevice, Qt
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+from PySide6.QtGui import QImage, QImageReader, QPainter
 
-__all__ = ["MAX_EDGE", "MAX_PIXELS", "MAX_RAW_BYTES", "from_bytes", "from_file"]
+__all__ = ["ALLOWED_EXTENSIONS", "MAX_EDGE", "MAX_PIXELS", "MAX_RAW_BYTES", "from_bytes", "from_file"]
 
 MAX_RAW_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 16_000_000
 MAX_EDGE = 1568
 JPEG_QUALITY = 82
+ALLOWED_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 
 
 def from_bytes(raw: bytes) -> str | None:
@@ -27,8 +29,19 @@ def from_bytes(raw: bytes) -> str | None:
     """
     if not raw or len(raw) > MAX_RAW_BYTES:
         return None
-    image = QImage()
-    if not image.loadFromData(raw) or image.isNull():
+    raw_buffer = QBuffer()
+    raw_buffer.setData(QByteArray(raw))
+    if not raw_buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+        return None
+    reader = QImageReader(raw_buffer)
+    header_size = reader.size()
+    if header_size.isValid():
+        if header_size.width() <= 0 or header_size.height() <= 0:
+            return None
+        if header_size.width() * header_size.height() > MAX_PIXELS:
+            return None
+    image = reader.read()
+    if image.isNull():
         return None
     if image.width() * image.height() > MAX_PIXELS:
         return None
@@ -58,9 +71,19 @@ def from_bytes(raw: bytes) -> str | None:
 
 
 def from_file(path: str) -> str | None:
-    """读文件并转成 data URL；读不到或不合格时返回 None。"""
+    """读文件并转成 data URL；扩展名不合法、体积超限或解码失败时返回 None。"""
+    if not path:
+        return None
+    if os.path.splitext(path)[1].lower() not in ALLOWED_EXTENSIONS:
+        return None
     try:
+        size = os.path.getsize(path)
+        if size <= 0 or size > MAX_RAW_BYTES:
+            return None
         with open(path, "rb") as handle:
-            return from_bytes(handle.read())
+            raw = handle.read(MAX_RAW_BYTES + 1)
+        if len(raw) > MAX_RAW_BYTES:
+            return None
+        return from_bytes(raw)
     except OSError:
         return None

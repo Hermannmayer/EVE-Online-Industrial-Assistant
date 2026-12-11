@@ -294,9 +294,7 @@ class InitWizardBridge(DialogBridge):
     @Slot()
     def skipEnter(self) -> None:
         """ "跳过 → 直接进入主界面"（auto_mode 启动场景）。"""
-        if self._worker is not None and self._worker.isRunning():
-            self._worker.cancel()
-            self._worker.wait()
+        drop_worker(self._worker, cancel=True)
         self._run_active = False
         self.accept()
 
@@ -411,7 +409,12 @@ class InitWizardBridge(DialogBridge):
         self._notify()
 
     def _on_step_completed(self, key: str, success: bool, message: str) -> None:
-        status = StepStatus.COMPLETED if success else StepStatus.FAILED
+        if success:
+            status = StepStatus.COMPLETED
+        elif message == "已取消":
+            status = StepStatus.CANCELLED
+        else:
+            status = StepStatus.FAILED
         self._set_step(key, status, message)
         self._refresh_total()
         if not success:
@@ -423,13 +426,14 @@ class InitWizardBridge(DialogBridge):
         self._elapsed_timer.stop()
         self._cancel_visible = False
         self._bg_enabled = True
-        self._total_current = len(STEPS)
+        if success:
+            self._total_current = len(STEPS)
+        else:
+            self._refresh_total()
         self._total_text = summary
 
         if success:
             self._eta_text = f"✅ {summary}  🕐 已用 {self._elapsed_now()}"
-            # 自动模式（启动场景）：等 worker 线程完全退出（含 clear_yaml_cache 收尾）
-            # 再触发回调并关窗；on_done 可能为空（Main.py 不传），也需 accept。
             if self._auto_mode:
                 if self._worker:
                     self._worker.wait()
@@ -437,12 +441,12 @@ class InitWizardBridge(DialogBridge):
                     self._on_done_callback()
                 self.accept()
         else:
-            self._eta_text = f"❌ {summary}  🕐 已用 {self._elapsed_now()}"
-            self._start_text = "重试失败步骤"
+            prefix = "🚫" if summary == "初始化已取消" else "❌"
+            self._eta_text = f"{prefix} {summary}  🕐 已用 {self._elapsed_now()}"
+            self._start_text = "重新开始" if summary == "初始化已取消" else "重试失败步骤"
             self._start_visible = True
             self._start_enabled = True
             self._continue_visible = True
-            # auto 模式下保持窗口开放，用户可以重试（原版这里是个空 pass）
         self._notify()
 
     # ── 单步操作 ─────────────────────────────────────────────

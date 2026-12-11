@@ -41,15 +41,16 @@ class TestEnsureCache:
     @pytest.mark.asyncio
     @patch("services.importers.getblueprints.os.path.exists")
     @patch("services.importers.getblueprints.os.makedirs")
-    @patch("services.importers.getblueprints.open", new_callable=mock_open)
+    @patch("services.importers.sde_cache.extract_zip_member_atomic", return_value=15)
     @patch("services.importers.sde_cache.ensure_sde_zip", new_callable=AsyncMock)
-    async def test_downloads_and_extracts_when_missing(self, mock_ensure_zip, mock_file, mock_makedirs, mock_exists):
+    async def test_downloads_and_extracts_when_missing(
+        self, mock_ensure_zip, mock_extract, mock_makedirs, mock_exists
+    ):
         # CACHE_FILE 与共享 SDE zip 都不存在 → 复用 ensure_sde_zip 下载
         mock_exists.side_effect = [False, False]
 
         mock_zf_instance = MagicMock()
         mock_zf_instance.namelist.return_value = ["sde/fsd/blueprints.yaml"]
-        mock_zf_instance.read.return_value = b"blueprint: data"
         with patch("zipfile.ZipFile") as mock_zf:
             mock_zf.return_value.__enter__.return_value = mock_zf_instance
             result = await ensure_cache()
@@ -57,28 +58,30 @@ class TestEnsureCache:
         assert result == CACHE_FILE
         mock_ensure_zip.assert_awaited_once_with(None)
         mock_zf.assert_called_once_with(SDE_ZIP_PATH, "r")
+        mock_extract.assert_called_once_with(mock_zf_instance, "sde/fsd/blueprints.yaml", CACHE_FILE)
 
     @pytest.mark.asyncio
     @patch("services.importers.getblueprints.os.path.exists")
     @patch("services.importers.getblueprints.os.makedirs")
-    @patch("services.importers.getblueprints.open", new_callable=mock_open)
+    @patch("services.importers.sde_cache.extract_zip_member_atomic", return_value=15)
     @patch("services.importers.sde_cache.ensure_sde_zip", new_callable=AsyncMock)
-    async def test_reuses_shared_sde_zip_when_present(self, mock_ensure_zip, mock_file, mock_makedirs, mock_exists):
+    async def test_reuses_shared_sde_zip_when_present(
+        self, mock_ensure_zip, mock_extract, mock_makedirs, mock_exists
+    ):
         # CACHE_FILE 缺失但共享 data/sde.zip 已存在 → 复用，不重复下载
         mock_exists.side_effect = [False, True]  # CACHE_FILE 不存在, SDE_ZIP_PATH 存在
 
         mock_zf_instance = MagicMock()
         mock_zf_instance.namelist.return_value = ["sde/fsd/blueprints.yaml"]
-        mock_zf_instance.read.return_value = b"blueprint: data"
 
         with patch("zipfile.ZipFile") as mock_zf:
             mock_zf.return_value.__enter__.return_value = mock_zf_instance
             result = await ensure_cache()
 
         assert result == CACHE_FILE
-        # 未触发任何下载请求 —— 直接读取本地 zip 里那个成员
+        # 未触发任何下载请求 —— 直接流式提取本地 zip 里那个成员
         mock_ensure_zip.assert_not_awaited()
-        mock_zf_instance.read.assert_called_once_with("sde/fsd/blueprints.yaml")
+        mock_extract.assert_called_once_with(mock_zf_instance, "sde/fsd/blueprints.yaml", CACHE_FILE)
 
     @pytest.mark.asyncio
     @patch("services.importers.getblueprints.os.path.exists")

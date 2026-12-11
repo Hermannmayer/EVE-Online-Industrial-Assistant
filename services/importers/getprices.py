@@ -320,19 +320,20 @@ async def fetch_orders_detailed(
         # 19000001）拿不到 X-Pages → page_map 全空 → 该区域被当成「完整但零数据」。
         page_map = await discover_pages(client, targets)
 
-        total_reqs = sum(page_map.values())
+        total_reqs = sum(p for p in page_map.values() if p > 0)
         log.info("  共 %s 页，开始拉取...", total_reqs)
 
         result = {}
         complete_regions: set[int] = set()
         for _name, rid in targets:
-            # 先按物品收集挂单档位，再统一算深度价（见 domain/market_depth.py）。
-            # 直接取 min/max 会被只有一两个单位的凑数挂单带偏。
             levels: dict[int, dict[str, list[tuple[float, int]]]] = {}
             region_complete = True
             for ot in ("sell", "buy"):
                 key = f"{rid}_{ot}"
-                pages = page_map.get(key, 0)
+                pages = page_map.get(key, -1)
+                if pages < 0:
+                    region_complete = False
+                    continue
                 if not pages:
                     continue
                 data, ok = await _fetch_order_pages_detailed(client, rid, ot, pages)
@@ -444,7 +445,8 @@ async def save_prices(
             items = order_prices[region_id]
             merged = dict(baseline)
             for tid, prices in items.items():
-                merged[tid] = prices
+                base = merged.get(tid)
+                merged[tid] = {**base, **prices} if base is not None else prices
             for tid, p in merged.items():
                 if p["buy_price"] or p["sell_price"]:
                     records.append(

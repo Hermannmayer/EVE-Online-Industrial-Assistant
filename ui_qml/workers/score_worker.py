@@ -51,7 +51,7 @@ class ScoreW(BaseBatchScoreWorker):
         # 拷贝/发明查询 —— `scoring_facade` 自己标注这条占批量耗时 **93%**。
         # `system_id` 必须与下面逐件传入的一致，否则命中不了同一份缓存
         # （同仓 `industry_workers` 的正确写法）。
-        self._research_costs: dict[int, float] = {}
+        self._research_costs: dict[int, float] | None = None
         if self._mfg:
             try:
                 from services.research_calculator import research_costs_batch
@@ -65,7 +65,7 @@ class ScoreW(BaseBatchScoreWorker):
             except Exception:
                 # 失败就退回逐件算（慢但结果一样），不能让整批评分挂掉
                 log.exception("批量研究成本预计算失败，回退逐件计算（会明显变慢）")
-                self._research_costs = {}
+                self._research_costs = None
 
         for i, item in enumerate(self._items):
             if self.isInterruptionRequested():

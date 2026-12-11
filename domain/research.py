@@ -115,6 +115,11 @@ MAX_ME_LEVEL = 10
 MAX_TE_LEVEL = 20
 
 
+def te_percent_to_level(te_pct: int) -> int:
+    """将 TE 百分比（0–20）折算为研究级数（0–10）。"""
+    return max(0, min(10, int(te_pct or 0) // 2))
+
+
 def research_level_cap(activity: str) -> int | None:
     """该活动的目标等级上限；非研究活动 → None（不限制）。"""
     if activity == ACTIVITY_RESEARCH_ME:

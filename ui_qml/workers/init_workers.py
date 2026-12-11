@@ -58,14 +58,6 @@ class InitServiceWorker(QThread):
         """取消初始化"""
         self._service.cancel()
 
-    def retry(self, step_key: str):
-        """重试单个步骤"""
-        self._service.retry(step_key)
-
-    def retry_all_failed(self):
-        """重试所有失败步骤"""
-        self._service.retry_all_failed()
-
     def skip(self, step_key: str) -> bool:
         """跳过非关键步骤"""
         return self._service.skip(step_key)

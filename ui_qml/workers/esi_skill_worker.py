@@ -20,6 +20,7 @@ import base64
 import hashlib
 import json
 import secrets
+import threading
 import time
 import webbrowser
 from datetime import UTC, datetime, timedelta
@@ -130,6 +131,41 @@ def _token_conn():
     return conn
 
 
+_REFRESH_LOCKS_GUARD = threading.Lock()
+_REFRESH_LOCKS: dict[int, threading.Lock] = {}
+
+
+def get_refresh_lock(character_id: int) -> threading.Lock:
+    """按 character_id 返回进程级刷新锁（跨线程/事件循环互斥）。"""
+    with _REFRESH_LOCKS_GUARD:
+        lock = _REFRESH_LOCKS.get(character_id)
+        if lock is None:
+            lock = threading.Lock()
+            _REFRESH_LOCKS[character_id] = lock
+        return lock
+
+
+def _decode_token_field(value: str | None) -> str:
+    """读取 token 字段：dpapi:/b64: 走 decrypt_secret，其余视为旧明文原样返回。"""
+    from services.ai_settings import decrypt_secret
+
+    text = str(value or "")
+    if not text:
+        return ""
+    if text.startswith(("dpapi:", "b64:")):
+        return decrypt_secret(text)
+    return text
+
+
+def _decrypt_token_row(row) -> dict | None:
+    if not row:
+        return None
+    data = dict(row)
+    data["refresh_token"] = _decode_token_field(data.get("refresh_token"))
+    data["access_token"] = _decode_token_field(data.get("access_token"))
+    return data
+
+
 #: 绑定行的列（`load_token_row` / `list_token_rows` 共用，避免两处漂移）
 _TOKEN_COLUMNS = "character_id, character_name, refresh_token, access_token, access_expires_at"
 
@@ -142,7 +178,20 @@ def load_token_row(character_name: str) -> dict | None:
             f"SELECT {_TOKEN_COLUMNS} FROM esi_tokens WHERE character_name = ?",
             (character_name,),
         ).fetchone()
-        return dict(row) if row else None
+        return _decrypt_token_row(row)
+    finally:
+        conn.close()
+
+
+def load_token_row_by_id(character_id: int) -> dict | None:
+    """按 character_id 取绑定行（进刷新锁重查用）。"""
+    conn = _token_conn()
+    try:
+        row = conn.execute(
+            f"SELECT {_TOKEN_COLUMNS} FROM esi_tokens WHERE character_id = ?",
+            (character_id,),
+        ).fetchone()
+        return _decrypt_token_row(row)
     finally:
         conn.close()
 
@@ -152,7 +201,7 @@ def list_token_rows() -> list[dict]:
     conn = _token_conn()
     try:
         rows = conn.execute(f"SELECT {_TOKEN_COLUMNS} FROM esi_tokens ORDER BY character_name").fetchall()
-        return [dict(row) for row in rows]
+        return [d for r in rows if (d := _decrypt_token_row(r)) is not None]
     finally:
         conn.close()
 
@@ -164,11 +213,11 @@ def save_token_row(
     access_token: str,
     access_expires_at: str,
 ) -> None:
-    """写入/更新绑定行。
+    """写入/更新绑定行（access_token 与 refresh_token 均加密落盘）。"""
+    from services.ai_settings import encrypt_secret
 
-    **每次刷新后都必须原样保存响应里的 refresh_token** —— CCP 文档明说返回的
-    可能和提交的不同（会启用轮换），只留第一次那个迟早失效，用户就得重新授权。
-    """
+    enc_refresh = encrypt_secret(refresh_token)
+    enc_access = encrypt_secret(access_token)
     conn = _token_conn()
     try:
         conn.execute(
@@ -181,7 +230,7 @@ def save_token_row(
             "   access_token = excluded.access_token,"
             "   access_expires_at = excluded.access_expires_at,"
             "   updated_at = excluded.updated_at",
-            (character_id, character_name, refresh_token, access_token, access_expires_at),
+            (character_id, character_name, enc_refresh, enc_access, access_expires_at),
         )
         conn.commit()
     finally:
@@ -465,23 +514,41 @@ class EsiSkillImportWorker(QThread):
             if row:
                 if self._still_valid(row.get("access_expires_at")) and row.get("access_token"):
                     return str(row["access_token"]), int(row["character_id"]), str(row["character_name"])
+                char_id = int(row["character_id"])
+                lock = get_refresh_lock(char_id)
+                await asyncio.to_thread(lock.acquire)
                 try:
-                    return await self._refresh(client, row)
-                except _TokenError as e:
-                    if e.status >= 500:
-                        # 5xx：CCP 的登录服务故障（`_post_token` 已退避重试过）。
-                        # **授权本身没坏** —— 文案必须说清楚，否则用户会去删令牌、重新
-                        # 授权，白折腾一圈还是不通（用户截图里的三个角色一起 500 就是这个）。
-                        raise RuntimeError(
-                            f"ESI 登录服务暂时不可用（HTTP {e.status}），你的授权没有失效，请稍后重试"
-                        ) from e
-                    if e.code != "invalid_grant":
-                        raise RuntimeError(f"刷新授权失败：{e}") from e
-                    # invalid_grant = 用户在 support 站点撤销了（或令牌已作废）。
-                    # 删掉死行，然后**直接接着走浏览器授权** —— 用户点的就是「导入」，
-                    # 这里报个错让他再点一次没有意义。
-                    log.info("ESI 授权已撤销，转入重新授权: %s", row.get("character_name"))
-                    delete_token_row(int(row["character_id"]))
+                    latest = load_token_row_by_id(char_id) or load_token_row(name)
+                    if latest:
+                        if self._still_valid(latest.get("access_expires_at")) and latest.get("access_token"):
+                            return (
+                                str(latest["access_token"]),
+                                int(latest["character_id"]),
+                                str(latest["character_name"]),
+                            )
+                        used_refresh = str(latest.get("refresh_token") or "")
+                        try:
+                            return await self._refresh(client, latest)
+                        except _TokenError as e:
+                            if e.status >= 500:
+                                raise RuntimeError(
+                                    f"ESI 登录服务暂时不可用（HTTP {e.status}），你的授权没有失效，请稍后重试"
+                                ) from e
+                            if e.code != "invalid_grant":
+                                raise RuntimeError(f"刷新授权失败：{e}") from e
+                            current = load_token_row_by_id(char_id)
+                            if current is not None:
+                                if self._still_valid(current.get("access_expires_at")) and current.get("access_token"):
+                                    return (
+                                        str(current["access_token"]),
+                                        int(current["character_id"]),
+                                        str(current["character_name"]),
+                                    )
+                                if str(current.get("refresh_token") or "") == used_refresh:
+                                    log.info("ESI 授权已撤销，转入重新授权: %s", latest.get("character_name"))
+                                    delete_token_row(char_id)
+                finally:
+                    lock.release()
         if not allow_browser:
             raise EsiAuthRevoked(f"{name or '该角色'} 的绑定已失效，请重新授权")
         return await self._browser_authorize(client)

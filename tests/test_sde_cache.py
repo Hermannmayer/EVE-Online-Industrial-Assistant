@@ -143,12 +143,12 @@ class TestLoadYamlCache:
 
 
 class TestLoadYamlPickleCache:
-    """磁盘 pickle 缓存 — 大 YAML 解析一次后从 pkl 秒级加载"""
+    """磁盘 JSON 缓存 — 大 YAML 解析一次后从 json 秒级加载"""
 
     def test_big_yaml_writes_and_reuses_pkl(self, tmp_path, monkeypatch):
-        """首次解析写 pkl；清进程缓存后从 pkl 读（不再 yaml.load）"""
+        """首次解析写 json；清进程缓存后从 json 读（不再 yaml.load）"""
         _make_loader(tmp_path, monkeypatch)
-        monkeypatch.setattr("services.importers.sde_cache._PICKLE_SIZE_THRESHOLD", 0)
+        monkeypatch.setattr("services.importers.sde_cache._DISK_CACHE_SIZE_THRESHOLD", 0)
         clear_yaml_cache()
 
         calls = {"n": 0}
@@ -160,25 +160,25 @@ class TestLoadYamlPickleCache:
 
         with patch("services.importers.sde_cache.yaml.load", side_effect=counting_load):
             first = load_yaml("test.yaml")
-            assert (tmp_path / "test.pkl").exists(), "首次解析应生成 pkl 缓存"
+            assert (tmp_path / "test.json").exists(), "首次解析应生成 json 缓存"
 
-            clear_yaml_cache()  # 模拟下次启动（清进程内缓存，pkl 保留）
+            clear_yaml_cache()  # 模拟下次启动（清进程内缓存，json 保留）
             second = load_yaml("test.yaml")
 
-        assert calls["n"] == 1, "命中 pkl 缓存不应再次 yaml.load"
+        assert calls["n"] == 1, "命中 json 缓存不应再次 yaml.load"
         assert first == second
         clear_yaml_cache()
 
     def test_modified_yaml_forces_reparse(self, tmp_path, monkeypatch):
-        """yaml mtime 更新 → pkl 失效，重新解析"""
+        """yaml mtime 更新 → json 失效，重新解析"""
         _make_loader(tmp_path, monkeypatch)
-        monkeypatch.setattr("services.importers.sde_cache._PICKLE_SIZE_THRESHOLD", 0)
+        monkeypatch.setattr("services.importers.sde_cache._DISK_CACHE_SIZE_THRESHOLD", 0)
         clear_yaml_cache()
 
-        load_yaml("test.yaml")  # 生成 pkl
+        load_yaml("test.yaml")  # 生成 json
         clear_yaml_cache()
 
-        # touch yaml 使其比 pkl 新 → 应重新解析
+        # touch yaml 使其比 json 新 → 应重新解析
         future = time.time() + 10
         os.utime(tmp_path / "test.yaml", (future, future))
 

@@ -7,7 +7,7 @@ SDE zip 缓存共享工具 — 下载/缓存/加载 SDE 的 YAML 数据文件
 import asyncio
 import json
 import os
-import pickle
+import shutil
 import tempfile
 import threading
 import time
@@ -172,6 +172,8 @@ def _resolve_sde_zip_url_sync() -> tuple[str, int | None]:
     """
     override = (os.environ.get(SDE_ZIP_URL_ENV) or "").strip()
     if override:
+        if not override.lower().startswith("https://"):
+            raise ValueError(f"{SDE_ZIP_URL_ENV} 必须使用 https:// 协议: {override!r}")
         return override, None
     if sde_source() == SDE_SOURCE_LEGACY:
         return SDE_ZIP_URL, None
@@ -245,6 +247,48 @@ def _all_cached() -> bool:
         if not os.path.exists(path) or os.path.getsize(path) == 0:
             return False
     return True
+
+
+_MAX_ZIP_MEMBER_SIZE = 512 * 1024 * 1024
+_MAX_ZIP_COMPRESSION_RATIO = 100
+
+
+def validate_zip_member(info: zipfile.ZipInfo) -> None:
+    """校验 Zip 成员大小与压缩比，防止 Zip Bomb 与路径穿越。"""
+    norm = info.filename.replace("\\", "/")
+    if norm.startswith("/") or ".." in norm.split("/"):
+        raise ValueError(f"非法 Zip 成员路径: {info.filename!r}")
+    if info.file_size < 0 or info.file_size > _MAX_ZIP_MEMBER_SIZE:
+        raise ValueError(f"Zip 成员体积超限: {info.filename} ({info.file_size} bytes)")
+    if info.file_size > 0:
+        if info.compress_size <= 0:
+            raise ValueError(f"Zip 成员压缩体积异常: {info.filename}")
+        ratio = info.file_size / info.compress_size
+        if ratio > _MAX_ZIP_COMPRESSION_RATIO:
+            raise ValueError(f"Zip 成员压缩比过高 ({ratio:.1f}x): {info.filename}")
+
+
+def extract_zip_member_atomic(zf: zipfile.ZipFile, member_name: str, dest_path: str) -> int:
+    """校验 Zip 成员并流式原子落盘，返回解压字节数。"""
+    info = zf.getinfo(member_name)
+    validate_zip_member(info)
+    parent = os.path.dirname(dest_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    part = dest_path + ".part"
+    try:
+        with zf.open(info, "r") as src, open(part, "wb") as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+            dst.flush()
+            os.fsync(dst.fileno())
+        os.replace(part, dest_path)
+        return info.file_size
+    except OSError:
+        try:
+            os.unlink(part)
+        except OSError:
+            pass
+        raise
 
 
 def _write_yaml_atomic(fname: str, raw: str) -> None:
@@ -577,9 +621,8 @@ async def _download_and_extract(progress_cb: Callable[[int, str], None] | None =
                 log.warning("SDE 包中未找到 %s (→ %s, 源=%s)", fname, STATIC_DATA_ZIP_NAMES.get(fname, fname), source)
                 missing.append(fname)
                 continue
-            raw = zf.read(zip_name).decode("utf-8")
-            _write_yaml_atomic(fname, raw)
-            log.info("  已缓存: %s (%s) %.1f MB", fname, zip_name, len(raw) / 1024 / 1024)
+            size = extract_zip_member_atomic(zf, zip_name, cache_path(fname))
+            log.info("  已缓存: %s (%s) %.1f MB", fname, zip_name, size / 1024 / 1024)
 
     if missing:
         # 不写标记 → 下次启动重试；此时 _all_cached() 为假，不会把缺文件的缓存当成完整缓存
@@ -770,36 +813,28 @@ def _flat_name_map(zf: zipfile.ZipFile) -> dict[int, str]:
 
 
 def _build_name_map(zip_path: str) -> dict[int, str]:
-    """从 bsd/invNames.yaml 构建 {itemID: itemName} 映射（名称按 itemID 索引）。
-
-    当前 SDE 的 region/constellation/solarsystem 名称不再内联，统一在 bsd/invNames.yaml。
-    解析失败时返回空 dict（星系名降级为空串，不中断写库）。
-
-    50 万条 itemID→name 首次解析约 28s，用 zip 同目录的 pkl 缓存持久化，
-    后续加载 <0.1s；zip mtime 更新（SDE 新版本）自动失效重解析。
-    """
-    pkl_path = os.path.splitext(zip_path)[0] + "_invnames.pkl"
+    """从 bsd/invNames.yaml 构建 {itemID: itemName} 映射（名称按 itemID 索引）。"""
+    json_path = os.path.splitext(zip_path)[0] + "_invnames.json"
     try:
-        if os.path.exists(pkl_path) and os.path.getmtime(pkl_path) >= os.path.getmtime(zip_path):
-            with open(pkl_path, "rb") as f:
-                cached = pickle.load(f)
+        if os.path.exists(json_path) and os.path.getmtime(json_path) >= os.path.getmtime(zip_path):
+            with open(json_path, encoding="utf-8") as f:
+                cached = json.load(f)
             if isinstance(cached, dict):
-                return cached
+                return {int(k): str(v) for k, v in cached.items()}
     except Exception:
-        # 吞的是 pkl 读/反序列化异常：只是缓存，回退正常解析
         log.debug("invNames 磁盘缓存读取失败，回退重新解析", exc_info=True)
-        pass  # 缓存读失败 → 走正常解析
 
     result: dict[int, str] = {}
     _Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
             if _zip_layout_source(zf) == SDE_SOURCE_STATIC_DATA:
-                # 新扁平包：没有 bsd/invNames.yaml，名称内联在 map*.yaml（见模块顶部 B 段说明）
                 result = _flat_name_map(zf)
             else:
-                raw = zf.read("bsd/invNames.yaml").decode("utf-8")
-                rows = yaml.load(raw, Loader=_Loader) or []
+                info = zf.getinfo("bsd/invNames.yaml")
+                validate_zip_member(info)
+                with zf.open(info, "r") as f:
+                    rows = yaml.load(f, Loader=_Loader) or []
                 for row in rows:
                     if isinstance(row, dict) and row.get("itemName"):
                         try:
@@ -810,16 +845,15 @@ def _build_name_map(zip_path: str) -> dict[int, str]:
         log.warning("SDE 名称解析失败，星系名将为空: %s", e)
         return result
 
-    # 解析成功才原子写 pkl（写失败/并发写不中断主流程；临时文件名唯一避免多进程互踩）
     try:
-        d = os.path.dirname(pkl_path)
+        d = os.path.dirname(json_path)
         if d:
             os.makedirs(d, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=d, prefix=".invnames_", suffix=".tmp")
         try:
-            with os.fdopen(fd, "wb") as f:
-                pickle.dump(result, f, protocol=pickle.HIGHEST_PROTOCOL)
-            os.replace(tmp, pkl_path)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(result, f, ensure_ascii=False)
+            os.replace(tmp, json_path)
         except Exception:
             try:
                 os.unlink(tmp)
@@ -827,9 +861,7 @@ def _build_name_map(zip_path: str) -> dict[int, str]:
                 pass
             raise
     except Exception:
-        # 吞的是 pkl 写盘异常：解析结果已拿到，写缓存失败不阻断
-        log.debug("invNames pkl 写入失败（只影响下次解析速度）", exc_info=True)
-        pass
+        log.debug("invNames JSON 写入失败（只影响下次解析速度）", exc_info=True)
     return result
 
 
@@ -1284,42 +1316,59 @@ def load_yaml(name: str) -> dict:
         return data
 
 
-_PICKLE_SIZE_THRESHOLD = 1024 * 1024  # ≥1MB 的 YAML 才启用磁盘 pickle 缓存（小文件解析本就快）
+_DISK_CACHE_SIZE_THRESHOLD = 1024 * 1024
 
 
-def _pickle_cache_path(name: str) -> str:
-    """YAML 解析结果的磁盘缓存路径（name.yaml → name.pkl）"""
-    return cache_path(name[: -len(".yaml")] + ".pkl") if name.endswith(".yaml") else cache_path(name + ".pkl")
+def _json_cache_path(name: str) -> str:
+    """YAML 解析结果的磁盘 JSON 缓存路径（name.yaml → name.json）"""
+    return cache_path(name[: -len(".yaml")] + ".json") if name.endswith(".yaml") else cache_path(name + ".json")
+
+
+def _restore_int_keys(obj: object) -> object:
+    """将 JSON 反序列化后的纯整数字符串键还原为 int。"""
+    if isinstance(obj, dict):
+        restored = {}
+        for k, v in obj.items():
+            if isinstance(k, str):
+                try:
+                    ik = int(k)
+                    if str(ik) == k:
+                        k = ik
+                except ValueError:
+                    pass
+            restored[k] = _restore_int_keys(v)
+        return restored
+    if isinstance(obj, list):
+        return [_restore_int_keys(item) for item in obj]
+    return obj
 
 
 def _load_yaml_from_disk(name: str, path: str) -> dict:
-    """解析 YAML，优先命中磁盘 pickle 缓存（缓存不可用/损坏时静默回退正常解析）"""
+    """解析 YAML，优先命中磁盘 JSON 缓存（缓存不可用/损坏时静默回退正常解析）"""
     try:
-        if os.path.getsize(path) >= _PICKLE_SIZE_THRESHOLD:
-            pkl_path = _pickle_cache_path(name)
-            if os.path.exists(pkl_path) and os.path.getmtime(pkl_path) >= os.path.getmtime(path):
-                with open(pkl_path, "rb") as f:
-                    cached = pickle.load(f)
-                return cached if isinstance(cached, dict) else {}
+        if os.path.getsize(path) >= _DISK_CACHE_SIZE_THRESHOLD:
+            jpath = _json_cache_path(name)
+            if os.path.exists(jpath) and os.path.getmtime(jpath) >= os.path.getmtime(path):
+                with open(jpath, encoding="utf-8") as f:
+                    cached = json.load(f)
+                restored = _restore_int_keys(cached)
+                return restored if isinstance(restored, dict) else {}
     except Exception:
-        # 吞的是 pkl 读/反序列化异常：只是缓存，回退解析 YAML
         log.debug("YAML 磁盘缓存读取失败，回退正常解析", exc_info=True)
-        pass  # 缓存读失败 → 走正常解析
 
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     with open(path, encoding="utf-8") as f:
         data = yaml.load(f, Loader=loader) or {}
 
-    # 原子写 pkl（临时文件 + os.replace），解析失败/并发写不中断主流程
     try:
-        if os.path.getsize(path) >= _PICKLE_SIZE_THRESHOLD:
-            pkl_path = _pickle_cache_path(name)
-            os.makedirs(os.path.dirname(pkl_path), exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(pkl_path), prefix=".yaml_", suffix=".tmp")
+        if os.path.getsize(path) >= _DISK_CACHE_SIZE_THRESHOLD:
+            jpath = _json_cache_path(name)
+            os.makedirs(os.path.dirname(jpath), exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(jpath), prefix=".yaml_", suffix=".tmp")
             try:
-                with os.fdopen(fd, "wb") as f:
-                    pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
-                os.replace(tmp, pkl_path)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False)
+                os.replace(tmp, jpath)
             except Exception:
                 try:
                     os.unlink(tmp)
@@ -1327,9 +1376,7 @@ def _load_yaml_from_disk(name: str, path: str) -> dict:
                     pass
                 raise
     except Exception:
-        # 吞的是 pkl 写盘异常：数据已解析，写缓存失败不阻断
-        log.debug("YAML pkl 写入失败（只影响下次加载速度）", exc_info=True)
-        pass
+        log.debug("YAML JSON 写入失败（只影响下次加载速度）", exc_info=True)
     return data
 
 

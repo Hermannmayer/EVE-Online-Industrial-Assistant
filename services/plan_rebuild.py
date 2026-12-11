@@ -238,7 +238,8 @@ def compute_child_forest(
                     nodes,
                     node["first_mother"],
                     mat_id,
-                    calc_material_for_runs(mat_base, 10, int(node["me_level"]), int(node["runs"])),
+                    calc_material_for_runs(mat_base, 10, int(node["me_level"]), int(node["runs"]))
+                    * int(node["parallels"]),
                     level=int(node["sub_level"]) + 1,
                     parent_type_id=tid,
                     existing_parallels=existing_parallels,

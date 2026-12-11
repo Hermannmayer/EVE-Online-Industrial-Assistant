@@ -132,6 +132,8 @@ def _isk(value: float | None) -> str:
 def _shares(rows: Sequence[AppraisalRow], total: float) -> tuple[CategoryShare, ...]:
     buckets: dict[str, list[float]] = {}
     for row in rows:
+        if row.reliable is False:
+            continue
         amount = row.market_total
         if amount is None:
             continue
@@ -362,17 +364,21 @@ def score_investment(
 
     if (
         margin_pct is not None
+        and day_volume is not None
+        and ratio is not None
         and float(margin_pct) >= BUILD_MIN_MARGIN
-        and (day_volume is None or float(day_volume) >= BUILD_MIN_DAY_VOLUME)
-        and (ratio is None or ratio < BUILD_MAX_ORDER_RATIO)
+        and float(day_volume) >= BUILD_MIN_DAY_VOLUME
+        and ratio < BUILD_MAX_ORDER_RATIO
     ):
         reasons.append(f"利润率 {float(margin_pct) * 100:.1f}%，成交稳定")
         if not_caught_up is not None and not_caught_up > 0:
             reasons.append(f"成本未跟涨（残差 +{not_caught_up * 100:.1f}%），利润窗口还在")
         return InvestmentScore(verdict=VERDICT_BUILD, reasons=reasons)
 
-    if margin_pct is not None:
-        reasons.append(f"利润率 {float(margin_pct) * 100:.1f}%，未达建仓门槛")
-    else:
+    if margin_pct is None:
         reasons.append("缺少利润率数据")
+    elif day_volume is None or ratio is None:
+        reasons.append("缺少成交量或竞争度数据，暂观望")
+    else:
+        reasons.append(f"利润率 {float(margin_pct) * 100:.1f}%，未达建仓门槛")
     return InvestmentScore(verdict=VERDICT_HOLD, reasons=reasons)

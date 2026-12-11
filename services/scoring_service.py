@@ -23,6 +23,7 @@ from core.eve_formulas import (
     calc_sales_tax_rate,
 )
 from domain.formulas import material_total_for_runs
+from domain.research import te_percent_to_level
 from domain.scoring import REACTION_INSTALL_FEE_RATE  # noqa: F401  # 向后兼容 re-export
 from services.blueprint_reader import (
     get_blueprint_materials,  # noqa: F401  # 由 application 门面经模块属性访问 + 测试 patch
@@ -1069,11 +1070,12 @@ class ScoringService:
                 "max_production_limit": max_production_limit,
             }
         else:  # ME/TE 研究
-            target_level = max(1, runs)
-            # 当前等级 = 绑定 BPO 的现有等级（计划行 me_level/te_level；缺省 0）。
-            # 从 m 级研究到 n 级只需做 n−m 个等级的作业，且时长是**逐级求和**（见
-            # domain.research.research_level_time_seconds），不是「首级 × 目标等级」。
-            current_level = int(plan_data.get("me_level" if activity == ACTIVITY_RESEARCH_ME else "te_level") or 0)
+            if activity == ACTIVITY_RESEARCH_TE:
+                target_level = max(1, te_percent_to_level(runs))
+                current_level = te_percent_to_level(plan_data.get("te_level") or 0)
+            else:
+                target_level = max(1, runs)
+                current_level = int(plan_data.get("me_level") or 0)
             current_level = max(0, min(current_level, target_level - 1))
             levels_to_do = max(1, target_level - current_level)
             # 研究安装费：官方 process_time_value = 逐级时长增量 × 0.02105 × EIV(制造投入)。
@@ -1316,10 +1318,11 @@ class ScoringService:
             return {}
         from services.hangar_industry_config import resolve_hangar_industry_config
 
-        structure_bonus, structure_time_mod, structure_mat_saving = 0.0, 1.0, 1.0
+        structure_cost_mult, structure_bonus, structure_time_mod, structure_mat_saving = 1.0, 0.0, 1.0, 1.0
         if hangar_id:
             cfg = resolve_hangar_industry_config(hangar_id, _db=self._db)
-            structure_bonus = float(cfg["structure_cost_mult"]) - 1.0
+            structure_cost_mult = float(cfg["structure_cost_mult"])
+            structure_bonus = structure_cost_mult - 1.0
             structure_time_mod = float(cfg["structure_time_mod"])
             structure_mat_saving = float(cfg["structure_mat_saving"])
             if system_id is None:
@@ -1345,7 +1348,8 @@ class ScoringService:
                         price_type_prod=price_type_mat,
                         system_id=system_id,
                         facility_tax_pct=facility_tax_pct,
-                        structure_bonus=structure_bonus,
+                        structure_cost_mult=structure_cost_mult,
+                        mat_price_mult=mat_mult,
                     )
                 else:
                     result = self.calc_manufacturing_score(
@@ -1470,6 +1474,8 @@ class ScoringService:
         price_type_prod: str = "sell",
         system_id: int | None = None,
         structure_bonus: float = 0.0,
+        structure_cost_mult: float | None = None,
+        mat_price_mult: float = 1.0,
     ) -> dict:
         """计算反应（Reaction）利润评分。纯算法在 domain.scoring，编排在 services.scoring_facade。"""
         from services.scoring_facade import calc_reaction_score as _facade
@@ -1485,4 +1491,6 @@ class ScoringService:
             price_type_prod=price_type_prod,
             system_id=system_id,
             structure_bonus=structure_bonus,
+            structure_cost_mult=structure_cost_mult,
+            mat_price_mult=mat_price_mult,
         )

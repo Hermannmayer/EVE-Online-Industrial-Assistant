@@ -35,6 +35,8 @@ def _detach(worker: Any) -> None:
     _DETACHED.add(worker)
     worker.setParent(None)
     worker.finished.connect(lambda: _DETACHED.discard(worker))
+    if not worker.isRunning():
+        _DETACHED.discard(worker)
 
 
 def drop_worker(worker: Any, *, cancel: bool = False, wait_ms: int = DEFAULT_WAIT_MS) -> None:
@@ -73,10 +75,6 @@ def detach_worker(worker: Any) -> None:
 def wait_detached(timeout_ms: int = 15_000) -> int:
     """等所有被摘出的线程结束（工具脚本退场前用）。
 
-    业务代码不需要它；`scripts/shell_snapshot.py` 这类「拍完立刻退出」的工具在
-    `win.close()` 后调用，避免仍在跑的 QThread 在解释器收尾时被析构 → Qt abort()
-    （表现为截图成功但退出码 -1073740791）。
-
     Args:
         timeout_ms: 最长等待时长；到点仍不结束就放弃（不阻塞进程退出）。
 
@@ -85,7 +83,34 @@ def wait_detached(timeout_ms: int = 15_000) -> int:
     """
     import time
 
+    app = None
+    try:
+        from PySide6.QtCore import QCoreApplication
+
+        app = QCoreApplication.instance()
+    except ImportError:
+        pass
+
     deadline = time.monotonic() + timeout_ms / 1000
-    while _DETACHED and time.monotonic() < deadline:
-        time.sleep(0.02)
+    for worker in list(_DETACHED):
+        remaining_ms = int((deadline - time.monotonic()) * 1000)
+        if remaining_ms <= 0:
+            break
+        wait_fn = getattr(worker, "wait", None)
+        if callable(wait_fn):
+            if wait_fn(remaining_ms):
+                _DETACHED.discard(worker)
+        else:
+            is_running = getattr(worker, "isRunning", None)
+            if not callable(is_running) or not is_running():
+                _DETACHED.discard(worker)
+
+    if app is not None:
+        app.processEvents()
+
+    for worker in list(_DETACHED):
+        is_running = getattr(worker, "isRunning", None)
+        if not callable(is_running) or not is_running():
+            _DETACHED.discard(worker)
+
     return len(_DETACHED)

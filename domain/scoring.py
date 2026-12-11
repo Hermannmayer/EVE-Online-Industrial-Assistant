@@ -259,14 +259,29 @@ def calc_manufacturing_score(
         )
         return result
 
+    isk_per_hour = profit / hours_per_run if hours_per_run > 0 else 0
     volume = prices.get_volume(recipe.product_type_id, "total", sell_hub)
     if volume == 0:
+        breakdown.update({"isk_per_hour": round(isk_per_hour, 2)})
+        result.update(
+            {
+                "score": 0.0,
+                "profit_per_run": round(profit, 2),
+                "margin_pct": round(margin_pct, 2),
+                "isk_per_hour": round(isk_per_hour, 2),
+                "cost_per_unit": round(total_cost / recipe.prod_qty, 2),
+                "make_cost_per_unit": make_cost_per_unit,
+                "revenue_per_unit": round(prod_price, 2),
+                "hours_per_run": round(hours_per_run, 2),
+                "status": "",
+                "breakdown": breakdown,
+            }
+        )
         return result
 
     profit_score = min(margin_pct * 4, 40)
     volume_factor = min(volume / 5_000_000, 1.0)
     volume_score = volume_factor * 30
-    isk_per_hour = profit / hours_per_run if hours_per_run > 0 else 0
     efficiency_score = min(isk_per_hour / 50_000_000 * 30, 30)
     total_score = profit_score + volume_score + efficiency_score
 
@@ -335,29 +350,23 @@ def calc_trade_score(
     broker_rate = calc_broker_rate(skills, market_data_buy)
     relist_discount = calc_relist_discount(skills)
     sales_tax_rate = calc_sales_tax_rate(skills)
-
-    # 官方两段式改单费（core.eve_formulas.calc_relist_fee）：
-    #   ① 涨价差额 × 全额费率；② 新总价 × 费率 × (1 − 改单折扣)。
-    # 买单按「同价改单」建模（差额 = 0）：初始挂单 + 新总价折扣段。
-    buy_fee_total = broker_rate + broker_rate * (1 - relist_discount / 100)
-
     sell_rate = calc_broker_rate(skills, market_data_sell)
-    # 卖出侧：初始挂单全额 broker（新总价）+ 改单①差额全额段 + 改单②新总价折扣段 + 销售税
-    sell_fee_total = (
-        (
-            broker_rate
-            + (sell_price - buy_price) / sell_price * broker_rate
-            + broker_rate * (1 - relist_discount / 100)
-            + sales_tax_rate
-        )
-        if sell_price > 0
-        else sell_rate + sell_rate * (1 - relist_discount / 100) + sales_tax_rate
-    )
 
-    buy_cost = buy_price * quantity + buy_price * quantity * (buy_fee_total / 100)
-    sell_revenue = sell_price * quantity - sell_price * quantity * (sell_fee_total / 100)
+    buy_total = buy_price * quantity
+    buy_broker_init = buy_total * (broker_rate / 100)
+    buy_broker_relist = calc_relist_fee(buy_total, 0.0, broker_rate, relist_discount)
+    buy_cost = buy_total + buy_broker_init + buy_broker_relist
+
+    sell_total = max(0.0, sell_price * quantity)
+    sell_broker_init = sell_total * (sell_rate / 100)
+    sell_relist_delta = max(0.0, sell_price - buy_price) * quantity if sell_price > 0 else 0.0
+    sell_broker_relist = calc_relist_fee(sell_total, sell_relist_delta, sell_rate, relist_discount)
+    sell_sales_tax = sell_total * (sales_tax_rate / 100)
+    sell_revenue = sell_total - sell_broker_init - sell_broker_relist - sell_sales_tax
+
     gross_profit = sell_revenue - buy_cost
     margin_pct = gross_profit / buy_cost * 100 if buy_cost > 0 else 0
+    profit_per_m3 = gross_profit / volume_m3 if volume_m3 > 0 else gross_profit
 
     if gross_profit <= 0:
         result["margin_pct"] = round(margin_pct, 2)
@@ -368,10 +377,17 @@ def calc_trade_score(
 
     volume = prices.get_volume(type_id, "total", sell_hub)
     if volume == 0:
+        result.update(
+            {
+                "score": 0.0,
+                "buy_cost": round(buy_cost, 2),
+                "sell_revenue": round(sell_revenue, 2),
+                "gross_profit": round(gross_profit, 2),
+                "margin_pct": round(margin_pct, 2),
+                "profit_per_m3": round(profit_per_m3, 2),
+            }
+        )
         return result
-
-    margin_pct = gross_profit / buy_cost * 100 if buy_cost > 0 else 0
-    profit_per_m3 = gross_profit / volume_m3 if volume_m3 > 0 else gross_profit
 
     margin_score = min(margin_pct * 5, 50)
     volume_factor = min(volume / 5_000_000, 1.0)
@@ -412,13 +428,14 @@ def calc_reaction_score(
     sell_hub: str,
     price_type_mat: str,
     system_id: int | None,
-    structure_bonus: float,
-    facility_tax_pct: float,
+    structure_cost_mult: float = 1.0,
+    facility_tax_pct: float = 0.0,
+    mat_price_mult: float = 1.0,
 ) -> dict:
     """纯函数：给定反应蓝图/材料/价格，计算反应评分结果 dict。
 
-    与制造评分差异：无 ME/TE（waste_factor=1.0）、时间仅受高级工业理论影响、专用 SCI。
-    输出与重构前 ScoringService.calc_reaction_score 完全一致。
+    ``structure_cost_mult`` 为正值结构成本倍率（1.0 为无加成，0.95 为 -5%）；
+    ``mat_price_mult`` 仅作用于材料买入价；安装费走 ``calc_job_cost_fees``。
     """
     result = {
         "score": 0.0,
@@ -435,11 +452,10 @@ def calc_reaction_score(
         "breakdown": {},
     }
 
-    # 材料成本（反应无 ME 浪费）
     total_mat_cost = 0.0
     mat_detail = []
     for mat_id, mat_name, mat_qty in materials:
-        mat_price = prices.get_price(mat_id, price_type_mat, mat_source_hub)
+        mat_price = (prices.get_price(mat_id, price_type_mat, mat_source_hub) or 0.0) * mat_price_mult
         if mat_price:
             total_mat_cost += mat_qty * mat_price
         mat_detail.append(
@@ -448,8 +464,8 @@ def calc_reaction_score(
                 "type_id": mat_id,
                 "base_qty": mat_qty,
                 "qty": round(mat_qty, 2),
-                "unit_price": mat_price or 0.0,
-                "subtotal": round((mat_price or 0.0) * mat_qty, 2),
+                "unit_price": mat_price,
+                "subtotal": round(mat_price * mat_qty, 2),
             }
         )
     result["materials"] = mat_detail
@@ -462,12 +478,18 @@ def calc_reaction_score(
     relist_discount = calc_relist_discount(skills)
     sales_tax_rate_val = calc_sales_tax_rate(skills)
 
-    # 安装费
     revenue = prod_price * prod_qty
     total_cost = total_mat_cost
     sci = prices.get_system_cost_index(system_id, "reaction", hub=mat_source_hub)
     install_base = REACTION_INSTALL_FEE_RATE * revenue
-    reaction_install_fee = install_base * sci * (1 - structure_bonus) * (1 + facility_tax_pct / 100)
+    structure_mult = max(0.0, float(structure_cost_mult))
+    fee_detail = calc_job_cost_fees(
+        eiv=install_base,
+        sci=sci,
+        structure_mult=structure_mult,
+        facility_tax=facility_tax_pct / 100,
+    )
+    reaction_install_fee = fee_detail["total_fee"]
     total_cost += reaction_install_fee
     broker_init = revenue * (broker_rate / 100)
     # 反应无「改价前挂单价」可依据，按同价改单建模（差额段 0）：只收新总价的折扣段，
@@ -489,30 +511,74 @@ def calc_reaction_score(
     # 「自己造一件」的**个人口径**成本 = (材料 + 反应作业费) ÷ 单轮产出，
     # **剔除**卖出费用（经纪费 / 改单费 / 销售税）；`cost_per_unit` 保持历史口径不动。
     make_cost_per_unit = round((total_mat_cost + reaction_install_fee) / prod_qty, 2) if prod_qty > 0 else 0.0
+    isk_per_hour = profit / hours_per_run if hours_per_run > 0 else 0
 
-    # 负利润时提前返回
+    breakdown = {
+        "isk_per_hour": round(isk_per_hour, 2),
+        "revenue": round(revenue, 2),
+        "material_cost": round(total_mat_cost, 2),
+        "broker_init": round(broker_init, 2),
+        "broker_relist": round(broker_relist, 2),
+        "sales_tax": round(sales_tax, 2),
+        "system_cost": fee_detail["system_cost"],
+        "facility_tax": fee_detail["facility_tax"],
+        "scc_surcharge": fee_detail["scc"],
+        "reaction_install_fee": round(reaction_install_fee, 2),
+        "install_base": round(install_base, 2),
+        "sci": round(sci, 4),
+        "structure_cost_mult": round(structure_mult, 4),
+        "structure_bonus": round(structure_mult - 1.0, 4),
+        "facility_tax_pct": round(facility_tax_pct, 2),
+        "broker_rate": round(broker_rate, 3),
+        "sales_tax_rate": round(sales_tax_rate_val, 3),
+        "relist_discount": round(relist_discount, 1),
+    }
+
     if profit <= 0:
-        result["margin_pct"] = round(margin_pct, 2)
-        result["profit_per_run"] = round(profit, 2)
-        result["cost_per_unit"] = round(total_cost / prod_qty, 2)
-        result["make_cost_per_unit"] = make_cost_per_unit
-        result["hours_per_run"] = round(hours_per_run, 2)
-        result["revenue_per_unit"] = round(prod_price, 2)
+        result.update(
+            {
+                "margin_pct": round(margin_pct, 2),
+                "profit_per_run": round(profit, 2),
+                "cost_per_unit": round(total_cost / prod_qty, 2),
+                "make_cost_per_unit": make_cost_per_unit,
+                "hours_per_run": round(hours_per_run, 2),
+                "revenue_per_unit": round(prod_price, 2),
+                "breakdown": breakdown,
+            }
+        )
         return result
 
-    # 评分
-    margin_pct = profit / total_cost * 100 if total_cost > 0 else 0
     volume = prices.get_volume(product_type_id, "total", sell_hub)
     if volume == 0:
+        result.update(
+            {
+                "score": 0.0,
+                "profit_per_run": round(profit, 2),
+                "margin_pct": round(margin_pct, 2),
+                "isk_per_hour": round(isk_per_hour, 2),
+                "cost_per_unit": round(total_cost / prod_qty, 2),
+                "make_cost_per_unit": make_cost_per_unit,
+                "revenue_per_unit": round(prod_price, 2),
+                "hours_per_run": round(hours_per_run, 2),
+                "status": "",
+                "breakdown": breakdown,
+            }
+        )
         return result
 
     profit_score = min(margin_pct * 4, 40)  # 10% = 40分
     volume_factor = min(volume / 5_000_000, 1.0)
     volume_score = volume_factor * 30  # 500万 = 30分
-    isk_per_hour = profit / hours_per_run if hours_per_run > 0 else 0
     efficiency_score = min(isk_per_hour / 50_000_000 * 30, 30)  # 5000万/h = 30分
 
     total_score = profit_score + volume_score + efficiency_score
+    breakdown.update(
+        {
+            "profit_score": round(profit_score, 1),
+            "volume_score": round(volume_score, 1),
+            "efficiency_score": round(efficiency_score, 1),
+        }
+    )
 
     result.update(
         {
@@ -525,25 +591,7 @@ def calc_reaction_score(
             "revenue_per_unit": round(prod_price, 2),
             "hours_per_run": round(hours_per_run, 2),
             "status": "",
-            "breakdown": {
-                "profit_score": round(profit_score, 1),
-                "volume_score": round(volume_score, 1),
-                "efficiency_score": round(efficiency_score, 1),
-                "isk_per_hour": round(isk_per_hour, 2),
-                "revenue": round(revenue, 2),
-                "material_cost": round(total_mat_cost, 2),
-                "broker_init": round(broker_init, 2),
-                "broker_relist": round(broker_relist, 2),
-                "sales_tax": round(sales_tax, 2),
-                "reaction_install_fee": round(reaction_install_fee, 2),
-                "install_base": round(install_base, 2),
-                "sci": round(sci, 4),
-                "structure_bonus": round(structure_bonus, 4),
-                "facility_tax_pct": round(facility_tax_pct, 2),
-                "broker_rate": round(broker_rate, 3),
-                "sales_tax_rate": round(sales_tax_rate_val, 3),
-                "relist_discount": round(relist_discount, 1),
-            },
+            "breakdown": breakdown,
         }
     )
 

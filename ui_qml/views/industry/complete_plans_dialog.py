@@ -4,11 +4,10 @@
 本模块只留落库与「发明结果回填」的编排，不再是 QDialog。
 """
 
-from PySide6.QtWidgets import QMessageBox
-
 from core.container import get_container
 from services import plan_execution
 from services.industry_dialog_queries import set_plan_deposit_hangar
+from ui_qml.bridge.message_dialog import FMessageDialog
 
 
 def _bp_attempt_short(plan_id: int | None) -> int:
@@ -149,13 +148,13 @@ def complete_one_plan(parent, plan: dict) -> dict | None:
     result = complete_plans([plan], dlg.selected_hangar_id(), parent=parent, allow_bp_short=allow_bp_short)
     if not result["completed"]:
         detail = "\n".join(result.get("failed_reasons") or []) or "、".join(result["failed"]) or "未知错误"
-        QMessageBox.warning(parent, "下线失败", detail)
+        FMessageDialog.warning(parent, "下线失败", detail)
         return None
     # 成功但**有流程缺口**：以前只回滚/拒绝时才提示，强制放行的缺口提示被丢弃，
     # 用户看不到「材料按声明扣、输入流程按实际扣」这条审计事实（06-3/03-3 同族）。
     if result.get("shortfalls"):
         detail = "\n".join(note for note in (result.get("notices") or []) if "缺口" in note) or "流程缺口已记入审计列"
-        QMessageBox.information(parent, "下线完成（有流程缺口）", detail)
+        FMessageDialog.information(parent, "下线完成（有流程缺口）", detail)
     return result
 
 

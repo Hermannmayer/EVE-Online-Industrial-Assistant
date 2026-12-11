@@ -12,6 +12,7 @@ ESI 端点：
 """
 
 import asyncio
+import inspect
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -136,15 +137,28 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
     all_contracts: list[dict] = []
     complete = True
     url = f"{ESI_BASE_URL}/contracts/public/{region_id}/"
-    is_api_client = hasattr(session, "fetch_raw")
+    has_fetch_state = isinstance(session, APIClient) or inspect.iscoroutinefunction(
+        getattr(session, "fetch_state", None)
+    )
+    has_fetch_raw = inspect.iscoroutinefunction(getattr(session, "fetch_raw", None))
+    is_api_client = has_fetch_state or has_fetch_raw
 
-    if is_api_client:
+    if has_fetch_state:
+        status, data, headers = await session.fetch_state(f"{url}?page=1")
+        if status != 200 or data is None:
+            log.warning(f"  区域 {region_id} 合同请求失败: HTTP {status}")
+            return [], False
+        total_pages = int((headers or {}).get("X-Pages", 1))
+        all_contracts.extend(data)
+    elif has_fetch_raw:
         headers = await session.get_headers(f"{url}?page=1")
         if headers is None:
             log.warning(f"  区域 {region_id} 合同请求失败: 页数探测失败")
             return [], False
         total_pages = int(headers.get("X-Pages", 1))
-        data = await session.fetch_raw(f"{url}?page=1") or []
+        data = await session.fetch_raw(f"{url}?page=1")
+        if data is None:
+            return [], False
         all_contracts.extend(data)
     else:
         await GLOBAL_ESI_LIMITER.acquire()

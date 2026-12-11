@@ -42,7 +42,7 @@ def _build_bp(db_manager):
         # T2 物品 2002 ← 制造蓝图 3002（自身是 invention 产物）；发明材料挂在 T1 蓝图 3003
         conn.execute("INSERT INTO blueprint_products VALUES (3002,'manufacturing',2002,1,NULL)")
         conn.execute("INSERT INTO blueprint_materials VALUES (3002,'manufacturing',1011,50)")
-        conn.execute("INSERT INTO blueprint_products VALUES (3003,'invention',2002,1,0.3)")
+        conn.execute("INSERT INTO blueprint_products VALUES (3003,'invention',3002,1,0.3)")
         conn.execute("INSERT INTO blueprint_materials VALUES (3003,'invention',1002,2)")
         conn.execute("INSERT INTO blueprint_activities VALUES (3003,'invention',63900)")
         # 蓝图原图 3004（自身是蓝图）

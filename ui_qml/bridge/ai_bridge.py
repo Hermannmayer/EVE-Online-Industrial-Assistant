@@ -7,6 +7,7 @@ LLM 调用在子线程（`_ChatWorker`）跑函数调用循环，结果用信号
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, QThread, Signal, Slot
@@ -17,16 +18,44 @@ from services import ai_chat_store, ai_settings, inventory_manager
 from services.ai_client import AiClient, AiClientError
 from services.ai_tools import SYSTEM_PROMPT, tool_schemas
 from services.ai_tools import call as call_tool
+from ui_qml.constants import NAV_TREE
 
 __all__ = ["AiBridge"]
 
-#: 函数调用最多几轮（防死循环）
-#: 一轮对话里最多允许模型调几轮工具。原来 6 轮偏紧：问「能造什么」要查库存/蓝图/
-#: 行情/计划，正常就会超；超了整轮失败，用户看到的是「工具调用超过 6 轮，已中断」。
 MAX_TOOL_ROUNDS = 16
-
-#: 工具结果进 prompt 前的截断长度（字符）—— 防单次结果撑爆上下文
+MAX_TOTAL_TOOL_CALLS = 24
+MAX_ROUND_TOOL_CALLS = 8
+MAX_REPEAT_TOOL_CALLS = 2
 MAX_TOOL_RESULT_CHARS = 8000
+MAX_USER_INPUT_CHARS = 4000
+MAX_PAGE_CONTEXT_CHARS = 120
+
+_PAGE_CONTEXT_WHITELIST: dict[str, str] = {key: label for key, label, _icon, _color in NAV_TREE}
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_SINGLE_LINE_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _sanitize_text(text: str, max_len: int, *, single_line: bool = False) -> str:
+    """清洗控制字符并按长度截断不可信自由文本。"""
+    pattern = _SINGLE_LINE_CONTROL_RE if single_line else _CONTROL_CHARS_RE
+    cleaned = pattern.sub("", text or "").strip()
+    if len(cleaned) > max_len:
+        return cleaned[:max_len]
+    return cleaned
+
+
+def _restore_history_messages() -> list[dict[str, Any]]:
+    """启动时从本地存储恢复历史消息，剔除未完成占位与残留 base64 图片。"""
+    restored: list[dict[str, Any]] = []
+    for raw in ai_chat_store.load_messages():
+        if not isinstance(raw, dict) or raw.get("pending"):
+            continue
+        entry = dict(raw)
+        image = entry.get("image")
+        if isinstance(image, str) and image.startswith("data:"):
+            entry.pop("image", None)
+        restored.append(entry)
+    return restored
 
 
 def _history_payload(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -81,20 +110,19 @@ class _ChatWorker(QThread):
     def run(self) -> None:
         client = AiClient(self._config)
         system_prompt = SYSTEM_PROMPT
-        if self._page_context:
-            # 只拼进 system：不进对话历史，免得每轮都重复占 token
+        safe_context = _sanitize_text(self._page_context, MAX_PAGE_CONTEXT_CHARS, single_line=True)
+        if safe_context:
             system_prompt += (
                 "\n\n## 用户当前所在页面\n"
-                f"{self._page_context}\n"
+                f"{safe_context}\n"
                 "优先结合这一页的数据回答；需要具体数字时照常用工具查，不要凭空猜。"
             )
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *self._history]
         used: list[str] = []
+        call_counts: dict[tuple[str, str], int] = {}
         prompt_tokens = 0
         completion_tokens = 0
-        #: 本轮若调过提案工具，把它的 data 原样带回主线程（数字全来自本地查询）
         proposal: dict[str, Any] | None = None
-        #: 累计的思考过程（多轮工具调用会分多次返回，拼起来给界面折叠展示）
         reasoning_parts: list[str] = []
         try:
             for _ in range(MAX_TOOL_ROUNDS):
@@ -106,7 +134,6 @@ class _ChatWorker(QThread):
                 if not response.tool_calls:
                     content = response.content.strip()
                     if not content and used:
-                        # 工具是调了、正文是空的：多半是输出预算被工具段吃光
                         content = (
                             f"（本轮调了 {len(used)} 个工具，但模型没有给出正文。"
                             "常见原因是单次输出预算被工具调用占满，或问题太宽。"
@@ -130,23 +157,66 @@ class _ChatWorker(QThread):
                         "tool_calls": response.tool_calls,
                     }
                 )
-                for tool_call in response.tool_calls:
+                force_converge = False
+                for round_idx, tool_call in enumerate(response.tool_calls):
                     name, args = _parse_tool_call(tool_call)
-                    used.append(name)
-                    # 让界面知道它正在干什么（否则长任务看着像卡死）
-                    self.progress.emit(f"正在查 {name}（第 {len(used)} 个工具）…")
-                    result = call_tool(name, args)
-                    if name == "plan.propose_build" and isinstance(result, dict):
-                        data = result.get("data")
-                        if isinstance(data, dict) and data.get("kind") == "build":
-                            proposal = data
+                    call_id = str((tool_call or {}).get("id") or "")
+                    if round_idx >= MAX_ROUND_TOOL_CALLS:
+                        result: dict[str, Any] = {
+                            "ok": False,
+                            "error": f"单轮工具调用超过上限（{MAX_ROUND_TOOL_CALLS} 个），已跳过",
+                        }
+                    elif len(used) >= MAX_TOTAL_TOOL_CALLS:
+                        result = {
+                            "ok": False,
+                            "error": f"单次对话工具调用已达上限（{MAX_TOTAL_TOOL_CALLS} 个），请直接总结回答",
+                        }
+                        force_converge = True
+                    else:
+                        canonical_args = json.dumps(args, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+                        call_key = (name, canonical_args)
+                        call_counts[call_key] = call_counts.get(call_key, 0) + 1
+                        if call_counts[call_key] >= MAX_REPEAT_TOOL_CALLS:
+                            result = {
+                                "ok": False,
+                                "error": f"工具 {name} 相同参数重复调用已熔断，请直接使用已有结果回答",
+                            }
+                            force_converge = True
+                        else:
+                            used.append(name)
+                            self.progress.emit(f"正在查 {name}（第 {len(used)} 个工具）…")
+                            result = call_tool(name, args)
+                            if name == "plan.propose_build" and isinstance(result, dict):
+                                data = result.get("data")
+                                if isinstance(data, dict) and data.get("kind") == "build":
+                                    proposal = data
                     messages.append(
                         {
                             "role": "tool",
-                            "tool_call_id": str((tool_call or {}).get("id") or ""),
+                            "tool_call_id": call_id,
                             "content": json.dumps(result, ensure_ascii=False)[:MAX_TOOL_RESULT_CHARS],
                         }
                     )
+                if force_converge:
+                    final = client.chat(messages)
+                    prompt_tokens += final.usage.prompt_tokens
+                    completion_tokens += final.usage.completion_tokens
+                    if final.reasoning:
+                        reasoning_parts.append(final.reasoning)
+                    content = final.content.strip() or (
+                        f"（已触发工具调用收敛保护，共执行 {len(used)} 次查询，请结合已有信息继续。）"
+                    )
+                    self.finished_ok.emit(
+                        {
+                            "content": content,
+                            "used_tools": used,
+                            "prompt_tokens": prompt_tokens,
+                            "completion_tokens": completion_tokens,
+                            "proposal": proposal,
+                            "reasoning": "\n\n".join(reasoning_parts),
+                        }
+                    )
+                    return
             self.failed.emit(f"工具调用超过 {MAX_TOOL_ROUNDS} 轮，已中断")
         except AiClientError as exc:
             self.failed.emit(str(exc))
@@ -196,7 +266,7 @@ class AiBridge(QObject):
         self._chat_opened = False
         self._busy = False
         self._status_text = ""
-        self._messages: list[dict[str, Any]] = []
+        self._messages: list[dict[str, Any]] = _restore_history_messages()
         self._hangars: list[dict[str, Any]] = []
         self._hangar_index = 0
         self._drawer_expanded = False
@@ -279,6 +349,17 @@ class AiBridge(QObject):
         self._pending_image_path = path
         self.pendingImageChanged.emit()
         return ""
+
+    @Slot(result=bool)
+    def hasClipboardImage(self) -> bool:
+        """检查系统剪贴板当前是否包含可用图片。"""
+        from PySide6.QtGui import QGuiApplication
+
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is None:
+            return False
+        image = clipboard.image()
+        return bool(image is not None and not image.isNull())
 
     @Slot(result=str)
     def pasteImage(self) -> str:
@@ -575,8 +656,13 @@ class AiBridge(QObject):
 
     @Slot(str, str)
     def setPageContext(self, page_key: str, page_title: str) -> None:
-        """记下用户当前所在页面；发消息时会拼进 system prompt（不进对话历史）。"""
-        self._page_context = f"{page_title or page_key}（key={page_key}）"
+        """按白名单映射当前所在页面；未登记的 page_key 一律置空。"""
+        key = _sanitize_text(page_key, 40, single_line=True)
+        label = _PAGE_CONTEXT_WHITELIST.get(key)
+        if not label:
+            self._page_context = ""
+            return
+        self._page_context = f"{label}（key={key}）"
 
     @Slot()
     def notifyConfigChanged(self) -> None:
@@ -603,7 +689,7 @@ class AiBridge(QObject):
     @Slot(str)
     def send(self, text: str) -> None:
         """发一条消息（子线程跑模型，主线程回填）。"""
-        content = (text or "").strip()
+        content = _sanitize_text(text, MAX_USER_INPUT_CHARS)
         if not content or self._busy:
             return
         config = ai_settings.load_ai_config()

@@ -773,7 +773,7 @@ Item {
        只绑其中一条，Qt 每次加载会刷一行告警（见 `ProcurementWindow.qml` 同款说明）。 */
     Shortcut {
         sequence: "Escape"
-        enabled: pane.expandedChart !== ""
+        enabled: pane.visible && pane.expandedChart !== ""
         onActivated: pane.expandedChart = ""
     }
 }

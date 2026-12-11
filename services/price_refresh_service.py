@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import aiosqlite
 
 from core.paths import market_db_path
+from services.db_locks import get_db_write_lock
 
 MKT_DB = market_db_path()
 CACHE_TTL_SECONDS = 300
@@ -41,37 +42,44 @@ async def check_stale_type_ids(type_ids: set[int]) -> set[int]:
 async def save_refreshed_prices(type_orders: dict[int, dict], region_id: int = 10000002) -> int:
     """把拉取到的价格写入 market_prices，保留 adjusted_price。返回写入条数。"""
     count = 0
-    async with aiosqlite.connect(MKT_DB) as db:
-        for tid, p in type_orders.items():
-            cur = await db.execute(
-                """UPDATE market_prices
-                   SET buy_price=?, sell_price=?, buy_volume=?, sell_volume=?,
-                       fetch_time=datetime('now')
-                   WHERE type_id=? AND region_id=?""",
-                (
-                    p["buy_price"],
-                    p["sell_price"],
-                    int(p["buy_volume"]),
-                    int(p["sell_volume"]),
-                    tid,
-                    region_id,
-                ),
-            )
-            if cur.rowcount == 0:
-                await db.execute(
-                    """INSERT INTO market_prices
-                       (type_id, region_id, buy_price, sell_price, adjusted_price,
-                        buy_volume, sell_volume, fetch_time)
-                       VALUES (?, ?, ?, ?, 0.0, ?, ?, datetime('now'))""",
+    async with get_db_write_lock("market"):
+        async with aiosqlite.connect(MKT_DB) as db:
+            for tid, p in type_orders.items():
+                cur = await db.execute(
+                    """UPDATE market_prices
+                       SET buy_price=?, sell_price=?, buy_volume=?, sell_volume=?,
+                           fetch_time=datetime('now')
+                       WHERE type_id=? AND region_id=?""",
                     (
-                        tid,
-                        region_id,
                         p["buy_price"],
                         p["sell_price"],
                         int(p["buy_volume"]),
                         int(p["sell_volume"]),
+                        tid,
+                        region_id,
                     ),
                 )
-            count += 1
-        await db.commit()
+                if cur.rowcount == 0:
+                    await db.execute(
+                        """INSERT INTO market_prices
+                           (type_id, region_id, buy_price, sell_price, adjusted_price,
+                            buy_volume, sell_volume, fetch_time)
+                           VALUES (?, ?, ?, ?, 0.0, ?, ?, datetime('now'))""",
+                        (
+                            tid,
+                            region_id,
+                            p["buy_price"],
+                            p["sell_price"],
+                            int(p["buy_volume"]),
+                            int(p["sell_volume"]),
+                        ),
+                    )
+                count += 1
+            await db.commit()
+    if count > 0:
+        from core.container import get_container
+        from services.scoring_service import invalidate_cache
+
+        invalidate_cache()
+        get_container().scoring_service().invalidate_cache()
     return count

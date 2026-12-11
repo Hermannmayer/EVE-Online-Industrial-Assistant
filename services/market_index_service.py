@@ -908,23 +908,9 @@ def latest_price_day(region_id: int = JITA_RID, _db=None) -> str | None:
     return best
 
 
-def _last_day(conn_mgr, region_id: int) -> date | None:
-    """指数计算用的最新数据日：**成交**的已补齐日 与 **全服价**的最新日取较晚者。
-
-    - 只看「MAX(date)」会被 ESI 的尾部残缺日骗到（见 `COVERAGE_RATIO`）；
-    - 只看 `price_history` 又会让「只装了全服价」的库算不出 PLEX（它的序列在
-      `global_price_daily` 里）；
-    - PLEX 的成交历史写在**全域市场 region**（`PLEX_REGION_ID`）而指数区域是 Jita：
-      它的数据日也要算进来，否则「只拉到 PLEX 全域历史」的库会把 PLEX 整条线算空
-      （`_load_observations` 的装载窗口以本函数返回的日期为右端）。
-      实测/推算：正常库里 `global_price_daily` 的当日快照日 ≥ PLEX 的历史最末日
-      （ESI 在 D+1 的 11:05 才放出 D 的日线，而快照是每次「更新价格」当天写的），
-      所以这一支平时不动锚定日，只在「没有成交历史也没有全服快照」时才把 PLEX 救回来。
-    """
-    best = _last_history_day(conn_mgr, region_id)
-    plex_day = _last_history_day(conn_mgr, PLEX_REGION_ID)
-    if plex_day and (best is None or plex_day > best):
-        best = plex_day
+def _last_plex_day(conn_mgr) -> date | None:
+    """PLEX 指数的最新数据日：全域 PLEX 成交已补齐日与 `global_price_daily` 最新日取较晚者。"""
+    best = _last_history_day(conn_mgr, PLEX_REGION_ID)
     with conn_mgr.connect("mkt") as conn:
         if _table_exists(conn, "global_price_daily"):
             row = conn.execute("SELECT MAX(date) FROM global_price_daily").fetchone()
@@ -933,6 +919,21 @@ def _last_day(conn_mgr, region_id: int) -> date | None:
                 if best is None or global_day > best:
                     best = global_day
     return best
+
+
+def _split_anchors(conn_mgr, region_id: int) -> tuple[date | None, date | None]:
+    """返回 `(区域成交锚定日, PLEX 锚定日)`。"""
+    return _last_history_day(conn_mgr, region_id), _last_plex_day(conn_mgr)
+
+
+def _last_day(conn_mgr, region_id: int) -> date | None:
+    """指数计算用的最新数据日：**区域成交**已补齐日与 **PLEX** 最新日取较晚者。"""
+    region_anchor, plex_anchor = _split_anchors(conn_mgr, region_id)
+    if region_anchor is None:
+        return plex_anchor
+    if plex_anchor is None:
+        return region_anchor
+    return max(region_anchor, plex_anchor)
 
 
 #: `price_history` 的主键索引名（SQLite 为 `PRIMARY KEY (type_id, region_id, date)` 自动生成）。
@@ -983,52 +984,42 @@ def _read_region_history(
             out.setdefault(tid, []).append((day, average, volume))
 
 
+_UNSET_ANCHOR: Any = object()
+
+
 def _load_observations(
     conn_mgr,
     region_id: int,
     type_ids: Iterable[int],
     start: date,
     end: date,
+    *,
+    region_end: Any = _UNSET_ANCHOR,
 ) -> dict[int, list[tuple[str, float, int]]]:
     """读 `price_history` → `{type_id: [(date, average, volume), ...]}`（按日期升序）。
 
-    **PLEX 的序列改读全局市场 region**：它的价格全服统一、没有本地市场划分，
-    成交历史在官方 Global PLEX Market（`PLEX_REGION_ID`）里，贸易中心的区块历史对它
-    恒返回空（实测 `/markets/10000002/history/?type_id=44992` → `[]`）。所以命中 PLEX 时
-    改读 `region_id = PLEX_REGION_ID` 的行 —— **连 `volume` / `order_count` 一起拿到的真值**，
-    不再像以前那样只能拿全服价、成交量填 0。
-
-    两个兜底都在，且**不混进同一条序列**（命中就整段替换）：
-    PLEX 的全域历史还没拉过时退回 `global_price_daily`；其余品种照旧退回它。
+    ``region_end`` 用于把区域成交品种的右端独立截断到区域成交锚定日，避免 PLEX
+    ``global_price_daily`` 领先一天时把区域残缺日带入四大区域指数。
     """
+    effective_region_end: date | None = end if region_end is _UNSET_ANCHOR else region_end
     ids = sorted({int(t) for t in type_ids})
     out: dict[int, list[tuple[str, float, int]]] = {}
     if not ids:
         return out
     with conn_mgr.connect("mkt") as conn:
-        # 两张表各自判断存在性：只装了 `global_price_daily`（还没跑过历史拉取）时，
-        # PLEX 也应该有数 —— 早退会让它整条线空掉
         if _table_exists(conn, "price_history"):
-            # **只装载真的有历史行的成员**：官方 CPI 篮子本地有 14,218 个成员，但 Jita 的
-            # price_history 只有 ~4,700 个 type 有成交行；其余成员本来就不参与任何一天的
-            # 收益/权重（`_build_index` 对空序列直接跳过），逐个探测只是白跑索引查找与
-            # SQL 分块（21 块 → 6 块）。篮子集合本身**不变**，只是取数前先取交集。
             active = _active_history_ids(conn, region_id)
             active |= _global_price_type_ids(conn)
             if PLEX_TYPE_ID in ids:
-                # PLEX 的成交历史在官方全域市场 region（PLEX_REGION_ID），不在贸易中心里
                 active.add(PLEX_TYPE_ID)
             ids = [tid for tid in ids if tid in active]
             plex_ids = [PLEX_TYPE_ID] if PLEX_TYPE_ID in ids else []
             other_ids = [tid for tid in ids if tid != PLEX_TYPE_ID]
-            if other_ids:
-                _read_region_history(conn, out, region_id, other_ids, start, end)
+            if other_ids and effective_region_end is not None and start <= effective_region_end:
+                _read_region_history(conn, out, region_id, other_ids, start, min(end, effective_region_end))
             if plex_ids:
                 _read_region_history(conn, out, PLEX_REGION_ID, plex_ids, start, end)
         for tid, rows in _load_global_observations(conn, ids, start, end).items():
-            # 全服价是**退路，不是覆盖**：只有该品种在窗口里完全没有成交序列时才用它。
-            # （曾经写成无条件覆盖 —— 那时把 8 种矿物也放进了全服快照表，结果矿物的
-            #  398 天成交序列被换成 1 行当日价，MPI 直接整条空掉。）
             if not out.get(tid):
                 out[tid] = rows
     return out
@@ -1152,6 +1143,22 @@ def _member_sets(conn_mgr, keys: Sequence[str]) -> dict[str, set[int]]:
     return out
 
 
+def _resolve_split_anchors(
+    conn_mgr,
+    region_id: int,
+    anchor: date | None,
+    region_anchor: Any,
+    plex_anchor: Any,
+) -> tuple[date | None, date | None]:
+    if region_anchor is _UNSET_ANCHOR and plex_anchor is _UNSET_ANCHOR:
+        if anchor is None:
+            return _split_anchors(conn_mgr, region_id)
+        return anchor, anchor
+    r_anc = anchor if region_anchor is _UNSET_ANCHOR else region_anchor
+    p_anc = anchor if plex_anchor is _UNSET_ANCHOR else plex_anchor
+    return r_anc, p_anc
+
+
 def _build_for(
     conn_mgr,
     region_id: int,
@@ -1159,17 +1166,18 @@ def _build_for(
     anchor: date | None = None,
     sets: Mapping[str, set[int]] | None = None,
     obs: Mapping[int, Sequence[tuple[str, float, int]]] | None = None,
+    *,
+    region_anchor: Any = _UNSET_ANCHOR,
+    plex_anchor: Any = _UNSET_ANCHOR,
 ) -> dict[str, _IndexPoints]:
     """实时计算若干指数的点位（不写库）。
 
-    `anchor`（最新数据日）与 `sets`（成分集）可传入调用方已算好的结果 —— 见
-    :func:`get_dashboard`：它把成分集算一遍后同时喂给卡片与序列两条路。`sets` 里
-    多出来的 key 不参与观测装载（只装 `keys` 要用的那部分）。
+    四大区域指数严格受限于 ``region_anchor``，``plex`` 受限于 ``plex_anchor``。
     """
     empty = {key: _IndexPoints(points=[], weights={}) for key in keys}
-    if anchor is None:
-        anchor = _last_day(conn_mgr, region_id)
-    if anchor is None:
+    r_anc, p_anc = _resolve_split_anchors(conn_mgr, region_id, anchor, region_anchor, plex_anchor)
+    overall_end = max((d for d in (r_anc, p_anc) if d is not None), default=None)
+    if overall_end is None:
         return empty
     if sets is None:
         sets = _member_sets(conn_mgr, keys)
@@ -1177,8 +1185,29 @@ def _build_for(
         union: set[int] = set()
         for key in keys:
             union |= sets[key]
-        obs = _load_observations(conn_mgr, region_id, union, anchor - timedelta(days=LOAD_WINDOW_DAYS - 1), anchor)
-    return {key: _build_index(obs, sets[key]) for key in keys}
+        obs = _load_observations(
+            conn_mgr,
+            region_id,
+            union,
+            overall_end - timedelta(days=LOAD_WINDOW_DAYS - 1),
+            overall_end,
+            region_end=r_anc,
+        )
+    out: dict[str, _IndexPoints] = {}
+    for key in keys:
+        key_anchor = p_anc if key == "plex" else r_anc
+        if key_anchor is None:
+            out[key] = _IndexPoints(points=[], weights={})
+            continue
+        if key_anchor < overall_end:
+            limit = key_anchor.isoformat()
+            key_obs: Mapping[int, Sequence[tuple[str, float, int]]] = {
+                tid: [row for row in obs[tid] if row[0] <= limit] for tid in sets[key] if tid in obs
+            }
+        else:
+            key_obs = obs
+        out[key] = _build_index(key_obs, sets[key])
+    return out
 
 
 def _read_materialized(conn_mgr, region_id: int, key: str) -> list[dict]:
@@ -1232,57 +1261,70 @@ def _resolve_points(
     anchor: date | None = None,
     sets: Mapping[str, set[int]] | None = None,
     obs: Mapping[int, Sequence[tuple[str, float, int]]] | None = None,
+    *,
+    region_anchor: Any = _UNSET_ANCHOR,
+    plex_anchor: Any = _UNSET_ANCHOR,
 ) -> dict[str, list[dict]]:
     """点位：**历史一律读已物化缓存、不重算**；只对「最后点位日 → 锚定日」的缺口做增量续算。
 
-    - 缓存为空 → 全量算一次（初始化，:func:`_build_for`）；
-    - 缓存停在今天/更早、缺口在全量装载窗口内 → :func:`_append_missing_days` 只补缺失日期；
-    - 缺口超过 :data:`LOAD_WINDOW_DAYS`（观测已无法覆盖）→ 退回全量（安全兜底）。
-
-    `anchor` / `sets` / `obs` 透传（:func:`get_dashboard` 一次算完时用）；没传时这里按需装载。
-    增量续算与全量重算逐点一致（口径同 :func:`_build_index`，见副本库等价验证用例）。
+    四大区域指数严格受限于区域成交锚定日 ``region_anchor``，``plex`` 受限于 ``plex_anchor``。
     """
+    r_anc, p_anc = _resolve_split_anchors(conn_mgr, region_id, anchor, region_anchor, plex_anchor)
+    overall_end = max((d for d in (r_anc, p_anc) if d is not None), default=None)
     out: dict[str, list[dict]] = {}
     rebuild: list[str] = []
-    rebuild_replace: set[str] = set()  # 旧点位存在但不连续（缺口超窗口）→ 重建时整条替换
-    to_append: list[tuple[str, list[dict]]] = []
-    horizon = anchor - timedelta(days=LOAD_WINDOW_DAYS - 1) if anchor is not None else None
+    rebuild_replace: set[str] = set()
+    to_append: list[tuple[str, list[dict], date]] = []
     for key in keys:
         cached = _read_materialized(conn_mgr, region_id, key)
         out[key] = cached
+        key_anchor = p_anc if key == "plex" else r_anc
+        if key_anchor is None:
+            continue
+        horizon = key_anchor - timedelta(days=LOAD_WINDOW_DAYS - 1)
         if not cached:
             rebuild.append(key)
-        elif anchor is not None:
+        else:
             last = date.fromisoformat(str(cached[-1]["date"]))
-            if last < anchor:
-                if horizon is not None and last >= horizon:
-                    to_append.append((key, cached))
+            if last < key_anchor:
+                if last >= horizon:
+                    to_append.append((key, cached, key_anchor))
                 else:
-                    rebuild.append(key)  # 缺口超出装载窗口：续算不可靠，退回全量
+                    rebuild.append(key)
                     rebuild_replace.add(key)
     if rebuild:
-        for key, built in _build_for(conn_mgr, region_id, rebuild, anchor, sets, obs).items():
+        for key, built in _build_for(
+            conn_mgr,
+            region_id,
+            rebuild,
+            overall_end,
+            sets,
+            obs,
+            region_anchor=r_anc,
+            plex_anchor=p_anc,
+        ).items():
             out[key] = built.points
-            # 初始化/兜底重建也落库：下次打开直接读表，不再全量算。
-            _persist_points(conn_mgr, region_id, key, built.points, replace=key in rebuild_replace)
-    if to_append:
-        if anchor is None:
-            anchor = _last_day(conn_mgr, region_id)
-        if anchor is not None:
-            append_keys = [key for key, _cached in to_append]
-            if sets is None:
-                sets = _member_sets(conn_mgr, append_keys)
-            if obs is None:
-                union: set[int] = set()
-                for key in append_keys:
-                    union |= sets[key]
-                obs = _load_observations(
-                    conn_mgr, region_id, union, anchor - timedelta(days=LOAD_WINDOW_DAYS - 1), anchor
-                )
-            for key, cached in to_append:
-                out[key] = _append_missing_days(cached, obs, sets[key], anchor)
-                # 只把**新增日期**写回表（历史点位不动）——「除初始化外只算今天」的落点。
-                _persist_points(conn_mgr, region_id, key, out[key][len(cached) :])
+            if built.points:
+                _persist_points(conn_mgr, region_id, key, built.points, replace=key in rebuild_replace)
+    if to_append and overall_end is not None:
+        append_keys = [key for key, _cached, _ka in to_append]
+        if sets is None:
+            sets = _member_sets(conn_mgr, append_keys)
+        if obs is None:
+            union: set[int] = set()
+            for key in append_keys:
+                union |= sets[key]
+            obs = _load_observations(
+                conn_mgr,
+                region_id,
+                union,
+                overall_end - timedelta(days=LOAD_WINDOW_DAYS - 1),
+                overall_end,
+                region_end=r_anc,
+            )
+        for key, cached, key_anchor in to_append:
+            out[key] = _append_missing_days(cached, obs, sets[key], key_anchor)
+            _persist_points(conn_mgr, region_id, key, out[key][len(cached) :])
     return out
 
 
@@ -1301,17 +1343,25 @@ def _anchor_key(anchor: date | None) -> str | None:
     return anchor.isoformat() if anchor is not None else None
 
 
-def _cached_anchor(conn_mgr, region_id: int) -> date | None:
-    """锚定日（`_last_day`）随指数结果一起缓存：该查询在真实库上实测 ~170ms，是缓存命中路径的
-    主要残费；TTL 内复用同一锚定日即可（`refresh_index_daily` 清缓存后重新查）。
-    """
-    key = ("anchor", region_id)
+def _cached_anchors(conn_mgr, region_id: int) -> tuple[date | None, date | None]:
+    """分别缓存区域成交锚定日与 PLEX 锚定日，TTL 内复用。"""
+    key = ("anchors", region_id)
     cached = _memo_lookup(key)
     if cached is not _MEMO_MISS:
-        return cast("date | None", cached)
-    anchor = _last_day(conn_mgr, region_id)
-    _memo_store(key, anchor)
-    return anchor
+        return cast("tuple[date | None, date | None]", cached)
+    anchors = _split_anchors(conn_mgr, region_id)
+    _memo_store(key, anchors)
+    return anchors
+
+
+def _cached_anchor(conn_mgr, region_id: int) -> date | None:
+    """锚定日（`_last_day`）随指数结果一起缓存：TTL 内复用即可。"""
+    region_anchor, plex_anchor = _cached_anchors(conn_mgr, region_id)
+    if region_anchor is None:
+        return plex_anchor
+    if plex_anchor is None:
+        return region_anchor
+    return max(region_anchor, plex_anchor)
 
 
 def _memo_lookup(key: tuple[Any, ...]) -> Any:
@@ -1481,14 +1531,22 @@ def get_index_cards(region_id: int = JITA_RID, _db=None) -> list[dict]:
     走进程内 TTL 缓存（`_db` 显式注入时不缓存，见模块 docstring「进程内缓存」）。
     """
     conn_mgr = _db or get_db()
+    region_anchor, plex_anchor = _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
     key: tuple[Any, ...] | None = None
     if _db is None:
-        anchor = _cached_anchor(conn_mgr, region_id)
-        key = ("cards", region_id, _anchor_key(anchor))
+        key = ("cards", region_id, _anchor_key(region_anchor), _anchor_key(plex_anchor))
         cached = _memo_lookup(key)
         if cached is not _MEMO_MISS:
             return cast("list[dict[Any, Any]]", cached)
-    result = _cards_from_points(_resolve_points(conn_mgr, region_id, INDEX_KEYS))
+    result = _cards_from_points(
+        _resolve_points(
+            conn_mgr,
+            region_id,
+            INDEX_KEYS,
+            region_anchor=region_anchor,
+            plex_anchor=plex_anchor,
+        )
+    )
     if key is not None:
         _memo_store(key, result)
         return copy.deepcopy(result)
@@ -1508,12 +1566,11 @@ def get_index_series(keys: Sequence[str] | None = None, region_id: int = JITA_RI
     wanted = [key for key in (keys if keys is not None else INDEX_KEYS) if key in INDEX_LABELS]
     if not wanted:
         return []
-    # anchor / 成分集 / 观测各只算一次：优化前 `_resolve_points`（缺物化行时）与
-    # `_series_from_points` 会各装一遍观测（736k 行 ~1.3s/遍）、`_member_sets` 跑两遍。
-    anchor = _cached_anchor(conn_mgr, region_id)
+    region_anchor, plex_anchor = _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
+    overall_end = max((d for d in (region_anchor, plex_anchor) if d is not None), default=None)
     key: tuple[Any, ...] | None = None
     if _db is None:
-        key = ("series", region_id, tuple(wanted), _anchor_key(anchor))
+        key = ("series", region_id, tuple(wanted), _anchor_key(region_anchor), _anchor_key(plex_anchor))
         cached = _memo_lookup(key)
         if cached is not _MEMO_MISS:
             return cast("list[dict[Any, Any]]", cached)
@@ -1522,9 +1579,25 @@ def get_index_series(keys: Sequence[str] | None = None, region_id: int = JITA_RI
     for members in member_sets.values():
         union |= members
     obs: Mapping[int, Sequence[tuple[str, float, int]]] | None = None
-    if anchor is not None and union:
-        obs = _load_observations(conn_mgr, region_id, union, anchor - timedelta(days=LOAD_WINDOW_DAYS - 1), anchor)
-    points_map = _resolve_points(conn_mgr, region_id, wanted, anchor, member_sets, obs)
+    if overall_end is not None and union:
+        obs = _load_observations(
+            conn_mgr,
+            region_id,
+            union,
+            overall_end - timedelta(days=LOAD_WINDOW_DAYS - 1),
+            overall_end,
+            region_end=region_anchor,
+        )
+    points_map = _resolve_points(
+        conn_mgr,
+        region_id,
+        wanted,
+        overall_end,
+        member_sets,
+        obs,
+        region_anchor=region_anchor,
+        plex_anchor=plex_anchor,
+    )
     result = _series_from_points(conn_mgr, region_id, wanted, points_map, member_sets, obs)
     if key is not None:
         _memo_store(key, result)
@@ -1542,10 +1615,11 @@ def get_dashboard(region_id: int = JITA_RID, _db=None) -> dict:
     结果进进程内 TTL 缓存（切页/重开大盘命中 ~ms；`refresh_index_daily` 成功后清空）。
     """
     conn_mgr = _db or get_db()
-    anchor = _cached_anchor(conn_mgr, region_id)
+    region_anchor, plex_anchor = _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
+    overall_end = max((d for d in (region_anchor, plex_anchor) if d is not None), default=None)
     key: tuple[Any, ...] | None = None
     if _db is None:
-        key = ("dashboard", region_id, _anchor_key(anchor))
+        key = ("dashboard", region_id, _anchor_key(region_anchor), _anchor_key(plex_anchor))
         cached = _memo_lookup(key)
         if cached is not _MEMO_MISS:
             return cast("dict[Any, Any]", cached)
@@ -1554,9 +1628,25 @@ def get_dashboard(region_id: int = JITA_RID, _db=None) -> dict:
     for members in member_sets.values():
         union |= members
     obs: Mapping[int, Sequence[tuple[str, float, int]]] | None = None
-    if anchor is not None and union:
-        obs = _load_observations(conn_mgr, region_id, union, anchor - timedelta(days=LOAD_WINDOW_DAYS - 1), anchor)
-    points_map = _resolve_points(conn_mgr, region_id, INDEX_KEYS, anchor, member_sets, obs)
+    if overall_end is not None and union:
+        obs = _load_observations(
+            conn_mgr,
+            region_id,
+            union,
+            overall_end - timedelta(days=LOAD_WINDOW_DAYS - 1),
+            overall_end,
+            region_end=region_anchor,
+        )
+    points_map = _resolve_points(
+        conn_mgr,
+        region_id,
+        INDEX_KEYS,
+        overall_end,
+        member_sets,
+        obs,
+        region_anchor=region_anchor,
+        plex_anchor=plex_anchor,
+    )
     result = {
         "cards": _cards_from_points(points_map),
         "series": _series_from_points(conn_mgr, region_id, INDEX_KEYS, points_map, member_sets, obs),
