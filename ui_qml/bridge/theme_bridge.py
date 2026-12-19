@@ -258,6 +258,29 @@ class ThemeBridge(QObject):
         """实时修改莱茵视觉或动效配置并持久化。"""
         theme.set_rhine_option(str(key), value)
 
+    @Slot(str, "QVariant", result="QVariant")
+    def uiLayoutGet(self, key: str, default: object = None) -> object:
+        """读取持久化 UI 布局偏好（分栏比例、侧栏折叠态等）。"""
+        from services.user_settings import load_settings
+
+        layout = load_settings().get("ui_layout")
+        if isinstance(layout, dict) and key in layout:
+            return layout[key]
+        return default
+
+    @Slot(str, "QVariant")
+    def uiLayoutSet(self, key: str, value: object) -> None:
+        """保存持久化 UI 布局偏好到 settings.json 的 ui_layout 节。"""
+        from services.user_settings import load_settings, save_settings
+
+        settings = load_settings()
+        layout = settings.get("ui_layout")
+        if not isinstance(layout, dict):
+            layout = {}
+        layout[str(key)] = value
+        settings["ui_layout"] = layout
+        save_settings(settings)
+
     @Slot()
     def triggerTransitionPreview(self) -> None:
         """在主窗口触发一次页面转场特效预览。"""

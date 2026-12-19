@@ -458,7 +458,10 @@ def region_name(region_id: int) -> str:
         except sqlite3.OperationalError:
             pass
         if row is None:
-            row = conn.execute("SELECT region_name FROM region WHERE region_id = ?", (region_id,)).fetchone()
+            try:
+                row = conn.execute("SELECT region_name FROM region WHERE region_id = ?", (region_id,)).fetchone()
+            except sqlite3.OperationalError:
+                row = None
     if not row:
         return f"星域 {region_id}"
     # 主查询给 (region_name, zh_name) —— 中文优先；回退查询只有 (region_name,)。

@@ -65,6 +65,7 @@ jobs:
       run: uv run pytest tests/ -q -s -m "not ui" --maxfail=5
       env:
         QT_QPA_PLATFORM: offscreen   # 非 UI 档里仍有少数用例会碰 Qt，无显示环境下需要它
+        EVE_TEST_LEDGER: "0"         # CI 每次均为干净容器，禁用本地跑测账本闸门
 
     # 文档站内部链接校验（防止提交时绕过本地 pre-commit）
     - name: Check docs internal links
@@ -75,6 +76,36 @@ jobs:
     # （job 结论不受影响，但日志一直红）。既然没有消费方，连同 pytest 的
     # `--cov=. --cov-report=xml` 一并去掉：CI 更快、日志干净。
     # 要恢复：配好 CODECOV_TOKEN，再把那个 step 与这两个参数加回来。
+
+
+  # UI 与布局几何守卫测试：使用 xvfb-run 提供真实虚拟 X 显示器，避免 offscreen 死锁
+  ui-test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python 3.14
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.14"
+
+    - name: Install uv
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install uv
+
+    - name: Install dependencies (uv sync --dev)
+      run: uv sync --dev
+
+    - name: Install Qt & Xvfb system libraries
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0 xvfb
+
+    - name: Run UI & layout invariant tests under Xvfb
+      run: xvfb-run -a uv run pytest tests/ -q -s -m ui --maxfail=5
+      env:
+        EVE_TEST_LEDGER: "0"
 
   # 版本一致性：core/version.py == CHANGELOG 最新版本段 == git tag（发版态）
   version-check:

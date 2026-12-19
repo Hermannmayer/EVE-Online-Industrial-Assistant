@@ -3,7 +3,12 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
-/* 大盘页指数卡片区：5 张大盘指数卡 + 空态提示。 */
+/* 大盘页指数卡片区：5 张大盘指数卡 + 空态提示。
+ *
+ * 重构要点：
+ * - 去掉写死 `cardH: 130`，卡片高度由内容隐式高度驱动并加 `clip: true`，彻底消除底部文字溢出
+ * - 涨跌幅区改为 `RowLayout` 均分卡片宽度（取代写死 `chgColW: 38`），避免两位数涨跌幅撞列或出框
+ */
 ColumnLayout {
     id: root
 
@@ -12,9 +17,8 @@ ColumnLayout {
     property int pad: Theme.spacingSm
     property int fntBase: Math.round(12 * Theme.fontScale)
     property int fntSmall: Math.round(11 * Theme.fontScale)
-    property int cardW: Math.round(226 * Theme.fontScale)
-    property int cardH: Math.round(130 * Theme.fontScale)
-    property int chgColW: Math.round(38 * Theme.fontScale)
+    property int cardW: Math.round(244 * Theme.fontScale)
+    property int minCardH: Math.round(142 * Theme.fontScale)
 
     spacing: root.pad
 
@@ -37,20 +41,24 @@ ColumnLayout {
 
                 readonly property bool picked: modelData.selected === true
 
-                width: root.cardW
-                height: root.cardH
+                width: Math.min(root.width > 0 ? root.width : root.cardW, root.cardW)
+                height: Math.max(root.minCardH, cardCol.implicitHeight + 2 * root.pad)
+                clip: true
                 radius: Theme.radius
                 color: indexCard.picked ? Theme.bgSurfaceLight : Theme.bgSurface
                 border.width: indexCard.picked ? 2 : 1
                 border.color: indexCard.picked ? Theme.primary : Theme.border
 
-                Column {
-                    anchors.fill: parent
+                ColumnLayout {
+                    id: cardCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
                     anchors.margins: root.pad
-                    spacing: 2
+                    spacing: 3
 
                     Text {
-                        width: parent.width
+                        Layout.fillWidth: true
                         text: indexCard.modelData.label
                         color: Theme.textPrimary
                         font.family: Theme.fontFamily
@@ -61,7 +69,7 @@ ColumnLayout {
 
                     Text {
                         objectName: "indexCardSubtitle"
-                        width: parent.width
+                        Layout.fillWidth: true
                         text: indexCard.modelData.subtitle || ""
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
@@ -70,15 +78,17 @@ ColumnLayout {
                     }
 
                     Text {
+                        Layout.fillWidth: true
                         text: indexCard.modelData.valueText
                         color: Theme.textBright
                         font.family: Theme.fontFamily
                         font.pixelSize: Math.round(19 * Theme.fontScale)
                         font.bold: true
+                        elide: Text.ElideRight
                     }
 
                     Text {
-                        width: parent.width
+                        Layout.fillWidth: true
                         text: indexCard.modelData.baseDate + " · " + indexCard.modelData.days + qsTr(" 天")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
@@ -86,36 +96,41 @@ ColumnLayout {
                         elide: Text.ElideRight
                     }
 
-                    Row {
-                        spacing: 2
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
 
                         Repeater {
                             model: indexCard.modelData.chgs
 
-                            Column {
+                            ColumnLayout {
                                 id: chgCol
 
                                 required property var modelData
 
-                                width: root.chgColW
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 1
 
                                 Text {
-                                    width: parent.width
+                                    Layout.fillWidth: true
                                     text: chgCol.modelData.label
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: root.fntSmall
+                                    font.pixelSize: Math.max(9, root.fntSmall - 1)
                                     horizontalAlignment: Text.AlignRight
+                                    elide: Text.ElideRight
                                 }
 
                                 Text {
-                                    width: parent.width
+                                    Layout.fillWidth: true
                                     text: chgCol.modelData.text
                                     color: root._color(chgCol.modelData.token)
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: root.fntSmall
+                                    font.pixelSize: Math.max(9, root.fntSmall - 1)
                                     font.bold: true
                                     horizontalAlignment: Text.AlignRight
+                                    elide: Text.ElideRight
                                 }
                             }
                         }
@@ -123,7 +138,7 @@ ColumnLayout {
 
                     Text {
                         objectName: "indexCardHint"
-                        width: parent.width
+                        Layout.fillWidth: true
                         visible: indexCard.modelData.hint !== ""
                         text: indexCard.modelData.hint
                         color: Theme.accentYellow

@@ -454,6 +454,15 @@ def no_auto_daily_backup(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_char_config(tmp_path, monkeypatch):
+    """默认隔离 data/char_config.json 到临时目录，防止测试读写仓库真实配置。"""
+    import services.char_config_resolver as _ccr
+
+    fake_cfg = str(tmp_path / "char_config.json")
+    monkeypatch.setattr(_ccr, "char_config_path", lambda: fake_cfg)
+
+
+@pytest.fixture(autouse=True)
 def isolate_user_settings(tmp_path, monkeypatch):
     """把 settings.json 指向临时文件 —— 测试绝不写用户真实数据。
 

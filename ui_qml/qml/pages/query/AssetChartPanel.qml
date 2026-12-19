@@ -45,7 +45,7 @@ Item {
     readonly property int padB: Math.round(22 * Theme.fontScale)
     readonly property int plotW: Math.max(0, chartBox.width - padL - padR)
     readonly property int plotH: Math.max(0, chartBox.height - padT - padB)
-    readonly property int rowH: Math.max(20, fntSmall + 9)
+    readonly property int rowH: Math.max(26, fntSmall + 14)
     readonly property int gap: Theme.spacingXs
 
     /* 归一化坐标 → 绘图区像素点。
@@ -84,7 +84,7 @@ Item {
             //: 手动刷新：强制重读资产快照（定时器那 60s 的轮询等不及时用）
             FButton {
                 objectName: "assetRefreshButton"
-                Layout.preferredHeight: Math.max(20, root.fntSmall + 8)
+                compact: true
                 text: qsTr("刷新")
                 onClicked: if (root.dashboard)
                     root.dashboard.reloadAssets()
@@ -297,11 +297,10 @@ Item {
             }
         }
 
-        // ── 数据示例（点击切换显隐）────────────────────────────
-        Row {
+        // ── 数据示例（点击切换显隐，Flow 自适应折行防挤压）──────
+        Flow {
             id: legendBox
             width: parent.width
-            height: root.rowH
             spacing: Theme.spacingXs
 
             Repeater {
@@ -310,11 +309,7 @@ Item {
                 FButton {
                     required property int index
                     required property var modelData
-                    height: parent.height
-                    /* 宽度按**线的条数**均分（早先写死 /4，加到第 5 条「运行中产线价值」
-                     * 之后会溢出、最右边那个 chip 被切掉）。 */
-                    width: Math.max(40, (legendBox.width - (root.seriesRows.length - 1) * legendBox.spacing)
-                                         / Math.max(1, root.seriesRows.length))
+                    compact: true
                     text: modelData.label
                     // 没选中的压暗，一眼看出哪几条在图上
                     opacity: modelData.visible ? 1.0 : 0.45
@@ -355,8 +350,9 @@ Item {
                 FButton {
                     required property int index
                     required property var modelData
+                    compact: true
                     height: parent.height
-                    width: Math.max(36, (rangeBox.width - Math.round(56 * Theme.fontScale)
+                    width: Math.max(implicitWidth, (rangeBox.width - Math.round(56 * Theme.fontScale)
                                          - 4 * rangeBox.spacing) / 4)
                     text: String(modelData)
                     primary: root.dashboard !== null && root.dashboard.rangeIndex === index

@@ -1,50 +1,73 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
-/* 详情面板 —— 查询**有结果**时占据主工作区下半部（上半部仍是结果表）。
- *
- * 对应界面标注图「当有物品查询时显示以上界面」的四块：
- *   左上 5 个默认贸易中心的价格   右上 订单列表
- *   左下 精炼产物、价格           右下 制造所需的材料
- *
- * 左右两列的宽度**不相等**（左窄右宽）：左侧两块是「两三个数字一行的短表」，
- * 右侧的订单表有「空间站」这种长文本列、材料表有五列，平分会让左侧大片留白。
- *
- * 每块都用 `FSection`（描边圆角 + 灰色小标题）而不是 `FCard`：`FCard` 的背景带
- * `layer.enabled` + `MultiEffect` 阴影，而本仓已记录「带 layer 的 item 在离屏
- * 截图路径下整个消失」（见 `ui_qml/icon_provider.py` 头部）—— 用它会让
- * `scripts/shell_snapshot.py` 拍出来的面板**整块空白**，等于没有验收手段。
- */
+/* 详情面板 —— 查询有结果时占据主工作区，横纵四宫格均可自由推拉并持久化比例。 */
 Item {
     id: root
 
     //: `bridge.detail`
     property var detail: null
 
-    //: 左列占宽（0..1）
-    readonly property real leftRatio: 0.28
-    //: 上排占高（0..1）
-    readonly property real topRatio: 0.58
+    readonly property real defaultLeftRatio: 0.30
+    readonly property real defaultLeftTopRatio: 0.56
+    readonly property real defaultRightTopRatio: 0.56
 
-    readonly property int gap: Theme.spacingSm
+    property real leftRatio: hSplit.loadRatio("left", defaultLeftRatio)
+    property real leftTopRatio: leftVSplit.loadRatio("left_top", defaultLeftTopRatio)
+    property real rightTopRatio: rightVSplit.loadRatio("right_top", defaultRightTopRatio)
 
-    RowLayout {
+    Timer {
+        id: saveTimer
+        interval: 300
+        repeat: false
+        onTriggered: {
+            if (root.width > 300)
+                hSplit.saveRatio("left", leftVSplit.width / root.width)
+            if (root.height > 200) {
+                leftVSplit.saveRatio("left_top", hubPane.height / root.height)
+                rightVSplit.saveRatio("right_top", orderPane.height / root.height)
+            }
+        }
+    }
+
+    FSplitView {
+        id: hSplit
         anchors.fill: parent
-        spacing: root.gap
+        orientation: Qt.Horizontal
+        persistKey: "query_detail"
 
-        // ══ 左列 ══════════════════════════════════════════════
-        ColumnLayout {
-            Layout.fillWidth: false
-            Layout.fillHeight: true
-            Layout.preferredWidth: Math.round(root.width * root.leftRatio)
-            spacing: root.gap
+        onResetRequested: {
+            root.leftRatio = root.defaultLeftRatio
+            leftVSplit.SplitView.preferredWidth = Math.round(root.width * root.defaultLeftRatio)
+            saveTimer.restart()
+        }
+
+        // ══ 左列（上下可拖拽）════════════════════════════════════
+        FSplitView {
+            id: leftVSplit
+            orientation: Qt.Vertical
+            persistKey: "query_detail"
+            SplitView.preferredWidth: Math.max(220, Math.round(root.width * root.leftRatio))
+            SplitView.minimumWidth: 200
+            SplitView.maximumWidth: Math.max(300, Math.round(root.width * 0.55))
+            SplitView.fillHeight: true
+            onWidthChanged: if (hSplit.resizing) saveTimer.restart()
+
+            onResetRequested: {
+                root.leftTopRatio = root.defaultLeftTopRatio
+                hubPane.SplitView.preferredHeight = Math.round(root.height * root.defaultLeftTopRatio)
+                saveTimer.restart()
+            }
 
             FPanel {
+                id: hubPane
                 title: qsTr("5 个默认贸易中心的价格")
-                Layout.fillWidth: true
-                Layout.fillHeight: false
-                Layout.preferredHeight: Math.round(root.height * root.topRatio - root.gap)
+                SplitView.preferredHeight: Math.max(140, Math.round(root.height * root.leftTopRatio))
+                SplitView.minimumHeight: 120
+                SplitView.fillWidth: true
+                onHeightChanged: if (leftVSplit.resizing) saveTimer.restart()
 
                 HubPricePanel {
                     anchors.fill: parent
@@ -54,8 +77,9 @@ Item {
 
             FPanel {
                 title: qsTr("精炼产物、价格")
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                SplitView.fillHeight: true
+                SplitView.minimumHeight: 120
+                SplitView.fillWidth: true
 
                 RefinePanel {
                     anchors.fill: parent
@@ -64,17 +88,28 @@ Item {
             }
         }
 
-        // ══ 右列 ══════════════════════════════════════════════
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: root.gap
+        // ══ 右列（上下可拖拽）════════════════════════════════════
+        FSplitView {
+            id: rightVSplit
+            orientation: Qt.Vertical
+            persistKey: "query_detail"
+            SplitView.fillWidth: true
+            SplitView.minimumWidth: 320
+            SplitView.fillHeight: true
+
+            onResetRequested: {
+                root.rightTopRatio = root.defaultRightTopRatio
+                orderPane.SplitView.preferredHeight = Math.round(root.height * root.defaultRightTopRatio)
+                saveTimer.restart()
+            }
 
             FPanel {
+                id: orderPane
                 title: qsTr("订单列表")
-                Layout.fillWidth: true
-                Layout.fillHeight: false
-                Layout.preferredHeight: Math.round(root.height * root.topRatio - root.gap)
+                SplitView.preferredHeight: Math.max(160, Math.round(root.height * root.rightTopRatio))
+                SplitView.minimumHeight: 140
+                SplitView.fillWidth: true
+                onHeightChanged: if (rightVSplit.resizing) saveTimer.restart()
 
                 OrderPanel {
                     anchors.fill: parent
@@ -84,8 +119,9 @@ Item {
 
             FPanel {
                 title: qsTr("制造所需的材料")
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                SplitView.fillHeight: true
+                SplitView.minimumHeight: 140
+                SplitView.fillWidth: true
 
                 MaterialPanel {
                     anchors.fill: parent

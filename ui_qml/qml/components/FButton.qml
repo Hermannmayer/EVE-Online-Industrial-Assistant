@@ -18,19 +18,24 @@ Button {
     TextMetrics {
         id: labelMetrics
         font.family: Theme.fontFamily
-        font.pixelSize: root.large ? Theme.fs(14) : Theme.fs(13)
+        font.pixelSize: root.large ? Theme.fs(14) : (root.compact ? Theme.fs(11) : Theme.fs(13))
         font.weight: Font.DemiBold
         text: root.text
     }
 
     readonly property int sidePad: root.large
                                    ? Theme.spacingLg + Theme.spacingSm
-                                   : (root.compact ? Theme.spacingMd : Theme.spacingLg)
+                                   : (root.compact ? Theme.spacingSm + 2 : Theme.spacingLg)
     readonly property int minWidth: root.compact ? 0 : 88
+
+    topPadding: root.compact ? 2 : 4
+    bottomPadding: root.compact ? 2 : 4
+    leftPadding: root.sidePad
+    rightPadding: root.sidePad
 
     implicitHeight: root.large
                     ? Math.max(36, Math.round(40 * Theme.fontScale))
-                    : (root.compact ? Math.max(24, Math.round(28 * Theme.fontScale)) : 32)
+                    : (root.compact ? Math.max(24, Math.ceil(labelMetrics.height) + 6) : Math.max(30, Math.ceil(labelMetrics.height) + 10))
     implicitWidth: Math.max(root.minWidth, Math.ceil(labelMetrics.width) + root.sidePad * 2)
 
     // active:scale-[0.97]
@@ -172,7 +177,7 @@ Button {
         id: label
         text: root.text
         font.family: Theme.fontFamily
-        font.pixelSize: root.large ? Theme.fs(14) : Theme.fs(13)
+        font.pixelSize: root.large ? Theme.fs(14) : (root.compact ? Theme.fs(11) : Theme.fs(13))
         font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

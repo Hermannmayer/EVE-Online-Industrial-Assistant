@@ -181,20 +181,32 @@ Item {
             width: parent.width
             height: parent.height - root.titleRowH - root.toolRowH - root.statusRowH
 
+            property bool navCollapsed: Boolean(Theme.uiLayoutGet("shell.nav_collapsed", false))
+            readonly property int navWidth: navCollapsed ? 56 : 160
+
             Rectangle {
                 id: navBackground
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: 160
+                width: body.navWidth
                 color: root.chromeColor
+
+                Behavior on width {
+                    NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.durationFast; easing.type: Easing.OutCubic }
+                }
             }
 
             ShellNavPanel {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: 160
+                width: navBackground.width
+                collapsed: body.navCollapsed
+                onToggleCollapsed: {
+                    body.navCollapsed = !body.navCollapsed
+                    Theme.uiLayoutSet("shell.nav_collapsed", body.navCollapsed)
+                }
             }
 
             // 内容区兜底底色（莱茵模式下供半透明页面透出 RhineBackground，不露黑洞）

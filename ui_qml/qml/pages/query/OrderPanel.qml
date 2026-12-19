@@ -20,7 +20,7 @@ Item {
 
     readonly property var heads: detail ? detail.orderHeads : []
     readonly property int fntSmall: Math.round(11 * Theme.fontScale)
-    readonly property int barH: Math.max(22, Math.round(14 * Theme.fontScale) + 8)
+    readonly property int barH: Math.max(26, Math.round(14 * Theme.fontScale) + 12)
     readonly property int labelH: Math.max(16, fntSmall + 6)
 
     Column {
@@ -47,6 +47,7 @@ Item {
 
             FButton {
                 id: copySell
+                compact: true
                 height: parent.height
                 text: qsTr("复制卖单价 %1").arg(root.detail ? root.detail.bestSellText : "—")
                 enabled: root.detail !== null && root.detail.sellOrderCount > 0
@@ -56,6 +57,7 @@ Item {
 
             FButton {
                 id: copyBuy
+                compact: true
                 height: parent.height
                 text: qsTr("复制买单价 %1").arg(root.detail ? root.detail.bestBuyText : "—")
                 enabled: root.detail !== null && root.detail.buyOrderCount > 0

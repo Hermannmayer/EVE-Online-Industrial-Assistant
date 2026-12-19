@@ -284,6 +284,7 @@ Item {
                             Layout.fillHeight: true
 
                             Text {
+                                id: summaryCellText
                                 anchors.fill: parent
                                 visible: !cellItem.showAction
                                 verticalAlignment: Text.AlignVCenter
@@ -295,11 +296,15 @@ Item {
                                 elide: Text.ElideRight
                             }
 
+                            HoverHandler { id: summaryCellHover }
+                            ToolTip.visible: summaryCellHover.hovered && !cellItem.showAction && summaryCellText.truncated
+                            ToolTip.text: cellItem.modelData.text
+                            ToolTip.delay: 350
+
                             FButton {
                                 anchors.centerIn: parent
                                 visible: cellItem.showAction
-                                implicitWidth: Math.round(52 * Theme.fontScale)
-                                implicitHeight: Math.round(22 * Theme.fontScale)
+                                compact: true
                                 text: root.actionText
                                 onClicked: root.actionClicked(rowItem.index)
                             }

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Shapes
 
 /* 左侧导航（阶段 5 批次 6.1；莱茵生命主题适配）——
@@ -13,7 +14,9 @@ Item {
 
     implicitWidth: 160
 
-    readonly property int leftInset: Theme.spacingMd
+    property bool collapsed: false
+    signal toggleCollapsed()
+    readonly property int leftInset: collapsed ? 16 : Theme.spacingMd
     readonly property int activeNavIndex: {
         const items = shell.navItems || []
         for (let i = 0; i < items.length; ++i) {
@@ -138,7 +141,7 @@ Item {
         anchors.topMargin: Theme.spacingMd
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: bottomRow.top
+        anchors.bottom: collapseBtn.top
         clip: true
         model: shell.navItems
         boundsBehavior: Flickable.StopAtBounds
@@ -200,6 +203,7 @@ Item {
                 }
 
                 Text {
+                    visible: !root.collapsed
                     anchors.left: rowIcon.right
                     anchors.leftMargin: 8
                     anchors.right: parent.right
@@ -219,18 +223,57 @@ Item {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: shell.navigate(modelData.key)
+
+                    ToolTip.visible: root.collapsed && containsMouse
+                    ToolTip.text: modelData.label
+                    ToolTip.delay: 300
                 }
             }
         }
     }
 
-    // 底部设置入口：图标在上、文字在下，三个一组水平居中
+    // 折叠/展开侧栏按钮
+    Rectangle {
+        id: collapseBtn
+        objectName: "navCollapseButton"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: 6
+        anchors.rightMargin: 6
+        anchors.bottom: bottomRow.top
+        anchors.bottomMargin: 4
+        height: 24
+        radius: Theme.radiusSmall
+        color: collapseHover.hovered ? Theme.tableRowHoverBg : "transparent"
+
+        Text {
+            anchors.centerIn: parent
+            text: root.collapsed ? "»" : qsTr("« 收起侧栏")
+            color: collapseHover.hovered ? Theme.textBright : Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Math.round(11 * Theme.fontScale)
+        }
+
+        HoverHandler {
+            id: collapseHover
+            cursorShape: Qt.PointingHandCursor
+        }
+        TapHandler {
+            onTapped: root.toggleCollapsed()
+        }
+        ToolTip.visible: collapseHover.hovered
+        ToolTip.text: root.collapsed ? qsTr("展开导航栏") : qsTr("收起导航栏以扩大工作区")
+        ToolTip.delay: 350
+    }
+
+    // 底部设置入口：图标在上、文字在下，三个一组水平居中（折叠态隐藏避免溢出）
     Item {
         id: bottomRow
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: 54
+        height: root.collapsed ? 4 : 54
+        visible: !root.collapsed
 
         Row {
             objectName: "navActions"
