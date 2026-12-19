@@ -6,6 +6,214 @@
 
 <!-- version list -->
 
+## v0.28.0 (2026-12-19)
+
+### Bug Fixes
+
+- 合并审计修复补丁并修正 client 限流方法名 [skip release]
+  ([`1c228be`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/1c228beab464692d2a5bd46cc5bd8db6a57c2055))
+
+- **ai**: 修好「点 AI 变成 ✕ 但浮层不出现」
+  ([`7eae236`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/7eae23668a1a22788e2cc3683c3234cea5a05ba9))
+
+- **ai**: 六项交互反馈修复（按钮位置 / 轮数上限 / 输入清空 / 粘贴附图 / 窄屏 / 报错）
+  ([`ee7f5a0`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/ee7f5a0b529a4a844db3efa07b6680383361e94d))
+
+- **ai**: 合并 AI 界面与桥接层缺陷修复补丁 [skip ci]
+  ([`dbf04b2`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/dbf04b298abe72bca5a156baf2158cafbae3f34c))
+
+- **ai**: 合并第二批 AI 缺陷修复补丁 [skip release]
+  ([`5354e76`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/5354e7614d3daaf9c967125d5a332f10d9257b9c))
+
+- **ai**: 在系统设置里保存 AI 配置后，面板仍提示「还没配置」
+  ([`e6ffb59`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/e6ffb5950364a052ccc8681429794f5eb9632250))
+
+- **ai**: 补齐会话内存上限、worker 回收、库存行重复查询
+  ([`807d010`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/807d010e2a46b1306ee551b9b8d6055ccda11c36))
+
+- **phase0**: 清零全仓 6 路切片 P0 缺陷并补齐最小回归测试
+  ([`454c00e`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/454c00eac21401bc695932e8c50cfc33c98d6834))
+
+- **ui**: 可开工清单补成品名，切页重算 AI 页内面板
+  ([`ac6d65c`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/ac6d65cd0ab65a4b06c088445f4e91e59d91e296))
+
+- **ui**: 合并 QML 界面审计修复补丁 [skip release]
+  ([`a758e6e`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/a758e6ede9bbb2011073475d739f3a9897d499ff))
+
+- **图标**: 下载器只处理缺失组，进度按缺失文件数（不再「看起来全部重下」）
+  ([`6081c92`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/6081c9256370e8fa6273014ee2369de7ae10c6b3))
+
+- **图表**: 修 FLineChart 滚轮缩放反复报 Cannot read property 'x' of undefined
+  ([`4de81d2`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/4de81d2ac0214de95f4b0dc598ddf770c14e2bc6))
+
+- **大盘**: 钉住位置随粒度重置 + 明细条可点选指数
+  ([`46a6fcf`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/46a6fcf5f056a34235e45dda2e8504308d3a4877))
+
+- **测试**: Qt 档并行的 worker 数默认锁到 3（auto=12 会卡死）
+  ([`562fe24`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/562fe24222398ff1ba8c51e0a347f3bff94480a2))
+
+- **测试**: 修好 sde_cache 的两个陈旧用例，并写下并行跑测的硬规矩
+  ([`5b68abf`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/5b68abff53daeb41d24f425ea24b5c30e77f2875))
+
+- **测试**: 屏蔽并发下的 Qt 剪贴板噪音，避免无关用例被误判
+  ([`12d1ec6`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/12d1ec6655997e46f0a7fa77f4f1298f72d421d9))
+
+### Chores
+
+- **规约**: 删除 CLAUDE.md 指针（AGENTS.md 已验证被加载）
+  ([`5df6ba9`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/5df6ba9ab65450cca8f4dc5918a4cd5229ce011e))
+
+- **规约**: 拆分 CLAUDE.md —— 规则进 AGENTS.md，项目知识进 docs/dev/task-nav.md
+  ([`9b41c19`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/9b41c192609ca38df517b4e255848e067d9cade5))
+
+### Continuous Integration
+
+- **release**: Release 说明改按「资产是否存在」判定，修空正文
+  ([`6bbc849`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/6bbc849ca1b57f67852c799ce1c7b1788409d1e0))
+
+- **release**: 发版默认自动，支持 [skip release] 显式跳过
+  ([`81b7b2c`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/81b7b2cd44db3af94c8d3afb168a4cd1be24fc9e))
+
+### Documentation
+
+- AGENTS.md 增加第 8 节「并行（强制）」
+  ([`ecb17c1`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/ecb17c10d720cde3c54936f25cf7d27aa76fa531))
+
+- AGENTS.md 增加第 9 节「迁移前先读原实现（强制）」
+  ([`4078c93`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/4078c93cef4315200ad706731be22ba5f6c1d3d9))
+
+- **ai**: README 补 AI 助手说明与两张界面截图
+  ([`d21a41c`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d21a41c97cba9b942f398e8046a6e6597b4d2d6e))
+
+- **backlog**: BL-043 已关闭（5c66f37），记录修法与复验口径
+  ([`450a36b`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/450a36b1044dd9b952ccc7e3f5d255f78e5e5d94))
+
+- **backlog**: BL-045 已关闭（e5b949e），记下无本地库的复现结论与修法
+  ([`79741a5`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/79741a56484ab2a7eb1c88574b2f6e292591da12))
+
+- **backlog**: 登记 BL-042（发版空正文，已关闭 6bbc849）与 BL-043（CI mypy 长期红）
+  ([`0f73dd6`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/0f73dd6608427f2ce529eb6d8a52c4b5efc2c055))
+
+- **backlog**: 登记 BL-044（行情时间炸弹，已关闭 e13c553）与 BL-045（CI Qt 噪声偶发）
+  ([`7e4408b`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/7e4408b032259c2cb8327720c6f583a766813b7b))
+
+- **qml**: 三个组件的超长块注释迁入 docs/dev/qml-notes.md
+  ([`e01e31f`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/e01e31f6a69c7d44f73c05b95f9507d3a6ece119))
+
+- **ui-blueprint**: 补大盘与关注页的图表交互（缩放/区间/放大）
+  ([`9560961`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/9560961a3ba84028b15270e54ac0e6bc177d1775))
+
+- **大盘指数**: 把 79 行模块规格迁进文档站，代码只留指针
+  ([`47c87df`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/47c87df679572b76eb235c648338ad435ca05926))
+
+- **实现说明**: 4 个超长模块文档串迁入文档站，代码留指针
+  ([`6a30285`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/6a302853c50d1868ad797511695b44d4b8a66f81))
+
+- **模块说明**: 26 个函数级文档串迁入附录，代码留指针
+  ([`22cbe4f`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/22cbe4f48aa67b818cdbebf9d876060817367f7b))
+
+- **模块说明**: 32 个模块级文档串迁入 docs/dev/module-notes.md
+  ([`2b675fd`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/2b675fde1e537d38d8da7af60179032330653b16))
+
+### Features
+
+- **ai**: AI 悬浮钮可拖动，默认仍在内容区右下角
+  ([`7c6adf8`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/7c6adf86820f421baf00e8153300177a44b6e37b))
+
+- **ai**: AI 配置并入系统设置，删除独立配置对话框
+  ([`7b42086`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/7b42086c5be13a1771c4df908d770d65da9aa96a))
+
+- **ai**: 右键菜单跟随主题 + AI 感知当前页面 + 输出预算修复
+  ([`985bcc4`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/985bcc414bc014a40c84b97de7da135557bb820f))
+
+- **ai**: 合并 AI 能力升级补丁（多协议、MCP、流式模型与会话存储） [skip ci]
+  ([`0554aab`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/0554aabb949b67fb9bf07d4ab0f9d53d6cb9cf83))
+
+- **ai**: 图片问答（附图 -> 压缩 -> 多模态消息）
+  ([`5f44a28`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/5f44a283cbc08a0525a4aef5c9f810a80d21671c))
+
+- **ai**: 对话改为右侧停靠边栏，不再用浮层
+  ([`f659c48`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/f659c48da03c557662ab53af362f1407ea0b60df))
+
+- **ai**: 市场分析工具 market.analyze（趋势/波动/流动性/竞争度）
+  ([`42425b3`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/42425b3542e6d4a074ca01b3c0aa71ad7ed00a7b))
+
+- **ai**: 思考过程可折叠查看 + 运行中实时进度 + 输出上限交给用户配
+  ([`9d0dbd3`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/9d0dbd3f0cbe12f96f0ee63697b05053d270c0d9))
+
+- **ai**: 落地 AI 工业决策助手（只读工具层 + 四页内面板 + 对话悬浮钮）
+  ([`2d3f08e`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/2d3f08e932bc1bc92ce88aaa2f7fd9cdab8cc796))
+
+- **ai**: 计划提案（AI 只能提议，用户点应用才落库）
+  ([`53a7560`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/53a75608d1c315d28b06722b493793fdac345374))
+
+- **ai**: 配置支持供应商预设、获取模型、模型能力字段
+  ([`a86279f`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/a86279f2c0af6fb442042a928471b71a5bc92d8c))
+
+- **ai**: 采购清单提案 + 修设置页 AI 栅格错位
+  ([`e818056`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/e818056be4b774241b6d55a6ee028e98bdc20014))
+
+- **phase3**: 完成 AI 副驾驶流式与工具链升级、高 ROI 业务能力与 CI 护栏锁死 [skip release]
+  ([`d078151`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d078151a1491adcdaf48ecc704ad0dc1d677ffca))
+
+- **theme**: 合并莱茵主题补丁（背景、转场、提示与启动页升级）
+  ([`f125871`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/f125871e9a70a2d1a2de65fda5ab2b200d0e7114))
+
+- **关注页**: 三张折线图升级为可拖高 + 可放大
+  ([`bcae866`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/bcae866b28cf77b46eade677bb19eaaf101c06cd))
+
+- **大盘**: 主图可拖高 + 点图钉住看明细 + 点物品看走势
+  ([`c2ee94a`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/c2ee94afe10480bafa9c95407ee2dbd9dd1a5495))
+
+- **大盘**: 图表可缩放/平移/拖选看区间统计
+  ([`a9ec331`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/a9ec331a085b91ef211d73f0c6617d7ab93961f4))
+
+### Performance Improvements
+
+- **测试**: 非 Qt 档接入 pytest-xdist 并行，1805 个用例 40s
+  ([`4686f81`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/4686f81765e63bfdb80e8dbef3dc0a1fd973e451))
+
+### Refactoring
+
+- **ai**: 按新注释规范回改本次新增的 AI 模块
+  ([`f0be1e4`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/f0be1e4ff0de5fbfd461a37514eeb29da7d226a2))
+
+- **ai**: 补完注释回改，并修掉指向已删除 CLAUDE.md 的死引用
+  ([`943c057`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/943c057d30d7177aa8ebf7eb2c6e0bfdcac90d85))
+
+- **phase1**: 收口持久层并发、数据公式与全局事件总线三大中台
+  ([`96b1b58`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/96b1b58b0e31696c3d03e23118037645a8c53160))
+
+- **phase2a**: 拆解三大业务巨石并将 Bridge 层 SQL 全部下沉至 services
+  ([`f25ce26`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/f25ce2671752f097be8eb005753351519f535f92))
+
+- **phase2b**: 全主线程异步化、共享 QML 引擎与大页面拆解
+  ([`50120a4`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/50120a4f71d4671d2bbbd934ba591ca380fdb74b))
+
+- **注释**: 删除纯历史叙述段落（只删行，不重建文档串）
+  ([`85276c7`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/85276c7c73736f065e39af81af7eca10592eb81b))
+
+### Testing
+
+- 合并 all-fixes 补丁中的测试整理与隔离修复 [skip release]
+  ([`1ede05f`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/1ede05ffd3d8ab93e76906b5ae6a1ca344a9c3a3))
+
+- 清理冗余 UI 与重 Mock 测试并合并碎片测试文件
+  ([`a6453bd`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/a6453bdeb6ea4738b6b8c2a1400e4af05b8a25ad))
+
+- **qt噪声**: 建 QML 外壳前替掉 hangars/region 数据源，修 CI 无库时的 CALL ERROR
+  ([`e5b949e`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/e5b949edb7788863e344b3ecb2f113fc9bab7072))
+
+- **并行**: 给 16 个真碰剪贴板的用例加 xdist_group，并记下两种分发的实测差异
+  ([`6845b4e`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/6845b4ee88b66ae471830d1dd6a096624744e26f))
+
+- **查询盘**: 行情时间改相对 now，修两条「三天后必红」的时间炸弹
+  ([`e13c553`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/e13c553f246c4f0a4ce7ec5edf8804c42595d543))
+
+- **跑测环境**: 修 CI mypy 报错 —— QCoreApplication 没有 topLevelWidgets
+  ([`5c66f37`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/5c66f377137bd507bfc54beb7e3aa6773ced7d22))
+
+
 ## v0.27.1 (2026-11-12)
 
 ### Bug Fixes
