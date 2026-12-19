@@ -10,6 +10,7 @@ DatabaseManager — 多库连接管理器（连接复用版）
         cursor = conn.execute("SELECT * FROM ref.item i JOIN mkt.market_prices mp ...")
 """
 
+import os
 import sqlite3
 import threading
 from collections.abc import Generator
@@ -116,6 +117,9 @@ class DatabaseManager:
             return cache[key]
 
         db_path = DB_PATH_MAP[primary]
+        parent = os.path.dirname(db_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
 
         # 初始化 PRAGMA（首次连接时设置，后续复用跳过）
