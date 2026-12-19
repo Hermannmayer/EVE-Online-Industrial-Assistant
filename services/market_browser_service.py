@@ -11,8 +11,7 @@ _SQL = (
     "mp.buy_price,mp.sell_price,mp.buy_volume,mp.sell_volume "
     "FROM item i "
     "LEFT JOIN mkt.market_prices mp ON mp.type_id=i.type_id "
-    "AND mp.region_id=? AND mp.fetch_time=(SELECT MAX(fetch_time) "
-    "FROM mkt.market_prices WHERE type_id=i.type_id AND region_id=?) "
+    "AND mp.region_id=? "
 )
 
 #: 「有制造/反应蓝图产物」下推谓词（`manufacturable_only=True` 用）。
@@ -54,7 +53,7 @@ def _rows_to_dicts(rows) -> list[dict]:
 
 
 def fetch_market_tree() -> list[dict]:
-    with get_container().db.connect("ref", "bp") as conn:
+    with get_container().db.connect("ref") as conn:
         c = conn.cursor()
         c.execute("SELECT market_group_id,parent_group_id,zh_name FROM market_tree ORDER BY zh_name")
         return [{"id": i, "p": p, "n": z or f"G{i}"} for i, p, z in c.fetchall()]
@@ -68,11 +67,11 @@ def fetch_items(ids: list[int] | None, rid: int, manufacturable_only: bool = Fal
     （见 `_LIMIT` 注释）。`False`（默认）与旧的「全物品查询」行为逐字一致。
     """
     where: list[str] = []
-    params: tuple = (rid, rid)
+    params: tuple = (rid,)
     if ids:
         placeholders = ",".join("?" * len(ids))
         where.append(f"i.market_group_id IN ({placeholders})")
-        params = (rid, rid, *ids)
+        params = (rid, *ids)
     if manufacturable_only:
         where.append(_MFG_EXISTS)
     sql = _SQL + ("WHERE " + " AND ".join(where) if where else "") + _LIMIT
@@ -88,18 +87,18 @@ def search_items(query: str, rid: int) -> list[dict]:
     q = query.strip()
     if not q:
         return []
-    with get_container().db.connect("ref", "mkt", "bp") as conn:
+    with get_container().db.connect("ref", "mkt") as conn:
         c = conn.cursor()
         like = f"%{q}%"
         if q.isdigit():
             sql = _SQL + "WHERE (i.type_id=? OR i.zh_name LIKE ? OR i.en_name LIKE ?)"
             sql += " ORDER BY i.zh_name LIMIT 500"
-            c.execute(sql, (rid, rid, int(q), like, like))
+            c.execute(sql, (rid, int(q), like, like))
         else:
             sql = _SQL + "WHERE (i.zh_name LIKE ? OR i.en_name LIKE ?)"
             sql += " ORDER BY CASE WHEN i.en_name LIKE ? THEN 0"
             sql += " WHEN i.zh_name LIKE ? THEN 1 ELSE 2 END, i.zh_name LIMIT 500"
-            c.execute(sql, (rid, rid, like, like, f"{q}%", f"{q}%"))
+            c.execute(sql, (rid, like, like, f"{q}%", f"{q}%"))
         return _rows_to_dicts(c.fetchall())
 
 

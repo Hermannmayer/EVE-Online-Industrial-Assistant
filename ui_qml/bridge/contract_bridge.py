@@ -687,6 +687,10 @@ class ContractBridge(QObject):
             if type_id:
                 add_to_watchlist(int(type_id), region_id=self._region_id)
                 added += 1
+        if added > 0:
+            from services.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
+
+            get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "contract", "count": added})
         self._status = f"已添加 {added} 个物品到关注列表"
         self.rowsChanged.emit()
 

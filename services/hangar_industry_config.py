@@ -35,6 +35,8 @@ STRUCTURE_BASE: dict[str, dict] = {
     "raitaru": {"mat": 0.99, "cost": 0.97, "time": 0.85, "rig_size": "M"},
     "azbel": {"mat": 0.99, "cost": 0.96, "time": 0.80, "rig_size": "L"},
     "sotiyo": {"mat": 0.99, "cost": 0.95, "time": 0.70, "rig_size": "XL"},
+    "athanor": {"mat": 1.0, "cost": 1.0, "time": 1.0, "reaction_time": 1.0, "rig_size": "M"},
+    "tatara": {"mat": 1.0, "cost": 1.0, "time": 1.0, "reaction_time": 0.75, "rig_size": "L"},
 }
 
 FACILITY_TYPE_LABELS: dict[str, str] = {
@@ -42,6 +44,8 @@ FACILITY_TYPE_LABELS: dict[str, str] = {
     "raitaru": "莱塔卢 (Raitaru, 中)",
     "azbel": "阿兹贝尔 (Azbel, 大)",
     "sotiyo": "索迪约 (Sotiyo, 超大)",
+    "athanor": "阿塔诺 (Athanor, 精炼厂/中)",
+    "tatara": "塔塔拉 (Tatara, 精炼厂/大)",
 }
 
 # 结构改装件组 → (尺寸, 制造类别 key, 效果)。effect ∈ mat|time|both|cost。
@@ -103,7 +107,39 @@ RIG_GROUP_MAP: dict[int, tuple[str, str, str]] = {
     1868: ("XL", "ship", "both"),
     1869: ("XL", "structure_component", "both"),
     1870: ("XL", "laboratory", "both"),
+    # ── 精炼厂反应改件（Athanor M / Tatara L）──
+    1933: ("M", "reaction_biochemical", "mat"),
+    1934: ("M", "reaction_biochemical", "time"),
+    1935: ("M", "reaction_composite", "mat"),
+    1936: ("M", "reaction_composite", "time"),
+    1937: ("M", "reaction_hybrid", "mat"),
+    1938: ("M", "reaction_hybrid", "time"),
+    1939: ("L", "reaction", "both"),
 }
+
+# EVE 工程建筑/精炼厂改件安等倍率（高安 1.0 / 低安 1.9 / 零安与虫洞 2.1）
+DEFAULT_RIG_SEC_MULT_HIGH = 1.0
+DEFAULT_RIG_SEC_MULT_LOW = 1.9
+DEFAULT_RIG_SEC_MULT_NULL = 2.1
+
+
+def rig_security_multiplier(
+    security_status: float | None,
+    *,
+    sec_high: float | None = None,
+    sec_low: float | None = None,
+    sec_null: float | None = None,
+) -> float:
+    """根据星系安等返回工程/精炼改件倍率（高安 >=0.45 → 1.0，低安 >0 → 1.9，零安/虫洞 <=0 → 2.1）。"""
+    if security_status is None:
+        return float(sec_high or DEFAULT_RIG_SEC_MULT_HIGH)
+    sec = float(security_status)
+    if sec >= 0.45:
+        return float(sec_high or DEFAULT_RIG_SEC_MULT_HIGH)
+    if sec > 0.0:
+        return float(sec_low or DEFAULT_RIG_SEC_MULT_LOW)
+    return float(sec_null or DEFAULT_RIG_SEC_MULT_NULL)
+
 
 RIG_CATEGORY_LABELS: dict[str, str] = {
     "equipment": "装备制造",
@@ -326,6 +362,7 @@ def resolve_rig_multipliers(
     *,
     activity: str | None = None,
     blueprint_category: str | None = None,
+    security_status: float | None = None,
     _db: DatabaseManager | None = None,
 ) -> tuple[float, float]:
     """(材料倍率, 时间倍率) 乘算叠加：Π(1 + bonus/100)。structure_rigs 缺行按加成 0。
@@ -349,8 +386,9 @@ def resolve_rig_multipliers(
             groups.get(int(rid), 0), activity=activity, blueprint_category=blueprint_category
         ):
             continue
-        mat_mult *= 1.0 + mb / 100.0
-        time_mult *= 1.0 + tb / 100.0
+        sec_mult = rig_security_multiplier(security_status)
+        mat_mult *= 1.0 + (mb * sec_mult) / 100.0
+        time_mult *= 1.0 + (tb * sec_mult) / 100.0
     return round(mat_mult, 6), round(time_mult, 6)
 
 
@@ -359,6 +397,7 @@ def resolve_rig_cost_multiplier(
     *,
     activity: str | None = None,
     blueprint_category: str | None = None,
+    security_status: float | None = None,
     _db: DatabaseManager | None = None,
 ) -> float:
     """成本倍率 Π(1 + cost_bonus/100)；无数据 → 1.0（零漂移）。
@@ -380,7 +419,8 @@ def resolve_rig_cost_multiplier(
             groups.get(int(rid), 0), activity=activity, blueprint_category=blueprint_category
         ):
             continue
-        cost_mult *= 1.0 + cb / 100.0
+        sec_mult = rig_security_multiplier(security_status)
+        cost_mult *= 1.0 + (cb * sec_mult) / 100.0
     return round(cost_mult, 6)
 
 
@@ -407,12 +447,31 @@ def _blueprint_rig_category(product_type_id: int | None, *, _db: DatabaseManager
     return rig_category_for_product(category_id=row[0], group_id=row[1])
 
 
+def _lookup_system_security(system_id: int | None, *, _db: DatabaseManager | None) -> float | None:
+    if not system_id:
+        return None
+    conn_mgr = _db or _default_db()
+    try:
+        with conn_mgr.connect("ref") as conn:
+            row = conn.execute(
+                "SELECT security_status FROM systems WHERE system_id = ?",
+                (int(system_id),),
+            ).fetchone()
+            if row and row[0] is not None:
+                return float(row[0])
+    except Exception:
+        log.debug("查询星系安等失败 system_id=%s", system_id, exc_info=True)
+    return None
+
+
 def resolve_hangar_industry_config(
     hangar_id: int | None,
     *,
     activity: str | None = None,
     blueprint_category: str | None = None,
     product_type_id: int | None = None,
+    system_id: int | None = None,
+    security_status: float | None = None,
     _db: DatabaseManager | None = None,
 ) -> dict:
     """解析机库工业配置 → {structure_mat_saving, structure_time_mod, structure_cost_mult,
@@ -440,14 +499,27 @@ def resolve_hangar_industry_config(
                 rig_ids = parse_rigs(row[2])
     if blueprint_category is None and product_type_id and rig_ids:
         blueprint_category = _blueprint_rig_category(product_type_id, _db=_db)
+    if security_status is None and system_id:
+        security_status = _lookup_system_security(system_id, _db=_db)
     base = STRUCTURE_BASE.get(facility_type or "npc", STRUCTURE_BASE["npc"])
+    base_time = base.get("reaction_time", base["time"]) if activity == "reaction" else base["time"]
     mat_mult, time_mult = resolve_rig_multipliers(
-        rig_ids, activity=activity, blueprint_category=blueprint_category, _db=_db
+        rig_ids,
+        activity=activity,
+        blueprint_category=blueprint_category,
+        security_status=security_status,
+        _db=_db,
     )
-    cost_mult = resolve_rig_cost_multiplier(rig_ids, activity=activity, blueprint_category=blueprint_category, _db=_db)
+    cost_mult = resolve_rig_cost_multiplier(
+        rig_ids,
+        activity=activity,
+        blueprint_category=blueprint_category,
+        security_status=security_status,
+        _db=_db,
+    )
     return {
         "structure_mat_saving": round(base["mat"] * mat_mult, 6),
-        "structure_time_mod": round(base["time"] * time_mult, 6),
+        "structure_time_mod": round(base_time * time_mult, 6),
         # 成本：结构本体基数 × 成本优化改件（旧库无 cost 列 → cost_mult=1.0，零漂移）
         "structure_cost_mult": round(base["cost"] * cost_mult, 6),
         "facility_tax": facility_tax,

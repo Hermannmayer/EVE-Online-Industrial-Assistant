@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS order_events (
 _WALLET_KEY = "wallet_balance"
 
 #: 参与「运行中产线价值」的计划状态（与 `char_capacity.active_lines_by_category` 同口径）
-_ACTIVE_STATUSES = ("in_progress", "running")
+_ACTIVE_STATUSES = ("in_progress", "running", "ready")
 #: 只取制造产线（科研/反应/拷贝不计入 —— 用户明确要求）
 _LINE_CATEGORY = "manufacturing"
 #: 取价星域：Jita（与 `inventory_manager.get_total_value` 同口径，不引新设置）
@@ -84,7 +84,10 @@ def _default_db() -> DatabaseManager:
 
 def _ensure_schema(conn) -> None:
     """在给定连接上创建基线表（IF NOT EXISTS，幂等）。"""
-    conn.executescript(SCHEMA)
+    for stmt in SCHEMA.split(";"):
+        s = stmt.strip()
+        if s:
+            conn.execute(s)
 
 
 def ensure_schema() -> None:

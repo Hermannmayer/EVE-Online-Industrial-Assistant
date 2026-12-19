@@ -116,18 +116,27 @@ def _utc_after(seconds: int) -> str:
 # ── 令牌表（user.db，v19 迁移建的）──
 
 
-def _token_conn():
-    """打开 esi_tokens 所在连接。
+_ESI_TOKENS_ENSURED_GUARD = threading.Lock()
+_ESI_TOKENS_ENSURED_PATHS: set[str] = set()
 
-    这里再执行一次 DDL 兜底：`sqlite3.connect` 会创建空库文件，全新安装时
-    user.db 可能晚于启动时的 schema 迁移才出现（`ensure_all_schemas` 对不存在的
-    库直接跳过）。DDL 是 `CREATE TABLE IF NOT EXISTS`，幂等。
-    """
+
+def _token_conn():
+    """打开 esi_tokens 所在连接（按库路径首次执行一次建表兜底，避免每次读写触发 DDL 写锁）。"""
     from core.container import get_container
     from services.schema_migrations import ESI_TOKENS_SQL
 
-    conn = get_container().db.direct_connect("user")
-    conn.executescript(ESI_TOKENS_SQL)
+    db = get_container().db
+    conn = db.direct_connect("user")
+    db_key = str(getattr(db, "_paths", {}).get("user", "user"))
+    if db_key not in _ESI_TOKENS_ENSURED_PATHS:
+        with _ESI_TOKENS_ENSURED_GUARD:
+            if db_key not in _ESI_TOKENS_ENSURED_PATHS:
+                for stmt in ESI_TOKENS_SQL.split(";"):
+                    s = stmt.strip()
+                    if s:
+                        conn.execute(s)
+                conn.commit()
+                _ESI_TOKENS_ENSURED_PATHS.add(db_key)
     return conn
 
 

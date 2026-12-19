@@ -147,6 +147,7 @@ async def download_icon_for_group(
     # 下载代表 type_id 的图标（100 并发 + 瞬态错误最多重试 3 次）
     url = f"{ESI_IMAGE_BASE}/{representative}/icon?size={ICON_SIZE}"
     for attempt in range(3):
+        retry_wait = 0.0
         async with semaphore:
             try:
                 async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
@@ -172,16 +173,16 @@ async def download_icon_for_group(
                         retry_after = resp.headers.get("Retry-After", "30")
                         wait = int(retry_after) if retry_after.isdigit() else 30
                         log.warning(f"  icon_id={icon_id} 429 限流，等待 {wait}s 后重试 ({attempt + 1}/3)")
-                        await asyncio.sleep(min(wait, 60))
-                        continue
-                    # 其他 5xx 等瞬态错误：不标记 noicon，等待后重试
-                    log.warning(f"  icon_id={icon_id} HTTP {resp.status}（瞬态，不标记 noicon）")
-                    await asyncio.sleep(1)
-                    continue
+                        retry_wait = float(min(wait, 60))
+                    else:
+                        # 其他 5xx 等瞬态错误：不标记 noicon，等待后重试
+                        log.warning(f"  icon_id={icon_id} HTTP {resp.status}（瞬态，不标记 noicon）")
+                        retry_wait = 1.0
             except (TimeoutError, aiohttp.ClientError) as e:
                 log.warning(f"  icon_id={icon_id} (代表 type_id={representative}) 下载异常: {e}（下次可重试）")
-                await asyncio.sleep(1)
-                continue
+                retry_wait = 1.0
+        if retry_wait > 0:
+            await asyncio.sleep(retry_wait)
 
     # 3 次重试耗尽（瞬态失败）：跳过本次，不写 noicon，下次初始化可重试
     log.warning(f"  icon_id={icon_id} 重试 3 次仍失败，跳过（未标记 noicon）")

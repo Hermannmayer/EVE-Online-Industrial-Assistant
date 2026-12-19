@@ -30,6 +30,14 @@ from services.price_history import (
 )
 
 DATABASE_PATH = market_db_path()
+_INITIAL_DATABASE_PATH = DATABASE_PATH
+
+
+def _db_path() -> str:
+    """动态解析市场库路径，同时兼容测试对 DATABASE_PATH 的 monkeypatch。"""
+    return DATABASE_PATH if DATABASE_PATH != _INITIAL_DATABASE_PATH else market_db_path()
+
+
 ESI_BASE_URL = "https://esi.evetech.net/latest"
 
 TRADE_REGIONS = list(TRADE_HUB_IDS.items())
@@ -101,8 +109,10 @@ def write_progress(cur: int, total: int, phase: str = ""):
     try:
         fp = progress_file()
         os.makedirs(os.path.dirname(fp), exist_ok=True)
-        with open(fp, "w") as f:
+        tmp = f"{fp}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"current": cur, "total": total, "phase": phase}, f)
+        os.replace(tmp, fp)
     except Exception:
         log.exception("写进度文件失败")
 
@@ -115,7 +125,8 @@ async def init_db():
     adjusted_price）。此处不做 ALTER 兜底 —— 业务代码里的 DDL 会让 schema
     版本记录与真实表结构分叉，且失败时会被宽泛异常吞掉。
     """
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         await db.execute("""
             CREATE TABLE IF NOT EXISTS market_prices (
                 type_id INTEGER NOT NULL,
@@ -388,7 +399,8 @@ def _complete_regions_only(
 async def save_snapshot(all_regions: dict[int, dict[int, dict]]):
     """保存各区域当日成交量快照"""
     today = datetime.now(UTC).strftime("%Y-%m-%d")
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         records = []
         for region_id, items in all_regions.items():
             for tid, p in items.items():
@@ -428,7 +440,8 @@ async def save_prices(
     失败保护：只有完整拉取成功（complete_regions）的区域才允许替换旧数据；
     拉取失败/部分失败的区域跳过删除与插入，保留旧价格。
     """
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         # 确定本次实际成功的区域（order_prices 中存在且有数据）
         target_regions = region_ids or list(order_prices.keys())
         if complete_regions is None:
@@ -494,7 +507,8 @@ async def _pending_history_tasks(
     """
     pending: list[tuple[int, int, str | None]] = []
     filtered_out = 0
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         await db.execute(PRICE_HISTORY_DDL)
         await db.execute(PRICE_HISTORY_INDEX_DDL)
         await db.commit()
@@ -572,7 +586,8 @@ async def _save_histories(entries: dict[tuple[int, int], tuple[list[tuple], str 
     if not entries:
         return 0
     written = 0
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         for (type_id, region_id), (rows, etag) in entries.items():
             await db.execute(
                 "DELETE FROM price_history WHERE type_id = ? AND region_id = ? AND date < ?",
@@ -595,7 +610,8 @@ async def _touch_histories(pairs: list[tuple[int, int]], fetched_at: str) -> int
     """304 命中时只把 `fetched_at` 续到本轮 —— 不重写 410 行行情（省 43KB/条，02-07）。"""
     if not pairs:
         return 0
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         for type_id, region_id in pairs:
             await db.execute(
                 "UPDATE price_history SET fetched_at = ? WHERE type_id = ? AND region_id = ?",
@@ -755,7 +771,8 @@ async def save_global_price_snapshot(baseline: dict[int, dict], day: str | None 
     ]
     if not rows:
         return 0
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         await db.execute(GLOBAL_PRICE_DDL)
         await db.executemany(
             "INSERT OR REPLACE INTO global_price_daily "

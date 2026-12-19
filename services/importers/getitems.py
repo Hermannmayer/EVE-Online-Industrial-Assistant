@@ -24,6 +24,13 @@ from services.importers.sde_cache import ensure_sde_cache, load_yaml_async, warn
 from services.init_check import ITEMS_NAMED_READY
 
 DATABASE_PATH = reference_db_path()
+_INITIAL_DATABASE_PATH = DATABASE_PATH
+
+
+def _db_path() -> str:
+    return DATABASE_PATH if DATABASE_PATH != _INITIAL_DATABASE_PATH else reference_db_path()
+
+
 BATCH_SIZE = 500
 START_TYPE_ID = 17  # 基础矿物 34+ 也在范围内
 
@@ -36,7 +43,7 @@ async def _ref_db():
     可能并发写 reference.db，写库阶段显式串行防 database is locked。
     """
     async with get_db_write_lock("ref"):
-        db = aiosqlite.connect(DATABASE_PATH, timeout=30)
+        db = aiosqlite.connect(_db_path(), timeout=30)
         try:
             await db.__aenter__()  # 激活连接（启动后台线程）
             yield db
@@ -124,6 +131,7 @@ async def write_items(progress_cb: Callable[[int, str], None] | None = None):
         zh_name = (name_data.get("zh") or "") if isinstance(name_data, dict) else ""
         group_id = tdata.get("groupID")
         volume = tdata.get("volume", 0.0)
+        portion_size = int(tdata.get("portionSize") or 1)
         market_group_id = tdata.get("marketGroupID")
 
         en_group, zh_group = group_names.get(group_id, ("", ""))
@@ -147,6 +155,7 @@ async def write_items(progress_cb: Callable[[int, str], None] | None = None):
                 zh_mkt,
                 volume,
                 icon_id,
+                portion_size,
                 tid,
             )
         )
@@ -159,14 +168,19 @@ async def write_items(progress_cb: Callable[[int, str], None] | None = None):
     if progress_cb:
         progress_cb(70, f"写入 {len(items)} 条物品数据...")
     async with _ref_db() as db:
+        cols_cur = await db.execute("PRAGMA table_info(item)")
+        item_cols = {r[1] for r in await cols_cur.fetchall()}
+        if "portion_size" not in item_cols:
+            await db.execute("ALTER TABLE item ADD COLUMN portion_size INTEGER DEFAULT 1")
+            await db.commit()
         for i in tqdm(range(0, len(items), BATCH_SIZE), desc="物品"):
             batch = items[i : i + BATCH_SIZE]
             await db.executemany(
                 """INSERT INTO item
                    (en_name, zh_name, group_id, en_group_name, zh_group_name,
                     market_group_id, en_market_group_name, zh_market_group_name,
-                    volume, iconID, type_id)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                    volume, iconID, portion_size, type_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(type_id) DO UPDATE SET
                        en_name = excluded.en_name,
                        zh_name = excluded.zh_name,
@@ -177,7 +191,8 @@ async def write_items(progress_cb: Callable[[int, str], None] | None = None):
                        en_market_group_name = excluded.en_market_group_name,
                        zh_market_group_name = excluded.zh_market_group_name,
                        volume = excluded.volume,
-                       iconID = excluded.iconID""",
+                       iconID = excluded.iconID,
+                       portion_size = excluded.portion_size""",
                 batch,
             )
             # 每批提交一次：把单事务写锁持有时间从数秒降到 <200ms，

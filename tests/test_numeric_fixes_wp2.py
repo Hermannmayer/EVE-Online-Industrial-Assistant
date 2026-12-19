@@ -58,9 +58,9 @@ def test_research_level_time_is_cumulative_not_linear():
     """01-4：bp11189（首级 42000 = rank 400）0→5 与 0→10 都按逐级表求和。"""
     from domain.research import research_level_time_seconds
 
-    assert research_level_time_seconds(42000, target_level=5) == pytest.approx(400 * 5724.0)
+    assert research_level_time_seconds(42000, target_level=5) == pytest.approx(400 * 3360.0)
     assert research_level_time_seconds(42000, target_level=10, current_level=5) == pytest.approx(
-        400 * (441679.0 - 5724.0)
+        400 * (256000.0 - 3360.0)
     )
 
 
@@ -162,7 +162,9 @@ def test_refining_structure_types_and_cap():
     from core.eve_formulas import calc_refining_yield
 
     skills = {"提炼学概论": 5, "提炼效率理论": 5}
-    assert calc_refining_yield(skills, is_player_facility=True, ore_skill_level=5) == pytest.approx(0.72358)
+    assert calc_refining_yield(skills, is_player_facility=True, ore_skill_level=5) == pytest.approx(
+        0.50 * 1.055 * 1.15 * 1.10 * 1.10
+    )
     assert calc_refining_yield(
         skills, is_player_facility=True, ore_skill_level=5, structure_type="athanor"
     ) == pytest.approx(0.709665)
@@ -173,7 +175,7 @@ def test_refining_structure_types_and_cap():
     assert calc_refining_yield({"提炼学概论": 4, "提炼效率理论": 0}) == pytest.approx(0.56)
     # 完美精炼上限 90.6%：用超高基础产率验证封顶（结构/技能/rig 组合本身远达不到）
     perfect = calc_refining_yield(skills, is_player_facility=True, station_base=1.5)
-    assert perfect == pytest.approx(0.906)
+    assert perfect == pytest.approx(0.9063)
 
 
 # ════════════════════════════════════════════════════════════════

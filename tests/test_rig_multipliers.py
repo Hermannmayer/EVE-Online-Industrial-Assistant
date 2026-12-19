@@ -60,7 +60,15 @@ def test_rig_cost_attr_parsing_and_old_cache_degradation(tmp_path):
     cost_rig = asyncio.run(getrigdata.fetch_rig_bonuses(client, 43884))
     mat_rig = asyncio.run(getrigdata.fetch_rig_bonuses(client, 37154))
     failed = asyncio.run(getrigdata.fetch_rig_bonuses(client, 99999))
-    assert cost_rig == {"type_id": 43884, "mat_bonus": 0.0, "time_bonus": 0.0, "cost_bonus": -12.0}
+    assert cost_rig == {
+        "type_id": 43884,
+        "mat_bonus": 0.0,
+        "time_bonus": 0.0,
+        "cost_bonus": -12.0,
+        "sec_high_mult": 1.0,
+        "sec_low_mult": 1.9,
+        "sec_null_mult": 2.1,
+    }
     assert mat_rig is not None and mat_rig["cost_bonus"] == 0.0  # 无该属性 ≠ 未拉取
     assert failed is None
 

@@ -461,7 +461,6 @@ class IndustryBridge(QObject):
         self._complete_all_text = f"全部下线 ({ready})" if ready else "全部下线"
         self.statsChanged.emit()
         self.statusChanged.emit()
-        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "stats_sync", "total": len(plans)})
 
     def update_material(self, total_cost: float, volume: float) -> None:
         self._material_text = f"备料中采购: {total_cost:,.0f} ISK | 体积: {volume:,.1f} m3"

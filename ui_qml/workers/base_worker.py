@@ -28,6 +28,13 @@ class BaseScoreWorker(QThread):
             self.finished_signal.emit(result)
         except Exception as e:
             self.finished_signal.emit({"status": f"error: {e}"})
+        finally:
+            try:
+                from services.database_manager import get_db
+
+                get_db().close_thread_connections()
+            except Exception:
+                pass
 
     def _compute(self) -> dict:
         raise NotImplementedError
@@ -51,18 +58,26 @@ class BaseBatchScoreWorker(QThread):
         started = time.time()
         results = []
         total = len(self._items)
-        for i, item in enumerate(self._items):
-            if self.isInterruptionRequested():
-                return
+        try:
+            for i, item in enumerate(self._items):
+                if self.isInterruptionRequested():
+                    return
+                try:
+                    r = self._calc_item(item)
+                    results.append(r)
+                except Exception:
+                    results.append(None)
+                if (i + 1) % 50 == 0 or i == total - 1:
+                    self.progress.emit(i + 1, total)
+            self.result.emit(results)
+            self.done.emit(time.time() - started)
+        finally:
             try:
-                r = self._calc_item(item)
-                results.append(r)
+                from services.database_manager import get_db
+
+                get_db().close_thread_connections()
             except Exception:
-                results.append(None)
-            if (i + 1) % 50 == 0 or i == total - 1:
-                self.progress.emit(i + 1, total)
-        self.result.emit(results)
-        self.done.emit(time.time() - started)
+                pass
 
     def _calc_item(self, item) -> dict:
         raise NotImplementedError

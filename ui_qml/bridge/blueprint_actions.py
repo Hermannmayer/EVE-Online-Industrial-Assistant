@@ -89,6 +89,9 @@ def add_blueprints_to_plan(bridge: Any, blueprints: list[dict]) -> None:
                 plan_execution.bind_blueprints_many(bindings)
             bridge._set_bp_hint(f"已加入制造业规划 {len(rows)} 行（{len(valid)} 张蓝图，合并 {len(groups)} 组）")
             bridge.loadBlueprints()
+            from services.event_bus import EVENT_PLANS_CHANGED, get_event_bus
+
+            get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "inventory_blueprint", "count": len(ids)})
         finally:
             bridge._add_plan_bulk = None
 

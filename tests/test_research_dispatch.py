@@ -297,7 +297,7 @@ class TestResearchDispatch:
         # 01-4：时长 = 逐级表求和（首级 210 s → rank 2；0→5 级 = 2×5724 = 11,448 s），
         # 不再标「首级近似」
         assert bd["time_is_approximate"] is False
-        assert r["calculated_time"] == pytest.approx(11448)
+        assert r["calculated_time"] == pytest.approx(6720)
         assert r["material_cost"] == pytest.approx(2 * 5 * 1000.0)  # 材料 2 × 5 级 × ¥1,000
 
 

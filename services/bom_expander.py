@@ -164,8 +164,16 @@ def _expand(
             )
             return scaled
 
-    # 查找蓝图
+    # 查找蓝图（优先制造，缺失时回退反应配方）
+    activity = "manufacturing"
     bp_row = _find_blueprint_for_product(conn, type_id, "manufacturing")
+    if not bp_row:
+        try:
+            bp_row = _find_blueprint_for_product(conn, type_id, "reaction")
+        except StopIteration:
+            bp_row = None
+        if bp_row:
+            activity = "reaction"
     if not bp_row:
         # 无蓝图 → 叶子节点（可直接购买的材料）
         node = BomNode(
@@ -185,10 +193,10 @@ def _expand(
     bp_id, output_qty, _base_time = bp_row
     output_qty = output_qty or 1
 
-    # 计算需要制造多少次（向上取整）
+    # 计算需要制造/反应多少次（向上取整）
     runs = math.ceil(needed_qty / output_qty)
 
-    mat_rows = _get_materials(conn, bp_id, "manufacturing")
+    mat_rows = _get_materials(conn, bp_id, activity)
     if not mat_rows:
         # 蓝图无材料记录 → 降级为叶子节点
         node = BomNode(
@@ -209,10 +217,10 @@ def _expand(
     seen.add(type_id)
 
     children: list[BomNode] = []
+    effective_me = 0 if activity == "reaction" else bp_me
     for mat_id, mat_base_qty in mat_rows:
-        # 每次制造需要的材料量（含 ME 损耗）
-        # runs 次制造共需要：
-        child_qty = calc_material_for_runs(mat_base_qty, 10, bp_me, runs)
+        # 每次制造/反应需要的材料量（反应固定 ME=0）
+        child_qty = calc_material_for_runs(mat_base_qty, 10, effective_me, runs)
 
         child = _expand(
             conn,
@@ -341,6 +349,8 @@ def expand_bom(
 
         result.update(
             {
+                "type_id": tree.type_id,
+                "name": tree.name,
                 "tree": tree,
                 "full_cost": round(full_cost, 2),
                 "leaf_only_cost": round(leaf_only_cost, 2),

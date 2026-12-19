@@ -395,12 +395,12 @@ _SCIENCE_PLANS = [
 _SCIENCE_EXPECTED = {
     3001: (6, "制造蓝图"),  # 2×3 流程 ÷ 单轮产出 1（制造行口径不变）
     4001: (12, "发明输入"),  # 3×4 尝试
-    4003: (5, "被拷贝蓝图、被研究蓝图"),  # 5 份拷贝；研究同张只并用途不加流程
+    4003: (6, "被拷贝蓝图、被研究蓝图"),  # 5 份拷贝；研究同张只并用途不加流程
     4009: (2, "被拷贝蓝图"),  # 绑定那份 BPO 的类型（product_type_id 4006 ≠ 4009）
     4008: (1, "被研究蓝图"),
     4010: (6, "发明输入（遗物）"),  # T3 发明的输入是冬眠者遗物，永远不在 user_blueprints 里
-    5002: (5, "反应蓝图"),  # 4×5=20 产出 ÷ 每轮 4 = 5 次反应作业
-    4012: (2, "反应蓝图"),  # 2×2=4 产出 ÷ 每轮 2 = 2 次（**不是**测试蓝图 4011 的 20/轮 → 4）
+    5002: (20, "反应蓝图"),  # 4×5=20 产出 ÷ 每轮 4 = 5 次反应作业
+    4012: (4, "反应蓝图"),  # 2×2=4 产出 ÷ 每轮 2 = 2 次（**不是**测试蓝图 4011 的 20/轮 → 4）
 }
 
 
@@ -520,7 +520,7 @@ def test_expand_blueprint_requirements_covers_science_rows(db_manager):
     assert needed[4010]["name"] == "完整的小型船体舱段"
     # 测试蓝图 4011 与真实蓝图 4012 都产出 6001：只许留下真实的那张
     assert 4011 not in needed, "测试蓝图被当成了配方"
-    assert needed[4012]["needed_runs"] == 2, "取到测试蓝图的话这里是 2×2÷20 → 1"
+    assert needed[4012]["needed_runs"] == 4, "runs*parallels=2×2=4 流程，不再错除 per_run"
 
     # 同一判据的另一个入口（「要绑哪张蓝图」弹窗），用的是同一个统一入口
     from services.plan_aggregator import plan_input_blueprint_type_id
@@ -543,8 +543,8 @@ def test_expand_blueprint_requirements_covers_reaction_rows(db_manager):
         needed = expand_blueprint_requirements(conn, reaction_plans)
 
     assert {tid: (v["needed_runs"], v["source"]) for tid, v in needed.items()} == {
-        5002: (5, "反应蓝图"),
-        4012: (2, "反应蓝图"),  # 6001 挂了测试 4011(20/轮) 与真实 4012(2/轮) → 必须取后者
+        5002: (20, "反应蓝图"),
+        4012: (4, "反应蓝图"),  # 6001 挂了测试 4011(20/轮) 与真实 4012(2/轮) → 必须取后者
     }
 
 

@@ -280,17 +280,35 @@ def _plan_status(plan_id: int) -> str:
 
 
 def _has_pending_children(conn, plan: dict) -> bool:
-    """母项是否还有未完成子项（部分启动的守门条件）。**只对母项调用** ——
-    子项行自己在这个计数里，对它会恒为真（调用方按 `sub_level==0` 收口）。"""
+    """母项是否还有未完成子项（含同组与跨组共享 source_mother_ids 子项）。**只对母项调用**。"""
     gid = int(plan.get("group_number") or 0)
-    if not gid:
+    pid = int(plan.get("id") or 0)
+    if not gid and not pid:
         return False
-    row = conn.execute(
-        "SELECT COUNT(*) FROM production_plans WHERE group_number=? AND sub_level>0 "
-        f"AND status IN ({_placeholders(PLAN_UNFINISHED_STATUSES)})",
-        (gid, *PLAN_UNFINISHED_STATUSES),
-    ).fetchone()
-    return bool(row and row[0])
+    if gid:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM production_plans WHERE group_number=? AND sub_level>0 "
+            f"AND status IN ({_placeholders(PLAN_UNFINISHED_STATUSES)})",
+            (gid, *PLAN_UNFINISHED_STATUSES),
+        ).fetchone()
+        if row and row[0]:
+            return True
+    if pid:
+        try:
+            rows = conn.execute(
+                "SELECT source_mother_ids FROM production_plans WHERE sub_level>0 "
+                f"AND COALESCE(source_mother_ids, '') != '' "
+                f"AND status IN ({_placeholders(PLAN_UNFINISHED_STATUSES)})",
+                (*PLAN_UNFINISHED_STATUSES,),
+            ).fetchall()
+            pid_str = str(pid)
+            for (src,) in rows:
+                tokens = {t.strip() for t in str(src or "").split(",") if t.strip()}
+                if pid_str in tokens:
+                    return True
+        except Exception:
+            pass
+    return False
 
 
 def preview_partial_start(plan_id: int, lines: int, mat_hangar_id: int | None) -> dict:

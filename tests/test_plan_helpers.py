@@ -378,7 +378,9 @@ class TestGanttScheduling:
         assert starts["母项"] == 5
 
     def test_standalone_plans_start_at_zero(self):
-        rows = build_rows([_gantt_plan(1, name="独立A", tid=2001, hours=3), _gantt_plan(2, name="独立B", tid=2002, hours=9)])
+        rows = build_rows(
+            [_gantt_plan(1, name="独立A", tid=2001, hours=3), _gantt_plan(2, name="独立B", tid=2002, hours=9)]
+        )
         assert [r["start"] for r in rows] == [0, 0]
 
     def test_groups_do_not_chain(self):
@@ -662,8 +664,8 @@ class TestRefiningService:
 
         yield_rate = result["yield_rate"]
         expected_qty = round(100.0 * yield_rate * 10, 2)
-        assert result["output"][0]["qty"] == expected_qty
-        assert result["total_value"] == round(expected_qty * 5.0, 2)
+        assert result["output"][0]["qty"] == int(expected_qty)
+        assert result["total_value"] == round(int(expected_qty) * 5.0, 2)
         assert result["input_value"] == 1000.0
         assert result["margin_pct"] == round((result["total_value"] - 1000.0) / 1000.0 * 100, 2)
 

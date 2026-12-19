@@ -31,6 +31,7 @@ BROKER_RELATION_MULT = 0.3  # 经纪人关系学每级 -0.3 个百分点
 STANDING_FACTION_WEIGHT = 0.03  # 势力声望每点 -0.03 个百分点
 STANDING_CORP_WEIGHT = 0.02  # 军团声望每点 -0.02 个百分点
 BROKER_FEE_MIN = 1.0  # NPC 空间站下限 1%
+BROKER_FEE_MIN_ISK = 100.0  # EVE 市场单笔挂单最低经纪人费 100 ISK
 
 # ════════════════════════════════════════════════════
 #  制造 — 来源: https://wiki.eveuniversity.org/Manufacturing
@@ -64,16 +65,27 @@ SKILL_REPROCESSING_EFFICIENCY = 0.02
 SKILL_SPECIALIZATION = 0.02  # 矿石专精（如凡晶石处理技术）每级 +2%
 # 上限：NPC 站满技能 = 50% × 1.15 × 1.10 × 1.10 = 69.58%（EVEWiki「NPC 站满技能 70%」；
 # 旧值 0.575 是误把 wiki 产率表里「概论V、效率理论0」那一格当成了封顶值）
-REPROCESSING_MAX_YIELD_NPC = 0.70
-# 玩家结构「完美精炼」上限 90.6%（Upwell 结构 + 满技能 + 满 rig + 4% 植入体）
-REPROCESSING_MAX_YIELD_FACILITY = 0.906
-# Upwell 结构基础产率（官方 Reprocessing：Citadel/工程复合体 50%、Athanor 51%、Tatara 52%）。
-# 旧实现对所有玩家结构一律套 0.52（Tatara），Athanor/Citadel 会算高 1~2 个百分点。
+# NPC 空间站满技能 + 4% 脑插理论上限 = 0.50 * 1.15 * 1.10 * 1.10 * 1.04 = 0.72358
+REPROCESSING_MAX_YIELD_NPC = 0.75
+# 玩家结构「完美精炼」上限 90.6%（Tatara + 满技能 + T2 rig + 零安 + 4% 植入体 = 90.63%）
+REPROCESSING_MAX_YIELD_FACILITY = 0.9063
+# 非矿废料提炼（Scrapmetal Processing）：50% × (1 + 2% × 等级)，上限 55%，不受建筑/改件/安等/脑插影响
+REPROCESSING_SCRAP_BASE = 0.50
+REPROCESSING_SCRAP_SKILL_MULT = 0.02
+REPROCESSING_MAX_YIELD_SCRAP = 0.55
+# Upwell 结构角色加成倍率（EVE Reprocessing 公式：基础 50% + 改件(1%/3%) × 安等 × 结构角色加成）
+REPROCESSING_STRUCTURE_ROLE_BONUS: dict[str, float] = {
+    "citadel": 1.00,
+    "engineering_complex": 1.00,
+    "athanor": 1.02,
+    "tatara": 1.055,
+}
+# 兼容旧引用：保留 REPROCESSING_STRUCTURE_BASE 映射
 REPROCESSING_STRUCTURE_BASE: dict[str, float] = {
     "citadel": 0.50,
     "engineering_complex": 0.50,
     "athanor": 0.51,
-    "tatara": 0.52,
+    "tatara": 0.5275,
 }
 
 # ════════════════════════════════════════════════════
@@ -112,28 +124,40 @@ def calc_refining_yield(
     rig_mult: float = 0.0,
     implant_bonus: float = 0.0,
     ore_skill_level: int = 0,
+    is_scrap: bool = False,
+    scrapmetal_skill: int = 0,
 ) -> float:
-    """计算精炼产出率 (0.0~1.0)
+    """计算精炼产出率 (0.0~1.0)。
 
-    完整说明见 docs/dev/module-notes.md 的 core/eve_formulas.py :: calc_refining_yield 一节。
+    - 非矿废料（``is_scrap=True``）：``0.50 × (1 + 0.02 × ScrapmetalProcessing)``，上限 55%，
+      不受建筑、改件、安等或脑插影响。
+    - 矿石/冰矿：
+      - 玩家结构：``(0.50 + rig_add) × (1 + sec_bonus if rig_add > 0 else 1) × role_bonus × 技能 × 脑插``
+      - NPC 空间站：``station_base × 技能 × 脑插``（不再错误截断在 70%）
     """
     skills = skills or {}
-    if station_base is not None:
-        base = station_base
-    elif is_player_facility:
-        base = REPROCESSING_STRUCTURE_BASE.get(structure_type or "tatara", REPROCESSING_FACILITY_BONUS)
-    else:
-        base = REPROCESSING_STATION_BASE
-    mult = (
+    if is_scrap:
+        lvl = _clamp_skill(scrapmetal_skill or skills.get("scrapmetal_processing", 0) or skills.get("12196", 0))
+        return min(REPROCESSING_SCRAP_BASE * (1.0 + REPROCESSING_SCRAP_SKILL_MULT * lvl), REPROCESSING_MAX_YIELD_SCRAP)
+
+    skill_mult = (
         (1.0 + SKILL_REPROCESSING * _clamp_skill(skills.get(REPROCESSING, 0)))
         * (1.0 + SKILL_REPROCESSING_EFFICIENCY * _clamp_skill(skills.get(REPROCESSING_EFFICIENCY, 0)))
         * (1.0 + SKILL_SPECIALIZATION * _clamp_skill(ore_skill_level))
-        * (1.0 + max(0.0, implant_bonus))
-        * (1.0 + max(0.0, float(security_mult)))
-        * (1.0 + max(0.0, float(rig_mult)))
+        * (1.0 + max(0.0, float(implant_bonus)))
     )
-    max_yield = REPROCESSING_MAX_YIELD_FACILITY if is_player_facility else REPROCESSING_MAX_YIELD_NPC
-    return min(base * mult, max_yield)
+    if station_base is not None:
+        base = float(station_base)
+        max_yield = REPROCESSING_MAX_YIELD_FACILITY if is_player_facility else REPROCESSING_MAX_YIELD_NPC
+        return min(base * skill_mult, max_yield)
+    if is_player_facility:
+        rig_add = max(0.0, float(rig_mult))
+        # EVE 规则：只有安装了精炼改件（T1 +1% / T2 +3%）才会触发星系安等加成
+        sec_factor = (1.0 + max(0.0, float(security_mult))) if rig_add > 0.0 else 1.0
+        role_bonus = REPROCESSING_STRUCTURE_ROLE_BONUS.get(structure_type or "tatara", 1.055)
+        facility_base = (REPROCESSING_STATION_BASE + rig_add) * sec_factor * role_bonus
+        return min(facility_base * skill_mult, REPROCESSING_MAX_YIELD_FACILITY)
+    return min(REPROCESSING_STATION_BASE * skill_mult, REPROCESSING_MAX_YIELD_NPC)
 
 
 # ════════════════════════════════════════════════════
@@ -146,6 +170,7 @@ def calc_broker_rate(
     market_data: dict,
     *,
     base_rate: float = BROKER_FEE_BASE,
+    structure_broker_fee_pct: float | None = None,
 ) -> float:
     """计算 NPC 空间站经纪人费率 (%)。
 
@@ -153,6 +178,11 @@ def calc_broker_rate(
     声望缺失按 0 处理（= 无声望加成，最差档）；负声望会抬高费率，与游戏一致。
     玩家 Upwell 结构市场由结构主定价、技能无效，本函数不适用。
     """
+    custom_fee = structure_broker_fee_pct
+    if custom_fee is None and isinstance(market_data, dict):
+        custom_fee = market_data.get("custom_broker_fee_pct")
+    if custom_fee is not None:
+        return max(0.0, float(custom_fee))
     broker_rel = _clamp_skill(skills.get(BROKER_RELATIONS, 0))
     faction_standing = float(market_data.get("faction_standing", 0.0) or 0.0)
     corp_standing = float(market_data.get("corp_standing", 0.0) or 0.0)

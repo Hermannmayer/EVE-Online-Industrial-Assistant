@@ -202,10 +202,13 @@ def calc_manufacturing_score(
             result["status"] = "no_materials"
             return result
 
+        from services.name_resolver import resolve_item_names_batch
+
+        mat_name_map = resolve_item_names_batch(conn, [mat_id for mat_id, _qty, _wf in mat_rows])
         materials = tuple(
             Material(
                 type_id=mat_id,
-                name=_ss.resolve_item_name(conn, mat_id),
+                name=mat_name_map.get(mat_id) or str(mat_id),
                 base_qty=mat_qty,
                 wastefactor=wastefactor,
             )

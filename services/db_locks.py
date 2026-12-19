@@ -1,29 +1,119 @@
-"""并行初始化时对同一 SQLite 库的写操作串行化。
+"""并行初始化与后台线程对同一 SQLite 库的写操作串行化。
 
 多个步骤并行下载时会写同一数据库（reference.db 有 items/implants/rigs/
 industry/sde_data 五个写者）。WAL + busy_timeout 已缓解锁冲突，但大事务
-并发写仍可能互相阻塞（database is locked）。这里提供 per-DB 的
-asyncio.Lock，下载器在写库阶段显式获取，网络拉取 / YAML 解析保持并行。
+并发写仍可能互相阻塞（database is locked）。
 
-注意：asyncio.Lock 惰性绑定首次使用的事件循环。初始化重试会新建
-asyncio.run()，跨循环复用同一把锁会抛 "bound to a different event loop"。
-因此每次 asyncio.run 前必须调 reset_db_locks()（由 InitService.start 负责）。
+这里通过共享的底层 threading.Lock 桥接异步写锁（get_db_write_lock）与同步
+可重入写锁（get_sync_db_write_lock），确保 asyncio 导入协程与后台同步线程
+（如 QThread / 价格刷新 / 备份）对同一库的写操作真正互斥。
 """
 
 import asyncio
 import threading
 import weakref
 
-_loop_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Lock]] = (
+
+class _SyncReentrantWriteLock:
+    """基于非重入底层 threading.Lock 的可重入同步写锁，可与异步桥接锁互斥。"""
+
+    def __init__(self, base_lock: threading.Lock) -> None:
+        self._base = base_lock
+        self._guard = threading.Lock()
+        self._owner: int | None = None
+        self._depth = 0
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        tid = threading.get_ident()
+        with self._guard:
+            if self._owner == tid:
+                self._depth += 1
+                return True
+        ok = self._base.acquire(blocking, timeout) if blocking else self._base.acquire(False)
+        if not ok:
+            return False
+        with self._guard:
+            self._owner = tid
+            self._depth = 1
+        return True
+
+    def release(self) -> None:
+        tid = threading.get_ident()
+        with self._guard:
+            if self._owner != tid or self._depth <= 0:
+                raise RuntimeError("cannot release un-acquired lock")
+            self._depth -= 1
+            if self._depth == 0:
+                self._owner = None
+                self._base.release()
+
+    def __enter__(self) -> "_SyncReentrantWriteLock":
+        self.acquire()
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.release()
+
+
+class _BridgedAsyncWriteLock:
+    """按事件循环隔离的异步写锁，同时获取底层跨线程写锁实现异/同步互斥。"""
+
+    def __init__(self, async_lock: asyncio.Lock, base_lock: threading.Lock) -> None:
+        self._async_lock = async_lock
+        self._base = base_lock
+
+    def locked(self) -> bool:
+        return self._async_lock.locked() or self._base.locked()
+
+    async def acquire(self) -> bool:
+        await self._async_lock.acquire()
+        try:
+            await asyncio.to_thread(self._base.acquire)
+        except BaseException:
+            self._async_lock.release()
+            raise
+        return True
+
+    def release(self) -> None:
+        try:
+            if self._base.locked():
+                self._base.release()
+        finally:
+            if self._async_lock.locked():
+                self._async_lock.release()
+
+    async def __aenter__(self) -> "_BridgedAsyncWriteLock":
+        await self.acquire()
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        self.release()
+
+
+_base_locks: dict[str, threading.Lock] = {}
+_base_locks_guard = threading.Lock()
+
+_loop_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, _BridgedAsyncWriteLock]] = (
     weakref.WeakKeyDictionary()
 )
-_default_locks: dict[str, asyncio.Lock] = {}
-_sync_locks: dict[str, threading.RLock] = {}
+_default_locks: dict[str, _BridgedAsyncWriteLock] = {}
+_sync_locks: dict[str, _SyncReentrantWriteLock] = {}
 _sync_locks_guard = threading.Lock()
 
 
-def get_db_write_lock(alias: str) -> asyncio.Lock:
-    """返回指定库的异步写锁（按当前运行事件循环隔离，无运行循环时使用默认表）。"""
+def _get_base_lock(alias: str) -> threading.Lock:
+    lock = _base_locks.get(alias)
+    if lock is None:
+        with _base_locks_guard:
+            lock = _base_locks.get(alias)
+            if lock is None:
+                lock = threading.Lock()
+                _base_locks[alias] = lock
+    return lock
+
+
+def get_db_write_lock(alias: str) -> _BridgedAsyncWriteLock:
+    """返回指定库的异步写锁（按当前运行事件循环隔离，并与同步写锁互斥）。"""
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -35,19 +125,19 @@ def get_db_write_lock(alias: str) -> asyncio.Lock:
             _loop_locks[loop] = locks
     lock = locks.get(alias)
     if lock is None:
-        lock = asyncio.Lock()
+        lock = _BridgedAsyncWriteLock(asyncio.Lock(), _get_base_lock(alias))
         locks[alias] = lock
     return lock
 
 
-def get_sync_db_write_lock(alias: str) -> threading.RLock:
-    """返回指定库的进程内同步可重入写锁（线程安全惰性创建）。"""
+def get_sync_db_write_lock(alias: str) -> _SyncReentrantWriteLock:
+    """返回指定库的进程内同步可重入写锁（线程安全惰性创建，并与异步写锁互斥）。"""
     lock = _sync_locks.get(alias)
     if lock is None:
         with _sync_locks_guard:
             lock = _sync_locks.get(alias)
             if lock is None:
-                lock = threading.RLock()
+                lock = _SyncReentrantWriteLock(_get_base_lock(alias))
                 _sync_locks[alias] = lock
     return lock
 

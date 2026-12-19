@@ -238,6 +238,8 @@ class IndustryPage(QObject):
             log.exception("心跳重载计划失败（库存指纹变化触发）")
 
     def shutdown(self) -> None:
+        if getattr(self, "_bridge", None) is not None and hasattr(self._bridge, "shutdown"):
+            self._bridge.shutdown()
         """停掉本页在跑的后台线程并等它们结束（外壳关窗时按钩子名调进来）。
 
         为什么必须由外壳显式调，而不是靠 Qt 的父子链自动收：`QThread` 在**仍运行**时被析构，
@@ -772,14 +774,7 @@ class IndustryPage(QObject):
         ids = [int(row[0]) for row in rows]
         if not ids:
             return []
-        placeholders = ",".join("?" for _ in ids)
-        with get_container().db.connect("user") as conn:
-            statuses = {
-                int(pid): str(status or "").lower()
-                for pid, status in conn.execute(
-                    f"SELECT id, status FROM production_plans WHERE id IN ({placeholders})", ids
-                ).fetchall()
-            }
+        statuses = get_container().plan_repo.get_statuses_by_ids(ids)
         return [row for row in rows if statuses.get(int(row[0]), "") in _RECALC_STATUSES]
 
     def _check_industry_data(self):

@@ -88,13 +88,15 @@ CREATE TABLE IF NOT EXISTS user_blueprints (
 def init_db():
     """初始化用户库库存相关表结构并填充默认机库。"""
     with _default_db().connect("user") as conn:
-        conn.executescript(SCHEMA)
+        for stmt in SCHEMA.split(";"):
+            s = stmt.strip()
+            if s:
+                conn.execute(s)
         c = conn.cursor()
         c.execute("SELECT COUNT(*) FROM hangars")
         if c.fetchone()[0] == 0:
             for name in DEFAULT_HANGARS:
                 c.execute("INSERT INTO hangars (name) VALUES (?)", (name,))
-            conn.commit()
 
 
 def get_hangars() -> list[dict]:
@@ -144,9 +146,7 @@ def update_hangar_config(
     rigs: list[int] | None,
 ) -> bool:
     """委托 hangar_service.update_hangar_config。"""
-    return _hangar_service.update_hangar_config(
-        hangar_id, facility_type, facility_tax, rigs, _db=_default_db()
-    )
+    return _hangar_service.update_hangar_config(hangar_id, facility_type, facility_tax, rigs, _db=_default_db())
 
 
 def get_hangar_config(hangar_id: int | None) -> dict:
@@ -368,7 +368,7 @@ def set_item_quantity(
 
     def _do(c) -> int:
         row = c.execute(
-            "SELECT id, cost_price FROM inventory_items WHERE hangar_id = ? AND type_id = ?",
+            "SELECT id, quantity, cost_price FROM inventory_items WHERE hangar_id = ? AND type_id = ?",
             (hangar_id, type_id),
         ).fetchone()
         if quantity == 0:
@@ -377,13 +377,28 @@ def set_item_quantity(
                 return int(row[0])
             return 0
         now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-        new_cost = cost_price if cost_price is not None else ((row[1] or 0) if row else 0)
         if row:
+            old_qty = int(row[1] or 0)
+            old_cost = float(row[2] or 0.0)
+            if cost_price is None:
+                new_cost = old_cost
+            elif old_cost > 0 and quantity <= old_qty:
+                # 全量同步缩量或持平：保留历史加权成本，不让快照市价/0 冲毁
+                new_cost = old_cost
+            elif old_cost > 0 and quantity > old_qty and cost_price > 0:
+                # 全量同步增量：仅对新增部分按新价加权平均
+                delta = quantity - old_qty
+                new_cost = (old_qty * old_cost + delta * float(cost_price)) / quantity
+            elif old_cost > 0 and cost_price <= 0:
+                new_cost = old_cost
+            else:
+                new_cost = float(cost_price)
             c.execute(
                 "UPDATE inventory_items SET quantity = ?, cost_price = ?, created_at = ? WHERE id = ?",
                 (quantity, round(new_cost, 2), now, row[0]),
             )
             return int(row[0])
+        new_cost = float(cost_price) if cost_price is not None else 0.0
         cur = c.execute(
             """INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price, created_at)
                      VALUES (?, ?, ?, ?, ?)""",
@@ -893,9 +908,7 @@ def get_stock_and_order_flags(
     return _blueprint_service.get_stock_and_order_flags(type_ids, db=db or _default_db())
 
 
-def get_production_state_flags(
-    type_ids: Iterable[int], db: DatabaseManager | None = None
-) -> dict[int, frozenset[str]]:
+def get_production_state_flags(type_ids: Iterable[int], db: DatabaseManager | None = None) -> dict[int, frozenset[str]]:
     """委托 blueprint_inventory_service.get_production_state_flags。"""
     return _blueprint_service.get_production_state_flags(type_ids, db=db or _default_db())
 

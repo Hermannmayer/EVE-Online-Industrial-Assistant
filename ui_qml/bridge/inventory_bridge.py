@@ -941,13 +941,17 @@ class InventoryBridge(QObject):
 
     @Slot("QVariantList")
     def editBlueprintLevels(self, rows: list) -> None:
-        self._edit_numeric(rows, "me_level", "修改蓝图等级")
+        self._edit_numeric(rows, "me_level", "修改蓝图材料效率 (ME)", maximum=10)
+
+    @Slot("QVariantList")
+    def editBlueprintTe(self, rows: list) -> None:
+        self._edit_numeric(rows, "te_level", "修改蓝图时间效率 (TE)", maximum=20)
 
     @Slot("QVariantList")
     def editBlueprintRuns(self, rows: list) -> None:
-        self._edit_numeric(rows, "runs", "修改流程数")
+        self._edit_numeric(rows, "runs", "修改流程数", maximum=1_000_000)
 
-    def _edit_numeric(self, rows: list, field: str, title: str) -> None:
+    def _edit_numeric(self, rows: list, field: str, title: str, *, maximum: int = 100) -> None:
         from services.inventory_manager import update_blueprints_batch
         from ui_qml.bridge.input_dialog import InputQmlDialog
 
@@ -955,7 +959,7 @@ class InventoryBridge(QObject):
         if not blueprints:
             return
         parent = None
-        value, ok = InputQmlDialog.get_int(parent, title, "数值:", int(blueprints[0].get(field) or 0), 0, 100)
+        value, ok = InputQmlDialog.get_int(parent, title, "数值:", int(blueprints[0].get(field) or 0), 0, maximum)
         if ok:
             update_blueprints_batch([bp["id"] for bp in blueprints], **{field: value})
             self.loadBlueprints()
@@ -979,13 +983,12 @@ class InventoryBridge(QObject):
         from ui_qml.bridge.blueprint_actions import add_blueprints_to_plan
 
         add_blueprints_to_plan(self, self._blueprints_at(rows))
-        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "inventory_blueprint"})
 
     @Slot("QVariantList")
     def addCopyPlan(self, rows: list) -> None:
         from ui_qml.bridge.blueprint_actions import add_research_plan
 
-        add_research_plan(self, self._blueprints_at(rows), "copy")
+        add_research_plan(self, self._blueprints_at(rows), "copying")
         get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "inventory_blueprint"})
 
     @Slot("QVariantList")

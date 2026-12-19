@@ -44,9 +44,10 @@ class PlanPriceRefreshWorker(QThread):
 
     finished_signal = Signal(bool, str)  # success, message
 
-    def __init__(self, type_ids: set[int], parent=None):
+    def __init__(self, type_ids: set[int], region_id: int = 10000002, parent=None):
         super().__init__(parent)
         self._type_ids = type_ids
+        self._region_id = int(region_id or 10000002)
         self._failed_count = 0
 
     def run(self):
@@ -79,20 +80,20 @@ class PlanPriceRefreshWorker(QThread):
             return 0
 
         ESI_BASE = "https://esi.evetech.net/latest"
-        REGION_JITA = 10000002
-        orders_url = f"{ESI_BASE}/markets/{REGION_JITA}/orders/"
+        region_id = self._region_id
+        orders_url = f"{ESI_BASE}/markets/{region_id}/orders/"
 
         type_orders: dict[int, dict] = {}
         failed: list[int] = []
 
         async with APIClient(timeout=180, concurrency=50) as client:
 
-            async def fetch_side(tid: int, order_type: str) -> list[dict] | None:
-                """一个方向的全部页；None = 拉取失败（02-08），[] = 合法空（02-11 分页）。"""
-                base = f"{orders_url}?type_id={tid}&order_type={order_type}"
+            async def fetch_all_orders(tid: int) -> list[dict] | None:
+                """单次 order_type=all 拉取全部页；None = 拉取失败，[] = 合法空。"""
+                base = f"{orders_url}?type_id={tid}&order_type=all"
                 status, first, headers = await client.fetch_state(f"{base}&page=1")
                 if status is None:
-                    log.warning("拉取 %s type_id=%s 失败（网络/限流）", order_type, tid)
+                    log.warning("拉取 order_type=all type_id=%s 失败（网络/限流）", tid)
                     return None
                 if status == 404:
                     return []
@@ -104,7 +105,7 @@ class PlanPriceRefreshWorker(QThread):
                 for page in range(2, pages + 1):
                     st, chunk, _ = await client.fetch_state(f"{base}&page={page}")
                     if st is None:
-                        log.warning("拉取 %s type_id=%s 第 %s 页失败", order_type, tid, page)
+                        log.warning("拉取 order_type=all type_id=%s 第 %s 页失败", tid, page)
                         return None
                     rows.extend(chunk or [])
                 return rows
@@ -112,13 +113,11 @@ class PlanPriceRefreshWorker(QThread):
             async def fetch_item_orders(tid: int) -> tuple[int, dict] | None:
                 if self.isInterruptionRequested():
                     return None
-                buy_data, sell_data = await asyncio.gather(fetch_side(tid, "buy"), fetch_side(tid, "sell"))
-                if buy_data is None or sell_data is None:
+                all_orders = await fetch_all_orders(tid)
+                if all_orders is None:
                     return None
-                # 与全量更新同一套深度取价（domain/market_depth.py），
-                # 否则本路径会把深度价打回最低价
-                buy_levels = [(o["price"], o.get("volume_remain", 0)) for o in buy_data]
-                sell_levels = [(o["price"], o.get("volume_remain", 0)) for o in sell_data]
+                buy_levels = [(o["price"], o.get("volume_remain", 0)) for o in all_orders if o.get("is_buy_order")]
+                sell_levels = [(o["price"], o.get("volume_remain", 0)) for o in all_orders if not o.get("is_buy_order")]
                 return tid, {
                     "buy_price": depth_price(buy_levels, BUY) or 0.0,
                     "sell_price": depth_price(sell_levels, SELL) or 0.0,
@@ -142,7 +141,7 @@ class PlanPriceRefreshWorker(QThread):
                 type_orders[_tid] = result
 
         self._failed_count = len(failed)
-        count = await save_refreshed_prices(type_orders, REGION_JITA)
+        count = await save_refreshed_prices(type_orders, region_id)
         log.info(
             "定向价格刷新完成: %s 个物品（缓存跳过 %s 个，失败 %s 个）",
             count,

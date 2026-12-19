@@ -19,14 +19,16 @@ def _bp_attempt_short(plan_id: int | None) -> int:
     """
     if not plan_id:
         return 0
-    try:
-        with get_container().db.connect("user") as conn:
-            row = conn.execute(
-                "SELECT COALESCE(bp_attempt_short, 0) FROM production_plans WHERE id=?", (int(plan_id),)
-            ).fetchone()
-        return int(row[0] or 0) if row else 0
-    except Exception:
+    c = get_container()
+    repo = getattr(c, "plan_repo", None)
+    if repo is not None:
+        return repo.get_bp_attempt_short(int(plan_id))
+    db = getattr(c, "db", None)
+    if db is None:
         return 0
+    from services.repositories.plan_repository import PlanRepository
+
+    return PlanRepository(db).get_bp_attempt_short(int(plan_id))
 
 
 def complete_plans(

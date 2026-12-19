@@ -101,7 +101,7 @@ def _batch_installation_sci(solar_system_id: int | None) -> dict[str, float]:
 
 
 def _prices(type_ids: list[int]) -> dict[int, float]:
-    """批量取 adjusted_price（mkt 库）；缺失按 0。"""
+    """批量取 adjusted_price（用于 EIV）；缺失按 0。"""
     ids = list(dict.fromkeys(t for t in type_ids if t))
     if not ids:
         return {}
@@ -114,6 +114,35 @@ def _prices(type_ids: list[int]) -> dict[int, float]:
                 batch,
             ).fetchall():
                 result[r[0]] = float(r[1])
+    return result
+
+
+def _market_prices(type_ids: list[int]) -> dict[int, float]:
+    """批量取材料实际市价（优先 Jita sell_price，缺失回退 adjusted_price）。"""
+    from core.constants import TRADE_HUB_IDS
+
+    ids = list(dict.fromkeys(t for t in type_ids if t))
+    if not ids:
+        return {}
+    jita_rid = TRADE_HUB_IDS["Jita"]
+    result: dict[int, float] = {}
+    try:
+        with get_container().db.connect("mkt") as conn:
+            for batch in chunked(ids):
+                ph = in_placeholders(len(batch))
+                for r in conn.execute(
+                    f"SELECT type_id, sell_price, adjusted_price FROM market_prices "
+                    f"WHERE region_id = ? AND type_id IN ({ph})",
+                    [jita_rid, *batch],
+                ).fetchall():
+                    sell = float(r[1] or 0)
+                    adj = float(r[2] or 0)
+                    if sell > 0:
+                        result[r[0]] = sell
+                    elif adj > 0:
+                        result[r[0]] = adj
+    except Exception:
+        return {}
     return result
 
 
@@ -222,7 +251,9 @@ def research_costs_batch(
                     batch,
                 ).fetchall()
             )
-    prices = _prices(list(set(ids) | mat_ids))
+    all_price_ids = list(set(ids) | mat_ids)
+    prices = _prices(all_price_ids)
+    mat_prices = {**prices, **_market_prices(all_price_ids)}
     result: dict[int, float | None] = {}
     sci = _batch_installation_sci(solar_system_id)  # 整批一次，不随循环重查
     for tid in ids:
@@ -234,13 +265,18 @@ def research_costs_batch(
             result[tid] = None  # 无制造蓝图
             continue
         if bp_id in inv_bps:
-            # T2/T3 → 发明成本：T1 蓝图的 invention 行（材料+成功率），产出即本物品。
+            # T2/T3 → 单流程发明分摊成本 = (数据核心市价 + 安装费) / 成功率 / 单张产出流程数
             # 安装费 job value = 2%×EIV(T2 成品的制造投入)（官方口径，审计 01-7）。
             t1_bp_id, probability = inv_bps[bp_id]
-            mat = _material_cost(bp_conn, prices, t1_bp_id, "invention")
+            mat = _material_cost(bp_conn, mat_prices, t1_bp_id, "invention")
             job_value = 0.02 * _manufacturing_eiv(bp_conn, prices, bp_id)
             fee = _installation_fee("invention", job_value, solar_system_id, sci.get("invention"))
-            result[tid] = round((mat + fee) / max(probability, 0.01), 2)
+            runs_row = bp_conn.execute(
+                "SELECT quantity FROM blueprint_products WHERE blueprint_type_id=? AND activity='invention' AND product_type_id=? LIMIT 1",
+                (t1_bp_id, bp_id),
+            ).fetchone()
+            runs_per_bpc = max(1, int(runs_row[0] or 1)) if runs_row else 1
+            result[tid] = round((mat + fee) / max(probability, 0.01) / runs_per_bpc, 2)
         else:
             # T1 → 拷贝成本 = 拷贝材料 + 安装费（单份拷贝）
             # 安装费 job value = 2%×EIV(该蓝图制造投入)（官方拷贝费公式 ×0.02）

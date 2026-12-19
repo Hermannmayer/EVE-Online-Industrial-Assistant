@@ -14,7 +14,7 @@ def _to_eve_decimal(price: float) -> Decimal:
     if not math.isfinite(price) or price <= 0:
         return Decimal("0")
     d = Decimal(str(price))
-    tick_exp = d.adjusted() - (_SIG_FIGS - 1)
+    tick_exp = max(-2, d.adjusted() - (_SIG_FIGS - 1))
     quant = Decimal((0, (1,), tick_exp))
     return d.quantize(quant, rounding=ROUND_HALF_UP)
 
@@ -53,12 +53,12 @@ def next_undercut_price(price: float, side: str = "sell") -> float:
     exp = d.adjusted()
     if side == "sell":
         power_boundary = Decimal(10) ** exp
-        tick_exp = (exp - _SIG_FIGS) if d == power_boundary else (exp - (_SIG_FIGS - 1))
+        tick_exp = max(-2, (exp - _SIG_FIGS) if d == power_boundary else (exp - (_SIG_FIGS - 1)))
         step = Decimal(10) ** tick_exp
         result = d - step
         return float(result) if result > 0 else 0.0
 
-    step = Decimal(10) ** (exp - (_SIG_FIGS - 1))
+    step = Decimal(10) ** max(-2, exp - (_SIG_FIGS - 1))
     return float(d + step)
 
 

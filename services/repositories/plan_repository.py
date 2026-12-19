@@ -125,12 +125,50 @@ class PlanRepository:
 
     def ensure_table(self):
         with self._db.connect("user") as conn:
-            conn.executescript(self.SCHEMA)
+            for stmt in self.SCHEMA.split(";"):
+                s = stmt.strip()
+                if s:
+                    conn.execute(s)
 
     def get_by_id(self, plan_id: int) -> dict | None:
         with self._db.connect("user") as conn:
             r = conn.execute("SELECT * FROM production_plans WHERE id = ?", (plan_id,)).fetchone()
             return dict(r) if r else None
+
+    def get_bp_attempt_short(self, plan_id: int) -> int:
+        try:
+            with self._db.connect("user") as conn:
+                row = conn.execute(
+                    "SELECT COALESCE(bp_attempt_short, 0) FROM production_plans WHERE id = ?",
+                    (int(plan_id),),
+                ).fetchone()
+            return int(row[0] or 0) if row else 0
+        except Exception:
+            return 0
+
+    def get_all_sub_plans(self) -> list[dict]:
+        with self._db.connect("user") as conn:
+            rows = conn.execute(
+                "SELECT id, product_type_id, group_number, sub_level, component_parent_type_id, status, product_name "
+                "FROM production_plans WHERE sub_level > 0"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_statuses_by_ids(self, plan_ids: list[int]) -> dict[int, str]:
+        ids = [int(pid) for pid in plan_ids]
+        if not ids:
+            return {}
+        statuses: dict[int, str] = {}
+        with self._db.connect("user") as conn:
+            for i in range(0, len(ids), 500):
+                chunk = ids[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                for pid, status in conn.execute(
+                    f"SELECT id, status FROM production_plans WHERE id IN ({placeholders})",
+                    chunk,
+                ).fetchall():
+                    statuses[int(pid)] = str(status or "").lower()
+        return statuses
 
     def get_all(self, status: str | None = None) -> list[dict]:
         with self._db.connect("user") as conn:

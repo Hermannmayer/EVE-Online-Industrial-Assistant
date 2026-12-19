@@ -42,3 +42,13 @@ class ShellBridge(QObject):
     def navigate(self, key: str) -> bool:
         """切到某个导航页（找不到返回 false）。"""
         return bool(self._shell.navigate_to(key))
+
+    @Slot(str, int, result=bool)
+    def navigateToItem(self, key: str, type_id: int) -> bool:
+        """切到指定页面并在支持时定位到目标物品。"""
+        ok = bool(self._shell.navigate_to(key))
+        if ok and int(type_id) > 0:
+            open_item = getattr(self._shell, "open_item_on_page", None)
+            if callable(open_item):
+                open_item(key, int(type_id))
+        return ok

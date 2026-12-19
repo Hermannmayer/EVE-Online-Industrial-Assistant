@@ -61,9 +61,7 @@ def rename_hangar(hangar_id: int, name: str, *, _db: DatabaseManager | None = No
         return c.rowcount > 0
 
 
-def update_hangar_system(
-    hangar_id: int, solar_system_id: int | None, *, _db: DatabaseManager | None = None
-) -> bool:
+def update_hangar_system(hangar_id: int, solar_system_id: int | None, *, _db: DatabaseManager | None = None) -> bool:
     """设置机库所在星系（None 清除）。"""
     with (_db or _default_db()).connect("user") as conn:
         c = conn.cursor()
@@ -232,6 +230,28 @@ def delete_hangar(hangar_id: int, *, repoint_to: int | None = None, _db: Databas
         repoint_hangar_references(hangar_id, repoint_to, _db=_db)
     with (_db or _default_db()).connect("user") as conn:
         c = conn.cursor()
+        try:
+            c.execute(
+                "DELETE FROM plan_blueprint_bindings WHERE blueprint_id IN "
+                "(SELECT id FROM user_blueprints WHERE hangar_id = ?)",
+                (hangar_id,),
+            )
+            c.execute(
+                "UPDATE production_plans SET assigned_blueprint_id = NULL "
+                "WHERE assigned_blueprint_id IN (SELECT id FROM user_blueprints WHERE hangar_id = ?)",
+                (hangar_id,),
+            )
+        except Exception:
+            log.debug("清理机库蓝图绑定跳过（旧表可能不存在）", exc_info=True)
+        if repoint_to is None:
+            try:
+                c.execute("UPDATE production_plans SET mat_hangar_id = NULL WHERE mat_hangar_id = ?", (hangar_id,))
+                c.execute(
+                    "UPDATE production_plans SET deposit_hangar_id = NULL WHERE deposit_hangar_id = ?",
+                    (hangar_id,),
+                )
+            except Exception:
+                log.debug("清理机库悬空引用跳过", exc_info=True)
         c.execute("DELETE FROM inventory_items WHERE hangar_id = ?", (hangar_id,))
         c.execute("DELETE FROM hangars WHERE id = ?", (hangar_id,))
         return c.rowcount > 0

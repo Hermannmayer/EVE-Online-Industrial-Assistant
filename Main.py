@@ -48,14 +48,17 @@ def _migrate_split_db():
         return
     # 以完成标记为准，而非「三个库文件都存在」（半迁移的库文件已存在但数据不完整）
     if os.path.exists(USR_DB_PATH):
+        conn = None
         try:
             conn = sqlite3.connect(USR_DB_PATH)
             row = conn.execute("SELECT 1 FROM _split_migration_complete WHERE id = 1").fetchone()
-            conn.close()
             if row:
                 return
         except sqlite3.Error:
             pass  # 标记表不存在（旧库/半迁移）→ 继续迁移
+        finally:
+            if conn is not None:
+                conn.close()
 
     log.info("检测到旧版 items.db，正在迁移到拆分数据库...")
     try:

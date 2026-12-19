@@ -13,6 +13,7 @@ EVENT_INVENTORY_CHANGED = "inventory_changed"
 EVENT_PLANS_CHANGED = "plans_changed"
 EVENT_HANGAR_CONFIG_CHANGED = "hangar_config_changed"
 EVENT_CHAR_CONFIG_CHANGED = "char_config_changed"
+EVENT_WATCHLIST_CHANGED = "watchlist_changed"
 
 EventCallback = Callable[[dict[str, Any]], Any]
 

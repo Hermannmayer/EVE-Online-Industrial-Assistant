@@ -106,6 +106,7 @@ def _apply_dependencies(rows: list[dict]) -> None:
         gid = int(plan.get("group_id") or plan.get("group_number") or 0)
         by_group.setdefault(gid, []).append(row)
 
+    by_plan_id = {int(r["plan"].get("id") or 0): r for r in rows if r["plan"].get("id")}
     for gid, members in by_group.items():
         if not gid:  # 独立计划：各自从 0 起跑
             continue
@@ -124,6 +125,25 @@ def _apply_dependencies(rows: list[dict]) -> None:
                     changed = True
             if not changed:
                 break
+
+    # 跨组共享子项（source_mother_ids）也需要推进所有引用母项的开始时间
+    for _ in range(len(rows)):
+        changed = False
+        for row in rows:
+            raw_sources = str(row["plan"].get("source_mother_ids") or "").strip()
+            if not raw_sources:
+                continue
+            end = row["start"] + row["duration"]
+            for tok in raw_sources.split(","):
+                tok = tok.strip()
+                if not tok.isdigit():
+                    continue
+                mother_row = by_plan_id.get(int(tok))
+                if mother_row is not None and mother_row is not row and end > mother_row["start"]:
+                    mother_row["start"] = end
+                    changed = True
+        if not changed:
+            break
 
 
 def _parent_row(row: dict, by_tid: dict, mother: dict | None) -> dict | None:

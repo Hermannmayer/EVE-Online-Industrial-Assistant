@@ -514,6 +514,11 @@ class WatchlistBridge(QObject):
         self._material_hint = ""
 
         self._suggest_worker: QObject | None = None
+        self._suggest_gen = 0
+        self._suggest_timer = QTimer(self)
+        self._suggest_timer.setSingleShot(True)
+        self._suggest_timer.setInterval(150)
+        self._suggest_timer.timeout.connect(self._fire_suggest_worker)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.checkPriceChanges)
         self._timer.start(CHECK_INTERVAL_MS)
@@ -678,19 +683,34 @@ class WatchlistBridge(QObject):
     @Slot(str)
     def onSearchChanged(self, text: str) -> None:
         self._search_text = str(text)
+        self._suggest_gen += 1
         if len(text) < 1:
+            self._suggest_timer.stop()
             self._suggestions = []
             self.suggestChanged.emit()
             return
+        self._suggest_timer.start()
 
+    def _fire_suggest_worker(self) -> None:
+        if self._shutting_down or not self._search_text:
+            return
+        prev = self._suggest_worker
+        if prev is not None and getattr(prev, "isRunning", lambda: False)():
+            try:
+                prev.requestInterruption()
+            except Exception:
+                pass
         from ui_qml.workers.watchlist_workers import SuggestionWorker
 
-        worker = SuggestionWorker(text, self)
+        gen = self._suggest_gen
+        worker = SuggestionWorker(self._search_text, self)
         self._suggest_worker = worker
-        worker.finished_signal.connect(self._on_suggestions)
+        worker.finished_signal.connect(lambda items, g=gen: self._on_suggestions(items, g))
         worker.start()
 
-    def _on_suggestions(self, items: list) -> None:
+    def _on_suggestions(self, items: list, gen: int | None = None) -> None:
+        if self._shutting_down or (gen is not None and gen != self._suggest_gen):
+            return
         self._suggestions = [{"typeId": int(tid), "text": str(display)} for tid, display in items or []]
         self.suggestChanged.emit()
 
@@ -931,13 +951,16 @@ class WatchlistBridge(QObject):
     @Slot()
     def checkPriceChanges(self) -> None:
         """定时检查价格变化（原版 `_on_price_check_timer`）。"""
+        if self._shutting_down:
+            return
         try:
             from services.watchlist_manager import check_price_changes
 
             changes = check_price_changes()
             self._price_changes = {c["type_id"]: c for c in changes}
             self._model.set_price_changes(self._price_changes)
-            self.refresh()
+            self._model.reload()
+            self.rowsChanged.emit()
         except Exception:
             from core.logger import log
 
@@ -946,10 +969,7 @@ class WatchlistBridge(QObject):
     def _on_theme_changed(self) -> None:
         self._model.refresh_colors()
         self.rowsChanged.emit()
-        # 折线颜色是建 series 时从主题取好的字符串，切主题后必须重建
+        # 折线颜色是建 series 时从主题取好的字符串，切主题后重建折线颜色而不重复查 BOM
         if self._selected_row >= 0:
             self._load_detail()
             self.detailChanged.emit()
-        if self._show_materials:
-            self._load_materials()
-            self.materialsChanged.emit()

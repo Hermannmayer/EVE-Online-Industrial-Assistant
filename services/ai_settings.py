@@ -47,7 +47,7 @@ DEFAULT_PRICE_OUT = 4.0
 #: 于是用户看到「调了 13 个工具 · 39046 tokens」+「（模型没有返回内容）」。
 DEFAULT_MAX_TOKENS = 4000
 DEFAULT_TEMPERATURE = 0.3
-DEFAULT_TIMEOUT = 20.0
+DEFAULT_TIMEOUT = 60.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,7 +173,7 @@ def decrypt_secret(token: str) -> str:
             return base64.b64decode(text[len("b64:") :]).decode("utf-8")
         # 历史 / 手改数据：当成 base64 试一次
         return base64.b64decode(text).decode("utf-8")
-    except (ValueError, UnicodeDecodeError, base64.binascii.Error):
+    except (ValueError, UnicodeDecodeError):
         log.warning("AI 密钥解码失败，按未配置处理", exc_info=True)
         return ""
 
@@ -211,8 +211,14 @@ def validate_base_url(url: str) -> str:
         ip = ipaddress.ip_address(host)
     except ValueError:
         ip = None
-    if ip is not None and (ip in _LINK_LOCAL_NET or ip.is_link_local):
-        raise ValueError("Base URL 禁止指向链路本地地址 169.254.0.0/16")
+    if ip is not None:
+        effective_ip = getattr(ip, "ipv4_mapped", None) or ip
+        if effective_ip in _LINK_LOCAL_NET or effective_ip.is_link_local:
+            raise ValueError("Base URL 禁止指向链路本地地址 169.254.0.0/16")
+        if effective_ip.is_unspecified or effective_ip.is_multicast:
+            raise ValueError("Base URL 禁止指向未指定或组播地址")
+        if effective_ip.is_private and not effective_ip.is_loopback:
+            raise ValueError("Base URL 禁止指向内网私有地址")
     if scheme == "http" and host not in _LOOPBACK_HOSTS:
         raise ValueError("非回环地址仅允许使用 https://")
     return text.rstrip("/")

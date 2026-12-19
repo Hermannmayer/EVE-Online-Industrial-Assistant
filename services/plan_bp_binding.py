@@ -143,15 +143,19 @@ def bind_blueprints(plan_id: int, blueprint_ids: list[int]) -> bool:
         return False
     with _container().db.connect("user") as conn:
         prow = conn.execute(
-            "SELECT COALESCE(runs,1), COALESCE(parallels,1) FROM production_plans WHERE id=?", (plan_id,)
+            "SELECT COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'manufacturing') "
+            "FROM production_plans WHERE id=?",
+            (plan_id,),
         ).fetchone()
         if prow is None:
             return False
         runs = max(int(prow[0]), 1)
         parallels = max(int(prow[1]), 1)
-        if len(blueprint_ids) > parallels:
-            log.warning("绑定蓝图 %d 张超过并行产线 %d 条（截断为前 %d 张）", len(blueprint_ids), parallels, parallels)
-            blueprint_ids = blueprint_ids[:parallels]
+        activity = str(prow[2] or "manufacturing")
+        max_lines = binding_line_need(activity, parallels)
+        if len(blueprint_ids) > max_lines:
+            log.warning("绑定蓝图 %d 张超过需求产线 %d 条（截断为前 %d 张）", len(blueprint_ids), max_lines, max_lines)
+            blueprint_ids = blueprint_ids[:max_lines]
         for bp_id in blueprint_ids:
             row = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
             if row is None or row[0]:
@@ -196,14 +200,18 @@ def bind_blueprints_many(bindings: list[tuple[int, list[int]]]) -> bool:
                 ok = False
                 continue
             prow = conn.execute(
-                "SELECT COALESCE(runs,1), COALESCE(parallels,1) FROM production_plans WHERE id=?", (plan_id,)
+                "SELECT COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'manufacturing') "
+                "FROM production_plans WHERE id=?",
+                (plan_id,),
             ).fetchone()
             if prow is None:
                 ok = False
                 continue
             runs = max(int(prow[0]), 1)
             parallels = max(int(prow[1]), 1)
-            bp_ids = bp_ids[:parallels]
+            activity = str(prow[2] or "manufacturing")
+            max_lines = binding_line_need(activity, parallels)
+            bp_ids = bp_ids[:max_lines]
             bad = False
             for bp_id in bp_ids:
                 brow = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
@@ -255,8 +263,7 @@ def get_plan_binding_state(plan_id: int) -> dict:
         activity = _plan_activity(conn, plan_id)
         try:
             rows = conn.execute(
-                "SELECT blueprint_id FROM plan_blueprint_bindings WHERE plan_id=? "
-                "ORDER BY blueprint_id",
+                "SELECT blueprint_id FROM plan_blueprint_bindings WHERE plan_id=? ORDER BY blueprint_id",
                 (plan_id,),
             ).fetchall()
             bound = [r[0] for r in rows]
@@ -456,19 +463,26 @@ def binding_shortfall(plan_id: int, *, mat_hangar_id: int | None = None) -> str 
         )
 
 
-def get_plan_blueprints(plan_id: int) -> list[int]:
-    """返回计划绑定的库存蓝图 id 列表（关联表；无关联表时回退旧单值列）。"""
-    with _container().db.connect("user") as conn:
+def get_plan_blueprints(plan_id: int, *, conn=None) -> list[int]:
+    """返回计划绑定的库存蓝图 id 列表（关联表；无关联表时回退旧单值列）。
+
+    在已有事务/SAVEPOINT 内调用时应传入 `conn`，避免另开连接读不到未提交写入或触发自锁。
+    """
+
+    def _query(c) -> list[int]:
         try:
-            rows = conn.execute(
-                "SELECT blueprint_id FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,)
-            ).fetchall()
+            rows = c.execute("SELECT blueprint_id FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,)).fetchall()
             if rows:
                 return [r[0] for r in rows]
         except Exception:
             log.debug("旧库无 plan_blueprint_bindings 表，回退单值列", exc_info=True)
-        row = conn.execute("SELECT assigned_blueprint_id FROM production_plans WHERE id=?", (plan_id,)).fetchone()
+        row = c.execute("SELECT assigned_blueprint_id FROM production_plans WHERE id=?", (plan_id,)).fetchone()
         return [row[0]] if row and row[0] else []
+
+    if conn is not None:
+        return _query(conn)
+    with _container().db.connect("user") as c:
+        return _query(c)
 
 
 def _clear_plan_bindings(conn, plan_id: int) -> None:
@@ -570,17 +584,21 @@ def consume_bpc_runs(conn, bp_id: int, runs_used: int) -> dict:
     conn 需为 user 库连接（含事务）。返回 {"deleted", "new_quantity", "new_runs", "skipped"}。
     """
     row = conn.execute(
-        "SELECT is_bpo, runs, quantity FROM user_blueprints WHERE id=?",
+        "SELECT is_bpo, COALESCE(runs,0), COALESCE(quantity,1), hangar_id, blueprint_type_id, "
+        "COALESCE(me_level,0), COALESCE(te_level,0), COALESCE(notes,''), COALESCE(cost_per_run,0) "
+        "FROM user_blueprints WHERE id=?",
         (bp_id,),
     ).fetchone()
     if not row:
         return {"deleted": False, "new_quantity": 0, "new_runs": 0, "skipped": True, "consumed": 0}
-    is_bpo, runs, quantity = row
+    is_bpo, runs, quantity, hangar_id, blueprint_type_id, me_level, te_level, notes, cost_per_run = row
     if is_bpo:
         return {"deleted": False, "new_quantity": quantity, "new_runs": runs, "skipped": True, "consumed": 0}
-    old_total = int(quantity) * int(runs)
-    new_q, new_runs = _split_bpc_consumption(int(quantity), int(runs), int(runs_used))
-    if new_q <= 0 or new_runs is None:
+    runs_i = max(int(runs), 1)
+    qty_i = max(int(quantity), 0)
+    used_i = max(int(runs_used), 0)
+    old_total = qty_i * runs_i
+    if used_i >= old_total:
         conn.execute("DELETE FROM user_blueprints WHERE id=?", (bp_id,))
         return {
             "deleted": True,
@@ -588,14 +606,47 @@ def consume_bpc_runs(conn, bp_id: int, runs_used: int) -> dict:
             "new_runs": 0,
             "skipped": False,
             "consumed": old_total,
+            "cost_per_run": float(cost_per_run or 0),
         }
-    conn.execute("UPDATE user_blueprints SET quantity=?, runs=? WHERE id=?", (new_q, new_runs, bp_id))
+    remaining = old_total - used_i
+    full = remaining // runs_i
+    rem = remaining % runs_i
+    if rem == 0:
+        conn.execute("UPDATE user_blueprints SET quantity=?, runs=? WHERE id=?", (full, runs_i, bp_id))
+        return {
+            "deleted": False,
+            "new_quantity": full,
+            "new_runs": runs_i,
+            "skipped": False,
+            "consumed": used_i,
+            "cost_per_run": float(cost_per_run or 0),
+        }
+    if full > 0:
+        # 保留 full 张满流程副本，同时拆分出 1 张剩余 rem 流程的独立 BPC 行，避免单张 runs 超出上限
+        conn.execute("UPDATE user_blueprints SET quantity=?, runs=? WHERE id=?", (full, runs_i, bp_id))
+        conn.execute(
+            "INSERT INTO user_blueprints "
+            "(hangar_id, blueprint_type_id, is_bpo, me_level, te_level, runs, quantity, notes, cost_per_run) "
+            "VALUES (?, ?, 0, ?, ?, ?, 1, ?, ?)",
+            (hangar_id, blueprint_type_id, me_level, te_level, rem, notes, cost_per_run),
+        )
+        return {
+            "deleted": False,
+            "new_quantity": full,
+            "new_runs": runs_i,
+            "partial_runs": rem,
+            "skipped": False,
+            "consumed": used_i,
+            "cost_per_run": float(cost_per_run or 0),
+        }
+    conn.execute("UPDATE user_blueprints SET quantity=1, runs=? WHERE id=?", (rem, bp_id))
     return {
         "deleted": False,
-        "new_quantity": new_q,
-        "new_runs": new_runs,
+        "new_quantity": 1,
+        "new_runs": rem,
         "skipped": False,
-        "consumed": old_total - int(new_q) * int(new_runs or 0),
+        "consumed": used_i,
+        "cost_per_run": float(cost_per_run or 0),
     }
 
 
@@ -671,9 +722,10 @@ def _blueprint_capable(option: dict, rule: str, runs: int) -> bool:
 
     if rule == RULE_BPO_ONLY:
         return bool(option.get("is_bpo"))
+    per_copy = option.get("runs") if "runs" in option else option.get("available_runs")
     if rule == RULE_BPC_RUNS:
-        return not option.get("is_bpo") and (option.get("available_runs") or 0) >= runs
-    return bool(option.get("is_bpo")) or (option.get("available_runs") or 0) >= runs
+        return not option.get("is_bpo") and int(per_copy or 0) >= runs
+    return bool(option.get("is_bpo")) or int(per_copy or 0) >= runs
 
 
 def _auto_bind_blueprints(plan: dict) -> list[int]:
@@ -704,13 +756,21 @@ def _auto_bind_blueprints(plan: dict) -> list[int]:
     if rule == RULE_BPO_ONLY:
         picks = [o for o in options if o.get("is_bpo")]
     elif rule == RULE_BPC_RUNS:
-        capable = [o for o in options if not o.get("is_bpo") and (o.get("available_runs") or 0) >= runs]
+        capable = [
+            o
+            for o in options
+            if not o.get("is_bpo") and int((o.get("runs") if "runs" in o else o.get("available_runs")) or 0) >= runs
+        ]
         capable.sort(key=lambda b: (b.get("me_level", 0), b.get("te_level", 0)), reverse=True)
         picks = capable
     else:
         picks = [o for o in options if o.get("is_bpo")]
         if len(picks) < parallels:
-            capable = [o for o in options if not o.get("is_bpo") and (o.get("available_runs") or 0) >= runs]
+            capable = [
+                o
+                for o in options
+                if not o.get("is_bpo") and int((o.get("runs") if "runs" in o else o.get("available_runs")) or 0) >= runs
+            ]
             capable.sort(key=lambda b: (b.get("me_level", 0), b.get("te_level", 0)), reverse=True)
             picks.extend(capable)
     if rule == RULE_BPO_ONLY:

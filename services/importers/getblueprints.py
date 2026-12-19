@@ -23,6 +23,13 @@ from core.logger import log
 from core.paths import blueprint_db_path
 
 DATABASE_PATH = blueprint_db_path()
+_INITIAL_DATABASE_PATH = DATABASE_PATH
+
+
+def _db_path() -> str:
+    return DATABASE_PATH if DATABASE_PATH != _INITIAL_DATABASE_PATH else blueprint_db_path()
+
+
 CACHE_DIR = os.path.join(os.path.dirname(DATABASE_PATH), "..", "data")
 CACHE_FILE = os.path.join(CACHE_DIR, "blueprints.yaml")
 SDE_ZIP_PATH = os.path.join(CACHE_DIR, "sde.zip")  # 与 sde_cache.py 共享的 zip 缓存
@@ -160,7 +167,7 @@ async def run_blueprint_update(progress_cb=None):
     os.makedirs(CACHE_DIR, exist_ok=True)
 
     try:
-        async with aiosqlite.connect(DATABASE_PATH) as db:
+        async with aiosqlite.connect(_db_path(), timeout=30) as db:
             cursor = await db.execute("SELECT COUNT(*) FROM blueprint_activities")
             row = await cursor.fetchone()
             if row and row[0] > 1000:
@@ -182,7 +189,7 @@ async def run_blueprint_update(progress_cb=None):
     # 确保表存在
     if progress_cb:
         progress_cb(5, "创建表结构")
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
         await create_tables(db)
 
     if progress_cb:
@@ -211,7 +218,7 @@ async def run_blueprint_update(progress_cb=None):
     bp_items = list(blueprints.items())
     total = len(bp_items)
 
-    async with aiosqlite.connect(DATABASE_PATH, timeout=30) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
         for i in tqdm(range(0, total, batch_size), desc="蓝图"):
             batch = bp_items[i : i + batch_size]
             for bp_id_str, bp_data in batch:
@@ -235,7 +242,7 @@ async def run_blueprint_update(progress_cb=None):
                 progress_cb(15 + int(done / max(total, 1) * 80), f"写入蓝图 {done}/{total}")
 
     # 统计
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
         for t in ["blueprint_activities", "blueprint_materials", "blueprint_products", "blueprint_skills"]:
             cursor = await db.execute(f"SELECT COUNT(*) FROM {t}")
             row = await cursor.fetchone()

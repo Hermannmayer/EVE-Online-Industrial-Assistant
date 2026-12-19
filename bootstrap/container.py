@@ -31,6 +31,12 @@ class AppContainer:
         self._refining_service = None
 
     @property
+    def event_bus(self):
+        from services.event_bus import get_event_bus
+
+        return get_event_bus()
+
+    @property
     def db(self) -> DatabaseManager:
         if self._db is None:
             with self._lock:

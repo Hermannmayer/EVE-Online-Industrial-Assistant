@@ -393,6 +393,7 @@ class QueryBridge(QObject):
         from core.search_history import add_search_history
 
         add_search_history(str(name))
+        self._current_query = str(name)
         self._all_visible = False
         self._show_detail(int(type_id), str(name))
         self.set_status(f"已选中：{name}")

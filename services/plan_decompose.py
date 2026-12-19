@@ -109,13 +109,15 @@ def parent_needs(conn: Connection, group_plans: list[dict]) -> dict[int, int]:
     needs: dict[int, int] = {}
     parents = [p for p in group_plans if int(p.get("sub_level") or 0) == 0]
     for p in parents:
-        root_runs = max(int(p.get("runs") or 1), 1) * max(int(p.get("parallels") or 1), 1)
+        per_line_runs = max(int(p.get("runs") or 1), 1)
+        parallels = max(int(p.get("parallels") or 1), 1)
         parent_me = int(p.get("me_level") or 0)
+        struct_mat = float(p.get("structure_mat_saving") or 1.0)
         bp = _find_blueprint_for_product(conn, p["product_type_id"], "manufacturing")
         if not bp:
             continue
         for mat_id, mat_base in _get_materials(conn, bp[0], "manufacturing"):
-            qty = calc_material_for_runs(mat_base, 10, parent_me, root_runs)
+            qty = calc_material_for_runs(mat_base, 10, parent_me, per_line_runs, struct_mat) * parallels
             needs[mat_id] = needs.get(mat_id, 0) + qty
     return needs
 

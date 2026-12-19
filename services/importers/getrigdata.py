@@ -34,6 +34,9 @@ TIME_BONUS_ATTR = 2593  # attributeEngRigTimeBonus（百分比，-20 = -20%）
 #: display_name="Cost Reduction Bonus", unit 105=百分比；成本优化改件 I=-10 / II=-12，
 #: 制造类改件该属性为 0）。实测取值见 audit 01-13。
 COST_BONUS_ATTR = 2595
+SEC_HIGH_MULT_ATTR = 2355  # attributeHiSecModifier
+SEC_LOW_MULT_ATTR = 2356  # attributeLowSecModifier
+SEC_NULL_MULT_ATTR = 2357  # attributeNullSecModifier
 
 # 制造相关的结构改装件组（1816-1870 剔除 1818 Strong Boxes / 1817 空组）
 RIG_GROUP_IDS = [
@@ -108,6 +111,9 @@ def init_db(db_path: str):
                 mat_bonus REAL DEFAULT 0.0,
                 time_bonus REAL DEFAULT 0.0,
                 cost_bonus REAL DEFAULT 0.0,
+                sec_high_mult REAL DEFAULT 1.0,
+                sec_low_mult REAL DEFAULT 1.9,
+                sec_null_mult REAL DEFAULT 2.1,
                 fetch_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
@@ -117,6 +123,9 @@ def init_db(db_path: str):
             # 旧库：加可空列（NULL = 未拉取），让 main() 知道哪些行需要重拉
             conn.execute("ALTER TABLE structure_rigs ADD COLUMN cost_bonus REAL")
             log.info("structure_rigs 升级：新增 cost_bonus 列（旧行标记为待拉取）")
+        for col, default_val in (("sec_high_mult", 1.0), ("sec_low_mult", 1.9), ("sec_null_mult", 2.1)):
+            if col not in columns:
+                conn.execute(f"ALTER TABLE structure_rigs ADD COLUMN {col} REAL DEFAULT {default_val}")
         conn.commit()
     finally:
         conn.close()
@@ -154,6 +163,9 @@ async def fetch_rig_bonuses(client, type_id: int) -> dict | None:
         "mat_bonus": float(attrs.get(MAT_BONUS_ATTR, 0) or 0),
         "time_bonus": float(attrs.get(TIME_BONUS_ATTR, 0) or 0),
         "cost_bonus": float(attrs.get(COST_BONUS_ATTR, 0) or 0),
+        "sec_high_mult": float(attrs.get(SEC_HIGH_MULT_ATTR, 1.0) or 1.0),
+        "sec_low_mult": float(attrs.get(SEC_LOW_MULT_ATTR, 1.9) or 1.9),
+        "sec_null_mult": float(attrs.get(SEC_NULL_MULT_ATTR, 2.1) or 2.1),
     }
 
 

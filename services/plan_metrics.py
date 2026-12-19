@@ -261,12 +261,18 @@ def mother_subitem_cost_map(
     if not gid:
         return {}
     lvl = int(mother.get("child_level") or mother.get("sub_level") or 0)
-    subs = [
-        (p, r)
-        for _pid, (p, r) in base_results.items()
-        if (p.get("group_id") or p.get("group_number")) == gid
-        and int(p.get("child_level") or p.get("sub_level") or 0) > lvl
-    ]
+    mother_pid = str(mother.get("id") or "")
+    subs = []
+    for _pid, (p, r) in base_results.items():
+        if int(p.get("child_level") or p.get("sub_level") or 0) <= lvl:
+            continue
+        same_group = (p.get("group_id") or p.get("group_number")) == gid
+        src_raw = str(p.get("source_mother_ids") or "")
+        shared_match = bool(
+            mother_pid and src_raw and mother_pid in {t.strip() for t in src_raw.split(",") if t.strip()}
+        )
+        if same_group or shared_match:
+            subs.append((p, r))
     out: dict[int, SubitemCost] = {}
     for p, r in subs:
         pid = p.get("product_type_id")
@@ -313,9 +319,13 @@ def adjust_mother_metrics(
             need = qty_per_run * total_mult
         if mid in sub_cost_map:
             sub = sub_cost_map[mid]
-            covered = need if sub.covered_qty is None else min(float(need), sub.covered_qty)
-            new_material_cost += covered * sub.unit_cost
-            new_material_cost += max(0.0, float(need) - covered) * (mat.get("unit_price", 0) or 0)
+            if sub.covered_qty is None:
+                # 无覆盖量口径时 sub.unit_cost 为子项整线制造总成本，直接计入（不可再乘 need）
+                new_material_cost += sub.unit_cost
+            else:
+                covered = min(float(need), sub.covered_qty)
+                new_material_cost += covered * sub.unit_cost
+                new_material_cost += max(0.0, float(need) - covered) * (mat.get("unit_price", 0) or 0)
             cost_overrides[mid] = sub
         else:
             new_material_cost += need * (mat.get("unit_price", 0) or 0)

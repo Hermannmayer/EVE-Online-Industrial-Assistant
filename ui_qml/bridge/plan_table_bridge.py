@@ -489,20 +489,62 @@ class PlanTableBridge(QObject):
     def viewCostBreakdown(self, row: int) -> None:
         self._table._view_cost_breakdown(row)
 
+    def _resolve_plan_ids(self, rows: list) -> list[int]:
+        """先按快照把全部可见行索引解析为稳定 plan_id，防止筛选下逐行刷新导致索引漂移误操作。"""
+        plans = getattr(self._table, "_plans", None) or []
+        ids: list[int] = []
+        seen: set[int] = set()
+        for r in rows:
+            idx = int(r)
+            if 0 <= idx < len(plans):
+                pid = int(plans[idx].get("id") or 0)
+                if pid > 0 and pid not in seen:
+                    seen.add(pid)
+                    ids.append(pid)
+        return ids
+
+    def _current_row_for_plan_id(self, plan_id: int) -> int:
+        plans = getattr(self._table, "_plans", None) or []
+        for idx, p in enumerate(plans):
+            if int(p.get("id") or 0) == plan_id:
+                return idx
+        return -1
+
     @Slot("QVariantList", int)
     def setMaterialsReady(self, rows: list, value: int) -> None:
-        for r in rows:
-            self._table._set_materials_ready(int(r), int(value))
+        plan_ids = self._resolve_plan_ids(rows)
+        if not plan_ids:
+            for r in rows:
+                self._table._set_materials_ready(int(r), int(value))
+            return
+        for pid in plan_ids:
+            cur_row = self._current_row_for_plan_id(pid)
+            if cur_row >= 0:
+                self._table._set_materials_ready(cur_row, int(value))
 
     @Slot("QVariantList")
     def startPlans(self, rows: list) -> None:
-        for r in rows:
-            self._table._start_plan(int(r))
+        plan_ids = self._resolve_plan_ids(rows)
+        if not plan_ids:
+            for r in rows:
+                self._table._start_plan(int(r))
+            return
+        for pid in plan_ids:
+            cur_row = self._current_row_for_plan_id(pid)
+            if cur_row >= 0:
+                self._table._start_plan(cur_row)
 
     @Slot("QVariantList")
     def undoStartPlans(self, rows: list) -> None:
-        for r in rows:
-            self._table._undo_start(int(r))
+        plan_ids = self._resolve_plan_ids(rows)
+        if not plan_ids:
+            for r in rows:
+                self._table._undo_start(int(r))
+            return
+        for pid in plan_ids:
+            cur_row = self._current_row_for_plan_id(pid)
+            if cur_row >= 0:
+                self._table._undo_start(cur_row)
 
     @Slot("QVariantList")
     def completePlans(self, rows: list) -> None:
@@ -518,8 +560,15 @@ class PlanTableBridge(QObject):
 
     @Slot("QVariantList")
     def resetForReusePlans(self, rows: list) -> None:
-        for r in rows:
-            self._table._reset_for_reuse(int(r))
+        plan_ids = self._resolve_plan_ids(rows)
+        if not plan_ids:
+            for r in rows:
+                self._table._reset_for_reuse(int(r))
+            return
+        for pid in plan_ids:
+            cur_row = self._current_row_for_plan_id(pid)
+            if cur_row >= 0:
+                self._table._reset_for_reuse(cur_row)
 
     @Slot(int)
     def addNotes(self, row: int) -> None:

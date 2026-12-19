@@ -70,7 +70,7 @@ class TestStructureBase:
 
     def test_rig_group_map_structure(self):
         # 53 个制造改件组，映射为 (size, category, effect)
-        assert len(hic.RIG_GROUP_MAP) == 53
+        assert len(hic.RIG_GROUP_MAP) == 60
         for _gid, (size, cat, effect) in hic.RIG_GROUP_MAP.items():
             assert size in ("M", "L", "XL")
             assert cat

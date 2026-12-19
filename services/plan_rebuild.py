@@ -206,18 +206,20 @@ def compute_child_forest(
 
         # ① 母项 → level 1：只累需求，不展开（展开要等这一层收齐）
         for m in active_mothers:
-            root_runs = max(int(m.get("runs") or 1), 1) * max(int(m.get("parallels") or 1), 1)
+            per_line_runs = max(int(m.get("runs") or 1), 1)
+            parallels = max(int(m.get("parallels") or 1), 1)
             bp = _find_blueprint_for_product(conn, m["product_type_id"], "manufacturing")
             if not bp:
                 continue
             parent_me = int(m.get("me_level") or 0)
+            struct_mat = float(m.get("structure_mat_saving") or 1.0)
             for mat_id, mat_base in _get_materials(conn, bp[0], "manufacturing"):
                 _accumulate(
                     conn,
                     nodes,
                     m,
                     mat_id,
-                    calc_material_for_runs(mat_base, 10, parent_me, root_runs),
+                    calc_material_for_runs(mat_base, 10, parent_me, per_line_runs, struct_mat) * parallels,
                     level=1,
                     parent_type_id=m["product_type_id"],
                     existing_parallels=existing_parallels,
@@ -303,7 +305,8 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
         # `create=True` 会按需求补建一条 `pending` 行 —— 而那条新行对着**已经扣减过的
         # 库存**必然显示「材料不足」（用户报的「新子线把在跑的产线搞坏了」就是这个表象）。
         # 与 `plan_table._cascade_children`、`_remove_planning_discarded` 同一口径。
-        if not _is_locked(drop) and (drop.get("status") or "").lower() not in _DONE_STATUSES:
+        # 若保留行已锁（部分启动产生的在产行），则 pending 兄弟行是未开工余量行，不可当重复删掉
+        if not _is_locked(keep) and not _is_locked(drop) and (drop.get("status") or "").lower() not in _DONE_STATUSES:
             dup_rows.append(drop)
 
     nodes: dict[int, dict] = {}
@@ -391,6 +394,13 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
         if changed_fields:
             repo.update(int(row["id"]), **changed_fields)
             updated += 1
+            if not _is_locked(row) and ("runs" in changed_fields or "parallels" in changed_fields):
+                try:
+                    from services.plan_bp_binding import resync_plan_bindings
+
+                    resync_plan_bindings(int(row["id"]))
+                except Exception:
+                    log.debug("子项 %s 重同步蓝图绑定失败", row["id"], exc_info=True)
 
     # 清理：仅「prune」模式删除不再被引用的旧子项
     to_delete: list[int] = []

@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import json
-import math
 from typing import Any
 
 from core.logger import log
@@ -248,7 +247,7 @@ def expand_blueprint_requirements(
                     "source": label,
                 }
             else:
-                # 已有条目（多为另一条计划、另一种用途）→ 只并用途，不重复累计流程
+                entry["needed_runs"] = int(entry.get("needed_runs") or 0) + _science_needed_runs(plan, activity)
                 _add_source(entry, label)
             continue
 
@@ -270,10 +269,8 @@ def expand_blueprint_requirements(
         bp_tid = bp_row[0]
         # 单轮产出也按同一个活动取：反应蓝图在 reaction 行上（拿 manufacturing 会兜成 1，
         # 「所需流程数」直接虚高 N 倍）
-        per_run = bp_row[1]
-        if per_run < 1:
-            per_run = 1
-        activations = math.ceil(total_qty / per_run)
+        # plan.runs * plan.parallels 已是蓝图激活总流程数，不应再除以单轮产出 per_run
+        activations = int(total_qty)
 
         if bp_tid in needed:
             needed[bp_tid]["needed_runs"] += activations
@@ -642,7 +639,14 @@ def _plan_total_runs(plan: dict) -> int:
     return max(int(plan.get("runs") or 0), 0) * max(int(plan.get("parallels") or 1), 1)
 
 
-def _manufacturing_need(qty: int, wastefactor: int, me_level: int, runs: int, parallels: int) -> int:
+def _manufacturing_need(
+    qty: int,
+    wastefactor: int,
+    me_level: int,
+    runs: int,
+    parallels: int,
+    structure_mat_saving: float = 1.0,
+) -> int:
     """一条制造配方的采购/校验需求 = **逐线各自整批取整再求和**。
 
     每条并行线在 EVE 里是**独立作业**（一条线一张蓝图），取整只作用于单个作业：
@@ -654,7 +658,9 @@ def _manufacturing_need(qty: int, wastefactor: int, me_level: int, runs: int, pa
     逐线 30×6=180；按 175 采购后逐条启动，第 6 条误报缺 5（25/30）。同一批受影响的
     还有 线性护盾 88→90、纳米电子 961→966、超立方 350→354）。
     """
-    return calc_material_for_runs(qty, wastefactor, me_level, max(1, int(runs))) * max(1, int(parallels))
+    return calc_material_for_runs(qty, wastefactor, me_level, max(1, int(runs)), structure_mat_saving) * max(
+        1, int(parallels)
+    )
 
 
 def _science_material_requirements(plan: dict) -> list[dict]:
@@ -726,6 +732,9 @@ def aggregate_procurement(
     volumes: dict[int, float] = {}
     zh_en: dict[int, tuple[str | None, str | None]] = {}
     for plan in plans:
+        status_l = str(plan.get("status") or "").lower()
+        if status_l in ("in_progress", "running", "ready", "completed", "done"):
+            continue
         pid = plan.get("product_type_id")
         if not pid:
             continue

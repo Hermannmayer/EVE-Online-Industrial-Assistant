@@ -533,7 +533,7 @@ Item {
         id: rowMenu
         property var rowData: bridge ? bridge.rowAt(page.selectedRow) : ({})
 
-        MenuItem {
+        FMenuItem {
             text: qsTr("复制名称")
             enabled: page.selectedRow >= 0
             onTriggered: bridge.copyText(rowMenu.rowData.name || "")
@@ -544,7 +544,7 @@ Item {
             onTriggered: bridge.copyText(String(rowMenu.rowData.typeId))
         }
         MenuSeparator {}
-        MenuItem {
+        FMenuItem {
             text: qsTr("修改数量")
             enabled: page.selectedRow >= 0
             onTriggered: {
@@ -553,12 +553,12 @@ Item {
                 qtyEditor.open()
             }
         }
-        MenuItem {
+        FMenuItem {
             text: qsTr("数量翻倍")
             enabled: page.selectedRow >= 0
             onTriggered: bridge.multiplyQty(page.selectedRow, 2)
         }
-        MenuItem {
+        FMenuItem {
             text: qsTr("修改蓝图")
             enabled: page.selectedRow >= 0
             onTriggered: {
@@ -571,7 +571,7 @@ Item {
             }
         }
         MenuSeparator {}
-        MenuItem {
+        FMenuItem {
             text: qsTr("删除条目")
             enabled: page.selectedRow >= 0
             onTriggered: {
@@ -579,7 +579,7 @@ Item {
                 page.selectedRow = -1
             }
         }
-        MenuItem {
+        FMenuItem {
             text: qsTr("清空表格")
             onTriggered: {
                 bridge.clearAll()
@@ -599,6 +599,7 @@ Item {
         standardButtons: Dialog.Ok | Dialog.Cancel
         implicitWidth: 260
 
+        onOpened: qtyField.text = qtyEditor.initialQty
         onAccepted: bridge.setQty(targetRow, Number(qtyField.text))
 
         FTextField {

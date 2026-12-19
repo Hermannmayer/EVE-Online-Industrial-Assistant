@@ -43,7 +43,10 @@ _ADDED_PRICE_REGION_ID = TRADE_HUB_IDS["Jita"]
 def init_db():
     """初始化关注列表表"""
     with _db().connect("user") as conn:
-        conn.executescript(SCHEMA)
+        for stmt in SCHEMA.split(";"):
+            s = stmt.strip()
+            if s:
+                conn.execute(s)
 
 
 # ── CRUD ──

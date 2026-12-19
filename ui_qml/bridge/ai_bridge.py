@@ -205,7 +205,9 @@ def _truncate_tool_result(result: Any, max_chars: int = MAX_TOOL_RESULT_CHARS) -
         lo, hi = 0, len(result)
         while lo < hi:
             mid = (lo + hi + 1) // 2
-            candidate = json.dumps({"_truncated": True, "total": len(result), "items": result[:mid]}, ensure_ascii=False)
+            candidate = json.dumps(
+                {"_truncated": True, "total": len(result), "items": result[:mid]}, ensure_ascii=False
+            )
             if len(candidate) <= max_chars:
                 lo = mid
             else:
@@ -269,23 +271,50 @@ class _ChatWorker(QThread):
                 kwargs["tools"] = tools
             return client.chat(messages, **kwargs), self._cancel_event.is_set()
 
+        from services.ai_client import AiResponse, AiUsage
+
         stream_fn = client.chat_stream  # type: ignore[attr-defined]
         kwargs = {}
         if tools is not None:
             kwargs["tools"] = tools
+
+        cb_content: list[str] = []
+        cb_reasoning: list[str] = []
+
+        def _on_delta(kind: str, piece: str) -> None:
+            if not piece:
+                return
+            if kind == "reasoning":
+                cb_reasoning.append(piece)
+                self.reasoning_delta.emit(piece)
+            elif kind == "content":
+                cb_content.append(piece)
+                self.content_delta.emit(piece)
+
         try:
             sig = inspect.signature(stream_fn)
             params = sig.parameters
-            if "cancel_event" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+            if "cancel_event" in params or has_var_kw:
                 kwargs["cancel_event"] = self._cancel_event
+            if "on_delta" in params or has_var_kw:
+                kwargs["on_delta"] = _on_delta
         except (TypeError, ValueError):
             pass
 
-        stream = stream_fn(messages, **kwargs)
+        try:
+            stream = stream_fn(messages, **kwargs)
+        except AiClientError as exc:
+            if self._cancel_event.is_set():
+                partial = getattr(exc, "partial_response", None) or AiResponse(
+                    content="".join(cb_content),
+                    reasoning="".join(cb_reasoning),
+                )
+                return partial, True
+            raise
+
         if not hasattr(stream, "__iter__"):
             return stream, self._cancel_event.is_set()
-
-        from services.ai_client import AiResponse, AiUsage
 
         acc_content: list[str] = []
         acc_reasoning: list[str] = []
@@ -323,7 +352,9 @@ class _ChatWorker(QThread):
                     usage = chunk["usage"]
             else:
                 if isinstance(chunk, AiResponse) and (
-                    chunk.tool_calls or chunk.finish_reason or (not acc_content and not acc_reasoning and (chunk.content or chunk.reasoning))
+                    chunk.tool_calls
+                    or chunk.finish_reason
+                    or (not acc_content and not acc_reasoning and (chunk.content or chunk.reasoning))
                 ):
                     if getattr(chunk, "done", True):
                         final_response = chunk
@@ -813,6 +844,10 @@ class AiBridge(QObject):
             self._applied_note = "没有可应用的提案"
             self.proposalChanged.emit()
             return self._applied_note
+        if self._last_proposal.get("kind") != "build":
+            self._applied_note = "该提案仅支持复制，不能直接生成计划"
+            self.proposalChanged.emit()
+            return self._applied_note
         pid = self._proposal_key(self._last_proposal)
         if pid and pid in self._applied_proposal_ids:
             self._applied_note = "该提案已应用，勿重复提交"
@@ -859,7 +894,7 @@ class AiBridge(QObject):
 
         formatter = getattr(ai_proposals, "format_purchase_multibuy", None)
         if callable(formatter):
-            text = str(formatter(self._last_proposal) or "")
+            text = str(formatter(self._last_proposal.get("items") or []) or "")
         else:
             items = self._last_proposal.get("items") or []
             text = "\n".join(

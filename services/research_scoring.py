@@ -17,6 +17,7 @@ from domain.research import (
     SCIENCE_TIME_SKILL,
     copy_job_runs,
     get_decryptor,
+    research_level_base_delta,
     research_level_time_seconds,
     science_job_time,
     te_percent_to_level,
@@ -232,7 +233,11 @@ def calculate_research_metrics(
             max_production_limit = invention_base_runs(conn, blueprint_type_id, input_bp_type_id)
             s1, s2, enc, skill_note = research_skill_levels(conn, input_bp_type_id, "invention", skills)
 
+    from core.constants import TRADE_HUB_IDS
+
+    mat_region_id = TRADE_HUB_IDS.get(mat_hub, TRADE_HUB_IDS["Jita"])
     prices: dict[int, float] = {}
+    eiv_prices: dict[int, float] = {}
     mat_ids = {mid for mid, _q in bp_materials if mid}
     mat_ids |= {mid for mid, _q in manu_materials if mid}
     if decryptor:
@@ -242,13 +247,25 @@ def calculate_research_metrics(
             for mid in mat_ids:
                 row = conn.execute(
                     "SELECT adjusted_price, sell_price, buy_price FROM market_prices "
-                    "WHERE type_id = ? ORDER BY (adjusted_price > 0) DESC, fetch_time DESC LIMIT 1",
-                    (mid,),
+                    "WHERE type_id = ? AND region_id = ? ORDER BY fetch_time DESC LIMIT 1",
+                    (mid, mat_region_id),
                 ).fetchone()
+                if not row:
+                    row = conn.execute(
+                        "SELECT adjusted_price, sell_price, buy_price FROM market_prices "
+                        "WHERE type_id = ? ORDER BY (adjusted_price > 0) DESC, fetch_time DESC LIMIT 1",
+                        (mid,),
+                    ).fetchone()
                 if row:
-                    prices[mid] = float(row[0] or 0) or float(row[1] or 0) or float(row[2] or 0)
+                    adj = float(row[0] or 0)
+                    sell = float(row[1] or 0)
+                    buy = float(row[2] or 0)
+                    # 材料/数据核心/解密器采购价优先取所选枢纽市价，EIV 优先取 adjusted_price
+                    mkt_p = (buy or sell) if price_type_mat == "buy" else (sell or buy)
+                    prices[mid] = mkt_p or adj
+                    eiv_prices[mid] = adj or sell or buy
 
-    eiv_manu = calc_eiv([(qty, prices.get(mid, 0.0)) for mid, qty in manu_materials])
+    eiv_manu = calc_eiv([(qty, eiv_prices.get(mid, 0.0)) for mid, qty in manu_materials])
 
     sci = 0.0
     try:
@@ -258,6 +275,9 @@ def calculate_research_metrics(
 
     structure_mult = max(0.0, float(structure_cost_mult or 1.0))
     facility_tax = float(fac_tax) / 100.0
+    from domain.formulas import ALPHA_TAX
+
+    alpha_tax = ALPHA_TAX if bool((char_config or {}).get("is_alpha", False)) else 0.0
 
     if activity == ACTIVITY_INVENTION:
         base_runs = max(1, max_production_limit)
@@ -279,6 +299,7 @@ def calculate_research_metrics(
             job_value=0.02 * eiv_manu * total_attempts,
             structure_mult=structure_mult,
             facility_tax=facility_tax,
+            alpha_tax=alpha_tax,
         )
         job_k = max(1, runs)
         output_runs = int(cost["output_runs"])
@@ -311,6 +332,7 @@ def calculate_research_metrics(
             job_value=0.02 * eiv_manu * total_runs,
             structure_mult=structure_mult,
             facility_tax=facility_tax,
+            alpha_tax=alpha_tax,
         )
         job_k = total_runs
         output_runs = total_runs
@@ -329,17 +351,16 @@ def calculate_research_metrics(
             current_level = int(plan_data.get("me_level") or 0)
         current_level = max(0, min(current_level, target_level - 1))
         levels_to_do = max(1, target_level - current_level)
-        process_time = research_level_time_seconds(
-            base_time, target_level=target_level, current_level=current_level
-        )
+        base_delta = research_level_base_delta(target_level=target_level, current_level=current_level)
         cost = research_plan_cost(
             materials=bp_materials,
             prices=prices,
             sci=sci,
             target_level=levels_to_do,
-            job_value=RESEARCH_PROCESS_TIME_VALUE_RATE * process_time * eiv_manu,
+            job_value=RESEARCH_PROCESS_TIME_VALUE_RATE * base_delta * eiv_manu,
             structure_mult=structure_mult,
             facility_tax=facility_tax,
+            alpha_tax=alpha_tax,
         )
         job_k = levels_to_do
         output_runs = 1

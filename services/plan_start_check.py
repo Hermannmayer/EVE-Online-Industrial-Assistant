@@ -44,17 +44,28 @@ def children_running(plan: dict, all_plans: list[dict]) -> bool:
     )
 
 
+def _child_belongs_to_mother(child: dict, mother_gid: int, mother_pid: str) -> bool:
+    if _plan_level(child) <= 0:
+        return False
+    if mother_gid and _plan_group_id(child) == mother_gid:
+        return True
+    if mother_pid:
+        raw = str(child.get("source_mother_ids") or "")
+        if raw and mother_pid in {t.strip() for t in raw.split(",") if t.strip()}:
+            return True
+    return False
+
+
 def pending_children_count(plan: dict, all_plans: list[dict]) -> int:
-    """母项未完成（pending/running/生产中）子项数，供「等待 N 条子项」展示。"""
+    """母项未完成（pending/in_progress/ready）子项数（含跨组共享子项），供「等待 N 条子项」展示。"""
     if not is_parent(plan):
         return 0
     gid = _plan_group_id(plan)
+    pid_str = str(plan.get("id") or "")
     return sum(
         1
         for p in all_plans
-        if _plan_group_id(p) == gid
-        and _plan_level(p) > 0
-        and (p.get("status") or "").lower() in PLAN_UNFINISHED_STATUSES
+        if _child_belongs_to_mother(p, gid, pid_str) and (p.get("status") or "").lower() in PLAN_UNFINISHED_STATUSES
     )
 
 

@@ -622,6 +622,5 @@ def apply_native_menu_style(app=None) -> None:
     from PySide6.QtWidgets import QApplication
 
     target = app if app is not None else QApplication.instance()
-    if target is not None:
+    if target is not None and hasattr(target, "setStyleSheet"):
         target.setStyleSheet(native_menu_stylesheet())
-

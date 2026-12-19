@@ -143,7 +143,7 @@ def calc_material_for_runs(
         return db_qty * n
     me_level = min(max(me_level, 0), 10)
     total = db_qty * n * (100.0 - me_level) / 100.0 * structure_mat_saving
-    return math.ceil(total - _FP_EPSILON)
+    return max(n, math.ceil(round(total, 2)))
 
 
 def material_total_for_runs(
@@ -253,9 +253,7 @@ def calc_production_time(
     ind_lvl = min(max(0, int(industry_skill)), 5)
     adv_lvl = min(max(0, int(adv_industry_skill)), 5)
     te_clamped = min(max(0, int(te_level)), 20)
-    skill_mod = (1.0 - INDUSTRY_SKILL_MULT * ind_lvl) * (
-        1.0 - ADV_INDUSTRY_SKILL_MULT * adv_lvl
-    )
+    skill_mod = (1.0 - INDUSTRY_SKILL_MULT * ind_lvl) * (1.0 - ADV_INDUSTRY_SKILL_MULT * adv_lvl)
     bp_mod = 1.0
     for lvl in required_skill_levels or ():
         bp_mod *= 1.0 - BP_SKILL_TIME_MULT * min(max(0, int(lvl)), 5)

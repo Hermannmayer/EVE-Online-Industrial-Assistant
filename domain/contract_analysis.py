@@ -175,7 +175,15 @@ def exchange_metrics(
     return out
 
 
-def manufacturing_profit(bp_item: Item, recipe: Mapping[str, Any], price_map: PriceMap) -> float:
+def manufacturing_profit(
+    bp_item: Item,
+    recipe: Mapping[str, Any],
+    price_map: PriceMap,
+    *,
+    structure_mat_saving: float = 1.0,
+    install_fee_rate: float = 0.0,
+    market_tax_rate: float = 0.0,
+) -> float:
     """一份蓝图按 `runs` 次作业制造出来能赚多少（产物市价 − 材料成本）。
 
     - 材料量走 `calc_material_for_runs`（ME 单一定义处，含「单件材料豁免 ME」）
@@ -192,13 +200,20 @@ def manufacturing_profit(bp_item: Item, recipe: Mapping[str, Any], price_map: Pr
     revenue = float(product_unit) * int(recipe.get("output_qty") or 1) * runs
 
     cost = 0.0
+    eiv = 0.0
     for mat_id, base_qty in recipe.get("materials") or ():
         mat_unit = price_map.get(int(mat_id))
         if not mat_unit or mat_unit <= 0:
             return 0.0
-        cost += float(mat_unit) * calc_material_for_runs(int(base_qty), me_level=me, runs=runs)
+        qty_needed = calc_material_for_runs(
+            int(base_qty), me_level=me, runs=runs, structure_mat_saving=structure_mat_saving
+        )
+        cost += float(mat_unit) * qty_needed
+        eiv += float(mat_unit) * int(base_qty) * runs
 
-    return revenue - cost
+    install_fee = eiv * max(0.0, float(install_fee_rate))
+    market_tax = revenue * max(0.0, float(market_tax_rate))
+    return revenue - cost - install_fee - market_tax
 
 
 def blueprint_exchange_metrics(

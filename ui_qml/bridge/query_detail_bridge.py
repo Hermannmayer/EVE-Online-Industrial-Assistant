@@ -427,8 +427,10 @@ class QueryDetailBridge(QObject):
 
         region_id = TRADE_HUB_IDS.get(self._price_hub(), TRADE_HUB_IDS[TRADE_HUBS[0]])
 
+        cache_key = (self._type_id, region_id)
+        self._order_region_id = region_id
         if not force:
-            cached = order_cache.get(self._type_id)
+            cached = order_cache.get(cache_key)
             if cached:
                 buy_orders, sell_orders, fetch_time = cached
                 if _time.time() - fetch_time < _ORDER_CACHE_TTL:
@@ -473,7 +475,13 @@ class QueryDetailBridge(QObject):
         #: `_ORDER_CACHE_TTL` 也成了死常量。
         from ui_qml.workers.order_workers import order_cache
 
-        order_cache[self._type_id] = (buy_orders, sell_orders, _time.time())
+        region_id = getattr(self, "_order_region_id", None) or TRADE_HUB_IDS.get(
+            self._price_hub(), TRADE_HUB_IDS[TRADE_HUBS[0]]
+        )
+        cur_region = TRADE_HUB_IDS.get(self._price_hub(), TRADE_HUB_IDS[TRADE_HUBS[0]])
+        if region_id != cur_region:
+            return
+        order_cache[(self._type_id, region_id)] = (buy_orders, sell_orders, _time.time())
         self._render_orders(buy_orders, sell_orders)
         has_orders = bool(self._buy_order_rows or self._sell_order_rows)
         self._order_status = "实时订单数据已加载" if has_orders else "该物品当前无挂单"
@@ -514,7 +522,9 @@ class QueryDetailBridge(QObject):
             parent=self,
         )
         self._refine_worker = worker
-        worker.result_signal.connect(self._on_refine_done)
+        gen = getattr(self, "_refine_gen", 0) + 1
+        self._refine_gen = gen
+        worker.result_signal.connect(lambda res, g=gen: self._on_refine_done(res, g))
         worker.start()
 
     def _ensure_chars(self) -> None:
@@ -553,8 +563,10 @@ class QueryDetailBridge(QObject):
             return {}
         return dict((resolve_char_config(char_name=name) or {}).get("skills") or {})
 
-    def _on_refine_done(self, result: dict) -> None:
+    def _on_refine_done(self, result: dict, gen: int | None = None) -> None:
         self._finish_task()
+        if gen is not None and gen != getattr(self, "_refine_gen", gen):
+            return
         rows = refine_rows(result or {})
         self._refine_rows = rows
         self._refine_total_rows = [

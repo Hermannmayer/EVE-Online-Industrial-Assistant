@@ -195,15 +195,21 @@ def _materials(conn, blueprint_type_id: int, activity: str) -> list[tuple[int, i
     ]
 
 
-def _prices(conn, type_ids: list[int]) -> dict[int, float]:
-    """adjusted_price 优先（0/缺失 → sell_price → buy_price）。"""
+def _prices(conn, type_ids: list[int], region_id: int = 10000002) -> dict[int, float]:
+    """优先取指定星域（默认 Jita）的市价/adjusted_price，缺失时再跨星域回退。"""
     prices: dict[int, float] = {}
     for tid in {t for t in type_ids if t}:
         row = conn.execute(
             "SELECT adjusted_price, sell_price, buy_price FROM market_prices "
-            "WHERE type_id = ? ORDER BY (adjusted_price > 0) DESC, fetch_time DESC LIMIT 1",
-            (tid,),
+            "WHERE type_id = ? AND region_id = ? ORDER BY (adjusted_price > 0) DESC, fetch_time DESC LIMIT 1",
+            (tid, int(region_id)),
         ).fetchone()
+        if not row:
+            row = conn.execute(
+                "SELECT adjusted_price, sell_price, buy_price FROM market_prices "
+                "WHERE type_id = ? ORDER BY (adjusted_price > 0) DESC, fetch_time DESC LIMIT 1",
+                (tid,),
+            ).fetchone()
         if row:
             prices[tid] = float(row[0] or 0) or float(row[1] or 0) or float(row[2] or 0)
     return prices

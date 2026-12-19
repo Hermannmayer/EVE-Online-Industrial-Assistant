@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import threading
@@ -174,6 +175,7 @@ class AiClient:
             payload["response_format"] = response_format
         if stream:
             payload["stream"] = True
+            payload["stream_options"] = {"include_usage": True}
         return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
     def _auth_headers(self) -> dict[str, str]:
@@ -341,11 +343,21 @@ class AiClient:
             error.retryable = True  # type: ignore[attr-defined]
             raise error from exc
 
+        emitted_any = False
         try:
             for raw_line in response:
                 if cancel_event is not None and cancel_event.is_set():
                     response.close()
-                    raise _cancelled_error()
+                    err = _cancelled_error()
+                    err.partial_response = AiResponse(  # type: ignore[attr-defined]
+                        content="".join(content_parts),
+                        reasoning="".join(reasoning_parts),
+                        tool_calls=[tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx)],
+                        usage=usage,
+                        model=model,
+                        finish_reason=finish_reason,
+                    )
+                    raise err
                 line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
                 if not line or line.startswith(":") or not line.startswith("data:"):
                     continue
@@ -388,12 +400,14 @@ class AiClient:
                     text = str(r_piece)
                     reasoning_parts.append(text)
                     if on_delta is not None:
+                        emitted_any = True
                         on_delta("reasoning", text)
                 c_piece = delta.get("content")
                 if c_piece:
                     text = str(c_piece)
                     content_parts.append(text)
                     if on_delta is not None:
+                        emitted_any = True
                         on_delta("content", text)
                 for tc in delta.get("tool_calls") or []:
                     if not isinstance(tc, dict):
@@ -413,6 +427,21 @@ class AiClient:
                             entry["function"]["name"] += str(fn["name"])
                         if fn.get("arguments") is not None:
                             entry["function"]["arguments"] += str(fn["arguments"])
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                err = _cancelled_error()
+                err.partial_response = AiResponse(  # type: ignore[attr-defined]
+                    content="".join(content_parts),
+                    reasoning="".join(reasoning_parts),
+                    tool_calls=[tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx)],
+                    usage=usage,
+                    model=model,
+                    finish_reason=finish_reason,
+                )
+                raise err from exc
+            err = AiClientError(f"流式传输中断：{exc}")
+            err.retryable = not emitted_any  # type: ignore[attr-defined]
+            raise err from exc
         finally:
             response.close()
 
@@ -491,6 +520,15 @@ class AiClient:
         )
 
 
+def _sanitize_error_detail(detail: str) -> str:
+    import re
+
+    clean = re.sub(r"<[^>]+>", " ", detail or "")
+    clean = re.sub(r"(?i)(bearer\s+|sk-[a-z0-9_-]{8,})\S*", "[REDACTED]", clean)
+    clean = " ".join(clean.split())
+    return clean[:200]
+
+
 def _http_message(code: int, detail: str) -> str:
     """把 HTTP 状态码翻成人话（用户看不懂 401）。"""
     table = {
@@ -502,4 +540,5 @@ def _http_message(code: int, detail: str) -> str:
         429: "请求太频繁，稍后再试",
     }
     base = table.get(code, f"模型服务返回 {code}")
-    return f"{base}：{detail}" if detail else base
+    safe_detail = _sanitize_error_detail(detail)
+    return f"{base}：{safe_detail}" if safe_detail else base

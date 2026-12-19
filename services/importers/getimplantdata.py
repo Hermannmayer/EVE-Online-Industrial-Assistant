@@ -154,9 +154,10 @@ async def main(progress_cb=None):
             progress_cb(100, "未获取到 dogma 数据")
         return
 
-    async with get_db_write_lock("ref"):
+    def _write_dogma_rows() -> None:
         conn = sqlite3.connect(DB_PATH, timeout=30)
         try:
+            conn.execute("PRAGMA busy_timeout=30000")
             cur = conn.cursor()
             cur.executemany(
                 "INSERT OR REPLACE INTO item_dogma (type_id, dogma_attrs, dogma_effects) VALUES (?, ?, ?)",
@@ -165,25 +166,34 @@ async def main(progress_cb=None):
             conn.commit()
         finally:
             conn.close()
+
+    def _read_summary_rows() -> list[tuple]:
+        conn = sqlite3.connect(DB_PATH, timeout=30)
+        try:
+            conn.execute("PRAGMA busy_timeout=30000")
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT i.type_id, i.en_name, i.en_group_name, d.dogma_attrs
+                FROM item i
+                JOIN item_dogma d ON i.type_id = d.type_id
+                ORDER BY i.en_name
+            """)
+            return cur.fetchall()
+        finally:
+            conn.close()
+
+    async with get_db_write_lock("ref"):
+        await asyncio.to_thread(_write_dogma_rows)
     if progress_cb:
         progress_cb(92, f"写入 {len(rows)} 条 dogma 数据")
     log.info(f"写入 {len(rows)} 条 dogma 数据")
 
     # 展示摘要
     log.info("\n=== 植入体属性摘要 ===")
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT i.type_id, i.en_name, i.en_group_name, d.dogma_attrs
-        FROM item i
-        JOIN item_dogma d ON i.type_id = d.type_id
-        ORDER BY i.en_name
-    """)
-    for tid, en_name, group, dogma_json in cur.fetchall():
+    for tid, en_name, group, dogma_json in await asyncio.to_thread(_read_summary_rows):
         attrs = json.loads(dogma_json) if dogma_json else []
         attr_summary = ", ".join(f"{a['attribute_id']}={a['value']}" for a in attrs[:5])
         log.info(f"  ID={tid} | {en_name} [{group}]  {attr_summary}{'...' if len(attrs) > 5 else ''}")
-    conn.close()
     if progress_cb:
         progress_cb(100, "植入体数据完成")
 

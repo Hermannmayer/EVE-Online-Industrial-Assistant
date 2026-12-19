@@ -345,6 +345,7 @@ class TradeBridge(QObject):
             if self._selected_tree_id >= 0:
                 self._clear_tree_selection()
                 self.treeChanged.emit()
+            self._invalidate()
             self.stateChanged.emit()
 
     @Slot()
@@ -512,8 +513,12 @@ class TradeBridge(QObject):
     def shutdown(self) -> None:
         """页面销毁前让在跑的 worker 收尾（线程还在跑时宿主被销毁 → Qt abort）。"""
         worker = self._worker
-        if worker is not None and worker.isRunning():  # type: ignore[attr-defined]
-            worker.wait(3000)  # type: ignore[attr-defined]
+        if worker is not None:
+            if hasattr(worker, "requestInterruption"):
+                worker.requestInterruption()
+            if hasattr(worker, "isRunning") and worker.isRunning():  # type: ignore[attr-defined]
+                worker.wait(3000)  # type: ignore[attr-defined]
+            self._worker = None
 
     # ═══════════════════════════════════════════════════════════
     #  内部

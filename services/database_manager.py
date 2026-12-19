@@ -64,6 +64,9 @@ class DatabaseManager:
     def __init__(self):
         self._local = threading.local()
         self._registry_lock = threading.Lock()
+        self._barrier_cond = threading.Condition(self._registry_lock)
+        self._active_checkouts: int = 0
+        self._closing: bool = False
         self._all_connections: list[sqlite3.Connection] = []
         self._thread_caches: list[dict[str, sqlite3.Connection]] = []
         self._thread_depths: list[dict[str, int]] = []
@@ -155,29 +158,41 @@ class DatabaseManager:
             attach:  需要 ATTACH 的辅助库列表（自动去重）
         """
         key = self._cache_key(primary, tuple(attach))
-        conn = self._get_or_create(primary, tuple(attach))
         depths = self._get_depths()
         prev_depth = depths.get(key, 0)
-        depth = prev_depth + 1
-        depths[key] = depth
-        sp_name = f"sp_{depth}"
-        if prev_depth > 0:
-            conn.execute(f"SAVEPOINT {sp_name}")
+        with self._barrier_cond:
+            # 仅在顶层新事务等待维护屏障；嵌套调用已持有活跃计数，避免自死锁
+            if prev_depth == 0:
+                while self._closing:
+                    self._barrier_cond.wait()
+            self._active_checkouts += 1
         try:
-            yield conn
+            conn = self._get_or_create(primary, tuple(attach))
+            depth = prev_depth + 1
+            depths[key] = depth
+            sp_name = f"sp_{depth}"
             if prev_depth > 0:
-                conn.execute(f"RELEASE SAVEPOINT {sp_name}")
-            else:
-                conn.commit()
-        except Exception:
-            if prev_depth > 0:
-                conn.execute(f"ROLLBACK TO SAVEPOINT {sp_name}")
-                conn.execute(f"RELEASE SAVEPOINT {sp_name}")
-            else:
-                conn.rollback()
-            raise
+                conn.execute(f"SAVEPOINT {sp_name}")
+            try:
+                yield conn
+                if prev_depth > 0:
+                    conn.execute(f"RELEASE SAVEPOINT {sp_name}")
+                else:
+                    conn.commit()
+            except Exception:
+                if prev_depth > 0:
+                    conn.execute(f"ROLLBACK TO SAVEPOINT {sp_name}")
+                    conn.execute(f"RELEASE SAVEPOINT {sp_name}")
+                else:
+                    conn.rollback()
+                raise
+            finally:
+                depths[key] = prev_depth
         finally:
-            depths[key] = prev_depth
+            with self._barrier_cond:
+                self._active_checkouts = max(0, self._active_checkouts - 1)
+                if self._closing and self._active_checkouts == 0:
+                    self._barrier_cond.notify_all()
 
     def direct_connect(self, db_alias: DB_ALIAS) -> sqlite3.Connection:
         """直接连接（不经过 context manager，不走缓存），用于 Worker/后台线程等简单场景。
@@ -197,9 +212,42 @@ class DatabaseManager:
             conn.execute("PRAGMA foreign_keys=ON")
         return conn
 
-    def close_all(self):
-        """安全关闭所有线程的缓存连接（应用退出或还原时调用）。"""
+    def close_thread_connections(self) -> None:
+        """关闭并清理当前线程的缓存连接（Worker 线程退出时调用，防止 FD 泄漏）。"""
+        cache = getattr(self._local, "connections", None)
+        depths = getattr(self._local, "depths", None)
+        if not cache:
+            return
+        conns = list(cache.values())
         with self._registry_lock:
+            cache.clear()
+            if depths is not None:
+                depths.clear()
+            conn_ids = {id(c) for c in conns}
+            self._all_connections = [c for c in self._all_connections if id(c) not in conn_ids]
+        for conn in conns:
+            try:
+                conn.close()
+            except Exception:
+                log.debug("线程连接关闭失败（忽略）", exc_info=True)
+
+    @contextmanager
+    def suspend_for_maintenance(self, timeout: float = 10.0) -> Generator[None]:
+        """等待所有在途事务结束后关闭全部缓存连接，并在退出块前阻塞新的顶层连接。"""
+        import time
+
+        deadline = time.monotonic() + max(0.0, timeout)
+        with self._barrier_cond:
+            self._closing = True
+            while self._active_checkouts > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    log.warning(
+                        "close_all 等待在途事务超时（剩余 %d 个活跃连接），将强制关闭",
+                        self._active_checkouts,
+                    )
+                    break
+                self._barrier_cond.wait(timeout=remaining)
             conns = list(self._all_connections)
             self._all_connections.clear()
             for cache in self._thread_caches:
@@ -212,6 +260,17 @@ class DatabaseManager:
             except Exception:
                 # 吞的是 sqlite 连接关闭异常：退出清理阶段，连接随进程释放
                 log.debug("连接关闭失败（忽略，避免退出期抛错）", exc_info=True)
+        try:
+            yield
+        finally:
+            with self._barrier_cond:
+                self._closing = False
+                self._barrier_cond.notify_all()
+
+    def close_all(self, timeout: float = 10.0):
+        """安全关闭所有线程的缓存连接（等待在途事务完成后关库，应用退出或还原时调用）。"""
+        with self.suspend_for_maintenance(timeout=timeout):
+            pass
 
 
 # 全局单例

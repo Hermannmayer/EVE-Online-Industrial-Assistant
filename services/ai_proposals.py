@@ -192,10 +192,12 @@ def build_purchase_proposal(
     }
 
 
-def format_purchase_multibuy(items: Iterable[Mapping[str, Any]]) -> str:
+def format_purchase_multibuy(items: Iterable[Mapping[str, Any]] | Mapping[str, Any]) -> str:
     """将采购提案条目格式化为 EVE 客户端可粘贴的 Multibuy 文本（`物品名 数量`）。"""
     from services.multibuy_helper import format_multibuy
 
+    if isinstance(items, Mapping):
+        items = items.get("items") or []
     normalized = []
     for item in items:
         qty = item.get("quantity")
@@ -205,4 +207,3 @@ def format_purchase_multibuy(items: Iterable[Mapping[str, Any]]) -> str:
             qty = item.get("runs", 0)
         normalized.append({"name": item.get("name") or "", "quantity": qty})
     return format_multibuy(normalized)
-

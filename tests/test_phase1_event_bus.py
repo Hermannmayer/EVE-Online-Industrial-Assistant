@@ -185,7 +185,12 @@ def test_inventory_and_industry_bridges_cross_page_events(monkeypatch) -> None:
         plan_events: list[dict] = []
         bus.subscribe(EVENT_PLANS_CHANGED, lambda payload: plan_events.append(payload))
 
+        # U4: 只读统计更新不发布变更事件；真正的写操作 addPlan 才发布 EVENT_PLANS_CHANGED
         ind_bridge.update_stats([{"status": "pending", "parallels": 1, "materials_ready": 1}])
+        assert len(plan_events) == 0
+        assert len(bp_reloads) == 0
+
+        ind_bridge.addPlan("Tritanium")
         assert len(plan_events) == 1
         assert len(bp_reloads) == 1
 

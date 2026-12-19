@@ -16,6 +16,18 @@ from services.db_locks import get_db_write_lock
 
 REF_DB_PATH = reference_db_path()
 USR_DB_PATH = user_db_path()
+_INITIAL_REF_DB_PATH = REF_DB_PATH
+_INITIAL_USR_DB_PATH = USR_DB_PATH
+
+
+def _ref_db_path() -> str:
+    return REF_DB_PATH if REF_DB_PATH != _INITIAL_REF_DB_PATH else reference_db_path()
+
+
+def _usr_db_path() -> str:
+    return USR_DB_PATH if USR_DB_PATH != _INITIAL_USR_DB_PATH else user_db_path()
+
+
 ESI_BASE = "https://esi.evetech.net/latest"
 
 
@@ -27,7 +39,7 @@ async def _ref_db():
     写库阶段显式串行防 database is locked。
     """
     async with get_db_write_lock("ref"):
-        async with aiosqlite.connect(REF_DB_PATH, timeout=30) as db:
+        async with aiosqlite.connect(_ref_db_path(), timeout=30) as db:
             yield db
 
 
@@ -72,7 +84,7 @@ async def create_tables():
         await db.commit()
 
     # user.db: 用户技能
-    async with aiosqlite.connect(USR_DB_PATH, timeout=30) as db:
+    async with aiosqlite.connect(_usr_db_path(), timeout=30) as db:
         await db.executescript("""
             CREATE TABLE IF NOT EXISTS user_skills (
                 skill_type_id INTEGER PRIMARY KEY,

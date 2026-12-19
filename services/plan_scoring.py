@@ -98,9 +98,7 @@ def calculate_total_metrics(
     materials = [
         {
             **mat,
-            "total_qty": material_total_for_runs(
-                mat, runs_only, me_level=bp_me, structure_mat_saving=structure_saving
-            )
+            "total_qty": material_total_for_runs(mat, runs_only, me_level=bp_me, structure_mat_saving=structure_saving)
             * parallels_n,
         }
         for mat in (per_run.get("materials") or [])
@@ -256,9 +254,7 @@ def calculate_plan_metrics(
     svc = get_container().scoring_service()
     if resolved_system_id is None:
         resolved_system_id = get_hangar_system_id(plan_data.get("mat_hangar_id"), _db=getattr(svc, "_db", None))
-    effective_system_id = (
-        resolved_system_id if resolved_system_id is not None else _hub_to_system_id(resolved_sell_hub)
-    )
+    effective_system_id = resolved_system_id if resolved_system_id is not None else _hub_to_system_id(resolved_sell_hub)
 
     plan_activity = str(plan_data.get("activity") or "manufacturing")
     hangar_cfg = resolve_hangar_industry_config(
@@ -306,39 +302,65 @@ def calculate_plan_metrics(
                 parallels=parallels,
             )
 
-        bpc_costs = bound_bpc_costs(getattr(svc, "_db", None), plan_data.get("id"))
-        _positive_bpc_costs = [c for c in bpc_costs if c > 0]
-        _single_bpc_cost = sum(_positive_bpc_costs) / len(_positive_bpc_costs) if _positive_bpc_costs else 0.0
-        single_research_costs = {type_id: _single_bpc_cost} if _single_bpc_cost > 0 else None
+        if activity == "reaction":
+            per_run = svc.calc_reaction_score(
+                type_id=type_id,
+                char_config=char_config,
+                is_alpha=bool((char_config or {}).get("is_alpha", False)),
+                mat_source_hub=resolved_mat_hub,
+                sell_hub=resolved_sell_hub,
+                facility_tax_pct=fac_tax,
+                price_type_mat=resolved_price_type_mat,
+                price_type_prod=resolved_price_type_prod,
+                structure_cost_mult=structure_cost_mult,
+                structure_mat_saving=structure_mat_saving,
+                structure_time_mod=structure_time_mod,
+                system_id=effective_system_id,
+                mat_price_mult=mat_mult,
+            )
+            total = calculate_total_metrics(per_run, runs, parallels) or {}
+        else:
+            bpc_costs = bound_bpc_costs(getattr(svc, "_db", None), plan_data.get("id"))
+            _positive_bpc_costs = [c for c in bpc_costs if c > 0]
+            _single_bpc_cost = sum(_positive_bpc_costs) / len(_positive_bpc_costs) if _positive_bpc_costs else 0.0
+            single_research_costs = {type_id: _single_bpc_cost} if _single_bpc_cost > 0 else None
 
-        per_run = svc.calc_manufacturing_score(
-            type_id=type_id,
-            char_config=char_config,
-            bp_me=me,
-            bp_te=te,
-            mat_source_hub=resolved_mat_hub,
-            sell_hub=resolved_sell_hub,
-            facility_tax_pct=fac_tax,
-            price_type_mat=resolved_price_type_mat,
-            price_type_prod=resolved_price_type_prod,
-            structure_bonus=structure_bonus,
-            structure_time_mod=structure_time_mod,
-            structure_mat_saving=structure_mat_saving,
-            system_id=effective_system_id,
-            mat_price_mult=mat_mult,
-            prod_price_mult=prod_mult,
-            research_costs=single_research_costs,
-        )
-        total = calculate_total_metrics(per_run, runs, parallels) or {}
-
-        line_levels = [(int(a), int(b)) for a, b in (plan_data.get("line_levels") or [])]
-        if any(pair != (me, te) for pair in line_levels):
-            per_line = [
-                svc.calc_manufacturing_score(
+            line_levels = [(int(a), int(b)) for a, b in (plan_data.get("line_levels") or [])]
+            if any(pair != (me, te) for pair in line_levels):
+                per_line = [
+                    svc.calc_manufacturing_score(
+                        type_id=type_id,
+                        char_config=char_config,
+                        is_alpha=bool((char_config or {}).get("is_alpha", False)),
+                        bp_me=line_me,
+                        bp_te=line_te,
+                        mat_source_hub=resolved_mat_hub,
+                        sell_hub=resolved_sell_hub,
+                        facility_tax_pct=fac_tax,
+                        price_type_mat=resolved_price_type_mat,
+                        price_type_prod=resolved_price_type_prod,
+                        structure_bonus=structure_bonus,
+                        structure_time_mod=structure_time_mod,
+                        structure_mat_saving=structure_mat_saving,
+                        system_id=effective_system_id,
+                        mat_price_mult=mat_mult,
+                        prod_price_mult=prod_mult,
+                        research_costs=(
+                            {type_id: bpc_costs[line_idx]}
+                            if line_idx < len(bpc_costs) and bpc_costs[line_idx] > 0
+                            else None
+                        ),
+                    )
+                    for line_idx, (line_me, line_te) in enumerate(line_levels)
+                ]
+                per_run, total = combine_per_line(per_line, runs)
+            else:
+                per_run = svc.calc_manufacturing_score(
                     type_id=type_id,
                     char_config=char_config,
-                    bp_me=line_me,
-                    bp_te=line_te,
+                    is_alpha=bool((char_config or {}).get("is_alpha", False)),
+                    bp_me=me,
+                    bp_te=te,
                     mat_source_hub=resolved_mat_hub,
                     sell_hub=resolved_sell_hub,
                     facility_tax_pct=fac_tax,
@@ -350,35 +372,9 @@ def calculate_plan_metrics(
                     system_id=effective_system_id,
                     mat_price_mult=mat_mult,
                     prod_price_mult=prod_mult,
-                    research_costs=(
-                        {type_id: bpc_costs[line_idx]}
-                        if line_idx < len(bpc_costs) and bpc_costs[line_idx] > 0
-                        else None
-                    ),
+                    research_costs=single_research_costs,
                 )
-                for line_idx, (line_me, line_te) in enumerate(line_levels)
-            ]
-            per_run, total = combine_per_line(per_line, runs)
-        else:
-            per_run = svc.calc_manufacturing_score(
-                type_id=type_id,
-                char_config=char_config,
-                bp_me=me,
-                bp_te=te,
-                mat_source_hub=resolved_mat_hub,
-                sell_hub=resolved_sell_hub,
-                facility_tax_pct=fac_tax,
-                price_type_mat=resolved_price_type_mat,
-                price_type_prod=resolved_price_type_prod,
-                structure_bonus=structure_bonus,
-                structure_time_mod=structure_time_mod,
-                structure_mat_saving=structure_mat_saving,
-                system_id=effective_system_id,
-                mat_price_mult=mat_mult,
-                prod_price_mult=prod_mult,
-                research_costs=single_research_costs,
-            )
-            total = calculate_total_metrics(per_run, runs, parallels) or {}
+                total = calculate_total_metrics(per_run, runs, parallels) or {}
     except Exception:
         log.exception(
             "计划评分计算失败 type_id=%s me=%s te=%s",
@@ -418,49 +414,61 @@ def calculate_plan_metrics(
 
 
 def reaction_product_ids(db, type_ids: list[int]) -> set[int]:
-    """查询给定 type_ids 中属于反应产物的集合。"""
-    placeholders = ",".join("?" for _ in type_ids)
+    """查询给定 type_ids 中属于反应产物的集合（分块防超 SQLite 参数上限）。"""
+    ids = [int(t) for t in type_ids if t]
+    if not ids:
+        return set()
+    found: set[int] = set()
     try:
         with db.connect("bp") as conn:
-            return {
-                int(r[0])
+            for i in range(0, len(ids), 500):
+                chunk = ids[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
                 for r in conn.execute(
                     f"SELECT DISTINCT product_type_id FROM blueprint_products "
                     f"WHERE activity='reaction' AND product_type_id IN ({placeholders})",
-                    tuple(type_ids),
-                ).fetchall()
-            }
+                    tuple(chunk),
+                ).fetchall():
+                    found.add(int(r[0]))
+        return found
     except Exception:
         log.exception("读反应产物清单失败")
         return set()
 
 
 def best_blueprint_levels(db, type_ids: list[int]) -> dict[int, tuple[int, int]]:
-    """查询用户库存中各制造产物对应最佳蓝图的 (ME, TE) 等级。"""
-    placeholders = ",".join("?" for _ in type_ids)
+    """查询用户库存中各制造产物对应最佳蓝图的 (ME, TE) 等级（分块防超 SQLite 参数上限）。"""
+    ids = [int(t) for t in type_ids if t]
+    if not ids:
+        return {}
+    prod2bp: dict[int, int] = {}
+    best: dict[int, tuple[int, int]] = {}
     try:
         with db.connect("bp", "user") as conn:
-            prod2bp = {
-                int(r[0]): int(r[1])
+            for i in range(0, len(ids), 500):
+                chunk = ids[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
                 for r in conn.execute(
                     f"SELECT product_type_id, blueprint_type_id FROM blueprint_products "
                     f"WHERE activity='manufacturing' AND product_type_id IN ({placeholders})",
-                    tuple(type_ids),
-                ).fetchall()
-            }
+                    tuple(chunk),
+                ).fetchall():
+                    prod2bp[int(r[0])] = int(r[1])
             if not prod2bp:
                 return {}
             bps = sorted(set(prod2bp.values()))
-            bp_ph = ",".join("?" for _ in bps)
-            rows = conn.execute(
-                f"SELECT blueprint_type_id, MAX(me_level), MAX(te_level) FROM user_blueprints "
-                f"WHERE blueprint_type_id IN ({bp_ph}) GROUP BY blueprint_type_id",
-                tuple(bps),
-            ).fetchall()
+            for i in range(0, len(bps), 500):
+                chunk = bps[i : i + 500]
+                bp_ph = ",".join("?" for _ in chunk)
+                for r in conn.execute(
+                    f"SELECT blueprint_type_id, MAX(me_level), MAX(te_level) FROM user_blueprints "
+                    f"WHERE blueprint_type_id IN ({bp_ph}) GROUP BY blueprint_type_id",
+                    tuple(chunk),
+                ).fetchall():
+                    best[int(r[0])] = (int(r[1] or 0), int(r[2] or 0))
     except Exception:
         log.exception("读最佳蓝图等级失败")
         return {}
-    best = {int(r[0]): (int(r[1] or 0), int(r[2] or 0)) for r in rows}
     return {tid: best[bpid] for tid, bpid in prod2bp.items() if bpid in best}
 
 

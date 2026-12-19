@@ -170,8 +170,10 @@ def invention_probability(
     base = float(base_probability or 0)
     if base <= 0:
         return 0.0
-    skill_bonus = (max(0, science_skill_1) + max(0, science_skill_2)) / SCIENCE_SKILL_DIVISOR
-    skill_bonus += max(0, encryption_skill) / ENCRYPTION_SKILL_DIVISOR
+    s1 = min(5, max(0, int(science_skill_1)))
+    s2 = min(5, max(0, int(science_skill_2)))
+    enc = min(5, max(0, int(encryption_skill)))
+    skill_bonus = (s1 + s2) / SCIENCE_SKILL_DIVISOR + enc / ENCRYPTION_SKILL_DIVISOR
     chance = base * (1.0 + skill_bonus) * max(0.0, prob_mult)
     return min(1.0, max(0.0, chance))
 
@@ -269,13 +271,13 @@ def science_job_time(
         SCIENCE_SKILL_MULT,
     )
 
-    mult = 1.0 - ADV_INDUSTRY_SKILL_MULT * max(0, int(adv_industry_skill))
+    mult = 1.0 - ADV_INDUSTRY_SKILL_MULT * min(5, max(0, int(adv_industry_skill)))
     if activity == ACTIVITY_COPYING:
-        mult *= 1.0 - SCIENCE_SKILL_MULT * max(0, int(science_skill))
+        mult *= 1.0 - SCIENCE_SKILL_MULT * min(5, max(0, int(science_skill)))
     elif activity == ACTIVITY_RESEARCH_TE:
-        mult *= 1.0 - RESEARCH_SKILL_MULT * max(0, int(research_skill))
+        mult *= 1.0 - RESEARCH_SKILL_MULT * min(5, max(0, int(research_skill)))
     elif activity == ACTIVITY_RESEARCH_ME:
-        mult *= 1.0 - METALLURGY_SKILL_MULT * max(0, int(metallurgy_skill))
+        mult *= 1.0 - METALLURGY_SKILL_MULT * min(5, max(0, int(metallurgy_skill)))
     return max(0.0, float(base_time)) * max(0.0, mult) * max(0.0, structure_time_mod)
 
 
@@ -303,7 +305,27 @@ RESEARCH_BASE_RANK_SECONDS = 105
 #: 研究作业 job value（安装费基数）的时长时间权重，官方研究安装费公式
 #: `process_time_value = (基础时长_n − 基础时长_{n−1}) × 0.02105 × EIV`。
 #: ⚠️ 该系数只见于 EVE Uni「Research」页转述，官方支持页直连 403，审计标**存疑**。
-RESEARCH_PROCESS_TIME_VALUE_RATE = 0.02105
+RESEARCH_PROCESS_TIME_VALUE_RATE = 0.02 / RESEARCH_BASE_RANK_SECONDS
+
+
+def research_level_base_delta(
+    *,
+    target_level: int,
+    current_level: int = 0,
+) -> float:
+    """从 ``current_level`` 到 ``target_level`` 的**无 rank 基准时间差**（秒）。
+
+    ``RESEARCH_LEVEL_BASE_SECONDS`` 本身已是 CCP Crius 累计表（0→n 的累计秒数，
+    如 0→10 = 256,000 秒），因此区间时长应做**差分** ``cum(hi) - cum(lo)``，
+    而非对表切片求和（求和会在 0→10 时多算 1.725×）。
+    """
+    lo = max(0, int(current_level))
+    hi = max(lo, int(target_level))
+    hi = min(hi, len(RESEARCH_LEVEL_BASE_SECONDS))
+    lo = min(lo, hi)
+    cum_hi = float(RESEARCH_LEVEL_BASE_SECONDS[hi - 1]) if hi > 0 else 0.0
+    cum_lo = float(RESEARCH_LEVEL_BASE_SECONDS[lo - 1]) if lo > 0 else 0.0
+    return max(0.0, cum_hi - cum_lo)
 
 
 def research_level_time_seconds(
@@ -312,17 +334,11 @@ def research_level_time_seconds(
     target_level: int,
     current_level: int = 0,
 ) -> float:
-    """从 ``current_level`` 研究到 ``target_level`` 的**累计时长（秒，未乘技能/结构）**。
+    """从 ``current_level`` 研究到 ``target_level`` 的**实际基础时长（秒，未乘技能/结构）**。
 
     ``base_first_level`` = SDE 里该研究活动的首级时长（= rank × 105）。
-    公式：``rank × Σ base[i]``（i = current+1 … target），即逐级递增后再求和；
-    不是「首级时长 × 目标等级」的线性外推（那会在 0→10 时低估 357×）。
-
+    公式：``rank × (cum[target] - cum[current])``。
     返回 0 表示 target ≤ current（无需研究）。
     """
     rank = max(0.0, float(base_first_level)) / RESEARCH_BASE_RANK_SECONDS
-    lo = max(0, int(current_level))
-    hi = max(lo, int(target_level))
-    hi = min(hi, len(RESEARCH_LEVEL_BASE_SECONDS))
-    lo = min(lo, hi)
-    return rank * float(sum(RESEARCH_LEVEL_BASE_SECONDS[lo:hi]))
+    return rank * research_level_base_delta(target_level=target_level, current_level=current_level)

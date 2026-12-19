@@ -3,6 +3,7 @@ Market price history — ESI /markets/{region_id}/history/
 Cache in market.db price_history table
 """
 
+import asyncio
 from datetime import UTC, date, datetime, timedelta
 
 import aiohttp
@@ -97,16 +98,45 @@ async def fetch_history(
     headers = {"If-None-Match": etag} if etag else None
 
     async def _do(s: aiohttp.ClientSession) -> list[dict] | None | object:
-        async with s.get(url, params=params, headers=headers) as resp:
-            if resp.status == 304:
-                return NOT_MODIFIED
-            if resp.status == 404:
-                return None
-            if not resp.ok:
-                resp.raise_for_status()
-            if etag_holder is not None:
-                etag_holder.append(resp.headers.get("ETag"))
-            return await resp.json()  # type: ignore[no-any-return]
+        max_attempts = 3
+        for attempt in range(max_attempts):
+            try:
+                async with s.get(url, params=params, headers=headers) as resp:
+                    if resp.status == 304:
+                        return NOT_MODIFIED
+                    if resp.status == 404:
+                        return None
+                    if resp.status == 429:
+                        ra = resp.headers.get("Retry-After", "")
+                        wait = min(int(ra) if ra.isdigit() else 2**attempt, 60)
+                        if attempt + 1 < max_attempts:
+                            await asyncio.sleep(wait)
+                            continue
+                        resp.raise_for_status()
+                    if resp.status == 420:
+                        reset = resp.headers.get("X-ESI-Error-Limit-Reset", "")
+                        wait = min(int(reset) + 1 if reset.isdigit() else 5, 60)
+                        if attempt + 1 < max_attempts:
+                            await asyncio.sleep(wait)
+                            continue
+                        resp.raise_for_status()
+                    if resp.status >= 500:
+                        if attempt + 1 < max_attempts:
+                            await asyncio.sleep(min(2**attempt, 5))
+                            continue
+                        resp.raise_for_status()
+                    if not resp.ok:
+                        resp.raise_for_status()
+                    if etag_holder is not None:
+                        etag_holder.append(resp.headers.get("ETag"))
+                    return await resp.json()  # type: ignore[no-any-return]
+            except (TimeoutError, aiohttp.ClientError) as exc:
+                if isinstance(exc, aiohttp.ClientResponseError) and exc.status < 500 and exc.status not in (420, 429):
+                    raise
+                if attempt + 1 >= max_attempts:
+                    raise
+                await asyncio.sleep(min(2**attempt, 5))
+        return None
 
     if session is not None:
         return await _do(session)

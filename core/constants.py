@@ -40,7 +40,7 @@ PLAN_ACTIVE_STATUSES: tuple[str, ...] = (PLAN_STATUS_PENDING, *PLAN_RUNNING_STAT
 #: 已锁料 = 材料已物理扣减 + 蓝图仍被占用（在产 / 待下线）
 PLAN_LOCKED_STATUSES: tuple[str, ...] = (*PLAN_RUNNING_STATUSES, *PLAN_AWAITING_STATUSES)
 #: 未结束 = 待生产 + 在产（子项「未完成」的判定口径）
-PLAN_UNFINISHED_STATUSES: tuple[str, ...] = (PLAN_STATUS_PENDING, *PLAN_RUNNING_STATUSES)
+PLAN_UNFINISHED_STATUSES: tuple[str, ...] = (PLAN_STATUS_PENDING, *PLAN_RUNNING_STATUSES, *PLAN_AWAITING_STATUSES)
 
 # 系统成本指数(SCI)兜底值：星系未知或库中无该星系数据时使用（≈吉他制造 SCI 水平）。
 # 统一未知与查无两个分支，避免一个给 0.05、一个给 1.0 的语义分裂。

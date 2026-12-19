@@ -21,6 +21,7 @@ from core.skill_keys import ADVANCED_INDUSTRY, INDUSTRY, REACTIONS
 from domain.formulas import (
     ALPHA_TAX,
     REACTIONS_SKILL_MULT,
+    calc_eiv,
     calc_job_cost_fees,
     calc_material_per_run,
     calc_production_time,
@@ -74,6 +75,7 @@ def calc_manufacturing_score(
     is_alpha: bool,
     mat_price_mult: float = 1.0,
     bp_required_skills: Sequence[str] = (),
+    include_relist: bool = True,
 ) -> dict:
     """纯函数：给定蓝图 + 价格提供者 + 参数，计算制造评分结果 dict。
 
@@ -119,7 +121,8 @@ def calc_manufacturing_score(
     missing_adjusted = False
     for mat in recipe.materials:
         wastefactor = mat.wastefactor or 10  # 兜底 T1
-        mat_price = _finite((prices.get_price(mat.type_id, price_type_mat, mat_source_hub) or 0.0) * mat_price_mult)
+        raw_mat_price = _finite(prices.get_price(mat.type_id, price_type_mat, mat_source_hub) or 0.0)
+        mat_price = _finite(raw_mat_price * mat_price_mult)
         adj_price = prices.get_adjusted_price(mat.type_id)
         if adj_price is None or not math.isfinite(adj_price):
             missing_adjusted = True
@@ -135,9 +138,9 @@ def calc_manufacturing_score(
         waste_qty = per_run_qty  # 每轮次仅用 per_run_qty（已含 ME 调整）
         if mat_price:
             total_mat_cost += waste_qty * mat_price
-        # EIV 基础材料量（ME0 无浪费）：adjusted 与市价两套各自完整，择一使用
+        # EIV 基础材料量（ME0 无浪费）：adjusted 与市价两套各自完整，择一使用（不含采购溢价倍率 mat_price_mult）
         eiv_materials.append((mat.base_qty, adj_price))
-        eiv_market_materials.append((mat.base_qty, mat_price or 0.0))
+        eiv_market_materials.append((mat.base_qty, raw_mat_price))
         mat_detail.append(
             {
                 "name": mat.name,
@@ -191,7 +194,7 @@ def calc_manufacturing_score(
     # 无历史挂单价时用成本价近似 —— 假设已按成本挂单、改价到售价。
     unit_cost = total_cost / recipe.prod_qty if recipe.prod_qty > 0 else 0.0
     relist_delta = max(0.0, prod_price - unit_cost) * recipe.prod_qty
-    broker_relist = calc_relist_fee(revenue, relist_delta, broker_rate, relist_discount)
+    broker_relist = calc_relist_fee(revenue, relist_delta, broker_rate, relist_discount) if include_relist else 0.0
     sales_tax = revenue * (sales_tax_rate / 100)
     total_cost += broker_init + broker_relist + sales_tax
 
@@ -448,8 +451,11 @@ def calc_reaction_score(
     price_type_mat: str,
     system_id: int | None,
     structure_cost_mult: float = 1.0,
+    structure_mat_saving: float = 1.0,
+    structure_time_mod: float = 1.0,
     facility_tax_pct: float = 0.0,
     mat_price_mult: float = 1.0,
+    system_security: float | None = None,
 ) -> dict:
     """纯函数：给定反应蓝图/材料/价格，计算反应评分结果 dict。
 
@@ -476,20 +482,31 @@ def calc_reaction_score(
     facility_tax_pct = _finite(facility_tax_pct)
     structure_cost_mult = _finite(structure_cost_mult, 1.0)
 
+    structure_mat_saving = max(0.0, _finite(structure_mat_saving, 1.0))
+    structure_time_mod = max(0.0, _finite(structure_time_mod, 1.0))
+    if system_security is not None and float(system_security) >= 0.45:
+        result["status"] = "高安禁止反应"
+
     total_mat_cost = 0.0
+    eiv_items: list[tuple[int, float]] = []
     mat_detail = []
     for mat_id, mat_name, mat_qty in materials:
-        mat_price = (prices.get_price(mat_id, price_type_mat, mat_source_hub) or 0.0) * mat_price_mult
+        eff_qty = max(1, math.ceil(mat_qty * structure_mat_saving - 1e-10)) if mat_qty > 0 else 0
+        raw_mkt_price = prices.get_price(mat_id, price_type_mat, mat_source_hub) or 0.0
+        mat_price = raw_mkt_price * mat_price_mult
         if mat_price:
-            total_mat_cost += mat_qty * mat_price
+            total_mat_cost += eff_qty * mat_price
+        adj_price = prices.get_adjusted_price(mat_id)
+        eiv_unit = adj_price if (adj_price and adj_price > 0) else raw_mkt_price
+        eiv_items.append((mat_qty, eiv_unit))
         mat_detail.append(
             {
                 "name": mat_name,
                 "type_id": mat_id,
                 "base_qty": mat_qty,
-                "qty": round(mat_qty, 2),
+                "qty": eff_qty,
                 "unit_price": mat_price,
-                "subtotal": round(mat_price * mat_qty, 2),
+                "subtotal": round(mat_price * eff_qty, 2),
             }
         )
     result["materials"] = mat_detail
@@ -505,7 +522,8 @@ def calc_reaction_score(
     revenue = prod_price * prod_qty
     total_cost = total_mat_cost
     sci = prices.get_system_cost_index(system_id, "reaction", hub=mat_source_hub)
-    install_base = REACTION_INSTALL_FEE_RATE * revenue
+    # F2: 反应安装费基数 = 投入品基础 EIV（Σ base_qty × adjusted_price），非产出 5%
+    install_base = calc_eiv(eiv_items)
     structure_mult = max(0.0, float(structure_cost_mult))
     fee_detail = calc_job_cost_fees(
         eiv=install_base,
@@ -527,9 +545,9 @@ def calc_reaction_score(
 
     # 反应时间：客户端技能文案「45746 反应理论：每升一级，反应时间减少 4%」
     # （高级工业理论的文案只管「制造和研究时间」，不含反应）
-    reactions_lvl = skills.get(REACTIONS, 0)
-    skill_mod = 1 - REACTIONS_SKILL_MULT * max(0, int(reactions_lvl or 0))
-    actual_time = base_time * skill_mod
+    reactions_lvl = min(5, max(0, int(skills.get(REACTIONS, 0) or 0)))
+    skill_mod = 1 - REACTIONS_SKILL_MULT * reactions_lvl
+    actual_time = base_time * skill_mod * structure_time_mod
     hours_per_run = actual_time / 3600
 
     # 「自己造一件」的**个人口径**成本 = (材料 + 反应作业费) ÷ 单轮产出，

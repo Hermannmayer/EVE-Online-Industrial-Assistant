@@ -6,6 +6,8 @@ market.db 价格（经 PricingService）。产率公式 calc_refining_yield 在 
 被估算页 refine_worker 消费。
 """
 
+import math
+
 from core.eve_formulas import calc_refining_yield
 from services.pricing_service import PricingService
 
@@ -102,6 +104,8 @@ class RefiningService:
         price_hub="Jita",
         yield_override=None,
         ore_skill=0,
+        implant_bonus=0.0,
+        scrapmetal_skill=0,
     ) -> dict:
         """完整实现（从 scoring_service.py 迁移）。
 
@@ -112,6 +116,26 @@ class RefiningService:
         from core.eve_formulas import REPROCESSING_MAX_YIELD_FACILITY, REPROCESSING_MAX_YIELD_NPC
         from services.name_resolver import resolve_item_name
 
+        is_ore, _ = self.ore_skill_info(type_id)
+        portion_size = 1
+        with self._db.connect("ref") as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT material_type_id, quantity FROM reprocessing_materials WHERE type_id = ?",
+                (type_id,),
+            )
+            materials = cur.fetchall()
+            try:
+                ps_row = cur.execute(
+                    "SELECT portion_size FROM item WHERE type_id = ?",
+                    (type_id,),
+                ).fetchone()
+                if ps_row and ps_row[0] and int(ps_row[0]) > 0:
+                    portion_size = int(ps_row[0])
+            except Exception:
+                portion_size = 1
+
+        is_scrap = not is_ore
         yield_rate = (
             yield_override
             if yield_override is not None
@@ -121,21 +145,14 @@ class RefiningService:
                 structure_type=structure_type,
                 security_mult=security_mult,
                 rig_mult=rig_mult,
+                implant_bonus=implant_bonus,
                 ore_skill_level=ore_skill,
+                is_scrap=is_scrap,
+                scrapmetal_skill=scrapmetal_skill,
             )
         )
-        # 矿石专精/安全区/rig 已进公式（乘性）；上限与公式同源（NPC 70% / 结构 90.6%）
-        yield_rate = min(
-            yield_rate, REPROCESSING_MAX_YIELD_FACILITY if is_player_facility else REPROCESSING_MAX_YIELD_NPC
-        )
-
-        with self._db.connect("ref") as conn:
-            cur = conn.cursor()
-            cur.execute(
-                "SELECT material_type_id, quantity FROM reprocessing_materials WHERE type_id = ?",
-                (type_id,),
-            )
-            materials = cur.fetchall()
+        max_cap = REPROCESSING_MAX_YIELD_FACILITY if is_player_facility else REPROCESSING_MAX_YIELD_NPC
+        yield_rate = min(yield_rate, max_cap)
 
         if not materials:
             return {
@@ -151,8 +168,9 @@ class RefiningService:
         total_value = 0.0
         with self._db.connect("ref") as conn:
             cur = conn.cursor()
+            batches = int(quantity) // max(1, portion_size)
             for mat_id, mat_qty in materials:
-                qty = mat_qty * yield_rate * quantity
+                qty = math.floor(mat_qty * yield_rate * batches)
                 price = self._pricing.get_price(mat_id, "sell", price_hub) or 0.0
                 total = round(qty * price, 2)
                 name = resolve_item_name(cur, mat_id)
@@ -160,7 +178,7 @@ class RefiningService:
                     {
                         "type_id": mat_id,
                         "name": name,
-                        "qty": round(qty, 2),
+                        "qty": qty,
                         "price": price,
                         "total": total,
                     }

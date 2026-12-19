@@ -1071,6 +1071,16 @@ class ShellWindow(QQuickView):
             if callable(refresh_industry):
                 refresh_industry()
 
+        for extra_key in ("estimate", "trade", "storage"):
+            extra_page = self._pages.get(extra_key)
+            if extra_page is None or extra_page.hooks is None:
+                continue
+            for attr in ("recalculate", "refreshAll", "refresh"):
+                fn = getattr(extra_page.hooks, attr, None)
+                if callable(fn):
+                    fn()
+                    break
+
         ai_bridge = getattr(self, "_ai_bridge", None)
         if ai_bridge is not None:
             refresh_ai = getattr(ai_bridge, "refresh", None)

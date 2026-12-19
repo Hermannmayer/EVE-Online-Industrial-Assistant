@@ -182,15 +182,17 @@ def _h_bom_expand(args: dict[str, Any]) -> dict[str, Any]:
         quantity=int(args.get("quantity") or 1),
         bp_me=int(args.get("bp_me") or 0),
     )
+    tree = result.get("tree")
+    root_name = str(result.get("name") or (getattr(tree, "name", "") if tree is not None else "") or "")
     return {
         "type_id": int(result.get("type_id") or args["type_id"]),
-        "name": str(result.get("name") or ""),
+        "name": root_name,
         "full_cost": result.get("full_cost"),
         "raw_materials": [
             {
                 "type_id": int(item.get("type_id") or 0),
                 "name": str(item.get("name") or ""),
-                "quantity": item.get("quantity"),
+                "quantity": item.get("total_qty") if item.get("total_qty") is not None else item.get("quantity"),
                 "subtotal": item.get("subtotal"),
             }
             for item in (result.get("raw_materials") or [])[:120]
@@ -341,7 +343,8 @@ def _h_purchase_propose(args: dict[str, Any]) -> dict[str, Any]:
     materials = []
     for item in result.get("raw_materials") or []:
         material_id = int(item.get("type_id") or 0)
-        need = int(item.get("quantity") or 0)
+        raw_qty = item.get("total_qty") if item.get("total_qty") is not None else item.get("quantity")
+        need = int(round(float(raw_qty or 0)))
         have = int(stock.get(material_id) or 0) if isinstance(stock, dict) else 0
         short = max(0, need - have)
         subtotal = float(item.get("subtotal") or 0.0)
@@ -354,7 +357,9 @@ def _h_purchase_propose(args: dict[str, Any]) -> dict[str, Any]:
                 "subtotal": subtotal * (short / need) if need > 0 else 0.0,
             }
         )
-    return build_purchase_proposal(str(result.get("name") or ""), materials, hangar_id=hangar_id)
+    tree = result.get("tree")
+    root_name = str(result.get("name") or (getattr(tree, "name", "") if tree is not None else "") or "")
+    return build_purchase_proposal(root_name, materials, hangar_id=hangar_id)
 
 
 def _h_market_analyze(args: dict[str, Any]) -> dict[str, Any]:
@@ -712,7 +717,6 @@ TOOLS: dict[str, ToolSpec] = {
         params=_obj(
             {
                 "type_id": {"type": "integer", "minimum": 1},
-                "max_depth_rows": {"type": "integer", "minimum": 1, "maximum": 60},
             },
             ["type_id"],
         ),
@@ -924,6 +928,9 @@ def _coerce(name: str, raw: Any, schema: dict[str, Any]) -> Any:
         value = [_coerce(f"{name}[]", item, item_schema) for item in raw]
     else:
         value = str(raw)
+        max_len = int(schema.get("maxLength") or 4096)
+        if len(value) > max_len:
+            raise ToolArgumentError(f"参数 {name} 长度超过上限 {max_len}")
 
     if "enum" in schema and value not in schema["enum"]:
         raise ToolArgumentError(f"参数 {name} 只能是 {' / '.join(map(str, schema['enum']))}")
@@ -952,11 +959,23 @@ def _validate(spec: ToolSpec, args: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
-def _as_of() -> str | None:
-    """价格快照时间 —— 模型据此说「数据是 X 分钟前的」。"""
+def _as_of(type_id: int | None = None, region_id: int | None = None) -> str | None:
+    """价格快照时间 —— 优先按本次查询的 type_id/region_id 精确取，缺省时回退全局最新时间。"""
     try:
         with get_db().connect("mkt") as conn:
-            row = conn.execute("SELECT MAX(fetch_time) FROM market_prices").fetchone()
+            row = None
+            if type_id is not None and region_id is not None:
+                row = conn.execute(
+                    "SELECT MAX(fetch_time) FROM market_prices WHERE type_id = ? AND region_id = ?",
+                    (int(type_id), int(region_id)),
+                ).fetchone()
+            elif type_id is not None:
+                row = conn.execute(
+                    "SELECT MAX(fetch_time) FROM market_prices WHERE type_id = ?",
+                    (int(type_id),),
+                ).fetchone()
+            if not row or not row[0]:
+                row = conn.execute("SELECT MAX(fetch_time) FROM market_prices").fetchone()
         return str(row[0]) if row and row[0] else None
     except sqlite3.Error:
         log.debug("读取价格快照时间失败", exc_info=True)

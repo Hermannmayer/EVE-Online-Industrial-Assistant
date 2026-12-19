@@ -263,19 +263,18 @@ def restore_user_db(backup_path: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> boo
 
         from services.database_manager import get_db
 
-        get_db().close_all()
+        with get_db().suspend_for_maintenance():
+            if os.path.exists(tmp_restore):
+                os.remove(tmp_restore)
+            shutil.copyfile(source, tmp_restore)
+            with open(tmp_restore, "r+b") as f:
+                f.flush()
+                os.fsync(f.fileno())
 
-        if os.path.exists(tmp_restore):
-            os.remove(tmp_restore)
-        shutil.copyfile(source, tmp_restore)
-        with open(tmp_restore, "r+b") as f:
-            f.flush()
-            os.fsync(f.fileno())
-
-        for path in (target + "-wal", target + "-shm"):
-            if os.path.exists(path):
-                os.remove(path)
-        os.replace(tmp_restore, target)
+            for path in (target + "-wal", target + "-shm"):
+                if os.path.exists(path):
+                    os.remove(path)
+            os.replace(tmp_restore, target)
 
         log.info("已从备份还原用户数据：%s → %s", source, target)
         return True

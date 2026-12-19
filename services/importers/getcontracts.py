@@ -26,6 +26,14 @@ from core.paths import market_db_path
 from services.client import GLOBAL_ESI_LIMITER, APIClient
 
 DATABASE_PATH = market_db_path()
+_INITIAL_DATABASE_PATH = DATABASE_PATH
+
+
+def _db_path() -> str:
+    """动态解析市场库路径，同时兼容测试对 DATABASE_PATH 的 monkeypatch。"""
+    return DATABASE_PATH if DATABASE_PATH != _INITIAL_DATABASE_PATH else market_db_path()
+
+
 ESI_BASE_URL = "https://esi.evetech.net/latest"
 
 TRADE_REGIONS = list(TRADE_HUB_IDS.items())
@@ -49,7 +57,8 @@ async def init_db():
     **守卫是条件式而非无条件 DROP**：`init_db()` 每次拉取都会调，无条件 DROP 会把刚拉到的
     列表和物品一并抹掉。
     """
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         if await _contract_tables_are_stale(db):
             log.info("  合同表为旧结构，重建")
             await db.execute("DROP TABLE IF EXISTS contract_items")
@@ -302,7 +311,8 @@ async def save_contract_list(region_id: int, contracts: list[dict], complete: bo
         for c in contracts
     ]
 
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         for i in range(0, len(records), 500):
             await db.executemany(
                 """
@@ -377,7 +387,8 @@ async def save_items_batch(items: dict[int, list[dict]], fetched_at: str) -> int
     ]
     done_ids = list(items.keys())
 
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         for i in range(0, len(item_records), 500):
             await db.executemany(
                 """
@@ -415,7 +426,8 @@ async def _save_issuer_names(items: list[dict]) -> int:
     rows = [(int(it["id"]), str(it["name"]), stamp) for it in items if it.get("id") and it.get("name")]
     if not rows:
         return 0
-    async with aiosqlite.connect(DATABASE_PATH) as db:
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
         await db.executemany(
             """
             INSERT INTO contract_issuers (issuer_id, name, fetched_at) VALUES (?, ?, ?)
@@ -444,29 +456,30 @@ async def _fetch_issuer_names_async(
 
     await init_db()
     written = 0
+
+    async def _resolve_chunk(session: APIClient, sub_chunk: list[int]) -> int:
+        if not sub_chunk or (should_stop is not None and should_stop()):
+            return 0
+        try:
+            data = await session.post(f"{ESI_BASE_URL}/universe/names/", json=sub_chunk)
+        except Exception:  # 外部 HTTP：取名失败不该让整次补齐任务失败
+            log.exception("发布者批量取名失败，跳过本批 %d 个", len(sub_chunk))
+            return 0
+        if isinstance(data, list):
+            return await _save_issuer_names(data)
+        if len(sub_chunk) == 1:
+            return 0
+        mid = len(sub_chunk) // 2
+        left_written = await _resolve_chunk(session, sub_chunk[:mid])
+        right_written = await _resolve_chunk(session, sub_chunk[mid:])
+        return left_written + right_written
+
     async with APIClient(timeout=60) as session:
         for start in range(0, len(ids), _NAMES_CHUNK):
             if should_stop is not None and should_stop():
                 break
             chunk = ids[start : start + _NAMES_CHUNK]
-            try:
-                data = await session.post(f"{ESI_BASE_URL}/universe/names/", json=chunk)
-            except Exception:  # 外部 HTTP：取名失败不该让整次补齐任务失败
-                log.exception("发布者批量取名失败，跳过本批 %d 个", len(chunk))
-                continue
-            if isinstance(data, list):
-                written += await _save_issuer_names(data)
-                continue
-            for one in chunk:
-                if should_stop is not None and should_stop():
-                    break
-                try:
-                    single = await session.post(f"{ESI_BASE_URL}/universe/names/", json=[one])
-                except Exception:  # 同上
-                    log.exception("发布者单个取名失败 issuer_id=%s", one)
-                    continue
-                if isinstance(single, list):
-                    written += await _save_issuer_names(single)
+            written += await _resolve_chunk(session, chunk)
     return written
 
 
@@ -502,7 +515,8 @@ def list_contracts_needing_items(
     if contract_type not in _TYPES_WITH_ITEMS:
         return []
 
-    with sqlite3.connect(DATABASE_PATH) as conn:
+    with sqlite3.connect(_db_path(), timeout=30) as conn:
+        conn.execute("PRAGMA busy_timeout=30000")
         if contract_ids is None:
             rows = conn.execute(
                 """

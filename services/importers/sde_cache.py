@@ -211,8 +211,8 @@ UNIVERSE_CACHE_PATH = os.path.join(CACHE_DIR, "universe_data.json")
 _YAML_CACHE: dict[str, dict] = {}
 _YAML_CACHE_LOCK = threading.Lock()
 
-# 大 YAML 首次解析的并发锁（load_yaml_async 双检锁，避免并发重复解析）
-_load_lock: asyncio.Lock | None = None
+# 大 YAML 首次解析的按文件名并发锁（load_yaml_async 双检锁，允许不同文件并行解析）
+_load_locks: dict[str, asyncio.Lock] = {}
 
 # SDE zip 下载+提取的跨线程锁：asyncio.Lock 绑定事件循环，并行初始化步骤
 # （items/sde_core/blueprints）及重试跨 asyncio.run 时会报 "bound to a different
@@ -664,7 +664,9 @@ async def ensure_sde_cache(progress_cb: Callable[[int, str], None] | None = None
 
     if _all_cached():
         sizes = ", ".join(
-            f"{fname}={os.path.getsize(cache_path(fname)) / 1024 / 1024:.1f}MB" for fname in sorted(YAML_FILES)
+            f"{fname}={os.path.getsize(cache_path(fname)) / 1024 / 1024:.1f}MB"
+            for fname in sorted(YAML_FILES)
+            if os.path.exists(cache_path(fname))
         )
         log.info(f"SDE YAML 缓存已就绪 ({sizes})")
         return
@@ -1197,6 +1199,13 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
                         filled = _attach_universe_geo(cached_systems, geo)
                         if filled:
                             log.info("universe 缓存已补区域归属: %s 个星系", filled)
+                            try:
+                                tmp_path = f"{UNIVERSE_CACHE_PATH}.{os.getpid()}.tmp"
+                                with open(tmp_path, "w", encoding="utf-8") as wf:
+                                    json.dump(data, wf, ensure_ascii=False)
+                                os.replace(tmp_path, UNIVERSE_CACHE_PATH)
+                            except OSError:
+                                log.debug("写回补齐后的 universe 缓存失败（不影响本次使用）", exc_info=True)
                     except (OSError, zipfile.BadZipFile) as e:
                         log.warning("universe 缓存区域归属补齐失败（zip 不可用，保留原缓存）: %s", e)
                 log.info(f"Universe JSON 缓存已加载: {len(cached_systems)} systems")
@@ -1384,14 +1393,15 @@ async def load_yaml_async(name: str) -> dict:
     """异步加载 SDE YAML：首次大文件（typeIDs.yaml 148MB 约 29s）在
     to_thread 中解析，不阻塞事件循环；二次命中进程内缓存（瞬时）。
 
-    用模块级 asyncio.Lock 双检锁保证并发调用只解析一次。
+    按文件名使用独立 asyncio.Lock 双检锁，既避免同文件重复解析，又允许不同文件并行解析。
     """
-    global _load_lock
     if name in _YAML_CACHE:
         return _YAML_CACHE[name]
-    if _load_lock is None:
-        _load_lock = asyncio.Lock()
-    async with _load_lock:
+    lock = _load_locks.get(name)
+    if lock is None:
+        lock = asyncio.Lock()
+        _load_locks[name] = lock
+    async with lock:
         if name in _YAML_CACHE:  # double-check：等待期间可能已被其它协程解析
             return _YAML_CACHE[name]
         return await asyncio.to_thread(load_yaml, name)
@@ -1404,11 +1414,10 @@ def clear_yaml_cache() -> None:
 
 
 def reset_async_locks() -> None:
-    """重置模块级 asyncio.Lock（_load_lock）。
+    """重置按文件名隔离的 asyncio.Lock（_load_locks）。
 
     asyncio.Lock 惰性绑定首次使用的事件循环，初始化重试会新建 asyncio.run()
     导致跨循环复用报错，故每次 asyncio.run 前调用（由 InitService.start 负责）。
     SDE 下载用 threading.Lock（_zip_dl_lock），与事件循环无关，无需重置。
     """
-    global _load_lock
-    _load_lock = None
+    _load_locks.clear()

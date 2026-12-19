@@ -414,3 +414,14 @@ class EstimateBridge(QObject):
             return {}
         skills = config.get("skills") if isinstance(config, dict) else None
         return dict(skills) if isinstance(skills, dict) else {}
+
+    @Slot()
+    def shutdown(self) -> None:
+        """页面销毁前等待剪贴板解析线程结束，防止 Qt abort。"""
+        worker = getattr(self, "_worker", None)
+        if worker is not None:
+            if hasattr(worker, "requestInterruption"):
+                worker.requestInterruption()
+            if hasattr(worker, "isRunning") and worker.isRunning():
+                worker.wait(3000)
+            self._worker = None

@@ -836,14 +836,7 @@ class PlanTable(QObject):
             return [], []
         from services.plan_decompose import collect_removed_child_ids
 
-        with get_container().db.connect("user") as conn:
-            all_children = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT id, product_type_id, group_number, sub_level, component_parent_type_id, status, product_name "
-                    "FROM production_plans WHERE sub_level > 0"
-                ).fetchall()
-            ]
+        all_children = get_container().plan_repo.get_all_sub_plans()
         doomed = collect_removed_child_ids(all_children, removed_types) - exclude
         if not doomed:
             return [], []

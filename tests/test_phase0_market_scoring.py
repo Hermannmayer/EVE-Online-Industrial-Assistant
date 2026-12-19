@@ -124,7 +124,7 @@ def test_4_p0_2_reaction_uses_positive_structure_mult_job_fees_and_mat_mult():
         mat_price_mult=1.5,
     )
     expected_fees = calc_job_cost_fees(
-        eiv=0.05 * 50000.0,
+        eiv=10000.0,
         sci=0.10,
         structure_mult=0.95,
         facility_tax=0.02,

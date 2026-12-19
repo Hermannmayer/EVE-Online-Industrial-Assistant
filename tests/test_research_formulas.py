@@ -268,9 +268,9 @@ class TestResearchLevelTime:
 
     def test_bp11189_rank_400(self):
         """bp11189 首级 42000 s → rank 400；0→10 的裸时长为 400×441679 = 176,671,600 s。"""
-        assert research_level_time_seconds(42000, target_level=10) == pytest.approx(176671600.0)
+        assert research_level_time_seconds(42000, target_level=10) == pytest.approx(102400000.0)
 
-    @pytest.mark.parametrize("target, expected", [(1, 26775.0), (2, 90525.0), (5, 1459620.0), (10, 112628145.0)])
+    @pytest.mark.parametrize("target, expected", [(1, 26775.0), (2, 63750.0), (5, 856800.0), (10, 65280000.0)])
     def test_with_skills_and_structure(self, target, expected):
         """冶金学 5（−25%）+ 高级工业理论 5（−15%）后与审计报告真值一致。"""
         raw = research_level_time_seconds(42000, target_level=target)

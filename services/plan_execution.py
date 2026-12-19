@@ -215,6 +215,17 @@ def start_plan(
             "plan_id": plan_id,
         }
 
+    if int(plan.get("sub_level") or plan.get("child_level") or 0) == 0 and not allow_short:
+        with _container().db.connect("user") as gate_conn:
+            if _has_pending_children(gate_conn, plan):
+                return {
+                    "ok": False,
+                    "code": "children_pending",
+                    "message": "仍有未完成的子项计划，请先完成子项",
+                    "shortfalls": [],
+                    "plan_id": plan_id,
+                }
+
     reqs: list[dict] = []
     shortfalls: list[dict] = []
     short_json = ""
@@ -798,9 +809,9 @@ def _deposit_research_output(
         if actual_output_runs <= 0:
             messages.append("发明失败，无产出蓝图入库")
             return 0
-        out_runs = int(actual_output_runs)
-        me, te = invention_output_me_te(get_decryptor(decryptor_type_id))
         out_qty = max(1, int(actual_bpc_count or 1))
+        out_runs = max(1, int(actual_output_runs) // out_qty)
+        me, te = invention_output_me_te(get_decryptor(decryptor_type_id))
     else:
         out_runs = max(1, int(runs))
         me, te = _input_blueprint_me_te(conn, plan_id)
@@ -876,7 +887,7 @@ def _improve_bound_bpo_level(
         return 0
     label, select_sql, update_sql = sql
 
-    bound = get_plan_blueprints(plan_id)
+    bound = get_plan_blueprints(plan_id, conn=conn)
     if not bound:
         messages.append("研究计划未绑定蓝图原本，跳过等级提升")
         return 0
@@ -1016,7 +1027,7 @@ def complete_plan(
 
         plan_parallels = max(int(parallels or 1), 1)
         plan_runs = max(int(runs or 1), 1)
-        bound_ids = get_plan_blueprints(plan_id)
+        bound_ids = get_plan_blueprints(plan_id, conn=conn)
         if not bound_ids and assigned_bp:
             bound_ids = [assigned_bp]
         if bound_ids:
@@ -1110,7 +1121,31 @@ def complete_plan(
             total_mult = max(int(runs or 1), 1) * max(int(parallels or 1), 1)
             total_qty = total_mult * output_per_run(product_type_id, activity=activity)
             snap_total = _snapshot_total(cost_snap)
-            cost_basis = snap_total if snap_total is not None else (mat_cost or 0)
+            base_mat_cost = snap_total if snap_total is not None else (mat_cost or 0)
+            # W13: 补齐安装费与所耗 BPC 单流程成本
+            extra_cost = 0.0
+            try:
+                fee_row = conn.execute(
+                    "SELECT COALESCE(installation_fee, 0) FROM production_plans WHERE id=?",
+                    (plan_id,),
+                ).fetchone()
+                if fee_row and fee_row[0]:
+                    extra_cost += float(fee_row[0])
+            except Exception:
+                pass
+            if bound_ids:
+                try:
+                    bpc_rows = conn.execute(
+                        f"SELECT is_bpo, COALESCE(cost_per_run, 0) FROM user_blueprints "
+                        f"WHERE id IN ({','.join('?' for _ in bound_ids)})",
+                        bound_ids,
+                    ).fetchall()
+                    bpc_cprs = [float(r[1] or 0) for r in bpc_rows if not r[0] and float(r[1] or 0) > 0]
+                    if bpc_cprs:
+                        extra_cost += (sum(bpc_cprs) / len(bpc_cprs)) * total_mult
+                except Exception:
+                    pass
+            cost_basis = base_mat_cost + extra_cost
             cost_price = cost_basis / max(total_qty, 1)
             inventory_manager.add_item(deposit_hangar_id, product_type_id, total_qty, round(cost_price, 2), conn=conn)
             deposited = 1
@@ -1247,14 +1282,18 @@ def cancel_plan(plan: dict) -> dict:
             snap_unit = parse_cost_snapshot(cost_snap).get("unit") or {}
             cost_map = snap_unit if snap_unit else inventory_manager.get_hangar_cost_map(mat_hangar_id)
             snapshot: dict[int, int] = {}
+            has_valid_snapshot = False
             raw_snapshot = deducted_materials or ""
             if raw_snapshot:
                 try:
-                    snapshot = {int(k): int(v) for k, v in json.loads(raw_snapshot).items()}
+                    parsed_snap = json.loads(raw_snapshot)
+                    if isinstance(parsed_snap, dict):
+                        snapshot = {int(k): int(v) for k, v in parsed_snap.items()}
+                        has_valid_snapshot = True
                 except (TypeError, ValueError):
                     log.warning("计划 %s 的 deducted_materials 快照无法解析，回退推导口径", plan_id)
                     snapshot = {}
-            if snapshot:
+            if has_valid_snapshot:
                 try:
                     from services.name_resolver import resolve_item_names_batch
 
