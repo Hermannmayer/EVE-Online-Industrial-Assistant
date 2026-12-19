@@ -13,9 +13,9 @@ import "../components"
 Window {
     id: win
 
-    width: 820
-    height: 560
-    minimumWidth: 660
+    width: Math.round(820 * Theme.fontScale)
+    height: Math.round(560 * Theme.fontScale)
+    minimumWidth: Math.round(660 * Theme.fontScale)
     minimumHeight: 300
     title: qsTr("贸易购物车")
     // 窗口清屏色 = 页面底色：首帧之前也不会闪一下白底
@@ -56,6 +56,7 @@ Window {
                 objectName: "clearPurchasedButton"
                 compact: true
                 text: qsTr("清理已购买")
+                enabled: win.cart ? (win.cart.groups && win.cart.groups.length > 0) : false
                 onClicked: if (win.cart)
                     win.cart.clearPurchased()
             }
@@ -207,8 +208,10 @@ Window {
                                                 rowMenu.groupIndex = grp.index
                                                 rowMenu.rowIndex = line.index
                                                 rowMenu.itemName = nameText.text
-                                                rowMenu.x = mouse.x
-                                                rowMenu.y = mouse.y
+                                                const target = rowMenu.parent || win.contentItem
+                                                const p = nameText.mapToItem(target, mouse.x, mouse.y)
+                                                rowMenu.x = Math.min(p.x, Math.max(0, target.width - rowMenu.implicitWidth))
+                                                rowMenu.y = Math.min(p.y, Math.max(0, target.height - rowMenu.implicitHeight))
                                                 rowMenu.openSoon()
                                             }
                                         }

@@ -125,7 +125,7 @@ FDialogFrame {
                         required property int index
 
                         Layout.fillWidth: true
-                        implicitHeight: Math.round(30 * Theme.fontScale)
+                        implicitHeight: Math.max(32, Math.round(30 * Theme.fontScale))
                         color: index % 2 === 0 ? Theme.bgSurface : Theme.bgDark
 
                         RowLayout {

@@ -32,15 +32,18 @@ FDialogFrame {
         color: Theme.bgSurface
         radius: Theme.radius
 
-        RowLayout {
+        Flow {
             id: charBar
 
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             anchors.leftMargin: Theme.spacingMd
             anchors.rightMargin: Theme.spacingMd
             spacing: Theme.spacingSm
 
             Text {
+                height: charBox.implicitHeight
                 text: qsTr("当前人物:")
                 color: Theme.textPrimary
                 font.family: Theme.fontFamily
@@ -52,7 +55,7 @@ FDialogFrame {
                 id: charBox
 
                 objectName: "characterBox"
-                Layout.preferredWidth: Math.round(150 * Theme.fontScale)
+                width: Math.round(150 * Theme.fontScale)
                 model: frame.cb ? frame.cb.characterNames : []
                 currentIndex: frame.cb ? frame.cb.characterIndex : -1
                 onActivated: if (frame.cb)
@@ -63,7 +66,7 @@ FDialogFrame {
                 id: nameField
 
                 objectName: "characterNameField"
-                Layout.preferredWidth: Math.round(160 * Theme.fontScale)
+                width: Math.round(160 * Theme.fontScale)
                 text: frame.cb ? frame.cb.characterName : ""
             }
 
@@ -103,9 +106,6 @@ FDialogFrame {
                     frame.cb.deleteCharacter()
             }
 
-            Item {
-                Layout.fillWidth: true
-            }
         }
     }
 

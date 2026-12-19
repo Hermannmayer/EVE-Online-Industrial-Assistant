@@ -194,11 +194,16 @@ Item {
                 anchors.fill: parent
                 spacing: 0
 
-                // 表头（可点击排序）
-                Row {
-                    id: headerRow
+                // 表头（可点击排序，与表体横向滚动同步）
+                Item {
                     Layout.fillWidth: true
                     height: 30
+                    clip: true
+
+                    Row {
+                        id: headerRow
+                        x: -table.contentX
+                        height: parent.height
 
                     Repeater {
                         model: page.columnTitles.length
@@ -216,11 +221,14 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
                                 anchors.leftMargin: Theme.spacingSm
+                                anchors.right: parent.right
+                                anchors.rightMargin: Theme.spacingSm
+                                elide: Text.ElideRight
                                 text: page.columnTitles[index] + (page.sortColumn === index
                                       ? (page.sortDescending ? " ↓" : " ↑") : "")
                                 color: page.sortColumn === index ? Theme.primary : Theme.textSecondary
                                 font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(11)
+                                font.pixelSize: Math.round(11 * Theme.fontScale)
                                 font.weight: Font.DemiBold
                             }
                             HoverHandler { id: headerHover }
@@ -242,6 +250,7 @@ Item {
                             }
                         }
                     }
+                    }
                 }
 
                 Rectangle {
@@ -250,18 +259,22 @@ Item {
                     color: Theme.border
                 }
 
-                TableView {
-                    id: table
+                Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
 
-                    model: bridge ? bridge.model : null
-                    columnWidthProvider: function (column) { return page.colWidth(column) }
-                    rowHeightProvider: function () { return 36 }
-                    boundsBehavior: Flickable.StopAtBounds
+                    TableView {
+                        id: table
+                        anchors.fill: parent
+                        clip: true
 
-                    ScrollBar.vertical: ScrollBar {}
+                        model: bridge ? bridge.model : null
+                        columnWidthProvider: function (column) { return page.colWidth(column) }
+                        rowHeightProvider: function () { return 36 }
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        ScrollBar.vertical: ScrollBar {}
+                        ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
 
                     delegate: Rectangle {
                         required property int row
@@ -340,17 +353,17 @@ Item {
                     }
                 }
 
-                Item {
-                    visible: !bridge || bridge.summary.rowCount === 0
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Item {
+                        anchors.fill: parent
+                        visible: !bridge || bridge.summary.rowCount === 0
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("从游戏内复制物品列表后点击「粘贴剪贴板」，或搜索添加物品")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
+                        Text {
+                            anchors.centerIn: parent
+                            text: qsTr("从游戏内复制物品列表后点击「粘贴剪贴板」，或搜索添加物品")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Math.round(12 * Theme.fontScale)
+                        }
                     }
                 }
             }
@@ -442,11 +455,13 @@ Item {
                     FButton {
                         text: qsTr("卖价到剪贴板")
                         Layout.preferredWidth: actionGrid.cellWidth
+                        enabled: !!bridge && bridge.summary.rowCount > 0
                         onClicked: bridge.copyTotals("sell")
                     }
                     FButton {
                         text: qsTr("买价到剪贴板")
                         Layout.preferredWidth: actionGrid.cellWidth
+                        enabled: !!bridge && bridge.summary.rowCount > 0
                         onClicked: bridge.copyTotals("buy")
                     }
 
@@ -473,6 +488,7 @@ Item {
                     FButton {
                         text: qsTr("添加到机库")
                         Layout.preferredWidth: actionGrid.cellWidth
+                        enabled: !!bridge && bridge.summary.rowCount > 0
                         onClicked: bridge.addToHangar(hangarCombo.currentValue)
                     }
                 }

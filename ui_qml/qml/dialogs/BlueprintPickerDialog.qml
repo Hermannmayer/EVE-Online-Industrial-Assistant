@@ -333,12 +333,12 @@ FDialogFrame {
     FMenu {
         id: rowMenu
 
-        MenuItem {
+        FMenuItem {
             text: qsTr("勾选所选蓝图")
             onTriggered: if (frame.bp)
                 frame.bp.checkRows(frame.selRows)
         }
-        MenuItem {
+        FMenuItem {
             text: qsTr("取消勾选所选蓝图")
             onTriggered: if (frame.bp)
                 frame.bp.uncheckRows(frame.selRows)

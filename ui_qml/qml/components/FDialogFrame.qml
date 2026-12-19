@@ -77,6 +77,7 @@ Item {
             id: body
             Layout.fillWidth: true
             Layout.fillHeight: true
+            clip: true
             spacing: Theme.spacingSm
         }
 

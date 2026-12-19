@@ -14,7 +14,7 @@ Item {
     property int fntBase: Math.round(12 * Theme.fontScale)
     property int fntSmall: Math.round(11 * Theme.fontScale)
     property int rowH: Math.max(22, Math.round(12 * Theme.fontScale) + 10)
-    property int drawerW: Math.round(560 * Theme.fontScale)
+    property int drawerW: Math.min(Math.max(280, root.width - 24), Math.round(560 * Theme.fontScale))
     property int indentW: Math.round(12 * Theme.fontScale)
     property bool itemChartExpanded: false
 
@@ -241,6 +241,7 @@ Item {
 
                                 Text {
                                     objectName: "adviceTitle"
+                                    Layout.fillWidth: true
                                     text: root.pulse ? root.pulse.advice.title : ""
                                     color: root.pulse ? root._color(root.pulse.advice.token) : Theme.textPrimary
                                     font.family: Theme.fontFamily

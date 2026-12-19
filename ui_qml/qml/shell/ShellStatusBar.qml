@@ -13,13 +13,13 @@ Item {
     Text {
         anchors.left: parent.left
         anchors.leftMargin: 10
-        anchors.right: progressBar.left
-        anchors.rightMargin: 8
+        anchors.right: progressBar.visible ? progressBar.left : parent.right
+        anchors.rightMargin: progressBar.visible ? 8 : 10
         anchors.verticalCenter: parent.verticalCenter
         text: shell.statusText
         elide: Text.ElideRight
         font.family: Theme.fontFamily
-        font.pixelSize: Theme.fs(11)
+        font.pixelSize: Math.round(11 * Theme.fontScale)
         color: Theme.textSecondary
     }
 

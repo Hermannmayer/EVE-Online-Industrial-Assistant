@@ -120,7 +120,7 @@ Item {
         // ── 材料表 ────────────────────────────────────────────
         PanelTable {
             width: parent.width
-            height: parent.height - root.barH - root.totalH - 2 * Theme.spacingXs
+            height: Math.max(0, parent.height - root.barH - root.totalH - 2 * Theme.spacingXs)
             headers: [qsTr("材料"), qsTr("数量"), qsTr("买单价"), qsTr("卖单价"), qsTr("合计 (卖价)")]
             ratios: [2.2, 1.0, 1.3, 1.3, 1.6]
             rows: root.materialCells

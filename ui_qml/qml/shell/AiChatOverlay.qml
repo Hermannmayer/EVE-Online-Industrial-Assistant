@@ -107,6 +107,8 @@ Rectangle {
     }
 
     // ═══════════════════════════════════════════════════════════
+    Keys.onEscapePressed: root.closeRequested()
+
     //  标题行（多会话 + 新建 + 导出 + 清空 + 设置 + 关闭）
     // ═══════════════════════════════════════════════════════════
 
@@ -163,6 +165,7 @@ Rectangle {
             Rectangle {
                 id: readOnlyBadge
                 objectName: "aiChatReadOnlyBadge"
+                visible: root.width >= Math.round(390 * Theme.fontScale)
                 Layout.alignment: Qt.AlignVCenter
                 implicitWidth: readOnlyText.implicitWidth + 2 * Theme.spacingSm
                 implicitHeight: readOnlyText.implicitHeight + 4

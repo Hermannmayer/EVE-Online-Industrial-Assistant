@@ -89,6 +89,7 @@ FDialogFrame {
                                 required property int index
 
                                 Layout.preferredWidth: index === 0 ? -1 : (index === 2 ? frame.colPct : (index >= 4 ? frame.colIsk : frame.colQty))
+                                Layout.minimumWidth: index === 0 ? Math.round(120 * Theme.fontScale) : 0
                                 Layout.fillWidth: index === 0
                                 horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
                                 text: modelData

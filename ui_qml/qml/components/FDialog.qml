@@ -20,6 +20,7 @@ Dialog {
     anchors.centerIn: parent
     padding: Theme.spacingLg
     implicitWidth: 360
+    width: parent ? Math.min(implicitWidth, Math.max(240, parent.width - 32)) : implicitWidth
 
     background: Item {
         // 浮起面 + 柔和阴影，让对话框真的「浮」在页面之上
@@ -58,6 +59,7 @@ Dialog {
     // 内容容器：调用方写的内容都落在这里，自动带主题字体
     contentItem: ColumnLayout {
         id: body
+        clip: true
         spacing: Theme.spacingMd
     }
 

@@ -128,7 +128,7 @@ Item {
             if (cols[i].width <= 0)
                 flexible += 1
         }
-        return flexible > 0 ? Math.max(80, (root.width - root.fixedWidth) / flexible) : 80
+        return flexible > 0 ? Math.max(40, (root.width - root.fixedWidth) / flexible) : 40
     }
 
     // ── 表头 ──
@@ -138,6 +138,7 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         visible: root.headerVisible
+        clip: true
         implicitHeight: Math.round(26 * Theme.fontScale)
         color: Theme.bgSurfaceLight
 
@@ -215,13 +216,16 @@ Item {
 
                 width: rowList.width
                 implicitHeight: root.rowHeight
+                clip: true
+
+                readonly property bool isSelected: (root.selectable && root.currentRow === rowItem.index)
+                                                   || root.selectedRows.indexOf(rowItem.index) >= 0
 
                 Rectangle {
                     anchors.fill: parent
                     // 多选高亮（`selectedRows`）与单选高亮（`currentRow`，需 `selectable`）并存：
                     // 母项拆解弹窗走前者，其余老使用者走后者，默认空选中集不改变任何旧行为。
-                    color: (root.selectable && root.currentRow === rowItem.index)
-                           || root.selectedRows.indexOf(rowItem.index) >= 0 ? Theme.primary
+                    color: rowItem.isSelected ? Theme.primary
                            : (rowItem.index % 2 === 0 ? Theme.bgSurface : Theme.bgDark)
                 }
 
@@ -252,7 +256,7 @@ Item {
                                 verticalAlignment: Text.AlignVCenter
                                 horizontalAlignment: Text.AlignHCenter
                                 text: cellItem.modelData.text
-                                color: cellItem.modelData.color !== "" ? cellItem.modelData.color : Theme.textPrimary
+                                color: rowItem.isSelected ? Theme.textOnPrimary : (cellItem.modelData.color !== "" ? cellItem.modelData.color : Theme.textPrimary)
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Math.round(12 * Theme.fontScale)
                                 elide: Text.ElideRight

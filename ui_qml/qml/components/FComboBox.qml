@@ -42,6 +42,13 @@ ComboBox {
     onModelChanged: measureMaxItemWidth()
     Component.onCompleted: measureMaxItemWidth()
 
+    Connections {
+        target: Theme
+        function onChanged() {
+            root.measureMaxItemWidth()
+        }
+    }
+
     /* 字段（没展开时那一块）的底与文字色**必须跟着主题走**。
      *
      * Qt 官方 Fluent 样式的 ComboBox 字段底是**写死的白**（不读 palette），而文字色读
@@ -70,6 +77,18 @@ ComboBox {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         // 与字段留 2px 缝：贴死会让下拉看起来像字段本身的一部分
         y: root.height + 2
+        onAboutToShow: {
+            const win = root.Window.window
+            if (!win) {
+                y = root.height + 2
+                return
+            }
+            const pos = root.mapToItem(null, 0, 0)
+            const popH = Math.min(280, contentItem.implicitHeight + topPadding + bottomPadding)
+            const spaceBelow = win.height - (pos.y + root.height + 2)
+            const spaceAbove = pos.y - 2
+            y = (spaceBelow < popH && spaceAbove > spaceBelow) ? -(popH + 2) : (root.height + 2)
+        }
         /* 宽度只按**最长条目**给余量，**不跟字段宽度走**：字段常是 fillWidth（对话框里就是
            整行宽），弹层跟着撑满既浪费横向空间，又盖住下方空白 —— 用户点「空白处」想关掉，
            其实点在弹层里面，看起来就是「点空白关不掉」。 */

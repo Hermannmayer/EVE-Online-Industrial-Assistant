@@ -76,7 +76,7 @@ RowLayout {
         textRole: "label"
         implicitHeight: root.controlHeight
         implicitWidth: Math.max(72, maxItemWidth + 2 * Theme.spacingLg)
-        onActivated: root.priceTypeEdited(root.priceTypes[currentIndex].value)
+        onActivated: if (currentIndex >= 0 && currentIndex < root.priceTypes.length) root.priceTypeEdited(root.priceTypes[currentIndex].value)
     }
 
     FDoubleSpinBox {

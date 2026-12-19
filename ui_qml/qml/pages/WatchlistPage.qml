@@ -101,10 +101,15 @@ Item {
                 id: searchInput
                 Layout.preferredWidth: 280
                 placeholderText: qsTr("输入物品名称或 Type ID...")
-                onTextChanged: if (page.watch)
-                    page.watch.onSearchChanged(text)
-                onAccepted: if (page.watch)
-                    page.watch.add()
+                onTextChanged: {
+                    page.hint = ""
+                    if (page.watch)
+                        page.watch.onSearchChanged(text)
+                }
+                onAccepted: {
+                    if (page.watch && !page.watch.add())
+                        page.hint = qsTr("请先搜索并选择一个物品")
+                }
                 Keys.onEscapePressed: suggestPopup.close()
             }
 
@@ -472,7 +477,16 @@ Item {
         width: Math.max(searchInput.width, 320)
         padding: 2
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        visible: page.watch && page.watch.suggestions.length > 0
+
+        Connections {
+            target: page.watch
+            function onSuggestionsChanged() {
+                if (page.watch && page.watch.suggestions.length > 0)
+                    suggestPopup.open()
+                else
+                    suggestPopup.close()
+            }
+        }
 
         background: Rectangle {
             color: Theme.bgElevated

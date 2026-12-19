@@ -70,7 +70,7 @@ Item {
                 HoverHandler {
                     id: runsHover
                 }
-                ToolTip.visible: runsHover.hovered && text !== ""
+                ToolTip.visible: runsHover.hovered && (root.dlg ? root.dlg.runsTip !== "" : false)
                 ToolTip.text: root.dlg ? root.dlg.runsTip : ""
             }
             Text {

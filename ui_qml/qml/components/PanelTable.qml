@@ -20,6 +20,7 @@ import QtQuick.Controls
  */
 Item {
     id: root
+    clip: true
 
     property var headers: []
     property var rows: []
@@ -117,8 +118,8 @@ Item {
                 Text {
                     required property int index
                     required property var modelData
-                    x: root.colOffsets[index]
-                    width: root.colWidths[index] - root.padH
+                    x: (root.colOffsets[index] !== undefined ? root.colOffsets[index] : 0) + root.padH
+                    width: Math.max(0, (root.colWidths[index] !== undefined ? root.colWidths[index] : 0) - 2 * root.padH)
                     height: parent.height
                     verticalAlignment: Text.AlignVCenter
                     horizontalAlignment: Text.AlignLeft
@@ -142,7 +143,7 @@ Item {
         // ── 表体 ──────────────────────────────────────────────
         Item {
             width: parent.width
-            height: parent.height - root.headerH
+            height: Math.max(0, parent.height - (root.headers.length > 0 ? root.headerH : 0))
 
             Text {
                 anchors.centerIn: parent

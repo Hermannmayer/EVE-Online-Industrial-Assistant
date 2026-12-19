@@ -739,12 +739,10 @@ Item {
                             rowHeight: page.rowH
                             columnWidth: page.bpColWidth
 
-                            onRowClicked: function (row, column) {
+                            onRowClicked: function (row, _column) {
                                 if (!page.inv)
                                     return
                                 page.inv.selectBlueprintRow(row)
-                                if (column !== 0)
-                                    page.inv.copyBlueprintCell(row)
                             }
                             onRowRightClicked: function (row, _column, x, y) {
                                 if (!page.inv)
@@ -814,7 +812,18 @@ Item {
                 spacing: page.gap
 
                 Repeater {
-                    model: page.aiSummary
+                    model: {
+                        if (tabBar.currentIndex !== 0) {
+                            const bp = page.aiBlueprint || ({});
+                            return [
+                                { label: qsTr("蓝图总数"), value: String(bp.total || 0), tone: "" },
+                                { label: qsTr("原图 (BPO)"), value: String(bp.bpo || 0), tone: "" },
+                                { label: qsTr("拷贝 (BPC)"), value: String(bp.bpc || 0), tone: "" },
+                                { label: qsTr("从未使用"), value: String(bp.unused || 0), tone: (bp.unused || 0) > 0 ? "warn" : "" }
+                            ];
+                        }
+                        return page.aiSummary;
+                    }
                     delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
@@ -930,6 +939,10 @@ Item {
         FMenuItem {
             text: qsTr("研究分析")
             onTriggered: page.inv.showResearchAnalysis(bpMenu.targetRows)
+        }
+        FMenuItem {
+            text: qsTr("复制蓝图名称")
+            onTriggered: page.inv.copyBlueprintCell(bpMenu.row)
         }
         FMenuSeparator {}
         FMenuItem {

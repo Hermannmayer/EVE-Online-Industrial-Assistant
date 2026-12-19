@@ -14,7 +14,7 @@ import QtQuick
 Item {
     id: root
 
-    implicitHeight: 32
+    implicitHeight: Math.max(32, Math.round(13 * Theme.fontScale) + 16)
 
     /* 左内边距由 `Main.qml` 传进来（和工具行左侧控件组、导航栏 logo 同一条竖线）。
        写死 12 的话，哪天主工具栏换了内缩，标题就会和下面的字错开一格。 */
@@ -23,10 +23,13 @@ Item {
     Text {
         anchors.left: parent.left
         anchors.leftMargin: root.leftInset
+        anchors.right: titleButtons.left
+        anchors.rightMargin: Theme.spacingSm
         anchors.verticalCenter: parent.verticalCenter
         text: shell.appTitle
+        elide: Text.ElideRight
         font.family: Theme.fontFamily
-        font.pixelSize: Theme.fs(13)
+        font.pixelSize: Math.round(13 * Theme.fontScale)
         font.bold: true
         color: Theme.textPrimary
     }
@@ -63,6 +66,7 @@ Item {
     }
 
     Row {
+        id: titleButtons
         anchors.right: parent.right
         anchors.rightMargin: 4
         anchors.verticalCenter: parent.verticalCenter

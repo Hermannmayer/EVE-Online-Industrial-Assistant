@@ -572,7 +572,16 @@ Item {
         width: Math.max(blueprintInput.width, 300)
         padding: 2
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        visible: page.industry !== null && page.industry.suggestions.length > 0
+
+        Connections {
+            target: page.industry
+            function onSuggestionsChanged() {
+                if (page.industry && page.industry.suggestions.length > 0)
+                    suggestionPopup.open()
+                else
+                    suggestionPopup.close()
+            }
+        }
 
         background: Rectangle {
             color: Theme.bgElevated

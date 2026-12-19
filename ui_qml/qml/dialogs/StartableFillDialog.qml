@@ -28,10 +28,12 @@ Rectangle {
         }
     }
 
+    onVisibleChanged: if (visible) forceActiveFocus()
+
     Rectangle {
         anchors.centerIn: parent
-        width: Math.round(560 * Theme.fontScale)
-        height: Math.round(440 * Theme.fontScale)
+        width: Math.min(parent ? Math.max(300, parent.width - 32) : 560, Math.round(560 * Theme.fontScale))
+        height: Math.min(parent ? Math.max(240, parent.height - 32) : 440, Math.round(440 * Theme.fontScale))
         radius: Theme.radius
         color: Theme.bgSurface
         border.width: 1
@@ -102,19 +104,21 @@ Rectangle {
                         }
                         Text {
                             text: qsTr("可跑 %1").arg(rowItem.modelData.runs)
-                            Layout.preferredWidth: 70
+                            Layout.preferredWidth: Math.round(70 * Theme.fontScale)
                             horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
                             color: Theme.accentGreen
                             font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(12)
+                            font.pixelSize: Math.round(12 * Theme.fontScale)
                         }
                         Text {
                             text: qsTr("ME %1").arg(rowItem.modelData.me_level)
-                            Layout.preferredWidth: 60
+                            Layout.preferredWidth: Math.round(60 * Theme.fontScale)
                             horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(11)
+                            font.pixelSize: Math.round(11 * Theme.fontScale)
                         }
                     }
 
@@ -157,6 +161,13 @@ Rectangle {
                     text: qsTr("生成计划行")
                     compact: true
                     primary: true
+                    enabled: {
+                        const rows = root.hostBridge ? (root.hostBridge.startableFillRows || []) : [];
+                        for (let i = 0; i < rows.length; ++i) {
+                            if (rows[i].selected) return true;
+                        }
+                        return false;
+                    }
                     onClicked: {
                         if (root.hostBridge)
                             root.hostBridge.fillPlansFromStock();

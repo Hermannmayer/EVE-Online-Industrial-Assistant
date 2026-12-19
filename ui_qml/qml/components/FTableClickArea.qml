@@ -126,7 +126,7 @@ MouseArea {
     function _inRange(row: int, column: int): bool {
         if (row < 0 || column < 0)
             return false
-        return !(root.effectiveRowCount > 0 && row >= root.effectiveRowCount)
+        return root.effectiveRowCount > 0 && row < root.effectiveRowCount
     }
 
     onPressed: function (mouse) {

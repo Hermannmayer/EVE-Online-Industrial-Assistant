@@ -67,7 +67,10 @@ Item {
                 Row {
                     anchors.left: parent.left
                     anchors.leftMargin: root.chromeInset
+                    anchors.right: aiToolbarButton.left
+                    anchors.rightMargin: Theme.spacingSm
                     anchors.verticalCenter: parent.verticalCenter
+                    clip: true
                     spacing: Theme.spacingSm
 
                     // 区域勾选下拉
@@ -129,6 +132,7 @@ Item {
                 /* AI 助手入口：原来那个右下角悬浮钮已去掉（会挡住内容区）。
                    放在「更新价格」左边，跟工具栏其余动作同一套样式。 */
                 ShellIconButton {
+                    id: aiToolbarButton
                     objectName: "aiToolbarButton"
                     anchors.right: priceButton.left
                     anchors.rightMargin: Theme.spacingSm
@@ -212,12 +216,6 @@ Item {
                 sequence: "Ctrl+/"
                 onActivated: ai.chatOpened ? ai.closeChat() : ai.openChat()
             }
-            Shortcut {
-                sequence: "Escape"
-                enabled: ai.chatOpened
-                onActivated: ai.closeChat()
-            }
-
             Rectangle {
                 id: aiDock
                 objectName: "aiDock"
@@ -225,7 +223,12 @@ Item {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 property int customWidth: Math.round(380 * Theme.fontScale)
-                width: Math.round(Math.min(Math.max(300, customWidth), Math.max(300, body.width * 0.55)))
+                width: Math.round(
+                    Math.min(
+                        Math.max(300, customWidth),
+                        Math.max(300, Math.min(body.width * 0.48, body.width - navBackground.width - 480))
+                    )
+                )
                 visible: ai.chatOpened
                 color: Theme.bgSurface
                 border.width: 1

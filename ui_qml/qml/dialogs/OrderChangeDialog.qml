@@ -31,7 +31,7 @@ FDialogFrame {
 
     readonly property int fntSmall: Math.round(11 * Theme.fontScale)
     readonly property int fntBase: Math.round(12 * Theme.fontScale)
-    readonly property int rowH: Math.round(30 * Theme.fontScale)
+    readonly property int rowH: Math.max(32, Math.round(30 * Theme.fontScale))
     //: 各列宽度（与表头共用，改一处即可）
     readonly property var colW: [
         Math.round(190 * Theme.fontScale),   // 物品
@@ -102,8 +102,8 @@ FDialogFrame {
                 required property int index
                 required property var modelData
                 x: frame.colX(index) + Theme.spacingSm
-                width: (frame.colW[index] > 0 ? frame.colW[index] : frame.width - frame.colX(index))
-                       - 2 * Theme.spacingSm
+                width: Math.max(0, (frame.colW[index] > 0 ? frame.colW[index] : parent.width - frame.colX(index))
+                       - 2 * Theme.spacingSm)
                 height: parent.height
                 verticalAlignment: Text.AlignVCenter
                 text: String(modelData)

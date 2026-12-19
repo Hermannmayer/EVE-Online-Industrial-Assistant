@@ -154,6 +154,7 @@ Item {
                         y: root.headH + index * root.lineH
                         width: charBlock.width
                         height: root.lineH
+                        clip: true
 
                         readonly property bool hasReady: !!lineRow.modelData.readyText
 

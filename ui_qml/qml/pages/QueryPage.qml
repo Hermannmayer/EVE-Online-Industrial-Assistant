@@ -202,6 +202,7 @@ Item {
             spacing: Theme.spacingSm
 
             Text {
+                Layout.fillWidth: true
                 text: page.query ? page.query.statusText : ""
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily

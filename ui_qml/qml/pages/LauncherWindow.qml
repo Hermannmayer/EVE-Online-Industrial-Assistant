@@ -182,8 +182,10 @@ Window {
             spacing: win.padSm
 
             FButton {
+                compact: true
                 text: (win.launcher && win.launcher.occupancyCollapsed) ? "+" : "−"
-                implicitWidth: 28
+                implicitWidth: 26
+                implicitHeight: Math.min(parent.height, 22)
                 onClicked: win.launcher.toggleOccupancy()
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("折叠/展开产线占用")
