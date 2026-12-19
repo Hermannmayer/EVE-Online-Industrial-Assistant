@@ -23,6 +23,7 @@ class ChatMessageModel(QAbstractListModel):
     FailedRole = Qt.ItemDataRole.UserRole + 7
     ToolStepsRole = Qt.ItemDataRole.UserRole + 8
     ImageRole = Qt.ItemDataRole.UserRole + 9
+    ModelDataRole = Qt.ItemDataRole.UserRole + 10
 
     _ROLE_NAMES: dict[int, bytes] = {
         RoleRole: b"role",
@@ -34,6 +35,7 @@ class ChatMessageModel(QAbstractListModel):
         FailedRole: b"failed",
         ToolStepsRole: b"toolSteps",
         ImageRole: b"image",
+        ModelDataRole: b"modelData",
     }
 
     def __init__(self, initial: list[dict[str, Any]] | None = None, parent: QObject | None = None) -> None:
@@ -73,6 +75,8 @@ class ChatMessageModel(QAbstractListModel):
             return list(item.get("tool_steps") or [])
         if role == self.ImageRole:
             return str(item.get("image") or "")
+        if role == self.ModelDataRole:
+            return dict(item)
         return None
 
     # ── 增量变更接口 ──
@@ -130,5 +134,6 @@ class ChatMessageModel(QAbstractListModel):
             item["meta"] = meta
             roles.append(self.MetaRole)
         if roles:
+            roles.append(self.ModelDataRole)
             idx = self.index(row, 0)
             self.dataChanged.emit(idx, idx, roles)

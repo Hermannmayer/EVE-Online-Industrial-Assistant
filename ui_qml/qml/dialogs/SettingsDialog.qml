@@ -678,7 +678,7 @@ FDialogFrame {
                         visible: aiTabFlick.promptPreviewVisible
                         Layout.fillWidth: true
                         Layout.preferredHeight: 160
-                        radius: Theme.radiusSm
+                        radius: Theme.radiusSmall
                         color: Theme.bgSurface
                         border.width: 1
                         border.color: Theme.border

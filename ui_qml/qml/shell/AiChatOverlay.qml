@@ -197,7 +197,7 @@ Rectangle {
                 objectName: "aiChatExportMd"
                 Layout.alignment: Qt.AlignVCenter
                 visible: root.configured && messageList.count > 0
-                icon: "export"
+                icon: "clipboard-text"
                 tooltip: qsTr("复制当前对话为 Markdown")
                 tint: Theme.textSecondary
                 onClicked: root.exportMarkdownRequested()
@@ -360,18 +360,17 @@ Rectangle {
                     id: messageRow
 
                     required property int index
-                    // 兼容 QAbstractListModel (role/text/...) 与 JS 数组 (modelData.role/...)
-                    property var rawData: (typeof modelData !== "undefined" && modelData) ? modelData : null
+                    required property var modelData
 
-                    readonly property string msgRole: rawData ? (rawData.role || "user") : (typeof role !== "undefined" ? role : "user")
-                    readonly property string msgText: rawData ? (rawData.text || "") : (typeof text !== "undefined" ? text : "")
-                    readonly property string msgMeta: rawData ? (rawData.meta || "") : (typeof meta !== "undefined" ? meta : "")
-                    readonly property string msgReasoning: rawData ? (rawData.reasoning || "") : (typeof reasoning !== "undefined" ? reasoning : "")
-                    readonly property var evidenceItems: rawData ? (rawData.evidence || []) : (typeof evidence !== "undefined" && evidence ? evidence : [])
-                    readonly property var stepItems: rawData ? (rawData.tool_steps || []) : (typeof toolSteps !== "undefined" && toolSteps ? toolSteps : [])
+                    readonly property string msgRole: (modelData && modelData.role) ? String(modelData.role) : "user"
+                    readonly property string msgText: (modelData && modelData.text) ? String(modelData.text) : ""
+                    readonly property string msgMeta: (modelData && modelData.meta) ? String(modelData.meta) : ""
+                    readonly property string msgReasoning: (modelData && modelData.reasoning) ? String(modelData.reasoning) : ""
+                    readonly property var evidenceItems: (modelData && modelData.evidence) ? modelData.evidence : []
+                    readonly property var stepItems: (modelData && modelData.tool_steps) ? modelData.tool_steps : []
                     readonly property bool isUser: msgRole === "user"
-                    readonly property bool isPending: rawData ? (rawData.pending === true) : (typeof pending !== "undefined" ? !!pending : false)
-                    readonly property bool isFailed: rawData ? (rawData.failed === true) : (typeof failed !== "undefined" ? !!failed : false)
+                    readonly property bool isPending: !!(modelData && modelData.pending)
+                    readonly property bool isFailed: !!(modelData && modelData.failed)
 
                     width: messageList.width
                     height: bubble.height

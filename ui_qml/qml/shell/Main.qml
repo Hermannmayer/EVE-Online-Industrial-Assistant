@@ -136,7 +136,7 @@ Item {
                     icon: shell.iconFile("star")
                     label: ai.chatOpened ? "隐藏 AI" : "AI 助手"
                     tooltip: ai.configured ? "AI 工业助手（只读）" : "AI 尚未配置：点开后在右上角齿轮里设置"
-                    tint: ai.chatOpened ? Theme.accentBlue : Theme.textPrimary
+                    tint: ai.chatOpened ? Theme.primary : Theme.textPrimary
                     onClicked: ai.chatOpened ? ai.closeChat() : ai.openChat()
                 }
 

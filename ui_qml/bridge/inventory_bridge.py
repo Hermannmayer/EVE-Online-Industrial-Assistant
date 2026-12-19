@@ -390,10 +390,13 @@ class InventoryBridge(QObject):
         """右键菜单要的状态：单行才给「编辑数量」，并给出可移动的目标机库。"""
         rows = self.itemsForMenu(row)
         targets = [h for h in self._hangars if h["id"] != self._current_hangar_id]
+        single_item = self._items.item_at(int(rows[0])) if len(rows) == 1 else None
         return {
             "valid": bool(rows),
             "count": len(rows),
             "single": len(rows) == 1,
+            "name": self._item_name(single_item) if single_item else "",
+            "type_id": int(single_item.get("type_id") or 0) if single_item else 0,
             "moveTargets": [{"id": h["id"], "name": h["label"]} for h in targets],
         }
 

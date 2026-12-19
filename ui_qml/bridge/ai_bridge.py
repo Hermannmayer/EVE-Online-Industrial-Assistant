@@ -1262,8 +1262,8 @@ class AiBridge(QObject):
 
     @Slot(result=str)
     def newSession(self) -> str:
-        if self._busy:
-            self.cancel()
+        if self._busy or self._worker is not None:
+            self._detach_active_worker()
         sid = ai_chat_store.create_session()
         self._reload_active_session_messages()
         self.sessionsChanged.emit()
@@ -1271,8 +1271,8 @@ class AiBridge(QObject):
 
     @Slot(str)
     def switchSession(self, session_id: str) -> None:
-        if self._busy:
-            self.cancel()
+        if self._busy or self._worker is not None:
+            self._detach_active_worker()
         if ai_chat_store.switch_session(str(session_id or "")):
             self._reload_active_session_messages()
             self.sessionsChanged.emit()
@@ -1284,8 +1284,8 @@ class AiBridge(QObject):
 
     @Slot(str)
     def deleteSession(self, session_id: str) -> None:
-        if self._busy:
-            self.cancel()
+        if self._busy or self._worker is not None:
+            self._detach_active_worker()
         if ai_chat_store.delete_session(str(session_id or "")):
             self._reload_active_session_messages()
             self.sessionsChanged.emit()
@@ -1666,6 +1666,8 @@ class AiBridge(QObject):
 
     @Slot(str, str)
     def _on_stream_chunk(self, reasoning_delta: str, content_delta: str) -> None:
+        if self._is_stale_worker():
+            return
         """首块零延迟刷出（leading-edge），35ms 窗口内后续突发块合并刷盘（trailing-edge）。"""
         if not self._messages or not self._messages[-1].get("pending"):
             return
@@ -1699,6 +1701,8 @@ class AiBridge(QObject):
 
     @Slot(dict)
     def _on_tool_step(self, step: dict[str, Any]) -> None:
+        if self._is_stale_worker():
+            return
         name = str(step.get("name") or "")
         status = str(step.get("status") or "")
         updated = list(self._tool_steps)
@@ -1717,11 +1721,15 @@ class AiBridge(QObject):
 
     @Slot(str)
     def _on_progress(self, text: str) -> None:
+        if self._is_stale_worker():
+            return
         self._status_text = text
         self.statusTextChanged.emit()
 
     @Slot(dict)
     def _on_chat_ok(self, payload: dict[str, Any]) -> None:
+        if self._is_stale_worker():
+            return
         self._stream_timer.stop()
         self._flush_stream_buffer()
         used = payload.get("used_tools") or []
@@ -1752,6 +1760,8 @@ class AiBridge(QObject):
 
     @Slot(dict)
     def _on_chat_cancelled(self, payload: dict[str, Any]) -> None:
+        if self._is_stale_worker():
+            return
         self._stream_timer.stop()
         self._flush_stream_buffer()
         pending_text = ""
@@ -1786,6 +1796,8 @@ class AiBridge(QObject):
 
     @Slot(str)
     def _on_chat_failed(self, message: str) -> None:
+        if self._is_stale_worker():
+            return
         self._stream_timer.stop()
         self._flush_stream_buffer()
         self._messages = [m for m in self._messages if not m.get("pending")]
@@ -1822,11 +1834,24 @@ class AiBridge(QObject):
                 log.debug("写用量失败", exc_info=True)
             self.usageTextChanged.emit()
 
+    def _detach_active_worker(self) -> None:
+        """中止并解绑当前在途 worker，避免旧会话迟到信号污染新状态。"""
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.cancel()
+            worker.finished.connect(worker.deleteLater)
+        if self._busy:
+            self._busy = False
+            self.busyChanged.emit()
+
+    def _is_stale_worker(self) -> bool:
+        sender = self.sender()
+        return sender is not None and sender is not self._worker
+
     @Slot()
     def clearHistory(self) -> None:
         """清空当前会话历史：先中止在途生成，并清理提案与状态。"""
-        if self._busy and self._worker is not None:
-            self._worker.cancel()
+        self._detach_active_worker()
         self._stream_timer.stop()
         self._stream_r_buf.clear()
         self._stream_c_buf.clear()

@@ -497,3 +497,54 @@ def test_theme_change_after_the_window_is_destroyed_is_harmless(app, mock_db, mo
 
     assert len(theme._theme_listeners) < before, "已销毁窗口的监听器没有被注销，下次切主题还会再撞一次"
     del win
+
+
+def test_ai_chat_overlay_renders_user_and_assistant_messages_via_model(shell, app, monkeypatch, tmp_path):
+    """回归：AiChatOverlay 绑定 ChatMessageModel 后必须正确渲染角色与正文（防 Qt6 required property 屏蔽 role 导致全空「你」气泡）。"""
+    from PySide6.QtCore import QMetaObject, QObject
+
+    monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(tmp_path))
+    monkeypatch.setattr("services.ai_settings.is_configured", lambda: True)
+    ai = shell._ai_bridge
+    ai.notifyConfigChanged()
+    shell.resize(1280, 800)
+    shell.show()
+    ai.openChat()
+    ai._messages = [
+        {"role": "user", "text": "看看我的库存"},
+        {"role": "assistant", "text": "当前机库共有 3 项库存。", "meta": "调了 1 个工具 · 42 tokens", "pending": True},
+    ]
+    ai._message_model.reset_messages(ai._messages)
+    ai.messagesChanged.emit()
+    for _ in range(5):
+        app.processEvents()
+
+    root_obj = shell.rootObject()
+    lv = root_obj.findChild(QObject, "aiChatMessages")
+    assert lv is not None
+    QMetaObject.invokeMethod(lv, "forceLayout")
+    for _ in range(5):
+        app.processEvents()
+
+    content_item = lv.property("contentItem")
+    delegates = {int(ch.property("index")): ch for ch in content_item.childItems() if ch.property("index") is not None}
+    assert 0 in delegates and 1 in delegates
+
+    who0 = delegates[0].findChild(QObject, "aiChatMessageWho0")
+    txt0 = delegates[0].findChild(QObject, "aiChatMessageText0")
+    who1 = delegates[1].findChild(QObject, "aiChatMessageWho1")
+    txt1 = delegates[1].findChild(QObject, "aiChatMessageText1")
+
+    assert who0 is not None and txt0 is not None
+    assert who1 is not None and txt1 is not None
+    assert who0.property("text") == "你"
+    assert txt0.property("text").strip() == "看看我的库存"
+    assert who1.property("text") == "AI"
+    assert "当前机库共有 3 项库存。" in txt1.property("text")
+
+    # 增量流式更新必须实时反映到同一 delegate 上
+    ai._message_model.update_last_pending(content_delta="建议优先补三钛。")
+    for _ in range(5):
+        app.processEvents()
+    assert "建议优先补三钛。" in txt1.property("text")
+    ai.closeChat()
