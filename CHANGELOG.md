@@ -6,6 +6,14 @@
 
 <!-- version list -->
 
+## v0.28.2 (2026-12-19)
+
+### Bug Fixes
+
+- **ci**: Resolve release tag 步骤补充 PYTHONUTF8=1 修复 Windows 编码崩溃
+  ([`a99c651`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/a99c651e57e0f47e096c56b8458f82ffb86abb0a))
+
+
 ## v0.28.1 (2026-12-19)
 
 ### Bug Fixes
