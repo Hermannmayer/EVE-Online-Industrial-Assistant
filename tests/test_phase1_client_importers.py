@@ -101,7 +101,14 @@ class TestGetItemsPhase1:
 
         async def _fake_yaml(name: str):
             if name == "typeIDs.yaml":
-                return {34: {"name": {"en": "Tritanium", "zh": "三钛合金"}, "groupID": 18, "marketGroupID": 1857, "volume": 0.01}}
+                return {
+                    34: {
+                        "name": {"en": "Tritanium", "zh": "三钛合金"},
+                        "groupID": 18,
+                        "marketGroupID": 1857,
+                        "volume": 0.01,
+                    }
+                }
             if name == "groupIDs.yaml":
                 return {18: {"name": {"en": "Mineral", "zh": "矿物"}}}
             if name == "marketGroups.yaml":
@@ -113,9 +120,7 @@ class TestGetItemsPhase1:
         async def run():
             await getitems.initialize_database()
             conn = sqlite3.connect(ref_db)
-            conn.execute(
-                "INSERT INTO item (type_id, en_name, meta_group_id, category_id) VALUES (34, '', 1, 4)"
-            )
+            conn.execute("INSERT INTO item (type_id, en_name, meta_group_id, category_id) VALUES (34, '', 1, 4)")
             conn.commit()
             conn.close()
 
@@ -179,12 +184,8 @@ class TestPriceRefreshServicePhase1:
                 adjusted_price REAL, buy_volume INTEGER, sell_volume INTEGER, fetch_time TEXT
             )"""
         )
-        conn.execute(
-            "INSERT INTO market_prices VALUES (1, 10000002, 1.0, 2.0, 0.0, 10, 10, datetime('now'))"
-        )
-        conn.execute(
-            "INSERT INTO market_prices VALUES (2, 10000043, 1.0, 2.0, 0.0, 10, 10, datetime('now'))"
-        )
+        conn.execute("INSERT INTO market_prices VALUES (1, 10000002, 1.0, 2.0, 0.0, 10, 10, datetime('now'))")
+        conn.execute("INSERT INTO market_prices VALUES (2, 10000043, 1.0, 2.0, 0.0, 10, 10, datetime('now'))")
         conn.commit()
         conn.close()
 

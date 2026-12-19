@@ -33,7 +33,24 @@ from services.logistics import (
     list_trade_hub_distances,
 )
 
-_HAS_REFERENCE_DB = Path(reference_db_path()).is_file()
+
+def _has_real_reference_db() -> bool:
+    db_file = Path(reference_db_path())
+    if not db_file.is_file():
+        return False
+    import sqlite3
+
+    try:
+        with sqlite3.connect(f"file:{db_file}?mode=ro", uri=True) as conn:
+            row = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='solar_system'").fetchone()
+            if not row:
+                return False
+            return conn.execute("SELECT 1 FROM solar_system LIMIT 1").fetchone() is not None
+    except sqlite3.Error:
+        return False
+
+
+_HAS_REFERENCE_DB = _has_real_reference_db()
 _SKIP_NO_REF_DB = pytest.mark.skipif(
     not _HAS_REFERENCE_DB,
     reason="需要真实 database/reference.db（星门图）；CI 上不生成这些库",
@@ -600,7 +617,7 @@ def test_concurrent_first_build_publishes_complete_graph(monkeypatch):
 
     builder = threading.Thread(target=build)
     builder.start()
-    window_hit = slow.clearing.wait(0.5)
+    window_hit = slow.clearing.wait(0.05)
     during_build: int | None = None
     if window_hit:
         during_build = logistics.compute_jumps(1, 4, "highsec")

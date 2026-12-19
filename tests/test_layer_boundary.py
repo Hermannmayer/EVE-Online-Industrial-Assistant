@@ -22,6 +22,7 @@ Widgets 视图层之后，被守的目标消失了，该文件随之删除 —�
 from __future__ import annotations
 
 import ast
+import functools
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -43,9 +44,8 @@ _FORBIDDEN: dict[str, tuple[str, ...]] = {
 
 def _imported_top_levels(path: Path) -> set[str]:
     """该文件 import 的顶层包名（绝对导入；相对导入出不了本包）。"""
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (SyntaxError, UnicodeDecodeError):
+    tree = _parse_ast(path)
+    if tree is None:
         return set()
     found: set[str] = set()
     for node in ast.walk(tree):
@@ -79,8 +79,9 @@ def test_layers_do_not_depend_upward():
     )
 
 
+@functools.cache
 def _parse_ast(path: Path) -> ast.Module | None:
-    """解析 Python 文件 AST，语法或编码异常时返回 None。"""
+    """解析 Python 文件 AST（按路径缓存），语法或编码异常时返回 None。"""
     try:
         return ast.parse(path.read_text(encoding="utf-8"))
     except (SyntaxError, UnicodeDecodeError):
@@ -111,8 +112,7 @@ def test_bridge_has_no_raw_sql():
                     violations.append(f"  {rel}:{node.lineno} .{node.func.attr}()")
 
     assert not violations, (
-        f"{len(violations)} 处 Bridge 直连 SQL 违规（请下沉到 services/repositories/）：\n"
-        + "\n".join(violations)
+        f"{len(violations)} 处 Bridge 直连 SQL 违规（请下沉到 services/repositories/）：\n" + "\n".join(violations)
     )
 
 
@@ -123,6 +123,11 @@ def test_ui_qml_forbids_qmessagebox():
 
     for path in sorted(ui_qml_dir.rglob("*.py")):
         if "__pycache__" in path.parts:
+            continue
+        try:
+            if "QMessageBox" not in path.read_text(encoding="utf-8"):
+                continue
+        except UnicodeDecodeError:
             continue
         tree = _parse_ast(path)
         if tree is None:
@@ -142,7 +147,6 @@ def test_ui_qml_forbids_qmessagebox():
             elif isinstance(node, ast.Attribute) and node.attr == "QMessageBox":
                 violations.append(f"  {rel}:{node.lineno} .{node.attr}")
 
-    assert not violations, (
-        f"{len(violations)} 处 QMessageBox 违规（请统一使用 FMessageDialog）：\n"
-        + "\n".join(violations)
+    assert not violations, f"{len(violations)} 处 QMessageBox 违规（请统一使用 FMessageDialog）：\n" + "\n".join(
+        violations
     )

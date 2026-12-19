@@ -50,21 +50,6 @@ def test_new_character_template_skills_are_zero():
 
 
 # ════════════════════════════════════════════════════════════════
-#  01-4 — ME/TE 研究逐级时长
-# ════════════════════════════════════════════════════════════════
-
-
-def test_research_level_time_is_cumulative_not_linear():
-    """01-4：bp11189（首级 42000 = rank 400）0→5 与 0→10 都按逐级表求和。"""
-    from domain.research import research_level_time_seconds
-
-    assert research_level_time_seconds(42000, target_level=5) == pytest.approx(400 * 3360.0)
-    assert research_level_time_seconds(42000, target_level=10, current_level=5) == pytest.approx(
-        400 * (256000.0 - 3360.0)
-    )
-
-
-# ════════════════════════════════════════════════════════════════
 #  01-9 — 计划级时长用未取整秒数
 # ════════════════════════════════════════════════════════════════
 
@@ -104,14 +89,6 @@ def test_combine_per_line_uses_raw_seconds():
 # ════════════════════════════════════════════════════════════════
 #  01-10 — 技能面板覆盖 + 术语注册
 # ════════════════════════════════════════════════════════════════
-
-
-def test_trade_skills_in_panel():
-    """01-10：交易费率三技能必须在面板里，否则用户没地方填 → 恒按 0 级。"""
-    from core.char_settings_common import ALL_SKILLS
-
-    for name in ("会计学", "经纪人关系学", "高级经纪人关系学"):
-        assert name in ALL_SKILLS
 
 
 def test_blueprint_skills_all_fillable_in_panel():

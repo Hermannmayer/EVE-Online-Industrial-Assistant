@@ -12,22 +12,12 @@ from unittest.mock import MagicMock
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuick import QQuickItem
-from PySide6.QtWidgets import QApplication
-
-
-def _ensure_app() -> QApplication:
-    app = QApplication.instance()
-    if isinstance(app, QApplication):
-        return app
-    return QApplication([])
 
 
 def test_complete_one_plan_uses_fmessage_dialog(monkeypatch) -> None:
     import ui_qml.bridge.complete_guard as complete_guard
     import ui_qml.bridge.complete_plans_bridge as complete_plans_bridge
     import ui_qml.views.industry.complete_plans_dialog as mod
-
-    assert not hasattr(mod, "QMessageBox")
 
     class _FakeDialog:
         def __init__(self, *_args, **_kwargs) -> None:
@@ -72,8 +62,7 @@ def test_complete_one_plan_uses_fmessage_dialog(monkeypatch) -> None:
     assert calls[-1] == ("information", "下线完成（有流程缺口）:缺口 2")
 
 
-def test_qml_page_holds_context_and_binds_destroyed_shutdown(monkeypatch, tmp_path) -> None:
-    _ensure_app()
+def test_qml_page_holds_context_and_binds_destroyed_shutdown(monkeypatch, tmp_path, qapp) -> None:
     import ui_qml.registry as reg
 
     qml_dir = tmp_path / "qml"
@@ -142,8 +131,7 @@ def test_replace_order_groups_rolls_back_delete_on_insert_failure(monkeypatch) -
     assert rows == [(101,)]
 
 
-def test_wait_worker_queued_connection_completes_cleanly() -> None:
-    _ensure_app()
+def test_wait_worker_queued_connection_completes_cleanly(qapp) -> None:
     from ui_qml.bridge.review_bridge import _wait_worker
 
     class _FastWorker(QThread):

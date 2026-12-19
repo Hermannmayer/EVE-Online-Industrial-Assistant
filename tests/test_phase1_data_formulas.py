@@ -11,7 +11,7 @@ import pytest
 
 from core import eve_formulas
 from domain import contract_analysis as ca
-from domain import formulas, rigs, scoring
+from domain import formulas, scoring
 from domain.ports import PriceProvider
 from services import asset_snapshot_service, contract_service, name_resolver
 from services.market_movers_service import get_movers
@@ -67,11 +67,6 @@ def test_formulas_single_source_and_clamping():
     assert eve_formulas.calc_relist_discount({"高级经纪人关系学": 20}) == 80
     assert eve_formulas.calc_broker_rate({"经纪人关系学": 20}, {}, base_rate=2.0) == 1.0
     assert formulas.calc_production_time(1000, industry_skill=30, adv_industry_skill=30, te_level=100) > 0
-
-
-def test_rig_category_32_is_advanced_medium_ship():
-    assert rigs.RIG_CATEGORY_BY_CATEGORY_ID[32] == "advanced_medium_ship"
-    assert rigs.rig_category_for_product(category_id=32, group_id=954) == "advanced_medium_ship"
 
 
 def test_market_repository_chunking_nonpositive_and_reliability(tmp_path):

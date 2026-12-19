@@ -161,7 +161,17 @@ def test_call_never_raises_on_bad_type() -> None:
     assert result["ok"] is False
 
 
-def test_call_envelope_has_meta_fields() -> None:
+def test_call_envelope_has_meta_fields(temp_db) -> None:
+    with temp_db.connect("ref") as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS category (category_id INTEGER PRIMARY KEY, zh_name TEXT, en_name TEXT)"
+        )
+    with temp_db.connect("user") as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS hangars ("
+            "id INTEGER PRIMARY KEY, name TEXT, notes TEXT, "
+            "solar_system_id INTEGER, facility_type TEXT, facility_tax REAL, rigs TEXT)"
+        )
     result = ai_tools.call("inventory.summary", {})
     assert set(result) >= {"ok", "data", "meta"}
     assert set(result["meta"]) >= {"tool", "rows", "truncated", "source", "as_of"}

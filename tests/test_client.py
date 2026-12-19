@@ -67,8 +67,13 @@ class TestAPIClient:
 
     # ── test_fetch_retry ─────────────────────────────────────
 
-    def test_fetch_retry(self):
+    def test_fetch_retry(self, monkeypatch):
         """失败后应重试：第一次网络错误、第二次成功 → 返回解析结果"""
+
+        async def _no_sleep(_sec):
+            return None
+
+        monkeypatch.setattr("services.client.asyncio.sleep", _no_sleep)
 
         async def run():
             client = APIClient(retries=2)
@@ -140,23 +145,23 @@ class TestRateLimiter:
         assert elapsed < 0.1, f"桶满时应瞬时通过，实际 {elapsed:.3f}s"
 
     def test_rate_limits_after_bucket_exhausted(self):
-        """桶耗尽后按速率排队（50 个令牌 @100/s ≈ 0.5s）"""
+        """桶耗尽后按速率排队（25 个令牌 @500/s ≈ 0.05s）"""
         import asyncio
         import time
 
         from services.client import RateLimiter
 
-        limiter = RateLimiter(rate=100.0, burst=10)
+        limiter = RateLimiter(rate=500.0, burst=5)
 
         async def run():
             t0 = time.monotonic()
-            for _ in range(60):
+            for _ in range(30):
                 await limiter.acquire()
             return time.monotonic() - t0
 
         elapsed = asyncio.run(run())
-        # 10 个突发 + 50 个按 100/s → ≥0.5s
-        assert elapsed >= 0.45, f"超出突发容量的请求应被限流，实际 {elapsed:.3f}s"
+        # 5 个突发 + 25 个按 500/s → ≥0.05s
+        assert elapsed >= 0.04, f"超出突发容量的请求应被限流，实际 {elapsed:.3f}s"
 
     def test_acquire_is_thread_safe_within_loop(self):
         """并发 acquire 不超额发放（burst=10 时 20 个并发任务中 10 个立即通过）"""

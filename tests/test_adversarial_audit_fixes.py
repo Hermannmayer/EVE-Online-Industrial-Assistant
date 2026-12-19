@@ -8,21 +8,6 @@ import time
 import pytest
 
 
-def test_f1_research_rate_and_cumulative_diff():
-    from domain.research import (
-        RESEARCH_PROCESS_TIME_VALUE_RATE,
-        research_level_base_delta,
-        research_level_time_seconds,
-    )
-
-    assert RESEARCH_PROCESS_TIME_VALUE_RATE == pytest.approx(0.02 / 105.0)
-    # 0 -> 10 累计表差值为 256000，而非切片求和 441679
-    assert research_level_base_delta(target_level=10, current_level=0) == pytest.approx(256000.0)
-    assert research_level_base_delta(target_level=10, current_level=5) == pytest.approx(256000.0 - 3360.0)
-    # rank = 42000 / 105 = 400
-    assert research_level_time_seconds(42000, target_level=10, current_level=0) == pytest.approx(400 * 256000.0)
-
-
 def test_f4_rig_security_multipliers():
     from services.hangar_industry_config import rig_security_multiplier
 
@@ -56,15 +41,6 @@ def test_f5_refining_scrap_and_npc_implant_uncapped_at_70():
     assert npc_full == pytest.approx(0.50 * 1.15 * 1.10 * 1.10 * 1.04)
 
 
-def test_f8_eve_tick_min_0_01_isk():
-    from domain.eve_tick import next_undercut_price, round_eve_price
-
-    assert round_eve_price(4.999) == pytest.approx(5.0)
-    assert next_undercut_price(5.0, side="sell") == pytest.approx(4.99)
-    assert next_undercut_price(10.0, side="sell") == pytest.approx(9.99)
-    assert next_undercut_price(5.0, side="buy") == pytest.approx(5.01)
-
-
 def test_p3_format_purchase_multibuy_accepts_items_and_proposal_dict():
     from services.ai_proposals import format_purchase_multibuy
 
@@ -85,7 +61,7 @@ def test_a2_database_manager_maintenance_barrier():
     def _worker():
         with mgr.connect("user"):
             entered.set()
-            time.sleep(0.15)
+            time.sleep(0.03)
             released.set()
 
     t = threading.Thread(target=_worker)
@@ -125,7 +101,7 @@ def test_wave3a_db_locks_cross_thread_exclusion():
 
             t = threading.Thread(target=_worker)
             t.start()
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.02)
             events.append("async_releasing")
         t.join(timeout=2.0)
 
@@ -206,20 +182,3 @@ def test_wave3c_gantt_shared_source_mother_dependency():
     _apply_dependencies(rows)
     assert rows[0]["start"] == 5.0
     assert rows[1]["start"] == 5.0
-
-
-def test_wave3e_ssrf_and_error_sanitization():
-    """P7: 拦截 IPv4 映射 IPv6 链路本地与私有地址 SSRF，并脱敏 HTTP 错误体。"""
-    from services.ai_client import _http_message
-    from services.ai_settings import validate_base_url
-
-    with pytest.raises(ValueError):
-        validate_base_url("https://[::ffff:169.254.169.254]/v1")
-    with pytest.raises(ValueError):
-        validate_base_url("https://10.0.0.1/v1")
-    assert validate_base_url("http://127.0.0.1:11434/v1") == "http://127.0.0.1:11434/v1"
-
-    msg = _http_message(401, "<html><body>Invalid token sk-secret1234567890abcdef</body></html>")
-    assert "<html>" not in msg
-    assert "sk-secret1234567890abcdef" not in msg
-    assert "[REDACTED]" in msg

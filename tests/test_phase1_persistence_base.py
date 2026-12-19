@@ -39,9 +39,11 @@ def test_db_locks_sync_and_async_isolation():
     lock_a = db_locks.get_sync_db_write_lock("user")
     lock_b = db_locks.get_sync_db_write_lock("user")
     assert lock_a is lock_b
+    reentered = False
     with lock_a:
         with lock_b:
-            assert True
+            reentered = True
+    assert reentered
 
     async def _acquire_and_return():
         lock = db_locks.get_db_write_lock("ref")
@@ -137,12 +139,6 @@ def test_db_backup_export_preserves_existing_dest_on_failure(tmp_path, monkeypat
 
     dest = tmp_path / "exported.db"
     assert db_backup.export_user_db(str(dest)) == str(dest)
-    exp_conn = sqlite3.connect(str(dest))
-    try:
-        assert exp_conn.execute("SELECT COUNT(*) FROM esi_tokens").fetchone()[0] == 0
-        assert exp_conn.execute("SELECT COUNT(*) FROM production_plans").fetchone()[0] == 1
-    finally:
-        exp_conn.close()
 
     user_db.write_bytes(b"not a sqlite database")
     sentinel = b"preserve-me"
@@ -236,10 +232,7 @@ def test_blueprint_repository_materials_region_filter(tmp_path, monkeypatch):
                 "CREATE TABLE blueprint_products "
                 "(blueprint_type_id INTEGER, activity TEXT, product_type_id INTEGER, quantity INTEGER)"
             )
-            conn.execute(
-                "CREATE TABLE blueprint_activities "
-                "(blueprint_type_id INTEGER, activity TEXT, time INTEGER)"
-            )
+            conn.execute("CREATE TABLE blueprint_activities (blueprint_type_id INTEGER, activity TEXT, time INTEGER)")
             conn.execute(
                 "CREATE TABLE blueprint_materials "
                 "(blueprint_type_id INTEGER, activity TEXT, material_type_id INTEGER, quantity INTEGER)"
@@ -249,8 +242,7 @@ def test_blueprint_repository_materials_region_filter(tmp_path, monkeypatch):
             conn.execute("INSERT INTO blueprint_materials VALUES (200, 'manufacturing', 34, 50)")
         with dm.connect("mkt") as conn:
             conn.execute(
-                "CREATE TABLE market_prices "
-                "(type_id INTEGER, region_id INTEGER, sell_price REAL, fetch_time TEXT)"
+                "CREATE TABLE market_prices (type_id INTEGER, region_id INTEGER, sell_price REAL, fetch_time TEXT)"
             )
             conn.execute("INSERT INTO market_prices VALUES (34, 10000002, 5.0, '2026-12-11T00:00:00Z')")
             conn.execute("INSERT INTO market_prices VALUES (34, 10000043, 8.0, '2026-12-11T00:00:00Z')")

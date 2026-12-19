@@ -49,9 +49,7 @@ def test_backup_now_async_emits_signal(qtbot, monkeypatch: pytest.MonkeyPatch) -
     assert bridge.backupItems == ["user-2026.db"]
 
 
-def test_spinbox_updates_do_not_rescan_backups_or_decrypt_ai_config(
-    qtbot, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_spinbox_updates_do_not_rescan_backups_or_decrypt_ai_config(qtbot, monkeypatch: pytest.MonkeyPatch) -> None:
     list_calls = 0
     orig_list = db_backup.list_backups
 

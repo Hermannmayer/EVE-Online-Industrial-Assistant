@@ -113,8 +113,7 @@ def test_export_diagnostic_bundle_sanitizes_secrets_and_excludes_sensitive_files
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     (log_dir / "app.log").write_text(
-        "INFO key=sk-abc123XYZ_999\n"
-        "DEBUG Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\n",
+        "INFO key=sk-abc123XYZ_999\nDEBUG Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\n",
         encoding="utf-8",
     )
     (log_dir / "user.db").write_bytes(b"SQLite format 3\x00secret")

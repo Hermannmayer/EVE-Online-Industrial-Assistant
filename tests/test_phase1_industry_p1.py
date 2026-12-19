@@ -82,7 +82,9 @@ def test_rig_multipliers_ignore_missing_rig_without_dropping_group_filter(temp_d
             "CREATE TABLE IF NOT EXISTS structure_rigs (type_id INTEGER PRIMARY KEY, mat_bonus REAL, time_bonus REAL)"
         )
         conn.execute("INSERT OR REPLACE INTO structure_rigs VALUES (43920, -2.0, 0.0)")
-        conn.execute("INSERT OR REPLACE INTO item (type_id, zh_name, en_name, group_id) VALUES (43920, '装备钻机', 'Rig', 1816)")
+        conn.execute(
+            "INSERT OR REPLACE INTO item (type_id, zh_name, en_name, group_id) VALUES (43920, '装备钻机', 'Rig', 1816)"
+        )
 
     mat_mult, time_mult = resolve_rig_multipliers([43920, 999999], activity="invention", _db=temp_db)
     assert mat_mult == 1.0
@@ -144,7 +146,9 @@ def test_move_items_handles_null_cost_price(db_manager):
 
     inventory_manager.move_items([1], 2)
     with db_manager.connect("user") as conn:
-        row = conn.execute("SELECT quantity, cost_price FROM inventory_items WHERE hangar_id=2 AND type_id=1001").fetchone()
+        row = conn.execute(
+            "SELECT quantity, cost_price FROM inventory_items WHERE hangar_id=2 AND type_id=1001"
+        ).fetchone()
     assert tuple(row) == (200, 5.0)
 
 
@@ -155,7 +159,9 @@ def test_chunked_in_queries_handle_over_999_ids(temp_db):
             "CREATE TABLE IF NOT EXISTS inventory_items (id INTEGER PRIMARY KEY AUTOINCREMENT, "
             "hangar_id INTEGER, type_id INTEGER, quantity INTEGER, cost_price REAL)"
         )
-        conn.execute("INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price) VALUES (1, 10005, 42, 1.0)")
+        conn.execute(
+            "INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price) VALUES (1, 10005, 42, 1.0)"
+        )
 
     with temp_db.connect("user", "ref", "bp", "mkt") as conn:
         inv = check_inventory(conn, set(many_ids))

@@ -37,26 +37,11 @@ def _no_price_network(monkeypatch):
     monkeypatch.setattr(ShellWindow, "_init_price_check", lambda self: None)
 
 
-@pytest.fixture
-def shell(app, mock_db, monkeypatch):
-    """造一个 QML 外壳。
-
-    `mock_db` 之外还要给仓库管理补一层 mock：`InventoryBridge` / `EstimateBridge` /
-    `ContractBridge` 构造时会去读 `hangars` / `region` 这类**只存在于真实 user/ref 库**的
-    表，换成真实临时库（`temp_db`）会因为**建表不全**直接抛 `no such table`，
-    这些异常又被 pytest-qt 的异常捕获器算成 SETUP ERROR。
-
-    ⚠️ 关于「这个文件以前会整档挂死」——**根因不在 DB fixture，也不在本文件**：
-    `pytest` 默认捕获 stdout/stderr，而 Qt/QML 会把加载期告警写到那里；管道写满之后
-    QML 线程与主线程在 `setSource()` 的同步等待上互相卡住（`faulthandler` 的 2 分钟
-    超时转储停在 `shell_window.py` 的 `setSource()` + `QQmlThread <no Python frame>`）。
-    **加 `-s`（或任何禁掉捕获的方式）后整档 21.6s 跑完** —— 独立进程里构造同一个
-    `ShellWindow` 一直只要几秒，就是这条差异。`scripts/run_tests.sh` 的 ui 档因此带 `-s`。
-    """
+def _make_mock_inv_mgr():
     from unittest.mock import MagicMock
 
     cursor = MagicMock()
-    cursor.fetchone.return_value = (0,)
+    cursor.fetchone.return_value = None
     cursor.fetchall.return_value = []
     conn = MagicMock()
     conn.cursor.return_value = cursor
@@ -67,7 +52,57 @@ def shell(app, mock_db, monkeypatch):
     cm.__exit__ = MagicMock(return_value=False)
     mgr = MagicMock()
     mgr.connect.return_value = cm
-    monkeypatch.setattr("services.inventory_manager._default_db", mgr)
+    return mgr
+
+
+@pytest.fixture(scope="module")
+def shell(app):
+    """模块级只读 QML 外壳：供非破坏性用例共享，避免 12 次重复装载。"""
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from bootstrap import container as _bootstrap_container
+
+    mock_mgr = _make_mock_inv_mgr()
+    real = _bootstrap_container._container
+    saved_state = dict(vars(real)) if real is not None else None
+    tmpdir = tempfile.mkdtemp(prefix="qml_shell_mod_")
+
+    with (
+        patch.object(ShellWindow, "_init_price_check", lambda self: None),
+        patch("services.user_settings.get_backup_enabled", lambda: False),
+        patch("services.user_settings.SETTINGS_PATH", str(Path(tmpdir) / "settings.json")),
+        patch("ui_qml.shell_window.window_geometry_file", lambda: str(Path(tmpdir) / "window_geometry.json")),
+        patch("services.inventory_manager._default_db", mock_mgr),
+        patch("services.database_manager.get_db", return_value=mock_mgr),
+        patch("core.container.get_container") as mock_cont,
+        patch("services.plan_service.get_container") as mock_plan_cont,
+    ):
+        cont = mock_cont.return_value
+        cont.db = mock_mgr
+        mock_plan_cont.return_value = cont
+        win = ShellWindow()
+        try:
+            yield win
+        finally:
+            win.close()
+            win.deleteLater()
+            app.processEvents()
+            if real is not None and saved_state is not None:
+                vars(real).clear()
+                vars(real).update(saved_state)
+            elif real is None and _bootstrap_container._container is not None:
+                _bootstrap_container._container = None
+            import shutil
+
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+@pytest.fixture
+def fresh_shell(app, mock_db, monkeypatch):
+    """独立函数级 QML 外壳：供关闭/销毁/线程收尾等破坏性用例使用。"""
+    monkeypatch.setattr("services.inventory_manager._default_db", _make_mock_inv_mgr())
 
     win = ShellWindow()
     yield win
@@ -207,36 +242,36 @@ def test_unknown_nav_color_token_falls_back_instead_of_blanking(shell):
 # ── 3b. 退出期的拆除顺序 ───────────────────────────────────
 
 
-def test_closing_dismantles_the_qml_scene_before_the_engine_goes_away(shell, app):
+def test_closing_dismantles_the_qml_scene_before_the_engine_goes_away(fresh_shell, app):
     """关闭时必须**先**拆掉页面与根对象，再让引擎/窗口析构。
 
     反序（引擎先走、场景还在）时，任何一次绑定重算都会撞上已经被拆掉的上下文，
-    抛成片 `Cannot read property 'xxx' of null`（`Theme` / `shell` 全变 null）。
+    抛成片 `Cannot read property 'xxx' of null`（`Theme` / `fresh_shell` 全变 null）。
     """
-    assert shell._pages, "没有页面可拆，护栏自身失效"
-    shell.show()  # 没显示过的窗口 `close()` 不派发 closeEvent
-    shell._bridge.closeWindow()
+    assert fresh_shell._pages, "没有页面可拆，护栏自身失效"
+    fresh_shell.show()  # 没显示过的窗口 `close()` 不派发 closeEvent
+    fresh_shell._bridge.closeWindow()
     app.processEvents()  # 关闭是延迟一拍的（见 closeWindow 的说明），这里放它跑
 
-    assert shell._pages == {}, "关闭后页面 Item 没被拆掉"
-    assert shell.rootObject() is None, "关闭后根对象还在（QML 场景没清）"
+    assert fresh_shell._pages == {}, "关闭后页面 Item 没被拆掉"
+    assert fresh_shell.rootObject() is None, "关闭后根对象还在（QML 场景没清）"
 
 
-def test_close_window_defers_so_the_qml_handler_can_return(shell, app):
+def test_close_window_defers_so_the_qml_handler_can_return(fresh_shell, app):
     """`closeWindow()` 必须**延迟一拍**再真的关。
 
     它是从 QML 的 `onClicked` 调进来的，而关闭会同步拆掉 QML 场景 —— 在信号处理器
     还没返回时销毁它自己所属的对象，Qt 直接报 CRITICAL：
     「Object 0x… destroyed while one of its QML signal handlers is in progress」。
     """
-    shell.show()
-    shell._bridge.closeWindow()
-    assert shell.rootObject() is not None, "closeWindow() 立刻就把场景拆了 —— 处理器还在栈上"
+    fresh_shell.show()
+    fresh_shell._bridge.closeWindow()
+    assert fresh_shell.rootObject() is not None, "closeWindow() 立刻就把场景拆了 —— 处理器还在栈上"
     app.processEvents()
-    assert shell.rootObject() is None, "延迟一拍之后应当已经关掉"
+    assert fresh_shell.rootObject() is None, "延迟一拍之后应当已经关掉"
 
 
-def test_bridge_stops_notifying_qml_after_shutdown_begins(shell, monkeypatch):
+def test_bridge_stops_notifying_qml_after_shutdown_begins(fresh_shell, monkeypatch):
     """退出期不许再发 `stateChanged` —— 那会让整个场景重算。
 
     外壳里几乎所有 QML 属性都挂在它上面：一发就是几百次绑定求值，
@@ -245,13 +280,13 @@ def test_bridge_stops_notifying_qml_after_shutdown_begins(shell, monkeypatch):
     from core import qt_noise
 
     seen: list[int] = []
-    shell._bridge.stateChanged.connect(lambda: seen.append(1))
+    fresh_shell._bridge.stateChanged.connect(lambda: seen.append(1))
 
-    shell._bridge.notify()
+    fresh_shell._bridge.notify()
     assert len(seen) == 1, "运行期 notify 应当照常发"
 
     monkeypatch.setattr(qt_noise, "_shutting_down", True)
-    shell._bridge.notify()
+    fresh_shell._bridge.notify()
     assert len(seen) == 1, "退出期 notify 不该再发"
 
 
@@ -341,7 +376,7 @@ def test_hangar_settings_refreshes_the_storage_page(shell, monkeypatch):
     assert storage.hangarNames == ["研发"], "新建的机库没出现在仓库管理页"
 
 
-def test_shutdown_hook_reaches_page_controllers(shell, app, monkeypatch):
+def test_shutdown_hook_reaches_page_controllers(fresh_shell, app, monkeypatch):
     """关窗必须把页面控制器的关机钩子也走一遍。
 
     外壳自己的线程靠 `findChildren(QThread)` 收得到，但**页面控制器不是外壳的子对象**：
@@ -349,7 +384,7 @@ def test_shutdown_hook_reaches_page_controllers(shell, app, monkeypatch):
     `findChildren` 找不到它名下的 worker。漏掉的后果是 `QThread` 在运行中被析构 ——
     Qt 直接 `abort()`，静默死进程且不留一行日志。
 
-    ⚠️ 必须走**真实 `closeEvent`**（`shell.close()`），不能图省事直接调
+    ⚠️ 必须走**真实 `closeEvent`**（`fresh_shell.close()`），不能图省事直接调
     `_stop_running_threads()` —— 钩子能不能被分发，取决于它在 `closeEvent` 里的**次序**：
     `_teardown_qml()` 会 `_pages.clear()`，钩子分发一旦排在它后面就是**静默空转**。
     回归背景（2026-09-28）：采购窗与产线小助手的 QML 场景正挂在工业页的关机钩子里拆，
@@ -358,19 +393,19 @@ def test_shutdown_hook_reaches_page_controllers(shell, app, monkeypatch):
     `_stop_running_threads()`，恰好绕开了那个次序，所以没能拦住它。
     """
     called: list[str] = []
-    for key, page in shell._pages.items():
+    for key, page in fresh_shell._pages.items():
         if page.hooks is None:
             continue
         monkeypatch.setattr(page.hooks, "shutdown", lambda k=key: called.append(k), raising=False)
 
-    expected = {k for k, p in shell._pages.items() if p.hooks is not None}
-    shell.show()  # 没显示过的窗口 `close()` 不派发 closeEvent（Qt 的行为）
-    shell.close()
+    expected = {k for k, p in fresh_shell._pages.items() if p.hooks is not None}
+    fresh_shell.show()  # 没显示过的窗口 `close()` 不派发 closeEvent（Qt 的行为）
+    fresh_shell.close()
     app.processEvents()
     assert set(called) == expected, f"关机钩子没覆盖到全部页面：{sorted(expected - set(called))}"
 
 
-def test_shutdown_detaches_uninterruptible_worker(shell, monkeypatch):
+def test_shutdown_detaches_uninterruptible_worker(fresh_shell, monkeypatch):
     """关窗时收不完的后台线程必须被**摘出**外壳，否则会被连带析构 → Qt 直接 abort()。
 
     回归背景：`_stop_running_threads` 曾内联写 `requestInterruption() + wait(3000)`，
@@ -387,35 +422,47 @@ def test_shutdown_detaches_uninterruptible_worker(shell, monkeypatch):
     这里验的是**可观察契约**「摘出去了」：不再是外壳的子对象 → 拆窗带不走它。
     没断言 `drop_worker` 被调用（那是实现细节代理）。
     """
-    import time
+    import threading
 
     from PySide6.QtCore import QThread
+
+    import ui_qml.workers.lifecycle as lifecycle_mod
+
+    started = threading.Event()
+    release = threading.Event()
 
     class _StubbornWorker(QThread):
         """无视 `requestInterruption()` —— 模拟阻塞式 ESI 拉取。"""
 
         def run(self) -> None:
-            for _ in range(45):  # 4.5s > wait_ms(3000)，保证走「超时」分支
-                time.sleep(0.1)
+            started.set()
+            release.wait(timeout=5.0)
 
+    real_drop_worker = lifecycle_mod.drop_worker
+    monkeypatch.setattr(
+        lifecycle_mod,
+        "drop_worker",
+        lambda worker, wait_ms=3000: real_drop_worker(worker, wait_ms=80),
+    )
     monkeypatch.setattr(ShellWindow, "_init_price_check", lambda self: None)
-    shell._pages.clear()  # 只关心线程收尾，绕开页面关机钩子
+    fresh_shell._pages.clear()  # 只关心线程收尾，绕开页面关机钩子
 
-    w = _StubbornWorker(shell)
+    w = _StubbornWorker(fresh_shell)
     w.start()
     try:
-        time.sleep(0.3)
+        assert started.wait(timeout=2.0), "前提：worker 必须在跑"
         assert w.isRunning(), "前提：worker 必须在跑"
 
-        shell._stop_running_threads()
+        fresh_shell._stop_running_threads()
 
         assert w.isRunning(), "前提：它不该被中断请求停掉 —— 否则测的不是超时分支"
-        assert w.parent() is not shell, (
+        assert w.parent() is not fresh_shell, (
             "超时后必须把线程摘出对话树（`lifecycle.drop_worker` 的 `_detach`），"
             "否则紧随其后的拆窗会连带析构一个运行中的 QThread → Qt abort()"
         )
     finally:
-        w.wait(10000)  # 让它自己收尾，别把运行中的线程留给别的用例
+        release.set()
+        w.wait(5000)  # 立刻释放并等它收尾，别把运行中的线程留给别的用例
 
 
 # ── 7. 主题监听器在「窗口已销毁」时自己收敛 ────────────────────

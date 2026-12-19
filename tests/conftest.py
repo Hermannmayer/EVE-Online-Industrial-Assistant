@@ -463,6 +463,7 @@ def isolate_user_settings(tmp_path, monkeypatch):
     data/settings.json 全量覆盖成那个字典（用户的默认机库等设置被擦除）。
     """
     monkeypatch.setattr("services.user_settings.SETTINGS_PATH", str(tmp_path / "settings.json"))
+    monkeypatch.setattr("services.ai_chat_store.history_path", lambda: str(tmp_path / "ai_chat_history.json"))
     yield
 
 
@@ -854,8 +855,17 @@ def mock_db():
 # ════════════════════════════════════════════════════════════════
 
 
+@pytest.fixture(scope="session")
+def _temp_db_template():
+    """会话级模板数据库：只建表填数据一次，各用例通过 copy2 极速克隆。"""
+    tmpdir = tempfile.mkdtemp(prefix="eve_tpl_")
+    db_paths = _create_temp_databases(tmpdir)
+    yield db_paths
+    shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 @pytest.fixture
-def temp_db():
+def temp_db(_temp_db_template):
     """创建临时 SQLite 数据库（含标准测试数据），返回 DatabaseManager 实例。
 
     数据包含:
@@ -866,10 +876,15 @@ def temp_db():
     from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
 
     tmpdir = tempfile.mkdtemp(prefix="eve_test_")
-    db_paths = _create_temp_databases(tmpdir)
+    db_paths = {}
+    for alias, src in _temp_db_template.items():
+        dst = str(Path(tmpdir) / Path(src).name)
+        shutil.copy2(src, dst)
+        db_paths[alias] = dst
 
     saved = dict(DB_PATH_MAP)
     DB_PATH_MAP.update(db_paths)
+    get_db().close_all()
 
     db = DatabaseManager()
     yield db
@@ -904,6 +919,7 @@ def db_manager():
 
     saved = dict(DB_PATH_MAP)
     DB_PATH_MAP.update(db_paths)
+    get_db().close_all()
 
     db = DatabaseManager()
     yield db
@@ -929,22 +945,3 @@ def sample_char_config():
             "jita": {"faction_standing": 6.7, "corp_standing": 5.0},
         },
     }
-
-
-# ════════════════════════════════════════════════════════════════
-#  Fixtures — UI Pages
-# ════════════════════════════════════════════════════════════════
-
-
-@pytest.fixture
-def main_window(app, mock_db, monkeypatch):
-    """主窗口（**QML 外壳**）—— 批次 6.1 起主窗口就是 `ui_qml.shell_window.ShellWindow`。
-
-    名字仍叫 `main_window`：几十个用例按这个名字取「主窗口」，改名的收益抵不上改动面。
-    `_init_price_check` 由全局的 `no_auto_price_download` 掐掉，这里不用再管。
-    """
-    from ui_qml.shell_window import ShellWindow
-
-    window = ShellWindow()
-    yield window
-    window.close()

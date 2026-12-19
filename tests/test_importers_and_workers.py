@@ -179,7 +179,11 @@ class TestContractModels:
         am.sort(2, Qt.SortOrder.AscendingOrder)
         assert [r["issuer_name"] for r in am._rows] == ["A", "B", None]
 
-    def test_contract_item_model(self):
+    def test_contract_item_model(self, monkeypatch):
+        monkeypatch.setattr(
+            "ui_qml.models.contract_models.icon_url",
+            lambda tid: "file:///icons/10039.png" if tid == 10039 else "",
+        )
         model = ContractItemTableModel()
         model.set_rows(
             [
@@ -644,6 +648,7 @@ class TestOrderWorkerResolution:
             return None
 
         monkeypatch.setattr("services.client.APIClient.fetch_state", _fake_fetch_state)
+        monkeypatch.setattr("services.name_resolver.resolve_stations_by_ids", lambda ids: {})
         monkeypatch.setattr(OrderFetchWorker, "_resolve_names_remote", _no_remote)
         got_buy, got_sell = asyncio.run(OrderFetchWorker(34, 10000002)._fetch())
         assert len(got_buy) == len(got_sell) == order_workers._ORDER_BOOK_ROWS == 10

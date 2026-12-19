@@ -6,8 +6,6 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from PySide6.QtWidgets import QApplication
-
 from services.event_bus import (
     EVENT_CHAR_CONFIG_CHANGED,
     EVENT_HANGAR_CONFIG_CHANGED,
@@ -17,13 +15,6 @@ from services.event_bus import (
     AppEventBus,
     get_event_bus,
 )
-
-
-def _ensure_app() -> QApplication:
-    app = QApplication.instance()
-    if isinstance(app, QApplication):
-        return app
-    return QApplication([])
 
 
 def test_event_bus_pubsub_isolation_unsubscribe_and_clear() -> None:
@@ -55,8 +46,7 @@ def test_event_bus_pubsub_isolation_unsubscribe_and_clear() -> None:
         bus.clear()
 
 
-def test_shell_char_settings_accepted_emits_event_and_refreshes_pages(monkeypatch) -> None:
-    _ensure_app()
+def test_shell_char_settings_accepted_emits_event_and_refreshes_pages(monkeypatch, qapp) -> None:
     from ui_qml.shell_window import ShellWindow
 
     bus = get_event_bus()
@@ -128,8 +118,7 @@ def test_shell_price_update_done_emits_event() -> None:
         bus.clear()
 
 
-def test_ai_bridge_subscribes_events_and_marshals_cross_thread(monkeypatch) -> None:
-    app = _ensure_app()
+def test_ai_bridge_subscribes_events_and_marshals_cross_thread(monkeypatch, qapp) -> None:
     from services import inventory_manager
     from ui_qml.bridge.ai_bridge import AiBridge
 
@@ -155,7 +144,7 @@ def test_ai_bridge_subscribes_events_and_marshals_cross_thread(monkeypatch) -> N
         worker = threading.Thread(target=lambda: bus.publish(EVENT_PRICES_UPDATED, {}))
         worker.start()
         worker.join()
-        app.processEvents()
+        qapp.processEvents()
 
         assert len(hangar_calls) == 1
         assert len(refreshes) == 4
@@ -165,8 +154,7 @@ def test_ai_bridge_subscribes_events_and_marshals_cross_thread(monkeypatch) -> N
         bus.clear()
 
 
-def test_inventory_and_industry_bridges_cross_page_events(monkeypatch) -> None:
-    _ensure_app()
+def test_inventory_and_industry_bridges_cross_page_events(monkeypatch, qapp) -> None:
     from ui_qml.bridge.industry_bridge import IndustryBridge
     from ui_qml.bridge.inventory_bridge import InventoryBridge
 
