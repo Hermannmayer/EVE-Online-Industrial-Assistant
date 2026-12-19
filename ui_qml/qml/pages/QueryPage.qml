@@ -87,39 +87,25 @@ Item {
                 ToolTip.text: qsTr("全物品浏览器（在下方直接展示）")
             }
 
-            FTextField {
+            FSearchField {
                 id: searchInput
                 objectName: "searchInput"
                 Layout.fillWidth: true
+                debounceMs: 0
                 placeholderText: qsTr("输入物品名称或 ID...")
                 /* 「全物品」内嵌时整条隐藏 —— 那一态用的是**面板自己的**搜索框（筛当前列表）。
-                 * 同一时刻页面上只有一个搜索框（用户要求），但两个框的语义各归各的。
-                 * ⚠️ 别再让这一个兼任全物品筛选：那会把「搜物品名 → 候选 → 详情」变成
-                 * 「筛全物品表」，用户点了候选也进不去详情（踩过这条）。 */
+                 * 同一时刻页面上只有一个搜索框（用户要求），但两个框的语义各归各的。 */
                 visible: !workArea.showingAllItems
-                onTextChanged: if (page.query)
-                    page.query.onTextChanged(text)
-
-                /* 回车 = 选第一条候选。页面已经没有「搜索」这一步 —— 候选就是匹配清单，
-                 * 选中即出详情。取的是**桥**里那份候选（与弹窗显示的是同一份），
-                 * 不被弹窗的 items 分支（候选/历史）影响。 */
-                onAccepted: if (page.query && page.query.suggestions.length > 0)
+                onTextEdited: txt => {
+                    if (page.query)
+                        page.query.onTextChanged(txt)
+                }
+                onSubmitted: if (page.query && page.query.suggestions.length > 0)
                     page.query.pickSuggestion(page.query.suggestions[0].text)
-
-                /* 空输入框被**按下**时让桥把历史读出来。弹窗的开/关由 `suggestPopup`
-                 * 里的 `onSuggestionsChanged` 统一处理，这里只管「要数据」。
-                 *
-                 * 触发点必须挂在 `onPressed` 而不是 `onActiveFocusChanged`：
-                 * 用户实测「点输入框之后再去点界面其他地方，输入框**并不丢焦点**」，
-                 * 所以第二次点击根本没有 activeFocusChanged 事件 —— 这正是
-                 * 「只有第一次点击会出现历史」的原因。
-                 *
-                 * 顺带解决「刚进页面输入框本来就是空的、没有文本变化」：`_history` 原先
-                 * 只在文本**变成空**时才读，点「清空」反而会触发（把 text 置空）。
-                 */
                 onPressed: if (page.query && text.length === 0)
                     page.query.showHistory()
-                Keys.onEscapePressed: suggestPopup.close()
+                onCleared: suggestPopup.close()
+                onEscapePressedWhenEmpty: suggestPopup.close()
             }
 
             FButton {

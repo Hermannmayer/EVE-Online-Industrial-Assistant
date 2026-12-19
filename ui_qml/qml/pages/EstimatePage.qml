@@ -13,10 +13,28 @@ Item {
     id: page
 
     // 与 Widgets 版 _COLUMNS 的宽度逐列对齐
-    readonly property var columnWidths: [50, 160, 70, 110, 120, 120, 80, 120]
+    readonly property var defaultColumnWidths: [50, 160, 70, 110, 120, 120, 80, 120]
+    property var customColumnWidths: {
+        const v = Theme.uiLayoutGet("estimate_table.cols", null)
+        return (v && typeof v === "object") ? Object.assign({}, v) : ({})
+    }
     /* 列宽：provider / delegate / 点击区必须同口径。 */
     function colWidth(col) {
-        return page.columnWidths[col]
+        if (customColumnWidths[col] !== undefined && Number(customColumnWidths[col]) >= 40)
+            return Number(customColumnWidths[col])
+        return page.defaultColumnWidths[col]
+    }
+    function resizeCol(col, delta) {
+        const next = Math.max(40, Math.round(colWidth(col) + delta))
+        const copy = Object.assign({}, customColumnWidths)
+        copy[col] = next
+        customColumnWidths = copy
+        table.forceLayout()
+    }
+    function resetCols() {
+        customColumnWidths = ({})
+        Theme.uiLayoutSet("estimate_table.cols", ({}))
+        table.forceLayout()
     }
 
     readonly property var columnTitles: ["图标", "名字", "数量", "单价", "卖价合计", "买价合计", "体积 m³", "精炼价值"]
@@ -208,8 +226,11 @@ Item {
                     Repeater {
                         model: page.columnTitles.length
                         delegate: Item {
+                            id: estHead
                             required property int index
-                            width: page.columnWidths[index]
+                            width: (page.customColumnWidths[index] !== undefined && Number(page.customColumnWidths[index]) >= 40)
+                                   ? Number(page.customColumnWidths[index])
+                                   : page.defaultColumnWidths[index]
                             height: headerRow.height
 
                             Rectangle {
@@ -234,6 +255,7 @@ Item {
                             HoverHandler { id: headerHover }
                             MouseArea {
                                 anchors.fill: parent
+                                anchors.rightMargin: 6
                                 acceptedButtons: Qt.LeftButton
                                 onClicked: {
                                     if (page.sortKeys[index] === null)
@@ -247,6 +269,12 @@ Item {
                                     bridge.model.sort(index, page.sortDescending
                                                       ? Qt.DescendingOrder : Qt.AscendingOrder)
                                 }
+                            }
+
+                            FTableResizeHandle {
+                                onResized: dx => page.resizeCol(estHead.index, dx)
+                                onResizeFinished: Theme.uiLayoutSet("estimate_table.cols", page.customColumnWidths)
+                                onResetRequested: page.resetCols()
                             }
                         }
                     }
@@ -332,6 +360,11 @@ Item {
                             font.pixelSize: Theme.fs(12)
                             elide: Text.ElideRight
                             horizontalAlignment: column >= 2 ? Text.AlignRight : Text.AlignLeft
+
+                            HoverHandler { id: estCellTextHover }
+                            ToolTip.visible: estCellTextHover.hovered && truncated
+                            ToolTip.text: text
+                            ToolTip.delay: 450
                         }
 
                     }

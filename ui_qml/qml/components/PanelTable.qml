@@ -19,8 +19,31 @@ Item {
     property var fitTexts: []
     property string emptyText: ""
     property int minColW: Math.round(52 * Theme.fontScale)
+    //: 可选列宽持久化键（非空时自动读写 Theme.uiLayoutGet / uiLayoutSet）
+    property string persistKey: ""
     //: 用户拖拽覆写的列宽表（key 为列下标，value 为像素宽）
     property var customWidths: ({})
+
+    function _loadPersistedWidths() {
+        if (!persistKey)
+            return
+        const saved = Theme.uiLayoutGet(persistKey + ".cols", null)
+        if (saved && typeof saved === "object")
+            customWidths = Object.assign({}, saved)
+    }
+
+    function _savePersistedWidths() {
+        if (!persistKey)
+            return
+        Theme.uiLayoutSet(persistKey + ".cols", customWidths)
+    }
+
+    function resetColumnWidths() {
+        customWidths = ({})
+        _savePersistedWidths()
+    }
+
+    Component.onCompleted: _loadPersistedWidths()
 
     readonly property int fntSmall: Math.round(11 * Theme.fontScale)
     readonly property int fntBase: Math.round(12 * Theme.fontScale)
@@ -173,6 +196,8 @@ Item {
                                 copy[headCell.index] = Math.round(nextW)
                                 root.customWidths = copy
                             }
+                            onReleased: root._savePersistedWidths()
+                            onDoubleClicked: root.resetColumnWidths()
                         }
                     }
                 }

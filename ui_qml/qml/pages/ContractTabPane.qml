@@ -34,8 +34,48 @@ Item {
     readonly property int headerH: Math.max(24, fntSmall + 13)
     readonly property int gap: Theme.spacingSm
 
+    property var customColWidths: {
+        const v = Theme.uiLayoutGet("contract_" + pane.tabKey + ".cols", null)
+        return (v && typeof v === "object") ? Object.assign({}, v) : ({})
+    }
+    property var customItemColWidths: {
+        const v = Theme.uiLayoutGet("contract_items_" + pane.tabKey + ".cols", null)
+        return (v && typeof v === "object") ? Object.assign({}, v) : ({})
+    }
+
     function colWidth(col) {
+        if (customColWidths[col] !== undefined && Number(customColWidths[col]) >= 44)
+            return Number(customColWidths[col])
         return col < pane.columns.length ? pane.columns[col].width : 100
+    }
+    function resizeCol(col, delta) {
+        const copy = Object.assign({}, customColWidths)
+        copy[col] = Math.max(44, Math.round(colWidth(col) + delta))
+        customColWidths = copy
+        table.forceLayout()
+    }
+    function resetCols() {
+        customColWidths = ({})
+        Theme.uiLayoutSet("contract_" + pane.tabKey + ".cols", ({}))
+        table.forceLayout()
+    }
+
+    function itemColWidth(col) {
+        if (customItemColWidths[col] !== undefined && Number(customItemColWidths[col]) >= 44)
+            return Number(customItemColWidths[col])
+        const cols = pane.c ? pane.c.itemColumns : []
+        return col < cols.length ? cols[col].width : 100
+    }
+    function resizeItemCol(col, delta) {
+        const copy = Object.assign({}, customItemColWidths)
+        copy[col] = Math.max(44, Math.round(itemColWidth(col) + delta))
+        customItemColWidths = copy
+        itemTable.forceLayout()
+    }
+    function resetItemCols() {
+        customItemColWidths = ({})
+        Theme.uiLayoutSet("contract_items_" + pane.tabKey + ".cols", ({}))
+        itemTable.forceLayout()
     }
 
     Rectangle {
@@ -127,6 +167,11 @@ Item {
             font.family: tcell.model.mono === true ? "Consolas" : Theme.fontFamily
             font.pixelSize: pane.fntBase
             elide: Text.ElideRight
+
+            HoverHandler { id: ctTextHover }
+            ToolTip.visible: ctTextHover.hovered && truncated
+            ToolTip.text: text
+            ToolTip.delay: 450
         }
     }
 
@@ -254,23 +299,36 @@ Item {
         //  合同表（+ 物品明细）
         // ═══════════════════════════════════════════════
 
-        SplitView {
+        FSplitView {
+            id: contractSplit
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.leftMargin: 2 * pane.gap
             Layout.rightMargin: 2 * pane.gap
             Layout.bottomMargin: pane.gap
             orientation: Qt.Vertical
+            persistKey: pane.isCourier ? "" : ("contract_tab_split_" + pane.tabKey)
 
-            handle: Rectangle {
-                implicitHeight: pane.isCourier ? 0 : 4
-                visible: !pane.isCourier
-                color: SplitHandle.pressed || SplitHandle.hovered ? Theme.primary : Theme.border
+            property real savedTopRatio: loadRatio("top", 0.6)
+
+            onResetRequested: {
+                if (pane.isCourier)
+                    return
+                savedTopRatio = 0.6
+                saveRatio("top", 0.6)
+                topListWrap.SplitView.preferredHeight = Math.max(120, Math.round(contractSplit.height * 0.6))
             }
 
             Item {
-                SplitView.preferredHeight: pane.isCourier ? pane.height : Math.round(pane.height * 0.6)
+                id: topListWrap
+                SplitView.preferredHeight: pane.isCourier
+                                           ? contractSplit.height
+                                           : Math.max(120, Math.round((contractSplit.height > 0 ? contractSplit.height : 500) * contractSplit.savedTopRatio))
                 SplitView.minimumHeight: 120
+                onHeightChanged: {
+                    if (!pane.isCourier && contractSplit.height > 260 && height >= 120)
+                        contractSplit.saveRatio("top", height / contractSplit.height)
+                }
 
                 Rectangle {
                     anchors.fill: parent
@@ -343,8 +401,15 @@ Item {
                         }
                         MouseArea {
                             anchors.fill: parent
+                            anchors.rightMargin: 6
                             cursorShape: Qt.PointingHandCursor
                             onClicked: if (pane.c) pane.c.sortBy(chead.index)
+                        }
+
+                        FTableResizeHandle {
+                            onResized: dx => pane.resizeCol(chead.index, dx)
+                            onResizeFinished: Theme.uiLayoutSet("contract_" + pane.tabKey + ".cols", pane.customColWidths)
+                            onResetRequested: pane.resetCols()
                         }
                     }
                 }
@@ -552,8 +617,15 @@ Item {
                                 }
                                 MouseArea {
                                     anchors.fill: parent
+                                    anchors.rightMargin: 6
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: if (pane.c) pane.c.itemSortBy(ihead.index)
+                                }
+
+                                FTableResizeHandle {
+                                    onResized: dx => pane.resizeItemCol(ihead.index, dx)
+                                    onResizeFinished: Theme.uiLayoutSet("contract_items_" + pane.tabKey + ".cols", pane.customItemColWidths)
+                                    onResetRequested: pane.resetItemCols()
                                 }
                             }
                         }
@@ -572,19 +644,14 @@ Item {
                             selectionBehavior: TableView.SelectionDisabled
                             reuseItems: true
                             rowHeightProvider: function (row) { return pane.rowH }
-                            columnWidthProvider: function (col) {
-                                const cols = pane.c ? pane.c.itemColumns : []
-                                return col < cols.length ? cols[col].width : 100
-                            }
+                            columnWidthProvider: function (col) { return pane.itemColWidth(col) }
 
                             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                            ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
 
                             delegate: TableCell {
                                 columnsMeta: pane.c ? pane.c.itemColumns : []
-                                implicitWidth: {
-                                    const cols = pane.c ? pane.c.itemColumns : []
-                                    return column < cols.length ? cols[column].width : 100
-                                }
+                                implicitWidth: pane.itemColWidth(column)
                             }
                         }
                     }

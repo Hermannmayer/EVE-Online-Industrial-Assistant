@@ -5,21 +5,26 @@ import QtQuick.Layouts
 /* 统一搜索框组件 —— 消除全站“有的实时搜、有的按回车、有的没清空”的割裂感。
  *
  * 约定：
- * - 输入后默认 200ms 防抖发 `debouncedTextChanged(text)`
+ * - 输入后默认 200ms 防抖发 `debouncedTextChanged(text)`（也保留 `textEdited(text)` 即时通知）
  * - 按回车立即发 `submitted(text)`
- * - 有内容时右侧显示一键 `×` 清空按钮，按 Esc 同样清空
+ * - 有内容时右侧显示一键 `×` 清空按钮；按 Esc 有内容时清空，空框时不吞事件（放行弹窗关闭）
  */
 Item {
     id: root
 
     property alias text: input.text
     property alias placeholderText: input.placeholderText
+    property alias inputItem: input
+    property alias fieldActiveFocus: input.activeFocus
     property int debounceMs: 200
     property bool compact: false
 
     signal debouncedTextChanged(string text)
+    signal textEdited(string text)
     signal submitted(string text)
     signal cleared()
+    signal pressed()
+    signal escapePressedWhenEmpty()
 
     implicitWidth: 220
     implicitHeight: compact ? Math.max(26, Math.round(28 * Theme.fontScale)) : 32
@@ -33,6 +38,10 @@ Item {
         }
     }
 
+    function focusInput() {
+        input.forceActiveFocus()
+    }
+
     Timer {
         id: debounceTimer
         interval: root.debounceMs
@@ -44,12 +53,27 @@ Item {
         id: input
         anchors.fill: parent
         rightPadding: clearBtn.visible ? Math.round(26 * Theme.fontScale) : Theme.spacingSm
-        onTextChanged: debounceTimer.restart()
+        onTextChanged: {
+            root.textEdited(text)
+            if (root.debounceMs > 0)
+                debounceTimer.restart()
+            else
+                root.debouncedTextChanged(text)
+        }
         onAccepted: {
             debounceTimer.stop()
             root.submitted(text)
         }
-        Keys.onEscapePressed: root.clearText()
+        onPressed: root.pressed()
+        Keys.onEscapePressed: event => {
+            if (input.text !== "") {
+                root.clearText()
+                event.accepted = true
+            } else {
+                root.escapePressedWhenEmpty()
+                event.accepted = false
+            }
+        }
     }
 
     Rectangle {

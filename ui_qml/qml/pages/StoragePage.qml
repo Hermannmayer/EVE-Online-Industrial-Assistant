@@ -97,6 +97,7 @@ Item {
         }
 
         Text {
+            id: cellText
             visible: tcell.column !== tcell.iconColumn
             anchors.fill: parent
             anchors.leftMargin: Math.round(6 * Theme.fontScale)
@@ -109,38 +110,81 @@ Item {
             font.pixelSize: page.fntBase
             elide: Text.ElideRight
 
-            /* 逐格 tooltip：模型的 `tooltip` 角色（如「估值可信」列的不可信原因）必须在这里
-             * 消费，否则模型算了也没人显示。挂在本 Text 上而不是 HoverHandler 上 ——
-             * ToolTip 附加属性要求宿主是 Item（见 FLineChart 的同款说明）。 */
+            /* 逐格 tooltip：优先显示模型的 `tooltip` 角色，未提供且文本被截断时自动显示完整文本。 */
             HoverHandler {
                 id: cellHover
             }
-            ToolTip.visible: cellHover.hovered && !!tcell.model.tooltip
-            ToolTip.text: tcell.model.tooltip || ""
-            ToolTip.delay: 500
+            readonly property string _tip: tcell.model.tooltip ? String(tcell.model.tooltip) : (cellText.truncated ? cellText.text : "")
+            ToolTip.visible: cellHover.hovered && _tip.length > 0
+            ToolTip.text: _tip
+            ToolTip.delay: 450
         }
     }
 
+    property var itemCustomWidths: {
+        const v = Theme.uiLayoutGet("storage_items.cols", null)
+        return (v && typeof v === "object") ? Object.assign({}, v) : ({})
+    }
+    property var bpCustomWidths: {
+        const v = Theme.uiLayoutGet("storage_blueprints.cols", null)
+        return (v && typeof v === "object") ? Object.assign({}, v) : ({})
+    }
+
     /* 列宽：provider 与 delegate 必须同口径 —— 两处各算一次会错位。
-     * 名称列吃满剩余空间（对齐 Widgets 版的 StretchLastSection 语义）。 */
+     * 用户拖拽覆盖优先；默认状态下名称列吃满剩余空间。 */
     function itemColWidth(col) {
         const cols = inv ? inv.itemColumns : []
         if (col >= cols.length)
             return 0
+        if (itemCustomWidths[col] !== undefined && Number(itemCustomWidths[col]) >= 40)
+            return Number(itemCustomWidths[col])
         if (col === 1) {
             let used = 0
             for (let i = 0; i < cols.length; ++i) {
                 if (i !== 1)
-                    used += cols[i].width
+                    used += (itemCustomWidths[i] !== undefined && Number(itemCustomWidths[i]) >= 40)
+                            ? Number(itemCustomWidths[i]) : cols[i].width
             }
             return Math.max(140, itemTable.width - used)
         }
         return cols[col].width
     }
 
+    function resizeItemCol(col, delta) {
+        const cur = itemColWidth(col)
+        const next = Math.max(44, Math.round(cur + delta))
+        const copy = Object.assign({}, itemCustomWidths)
+        copy[col] = next
+        itemCustomWidths = copy
+        itemTable.forceLayout()
+    }
+
+    function resetItemCols() {
+        itemCustomWidths = ({})
+        Theme.uiLayoutSet("storage_items.cols", ({}))
+        itemTable.forceLayout()
+    }
+
     function bpColWidth(col) {
+        if (bpCustomWidths[col] !== undefined && Number(bpCustomWidths[col]) >= 40)
+            return Number(bpCustomWidths[col])
         const cols = inv ? inv.blueprintColumns : []
         return col < cols.length ? cols[col].width : 80
+    }
+
+    function resizeBpCol(col, delta) {
+        const cur = bpColWidth(col)
+        const next = Math.max(44, Math.round(cur + delta))
+        const copy = Object.assign({}, bpCustomWidths)
+        copy[col] = next
+        bpCustomWidths = copy
+        bpTable.forceLayout()
+    }
+
+    function resetBpCols() {
+        bpCustomWidths = ({})
+        Theme.uiLayoutSet("storage_blueprints.cols", ({}))
+        bpTable.forceLayout()
     }
 
     /* 把桥里的价格来源设置灌进两个 FPriceSourceRow。
@@ -361,11 +405,18 @@ Item {
 
                             MouseArea {
                                 anchors.fill: parent
+                                anchors.rightMargin: 6
                                 acceptedButtons: Qt.LeftButton
                                 // 只让可排序的列表头可点（可排序列由模型给出，只有一份判据）
                                 enabled: page.inv ? page.inv.itemSortableColumns.indexOf(ih.index) >= 0 : false
                                 onClicked: if (page.inv)
                                     page.inv.sortItems(ih.index)
+                            }
+
+                            FTableResizeHandle {
+                                onResized: dx => page.resizeItemCol(ih.index, dx)
+                                onResizeFinished: Theme.uiLayoutSet("storage_items.cols", page.itemCustomWidths)
+                                onResetRequested: page.resetItemCols()
                             }
                         }
                     }
@@ -601,11 +652,14 @@ Item {
                         font.family: Theme.fontFamily
                         font.pixelSize: page.fntBase
                     }
-                    FTextField {
+                    FSearchField {
                         Layout.preferredWidth: 220
+                        debounceMs: 200
                         placeholderText: qsTr("输入蓝图/产物名称...")
-                        onTextChanged: if (page.inv)
-                            page.inv.setBlueprintSearch(text)
+                        onDebouncedTextChanged: txt => {
+                            if (page.inv)
+                                page.inv.setBlueprintSearch(txt)
+                        }
                     }
 
                     FButton {
@@ -690,11 +744,18 @@ Item {
 
                             MouseArea {
                                 anchors.fill: parent
+                                anchors.rightMargin: 6
                                 acceptedButtons: Qt.LeftButton
                                 // 只让可排序的列表头可点（可排序列由模型给出，只有一份判据）
                                 enabled: page.inv ? page.inv.blueprintSortableColumns.indexOf(bh.index) >= 0 : false
                                 onClicked: if (page.inv)
                                     page.inv.sortBlueprints(bh.index)
+                            }
+
+                            FTableResizeHandle {
+                                onResized: dx => page.resizeBpCol(bh.index, dx)
+                                onResizeFinished: Theme.uiLayoutSet("storage_blueprints.cols", page.bpCustomWidths)
+                                onResetRequested: page.resetBpCols()
                             }
                         }
                     }

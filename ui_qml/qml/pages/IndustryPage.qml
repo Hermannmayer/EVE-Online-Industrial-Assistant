@@ -132,17 +132,20 @@ Item {
             }
 
             // 蓝图输入 + 搜索候选
-            Item {
+            FSearchField {
+                id: blueprintInput
                 Layout.preferredWidth: 240
                 Layout.preferredHeight: page.ctrlH
-
-                FTextField {
-                    id: blueprintInput
-                    anchors.fill: parent
-                    placeholderText: qsTr("粘贴蓝图名或剪贴板内容")
-                    onTextChanged: page.industry.requestSuggestions(text)
-                    onAccepted: page.submitBlueprint()
+                compact: true
+                debounceMs: 120
+                placeholderText: qsTr("粘贴蓝图名或剪贴板内容")
+                onDebouncedTextChanged: txt => {
+                    if (page.industry)
+                        page.industry.requestSuggestions(txt)
                 }
+                onSubmitted: page.submitBlueprint()
+                onCleared: if (page.industry)
+                    page.industry.requestSuggestions("")
             }
 
             FButton {

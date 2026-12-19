@@ -17,6 +17,7 @@ Dialog {
     default property alias dialogContent: body.data
 
     modal: true
+    closePolicy: Popup.CloseOnEscape
     anchors.centerIn: parent
     padding: Theme.spacingLg
     implicitWidth: 360

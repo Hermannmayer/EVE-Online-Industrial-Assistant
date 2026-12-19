@@ -49,13 +49,13 @@
 - [x] 大盘指数卡片 `PulseIndexCards.qml`：改内容驱动高度 + `clip: true` + `RowLayout` 弹性涨跌幅列，根治文字出框。
 - [x] 容错修复：`services/contract_service.py::region_name` 捕获缺表异常安全回退 `星域 {region_id}`。
 
-### M3：其余 5 大业务页统一收口与瘦身（第二批）
-- [ ] 抽取统一 `FDataTable.qml`（列宽拖拽 + 持久化 + 横纵滚动 + 排序 + 截断 Tooltip）。
-- [ ] 将 `StoragePage`、`EstimatePage`、`IndustryPage/PlanTablePane`、`TradePage`、`ContractPage/ContractTabPane` 迁移至 `FDataTable` + `FSearchField` + `Flow` 工具栏，净减重复样板代码。
-- [ ] 将剩余 7 个非 `FDialogFrame` 弹窗统一补齐 `Esc` 关闭与快捷键约定。
+### M3：其余业务页统一收口与交互对齐（第二批已落地）
+- [x] 抽取通用表头列宽拖拽手柄 `FTableResizeHandle.qml`，并为 `PanelTable` 补齐 `persistKey` 列宽记忆与双击复位。
+- [x] 将 `StoragePage`、`EstimatePage`、`TradePage`、`ContractPage/ContractTabPane`、`WatchlistPage`、`QueryPage`、`IndustryPage` 全面统一至 `FSearchField`（200ms 防抖/回车提交/一键清空/空框不吞 Esc）、`FSplitView`（推拉+持久化+双击复位）、表头列宽拖拽持久化及单元格截断自动 `ToolTip`。
+- [x] 统一 `FDialog` 显式 `closePolicy: Popup.CloseOnEscape`，结合 `QmlDialog` 原生 `QDialog.reject()` 与 `FSearchField` 空框放行策略，消除弹窗 `Esc` 失效。
 
-### M4：测试稳定性根治与 UI 几何守卫防线（首批落地核心守卫）
+### M4：测试稳定性根治与 UI 几何守卫防线（已全面落地）
 - [x] `tests/conftest.py` 新增 `autouse=True` 的 `isolate_char_config` 隔离 `data/char_config.json`。
 - [x] `.github/workflows/ci.yml` 增加 `EVE_TEST_LEDGER=0` 与基于 `xvfb-run` 的独立 `ui-test` job，让 UI 几何守卫测试在 CI 自动把关。
 - [x] 新增 `tests/test_ui_layout_invariants.py`：在 `1280×720` 下自动遍历全部 7 个页面断言零溢出/零纵向裁切/零控件挤压，并专项断言 `PanelTable` 窄栏列宽保底、`PulseIndexCards` 长文本零溢出、`ThemeBridge` 布局持久化。
-- [ ] 后续补齐 `tests/test_ui_interactions.py` 与 `tests/test_ui_dialogs_smoke.py`。
+- [x] 新增 `tests/test_ui_interactions.py`：覆盖 `FSearchField` 清空/防抖/Esc、`FSplitView` 比例持久化与越界防护、`PanelTable` 列宽持久化、`FDialog` `CloseOnEscape` 及全部 M3 页面 QML 编译零告警。

@@ -158,6 +158,7 @@ Item {
 
         PanelTable {
             objectName: "sellOrdersTable"
+            persistKey: "open_orders_sell"
             Layout.fillWidth: true
             Layout.fillHeight: true
             minColW: Math.round(64 * Theme.fontScale)
@@ -181,6 +182,7 @@ Item {
 
         PanelTable {
             objectName: "buyOrdersTable"
+            persistKey: "open_orders_buy"
             Layout.fillWidth: true
             Layout.fillHeight: true
             minColW: Math.round(64 * Theme.fontScale)

@@ -97,20 +97,22 @@ Item {
                 font.pixelSize: page.fntBase
             }
 
-            FTextField {
+            FSearchField {
                 id: searchInput
                 Layout.preferredWidth: 280
+                debounceMs: 150
                 placeholderText: qsTr("输入物品名称或 Type ID...")
-                onTextChanged: {
+                onDebouncedTextChanged: txt => {
                     page.hint = ""
                     if (page.watch)
-                        page.watch.onSearchChanged(text)
+                        page.watch.onSearchChanged(txt)
                 }
-                onAccepted: {
+                onSubmitted: {
                     if (page.watch && !page.watch.add())
                         page.hint = qsTr("请先搜索并选择一个物品")
                 }
-                Keys.onEscapePressed: suggestPopup.close()
+                onCleared: suggestPopup.close()
+                onEscapePressedWhenEmpty: suggestPopup.close()
             }
 
             Text {
@@ -180,27 +182,34 @@ Item {
         //  2. 左列表 + 右详情（窄栏可拖拽）
         // ═══════════════════════════════════════════════════════
 
-        SplitView {
+        FSplitView {
             id: split
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.leftMargin: 2 * page.pad
             Layout.rightMargin: 2 * page.pad
             orientation: Qt.Horizontal
+            persistKey: "watchlist_split"
 
-            // 3px 分隔条（Controls 2 的 SplitView 没有 handleWidth 属性，只能这样给 handle 定宽）
-            handle: Rectangle {
-                implicitWidth: 3
-                implicitHeight: 3
-                color: Theme.border
+            property real savedLeftRatio: loadRatio("left", 0.24)
+
+            onResetRequested: {
+                savedLeftRatio = 0.24
+                saveRatio("left", 0.24)
+                watchListPane.SplitView.preferredWidth = Math.max(220, Math.round(split.width * 0.24))
             }
 
             // ── 左：关注列表 ────────────────────────────────────
             Rectangle {
+                id: watchListPane
                 objectName: "watchListPane"
-                SplitView.preferredWidth: 240
-                SplitView.minimumWidth: 220
-                SplitView.maximumWidth: 260
+                SplitView.preferredWidth: Math.max(220, Math.round((split.width > 0 ? split.width : 1000) * split.savedLeftRatio))
+                SplitView.minimumWidth: 200
+                SplitView.maximumWidth: 420
+                onWidthChanged: {
+                    if (split.width > 300 && width >= 200)
+                        split.saveRatio("left", width / split.width)
+                }
                 color: Theme.bgSurface
                 radius: Theme.radius
                 border.width: 1

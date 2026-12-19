@@ -274,6 +274,8 @@ class ThemeBridge(QObject):
         from services.user_settings import load_settings, save_settings
 
         settings = load_settings()
+        if hasattr(value, "toVariant"):
+            value = value.toVariant()
         layout = settings.get("ui_layout")
         if not isinstance(layout, dict):
             layout = {}

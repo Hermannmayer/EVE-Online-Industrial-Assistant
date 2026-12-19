@@ -76,13 +76,18 @@ Item {
 
             /* 按**名字**挑星域 —— 用户不该被要求背星域 id，而官方中文名又和口语名
              * 对不上（口语「寂静谷」，官方「静谧谷」），所以打几个字就出候选。 */
-            FTextField {
+            FSearchField {
                 id: regionInput
                 objectName: "regionInput"
                 implicitWidth: 200
+                debounceMs: 120
                 placeholderText: qsTr("或输入星域名（如 静谧谷 / Domain）")
-                onTextChanged: if (page.contract) page.contract.setRegionQuery(text)
-                Keys.onEscapePressed: regionSuggest.close()
+                onDebouncedTextChanged: txt => {
+                    if (page.contract)
+                        page.contract.setRegionQuery(txt)
+                }
+                onCleared: regionSuggest.close()
+                onEscapePressedWhenEmpty: regionSuggest.close()
             }
 
             Text {
@@ -101,13 +106,21 @@ Item {
                 font.pixelSize: page.fntBase
                 Layout.leftMargin: page.gap
             }
-            FTextField {
+            FSearchField {
                 objectName: "issuerInput"
                 implicitWidth: 170
+                debounceMs: 0
                 placeholderText: qsTr("发布者名字，回车查询")
-                // 只记下输入，不每敲一个字就查库（最重一档 49 ms）—— 回车/应用筛选才查
-                onTextChanged: if (page.contract) page.contract.setIssuerQuery(text)
-                onAccepted: if (page.contract) page.contract.applyFilters()
+                // 只记下输入，不每敲一个字就查库（最重一档 49 ms）—— 回车/清空/应用筛选才查
+                onTextEdited: txt => {
+                    if (page.contract)
+                        page.contract.setIssuerQuery(txt)
+                }
+                onSubmitted: if (page.contract) page.contract.applyFilters()
+                onCleared: if (page.contract) {
+                    page.contract.setIssuerQuery("")
+                    page.contract.applyFilters()
+                }
             }
 
             Item {

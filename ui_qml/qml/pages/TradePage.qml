@@ -416,8 +416,15 @@ Item {
 
                     MouseArea {
                         anchors.fill: parent
+                        anchors.rightMargin: 6
                         onClicked: if (page.trade)
                             page.trade.sortBy(headCell.index)
+                    }
+
+                    FTableResizeHandle {
+                        onResized: dx => rankTable.resizeCol(headCell.index, dx)
+                        onResizeFinished: Theme.uiLayoutSet("trade_table.cols", rankTable.customColWidths)
+                        onResetRequested: rankTable.resetCols()
                     }
                 }
             }
@@ -430,6 +437,28 @@ Item {
                 anchors.top: rankHeader.bottom
                 anchors.bottom: parent.bottom
 
+                property var customColWidths: {
+                    const v = Theme.uiLayoutGet("trade_table.cols", null)
+                    return (v && typeof v === "object") ? Object.assign({}, v) : ({})
+                }
+                function colWidth(col) {
+                    if (customColWidths[col] !== undefined && Number(customColWidths[col]) >= 44)
+                        return Number(customColWidths[col])
+                    const cols = page.trade ? page.trade.columns : [];
+                    return col < cols.length ? cols[col].width : 100;
+                }
+                function resizeCol(col, delta) {
+                    const copy = Object.assign({}, customColWidths)
+                    copy[col] = Math.max(44, Math.round(colWidth(col) + delta))
+                    customColWidths = copy
+                    forceLayout()
+                }
+                function resetCols() {
+                    customColWidths = ({})
+                    Theme.uiLayoutSet("trade_table.cols", ({}))
+                    forceLayout()
+                }
+
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 model: page.trade ? page.trade.model : null
@@ -437,10 +466,7 @@ Item {
                 // 1.2 万行量级，必须复用 delegate，否则光建项就卡死
                 reuseItems: true
                 rowHeightProvider: function (row) { return 26 }
-                columnWidthProvider: function (col) {
-                    const cols = page.trade ? page.trade.columns : [];
-                    return col < cols.length ? cols[col].width : 100;
-                }
+                columnWidthProvider: function (col) { return rankTable.colWidth(col) }
 
                 /* 列比窗口宽时要能横向滚 —— 加了「两端日成交量」之后列总宽约 1330，
                  * 1500 宽的窗口里表格区只有 1000 出头，没有横向滚动条就会把最后两列
@@ -503,6 +529,11 @@ Item {
                         font.family: Theme.fontFamily
                         font.pixelSize: page.fntBase
                         elide: Text.ElideRight
+
+                        HoverHandler { id: trCellHover }
+                        ToolTip.visible: trCellHover.hovered && truncated
+                        ToolTip.text: text
+                        ToolTip.delay: 450
                     }
 
                     // 每行一个「加入购物车」。用 Loader 只在操作列建按钮 ——
