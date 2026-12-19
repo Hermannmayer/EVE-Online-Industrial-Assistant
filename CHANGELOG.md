@@ -6,6 +6,14 @@
 
 <!-- version list -->
 
+## v0.28.1 (2026-12-19)
+
+### Bug Fixes
+
+- **theme**: 合并莱茵主题审计修复补丁
+  ([`7a8d5ee`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/7a8d5eeb0c81cac6b9ade4f09547a03b30d68040))
+
+
 ## v0.28.0 (2026-12-19)
 
 ### Bug Fixes
