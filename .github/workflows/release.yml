@@ -90,8 +90,21 @@ jobs:
 
     # 模板库（reference.db/blueprint.db）不入版本控制，打包前无头生成；否则发行包缺静态数据，
     # 每个用户首启都要重跑 SDE 下载与解析 —— README 向用户承诺的是「内置、走本地快路径」。
-    - name: Pre-generate template databases
+    # 按导入器与 schema 源码哈希缓存模板库，避免每次发版都重复下载解析全部 SDE。
+    - name: Cache SDE template databases
+      id: sde-cache
       if: steps.rel.outputs.needed == 'true'
+      uses: actions/cache@v4
+      with:
+        path: |
+          database/reference.db
+          database/blueprint.db
+        key: sde-templates-${{ runner.os }}-${{ hashFiles('services/importers/getitems.py', 'services/importers/getblueprints.py', 'services/importers/getindustry.py', 'services/importers/sde_cache.py', 'services/schema_migrations.py') }}
+        restore-keys: |
+          sde-templates-${{ runner.os }}-
+
+    - name: Pre-generate template databases
+      if: steps.rel.outputs.needed == 'true' && steps.sde-cache.outputs.cache-hit != 'true'
       run: uv run python Main.py --init-only
       env:
         PYTHONUTF8: "1"
