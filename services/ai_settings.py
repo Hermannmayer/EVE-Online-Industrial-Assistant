@@ -41,6 +41,8 @@ __all__ = [
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _LINK_LOCAL_NET = ipaddress.ip_network("169.254.0.0/16")
+# Clash / Mihomo / sing-box / Surge 等 TUN 代理的 Fake-IP 网段（RFC 2544），Python 3.12+ 判定 is_private=True
+_FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
 _KEYRING_SERVICE = "EVE-Online-Industrial-Assistant"
 _KEYRING_ACCOUNT = "ai_api_key"
 
@@ -54,7 +56,7 @@ DEFAULT_MODEL = "deepseek-chat"
 DEFAULT_PRICE_IN = 1.0
 DEFAULT_PRICE_OUT = 4.0
 
-DEFAULT_MAX_TOKENS = 4000
+DEFAULT_MAX_TOKENS = 8192
 DEFAULT_TEMPERATURE = 0.3
 DEFAULT_TIMEOUT = 60.0
 
@@ -256,12 +258,19 @@ def decrypt_secret(token: str) -> str:
 # ── SSRF 与 URL 校验 ──
 
 
-def _check_ip_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_lan: bool) -> None:
+def _check_ip_allowed(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    *,
+    allow_lan: bool,
+    allow_fake_ip: bool = False,
+) -> None:
     effective_ip = getattr(ip, "ipv4_mapped", None) or ip
     if effective_ip in _LINK_LOCAL_NET or effective_ip.is_link_local:
         raise ValueError("Base URL 禁止指向链路本地地址 169.254.0.0/16")
     if effective_ip.is_unspecified or effective_ip.is_multicast:
         raise ValueError("Base URL 禁止指向未指定或组播地址")
+    if allow_fake_ip and effective_ip in _FAKE_IP_NET:
+        return
     if effective_ip.is_private and not effective_ip.is_loopback and not allow_lan:
         raise ValueError("Base URL 禁止指向内网私有地址（如需连接局域网模型，请在设置中勾选「允许局域网地址」）")
 
@@ -323,7 +332,7 @@ def verify_resolved_host(url: str, *, allow_lan: bool = False) -> None:
             ip = ipaddress.ip_address(addr)
         except ValueError:
             continue
-        _check_ip_allowed(ip, allow_lan=allow_lan)
+        _check_ip_allowed(ip, allow_lan=allow_lan, allow_fake_ip=(parsed.scheme.lower() == "https"))
 
 
 # ── 本地模型探测（Ollama / LM Studio）──

@@ -349,3 +349,113 @@ def test_context_pills_evidence_navigation_and_proposal_undo(qapp, tmp_path, mon
             assert bridge.canUndoProposal is False
     finally:
         bridge.shutdown()
+
+
+def test_chat_ok_deduplicates_evidence_chips(qapp, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(tmp_path))
+    bridge = ai_bridge.AiBridge()
+    try:
+        bridge._on_chat_ok(
+            {
+                "content": "盘点完成",
+                "used_tools": [
+                    "analytics.appraise",
+                    "inventory.summary",
+                    "inventory.summary",
+                    "inventory.summary",
+                    "analytics.investment",
+                ],
+                "prompt_tokens": 100,
+                "completion_tokens": 50,
+            }
+        )
+        assert bridge.messages[-1]["evidence"] == [
+            "analytics.appraise",
+            "inventory.summary",
+            "analytics.investment",
+        ]
+        assert "调了 5 个工具" in bridge.messages[-1]["meta"]
+    finally:
+        bridge.shutdown()
+
+
+def test_worker_reasoning_exhausted_triggers_wrapup_and_clear_fallback(qapp) -> None:
+    from services.ai_client import AiResponse, AiUsage
+    from services.ai_settings import AiConfig
+
+    cfg = AiConfig(
+        provider="deepseek",
+        base_url="https://api.deepseek.com/v1",
+        model="deepseek-reasoner",
+        api_key="sk-test",
+        max_tokens=4000,
+    )
+
+    # 场景 1：推理耗尽后自动收束一次并拿到最终正文
+    calls_1 = iter(
+        [
+            AiResponse(
+                content="",
+                tool_calls=[{"id": "call_1", "function": {"name": "inventory.summary", "arguments": "{}"}}],
+                usage=AiUsage(prompt_tokens=100, completion_tokens=30),
+                reasoning="先查库存",
+            ),
+            AiResponse(
+                content="",
+                tool_calls=[],
+                usage=AiUsage(prompt_tokens=200, completion_tokens=3900, reasoning_tokens=3900),
+                reasoning="很长的思考过程" * 20,
+            ),
+            AiResponse(
+                content="这是自动收束后的精简结论。",
+                tool_calls=[],
+                usage=AiUsage(prompt_tokens=250, completion_tokens=80),
+                reasoning="",
+            ),
+        ]
+    )
+    worker_1 = ai_bridge._ChatWorker(cfg, [{"role": "user", "text": "可以"}])
+    ok_1: list[dict] = []
+    worker_1.finished_ok.connect(ok_1.append)
+    with (
+        patch.object(ai_bridge._ChatWorker, "_call_model", side_effect=lambda *_a, **_kw: (next(calls_1), False)),
+        patch("ui_qml.bridge.ai_bridge.call_tool", return_value={"ok": True, "summary": "共 10 项"}),
+    ):
+        worker_1.run()
+    assert len(ok_1) == 1
+    assert ok_1[0]["content"] == "这是自动收束后的精简结论。"
+
+    # 场景 2：收束后仍为空时，明确提示思考过程占满 max_tokens 上限
+    calls_2 = iter(
+        [
+            AiResponse(
+                content="",
+                tool_calls=[{"id": "call_2", "function": {"name": "inventory.summary", "arguments": "{}"}}],
+                usage=AiUsage(prompt_tokens=100, completion_tokens=30),
+                reasoning="先查库存",
+            ),
+            AiResponse(
+                content="",
+                tool_calls=[],
+                usage=AiUsage(prompt_tokens=200, completion_tokens=3900, reasoning_tokens=3900),
+                reasoning="很长的思考过程" * 20,
+            ),
+            AiResponse(
+                content="",
+                tool_calls=[],
+                usage=AiUsage(prompt_tokens=250, completion_tokens=3900, reasoning_tokens=3900),
+                reasoning="再次思考耗尽",
+            ),
+        ]
+    )
+    worker_2 = ai_bridge._ChatWorker(cfg, [{"role": "user", "text": "可以"}])
+    ok_2: list[dict] = []
+    worker_2.finished_ok.connect(ok_2.append)
+    with (
+        patch.object(ai_bridge._ChatWorker, "_call_model", side_effect=lambda *_a, **_kw: (next(calls_2), False)),
+        patch("ui_qml.bridge.ai_bridge.call_tool", return_value={"ok": True, "summary": "共 10 项"}),
+    ):
+        worker_2.run()
+    assert len(ok_2) == 1
+    assert "max_tokens（4000）" in ok_2[0]["content"]
+    assert "最大输出 Token" in ok_2[0]["content"]

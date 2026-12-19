@@ -804,3 +804,27 @@ def test_chat_store_multi_session_and_persistent_proposals(tmp_path, monkeypatch
     assert ai_chat_store.is_proposal_applied("prop-abc") is False
     sid2 = s2["id"] if isinstance(s2, dict) else s2
     assert isinstance(ai_chat_store.delete_session(sid2), list)
+
+
+def test_verify_resolved_host_allows_tun_fake_ip_for_https_only(monkeypatch) -> None:
+    """TUN 代理（Clash/Mihomo/sing-box/Surge）将公网 HTTPS 域名解析到 198.18.0.0/15 时不应误判为内网。"""
+    import socket
+
+    def fake_dns(ip: str):
+        return lambda *_a, **_kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443))]
+
+    monkeypatch.setattr(ai_settings.socket, "getaddrinfo", fake_dns("198.18.0.15"))
+    ai_settings.verify_resolved_host("https://api.deepseek.com/v1", allow_lan=False)
+
+    # 直接填写 198.18.0.15 作为字面量 IP 仍按私网拦截
+    with pytest.raises(ValueError, match="内网私有地址"):
+        ai_settings.validate_base_url("https://198.18.0.15/v1", allow_lan=False)
+
+    # 真实 RFC1918 私网与云元数据链路本地仍严格拦截
+    monkeypatch.setattr(ai_settings.socket, "getaddrinfo", fake_dns("192.168.1.10"))
+    with pytest.raises(ValueError, match="内网私有地址"):
+        ai_settings.verify_resolved_host("https://api.deepseek.com/v1", allow_lan=False)
+
+    monkeypatch.setattr(ai_settings.socket, "getaddrinfo", fake_dns("169.254.169.254"))
+    with pytest.raises(ValueError, match="169.254.0.0/16"):
+        ai_settings.verify_resolved_host("https://api.deepseek.com/v1", allow_lan=True)

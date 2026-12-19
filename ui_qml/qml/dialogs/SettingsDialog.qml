@@ -572,7 +572,7 @@ FDialogFrame {
                         FCheckBox {
                             id: aiAllowLanCheck
                             objectName: "aiAllowLan"
-                            text: qsTr("允许局域网服务（192.168 / 10.x）")
+                            text: qsTr("允许局域网地址（192.168 / 10.x）")
                         }
 
                         Item { Layout.fillWidth: true }
@@ -729,7 +729,7 @@ FDialogFrame {
             : (cfg.requires_api_key === false ? qsTr("本地服务无需 API Key") : qsTr("sk-…"));
         aiPriceInField.text = String(cfg.price_in != null ? cfg.price_in : 1.0);
         aiPriceOutField.text = String(cfg.price_out != null ? cfg.price_out : 4.0);
-        aiMaxTokensField.text = String(cfg.max_tokens || 4000);
+        aiMaxTokensField.text = String(cfg.max_tokens || 8192);
         aiTemperatureField.text = String(cfg.temperature != null ? cfg.temperature : 0.3);
         aiContextWindowField.text = String(cfg.context_window || 0);
         aiSupportsImageCheck.checked = !!cfg.supports_image;
@@ -764,7 +764,7 @@ FDialogFrame {
             {
                 "provider": aiProviderCombo.currentValue || "custom",
                 "models": frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels : [],
-                "max_tokens": isNaN(maxTok) ? 4000 : maxTok,
+                "max_tokens": isNaN(maxTok) ? 8192 : maxTok,
                 "temperature": isNaN(temp) ? 0.3 : temp,
                 "supports_image": aiSupportsImageCheck.checked,
                 "context_window": isNaN(ctxWin) ? 0 : ctxWin,

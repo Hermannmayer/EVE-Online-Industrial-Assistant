@@ -366,7 +366,19 @@ Rectangle {
                     readonly property string msgText: (modelData && modelData.text) ? String(modelData.text) : ""
                     readonly property string msgMeta: (modelData && modelData.meta) ? String(modelData.meta) : ""
                     readonly property string msgReasoning: (modelData && modelData.reasoning) ? String(modelData.reasoning) : ""
-                    readonly property var evidenceItems: (modelData && modelData.evidence) ? modelData.evidence : []
+                    readonly property var evidenceItems: {
+                        const raw = (modelData && modelData.evidence) ? modelData.evidence : [];
+                        const seen = ({});
+                        const out = [];
+                        for (let i = 0; i < raw.length; ++i) {
+                            const key = String(raw[i] || "");
+                            if (key && !seen[key]) {
+                                seen[key] = true;
+                                out.push(key);
+                            }
+                        }
+                        return out;
+                    }
                     readonly property var stepItems: (modelData && modelData.tool_steps) ? modelData.tool_steps : []
                     readonly property bool isUser: msgRole === "user"
                     readonly property bool isPending: !!(modelData && modelData.pending)
@@ -380,7 +392,7 @@ Rectangle {
                         anchors.left: parent.left
                         anchors.leftMargin: messageRow.isUser ? Math.round(40 * Theme.fontScale) : 0
                         anchors.right: parent.right
-                        anchors.rightMargin: messageRow.isUser ? 0 : Math.round(12 * Theme.fontScale)
+                        anchors.rightMargin: messageRow.isUser ? Math.round(10 * Theme.fontScale) : Math.round(18 * Theme.fontScale)
                         height: bubbleContent.implicitHeight + 2 * Theme.spacingSm
                         radius: Theme.radiusSmall + 2
                         color: messageRow.isUser ? Theme.bgSurfaceLight : Theme.bgSurface
@@ -485,12 +497,15 @@ Rectangle {
                                     model: messageRow.stepItems || []
                                     delegate: Rectangle {
                                         required property var modelData
+                                        readonly property bool clickable: modelData.status !== "running" && !!modelData.name
                                         radius: Theme.radiusSmall
-                                        color: Theme.bgSurface
+                                        color: (clickable && stepMa.containsMouse) ? Theme.bgSurfaceLight : Theme.bgSurface
                                         border.width: 1
                                         border.color: modelData.status === "error"
                                                       ? Theme.accentRed
-                                                      : (modelData.status === "running" ? Theme.accentYellow : Theme.border)
+                                                      : (modelData.status === "running"
+                                                         ? Theme.accentYellow
+                                                         : (stepMa.containsMouse ? Theme.accentCyan : Theme.border))
                                         implicitWidth: stepLabel.implicitWidth + 12
                                         implicitHeight: stepLabel.implicitHeight + 4
 
@@ -500,9 +515,18 @@ Rectangle {
                                             text: (modelData.status === "running" ? "◌ " : (modelData.status === "error" ? "✕ " : "✓ "))
                                                   + modelData.name
                                                   + (modelData.duration_ms > 0 ? (" · " + modelData.duration_ms + "ms") : "")
-                                            color: Theme.textSecondary
+                                            color: (clickable && stepMa.containsMouse) ? Theme.accentCyan : Theme.textSecondary
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.fs(10)
+                                        }
+
+                                        MouseArea {
+                                            id: stepMa
+                                            anchors.fill: parent
+                                            enabled: parent.clickable
+                                            hoverEnabled: true
+                                            cursorShape: parent.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: root.evidenceClicked(String(parent.modelData.name))
                                         }
                                     }
                                 }
@@ -563,7 +587,7 @@ Rectangle {
                             Flow {
                                 objectName: "aiChatEvidence" + messageRow.index
                                 Layout.fillWidth: true
-                                visible: messageRow.evidenceItems && messageRow.evidenceItems.length > 0
+                                visible: (!messageRow.stepItems || messageRow.stepItems.length === 0) && messageRow.evidenceItems && messageRow.evidenceItems.length > 0
                                 spacing: Theme.spacingXs
 
                                 Repeater {
@@ -940,7 +964,7 @@ Rectangle {
     Flow {
         id: quickPromptsBar
         objectName: "aiQuickPromptsBar"
-        visible: root.configured && !root.busy && !!(root.quickPrompts && root.quickPrompts.length > 0)
+        visible: root.configured && !root.busy && messageList.count === 0 && !!(root.quickPrompts && root.quickPrompts.length > 0)
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: inputRow.top

@@ -476,12 +476,45 @@ class _ChatWorker(QThread):
                     reasoning_parts.append(response.reasoning)
                 if not response.tool_calls:
                     content = response.content.strip()
-                    if not content and used:
-                        content = (
-                            f"（本轮调了 {len(used)} 个工具，但模型没有给出正文。"
-                            "常见原因是单次输出预算被工具调用占满，或问题太宽。"
-                            "可以换个更具体的问题，或把模型换成输出上限更大的。）"
+                    if not content and used and reasoning_parts and not self._cancel_event.is_set():
+                        self.progress.emit("思考过程占满输出上限，正在收束正文…")
+                        wrap_messages = list(messages)
+                        wrap_messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "你刚才在思考阶段耗尽了单次输出上限，未输出正文。"
+                                    "请不再调用工具、尽量精简思考过程，直接基于上方工具结果给出简洁明了的最终结论。"
+                                ),
+                            }
                         )
+                        wrap_resp, wrap_cancelled = self._call_model(client, wrap_messages, tools=None)
+                        prompt_tokens += int(getattr(wrap_resp.usage, "prompt_tokens", 0) or 0)
+                        completion_tokens += int(getattr(wrap_resp.usage, "completion_tokens", 0) or 0)
+                        cached_tokens += int(getattr(wrap_resp.usage, "cached_tokens", 0) or 0)
+                        reasoning_tokens += int(getattr(wrap_resp.usage, "reasoning_tokens", 0) or 0)
+                        if wrap_resp.content:
+                            last_partial_content = wrap_resp.content
+                        if wrap_cancelled or self._cancel_event.is_set():
+                            _emit_cancelled(wrap_resp.content or "", wrap_resp.reasoning or "")
+                            return
+                        if wrap_resp.reasoning:
+                            reasoning_parts.append(wrap_resp.reasoning)
+                        content = wrap_resp.content.strip()
+                    if not content and used:
+                        if reasoning_parts:
+                            reasoning_chars = sum(len(part) for part in reasoning_parts)
+                            content = (
+                                f"（本轮调了 {len(used)} 个工具，思考过程已输出 {reasoning_chars} 字，"
+                                f"占满了当前 max_tokens（{self._config.max_tokens}）上限，导致正文未输出。"
+                                "建议在「设置 → AI 助手」中调大「最大输出 Token」（如 8192 或 16384），或换更具体的问题重试。）"
+                            )
+                        else:
+                            content = (
+                                f"（本轮调了 {len(used)} 个工具，但模型没有给出正文。"
+                                "常见原因是单次输出预算被工具调用占满，或问题太宽。"
+                                "可以换个更具体的问题，或把模型换成输出上限更大的。）"
+                            )
                     self.finished_ok.emit(
                         {
                             "content": content,
@@ -1733,13 +1766,14 @@ class AiBridge(QObject):
         self._stream_timer.stop()
         self._flush_stream_buffer()
         used = payload.get("used_tools") or []
+        dedup_evidence = list(dict.fromkeys(str(t) for t in used if t))
         total_tok = int(payload.get("prompt_tokens") or 0) + int(payload.get("completion_tokens") or 0)
         meta = f"调了 {len(used)} 个工具 · {total_tok} tokens"
         message: dict[str, Any] = {
             "role": "assistant",
             "text": str(payload.get("content") or "（模型没有返回内容）"),
             "meta": meta,
-            "evidence": used,
+            "evidence": dedup_evidence,
         }
         if self._tool_steps:
             message["tool_steps"] = list(self._tool_steps)
@@ -1772,13 +1806,14 @@ class AiBridge(QObject):
                 pending_reasoning = str(msg.get("reasoning") or "")
                 break
         used = payload.get("used_tools") or []
+        dedup_evidence = list(dict.fromkeys(str(t) for t in used if t))
         content = str(payload.get("content") or "").strip() or pending_text.strip() or "（已中止生成）"
         meta = f"已中止 · 调了 {len(used)} 个工具" if used else "已中止"
         message: dict[str, Any] = {
             "role": "assistant",
             "text": content,
             "meta": meta,
-            "evidence": used,
+            "evidence": dedup_evidence,
         }
         reasoning = str(payload.get("reasoning") or "").strip() or pending_reasoning.strip()
         if reasoning:
