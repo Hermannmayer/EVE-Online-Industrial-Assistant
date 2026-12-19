@@ -1,6 +1,7 @@
-"""对话历史与用量统计，存 `data/ai_chat_history.json`，不建表。
+"""多会话对话历史、按日用量归档与提案幂等记录（存 `data/ai_chat_history.json`）。
 
-损坏的 JSON 会先改名备份再从空历史开始，不静默丢数据。
+线程安全：全部读写经模块级可重入锁序列化；原子写盘 + 带时间戳损坏备份。
+向后兼容：顶层 `messages` 与 `usage` 始终与当前活跃会话/当日用量保持同步。
 """
 
 from __future__ import annotations
@@ -8,7 +9,9 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from datetime import date
+import threading
+import uuid
+from datetime import date, datetime
 from typing import Any
 
 from core.logger import log
@@ -16,18 +19,35 @@ from core.paths import data_dir
 
 __all__ = [
     "MAX_MESSAGES",
+    "MAX_SESSIONS",
+    "active_session_id",
     "append_message",
     "clear",
+    "create_session",
+    "delete_session",
+    "export_session_markdown",
     "history_path",
+    "is_proposal_applied",
+    "list_sessions",
     "load_messages",
+    "mark_proposal_applied",
     "record_usage",
+    "rename_session",
+    "search_sessions",
+    "switch_session",
+    "truncate_from",
+    "unmark_proposal_applied",
+    "usage_recent_days",
+    "usage_text",
     "usage_today",
 ]
 
-#: 历史保留条数（超出丢弃最旧的）
 MAX_MESSAGES = 200
-
+MAX_SESSIONS = 50
+_MAX_USAGE_DAYS = 30
+_MAX_APPLIED_PROPOSALS = 200
 _FILE_NAME = "ai_chat_history.json"
+_LOCK = threading.RLock()
 
 
 def history_path() -> str:
@@ -35,10 +55,93 @@ def history_path() -> str:
     return os.path.join(data_dir(), _FILE_NAME)
 
 
-def _empty() -> dict[str, Any]:
+def _now_iso() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _new_session(title: str = "新对话", messages: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    now = _now_iso()
     return {
+        "id": uuid.uuid4().hex[:12],
+        "title": (title or "新对话").strip()[:40] or "新对话",
+        "created_at": now,
+        "updated_at": now,
+        "messages": list(messages or []),
+    }
+
+
+def _empty_usage(day: str = "") -> dict[str, Any]:
+    return {
+        "date": day,
+        "count": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "cached_tokens": 0,
+        "reasoning_tokens": 0,
+        "cost_cny": 0.0,
+    }
+
+
+def _empty() -> dict[str, Any]:
+    sess = _new_session("默认对话")
+    return {
+        "active_session_id": sess["id"],
+        "sessions": [sess],
         "messages": [],
-        "usage": {"date": "", "count": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_cny": 0.0},
+        "usage": _empty_usage(),
+        "usage_history": {},
+        "applied_proposals": [],
+    }
+
+
+def _backup_corrupt(path: str) -> None:
+    try:
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        os.replace(path, f"{path}.corrupt.{ts}")
+    except OSError:
+        log.debug("备份损坏的对话历史失败", exc_info=True)
+
+
+def _normalize_data(data: Any) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        return _empty()
+    raw_sessions = data.get("sessions")
+    legacy_msgs = data.get("messages") if isinstance(data.get("messages"), list) else []
+    sessions: list[dict[str, Any]] = []
+    if isinstance(raw_sessions, list) and raw_sessions:
+        for item in raw_sessions:
+            if not isinstance(item, dict):
+                continue
+            sid = str(item.get("id") or uuid.uuid4().hex[:12])
+            msgs = item.get("messages") if isinstance(item.get("messages"), list) else []
+            sessions.append(
+                {
+                    "id": sid,
+                    "title": str(item.get("title") or "新对话")[:40],
+                    "created_at": str(item.get("created_at") or _now_iso()),
+                    "updated_at": str(item.get("updated_at") or _now_iso()),
+                    "messages": msgs[-MAX_MESSAGES:],
+                }
+            )
+    if not sessions:
+        sessions = [_new_session("默认对话", legacy_msgs[-MAX_MESSAGES:])]
+
+    active_id = str(data.get("active_session_id") or "")
+    if not any(s["id"] == active_id for s in sessions):
+        active_id = sessions[0]["id"]
+
+    active_sess = next(s for s in sessions if s["id"] == active_id)
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else _empty_usage()
+    usage_history = data.get("usage_history") if isinstance(data.get("usage_history"), dict) else {}
+    applied = data.get("applied_proposals") if isinstance(data.get("applied_proposals"), list) else []
+
+    return {
+        "active_session_id": active_id,
+        "sessions": sessions[:MAX_SESSIONS],
+        "messages": active_sess["messages"],
+        "usage": usage,
+        "usage_history": usage_history,
+        "applied_proposals": [str(x) for x in applied[-_MAX_APPLIED_PROPOSALS:]],
     }
 
 
@@ -48,26 +151,12 @@ def _read() -> dict[str, Any]:
         return _empty()
     try:
         with open(path, encoding="utf-8") as handle:
-            data = json.load(handle)
+            raw = json.load(handle)
     except (json.JSONDecodeError, OSError, UnicodeDecodeError):
-        # 吞的是「文件损坏 / 读不到」：备份后从空开始，不让 AI 面板打不开
-        log.warning("对话历史损坏，已备份并从空历史开始：%s", path, exc_info=True)
+        log.warning("对话历史损坏，已带时间戳备份并从空历史开始：%s", path, exc_info=True)
         _backup_corrupt(path)
         return _empty()
-    if not isinstance(data, dict):
-        return _empty()
-    messages = data.get("messages")
-    data["messages"] = messages if isinstance(messages, list) else []
-    usage = data.get("usage")
-    data["usage"] = usage if isinstance(usage, dict) else _empty()["usage"]
-    return data
-
-
-def _backup_corrupt(path: str) -> None:
-    try:
-        os.replace(path, f"{path}.corrupt")
-    except OSError:
-        log.debug("备份损坏的对话历史失败", exc_info=True)
+    return _normalize_data(raw)
 
 
 def _write(data: dict[str, Any]) -> None:
@@ -91,9 +180,12 @@ def _write(data: dict[str, Any]) -> None:
         log.warning("写入对话历史失败：%s", path, exc_info=True)
 
 
-def load_messages() -> list[dict[str, Any]]:
-    """读全部历史消息（每条 `{role, text, ...}`）。"""
-    return list(_read().get("messages") or [])
+def _active_session(data: dict[str, Any]) -> dict[str, Any]:
+    aid = data["active_session_id"]
+    for s in data["sessions"]:
+        if s["id"] == aid:
+            return s
+    return data["sessions"][0]
 
 
 def _sanitize_for_disk(message: dict[str, Any]) -> dict[str, Any]:
@@ -105,49 +197,288 @@ def _sanitize_for_disk(message: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def _auto_title_from_text(text: str) -> str:
+    clean = " ".join((text or "").split())
+    if not clean:
+        return "新对话"
+    return clean[:20] + ("…" if len(clean) > 20 else "")
+
+
+# ── 会话管理 ──
+
+
+def active_session_id() -> str:
+    with _LOCK:
+        return str(_read()["active_session_id"])
+
+
+def list_sessions() -> list[dict[str, Any]]:
+    """返回全部会话摘要（按最近更新时间降序）。"""
+    with _LOCK:
+        data = _read()
+        aid = data["active_session_id"]
+        items = [
+            {
+                "id": s["id"],
+                "title": s["title"],
+                "count": len(s["messages"]),
+                "updated_at": s["updated_at"],
+                "active": s["id"] == aid,
+            }
+            for s in data["sessions"]
+        ]
+        items.sort(key=lambda x: (not x["active"], x["updated_at"]), reverse=False)
+        # 活跃置顶，其余按更新时间倒序
+        active_items = [x for x in items if x["active"]]
+        other_items = sorted((x for x in items if not x["active"]), key=lambda x: x["updated_at"], reverse=True)
+        return active_items + other_items
+
+
+def create_session(title: str = "新对话") -> dict[str, Any]:
+    with _LOCK:
+        data = _read()
+        sess = _new_session(title)
+        data["sessions"].insert(0, sess)
+        data["sessions"] = data["sessions"][:MAX_SESSIONS]
+        data["active_session_id"] = sess["id"]
+        data["messages"] = sess["messages"]
+        _write(data)
+        return {"id": sess["id"], "title": sess["title"], "count": 0, "updated_at": sess["updated_at"], "active": True}
+
+
+def switch_session(session_id: str) -> list[dict[str, Any]]:
+    with _LOCK:
+        data = _read()
+        for s in data["sessions"]:
+            if s["id"] == session_id:
+                data["active_session_id"] = s["id"]
+                data["messages"] = s["messages"]
+                _write(data)
+                return list(s["messages"])
+        return list(_active_session(data)["messages"])
+
+
+def rename_session(session_id: str, title: str) -> bool:
+    clean = (title or "").strip()[:40]
+    if not clean:
+        return False
+    with _LOCK:
+        data = _read()
+        for s in data["sessions"]:
+            if s["id"] == session_id:
+                s["title"] = clean
+                s["updated_at"] = _now_iso()
+                _write(data)
+                return True
+        return False
+
+
+def delete_session(session_id: str) -> list[dict[str, Any]]:
+    with _LOCK:
+        data = _read()
+        remaining = [s for s in data["sessions"] if s["id"] != session_id]
+        if not remaining:
+            remaining = [_new_session("默认对话")]
+        data["sessions"] = remaining
+        if data["active_session_id"] == session_id:
+            data["active_session_id"] = remaining[0]["id"]
+        active = _active_session(data)
+        data["messages"] = active["messages"]
+        _write(data)
+        return list(active["messages"])
+
+
+def search_sessions(query: str) -> list[dict[str, Any]]:
+    kw = (query or "").strip().lower()
+    if not kw:
+        return list_sessions()
+    with _LOCK:
+        data = _read()
+        aid = data["active_session_id"]
+        hits: list[dict[str, Any]] = []
+        for s in data["sessions"]:
+            in_title = kw in s["title"].lower()
+            in_body = any(kw in str(m.get("text") or "").lower() for m in s["messages"])
+            if in_title or in_body:
+                hits.append(
+                    {
+                        "id": s["id"],
+                        "title": s["title"],
+                        "count": len(s["messages"]),
+                        "updated_at": s["updated_at"],
+                        "active": s["id"] == aid,
+                    }
+                )
+        return hits
+
+
+def export_session_markdown(session_id: str = "") -> str:
+    """将指定（或当前活跃）会话导出为可分享的 Markdown 文本。"""
+    with _LOCK:
+        data = _read()
+        sess = (
+            next((s for s in data["sessions"] if s["id"] == session_id), None) if session_id else _active_session(data)
+        )
+        if sess is None:
+            sess = _active_session(data)
+        lines = [f"# {sess['title']}", "", f"> 导出时间：{_now_iso()}", ""]
+        for m in sess["messages"]:
+            role = "用户" if m.get("role") == "user" else "AI 助手"
+            lines.append(f"## {role}")
+            if m.get("reasoning"):
+                lines.append("<details><summary>思考过程</summary>\n")
+                lines.append(str(m["reasoning"]))
+                lines.append("\n</details>\n")
+            lines.append(str(m.get("text") or ""))
+            if m.get("meta"):
+                lines.append(f"\n*{m['meta']}*")
+            lines.append("")
+        return "\n".join(lines).strip() + "\n"
+
+
+# ── 消息读写（兼容原有单会话 API）──
+
+
+def load_messages() -> list[dict[str, Any]]:
+    with _LOCK:
+        data = _read()
+        return list(_active_session(data)["messages"])
+
+
 def append_message(message: dict[str, Any]) -> None:
-    """追加一条消息，超出 `MAX_MESSAGES` 时丢最旧的。"""
-    data = _read()
-    messages = list(data.get("messages") or [])
-    messages.append(_sanitize_for_disk(message))
-    data["messages"] = messages[-MAX_MESSAGES:]
-    _write(data)
+    with _LOCK:
+        data = _read()
+        sess = _active_session(data)
+        msgs = list(sess["messages"])
+        cleaned = _sanitize_for_disk(message)
+        if not msgs and cleaned.get("role") == "user" and sess["title"] in ("新对话", "默认对话"):
+            sess["title"] = _auto_title_from_text(str(cleaned.get("text") or ""))
+        msgs.append(cleaned)
+        sess["messages"] = msgs[-MAX_MESSAGES:]
+        sess["updated_at"] = _now_iso()
+        data["messages"] = sess["messages"]
+        _write(data)
+
+
+def truncate_from(index: int) -> list[dict[str, Any]]:
+    """截断当前会话从 `index`（含）往后的消息，用于重新生成或编辑分叉。"""
+    with _LOCK:
+        data = _read()
+        sess = _active_session(data)
+        idx = max(0, int(index))
+        sess["messages"] = list(sess["messages"])[:idx]
+        sess["updated_at"] = _now_iso()
+        data["messages"] = sess["messages"]
+        _write(data)
+        return list(sess["messages"])
 
 
 def clear() -> None:
-    """清空历史（**保留**当日用量，用量是要报给用户看的）。"""
-    data = _read()
-    data["messages"] = []
-    _write(data)
+    """清空当前活跃会话的历史（保留用量统计与其它会话）。"""
+    with _LOCK:
+        data = _read()
+        sess = _active_session(data)
+        sess["messages"] = []
+        sess["updated_at"] = _now_iso()
+        data["messages"] = []
+        _write(data)
+
+
+# ── 提案幂等持久化 ──
+
+
+def is_proposal_applied(proposal_id: str) -> bool:
+    pid = (proposal_id or "").strip()
+    if not pid:
+        return False
+    with _LOCK:
+        return pid in _read()["applied_proposals"]
+
+
+def mark_proposal_applied(proposal_id: str) -> None:
+    pid = (proposal_id or "").strip()
+    if not pid:
+        return
+    with _LOCK:
+        data = _read()
+        if pid not in data["applied_proposals"]:
+            data["applied_proposals"].append(pid)
+            data["applied_proposals"] = data["applied_proposals"][-_MAX_APPLIED_PROPOSALS:]
+            _write(data)
+
+
+def unmark_proposal_applied(proposal_id: str) -> None:
+    pid = (proposal_id or "").strip()
+    if not pid:
+        return
+    with _LOCK:
+        data = _read()
+        if pid in data["applied_proposals"]:
+            data["applied_proposals"] = [x for x in data["applied_proposals"] if x != pid]
+            _write(data)
+
+
+# ── 用量统计与按日归档 ──
 
 
 def _rollover(usage: dict[str, Any]) -> dict[str, Any]:
     today = date.today().isoformat()
     if usage.get("date") != today:
-        return {"date": today, "count": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_cny": 0.0}
-    return usage
+        return _empty_usage(today)
+    out = _empty_usage(today)
+    out.update(usage)
+    return out
 
 
-def record_usage(*, prompt_tokens: int, completion_tokens: int, cost_cny: float) -> None:
-    """记一次调用的用量（按自然日归零）。"""
-    data = _read()
-    usage = _rollover(dict(data.get("usage") or {}))
-    usage["count"] = int(usage.get("count") or 0) + 1
-    usage["prompt_tokens"] = int(usage.get("prompt_tokens") or 0) + int(prompt_tokens)
-    usage["completion_tokens"] = int(usage.get("completion_tokens") or 0) + int(completion_tokens)
-    usage["cost_cny"] = round(float(usage.get("cost_cny") or 0.0) + float(cost_cny), 6)
-    data["usage"] = usage
-    _write(data)
+def record_usage(
+    *,
+    prompt_tokens: int,
+    completion_tokens: int,
+    cost_cny: float,
+    cached_tokens: int = 0,
+    reasoning_tokens: int = 0,
+) -> None:
+    """记一次调用的用量并按自然日归档到 `usage_history`。"""
+    with _LOCK:
+        data = _read()
+        usage = _rollover(dict(data.get("usage") or {}))
+        usage["count"] = int(usage.get("count") or 0) + 1
+        usage["prompt_tokens"] = int(usage.get("prompt_tokens") or 0) + int(prompt_tokens)
+        usage["completion_tokens"] = int(usage.get("completion_tokens") or 0) + int(completion_tokens)
+        usage["cached_tokens"] = int(usage.get("cached_tokens") or 0) + int(cached_tokens)
+        usage["reasoning_tokens"] = int(usage.get("reasoning_tokens") or 0) + int(reasoning_tokens)
+        usage["cost_cny"] = round(float(usage.get("cost_cny") or 0.0) + float(cost_cny), 6)
+        data["usage"] = usage
+
+        hist = dict(data.get("usage_history") or {})
+        hist[usage["date"]] = dict(usage)
+        # 仅保留最近 30 天
+        for old_day in sorted(hist.keys())[:-_MAX_USAGE_DAYS]:
+            hist.pop(old_day, None)
+        data["usage_history"] = hist
+        _write(data)
 
 
 def usage_today() -> dict[str, Any]:
-    """今日用量（**只读**，不归零写盘 —— 读一次不该产生副作用）。"""
-    return _rollover(dict(_read().get("usage") or {}))
+    with _LOCK:
+        return _rollover(dict(_read().get("usage") or {}))
+
+
+def usage_recent_days(days: int = 7) -> list[dict[str, Any]]:
+    with _LOCK:
+        data = _read()
+        hist = dict(data.get("usage_history") or {})
+        today_entry = _rollover(dict(data.get("usage") or {}))
+        if today_entry["count"] > 0:
+            hist[today_entry["date"]] = today_entry
+        keys = sorted(hist.keys(), reverse=True)[: max(1, int(days))]
+        return [dict(hist[k]) for k in keys]
 
 
 def usage_text() -> str:
-    """底栏那一行：「今日 37 次 · 62k tokens · ¥0.42」。"""
     usage = usage_today()
     total = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
     tokens = f"{total / 1000:,.1f}k" if total >= 1000 else str(total)
-    return f"今日 {int(usage.get('count') or 0)} 次 · {tokens} tokens · ¥{float(usage.get('cost_cny') or 0):.2f}"
+    cached = int(usage.get("cached_tokens") or 0)
+    cache_hint = f"（缓存 {cached / 1000:,.1f}k）" if cached >= 1000 else ""
+    return f"今日 {int(usage.get('count') or 0)} 次 · {tokens} tokens{cache_hint} · ¥{float(usage.get('cost_cny') or 0):.2f}"

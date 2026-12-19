@@ -1,6 +1,12 @@
-"""OpenAI 兼容的聊天客户端，只用标准库。
+"""多协议 AI 客户端，零第三方依赖（仅用标准库，可选 truststore 证书增强）。
 
-对外只抛 `AiClientError`；底层异常在 `chat()` 内收敛。本模块不得出现 `esi.evetech.net`。
+支持协议：
+- ``openai_chat``: OpenAI Chat Completions (`/chat/completions`) 及全部兼容服务（DeepSeek / SiliconFlow / Qwen / GLM / Kimi / OpenRouter / Gemini OpenAI 端点 / Ollama / LM Studio）
+- ``openai_responses``: OpenAI Responses API (`/responses`，强制 `store: false`)
+- ``anthropic_messages``: Anthropic Messages API (`/messages`，原生 `x-api-key` + `anthropic-version`)
+- ``ollama_native``: Ollama 原生 NDJSON 流式 API (`/api/chat` + `/api/tags`)
+
+对外只抛 `AiClientError`；底层异常在 `chat()` / `chat_stream()` 内收敛。本模块不得出现 `esi.evetech.net`。
 """
 
 from __future__ import annotations
@@ -8,6 +14,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import ssl
 import threading
 import time
 import urllib.error
@@ -20,22 +27,51 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 from core.logger import log
-from services.ai_settings import AiConfig, validate_base_url
+from services.ai_providers import find_provider
+from services.ai_settings import AiConfig, validate_base_url, verify_resolved_host
 
 __all__ = ["AiClient", "AiClientError", "AiResponse", "AiUsage", "is_reasoning_model"]
 
 #: 重试次数（不含首次）
 MAX_RETRIES = 2
 
-_REASONING_MODEL_RE = re.compile(r"(?:^|[/:-])(o[134](?:$|[-_.])|deepseek-r1|deepseek-reasoner|qwq)")
+#: 单次非流式响应体积上限（16 MiB），防止恶意或异常网关打爆内存
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+
+#: Anthropic API 版本头
+ANTHROPIC_VERSION = "2023-06-01"
+
+_REASONING_MODEL_RE = re.compile(
+    r"(?:^|[/:-])("
+    r"o[134](?:$|[-_.])"
+    r"|deepseek-r1"
+    r"|deepseek-reasoner"
+    r"|qwq"
+    r"|qwen3[^/]*thinking"
+    r"|kimi-k2-thinking"
+    r"|glm-z1"
+    r"|thinking(?:$|[-_.])"
+    r")"
+)
+_OPENAI_REASONING_RE = re.compile(r"(?:^|[/:-])(o[134](?:$|[-_.])|gpt-5(?:$|[-_.]))")
 
 
 def is_reasoning_model(model: str) -> bool:
-    """判断模型是否为推理模型（DeepSeek-R1 / OpenAI o1/o3/o4 / QwQ 等）。"""
+    """判断模型是否为推理模型（DeepSeek-R1 / OpenAI o1/o3/o4 / QwQ / Thinking 等）。"""
     name = str(model or "").strip().lower()
     if not name:
         return False
     return bool(_REASONING_MODEL_RE.search(name))
+
+
+def _uses_max_completion_tokens(model: str, provider: str) -> bool:
+    """OpenAI 官方/兼容推理模型（o1/o3/o4/gpt-5）使用 max_completion_tokens。"""
+    name = str(model or "").strip().lower()
+    if not name:
+        return False
+    if provider in {"openai", "openai_responses"} and _OPENAI_REASONING_RE.search(name):
+        return True
+    return bool(re.match(r"^o[134](?:$|[-_.])", name))
 
 
 class AiClientError(RuntimeError):
@@ -48,6 +84,8 @@ class AiUsage:
 
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
 
     @property
     def total(self) -> int:
@@ -65,12 +103,78 @@ class AiResponse:
     """一次对话的返回。"""
 
     content: str = ""
-    #: 思考过程（DeepSeek / 部分推理模型的 `reasoning_content`）。空串 = 该模型不返回。
+    #: 思考过程（DeepSeek / 部分推理模型的 `reasoning_content` 或 `<think>` 块）。空串 = 该模型不返回。
     reasoning: str = ""
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     usage: AiUsage = field(default_factory=AiUsage)
     model: str = ""
     finish_reason: str = ""
+
+
+class _ThinkStreamSplitter:
+    """将正文中的 `<think>...</think>` 实时拆分为 reasoning 与 content 双通道。
+
+    支持标签跨任意 SSE chunk 边界（如 `<thi` + `nk>`）切分，不丢字不乱序。
+    """
+
+    _OPEN = "<think>"
+    _CLOSE = "</think>"
+
+    def __init__(self) -> None:
+        self._in_think = False
+        self._buf = ""
+
+    def feed(self, chunk: str) -> list[tuple[str, str]]:
+        if not chunk:
+            return []
+        self._buf += chunk
+        out: list[tuple[str, str]] = []
+        while self._buf:
+            tag = self._CLOSE if self._in_think else self._OPEN
+            kind = "reasoning" if self._in_think else "content"
+            idx = self._buf.find(tag)
+            if idx != -1:
+                if idx > 0:
+                    out.append((kind, self._buf[:idx]))
+                self._buf = self._buf[idx + len(tag) :]
+                self._in_think = not self._in_think
+                continue
+            # 检查末尾是否可能是标签的未完整前缀
+            keep = 0
+            max_check = min(len(tag) - 1, len(self._buf))
+            for k in range(max_check, 0, -1):
+                if self._buf.endswith(tag[:k]):
+                    keep = k
+                    break
+            emit_len = len(self._buf) - keep
+            if emit_len > 0:
+                out.append((kind, self._buf[:emit_len]))
+                self._buf = self._buf[emit_len:]
+            break
+        return out
+
+    def flush(self) -> list[tuple[str, str]]:
+        if not self._buf:
+            return []
+        kind = "reasoning" if self._in_think else "content"
+        piece = self._buf
+        self._buf = ""
+        return [(kind, piece)]
+
+
+def _split_inline_think(text: str) -> tuple[str, str]:
+    """非流式文本拆分 `<think>...</think>`，返回 `(reasoning, content)`。"""
+    if "<think>" not in text:
+        return "", text
+    splitter = _ThinkStreamSplitter()
+    r_parts: list[str] = []
+    c_parts: list[str] = []
+    for kind, piece in splitter.feed(text) + splitter.flush():
+        if kind == "reasoning":
+            r_parts.append(piece)
+        else:
+            c_parts.append(piece)
+    return "".join(r_parts).strip(), "".join(c_parts).lstrip("\n")
 
 
 def _origin(url: str) -> tuple[str, str, int | None]:
@@ -86,11 +190,15 @@ def _origin(url: str) -> tuple[str, str, int | None]:
 class _NoCrossOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
     """禁止自动跟随跨域 HTTP 重定向，且重定向目标仍须通过 Base URL 安全校验。"""
 
+    def __init__(self, *, allow_lan: bool = False) -> None:
+        super().__init__()
+        self._allow_lan = allow_lan
+
     def redirect_request(
         self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
     ) -> urllib.request.Request | None:
         try:
-            validate_base_url(newurl)
+            validate_base_url(newurl, allow_lan=self._allow_lan)
         except ValueError as exc:
             raise urllib.error.HTTPError(req.full_url, code, str(exc), headers, fp) from exc
         if _origin(req.full_url) != _origin(newurl):
@@ -98,11 +206,46 @@ class _NoCrossOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _build_ssl_context() -> ssl.SSLContext | None:
+    """优先使用系统信任库（truststore，解决 Windows 代理/企业根证书问题），缺失时回落默认。"""
+    try:
+        import truststore  # type: ignore[import-not-found]
+
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:
+        return None
+
+
+def _build_opener(*, allow_lan: bool = False) -> urllib.request.OpenerDirector:
+    handlers: list[Any] = [_NoCrossOriginRedirectHandler(allow_lan=allow_lan)]
+    ctx = _build_ssl_context()
+    if ctx is not None:
+        handlers.append(urllib.request.HTTPSHandler(context=ctx))
+    return urllib.request.build_opener(*handlers)
+
+
 def _int_or_zero(value: Any) -> int:
     try:
         return int(value)
     except (TypeError, ValueError):
         return 0
+
+
+def _parse_usage_openai(u: Any) -> AiUsage:
+    if not isinstance(u, dict):
+        return AiUsage()
+    prompt_details = u.get("prompt_tokens_details") or {}
+    completion_details = u.get("completion_tokens_details") or {}
+    cached = _int_or_zero(prompt_details.get("cached_tokens")) if isinstance(prompt_details, dict) else 0
+    if not cached:
+        cached = _int_or_zero(u.get("prompt_cache_hit_tokens"))
+    reasoning = _int_or_zero(completion_details.get("reasoning_tokens")) if isinstance(completion_details, dict) else 0
+    return AiUsage(
+        prompt_tokens=_int_or_zero(u.get("prompt_tokens")),
+        completion_tokens=_int_or_zero(u.get("completion_tokens")),
+        cached_tokens=cached,
+        reasoning_tokens=reasoning,
+    )
 
 
 def _parse_retry_after(headers: Any) -> float | None:
@@ -143,13 +286,50 @@ def _sleep_backoff(attempt: int, retry_after: float | None, cancel_event: thread
         time.sleep(delay)
 
 
+def _data_uri_to_anthropic_image(url: str) -> dict[str, Any] | None:
+    """将 `data:image/png;base64,...` 转为 Anthropic image block。"""
+    if not url.startswith("data:") or ";base64," not in url:
+        return None
+    head, b64 = url.split(";base64,", 1)
+    media_type = head[5:].strip() or "image/png"
+    return {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": media_type,
+            "data": b64,
+        },
+    }
+
+
 class AiClient:
-    """`/v1/chat/completions` 的最小客户端。"""
+    """多协议 AI 客户端（OpenAI Chat / Responses / Anthropic Messages / Ollama Native）。"""
 
     def __init__(self, config: AiConfig) -> None:
         self._config = config
 
-    # ── 公开接口 ──
+    @property
+    def protocol(self) -> str:
+        return self._config.effective_protocol
+
+    def _require_configured(self) -> None:
+        if not self._config.configured:
+            if self._config.requires_api_key:
+                raise AiClientError("还没配置 API Key，先在设置里填一个")
+            raise AiClientError("还没配置本地模型地址或模型名，先在设置里检查一下")
+
+    def _validate_urls(self, url: str) -> None:
+        allow_lan = bool(self._config.allow_lan)
+        try:
+            validate_base_url(self._config.base_url, allow_lan=allow_lan)
+            validate_base_url(url, allow_lan=allow_lan)
+            verify_resolved_host(url, allow_lan=allow_lan)
+        except ValueError as exc:
+            error = AiClientError(str(exc))
+            error.retryable = False  # type: ignore[attr-defined]
+            raise error from exc
+
+    # ── OpenAI Chat Completions 构造 ──
 
     def _build_payload(
         self,
@@ -159,12 +339,17 @@ class AiClient:
         tool_choice: str | None = None,
         response_format: dict[str, Any] | None = None,
         stream: bool = False,
+        include_stream_usage: bool = True,
     ) -> bytes:
         payload: dict[str, Any] = {
             "model": self._config.model,
             "messages": messages,
-            "max_tokens": int(self._config.max_tokens),
         }
+        if _uses_max_completion_tokens(self._config.model, self._config.provider):
+            payload["max_completion_tokens"] = int(self._config.max_tokens)
+        else:
+            payload["max_tokens"] = int(self._config.max_tokens)
+
         if not is_reasoning_model(self._config.model):
             payload["temperature"] = float(self._config.temperature)
         if tools:
@@ -175,15 +360,226 @@ class AiClient:
             payload["response_format"] = response_format
         if stream:
             payload["stream"] = True
-            payload["stream_options"] = {"include_usage": True}
+            preset = find_provider(self._config.provider)
+            if include_stream_usage and (preset is None or preset.supports_stream_usage):
+                payload["stream_options"] = {"include_usage": True}
         return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
+    # ── OpenAI Responses API 构造 ──
+
+    def _build_responses_payload(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = None,
+        stream: bool = False,
+    ) -> bytes:
+        instructions_parts: list[str] = []
+        input_items: list[dict[str, Any]] = []
+        for msg in messages:
+            role = str(msg.get("role") or "user")
+            content = msg.get("content")
+            if role == "system":
+                if isinstance(content, str) and content.strip():
+                    instructions_parts.append(content)
+                continue
+            if role == "tool":
+                input_items.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": str(msg.get("tool_call_id") or ""),
+                        "output": str(content or ""),
+                    }
+                )
+                continue
+            if role == "assistant" and msg.get("tool_calls"):
+                if isinstance(content, str) and content.strip():
+                    input_items.append({"role": "assistant", "content": content})
+                for tc in msg.get("tool_calls") or []:
+                    fn = tc.get("function") or {}
+                    input_items.append(
+                        {
+                            "type": "function_call",
+                            "call_id": str(tc.get("id") or ""),
+                            "name": str(fn.get("name") or ""),
+                            "arguments": str(fn.get("arguments") or "{}"),
+                        }
+                    )
+                continue
+            if isinstance(content, list):
+                converted_blocks: list[dict[str, Any]] = []
+                for blk in content:
+                    if not isinstance(blk, dict):
+                        continue
+                    btype = blk.get("type")
+                    if btype == "text":
+                        converted_blocks.append({"type": "input_text", "text": str(blk.get("text") or "")})
+                    elif btype == "image_url":
+                        img = blk.get("image_url") or {}
+                        if isinstance(img, dict) and img.get("url"):
+                            converted_blocks.append({"type": "input_image", "image_url": str(img["url"])})
+                input_items.append({"role": role, "content": converted_blocks})
+            else:
+                input_items.append({"role": role, "content": str(content or "")})
+
+        payload: dict[str, Any] = {
+            "model": self._config.model,
+            "input": input_items,
+            "max_output_tokens": int(self._config.max_tokens),
+            "store": False,
+        }
+        if instructions_parts:
+            payload["instructions"] = "\n\n".join(instructions_parts)
+        if not is_reasoning_model(self._config.model):
+            payload["temperature"] = float(self._config.temperature)
+        if tools:
+            mapped_tools: list[dict[str, Any]] = []
+            for t in tools:
+                fn = t.get("function") if isinstance(t, dict) else None
+                if isinstance(fn, dict):
+                    mapped_tools.append(
+                        {
+                            "type": "function",
+                            "name": str(fn.get("name") or ""),
+                            "description": str(fn.get("description") or ""),
+                            "parameters": fn.get("parameters") or {"type": "object", "properties": {}},
+                        }
+                    )
+            if mapped_tools:
+                payload["tools"] = mapped_tools
+        if tool_choice:
+            payload["tool_choice"] = tool_choice
+        if stream:
+            payload["stream"] = True
+        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    # ── Anthropic Messages API 构造 ──
+
+    def _build_anthropic_payload(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        stream: bool = False,
+    ) -> bytes:
+        system_parts: list[str] = []
+        converted: list[dict[str, Any]] = []
+        for msg in messages:
+            role = str(msg.get("role") or "user")
+            content = msg.get("content")
+            if role == "system":
+                if isinstance(content, str) and content.strip():
+                    system_parts.append(content)
+                continue
+            if role == "tool":
+                block = {
+                    "type": "tool_result",
+                    "tool_use_id": str(msg.get("tool_call_id") or ""),
+                    "content": str(content or ""),
+                }
+                # 连续 tool_result 合并到同一 user 消息中
+                if converted and converted[-1]["role"] == "user" and isinstance(converted[-1]["content"], list):
+                    converted[-1]["content"].append(block)
+                else:
+                    converted.append({"role": "user", "content": [block]})
+                continue
+            if role == "assistant":
+                blocks: list[dict[str, Any]] = []
+                if isinstance(content, str) and content.strip():
+                    blocks.append({"type": "text", "text": content})
+                for tc in msg.get("tool_calls") or []:
+                    fn = tc.get("function") or {}
+                    raw_args = fn.get("arguments") or "{}"
+                    try:
+                        parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                    except json.JSONDecodeError:
+                        parsed_args = {}
+                    blocks.append(
+                        {
+                            "type": "tool_use",
+                            "id": str(tc.get("id") or ""),
+                            "name": str(fn.get("name") or ""),
+                            "input": parsed_args if isinstance(parsed_args, dict) else {},
+                        }
+                    )
+                if blocks:
+                    converted.append({"role": "assistant", "content": blocks})
+                continue
+            # user message
+            if isinstance(content, list):
+                u_blocks: list[dict[str, Any]] = []
+                for blk in content:
+                    if not isinstance(blk, dict):
+                        continue
+                    if blk.get("type") == "text":
+                        u_blocks.append({"type": "text", "text": str(blk.get("text") or "")})
+                    elif blk.get("type") == "image_url":
+                        img = blk.get("image_url") or {}
+                        if isinstance(img, dict) and img.get("url"):
+                            ab = _data_uri_to_anthropic_image(str(img["url"]))
+                            if ab:
+                                u_blocks.append(ab)
+                converted.append({"role": "user", "content": u_blocks or [{"type": "text", "text": ""}]})
+            else:
+                converted.append({"role": "user", "content": str(content or "")})
+
+        # Anthropic 协议不传 temperature/top_p/top_k，避免 Claude 4.x 与思考模式参数冲突
+        payload: dict[str, Any] = {
+            "model": self._config.model,
+            "max_tokens": int(self._config.max_tokens),
+            "messages": converted,
+        }
+        if system_parts:
+            payload["system"] = "\n\n".join(system_parts)
+        if tools:
+            a_tools: list[dict[str, Any]] = []
+            for t in tools:
+                fn = t.get("function") if isinstance(t, dict) else None
+                if isinstance(fn, dict):
+                    a_tools.append(
+                        {
+                            "name": str(fn.get("name") or ""),
+                            "description": str(fn.get("description") or ""),
+                            "input_schema": fn.get("parameters") or {"type": "object", "properties": {}},
+                        }
+                    )
+            if a_tools:
+                payload["tools"] = a_tools
+        if stream:
+            payload["stream"] = True
+        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    # ── Headers & Endpoint ──
+
     def _auth_headers(self) -> dict[str, str]:
-        return {
+        headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {self._config.api_key}",
             "User-Agent": "EVE-Industrial-Assistant/ai",
         }
+        if self.protocol == "anthropic_messages":
+            if self._config.api_key:
+                headers["x-api-key"] = self._config.api_key
+            headers["anthropic-version"] = ANTHROPIC_VERSION
+        else:
+            if self._config.api_key:
+                headers["Authorization"] = f"Bearer {self._config.api_key}"
+        return headers
+
+    def _endpoint_url(self) -> str:
+        base = self._config.base_url.rstrip("/")
+        proto = self.protocol
+        if proto == "openai_responses":
+            return f"{base}/responses"
+        if proto == "anthropic_messages":
+            return f"{base}/messages"
+        if proto == "ollama_native":
+            if base.endswith("/v1"):
+                base = base[:-3].rstrip("/")
+            return f"{base}/api/chat"
+        return f"{base}/chat/completions"
+
+    # ── 公开接口 ──
 
     def chat(
         self,
@@ -194,24 +590,40 @@ class AiClient:
         response_format: dict[str, Any] | None = None,
         timeout: float | None = None,
     ) -> AiResponse:
-        """发一次对话。失败抛 `AiClientError`（消息已是中文）。"""
-        if not self._config.configured:
-            raise AiClientError("还没配置 API Key，先在设置里填一个")
+        """发一次非流式对话。失败抛 `AiClientError`（消息已是中文）。"""
+        self._require_configured()
+        proto = self.protocol
+        if proto == "openai_responses":
+            body = self._build_responses_payload(messages, tools=tools, tool_choice=tool_choice, stream=False)
+        elif proto == "anthropic_messages":
+            body = self._build_anthropic_payload(messages, tools=tools, stream=False)
+        elif proto == "ollama_native":
+            body = json.dumps(
+                {"model": self._config.model, "messages": messages, "stream": False},
+                ensure_ascii=False,
+            ).encode("utf-8")
+        else:
+            body = self._build_payload(
+                messages,
+                tools=tools,
+                tool_choice=tool_choice,
+                response_format=response_format,
+                stream=False,
+            )
 
-        body = self._build_payload(
-            messages,
-            tools=tools,
-            tool_choice=tool_choice,
-            response_format=response_format,
-            stream=False,
-        )
-        url = f"{self._config.base_url}/chat/completions"
+        url = self._endpoint_url()
         headers = self._auth_headers()
 
         last_error = ""
         for attempt in range(MAX_RETRIES + 1):
             try:
                 raw = self._post(url, body, headers, timeout or self._config.timeout)
+                if proto == "openai_responses":
+                    return self._parse_responses(raw)
+                if proto == "anthropic_messages":
+                    return self._parse_anthropic(raw)
+                if proto == "ollama_native":
+                    return self._parse_ollama(raw)
                 return self._parse(raw)
             except AiClientError as exc:
                 if getattr(exc, "retryable", False) is False:
@@ -233,30 +645,68 @@ class AiClient:
         on_delta: Callable[[str, str], Any] | None = None,
         cancel_event: threading.Event | None = None,
     ) -> AiResponse:
-        """流式对话（SSE）。`on_delta(kind, text)` 实时回调 `reasoning` / `content` 增量。"""
-        if not self._config.configured:
-            raise AiClientError("还没配置 API Key，先在设置里填一个")
+        """流式对话（SSE / NDJSON）。`on_delta(kind, text)` 实时回调 `reasoning` / `content` 增量。"""
+        self._require_configured()
         if cancel_event is not None and cancel_event.is_set():
             raise _cancelled_error()
 
-        body = self._build_payload(
-            messages,
-            tools=tools,
-            tool_choice=tool_choice,
-            response_format=response_format,
-            stream=True,
-        )
-        url = f"{self._config.base_url}/chat/completions"
+        proto = self.protocol
+        url = self._endpoint_url()
         headers = self._auth_headers()
         req_timeout = timeout or self._config.timeout
 
+        include_usage = True
+        retried_without_stream_options = False
         last_error = ""
         for attempt in range(MAX_RETRIES + 1):
             if cancel_event is not None and cancel_event.is_set():
                 raise _cancelled_error()
+
+            if proto == "openai_responses":
+                body = self._build_responses_payload(messages, tools=tools, tool_choice=tool_choice, stream=True)
+            elif proto == "anthropic_messages":
+                body = self._build_anthropic_payload(messages, tools=tools, stream=True)
+            elif proto == "ollama_native":
+                body = json.dumps(
+                    {"model": self._config.model, "messages": messages, "stream": True},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+            else:
+                body = self._build_payload(
+                    messages,
+                    tools=tools,
+                    tool_choice=tool_choice,
+                    response_format=response_format,
+                    stream=True,
+                    include_stream_usage=include_usage,
+                )
+
             try:
+                if proto == "openai_responses":
+                    return self._post_stream_responses(
+                        url, body, headers, req_timeout, on_delta=on_delta, cancel_event=cancel_event
+                    )
+                if proto == "anthropic_messages":
+                    return self._post_stream_anthropic(
+                        url, body, headers, req_timeout, on_delta=on_delta, cancel_event=cancel_event
+                    )
+                if proto == "ollama_native":
+                    return self._post_stream_ollama(
+                        url, body, headers, req_timeout, on_delta=on_delta, cancel_event=cancel_event
+                    )
                 return self._post_stream(url, body, headers, req_timeout, on_delta=on_delta, cancel_event=cancel_event)
             except AiClientError as exc:
+                # 兼容旧网关：若带 stream_options 返回 400，立即降级去掉 stream_options 重试一次
+                if (
+                    proto == "openai_chat"
+                    and include_usage
+                    and not retried_without_stream_options
+                    and getattr(exc, "status_code", 0) == 400
+                ):
+                    include_usage = False
+                    retried_without_stream_options = True
+                    log.info("流式网关不支持 stream_options，自动去掉后重试")
+                    continue
                 if getattr(exc, "retryable", False) is False:
                     raise
                 last_error = str(exc)
@@ -278,31 +728,38 @@ class AiClient:
         model = response.model or self._config.model
         return True, f"连接正常 · {model} · {response.usage.total} tokens"
 
-    # ── 内部 ──
-
     def list_models(self, timeout: float = 20.0) -> list[str]:
-        """拉服务商支持的模型 id（OpenAI 兼容的 `GET {base_url}/models`）。
+        """拉服务商支持的模型 id。支持 OpenAI `/models`、Anthropic `/models` 与 Ollama `/api/tags`。"""
+        self._require_configured()
+        base = self._config.base_url.rstrip("/")
+        proto = self.protocol
+        if proto == "ollama_native":
+            if base.endswith("/v1"):
+                base = base[:-3].rstrip("/")
+            url = f"{base}/api/tags"
+            headers = {"User-Agent": "EVE-Industrial-Assistant/ai"}
+        else:
+            url = f"{base}/models"
+            headers = self._auth_headers()
+            headers.pop("Content-Type", None)
 
-        返回去重排序后的 id。拿不到时抛 `AiClientError`（中文可读）——最常见的原因是
-        base_url 不是标准 OpenAI 兼容端点（例如智谱的部分协议、或各家自建的网关）。
-        """
-        if not self._config.configured:
-            raise AiClientError("还没配置 API Key，先在设置里填一个")
-        url = f"{self._config.base_url.rstrip('/')}/models"
-        headers = {
-            "Authorization": f"Bearer {self._config.api_key}",
-            "User-Agent": "EVE-Industrial-Assistant/ai",
-        }
         raw = self._request("GET", url, None, headers, timeout)
         try:
             data = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise AiClientError("模型列表不是 JSON，可能 Base URL 填错了") from exc
-        rows = data.get("data") if isinstance(data, dict) else None
-        models = sorted({str(row.get("id")) for row in rows or [] if isinstance(row, dict) and row.get("id")})
+
+        if proto == "ollama_native":
+            rows = data.get("models") if isinstance(data, dict) else None
+            models = sorted({str(row.get("name")) for row in rows or [] if isinstance(row, dict) and row.get("name")})
+        else:
+            rows = data.get("data") if isinstance(data, dict) else None
+            models = sorted({str(row.get("id")) for row in rows or [] if isinstance(row, dict) and row.get("id")})
         if not models:
-            raise AiClientError("服务商没有返回任何模型，可能不是标准 OpenAI 兼容端点（需要支持 GET /models）")
+            raise AiClientError("服务商没有返回任何模型，可能不支持自动拉取模型列表")
         return models
+
+    # ── 内部网络与流式解析 ──
 
     def _post(self, url: str, body: bytes, headers: dict[str, str], timeout: float) -> bytes:
         return self._request("POST", url, body, headers, timeout)
@@ -317,22 +774,17 @@ class AiClient:
         on_delta: Callable[[str, str], Any] | None,
         cancel_event: threading.Event | None,
     ) -> AiResponse:
-        try:
-            validate_base_url(self._config.base_url)
-            validate_base_url(url)
-        except ValueError as exc:
-            error = AiClientError(str(exc))
-            error.retryable = False  # type: ignore[attr-defined]
-            raise error from exc
-
+        self._validate_urls(url)
         request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-        opener = urllib.request.build_opener(_NoCrossOriginRedirectHandler())
+        opener = _build_opener(allow_lan=bool(self._config.allow_lan))
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
         tool_calls_by_idx: dict[int, dict[str, Any]] = {}
+        last_tc_idx = -1
         usage = AiUsage()
         model = ""
         finish_reason = ""
+        think_splitter = _ThinkStreamSplitter()
 
         try:
             response = opener.open(request, timeout=timeout)
@@ -344,10 +796,25 @@ class AiClient:
             raise error from exc
 
         emitted_any = False
+
+        def _emit(kind: str, piece: str) -> None:
+            nonlocal emitted_any
+            if not piece:
+                return
+            if kind == "reasoning":
+                reasoning_parts.append(piece)
+            else:
+                content_parts.append(piece)
+            if on_delta is not None:
+                emitted_any = True
+                on_delta(kind, piece)
+
         try:
             for raw_line in response:
                 if cancel_event is not None and cancel_event.is_set():
                     response.close()
+                    for k, p in think_splitter.flush():
+                        _emit(k, p)
                     err = _cancelled_error()
                     err.partial_response = AiResponse(  # type: ignore[attr-defined]
                         content="".join(content_parts),
@@ -381,11 +848,7 @@ class AiClient:
                 if chunk.get("model"):
                     model = str(chunk["model"])
                 if isinstance(chunk.get("usage"), dict):
-                    u = chunk["usage"]
-                    usage = AiUsage(
-                        prompt_tokens=_int_or_zero(u.get("prompt_tokens")),
-                        completion_tokens=_int_or_zero(u.get("completion_tokens")),
-                    )
+                    usage = _parse_usage_openai(chunk["usage"])
                 choices = chunk.get("choices") or []
                 if not choices:
                     continue
@@ -397,22 +860,26 @@ class AiClient:
                     continue
                 r_piece = delta.get("reasoning_content") or delta.get("reasoning")
                 if r_piece:
-                    text = str(r_piece)
-                    reasoning_parts.append(text)
-                    if on_delta is not None:
-                        emitted_any = True
-                        on_delta("reasoning", text)
+                    _emit("reasoning", str(r_piece))
                 c_piece = delta.get("content")
                 if c_piece:
-                    text = str(c_piece)
-                    content_parts.append(text)
-                    if on_delta is not None:
-                        emitted_any = True
-                        on_delta("content", text)
+                    for k, p in think_splitter.feed(str(c_piece)):
+                        _emit(k, p)
                 for tc in delta.get("tool_calls") or []:
                     if not isinstance(tc, dict):
                         continue
-                    idx = _int_or_zero(tc.get("index"))
+                    raw_idx = tc.get("index")
+                    if raw_idx is None:
+                        tc_id = str(tc.get("id") or "")
+                        if last_tc_idx < 0:
+                            idx = 0
+                        elif tc_id and tool_calls_by_idx.get(last_tc_idx, {}).get("id") not in ("", tc_id):
+                            idx = last_tc_idx + 1
+                        else:
+                            idx = last_tc_idx
+                    else:
+                        idx = _int_or_zero(raw_idx)
+                    last_tc_idx = max(last_tc_idx, idx)
                     entry = tool_calls_by_idx.setdefault(
                         idx,
                         {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
@@ -427,7 +894,11 @@ class AiClient:
                             entry["function"]["name"] += str(fn["name"])
                         if fn.get("arguments") is not None:
                             entry["function"]["arguments"] += str(fn["arguments"])
+            for k, p in think_splitter.flush():
+                _emit(k, p)
         except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            for k, p in think_splitter.flush():
+                _emit(k, p)
             if cancel_event is not None and cancel_event.is_set():
                 err = _cancelled_error()
                 err.partial_response = AiResponse(  # type: ignore[attr-defined]
@@ -454,37 +925,395 @@ class AiClient:
             finish_reason=finish_reason,
         )
 
-    def _http_error(self, exc: urllib.error.HTTPError) -> AiClientError:
-        detail = ""
-        try:
-            detail = exc.read().decode("utf-8", "replace")[:300]
-        except OSError:
-            detail = ""
-        message = _http_message(exc.code, detail)
-        error = AiClientError(message)
-        error.retryable = exc.code >= 500 or exc.code == 429  # type: ignore[attr-defined]
-        error.retry_after = _parse_retry_after(getattr(exc, "headers", None))  # type: ignore[attr-defined]
-        return error
+    def _post_stream_responses(
+        self,
+        url: str,
+        body: bytes,
+        headers: dict[str, str],
+        timeout: float,
+        *,
+        on_delta: Callable[[str, str], Any] | None,
+        cancel_event: threading.Event | None,
+    ) -> AiResponse:
+        self._validate_urls(url)
+        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        opener = _build_opener(allow_lan=bool(self._config.allow_lan))
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_calls_by_item: dict[str, dict[str, Any]] = {}
+        tool_order: list[str] = []
+        usage = AiUsage()
+        model = ""
+        finish_reason = ""
+        emitted_any = False
 
-    def _request(self, method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float) -> bytes:
         try:
-            validate_base_url(self._config.base_url)
-            validate_base_url(url)
-        except ValueError as exc:
-            error = AiClientError(str(exc))
-            error.retryable = False  # type: ignore[attr-defined]
-            raise error from exc
-        request = urllib.request.Request(url, data=body, headers=headers, method=method)
-        opener = urllib.request.build_opener(_NoCrossOriginRedirectHandler())
-        try:
-            with opener.open(request, timeout=timeout) as response:
-                return response.read()
+            response = opener.open(request, timeout=timeout)
         except urllib.error.HTTPError as exc:
             raise self._http_error(exc) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             error = AiClientError(f"连不上模型服务：{exc}")
             error.retryable = True  # type: ignore[attr-defined]
             raise error from exc
+
+        try:
+            for raw_line in response:
+                if cancel_event is not None and cancel_event.is_set():
+                    response.close()
+                    err = _cancelled_error()
+                    err.partial_response = AiResponse(  # type: ignore[attr-defined]
+                        content="".join(content_parts),
+                        reasoning="".join(reasoning_parts),
+                        tool_calls=[tool_calls_by_item[k] for k in tool_order],
+                        usage=usage,
+                        model=model,
+                        finish_reason=finish_reason,
+                    )
+                    raise err
+                line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
+                if not line.startswith("data:"):
+                    continue
+                payload_str = line[5:].lstrip()
+                if not payload_str or payload_str == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(payload_str)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                ev_type = str(ev.get("type") or "")
+                if ev_type == "response.output_text.delta":
+                    piece = str(ev.get("delta") or "")
+                    if piece:
+                        content_parts.append(piece)
+                        if on_delta is not None:
+                            emitted_any = True
+                            on_delta("content", piece)
+                elif ev_type in ("response.reasoning_summary_text.delta", "response.reasoning.delta"):
+                    piece = str(ev.get("delta") or "")
+                    if piece:
+                        reasoning_parts.append(piece)
+                        if on_delta is not None:
+                            emitted_any = True
+                            on_delta("reasoning", piece)
+                elif ev_type == "response.output_item.added":
+                    item = ev.get("item") or {}
+                    if isinstance(item, dict) and item.get("type") == "function_call":
+                        item_id = str(item.get("id") or item.get("call_id") or f"call_{len(tool_order)}")
+                        if item_id not in tool_calls_by_item:
+                            tool_order.append(item_id)
+                        tool_calls_by_item[item_id] = {
+                            "id": str(item.get("call_id") or item_id),
+                            "type": "function",
+                            "function": {
+                                "name": str(item.get("name") or ""),
+                                "arguments": str(item.get("arguments") or ""),
+                            },
+                        }
+                elif ev_type == "response.function_call_arguments.delta":
+                    item_id = str(ev.get("item_id") or "")
+                    if item_id in tool_calls_by_item:
+                        tool_calls_by_item[item_id]["function"]["arguments"] += str(ev.get("delta") or "")
+                elif ev_type == "response.completed":
+                    resp_obj = ev.get("response") or {}
+                    if isinstance(resp_obj, dict):
+                        model = str(resp_obj.get("model") or model)
+                        finish_reason = str(resp_obj.get("status") or "completed")
+                        u = resp_obj.get("usage") or {}
+                        if isinstance(u, dict):
+                            in_det = u.get("input_tokens_details") or {}
+                            out_det = u.get("output_tokens_details") or {}
+                            usage = AiUsage(
+                                prompt_tokens=_int_or_zero(u.get("input_tokens")),
+                                completion_tokens=_int_or_zero(u.get("output_tokens")),
+                                cached_tokens=_int_or_zero(in_det.get("cached_tokens"))
+                                if isinstance(in_det, dict)
+                                else 0,
+                                reasoning_tokens=_int_or_zero(out_det.get("reasoning_tokens"))
+                                if isinstance(out_det, dict)
+                                else 0,
+                            )
+                elif ev_type == "error":
+                    msg = (ev.get("error") or {}).get("message") if isinstance(ev.get("error"), dict) else ev
+                    err = AiClientError(f"模型报错：{msg}")
+                    err.retryable = False  # type: ignore[attr-defined]
+                    raise err
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            err = AiClientError(f"流式传输中断：{exc}")
+            err.retryable = not emitted_any  # type: ignore[attr-defined]
+            raise err from exc
+        finally:
+            response.close()
+
+        return AiResponse(
+            content="".join(content_parts),
+            reasoning="".join(reasoning_parts),
+            tool_calls=[tool_calls_by_item[k] for k in tool_order],
+            usage=usage,
+            model=model,
+            finish_reason=finish_reason,
+        )
+
+    def _post_stream_anthropic(
+        self,
+        url: str,
+        body: bytes,
+        headers: dict[str, str],
+        timeout: float,
+        *,
+        on_delta: Callable[[str, str], Any] | None,
+        cancel_event: threading.Event | None,
+    ) -> AiResponse:
+        self._validate_urls(url)
+        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        opener = _build_opener(allow_lan=bool(self._config.allow_lan))
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_calls_by_idx: dict[int, dict[str, Any]] = {}
+        usage = AiUsage()
+        model = ""
+        finish_reason = ""
+        emitted_any = False
+
+        try:
+            response = opener.open(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            raise self._http_error(exc) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            error = AiClientError(f"连不上模型服务：{exc}")
+            error.retryable = True  # type: ignore[attr-defined]
+            raise error from exc
+
+        try:
+            for raw_line in response:
+                if cancel_event is not None and cancel_event.is_set():
+                    response.close()
+                    err = _cancelled_error()
+                    err.partial_response = AiResponse(  # type: ignore[attr-defined]
+                        content="".join(content_parts),
+                        reasoning="".join(reasoning_parts),
+                        tool_calls=[tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx)],
+                        usage=usage,
+                        model=model,
+                        finish_reason=finish_reason,
+                    )
+                    raise err
+                line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
+                if not line.startswith("data:"):
+                    continue
+                payload_str = line[5:].lstrip()
+                if not payload_str:
+                    continue
+                try:
+                    ev = json.loads(payload_str)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                ev_type = str(ev.get("type") or "")
+                if ev_type == "message_start":
+                    msg_obj = ev.get("message") or {}
+                    if isinstance(msg_obj, dict):
+                        model = str(msg_obj.get("model") or model)
+                        u = msg_obj.get("usage") or {}
+                        if isinstance(u, dict):
+                            usage.prompt_tokens = _int_or_zero(u.get("input_tokens"))
+                            usage.cached_tokens = _int_or_zero(u.get("cache_read_input_tokens"))
+                elif ev_type == "content_block_start":
+                    idx = _int_or_zero(ev.get("index"))
+                    blk = ev.get("content_block") or {}
+                    if isinstance(blk, dict) and blk.get("type") == "tool_use":
+                        tool_calls_by_idx[idx] = {
+                            "id": str(blk.get("id") or ""),
+                            "type": "function",
+                            "function": {"name": str(blk.get("name") or ""), "arguments": ""},
+                        }
+                elif ev_type == "content_block_delta":
+                    idx = _int_or_zero(ev.get("index"))
+                    delta = ev.get("delta") or {}
+                    if not isinstance(delta, dict):
+                        continue
+                    dtype = delta.get("type")
+                    if dtype == "text_delta":
+                        piece = str(delta.get("text") or "")
+                        if piece:
+                            content_parts.append(piece)
+                            if on_delta is not None:
+                                emitted_any = True
+                                on_delta("content", piece)
+                    elif dtype == "thinking_delta":
+                        piece = str(delta.get("thinking") or "")
+                        if piece:
+                            reasoning_parts.append(piece)
+                            if on_delta is not None:
+                                emitted_any = True
+                                on_delta("reasoning", piece)
+                    elif dtype == "input_json_delta" and idx in tool_calls_by_idx:
+                        tool_calls_by_idx[idx]["function"]["arguments"] += str(delta.get("partial_json") or "")
+                elif ev_type == "message_delta":
+                    delta = ev.get("delta") or {}
+                    if isinstance(delta, dict) and delta.get("stop_reason"):
+                        finish_reason = str(delta["stop_reason"])
+                    u = ev.get("usage") or {}
+                    if isinstance(u, dict) and u.get("output_tokens") is not None:
+                        usage.completion_tokens = _int_or_zero(u.get("output_tokens"))
+                elif ev_type == "error":
+                    err_obj = ev.get("error") or {}
+                    msg = err_obj.get("message") if isinstance(err_obj, dict) else err_obj
+                    err = AiClientError(f"模型报错：{msg}")
+                    err.retryable = False  # type: ignore[attr-defined]
+                    raise err
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            err = AiClientError(f"流式传输中断：{exc}")
+            err.retryable = not emitted_any  # type: ignore[attr-defined]
+            raise err from exc
+        finally:
+            response.close()
+
+        return AiResponse(
+            content="".join(content_parts),
+            reasoning="".join(reasoning_parts),
+            tool_calls=[tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx)],
+            usage=usage,
+            model=model,
+            finish_reason=finish_reason,
+        )
+
+    def _post_stream_ollama(
+        self,
+        url: str,
+        body: bytes,
+        headers: dict[str, str],
+        timeout: float,
+        *,
+        on_delta: Callable[[str, str], Any] | None,
+        cancel_event: threading.Event | None,
+    ) -> AiResponse:
+        self._validate_urls(url)
+        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        opener = _build_opener(allow_lan=bool(self._config.allow_lan))
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        usage = AiUsage()
+        model = ""
+        finish_reason = ""
+        emitted_any = False
+        think_splitter = _ThinkStreamSplitter()
+
+        try:
+            response = opener.open(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            raise self._http_error(exc) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            error = AiClientError(f"连不上本地 Ollama 服务：{exc}")
+            error.retryable = True  # type: ignore[attr-defined]
+            raise error from exc
+
+        try:
+            for raw_line in response:
+                if cancel_event is not None and cancel_event.is_set():
+                    response.close()
+                    err = _cancelled_error()
+                    err.partial_response = AiResponse(  # type: ignore[attr-defined]
+                        content="".join(content_parts),
+                        reasoning="".join(reasoning_parts),
+                        usage=usage,
+                        model=model,
+                        finish_reason=finish_reason,
+                    )
+                    raise err
+                line = raw_line.decode("utf-8", "replace").strip()
+                if not line:
+                    continue
+                try:
+                    chunk = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(chunk, dict):
+                    continue
+                if chunk.get("model"):
+                    model = str(chunk["model"])
+                msg = chunk.get("message") or {}
+                if isinstance(msg, dict):
+                    r_piece = msg.get("thinking") or ""
+                    if r_piece:
+                        reasoning_parts.append(str(r_piece))
+                        if on_delta is not None:
+                            emitted_any = True
+                            on_delta("reasoning", str(r_piece))
+                    c_piece = msg.get("content") or ""
+                    if c_piece:
+                        for k, p in think_splitter.feed(str(c_piece)):
+                            if k == "reasoning":
+                                reasoning_parts.append(p)
+                            else:
+                                content_parts.append(p)
+                            if on_delta is not None:
+                                emitted_any = True
+                                on_delta(k, p)
+                if chunk.get("done"):
+                    finish_reason = str(chunk.get("done_reason") or "stop")
+                    usage = AiUsage(
+                        prompt_tokens=_int_or_zero(chunk.get("prompt_eval_count")),
+                        completion_tokens=_int_or_zero(chunk.get("eval_count")),
+                    )
+                    break
+            for k, p in think_splitter.flush():
+                if k == "reasoning":
+                    reasoning_parts.append(p)
+                else:
+                    content_parts.append(p)
+                if on_delta is not None:
+                    on_delta(k, p)
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            err = AiClientError(f"本地流式传输中断：{exc}")
+            err.retryable = not emitted_any  # type: ignore[attr-defined]
+            raise err from exc
+        finally:
+            response.close()
+
+        return AiResponse(
+            content="".join(content_parts),
+            reasoning="".join(reasoning_parts),
+            usage=usage,
+            model=model,
+            finish_reason=finish_reason,
+        )
+
+    def _http_error(self, exc: urllib.error.HTTPError) -> AiClientError:
+        detail = ""
+        try:
+            detail = exc.read(4096).decode("utf-8", "replace")[:300]
+        except OSError:
+            detail = ""
+        message = _http_message(exc.code, detail)
+        error = AiClientError(message)
+        error.status_code = exc.code  # type: ignore[attr-defined]
+        error.retryable = exc.code >= 500 or exc.code == 429  # type: ignore[attr-defined]
+        error.retry_after = _parse_retry_after(getattr(exc, "headers", None))  # type: ignore[attr-defined]
+        return error
+
+    def _request(self, method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float) -> bytes:
+        self._validate_urls(url)
+        request = urllib.request.Request(url, data=body, headers=headers, method=method)
+        opener = _build_opener(allow_lan=bool(self._config.allow_lan))
+        try:
+            with opener.open(request, timeout=timeout) as response:
+                data = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(data) > MAX_RESPONSE_BYTES:
+                    err = AiClientError("模型响应体过大，已中止读取")
+                    err.retryable = False  # type: ignore[attr-defined]
+                    raise err
+                return data
+        except urllib.error.HTTPError as exc:
+            raise self._http_error(exc) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            error = AiClientError(f"连不上模型服务：{exc}")
+            error.retryable = True  # type: ignore[attr-defined]
+            raise error from exc
+
+    # ── 非流式解析 ──
 
     def _parse(self, raw: bytes) -> AiResponse:
         try:
@@ -504,27 +1333,159 @@ class AiClient:
             raise AiClientError("模型没有返回任何结果")
         first = choices[0] if isinstance(choices[0], dict) else {}
         message = first.get("message") or {}
-        usage_raw = data.get("usage") or {}
+        raw_content = str(message.get("content") or "")
+        reasoning = str(message.get("reasoning_content") or message.get("reasoning") or "")
+        if not reasoning and "<think>" in raw_content:
+            reasoning, raw_content = _split_inline_think(raw_content)
+
         return AiResponse(
-            content=str(message.get("content") or ""),
-            # 各家字段名略有差异：OpenAI 兼容推理模型用 reasoning_content，
-            # 有的网关用 reasoning。都认，取不到就是空串（界面上就不显示折叠块）。
-            reasoning=str(message.get("reasoning_content") or message.get("reasoning") or ""),
+            content=raw_content,
+            reasoning=reasoning,
             tool_calls=list(message.get("tool_calls") or []),
-            usage=AiUsage(
-                prompt_tokens=_int_or_zero(usage_raw.get("prompt_tokens")),
-                completion_tokens=_int_or_zero(usage_raw.get("completion_tokens")),
-            ),
+            usage=_parse_usage_openai(data.get("usage")),
             model=str(data.get("model") or ""),
             finish_reason=str(first.get("finish_reason") or ""),
         )
 
+    def _parse_responses(self, raw: bytes) -> AiResponse:
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise AiClientError("模型返回的不是 JSON，可能 Base URL 填错了") from exc
+        if not isinstance(data, dict):
+            raise AiClientError("模型返回结构异常")
+        if data.get("error"):
+            err_obj = data["error"]
+            msg = err_obj.get("message") if isinstance(err_obj, dict) else err_obj
+            raise AiClientError(f"模型报错：{msg}")
+
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_calls: list[dict[str, Any]] = []
+        for item in data.get("output") or []:
+            if not isinstance(item, dict):
+                continue
+            itype = item.get("type")
+            if itype == "message":
+                for blk in item.get("content") or []:
+                    if isinstance(blk, dict) and blk.get("type") in ("output_text", "text"):
+                        content_parts.append(str(blk.get("text") or ""))
+            elif itype == "reasoning":
+                for blk in item.get("summary") or []:
+                    if isinstance(blk, dict) and blk.get("text"):
+                        reasoning_parts.append(str(blk["text"]))
+            elif itype == "function_call":
+                tool_calls.append(
+                    {
+                        "id": str(item.get("call_id") or item.get("id") or ""),
+                        "type": "function",
+                        "function": {
+                            "name": str(item.get("name") or ""),
+                            "arguments": str(item.get("arguments") or "{}"),
+                        },
+                    }
+                )
+        u = data.get("usage") or {}
+        in_det = u.get("input_tokens_details") or {} if isinstance(u, dict) else {}
+        out_det = u.get("output_tokens_details") or {} if isinstance(u, dict) else {}
+        usage = AiUsage(
+            prompt_tokens=_int_or_zero(u.get("input_tokens")) if isinstance(u, dict) else 0,
+            completion_tokens=_int_or_zero(u.get("output_tokens")) if isinstance(u, dict) else 0,
+            cached_tokens=_int_or_zero(in_det.get("cached_tokens")) if isinstance(in_det, dict) else 0,
+            reasoning_tokens=_int_or_zero(out_det.get("reasoning_tokens")) if isinstance(out_det, dict) else 0,
+        )
+        return AiResponse(
+            content="".join(content_parts),
+            reasoning="".join(reasoning_parts),
+            tool_calls=tool_calls,
+            usage=usage,
+            model=str(data.get("model") or ""),
+            finish_reason=str(data.get("status") or ""),
+        )
+
+    def _parse_anthropic(self, raw: bytes) -> AiResponse:
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise AiClientError("模型返回的不是 JSON，可能 Base URL 填错了") from exc
+        if not isinstance(data, dict):
+            raise AiClientError("模型返回结构异常")
+        if data.get("type") == "error" or data.get("error"):
+            err_obj = data.get("error") or {}
+            msg = err_obj.get("message") if isinstance(err_obj, dict) else err_obj
+            raise AiClientError(f"模型报错：{msg}")
+
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_calls: list[dict[str, Any]] = []
+        for blk in data.get("content") or []:
+            if not isinstance(blk, dict):
+                continue
+            btype = blk.get("type")
+            if btype == "text":
+                content_parts.append(str(blk.get("text") or ""))
+            elif btype == "thinking":
+                reasoning_parts.append(str(blk.get("thinking") or ""))
+            elif btype == "tool_use":
+                tool_calls.append(
+                    {
+                        "id": str(blk.get("id") or ""),
+                        "type": "function",
+                        "function": {
+                            "name": str(blk.get("name") or ""),
+                            "arguments": json.dumps(blk.get("input") or {}, ensure_ascii=False),
+                        },
+                    }
+                )
+        u = data.get("usage") or {}
+        usage = AiUsage(
+            prompt_tokens=_int_or_zero(u.get("input_tokens")) if isinstance(u, dict) else 0,
+            completion_tokens=_int_or_zero(u.get("output_tokens")) if isinstance(u, dict) else 0,
+            cached_tokens=_int_or_zero(u.get("cache_read_input_tokens")) if isinstance(u, dict) else 0,
+        )
+        return AiResponse(
+            content="".join(content_parts),
+            reasoning="".join(reasoning_parts),
+            tool_calls=tool_calls,
+            usage=usage,
+            model=str(data.get("model") or ""),
+            finish_reason=str(data.get("stop_reason") or ""),
+        )
+
+    def _parse_ollama(self, raw: bytes) -> AiResponse:
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise AiClientError("本地 Ollama 返回的不是 JSON") from exc
+        if not isinstance(data, dict):
+            raise AiClientError("本地 Ollama 返回结构异常")
+        if data.get("error"):
+            raise AiClientError(f"Ollama 报错：{data['error']}")
+        msg = data.get("message") or {}
+        raw_content = str(msg.get("content") or "")
+        reasoning = str(msg.get("thinking") or "")
+        if not reasoning and "<think>" in raw_content:
+            reasoning, raw_content = _split_inline_think(raw_content)
+        return AiResponse(
+            content=raw_content,
+            reasoning=reasoning,
+            usage=AiUsage(
+                prompt_tokens=_int_or_zero(data.get("prompt_eval_count")),
+                completion_tokens=_int_or_zero(data.get("eval_count")),
+            ),
+            model=str(data.get("model") or ""),
+            finish_reason=str(data.get("done_reason") or "stop"),
+        )
+
 
 def _sanitize_error_detail(detail: str) -> str:
-    import re
-
     clean = re.sub(r"<[^>]+>", " ", detail or "")
-    clean = re.sub(r"(?i)(bearer\s+|sk-[a-z0-9_-]{8,})\S*", "[REDACTED]", clean)
+    clean = re.sub(
+        r"(?i)(bearer\s+|x-api-key[:=]\s*|api[_-]?key[:=]\s*|sk-(?:ant-)?[a-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{16,})\S*",
+        "[REDACTED]",
+        clean,
+    )
+    clean = re.sub(r"(?i)([?&](?:api_?)?key=)[^&\s]+", r"\1[REDACTED]", clean)
     clean = " ".join(clean.split())
     return clean[:200]
 

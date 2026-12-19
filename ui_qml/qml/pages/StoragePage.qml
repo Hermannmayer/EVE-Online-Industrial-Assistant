@@ -792,7 +792,7 @@ Item {
             Layout.bottomMargin: page.gap
             title: tabBar.currentIndex === 0 ? qsTr("AI 盘点") : qsTr("蓝图组合")
             expanded: page.aiBridge ? page.aiBridge.drawerExpanded : false
-            busy: page.aiBridge ? page.aiBridge.busy : false
+            busy: page.aiBridge ? page.aiBridge.refreshing : false
             summary: {
                 if (tabBar.currentIndex !== 0) {
                     const bp = page.aiBlueprint || ({});
@@ -899,6 +899,20 @@ Item {
             // 名词用中文全称，与估价页的「复制 Type ID」同一写法（此前是 `复制 type_id`）
             text: qsTr("复制 Type ID")
             onTriggered: page.inv.copyItemTypeIds(itemMenu.targetRows)
+        }
+        FMenuSeparator {}
+        FMenuItem {
+            text: qsTr("问 AI 分析此物品")
+            visible: itemMenu.state.single === true && !!page.aiBridge
+            onTriggered: {
+                const name = (itemMenu.state && itemMenu.state.name) ? String(itemMenu.state.name) : ("行 #" + itemMenu.row);
+                page.aiBridge.askAboutEntity(
+                    "item",
+                    name,
+                    { "row": itemMenu.row, "type_id": itemMenu.state.type_id || 0 },
+                    qsTr("请帮我分析 %1 的当前库存成本、近期市场行情与处理建议（留用、制造还是出售）").arg(name)
+                );
+            }
         }
     }
 

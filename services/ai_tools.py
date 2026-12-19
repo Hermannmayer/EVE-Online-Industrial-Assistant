@@ -38,6 +38,15 @@ __all__ = [
 #: 吉他（The Forge）—— 与 `services.price_history.REGION_ID` 同值
 JITA_RID = 10000002
 
+#: 五大商贸星域（跨枢纽套利对比用）
+TRADE_HUBS: dict[int, str] = {
+    10000002: "Jita (The Forge)",
+    10000043: "Amarr (Domain)",
+    10000032: "Dodixie (Sinq Laison)",
+    10000030: "Rens (Heimatar)",
+    10000042: "Hek (Metropolis)",
+}
+
 
 class ToolArgumentError(ValueError):
     """参数不合法（类型错 / 越界 / 枚举外 / 缺必填）。"""
@@ -106,6 +115,40 @@ def _appraisal_rows(rows: list[dict[str, Any]]) -> list[AppraisalRow]:
     ]
 
 
+def _merge_appraisal_rows(rows: list[AppraisalRow]) -> list[AppraisalRow]:
+    """跨机库盘点时按 type_id 合并同类物品（数量相加、成本按数量加权平均），避免同一物品被重复计数。"""
+    grouped: dict[int, list[AppraisalRow]] = {}
+    for row in rows:
+        grouped.setdefault(row.type_id, []).append(row)
+    merged: list[AppraisalRow] = []
+    for tid, group in grouped.items():
+        if len(group) == 1:
+            merged.append(group[0])
+            continue
+        first = group[0]
+        total_qty = sum(r.quantity for r in group)
+        cost_num = 0.0
+        cost_den = 0
+        for r in group:
+            if r.cost_price is not None and r.quantity > 0:
+                cost_num += float(r.cost_price) * r.quantity
+                cost_den += r.quantity
+        merged.append(
+            AppraisalRow(
+                type_id=tid,
+                name=first.name,
+                quantity=total_qty,
+                unit_price=first.unit_price,
+                reliable=first.reliable,
+                category=first.category,
+                cost_price=(cost_num / cost_den) if cost_den > 0 else first.cost_price,
+                day_volume=first.day_volume,
+                sell_volume=first.sell_volume,
+            )
+        )
+    return merged
+
+
 def _h_inventory_stock(args: dict[str, Any]) -> list[dict[str, Any]]:
     from services import inventory_manager
 
@@ -165,18 +208,41 @@ def _h_blueprint_materials(args: dict[str, Any]) -> list[dict[str, Any]]:
 
     blueprint_type_id = int(args["blueprint_type_id"])
     activity = str(args.get("activity") or "manufacturing")
+    hangar_id = args.get("hangar_id")
+    stock: dict[int, int] = {}
+    if hangar_id is not None:
+        from services import inventory_manager
+
+        stock = inventory_manager.get_hangar_stock(int(hangar_id))
     with get_db().connect("bp") as conn:
         rows = get_blueprint_materials(conn, blueprint_type_id, activity)
     names = _names([int(row[0]) for row in rows])
-    return [
-        {"type_id": int(tid), "name": names.get(int(tid), str(tid)), "quantity": int(qty), "waste": int(waste or 0)}
-        for tid, qty, waste in rows
-    ]
+    out: list[dict[str, Any]] = []
+    for tid, qty, waste in rows:
+        tid_i, qty_i = int(tid), int(qty)
+        entry: dict[str, Any] = {
+            "type_id": tid_i,
+            "name": names.get(tid_i, str(tid_i)),
+            "quantity": qty_i,
+            "waste": int(waste or 0),
+        }
+        if hangar_id is not None:
+            have = int(stock.get(tid_i) or 0)
+            entry["in_stock"] = have
+            entry["short"] = max(0, qty_i - have)
+        out.append(entry)
+    return out
 
 
 def _h_bom_expand(args: dict[str, Any]) -> dict[str, Any]:
     from services.bom_expander import expand_bom
 
+    hangar_id = args.get("hangar_id")
+    stock: dict[int, int] = {}
+    if hangar_id is not None:
+        from services import inventory_manager
+
+        stock = inventory_manager.get_hangar_stock(int(hangar_id))
     result = expand_bom(
         type_id=int(args["type_id"]),
         quantity=int(args.get("quantity") or 1),
@@ -184,19 +250,27 @@ def _h_bom_expand(args: dict[str, Any]) -> dict[str, Any]:
     )
     tree = result.get("tree")
     root_name = str(result.get("name") or (getattr(tree, "name", "") if tree is not None else "") or "")
+    raw_items: list[dict[str, Any]] = []
+    for item in (result.get("raw_materials") or [])[:120]:
+        tid = int(item.get("type_id") or 0)
+        qty = item.get("total_qty") if item.get("total_qty") is not None else item.get("quantity")
+        entry: dict[str, Any] = {
+            "type_id": tid,
+            "name": str(item.get("name") or ""),
+            "quantity": qty,
+            "subtotal": item.get("subtotal"),
+        }
+        if hangar_id is not None:
+            need = int(round(float(qty or 0)))
+            have = int(stock.get(tid) or 0)
+            entry["in_stock"] = have
+            entry["short"] = max(0, need - have)
+        raw_items.append(entry)
     return {
         "type_id": int(result.get("type_id") or args["type_id"]),
         "name": root_name,
         "full_cost": result.get("full_cost"),
-        "raw_materials": [
-            {
-                "type_id": int(item.get("type_id") or 0),
-                "name": str(item.get("name") or ""),
-                "quantity": item.get("total_qty") if item.get("total_qty") is not None else item.get("quantity"),
-                "subtotal": item.get("subtotal"),
-            }
-            for item in (result.get("raw_materials") or [])[:120]
-        ],
+        "raw_materials": raw_items,
     }
 
 
@@ -226,6 +300,30 @@ def _h_market_price(args: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _h_market_history(args: dict[str, Any]) -> list[dict[str, Any]]:
+    type_id = int(args["type_id"])
+    region_id = int(args.get("region_id") or JITA_RID)
+    days = max(1, min(180, int(args.get("days") or 30)))
+    with get_db().connect("mkt") as conn:
+        rows = conn.execute(
+            "SELECT date, average, highest, lowest, volume, order_count"
+            " FROM price_history WHERE type_id = ? AND region_id = ?"
+            " ORDER BY date DESC LIMIT ?",
+            (type_id, region_id, days),
+        ).fetchall()
+    return [
+        {
+            "date": row[0],
+            "average": row[1],
+            "highest": row[2],
+            "lowest": row[3],
+            "volume": row[4],
+            "order_count": row[5],
+        }
+        for row in reversed(rows)
+    ]
+
+
 def _h_market_advice(args: dict[str, Any]) -> dict[str, Any]:
     from services.market_advice_service import get_trade_advice
 
@@ -237,6 +335,63 @@ def _h_market_chain(args: dict[str, Any]) -> list[dict[str, Any]]:
 
     rows = get_transmission_chain(int(args["type_id"]))
     return [dict(row) for row in (rows or [])][: int(args.get("max_depth_rows") or 60)]
+
+
+def _h_trade_arbitrage(args: dict[str, Any]) -> dict[str, Any]:
+    """跨商贸枢纽价差对比（Jita / Amarr / Dodixie / Rens / Hek）。"""
+    type_id = int(args["type_id"])
+    hub_ids = tuple(TRADE_HUBS.keys())
+    placeholders = ",".join("?" * len(hub_ids))
+    with get_db().connect("mkt") as conn:
+        rows = conn.execute(
+            f"SELECT region_id, buy_price, sell_price, buy_volume, sell_volume, fetch_time"
+            f" FROM market_prices WHERE type_id = ? AND region_id IN ({placeholders})",
+            (type_id, *hub_ids),
+        ).fetchall()
+    by_region: dict[int, dict[str, Any]] = {}
+    for rid, buy_p, sell_p, buy_v, sell_v, ftime in rows:
+        rid_i = int(rid)
+        if rid_i not in by_region or str(ftime or "") > str(by_region[rid_i].get("fetch_time") or ""):
+            by_region[rid_i] = {
+                "region_id": rid_i,
+                "hub": TRADE_HUBS.get(rid_i, str(rid_i)),
+                "buy_price": buy_p,
+                "sell_price": sell_p,
+                "buy_volume": buy_v,
+                "sell_volume": sell_v,
+                "fetch_time": ftime,
+            }
+    hubs = list(by_region.values())
+    sell_valid = [h for h in hubs if h["sell_price"] and float(h["sell_price"]) > 0]
+    buy_valid = [h for h in hubs if h["buy_price"] and float(h["buy_price"]) > 0]
+    best_buy_from = min(sell_valid, key=lambda h: float(h["sell_price"])) if sell_valid else None
+    best_sell_to = max(sell_valid, key=lambda h: float(h["sell_price"])) if sell_valid else None
+    best_instant_sell = max(buy_valid, key=lambda h: float(h["buy_price"])) if buy_valid else None
+
+    spread_sell_pct = None
+    if best_buy_from and best_sell_to and best_buy_from["region_id"] != best_sell_to["region_id"]:
+        low = float(best_buy_from["sell_price"])
+        high = float(best_sell_to["sell_price"])
+        if low > 0:
+            spread_sell_pct = round((high - low) / low * 100.0, 2)
+
+    instant_margin_pct = None
+    if best_buy_from and best_instant_sell and best_buy_from["region_id"] != best_instant_sell["region_id"]:
+        low = float(best_buy_from["sell_price"])
+        high = float(best_instant_sell["buy_price"])
+        if low > 0:
+            instant_margin_pct = round((high - low) / low * 100.0, 2)
+
+    return {
+        "type_id": type_id,
+        "name": _names([type_id]).get(type_id, str(type_id)),
+        "hubs": hubs,
+        "cheapest_sell_hub": best_buy_from["hub"] if best_buy_from else None,
+        "highest_sell_hub": best_sell_to["hub"] if best_sell_to else None,
+        "sell_to_sell_spread_pct": spread_sell_pct,
+        "highest_buy_hub": best_instant_sell["hub"] if best_instant_sell else None,
+        "instant_buy_to_sell_spread_pct": instant_margin_pct,
+    }
 
 
 def _h_plan_list(args: dict[str, Any]) -> list[dict[str, Any]]:
@@ -274,6 +429,131 @@ def _h_plan_metrics(args: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
+def _h_plan_readiness(args: dict[str, Any]) -> list[dict[str, Any]]:
+    """逐计划检查开工就绪状态（材料缺口、子计划依赖、阻塞原因）。"""
+    from services import plan_service, plan_start_check, plan_start_gate
+
+    target_id = args.get("plan_id")
+    plans = plan_service.load_plans_for_wizard()
+    out: list[dict[str, Any]] = []
+    for plan in plans:
+        pid = int(plan.get("id") or 0)
+        if target_id is not None and pid != int(target_id):
+            continue
+        status = str(plan.get("status") or "")
+        if target_id is None and status not in PLAN_ACTIVE_STATUSES:
+            continue
+        mat_hid = plan.get("mat_hangar_id")
+        try:
+            shortfalls = plan_start_gate.check_materials(plan, mat_hid, all_plans=plans)
+        except Exception:
+            shortfalls = []
+        short_items = [m for m in shortfalls if int(m.get("short") or 0) > 0]
+        block = plan_start_check.plan_start_block(
+            plan,
+            mat_hid,
+            plans,
+            shortfall_count=len(short_items),
+        )
+        out.append(
+            {
+                "plan_id": pid,
+                "product_name": str(plan.get("product_name") or ""),
+                "status": status,
+                "ready": block is None,
+                "block_code": block[0] if block else None,
+                "block_reason": block[1] if block else None,
+                "shortfall_count": len(short_items),
+                "shortfalls": [
+                    {
+                        "type_id": int(m.get("type_id") or 0),
+                        "name": str(m.get("name") or ""),
+                        "need": int(m.get("need") or 0),
+                        "have": int(m.get("have") or 0),
+                        "short": int(m.get("short") or 0),
+                    }
+                    for m in short_items[:12]
+                ],
+            }
+        )
+    return out
+
+
+def _h_plan_gantt(args: dict[str, Any]) -> dict[str, Any]:
+    """生成生产排期甘特图摘要（各计划起止时间、瓶颈时长与角色产线分布）。"""
+    from services import plan_gantt, plan_service
+
+    plans = plan_service.load_plans_for_wizard()
+    active = [p for p in plans if str(p.get("status") or "") in PLAN_ACTIVE_STATUSES]
+    rows = plan_gantt.build_rows(active)
+    total_hours = plan_gantt.max_hours(rows) if rows else 0
+    return {
+        "total_plans": len(rows),
+        "max_hours": total_hours,
+        "rows": rows[:60],
+    }
+
+
+def _h_procurement_aggregate(args: dict[str, Any]) -> dict[str, Any]:
+    """汇总全部活跃生产计划的待采购清单（已扣减机库现有库存）。"""
+    from services import plan_aggregator, plan_service
+
+    hangar_id = args.get("hangar_id")
+    region_id = int(args.get("region_id") or JITA_RID)
+    price_type = str(args.get("price_type") or "sell")
+    plans = [p for p in plan_service.load_plans_for_wizard() if str(p.get("status") or "") in PLAN_ACTIVE_STATUSES]
+    if not plans:
+        return {"items": [], "total_need_isk": 0.0, "total_short_isk": 0.0, "plan_count": 0}
+    with get_db().connect("bp", "ref", "mkt", "user") as conn:
+        items, total_need, total_short = plan_aggregator.aggregate_procurement(
+            conn,
+            plans,
+            hangar_id=int(hangar_id) if hangar_id is not None else None,
+            region_id=region_id,
+            price_type=price_type,
+        )
+    return {
+        "plan_count": len(plans),
+        "total_need_isk": round(float(total_need), 2),
+        "total_short_isk": round(float(total_short), 2),
+        "items": items[:120],
+    }
+
+
+def _h_refining_eval(args: dict[str, Any]) -> dict[str, Any]:
+    """化矿/精炼评估：比较「直接卖原矿/装备」与「化矿后卖矿物」的收益差。"""
+    from services.refining_service import RefiningService
+
+    type_id = int(args["type_id"])
+    quantity = max(1, int(args.get("quantity") or 1))
+    yield_override = args.get("yield_pct")
+    svc = RefiningService()
+    res = svc.calc_value(
+        type_id,
+        quantity,
+        yield_override=(float(yield_override) / 100.0) if yield_override is not None else None,
+    )
+    res["type_id"] = type_id
+    res["name"] = _names([type_id]).get(type_id, str(type_id))
+    return res
+
+
+def _h_contract_list(args: dict[str, Any]) -> list[dict[str, Any]]:
+    """查询本机缓存的公开合同（交换 / 拍卖 / 快递）。"""
+    from services import contract_service
+
+    region_id = int(args.get("region_id") or JITA_RID)
+    ctype = str(args.get("contract_type") or "item_exchange")
+    limit = max(1, min(60, int(args.get("limit") or 20)))
+    if ctype == "courier":
+        rows = contract_service.load_courier_contracts(region_id, limit=limit)
+    elif ctype == "auction":
+        rows = contract_service.load_auction_contracts(region_id, limit=limit)
+    else:
+        rows = contract_service.load_exchange_contracts(region_id, limit=limit)
+    return [dict(r) for r in (rows or [])[:limit]]
+
+
 def _h_research_cost(args: dict[str, Any]) -> list[dict[str, Any]]:
     from services.research_calculator import research_cost_for_item
 
@@ -281,6 +561,17 @@ def _h_research_cost(args: dict[str, Any]) -> list[dict[str, Any]]:
     with get_db().connect("bp") as conn:
         cost = research_cost_for_item(conn, type_id)
     return [{"type_id": type_id, "research_cost": cost}]
+
+
+def _h_research_roi(args: dict[str, Any]) -> dict[str, Any]:
+    """评估某张蓝图的科研/发明单次成本与数据核心构成。"""
+    from services import research_plans
+
+    bp_id = int(args["blueprint_type_id"])
+    info = research_plans.research_cost_per_run(get_db(), bp_id)
+    if not info:
+        return {"blueprint_type_id": bp_id, "available": False, "note": "未找到该蓝图的科研/发明配方"}
+    return {"blueprint_type_id": bp_id, "available": True, **dict(info)}
 
 
 def _h_analytics_appraise(args: dict[str, Any]) -> dict[str, Any]:
@@ -291,6 +582,8 @@ def _h_analytics_appraise(args: dict[str, Any]) -> dict[str, Any]:
     merged: list[AppraisalRow] = []
     for hangar in targets:
         merged.extend(_appraisal_rows(inventory_manager.get_inventory_rows(int(hangar["id"]))))
+    if len(targets) > 1:
+        merged = _merge_appraisal_rows(merged)
     result = appraise(merged)
     return {
         "market_total": result.market_total,
@@ -316,17 +609,42 @@ def _h_analytics_startable(args: dict[str, Any]) -> list[dict[str, Any]]:
     limit = int(args.get("limit") or 30)
     stock = inventory_manager.get_hangar_stock(hangar_id)
     rows = reverse_lookup(stock, limit=max(1, limit))
-    return [
-        {
-            "product_type_id": int(row["product_type_id"]),
-            "name": str(row["product_name"]),
-            "blueprint_type_id": int(row["blueprint_type_id"]),
-            "runs": int(row["runs"]),
-            "missing": [{"type_id": tid, "short": short} for tid, short in row["missing"]][:12],
-            "material_count": int(row["material_count"]),
-        }
-        for row in rows
-    ]
+
+    # 批量补齐产成品吉他卖价，方便模型按产值排序解说
+    prod_ids = [int(r["product_type_id"]) for r in rows]
+    sell_prices: dict[int, float] = {}
+    if prod_ids:
+        try:
+            placeholders = ",".join("?" * len(prod_ids))
+            with get_db().connect("mkt") as conn:
+                for tid, sp in conn.execute(
+                    f"SELECT type_id, sell_price FROM market_prices"
+                    f" WHERE region_id = ? AND type_id IN ({placeholders})",
+                    (JITA_RID, *prod_ids),
+                ).fetchall():
+                    if sp is not None:
+                        sell_prices[int(tid)] = float(sp)
+        except sqlite3.Error:
+            log.debug("补齐 startable 产成品价格失败", exc_info=True)
+
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        pid = int(row["product_type_id"])
+        runs = int(row["runs"])
+        unit_sell = sell_prices.get(pid)
+        out.append(
+            {
+                "product_type_id": pid,
+                "name": str(row["product_name"]),
+                "blueprint_type_id": int(row["blueprint_type_id"]),
+                "runs": runs,
+                "missing": [{"type_id": tid, "short": short} for tid, short in row["missing"]][:12],
+                "material_count": int(row["material_count"]),
+                "unit_sell_price": unit_sell,
+                "est_revenue": round(unit_sell * runs, 2) if unit_sell is not None else None,
+            }
+        )
+    return out
 
 
 def _h_purchase_propose(args: dict[str, Any]) -> dict[str, Any]:
@@ -404,6 +722,20 @@ def _h_plan_propose_build(args: dict[str, Any]) -> dict[str, Any]:
     stock = inventory_manager.get_hangar_stock(hangar_id)
     rows = reverse_lookup(stock, limit=limit)
     return build_proposal(rows, hangar_id=hangar_id, limit=limit)
+
+
+def _h_watchlist_propose(args: dict[str, Any]) -> dict[str, Any]:
+    """把推荐关注的物品包装成可勾选的关注提案（不写库，用户点应用才调用 watchlist_manager）。"""
+    from services.ai_proposals import build_watchlist_proposal
+
+    region_id = int(args.get("region_id") or JITA_RID)
+    raw_ids = [int(tid) for tid in (args.get("type_ids") or [])][:20]
+    names = _names(raw_ids)
+    note = str(args.get("note") or "").strip()
+    entries = [
+        {"type_id": tid, "name": names.get(tid, str(tid)), "region_id": region_id, "note": note} for tid in raw_ids
+    ]
+    return build_watchlist_proposal(entries, region_id=region_id)
 
 
 def _h_item_search(args: dict[str, Any]) -> list[dict[str, Any]]:
@@ -637,7 +969,7 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "blueprint.materials": ToolSpec(
         name="blueprint.materials",
-        description="某张蓝图的材料清单（单次运行的原始用量）。activity 可取 manufacturing / reaction / invention / copying。",
+        description="某张蓝图的材料清单（单次运行的原始用量，传 hangar_id 时顺带标注库存与缺口）。activity 可取 manufacturing / reaction / invention / copying。",
         params=_obj(
             {
                 "blueprint_type_id": {"type": "integer", "minimum": 1},
@@ -645,6 +977,7 @@ TOOLS: dict[str, ToolSpec] = {
                     "type": "string",
                     "enum": ["manufacturing", "reaction", "invention", "copying", "research_material", "research_time"],
                 },
+                "hangar_id": _HANGAR_PARAM,
             },
             ["blueprint_type_id"],
         ),
@@ -653,12 +986,13 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "bom.expand": ToolSpec(
         name="bom.expand",
-        description="从成品递归展开完整材料树，给出总材料成本与叶子材料清单（购物清单）。",
+        description="从成品递归展开完整材料树，给出总材料成本与叶子材料清单（传 hangar_id 时顺带标注各材料库存与缺口）。",
         params=_obj(
             {
                 "type_id": {"type": "integer", "minimum": 1},
                 "quantity": {"type": "integer", "minimum": 1, "maximum": 10000},
                 "bp_me": {"type": "integer", "minimum": 0, "maximum": 10},
+                "hangar_id": _HANGAR_PARAM,
             },
             ["type_id"],
         ),
@@ -673,6 +1007,21 @@ TOOLS: dict[str, ToolSpec] = {
         ),
         handler=_h_market_price,
         sources=("mkt.market_prices",),
+    ),
+    "market.history": ToolSpec(
+        name="market.history",
+        description="某物品近 N 天日 K 历史行情（均价、最高/最低价、成交量、订单数）。",
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "region_id": _REGION_PARAM,
+                "days": {"type": "integer", "minimum": 1, "maximum": 180},
+            },
+            ["type_id"],
+        ),
+        handler=_h_market_history,
+        max_rows=180,
+        sources=("mkt.price_history",),
     ),
     "market.advice": ToolSpec(
         name="market.advice",
@@ -697,6 +1046,13 @@ TOOLS: dict[str, ToolSpec] = {
         max_rows=60,
         sources=("mkt.price_history", "blueprint.db"),
     ),
+    "trade.arbitrage": ToolSpec(
+        name="trade.arbitrage",
+        description="对比五大商贸枢纽（Jita / Amarr / Dodixie / Rens / Hek）的买/卖价与跨区价差百分比，排查搬砖套利机会。",
+        params=_obj({"type_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
+        handler=_h_trade_arbitrage,
+        sources=("mkt.market_prices", "ref.item"),
+    ),
     "plan.list": ToolSpec(
         name="plan.list",
         description="生产计划列表（产品、可跑次数、状态、利润、利润率、ISK/小时）。可按状态筛选。",
@@ -711,16 +1067,79 @@ TOOLS: dict[str, ToolSpec] = {
         handler=_h_plan_metrics,
         sources=("user.db.production_plans",),
     ),
-    "research.cost": ToolSpec(
-        name="research.cost",
-        description="某物品的拷贝 / 发明成本（含数据核心、安装费、成功率折算）。",
+    "plan.readiness": ToolSpec(
+        name="plan.readiness",
+        description="开工门禁诊断：检查计划是否满足开工条件、卡在哪些缺口材料或未完成子计划。",
+        params=_obj({"plan_id": {"type": "integer", "minimum": 1, "description": "不传 = 检查全部活跃计划"}}),
+        handler=_h_plan_readiness,
+        max_rows=60,
+        sources=("user.db.production_plans", "user.db.inventory_items"),
+    ),
+    "plan.gantt": ToolSpec(
+        name="plan.gantt",
+        description="排产甘特图摘要：当前活跃计划的总耗时上限、排期行与产线瓶颈。",
+        params=_obj({}),
+        handler=_h_plan_gantt,
+        sources=("user.db.production_plans",),
+    ),
+    "procurement.aggregate": ToolSpec(
+        name="procurement.aggregate",
+        description="全计划汇总待采购清单：聚合所有活跃生产计划的材料需求并扣减机库库存，返回缺口与总采购额。",
+        params=_obj(
+            {
+                "hangar_id": _HANGAR_PARAM,
+                "region_id": _REGION_PARAM,
+                "price_type": {"type": "string", "enum": ["sell", "buy"]},
+            }
+        ),
+        handler=_h_procurement_aggregate,
+        sources=("user.db.production_plans", "user.db.inventory_items", "mkt.market_prices"),
+    ),
+    "refining.eval": ToolSpec(
+        name="refining.eval",
+        description="化矿/精炼收益评估：比较直接出售原矿/物品 vs 化矿后卖矿物的 ISK 收益与差额。",
         params=_obj(
             {
                 "type_id": {"type": "integer", "minimum": 1},
+                "quantity": {"type": "integer", "minimum": 1, "maximum": 100000000},
+                "yield_pct": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "可选：自定义精炼率(%)，如 89.2",
+                },
             },
             ["type_id"],
         ),
+        handler=_h_refining_eval,
+        sources=("ref.item", "mkt.market_prices"),
+    ),
+    "contract.list": ToolSpec(
+        name="contract.list",
+        description="读取本机缓存的公开合同列表（item_exchange / auction / courier），用于排查低价合同或高酬快递。",
+        params=_obj(
+            {
+                "region_id": _REGION_PARAM,
+                "contract_type": {"type": "string", "enum": ["item_exchange", "auction", "courier"]},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 60},
+            }
+        ),
+        handler=_h_contract_list,
+        max_rows=60,
+        sources=("mkt.contracts",),
+    ),
+    "research.cost": ToolSpec(
+        name="research.cost",
+        description="某物品的拷贝 / 发明成本（含数据核心、安装费、成功率折算）。",
+        params=_obj({"type_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
         handler=_h_research_cost,
+        sources=("blueprint.db", "mkt.market_prices"),
+    ),
+    "research.roi": ToolSpec(
+        name="research.roi",
+        description="某张蓝图的科研/发明单次成本明细与数据核心构成（传 blueprint_type_id）。",
+        params=_obj({"blueprint_type_id": {"type": "integer", "minimum": 1}}, ["blueprint_type_id"]),
+        handler=_h_research_roi,
         sources=("blueprint.db", "mkt.market_prices"),
     ),
     "analytics.appraise": ToolSpec(
@@ -732,7 +1151,7 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "analytics.startable": ToolSpec(
         name="analytics.startable",
-        description="库存能立刻开工的蓝图榜单：可跑次数、缺口材料、材料数。用户问「现在能造什么」时用。",
+        description="库存能立刻开工的蓝图榜单：可跑次数、缺口材料、材料数与参考产值。用户问「现在能造什么」时用。",
         params=_obj(
             {
                 "hangar_id": {"type": "integer", "minimum": 1},
@@ -791,6 +1210,23 @@ TOOLS: dict[str, ToolSpec] = {
         ),
         handler=_h_plan_propose_build,
         sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
+    ),
+    "watchlist.propose": ToolSpec(
+        name="watchlist.propose",
+        description=(
+            "生成「加入市场关注列表」的**提案**（不会真的写库）：传入建议监控的 type_ids，"
+            "前端会渲染为可勾选卡片，用户点应用后才写入关注列表。"
+        ),
+        params=_obj(
+            {
+                "type_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 20},
+                "region_id": _REGION_PARAM,
+                "note": {"type": "string", "maxLength": 200},
+            },
+            ["type_ids"],
+        ),
+        handler=_h_watchlist_propose,
+        sources=("ref.item",),
     ),
     "analytics.blueprints": ToolSpec(
         name="analytics.blueprints",
@@ -1015,7 +1451,13 @@ def call(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
     **不抛异常**：参数错、查询失败都收敛成 `{ok: false, error: ...}` ——
     模型看到的是可读文案，不是 `sqlite3.OperationalError`。
     """
-    spec = TOOLS.get(str(name))
+    tool_name = str(name)
+    if tool_name.startswith("mcp."):
+        from services.ai_mcp import call_mcp_tool
+
+        return call_mcp_tool(tool_name, dict(args or {}))
+
+    spec = TOOLS.get(tool_name)
     if spec is None:
         return {"ok": False, "data": None, "error": f"没有这个工具：{name}", "meta": {"tool": name}}
     try:
@@ -1040,14 +1482,14 @@ def call(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
             "rows": rows,
             "truncated": truncated,
             "source": ", ".join(spec.sources),
-            "as_of": _as_of(),
+            "as_of": _as_of(cleaned.get("type_id"), cleaned.get("region_id")),
         },
     }
 
 
-def tool_schemas() -> list[dict[str, Any]]:
+def tool_schemas(*, include_mcp: bool = False) -> list[dict[str, Any]]:
     """OpenAI `tools` 数组（function calling 用）。"""
-    return [
+    schemas = [
         {
             "type": "function",
             "function": {
@@ -1058,6 +1500,21 @@ def tool_schemas() -> list[dict[str, Any]]:
         }
         for spec in TOOLS.values()
     ]
+    if include_mcp:
+        from services.ai_mcp import list_mcp_tools
+
+        for mcp_tool in list_mcp_tools():
+            schemas.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": mcp_tool.qualified_name,
+                        "description": mcp_tool.description,
+                        "parameters": mcp_tool.input_schema,
+                    },
+                }
+            )
+    return schemas
 
 
 def tool_names() -> list[str]:
@@ -1131,6 +1588,29 @@ def truncate_tool_result(envelope: dict[str, Any], max_chars: int = 8000) -> str
             if best_json:
                 return best_json
 
+        # 无列表字段或裁剪列表后仍超限：优先保留标量摘要与截断长字符串，而非把整个 data 置 None
+        compact: dict[str, Any] = {}
+        omitted = 0
+        for k, v in data.items():
+            if isinstance(v, int | float | bool) or v is None:
+                compact[k] = v
+            elif isinstance(v, str):
+                compact[k] = v[:200] + ("…" if len(v) > 200 else "")
+            elif isinstance(v, list):
+                compact[k] = []
+                omitted += len(v)
+            else:
+                omitted += 1
+        candidate = dict(envelope)
+        meta = dict(candidate.get("meta") or {})
+        meta["truncated"] = True
+        meta["omitted_rows"] = max(1, omitted)
+        candidate["meta"] = meta
+        candidate["data"] = compact
+        encoded = json.dumps(candidate, ensure_ascii=False)
+        if len(encoded) <= max_chars:
+            return encoded
+
     fallback = dict(envelope)
     meta = dict(fallback.get("meta") or {})
     meta["truncated"] = True
@@ -1147,9 +1627,10 @@ SYSTEM_PROMPT = """你是「EVE 商人助手」内置的工业数据分析助手
 ## 能力边界
 1. 你只能通过工具读取本机数据库。你没有联网能力，也不能调用任何 ESI 接口。
 2. 你不能执行任何写操作：不能下单、不能改库存、不能启动产线、不能改蓝图。
-   所有写操作由用户在界面手工完成；需要时你只**列出清单**，由用户点按钮落库。
+   所有写操作由用户在界面手工完成；需要时你只**列出清单**或调用提案工具（`plan.propose_build` / `purchase.propose` / `watchlist.propose`），由用户点按钮落库。
 3. 你不能生成或执行 SQL。需要数据就调工具；工具没提供的，直接说「查不到」。
 4. 涉及具体物品时，必须先调用 `item.search` 确认 `type_id`（以及对应的 `blueprint_type_id`），严禁凭记忆猜测或编造 ID。
+5. 当消息中附带用户当前页面或选中实体的上下文标记时，优先结合该上下文调对应工具查证（例如 `plan.readiness`、`plan.gantt`、`procurement.aggregate`、`refining.eval`、`trade.arbitrage`、`contract.list`、`research.roi`）。
 
 ## 数据口径
 - 价格来自本机 market.db 快照，不是实时行情。若 meta.as_of 距今超过 30 分钟，

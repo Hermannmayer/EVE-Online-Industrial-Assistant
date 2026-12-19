@@ -720,3 +720,87 @@ def test_ssrf_ipv6_mapped_private_and_error_sanitization() -> None:
     assert "<html>" not in msg
     assert "sk-secret1234567890abcdef" not in msg
     assert "[REDACTED]" in msg
+
+
+def test_local_provider_zero_key_and_lan_policy() -> None:
+    from services.ai_settings import AiConfig, validate_base_url
+
+    ollama_cfg = AiConfig(provider="ollama", base_url="http://127.0.0.1:11434/v1", model="qwen2.5:14b", api_key="")
+    assert ollama_cfg.requires_api_key is False
+    assert ollama_cfg.configured is True
+
+    with pytest.raises(ValueError):
+        validate_base_url("http://192.168.1.50:11434/v1", allow_lan=False)
+    assert validate_base_url("http://192.168.1.50:11434/v1", allow_lan=True).startswith("http://192.168.1.50")
+
+
+def test_think_stream_splitter_across_chunk_boundaries() -> None:
+    from services.ai_client import _ThinkStreamSplitter
+
+    splitter = _ThinkStreamSplitter()
+    events: list[tuple[str, str]] = []
+    for piece in ["<thi", "nk>先算", "成本</th", "ink>最终结论"]:
+        events.extend(splitter.feed(piece))
+    events.extend(splitter.flush())
+    reasoning = "".join(t for k, t in events if k == "reasoning")
+    content = "".join(t for k, t in events if k == "content")
+    assert reasoning == "先算成本"
+    assert content == "最终结论"
+
+
+def test_multi_protocol_payloads_and_sanitization() -> None:
+    from services.ai_client import AiClient, _sanitize_error_detail
+    from services.ai_settings import AiConfig
+
+    # Anthropic omits temperature/top_p/top_k
+    anth = AiClient(
+        AiConfig(
+            provider="anthropic",
+            base_url="https://api.anthropic.com/v1",
+            model="claude-sonnet-4-20250514",
+            api_key="sk-ant-test",
+        )
+    )
+    anth_body = json.loads(anth._build_anthropic_payload([{"role": "user", "content": "hi"}]).decode("utf-8"))
+    assert "temperature" not in anth_body
+    assert "top_p" not in anth_body
+    assert "top_k" not in anth_body
+
+    # OpenAI Responses enforces store=False
+    resp_cli = AiClient(
+        AiConfig(provider="openai_responses", base_url="https://api.openai.com/v1", model="gpt-4.1", api_key="sk-test")
+    )
+    resp_body = json.loads(resp_cli._build_responses_payload([{"role": "user", "content": "hi"}]).decode("utf-8"))
+    assert resp_body["store"] is False
+
+    # Sanitization redacts Anthropic & Gemini keys
+    redacted = _sanitize_error_detail("err sk-ant-api03-abcdef123456 AIzaSyD1234567890abcdef12345 ?key=secret999")
+    assert "sk-ant-" not in redacted
+    assert "AIzaSy" not in redacted
+    assert "secret999" not in redacted
+
+
+def test_chat_store_multi_session_and_persistent_proposals(tmp_path, monkeypatch) -> None:
+    from services import ai_chat_store
+
+    monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(tmp_path))
+    ai_chat_store.clear()
+    ai_chat_store.append_message({"role": "user", "text": "会话1问题"})
+    s1 = ai_chat_store.list_sessions()[0]["id"]
+
+    s2 = ai_chat_store.create_session("第二会话")
+    ai_chat_store.append_message({"role": "user", "text": "会话2问题"})
+    assert len(ai_chat_store.list_sessions()) == 2
+    assert ai_chat_store.load_messages()[0]["text"] == "会话2问题"
+
+    assert len(ai_chat_store.switch_session(s1)) == 1
+    assert ai_chat_store.load_messages()[0]["text"] == "会话1问题"
+    assert len(ai_chat_store.search_sessions("会话2")) == 1
+    assert "会话1问题" in ai_chat_store.export_session_markdown()
+
+    ai_chat_store.mark_proposal_applied("prop-abc")
+    assert ai_chat_store.is_proposal_applied("prop-abc") is True
+    ai_chat_store.unmark_proposal_applied("prop-abc")
+    assert ai_chat_store.is_proposal_applied("prop-abc") is False
+    sid2 = s2["id"] if isinstance(s2, dict) else s2
+    assert isinstance(ai_chat_store.delete_session(sid2), list)

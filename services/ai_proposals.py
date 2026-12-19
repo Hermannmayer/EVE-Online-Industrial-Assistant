@@ -1,8 +1,8 @@
-"""AI 提案：把只读查询的结果包装成「可应用的计划提案」，并转成落库用的行。
+"""AI 提案：把只读查询的结果包装成「可应用的计划/关注提案」，并转成落库用的行。
 
 **提案不落库、不落盘** —— 它只在当前会话里存在，用户点「应用」才由 QML 桥调用
-`insert_plans_batch` 真正写库。提案里的每个数字都来自本地工具（库存 / 蓝图 / 行情），
-模型只负责挑选与解说，不参与计算 —— 这样 AI 不可能凭空说「利润 30%」。
+`insert_plans_batch` / `watchlist_manager.add_to_watchlist` 真正写库。提案里的每个数字都来自本地工具
+（库存 / 蓝图 / 行情），模型只负责挑选与解说，不参与计算 —— 这样 AI 不可能凭空说「利润 30%」。
 
 「采购计划」不单独建表：它由 `plan_aggregator.aggregate_procurement` 从计划派生，
 所以应用提案 = 新增计划行，采购清单随后自动出现。
@@ -16,7 +16,15 @@ from typing import Any
 
 from core.logger import log
 
-__all__ = ["build_proposal", "build_purchase_proposal", "format_purchase_multibuy", "plan_rows", "summarize"]
+__all__ = [
+    "build_proposal",
+    "build_purchase_proposal",
+    "build_watchlist_proposal",
+    "format_purchase_multibuy",
+    "plan_rows",
+    "summarize",
+    "watchlist_rows",
+]
 
 
 def _item(row: dict[str, Any]) -> dict[str, Any]:
@@ -114,30 +122,36 @@ def plan_rows(
     *,
     mat_hub: str | None = None,
     sell_hub: str | None = None,
+    overrides: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """按勾选的下标把提案转成 `insert_plans_batch` 的行，并自动关联已有蓝图 ME/TE 与默认枢纽。
 
+    `overrides` 可按条目下标覆盖用户在卡片内微调的 `runs` / `parallels`。
     越界下标直接忽略（QML 那边数量可能已经变了，宁可少加也不要插错）。
     """
     items = proposal.get("items") or []
     hangar_id = int(proposal.get("hangar_id") or 0)
     resolved_mat_hub, resolved_sell_hub = _resolve_hubs(mat_hub, sell_hub)
     by_bp_id = _owned_blueprint_index() if any(isinstance(i, int) and 0 <= i < len(items) for i in indices) else {}
+    ov_map = overrides or {}
 
     rows: list[dict[str, Any]] = []
     for index in indices:
         if not isinstance(index, int) or index < 0 or index >= len(items):
             continue
         item = items[index]
+        ov = ov_map.get(index) or {}
         bp_id = int(item.get("blueprint_type_id") or 0)
         me, te = _best_me_te(bp_id, hangar_id, by_bp_id) if bp_id > 0 else (0, 0)
+        runs = max(1, int(ov.get("runs") or item.get("runs") or 1))
+        parallels = max(1, min(50, int(ov.get("parallels") or 1)))
         rows.append(
             {
                 "type_id": int(item["type_id"]),
                 "product_name": str(item.get("name") or ""),
                 "data": {
-                    "runs": int(item.get("runs") or 1),
-                    "parallels": 1,
+                    "runs": runs,
+                    "parallels": parallels,
                     "me": me,
                     "te": te,
                 },
@@ -190,6 +204,73 @@ def build_purchase_proposal(
         "budget_isk": round(budget_isk or total, 2),
         "items": items,
     }
+
+
+def build_watchlist_proposal(
+    entries: list[dict[str, Any]],
+    *,
+    region_id: int = 10000002,
+    title: str = "加入市场关注列表",
+) -> dict[str, Any]:
+    """将推荐监控的物品列表包装为可勾选的「关注提案」（`kind = "watchlist"`）。"""
+    items: list[dict[str, Any]] = []
+    for entry in entries[:20]:
+        tid = int(entry.get("type_id") or 0)
+        if tid <= 0:
+            continue
+        buy_th = entry.get("buy_threshold")
+        sell_th = entry.get("sell_threshold")
+        note = str(entry.get("note") or "").strip()
+        items.append(
+            {
+                "type_id": tid,
+                "name": str(entry.get("name") or str(tid)),
+                "runs": 1,
+                "material_count": 0,
+                "missing": [],
+                "missing_count": 0,
+                "region_id": int(entry.get("region_id") or region_id),
+                "buy_threshold": float(buy_th) if buy_th is not None else None,
+                "sell_threshold": float(sell_th) if sell_th is not None else None,
+                "note": note,
+            }
+        )
+    return {
+        "proposal_id": str(uuid.uuid4()),
+        "kind": "watchlist",
+        "region_id": int(region_id),
+        "title": title,
+        "summary": f"建议关注 {len(items)} 种物品（勾选后一键加入市场监控）",
+        "items": items,
+    }
+
+
+def watchlist_rows(
+    proposal: dict[str, Any],
+    indices: list[int],
+) -> list[dict[str, Any]]:
+    """按勾选下标把关注提案转成 `watchlist_manager.add_to_watchlist` 参数列表。"""
+    items = proposal.get("items") or []
+    default_region = int(proposal.get("region_id") or 10000002)
+    rows: list[dict[str, Any]] = []
+    for index in indices:
+        if not isinstance(index, int) or index < 0 or index >= len(items):
+            continue
+        item = items[index]
+        tid = int(item.get("type_id") or 0)
+        if tid <= 0:
+            continue
+        rows.append(
+            {
+                "type_id": tid,
+                "name": str(item.get("name") or str(tid)),
+                "region_id": int(item.get("region_id") or default_region),
+                "note": str(item.get("note") or ""),
+                "buy_threshold": item.get("buy_threshold"),
+                "sell_threshold": item.get("sell_threshold"),
+            }
+        )
+    return rows
 
 
 def format_purchase_multibuy(items: Iterable[Mapping[str, Any]] | Mapping[str, Any]) -> str:

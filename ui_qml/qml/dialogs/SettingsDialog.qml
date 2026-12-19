@@ -345,243 +345,371 @@ FDialogFrame {
         }
 
         // ═══════════════════════════════════════════════════
-        //  Tab 5：AI
-        //
+        //  页 3：AI（多协议 / 本地模型 / 能力配置）
         //  AI 的配置**只在这里做** —— 对话浮层右上角的齿轮也跳到本页，
-        //  不再单独开一个「AI 配置」对话框。表单值由 QML 持有，
-        //  打开本页时用 loadAiConfig() 回填，保存走「应用 / 确定」。
+        //  表单值由 QML 持有，打开本页时用 loadAiConfig() 回填，保存走「应用 / 确定」。
         // ═══════════════════════════════════════════════════
 
-        ColumnLayout {
-            spacing: Theme.spacingMd
+        Flickable {
+            id: aiTabFlick
+            clip: true
+            contentWidth: width
+            contentHeight: aiTabCol.implicitHeight + Theme.spacingMd
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-            FSection {
-                title: qsTr("AI 模型与密钥")
+            property string lastPresetUrl: ""
+            property bool promptPreviewVisible: false
 
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: 2
-                    columnSpacing: Theme.spacingMd
-                    rowSpacing: Theme.spacingSm
+            ColumnLayout {
+                id: aiTabCol
+                width: aiTabFlick.width - 8
+                spacing: Theme.spacingMd
 
-                    Text {
-                        text: qsTr("供应商")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    FComboBox {
-                        id: aiProviderCombo
-                        objectName: "aiProvider"
+                FSection {
+                    title: qsTr("AI 模型与密钥")
+
+                    GridLayout {
                         Layout.fillWidth: true
-                        textRole: "name"
-                        valueRole: "id"
-                        model: frame.sb ? frame.sb.aiProviders : []
-                        /* 选中即预填 Base URL（不覆盖用户已手改过的地址：只在地址为空或
-                           与上一个预设相同时才替换）。 */
-                        onActivated: {
-                            const p = (frame.sb ? frame.sb.aiProviders : [])[currentIndex];
-                            if (p && p.base_url)
-                                aiBaseUrlField.text = p.base_url;
-                            aiProvidersHint.text = p && !p.supports_model_list
-                                ? qsTr("该供应商不一定提供 OpenAI 兼容的 /models，获取可能失败")
-                                : "";
+                        columns: 2
+                        columnSpacing: Theme.spacingMd
+                        rowSpacing: Theme.spacingSm
+
+                        Text {
+                            text: qsTr("供应商")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.spacingSm
+
+                            FComboBox {
+                                id: aiProviderCombo
+                                objectName: "aiProvider"
+                                Layout.fillWidth: true
+                                textRole: "name"
+                                valueRole: "id"
+                                model: frame.sb ? frame.sb.aiProviders : []
+                                onActivated: {
+                                    const list = frame.sb ? frame.sb.aiProviders : [];
+                                    const p = list[currentIndex];
+                                    if (!p)
+                                        return;
+                                    const curUrl = (aiBaseUrlField.text || "").trim();
+                                    const isKnownPreset = !curUrl || curUrl === aiTabFlick.lastPresetUrl
+                                        || list.some(item => item.base_url && item.base_url === curUrl);
+                                    if (p.base_url && isKnownPreset) {
+                                        aiBaseUrlField.text = p.base_url;
+                                        aiTabFlick.lastPresetUrl = p.base_url;
+                                    }
+                                    if (p.default_model && !aiModelCombo.editText.trim())
+                                        aiModelCombo.editText = p.default_model;
+                                    if (p.requires_key === false) {
+                                        aiKeyField.placeholderText = qsTr("本地服务无需 API Key（可留空）");
+                                        aiProvidersHint.text = qsTr("本地模型免密钥运行；如服务在局域网其他机器，请勾选下方「允许局域网地址」。");
+                                    } else {
+                                        aiKeyField.placeholderText = qsTr("留空 = 不改动已存密钥");
+                                        aiProvidersHint.text = !p.supports_model_list
+                                            ? qsTr("该供应商不一定提供标准 /models，获取可能失败，可直接手填模型名")
+                                            : "";
+                                    }
+                                }
+                            }
+
+                            FButton {
+                                objectName: "aiDetectLocal"
+                                text: qsTr("检测本地模型")
+                                compact: true
+                                onClicked: {
+                                    if (!frame.sb)
+                                        return;
+                                    aiStatusLabel.text = qsTr("正在探测本机 Ollama / LM Studio…");
+                                    frame.sb.detectLocalAiProviders();
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: qsTr("Base URL")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiBaseUrlField
+                            objectName: "aiBaseUrl"
+                            Layout.fillWidth: true
+                            placeholderText: "https://api.deepseek.com/v1"
+                        }
+
+                        Text {
+                            text: qsTr("主模型")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.spacingSm
+
+                            FComboBox {
+                                id: aiModelCombo
+                                objectName: "aiModelCombo"
+                                Layout.fillWidth: true
+                                editable: true
+                                model: frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels
+                                                                         : (frame.sb ? frame.sb.aiModels : [])
+                                onActivated: {
+                                    if (!frame.sb)
+                                        return;
+                                    const cap = frame.sb.inferAiModelCapabilities(currentText);
+                                    if (cap) {
+                                        aiSupportsImageCheck.checked = !!cap.supports_image;
+                                        if (cap.context_window > 0 && (!aiContextWindowField.text || aiContextWindowField.text === "0"))
+                                            aiContextWindowField.text = String(cap.context_window);
+                                    }
+                                }
+                            }
+
+                            FButton {
+                                objectName: "aiFetchModels"
+                                text: frame.sb && frame.sb.aiModelsLoading ? qsTr("获取中…") : qsTr("获取模型")
+                                compact: true
+                                enabled: !frame.sb || !frame.sb.aiModelsLoading
+                                onClicked: {
+                                    if (!frame.sb) {
+                                        aiStatusLabel.text = qsTr("没有桥");
+                                        return;
+                                    }
+                                    aiStatusLabel.text = qsTr("正在获取模型…");
+                                    frame.sb.fetchAiModels(aiBaseUrlField.text, aiKeyField.text, {
+                                        "provider": aiProviderCombo.currentValue || "custom",
+                                        "allow_lan": aiAllowLanCheck.checked,
+                                    });
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: qsTr("API Key")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiKeyField
+                            objectName: "aiKey"
+                            Layout.fillWidth: true
+                            echoMode: TextInput.Password
+                            placeholderText: qsTr("留空 = 不改动已存密钥")
+                        }
+
+                        Text {
+                            text: qsTr("轻量模型（可选）")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiFastModelField
+                            objectName: "aiFastModel"
+                            Layout.fillWidth: true
+                            placeholderText: qsTr("留空 = 与主模型相同（用于快速摘要/标题生成）")
+                        }
+
+                        Text {
+                            text: qsTr("输入价 / 百万 token")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiPriceInField
+                            objectName: "aiPriceIn"
+                            Layout.fillWidth: true
+                            placeholderText: "1.0"
+                        }
+
+                        Text {
+                            text: qsTr("输出价 / 百万 token")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiPriceOutField
+                            objectName: "aiPriceOut"
+                            Layout.fillWidth: true
+                            placeholderText: "4.0"
+                        }
+
+                        Text {
+                            text: qsTr("上下文窗口")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiContextWindowField
+                            objectName: "aiContextWindow"
+                            Layout.fillWidth: true
+                            placeholderText: qsTr("0 = 自动（如 128000 / 200000）")
                         }
                     }
 
-                    Text {
-                        text: qsTr("Base URL")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    FTextField {
-                        id: aiBaseUrlField
-                        objectName: "aiBaseUrl"
+                    RowLayout {
                         Layout.fillWidth: true
-                        placeholderText: "https://api.deepseek.com/v1"
+                        spacing: Theme.spacingLg
+
+                        FCheckBox {
+                            id: aiSupportsImageCheck
+                            objectName: "aiSupportsImage"
+                            text: qsTr("支持图片输入（多模态）")
+                        }
+
+                        FCheckBox {
+                            id: aiAllowLanCheck
+                            objectName: "aiAllowLan"
+                            text: qsTr("允许局域网服务（192.168 / 10.x）")
+                        }
+
+                        Item { Layout.fillWidth: true }
                     }
 
-                    Text {
-                        text: qsTr("模型")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    /* 「模型」这一格只放下拉 + 按钮：栅格是 2 列，一格塞两个控件会让
-                       后面所有字段整体错位半格（2026-12-01 截图复现，窗口还会被撑宽）。
-                       下拉本身 editable，直接当输入框用。 */
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Theme.spacingSm
 
-                        FComboBox {
-                            id: aiModelCombo
-                            objectName: "aiModelCombo"
-                            Layout.fillWidth: true
-                            editable: true
-                            model: frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels
-                                                                     : (frame.sb ? frame.sb.aiModels : [])
-                        }
-
                         FButton {
-                            objectName: "aiFetchModels"
-                            text: frame.sb && frame.sb.aiModelsLoading ? qsTr("获取中…") : qsTr("获取模型")
+                            objectName: "aiTestConnection"
+                            text: frame.sb && frame.sb.aiTestLoading ? qsTr("测试中…") : qsTr("测试连接")
                             compact: true
-                            enabled: !frame.sb || !frame.sb.aiModelsLoading
+                            enabled: !frame.sb || !frame.sb.aiTestLoading
                             onClicked: {
                                 if (!frame.sb) {
                                     aiStatusLabel.text = qsTr("没有桥");
                                     return;
                                 }
-                                aiStatusLabel.text = qsTr("正在获取模型…");
-                                frame.sb.fetchAiModels(aiBaseUrlField.text, aiKeyField.text);
+                                aiStatusLabel.text = qsTr("正在测试…");
+                                frame.sb.testAiConnection(
+                                    aiBaseUrlField.text,
+                                    aiModelCombo.editText,
+                                    aiKeyField.text,
+                                    {
+                                        "provider": aiProviderCombo.currentValue || "custom",
+                                        "allow_lan": aiAllowLanCheck.checked,
+                                    }
+                                );
+                            }
+                        }
+                        FButton {
+                            objectName: "aiPreviewPrompt"
+                            text: aiTabFlick.promptPreviewVisible ? qsTr("收起 Prompt") : qsTr("预览 Prompt")
+                            compact: true
+                            onClicked: {
+                                aiTabFlick.promptPreviewVisible = !aiTabFlick.promptPreviewVisible;
+                                if (aiTabFlick.promptPreviewVisible && frame.sb)
+                                    aiPromptPreviewArea.text = frame.sb.previewAiPrompt();
+                            }
+                        }
+
+                        Text {
+                            text: qsTr("输出上限")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiMaxTokensField
+                            objectName: "aiMaxTokens"
+                            Layout.preferredWidth: 78
+                            placeholderText: "4000"
+                        }
+
+                        Text {
+                            text: qsTr("温度")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiTemperatureField
+                            objectName: "aiTemperature"
+                            Layout.preferredWidth: 58
+                            placeholderText: "0.3"
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            text: frame.sb ? frame.sb.aiUsageText : ""
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(11)
+                        }
+                    }
+
+                    Text {
+                        id: aiProvidersHint
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: ""
+                        wrapMode: Text.Wrap
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(11)
+                    }
+
+                    Text {
+                        id: aiStatusLabel
+                        objectName: "aiStatus"
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: ""
+                        wrapMode: Text.Wrap
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(11)
+                    }
+
+                    Rectangle {
+                        visible: aiTabFlick.promptPreviewVisible
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 160
+                        radius: Theme.radiusSm
+                        color: Theme.bgSurface
+                        border.width: 1
+                        border.color: Theme.border
+
+                        ScrollView {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            clip: true
+
+                            TextArea {
+                                id: aiPromptPreviewArea
+                                readOnly: true
+                                wrapMode: TextEdit.Wrap
+                                selectByMouse: true
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(11)
+                                background: null
                             }
                         }
                     }
-                    /* 模型输入已并入上面的可编辑下拉，这里不再单列一格。 */
 
                     Text {
-                        text: qsTr("API Key")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    FTextField {
-                        id: aiKeyField
-                        objectName: "aiKey"
                         Layout.fillWidth: true
-                        echoMode: TextInput.Password
-                        placeholderText: qsTr("留空 = 不改动已存密钥")
-                    }
-
-                    Text {
-                        text: qsTr("输入价 / 百万 token")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    FTextField {
-                        id: aiPriceInField
-                        objectName: "aiPriceIn"
-                        Layout.fillWidth: true
-                        placeholderText: "1.0"
-                    }
-
-                    Text {
-                        text: qsTr("输出价 / 百万 token")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    FTextField {
-                        id: aiPriceOutField
-                        objectName: "aiPriceOut"
-                        Layout.fillWidth: true
-                        placeholderText: "4.0"
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.spacingSm
-
-                    FButton {
-                        objectName: "aiTestConnection"
-                        text: frame.sb && frame.sb.aiTestLoading ? qsTr("测试中…") : qsTr("测试连接")
-                        compact: true
-                        enabled: !frame.sb || !frame.sb.aiTestLoading
-                        onClicked: {
-                            if (!frame.sb) {
-                                aiStatusLabel.text = qsTr("没有桥");
-                                return;
-                            }
-                            aiStatusLabel.text = qsTr("正在测试…");
-                            frame.sb.testAiConnection(aiBaseUrlField.text, aiModelCombo.editText, aiKeyField.text);
-                        }
-                    }
-                    FButton {
-                        objectName: "aiPreviewPrompt"
-                        text: qsTr("预览 Prompt")
-                        compact: true
-                        onClicked: aiStatusLabel.text = frame.sb
-                            ? frame.sb.previewAiPrompt().slice(0, 600)
-                            : ""
-                    }
-
-                    /* 输出上限与温度交给用户配：不同模型差别很大，代码里预设一个具体值没有意义，
-                       用户有权按自己用的模型调（2026-12-01 用户要求）。 */
-                    Text {
-                        text: qsTr("输出上限")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    FTextField {
-                        id: aiMaxTokensField
-                        objectName: "aiMaxTokens"
-                        Layout.fillWidth: true
-                        placeholderText: "4000"
-                    }
-
-                    Text {
-                        text: qsTr("温度")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    FTextField {
-                        id: aiTemperatureField
-                        objectName: "aiTemperature"
-                        Layout.fillWidth: true
-                        placeholderText: "0.3"
-                    }
-
-                    Item {
-                        Layout.fillWidth: true
-                    }
-
-                    Text {
-                        text: frame.sb ? frame.sb.aiUsageText : ""
+                        text: qsTr("AI 默认只读：不会擅自修改库存、计划或订单；所有写操作均以提案卡片由你勾选确认。密钥在 Windows 上用 DPAPI 绑定当前账户加密存储。")
+                        wrapMode: Text.Wrap
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fs(11)
                     }
                 }
-
-                Text {
-                    id: aiProvidersHint
-                    Layout.fillWidth: true
-                    text: ""
-                    wrapMode: Text.Wrap
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(11)
-                }
-
-                Text {
-                    id: aiStatusLabel
-                    objectName: "aiStatus"
-                    Layout.fillWidth: true
-                    text: ""
-                    wrapMode: Text.Wrap
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(11)
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("AI 只读：不会修改库存、计划或订单。密钥用 DPAPI 绑定当前 Windows 账户加密后存在 data/settings.json。")
-                    wrapMode: Text.Wrap
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(11)
-                }
-            }
-
-            Item {
-                Layout.fillHeight: true
             }
         }
     }
@@ -592,16 +720,21 @@ FDialogFrame {
             return;
         const cfg = frame.sb.loadAiConfig();
         aiBaseUrlField.text = cfg.base_url || "";
+        aiTabFlick.lastPresetUrl = cfg.base_url || "";
         aiModelCombo.editText = cfg.model || "";
+        aiFastModelField.text = cfg.fast_model || "";
         aiKeyField.text = "";
         aiKeyField.placeholderText = cfg.api_key
             ? qsTr("已存 %1（留空 = 不改）").arg(cfg.api_key)
-            : qsTr("sk-…");
-        aiPriceInField.text = String(cfg.price_in || 1.0);
-        aiPriceOutField.text = String(cfg.price_out || 4.0);
+            : (cfg.requires_api_key === false ? qsTr("本地服务无需 API Key") : qsTr("sk-…"));
+        aiPriceInField.text = String(cfg.price_in != null ? cfg.price_in : 1.0);
+        aiPriceOutField.text = String(cfg.price_out != null ? cfg.price_out : 4.0);
         aiMaxTokensField.text = String(cfg.max_tokens || 4000);
         aiTemperatureField.text = String(cfg.temperature != null ? cfg.temperature : 0.3);
-        // 供应商下拉回到已存选项（index 找不到时保持 0，不炸）
+        aiContextWindowField.text = String(cfg.context_window || 0);
+        aiSupportsImageCheck.checked = !!cfg.supports_image;
+        aiAllowLanCheck.checked = !!cfg.allow_lan;
+
         const list = frame.sb.aiProviders || [];
         for (let i = 0; i < list.length; ++i) {
             if (list[i].id === cfg.provider) {
@@ -617,17 +750,26 @@ FDialogFrame {
     function saveAiFields() {
         if (!frame.sb)
             return;
+        const pIn = parseFloat(aiPriceInField.text);
+        const pOut = parseFloat(aiPriceOutField.text);
+        const maxTok = parseInt(aiMaxTokensField.text, 10);
+        const temp = parseFloat(aiTemperatureField.text);
+        const ctxWin = parseInt(aiContextWindowField.text, 10);
         frame.sb.saveAiConfig(
             aiBaseUrlField.text,
             aiModelCombo.editText,
             aiKeyField.text,
-            parseFloat(aiPriceInField.text) || 1.0,
-            parseFloat(aiPriceOutField.text) || 4.0,
+            isNaN(pIn) ? 1.0 : pIn,
+            isNaN(pOut) ? 4.0 : pOut,
             {
                 "provider": aiProviderCombo.currentValue || "custom",
                 "models": frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels : [],
-                "max_tokens": parseInt(aiMaxTokensField.text) || 4000,
-                "temperature": parseFloat(aiTemperatureField.text),
+                "max_tokens": isNaN(maxTok) ? 4000 : maxTok,
+                "temperature": isNaN(temp) ? 0.3 : temp,
+                "supports_image": aiSupportsImageCheck.checked,
+                "context_window": isNaN(ctxWin) ? 0 : ctxWin,
+                "allow_lan": aiAllowLanCheck.checked,
+                "fast_model": aiFastModelField.text,
             },
         );
         aiKeyField.text = "";
@@ -651,6 +793,29 @@ FDialogFrame {
         }
         function onAiConnectionTested(ok, message) {
             aiStatusLabel.text = message;
+        }
+        function onAiLocalProvidersDetected(found) {
+            if (!found || found.length === 0) {
+                aiStatusLabel.text = qsTr("未检测到本机运行中的 Ollama (11434) 或 LM Studio (1234)");
+                return;
+            }
+            const first = found[0];
+            const list = frame.sb ? frame.sb.aiProviders : [];
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i].id === first.provider) {
+                    aiProviderCombo.currentIndex = i;
+                    break;
+                }
+            }
+            aiBaseUrlField.text = first.base_url || "";
+            aiTabFlick.lastPresetUrl = first.base_url || "";
+            if (first.models && first.models.length > 0) {
+                frame.aiFetchedModels = first.models;
+                aiModelCombo.editText = first.models[0];
+            }
+            aiKeyField.text = "";
+            aiKeyField.placeholderText = qsTr("本地服务无需 API Key");
+            aiStatusLabel.text = qsTr("已检测到 %1，共 %2 个本地模型").arg(first.name).arg((first.models || []).length);
         }
     }
 }

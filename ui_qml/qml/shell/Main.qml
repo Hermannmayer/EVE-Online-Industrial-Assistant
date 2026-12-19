@@ -208,24 +208,56 @@ Item {
             /* ── AI 对话边栏（右侧停靠）──
                宽度固定，展开时压在 body 的右侧、把内容区挤窄；收起时整块不可见。
                它**不是 overlay**，也不改 z：与页面同层，靠布局让位。 */
+            Shortcut {
+                sequence: "Ctrl+/"
+                onActivated: ai.chatOpened ? ai.closeChat() : ai.openChat()
+            }
+            Shortcut {
+                sequence: "Escape"
+                enabled: ai.chatOpened
+                onActivated: ai.closeChat()
+            }
+
             Rectangle {
                 id: aiDock
                 objectName: "aiDock"
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                /* 窄窗口按比例收窄，免得把内容区压到不可用 */
-                width: Math.round(Math.min(380 * Theme.fontScale, Math.max(300, body.width * 0.42)))
+                property int customWidth: Math.round(380 * Theme.fontScale)
+                width: Math.round(Math.min(Math.max(300, customWidth), Math.max(300, body.width * 0.55)))
                 visible: ai.chatOpened
                 color: Theme.bgSurface
                 border.width: 1
                 border.color: Theme.border
 
+                // 左侧拖拽调宽手柄
+                MouseArea {
+                    id: aiDockResizer
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 5
+                    z: 20
+                    cursorShape: Qt.SizeHorCursor
+                    property real pressX: 0
+                    property int startW: 380
+                    onPressed: mouse => {
+                        pressX = mapToItem(body, mouse.x, 0).x
+                        startW = aiDock.width
+                    }
+                    onPositionChanged: mouse => {
+                        if (pressed) {
+                            const curX = mapToItem(body, mouse.x, 0).x
+                            const delta = pressX - curX
+                            aiDock.customWidth = Math.max(300, Math.min(640, Math.round(startW + delta)))
+                        }
+                    }
+                }
+
                 AiChatOverlay {
                     id: chatOverlay
                     objectName: "aiChatOverlay"
-                    /* 传 opened 而不是 visible：组件内部按 opened 绑 visible 与 opacity，
-                       只传 visible 会得到「visible=true 但 opacity=0」（透明浮层）。 */
                     opened: ai.chatOpened
                     docked: true
                     anchors.fill: parent
@@ -234,11 +266,21 @@ Item {
                     statusText: ai.statusText
                     usageText: ai.usageText
                     messages: ai.messages
+                    messageModel: ai.messageModel
                     imageSupported: ai.imageSupported
                     pendingImagePath: ai.pendingImagePath
                     proposal: ai.lastProposal
                     proposalNote: ai.proposalNote
+                    canUndoProposal: ai.canUndoProposal
+                    contextPills: ai.contextPills
+                    sessions: ai.sessions
+                    activeSessionId: ai.activeSessionId
                     onProposalApplyRequested: indices => ai.applyProposal(indices)
+                    onProposalApplyWithOverridesRequested: (indices, overrides) => ai.applyProposalWithOverrides(indices, overrides)
+                    onProposalUndoRequested: ai.undoLastProposal()
+                    onProposalDismissRequested: ai.dismissProposal()
+                    onProposalMultibuyRequested: ai.copyProposalMultibuy()
+                    onCancelRequested: ai.cancel()
                     onAttachImageRequested: ai.pickImage("")
                     onClearImageRequested: ai.clearImage()
                     onPasteImageRequested: ai.pasteImage()
@@ -246,6 +288,14 @@ Item {
                     onClearRequested: ai.clearHistory()
                     onSettingsRequested: shell.openAiSettings()
                     onCloseRequested: ai.closeChat()
+                    onEvidenceClicked: toolName => ai.openEvidence(toolName)
+                    onRemoveContextPillRequested: idx => ai.removeContextPill(idx)
+                    onRegenerateRequested: ai.regenerateLast()
+                    onCopyMessageRequested: idx => ai.copyMessage(idx)
+                    onNewSessionRequested: ai.newSession()
+                    onSwitchSessionRequested: sid => ai.switchSession(sid)
+                    onExportMarkdownRequested: ai.exportMarkdown()
+                    onNavigateRequested: pageKey => ai.navigateTo(pageKey)
                 }
             }
 

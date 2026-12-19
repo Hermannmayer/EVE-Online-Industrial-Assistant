@@ -277,3 +277,75 @@ def test_ai_chat_overlay_qml_compiles_ready(qapp) -> None:
     qml_path = (REPO_ROOT / "ui_qml" / "qml" / "shell" / "AiChatOverlay.qml").resolve()
     component = QQmlComponent(engine, QUrl.fromLocalFile(str(qml_path)))
     assert component.status() == QQmlComponent.Status.Ready, [e.toString() for e in component.errors()]
+
+
+def test_chat_stream_on_delta_callback_no_attribute_error(qapp) -> None:
+    """回归 P0-1：真实 AiClient.chat_stream 的 on_delta(kind, piece) 回调不得抛 AttributeError。"""
+    app = qapp
+    cfg = ai_settings.AiConfig(base_url="https://api.deepseek.com/v1", api_key="sk-test")
+
+    class _CallbackStreamClient:
+        def __init__(self, _cfg: ai_settings.AiConfig) -> None:
+            pass
+
+        def chat_stream(self, _messages, *, on_delta=None, **_kwargs):
+            if on_delta:
+                on_delta("reasoning", "先查库存")
+                on_delta("content", "你好，指挥官")
+            return AiResponse(content="你好，指挥官", reasoning="先查库存", usage=AiUsage(10, 5))
+
+    with (
+        patch.object(ai_chat_store, "load_messages", return_value=[]),
+        patch.object(ai_settings, "load_ai_config", return_value=cfg),
+        patch.object(ai_bridge, "AiClient", _CallbackStreamClient),
+    ):
+        bridge = ai_bridge.AiBridge()
+        try:
+            bridge.send("你好")
+            _wait_until(app, lambda: not bridge.busy)
+            assert bridge.messages[-1]["text"] == "你好，指挥官"
+            assert bridge.messages[-1]["reasoning"] == "先查库存"
+            assert bridge.messageModel.rowCount() == len(bridge.messages)
+        finally:
+            bridge.shutdown()
+
+
+def test_context_pills_evidence_navigation_and_proposal_undo(qapp, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(tmp_path))
+    bridge = ai_bridge.AiBridge()
+    try:
+        nav_events: list[str] = []
+        bridge.navigateRequested.connect(lambda page, _meta: nav_events.append(page))
+        bridge.openEvidence("plan.readiness")
+        assert nav_events == ["industry"]
+
+        bridge.askAboutEntity("item", "三钛合金", {"type_id": 34}, "")
+        assert bridge.chatOpened is True
+        assert len(bridge.contextPills) == 1
+        assert bridge.contextPills[0]["label"] == "三钛合金"
+        bridge.removeContextPill(0)
+        assert bridge.contextPills == []
+
+        bridge._last_proposal = {
+            "proposal_id": "undo-prop-1",
+            "kind": "build",
+            "hangar_id": 1,
+            "title": "能造什么",
+            "items": [{"type_id": 587, "name": "裂谷级", "blueprint_type_id": 787, "runs": 2, "missing_count": 0}],
+        }
+        deleted: list[int] = []
+        fake_repo = type("FakePlanRepo", (), {"delete_many": lambda self, pids: deleted.extend(pids) or len(pids)})()
+        fake_container = type("FakeContainer", (), {"plan_repo": fake_repo})()
+        with (
+            patch("services.plan_service.insert_plans_batch", return_value=[101]),
+            patch("core.container.get_container", return_value=fake_container),
+        ):
+            note = bridge.applyProposalWithOverrides([0], {"0": {"runs": 5}})
+            assert "#101" in note
+            assert bridge.canUndoProposal is True
+            undo_note = bridge.undoLastProposal()
+            assert "已撤销" in undo_note
+            assert deleted == [101]
+            assert bridge.canUndoProposal is False
+    finally:
+        bridge.shutdown()

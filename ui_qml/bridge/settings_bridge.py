@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import weakref
 from dataclasses import replace
@@ -25,7 +26,7 @@ from PySide6.QtCore import Property, QObject, QThread, QTimer, Signal, Slot
 from PySide6.QtWidgets import QWidget
 
 from services import ai_chat_store, ai_settings, db_backup, user_settings
-from services.ai_providers import AI_PROVIDERS
+from services.ai_providers import AI_PROVIDERS, infer_model_capabilities
 from services.user_settings import BACKUP_KEEP_ALLOWED, BACKUP_KEEP_DEFAULT
 from ui_qml.dialog_host import DialogBridge, QmlDialog
 from ui_qml.file_dialogs import get_save_filename
@@ -77,6 +78,16 @@ class _AiTestWorker(QThread):
         self.resultReady.emit(ok, ("成功：" if ok else "失败：") + message)
 
 
+class _LocalDetectWorker(QThread):
+    """后台探测本机 Ollama / LM Studio 运行状态。"""
+
+    resultReady = Signal(list)
+
+    def run(self) -> None:
+        found = ai_settings.detect_local_providers(timeout=1.2)
+        self.resultReady.emit(found)
+
+
 class _BackupWorker(QThread):
     """后台执行用户数据备份、导出或还原。"""
 
@@ -114,7 +125,9 @@ class _BackupWorker(QThread):
         if not ok:
             self.resultReady.emit(False, "还原失败，详见日志", items, paths)
         else:
-            self.resultReady.emit(True, f"已还原 {os.path.basename(self._target)} —— 请重启应用让界面读到新数据", items, paths)
+            self.resultReady.emit(
+                True, f"已还原 {os.path.basename(self._target)} —— 请重启应用让界面读到新数据", items, paths
+            )
 
 
 class ThemeSelectorBridge(QObject):
@@ -218,6 +231,7 @@ class SettingsBridge(DialogBridge):
     aiTestLoadingChanged = Signal()
     aiModelsFetched = Signal(bool, list, str)
     aiConnectionTested = Signal(bool, str)
+    aiLocalProvidersDetected = Signal(list)
 
     def __init__(self, main_window: Any = None, *, initial_tab: int = 0) -> None:
         super().__init__()
@@ -424,13 +438,18 @@ class SettingsBridge(DialogBridge):
 
     @Property(list, constant=True)
     def aiProviders(self) -> list[dict[str, Any]]:
-        """供应商预设（只预填 Base URL + 决定「获取模型」是否可用）。"""
+        """供应商预设（含协议类型、是否需要 Key、推荐默认模型等）。"""
         return [
             {
                 "id": item.id,
                 "name": item.name,
                 "base_url": item.base_url,
+                "protocol": item.protocol,
+                "requires_key": item.requires_key,
                 "supports_model_list": item.supports_model_list,
+                "default_model": item.default_model,
+                "default_fast_model": item.default_fast_model,
+                "key_url": item.key_url,
                 "custom": item.custom,
             }
             for item in AI_PROVIDERS
@@ -441,16 +460,36 @@ class SettingsBridge(DialogBridge):
         """上次「获取模型」拉到的 id 列表（打开设置时用已存的候选回填下拉）。"""
         return list(self._ai_models)
 
+    @Slot(str, result="QVariantMap")
+    def inferAiModelCapabilities(self, model_name: str) -> dict[str, Any]:
+        """根据模型名启发式推荐多模态与上下文窗口配置。"""
+        profile = infer_model_capabilities(model_name)
+        return {
+            "supports_image": profile.supports_image,
+            "context_window": profile.context_window,
+            "is_reasoning": profile.is_reasoning,
+        }
+
+    @Slot()
+    def detectLocalAiProviders(self) -> None:
+        """后台探测本机 Ollama / LM Studio，完成后发射 `aiLocalProvidersDetected(list)`。"""
+        self._start_worker(_LocalDetectWorker(), self.aiLocalProvidersDetected.emit)
+
     @Slot(str, str)
-    def fetchAiModels(self, base_url: str, api_key: str) -> None:
-        """后台拉取 `GET {base}/models`，完成后发射 `aiModelsFetched(ok, models, message)`。"""
+    @Slot(str, str, "QVariantMap")
+    def fetchAiModels(self, base_url: str, api_key: str, extra: dict[str, Any] | None = None) -> None:
+        """后台拉取模型列表，完成后发射 `aiModelsFetched(ok, models, message)`。"""
         if self._ai_models_loading:
             return
         current = ai_settings.load_ai_config()
+        extra = extra or {}
         config = replace(
             current,
             base_url=(base_url or current.base_url).strip().rstrip("/"),
             api_key=(api_key or current.api_key),
+            provider=str(extra.get("provider") or current.provider),
+            protocol=str(extra.get("protocol") or current.protocol),
+            allow_lan=bool(extra.get("allow_lan", current.allow_lan)),
             timeout=20.0,
         )
         self._ai_models_loading = True
@@ -476,33 +515,40 @@ class SettingsBridge(DialogBridge):
         price_out: float,
         extra: dict[str, Any] | None = None,
     ) -> bool:
-        """保存配置。`api_key` 传空串表示「不改动已存密钥」。
-
-        `extra` 可带 provider / models / supports_image / context_window
-        （模型能力由用户勾选 —— 各家能力接口不统一，自动获取只给 id）。
-        """
+        """保存配置。`api_key` 传空串表示「不改动已存密钥」。"""
         current = ai_settings.load_ai_config()
         extra = extra or {}
+        raw_temp = extra.get("temperature", current.temperature)
+        try:
+            temp = float(raw_temp)
+            if not math.isfinite(temp):
+                temp = current.temperature
+        except (TypeError, ValueError):
+            temp = current.temperature
+        p_in = float(price_in) if math.isfinite(float(price_in)) else current.price_in
+        p_out = float(price_out) if math.isfinite(float(price_out)) else current.price_out
+
         config = ai_settings.AiConfig(
             base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
             model=(model or ai_settings.DEFAULT_MODEL).strip(),
             api_key=api_key if api_key else current.api_key,
-            # 输出上限/温度交给用户配：不同模型差别很大，代码里预设具体值没有意义
-            max_tokens=max(64, int(extra.get("max_tokens", current.max_tokens))),
-            temperature=min(2.0, max(0.0, float(extra.get("temperature", current.temperature)))),
-            price_in=float(price_in),
-            price_out=float(price_out),
+            max_tokens=max(64, int(extra.get("max_tokens", current.max_tokens) or current.max_tokens)),
+            temperature=min(2.0, max(0.0, temp)),
+            price_in=max(0.0, p_in),
+            price_out=max(0.0, p_out),
             timeout=current.timeout,
             provider=str(extra.get("provider") or current.provider),
             models=[str(m) for m in (extra.get("models") or current.models)],
             supports_image=bool(extra.get("supports_image", current.supports_image)),
-            context_window=int(extra.get("context_window", current.context_window)),
+            context_window=max(0, int(extra.get("context_window", current.context_window) or 0)),
+            allow_lan=bool(extra.get("allow_lan", current.allow_lan)),
+            fast_model=str(extra.get("fast_model", current.fast_model) or "").strip(),
+            protocol=str(extra.get("protocol", current.protocol) or "").strip(),
         )
         try:
             ai_settings.save_ai_config(config)
         except OSError:
             return False
-        # 通知 AI 面板重算：它读的是同一份配置，但没有理由自己知道这边刚写过
         notify = getattr(getattr(self._mw, "_ai_bridge", None), "notifyConfigChanged", None)
         if callable(notify):
             notify()
@@ -512,11 +558,19 @@ class SettingsBridge(DialogBridge):
         return True
 
     @Slot(str, str, str)
-    def testAiConnection(self, base_url: str, model: str, api_key: str) -> None:
-        """后台测试 AI 连通性，完成后发射 `aiConnectionTested(ok, message)`。"""
+    @Slot(str, str, str, "QVariantMap")
+    def testAiConnection(
+        self,
+        base_url: str,
+        model: str,
+        api_key: str,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        """后台测试 AI 连通性（支持未保存草稿的 provider / protocol / allow_lan）。"""
         if self._ai_test_loading:
             return
         current = ai_settings.load_ai_config()
+        extra = extra or {}
         config = ai_settings.AiConfig(
             base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
             model=(model or ai_settings.DEFAULT_MODEL).strip(),
@@ -526,6 +580,9 @@ class SettingsBridge(DialogBridge):
             price_in=current.price_in,
             price_out=current.price_out,
             timeout=15.0,
+            provider=str(extra.get("provider") or current.provider),
+            allow_lan=bool(extra.get("allow_lan", current.allow_lan)),
+            protocol=str(extra.get("protocol") or current.protocol),
         )
         self._ai_test_loading = True
         self.aiTestLoadingChanged.emit()
@@ -554,8 +611,12 @@ class SettingsBridge(DialogBridge):
         """「预览将发送的 Prompt」—— 让用户亲眼看到发了什么。"""
         from services.ai_tools import SYSTEM_PROMPT, tool_schemas
 
-        return SYSTEM_PROMPT + "\n\n## 可用工具\n" + "\n".join(
-            f"- {schema['function']['name']}：{schema['function']['description']}" for schema in tool_schemas()
+        return (
+            SYSTEM_PROMPT
+            + "\n\n## 可用工具\n"
+            + "\n".join(
+                f"- {schema['function']['name']}：{schema['function']['description']}" for schema in tool_schemas()
+            )
         )
 
     def reload_state(self) -> None:

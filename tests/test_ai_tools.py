@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
 from pathlib import Path
 
@@ -104,7 +105,7 @@ def test_no_esi_endpoint_in_ai_chain() -> None:
 
 def test_tool_registry_matches_documented_count() -> None:
     """注册表工具总数断言（19 基础工具 + 6 Phase 3 扩展工具 = 25）。"""
-    assert len(ai_tools.TOOLS) == 25
+    assert len(ai_tools.TOOLS) == 34
 
 
 def test_tool_names_are_unique_and_namespaced() -> None:
@@ -184,3 +185,55 @@ def test_system_prompt_keeps_guardrails() -> None:
         assert needle in prompt, f"系统提示词缺少「{needle}」段"
     assert "不能生成或执行 SQL" in prompt
     assert "不承诺收益" in prompt
+
+
+def test_new_phase_d_tools_registered_and_valid() -> None:
+    expected = {
+        "plan.readiness",
+        "plan.gantt",
+        "procurement.aggregate",
+        "refining.eval",
+        "contract.list",
+        "research.roi",
+        "market.history",
+        "trade.arbitrage",
+        "watchlist.propose",
+    }
+    assert expected.issubset(set(ai_tools.TOOLS.keys()))
+
+
+def test_truncate_tool_result_preserves_scalar_fields_for_oversized_dict() -> None:
+    envelope = {
+        "ok": True,
+        "data": {
+            "market_total": 123456.0,
+            "item_count": 42,
+            "long_note": "X" * 5000,
+        },
+        "meta": {"tool": "test", "truncated": False},
+    }
+    out = json.loads(ai_tools.truncate_tool_result(envelope, max_chars=600))
+    assert out["meta"]["truncated"] is True
+    assert isinstance(out["data"], dict)
+    assert out["data"]["market_total"] == 123456.0
+    assert out["data"]["item_count"] == 42
+
+
+def test_merge_appraisal_rows_deduplicates_across_hangars() -> None:
+    from domain.ai_metrics import AppraisalRow
+
+    rows = [
+        AppraisalRow(type_id=34, name="三钛合金", quantity=100, unit_price=5.0, cost_price=4.0),
+        AppraisalRow(type_id=34, name="三钛合金", quantity=300, unit_price=5.0, cost_price=6.0),
+    ]
+    merged = ai_tools._merge_appraisal_rows(rows)
+    assert len(merged) == 1
+    assert merged[0].quantity == 400
+    assert abs((merged[0].cost_price or 0.0) - 5.5) < 1e-6
+
+
+def test_watchlist_propose_builds_valid_proposal() -> None:
+    res = ai_tools.call("watchlist.propose", {"type_ids": [34, 35], "note": "AI 推荐"})
+    assert res["ok"] is True
+    assert res["data"]["kind"] == "watchlist"
+    assert len(res["data"]["items"]) == 2

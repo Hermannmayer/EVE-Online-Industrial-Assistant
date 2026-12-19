@@ -1,7 +1,7 @@
-"""AI 配置与 API Key 存储。
+"""AI 配置、安全凭据存储与本地推理探测。
 
-密钥经 DPAPI 绑定当前用户加密后写入 `data/settings.json` 的 `ai.api_key_enc`；
-非 Windows 降级为 base64 并记警告，不抛异常。价格单位为人民币元 / 百万 token。
+密钥存储优先级：Windows DPAPI → 系统 keyring（如已安装）→ base64 降级（记警告）。
+支持本地回环（含 IPv6 ::1）零密钥推理、可选局域网私网放行与 DNS 重绑定 SSRF 校验。
 """
 
 from __future__ import annotations
@@ -9,29 +9,40 @@ from __future__ import annotations
 import base64
 import ctypes
 import ipaddress
+import json
+import math
+import socket
 import sys
+import urllib.error
 import urllib.parse
+import urllib.request
 from ctypes import wintypes
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 from core.logger import log
-from services import user_settings
+from services import ai_providers, user_settings
 
 __all__ = [
     "DEFAULT_BASE_URL",
     "DEFAULT_MODEL",
     "AiConfig",
     "decrypt_secret",
+    "detect_local_providers",
     "encrypt_secret",
     "is_configured",
+    "is_loopback_url",
     "load_ai_config",
     "mask_key",
     "save_ai_config",
     "validate_base_url",
+    "verify_resolved_host",
 ]
 
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _LINK_LOCAL_NET = ipaddress.ip_network("169.254.0.0/16")
+_KEYRING_SERVICE = "EVE-Online-Industrial-Assistant"
+_KEYRING_ACCOUNT = "ai_api_key"
 
 #: settings.json 里 AI 配置所在的键
 SETTINGS_KEY = "ai"
@@ -43,11 +54,25 @@ DEFAULT_MODEL = "deepseek-chat"
 DEFAULT_PRICE_IN = 1.0
 DEFAULT_PRICE_OUT = 4.0
 
-#: 单次输出上限。原来 1200 太小：模型先吐工具调用、再吐正文，预算常在工具段就烧完，
-#: 于是用户看到「调了 13 个工具 · 39046 tokens」+「（模型没有返回内容）」。
 DEFAULT_MAX_TOKENS = 4000
 DEFAULT_TEMPERATURE = 0.3
 DEFAULT_TIMEOUT = 60.0
+
+
+def is_loopback_url(url: str) -> bool:
+    """判断 URL 是否指向本机回环（127.0.0.1 / localhost / ::1）。"""
+    text = (url or "").strip()
+    if not text:
+        return False
+    host = (urllib.parse.urlsplit(text).hostname or "").strip().lower()
+    if host in _LOOPBACK_HOSTS:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        eff = getattr(ip, "ipv4_mapped", None) or ip
+        return bool(eff.is_loopback)
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,30 +87,60 @@ class AiConfig:
     price_in: float = DEFAULT_PRICE_IN
     price_out: float = DEFAULT_PRICE_OUT
     timeout: float = DEFAULT_TIMEOUT
-    #: 供应商预设 id（见 `services.ai_providers`）；只用于回显与预填，运行期以 base_url 为准。
+    #: 供应商预设 id（见 `services.ai_providers`）
     provider: str = "custom"
-    #: 上次「获取模型」拉到的 id 列表（**只是候选**，真正用的是 model）。
+    #: 上次「获取模型」拉到的 id 列表（只是候选，真正用的是 model）
     models: list[str] = field(default_factory=list)
-    #: 当前模型能否吃图片（多模态）。模型能力接口不统一，由用户在设置里勾选。
+    #: 当前模型能否吃图片（多模态）
     supports_image: bool = False
-    #: 上下文窗口（tokens），0 = 未知；仅用于提示，不参与计价。
+    #: 上下文窗口（tokens），0 = 自动/未知
     context_window: int = 0
+    #: 是否放行局域网私网地址（如 192.168.x.x / 10.x.x.x 本地推理机）
+    allow_lan: bool = False
+    #: 轻量快模型（可选，用于会话自动命名/摘要）
+    fast_model: str = ""
+    #: 协议驱动覆盖（空字符串 = 按 provider 预设推断）
+    protocol: str = ""
+
+    @property
+    def effective_protocol(self) -> str:
+        if self.protocol.strip():
+            return self.protocol.strip()
+        preset = ai_providers.find_provider(self.provider)
+        if preset is not None:
+            return preset.protocol
+        if is_loopback_url(self.base_url):
+            return "local_http"
+        return "openai_chat"
+
+    @property
+    def requires_api_key(self) -> bool:
+        preset = ai_providers.find_provider(self.provider)
+        if preset is not None and not preset.requires_key:
+            return False
+        if self.effective_protocol == "local_http" or is_loopback_url(self.base_url):
+            return False
+        return True
 
     @property
     def configured(self) -> bool:
-        """有 Key 才算配置好 —— 空 Key 调出去只会拿到 401。"""
+        """云端需填 Key；本地回环/Ollama/LM Studio 只需有 base_url 与 model。"""
+        if not self.requires_api_key:
+            return bool(self.base_url.strip() and self.model.strip())
         return bool(self.api_key.strip())
 
-    def as_dict(self) -> dict:
-        """给 QML 的只读视图（**不含明文 Key**）。"""
+    def as_dict(self) -> dict[str, Any]:
+        """给 QML 的只读视图（不含明文 Key）。"""
         data = asdict(self)
         data["api_key"] = mask_key(self.api_key)
         data["configured"] = self.configured
+        data["requires_api_key"] = self.requires_api_key
+        data["effective_protocol"] = self.effective_protocol
         return data
 
 
 def mask_key(api_key: str) -> str:
-    """把 Key 打码成 `sk-…abcd`；短到没法打码时只回 4 个点。"""
+    """把 Key 打码成 `sk-…abcd`；短到没法打码时只回对应数量的点。"""
     text = (api_key or "").strip()
     if not text:
         return ""
@@ -94,7 +149,7 @@ def mask_key(api_key: str) -> str:
     return f"{text[:3]}…{text[-4:]}"
 
 
-# ── DPAPI ──
+# ── DPAPI / keyring ──
 
 
 class _DataBlob(ctypes.Structure):
@@ -106,7 +161,6 @@ def _win32_available() -> bool:
 
 
 def _protect(raw: bytes) -> bytes | None:
-    """Windows 上用当前用户凭据加密；失败返回 `None`（调用方降级）。"""
     if not _win32_available():
         return None
     try:
@@ -122,8 +176,7 @@ def _protect(raw: bytes) -> bytes | None:
         finally:
             ctypes.windll.kernel32.LocalFree(blob_out.pbData)  # type: ignore[attr-defined]
     except (OSError, AttributeError, ValueError):
-        # 吞的是 ctypes 调用异常：DPAPI 不可用时必须降级，不能把配置页打挂
-        log.warning("DPAPI 加密失败，降级为 base64", exc_info=True)
+        log.warning("DPAPI 加密失败，尝试降级", exc_info=True)
         return None
 
 
@@ -147,20 +200,41 @@ def _unprotect(blob: bytes) -> bytes | None:
         return None
 
 
+def _keyring_set(plain: str) -> bool:
+    try:
+        import keyring  # type: ignore[import-not-found]
+
+        keyring.set_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT, plain)
+        return True
+    except Exception:
+        return False
+
+
+def _keyring_get() -> str:
+    try:
+        import keyring  # type: ignore[import-not-found]
+
+        return str(keyring.get_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT) or "")
+    except Exception:
+        return ""
+
+
 def encrypt_secret(plain: str) -> str:
-    """明文 → 可落盘的字符串（DPAPI 结果 base64；降级时 base64 明文并加前缀）。"""
+    """明文 → 可落盘字符串（DPAPI → keyring → base64 降级）。"""
     raw = (plain or "").encode("utf-8")
     if not raw:
         return ""
     protected = _protect(raw)
     if protected is not None:
         return "dpapi:" + base64.b64encode(protected).decode("ascii")
-    log.warning("AI 密钥以明文 base64 存储（当前平台不支持 DPAPI）")
+    if _keyring_set(plain):
+        return "keyring:" + _KEYRING_ACCOUNT
+    log.warning("AI 密钥以明文 base64 存储（当前环境无 DPAPI 与系统 keyring）")
     return "b64:" + base64.b64encode(raw).decode("ascii")
 
 
 def decrypt_secret(token: str) -> str:
-    """落盘字符串 → 明文；认得的格式都解不开时返回空串（不让配置页炸）。"""
+    """落盘字符串 → 明文；无法识别或解密失败返回空串。"""
     text = (token or "").strip()
     if not text:
         return ""
@@ -169,29 +243,34 @@ def decrypt_secret(token: str) -> str:
             blob = base64.b64decode(text[len("dpapi:") :])
             plain = _unprotect(blob)
             return plain.decode("utf-8") if plain else ""
+        if text.startswith("keyring:"):
+            return _keyring_get()
         if text.startswith("b64:"):
             return base64.b64decode(text[len("b64:") :]).decode("utf-8")
-        # 历史 / 手改数据：当成 base64 试一次
-        return base64.b64decode(text).decode("utf-8")
+        return ""
     except (ValueError, UnicodeDecodeError):
         log.warning("AI 密钥解码失败，按未配置处理", exc_info=True)
         return ""
 
 
-# ── 读写 ──
+# ── SSRF 与 URL 校验 ──
 
 
-def _raw_section() -> dict:
-    data = user_settings.load_settings()
-    section = data.get(SETTINGS_KEY)
-    return section if isinstance(section, dict) else {}
+def _check_ip_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_lan: bool) -> None:
+    effective_ip = getattr(ip, "ipv4_mapped", None) or ip
+    if effective_ip in _LINK_LOCAL_NET or effective_ip.is_link_local:
+        raise ValueError("Base URL 禁止指向链路本地地址 169.254.0.0/16")
+    if effective_ip.is_unspecified or effective_ip.is_multicast:
+        raise ValueError("Base URL 禁止指向未指定或组播地址")
+    if effective_ip.is_private and not effective_ip.is_loopback and not allow_lan:
+        raise ValueError("Base URL 禁止指向内网私有地址（如需连接局域网模型，请在设置中勾选「允许局域网地址」）")
 
 
-def validate_base_url(url: str) -> str:
-    """校验 AI Base URL，仅放行 https:// 与显式回环 http://127.0.0.1 / http://localhost。
+def validate_base_url(url: str, *, allow_lan: bool = False) -> str:
+    """校验 AI Base URL：默认放行 https:// 与回环 http://127.0.0.1 / localhost / [::1]。
 
-    拒绝 file://、ftp://、data:// 等协议及 169.254.0.0/16 链路本地地址；
-    合法时返回去除首尾空白与末尾斜杠的 URL，非法时抛出 ValueError。
+    开启 `allow_lan=True` 时允许 RFC1918 局域网私网 HTTP/HTTPS，仍严格拒绝
+    169.254.0.0/16 云元数据链路本地、未指定与组播地址。
     """
     text = (url or "").strip()
     if not text:
@@ -212,37 +291,102 @@ def validate_base_url(url: str) -> str:
     except ValueError:
         ip = None
     if ip is not None:
-        effective_ip = getattr(ip, "ipv4_mapped", None) or ip
-        if effective_ip in _LINK_LOCAL_NET or effective_ip.is_link_local:
-            raise ValueError("Base URL 禁止指向链路本地地址 169.254.0.0/16")
-        if effective_ip.is_unspecified or effective_ip.is_multicast:
-            raise ValueError("Base URL 禁止指向未指定或组播地址")
-        if effective_ip.is_private and not effective_ip.is_loopback:
-            raise ValueError("Base URL 禁止指向内网私有地址")
-    if scheme == "http" and host not in _LOOPBACK_HOSTS:
-        raise ValueError("非回环地址仅允许使用 https://")
+        _check_ip_allowed(ip, allow_lan=allow_lan)
+    if scheme == "http":
+        is_local = host in _LOOPBACK_HOSTS or (ip is not None and (getattr(ip, "ipv4_mapped", None) or ip).is_loopback)
+        is_allowed_lan = allow_lan and ip is not None and (getattr(ip, "ipv4_mapped", None) or ip).is_private
+        if not (is_local or is_allowed_lan):
+            raise ValueError("非回环地址仅允许使用 https://")
     return text.rstrip("/")
 
 
+def verify_resolved_host(url: str, *, allow_lan: bool = False) -> None:
+    """请求发出前做 DNS 解析核验，防止域名指向 169.254.169.254 / 非授权私网（DNS 重绑定防护）。"""
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in _LOOPBACK_HOSTS:
+        return
+    try:
+        ipaddress.ip_address(host)
+        return
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(
+            host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM
+        )
+    except OSError:
+        return
+    for info in infos:
+        addr = info[4][0]
+        try:
+            ip = ipaddress.ip_address(addr)
+        except ValueError:
+            continue
+        _check_ip_allowed(ip, allow_lan=allow_lan)
+
+
+# ── 本地模型探测（Ollama / LM Studio）──
+
+
+def detect_local_providers(timeout: float = 0.5) -> list[dict[str, Any]]:
+    """500ms 短超时探测本机 Ollama (11434) 与 LM Studio (1234)，返回已发现的服务列表。"""
+    found: list[dict[str, Any]] = []
+    probes = (
+        ("ollama", "Ollama（本地）", "http://127.0.0.1:11434/api/tags", "http://127.0.0.1:11434/v1"),
+        ("lmstudio", "LM Studio（本地）", "http://127.0.0.1:1234/v1/models", "http://127.0.0.1:1234/v1"),
+    )
+    for pid, name, probe_url, base_url in probes:
+        req = urllib.request.Request(probe_url, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = json.loads(resp.read(1024 * 512).decode("utf-8", errors="replace"))
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+            continue
+        models: list[str] = []
+        if pid == "ollama" and isinstance(payload, dict):
+            for item in payload.get("models") or []:
+                if isinstance(item, dict) and item.get("name"):
+                    models.append(str(item["name"]))
+        elif isinstance(payload, dict):
+            for item in payload.get("data") or []:
+                if isinstance(item, dict) and item.get("id"):
+                    models.append(str(item["id"]))
+        found.append({"provider": pid, "name": name, "base_url": base_url, "models": sorted(set(models))})
+    return found
+
+
+# ── 读写 ──
+
+
+def _raw_section() -> dict[str, Any]:
+    data = user_settings.load_settings()
+    section = data.get(SETTINGS_KEY)
+    return section if isinstance(section, dict) else {}
+
+
+def _safe_float(val: Any, default: float) -> float:
+    try:
+        out = float(val)
+        return out if math.isfinite(out) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_int(val: Any, default: int) -> int:
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
 def load_ai_config() -> AiConfig:
-    """读配置。任何字段缺失/类型不对都回落到默认值，**不抛异常**。"""
+    """读配置。任何字段缺失/类型不对都回落到默认值，不抛异常。"""
     section = _raw_section()
-
-    def _num(key: str, default: float) -> float:
-        try:
-            return float(section.get(key, default))
-        except (TypeError, ValueError):
-            return default
-
-    def _int(key: str, default: int) -> int:
-        try:
-            return int(section.get(key, default))
-        except (TypeError, ValueError):
-            return default
-
+    allow_lan = bool(section.get("allow_lan"))
     raw_base_url = str(section.get("base_url") or DEFAULT_BASE_URL).rstrip("/")
     try:
-        base_url = validate_base_url(raw_base_url)
+        base_url = validate_base_url(raw_base_url, allow_lan=allow_lan)
     except ValueError:
         log.warning("AI Base URL 不合法，已回落默认值：%s", raw_base_url)
         base_url = DEFAULT_BASE_URL
@@ -251,28 +395,33 @@ def load_ai_config() -> AiConfig:
         base_url=base_url,
         model=str(section.get("model") or DEFAULT_MODEL),
         api_key=decrypt_secret(str(section.get("api_key_enc") or "")),
-        max_tokens=max(64, _int("max_tokens", DEFAULT_MAX_TOKENS)),
-        temperature=min(2.0, max(0.0, _num("temperature", DEFAULT_TEMPERATURE))),
-        price_in=max(0.0, _num("price_in", DEFAULT_PRICE_IN)),
-        price_out=max(0.0, _num("price_out", DEFAULT_PRICE_OUT)),
-        timeout=max(5.0, _num("timeout", DEFAULT_TIMEOUT)),
+        max_tokens=max(64, _safe_int(section.get("max_tokens", DEFAULT_MAX_TOKENS), DEFAULT_MAX_TOKENS)),
+        temperature=min(
+            2.0, max(0.0, _safe_float(section.get("temperature", DEFAULT_TEMPERATURE), DEFAULT_TEMPERATURE))
+        ),
+        price_in=max(0.0, _safe_float(section.get("price_in", DEFAULT_PRICE_IN), DEFAULT_PRICE_IN)),
+        price_out=max(0.0, _safe_float(section.get("price_out", DEFAULT_PRICE_OUT), DEFAULT_PRICE_OUT)),
+        timeout=max(5.0, _safe_float(section.get("timeout", DEFAULT_TIMEOUT), DEFAULT_TIMEOUT)),
         provider=str(section.get("provider") or "custom"),
         models=[str(m) for m in (section.get("models") or []) if str(m).strip()],
         supports_image=bool(section.get("supports_image")),
-        context_window=max(0, _int("context_window", 0)),
+        context_window=max(0, _safe_int(section.get("context_window", 0), 0)),
+        allow_lan=allow_lan,
+        fast_model=str(section.get("fast_model") or "").strip(),
+        protocol=str(section.get("protocol") or "").strip(),
     )
 
 
 def save_ai_config(config: AiConfig) -> None:
     """写配置。只覆盖 `ai` 这一段，其它设置原样保留。"""
-    base_url = validate_base_url(config.base_url)
+    base_url = validate_base_url(config.base_url, allow_lan=config.allow_lan)
     data = user_settings.load_settings()
     data[SETTINGS_KEY] = {
         "base_url": base_url,
         "model": config.model,
         "api_key_enc": encrypt_secret(config.api_key),
         "max_tokens": int(config.max_tokens),
-        "temperature": float(config.temperature),
+        "temperature": float(config.temperature if math.isfinite(config.temperature) else DEFAULT_TEMPERATURE),
         "price_in": float(config.price_in),
         "price_out": float(config.price_out),
         "timeout": float(config.timeout),
@@ -280,10 +429,13 @@ def save_ai_config(config: AiConfig) -> None:
         "models": list(config.models),
         "supports_image": bool(config.supports_image),
         "context_window": int(config.context_window),
+        "allow_lan": bool(config.allow_lan),
+        "fast_model": str(config.fast_model or "").strip(),
+        "protocol": str(config.protocol or "").strip(),
     }
     user_settings.save_settings(data)
 
 
 def is_configured() -> bool:
-    """是否已填 Key（QML 用它决定面板灰显与否）。"""
+    """是否已完成可用配置（云端需 Key，本地 Ollama/LM Studio 无需 Key）。"""
     return load_ai_config().configured

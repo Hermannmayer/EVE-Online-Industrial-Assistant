@@ -444,6 +444,7 @@ class ShellWindow(QQuickView):
         from ui_qml.bridge.ai_bridge import AiBridge
 
         self._ai_bridge = AiBridge(self)
+        self._ai_bridge.navigateRequested.connect(lambda key, _meta: self.navigate_to(key))
         self.rootContext().setContextProperty("ai", self._ai_bridge)
 
         # Phosphor 图标：外壳的引擎上注册一次（页面共用同一个引擎，不再是每页一个）
@@ -777,6 +778,12 @@ class ShellWindow(QQuickView):
                     log.exception("页面关机钩子失败")
         # 购物车窗口不在 `_pages` 里（它是外壳持有的独立窗口），上面的循环扫不到它 ——
         # 漏掉的后果是关主窗后它仍可见，且退出时主题单例已拆、绑定重算刷告警。
+        ai_bridge = getattr(self, "_ai_bridge", None)
+        if ai_bridge is not None and callable(getattr(ai_bridge, "shutdown", None)):
+            try:
+                ai_bridge.shutdown()
+            except Exception:
+                log.exception("AI 桥关机钩子失败")
         cart, self._trade_cart = self._trade_cart, None
         if cart is not None:
             try:
@@ -876,7 +883,7 @@ class ShellWindow(QQuickView):
         if not callable(refresh):
             return
         try:
-            refresh()
+            refresh(False)
         except Exception:  # 吞的是「AI 面板重算失败」：它不该拖垮切页，界面另有状态文案兜底
             log.exception("AI 面板刷新失败，本页面板可能停在旧数据")
 
