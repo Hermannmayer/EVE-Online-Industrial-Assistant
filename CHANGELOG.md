@@ -6,6 +6,33 @@
 
 <!-- version list -->
 
+## v0.28.3 (2026-12-19)
+
+### Bug Fixes
+
+- 合并稳定性、性能与体验优化补丁
+  ([`c37af1b`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/c37af1b3e690203d96fc9343b3a5afe94bcf691e))
+
+- **ci**: 清零 ruff/mypy 报错、修复 VitePress 构建与 4 处运行时 bug [skip release]
+  ([`11a13fe`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/11a13fe9a33a77cdd7b3bfb2bba82762614fdc61))
+
+- **db**: 连接数据库前自动创建父目录，修复 Linux CI 无 database/ 目录失败 [skip release]
+  ([`556cf5a`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/556cf5ac21cf7f30894fc4f1ab1f4f25eecf0a4c))
+
+### Continuous Integration
+
+- **release**: 缓存 SDE 模板数据库避免每次发版重复下载解析 [skip release]
+  ([`4354657`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/43546573f54909d3c30639c766750e9015fa8460))
+
+### Refactoring
+
+- **ui**: 合并 UI 重构（M1/M2）与布局不变量 CI 护栏 [skip ci]
+  ([`821f642`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/821f64298bf0ce9587edd239d4db83b94952677c))
+
+- **ui**: 合并 UI 重构（M3/M4）列宽拖拽、搜索栏与交互测试 [skip ci]
+  ([`c627ece`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/c627eceb1cac496599fd4fc561ee291491aa7d64))
+
+
 ## v0.28.2 (2026-12-19)
 
 ### Bug Fixes
