@@ -906,6 +906,17 @@ class ShellWindow(QQuickView):
                 continue
             page.item.setVisible(False)
             self._pages[key] = page
+            if key == "watchlist":
+                pulse = getattr(page.hooks, "_pulse", None)
+                ask_sig = getattr(pulse, "aiAskRequested", None)
+                ai_bridge = getattr(self, "_ai_bridge", None)
+                if (
+                    ask_sig is not None
+                    and callable(getattr(ask_sig, "connect", None))
+                    and ai_bridge is not None
+                    and callable(getattr(ai_bridge, "askWithContext", None))
+                ):
+                    ask_sig.connect(ai_bridge.askWithContext)
         self._resize_pages()
         log.info("QML 外壳已装载 %d/%d 个页面", len(self._pages), len(NAV_TREE))
 

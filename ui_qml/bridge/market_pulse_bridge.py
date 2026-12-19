@@ -127,6 +127,54 @@ def _blueprint_repo() -> Any:
     return get_container().blueprint_repo
 
 
+def _lp_store_service() -> Any:
+    """惰性取 `services.importers.getlpstore`（LP 商店导入与兑换率）。"""
+    from services.importers import getlpstore
+
+    return getlpstore
+
+
+def _contrast_color(color_or_token: str, bg_hex: str | None = None) -> str:
+    """把主题 token 名或 #rrggbb 色值通过 `ensure_contrast` 校正到 WCAG 非文字 3:1。"""
+    from domain.theme_contrast import MIN_NON_TEXT_RATIO, ensure_contrast
+    from ui_qml.theme import registry as theme
+
+    bg = bg_hex or theme.BG_SURFACE
+    raw = str(color_or_token or "").strip()
+    if raw.startswith("#") and len(raw) in (4, 7):
+        color = raw
+    else:
+        resolved = getattr(theme, raw, None)
+        color = resolved if isinstance(resolved, str) and resolved.startswith("#") else theme.PRIMARY
+    try:
+        return ensure_contrast(color, bg, MIN_NON_TEXT_RATIO)
+    except Exception:
+        return color
+
+
+def _spread_fill_hex(hex_color: str, alpha: str = "33") -> str:
+    """#rrggbb → #aarrggbb（Qt 半透明填充色）。"""
+    clean = str(hex_color or "").strip().lstrip("#")
+    if len(clean) == 6:
+        return f"#{alpha}{clean}"
+    return f"#{alpha}22c55e"
+
+
+#: 经济晴雨表空态模板（避免 QML 读 undefined）
+_EMPTY_BAROMETER: dict[str, Any] = {
+    "plexPriceText": _DASH,
+    "plexChg7Text": _DASH,
+    "plexChg7Token": "TEXT_SECONDARY",
+    "injectorPriceText": _DASH,
+    "extractorPriceText": _DASH,
+    "netYieldText": _DASH,
+    "netYieldToken": "TEXT_SECONDARY",
+    "spreadSeries": [],
+    "xLabels": [],
+    "note": "等待经济晴雨表数据（PLEX / 脑浆）",
+}
+
+
 # ═══════════════════════════════════════════════════════════
 #  就地查询（后端暂时没有的接口，见各自 docstring）
 # ═══════════════════════════════════════════════════════════
@@ -878,9 +926,41 @@ class IndexRefreshWorker(QThread):
     def run(self) -> None:
         try:
             written = _index_service().refresh_index_daily(self._region_id)
+            try:
+                chain_svc = _chain_service()
+                refresh_chain = getattr(chain_svc, "refresh_chain_daily", None)
+                if callable(refresh_chain):
+                    refresh_chain(self._region_id)
+            except Exception:
+                log.exception("重算产业链日线失败（忽略，不影响基础指数）")
             self.finished_signal.emit(int(written or 0))
         except Exception as ex:
             log.exception("重算市场指数失败")
+            self.failed_signal.emit(str(ex))
+
+
+class LpSyncWorker(QThread):
+    """「同步公开 LP 表」后台线程（调用 `services.importers.getlpstore.sync_lp_store_offers`）。"""
+
+    finished_signal = Signal(object)  # dict result from get_lp_exchange_rates / sync
+    failed_signal = Signal(str)
+
+    def __init__(self, region_id: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._region_id = int(region_id)
+
+    def run(self) -> None:
+        try:
+            lp_svc = _lp_store_service()
+            sync_fn = getattr(lp_svc, "sync_lp_store_offers", None)
+            if not callable(sync_fn):
+                raise RuntimeError("LP 同步服务尚未就绪（services.importers.getlpstore.sync_lp_store_offers）")
+            sync_fn()
+            rates_fn = getattr(lp_svc, "get_lp_exchange_rates", None)
+            rates = rates_fn(region_id=self._region_id) if callable(rates_fn) else {}
+            self.finished_signal.emit(dict(rates or {}))
+        except Exception as ex:
+            log.exception("同步 LP 商店数据失败")
             self.failed_signal.emit(str(ex))
 
 
@@ -922,6 +1002,23 @@ def _load_payload(region_id: int) -> dict[str, Any]:
         cards_raw = list(read("读取指数卡片", lambda: api.get_index_cards(region_id), []))
         series_raw = list(read("读取指数序列", lambda: api.get_index_series(keys=None, region_id=region_id), []))
 
+    # Batch 1 新服务（惰性调用，未落地或空库时优雅降级）
+    def _opt_call(mod_fn: Callable[[], Any], attr: str, *args: Any, default: Any = None, **kwargs: Any) -> Any:
+        try:
+            mod = mod_fn()
+            fn = getattr(mod, attr, None)
+            if callable(fn):
+                return fn(*args, **kwargs)
+        except Exception:
+            log.debug("可选接口 %s 暂不可用或失败", attr, exc_info=True)
+        return default
+
+    dynamic_chains = _opt_call(_chain_service, "get_dynamic_chains", region_id=region_id, default=[])
+    barometer = _opt_call(_chain_service, "get_economic_barometer", region_id=region_id, default={})
+    affected_alerts = _opt_call(_chain_service, "get_affected_plan_alerts", region_id=region_id, default=[])
+    filtered_movers = _opt_call(_movers_service, "get_filtered_movers", region_id=region_id, default={})
+    lp_rates = _opt_call(_lp_store_service, "get_lp_exchange_rates", region_id=region_id, default={})
+
     return {
         "cards": cards_raw,
         "series": series_raw,
@@ -937,6 +1034,11 @@ def _load_payload(region_id: int) -> dict[str, Any]:
             )
         ),
         "status": list(read("读取各中心快照天数", _hub_snapshot_rows, [])),
+        "dynamic_chains": list(dynamic_chains or []),
+        "barometer": dict(barometer or {}),
+        "affected_alerts": list(affected_alerts or []),
+        "filtered_movers": dict(filtered_movers or {}),
+        "lp_rates": dict(lp_rates or {}),
     }
 
 
@@ -984,6 +1086,10 @@ class MarketPulseBridge(QObject):
     guideChanged = Signal()
     #: 只给 chartHeight 用：拖高度不该让整页数据绑定（卡片/成员表/异动）跟着重算
     chartChanged = Signal()
+    #: Batch 2: 视图切换、LP 状态、AI 解读请求
+    viewChanged = Signal()
+    lpChanged = Signal()
+    aiAskRequested = Signal(str, str)
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -1009,6 +1115,26 @@ class MarketPulseBridge(QObject):
         #: 首次使用引导：说明「这一页能回答什么问题」。
         #: **落盘**（用户口径：「这个初始提示每次开启都会显示」）—— 点过「知道了」就不再弹。
         self._guide_visible = not bool(_read_settings().get("guide_dismissed"))
+
+        #: Batch 2 视图与产业链/晴雨表/LP/预警/高流动性异动状态
+        self._active_view = "chains"
+        self._dynamic_chains_raw: list[dict] = []
+        self._dynamic_chains: list[dict] = []
+        self._selected_chain_key = ""
+        self._chain_chart_series: list[dict] = []
+        self._chain_x_labels: list[str] = []
+        self._chain_volume_bars: list[float] = []
+        self._chain_top_movers: list[dict] = []
+        self._barometer: dict[str, Any] = dict(_EMPTY_BAROMETER)
+        self._lp_rates: dict[str, Any] = {"synced": False, "updated_at": "", "rows": []}
+        self._lp_sync_busy = False
+        self._lp_worker: LpSyncWorker | None = None
+        self._filtered_movers: dict[str, list[dict]] = {
+            "gainers": [],
+            "losers": [],
+            "spread_expanders": [],
+        }
+        self._affected_alerts: list[dict] = []
 
         #: 量价/广度那三行（`refresh` 之前 QML 就会绑定它们，必须先有初值 ——
         #: 绑定里读不存在的属性是**静默失败**，只会让那一格空着）
@@ -1048,12 +1174,15 @@ class MarketPulseBridge(QObject):
         self._advice: dict = dict(_EMPTY_ADVICE)
 
         #: 抽屉顶部的物品走势（点成员/异动行时读 price_history，单 type ≤180 行）
-        self._item_raw: list[tuple[str, float, int]] = []
+        self._item_raw: list[tuple[Any, ...]] = []
         self._item_history: list[dict] = []
         self._item_volume: list[dict] = []
         self._item_labels: list[str] = []
         self._item_note = ""
         self._item_name = ""
+        self._item_price_band: list[dict] = []
+        self._item_volume_bars: list[float] = []
+        self._item_ref_lines: list[dict] = []
         self._item_range_index = _clamp_item_range_index(_read_settings().get("item_range_index"))
 
         #: 主图高度（px）：0 = 还没拖过，由页面按视口算默认值
@@ -1153,6 +1282,136 @@ class MarketPulseBridge(QObject):
     itemHistoryNote = Property(str, lambda self: self._item_note, notify=detailChanged)
     itemHistoryRangeLabels = Property(list, lambda self: list(ITEM_RANGE_LABELS), notify=detailChanged)
     itemHistoryRangeIndex = Property(int, lambda self: self._item_range_index, notify=detailChanged)
+    itemPriceBand = Property(list, lambda self: self._item_price_band, notify=detailChanged)
+    itemVolumeBars = Property(list, lambda self: self._item_volume_bars, notify=detailChanged)
+    itemRefLines = Property(list, lambda self: self._item_ref_lines, notify=detailChanged)
+
+    # ── Batch 2: 产业链大盘 / LP 与脑浆 / AI 解读 ────────────
+
+    activeView = Property(str, lambda self: self._active_view, notify=viewChanged)
+    dynamicChains = Property(list, lambda self: self._dynamic_chains, notify=dataChanged)
+    selectedChainKey = Property(str, lambda self: self._selected_chain_key, notify=dataChanged)
+    chainChartSeries = Property(list, lambda self: self._chain_chart_series, notify=dataChanged)
+    chainXLabels = Property(list, lambda self: self._chain_x_labels, notify=dataChanged)
+    chainVolumeBars = Property(list, lambda self: self._chain_volume_bars, notify=dataChanged)
+    chainTopMovers = Property(list, lambda self: self._chain_top_movers, notify=dataChanged)
+    barometer = Property(dict, lambda self: self._barometer, notify=dataChanged)
+    lpRates = Property(dict, lambda self: self._lp_rates, notify=lpChanged)
+    lpSyncBusy = Property(bool, lambda self: self._lp_sync_busy, notify=lpChanged)
+    filteredMovers = Property(dict, lambda self: self._filtered_movers, notify=dataChanged)
+    affectedAlerts = Property(list, lambda self: self._affected_alerts, notify=dataChanged)
+
+    @Slot(str)
+    def setActiveView(self, view: str) -> None:
+        """切换顶层视图：'chains' | 'lp_brain' | 'mer'。"""
+        target = str(view or "").strip()
+        if target not in ("chains", "lp_brain", "mer") or target == self._active_view:
+            return
+        self._active_view = target
+        self.viewChanged.emit()
+
+    @Slot(str)
+    def selectChain(self, key: str) -> None:
+        """选中某条产业链卡（切换主图剪刀差、成交额与当日拉动 Top 5）。"""
+        target = str(key or "")
+        if not target:
+            return
+        self._selected_chain_key = target
+        for card in self._dynamic_chains:
+            card["selected"] = card.get("key") == target
+        self._sync_selected_chain()
+        self.dataChanged.emit()
+
+    @Slot()
+    def syncLpStore(self) -> None:
+        """后台线程同步公开 LP 表。"""
+        if self._lp_sync_busy:
+            return
+        self._lp_sync_busy = True
+        self._status_text = "正在同步公开 LP 商店数据…"
+        self.lpChanged.emit()
+        self.refreshStateChanged.emit()
+
+        from ui_qml.workers.trade_workers import spawn
+
+        worker = LpSyncWorker(self._region_id())
+        self._lp_worker = worker
+        worker.finished_signal.connect(self._on_lp_synced)
+        worker.failed_signal.connect(self._on_lp_failed)
+        spawn(worker)
+
+    @Slot(object)
+    def _on_lp_synced(self, rates: object) -> None:
+        self._lp_sync_busy = False
+        self._lp_worker = None
+        self._apply_lp_rates(dict(rates or {}) if isinstance(rates, dict) else {})
+        self._status_text = f"LP 数据已同步（{len(self._lp_rates.get('rows') or [])} 条）"
+        self.lpChanged.emit()
+        self.refreshStateChanged.emit()
+
+    @Slot(str)
+    def _on_lp_failed(self, message: str) -> None:
+        self._lp_sync_busy = False
+        self._lp_worker = None
+        self._status_text = f"同步 LP 数据失败：{message}"
+        self.lpChanged.emit()
+        self.refreshStateChanged.emit()
+
+    @Slot(str)
+    def askAiChain(self, key: str) -> None:
+        """请求 AI 解读某条产业链。"""
+        card = next((c for c in self._dynamic_chains if c.get("key") == key), None)
+        if not card:
+            self.aiAskRequested.emit(f"请解读当前 EVE 市场 {key} 产业链走势与利润空间", "{}")
+            return
+        ctx = json.dumps(
+            {
+                "kind": "chain",
+                "key": key,
+                "label": card.get("label"),
+                "spread7d": card.get("spread7dText"),
+                "topMovers": self._chain_top_movers[:5],
+            },
+            ensure_ascii=False,
+        )
+        prompt = (
+            f"请分析【{card.get('label', key)}】产业链近期原料与成品的剪刀差（7日 {card.get('spread7dText', _DASH)}），"
+            "结合当前拉动 Top 5 给出排产/备料/出货建议。"
+        )
+        self.aiAskRequested.emit(prompt, ctx)
+
+    @Slot(int, int, str)
+    def askAiRange(self, fromIdx: int, toIdx: int, summaryJson: str) -> None:
+        """请求 AI 解读拖拽框选的区间行情。"""
+        try:
+            summary = json.loads(summaryJson) if summaryJson else {}
+        except Exception:
+            summary = {}
+        label = summary.get("label") or self._selected_chain_key or "当前序列"
+        from_l = summary.get("fromLabel", str(fromIdx))
+        to_l = summary.get("toLabel", str(toIdx))
+        pct = summary.get("pctChg")
+        dd = summary.get("maxDrawdown")
+        pct_txt = f"{pct:+.2f}%" if isinstance(pct, (int, float)) else _DASH
+        dd_txt = f"{dd:+.2f}%" if isinstance(dd, (int, float)) else _DASH
+        prompt = (
+            f"请解读【{label}】在区间 {from_l} → {to_l} 的行情变化"
+            f"（涨跌 {pct_txt}，最大回撤 {dd_txt}），可能原因及后续操作建议。"
+        )
+        self.aiAskRequested.emit(prompt, str(summaryJson or "{}"))
+
+    @Slot(int, str)
+    def askAiMover(self, typeId: int, name: str) -> None:
+        """请求 AI 解读单个物品异动与挂单策略。"""
+        ctx = json.dumps({"kind": "item", "typeId": int(typeId), "name": str(name)}, ensure_ascii=False)
+        prompt = f"请分析 EVE 物品【{name}】（type_id={typeId}）近期价格波动、流动性与挂单/制造建议。"
+        self.aiAskRequested.emit(prompt, ctx)
+
+    @Slot(int, str)
+    def openItemById(self, typeId: int, name: str) -> None:
+        """直接按 typeId + 名称打开右侧详情抽屉（供 Top 5 / 预警 / filteredMovers 调用）。"""
+        if int(typeId) > 0:
+            self._open_detail(int(typeId), str(name or typeId))
 
     # ═══════════════════════════════════════════════════════
     #  取数
@@ -1202,6 +1461,12 @@ class MarketPulseBridge(QObject):
         self._apply_movers(list(data.get("movers") or []))
         self._apply_breadth(dict(data.get("breadth") or {}), list(data.get("turnover") or []))
         self._apply_status(list(data.get("status") or []))
+        # Batch 2 视图装配
+        self._apply_chains(list(data.get("dynamic_chains") or []))
+        self._apply_barometer(dict(data.get("barometer") or {}))
+        self._apply_lp_rates(dict(data.get("lp_rates") or {}))
+        self._apply_filtered_movers(dict(data.get("filtered_movers") or {}))
+        self._apply_affected_alerts(list(data.get("affected_alerts") or []))
         counts = (
             f"指数 {len(self._cards)} 个 · 异动 {len(self._qualified)} 条合格成分 / "
             f"{len(self._market)} 条全市场 · 成交额窗口 {len(self._turnover)} 天"
@@ -1223,7 +1488,187 @@ class MarketPulseBridge(QObject):
                 to_save["_anchor"] = anchor_day
             _save_cached_payload(to_save, self._region_id())
         self.dataChanged.emit()
+        self.lpChanged.emit()
         self.refreshStateChanged.emit()
+
+    def _apply_chains(self, raw_chains: list[dict]) -> None:
+        self._dynamic_chains_raw = list(raw_chains or [])
+        cards: list[dict] = []
+        for idx, raw in enumerate(self._dynamic_chains_raw):
+            key = str(raw.get("key") or f"chain_{idx}")
+            label = str(raw.get("label") or key)
+            base_token = _SERIES_TOKENS[idx % len(_SERIES_TOKENS)]
+            color_hex = _contrast_color(str(raw.get("color") or base_token))
+            spread_7d = _as_float(raw.get("spread_7d") if "spread_7d" in raw else raw.get("spread7d"))
+            cards.append(
+                {
+                    "key": key,
+                    "label": label,
+                    "subtitle": str(raw.get("subtitle") or ""),
+                    "color": color_hex,
+                    "spread7d": spread_7d,
+                    "spread7dText": _pct(spread_7d),
+                    "spread7dToken": _chg_token(spread_7d),
+                    "spreadPosColor": _spread_fill_hex(_contrast_color("ACCENT_GREEN")),
+                    "spreadNegColor": _spread_fill_hex(_contrast_color("ACCENT_RED")),
+                    "outputChg7Text": _pct(raw.get("output_chg7")),
+                    "inputChg7Text": _pct(raw.get("input_chg7")),
+                    "valueText": str(raw.get("value_text") or _pct(spread_7d)),
+                    "selected": False,
+                    "raw": raw,
+                }
+            )
+        self._dynamic_chains = cards
+        if self._selected_chain_key not in {c["key"] for c in cards}:
+            self._selected_chain_key = cards[0]["key"] if cards else ""
+        for c in self._dynamic_chains:
+            c["selected"] = c["key"] == self._selected_chain_key
+        self._sync_selected_chain()
+
+    def _sync_selected_chain(self) -> None:
+        card = next((c for c in self._dynamic_chains if c["key"] == self._selected_chain_key), None)
+        if not card:
+            self._chain_chart_series = []
+            self._chain_x_labels = []
+            self._chain_volume_bars = []
+            self._chain_top_movers = []
+            return
+        raw = card.get("raw") or {}
+        days = self._range_days
+        raw_series = list(raw.get("series") or [])
+        series_out: list[dict] = []
+        x_labels: list[str] = []
+        longest = 0
+        for s_idx, s in enumerate(raw_series):
+            pts = list(s.get("points") or [])
+            if days and len(pts) > days:
+                pts = pts[-days:]
+            norm_pts = [
+                {"x": i, "y": float(_as_float(p.get("y") if "y" in p else p.get("value")) or 0.0)}
+                for i, p in enumerate(pts)
+            ]
+            tok = str(s.get("color") or s.get("token") or _SERIES_TOKENS[s_idx % len(_SERIES_TOKENS)])
+            series_out.append(
+                {
+                    "label": str(s.get("label") or f"序列 {s_idx + 1}"),
+                    "color": _contrast_color(tok),
+                    "points": norm_pts,
+                    "note": str(s.get("note") or ""),
+                }
+            )
+            if len(pts) > longest:
+                longest = len(pts)
+                x_labels = [_short_date(str(p.get("date") or p.get("label") or "")) for p in pts]
+        vol_bars = list(raw.get("volume_bars") or raw.get("volumeBars") or [])
+        if days and len(vol_bars) > days:
+            vol_bars = vol_bars[-days:]
+        self._chain_chart_series = series_out
+        self._chain_x_labels = x_labels
+        self._chain_volume_bars = [float(_as_float(v) or 0.0) for v in vol_bars]
+        movers_raw = list(raw.get("top_movers") or raw.get("topMovers") or [])
+        self._chain_top_movers = [
+            {
+                "typeId": int(_as_float(m.get("typeId") or m.get("type_id")) or 0),
+                "name": str(m.get("name") or ""),
+                "chgText": _pct(m.get("chg") if "chg" in m else m.get("chg_pct")),
+                "chgToken": _chg_token(m.get("chg") if "chg" in m else m.get("chg_pct")),
+                "contribText": _pp_text(_as_float(m.get("contrib"))),
+                "contribToken": _chg_token(m.get("contrib")),
+            }
+            for m in movers_raw[:5]
+        ]
+
+    def _apply_barometer(self, raw: dict[str, Any]) -> None:
+        if not raw:
+            self._barometer = dict(_EMPTY_BAROMETER)
+            return
+        spread_series: list[dict] = []
+        for idx, s in enumerate(raw.get("series") or []):
+            pts = [
+                {"x": i, "y": float(_as_float(p.get("y") if "y" in p else p.get("value")) or 0.0)}
+                for i, p in enumerate(s.get("points") or [])
+            ]
+            tok = str(s.get("color") or s.get("token") or _SERIES_TOKENS[idx % len(_SERIES_TOKENS)])
+            spread_series.append(
+                {
+                    "label": str(s.get("label") or f"指标 {idx + 1}"),
+                    "color": _contrast_color(tok),
+                    "points": pts,
+                    "note": str(s.get("note") or ""),
+                }
+            )
+        self._barometer = {
+            "plexPriceText": _num(raw.get("plex_price") or raw.get("plexPrice")),
+            "plexChg7Text": _pct(raw.get("plex_chg7") if "plex_chg7" in raw else raw.get("plexChg7")),
+            "plexChg7Token": _chg_token(raw.get("plex_chg7") if "plex_chg7" in raw else raw.get("plexChg7")),
+            "injectorPriceText": _num(raw.get("injector_price") or raw.get("injectorPrice")),
+            "extractorPriceText": _num(raw.get("extractor_price") or raw.get("extractorPrice")),
+            "netYieldText": _num(raw.get("net_yield") or raw.get("netYield")),
+            "netYieldToken": _chg_token(raw.get("net_yield") or raw.get("netYield")),
+            "spreadSeries": spread_series,
+            "xLabels": [_short_date(str(d)) for d in (raw.get("x_labels") or raw.get("xLabels") or [])],
+            "note": str(raw.get("note") or "PLEX 与脑浆提取净收益"),
+        }
+
+    def _apply_lp_rates(self, raw: dict[str, Any]) -> None:
+        if not raw:
+            self._lp_rates = {"synced": False, "updated_at": "", "rows": []}
+            return
+        rows = list(raw.get("rows") or [])
+        norm_rows = [
+            {
+                "corpName": str(r.get("corp_name") or r.get("corpName") or ""),
+                "itemName": str(r.get("item_name") or r.get("itemName") or ""),
+                "typeId": int(_as_float(r.get("type_id") or r.get("typeId")) or 0),
+                "iskPerLpText": _num(r.get("isk_per_lp") or r.get("iskPerLp")),
+                "lpCostText": _int_text(r.get("lp_cost") or r.get("lpCost")),
+                "volumeText": _int_text(r.get("daily_volume") or r.get("volume")),
+            }
+            for r in rows[:30]
+        ]
+        self._lp_rates = {
+            "synced": bool(raw.get("synced", bool(norm_rows))),
+            "updated_at": str(raw.get("updated_at") or raw.get("updatedAt") or ""),
+            "rows": norm_rows,
+        }
+
+    def _apply_filtered_movers(self, raw: dict[str, Any]) -> None:
+        def _fmt_list(items: list[dict]) -> list[dict]:
+            out: list[dict] = []
+            for m in (items or [])[:_MOVER_DISPLAY_CAP]:
+                chg_v = m.get("chg") if "chg" in m else m.get("chg_pct")
+                out.append(
+                    {
+                        "typeId": int(_as_float(m.get("typeId") or m.get("type_id")) or 0),
+                        "name": str(m.get("name") or ""),
+                        "priceText": _num(m.get("price")),
+                        "chgText": _chg_display_text(chg_v),
+                        "chgToken": _chg_token(chg_v),
+                        "volumeText": _int_text(m.get("volume")),
+                        "ratioText": _ratio(m.get("volume_ratio") or m.get("ratio")),
+                        "spreadText": _pct(m.get("spread_pct") or m.get("spreadPct")),
+                    }
+                )
+            return out
+
+        self._filtered_movers = {
+            "gainers": _fmt_list(list(raw.get("gainers") or [])),
+            "losers": _fmt_list(list(raw.get("losers") or [])),
+            "spread_expanders": _fmt_list(list(raw.get("spread_expanders") or raw.get("spreadExpanders") or [])),
+        }
+
+    def _apply_affected_alerts(self, raw: list[dict]) -> None:
+        self._affected_alerts = [
+            {
+                "typeId": int(_as_float(a.get("typeId") or a.get("type_id")) or 0),
+                "name": str(a.get("name") or ""),
+                "sourceText": str(a.get("source") or a.get("plan_name") or "产线/机库"),
+                "chgText": _pct(a.get("chg") if "chg" in a else a.get("chg_7d")),
+                "chgToken": _chg_token(a.get("chg") if "chg" in a else a.get("chg_7d")),
+                "impactText": str(a.get("impact") or a.get("note") or ""),
+            }
+            for a in (raw or [])[:_MOVER_DISPLAY_CAP]
+        ]
 
     @Slot(str)
     def _on_load_failed(self, message: str) -> None:
@@ -1583,6 +2028,7 @@ class MarketPulseBridge(QObject):
         except Exception:
             log.exception("保存折线粒度失败")
         self._rebuild_series()
+        self._sync_selected_chain()
         # 图例的「现值 · 30 日涨跌」在重建后要重新贴上
         by_key = {card["key"]: card for card in self._cards}
         for line in self._series:
@@ -1714,29 +2160,71 @@ class MarketPulseBridge(QObject):
     def _load_item_history(self, type_id: int, name: str) -> None:
         """读一次该物品的 price_history（单 type ≤180 行，毫秒级，不必开线程）。"""
         self._item_name = str(name)
+        self._item_raw = []
         try:
-            from services.price_history import read_history
+            from services.database_manager import get_db
 
-            self._item_raw = list(read_history(int(type_id), self._region_id()) or [])
+            with get_db().connect("mkt") as conn:
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='price_history'").fetchone():
+                    rows = conn.execute(
+                        "SELECT date, average, highest, lowest, volume FROM price_history "
+                        "WHERE type_id = ? AND region_id = ? ORDER BY date ASC",
+                        (int(type_id), self._region_id()),
+                    ).fetchall()
+                    self._item_raw = [
+                        (str(d), float(avg or 0.0), float(vol or 0.0), float(hi or avg or 0.0), float(lo or avg or 0.0))
+                        for d, avg, hi, lo, vol in rows
+                    ]
         except Exception:
-            # 吞的是 sqlite3.Error / ImportError：走势图退化成空态，传导链与建议照常显示
-            log.exception("读取物品成交历史失败：%s", name)
-            self._item_raw = []
+            log.debug("读取物品高低价历史失败，退回 read_history", exc_info=True)
+        if not self._item_raw:
+            try:
+                from services.price_history import read_history
+
+                raw = list(read_history(int(type_id), self._region_id()) or [])
+                self._item_raw = [(str(d), float(avg or 0.0), float(vol or 0.0), float(avg or 0.0), float(avg or 0.0)) for d, avg, vol in raw]
+            except Exception:
+                log.exception("读取物品成交历史失败：%s", name)
+                self._item_raw = []
         self._rebuild_item_history()
 
     def _rebuild_item_history(self) -> None:
         """按当前粒度切物品走势的点（与主图 _rebuild_series 同构）。"""
         days = ITEM_RANGE_DAYS[self._item_range_index]
         rows = self._item_raw[-days:] if days > 0 else list(self._item_raw)
-        prices = [{"x": i, "y": float(avg)} for i, (_day, avg, _vol) in enumerate(rows)]
-        volumes = [{"x": i, "y": float(vol)} for i, (_day, _avg, vol) in enumerate(rows)]
+        prices: list[dict] = []
+        volumes: list[dict] = []
+        band: list[dict] = []
+        vol_bars: list[float] = []
+        labels: list[str] = []
+        for i, row in enumerate(rows):
+            day = str(row[0])
+            avg = float(row[1])
+            vol = float(row[2])
+            hi = float(row[3]) if len(row) > 3 else avg
+            lo = float(row[4]) if len(row) > 4 else avg
+            prices.append({"x": i, "y": avg})
+            volumes.append({"x": i, "y": vol})
+            band.append({"hi": hi, "lo": lo})
+            vol_bars.append(vol)
+            labels.append(_short_date(day))
         self._item_history = [{"label": "成交均价", "token": "PRIMARY", "points": prices, "note": ""}] if prices else []
         self._item_volume = (
             [{"label": "成交量", "token": "ACCENT_CYAN", "points": volumes, "note": ""}] if volumes else []
         )
-        self._item_labels = [_short_date(day) for day, _avg, _vol in rows]
+        self._item_price_band = band
+        self._item_volume_bars = vol_bars
+        self._item_labels = labels
+        ref_lines: list[dict] = []
+        buy_p = _as_float(self._advice.get("buyPrice"))
+        sell_p = _as_float(self._advice.get("sellPrice"))
+        if buy_p is not None and buy_p > 0:
+            ref_lines.append({"value": buy_p, "label": f"买一 {_num(buy_p)}", "color": _contrast_color("ACCENT_GREEN")})
+        if sell_p is not None and sell_p > 0:
+            ref_lines.append({"value": sell_p, "label": f"卖一 {_num(sell_p)}", "color": _contrast_color("ACCENT_RED")})
+        self._item_ref_lines = ref_lines
         if rows:
-            self._item_note = f"{self._item_name} · 成交均价 · 最近 {len(rows)} 个交易日"
+            self._item_note = f"{self._item_name} · 成交均价（含高低带/成交量）· 最近 {len(rows)} 个交易日"
         else:
             self._item_note = f"{self._item_name}：本地没有成交历史（先在顶栏「更新价格」）"
 
@@ -1774,14 +2262,14 @@ class MarketPulseBridge(QObject):
         """页面/外壳销毁前收尾在跑的线程（宿主先走而线程还在跑 → Qt 直接 abort）。"""
         from ui_qml.workers.lifecycle import drop_worker
 
-        # 两个 worker 都要收：`_worker` 是「刷新指数」的重算线程，
-        # `_load_worker` 是整页数据的后台读取线程（切页/关窗时可能还在读）
-        for attr in ("_worker", "_load_worker"):
+        # 三个 worker 都要收：`_worker` 是「刷新指数」，`_load_worker` 是整页读取，`_lp_worker` 是 LP 同步
+        for attr in ("_worker", "_load_worker", "_lp_worker"):
             worker = getattr(self, attr, None)
             if worker is not None:
                 drop_worker(worker)
                 setattr(self, attr, None)
         self._loading = False
+        self._lp_sync_busy = False
 
 
 _ADVICE_TITLES: dict[str, str] = {
@@ -1809,6 +2297,11 @@ _EMPTY_ADVICE: dict[str, Any] = {
     "reasons": [],
     "caliber": "",
     "metrics": [],
+    "buyPrice": None,
+    "sellPrice": None,
+    "percentile90dText": _DASH,
+    "netSpreadPctText": _DASH,
+    "safeDailyVolumeText": _DASH,
 }
 
 
@@ -1827,6 +2320,15 @@ def _advice_view(raw: dict) -> dict:
         {"label": "近 7 天日均成交", "value": _qty_text(raw.get("dayVolume"))},
         {"label": "卖单队列", "value": _order_queue_text(raw.get("orderVolume"), raw.get("turnDays"))},
     ]
+    pct_90 = _as_float(raw.get("percentile_90d") if "percentile_90d" in raw else raw.get("percentile90d"))
+    net_sp = _as_float(raw.get("net_spread_pct") if "net_spread_pct" in raw else raw.get("netSpreadPct"))
+    safe_vol = _as_float(raw.get("safe_daily_volume") if "safe_daily_volume" in raw else raw.get("safeDailyVolume"))
+    if pct_90 is not None:
+        metrics.append({"label": "90 日价格分位", "value": f"{pct_90:.1f}%"})
+    if net_sp is not None:
+        metrics.append({"label": "净价差（扣费后）", "value": _pct(net_sp)})
+    if safe_vol is not None:
+        metrics.append({"label": "安全日承接量", "value": _qty_text(safe_vol)})
     return {
         "verdict": verdict,
         "title": _ADVICE_TITLES.get(verdict, "—"),
@@ -1836,6 +2338,11 @@ def _advice_view(raw: dict) -> dict:
         "reasons": [str(r) for r in (raw.get("reasons") or [])],
         "caliber": str(raw.get("caliber") or ""),
         "metrics": metrics,
+        "buyPrice": _as_float(raw.get("buyPrice")),
+        "sellPrice": _as_float(raw.get("sellPrice")),
+        "percentile90dText": f"{pct_90:.1f}%" if pct_90 is not None else _DASH,
+        "netSpreadPctText": _pct(net_sp),
+        "safeDailyVolumeText": _qty_text(safe_vol),
     }
 
 

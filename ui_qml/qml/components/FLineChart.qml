@@ -2,91 +2,83 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
 
-/* 通用折线图 —— 大盘指数与关注物品共用（**只画，不取数**）。
-
- * 为什么抽出来：`ui_qml/qml/pages/query/AssetChartPanel.qml` 已经有一套画法，
- * 大盘页与关注页都要用；两处各抄一遍就是两份会漂移的几何（克制条款：骨架第二次出现
- * 就该收敛成共享实现）。
-
- * **几何在这个组件里算，不在桥里**（与 `AssetChartPanel` 相反，那个的轴范围由 Python 给）：
- * 调用方只需传原始序列（`x` 是序号、`y` 是真实值），轴范围/刻度/归一化都在这里做 ——
- * 两个页面的数据形态差得远，把轴数学放桥里等于要求两个桥各写一遍。
- * ⚠️ **禁用 `Canvas`**：Qt 的 Canvas 画进离屏纹理，本仓离屏截图路径下整块是空的
- * （历史记录：原价格走势图对话框的头部注释；见 `AssetChartPanel.qml` 的说明）。这里用
- * `Shape + ShapePath + PathPolyline` 画线、`Rectangle` 画网格、`Text` 画轴。
-
- * 交互（调用方开关）：
- *   - `legendClickable`：点图例显示/隐藏那条线（组件内部状态）；
- *   - `interactive`：点绘图区发 `pointClicked(index)`，由调用方决定钉住哪一天；
- *   - `pinnedIndex`：钉住后十字线/圆点/读数气泡常驻，鼠标移开也不消失（Esc 取消由调用方接）。
- *   **点击/钉住只发信号、只读属性** —— 组件不自己改 `pinnedIndex`，页面才能把明细条与图对齐。
+/* 通用折线图 —— 大盘指数、产业链剪刀差、关注物品共用（**只画，不取数**）。
  *
- * 用法：
- *   FLineChart {
- *       series: [{ label: "矿物指数 (MPI)", color: Theme.primary,
- *                  points: [{x: 0, y: 100.0}, {x: 1, y: 101.2}] }]
- *       xLabels: ["07-27", "08-10"]     // 可选，与 points 序号对应
- *       normalize: true                 // 可选：每条线首点归一到 100（对比走势用）
- *       unit: ""                        // 可选：纵轴数值后缀
- *   }
+ * 几何在本组件内计算（调用方传原始序列 `x` = 序号、`y` = 真实值）。
+ * ⚠️ **禁用 `Canvas`**：只使用 `QtQuick.Shapes` (`Shape` + `ShapePath` + `PathPolyline` / `PathSvg`)
+ *    + `Rectangle` + `Text`。
+ * ⚠️ **禁用 `Theme.fs()`**：所有字号/间距直接乘 `Theme.fontScale`。
  */
 Item {
     id: chart
 
-    //: `[{label: string, color: color, points: [{x: real, y: real}]}]`；`x` 是序号（0..n-1）
+    // ── 原有属性与信号（100% 向后兼容）─────────────────────────
     property var series: []
-    //: 横轴标签（与 `points` 的序号一一对应；空则不画）
     property var xLabels: []
-    //: 开启后每条线按首点归一化到 100（多物品/多指数对比必须开，否则量级差异压成一条直线）
     property bool normalize: false
-    //: 纵轴数值后缀（如 " % "）
     property string unit: ""
     property bool showLegend: true
-    //: 图例可否点击切换显隐（默认可以 —— 线一多就没法看，用户要求「点名字显示/隐藏那条线」）
     property bool legendClickable: true
-    //: 是否响应点击（点击绘图区发 `pointClicked`；「钉住/取消」由调用方通过 `pinnedIndex` 控制）
     property bool interactive: false
-    //: 钉住的 x 序号（-1 = 没钉住）。钉住后十字线与读数气泡常驻，且**优先于悬停**
     property int pinnedIndex: -1
 
-    //: 用户点了绘图区（`index` 是该 x 的序号，与 `xLabels` 一一对应）
     signal pointClicked(int index)
-    //: 可视窗口变了（滚轮缩放 / 拖拽平移）—— 页面据此显示「复位」与区间提示
     signal viewChanged(int from, int to)
-    //: Shift + 拖拽选出一段区间（含端点下标）
     signal rangeSelected(int from, int to)
 
-    //: 是否允许滚轮缩放 / 左键拖拽平移 / Shift+左键拖拽选区（大盘主图开启）
     property bool zoomable: false
-    //: 可视窗口的起止下标（含端点）；默认全量。缩放与平移只改这两个值
     property int viewFrom: 0
     property int viewTo: -1
-    //: 拖选区间（-1 = 没选）；松手时发 `rangeSelected`，选中态由调用方决定要不要留
     property int selectFrom: -1
     property int selectTo: -1
-    //: 图表左上角的补充说明（例如「基期 2026-03-04 = 100」）；空则不画
     property string baseNote: ""
-    //: 被点掉的线（存 `label`；组件内部状态，不落盘）
     property var hiddenLabels: []
-    //: 鼠标悬停命中的**x 序号**（-1 = 没悬停）：竖线、圆点、数值气泡都看它
     property int hoverIndex: -1
-    //: 没有任何点时显示的文案
     property string emptyText: qsTr("暂无数据")
 
+    // ── 新增 opt-in 属性与信号（Batch 2）──────────────────────
+    //: 相对涨跌幅模式：在可视窗口起点 rebase 为 0.0%，画 0% 虚线，Y 轴显示 +X.X% / -X.X%
+    property bool relativePct: false
+    //: normalize / relativePct 时是否以当前视口起点 `points[_from].y` 为基期（而非 `points[0].y`）
+    property bool rebaseToViewport: true
+    //: 剪刀差填充对，例如 `[0, 1]`（在两条线之间绘制半透明红绿多边形）
+    property var spreadPair: []
+    property color spreadPosColor: "#3322c55e"
+    property color spreadNegColor: "#33ef4444"
+    //: 底部成交量/成交额柱状图数组（非空时预留绘图区底部 22%，单个 Shape/ShapePath 绘制，自动降采样 ≤90 桶）
+    property var volumeBars: []
+    //: 单物品每日高低价区间带：`[{hi: real, lo: real}]`
+    property var priceBand: []
+    //: 水平参考线：`[{value: real, label: string, color: color}]`
+    property var refLines: []
+    //: 叠加 7 日 / 30 日均线（虚线，不替换原始折线）
+    property bool showMa7Overlay: false
+    property bool showMa30Overlay: false
+    //: 拖拽选区卡片点击「问 AI 解读」时触发
+    signal askAiForRange(int from, int to, var summary)
+
+    // ── 布局度量 ──────────────────────────────────────────────
     readonly property int fntSmall: Math.round(11 * Theme.fontScale)
     readonly property int fntBase: Math.round(12 * Theme.fontScale)
     readonly property int padL: Math.round(64 * Theme.fontScale)
-    readonly property int padR: Math.round(14 * Theme.fontScale)
-    readonly property int padT: Math.round(8 * Theme.fontScale)
+    readonly property int padR: Math.round(66 * Theme.fontScale)
+    readonly property int padT: Math.round(10 * Theme.fontScale)
     readonly property int padB: Math.round(22 * Theme.fontScale)
     readonly property int legendLineH: Math.max(18, fntSmall + 8)
     readonly property int legendGap: Math.round(6 * Theme.fontScale)
-    //: 图例按**最多两行**预留高度（Flow 自动换行）：五条线一行放不下，会给「文字超出框」
     readonly property int legendH: showLegend ? legendLineH * 2 : 0
     readonly property int plotW: Math.max(0, width - padL - padR)
     readonly property int plotH: Math.max(0, height - padT - padB - legendH)
 
-    //: 面板里有没有可画的点（QML 里判断用；桥不该重复算）
+    readonly property bool hasVolume: {
+        const vb = chart.volumeBars || []
+        return vb.length > 0
+    }
+    readonly property int mainPlotH: hasVolume ? Math.max(20, Math.floor(plotH * 0.74)) : plotH
+    readonly property int volGap: hasVolume ? Math.max(4, Math.round(plotH * 0.04)) : 0
+    readonly property int volTop: mainPlotH + volGap
+    readonly property int volH: hasVolume ? Math.max(8, plotH - volTop) : 0
+
     readonly property bool hasData: {
         const rows = chart.series || []
         for (let i = 0; i < rows.length; ++i) {
@@ -96,10 +88,8 @@ Item {
         return false
     }
 
-    //: 当前高亮的 x 序号：**钉住优先于悬停**（钉住后鼠标移开，竖线与读数仍要留着）
     readonly property int activeIndex: chart.pinnedIndex >= 0 ? chart.pinnedIndex : chart.hoverIndex
 
-    //: 图例被点掉之后**实际参与绘制**的线（轴范围也跟着它走，否则隐藏的线会把尺度带偏）
     readonly property var visibleSeries: {
         const rows = chart.series || []
         const hidden = chart.hiddenLabels || []
@@ -109,7 +99,76 @@ Item {
         })
     }
 
-    //: 点一下图例：显示 ↔ 隐藏（全隐藏时允许，用户自己再点回来）
+    readonly property int _pointCount: {
+        const rows = chart.series || []
+        let n = 0
+        for (let i = 0; i < rows.length; ++i) {
+            if (rows[i] && rows[i].points)
+                n = Math.max(n, rows[i].points.length)
+        }
+        return n
+    }
+    readonly property int _lastIndex: Math.max(0, chart._pointCount - 1)
+    readonly property int _from: Math.max(0, Math.min(chart.viewFrom, chart._lastIndex))
+    readonly property int _to: chart.viewTo < 0
+                                ? chart._lastIndex
+                                : Math.max(chart._from, Math.min(chart.viewTo, chart._lastIndex))
+    readonly property int _span: Math.max(1, chart._to - chart._from)
+    readonly property bool zoomed: chart._from > 0 || chart._to < chart._lastIndex
+
+    // ── 缓存归一化数值（仅在 series/_from/normalize/relativePct/rebaseToViewport 变化时重算）──
+    readonly property var _cachedValues: {
+        const rows = chart.series || []
+        const useRel = chart.relativePct
+        const useNorm = chart.normalize && !useRel
+        const fromIdx = chart.rebaseToViewport ? chart._from : 0
+        const map = {}
+        const arr = []
+        for (let i = 0; i < rows.length; ++i) {
+            const row = rows[i]
+            const out = []
+            if (row && row.points && row.points.length > 0) {
+                const pts = row.points
+                const bIdx = Math.max(0, Math.min(fromIdx, pts.length - 1))
+                let base = pts[bIdx] ? Number(pts[bIdx].y) : 0
+                if (!base && useNorm) {
+                    base = pts[0] ? Number(pts[0].y) : 0
+                }
+                for (let j = 0; j < pts.length; ++j) {
+                    const v = Number(pts[j].y)
+                    if (useRel) {
+                        out.push(base ? ((v / base - 1.0) * 100.0) : 0.0)
+                    } else if (useNorm) {
+                        out.push(base ? ((v / base) * 100.0) : v)
+                    } else {
+                        out.push(v)
+                    }
+                }
+            }
+            arr.push(out)
+            const key = (row && row.label !== undefined && row.label !== "") ? row.label : String(i)
+            map[key] = out
+        }
+        return { byIndex: arr, byLabel: map }
+    }
+
+    function _valuesForRow(row, fallbackIdx) {
+        const cache = chart._cachedValues
+        if (!row)
+            return []
+        const key = (row.label !== undefined && row.label !== "") ? row.label : String(fallbackIdx || 0)
+        if (cache.byLabel && cache.byLabel[key] !== undefined)
+            return cache.byLabel[key]
+        if (fallbackIdx !== undefined && cache.byIndex && fallbackIdx < cache.byIndex.length)
+            return cache.byIndex[fallbackIdx]
+        return []
+    }
+
+    // 向后兼容旧函数名
+    function valuesOf(row) {
+        return chart._valuesForRow(row, undefined)
+    }
+
     function toggleLabel(label, index) {
         if (!chart.legendClickable)
             return
@@ -128,47 +187,56 @@ Item {
         return (chart.hiddenLabels || []).indexOf(key) >= 0
     }
 
-    /* 一条线归一化后的纵值：`normalize` 时首点当 100，首点为 0/缺失则退回原始值。 */
-    function valuesOf(row) {
-        const out = []
-        if (!row || !row.points)
-            return out
-        const base = row.points.length > 0 ? row.points[0].y : 0
-        for (let i = 0; i < row.points.length; ++i) {
-            const v = row.points[i].y
-            out.push((chart.normalize && base) ? (v / base) * 100 : v)
-        }
-        return out
-    }
-
-    //: 全部**可见**线的纵值范围（空数据给 0..1，避免除零）—— 隐藏的线不该带偏尺度
-    function valueRange() {
+    function _valueRange() {
         let lo = Number.POSITIVE_INFINITY
         let hi = Number.NEGATIVE_INFINITY
         const rows = chart.visibleSeries
         for (let i = 0; i < rows.length; ++i) {
-            const vs = chart.valuesOf(rows[i])
-            // 只按**可视窗口内**的值定轴范围：放大某一段后，轴要跟着放大（否则细节还是压在中间）
+            const vs = chart._valuesForRow(rows[i], i)
             for (let j = chart._from; j <= chart._to && j < vs.length; ++j) {
-                if (vs[j] < lo)
-                    lo = vs[j]
-                if (vs[j] > hi)
-                    hi = vs[j]
+                const v = vs[j]
+                if (!isFinite(v))
+                    continue
+                if (v < lo) lo = v
+                if (v > hi) hi = v
             }
+        }
+        // 高低价带纳入范围（仅在非归一化模式下）
+        if (!chart.normalize && !chart.relativePct && chart.priceBand && chart.priceBand.length > 0) {
+            const pb = chart.priceBand
+            for (let j = chart._from; j <= chart._to && j < pb.length; ++j) {
+                const b = pb[j]
+                if (!b) continue
+                if (b.lo !== undefined && b.lo !== null && b.lo > 0 && b.lo < lo) lo = Number(b.lo)
+                if (b.hi !== undefined && b.hi !== null && b.hi > hi) hi = Number(b.hi)
+            }
+        }
+        // 参考线纳入范围（仅在非相对模式下，避免异常值拉偏）
+        if (!chart.relativePct && !chart.normalize && chart.refLines && chart.refLines.length > 0) {
+            const rls = chart.refLines
+            for (let k = 0; k < rls.length; ++k) {
+                const rv = Number(rls[k].value)
+                if (isFinite(rv) && rv > 0) {
+                    if (rv < lo) lo = rv
+                    if (rv > hi) hi = rv
+                }
+            }
+        }
+        if (chart.relativePct) {
+            if (isFinite(lo) && lo > 0) lo = 0
+            if (isFinite(hi) && hi < 0) hi = 0
         }
         if (!isFinite(lo) || !isFinite(hi))
             return { lo: 0, hi: 1 }
-        if (lo === hi)  // 全平线：给一点高度，别把它压成 0 高度
+        if (lo === hi)
             return { lo: lo - 1, hi: hi + 1 }
         return { lo: lo, hi: hi }
     }
 
-    /* 把 [lo,hi] 抬成"好看"的刻度：步长取 1/2/5×10^n，返回 {lo, hi, step, ticks:[{pos,label}]}。
-     * `pos` 是 0..1（0 在底部），与 `AssetChartPanel` 的 `yTicks` 同语义。 */
     function axisFor(lo, hi, maxTicks) {
         const span = hi - lo
         const raw = span / Math.max(2, maxTicks || 4)
-        const mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10))
+        const mag = Math.pow(10, Math.floor(Math.log(Math.max(1e-12, raw)) / Math.LN10))
         const norm = raw / mag
         const step = (norm <= 1 ? 1 : (norm <= 2 ? 2 : (norm <= 5 ? 5 : 10))) * mag
         const niceLo = Math.floor(lo / step) * step
@@ -176,15 +244,17 @@ Item {
         const ticks = []
         for (let v = niceLo; v <= niceHi + step / 2; v += step) {
             ticks.push({
+                raw: v,
                 pos: (v - niceLo) / Math.max(1e-9, niceHi - niceLo),
-                label: chart.formatValue(v)
+                label: chart.relativePct ? ((v > 0 ? "+" : "") + v.toFixed(1) + "%") : chart.formatValue(v)
             })
         }
         return { lo: niceLo, hi: niceHi, step: step, ticks: ticks }
     }
 
-    /* 数值 → 轴标签：按量级用 K/M/B（指数是 100 上下、价格可能上亿，同一套格式化）。 */
     function formatValue(v) {
+        if (!isFinite(v))
+            return "—"
         const abs = Math.abs(v)
         if (abs >= 1e9)
             return (v / 1e9).toFixed(abs >= 1e10 ? 0 : 1) + "B"
@@ -197,21 +267,58 @@ Item {
         return v.toFixed(2)
     }
 
-    //: 一条线在**可视窗口内**的像素点（x 序号 → 绘图区宽度均匀铺开）
+    function _fmtPct(v) {
+        if (!isFinite(v))
+            return "—"
+        return (v >= 0 ? "+" : "") + v.toFixed(2) + "%"
+    }
+
+    function yOfValue(v) {
+        const axis = chart._axis
+        return (1 - (v - axis.lo) / Math.max(1e-9, axis.hi - axis.lo)) * chart.mainPlotH
+    }
+
+    function xOf(index) {
+        return ((index - chart._from) / Math.max(1, chart._span)) * chart.plotW
+    }
+
+    function indexAt(x) {
+        const ratio = Math.max(0, Math.min(1, x / Math.max(1, chart.plotW)))
+        return Math.round(chart._from + ratio * chart._span)
+    }
+
     function pixelsOf(row, axis) {
         const points = []
-        const vs = chart.valuesOf(row)
+        const vs = chart._valuesForRow(row, undefined)
         if (vs.length === 0)
             return points
         for (let i = chart._from; i <= chart._to && i < vs.length; ++i) {
             const px = chart.xOf(i)
-            const py = (1 - (vs[i] - axis.lo) / Math.max(1e-9, axis.hi - axis.lo)) * chart.plotH
+            const py = (1 - (vs[i] - axis.lo) / Math.max(1e-9, axis.hi - axis.lo)) * chart.mainPlotH
             points.push(Qt.point(px, py))
         }
         return points
     }
 
-    //: 采样横轴标签（最多 6 个，别把 180 个日期都画出来）；**只在可视窗口内采样**
+    function _maPixels(vs, win) {
+        const pts = []
+        if (!vs || vs.length === 0)
+            return pts
+        const axis = chart._axis
+        for (let i = chart._from; i <= chart._to && i < vs.length; ++i) {
+            let sum = 0
+            let cnt = 0
+            const s = Math.max(0, i - win + 1)
+            for (let j = s; j <= i; ++j) {
+                sum += vs[j]
+                cnt++
+            }
+            const avg = cnt > 0 ? sum / cnt : vs[i]
+            pts.push(Qt.point(chart.xOf(i), (1 - (avg - axis.lo) / Math.max(1e-9, axis.hi - axis.lo)) * chart.mainPlotH))
+        }
+        return pts
+    }
+
     function xTickIndexes(count) {
         const out = []
         if (count <= 0)
@@ -232,57 +339,6 @@ Item {
         return uniq
     }
 
-    readonly property var _range: valueRange()
-    readonly property var _axis: axisFor(_range.lo, _range.hi, 4)
-
-    //: 读数气泡的锚点 y（该 x 上**最高**那条线的像素 y）—— 气泡跟着它走，
-    //: 别像原实现那样固定卡在顶部：线一多，顶部气泡正好盖住最想看的峰值段。
-    readonly property real _tipAnchorY: {
-        const rows = chart.visibleSeries
-        let best = Number.POSITIVE_INFINITY
-        for (let i = 0; i < rows.length; ++i) {
-            const vs = chart.valuesOf(rows[i])
-            if (chart.activeIndex < chart._from || chart.activeIndex > chart._to
-                || chart.activeIndex >= vs.length)
-                continue
-            const y = (1 - (vs[chart.activeIndex] - chart._axis.lo)
-                       / Math.max(1e-9, chart._axis.hi - chart._axis.lo)) * chart.plotH
-            if (y < best)
-                best = y
-        }
-        return isFinite(best) ? best : 0
-    }
-    readonly property int _pointCount: {
-        const rows = chart.series || []
-        let n = 0
-        for (let i = 0; i < rows.length; ++i) {
-            if (rows[i] && rows[i].points)
-                n = Math.max(n, rows[i].points.length)
-        }
-        return n
-    }
-    readonly property int _lastIndex: Math.max(0, chart._pointCount - 1)
-    //: 实际生效的可视窗口：先夹到合法范围，再保证 from <= to
-    readonly property int _from: Math.max(0, Math.min(chart.viewFrom, chart._lastIndex))
-    readonly property int _to: chart.viewTo < 0
-                                ? chart._lastIndex
-                                : Math.max(chart._from, Math.min(chart.viewTo, chart._lastIndex))
-    readonly property int _span: Math.max(1, chart._to - chart._from)
-    //: 是否处于缩放/平移态（页面据此显示「复位」）
-    readonly property bool zoomed: chart._from > 0 || chart._to < chart._lastIndex
-
-    //: 序号 → 绘图区 x 像素（只画窗口内的点；越界给窗外坐标，由调用方 clip 兜底）
-    function xOf(index) {
-        return ((index - chart._from) / Math.max(1, chart._span)) * chart.plotW
-    }
-
-    //: 绘图区 x 像素 → 序号（夹在窗口内，点击/悬停共用）
-    function indexAt(x) {
-        const ratio = Math.max(0, Math.min(1, x / Math.max(1, chart.plotW)))
-        return Math.round(chart._from + ratio * chart._span)
-    }
-
-    //: 设一个新的可视窗口（`count` 是窗口内点数）：两端夹住，最短 7 个点
     function applyView(start, count) {
         const n = Math.max(7, Math.min(Math.max(1, chart._pointCount), Math.round(count)))
         const s = Math.max(0, Math.min(chart._lastIndex - n + 1, Math.round(start)))
@@ -291,19 +347,234 @@ Item {
         chart.viewChanged(chart.viewFrom, chart.viewTo)
     }
 
-    //: 回到全量（页面「复位」按钮调它）
     function resetView() {
         chart.viewFrom = 0
         chart.viewTo = -1
         chart.viewChanged(0, chart._lastIndex)
     }
 
-    //: 清掉拖选高亮（页面关掉区间统计时调）
     function clearSelection() {
         chart.selectFrom = -1
         chart.selectTo = -1
     }
 
+    readonly property var _range: _valueRange()
+    readonly property var _axis: axisFor(_range.lo, _range.hi, 4)
+    readonly property var _xTicks: chart.hasData ? chart.xTickIndexes(chart._pointCount) : []
+
+    // ── 剪刀差填充 SVG Path（分正/负两个 PathSvg，交叉点线性插值）──
+    readonly property var _spreadPaths: {
+        const pair = chart.spreadPair || []
+        const allSeries = chart.series || []
+        if (pair.length !== 2 || allSeries.length < 2)
+            return { pos: "", neg: "" }
+        const i0 = Number(pair[0])
+        const i1 = Number(pair[1])
+        if (i0 < 0 || i1 < 0 || i0 >= allSeries.length || i1 >= allSeries.length)
+            return { pos: "", neg: "" }
+        const s0 = allSeries[i0]
+        const s1 = allSeries[i1]
+        if (chart.isHidden(s0.label, i0) || chart.isHidden(s1.label, i1))
+            return { pos: "", neg: "" }
+        const v0 = chart._valuesForRow(s0, i0)
+        const v1 = chart._valuesForRow(s1, i1)
+        const start = chart._from
+        const end = Math.min(chart._to, v0.length - 1, v1.length - 1)
+        if (end <= start)
+            return { pos: "", neg: "" }
+
+        let posD = ""
+        let negD = ""
+
+        function addQuad(xA, y0A, y1A, xB, y0B, y1B, isPos) {
+            const seg = "M" + xA.toFixed(1) + "," + y0A.toFixed(1)
+                      + "L" + xB.toFixed(1) + "," + y0B.toFixed(1)
+                      + "L" + xB.toFixed(1) + "," + y1B.toFixed(1)
+                      + "L" + xA.toFixed(1) + "," + y1A.toFixed(1) + "Z"
+            if (isPos) posD += seg
+            else negD += seg
+        }
+
+        for (let i = start; i < end; ++i) {
+            const xA = chart.xOf(i)
+            const xB = chart.xOf(i + 1)
+            const a0 = v0[i], a1 = v1[i]
+            const b0 = v0[i + 1], b1 = v1[i + 1]
+            const dA = a0 - a1
+            const dB = b0 - b1
+            if ((dA >= 0 && dB >= 0) || (dA <= 0 && dB <= 0)) {
+                addQuad(xA, chart.yOfValue(a0), chart.yOfValue(a1),
+                        xB, chart.yOfValue(b0), chart.yOfValue(b1), (dA + dB) >= 0)
+            } else {
+                const t = dA / (dA - dB)
+                const xC = xA + t * (xB - xA)
+                const yC = chart.yOfValue(a0 + t * (b0 - a0))
+                addQuad(xA, chart.yOfValue(a0), chart.yOfValue(a1), xC, yC, yC, dA >= 0)
+                addQuad(xC, yC, yC, xB, chart.yOfValue(b0), chart.yOfValue(b1), dB >= 0)
+            }
+        }
+        return { pos: posD, neg: negD }
+    }
+
+    // ── 单物品高低价带 SVG Path ────────────────────────────────
+    readonly property string _bandPath: {
+        const pb = chart.priceBand || []
+        if (pb.length === 0 || chart.normalize || chart.relativePct)
+            return ""
+        const start = chart._from
+        const end = Math.min(chart._to, pb.length - 1)
+        if (end <= start)
+            return ""
+        const hiPts = []
+        const loPts = []
+        for (let i = start; i <= end; ++i) {
+            const b = pb[i]
+            if (!b || b.hi === undefined || b.lo === undefined)
+                continue
+            const px = chart.xOf(i)
+            hiPts.push(px.toFixed(1) + "," + chart.yOfValue(Number(b.hi)).toFixed(1))
+            loPts.push(px.toFixed(1) + "," + chart.yOfValue(Number(b.lo)).toFixed(1))
+        }
+        if (hiPts.length < 2)
+            return ""
+        return "M" + hiPts.join("L") + "L" + loPts.reverse().join("L") + "Z"
+    }
+
+    // ── 底部成交量柱状图（单个 Shape/ShapePath，自动降采样 ≤90 桶）──
+    readonly property var _volumeGeom: {
+        const vb = chart.volumeBars || []
+        if (!chart.hasVolume || chart.volH <= 0 || chart.plotW <= 0)
+            return { path: "", barW: 1, maxVal: 0 }
+        const start = chart._from
+        const end = Math.min(chart._to, vb.length - 1)
+        if (end < start)
+            return { path: "", barW: 1, maxVal: 0 }
+        const n = end - start + 1
+        const maxBuckets = 90
+        const buckets = Math.min(maxBuckets, n)
+        const vals = []
+        let maxV = 0
+        for (let b = 0; b < buckets; ++b) {
+            const i0 = start + Math.floor(b * n / buckets)
+            const i1 = Math.max(i0 + 1, start + Math.floor((b + 1) * n / buckets))
+            let sum = 0
+            let cnt = 0
+            for (let i = i0; i < i1 && i <= end; ++i) {
+                const v = Number(vb[i] || 0)
+                if (isFinite(v) && v > 0) sum += v
+                cnt++
+            }
+            const avg = cnt > 0 ? sum / cnt : 0
+            vals.push(avg)
+            if (avg > maxV) maxV = avg
+        }
+        if (maxV <= 0)
+            return { path: "", barW: 1, maxVal: 0 }
+        const slotW = chart.plotW / Math.max(1, buckets)
+        const barW = Math.max(1, Math.min(10, slotW * 0.65))
+        const yBase = chart.volTop + chart.volH
+        let d = ""
+        for (let b = 0; b < buckets; ++b) {
+            if (vals[b] <= 0)
+                continue
+            const h = Math.max(1, (vals[b] / maxV) * chart.volH)
+            const x = (b + 0.5) * slotW
+            d += "M" + x.toFixed(1) + "," + yBase.toFixed(1) + "L" + x.toFixed(1) + "," + (yBase - h).toFixed(1)
+        }
+        return { path: d, barW: barW, maxVal: maxV }
+    }
+
+    // ── 拖拽选区统计卡片数据 ──────────────────────────────────
+    readonly property var _rangeSummary: {
+        if (chart.selectFrom < 0 || chart.selectTo < 0 || !chart.hasData)
+            return null
+        const s = Math.max(0, Math.min(chart.selectFrom, chart.selectTo))
+        const e = Math.max(s, Math.min(chart._lastIndex, Math.max(chart.selectFrom, chart.selectTo)))
+        if (e <= s)
+            return null
+        const firstSeries = chart.visibleSeries.length > 0 ? chart.visibleSeries[0] : null
+        let pctChg = 0
+        let maxDD = 0
+        if (firstSeries && firstSeries.points && firstSeries.points.length > e) {
+            const pts = firstSeries.points
+            const vStart = Number(pts[s].y)
+            const vEnd = Number(pts[e].y)
+            pctChg = vStart ? ((vEnd / vStart - 1.0) * 100.0) : 0
+            let peak = vStart
+            for (let i = s; i <= e; ++i) {
+                const v = Number(pts[i].y)
+                if (v > peak) peak = v
+                if (peak > 0) {
+                    const dd = (v / peak - 1.0) * 100.0
+                    if (dd < maxDD) maxDD = dd
+                }
+            }
+        }
+        let avgVol = -1
+        const vb = chart.volumeBars || []
+        if (vb.length > 0) {
+            let sum = 0, cnt = 0
+            for (let i = s; i <= e && i < vb.length; ++i) {
+                sum += Number(vb[i] || 0)
+                cnt++
+            }
+            if (cnt > 0) avgVol = sum / cnt
+        }
+        const fromLabel = (chart.xLabels && s < chart.xLabels.length) ? chart.xLabels[s] : String(s)
+        const toLabel = (chart.xLabels && e < chart.xLabels.length) ? chart.xLabels[e] : String(e)
+        return {
+            from: s,
+            to: e,
+            days: e - s + 1,
+            fromLabel: fromLabel,
+            toLabel: toLabel,
+            label: firstSeries ? firstSeries.label : "",
+            pctChg: pctChg,
+            maxDrawdown: maxDD,
+            avgVolume: avgVol
+        }
+    }
+
+    // ── 右侧最新值气泡（避免过多重叠）──────────────────────────
+    readonly property var _latestBadges: {
+        const rows = chart.visibleSeries
+        const items = []
+        for (let i = 0; i < rows.length; ++i) {
+            const vs = chart._valuesForRow(rows[i], i)
+            if (vs.length === 0) continue
+            const idx = Math.min(chart._to, vs.length - 1)
+            const v = vs[idx]
+            items.push({
+                label: rows[i].label,
+                color: rows[i].color,
+                y: chart.yOfValue(v),
+                text: chart.relativePct ? ((v > 0 ? "+" : "") + v.toFixed(1) + "%") : chart.formatValue(v)
+            })
+        }
+        items.sort(function (a, b) { return a.y - b.y })
+        const minGap = Math.max(14, chart.fntSmall + 4)
+        for (let i = 1; i < items.length; ++i) {
+            if (items[i].y - items[i - 1].y < minGap)
+                items[i].y = items[i - 1].y + minGap
+        }
+        return items
+    }
+
+    readonly property real _tipAnchorY: {
+        const rows = chart.visibleSeries
+        let best = Number.POSITIVE_INFINITY
+        for (let i = 0; i < rows.length; ++i) {
+            const vs = chart._valuesForRow(rows[i], i)
+            if (chart.activeIndex < chart._from || chart.activeIndex > chart._to
+                || chart.activeIndex >= vs.length)
+                continue
+            const y = chart.yOfValue(vs[chart.activeIndex])
+            if (y < best) best = y
+        }
+        return isFinite(best) ? best : 0
+    }
+
+    // ── 边框背景 ──────────────────────────────────────────────
     Rectangle {
         anchors.fill: parent
         color: "transparent"
@@ -322,6 +593,7 @@ Item {
         font.pixelSize: chart.fntSmall
     }
 
+    // ── 主绘图层（静态网格 + 填充带 + 折线 + 成交量）──────────
     Item {
         id: plotBox
         objectName: "flineChart"
@@ -333,29 +605,113 @@ Item {
         visible: chart.hasData
         clip: true
 
-        // 横向网格线（**只画线**：纵轴刻度文字必须画在 plotBox 之外，见下方）
+        // 横向网格线
         Repeater {
             model: chart.hasData ? chart._axis.ticks : []
 
-            Item {
+            Rectangle {
                 required property var modelData
                 x: 0
-                y: (1 - modelData.pos) * plotBox.height
+                y: (1 - modelData.pos) * chart.mainPlotH
                 width: plotBox.width
                 height: 1
+                color: Theme.border
+                opacity: 0.45
+            }
+        }
 
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: 1
-                    color: Theme.border
-                    opacity: 0.5
+        // relativePct 0% 虚线基准线
+        Shape {
+            anchors.fill: parent
+            visible: chart.relativePct && chart._axis.lo <= 0 && chart._axis.hi >= 0
+            ShapePath {
+                strokeColor: Theme.textSecondary
+                strokeWidth: 1
+                strokeStyle: ShapePath.DashLine
+                fillColor: "transparent"
+                startX: 0
+                startY: chart.yOfValue(0)
+                PathLine { x: plotBox.width; y: chart.yOfValue(0) }
+            }
+        }
+
+        // 水平参考线（例如买一/卖一挂单价）
+        Repeater {
+            model: chart.hasData ? (chart.refLines || []) : []
+
+            Shape {
+                required property var modelData
+                anchors.fill: parent
+                visible: isFinite(Number(modelData.value))
+
+                ShapePath {
+                    strokeColor: modelData.color || Theme.textSecondary
+                    strokeWidth: 1
+                    strokeStyle: ShapePath.DashLine
+                    fillColor: "transparent"
+                    startX: 0
+                    startY: chart.yOfValue(Number(modelData.value))
+                    PathLine { x: plotBox.width; y: chart.yOfValue(Number(modelData.value)) }
                 }
             }
         }
 
-        // 折线：倒序声明（先声明的在下层），让列表里靠前的线压在上面；
-        // 只画 `visibleSeries`（图例点掉的线不画，轴范围也跟着它）
+        // 单物品高低价带（单个 ShapePath）
+        Shape {
+            anchors.fill: parent
+            visible: chart._bandPath !== ""
+            ShapePath {
+                strokeColor: "transparent"
+                fillColor: Theme.primary
+                fillRule: ShapePath.OddEvenFill
+                PathSvg { path: chart._bandPath }
+            }
+            opacity: 0.14
+        }
+
+        // 剪刀差填充（正/负各一个 ShapePath）
+        Shape {
+            anchors.fill: parent
+            visible: chart._spreadPaths.pos !== "" || chart._spreadPaths.neg !== ""
+            ShapePath {
+                strokeColor: "transparent"
+                fillColor: chart.spreadPosColor
+                PathSvg { path: chart._spreadPaths.pos }
+            }
+            ShapePath {
+                strokeColor: "transparent"
+                fillColor: chart.spreadNegColor
+                PathSvg { path: chart._spreadPaths.neg }
+            }
+        }
+
+        // 成交量柱状图（单个 Shape / ShapePath，ZERO Repeater）
+        Shape {
+            objectName: "flineVolumeShape"
+            anchors.fill: parent
+            visible: chart.hasVolume && chart._volumeGeom.path !== ""
+            ShapePath {
+                strokeColor: Theme.accentCyan
+                strokeWidth: chart._volumeGeom.barW
+                capStyle: ShapePath.FlatCap
+                fillColor: "transparent"
+                PathSvg { path: chart._volumeGeom.path }
+            }
+            opacity: 0.42
+        }
+
+        // 成交量分隔线
+        Rectangle {
+            visible: chart.hasVolume
+            x: 0
+            y: chart.mainPlotH + Math.floor(chart.volGap / 2)
+            width: plotBox.width
+            height: 1
+            color: Theme.border
+            opacity: 0.4
+        }
+
+        // 原始折线（倒序声明让第一条压在最上）
         Repeater {
             model: chart.hasData ? chart.visibleSeries.slice().reverse() : []
 
@@ -377,11 +733,52 @@ Item {
             }
         }
 
-        /* ── 悬停读数：竖线 + 该 x 上每条可见线的数值 ───────────────
-         * 用户口径：「希望看到具体的数值，鼠标放在这条线上可以有一个小悬浮提示」。
-         * 这里不做「命中某条线」的判定（线很细、很难点中），而是**按最近的 x** 给出
-         * 该日期上全部可见线的值 —— 多线对比时这才是想看的。
-         * `HoverHandler` 不占布局，也不会挡住图例/分段按钮的点击。 */
+        // MA7 虚线叠加（不替换原始线）
+        Repeater {
+            model: (chart.hasData && chart.showMa7Overlay) ? chart.visibleSeries : []
+
+            Shape {
+                required property var modelData
+                anchors.fill: parent
+                antialiasing: true
+                opacity: 0.72
+
+                ShapePath {
+                    strokeColor: modelData.color
+                    strokeWidth: 1.2
+                    strokeStyle: ShapePath.DashLine
+                    dashPattern: [4, 3]
+                    fillColor: "transparent"
+                    PathPolyline {
+                        path: chart._maPixels(chart.valuesOf(modelData), 7)
+                    }
+                }
+            }
+        }
+
+        // MA30 虚线叠加（不替换原始线）
+        Repeater {
+            model: (chart.hasData && chart.showMa30Overlay) ? chart.visibleSeries : []
+
+            Shape {
+                required property var modelData
+                anchors.fill: parent
+                antialiasing: true
+                opacity: 0.65
+
+                ShapePath {
+                    strokeColor: modelData.color
+                    strokeWidth: 1.2
+                    strokeStyle: ShapePath.DotLine
+                    fillColor: "transparent"
+                    PathPolyline {
+                        path: chart._maPixels(chart.valuesOf(modelData), 30)
+                    }
+                }
+            }
+        }
+
+        // ── 指针交互处理器 ──────────────────────────────────────
         HoverHandler {
             id: plotHover
             enabled: chart.hasData
@@ -396,9 +793,6 @@ Item {
                 chart.hoverIndex = -1
         }
 
-        /* 点击 → 只发信号。**组件不自己改 `pinnedIndex`**：「再点一次取消」「明细条要跟着出现」
-         * 都是页面级语义，组件替它决定就会和页面的明细状态各说各话。
-         * 下标算法与上面的 HoverHandler 逐字一致 —— 否则会出现「悬停高亮 A、点击却选中 B」。 */
         TapHandler {
             objectName: "flinePlotTap"
             enabled: chart.hasData && chart.interactive
@@ -410,27 +804,18 @@ Item {
             }
         }
 
-        /* ── 缩放 / 平移 / 拖选（只有 `zoomable` 的图表启用）────────
-         * 滚轮 = 以光标为中心缩放；左键拖 = 平移时间窗；Shift + 左键拖 = 拖选区间。
-         * 两个 DragHandler 靠 `acceptedModifiers` 互斥（NoModifier / ShiftModifier 各认一种）。
-         * `grabPermissions` 必须放行「从 Flickable 手里抢」：本组件常挂在整页 Flickable 里，
-         * 不放行时按下稍微一动，页面就滚走了（`FChartStage` 的拖拽条踩过同一个坑）。 */
-
-        // 拖选高亮（松手后保留，直到页面消费或下一次点击）
         Rectangle {
             objectName: "flineSelection"
-
             visible: chart.selectFrom >= 0 && chart.selectTo >= 0
             x: Math.min(chart.xOf(chart.selectFrom), chart.xOf(chart.selectTo))
             width: Math.max(1, Math.abs(chart.xOf(chart.selectTo) - chart.xOf(chart.selectFrom)))
             height: plotBox.height
             color: Theme.primary
-            opacity: 0.15
+            opacity: 0.14
         }
 
         WheelHandler {
             objectName: "flineZoomWheel"
-
             enabled: chart.zoomable && chart.hasData
             acceptedModifiers: Qt.NoModifier
             onWheel: (event) => {
@@ -438,22 +823,17 @@ Item {
                 if (count <= 1)
                     return
                 const cur = chart._to - chart._from + 1
-                /* WheelEvent 没有 position 属性（只有 x / y）—— 写 event.position.x 会报
-                   "Cannot read property 'x' of undefined"。拖拽类处理器（DragHandler 的
-                   centroid、HoverHandler 的 point）才有 position。 */
                 const ratio = Math.max(0, Math.min(1, event.x / Math.max(1, chart.plotW)))
                 const target = Math.max(7, Math.min(count,
                                                  Math.round(cur * (event.angleDelta.y > 0 ? 0.8 : 1.25))))
                 if (target === cur)
                     return
-                // 光标下的那一天尽量不动：以它为锚缩放，别让用户想看的点跑掉
                 chart.applyView(chart._from + ratio * (cur - 1) - ratio * (target - 1), target)
             }
         }
 
         DragHandler {
             objectName: "flinePanHandler"
-
             enabled: chart.zoomable && chart.hasData
             acceptedModifiers: Qt.NoModifier
             acceptedButtons: Qt.LeftButton
@@ -476,10 +856,8 @@ Item {
                 const dx = translation.x
                 if (Math.abs(dx) < 1)
                     return
-                // 按「拖动像素 / 图宽」换算成点数；从按下时的窗口算，避免累积误差
                 const shift = Math.round(-dx / Math.max(1, chart.plotW) * baseSpan)
-                const start = Math.max(0, Math.min(chart._lastIndex - baseSpan + 1,
-                                                    baseFrom + shift))
+                const start = Math.max(0, Math.min(chart._lastIndex - baseSpan + 1, baseFrom + shift))
                 chart.viewFrom = start
                 chart.viewTo = start + baseSpan - 1
             }
@@ -487,7 +865,6 @@ Item {
 
         DragHandler {
             objectName: "flineSelectHandler"
-
             enabled: chart.zoomable && chart.hasData
             acceptedModifiers: Qt.ShiftModifier
             acceptedButtons: Qt.LeftButton
@@ -511,30 +888,48 @@ Item {
                 chart.selectTo = chart.indexAt(centroid.position.x)
             }
         }
+    }
 
-        // 竖线（十字线的竖边）
+    // ── 独立动态覆盖层（十字线、坐标徽章、最新值徽章、悬浮提示、区间卡）──
+    Item {
+        id: overlayLayer
+        objectName: "flineOverlayLayer"
+        anchors.fill: parent
+        z: 10
+        visible: chart.hasData
+
+        // 竖向十字线
         Rectangle {
             objectName: "flineCrosshair"
-            // 钉住的那条更实：悬停是「看一眼」，钉住是「我正在看这一天」
-            // 只在可视窗口内画：缩放到某一段后，窗口外的下标不该留下一条跑到图外的竖线
             visible: chart._pointCount > 1 && chart.activeIndex >= chart._from
                      && chart.activeIndex <= chart._to
+            x: chart.padL + chart.xOf(chart.activeIndex)
+            y: chart.padT
             width: chart.pinnedIndex >= 0 ? 2 : 1
-            height: plotBox.height
+            height: chart.plotH
             color: chart.pinnedIndex >= 0 ? Theme.primary : Theme.textSecondary
-            opacity: chart.pinnedIndex >= 0 ? 1.0 : 0.7
-            x: chart.xOf(chart.activeIndex)
+            opacity: chart.pinnedIndex >= 0 ? 1.0 : 0.65
         }
 
-        // 该 x 上的点（每条可见线一个圆点，方便看出「值落在哪」）
+        // 横向十字线
+        Rectangle {
+            visible: chart._pointCount > 1 && chart.activeIndex >= chart._from
+                     && chart.activeIndex <= chart._to
+            x: chart.padL
+            y: chart.padT + chart._tipAnchorY
+            width: chart.plotW
+            height: 1
+            color: Theme.textSecondary
+            opacity: 0.35
+        }
+
+        // 活跃 X 序号上的圆点
         Repeater {
             model: chart.activeIndex >= 0 ? chart.visibleSeries : []
 
             Rectangle {
                 required property var modelData
-
                 readonly property var _vals: chart.valuesOf(modelData)
-
                 visible: chart.activeIndex >= chart._from && chart.activeIndex <= chart._to
                          && chart.activeIndex < _vals.length
                 width: chart.pinnedIndex >= 0 ? Math.round(9 * Theme.fontScale) : Math.round(7 * Theme.fontScale)
@@ -543,94 +938,256 @@ Item {
                 color: modelData.color
                 border.width: chart.pinnedIndex >= 0 ? 2 : 0
                 border.color: Theme.textBright
-                x: chart.xOf(chart.activeIndex) - width / 2
-                y: (1 - (_vals[chart.activeIndex] - chart._axis.lo) / Math.max(1e-9, chart._axis.hi - chart._axis.lo))
-                   * plotBox.height - height / 2
+                x: chart.padL + chart.xOf(chart.activeIndex) - width / 2
+                y: chart.padT + chart.yOfValue(_vals[chart.activeIndex]) - height / 2
             }
         }
-    }
 
-    /* 悬停气泡：日期 + 每条可见线的数值（原始值，归一化时同时给归一化值）。
-     * 放在绘图区之外的**根 Item** 上，位置跟着竖线走，但会被左右边界夹住不越界。 */
-    Rectangle {
-        id: hoverTip
-
-        objectName: "flineHoverTip"
-        // 钉住时常驻（鼠标移开也不消失）；没钉住就还是悬停气泡
-        visible: chart.hasData && chart.activeIndex >= chart._from
-                 && chart.activeIndex <= chart._to
-        z: 10
-        width: Math.min(hoverCol.implicitWidth + 2 * Math.round(8 * Theme.fontScale), chart.width - 8)
-        height: hoverCol.implicitHeight + 2 * Math.round(6 * Theme.fontScale)
-        radius: Theme.radiusSmall
-        color: Theme.bgSurfaceLight
-        border.width: 1
-        border.color: Theme.border
-        // 贴着竖线右侧；靠近右边界时翻到左侧；上下的 4px 只是别贴边
-        x: Math.max(4, Math.min(chart.padL + chart.xOf(chart.activeIndex) + 10, chart.width - width - 4))
-        // 跟着最高那条线走：上方放不下就翻到锚点下方，避免被上边界夹住后压住峰值
-        y: {
-            const above = chart.padT + chart._tipAnchorY - height - 10
-            if (above >= 4)
-                return above
-            return Math.min(chart.padT + chart._tipAnchorY + 12, chart.height - height - 4)
-        }
-
-        Column {
-            id: hoverCol
-            anchors.centerIn: parent
-            spacing: 2
+        // 右侧参考线标签
+        Repeater {
+            model: chart.refLines || []
 
             Text {
-                text: (chart.xLabels && chart.activeIndex >= 0 && chart.xLabels.length > chart.activeIndex)
-                      ? chart.xLabels[chart.activeIndex] + (chart.pinnedIndex >= 0 ? "  " + qsTr("已钉住") : "")
-                      : ""
-                color: Theme.textBright
+                required property var modelData
+                visible: isFinite(Number(modelData.value))
+                x: chart.padL + chart.plotW + 4
+                y: chart.padT + chart.yOfValue(Number(modelData.value)) - height / 2
+                width: chart.padR - 6
+                text: modelData.label || chart.formatValue(Number(modelData.value))
+                color: modelData.color || Theme.textSecondary
                 font.family: Theme.fontFamily
-                font.pixelSize: chart.fntSmall
-                font.bold: true
+                font.pixelSize: Math.max(9, chart.fntSmall - 1)
+                elide: Text.ElideRight
+            }
+        }
+
+        // 右侧最新值徽章
+        Repeater {
+            model: chart._latestBadges
+
+            Rectangle {
+                required property var modelData
+                x: chart.padL + chart.plotW + 3
+                y: Math.max(chart.padT, Math.min(chart.padT + chart.mainPlotH - height, modelData.y - height / 2))
+                width: Math.min(chart.padR - 5, badgeTxt.implicitWidth + 8)
+                height: badgeTxt.implicitHeight + 2
+                radius: 2
+                color: Theme.bgSurfaceLight
+                border.width: 1
+                border.color: modelData.color
+                visible: chart.padR >= 40
+
+                Text {
+                    id: badgeTxt
+                    anchors.centerIn: parent
+                    text: modelData.text
+                    color: modelData.color
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Math.max(9, chart.fntSmall - 1)
+                }
+            }
+        }
+
+        // Y 轴悬停值徽章
+        Rectangle {
+            visible: chart.activeIndex >= chart._from && chart.activeIndex <= chart._to
+                     && chart.visibleSeries.length > 0
+            x: 2
+            width: chart.padL - 6
+            height: yBadgeTxt.implicitHeight + 4
+            y: Math.max(chart.padT, Math.min(chart.padT + chart.mainPlotH - height,
+                                             chart.padT + chart._tipAnchorY - height / 2))
+            radius: 2
+            color: Theme.primary
+
+            Text {
+                id: yBadgeTxt
+                anchors.centerIn: parent
+                text: {
+                    const s = chart.visibleSeries[0]
+                    if (!s) return ""
+                    const vs = chart.valuesOf(s)
+                    if (chart.activeIndex < 0 || chart.activeIndex >= vs.length) return ""
+                    const v = vs[chart.activeIndex]
+                    return chart.relativePct ? ((v > 0 ? "+" : "") + v.toFixed(1) + "%") : chart.formatValue(v)
+                }
+                color: Theme.textOnPrimary
+                font.family: Theme.fontFamily
+                font.pixelSize: Math.max(9, chart.fntSmall - 1)
+            }
+        }
+
+        // X 轴悬停日期徽章
+        Rectangle {
+            visible: chart.activeIndex >= chart._from && chart.activeIndex <= chart._to
+                     && chart.xLabels && chart.activeIndex < chart.xLabels.length
+            x: Math.max(chart.padL, Math.min(chart.padL + chart.plotW - width,
+                                             chart.padL + chart.xOf(chart.activeIndex) - width / 2))
+            y: chart.padT + chart.plotH + 2
+            width: xBadgeTxt.implicitWidth + 8
+            height: xBadgeTxt.implicitHeight + 2
+            radius: 2
+            color: Theme.primary
+
+            Text {
+                id: xBadgeTxt
+                anchors.centerIn: parent
+                text: (chart.xLabels && chart.activeIndex >= 0 && chart.activeIndex < chart.xLabels.length)
+                      ? chart.xLabels[chart.activeIndex] : ""
+                color: Theme.textOnPrimary
+                font.family: Theme.fontFamily
+                font.pixelSize: Math.max(9, chart.fntSmall - 1)
+            }
+        }
+
+        // 悬停气泡
+        Rectangle {
+            id: hoverTip
+            objectName: "flineHoverTip"
+            visible: chart.hasData && chart.activeIndex >= chart._from
+                     && chart.activeIndex <= chart._to
+            width: Math.min(hoverCol.implicitWidth + 2 * Math.round(8 * Theme.fontScale), chart.width - 8)
+            height: hoverCol.implicitHeight + 2 * Math.round(6 * Theme.fontScale)
+            radius: Theme.radiusSmall
+            color: Theme.bgSurfaceLight
+            border.width: 1
+            border.color: Theme.border
+            x: Math.max(4, Math.min(chart.padL + chart.xOf(chart.activeIndex) + 10, chart.width - width - 4))
+            y: {
+                const above = chart.padT + chart._tipAnchorY - height - 10
+                if (above >= 4)
+                    return above
+                return Math.min(chart.padT + chart._tipAnchorY + 12, chart.height - height - 4)
             }
 
-            Repeater {
-                model: hoverTip.visible ? chart.visibleSeries : []
+            Column {
+                id: hoverCol
+                anchors.centerIn: parent
+                spacing: 2
+
+                Text {
+                    text: (chart.xLabels && chart.activeIndex >= 0 && chart.xLabels.length > chart.activeIndex)
+                          ? chart.xLabels[chart.activeIndex] + (chart.pinnedIndex >= 0 ? "  " + qsTr("已钉住") : "")
+                          : ""
+                    color: Theme.textBright
+                    font.family: Theme.fontFamily
+                    font.pixelSize: chart.fntSmall
+                    font.bold: true
+                }
+
+                Repeater {
+                    model: hoverTip.visible ? chart.visibleSeries : []
+
+                    Row {
+                        required property var modelData
+                        readonly property var _vals: chart.valuesOf(modelData)
+                        readonly property real _shown: (chart.activeIndex >= 0 && chart.activeIndex < _vals.length)
+                                                       ? _vals[chart.activeIndex] : 0
+                        readonly property real _raw: (modelData.points && chart.activeIndex >= 0
+                                                      && chart.activeIndex < modelData.points.length)
+                                                     ? modelData.points[chart.activeIndex].y : 0
+                        spacing: 4
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.round(7 * Theme.fontScale)
+                            height: width
+                            radius: width / 2
+                            color: modelData.color
+                        }
+
+                        Text {
+                            text: {
+                                const valTxt = chart.relativePct
+                                    ? ((parent._shown > 0 ? "+" : "") + parent._shown.toFixed(2) + "%")
+                                    : chart.formatValue(parent._shown)
+                                const rawTxt = (chart.normalize || chart.relativePct)
+                                    ? ("（原值 " + chart.formatValue(parent._raw) + "）") : ""
+                                return modelData.label + "  " + valTxt + rawTxt
+                            }
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: chart.fntSmall
+                        }
+                    }
+                }
+            }
+        }
+
+        // 浮动拖拽区间统计卡 + 「问 AI 解读」按钮
+        Rectangle {
+            id: rangeCard
+            objectName: "flineRangeCard"
+            visible: chart._rangeSummary !== null
+            z: 12
+            width: Math.min(rangeCardCol.implicitWidth + 2 * Math.round(10 * Theme.fontScale), chart.plotW)
+            height: rangeCardCol.implicitHeight + 2 * Math.round(6 * Theme.fontScale)
+            radius: Theme.radiusSmall
+            color: Theme.bgSurface
+            border.width: 1
+            border.color: Theme.primary
+            x: {
+                if (!chart._rangeSummary) return chart.padL + 8
+                const midX = chart.padL + (chart.xOf(chart._rangeSummary.from) + chart.xOf(chart._rangeSummary.to)) / 2
+                return Math.max(chart.padL + 4, Math.min(chart.padL + chart.plotW - width - 4, midX - width / 2))
+            }
+            y: chart.padT + 8
+
+            Column {
+                id: rangeCardCol
+                anchors.centerIn: parent
+                spacing: Math.round(4 * Theme.fontScale)
+
+                Text {
+                    text: chart._rangeSummary
+                          ? qsTr("%1 → %2（%3天）").arg(chart._rangeSummary.fromLabel)
+                                .arg(chart._rangeSummary.toLabel).arg(chart._rangeSummary.days)
+                          : ""
+                    color: Theme.textBright
+                    font.family: Theme.fontFamily
+                    font.pixelSize: chart.fntSmall
+                    font.bold: true
+                }
+
+                Text {
+                    text: {
+                        const s = chart._rangeSummary
+                        if (!s) return ""
+                        let t = qsTr("涨跌 %1  · 最大回撤 %2")
+                                .arg(chart._fmtPct(s.pctChg))
+                                .arg(chart._fmtPct(s.maxDrawdown))
+                        if (s.avgVolume >= 0)
+                            t += qsTr("  · 日均量 %1").arg(chart.formatValue(s.avgVolume))
+                        return t
+                    }
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: chart.fntSmall
+                }
 
                 Row {
-                    required property var modelData
-
-                    readonly property var _vals: chart.valuesOf(modelData)
-                    readonly property real _shown: (chart.activeIndex >= 0 && chart.activeIndex < _vals.length)
-                                                   ? _vals[chart.activeIndex] : 0
-                    readonly property real _raw: (modelData.points && chart.activeIndex >= 0
-                                                  && chart.activeIndex < modelData.points.length)
-                                                 ? modelData.points[chart.activeIndex].y : 0
-
-                    spacing: 4
-
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.round(7 * Theme.fontScale)
-                        height: width
-                        radius: width / 2
-                        color: modelData.color
+                    spacing: Math.round(6 * Theme.fontScale)
+                    FButton {
+                        objectName: "flineAskAiRangeButton"
+                        compact: true
+                        primary: true
+                        text: qsTr("问 AI 解读")
+                        onClicked: {
+                            if (chart._rangeSummary)
+                                chart.askAiForRange(chart._rangeSummary.from, chart._rangeSummary.to, chart._rangeSummary)
+                        }
                     }
-
-                    Text {
-                        /* 归一化模式下「指数/归一值」和原始价**都要给**：前者看相对走势，
-                         * 后者才是能下单的数字。 */
-                        text: modelData.label + "  " + chart.formatValue(parent._shown)
-                              + (chart.normalize ? "（原值 " + chart.formatValue(parent._raw) + "）" : "")
-                        color: Theme.textPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: chart.fntSmall
+                    FButton {
+                        compact: true
+                        text: qsTr("清除")
+                        onClicked: chart.clearSelection()
                     }
                 }
             }
         }
     }
 
-    /* 纵轴刻度文字：画在**根 Item** 上（绘图区左侧留白里）。
-     * ⚠️ 不能写在 `plotBox` 里 —— 它 `clip: true`，`x: -padL` 的文字会被整条裁掉，
-     * 表现就是「只有横轴没有纵轴」。 */
+    // ── 纵轴刻度文字（在 plotBox 之外避免被裁切）───────────────
     Repeater {
         model: chart.hasData ? chart._axis.ticks : []
 
@@ -639,10 +1196,10 @@ Item {
             x: 0
             width: chart.padL - Theme.spacingXs
             height: Math.round(14 * Theme.fontScale)
-            y: chart.padT + (1 - modelData.pos) * chart.plotH - height / 2
+            y: chart.padT + (1 - modelData.pos) * chart.mainPlotH - height / 2
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignRight
-            text: modelData.label + chart.unit
+            text: modelData.label + (chart.relativePct ? "" : chart.unit)
             color: Theme.textSecondary
             font.family: Theme.fontFamily
             font.pixelSize: chart.fntSmall
@@ -650,19 +1207,15 @@ Item {
         }
     }
 
-    /* 横轴日期标签：**必须画在 `plotBox` 之外** —— `plotBox` 有 `clip: true`，
-     * 标签原本写在 `y: plotBox.height + …`（即绘图区下方），会被整条裁掉，
-     * 于是用户「看不到横轴的日期」。这里挪到根 Item 上，x 仍与竖线对齐。 */
+    // ── 横轴日期标签 ──────────────────────────────────────────
     Repeater {
-        // 悬停/钉住时**也保留横轴日期**：原实现一悬停整排日期就消失（用户看到的就是「日期没了」），
-        // 只把当前高亮那一天加亮 —— 读数气泡本来就只有那一天，不必把整排都藏起来。
-        model: chart.hasData ? chart.xTickIndexes(chart._pointCount) : []
+        model: chart._xTicks
 
         Text {
             required property var modelData
             required property int index
             readonly property bool _first: index === 0
-            readonly property bool _last: index === (chart.xTickIndexes(chart._pointCount).length - 1)
+            readonly property bool _last: index === (chart._xTicks.length - 1)
             x: chart.padL + chart.xOf(modelData) - (_first ? 0 : (_last ? width : width / 2))
             y: chart.padT + chart.plotH + Theme.spacingXs
             text: (chart.xLabels && chart.xLabels.length > modelData) ? chart.xLabels[modelData] : ""
@@ -673,8 +1226,7 @@ Item {
         }
     }
 
-    /* 基期/口径说明（可选）：用户问「100 是从什么日期开始的」——图上必须自己写出来，
-     * 不能只把基期日期藏在小卡片里。 */
+    // ── 基期说明 ──────────────────────────────────────────────
     Text {
         objectName: "flineChartBaseNote"
         anchors.left: parent.left
@@ -689,9 +1241,7 @@ Item {
         elide: Text.ElideRight
     }
 
-    // 图例：色点 + 名称 + 末值（归一化时标「=100」）；**可点击切换该线显示/隐藏**。
-    // 用 `Flow` 而**不是** `Row`：五条线各带「现值 · 30 日涨跌」，一行放不下会直接画到面板外面
-    // （用户报「文字超出框」）；Flow 自动换行 + clip 兜底，最多两行，超出的截断。
+    // ── 图例 ──────────────────────────────────────────────────
     Flow {
         id: legend
         anchors.left: parent.left
@@ -709,14 +1259,12 @@ Item {
 
             Row {
                 id: legendItem
-
                 required property var modelData
                 required property int index
-
                 readonly property bool off: chart.isHidden(legendItem.modelData.label, legendItem.index)
 
                 spacing: 4
-                height: legend.height
+                height: chart.legendLineH
                 opacity: legendItem.off ? 0.45 : 1.0
 
                 Rectangle {
@@ -725,7 +1273,6 @@ Item {
                     height: width
                     radius: width / 2
                     color: legendItem.modelData.color
-                    // 隐藏的线：色点画成空心，一眼看出这条被点掉了
                     border.width: legendItem.off ? 1 : 0
                     border.color: legendItem.modelData.color
                     opacity: legendItem.off ? 0 : 1
@@ -733,10 +1280,6 @@ Item {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    /* 图例只写名字 + 可选 `note`（现值 · 涨跌）。
-                     * **不写「（基期=100）」**：基期在图上方的 `baseNote` 里已经统一说明一次
-                     * （用户口径：「基期=100，就没必要每个都显示这个吧」），每条都挂既啰嗦、
-                     * 又把一行占满容易溢出。 */
                     text: legendItem.modelData.label
                           + (legendItem.modelData.note ? "  " + legendItem.modelData.note : "")
                     color: legendItem.off ? Theme.textSecondary : Theme.textPrimary
@@ -745,10 +1288,6 @@ Item {
                     font.strikeout: legendItem.off
                 }
 
-                /* 点击切换显隐用 `TapHandler`/`HoverHandler`，**不要用 MouseArea + anchors.fill**：
-                 * 图例是位置器（Flow），位置器里设 anchors 的子项会参与布局竞争 —— 实测
-                 * 加了个 `anchors.fill: parent` 的 MouseArea 之后**整条图例都不见了**。
-                 * 输入处理器不占布局空间，正好合适。 */
                 TapHandler {
                     objectName: "flineLegendToggle"
                     enabled: chart.legendClickable
@@ -761,8 +1300,6 @@ Item {
                     enabled: chart.legendClickable
                 }
 
-                /* ToolTip 必须挂在**Item**（这个 Row）上 —— 挂在 HoverHandler 上会告警
-                 * 「QML HoverHandler: ToolTip attached …」（处理器不是 Item）。 */
                 ToolTip.visible: legendHover.hovered && chart.legendClickable
                 ToolTip.text: legendItem.off ? qsTr("点击显示这条线") : qsTr("点击隐藏这条线")
                 ToolTip.delay: 400

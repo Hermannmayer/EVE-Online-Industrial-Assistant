@@ -3,7 +3,12 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
-/* 大盘页主图舞台：时间粒度切换、五指数归一化折线、钉住某日明细与区间统计。 */
+/* 大盘页主图舞台：
+ * - mode === "chains": 升级版 FLineChart（relativePct + 剪刀差填充 + 底部成交额柱 + MA7/MA30 叠加开关 + 拖拽 AI 解读）
+ *                      + 右侧「当日拉动 Top 5」紧凑列表
+ * - mode === "mer":    保留原五指数归一化折线、时间粒度切换、钉住某日明细与区间统计
+ * ⚠️ stageHeight 仅通过 Binding + heightCommitted 驱动，不在内部覆写 height。
+ */
 FChartStage {
     id: chartStage
 
@@ -12,14 +17,18 @@ FChartStage {
     property var pulse: null
     property var tokenColorFn: null
     property var chartSeriesFn: null
+    property string mode: "mer"
     property int pad: Theme.spacingSm
     property int fntBase: Math.round(12 * Theme.fontScale)
     property int fntSmall: Math.round(11 * Theme.fontScale)
     property int viewportHeight: 600
-    property int chartPanelHeight: Math.round(320 * Theme.fontScale)
+    property int chartPanelHeight: Math.round(340 * Theme.fontScale)
     property int pinnedIndex: -1
     property var pinnedDetail: ({})
     property var rangeDetail: ({})
+
+    property bool showMa7Overlay: false
+    property bool showMa30Overlay: false
 
     signal pointClicked(int index)
     signal rangeSelected(int from, int to)
@@ -37,17 +46,33 @@ FChartStage {
         return chartStage.chartSeriesFn ? chartStage.chartSeriesFn(rows) : []
     }
 
+    function _activeChainCard() {
+        if (!chartStage.pulse || !chartStage.pulse.dynamicChains)
+            return null
+        const k = chartStage.pulse.selectedChainKey
+        const arr = chartStage.pulse.dynamicChains
+        for (let i = 0; i < arr.length; ++i) {
+            if (arr[i].key === k)
+                return arr[i]
+        }
+        return arr.length > 0 ? arr[0] : null
+    }
+
     Layout.preferredHeight: chartStage.stageHeight
-    minHeight: Math.round(240 * Theme.fontScale)
+    minHeight: Math.round(260 * Theme.fontScale)
     maxHeight: Math.max(chartStage.chartPanelHeight, Math.round(chartStage.viewportHeight * 0.92))
-    title: chartStage.pulse && chartStage.pulse.showMa7
-           ? qsTr("五大指数 · 7 日均线（基期=100）")
-           : qsTr("五大指数（基期=100）")
-    note: chartStage.pulse ? chartStage.pulse.baseNote : ""
+    title: chartStage.mode === "chains"
+           ? qsTr("产业链剪刀差 · %1").arg(chartStage._activeChainCard() ? chartStage._activeChainCard().label : qsTr("未选择"))
+           : (chartStage.pulse && chartStage.pulse.showMa7
+              ? qsTr("五大指数 · 7 日均线（基期=100）")
+              : qsTr("五大指数（基期=100）"))
+    note: chartStage.mode === "chains"
+          ? qsTr("0% 基准 = 视口起点 · Shift+拖拽框选可问 AI")
+          : (chartStage.pulse ? chartStage.pulse.baseNote : "")
     onHeightEdited: (height) => chartStage.heightCommitted(height)
     expanded: chartStage.stageHeight >= Math.round(chartStage.viewportHeight * 0.85)
     onExpandRequested: chartStage.heightCommitted(Math.round(chartStage.viewportHeight * 0.92))
-    onCollapseRequested: chartStage.heightCommitted(Math.max(Math.round(320 * Theme.fontScale),
+    onCollapseRequested: chartStage.heightCommitted(Math.max(Math.round(340 * Theme.fontScale),
                                                              Math.round(chartStage.viewportHeight * 0.55)))
 
     Binding {
@@ -57,15 +82,15 @@ FChartStage {
         restoreMode: Binding.RestoreBindingOrValue
     }
 
+    // 顶部控制条
     RowLayout {
         id: rangeBar
-
         objectName: "rangeBar"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         height: Math.round(24 * Theme.fontScale)
-        spacing: 2
+        spacing: Math.round(4 * Theme.fontScale)
 
         Repeater {
             model: chartStage.pulse ? chartStage.pulse.rangeLabels : []
@@ -73,7 +98,6 @@ FChartStage {
             Rectangle {
                 required property var modelData
                 required property int index
-
                 readonly property bool active: chartStage.pulse && chartStage.pulse.rangeIndex === index
 
                 Layout.preferredWidth: rangeLabel.implicitWidth + 2 * Math.round(10 * Theme.fontScale)
@@ -104,9 +128,21 @@ FChartStage {
             }
         }
 
-        Item {
-            Layout.fillWidth: true
+        FCheckBox {
+            visible: chartStage.mode === "chains"
+            text: qsTr("MA7")
+            checked: chartStage.showMa7Overlay
+            onToggled: chartStage.showMa7Overlay = checked
         }
+
+        FCheckBox {
+            visible: chartStage.mode === "chains"
+            text: qsTr("MA30")
+            checked: chartStage.showMa30Overlay
+            onToggled: chartStage.showMa30Overlay = checked
+        }
+
+        Item { Layout.fillWidth: true }
 
         FButton {
             objectName: "chartResetViewButton"
@@ -118,7 +154,7 @@ FChartStage {
 
         Text {
             objectName: "pinHintText"
-            visible: chartStage.pinnedIndex >= 0
+            visible: chartStage.mode === "mer" && chartStage.pinnedIndex >= 0
             text: chartStage.pinnedDetail.date
                   ? qsTr("已钉住 %1 · Esc 取消").arg(chartStage.pinnedDetail.date)
                   : qsTr("已钉住 · Esc 取消")
@@ -128,36 +164,137 @@ FChartStage {
         }
     }
 
-    FLineChart {
-        id: pulseChart
-
-        objectName: "pulseChart"
+    // 主体：左图 + 右侧「当日拉动 Top 5」（chains 模式）
+    RowLayout {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: rangeBar.bottom
-        anchors.topMargin: 4
+        anchors.topMargin: Math.round(4 * Theme.fontScale)
         anchors.bottom: pinStrip.visible ? pinStrip.top : parent.bottom
-        series: chartStage._series(chartStage.pulse ? chartStage.pulse.displaySeries : [])
-        xLabels: chartStage.pulse ? chartStage.pulse.xLabels : []
-        normalize: true
-        baseNote: chartStage.pulse ? chartStage.pulse.baseNote : ""
-        emptyText: qsTr("暂无指数序列 —— 先在顶栏「更新价格」补历史，再点「刷新指数」")
-        interactive: true
-        pinnedIndex: chartStage.pinnedIndex
-        onPointClicked: (index) => chartStage.pointClicked(index)
-        zoomable: true
-        onRangeSelected: (from, to) => chartStage.rangeSelected(from, to)
+        spacing: chartStage.pad
+
+        FLineChart {
+            id: pulseChart
+            objectName: "pulseChart"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            series: chartStage.mode === "chains"
+                    ? (chartStage.pulse ? chartStage.pulse.chainChartSeries : [])
+                    : chartStage._series(chartStage.pulse ? chartStage.pulse.displaySeries : [])
+            xLabels: chartStage.mode === "chains"
+                     ? (chartStage.pulse ? chartStage.pulse.chainXLabels : [])
+                     : (chartStage.pulse ? chartStage.pulse.xLabels : [])
+            normalize: chartStage.mode === "mer"
+            relativePct: chartStage.mode === "chains"
+            rebaseToViewport: true
+            spreadPair: chartStage.mode === "chains" ? [0, 1] : []
+            spreadPosColor: (chartStage._activeChainCard() && chartStage._activeChainCard().spreadPosColor)
+                            ? chartStage._activeChainCard().spreadPosColor : "#3322c55e"
+            spreadNegColor: (chartStage._activeChainCard() && chartStage._activeChainCard().spreadNegColor)
+                            ? chartStage._activeChainCard().spreadNegColor : "#33ef4444"
+            volumeBars: chartStage.mode === "chains"
+                        ? (chartStage.pulse ? chartStage.pulse.chainVolumeBars : [])
+                        : []
+            showMa7Overlay: chartStage.mode === "chains" && chartStage.showMa7Overlay
+            showMa30Overlay: chartStage.mode === "chains" && chartStage.showMa30Overlay
+            baseNote: chartStage.mode === "chains" ? "" : (chartStage.pulse ? chartStage.pulse.baseNote : "")
+            emptyText: chartStage.mode === "chains"
+                       ? qsTr("暂无该产业链日线 —— 请先点「刷新指数」")
+                       : qsTr("暂无指数序列 —— 先在顶栏「更新价格」补历史，再点「刷新指数」")
+            interactive: true
+            pinnedIndex: chartStage.mode === "mer" ? chartStage.pinnedIndex : -1
+            zoomable: true
+            onPointClicked: (index) => {
+                if (chartStage.mode === "mer")
+                    chartStage.pointClicked(index)
+            }
+            onRangeSelected: (from, to) => chartStage.rangeSelected(from, to)
+            onAskAiForRange: (from, to, summary) => {
+                if (chartStage.pulse)
+                    chartStage.pulse.askAiRange(from, to, JSON.stringify(summary || {}))
+            }
+        }
+
+        // 右侧「当日拉动 Top 5」
+        FPanel {
+            objectName: "chainTopMoversPanel"
+            visible: chartStage.mode === "chains"
+            Layout.preferredWidth: Math.round(230 * Theme.fontScale)
+            Layout.fillHeight: true
+            title: qsTr("当日拉动 Top 5")
+
+            ListView {
+                id: topMoversList
+                anchors.fill: parent
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: chartStage.pulse ? chartStage.pulse.chainTopMovers : []
+
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    width: topMoversList.width
+                    height: Math.round(32 * Theme.fontScale)
+                    color: index % 2 === 1 ? Theme.bgDark : "transparent"
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 4
+                        anchors.rightMargin: 4
+                        spacing: 4
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.name
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: chartStage.fntSmall
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            text: modelData.contribText
+                            color: chartStage._color(modelData.contribToken)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: chartStage.fntSmall
+                            font.bold: true
+                        }
+                    }
+                }
+
+                FTableClickArea {
+                    anchors.fill: parent
+                    owner: topMoversList
+                    rowHeight: Math.round(32 * Theme.fontScale)
+                    cursorShape: Qt.PointingHandCursor
+                    onRowClicked: (row) => {
+                        const list = chartStage.pulse ? chartStage.pulse.chainTopMovers : []
+                        if (row >= 0 && row < list.length && chartStage.pulse)
+                            chartStage.pulse.openItemById(list[row].typeId, list[row].name)
+                    }
+                }
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: topMoversList.count === 0
+                text: qsTr("暂无拉动数据")
+                color: Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: chartStage.fntSmall
+            }
+        }
     }
 
+    // MER 模式：钉住明细 / 区间统计条
     Rectangle {
         id: pinStrip
-
         objectName: "pinDetailStrip"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: visible ? pinContent.implicitHeight + 2 * chartStage.pad : 0
-        visible: chartStage.pinnedIndex >= 0 || chartStage.rangeDetail.ok === true
+        visible: chartStage.mode === "mer" && (chartStage.pinnedIndex >= 0 || chartStage.rangeDetail.ok === true)
         color: Theme.bgSurfaceLight
         border.width: 1
         border.color: Theme.border
@@ -198,9 +335,7 @@ FChartStage {
                     font.pixelSize: chartStage.fntSmall
                 }
 
-                Item {
-                    Layout.fillWidth: true
-                }
+                Item { Layout.fillWidth: true }
             }
 
             Row {
@@ -213,17 +348,8 @@ FChartStage {
 
                     Column {
                         required property var modelData
-
                         width: Math.max(80, (pinContent.width - 4 * chartStage.pad) / 5)
                         spacing: 1
-
-                        TapHandler {
-                            objectName: "pinDetailPick"
-                            enabled: chartStage.pulse !== null && modelData.key !== undefined
-                            cursorShape: Qt.PointingHandCursor
-                            onTapped: if (chartStage.pulse)
-                                chartStage.pulse.selectIndex(modelData.key)
-                        }
 
                         Text {
                             width: parent.width
@@ -242,99 +368,39 @@ FChartStage {
                             font.pixelSize: chartStage.fntBase
                             font.bold: true
                         }
-
-                        Row {
-                            spacing: 3
-
-                            Text {
-                                text: qsTr("日")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: chartStage.fntSmall
-                            }
-                            Text {
-                                text: modelData.chg1Text
-                                color: chartStage._color(modelData.chg1Token)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: chartStage.fntSmall
-                            }
-                            Text {
-                                text: qsTr("7日")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: chartStage.fntSmall
-                            }
-                            Text {
-                                text: modelData.chg7Text
-                                color: chartStage._color(modelData.chg7Token)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: chartStage.fntSmall
-                            }
-                            Text {
-                                text: qsTr("30日")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: chartStage.fntSmall
-                            }
-                            Text {
-                                text: modelData.chg30Text
-                                color: chartStage._color(modelData.chg30Token)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: chartStage.fntSmall
-                            }
-                        }
                     }
                 }
+            }
 
-                Row {
-                    visible: chartStage.rangeDetail.ok === true
-                    width: pinContent.width
-                    spacing: chartStage.pad
+            Row {
+                visible: chartStage.rangeDetail.ok === true
+                width: pinContent.width
+                spacing: chartStage.pad
 
-                    Repeater {
-                        model: (chartStage.rangeDetail && chartStage.rangeDetail.rows) ? chartStage.rangeDetail.rows : []
+                Repeater {
+                    model: (chartStage.rangeDetail && chartStage.rangeDetail.rows) ? chartStage.rangeDetail.rows : []
 
-                        Column {
-                            required property var modelData
+                    Column {
+                        required property var modelData
+                        width: Math.max(80, (pinContent.width - 4 * chartStage.pad) / 5)
+                        spacing: 1
 
-                            width: Math.max(80, (pinContent.width - 4 * chartStage.pad) / 5)
-                            spacing: 1
+                        Text {
+                            width: parent.width
+                            text: modelData.label
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: chartStage.fntSmall
+                            elide: Text.ElideRight
+                        }
 
-                            TapHandler {
-                                objectName: "rangeDetailPick"
-                                enabled: chartStage.pulse !== null && modelData.key !== undefined
-                                cursorShape: Qt.PointingHandCursor
-                                onTapped: if (chartStage.pulse)
-                                    chartStage.pulse.selectIndex(modelData.key)
-                            }
-
-                            Text {
-                                width: parent.width
-                                text: modelData.label
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: chartStage.fntSmall
-                                elide: Text.ElideRight
-                            }
-
-                            Text {
-                                width: parent.width
-                                text: modelData.chgText
-                                color: chartStage._color(modelData.chgToken)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: chartStage.fntBase
-                                font.bold: true
-                            }
-
-                            Text {
-                                width: parent.width
-                                text: qsTr("高 %1 · 低 %2 · 波 %3")
-                                      .arg(modelData.highText).arg(modelData.lowText).arg(modelData.rangeText)
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: chartStage.fntSmall
-                                elide: Text.ElideRight
-                            }
+                        Text {
+                            width: parent.width
+                            text: modelData.chgText
+                            color: chartStage._color(modelData.chgToken)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: chartStage.fntBase
+                            font.bold: true
                         }
                     }
                 }

@@ -43,7 +43,7 @@ MAX_ROUND_TOOL_CALLS = 8
 MAX_REPEAT_TOOL_CALLS = 2
 MAX_TOOL_RESULT_CHARS = 8000
 MAX_USER_INPUT_CHARS = 4000
-MAX_PAGE_CONTEXT_CHARS = 120
+MAX_PAGE_CONTEXT_CHARS = 240
 DEFAULT_HISTORY_TOKEN_BUDGET = 24000
 MAX_HISTORY_TOKEN_BUDGET = 24000
 HISTORY_CONTEXT_RATIO = 0.65
@@ -57,8 +57,16 @@ _SINGLE_LINE_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _QUICK_PROMPTS_BY_PAGE: dict[str, list[str]] = {
     "storage": ["当前机库总价值多少？", "哪些物料值得保留或出售？", "当前库存能造什么？"],
     "industry": ["检查所有计划的开工就绪状态", "汇总当前计划的待采购清单", "当前机库能造什么？"],
-    "watchlist": ["对比观察列表近期行情", "哪些关注物品利润率最高？", "生成采购预算建议"],
-    "market": ["近 3 天市场异动最大的是什么？", "排查热门物品跨枢纽套利价差", "推荐几个值得加入关注的物品"],
+    "watchlist": [
+        "现在哪条热门船产业链毛利剪刀差在扩大？",
+        "当前脑浆利差和主流 LP 汇率怎么样？",
+        "我待开工产线里哪些原料近期涨太猛？",
+    ],
+    "market": [
+        "现在哪条热门船产业链毛利剪刀差在扩大？",
+        "当前脑浆利差和主流 LP 汇率怎么样？",
+        "我待开工产线里哪些原料近期涨太猛？",
+    ],
     "refining": ["帮我对比常见矿石直卖和化矿的收益", "当前机库有哪些适合化矿的物料？", "当前机库总价值多少？"],
     "contracts": ["查看吉他近期公开交换合同", "检查快递合同有没有高收益路线", "对比当前挂单与市场行情"],
     "research": ["哪些蓝图还没投入生产？", "分析我的 BPO/BPC 分布和 ME 情况", "当前角色产线槽位占用情况"],
@@ -84,7 +92,7 @@ _TOOL_PAGE_MAP: dict[str, str] = {
     "watchlist.": "watchlist",
     "orders.": "query",
     "character.": "industry",
-    "market.": "market",
+    "market.": "watchlist",
     "trade.": "market",
     "analytics.appraise": "storage",
     "analytics.investment": "storage",
@@ -793,6 +801,7 @@ class AiBridge(QObject):
     """AI 面板 + 对话的全局桥。"""
 
     chatOpenedChanged = Signal()
+    openChatRequested = Signal()
     pendingImageChanged = Signal()
     proposalChanged = Signal()
     configuredChanged = Signal()
@@ -1256,6 +1265,28 @@ class AiBridge(QObject):
         self.openChat()
         if prompt and prompt.strip() and not self._busy and self.configured:
             self.send(prompt.strip())
+
+    @Slot(str)
+    @Slot(str, str)
+    def askWithContext(self, prompt: str, context_summary: str = "") -> None:
+        """从大盘等业务面板一键唤起右下角 AI 对话并携带紧凑上下文。"""
+        clean_prompt = _sanitize_text(prompt, MAX_USER_INPUT_CHARS)
+        clean_context = _sanitize_text(context_summary, MAX_PAGE_CONTEXT_CHARS, single_line=True)
+        if clean_context:
+            base = self._page_context.split(" | ")[0] if self._page_context else ""
+            if base and base not in clean_context:
+                combined = f"{base} | {clean_context}"
+            else:
+                combined = clean_context
+            self._page_context = _sanitize_text(combined, MAX_PAGE_CONTEXT_CHARS, single_line=True)
+        self.openChat()
+        self.openChatRequested.emit()
+        if clean_prompt:
+            if clean_context:
+                message = _sanitize_text(f"[当前大盘上下文] {clean_context}\n{clean_prompt}", MAX_USER_INPUT_CHARS)
+            else:
+                message = clean_prompt
+            self.send(message)
 
     @Slot(str)
     def openEvidence(self, tool_name: str) -> None:

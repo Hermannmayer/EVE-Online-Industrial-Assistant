@@ -10,6 +10,7 @@ from datetime import date, timedelta
 
 from core.eve_formulas import BROKER_FEE_BASE, SALES_TAX_BASE
 from core.logger import log
+from domain.eve_tick import next_undercut_price
 from services.database_manager import get_db
 from services.name_resolver import resolve_item_name
 
@@ -152,6 +153,29 @@ def _load_order_volume(conn: sqlite3.Connection, type_id: int, region_id: int) -
     return float(row["sell_volume"])
 
 
+def _load_percentile_90d(
+    conn: sqlite3.Connection,
+    type_id: int,
+    region_id: int,
+    reference_price: float | None,
+) -> float | None:
+    """计算 `reference_price` 在近 90 天日成交均价里的分位（0~100）；无历史或无参考价 → `None`。"""
+    if reference_price is None or reference_price <= 0 or not _table_exists(conn, "price_history"):
+        return None
+    today = date.today()
+    start = (today - timedelta(days=89)).isoformat()
+    rows = conn.execute(
+        "SELECT average FROM price_history "
+        "WHERE type_id = ? AND region_id = ? AND date BETWEEN ? AND ? AND average > 0",
+        (type_id, region_id, start, today.isoformat()),
+    ).fetchall()
+    if not rows:
+        return None
+    prices = [float(r[0]) for r in rows]
+    below_or_eq = sum(1 for p in prices if p <= reference_price)
+    return round(below_or_eq / len(prices) * 100.0, 2)
+
+
 def _resolve_name(conn: sqlite3.Connection, type_id: int) -> str:
     """物品名：terminology 覆盖 → `ref.item.zh_name` / `en_name` → type_id 字符串。
 
@@ -199,9 +223,14 @@ def get_trade_advice(
         buy, sell = _load_quotes(conn, type_id, region_id)
         day_volume = _load_day_volume(conn, type_id, region_id, HISTORY_DAYS)
         order_volume = _load_order_volume(conn, type_id, region_id)
+        percentile_90d = _load_percentile_90d(conn, type_id, region_id, sell if sell is not None else buy)
 
     spread = _spread_pct(buy, sell) if buy is not None and sell is not None else None
     turn = _turn_days(order_volume, day_volume)
+    suggested_buy = next_undercut_price(buy, "buy") if buy is not None else None
+    suggested_sell = next_undercut_price(sell, "sell") if sell is not None else None
+    net_spread_pct = round(spread - fee_pct, 4) if spread is not None else None
+    safe_daily_volume = round(day_volume * 0.1, 1) if day_volume is not None else None
     #: 成交量的一句话（缺数据时如实说「没有记录」，不说「0 件」）
     vol_phrase = (
         f"近 {HISTORY_DAYS} 个日历天没有成交记录"
@@ -313,9 +342,14 @@ def get_trade_advice(
         "name": name,
         "buyPrice": buy,
         "sellPrice": sell,
+        "suggestedBuyPrice": suggested_buy,
+        "suggestedSellPrice": suggested_sell,
         "spreadPct": round(spread, 4) if spread is not None else None,
+        "net_spread_pct": net_spread_pct,
         "roundTripFeePct": round(fee_pct, 4),
         "dayVolume": round(day_volume, 4) if day_volume is not None else None,
+        "safe_daily_volume": safe_daily_volume,
+        "percentile_90d": percentile_90d,
         "orderVolume": order_volume,
         "turnDays": round(turn, 2) if turn is not None else None,
         "caliber": CALIBER,

@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
-/* 大盘页右侧详情抽屉（价格走势 + 挂单建议 + BOM 传导链）及整页放大走势视图。 */
+/* 大盘页右侧详情抽屉（高低价带 + 成交量 + 买卖参考线走势 + 升级版挂单建议 + BOM 传导链）及整页放大视图。 */
 Item {
     id: root
 
@@ -18,7 +18,6 @@ Item {
     property int indentW: Math.round(12 * Theme.fontScale)
     property bool itemChartExpanded: false
 
-    // ── 传导链表列宽（单位 px，与表头共用）────────────────
     readonly property int cW1: Math.round(64 * Theme.fontScale)
     readonly property int cW2: Math.round(64 * Theme.fontScale)
     readonly property int cW3: Math.round(58 * Theme.fontScale)
@@ -37,7 +36,6 @@ Item {
 
     Rectangle {
         id: scrim
-
         anchors.fill: parent
         z: 4
         visible: root.pulse ? root.pulse.detailOpen : false
@@ -53,7 +51,6 @@ Item {
 
     Rectangle {
         id: drawer
-
         objectName: "detailDrawer"
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -98,6 +95,13 @@ Item {
                 }
 
                 FButton {
+                    compact: true
+                    text: qsTr("问 AI")
+                    onClicked: if (root.pulse)
+                        root.pulse.askAiMover(0, root.pulse.detailTitle)
+                }
+
+                FButton {
                     objectName: "detailCloseButton"
                     compact: true
                     text: qsTr("关闭")
@@ -108,7 +112,6 @@ Item {
 
             Flickable {
                 id: detailScroll
-
                 objectName: "detailScroll"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -117,9 +120,7 @@ Item {
                 contentHeight: detailBody.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
 
-                ScrollBar.vertical: ScrollBar {
-                    policy: ScrollBar.AsNeeded
-                }
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                 ColumnLayout {
                     id: detailBody
@@ -143,14 +144,12 @@ Item {
                         Layout.fillWidth: true
                         Layout.leftMargin: root.pad
                         Layout.rightMargin: root.pad
-                        Layout.topMargin: root.pad
-                        implicitHeight: itemChartCol.implicitHeight + 2 * root.pad
-                        title: qsTr("价格走势")
+                        implicitHeight: itemChartCol.implicitHeight + Math.round(38 * Theme.fontScale)
+                        title: qsTr("价格走势（含高低带 / 成交量 / 买卖盘参考线）")
 
                         ColumnLayout {
                             id: itemChartCol
                             anchors.fill: parent
-                            anchors.margins: root.pad
                             spacing: 4
 
                             RowLayout {
@@ -163,7 +162,6 @@ Item {
                                     Rectangle {
                                         required property var modelData
                                         required property int index
-
                                         readonly property bool active: root.pulse
                                                                      && root.pulse.itemHistoryRangeIndex === index
 
@@ -196,9 +194,7 @@ Item {
                                     }
                                 }
 
-                                Item {
-                                    Layout.fillWidth: true
-                                }
+                                Item { Layout.fillWidth: true }
 
                                 FButton {
                                     objectName: "itemChartExpandButton"
@@ -211,9 +207,12 @@ Item {
                             FLineChart {
                                 objectName: "itemPriceChart"
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: Math.round(150 * Theme.fontScale)
+                                Layout.preferredHeight: Math.round(190 * Theme.fontScale)
                                 series: root._series(root.pulse ? root.pulse.itemHistory : [])
                                 xLabels: root.pulse ? root.pulse.itemHistoryLabels : []
+                                priceBand: root.pulse ? root.pulse.itemPriceBand : []
+                                volumeBars: root.pulse ? root.pulse.itemVolumeBars : []
+                                refLines: root.pulse ? root.pulse.itemRefLines : []
                                 baseNote: root.pulse ? root.pulse.itemHistoryNote : ""
                                 emptyText: qsTr("本地没有成交历史（先在顶栏「更新价格」）")
                             }
@@ -225,7 +224,6 @@ Item {
                         Layout.fillWidth: true
                         Layout.leftMargin: root.pad
                         Layout.rightMargin: root.pad
-                        Layout.topMargin: root.pad
                         visible: root.pulse ? root.pulse.advice.verdict !== undefined
                                               && root.pulse.advice.verdict !== "" : false
                         implicitHeight: adviceCol.implicitHeight + 2 * root.pad
@@ -233,7 +231,6 @@ Item {
                         ColumnLayout {
                             id: adviceCol
                             anchors.fill: parent
-                            anchors.margins: root.pad
                             spacing: 3
 
                             RowLayout {
@@ -250,12 +247,8 @@ Item {
                                     elide: Text.ElideRight
                                 }
 
-                                Item {
-                                    Layout.fillWidth: true
-                                }
-
                                 Text {
-                                    text: qsTr("挂单建议")
+                                    text: qsTr("1-Tick 挂单建议")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: root.fntSmall
@@ -267,7 +260,6 @@ Item {
 
                                 RowLayout {
                                     required property var modelData
-
                                     Layout.fillWidth: true
                                     spacing: root.pad
 
@@ -318,7 +310,6 @@ Item {
 
                                 Text {
                                     required property var modelData
-
                                     Layout.fillWidth: true
                                     text: "· " + modelData
                                     color: Theme.textSecondary
@@ -340,15 +331,12 @@ Item {
                         }
                     }
 
-                    // 传导链表（固定列布局，无嵌套 Repeater）
+                    // 传导链表
                     Column {
                         id: chainTable
-
                         readonly property int nameW: Math.max(90, width - root.cFixed)
-
                         objectName: "chainTable"
                         Layout.fillWidth: true
-                        Layout.topMargin: root.pad
                         Layout.leftMargin: root.pad
                         Layout.rightMargin: root.pad
                         spacing: 0
@@ -356,83 +344,13 @@ Item {
                         Row {
                             width: chainTable.width
                             height: root.rowH
-
-                            Text {
-                                width: chainTable.nameW
-                                height: parent.height
-                                text: qsTr("传导层级（点物品行 → 它的上游材料）")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: root.fntSmall
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                width: root.cW1
-                                height: parent.height
-                                text: qsTr("用量")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: root.fntSmall
-                                horizontalAlignment: Text.AlignRight
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                width: root.cW2
-                                height: parent.height
-                                text: qsTr("成本占比")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: root.fntSmall
-                                horizontalAlignment: Text.AlignRight
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                width: root.cW3
-                                height: parent.height
-                                text: qsTr("30日")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: root.fntSmall
-                                horizontalAlignment: Text.AlignRight
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                width: root.cW4
-                                height: parent.height
-                                text: qsTr("90日")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: root.fntSmall
-                                horizontalAlignment: Text.AlignRight
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                width: root.cW5
-                                height: parent.height
-                                text: qsTr("180日")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: root.fntSmall
-                                horizontalAlignment: Text.AlignRight
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                width: root.cW6
-                                height: parent.height
-                                text: qsTr("口径")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: root.fntSmall
-                                horizontalAlignment: Text.AlignRight
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
+                            Text { width: chainTable.nameW; height: parent.height; text: qsTr("传导层级（上游材料）"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                            Text { width: root.cW1; height: parent.height; text: qsTr("用量"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            Text { width: root.cW2; height: parent.height; text: qsTr("成本占比"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            Text { width: root.cW3; height: parent.height; text: qsTr("30日"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            Text { width: root.cW4; height: parent.height; text: qsTr("90日"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            Text { width: root.cW5; height: parent.height; text: qsTr("180日"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            Text { width: root.cW6; height: parent.height; text: qsTr("口径"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                         }
 
                         Repeater {
@@ -440,10 +358,8 @@ Item {
 
                             Rectangle {
                                 id: chainRow
-
                                 required property var modelData
                                 required property int index
-
                                 readonly property int indentPx: Math.max(0, modelData.level - 1) * root.indentW
 
                                 width: chainTable.width
@@ -459,7 +375,6 @@ Item {
 
                                 Row {
                                     anchors.fill: parent
-
                                     Text {
                                         width: chainTable.nameW
                                         height: parent.height
@@ -474,72 +389,12 @@ Item {
                                         verticalAlignment: Text.AlignVCenter
                                         elide: Text.ElideRight
                                     }
-                                    Text {
-                                        width: root.cW1
-                                        height: parent.height
-                                        text: chainRow.modelData.qtyText
-                                        color: Theme.textPrimary
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: root.fntBase
-                                        horizontalAlignment: Text.AlignRight
-                                        verticalAlignment: Text.AlignVCenter
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        width: root.cW2
-                                        height: parent.height
-                                        text: chainRow.modelData.costShareText
-                                        color: Theme.textPrimary
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: root.fntBase
-                                        horizontalAlignment: Text.AlignRight
-                                        verticalAlignment: Text.AlignVCenter
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        width: root.cW3
-                                        height: parent.height
-                                        text: chainRow.modelData.chg30Text
-                                        color: root._color(chainRow.modelData.chg30Token)
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: root.fntSmall
-                                        horizontalAlignment: Text.AlignRight
-                                        verticalAlignment: Text.AlignVCenter
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        width: root.cW4
-                                        height: parent.height
-                                        text: chainRow.modelData.chg90Text
-                                        color: root._color(chainRow.modelData.chg90Token)
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: root.fntSmall
-                                        horizontalAlignment: Text.AlignRight
-                                        verticalAlignment: Text.AlignVCenter
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        width: root.cW5
-                                        height: parent.height
-                                        text: chainRow.modelData.chg180Text
-                                        color: root._color(chainRow.modelData.chg180Token)
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: root.fntSmall
-                                        horizontalAlignment: Text.AlignRight
-                                        verticalAlignment: Text.AlignVCenter
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        width: root.cW6
-                                        height: parent.height
-                                        text: chainRow.modelData.sourceText
-                                        color: Theme.textSecondary
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: root.fntSmall
-                                        horizontalAlignment: Text.AlignRight
-                                        verticalAlignment: Text.AlignVCenter
-                                        elide: Text.ElideRight
-                                    }
+                                    Text { width: root.cW1; height: parent.height; text: chainRow.modelData.qtyText; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntBase; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    Text { width: root.cW2; height: parent.height; text: chainRow.modelData.costShareText; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntBase; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    Text { width: root.cW3; height: parent.height; text: chainRow.modelData.chg30Text; color: root._color(chainRow.modelData.chg30Token); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    Text { width: root.cW4; height: parent.height; text: chainRow.modelData.chg90Text; color: root._color(chainRow.modelData.chg90Token); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    Text { width: root.cW5; height: parent.height; text: chainRow.modelData.chg180Text; color: root._color(chainRow.modelData.chg180Token); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    Text { width: root.cW6; height: parent.height; text: chainRow.modelData.sourceText; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                                 }
                             }
                         }
@@ -557,9 +412,7 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
-                    Item {
-                        Layout.fillHeight: true
-                    }
+                    Item { Layout.fillHeight: true }
                 }
             }
         }
@@ -568,7 +421,6 @@ Item {
     // 物品走势放大覆盖视图
     Rectangle {
         id: itemChartOverlay
-
         objectName: "itemChartOverlay"
         anchors.fill: parent
         visible: root.itemChartExpanded
@@ -615,25 +467,11 @@ Item {
                 Layout.fillHeight: true
                 series: root._series(root.pulse ? root.pulse.itemHistory : [])
                 xLabels: root.pulse ? root.pulse.itemHistoryLabels : []
+                priceBand: root.pulse ? root.pulse.itemPriceBand : []
+                volumeBars: root.pulse ? root.pulse.itemVolumeBars : []
+                refLines: root.pulse ? root.pulse.itemRefLines : []
                 baseNote: root.pulse ? root.pulse.itemHistoryNote : ""
                 emptyText: qsTr("本地没有成交历史（先在顶栏「更新价格」）")
-            }
-
-            Text {
-                text: qsTr("成交量")
-                color: Theme.textPrimary
-                font.family: Theme.fontFamily
-                font.pixelSize: root.fntBase
-                font.bold: true
-            }
-
-            FLineChart {
-                objectName: "itemVolumeChartLarge"
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.round(160 * Theme.fontScale)
-                series: root._series(root.pulse ? root.pulse.itemVolume : [])
-                xLabels: root.pulse ? root.pulse.itemHistoryLabels : []
-                emptyText: qsTr("本地没有成交量历史（先在顶栏「更新价格」）")
             }
         }
     }

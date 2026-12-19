@@ -4,83 +4,68 @@ import QtQuick.Layouts
 import "../components"
 import "market_pulse"
 
-/* 大盘 Tab —— 规格见 `docs/dev/market-monitor-plan.md` §4.1。
- *
- * 页面分区（子组件位于 `pages/market_pulse/`）：
- *   页面工具栏：「7 日均线」开关 + 「刷新指数」（后台重算物化表）
- *   内容区（整页一条 Flickable）：引导/诊断 → `PulseIndexCards` → `PulseChartPanel`
- *        → 量价/广度 → `PulseMoverTables` → 数据状态行
- *   右侧抽屉：`PulseDetailDrawer`（走势图 + 挂单建议 + BOM 传导链 + 放大覆盖层）
- *   页面状态栏：本页本地数据的概况
- *
- * 业务全在 `ui_qml/bridge/market_pulse_bridge.py`，这里只画与转发。
+/* 大盘 Tab（Batch 2 升级）：
+ *   顶部切换条：「产业链大盘」/「LP 与脑浆」/「宏观 MER」 + 时间窗口 + 刷新按钮
+ *   chains 视图：3 动态产业链卡 + PLEX/脑浆卡 → FChartStage 剪刀差主图 + Top 5 → 高流动性异动 + 受影响物料预警
+ *   lp_brain 视图：PLEX & 脑浆净收益曲线 + LP ISK/LP 排行榜（带「同步公开 LP 表」）
+ *   mer 视图：保留原 CCP MER 5 指数卡片、折线图、广度、三表与数据状态
+ * ⚠️ 禁用 FSection、Theme.fs()、Canvas。
  */
 Item {
     id: page
 
-    /* 大盘桥。常规挂页（注册表按 `bridge` 注入）与「两个 Tab 共用一个页面」的容器
-     * （那时 `bridge` 被关注页占着，大盘桥按 `pulseBridge` 注入）都认。 */
     readonly property var pulse: typeof pulseBridge !== "undefined" ? pulseBridge
                                : (typeof bridge !== "undefined" ? bridge : null)
 
     readonly property int fntBase: Math.round(12 * Theme.fontScale)
     readonly property int fntSmall: Math.round(11 * Theme.fontScale)
     readonly property int pad: Theme.spacingSm
-    readonly property int rowH: Math.max(22, Math.round(12 * Theme.fontScale) + 10)
+    readonly property int rowH: Math.max(24, Math.round(12 * Theme.fontScale) + 12)
     readonly property int drawerW: Math.round(560 * Theme.fontScale)
 
-    // ── 图表舞台 / 钉住（页面本地状态：桥只管数据与持久化）──────
     property int pinnedIndex: -1
     property var pinnedDetail: ({})
     property var rangeDetail: ({})
     property alias itemChartExpanded: detailDrawer.itemChartExpanded
 
+    readonly property string activeView: (page.pulse && page.pulse.activeView) ? page.pulse.activeView : "chains"
+
     readonly property int chartPanelHeight: {
         if (page.pulse && page.pulse.chartHeight > 0)
             return page.pulse.chartHeight
-        return Math.max(Math.round(320 * Theme.fontScale), Math.round(pulseScroll.height * 0.55))
+        return Math.max(Math.round(340 * Theme.fontScale), Math.round(pulseScroll.height * 0.55))
     }
 
     function tokenColor(token) {
         switch (token) {
-        case "PRIMARY":
-            return Theme.primary;
-        case "ACCENT_GREEN":
-            return Theme.accentGreen;
-        case "ACCENT_RED":
-            return Theme.accentRed;
-        case "ACCENT_YELLOW":
-            return Theme.accentYellow;
-        case "ACCENT_ORANGE":
-            return Theme.accentOrange;
-        case "ACCENT_PURPLE":
-            return Theme.accentPurple;
-        case "ACCENT_CYAN":
-            return Theme.accentCyan;
-        case "TEXT_BRIGHT":
-            return Theme.textBright;
-        default:
-            return Theme.textSecondary;
+        case "PRIMARY": return Theme.primary
+        case "ACCENT_GREEN": return Theme.accentGreen
+        case "ACCENT_RED": return Theme.accentRed
+        case "ACCENT_YELLOW": return Theme.accentYellow
+        case "ACCENT_ORANGE": return Theme.accentOrange
+        case "ACCENT_PURPLE": return Theme.accentPurple
+        case "ACCENT_CYAN": return Theme.accentCyan
+        case "TEXT_BRIGHT": return Theme.textBright
+        default: return Theme.textSecondary
         }
     }
 
     function chartSeries(rows) {
-        const out = [];
+        const out = []
         for (let i = 0; rows && i < rows.length; ++i) {
-            const row = rows[i];
+            const row = rows[i]
             out.push({
                 "label": row.label,
-                "color": page.tokenColor(row.token),
+                "color": row.color ? row.color : page.tokenColor(row.token),
                 "points": row.points,
                 "note": row.note || ""
-            });
+            })
         }
-        return out;
+        return out
     }
 
     function togglePin(index) {
-        if (index < 0)
-            return
+        if (index < 0) return
         if (index === page.pinnedIndex) {
             page.pinnedIndex = -1
             page.pinnedDetail = ({})
@@ -91,8 +76,7 @@ Item {
     }
 
     function showRangeStats(from, to) {
-        if (!page.pulse)
-            return
+        if (!page.pulse) return
         page.rangeDetail = page.pulse.rangeStats(from, to)
         page.pinnedIndex = -1
         page.pinnedDetail = ({})
@@ -100,25 +84,24 @@ Item {
 
     function clearRangeStats() {
         page.rangeDetail = ({})
-        chartPanel.clearSelection()
+        if (chainsChartPanel) chainsChartPanel.clearSelection()
+        if (merChartPanel) merChartPanel.clearSelection()
     }
 
     function commitChartHeight(height) {
-        if (page.pulse)
-            page.pulse.setChartHeight(height)
+        if (page.pulse) page.pulse.setChartHeight(height)
     }
 
     function openRowMenu(section, row, source, mouseX, mouseY) {
-        const p = source.mapToItem(page, mouseX, mouseY);
-        rowMenu.section = section;
-        rowMenu.row = row;
-        rowMenu.x = p.x;
-        rowMenu.y = p.y;
-        rowMenu.openSoon();
+        const p = source.mapToItem(page, mouseX, mouseY)
+        rowMenu.section = section
+        rowMenu.row = row
+        rowMenu.x = p.x
+        rowMenu.y = p.y
+        rowMenu.openSoon()
     }
 
-    Component.onCompleted: if (page.pulse)
-        page.pulse.refresh()
+    Component.onCompleted: if (page.pulse) page.pulse.refresh()
 
     Rectangle {
         anchors.fill: parent
@@ -130,7 +113,7 @@ Item {
         spacing: 0
 
         // ═══════════════════════════════════════════════════
-        //  页面工具栏
+        //  顶部工具栏：分段视图切换 + 窗口切换 + 刷新按钮
         // ═══════════════════════════════════════════════════
         RowLayout {
             objectName: "pulseToolbar"
@@ -147,24 +130,37 @@ Item {
                 verticalAlignment: Text.AlignVCenter
             }
 
-            Text {
-                text: qsTr("（基期=100 · 只用 Jita 成交均价）")
-                color: Theme.textSecondary
-                font.family: Theme.fontFamily
-                font.pixelSize: page.fntSmall
-                verticalAlignment: Text.AlignVCenter
+            // 分段视图按钮
+            Row {
+                spacing: Math.round(4 * Theme.fontScale)
+
+                Repeater {
+                    model: [
+                        { key: "chains", label: qsTr("产业链大盘") },
+                        { key: "lp_brain", label: qsTr("LP 与脑浆") },
+                        { key: "mer", label: qsTr("宏观 MER") }
+                    ]
+
+                    FButton {
+                        required property var modelData
+                        objectName: "viewTab_" + modelData.key
+                        compact: true
+                        primary: page.activeView === modelData.key
+                        text: modelData.label
+                        onClicked: if (page.pulse) page.pulse.setActiveView(modelData.key)
+                    }
+                }
             }
 
-            Item {
-                Layout.fillWidth: true
-            }
+            Item { Layout.fillWidth: true }
 
+            // 宏观 MER 专用的 7日均线开关
             FCheckBox {
                 objectName: "ma7Box"
+                visible: page.activeView === "mer"
                 text: qsTr("7 日均线")
                 checked: page.pulse ? page.pulse.showMa7 : false
-                onToggled: if (page.pulse)
-                    page.pulse.setShowMa7(checked)
+                onToggled: if (page.pulse) page.pulse.setShowMa7(checked)
             }
 
             FButton {
@@ -172,13 +168,12 @@ Item {
                 primary: true
                 text: (page.pulse && page.pulse.busy) ? qsTr("重算中…") : qsTr("刷新指数")
                 enabled: page.pulse ? !page.pulse.busy : false
-                onClicked: if (page.pulse)
-                    page.pulse.refreshIndex()
+                onClicked: if (page.pulse) page.pulse.refreshIndex()
             }
         }
 
         // ═══════════════════════════════════════════════════
-        //  内容区
+        //  主内容滚动区
         // ═══════════════════════════════════════════════════
         Flickable {
             id: pulseScroll
@@ -190,9 +185,7 @@ Item {
             contentWidth: width
             contentHeight: body.y + body.implicitHeight + page.pad
 
-            ScrollBar.vertical: ScrollBar {
-                policy: ScrollBar.AsNeeded
-            }
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
             ColumnLayout {
                 id: body
@@ -201,7 +194,7 @@ Item {
                 width: pulseScroll.width - 2 * page.pad
                 spacing: page.pad
 
-                // ── 0. 首次使用引导 ────────────────────────────────
+                // ── 首次使用引导 ──────────────────────────────────
                 FPanel {
                     objectName: "guidePanel"
                     Layout.fillWidth: true
@@ -211,12 +204,10 @@ Item {
                     ColumnLayout {
                         id: guideCol
                         anchors.fill: parent
-                        anchors.margins: page.pad
                         spacing: 4
 
                         RowLayout {
                             Layout.fillWidth: true
-
                             Text {
                                 Layout.fillWidth: true
                                 text: qsTr("这一页怎么用")
@@ -225,12 +216,11 @@ Item {
                                 font.pixelSize: page.fntBase
                                 font.bold: true
                             }
-
                             FButton {
                                 objectName: "dismissGuideButton"
+                                compact: true
                                 text: qsTr("知道了")
-                                onClicked: if (page.pulse)
-                                    page.pulse.dismissGuide()
+                                onClicked: if (page.pulse) page.pulse.dismissGuide()
                             }
                         }
 
@@ -246,176 +236,404 @@ Item {
                     }
                 }
 
-                // ── 0b. 市场诊断 ───────────────────────────────────
-                FPanel {
-                    objectName: "diagnosisPanel"
+                // ═══════════════════════════════════════════════════
+                //  VIEW 1: 产业链大盘 (chains)
+                // ═══════════════════════════════════════════════════
+                ColumnLayout {
+                    visible: page.activeView === "chains"
                     Layout.fillWidth: true
-                    implicitHeight: diagCol.implicitHeight + 2 * page.pad
+                    spacing: page.pad
 
-                    ColumnLayout {
-                        id: diagCol
-                        anchors.fill: parent
-                        anchors.margins: page.pad
-                        spacing: 4
+                    PulseIndexCards {
+                        Layout.fillWidth: true
+                        mode: "chains"
+                        pulse: page.pulse
+                        tokenColorFn: page.tokenColor
+                        pad: page.pad
+                        fntBase: page.fntBase
+                        fntSmall: page.fntSmall
+                    }
+
+                    PulseChartPanel {
+                        id: chainsChartPanel
+                        Layout.fillWidth: true
+                        mode: "chains"
+                        pulse: page.pulse
+                        tokenColorFn: page.tokenColor
+                        chartSeriesFn: page.chartSeries
+                        pad: page.pad
+                        fntBase: page.fntBase
+                        fntSmall: page.fntSmall
+                        viewportHeight: pulseScroll.height
+                        chartPanelHeight: page.chartPanelHeight
+                        onHeightCommitted: (h) => page.commitChartHeight(h)
+                    }
+
+                    PulseMoverTables {
+                        Layout.fillWidth: true
+                        mode: "chains"
+                        pulse: page.pulse
+                        tokenColorFn: page.tokenColor
+                        pad: page.pad
+                        fntBase: page.fntBase
+                        fntSmall: page.fntSmall
+                        rowH: page.rowH
+                    }
+                }
+
+                // ═══════════════════════════════════════════════════
+                //  VIEW 2: LP 与脑浆 (lp_brain)
+                // ═══════════════════════════════════════════════════
+                ColumnLayout {
+                    visible: page.activeView === "lp_brain"
+                    Layout.fillWidth: true
+                    spacing: page.pad
+
+                    // 晴雨表 KPI 摘要条
+                    FPanel {
+                        Layout.fillWidth: true
+                        implicitHeight: Math.round(74 * Theme.fontScale)
+                        title: qsTr("PLEX 与脑浆提取净收益晴雨表")
 
                         RowLayout {
-                            Layout.fillWidth: true
+                            anchors.fill: parent
+                            spacing: 2 * page.pad
 
                             Text {
-                                text: qsTr("市场诊断")
-                                color: Theme.textPrimary
+                                text: qsTr("PLEX 现价: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.plexPriceText : "—")
+                                color: Theme.textBright
                                 font.family: Theme.fontFamily
                                 font.pixelSize: page.fntBase
                                 font.bold: true
                             }
-
                             Text {
-                                Layout.fillWidth: true
-                                text: qsTr("（按指数与广度规则推导，不是预测、也不是投资建议）")
-                                color: Theme.textSecondary
+                                text: qsTr("7日: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.plexChg7Text : "—")
+                                color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.plexChg7Token : "")
                                 font.family: Theme.fontFamily
-                                font.pixelSize: page.fntSmall
-                                elide: Text.ElideRight
+                                font.pixelSize: page.fntBase
+                            }
+                            Text {
+                                text: qsTr("大型注入器: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.injectorPriceText : "—")
+                                color: Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: page.fntBase
+                            }
+                            Text {
+                                text: qsTr("提取器: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.extractorPriceText : "—")
+                                color: Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: page.fntBase
+                            }
+                            Text {
+                                text: qsTr("脑浆净收益: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.netYieldText : "—")
+                                color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.netYieldToken : "")
+                                font.family: Theme.fontFamily
+                                font.pixelSize: page.fntBase
+                                font.bold: true
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+                    }
+
+                    FChartStage {
+                        Layout.fillWidth: true
+                        stageHeight: Math.round(300 * Theme.fontScale)
+                        resizable: false
+                        title: qsTr("PLEX & 脑浆价差走势")
+                        note: page.pulse && page.pulse.barometer ? page.pulse.barometer.note : ""
+
+                        FLineChart {
+                            anchors.fill: parent
+                            series: page.pulse && page.pulse.barometer ? (page.pulse.barometer.spreadSeries || []) : []
+                            xLabels: page.pulse && page.pulse.barometer ? (page.pulse.barometer.xLabels || []) : []
+                            relativePct: true
+                            rebaseToViewport: true
+                            spreadPair: [0, 1]
+                            zoomable: true
+                            emptyText: qsTr("暂无 PLEX / 脑浆走势数据 —— 请先「更新价格」拉取历史")
+                        }
+                    }
+
+                    FPanel {
+                        objectName: "lpLeaderboardPanel"
+                        Layout.fillWidth: true
+                        implicitHeight: Math.round(360 * Theme.fontScale)
+                        title: qsTr("LP 商店 ISK/LP 排行榜")
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: page.pad
+
+                            RowLayout {
+                                Layout.fillWidth: true
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (page.pulse && page.pulse.lpRates && page.pulse.lpRates.synced)
+                                          ? qsTr("更新时间：%1").arg(page.pulse.lpRates.updated_at || "—")
+                                          : qsTr("尚未同步公开 LP 商店数据")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                }
+
+                                FButton {
+                                    objectName: "syncLpButton"
+                                    compact: true
+                                    primary: !(page.pulse && page.pulse.lpRates && page.pulse.lpRates.synced)
+                                    text: (page.pulse && page.pulse.lpSyncBusy) ? qsTr("同步中…") : qsTr("同步公开 LP 表")
+                                    enabled: page.pulse ? !page.pulse.lpSyncBusy : false
+                                    onClicked: if (page.pulse) page.pulse.syncLpStore()
+                                }
+                            }
+
+                            Row {
+                                Layout.fillWidth: true
+                                height: page.rowH
+                                Text { width: Math.round(160 * Theme.fontScale); height: parent.height; text: qsTr("军团"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.max(120, parent.width - Math.round(400 * Theme.fontScale)); height: parent.height; text: qsTr("兑换物品"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("ISK/LP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("LP 消耗"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("日均量"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+
+                                ListView {
+                                    id: lpList
+                                    anchors.fill: parent
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    model: (page.pulse && page.pulse.lpRates && page.pulse.lpRates.rows) ? page.pulse.lpRates.rows : []
+
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        required property int index
+                                        width: lpList.width
+                                        height: page.rowH
+                                        color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
+
+                                        Row {
+                                            anchors.fill: parent
+                                            Text { width: Math.round(160 * Theme.fontScale); height: parent.height; text: modelData.corpName; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                            Text { width: Math.max(120, parent.width - Math.round(400 * Theme.fontScale)); height: parent.height; text: modelData.itemName; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                            Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.iskPerLpText; color: Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                            Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.lpCostText; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                            Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.volumeText; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        }
+                                    }
+                                }
+
+                                FTableClickArea {
+                                    anchors.fill: parent
+                                    owner: lpList
+                                    rowHeight: page.rowH
+                                    cursorShape: Qt.PointingHandCursor
+                                    onRowClicked: (row) => {
+                                        const rows = (page.pulse && page.pulse.lpRates && page.pulse.lpRates.rows) ? page.pulse.lpRates.rows : []
+                                        if (row >= 0 && row < rows.length && page.pulse && rows[row].typeId > 0)
+                                            page.pulse.openItemById(rows[row].typeId, rows[row].itemName)
+                                    }
+                                }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: lpList.count === 0
+                                    text: qsTr("点击上方「同步公开 LP 表」拉取各军团 LP 兑换率")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                }
                             }
                         }
+                    }
+                }
 
-                        Repeater {
-                            model: page.pulse ? page.pulse.diagnosis : []
+                // ═══════════════════════════════════════════════════
+                //  VIEW 3: 宏观 MER (mer) — 完整保留原有 5 指数视图
+                // ═══════════════════════════════════════════════════
+                ColumnLayout {
+                    visible: page.activeView === "mer"
+                    Layout.fillWidth: true
+                    spacing: page.pad
+
+                    FPanel {
+                        objectName: "diagnosisPanel"
+                        Layout.fillWidth: true
+                        implicitHeight: diagCol.implicitHeight + 2 * page.pad
+
+                        ColumnLayout {
+                            id: diagCol
+                            anchors.fill: parent
+                            spacing: 4
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    text: qsTr("市场诊断")
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntBase
+                                    font.bold: true
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("（按指数与广度规则推导，不是预测、也不是投资建议）")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Repeater {
+                                model: page.pulse ? page.pulse.diagnosis : []
+
+                                Text {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    text: "· " + modelData.text
+                                    color: page.tokenColor(modelData.token)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    wrapMode: Text.WordWrap
+                                    lineHeight: 1.25
+                                }
+                            }
+                        }
+                    }
+
+                    PulseIndexCards {
+                        Layout.fillWidth: true
+                        mode: "mer"
+                        pulse: page.pulse
+                        tokenColorFn: page.tokenColor
+                        pad: page.pad
+                        fntBase: page.fntBase
+                        fntSmall: page.fntSmall
+                    }
+
+                    PulseChartPanel {
+                        id: merChartPanel
+                        Layout.fillWidth: true
+                        mode: "mer"
+                        pulse: page.pulse
+                        tokenColorFn: page.tokenColor
+                        chartSeriesFn: page.chartSeries
+                        pad: page.pad
+                        fntBase: page.fntBase
+                        fntSmall: page.fntSmall
+                        viewportHeight: pulseScroll.height
+                        chartPanelHeight: page.chartPanelHeight
+                        pinnedIndex: page.pinnedIndex
+                        pinnedDetail: page.pinnedDetail
+                        rangeDetail: page.rangeDetail
+                        onPointClicked: (index) => page.togglePin(index)
+                        onRangeSelected: (from, to) => page.showRangeStats(from, to)
+                        onHeightCommitted: (h) => page.commitChartHeight(h)
+                    }
+
+                    FPanel {
+                        objectName: "breadthSection"
+                        Layout.fillWidth: true
+                        implicitHeight: breadthCol.implicitHeight + Math.round(38 * Theme.fontScale)
+                        title: qsTr("量价 / 广度")
+
+                        ColumnLayout {
+                            id: breadthCol
+                            anchors.fill: parent
+                            spacing: 4
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 2 * page.pad
+
+                                Text {
+                                    objectName: "turnoverText"
+                                    text: page.pulse ? page.pulse.turnoverText : ""
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntBase
+                                }
+                                Text {
+                                    objectName: "advDeclText"
+                                    text: page.pulse ? page.pulse.advDeclText : ""
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntBase
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
 
                             Text {
-                                required property var modelData
-
+                                objectName: "divergenceText"
                                 Layout.fillWidth: true
-                                text: "· " + modelData.text
-                                color: page.tokenColor(modelData.token)
+                                visible: text !== ""
+                                text: page.pulse ? page.pulse.divergenceText : ""
+                                color: page.tokenColor(page.pulse ? page.pulse.divergenceToken : "")
+                                font.family: Theme.fontFamily
+                                font.pixelSize: page.fntBase
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    PulseMoverTables {
+                        Layout.fillWidth: true
+                        mode: "mer"
+                        pulse: page.pulse
+                        tokenColorFn: page.tokenColor
+                        pad: page.pad
+                        fntBase: page.fntBase
+                        fntSmall: page.fntSmall
+                        rowH: page.rowH
+                        onRowMenuRequested: (section, row, source, mouseX, mouseY) => {
+                            page.openRowMenu(section, row, source, mouseX, mouseY)
+                        }
+                    }
+
+                    FPanel {
+                        objectName: "dataStatusSection"
+                        Layout.fillWidth: true
+                        implicitHeight: statusCol.implicitHeight + Math.round(38 * Theme.fontScale)
+                        title: qsTr("数据状态（各中心快照天数与最后日期）")
+
+                        ColumnLayout {
+                            id: statusCol
+                            anchors.fill: parent
+                            spacing: 4
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: page.pad
+
+                                Repeater {
+                                    model: page.pulse ? page.pulse.statusRows : []
+                                    Text {
+                                        required property var modelData
+                                        text: modelData.text
+                                        color: page.tokenColor(modelData.token)
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: page.fntSmall
+                                    }
+                                }
+                            }
+
+                            Text {
+                                objectName: "statusHint"
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: page.pulse ? page.pulse.statusHint : ""
+                                color: Theme.accentYellow
                                 font.family: Theme.fontFamily
                                 font.pixelSize: page.fntSmall
                                 wrapMode: Text.WordWrap
-                                lineHeight: 1.25
                             }
                         }
-                    }
-                }
-
-                // ── 1. 指数卡 ×5 ──────────────────────────────────
-                PulseIndexCards {
-                    Layout.fillWidth: true
-                    pulse: page.pulse
-                    tokenColorFn: page.tokenColor
-                    pad: page.pad
-                    fntBase: page.fntBase
-                    fntSmall: page.fntSmall
-                }
-
-                // ── 2. 主图（五条指数折线）─────────────────────────
-                PulseChartPanel {
-                    id: chartPanel
-
-                    Layout.fillWidth: true
-                    pulse: page.pulse
-                    tokenColorFn: page.tokenColor
-                    chartSeriesFn: page.chartSeries
-                    pad: page.pad
-                    fntBase: page.fntBase
-                    fntSmall: page.fntSmall
-                    viewportHeight: pulseScroll.height
-                    chartPanelHeight: page.chartPanelHeight
-                    pinnedIndex: page.pinnedIndex
-                    pinnedDetail: page.pinnedDetail
-                    rangeDetail: page.rangeDetail
-                    onPointClicked: (index) => page.togglePin(index)
-                    onRangeSelected: (from, to) => page.showRangeStats(from, to)
-                    onHeightCommitted: (h) => page.commitChartHeight(h)
-                }
-
-                // ── 3. 量价 / 广度 ────────────────────────────────
-                FSection {
-                    objectName: "breadthSection"
-                    title: qsTr("量价 / 广度")
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 2 * page.pad
-
-                        Text {
-                            objectName: "turnoverText"
-                            text: page.pulse ? page.pulse.turnoverText : ""
-                            color: Theme.textPrimary
-                            font.family: Theme.fontFamily
-                            font.pixelSize: page.fntBase
-                        }
-
-                        Text {
-                            objectName: "advDeclText"
-                            text: page.pulse ? page.pulse.advDeclText : ""
-                            color: Theme.textPrimary
-                            font.family: Theme.fontFamily
-                            font.pixelSize: page.fntBase
-                        }
-
-                        Item {
-                            Layout.fillWidth: true
-                        }
-                    }
-
-                    Text {
-                        objectName: "divergenceText"
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        text: page.pulse ? page.pulse.divergenceText : ""
-                        color: page.tokenColor(page.pulse ? page.pulse.divergenceToken : "")
-                        font.family: Theme.fontFamily
-                        font.pixelSize: page.fntBase
-                        wrapMode: Text.WordWrap
-                    }
-                }
-
-                // ── 4 & 5. 篮子成员表 + 异动榜两区 ─────────────────
-                PulseMoverTables {
-                    Layout.fillWidth: true
-                    pulse: page.pulse
-                    tokenColorFn: page.tokenColor
-                    pad: page.pad
-                    fntBase: page.fntBase
-                    fntSmall: page.fntSmall
-                    rowH: page.rowH
-                    onRowMenuRequested: (section, row, source, mouseX, mouseY) => {
-                        page.openRowMenu(section, row, source, mouseX, mouseY)
-                    }
-                }
-
-                // ── 6. 数据状态行 ─────────────────────────────────
-                FSection {
-                    objectName: "dataStatusSection"
-                    title: qsTr("数据状态（各中心快照天数与最后日期）")
-
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: page.pad
-
-                        Repeater {
-                            model: page.pulse ? page.pulse.statusRows : []
-
-                            Text {
-                                required property var modelData
-
-                                text: modelData.text
-                                color: page.tokenColor(modelData.token)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: page.fntSmall
-                            }
-                        }
-                    }
-
-                    Text {
-                        objectName: "statusHint"
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        text: page.pulse ? page.pulse.statusHint : ""
-                        color: Theme.accentYellow
-                        font.family: Theme.fontFamily
-                        font.pixelSize: page.fntSmall
-                        wrapMode: Text.WordWrap
                     }
                 }
             }
@@ -445,10 +663,8 @@ Item {
         }
     }
 
-    // ── 右侧抽屉 & 走势放大视图 ─────────────────────────────
     PulseDetailDrawer {
         id: detailDrawer
-
         anchors.fill: parent
         z: 4
         pulse: page.pulse
@@ -463,10 +679,8 @@ Item {
 
     Connections {
         target: page.pulse
-
         function onDataChanged() {
-            if (page.pinnedIndex < 0 || !page.pulse)
-                return
+            if (page.pinnedIndex < 0 || !page.pulse) return
             const count = page.pulse.xLabels.length
             if (page.pinnedIndex >= count) {
                 page.pinnedIndex = -1
@@ -493,31 +707,24 @@ Item {
 
     FMenu {
         id: rowMenu
-
         objectName: "rowMenu"
-
         property string section: "member"
         property int row: -1
 
         FMenuItem {
             objectName: "rowMenuCopyName"
             text: qsTr("复制名称")
-            onTriggered: if (page.pulse)
-                page.pulse.copyName(rowMenu.section, rowMenu.row)
+            onTriggered: if (page.pulse) page.pulse.copyName(rowMenu.section, rowMenu.row)
         }
-
         FMenuItem {
             objectName: "rowMenuWatchlist"
             text: qsTr("加入关注列表")
-            onTriggered: if (page.pulse)
-                page.pulse.addToWatchlist(rowMenu.section, rowMenu.row)
+            onTriggered: if (page.pulse) page.pulse.addToWatchlist(rowMenu.section, rowMenu.row)
         }
-
         FMenuItem {
             objectName: "rowMenuPlan"
             text: qsTr("加入制造列表")
-            onTriggered: if (page.pulse)
-                page.pulse.addToPlan(rowMenu.section, rowMenu.row)
+            onTriggered: if (page.pulse) page.pulse.addToPlan(rowMenu.section, rowMenu.row)
         }
     }
 }

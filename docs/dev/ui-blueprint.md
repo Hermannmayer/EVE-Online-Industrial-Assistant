@@ -61,7 +61,7 @@
 | 估价 `estimate` | — | 顶部输入区 | ✅ `QTableView` | 底部汇总栏 | — |
 | 物品查询 `query` | — | ✅ `#query_toolbar` | ✅ 两态：仪表盘 / 结果表 + 详情面板 | ✅ `#query_status` | — |
 | 市场贸易 `trade` | — | ✅ `#tradeToolbar` | ✅ 排行表 + `#rankEmpty` 空态 | ✅ `#statusText` + `#cartSummary` | ✅ `#cartButton` |
-| 市场监控 `watchlist` | — | ✅ 大盘页自带（7 日均线开关 + 刷新指数） | ✅ **两块内容**：大盘（默认）/ 关注物品，分段页签切换。大盘主图是可**拖高的图表舞台**（`FChartStage`：默认视口 55%、底部拖拽条、「放大」到视口 92%）；滚轮缩放 / 拖拽平移 / Shift 拖选后底部条给**区间统计**（涨跌/最高/最低/波动）；点图**钉住某一天**出明细条（`#pinDetailStrip`，五个指数的点位与 1/7/30 日涨跌）；点成员/异动行在右抽屉看**该物品价格走势**（`#itemPriceChart`，「放大」进整页查看视图 `#itemChartOverlay`）；关注物品详情的三张图同样可拖高、可放大（`#watchChartOverlay`） | ✅ 大盘页脚数据概况 | — |
+| 市场监控 `watchlist` | — | ✅ 大盘页自带（7 日均线开关 + 刷新指数 + AI 一键分析入口） | ✅ **三页签分段布局**：大盘（默认，3 个子视图：宏观指数 / 产业链剪刀差 / 异动与 LP）/ 关注物品 / 投资建议。大盘主图 `FLineChart` 置于可**拖高的图表舞台**（`FChartStage`：默认视口 55%、底部拖拽条、「放大」到视口 92%），支持**毛利剪刀差填充、视口首点归一化 rebase、单 `ShapePath` 成交量副图、高低价通道**；滚轮缩放 / 拖拽平移 / Shift 拖选后底部条给**区间统计**（涨跌/最高/最低/波动）并支持**拖选区间 AI 解读**（直接唤起右下角现有 `AiChatOverlay`，不弹新窗口）；点图**钉住某一天**出明细条（`#pinDetailStrip`，五个指数的点位与 1/7/30 日涨跌）；点成员/异动行在右抽屉看**该物品价格走势**（`#itemPriceChart`，「放大」进整页查看视图 `#itemChartOverlay`）；关注物品详情的三张图同样可拖高、可放大（`#watchChartOverlay`） | ✅ 大盘页脚数据概况 | — |
 | 合同市场 `contract` | — | ✅ 页面工具栏 | ✅ `FTabBar` + 三个页签 | ✅ 状态条 | — |
 | 仓库管理 `storage` | — | — | ✅ `QTabWidget` | — | — |
 

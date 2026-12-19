@@ -844,6 +844,87 @@ def _h_market_movers(args: dict[str, Any]) -> list[dict[str, Any]]:
     )
 
 
+def _h_market_pulse_overview(args: dict[str, Any]) -> dict[str, Any]:
+    """市场脉搏总览：三条动态产业链摘要 + 宏观晴雨表 + 受影响生产计划告警（不含长序列）。"""
+    from services import market_chain_service
+
+    region_id = int(args.get("region_id") or JITA_RID)
+    days = max(7, min(180, int(args.get("days") or 90)))
+    chains = market_chain_service.get_dynamic_chains(region_id=region_id, days=days)
+    compact_chains = [
+        {
+            "key": c.get("key"),
+            "name": c.get("name"),
+            "subtitle": c.get("subtitle"),
+            "product_chg_7d": c.get("product_chg_7d"),
+            "cost_chg_7d": c.get("cost_chg_7d"),
+            "spread_7d": c.get("spread_7d"),
+            "spread_30d": c.get("spread_30d"),
+            "daily_isk_turnover": c.get("daily_isk_turnover"),
+            "member_count": c.get("member_count"),
+            "top_movers": list(c.get("top_movers") or [])[:5],
+        }
+        for c in chains
+    ]
+    baro = market_chain_service.get_economic_barometer(region_id=region_id, days=days)
+    compact_baro = {
+        "plex_price": baro.get("plex_price"),
+        "plex_chg_7d": baro.get("plex_chg_7d"),
+        "extractor_price": baro.get("extractor_price"),
+        "extractor_chg_7d": baro.get("extractor_chg_7d"),
+        "injector_price": baro.get("injector_price"),
+        "injector_chg_7d": baro.get("injector_chg_7d"),
+        "brain_net_profit": baro.get("brain_net_profit"),
+        "brain_margin_pct": baro.get("brain_margin_pct"),
+        "sales_tax_pct": baro.get("sales_tax_pct"),
+    }
+    alerts = market_chain_service.get_affected_plan_alerts(region_id=region_id, days=7, limit=15)
+    return {
+        "region_id": region_id,
+        "days": days,
+        "chains": compact_chains,
+        "barometer": compact_baro,
+        "plan_alerts": alerts,
+    }
+
+
+def _h_market_industry_chain(args: dict[str, Any]) -> dict[str, Any]:
+    """查询单条动态产业链的摘要与贡献前 15 的产品/材料。"""
+    from services import market_chain_service
+
+    chain_key = str(args["chain_key"])
+    days = max(7, min(180, int(args.get("days") or 90)))
+    region_id = int(args.get("region_id") or JITA_RID)
+    chains = market_chain_service.get_dynamic_chains(region_id=region_id, days=days)
+    for chain in chains:
+        if chain.get("key") == chain_key:
+            return {
+                "key": chain.get("key"),
+                "name": chain.get("name"),
+                "subtitle": chain.get("subtitle"),
+                "product_chg_7d": chain.get("product_chg_7d"),
+                "cost_chg_7d": chain.get("cost_chg_7d"),
+                "spread_7d": chain.get("spread_7d"),
+                "spread_30d": chain.get("spread_30d"),
+                "daily_isk_turnover": chain.get("daily_isk_turnover"),
+                "member_count": chain.get("member_count"),
+                "caliber": chain.get("caliber"),
+                "top_movers": list(chain.get("top_movers") or [])[:15],
+            }
+    return {"error": f"未找到产业链：{chain_key}", "available_keys": [c.get("key") for c in chains]}
+
+
+def _h_market_lp_rates(args: dict[str, Any]) -> dict[str, Any]:
+    """读取 NPC 军团 LP 商店兑换比例榜（ISK/LP 降序，只读缓存）。"""
+    from services.importers.getlpstore import get_lp_exchange_rates
+
+    limit = max(1, min(100, int(args.get("limit") or 20)))
+    region_id = int(args.get("region_id") or JITA_RID)
+    raw_min = args.get("min_daily_isk")
+    min_daily_isk = float(raw_min) if raw_min is not None else 50_000_000.0
+    return get_lp_exchange_rates(limit=limit, region_id=region_id, min_daily_isk=min_daily_isk)
+
+
 def _h_analytics_blueprints(args: dict[str, Any]) -> dict[str, Any]:
     from services import inventory_manager, plan_service
 
@@ -1313,6 +1394,52 @@ TOOLS: dict[str, ToolSpec] = {
         handler=_h_market_movers,
         max_rows=100,
         sources=("mkt.price_history", "ref.item"),
+    ),
+    "market.pulse_overview": ToolSpec(
+        name="market.pulse_overview",
+        description="市场脉搏总览：三条动态产业链（T1舰船/T2舰船装备/势力舰船装备）摘要、宏观晴雨表（PLEX与脑浆套利）及受影响生产计划告警。",
+        params=_obj(
+            {
+                "region_id": _REGION_PARAM,
+                "days": {"type": "integer", "minimum": 7, "maximum": 180, "description": "统计窗口天数，默认 90"},
+            }
+        ),
+        handler=_h_market_pulse_overview,
+        max_rows=200,
+        sources=("mkt.market_chain_daily", "mkt.price_history", "user.db.production_plans"),
+    ),
+    "market.industry_chain": ToolSpec(
+        name="market.industry_chain",
+        description="单条动态产业链详情：返回链级涨跌/剪刀差及贡献前 15 的产品与核心材料。",
+        params=_obj(
+            {
+                "chain_key": {
+                    "type": "string",
+                    "enum": ["t1_ships", "t2_ships_gear", "faction_ships_gear"],
+                    "description": "产业链 key",
+                },
+                "days": {"type": "integer", "minimum": 7, "maximum": 180, "description": "统计窗口天数，默认 90"},
+                "region_id": _REGION_PARAM,
+            },
+            ["chain_key"],
+        ),
+        handler=_h_market_industry_chain,
+        max_rows=200,
+        sources=("mkt.market_chain_daily", "mkt.market_chain_members", "mkt.price_history"),
+    ),
+    "market.lp_rates": ToolSpec(
+        name="market.lp_rates",
+        description="读取 NPC 军团 LP 商店兑换比例榜（按 ISK/LP 降序，只读本地缓存）。",
+        params=_obj(
+            {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "最多返回条数，默认 20"},
+                "region_id": _REGION_PARAM,
+                "min_daily_isk": {"type": "number", "minimum": 0, "description": "最低日均成交额门槛，默认 50000000"},
+            }
+        ),
+        handler=_h_market_lp_rates,
+        max_rows=200,
+        sources=("mkt.lp_store_offers", "mkt.market_prices", "mkt.price_history"),
     ),
 }
 

@@ -105,7 +105,7 @@ def test_no_esi_endpoint_in_ai_chain() -> None:
 
 def test_tool_registry_matches_documented_count() -> None:
     """注册表工具总数断言（19 基础工具 + 6 Phase 3 扩展工具 = 25）。"""
-    assert len(ai_tools.TOOLS) == 34
+    assert len(ai_tools.TOOLS) == 37
 
 
 def test_tool_names_are_unique_and_namespaced() -> None:

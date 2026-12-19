@@ -71,3 +71,31 @@ MER 数据包里的 `data/index_baskets.csv` 是**官方逐 type 级成员清单
 （真实库一次约 1.9 s）。故三个公开读接口还有一层短 TTL 缓存（键 = 函数名 + 区域 + keys + 锚定日）：
 命中时返回 `copy.deepcopy`，调用方原地改返回值不会污染缓存；`_db` 显式注入（测试）不走缓存，
 避免同进程不同库串数据。`refresh_index_daily` 成功与 `clear_index_memory_cache` 都会清空它。
+
+## 动态产业链篮子（`market_chain_daily`）
+
+在 CCP MER 四大宏观指数之外，大盘页通过 `services/market_chain_service.py` 维护三条动态产业链篮子，
+用于衡量造船成品价格与 BOM 原料成本之间的**毛利剪刀差**：
+
+| key | 含义 | 口径要点 |
+|---|---|---|
+| `t1_ships` | T1 舰船产业链 | 按近 30 日成交额动态筛选主流 T1 舰船及其直接制造材料 |
+| `t2_ships_gear` | T2 舰船与装备产业链 | 覆盖主流 T2 舰船/装备成品与 T2 组件/月矿材料成本 |
+| `faction_ships_gear` | 势力舰船与装备产业链 | 覆盖主流势力舰船/装备成品与对应的蓝图/兑换/材料成本 |
+
+- **物化表**：`market.db.market_chain_daily`（可重建缓存表，由 `refresh_chain_daily` 刷新），按日记录
+  各产业链的成品指数、原料成本指数、剪刀差（spread）与样本成交额，供 `get_dynamic_chains` 优先直读。
+- **待开工产线预警**：`get_affected_plan_alerts` 对照用户待开工生产计划的 BOM 原料，汇总近期涨幅过大的预警项。
+
+## 宏观晴雨表（PLEX / 脑浆利差）
+
+`get_economic_barometer` 聚合以下宏观锚点供大盘页展示与 AI 问答引用：
+- **PLEX 锚**（type_id `44992`，Global PLEX Market `19000001`）：当前均价与短期涨跌。
+- **脑浆利差（Skill Extraction Spread）**：技能提取器 + 满级注入器之间的隐含提取利润空间与收益率，反映游戏内时间/SP 经济冷暖。
+
+## 公共 ESI LP 商店缓存（`lp_store_offers`）
+
+`services/importers/getlpstore.py` 负责拉取并缓存公共 ESI LP 商店报价至 `market.db.lp_store_offers`：
+- `get_lp_exchange_rates` 结合 `market_prices` 计算主流势力的 ISK/LP 汇率排行（按流动性与可成交价评估）。
+- 当 `lp_store_offers` 表尚未建立或为空时，优雅降级返回空结果 / 无数据标记，不抛 `OperationalError`。
+

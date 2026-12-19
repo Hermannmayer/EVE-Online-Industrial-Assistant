@@ -259,3 +259,124 @@ def get_movers(
         for item in top_items:
             item["name"] = names.get(item["typeId"], str(item["typeId"]))
         return top_items
+
+
+def get_filtered_movers(
+    days: int = 3,
+    min_daily_isk: float = 200_000_000.0,
+    limit: int = 20,
+    region_id: int = JITA_RID,
+    _db=None,
+) -> dict:
+    """按日均成交额过滤的分类异动榜（只读）。
+
+    返回 `{"gainers": [...], "losers": [...], "spread_expanders": [...], "min_daily_isk": min_daily_isk}`。
+    每条记录含 `type_id`, `name`, `chg_pct`, `price`, `daily_isk`, `vol_ratio`, `is_thin`。
+    """
+    window = max(1, int(days))
+    top = max(0, int(limit))
+    today = date.today()
+    recent_start = (today - timedelta(days=window - 1)).isoformat()
+    prev_start = (today - timedelta(days=2 * window - 1)).isoformat()
+    prev_end = (today - timedelta(days=window)).isoformat()
+    w30_start = (today - timedelta(days=ADMISSION_DAYS - 1)).isoformat()
+    today_s = today.isoformat()
+    scan_start = min(prev_start, w30_start)
+
+    conn_mgr = _db or get_db()
+    with conn_mgr.connect("mkt", "ref") as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='price_history'").fetchone():
+            return {"gainers": [], "losers": [], "spread_expanders": [], "min_daily_isk": min_daily_isk}
+
+        rows = conn.execute(
+            """SELECT type_id, date, average, volume FROM price_history
+               WHERE region_id = ? AND date BETWEEN ? AND ? ORDER BY type_id, date""",
+            (region_id, scan_start, today_s),
+        ).fetchall()
+
+        by_type: dict[int, list[tuple[str, float, float]]] = {}
+        for type_id, day, average, volume in rows:
+            by_type.setdefault(int(type_id), []).append((str(day), float(average or 0.0), float(volume or 0.0)))
+
+        # 可选读取最新挂单价差（表不存在时跳过）
+        spread_map: dict[int, float] = {}
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='market_prices'").fetchone():
+            for tid, buy_p, sell_p in conn.execute(
+                "SELECT type_id, buy_price, sell_price FROM market_prices WHERE region_id = ?",
+                (region_id,),
+            ).fetchall():
+                bp = float(buy_p or 0.0)
+                sp = float(sell_p or 0.0)
+                if sp > 0 and bp > 0 and sp >= bp:
+                    spread_map[int(tid)] = (sp - bp) / sp * 100.0
+
+        qualified_rows: list[dict] = []
+        for tid, day_rows in by_type.items():
+            recent = [r for r in day_rows if r[0] >= recent_start]
+            base_rows = [r for r in day_rows if prev_start <= r[0] <= prev_end]
+            w30_rows = [r for r in day_rows if r[0] >= w30_start]
+
+            turn_w30 = sum(avg * vol for _d, avg, vol in w30_rows)
+            daily_isk = turn_w30 / ADMISSION_DAYS
+            if daily_isk < min_daily_isk:
+                continue
+
+            price_info = _window_price(recent)
+            base_info = _window_price(base_rows)
+            if price_info is None or base_info is None:
+                continue
+            price, spread_recent = price_info
+            base, spread_base = base_info
+            if base <= 0:
+                continue
+
+            vol_w30_avg = sum(vol for _d, _a, vol in w30_rows) / ADMISSION_DAYS
+            latest_vol = day_rows[-1][2] if day_rows else 0.0
+            vol_ratio = (latest_vol / vol_w30_avg) if vol_w30_avg > 0 else None
+            chg_pct = (price / base - 1.0) * 100.0
+            is_thin = (
+                spread_recent > MAX_WINDOW_SPREAD
+                or spread_base > MAX_WINDOW_SPREAD
+                or len(recent) < MIN_TRADING_DAYS
+                or (sum(vol for _d, _a, vol in recent) / window) < MIN_DAILY_VOLUME
+            )
+            spread_pct = spread_map.get(tid)
+            qualified_rows.append(
+                {
+                    "type_id": tid,
+                    "name": str(tid),
+                    "chg_pct": round(chg_pct, 2),
+                    "price": round(price, 2),
+                    "daily_isk": round(daily_isk, 2),
+                    "vol_ratio": round(vol_ratio, 4) if vol_ratio is not None else None,
+                    "is_thin": is_thin,
+                    "spread_pct": round(spread_pct, 2) if spread_pct is not None else None,
+                }
+            )
+
+        gainers = sorted((r for r in qualified_rows if r["chg_pct"] > 0), key=lambda r: (-r["chg_pct"], r["type_id"]))[
+            :top
+        ]
+        losers = sorted((r for r in qualified_rows if r["chg_pct"] < 0), key=lambda r: (r["chg_pct"], r["type_id"]))[
+            :top
+        ]
+        spread_expanders = sorted(
+            (r for r in qualified_rows if r["spread_pct"] is not None and r["spread_pct"] > 0),
+            key=lambda r: (-r["spread_pct"], -r["daily_isk"], r["type_id"]),
+        )[:top]
+
+        all_ids = {r["type_id"] for r in gainers} | {r["type_id"] for r in losers} | {
+            r["type_id"] for r in spread_expanders
+        }
+        names = resolve_item_names_batch(conn, list(all_ids)) if all_ids else {}
+        for bucket in (gainers, losers, spread_expanders):
+            for row in bucket:
+                row["name"] = names.get(row["type_id"], str(row["type_id"]))
+
+        return {
+            "gainers": gainers,
+            "losers": losers,
+            "spread_expanders": spread_expanders,
+            "min_daily_isk": min_daily_isk,
+        }
+
