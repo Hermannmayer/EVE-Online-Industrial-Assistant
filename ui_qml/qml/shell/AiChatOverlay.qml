@@ -89,6 +89,10 @@ Rectangle {
 
     visible: root.opened
     opacity: root.opened ? 1.0 : 0.0
+    onOpenedChanged: {
+        if (opened && Theme.isRhine && !Theme.reducedMotion)
+            rhineScanAnim.restart()
+    }
 
     Behavior on opacity {
         NumberAnimation {
@@ -104,6 +108,39 @@ Rectangle {
         shadowVerticalOffset: Theme.elevationOffset(4)
         shadowColor: Qt.rgba(0, 0, 0, Theme.elevationAlpha(4))
         autoPaddingEnabled: true
+    }
+
+    // 莱茵生命打开时的激光扫描线（仅莱茵主题，不拦截鼠标）
+    Rectangle {
+        id: rhineScanLine
+        z: 90
+        anchors.left: parent.left
+        anchors.right: parent.right
+        y: -height
+        height: 24
+        opacity: 0
+        visible: Theme.isRhine && opacity > 0.01
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "transparent" }
+            GradientStop { position: 0.78; color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.24) }
+            GradientStop { position: 1.0; color: Theme.primary }
+        }
+
+        ParallelAnimation {
+            id: rhineScanAnim
+            NumberAnimation {
+                target: rhineScanLine
+                property: "y"
+                from: -rhineScanLine.height
+                to: root.height
+                duration: 420
+                easing.type: Easing.OutCubic
+            }
+            SequentialAnimation {
+                NumberAnimation { target: rhineScanLine; property: "opacity"; from: 0.0; to: 0.85; duration: 80 }
+                NumberAnimation { target: rhineScanLine; property: "opacity"; to: 0.0; duration: 340 }
+            }
+        }
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -511,6 +548,27 @@ Rectangle {
                                                          : (stepMa.containsMouse ? Theme.accentCyan : Theme.border))
                                         implicitWidth: stepLabel.implicitWidth + 12
                                         implicitHeight: stepLabel.implicitHeight + 4
+                                        clip: true
+
+                                        // 莱茵实验室采样扫描条（工具执行中循环扫掠）
+                                        Rectangle {
+                                            id: stepSweep
+                                            visible: Theme.isRhine && modelData.status === "running"
+                                            anchors.bottom: parent.bottom
+                                            width: Math.max(18, parent.width * 0.45)
+                                            height: 2
+                                            x: -width
+                                            color: Theme.primary
+
+                                            NumberAnimation on x {
+                                                running: stepSweep.visible && root.visible && !Theme.reducedMotion
+                                                loops: Animation.Infinite
+                                                from: -stepSweep.width
+                                                to: stepSweep.parent.width
+                                                duration: 900
+                                                easing.type: Easing.InOutQuad
+                                            }
+                                        }
 
                                         Text {
                                             id: stepLabel

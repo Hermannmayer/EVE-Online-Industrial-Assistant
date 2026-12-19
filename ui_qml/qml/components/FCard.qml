@@ -1,9 +1,9 @@
 import QtQuick
 import QtQuick.Effects
 
-/* Fluent 卡片。
-   规范对应：rounded-md / border border-[#e1e1e1] / bg-white /
-             hover:-translate-y-1 + 阴影扩张 / Reveal 边框提亮
+/* Fluent / 莱茵生命卡片。
+   - Fluent 主题下保持原 rounded-md / 悬停上浮 + 阴影扩张 / Reveal 边框提亮。
+   - 莱茵生命主题下额外呈现四角 L 型精密准星（悬停点亮为 Theme.primary）与顶部激光扫光动效。
    所有颜色与尺寸取自 Theme 单例，禁止字面量。
 */
 Item {
@@ -23,6 +23,10 @@ Item {
     HoverHandler {
         id: hover
         enabled: root.interactive
+        onHoveredChanged: {
+            if (hovered && root.interactive && Theme.isRhine && !Theme.reducedMotion)
+                laserSweep.restart()
+        }
     }
 
     // 上浮容器：布局定位 root，内部整体上移，避免与布局系统抢几何
@@ -42,16 +46,14 @@ Item {
             id: bg
             anchors.fill: parent
             radius: Theme.radius
-            // 浮起表面：比页面底色**亮**，这样阴影 + 明度差一起读出「浮起」。
-            // 用 Theme.bgSurface（比 bgDark 暗）会让卡片像凹坑 —— 实测过。
-            // Reveal：悬停时再提亮一档。
             color: (hover.hovered && root.interactive)
                    ? Qt.lighter(Theme.bgElevated, 1.14)
                    : Theme.bgElevated
             border.width: 1
-            // Reveal：悬停时边框提亮
             border.color: (hover.hovered && root.interactive)
-                          ? Qt.lighter(Theme.border, 2.0)
+                          ? (Theme.isRhine
+                             ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.72)
+                             : Qt.lighter(Theme.border, 2.0))
                           : Qt.lighter(Theme.border, 1.45)
 
             Behavior on color {
@@ -76,6 +78,63 @@ Item {
                     NumberAnimation {
                         duration: Theme.reducedMotion ? 0 : Theme.durationCard
                         easing.type: Easing.OutCubic
+                    }
+                }
+            }
+        }
+
+        // 莱茵生命四角 L 型精密准星 + 顶部激光扫光（独立覆盖层，不污染背景阴影）
+        Item {
+            id: rhineChrome
+            anchors.fill: bg
+            visible: Theme.isRhine
+            clip: true
+
+            readonly property color reticleColor: (hover.hovered && root.interactive)
+                                                  ? Theme.primary
+                                                  : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.36)
+
+            // 左上 L
+            Rectangle { anchors.left: parent.left; anchors.top: parent.top; width: 7; height: 1; color: rhineChrome.reticleColor }
+            Rectangle { anchors.left: parent.left; anchors.top: parent.top; width: 1; height: 7; color: rhineChrome.reticleColor }
+            // 右上 L
+            Rectangle { anchors.right: parent.right; anchors.top: parent.top; width: 7; height: 1; color: rhineChrome.reticleColor }
+            Rectangle { anchors.right: parent.right; anchors.top: parent.top; width: 1; height: 7; color: rhineChrome.reticleColor }
+            // 左下 L
+            Rectangle { anchors.left: parent.left; anchors.bottom: parent.bottom; width: 7; height: 1; color: rhineChrome.reticleColor }
+            Rectangle { anchors.left: parent.left; anchors.bottom: parent.bottom; width: 1; height: 7; color: rhineChrome.reticleColor }
+            // 右下 L
+            Rectangle { anchors.right: parent.right; anchors.bottom: parent.bottom; width: 7; height: 1; color: rhineChrome.reticleColor }
+            Rectangle { anchors.right: parent.right; anchors.bottom: parent.bottom; width: 1; height: 7; color: rhineChrome.reticleColor }
+
+            // 顶部激光扫光线
+            Rectangle {
+                id: laserBar
+                y: 0
+                x: -width
+                width: Math.max(48, parent.width * 0.42)
+                height: 2
+                opacity: 0
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: "transparent" }
+                    GradientStop { position: 0.5; color: Theme.primary }
+                    GradientStop { position: 1.0; color: "transparent" }
+                }
+
+                ParallelAnimation {
+                    id: laserSweep
+                    NumberAnimation {
+                        target: laserBar
+                        property: "x"
+                        from: -laserBar.width
+                        to: rhineChrome.width
+                        duration: 380
+                        easing.type: Easing.OutCubic
+                    }
+                    SequentialAnimation {
+                        NumberAnimation { target: laserBar; property: "opacity"; from: 0.0; to: 0.95; duration: 90 }
+                        NumberAnimation { target: laserBar; property: "opacity"; to: 0.0; duration: 290 }
                     }
                 }
             }

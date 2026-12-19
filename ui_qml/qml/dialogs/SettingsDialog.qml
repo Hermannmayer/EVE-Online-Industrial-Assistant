@@ -132,50 +132,311 @@ FDialogFrame {
         //  Tab 2：外观
         // ═══════════════════════════════════════════════════
 
-        ColumnLayout {
-            spacing: Theme.spacingMd
+        ScrollView {
+            clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            contentWidth: availableWidth
 
-            FSection {
-                title: qsTr("主题")
+            ColumnLayout {
+                width: parent.width
+                spacing: Theme.spacingMd
 
-                FThemeCards {
-                    Layout.fillWidth: true
-                    source: frame.sb ? frame.sb.themeSelector : null
-                }
-            }
+                FSection {
+                    title: qsTr("主题")
 
-            FSection {
-                title: qsTr("字体大小")
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.spacingSm
-
-                    Text {
-                        text: qsTr("全局字号:")
-                        color: Theme.textPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Math.round(12 * Theme.fontScale)
-                    }
-
-                    FSpinBox {
-                        objectName: "fontSizeSpin"
-                        Layout.preferredWidth: Math.round(90 * Theme.fontScale)
-                        from: frame.sb ? frame.sb.fontSizeMin : 10
-                        to: frame.sb ? frame.sb.fontSizeMax : 20
-                        value: frame.sb ? frame.sb.fontSize : 13
-                        onValueModified: if (frame.sb)
-                            frame.sb.setFontSize(value)
-                    }
-
-                    Item {
+                    FThemeCards {
                         Layout.fillWidth: true
+                        source: frame.sb ? frame.sb.themeSelector : null
                     }
                 }
-            }
 
-            Item {
-                Layout.fillHeight: true
+                FSection {
+                    objectName: "rhineVisualSection"
+                    title: qsTr("莱茵视觉与动效")
+                    visible: Theme.isRhine
+
+                    // 1. 强调色预设（莱茵橙 / 生命绿 / 深海蓝 / 绯红）
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingSm
+
+                        Text {
+                            text: qsTr("强调色:")
+                            Layout.preferredWidth: Math.round(74 * Theme.fontScale)
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Math.round(12 * Theme.fontScale)
+                        }
+
+                        Row {
+                            spacing: Theme.spacingXs
+                            Repeater {
+                                model: Theme.rhineAccentPresets
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool active: Theme.rhineAccent === modelData.id
+                                    width: swatchRow.implicitWidth + 16
+                                    height: Math.round(26 * Theme.fontScale)
+                                    radius: Theme.radiusSmall
+                                    color: active ? Theme.bgSurfaceLight : Theme.bgSurface
+                                    border.width: active ? 2 : 1
+                                    border.color: active ? modelData.color : Theme.border
+
+                                    Row {
+                                        id: swatchRow
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        Rectangle {
+                                            width: 10
+                                            height: 10
+                                            radius: 1
+                                            color: modelData.color
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        Text {
+                                            text: modelData.name
+                                            color: active ? Theme.textBright : Theme.textPrimary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Math.round(11 * Theme.fontScale)
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Theme.setRhineOption("accent", modelData.id)
+                                    }
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    // 2. 背景纹理（地平线 / 档案网格 / 纯净）
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingSm
+
+                        Text {
+                            text: qsTr("背景纹理:")
+                            Layout.preferredWidth: Math.round(74 * Theme.fontScale)
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Math.round(12 * Theme.fontScale)
+                        }
+
+                        Row {
+                            spacing: Theme.spacingXs
+                            Repeater {
+                                model: [
+                                    { id: "horizon", label: qsTr("地平线 Horizon") },
+                                    { id: "grid", label: qsTr("档案网格 Grid") },
+                                    { id: "clean", label: qsTr("纯净 Clean") }
+                                ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool active: Theme.rhineBgMode === modelData.id
+                                    width: bgOptText.implicitWidth + 16
+                                    height: Math.round(26 * Theme.fontScale)
+                                    radius: Theme.radiusSmall
+                                    color: active ? Theme.bgSurfaceLight : Theme.bgSurface
+                                    border.width: active ? 2 : 1
+                                    border.color: active ? Theme.primary : Theme.border
+
+                                    Text {
+                                        id: bgOptText
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: active ? Theme.textBright : Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Math.round(11 * Theme.fontScale)
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Theme.setRhineOption("bg_mode", modelData.id)
+                                    }
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    // 3. 页面转场特效（光圈 / 故障 / 关闭）
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingSm
+
+                        Text {
+                            text: qsTr("切页转场:")
+                            Layout.preferredWidth: Math.round(74 * Theme.fontScale)
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Math.round(12 * Theme.fontScale)
+                        }
+
+                        Row {
+                            spacing: Theme.spacingXs
+                            Repeater {
+                                model: [
+                                    { id: "iris", label: qsTr("六边形光圈 Iris") },
+                                    { id: "glitch", label: qsTr("信号故障 Glitch") },
+                                    { id: "none", label: qsTr("关闭") }
+                                ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool active: Theme.rhineTransition === modelData.id
+                                    width: trOptText.implicitWidth + 16
+                                    height: Math.round(26 * Theme.fontScale)
+                                    radius: Theme.radiusSmall
+                                    color: active ? Theme.bgSurfaceLight : Theme.bgSurface
+                                    border.width: active ? 2 : 1
+                                    border.color: active ? Theme.primary : Theme.border
+
+                                    Text {
+                                        id: trOptText
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: active ? Theme.textBright : Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Math.round(11 * Theme.fontScale)
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Theme.setRhineOption("transition", modelData.id)
+                                    }
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    // 4. 侧栏徽标样式（Cell / Plate）
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingSm
+
+                        Text {
+                            text: qsTr("侧栏徽标:")
+                            Layout.preferredWidth: Math.round(74 * Theme.fontScale)
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Math.round(12 * Theme.fontScale)
+                        }
+
+                        Row {
+                            spacing: Theme.spacingXs
+                            Repeater {
+                                model: [
+                                    { id: "cell", label: qsTr("开放六边形 Cell") },
+                                    { id: "plate", label: qsTr("切角铭牌 Plate") }
+                                ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool active: Theme.rhineLogoStyle === modelData.id
+                                    width: lgOptText.implicitWidth + 16
+                                    height: Math.round(26 * Theme.fontScale)
+                                    radius: Theme.radiusSmall
+                                    color: active ? Theme.bgSurfaceLight : Theme.bgSurface
+                                    border.width: active ? 2 : 1
+                                    border.color: active ? Theme.primary : Theme.border
+
+                                    Text {
+                                        id: lgOptText
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: active ? Theme.textBright : Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Math.round(11 * Theme.fontScale)
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Theme.setRhineOption("logo_style", modelData.id)
+                                    }
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    // 5. 启动仪式 & 浮窗通知开关 + 实时预览按钮
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingMd
+
+                        FCheckBox {
+                            objectName: "rhineSplashCheck"
+                            text: qsTr("莱茵启动仪式")
+                            checked: Theme.rhineSplashEnabled
+                            onToggled: Theme.setRhineOption("splash_enabled", checked)
+                        }
+
+                        FCheckBox {
+                            objectName: "rhineToastCheck"
+                            text: qsTr("毛玻璃浮窗通知")
+                            checked: Theme.rhineToastEnabled
+                            onToggled: Theme.setRhineOption("toast_enabled", checked)
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        FButton {
+                            compact: true
+                            text: qsTr("预览转场")
+                            onClicked: Theme.triggerTransitionPreview()
+                        }
+
+                        FButton {
+                            compact: true
+                            primary: true
+                            text: qsTr("预览通知")
+                            onClicked: Theme.triggerToastPreview(qsTr("莱茵生命终端"), qsTr("视觉与动效配置已实时同步"))
+                        }
+                    }
+                }
+
+                FSection {
+                    title: qsTr("字体大小")
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingSm
+
+                        Text {
+                            text: qsTr("全局字号:")
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Math.round(12 * Theme.fontScale)
+                        }
+
+                        FSpinBox {
+                            objectName: "fontSizeSpin"
+                            Layout.preferredWidth: Math.round(90 * Theme.fontScale)
+                            from: frame.sb ? frame.sb.fontSizeMin : 10
+                            to: frame.sb ? frame.sb.fontSizeMax : 20
+                            value: frame.sb ? frame.sb.fontSize : 13
+                            onValueModified: if (frame.sb)
+                                frame.sb.setFontSize(value)
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                        }
+                    }
+                }
+
+                Item {
+                    Layout.fillHeight: true
+                }
             }
         }
 

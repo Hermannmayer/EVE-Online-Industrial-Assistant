@@ -73,9 +73,12 @@ class ThemeBridge(QObject):
     """QML 可读的主题 token 视图；主题切换时发 `changed`。"""
 
     changed = Signal()
+    previewTransitionRequested = Signal()
+    previewToastRequested = Signal(str, str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
+        theme.load_rhine_options()
         self._remove_listener = theme.add_theme_listener(self._on_theme_changed)
         self._apply_palette()
 
@@ -180,6 +183,52 @@ class ThemeBridge(QObject):
         return spec is not None and spec["mode"] == "dark"
 
     isDark = Property(bool, lambda self: self._is_dark(), notify=changed)
+
+    # ── 莱茵生命视觉与动效配置 ──
+
+    isRhine = Property(bool, lambda self: theme.is_rhine_theme(), notify=changed)
+    rhineAccent = Property(str, lambda self: str(theme.get_rhine_options().get("accent", "orange")), notify=changed)
+    rhineBgMode = Property(str, lambda self: str(theme.get_rhine_options().get("bg_mode", "horizon")), notify=changed)
+    rhineTransition = Property(
+        str, lambda self: str(theme.get_rhine_options().get("transition", "iris")), notify=changed
+    )
+    rhineLogoStyle = Property(
+        str, lambda self: str(theme.get_rhine_options().get("logo_style", "cell")), notify=changed
+    )
+    rhineSplashEnabled = Property(
+        bool, lambda self: bool(theme.get_rhine_options().get("splash_enabled", True)), notify=changed
+    )
+    rhineToastEnabled = Property(
+        bool, lambda self: bool(theme.get_rhine_options().get("toast_enabled", True)), notify=changed
+    )
+
+    def _rhine_accent_presets(self) -> list[dict[str, str]]:
+        dark = self._is_dark()
+        return [
+            {
+                "id": key,
+                "name": preset["name_zh"],
+                "color": preset["dark"] if dark else preset["light"],
+            }
+            for key, preset in theme.RHINE_ACCENT_PRESETS.items()
+        ]
+
+    rhineAccentPresets = Property(list, _rhine_accent_presets, notify=changed)
+
+    @Slot(str, "QVariant")
+    def setRhineOption(self, key: str, value: object) -> None:
+        """实时修改莱茵视觉或动效配置并持久化。"""
+        theme.set_rhine_option(str(key), value)
+
+    @Slot()
+    def triggerTransitionPreview(self) -> None:
+        """在主窗口触发一次页面转场特效预览。"""
+        self.previewTransitionRequested.emit()
+
+    @Slot(str, str)
+    def triggerToastPreview(self, title: str, message: str) -> None:
+        """在主窗口触发一次莱茵毛玻璃浮窗通知预览。"""
+        self.previewToastRequested.emit(str(title), str(message))
 
     # ── 间距刻度 ──
 

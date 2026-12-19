@@ -197,16 +197,44 @@ Item {
                 width: 160
             }
 
-            // 内容区**不铺底**：页面自己画背景，Mica 从页面边缘透出来。
+            // 莱茵生命背景视觉层（位于内容区之后，纯矢量零 Canvas，不拦截鼠标）
+            RhineBackground {
+                id: rhineBg
+                anchors.left: navBackground.right
+                anchors.right: aiDock.visible ? aiDock.left : parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                z: 0
+            }
+
+            // 内容区**不铺底**：页面自己画背景，Mica / 莱茵背景从页面边缘透出来。
             // AI 边栏展开时内容区让出宽度（**停靠而非遮挡** —— 页面表格很宽，
             // 盖上去等于把数据藏起来）。
             Item {
                 id: contentArea
                 objectName: "contentArea"
+                z: 1
                 anchors.left: navBackground.right
                 anchors.right: aiDock.visible ? aiDock.left : parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
+            }
+
+            // 莱茵生命页面切换转场遮罩（Iris 双线六边形光圈 / Glitch 信号故障）
+            RhineTransitionOverlay {
+                id: rhineTransition
+                anchors.fill: contentArea
+                z: 50
+            }
+
+            // 莱茵生命右上角毛玻璃浮窗通知
+            RhineToastOverlay {
+                id: rhineToast
+                anchors.top: contentArea.top
+                anchors.topMargin: Theme.spacingMd
+                anchors.right: contentArea.right
+                anchors.rightMargin: Theme.spacingMd
+                z: 60
             }
 
             /* ── AI 对话边栏（右侧停靠）──
@@ -311,6 +339,37 @@ Item {
             ShellStatusBar {
                 anchors.fill: parent
             }
+        }
+    }
+
+    // 莱茵切页转场与状态浮窗桥接（跳过启动首帧的空状态，避免刚开窗就弹通知）
+    property string _lastNavKey: ""
+    property string _lastStatusToast: ""
+
+    Connections {
+        target: shell
+        function onNavChanged() {
+            const key = String(shell.currentKey || "")
+            if (root._lastNavKey !== "" && key !== "" && key !== root._lastNavKey)
+                rhineTransition.trigger(key)
+            root._lastNavKey = key
+        }
+        function onStatusChanged() {
+            const msg = String(shell.statusText || "").trim()
+            if (msg === "" || msg === "就绪" || msg === root._lastStatusToast)
+                return
+            root._lastStatusToast = msg
+            rhineToast.showToast("系统状态", msg)
+        }
+    }
+
+    Connections {
+        target: Theme
+        function onPreviewTransitionRequested() {
+            rhineTransition.trigger(shell.currentKey || "PREVIEW")
+        }
+        function onPreviewToastRequested(title, message) {
+            rhineToast.showToast(title, message)
         }
     }
 }

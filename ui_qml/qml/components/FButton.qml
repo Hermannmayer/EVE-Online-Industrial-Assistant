@@ -2,20 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
 
-/* Fluent 按钮。
-   规范对应：rounded-md / 小阴影 / font-semibold / duration-150 ease-out /
-             hover:-translate-y-0.5 / active:scale-[0.97] + shadow-none /
-             focus:ring-2 focus:ring-offset-2
-
-   `scale` 不参与布局，因此按压缩放不会引发布局抖动。
-   主/次通过 `primary` 区分（规范：bg-[#0078d4] text-white vs bg-white + border）。
-
-   `compact` 是给**页面工具栏**用的紧一档尺寸（28px 高、内边距 12、无 88px 最小宽）：
-   工具栏里按钮与下拉框要同高，而默认档的 32px 最小宽 88px 会让「添加」这种两字按钮
-   比文字宽出三倍。默认 `false` 时几何与历史完全一致，其余调用方不受影响。
-
-   `large` 是给**页面主操作**用的放大一档（40px 高、内边距 24）：同一行里与默认档按钮
-   形成明确的尺寸主次，不必靠配色区分。与 `compact` 一样默认 `false` = 历史几何。
+/* Fluent / 莱茵生命按钮。
+   - Fluent 主题下保持原几何、阴影、按压缩放与焦点环。
+   - 莱茵生命主题下增加悬停激光微光与点击中心水波纹扩散。
 */
 Button {
     id: root
@@ -26,9 +15,6 @@ Button {
     //: 放大一档尺寸（页面主操作用）。默认 false = 历史几何，改动面为零。
     property bool large: false
 
-    // 用 TextMetrics 独立量文字，不依赖 contentItem 的 implicitWidth。
-    // 依赖 contentItem 会引入「控件尺寸 ← 内容尺寸 ← 控件尺寸」的惰性依赖，
-    // 实测会导致 Row 里的按钮拿不到宽度（width 停在 0，整行位置变成未定义）。
     TextMetrics {
         id: labelMetrics
         font.family: Theme.fontFamily
@@ -37,12 +23,9 @@ Button {
         text: root.text
     }
 
-    //: 文字两侧的内边距：紧凑档 12（spacingMd）、默认档 16（spacingLg，规范值）、
-    //: 放大档 24（spacingLg + spacingSm，比默认档更舒展）
     readonly property int sidePad: root.large
                                    ? Theme.spacingLg + Theme.spacingSm
                                    : (root.compact ? Theme.spacingMd : Theme.spacingLg)
-    //: 最小宽：紧凑档不设下限（宽度贴合文字），默认档保留历史的 88px
     readonly property int minWidth: root.compact ? 0 : 88
 
     implicitHeight: root.large
@@ -59,7 +42,18 @@ Button {
         }
     }
 
-    HoverHandler { id: hover }
+    onPressed: {
+        if (Theme.isRhine && !Theme.reducedMotion)
+            btnRippleAnim.restart()
+    }
+
+    HoverHandler {
+        id: hover
+        onHoveredChanged: {
+            if (hovered && Theme.isRhine && !Theme.reducedMotion)
+                btnLaserAnim.restart()
+        }
+    }
 
     background: Item {
         anchors.fill: parent
@@ -77,7 +71,9 @@ Button {
                    : (root.down ? Theme.bgSurfaceLight
                                 : (hover.hovered ? Theme.bgHover : Theme.bgSurface))
             border.width: root.primary ? 0 : 1
-            border.color: hover.hovered ? Qt.lighter(Theme.border, 1.6) : Theme.border
+            border.color: hover.hovered
+                          ? (Theme.isRhine ? Theme.primary : Qt.lighter(Theme.border, 1.6))
+                          : Theme.border
 
             Behavior on y {
                 NumberAnimation {
@@ -94,9 +90,6 @@ Button {
 
             layer.enabled: true
             layer.effect: MultiEffect {
-                // active 时 shadow-none；hover 时阴影增强。
-                // 必须用**控件级**高度：MultiEffect 的模糊按元素尺寸归一化，
-                // 卡片级的值放到 32px 高的按钮上会散成 8px，又大又脏（实测过）。
                 shadowEnabled: !root.down
                 shadowBlur: hover.hovered ? Theme.controlBlur(4) : Theme.controlBlur(1)
                 shadowVerticalOffset: hover.hovered ? Theme.controlOffset(4) : Theme.controlOffset(1)
@@ -109,6 +102,56 @@ Button {
                         duration: Theme.reducedMotion ? 0 : Theme.durationFast
                         easing.type: Easing.OutCubic
                     }
+                }
+            }
+        }
+
+        // 莱茵主题交互动效层（顶部扫光 + 点击中心水波纹）
+        Item {
+            anchors.fill: surface
+            visible: Theme.isRhine
+            clip: true
+
+            Rectangle {
+                id: btnLaser
+                y: 0
+                x: -width
+                width: Math.max(28, parent.width * 0.45)
+                height: 2
+                opacity: 0
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: "transparent" }
+                    GradientStop { position: 0.5; color: root.primary ? Theme.textOnPrimary : Theme.primary }
+                    GradientStop { position: 1.0; color: "transparent" }
+                }
+
+                ParallelAnimation {
+                    id: btnLaserAnim
+                    NumberAnimation { target: btnLaser; property: "x"; from: -btnLaser.width; to: surface.width; duration: 300; easing.type: Easing.OutCubic }
+                    SequentialAnimation {
+                        NumberAnimation { target: btnLaser; property: "opacity"; from: 0.0; to: 0.85; duration: 70 }
+                        NumberAnimation { target: btnLaser; property: "opacity"; to: 0.0; duration: 230 }
+                    }
+                }
+            }
+
+            Rectangle {
+                id: btnRipple
+                anchors.centerIn: parent
+                width: Math.max(surface.width, surface.height)
+                height: width
+                radius: width / 2
+                color: root.primary
+                       ? Qt.rgba(Theme.textOnPrimary.r, Theme.textOnPrimary.g, Theme.textOnPrimary.b, 0.28)
+                       : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.24)
+                scale: 0.1
+                opacity: 0
+
+                ParallelAnimation {
+                    id: btnRippleAnim
+                    NumberAnimation { target: btnRipple; property: "scale"; from: 0.1; to: 1.35; duration: 280; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: btnRipple; property: "opacity"; from: 0.7; to: 0.0; duration: 280; easing.type: Easing.OutQuad }
                 }
             }
         }

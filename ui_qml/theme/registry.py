@@ -18,7 +18,7 @@ import json
 import os
 import weakref
 from collections.abc import Callable
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 
 from core.logger import log
 from domain.theme_contrast import ensure_contrast
@@ -77,6 +77,99 @@ FLUENT_DARK = {
 }
 
 
+# ═══════════════════════════════════════════
+#  色板定义 —— 莱茵生命（Rhine Lab 工业实验室美学）
+# ═══════════════════════════════════════════
+# 深色默认：冷黑石板底 + 莱茵橙高对比主色 + 实验室青绿遥测辅助色 + 2px 工业锐利圆角。
+# 浅色暖白：实验室档案暖白底 + 炭黑墨水字 + 莱茵橙主色。
+RHINE_LAB_DARK = {
+    "BG_DARK": "#0d1015",
+    "BG_SURFACE": "#141820",
+    "BG_SURFACE_LIGHT": "#1d2330",
+    "BG_HOVER": "#252d3d",
+    "PRIMARY": "#ff6b2b",
+    "ACCENT_RED": "#ff4d5a",
+    "ACCENT_GREEN": "#34d399",
+    "ACCENT_YELLOW": "#f5b82e",
+    "ACCENT_ORANGE": "#ff6b2b",
+    "ACCENT_PURPLE": "#a78bfa",
+    "ACCENT_CYAN": "#22d3ee",
+    "TEXT_PRIMARY": "#e8ecf2",
+    "TEXT_BRIGHT": "#f8fafc",
+    "TEXT_SECONDARY": "#8b95a7",
+    "TEXT_ON_PRIMARY": "#0d1015",
+    "BORDER": "#2a3242",
+}
+
+RHINE_LAB_LIGHT = {
+    "BG_DARK": "#f3f0e8",
+    "BG_SURFACE": "#fcfbf7",
+    "BG_SURFACE_LIGHT": "#e7e2d6",
+    "BG_HOVER": "#ddd7c8",
+    "PRIMARY": "#e85a1c",
+    "ACCENT_RED": "#d63344",
+    "ACCENT_GREEN": "#1b8f5a",
+    "ACCENT_YELLOW": "#c98a00",
+    "ACCENT_ORANGE": "#e85a1c",
+    "ACCENT_PURPLE": "#6d4aff",
+    "ACCENT_CYAN": "#0e8c9e",
+    "TEXT_PRIMARY": "#1d222b",
+    "TEXT_BRIGHT": "#0b0e14",
+    "TEXT_SECONDARY": "#5f6878",
+    "TEXT_ON_PRIMARY": "#ffffff",
+    "BORDER": "#d4cec0",
+}
+
+RHINE_ACCENT_PRESETS: dict[str, dict[str, str]] = {
+    "orange": {
+        "name_zh": "莱茵橙",
+        "dark": "#ff6b2b",
+        "light": "#e85a1c",
+        "text_dark": "#0d1015",
+        "text_light": "#ffffff",
+    },
+    "green": {
+        "name_zh": "生命绿",
+        "dark": "#2ee59d",
+        "light": "#168f5c",
+        "text_dark": "#0d1015",
+        "text_light": "#ffffff",
+    },
+    "blue": {
+        "name_zh": "深海蓝",
+        "dark": "#38bdf8",
+        "light": "#0284c7",
+        "text_dark": "#0d1015",
+        "text_light": "#ffffff",
+    },
+    "crimson": {
+        "name_zh": "绯红",
+        "dark": "#ff4d6d",
+        "light": "#d62849",
+        "text_dark": "#0d1015",
+        "text_light": "#ffffff",
+    },
+}
+
+RHINE_DEFAULTS: dict[str, Any] = {
+    "accent": "orange",
+    "bg_mode": "horizon",  # "horizon" | "grid" | "clean"
+    "transition": "iris",  # "iris" | "glitch" | "none"
+    "logo_style": "cell",  # "cell" | "plate"
+    "splash_enabled": True,
+    "toast_enabled": True,
+}
+
+_RHINE_ALLOWED: dict[str, tuple[str, ...]] = {
+    "accent": tuple(RHINE_ACCENT_PRESETS.keys()),
+    "bg_mode": ("horizon", "grid", "clean"),
+    "transition": ("iris", "glitch", "none"),
+    "logo_style": ("cell", "plate"),
+}
+
+_rhine_options: dict[str, Any] = dict(RHINE_DEFAULTS)
+
+
 class ThemeSpec(TypedDict):
     id: str
     name_zh: str
@@ -87,6 +180,22 @@ class ThemeSpec(TypedDict):
 
 
 THEME_REGISTRY: dict[str, ThemeSpec] = {
+    "rhine-lab-dark": {
+        "id": "rhine-lab-dark",
+        "name_zh": "莱茵生命 · 暗黑",
+        "mode": "dark",
+        "material": "mica",
+        "radius": 2,
+        "colors": RHINE_LAB_DARK,
+    },
+    "rhine-lab-light": {
+        "id": "rhine-lab-light",
+        "name_zh": "莱茵生命 · 暖白",
+        "mode": "light",
+        "material": "mica",
+        "radius": 2,
+        "colors": RHINE_LAB_LIGHT,
+    },
     "fluent-dark": {
         "id": "fluent-dark",
         "name_zh": "Fluent 深色",
@@ -129,28 +238,28 @@ THEMES = {
 }
 
 # ── 模块级变量（运行时被 apply_theme 更新） ──
-# 默认使用 Fluent 深色
-BG_DARK = FLUENT_DARK["BG_DARK"]
-BG_SURFACE = FLUENT_DARK["BG_SURFACE"]
-BG_SURFACE_LIGHT = FLUENT_DARK["BG_SURFACE_LIGHT"]
-BG_HOVER = FLUENT_DARK["BG_HOVER"]
-PRIMARY = FLUENT_DARK["PRIMARY"]
-ACCENT_RED = FLUENT_DARK["ACCENT_RED"]
-ACCENT_GREEN = FLUENT_DARK["ACCENT_GREEN"]
-ACCENT_YELLOW = FLUENT_DARK["ACCENT_YELLOW"]
-ACCENT_ORANGE = FLUENT_DARK["ACCENT_ORANGE"]
-ACCENT_PURPLE = FLUENT_DARK["ACCENT_PURPLE"]
-ACCENT_CYAN = FLUENT_DARK["ACCENT_CYAN"]
-TEXT_PRIMARY = FLUENT_DARK["TEXT_PRIMARY"]
-TEXT_BRIGHT = FLUENT_DARK["TEXT_BRIGHT"]
-TEXT_SECONDARY = FLUENT_DARK["TEXT_SECONDARY"]
-TEXT_ON_PRIMARY = FLUENT_DARK["TEXT_ON_PRIMARY"]
-BORDER = FLUENT_DARK["BORDER"]
+# 默认使用莱茵生命暗黑主题
+BG_DARK = RHINE_LAB_DARK["BG_DARK"]
+BG_SURFACE = RHINE_LAB_DARK["BG_SURFACE"]
+BG_SURFACE_LIGHT = RHINE_LAB_DARK["BG_SURFACE_LIGHT"]
+BG_HOVER = RHINE_LAB_DARK["BG_HOVER"]
+PRIMARY = RHINE_LAB_DARK["PRIMARY"]
+ACCENT_RED = RHINE_LAB_DARK["ACCENT_RED"]
+ACCENT_GREEN = RHINE_LAB_DARK["ACCENT_GREEN"]
+ACCENT_YELLOW = RHINE_LAB_DARK["ACCENT_YELLOW"]
+ACCENT_ORANGE = RHINE_LAB_DARK["ACCENT_ORANGE"]
+ACCENT_PURPLE = RHINE_LAB_DARK["ACCENT_PURPLE"]
+ACCENT_CYAN = RHINE_LAB_DARK["ACCENT_CYAN"]
+TEXT_PRIMARY = RHINE_LAB_DARK["TEXT_PRIMARY"]
+TEXT_BRIGHT = RHINE_LAB_DARK["TEXT_BRIGHT"]
+TEXT_SECONDARY = RHINE_LAB_DARK["TEXT_SECONDARY"]
+TEXT_ON_PRIMARY = RHINE_LAB_DARK["TEXT_ON_PRIMARY"]
+BORDER = RHINE_LAB_DARK["BORDER"]
 
 # 材质与圆角（随主题切换）
-MATERIAL = "solid"
-RADIUS = 6
-RADIUS_SMALL = max(2, RADIUS - 2)
+MATERIAL = "mica"
+RADIUS = 2
+RADIUS_SMALL = 2
 
 # ── Fluent 设计 token ──
 # 唯一来源：QML 侧经 ui_qml.bridge.theme_bridge 读取，禁止在 QML 里写字面量。
@@ -281,7 +390,7 @@ def font_point_size() -> int:
     return max(6, round(BASE_FONT_PX * 0.75 * FONT_SCALE))
 
 
-_current_theme = "fluent-dark"
+_current_theme = "rhine-lab-dark"
 
 
 class _StrongCallback:
@@ -336,6 +445,14 @@ def apply_theme(theme_name: str) -> None:
     for key, value in spec["colors"].items():
         globals()[key] = value
 
+    # 莱茵主题下支持实时切换强调色预设（莱茵橙 / 生命绿 / 深海蓝 / 绯红）
+    if canonical.startswith("rhine-lab"):
+        preset = RHINE_ACCENT_PRESETS.get(str(_rhine_options.get("accent", "orange")))
+        if preset:
+            is_dark = spec["mode"] == "dark"
+            globals()["PRIMARY"] = preset["dark"] if is_dark else preset["light"]
+            globals()["TEXT_ON_PRIMARY"] = preset["text_dark"] if is_dark else preset["text_light"]
+
     # 材质与圆角 token
     MATERIAL = spec["material"]
     RADIUS = spec["radius"]
@@ -388,10 +505,72 @@ def theme_radius() -> int:
     return RADIUS
 
 
+def is_rhine_theme() -> bool:
+    """当前是否为莱茵生命系列主题。"""
+    return _current_theme.startswith("rhine-lab")
+
+
+def get_rhine_options() -> dict[str, Any]:
+    """返回当前莱茵视觉与动效配置的浅拷贝。"""
+    return dict(_rhine_options)
+
+
+def load_rhine_options() -> dict[str, Any]:
+    """从 settings.json 读取莱茵视觉配置并同步到运行时。"""
+    global _rhine_options
+    merged = dict(RHINE_DEFAULTS)
+    try:
+        from services.user_settings import load_settings
+
+        saved = load_settings().get("rhine")
+        if isinstance(saved, dict):
+            for key, default_val in RHINE_DEFAULTS.items():
+                if key not in saved:
+                    continue
+                val = saved[key]
+                if isinstance(default_val, bool):
+                    merged[key] = bool(val)
+                elif key in _RHINE_ALLOWED and str(val) in _RHINE_ALLOWED[key]:
+                    merged[key] = str(val)
+    except Exception:
+        pass
+    _rhine_options = merged
+    return dict(_rhine_options)
+
+
+def set_rhine_option(key: str, value: Any) -> bool:
+    """更新单项莱茵视觉配置、持久化并触发主题刷新。"""
+    if key not in RHINE_DEFAULTS:
+        return False
+    default_val = RHINE_DEFAULTS[key]
+    if isinstance(default_val, bool):
+        clean: Any = bool(value)
+    else:
+        sval = str(value)
+        if key in _RHINE_ALLOWED and sval not in _RHINE_ALLOWED[key]:
+            return False
+        clean = sval
+    if _rhine_options.get(key) == clean:
+        return True
+    _rhine_options[key] = clean
+    try:
+        from services.user_settings import save_settings
+
+        save_settings({"rhine": dict(_rhine_options)})
+    except Exception:
+        pass
+    apply_theme(_current_theme)
+    return True
+
+
 def toggle_theme() -> str:
-    """在当前主题 mode 基础上在 fluent-dark / fluent-light 之间确定性互切，返回新主题 id"""
+    """在当前主题系列内确定性互切深浅色，返回新主题 id"""
     spec = current_theme_spec()
-    target = "fluent-light" if (spec and spec["mode"] == "dark") else "fluent-dark"
+    is_dark = bool(spec and spec["mode"] == "dark")
+    if is_rhine_theme():
+        target = "rhine-lab-light" if is_dark else "rhine-lab-dark"
+    else:
+        target = "fluent-light" if is_dark else "fluent-dark"
     apply_theme(target)
     return target
 
@@ -433,13 +612,14 @@ def save_theme_preference(theme_name: str):
 
 
 def load_theme_preference() -> str:
-    """从 settings.json 读取主题偏好，默认 fluent-dark；legacy "dark"/"light" 自动迁移落盘"""
+    """从 settings.json 读取主题偏好，默认 rhine-lab-dark；legacy "dark"/"light" 自动迁移落盘"""
+    load_rhine_options()
     try:
         from services.user_settings import load_settings
 
-        raw = cast(str, load_settings().get("theme", "fluent-dark"))
+        raw = cast(str, load_settings().get("theme", "rhine-lab-dark"))
     except Exception:
-        return "fluent-dark"
+        return "rhine-lab-dark"
     canonical = _resolve_theme_id(raw)
     if canonical != raw:
         save_theme_preference(canonical)
