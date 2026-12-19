@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from core.constants import (
     PLAN_ACTIVE_STATUSES,
     PLAN_RUNNING_STATUSES,
@@ -403,7 +405,7 @@ def _attach_group_make_costs(rows: list[dict], service, *, price_type: str, mat_
     try:
         with get_container().db.connect("user") as conn:
             cur = conn.cursor()
-            group_rows = []
+            group_rows: list[dict[str, Any]] = []
             for batch in chunked(sorted_gids):
                 placeholders = in_placeholders(len(batch))
                 cur.execute(

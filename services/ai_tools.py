@@ -156,7 +156,7 @@ def _h_inventory_stock(args: dict[str, Any]) -> list[dict[str, Any]]:
     wanted = set(args.get("type_ids") or [])
     stock = inventory_manager.get_hangar_stock(hangar_id)
     names = _names(list(stock))
-    items = [
+    items: list[dict[str, Any]] = [
         {"type_id": tid, "name": names.get(tid, str(tid)), "quantity": qty}
         for tid, qty in stock.items()
         if not wanted or tid in wanted
@@ -527,7 +527,7 @@ def _h_refining_eval(args: dict[str, Any]) -> dict[str, Any]:
     type_id = int(args["type_id"])
     quantity = max(1, int(args.get("quantity") or 1))
     yield_override = args.get("yield_pct")
-    svc = RefiningService()
+    svc = RefiningService(get_db())
     res = svc.calc_value(
         type_id,
         quantity,

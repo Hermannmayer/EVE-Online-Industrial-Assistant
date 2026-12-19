@@ -27,7 +27,7 @@ async def check_stale_type_ids(type_ids: set[int], region_id: int = 10000002) ->
                 f"SELECT type_id, fetch_time FROM market_prices WHERE type_id IN ({ph}) AND region_id=?",
                 [*batch, region_id],
             )
-            rows.extend(await cursor.fetchall())
+            rows.extend((int(r[0]), str(r[1])) for r in await cursor.fetchall())
     fetched = {r[0] for r in rows}
     stale.update(type_ids - fetched)
     now = datetime.now(UTC)

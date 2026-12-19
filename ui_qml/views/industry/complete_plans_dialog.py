@@ -22,7 +22,7 @@ def _bp_attempt_short(plan_id: int | None) -> int:
     c = get_container()
     repo = getattr(c, "plan_repo", None)
     if repo is not None:
-        return repo.get_bp_attempt_short(int(plan_id))
+        return int(repo.get_bp_attempt_short(int(plan_id)))
     db = getattr(c, "db", None)
     if db is None:
         return 0

@@ -174,16 +174,16 @@ def _run_action(hooks: object, win: object, action: str) -> str:
         if kind == "shell":
             method, _, raw_args = rest.partition("(")
             args_txt = raw_args.rstrip(")")
-            args: list[object] = []
+            call_args: list[object] = []
             if args_txt.strip():
                 for piece in args_txt.split(","):
                     piece = piece.strip()
-                    args.append(int(piece) if piece.isdigit() else piece)
+                    call_args.append(int(piece) if piece.isdigit() else piece)
             target = getattr(win, "_ai_bridge", None)
             fn = getattr(target, method, None) if target is not None else None
             if fn is None:
                 return f"❌ 外壳上没有 AI 桥方法 {method}"
-            fn(*args)
+            fn(*call_args)
             return f"shell.ai.{method}({args_txt})"
     except Exception as exc:
         return f"❌ {type(exc).__name__}: {exc}"

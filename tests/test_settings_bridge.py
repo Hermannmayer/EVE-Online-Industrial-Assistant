@@ -84,7 +84,7 @@ def test_spinbox_updates_do_not_rescan_backups_or_decrypt_ai_config(qtbot, monke
         assert list_calls == list_calls_after_init
         assert load_calls == load_calls_after_init
     finally:
-        bridge.setBackupKeep(orig_keep)
+        bridge.setBackupKeep(orig_keep)  # type: ignore[arg-type]
 
 
 def test_apply_theme_and_font_scale_notifies_once(qtbot) -> None:
@@ -109,7 +109,7 @@ def test_apply_theme_and_font_scale_notifies_once(qtbot) -> None:
     host = _Host()
     try:
         bridge = SettingsBridge(host)
-        bridge.themeSelector.set_current(other_theme)
+        bridge.themeSelector.set_current(other_theme)  # type: ignore[attr-defined]
         bridge.setFontSize(round(theme.BASE_FONT_PX * orig_scale) + 1)
         bridge.apply()
         assert host.notify_count == 1

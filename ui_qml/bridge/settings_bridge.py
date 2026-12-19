@@ -463,11 +463,12 @@ class SettingsBridge(DialogBridge):
     @Slot(str, result="QVariantMap")
     def inferAiModelCapabilities(self, model_name: str) -> dict[str, Any]:
         """根据模型名启发式推荐多模态与上下文窗口配置。"""
-        profile = infer_model_capabilities(model_name)
+        provider_id = ai_settings.load_ai_config().provider
+        profile = infer_model_capabilities(provider_id, model_name)
         return {
-            "supports_image": profile.supports_image,
+            "supports_image": profile.supports_vision,
             "context_window": profile.context_window,
-            "is_reasoning": profile.is_reasoning,
+            "is_reasoning": profile.supports_reasoning,
         }
 
     @Slot()

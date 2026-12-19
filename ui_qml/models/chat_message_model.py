@@ -42,15 +42,15 @@ class ChatMessageModel(QAbstractListModel):
         super().__init__(parent)
         self._items: list[dict[str, Any]] = [dict(m) for m in (initial or [])]
 
-    def roleNames(self) -> dict[int, bytes]:
+    def roleNames(self) -> dict[int, bytes]:  # type: ignore[override]
         return dict(self._ROLE_NAMES)
 
-    def rowCount(self, parent: QModelIndex = _INVALID_INDEX) -> int:
+    def rowCount(self, parent: QModelIndex = _INVALID_INDEX) -> int:  # type: ignore[override]
         if parent.isValid():
             return 0
         return len(self._items)
 
-    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:  # type: ignore[override]
         if not index.isValid():
             return None
         row = index.row()

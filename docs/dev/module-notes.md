@@ -161,10 +161,12 @@ CI（docs.yml）在构建文档站前运行本脚本重新生成 API 页，保�
 
 从设计稿生成程序图标 —— 多尺寸 `.ico` + 预览 PNG。
 
-用法::
+用法：
 
-    python scripts/make_app_icon.py            # 用默认设计稿
-    python scripts/make_app_icon.py --source <path/to/design.png> --radius 0.18
+```bash
+python scripts/make_app_icon.py            # 用默认设计稿
+python scripts/make_app_icon.py --source <path/to/design.png> --radius 0.18
+```
 
 设计稿约定：**白底 + 纯黑线条 + 可选浅灰水印**（AI 出图常见形态）。
 
@@ -195,15 +197,18 @@ CI（docs.yml）在构建文档站前运行本脚本重新生成 API 页，保�
 new_worktree.py — 建 worktree，并把本地运行数据接过来（默认与主工作区活共享）
 
 用法：
-    python scripts/new_worktree.py <名字>               # 从 main 建 worktree-<名字>，数据活共享主工作区
-    python scripts/new_worktree.py <名字> --base <ref>  # 指定基点（默认 main）
-    python scripts/new_worktree.py <名字> --isolated    # 数据全复制不共享（测 schema 迁移/破坏性实验用）
-    python scripts/new_worktree.py attach [路径]        # 给已存在的 worktree 补共享（默认当前目录）
-    python scripts/new_worktree.py attach --relink      # 把已分叉的 data/ 条目挪开并重新链接回主工作区
-    python scripts/new_worktree.py detach [路径]        # 摘掉指向主工作区的链接（删 worktree 前必跑）
-    python scripts/new_worktree.py status               # 看各 worktree 的数据共享状态
-    python scripts/new_worktree.py hook-create          # Claude Code WorktreeCreate 钩子入口（stdin JSON）
-    python scripts/new_worktree.py hook-remove          # Claude Code WorktreeRemove 钩子入口（stdin JSON）
+
+```bash
+python scripts/new_worktree.py <名字>               # 从 main 建 worktree-<名字>，数据活共享主工作区
+python scripts/new_worktree.py <名字> --base <ref>  # 指定基点（默认 main）
+python scripts/new_worktree.py <名字> --isolated    # 数据全复制不共享（测 schema 迁移/破坏性实验用）
+python scripts/new_worktree.py attach [路径]        # 给已存在的 worktree 补共享（默认当前目录）
+python scripts/new_worktree.py attach --relink      # 把已分叉的 data/ 条目挪开并重新链接回主工作区
+python scripts/new_worktree.py detach [路径]        # 摘掉指向主工作区的链接（删 worktree 前必跑）
+python scripts/new_worktree.py status               # 看各 worktree 的数据共享状态
+python scripts/new_worktree.py hook-create          # Claude Code WorktreeCreate 钩子入口（stdin JSON）
+python scripts/new_worktree.py hook-remove          # Claude Code WorktreeRemove 钩子入口（stdin JSON）
+```
 
 为什么需要它：
     `data/` 约 700MB 的 SDE 导入产物（universe_data.json / typeIDs.* / sde.zip）和

@@ -261,8 +261,8 @@ def test_f03_p06_store_strips_base64_and_bridge_restores(tmp_path: Path, monkeyp
     assert "image" not in saved["messages"][0]
 
     bridge = ai_bridge.AiBridge()
-    assert len(bridge.messages) == 1
-    assert bridge.messages[0]["text"] == "看图"
+    assert len(bridge._messages) == 1
+    assert bridge._messages[0]["text"] == "看图"
 
 
 def test_f09_f11_qml_shortcut_removed_and_busy_guard() -> None:

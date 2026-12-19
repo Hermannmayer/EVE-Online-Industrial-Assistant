@@ -65,9 +65,9 @@ def from_bytes(raw: bytes) -> str | None:
 
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    if not image.save(buffer, "JPEG", JPEG_QUALITY):
+    if not image.save(buffer, b"JPEG", JPEG_QUALITY):
         return None
-    return "data:image/jpeg;base64," + base64.b64encode(bytes(buffer.data())).decode("ascii")
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.data().data()).decode("ascii")
 
 
 def from_file(path: str) -> str | None:

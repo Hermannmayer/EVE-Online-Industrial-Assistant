@@ -113,7 +113,8 @@ def _normalize_data(data: Any) -> dict[str, Any]:
             if not isinstance(item, dict):
                 continue
             sid = str(item.get("id") or uuid.uuid4().hex[:12])
-            msgs = item.get("messages") if isinstance(item.get("messages"), list) else []
+            raw_msgs = item.get("messages")
+            msgs: list[Any] = raw_msgs if isinstance(raw_msgs, list) else []
             sessions.append(
                 {
                     "id": sid,
@@ -124,7 +125,7 @@ def _normalize_data(data: Any) -> dict[str, Any]:
                 }
             )
     if not sessions:
-        sessions = [_new_session("默认对话", legacy_msgs[-MAX_MESSAGES:])]
+        sessions = [_new_session("默认对话", (legacy_msgs or [])[-MAX_MESSAGES:])]
 
     active_id = str(data.get("active_session_id") or "")
     if not any(s["id"] == active_id for s in sessions):
@@ -133,7 +134,8 @@ def _normalize_data(data: Any) -> dict[str, Any]:
     active_sess = next(s for s in sessions if s["id"] == active_id)
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else _empty_usage()
     usage_history = data.get("usage_history") if isinstance(data.get("usage_history"), dict) else {}
-    applied = data.get("applied_proposals") if isinstance(data.get("applied_proposals"), list) else []
+    raw_applied = data.get("applied_proposals")
+    applied: list[Any] = raw_applied if isinstance(raw_applied, list) else []
 
     return {
         "active_session_id": active_id,
@@ -184,8 +186,9 @@ def _active_session(data: dict[str, Any]) -> dict[str, Any]:
     aid = data["active_session_id"]
     for s in data["sessions"]:
         if s["id"] == aid:
-            return s
-    return data["sessions"][0]
+            return dict(s) if not isinstance(s, dict) else s
+    first: dict[str, Any] = data["sessions"][0]
+    return first
 
 
 def _sanitize_for_disk(message: dict[str, Any]) -> dict[str, Any]:

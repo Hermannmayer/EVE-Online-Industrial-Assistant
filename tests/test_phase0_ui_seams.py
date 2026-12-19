@@ -7,6 +7,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 from PySide6.QtCore import QObject, QThread, Signal
@@ -142,7 +143,7 @@ def test_wait_worker_queued_connection_completes_cleanly(qapp) -> None:
             self.finished_signal.emit({"ok": True, "count": 3})
 
     worker = _FastWorker()
-    payload = _wait_worker(worker, None, "测试解析")
+    payload = _wait_worker(worker, None, "测试解析")  # type: ignore[arg-type]
     assert payload == {"ok": True, "count": 3}
 
 
@@ -200,7 +201,7 @@ def test_shell_on_price_update_done_refreshes_all_linked_pages(monkeypatch) -> N
     industry_hooks = SimpleNamespace(refresh_display=MagicMock())
     ai_bridge = SimpleNamespace(refresh=MagicMock())
 
-    fake_shell = SimpleNamespace(
+    fake_shell: Any = SimpleNamespace(
         _price_active=None,
         _ai_bridge=ai_bridge,
         _pages={

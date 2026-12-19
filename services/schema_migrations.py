@@ -48,7 +48,7 @@ _DB_PATH_MAP = {
 def _migrate_mkt_v1_to_v2(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v1→v2: market_prices 新增 adjusted_price 列（EIV 计算用）"""
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "market_prices"):
             return "market_prices 表不存在，跳过"
@@ -68,7 +68,7 @@ def _migrate_mkt_v1_to_v2(db_path: str, conn: sqlite3.Connection | None = None) 
 def _migrate_mkt_v2_to_v3(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v2→v3: market_prices(fetch_time) 索引 — 加速 MAX(fetch_time) 与按时间过滤（主线程查询）"""
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "market_prices"):
             return "market_prices 表不存在，跳过"
@@ -91,7 +91,7 @@ def _migrate_mkt_v3_to_v4(db_path: str, conn: sqlite3.Connection | None = None) 
     查询 **153 ms** —— 既不盲扫，也不比基线慢。索引在这里是负收益，见 AUDIT-20260926.md 的 P2-2。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "market_volume_snapshots"):
             return "market_volume_snapshots 表不存在，跳过"
@@ -107,7 +107,7 @@ def _migrate_mkt_v3_to_v4(db_path: str, conn: sqlite3.Connection | None = None) 
 def _migrate_mkt_v4_to_v5(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v4→v5: 新增 market_prices(region_id, type_id) 复合索引以加速按星域过滤的价格查询。"""
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "market_prices"):
             return "market_prices 表不存在，跳过"
@@ -123,7 +123,7 @@ def _migrate_mkt_v4_to_v5(db_path: str, conn: sqlite3.Connection | None = None) 
 def _migrate_user_v1_to_v2(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v1→v2: user_blueprints 新增 cost_per_run 列"""
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "user_blueprints"):
             return "user_blueprints 表不存在，跳过"
@@ -160,7 +160,7 @@ _PRODUCTION_PLANS_V2_EXT_COLUMNS: list[tuple[str, str]] = [
 def _migrate_user_v2_to_v3(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v2→v3: production_plans 新增各扩展列"""
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
@@ -176,7 +176,7 @@ def _migrate_user_v2_to_v3(db_path: str, conn: sqlite3.Connection | None = None)
 def _migrate_user_v3_to_v4(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v3→v4: production_plans 新增生产执行列（绑定蓝图/材料机库/缺口）"""
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
@@ -206,7 +206,7 @@ def _migrate_user_v4_to_v5(db_path: str, conn: sqlite3.Connection | None = None)
     老库在此一并补齐，避免成本计算读到 NULL。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "hangars") and not _table_exists(c, "production_plans"):
             return "hangars/production_plans 表不存在，跳过"
@@ -232,7 +232,7 @@ def _migrate_user_v4_to_v5(db_path: str, conn: sqlite3.Connection | None = None)
 def _migrate_user_v5_to_v6(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v5→v6: hangars 加设施类型/设施税/改件 JSON 列（机库级工业配置）"""
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "hangars"):
             return "hangars 表不存在，跳过"
@@ -257,7 +257,7 @@ def _migrate_user_v5_to_v6(db_path: str, conn: sqlite3.Connection | None = None)
 def _migrate_user_v6_to_v7(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v6→v7: plan_blueprint_bindings 多蓝图绑定表（一条计划绑定多张库存蓝图）"""
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         c.execute(
             "CREATE TABLE IF NOT EXISTS plan_blueprint_bindings ("
@@ -280,7 +280,7 @@ def _migrate_user_v7_to_v8(db_path: str, conn: sqlite3.Connection | None = None)
     幂等：只 UPDATE 为 NULL 的行，重复运行不产生变化。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "production_plans") or not _table_exists(c, "hangars"):
             return "production_plans/hangars 表不存在，跳过"
@@ -314,7 +314,7 @@ def _migrate_user_v8_to_v9(db_path: str, conn: sqlite3.Connection | None = None)
     幂等：已存在的列跳过，重复运行无变化。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
@@ -335,7 +335,7 @@ def _migrate_user_v9_to_v10(db_path: str, conn: sqlite3.Connection | None = None
     幂等：已存在的列跳过，重复运行无变化。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
@@ -362,7 +362,7 @@ def _migrate_user_v15_to_v16(db_path: str, conn: sqlite3.Connection | None = Non
     幂等：重复运行两条 UPDATE 各命中 0 行。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "user_blueprints"):
             return "user_blueprints 表不存在，跳过"
@@ -392,7 +392,7 @@ def _migrate_user_v14_to_v15(db_path: str, conn: sqlite3.Connection | None = Non
     幂等：已存在的列跳过，重复运行无变化。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
@@ -416,7 +416,7 @@ def _migrate_user_v13_to_v14(db_path: str, conn: sqlite3.Connection | None = Non
     本迁移幂等重放加列，并把可能为 NULL 的 activity 回填成 manufacturing。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         added = _add_columns(
             db_path,
@@ -457,7 +457,7 @@ def _migrate_user_v12_to_v13(db_path: str, conn: sqlite3.Connection | None = Non
       NULL=未回填（按期望值估算），0=发明失败，>0=实际拿到的流程数。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         added = _add_columns(
             db_path,
@@ -487,7 +487,7 @@ def _migrate_user_v11_to_v12(db_path: str, conn: sqlite3.Connection | None = Non
     - demand: 全局聚合需求（跨所有引用母项）。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         added = _add_columns(
             db_path,
@@ -513,7 +513,7 @@ def _migrate_user_v10_to_v11(db_path: str, conn: sqlite3.Connection | None = Non
     该表用于保存计划价格快照，此前由 IndustryPage.init_plan_db 直接创建。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         c.execute(
             """
@@ -617,7 +617,7 @@ def _migrate_user_v16_to_v17(db_path: str, conn: sqlite3.Connection | None = Non
     幂等：CREATE TABLE IF NOT EXISTS，重复运行无变化。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         _exec_statements(c, _USER_V17_TABLES_SQL)
         if own_conn:
@@ -642,7 +642,7 @@ def _migrate_user_v17_to_v18(db_path: str, conn: sqlite3.Connection | None = Non
       ``order_id`` 不设外键：挂单随时会被清掉，台账要留得住。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         net = _add_columns(db_path, "asset_snapshots", [("line_value", "REAL DEFAULT 0")], conn=c)
         _exec_statements(c, _ORDER_EVENTS_SQL)
@@ -661,7 +661,7 @@ def _migrate_user_v18_to_v19(db_path: str, conn: sqlite3.Connection | None = Non
     幂等：CREATE TABLE IF NOT EXISTS，重复运行无变化。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         _exec_statements(c, ESI_TOKENS_SQL)
         if own_conn:
@@ -684,7 +684,7 @@ def _migrate_user_v19_to_v20(db_path: str, conn: sqlite3.Connection | None = Non
     导入就把它们改写成真值，第二遍起恢复正常。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         net = _add_columns(
             db_path,
@@ -720,7 +720,7 @@ def _migrate_user_v20_to_v21(db_path: str, conn: sqlite3.Connection | None = Non
     if not os.path.exists(ref_path):
         return "reference.db 不存在，跳过"
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
@@ -768,7 +768,7 @@ def _migrate_user_v21_to_v22(db_path: str, conn: sqlite3.Connection | None = Non
     幂等：已存在的列跳过，重复运行无变化。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "watchlist_items"):
             return "watchlist_items 表不存在，跳过"
@@ -791,7 +791,7 @@ def _migrate_user_v22_to_v23(db_path: str, conn: sqlite3.Connection | None = Non
     幂等：列已存在的库跳过（`_add_columns` 吞 duplicate）。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         net = _add_columns(db_path, "production_plans", [("bp_attempt_short", "INTEGER DEFAULT NULL")], conn=c)
         if own_conn:
@@ -814,7 +814,7 @@ def _migrate_user_v23_to_v24(db_path: str, conn: sqlite3.Connection | None = Non
     幂等：列已存在的库跳过（`_add_columns` 吞 duplicate）。
     """
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         net = _add_columns(db_path, "production_plans", [("subitem_cost_snapshot", "TEXT DEFAULT ''")], conn=c)
         if own_conn:
@@ -830,7 +830,7 @@ def _migrate_bp_v2_to_v3(db_path: str, conn: sqlite3.Connection | None = None) -
     from services.blueprint_reader import blueprint_index_sql
 
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "blueprint_materials"):
             return "蓝图表不存在，跳过"
@@ -847,7 +847,7 @@ def _migrate_bp_v2_to_v3(db_path: str, conn: sqlite3.Connection | None = None) -
 def _migrate_bp_v1_to_v2(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v1→v2: blueprint_materials 新增 wastefactor 列"""
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, "blueprint_materials"):
             return "blueprint_materials 表不存在，跳过"
@@ -932,7 +932,7 @@ def _add_columns(
     """
     added = 0
     own_conn = conn is None
-    c = _open(db_path) if own_conn else conn
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
     try:
         if not _table_exists(c, table):
             log.warning(

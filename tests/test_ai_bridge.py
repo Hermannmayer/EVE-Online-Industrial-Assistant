@@ -190,14 +190,14 @@ def test_streaming_updates_pending_message_incrementally(qapp) -> None:
         try:
             snapshots: list[str] = []
             bridge.messagesChanged.connect(
-                lambda: snapshots.append(str(bridge.messages[-1].get("text") or "")) if bridge.messages else None
+                lambda: snapshots.append(str(bridge._messages[-1].get("text") or "")) if bridge._messages else None
             )
             bridge.send("测试流式")
             _wait_until(app, lambda: not bridge.busy)
 
             assert any(s == "第一段" for s in snapshots)
-            assert bridge.messages[-1]["text"] == "第一段第二段"
-            assert bridge.messages[-1]["reasoning"] == "先看库存"
+            assert bridge._messages[-1]["text"] == "第一段第二段"
+            assert bridge._messages[-1]["reasoning"] == "先看库存"
         finally:
             bridge.shutdown()
 
@@ -229,11 +229,11 @@ def test_cancel_preserves_partial_output_and_marks_aborted(qapp) -> None:
         try:
             bridge.send("测试取消")
             assert first_chunk_sent.wait(timeout=2.0)
-            _wait_until(app, lambda: bool(bridge.messages and bridge.messages[-1].get("text") == "部分输出"))
+            _wait_until(app, lambda: bool(bridge._messages and bridge._messages[-1].get("text") == "部分输出"))
             bridge.cancel()
             _wait_until(app, lambda: not bridge.busy)
 
-            last = bridge.messages[-1]
+            last = bridge._messages[-1]
             assert last["role"] == "assistant"
             assert last["text"] == "部分输出"
             assert "已中止" in last["meta"]
@@ -303,9 +303,9 @@ def test_chat_stream_on_delta_callback_no_attribute_error(qapp) -> None:
         try:
             bridge.send("你好")
             _wait_until(app, lambda: not bridge.busy)
-            assert bridge.messages[-1]["text"] == "你好，指挥官"
-            assert bridge.messages[-1]["reasoning"] == "先查库存"
-            assert bridge.messageModel.rowCount() == len(bridge.messages)
+            assert bridge._messages[-1]["text"] == "你好，指挥官"
+            assert bridge._messages[-1]["reasoning"] == "先查库存"
+            assert bridge._message_model.rowCount() == len(bridge._messages)
         finally:
             bridge.shutdown()
 
@@ -321,8 +321,8 @@ def test_context_pills_evidence_navigation_and_proposal_undo(qapp, tmp_path, mon
 
         bridge.askAboutEntity("item", "三钛合金", {"type_id": 34}, "")
         assert bridge.chatOpened is True
-        assert len(bridge.contextPills) == 1
-        assert bridge.contextPills[0]["label"] == "三钛合金"
+        assert len(bridge._context_pills) == 1
+        assert bridge._context_pills[0]["label"] == "三钛合金"
         bridge.removeContextPill(0)
         assert bridge.contextPills == []
 
@@ -334,7 +334,12 @@ def test_context_pills_evidence_navigation_and_proposal_undo(qapp, tmp_path, mon
             "items": [{"type_id": 587, "name": "裂谷级", "blueprint_type_id": 787, "runs": 2, "missing_count": 0}],
         }
         deleted: list[int] = []
-        fake_repo = type("FakePlanRepo", (), {"delete_many": lambda self, pids: deleted.extend(pids) or len(pids)})()
+
+        def _fake_delete_many(_self, pids):
+            deleted.extend(pids)
+            return len(pids)
+
+        fake_repo = type("FakePlanRepo", (), {"delete_many": _fake_delete_many})()
         fake_container = type("FakeContainer", (), {"plan_repo": fake_repo})()
         with (
             patch("services.plan_service.insert_plans_batch", return_value=[101]),
@@ -369,12 +374,12 @@ def test_chat_ok_deduplicates_evidence_chips(qapp, tmp_path, monkeypatch) -> Non
                 "completion_tokens": 50,
             }
         )
-        assert bridge.messages[-1]["evidence"] == [
+        assert bridge._messages[-1]["evidence"] == [
             "analytics.appraise",
             "inventory.summary",
             "analytics.investment",
         ]
-        assert "调了 5 个工具" in bridge.messages[-1]["meta"]
+        assert "调了 5 个工具" in bridge._messages[-1]["meta"]
     finally:
         bridge.shutdown()
 

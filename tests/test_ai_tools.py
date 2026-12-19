@@ -69,7 +69,7 @@ def test_no_third_party_http_imports() -> None:
     for name in ("ai_tools.py", "ai_client.py", "ai_chat_store.py", "ai_settings.py"):
         source = (REPO_ROOT / "services" / name).read_text(encoding="utf-8")
         tree = ast.parse(source)
-        imported = set()
+        imported: set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported.update(alias.name.split(".")[0] for alias in node.names)

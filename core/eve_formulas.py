@@ -108,10 +108,10 @@ def _hub_region_id(hub: str | None) -> int:
 def _clamp_skill(value: object, max_level: int = 5) -> int:
     """将技能等级钳制到 [0, max_level]，防止异常输入算出负税率或超额加成。"""
     try:
-        lvl = int(value or 0)  # type: ignore[arg-type]
+        lvl = int(value or 0)  # type: ignore[call-overload]
     except (TypeError, ValueError):
         return 0
-    return min(max(0, lvl), max_level)
+    return int(min(max(0, lvl), max_level))
 
 
 def calc_refining_yield(

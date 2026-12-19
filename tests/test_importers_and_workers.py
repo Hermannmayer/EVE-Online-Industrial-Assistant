@@ -950,10 +950,13 @@ class TestSdeLoaderAndRegion:
                 (999999, "Unknown", None, None),
             ],
         )
-        existing = lambda: [
-            (int(r[0]), r[1], r[2])
-            for r in conn.execute("SELECT solar_system_id, region_id, constellation_id FROM solar_system")
-        ]  # noqa: E731
+
+        def existing():
+            return [
+                (int(r[0]), r[1], r[2])
+                for r in conn.execute("SELECT solar_system_id, region_id, constellation_id FROM solar_system")
+            ]
+
         rows = sde_loader._region_backfill_rows(existing(), geo)
         assert len(rows) == 2
         conn.executemany(sde_loader._SYSTEM_GEO_UPDATE_SQL, rows)

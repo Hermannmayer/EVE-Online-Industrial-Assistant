@@ -233,7 +233,7 @@ class PlanRepository:
             sets = ", ".join(f"{k} = ?" for k in fields)
             vals = list(fields.values()) + [plan_id]
             cur = conn.execute(f"UPDATE production_plans SET {sets} WHERE id = ?", vals)
-            return cur.rowcount > 0
+            return bool(cur.rowcount > 0)
 
     def update_many(self, plan_ids: list[int], **fields) -> int:
         """批量更新多条计划的同一组字段（列名来自内部，参数化值）。返回受影响行数。"""
@@ -462,4 +462,4 @@ class PlanRepository:
             if has_bindings:
                 conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id = ?", (plan_id,))
             cur = conn.execute("DELETE FROM production_plans WHERE id = ?", (plan_id,))
-            return cur.rowcount > 0
+            return bool(cur.rowcount > 0)

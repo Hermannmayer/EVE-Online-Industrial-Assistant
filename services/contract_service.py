@@ -148,10 +148,12 @@ def price_map_for(type_ids: Iterable[int], region_id: int, price_type: str = "se
     def _fetch(target_ids: list[int], rid: int) -> dict[int, float]:
         if use_reliable:
             try:
-                return repo.get_prices_by_region(target_ids, rid, price_type, reliable_only=True)
+                res: dict[int, float] = repo.get_prices_by_region(target_ids, rid, price_type, reliable_only=True)
+                return res
             except TypeError:
                 pass
-        return repo.get_prices_by_region(target_ids, rid, price_type)
+        fallback_res: dict[int, float] = repo.get_prices_by_region(target_ids, rid, price_type)
+        return fallback_res
 
     prices: dict[int, float] = _fetch(ids, region_id)
     if region_id != FALLBACK_REGION_ID:

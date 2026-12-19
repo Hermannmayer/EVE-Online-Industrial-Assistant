@@ -427,7 +427,7 @@ def reverse_lookup(
 
     db = _default_db()
     needed_ids: set[int] = set()
-    plans: dict[tuple[int, int], dict[str, object]] = {}
+    plans: dict[tuple[int, int], dict[str, Any]] = {}
 
     with db.connect("user", "bp", "ref") as conn:
         cursor = conn.cursor()
@@ -477,7 +477,7 @@ def reverse_lookup(
         needs = plan["needs"]
         if not isinstance(needs, list) or not needs:
             continue
-        me_level = int(plan["me_level"])  # type: ignore[arg-type]
+        me_level = int(plan["me_level"])
         runs = runs_possible(stock, needs, me_level=me_level)
         missing = tuple(
             (need.type_id, max(0, apply_me(need.per_run, me_level) - int(stock.get(need.type_id, 0))))
@@ -490,7 +490,7 @@ def reverse_lookup(
                 "product_name": names.get(int(product_id), str(product_id)),
                 "blueprint_type_id": int(bp_id),
                 "me_level": me_level,
-                "te_level": int(plan["te_level"]),  # type: ignore[arg-type]
+                "te_level": int(plan["te_level"]),
                 "runs": runs,
                 "missing": missing,
                 "material_count": len(needs),

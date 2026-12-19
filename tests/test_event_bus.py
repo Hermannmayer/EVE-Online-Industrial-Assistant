@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 from services.event_bus import (
@@ -60,7 +61,7 @@ def test_shell_char_settings_accepted_emits_event_and_refreshes_pages(monkeypatc
         estimate_hooks = SimpleNamespace(characterChanged=SimpleNamespace(emit=MagicMock()))
         ai_bridge = SimpleNamespace(refresh=MagicMock())
 
-        fake_shell = SimpleNamespace(
+        fake_shell: Any = SimpleNamespace(
             _current_key="query",
             _pages={
                 "query": SimpleNamespace(hooks=active_hooks),
@@ -103,7 +104,7 @@ def test_shell_price_update_done_emits_event() -> None:
         events: list[dict] = []
         bus.subscribe(EVENT_PRICES_UPDATED, lambda payload: events.append(payload))
 
-        fake_shell = SimpleNamespace(
+        fake_shell_price: Any = SimpleNamespace(
             _price_active=None,
             hide_progress=MagicMock(),
             _fire_price_callbacks=MagicMock(),
@@ -112,7 +113,7 @@ def test_shell_price_update_done_emits_event() -> None:
             _refresh_pages_after_price_update=MagicMock(),
             _check_and_notify_price_changes=MagicMock(),
         )
-        ShellWindow._on_price_update_done(fake_shell, True, "done")
+        ShellWindow._on_price_update_done(fake_shell_price, True, "done")
         assert events == [{"message": "done"}]
     finally:
         bus.clear()

@@ -119,10 +119,11 @@ def get_db_write_lock(alias: str) -> _BridgedAsyncWriteLock:
     except RuntimeError:
         locks = _default_locks
     else:
-        locks = _loop_locks.get(loop)
-        if locks is None:
-            locks = {}
-            _loop_locks[loop] = locks
+        loop_locks = _loop_locks.get(loop)
+        if loop_locks is None:
+            loop_locks = {}
+            _loop_locks[loop] = loop_locks
+        locks = loop_locks
     lock = locks.get(alias)
     if lock is None:
         lock = _BridgedAsyncWriteLock(asyncio.Lock(), _get_base_lock(alias))

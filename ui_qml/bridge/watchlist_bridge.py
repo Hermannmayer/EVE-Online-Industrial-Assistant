@@ -697,7 +697,8 @@ class WatchlistBridge(QObject):
         prev = self._suggest_worker
         if prev is not None and getattr(prev, "isRunning", lambda: False)():
             try:
-                prev.requestInterruption()
+                if hasattr(prev, "requestInterruption"):
+                    prev.requestInterruption()  # type: ignore[attr-defined]
             except Exception:
                 pass
         from ui_qml.workers.watchlist_workers import SuggestionWorker
@@ -959,7 +960,7 @@ class WatchlistBridge(QObject):
             changes = check_price_changes()
             self._price_changes = {c["type_id"]: c for c in changes}
             self._model.set_price_changes(self._price_changes)
-            self._model.reload()
+            self._model.refresh_colors()
             self.rowsChanged.emit()
         except Exception:
             from core.logger import log

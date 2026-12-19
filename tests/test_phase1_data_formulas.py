@@ -28,7 +28,7 @@ class _SqliteDb:
     @contextmanager
     def connect(self, *aliases: str):
         primary = aliases[0]
-        conn = sqlite3.connect(self._paths[primary])
+        conn = sqlite3.connect(str(self._paths[primary]))
         conn.row_factory = sqlite3.Row
         for alias in aliases[1:]:
             if alias in self._paths:

@@ -211,7 +211,8 @@ def _build_ssl_context() -> ssl.SSLContext | None:
     try:
         import truststore  # type: ignore[import-not-found]
 
-        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx: ssl.SSLContext = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        return ctx
     except Exception:
         return None
 
@@ -1300,7 +1301,7 @@ class AiClient:
         opener = _build_opener(allow_lan=bool(self._config.allow_lan))
         try:
             with opener.open(request, timeout=timeout) as response:
-                data = response.read(MAX_RESPONSE_BYTES + 1)
+                data: bytes = response.read(MAX_RESPONSE_BYTES + 1)
                 if len(data) > MAX_RESPONSE_BYTES:
                     err = AiClientError("模型响应体过大，已中止读取")
                     err.retryable = False  # type: ignore[attr-defined]

@@ -80,7 +80,8 @@ class DatabaseManager:
             self._local.connections = cache
             with self._registry_lock:
                 self._thread_caches.append(cache)
-        return self._local.connections
+        caches: dict[str, sqlite3.Connection] = self._local.connections
+        return caches
 
     def _get_depths(self) -> dict[str, int]:
         """获取当前线程按连接 key 维护的事务嵌套深度字典。"""
@@ -89,7 +90,8 @@ class DatabaseManager:
             self._local.depths = depths
             with self._registry_lock:
                 self._thread_depths.append(depths)
-        return self._local.depths
+        depths_map: dict[str, int] = self._local.depths
+        return depths_map
 
     @staticmethod
     def _cache_key(primary: str, attach: tuple[str, ...]) -> str:

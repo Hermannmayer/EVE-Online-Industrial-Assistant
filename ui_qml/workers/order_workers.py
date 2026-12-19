@@ -37,7 +37,7 @@ _ORDER_BOOK_ROWS = 10
 _POLL_S = 0.1
 
 # 全局订单缓存 (key: type_id -> (buy_orders, sell_orders, fetch_time))
-order_cache: dict[int, tuple] = {}
+order_cache: dict[tuple[int, int], tuple[Any, ...]] = {}
 
 
 # ════════════════════════════════════════════════════════════

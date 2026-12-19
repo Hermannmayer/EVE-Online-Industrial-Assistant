@@ -811,7 +811,7 @@ class AiBridge(QObject):
     investmentChanged = Signal()
     drawerChanged = Signal()
     quickPromptsChanged = Signal()
-    navigateRequested = Signal(str, "QVariantMap")
+    navigateRequested = Signal(str, "QVariantMap")  # type: ignore[arg-type]
     _domainEventTriggered = Signal(str)
     _refreshSucceeded = Signal(int, object)
     _refreshFailed = Signal(int, str)
@@ -873,7 +873,7 @@ class AiBridge(QObject):
             EVENT_PRICES_UPDATED,
         ):
             self._event_unsubs.append(
-                bus.subscribe(event_name, lambda _payload, ev=event_name: self._domainEventTriggered.emit(ev))
+                bus.subscribe(event_name, lambda _payload, ev=event_name: self._domainEventTriggered.emit(ev))  # type: ignore[misc]
             )
 
     @Slot(str)
@@ -899,7 +899,7 @@ class AiBridge(QObject):
 
     # ── 提案与撤销 ──
 
-    @Property("QVariantMap", notify=proposalChanged)
+    @Property("QVariantMap", notify=proposalChanged)  # type: ignore[arg-type]
     def lastProposal(self) -> dict[str, Any]:
         return self._last_proposal
 
@@ -1175,8 +1175,8 @@ class AiBridge(QObject):
             return message
         buffer = QBuffer()
         buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-        image.save(buffer, "PNG")
-        url = ai_image.from_bytes(bytes(buffer.data()))
+        image.save(buffer, b"PNG")
+        url = ai_image.from_bytes(bytes(buffer.data().data()))
         if not url:
             message = "这张图片读不了（超过 10 MB / 1600 万像素）"
             self._status_text = message
@@ -1281,14 +1281,14 @@ class AiBridge(QObject):
 
     @Property(str, notify=sessionsChanged)
     def activeSessionId(self) -> str:
-        for s in self.sessions:
+        for s in ai_chat_store.list_sessions():
             if s.get("active"):
                 return str(s.get("id") or "")
         return ""
 
     @Property(str, notify=sessionsChanged)
     def activeSessionTitle(self) -> str:
-        for s in self.sessions:
+        for s in ai_chat_store.list_sessions():
             if s.get("active"):
                 return str(s.get("title") or "新对话")
         return "新对话"
@@ -1297,10 +1297,10 @@ class AiBridge(QObject):
     def newSession(self) -> str:
         if self._busy or self._worker is not None:
             self._detach_active_worker()
-        sid = ai_chat_store.create_session()
+        session = ai_chat_store.create_session()
         self._reload_active_session_messages()
         self.sessionsChanged.emit()
-        return sid
+        return str(session.get("id") or "")
 
     @Slot(str)
     def switchSession(self, session_id: str) -> None:
@@ -1365,8 +1365,11 @@ class AiBridge(QObject):
     def chatOpened(self) -> bool:
         return self._chat_opened
 
-    @chatOpened.setter
+    @chatOpened.setter  # type: ignore[no-redef]
     def chatOpened(self, value: bool) -> None:
+        self._set_chat_opened(value)
+
+    def _set_chat_opened(self, value: bool) -> None:
         if bool(value) != self._chat_opened:
             self._chat_opened = bool(value)
             self.chatOpenedChanged.emit()
@@ -1413,8 +1416,11 @@ class AiBridge(QObject):
     def drawerExpanded(self) -> bool:
         return self._drawer_expanded
 
-    @drawerExpanded.setter
+    @drawerExpanded.setter  # type: ignore[no-redef]
     def drawerExpanded(self, value: bool) -> None:
+        self._set_drawer_expanded(value)
+
+    def _set_drawer_expanded(self, value: bool) -> None:
         if bool(value) != self._drawer_expanded:
             self._drawer_expanded = bool(value)
             self.drawerChanged.emit()
@@ -1431,7 +1437,7 @@ class AiBridge(QObject):
     def startableRows(self) -> list[dict[str, Any]]:
         return self._startable_rows
 
-    @Property("QVariantMap", notify=blueprintsChanged)
+    @Property("QVariantMap", notify=blueprintsChanged)  # type: ignore[arg-type]
     def blueprintSummary(self) -> dict[str, Any]:
         return self._blueprint_summary
 
@@ -1462,7 +1468,8 @@ class AiBridge(QObject):
 
     @Slot(int)
     def setHangarIndex(self, index: int) -> None:
-        total = len(self.hangarNames)
+        self._ensure_hangars()
+        total = len(self._hangars)
         if total == 0:
             return
         clamped = max(0, min(total - 1, int(index)))
@@ -1553,7 +1560,7 @@ class AiBridge(QObject):
 
     @Slot()
     def toggleDrawer(self) -> None:
-        self.drawerExpanded = not self._drawer_expanded
+        self._set_drawer_expanded(not self._drawer_expanded)
 
     # ── 对话 ──
 
@@ -1583,13 +1590,13 @@ class AiBridge(QObject):
 
     @Slot()
     def openChat(self) -> None:
-        self.chatOpened = True
+        self._set_chat_opened(True)
         self._status_text = "" if ai_settings.is_configured() else "还没配置 API Key"
         self.statusTextChanged.emit()
 
     @Slot()
     def closeChat(self) -> None:
-        self.chatOpened = False
+        self._set_chat_opened(False)
 
     @Slot(str)
     def send(self, text: str) -> None:

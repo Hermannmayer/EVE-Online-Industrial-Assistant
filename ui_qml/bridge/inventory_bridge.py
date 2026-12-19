@@ -128,7 +128,7 @@ class InventoryBridge(QObject):
         bus = get_event_bus()
         for event_name in (EVENT_PLANS_CHANGED, EVENT_HANGAR_CONFIG_CHANGED):
             self._event_unsubs.append(
-                bus.subscribe(event_name, lambda _payload, ev=event_name: self._domainEventTriggered.emit(ev))
+                bus.subscribe(event_name, lambda _payload, ev=event_name: self._domainEventTriggered.emit(ev))  # type: ignore[misc]
             )
         unsubs = self._event_unsubs
         self.destroyed.connect(lambda: [u() for u in unsubs])
