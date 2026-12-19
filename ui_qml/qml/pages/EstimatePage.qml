@@ -29,7 +29,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.bgDark
+        color: Theme.pageBg
     }
 
     ColumnLayout {
@@ -281,9 +281,21 @@ Item {
                         required property int column
                         required property var model
 
+                        HoverHandler { id: estHover }
                         color: row === page.selectedRow
-                               ? Theme.bgSurfaceLight
-                               : (row % 2 === 1 ? Qt.rgba(1, 1, 1, 0.02) : "transparent")
+                               ? Theme.tableRowSelectedBg
+                               : (estHover.hovered
+                                  ? Theme.tableRowHoverBg
+                                  : (row % 2 === 1 ? Qt.rgba(1, 1, 1, 0.02) : "transparent"))
+
+                        Rectangle {
+                            visible: Theme.isRhine && row === page.selectedRow && column === 0
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: 3
+                            color: Theme.primary
+                        }
 
                         // 图标列
                         Image {

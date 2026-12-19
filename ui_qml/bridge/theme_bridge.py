@@ -184,6 +184,44 @@ class ThemeBridge(QObject):
 
     isDark = Property(bool, lambda self: self._is_dark(), notify=changed)
 
+    # ── 表格与页面表面语义 token（Fluent 与莱茵统一入口，避免 10+ 处表格硬编码）──
+
+    def _alpha_color(self, hex_color: str, alpha: int) -> QColor:
+        c = QColor(hex_color)
+        c.setAlpha(alpha)
+        return c
+
+    def _table_row_selected_bg(self) -> QColor:
+        if theme.is_rhine_theme():
+            return self._alpha_color(theme.PRIMARY, 56 if self._is_dark() else 42)
+        return QColor(theme.PRIMARY)
+
+    def _table_row_selected_text(self) -> QColor:
+        if theme.is_rhine_theme():
+            return QColor(theme.TEXT_BRIGHT)
+        return QColor(theme.TEXT_ON_PRIMARY)
+
+    def _table_row_hover_bg(self) -> QColor:
+        if theme.is_rhine_theme():
+            return self._alpha_color(theme.PRIMARY, 26 if self._is_dark() else 18)
+        return QColor(theme.BG_HOVER)
+
+    def _table_header_border(self) -> QColor:
+        if theme.is_rhine_theme():
+            return self._alpha_color(theme.PRIMARY, 128 if self._is_dark() else 110)
+        return QColor(theme.BORDER)
+
+    def _page_bg(self) -> QColor:
+        if theme.is_rhine_theme() and str(theme.get_rhine_options().get("bg_mode", "horizon")) != "clean":
+            return self._alpha_color(theme.BG_DARK, 204 if self._is_dark() else 214)
+        return QColor(theme.BG_DARK)
+
+    tableRowSelectedBg = Property(QColor, _table_row_selected_bg, notify=changed)
+    tableRowSelectedText = Property(QColor, _table_row_selected_text, notify=changed)
+    tableRowHoverBg = Property(QColor, _table_row_hover_bg, notify=changed)
+    tableHeaderBorder = Property(QColor, _table_header_border, notify=changed)
+    pageBg = Property(QColor, _page_bg, notify=changed)
+
     # ── 莱茵生命视觉与动效配置 ──
 
     isRhine = Property(bool, lambda self: theme.is_rhine_theme(), notify=changed)

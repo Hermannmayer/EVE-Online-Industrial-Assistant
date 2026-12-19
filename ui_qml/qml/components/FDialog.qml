@@ -28,9 +28,11 @@ Dialog {
             id: surface
             anchors.fill: parent
             color: Theme.bgElevated
-            border.color: Theme.border
+            border.color: Theme.isRhine
+                          ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.55)
+                          : Theme.border
             border.width: 1
-            radius: Theme.radius * 1.5
+            radius: Theme.isRhine ? Theme.radius : Theme.radius * 1.5
 
             layer.enabled: true
             layer.effect: MultiEffect {
@@ -40,6 +42,10 @@ Dialog {
                 shadowColor: Qt.rgba(0, 0, 0, Theme.elevationAlpha(3))
                 autoPaddingEnabled: true
             }
+        }
+
+        RhineFrameChrome {
+            anchors.fill: surface
         }
     }
 

@@ -591,4 +591,8 @@ Item {
                 page.cmp.openItemDetail(rowMenu.row)
         }
     }
+
+    RhineFrameChrome {
+        anchors.fill: parent
+    }
 }

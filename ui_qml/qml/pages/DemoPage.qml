@@ -10,7 +10,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.bgDark
+        color: Theme.pageBg
     }
 
     Column {

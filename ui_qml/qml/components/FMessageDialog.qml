@@ -33,7 +33,7 @@ FDialogFrame {
             Layout.alignment: Qt.AlignTop
             implicitWidth: 22
             implicitHeight: 22
-            radius: width / 2
+            radius: Theme.isRhine ? Theme.radiusSmall : width / 2
             color: frame.kind === "warn" ? Theme.accentOrange : frame.kind === "question" ? Theme.primary : Theme.accentCyan
 
             Text {

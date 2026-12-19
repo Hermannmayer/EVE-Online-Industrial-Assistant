@@ -11,7 +11,9 @@ from PySide6.QtCore import Property, QObject, Qt, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QWindow
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
 
+from ui_qml.dwm import apply_dwm_backdrop
 from ui_qml.host import PageHost
+from ui_qml.theme import registry as theme
 
 __all__ = ["DialogBridge", "QmlDialog", "find_modeless"]
 
@@ -209,6 +211,9 @@ class QmlDialog(QDialog):
             self.setMinimumSize(*size)
             self.resize(*size)
 
+        self._remove_theme_listener = theme.add_theme_listener(self._apply_titlebar_theme)
+        self._apply_titlebar_theme()
+
     @property
     def bridge(self) -> Any:
         return self._bridge
@@ -286,6 +291,18 @@ class QmlDialog(QDialog):
     def done(self, result: int) -> None:
         self._stop_bridge()
         super().done(result)
+
+    def _apply_titlebar_theme(self) -> None:
+        """同步原生 Windows 标题栏深浅色，避免暗黑主题弹窗顶着白色标题栏。"""
+        try:
+            hwnd = int(self.winId())
+        except Exception:
+            return
+        apply_dwm_backdrop(hwnd, "solid", theme.is_dark_mode())
+
+    def showEvent(self, event: Any) -> None:
+        super().showEvent(event)
+        self._apply_titlebar_theme()
 
     def closeEvent(self, event: Any) -> None:
         self._stop_bridge()

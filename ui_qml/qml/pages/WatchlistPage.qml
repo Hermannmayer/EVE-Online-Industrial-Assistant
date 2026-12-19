@@ -47,7 +47,7 @@ Item {
     // 整页不透明底（宿主是透明清屏的 QQuickWidget，见 IndustryPage 的同款说明）
     Rectangle {
         anchors.fill: parent
-        color: Theme.bgDark
+        color: Theme.pageBg
     }
 
     function openThreshold(row, kind) {
@@ -305,11 +305,24 @@ Item {
                             width: ListView.view ? ListView.view.width : 0
                             height: page.listRowH
 
+                            HoverHandler { id: wlHover }
+
                             Rectangle {
                                 anchors.fill: parent
-                                // 价格变化/阈值触发是行底色（模型给的是带 alpha 的 #aarrggbb）
-                                color: rowCard.isCurrent ? Theme.primary
-                                                         : (rowCard.modelData.bg ? rowCard.modelData.bg : Theme.bgSurface)
+                                color: rowCard.isCurrent
+                                       ? Theme.tableRowSelectedBg
+                                       : (wlHover.hovered
+                                          ? Theme.tableRowHoverBg
+                                          : (rowCard.modelData.bg ? rowCard.modelData.bg : Theme.bgSurface))
+                            }
+
+                            Rectangle {
+                                visible: Theme.isRhine && rowCard.isCurrent
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: 3
+                                color: Theme.primary
                             }
 
                             Rectangle {
@@ -343,7 +356,7 @@ Item {
                                 anchors.top: parent.top
                                 anchors.topMargin: Math.round(3 * Theme.fontScale)
                                 text: rowCard.modelData.name
-                                color: rowCard.isCurrent ? Theme.textOnPrimary : Theme.textPrimary
+                                color: rowCard.isCurrent ? Theme.tableRowSelectedText : Theme.textPrimary
                                 font.family: Theme.fontFamily
                                 font.pixelSize: page.fntBase
                                 elide: Text.ElideRight
@@ -355,7 +368,7 @@ Item {
                                 anchors.rightMargin: 6
                                 anchors.top: rowNameText.bottom
                                 text: qsTr("买 %1  卖 %2  %3").arg(rowCard.modelData.buyText).arg(rowCard.modelData.sellText).arg(rowCard.modelData.riseText)
-                                color: rowCard.isCurrent ? Theme.textOnPrimary : Theme.textSecondary
+                                color: rowCard.isCurrent ? Theme.tableRowSelectedText : Theme.textSecondary
                                 font.family: "Consolas"
                                 font.pixelSize: page.fntSmall
                                 elide: Text.ElideRight

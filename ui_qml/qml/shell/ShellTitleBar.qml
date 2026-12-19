@@ -20,18 +20,56 @@ Item {
        写死 12 的话，哪天主工具栏换了内缩，标题就会和下面的字错开一格。 */
     property int leftInset: 12
 
-    Text {
+    // 莱茵生命顶部 2px 强调扫描线
+    Rectangle {
+        visible: Theme.isRhine
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: 2
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: Theme.primary }
+            GradientStop { position: 0.38; color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.35) }
+            GradientStop { position: 1.0; color: "transparent" }
+        }
+    }
+
+    Row {
         anchors.left: parent.left
         anchors.leftMargin: root.leftInset
         anchors.right: titleButtons.left
         anchors.rightMargin: Theme.spacingSm
         anchors.verticalCenter: parent.verticalCenter
-        text: shell.appTitle
-        elide: Text.ElideRight
-        font.family: Theme.fontFamily
-        font.pixelSize: Math.round(13 * Theme.fontScale)
-        font.bold: true
-        color: Theme.textPrimary
+        spacing: 8
+
+        Rectangle {
+            visible: Theme.isRhine
+            width: 6
+            height: 6
+            color: Theme.primary
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
+        Text {
+            text: shell.appTitle
+            elide: Text.ElideRight
+            font.family: Theme.fontFamily
+            font.pixelSize: Math.round(13 * Theme.fontScale)
+            font.bold: true
+            color: Theme.isRhine ? Theme.textBright : Theme.textPrimary
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
+        Text {
+            visible: Theme.isRhine
+            text: "// RHINE LAB TERMINAL"
+            color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.72)
+            font.family: "Consolas, monospace"
+            font.pixelSize: 9
+            font.letterSpacing: 1.1
+            anchors.verticalCenter: parent.verticalCenter
+        }
     }
 
     // 拖动区铺满整行；右上角的按钮浮在它之上、自己吃掉点击

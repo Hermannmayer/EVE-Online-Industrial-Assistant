@@ -40,7 +40,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.bgDark
+        color: Theme.pageBg
     }
 
     /* 两张表共用：文本 + 可选取色 + 斑马纹。`model` 由 TableView 按行给下来。 */
@@ -62,11 +62,23 @@ Item {
                                         && tcell.columnsMeta[tcell.column].icons === true
         readonly property var iconList: tcell.asIcons ? (tcell.model.iconUrls || []) : []
 
+        HoverHandler { id: ctHover }
+
         Rectangle {
             anchors.fill: parent
             color: tcell.isCurrent
-                   ? Theme.primary
-                   : (tcell.model.bg !== undefined && tcell.model.bg ? tcell.model.bg : Theme.bgSurface)
+                   ? Theme.tableRowSelectedBg
+                   : (ctHover.hovered
+                      ? Theme.tableRowHoverBg
+                      : (tcell.model.bg !== undefined && tcell.model.bg ? tcell.model.bg : Theme.bgSurface))
+        }
+        Rectangle {
+            visible: Theme.isRhine && tcell.isCurrent && tcell.column === 0
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 3
+            color: Theme.primary
         }
         Rectangle {
             anchors.left: parent.left
@@ -111,7 +123,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: tcell.model.alignRight ? Text.AlignRight : Text.AlignLeft
             text: tcell.model.text !== undefined ? tcell.model.text : ""
-            color: tcell.isCurrent ? Theme.textOnPrimary : (tcell.model.fg ? tcell.model.fg : Theme.textPrimary)
+            color: tcell.isCurrent ? Theme.tableRowSelectedText : (tcell.model.fg ? tcell.model.fg : Theme.textPrimary)
             font.family: tcell.model.mono === true ? "Consolas" : Theme.fontFamily
             font.pixelSize: pane.fntBase
             elide: Text.ElideRight

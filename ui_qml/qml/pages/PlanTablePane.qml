@@ -285,7 +285,7 @@ Item {
             // 选中行的前景必须用 textOnPrimary：选中底色是 PRIMARY，而它是**亮色**
             // （浅色主题 #1a237e 深蓝 / 暗色主题 #38bdf8 亮蓝）。用 textBright 会撞车 ——
             // 浅色主题下 textBright 是近黑色 #0d0f1f，压在深蓝底上等于看不见字。
-            readonly property color fgColor: selected ? Theme.textOnPrimary : (model.fg || Theme.textPrimary)
+            readonly property color fgColor: selected ? Theme.tableRowSelectedText : (model.fg || Theme.textPrimary)
             readonly property int iconSize: Math.round(16 * Theme.fontScale)
             readonly property int pad: Math.round(6 * Theme.fontScale)
             // Phosphor 供应器要 `#rrggbb`；QML 的 `String(color)` 给的是 `#aarrggbb`
@@ -295,9 +295,23 @@ Item {
             // 背景：斑马纹/选中打底，类别色以**半透明**叠在上面。
             // 不能直接拿类别色当底色 —— 100% 饱和会把文字吃掉
             // （见 PlanQmlModel._TINT_ALPHA 的说明）。
+            HoverHandler { id: planCellHover }
+
             Rectangle {
                 anchors.fill: parent
-                color: cell.selected ? Theme.primary : (cell.row % 2 === 1 ? Theme.bgSurface : Theme.bgDark)
+                color: cell.selected
+                       ? Theme.tableRowSelectedBg
+                       : (planCellHover.hovered
+                          ? Theme.tableRowHoverBg
+                          : (cell.row % 2 === 1 ? Theme.bgSurface : Theme.bgDark))
+            }
+            Rectangle {
+                visible: Theme.isRhine && cell.selected && cell.column === 0
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 3
+                color: Theme.primary
             }
             Rectangle {
                 anchors.fill: parent

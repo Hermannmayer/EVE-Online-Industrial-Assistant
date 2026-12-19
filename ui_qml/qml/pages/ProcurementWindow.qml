@@ -346,4 +346,8 @@ Window {
                 page.pc.copyLine(rowMenu.sectionKey, rowMenu.row)
         }
     }
+
+    RhineFrameChrome {
+        anchors.fill: parent
+    }
 }

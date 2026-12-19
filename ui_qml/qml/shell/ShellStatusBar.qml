@@ -10,9 +10,30 @@ Item {
 
     implicitHeight: 24
 
-    Text {
+    Rectangle {
+        visible: Theme.isRhine
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: 1
+        color: Theme.tableHeaderBorder
+        opacity: 0.65
+    }
+
+    Rectangle {
+        id: statusDot
+        visible: Theme.isRhine
         anchors.left: parent.left
         anchors.leftMargin: 10
+        anchors.verticalCenter: parent.verticalCenter
+        width: 5
+        height: 5
+        color: Theme.primary
+    }
+
+    Text {
+        anchors.left: parent.left
+        anchors.leftMargin: Theme.isRhine ? 20 : 10
         anchors.right: progressBar.visible ? progressBar.left : parent.right
         anchors.rightMargin: progressBar.visible ? 8 : 10
         anchors.verticalCenter: parent.verticalCenter

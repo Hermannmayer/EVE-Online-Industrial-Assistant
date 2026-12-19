@@ -323,7 +323,7 @@ FDialogFrame {
                         spacing: Theme.spacingSm
 
                         Text {
-                            text: qsTr("侧栏徽标:")
+                            text: qsTr("Logo 边框:")
                             Layout.preferredWidth: Math.round(74 * Theme.fontScale)
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
@@ -334,7 +334,7 @@ FDialogFrame {
                             spacing: Theme.spacingXs
                             Repeater {
                                 model: [
-                                    { id: "cell", label: qsTr("开放六边形 Cell") },
+                                    { id: "cell", label: qsTr("准星光晕 Cell") },
                                     { id: "plate", label: qsTr("切角铭牌 Plate") }
                                 ]
                                 delegate: Rectangle {

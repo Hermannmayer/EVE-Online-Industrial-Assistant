@@ -179,4 +179,8 @@ Rectangle {
     }
 
     Keys.onEscapePressed: root.closeRequested()
+
+    RhineFrameChrome {
+        anchors.fill: parent
+    }
 }

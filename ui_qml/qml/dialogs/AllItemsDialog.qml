@@ -198,7 +198,7 @@ Item {
 
                         Rectangle {
                             anchors.fill: parent
-                            color: treeRow.selected ? Theme.primary : "transparent"
+                            color: treeRow.selected ? Theme.tableRowSelectedBg : "transparent"
                         }
 
                         // 展开标记占「箭头列」的位置；点击区分列也以它为准
@@ -370,10 +370,24 @@ Item {
                         implicitWidth: page.colWidth(cell.column)
                         implicitHeight: page.rowH
 
+                        HoverHandler { id: dlgCellHover }
+
                         Rectangle {
                             anchors.fill: parent
-                            color: cell.selected ? Theme.primary
-                                                 : (cell.row % 2 === 0 ? Theme.bgDark : Theme.bgSurface)
+                            color: cell.selected
+                                   ? Theme.tableRowSelectedBg
+                                   : (dlgCellHover.hovered
+                                      ? Theme.tableRowHoverBg
+                                      : (cell.row % 2 === 0 ? Theme.bgDark : Theme.bgSurface))
+                        }
+
+                        Rectangle {
+                            visible: Theme.isRhine && cell.selected && cell.column === 0
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: 3
+                            color: Theme.primary
                         }
 
                         Image {
@@ -450,5 +464,9 @@ Item {
         function onStateChanged() {
             tableView.forceLayout()
         }
+    }
+
+    RhineFrameChrome {
+        anchors.fill: parent
     }
 }

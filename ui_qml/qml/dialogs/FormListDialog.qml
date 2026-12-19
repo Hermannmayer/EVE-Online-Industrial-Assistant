@@ -86,4 +86,8 @@ Item {
             }
         }
     }
+
+    RhineFrameChrome {
+        anchors.fill: parent
+    }
 }

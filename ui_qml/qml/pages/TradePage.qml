@@ -30,7 +30,7 @@ Item {
     // 整页不透明底（宿主是透明清屏的 QQuickWidget，见 IndustryPage 的同款说明）
     Rectangle {
         anchors.fill: parent
-        color: Theme.bgDark
+        color: Theme.pageBg
     }
 
     ColumnLayout {
@@ -278,7 +278,7 @@ Item {
 
                             Rectangle {
                                 anchors.fill: parent
-                                color: tradeTreeRow.selected ? Theme.primary : "transparent"
+                                color: tradeTreeRow.selected ? Theme.tableRowSelectedBg : "transparent"
                             }
 
                             Text {
@@ -461,9 +461,21 @@ Item {
                     implicitWidth: 100
                     implicitHeight: 26
 
+                    HoverHandler { id: trHover }
                     Rectangle {
                         anchors.fill: parent
-                        color: rankRow.row % 2 === 1 ? Theme.bgDark : Theme.bgSurface
+                        color: trHover.hovered
+                               ? Theme.tableRowHoverBg
+                               : (rankRow.row % 2 === 1 ? Theme.bgDark : Theme.bgSurface)
+                    }
+                    Rectangle {
+                        visible: Theme.isRhine
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: Theme.border
+                        opacity: 0.4
                     }
 
                     Image {

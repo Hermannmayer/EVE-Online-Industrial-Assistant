@@ -317,4 +317,8 @@ Window {
                 win.cart.removeItem(rowMenu.groupIndex, rowMenu.rowIndex)
         }
     }
+
+    RhineFrameChrome {
+        anchors.fill: parent
+    }
 }

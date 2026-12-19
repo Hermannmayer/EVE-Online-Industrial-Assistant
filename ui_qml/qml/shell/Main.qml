@@ -197,6 +197,17 @@ Item {
                 width: 160
             }
 
+            // 内容区兜底底色（莱茵模式下供半透明页面透出 RhineBackground，不露黑洞）
+            Rectangle {
+                visible: Theme.isRhine
+                anchors.left: navBackground.right
+                anchors.right: aiDock.visible ? aiDock.left : parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                color: Theme.bgDark
+                z: -1
+            }
+
             // 莱茵生命背景视觉层（位于内容区之后，纯矢量零 Canvas，不拦截鼠标）
             RhineBackground {
                 id: rhineBg

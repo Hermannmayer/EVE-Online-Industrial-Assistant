@@ -1,16 +1,106 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Shapes
 
-/* Fluent 菜单项 —— 在官方 MenuItem 上补一个 Qt 的坑。
+/* Fluent / 莱茵生命菜单项 —— 压零不可见项高度并完整适配表面、文字、勾选框与子菜单箭头。
  *
- * `Menu` 用 ListView 渲染**全部声明项**，`visible: false` 的条目**照样占满一整行高度**：
- * 实测一个 `visible: false` 的 MenuItem 仍是 y 照排、h=30，把后面的项整体推下去，
- * 视觉上就是一串空行（用户反馈的「右键菜单一堆空行」）。
- * 条件显示的菜单项请一律用它 —— 不可见时把高度一并压成 0。
- *
- * 只压高度、不动其他属性：配色/内边距/高亮/子菜单箭头仍由 Qt 样式提供，
- * 表面色由 `FMenu` 的 background 覆盖（Qt 官方样式的菜单底是中性灰图集，不跟主题）。
+ * 声明式写入 `FMenu` 的 `FMenuItem` 不会走 `Menu.delegate`，因此必须在这里显式覆盖
+ * `background` / `contentItem` / `indicator` / `arrow`，彻底摆脱 Qt FluentWinUI3
+ * 的中性灰默认渲染。
  */
 MenuItem {
+    id: root
+
     height: visible ? implicitHeight : 0
+    implicitHeight: Math.max(28, Math.round(30 * Theme.fontScale))
+    leftPadding: root.checkable ? 28 : Theme.spacingMd
+    rightPadding: root.subMenu ? 26 : Theme.spacingMd
+    topPadding: 0
+    bottomPadding: 0
+
+    // 勾选指示器（如工具栏区域多选菜单）
+    indicator: Rectangle {
+        visible: root.checkable
+        x: 8
+        anchors.verticalCenter: parent.verticalCenter
+        width: 14
+        height: 14
+        radius: Theme.radiusSmall
+        color: root.checked ? Theme.primary : "transparent"
+        border.width: root.checked ? 0 : 1
+        border.color: root.highlighted ? Theme.primary : Theme.border
+
+        Shape {
+            anchors.centerIn: parent
+            width: 10
+            height: 10
+            visible: root.checked
+
+            ShapePath {
+                strokeColor: Theme.textOnPrimary
+                strokeWidth: 1.8
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                startX: 1; startY: 5
+                PathLine { x: 4; y: 8 }
+                PathLine { x: 9; y: 2 }
+            }
+        }
+    }
+
+    // 二级子菜单箭头
+    arrow: Shape {
+        visible: root.subMenu
+        x: root.width - width - 8
+        anchors.verticalCenter: parent.verticalCenter
+        width: 10
+        height: 10
+
+        ShapePath {
+            strokeColor: root.highlighted ? Theme.primary : Theme.textSecondary
+            strokeWidth: 1.6
+            fillColor: "transparent"
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+            startX: 3; startY: 2
+            PathLine { x: 7; y: 5 }
+            PathLine { x: 3; y: 8 }
+        }
+    }
+
+    contentItem: Text {
+        leftPadding: root.checkable ? 20 : 0
+        rightPadding: root.subMenu ? 14 : 0
+        text: root.text
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.fs(12)
+        font.weight: (Theme.isRhine && root.highlighted) ? Font.DemiBold : Font.Normal
+        color: !root.enabled
+               ? Theme.textSecondary
+               : (root.highlighted ? Theme.textBright : Theme.textPrimary)
+        opacity: root.enabled ? 1.0 : 0.48
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+    }
+
+    background: Rectangle {
+        radius: Theme.radiusSmall
+        color: root.highlighted ? Theme.tableRowHoverBg : "transparent"
+        border.width: (Theme.isRhine && root.highlighted) ? 1 : 0
+        border.color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.35)
+
+        // 莱茵悬停左侧强调色竖条
+        Rectangle {
+            visible: Theme.isRhine && root.highlighted
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.topMargin: 4
+            anchors.bottomMargin: 4
+            width: 3
+            radius: 1
+            color: Theme.primary
+        }
+    }
 }

@@ -388,7 +388,7 @@ Item {
 
                         Rectangle {
                             anchors.fill: parent
-                            color: treeRow.selected ? Theme.primary : "transparent"
+                            color: treeRow.selected ? Theme.tableRowSelectedBg : "transparent"
                         }
 
                         Text {
@@ -552,10 +552,24 @@ Item {
                         implicitWidth: page.colWidth(cell.column)
                         implicitHeight: page.rowH
 
+                        HoverHandler { id: dlgCellHover }
+
                         Rectangle {
                             anchors.fill: parent
-                            color: cell.selected ? Theme.primary
-                                                 : (cell.row % 2 === 0 ? Theme.bgDark : Theme.bgSurface)
+                            color: cell.selected
+                                   ? Theme.tableRowSelectedBg
+                                   : (dlgCellHover.hovered
+                                      ? Theme.tableRowHoverBg
+                                      : (cell.row % 2 === 0 ? Theme.bgDark : Theme.bgSurface))
+                        }
+
+                        Rectangle {
+                            visible: Theme.isRhine && cell.selected && cell.column === 0
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: 3
+                            color: Theme.primary
                         }
 
                         Image {
@@ -761,5 +775,9 @@ Item {
             onTriggered: if (page.mi)
                 page.mi.addResearch(rowMenu.row, "research")
         }
+    }
+
+    RhineFrameChrome {
+        anchors.fill: parent
     }
 }

@@ -168,9 +168,10 @@ Item {
                         horizontalAlignment: Text.AlignHCenter
                         text: headCell.modelData.title
                               + (headCell.isSorted ? (root.sortAscending ? " ▲" : " ▼") : "")
-                        color: Theme.textPrimary
+                        color: (Theme.isRhine && headCell.isSorted) ? Theme.primary : Theme.textPrimary
                         font.family: Theme.fontFamily
                         font.pixelSize: Math.round(12 * Theme.fontScale)
+                        font.weight: (Theme.isRhine && headCell.isSorted) ? Font.DemiBold : Font.Normal
                         elide: Text.ElideRight
                     }
 
@@ -183,6 +184,14 @@ Item {
                     }
                 }
             }
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: Theme.tableHeaderBorder
         }
     }
 
@@ -221,12 +230,36 @@ Item {
                 readonly property bool isSelected: (root.selectable && root.currentRow === rowItem.index)
                                                    || root.selectedRows.indexOf(rowItem.index) >= 0
 
+                HoverHandler {
+                    id: rowHover
+                }
+
                 Rectangle {
                     anchors.fill: parent
-                    // 多选高亮（`selectedRows`）与单选高亮（`currentRow`，需 `selectable`）并存：
-                    // 母项拆解弹窗走前者，其余老使用者走后者，默认空选中集不改变任何旧行为。
-                    color: rowItem.isSelected ? Theme.primary
-                           : (rowItem.index % 2 === 0 ? Theme.bgSurface : Theme.bgDark)
+                    color: rowItem.isSelected
+                           ? Theme.tableRowSelectedBg
+                           : (rowHover.hovered
+                              ? Theme.tableRowHoverBg
+                              : (rowItem.index % 2 === 0 ? Theme.bgSurface : Theme.bgDark))
+                }
+
+                Rectangle {
+                    visible: Theme.isRhine && rowItem.isSelected
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 3
+                    color: Theme.primary
+                }
+
+                Rectangle {
+                    visible: Theme.isRhine
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: Theme.border
+                    opacity: 0.45
                 }
 
                 RowLayout {
@@ -256,7 +289,7 @@ Item {
                                 verticalAlignment: Text.AlignVCenter
                                 horizontalAlignment: Text.AlignHCenter
                                 text: cellItem.modelData.text
-                                color: rowItem.isSelected ? Theme.textOnPrimary : (cellItem.modelData.color !== "" ? cellItem.modelData.color : Theme.textPrimary)
+                                color: rowItem.isSelected ? Theme.tableRowSelectedText : (cellItem.modelData.color !== "" ? cellItem.modelData.color : Theme.textPrimary)
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Math.round(12 * Theme.fontScale)
                                 elide: Text.ElideRight

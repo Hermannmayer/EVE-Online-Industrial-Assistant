@@ -68,6 +68,10 @@ Item {
         color: Theme.bgDark
     }
 
+    RhineFrameChrome {
+        anchors.fill: parent
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Theme.spacingMd
@@ -90,6 +94,14 @@ Item {
             font.family: Theme.fontFamily
             font.pixelSize: Math.round(12 * Theme.fontScale)
             wrapMode: Text.WordWrap
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            visible: Theme.isRhine
+            color: Theme.border
+            opacity: 0.75
         }
 
         RowLayout {

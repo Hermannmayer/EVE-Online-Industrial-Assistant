@@ -67,7 +67,7 @@ ComboBox {
     background: Rectangle {
         color: Theme.bgSurfaceLight
         border.width: 1
-        border.color: root.activeFocus ? Theme.primary : Theme.border
+        border.color: (root.activeFocus || (Theme.isRhine && root.hovered)) ? Theme.primary : Theme.border
         radius: Theme.radiusSmall
     }
 
@@ -102,7 +102,9 @@ ComboBox {
 
         background: Rectangle {
             color: Theme.bgElevated
-            border.color: Theme.border
+            border.color: Theme.isRhine
+                          ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.55)
+                          : Theme.border
             border.width: 1
             radius: Theme.radius
         }

@@ -42,7 +42,7 @@ Item {
     // 整页不透明底（宿主是透明清屏的 QQuickWidget，见 IndustryPage 的同款说明）
     Rectangle {
         anchors.fill: parent
-        color: Theme.bgDark
+        color: Theme.pageBg
     }
 
     /* 表格 delegate：文本 + 选中/当前高亮 + 图标 + 斑马纹。
@@ -58,9 +58,23 @@ Item {
 
         implicitHeight: page.rowH
 
+        HoverHandler { id: rowCellHover }
+
         Rectangle {
             anchors.fill: parent
-            color: tcell.selectedRow ? Theme.primary : (tcell.model.bg ? tcell.model.bg : Theme.bgSurface)
+            color: tcell.selectedRow
+                   ? Theme.tableRowSelectedBg
+                   : (rowCellHover.hovered
+                      ? Theme.tableRowHoverBg
+                      : (tcell.model.bg ? tcell.model.bg : Theme.bgSurface))
+        }
+        Rectangle {
+            visible: Theme.isRhine && tcell.selectedRow && tcell.column === 0
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 3
+            color: Theme.primary
         }
         Rectangle {
             anchors.left: parent.left
@@ -90,7 +104,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: tcell.model.alignRight ? Text.AlignRight : Text.AlignLeft
             text: tcell.model.text !== undefined ? tcell.model.text : ""
-            color: tcell.selectedRow ? Theme.textOnPrimary : (tcell.model.fg ? tcell.model.fg : Theme.textPrimary)
+            color: tcell.selectedRow ? Theme.tableRowSelectedText : (tcell.model.fg ? tcell.model.fg : Theme.textPrimary)
             font.family: Theme.fontFamily
             font.pixelSize: page.fntBase
             elide: Text.ElideRight

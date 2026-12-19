@@ -782,4 +782,8 @@ Window {
         lineFilter.currentIndex = win.launcher.lineFilterIndex
         charFilter.currentIndex = win.launcher.charFilterIndex
     }
+
+    RhineFrameChrome {
+        anchors.fill: parent
+    }
 }

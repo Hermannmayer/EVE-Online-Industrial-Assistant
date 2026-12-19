@@ -24,20 +24,47 @@ Rectangle {
     border.width: 1
     border.color: Theme.border
 
+    Rectangle {
+        visible: Theme.isRhine && root.title !== ""
+        anchors.left: parent.left
+        anchors.leftMargin: Theme.spacingSm
+        anchors.verticalCenter: titleText.verticalCenter
+        width: 3
+        height: Math.round(11 * Theme.fontScale)
+        radius: 1
+        color: Theme.primary
+    }
+
     Text {
         id: titleText
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: Theme.spacingSm
+        anchors.leftMargin: Theme.isRhine ? (Theme.spacingSm + 7) : Theme.spacingSm
+        anchors.rightMargin: Theme.spacingSm
+        anchors.topMargin: Theme.spacingSm
         height: visible ? Math.round(13 * Theme.fontScale) + 4 : 0
         visible: root.title !== ""
         verticalAlignment: Text.AlignVCenter
         text: root.title
-        color: Theme.textSecondary
+        color: Theme.isRhine ? Theme.textBright : Theme.textSecondary
         font.family: Theme.fontFamily
         font.pixelSize: Math.round(12 * Theme.fontScale)
+        font.weight: Theme.isRhine ? Font.DemiBold : Font.Normal
         elide: Text.ElideRight
+    }
+
+    Rectangle {
+        visible: Theme.isRhine && root.title !== ""
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: titleText.bottom
+        anchors.topMargin: 3
+        anchors.leftMargin: Theme.spacingSm
+        anchors.rightMargin: Theme.spacingSm
+        height: 1
+        color: Theme.tableHeaderBorder
+        opacity: 0.55
     }
 
     Item {

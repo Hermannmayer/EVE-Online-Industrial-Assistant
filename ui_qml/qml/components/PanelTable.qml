@@ -136,7 +136,7 @@ Item {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 height: 1
-                color: Theme.border
+                color: Theme.tableHeaderBorder
             }
         }
 
@@ -169,9 +169,30 @@ Item {
 
                 delegate: Item {
                     id: rowItem
+                    required property int index
                     required property var modelData
                     width: body.width
                     height: root.rowH
+
+                    HoverHandler { id: ptHover }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: ptHover.hovered
+                               ? Theme.tableRowHoverBg
+                               : (Theme.isRhine && rowItem.index % 2 === 1
+                                  ? Qt.rgba(Theme.bgSurfaceLight.r, Theme.bgSurfaceLight.g, Theme.bgSurfaceLight.b, 0.35)
+                                  : "transparent")
+                    }
+
+                    Rectangle {
+                        visible: Theme.isRhine && ptHover.hovered
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 2
+                        color: Theme.primary
+                    }
 
                     readonly property var cells: rowItem.modelData && rowItem.modelData.cells
                                                  ? rowItem.modelData.cells : []

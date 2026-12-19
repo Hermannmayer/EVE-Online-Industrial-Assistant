@@ -1,12 +1,12 @@
 import QtQuick
 import QtQuick.Shapes
 
-/* 左侧导航（阶段 5 批次 6.1；界面改版第 1 步重排；莱茵生命主题增强）——
+/* 左侧导航（阶段 5 批次 6.1；莱茵生命主题适配）——
    条目来自 `shell.navItems`（Python 侧的 `NAV_TREE`，单一来源不复制到 QML）。
 
-   - Fluent 主题下保持原 PNG 标志与原行高亮。
-   - 莱茵生命主题下顶部显示双模式矢量徽标（Cell 开放六边形 / Plate 切角铭牌，点击可即时切换），
-     左侧附带弹簧阻尼（SpringAnimation）的垂直高亮指示条。
+   设计约定：顶部始终显示应用真实 Logo（`shell.logoSource`，随深/浅色自动切换），
+   不替换为文字或虚构图标；莱茵主题下在原 Logo 外围提供可切换的 `cell`（精密准星光晕）
+   与 `plate`（切角工业铭牌底座）两种边框适配，并附带弹簧阻尼垂直高亮条。
 */
 Item {
     id: root
@@ -23,161 +23,112 @@ Item {
         return -1
     }
 
-    // ── 顶部标志区域（40px 固定高度，与历史布局完全对齐）──
+    // ── 顶部 Logo 区域（保留原图 shell.logoSource，莱茵模式下按界面风格适配外框）──
     Item {
         id: logoSlot
         anchors.top: parent.top
         anchors.topMargin: Theme.spacingMd
         anchors.horizontalCenter: parent.horizontalCenter
         width: 132
-        height: 40
+        height: 44
 
-        // Fluent 经典主题：保留原 PNG 图片
+        readonly property bool isPlate: Theme.rhineLogoStyle === "plate"
+
+        // 莱茵模式 · Plate 适配框：切角工业铭牌底座 + 左侧强调色竖条
+        Item {
+            anchors.fill: parent
+            visible: Theme.isRhine && logoSlot.isPlate
+
+            Shape {
+                anchors.fill: parent
+                ShapePath {
+                    strokeColor: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.52)
+                    strokeWidth: 1
+                    fillColor: Qt.rgba(Theme.bgSurfaceLight.r, Theme.bgSurfaceLight.g, Theme.bgSurfaceLight.b, Theme.isDark ? 0.72 : 0.85)
+                    startX: 8; startY: 1
+                    PathLine { x: logoSlot.width - 1; y: 1 }
+                    PathLine { x: logoSlot.width - 1; y: logoSlot.height - 9 }
+                    PathLine { x: logoSlot.width - 9; y: logoSlot.height - 1 }
+                    PathLine { x: 1; y: logoSlot.height - 1 }
+                    PathLine { x: 1; y: 8 }
+                    PathLine { x: 8; y: 1 }
+                }
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.leftMargin: 3
+                anchors.verticalCenter: parent.verticalCenter
+                width: 3
+                height: 22
+                color: Theme.primary
+            }
+        }
+
+        // 莱茵模式 · Cell 适配框：柔和呼吸强调色光晕 + 四角精密 L 准星
+        Item {
+            id: cellFrame
+            anchors.fill: parent
+            visible: Theme.isRhine && !logoSlot.isPlate
+
+            Rectangle {
+                id: logoHalo
+                anchors.centerIn: parent
+                width: 86
+                height: 40
+                radius: 20
+                opacity: 0.7
+                gradient: RadialGradient {
+                    centerX: logoHalo.width / 2
+                    centerY: logoHalo.height / 2
+                    centerRadius: logoHalo.width / 2
+                    focalX: logoHalo.width / 2
+                    focalY: logoHalo.height / 2
+                    GradientStop {
+                        position: 0.0
+                        color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, Theme.isDark ? 0.22 : 0.14)
+                    }
+                    GradientStop { position: 1.0; color: "transparent" }
+                }
+
+                SequentialAnimation on opacity {
+                    running: cellFrame.visible && !Theme.reducedMotion
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 1.0; duration: 2200; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 0.45; duration: 2200; easing.type: Easing.InOutSine }
+                }
+            }
+
+            readonly property color retCol: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, logoMouse.containsMouse ? 0.95 : 0.48)
+            // 四角 L 准星
+            Rectangle { anchors.left: parent.left; anchors.leftMargin: 12; anchors.top: parent.top; width: 7; height: 1; color: cellFrame.retCol }
+            Rectangle { anchors.left: parent.left; anchors.leftMargin: 12; anchors.top: parent.top; width: 1; height: 7; color: cellFrame.retCol }
+            Rectangle { anchors.right: parent.right; anchors.rightMargin: 12; anchors.top: parent.top; width: 7; height: 1; color: cellFrame.retCol }
+            Rectangle { anchors.right: parent.right; anchors.rightMargin: 12; anchors.top: parent.top; width: 1; height: 7; color: cellFrame.retCol }
+            Rectangle { anchors.left: parent.left; anchors.leftMargin: 12; anchors.bottom: parent.bottom; width: 7; height: 1; color: cellFrame.retCol }
+            Rectangle { anchors.left: parent.left; anchors.leftMargin: 12; anchors.bottom: parent.bottom; width: 1; height: 7; color: cellFrame.retCol }
+            Rectangle { anchors.right: parent.right; anchors.rightMargin: 12; anchors.bottom: parent.bottom; width: 7; height: 1; color: cellFrame.retCol }
+            Rectangle { anchors.right: parent.right; anchors.rightMargin: 12; anchors.bottom: parent.bottom; width: 1; height: 7; color: cellFrame.retCol }
+        }
+
+        // 始终渲染应用真实 Logo（深/浅色由 shell.logoSource 自动切换）
         Image {
             id: logo
             anchors.centerIn: parent
-            height: 40
+            height: 36
             sourceSize.height: 40
             fillMode: Image.PreserveAspectFit
             smooth: true
-            visible: !Theme.isRhine
             source: shell.logoSource
         }
 
-        // 莱茵生命主题：双模式矢量徽标（Cell / Plate）
-        Item {
-            id: rhineLogo
+        MouseArea {
+            id: logoMouse
             anchors.fill: parent
-            visible: Theme.isRhine
-
-            readonly property bool isPlate: Theme.rhineLogoStyle === "plate"
-
-            Row {
-                anchors.centerIn: parent
-                spacing: 8
-
-                // 图标位（30x30 矢量徽记）
-                Item {
-                    id: badgeIcon
-                    width: 30
-                    height: 30
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    // Cell 模式：开放六边形 + 脉冲核心方块
-                    Item {
-                        anchors.fill: parent
-                        visible: !rhineLogo.isPlate
-
-                        Shape {
-                            anchors.fill: parent
-                            ShapePath {
-                                strokeColor: Theme.textBright
-                                strokeWidth: 1.8
-                                fillColor: "transparent"
-                                startX: 15; startY: 2
-                                PathLine { x: 26; y: 8.5 }
-                                PathLine { x: 26; y: 21.5 }
-                                PathLine { x: 15; y: 28 }
-                                PathLine { x: 4; y: 21.5 }
-                                PathLine { x: 4; y: 11 }
-                            }
-                            ShapePath {
-                                strokeColor: Theme.primary
-                                strokeWidth: 2
-                                fillColor: "transparent"
-                                startX: 4; startY: 8.5
-                                PathLine { x: 11; y: 4.3 }
-                            }
-                        }
-
-                        Rectangle {
-                            id: cellCore
-                            anchors.centerIn: parent
-                            width: 7
-                            height: 7
-                            color: Theme.primary
-                            rotation: 45
-
-                            SequentialAnimation on opacity {
-                                running: rhineLogo.visible && !rhineLogo.isPlate && !Theme.reducedMotion
-                                loops: Animation.Infinite
-                                NumberAnimation { to: 0.45; duration: 1100; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 1.0; duration: 1100; easing.type: Easing.InOutSine }
-                            }
-                        }
-                    }
-
-                    // Plate 模式：切角铭牌 + 莱茵橙斜杠
-                    Item {
-                        anchors.fill: parent
-                        visible: rhineLogo.isPlate
-
-                        Shape {
-                            anchors.fill: parent
-                            ShapePath {
-                                strokeColor: Theme.primary
-                                strokeWidth: 1.5
-                                fillColor: Theme.isDark ? Theme.bgSurfaceLight : Theme.textBright
-                                startX: 6; startY: 2
-                                PathLine { x: 28; y: 2 }
-                                PathLine { x: 28; y: 24 }
-                                PathLine { x: 24; y: 28 }
-                                PathLine { x: 2; y: 28 }
-                                PathLine { x: 2; y: 6 }
-                                PathLine { x: 6; y: 2 }
-                            }
-                        }
-
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 5
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 3
-                            height: 14
-                            color: Theme.primary
-                        }
-
-                        Text {
-                            anchors.right: parent.right
-                            anchors.rightMargin: 5
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "RL"
-                            color: Theme.isDark ? Theme.textBright : Theme.bgSurface
-                            font.family: "Consolas, monospace"
-                            font.pixelSize: 11
-                            font.bold: true
-                        }
-                    }
-                }
-
-                // 工业档案文字铭牌
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 1
-
-                    Text {
-                        text: "RHINE · IND"
-                        color: Theme.textBright
-                        font.family: "Consolas, monospace"
-                        font.pixelSize: 11
-                        font.bold: true
-                        font.letterSpacing: 1.2
-                    }
-                    Text {
-                        text: rhineLogo.isPlate ? "PLATE // 01" : "CELL // 01"
-                        color: Theme.primary
-                        font.family: "Consolas, monospace"
-                        font.pixelSize: 8
-                        font.letterSpacing: 1.0
-                    }
-                }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: Theme.setRhineOption("logo_style", rhineLogo.isPlate ? "cell" : "plate")
-            }
+            enabled: Theme.isRhine
+            hoverEnabled: Theme.isRhine
+            cursorShape: Theme.isRhine ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: Theme.setRhineOption("logo_style", logoSlot.isPlate ? "cell" : "plate")
         }
     }
 
@@ -228,10 +179,10 @@ Item {
                 anchors.rightMargin: 4
                 radius: Theme.radiusSmall
                 color: isCurrent
-                       ? Theme.bgSurfaceLight
-                       : (rowMouse.containsMouse ? Theme.bgHover : "transparent")
+                       ? (Theme.isRhine ? Theme.tableRowSelectedBg : Theme.bgSurfaceLight)
+                       : (rowMouse.containsMouse ? Theme.tableRowHoverBg : "transparent")
                 border.width: (Theme.isRhine && isCurrent) ? 1 : 0
-                border.color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.35)
+                border.color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.42)
 
                 Image {
                     id: rowIcon

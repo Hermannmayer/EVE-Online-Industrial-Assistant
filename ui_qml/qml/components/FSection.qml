@@ -36,13 +36,27 @@ Rectangle {
         anchors.margins: Theme.spacingSm
         spacing: Theme.spacingSm
 
-        Text {
+        RowLayout {
             Layout.fillWidth: true
             visible: root.title !== ""
-            text: root.title
-            color: Theme.textSecondary
-            font.family: Theme.fontFamily
-            font.pixelSize: Math.round(12 * Theme.fontScale)
+            spacing: 6
+
+            Rectangle {
+                visible: Theme.isRhine
+                Layout.preferredWidth: 3
+                Layout.preferredHeight: Math.round(11 * Theme.fontScale)
+                radius: 1
+                color: Theme.primary
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: root.title
+                color: Theme.isRhine ? Theme.textBright : Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: Math.round(12 * Theme.fontScale)
+                font.weight: Theme.isRhine ? Font.DemiBold : Font.Normal
+            }
         }
     }
 }
