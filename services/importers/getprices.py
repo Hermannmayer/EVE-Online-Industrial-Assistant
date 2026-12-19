@@ -687,6 +687,7 @@ async def fetch_and_save_histories(
     date_cutoff = (now - timedelta(days=HISTORY_KEEP_DAYS)).strftime("%Y-%m-%d")
     written = 0
     not_modified = 0
+    empty_skipped = 0
     done = 0
     # APIClient 自带全局限流（GLOBAL_ESI_LIMITER，20 req/s）+ 并发闸 + 429 重试
     async with APIClient(concurrency=10, timeout=30) as client:
@@ -708,7 +709,8 @@ async def fetch_and_save_histories(
                     touched.append((tid, rid))
                     continue
                 if not result:
-                    log.warning("市场历史为空/404，跳过 type=%s region=%s", tid, rid)
+                    empty_skipped += 1
+                    log.debug("市场历史为空/404，跳过 type=%s region=%s", tid, rid)
                     continue
                 if not isinstance(result, list):
                     # `fetch_history` 的返回类型含 NOT_MODIFIED 哨兵；上面已排除它，
@@ -740,7 +742,13 @@ async def fetch_and_save_histories(
             done += len(batch)
             if progress_cb:
                 progress_cb(min(100, int(done / total * 100)), f"拉取市场历史 {done}/{total}")
-    log.info("市场历史写入 %s 行（304 命中 %s 条；本轮请求 %s 条）", written, not_modified, total)
+    log.info(
+        "市场历史写入 %s 行（304 命中 %s 条；空/404 跳过 %s 条；本轮请求 %s 条）",
+        written,
+        not_modified,
+        empty_skipped,
+        total,
+    )
     return written
 
 

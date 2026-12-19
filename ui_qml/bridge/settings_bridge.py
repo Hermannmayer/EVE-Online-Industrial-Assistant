@@ -722,5 +722,5 @@ class SettingsQmlDialog(QmlDialog):
     def __init__(self, main_window: Any, parent: Any = None, *, initial_tab: int = 0) -> None:
         bridge = SettingsBridge(main_window, initial_tab=initial_tab)
         # 原版 `super().__init__(parent or main_window)`：没给 parent 就拿主窗口兜底（居中用）
-        super().__init__(_QML_FILE, bridge, parent=parent or main_window, size=(560, 520))
+        super().__init__(_QML_FILE, bridge, parent=parent or main_window, size=(680, 580))
         self._settings_bridge = bridge

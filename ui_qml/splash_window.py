@@ -266,14 +266,33 @@ class SplashScreen(QObject):
         self._window = window
 
     def _teardown_qml(self) -> None:
-        """丢掉 QML 这一侧（**只能排到下一个事件循环调**，见 `close()`）。"""
+        """丢掉 QML 这一侧（**只能排到下一个事件循环调**，见 `close()`）。
+
+        显式在 GUI 线程 `close() + deleteLater()` 顶层 `QQuickWindow`：
+        `component.create()` 产出的 `Window` 无父对象，若只清 Python 引用而落入循环 GC，
+        后台工作线程触发 GC 时会在非 GUI 线程析构 `QQuickWindow` / DXGI 渲染线程与定时器，
+        引发 `QObject::~QObject: Timers cannot be stopped from another thread` 与闪退。
+        """
+        if self._fill_timer is not None:
+            self._fill_timer.stop()
+            self._fill_timer.deleteLater()
+            self._fill_timer = None
+        if self._fade is not None:
+            self._fade.stop()
+            self._fade = None
+        window = self._window
+        component = self._component
         engine = self._engine
-        self._engine = None
+        self._window = None
         self._component = None
+        self._engine = None
         self._icon_provider = None
         self._bridge = None
-        if isinstance(self._window, QQuickWindow):
-            self._window = None
+        if isinstance(window, QQuickWindow):
+            window.close()
+            window.deleteLater()
+        if component is not None:
+            component.deleteLater()
         if engine is not None:
             engine.deleteLater()
 

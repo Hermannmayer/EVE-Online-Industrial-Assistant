@@ -588,7 +588,14 @@ def add_theme_listener(callback: Callable[[], None]):
     except TypeError:
         ref = _StrongCallback(callback)
     _theme_listeners.append(ref)
-    return lambda: remove_theme_listener(callback)
+
+    def _remove() -> None:
+        try:
+            _theme_listeners.remove(ref)
+        except ValueError:
+            pass
+
+    return _remove
 
 
 def remove_theme_listener(callback: Callable[[], None]):

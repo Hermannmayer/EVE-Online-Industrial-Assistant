@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, Qt, Signal, Slot
-from PySide6.QtGui import QGuiApplication, QWindow
+from PySide6.QtGui import QColor, QGuiApplication, QPalette, QWindow
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
 
 from ui_qml.dwm import apply_dwm_backdrop
@@ -211,7 +211,10 @@ class QmlDialog(QDialog):
             self.setMinimumSize(*size)
             self.resize(*size)
 
-        self._remove_theme_listener = theme.add_theme_listener(self._apply_titlebar_theme)
+        self._remove_theme_listener: Any = theme.add_theme_listener(self._apply_titlebar_theme)
+        _remove_ref = self._remove_theme_listener
+        self.destroyed.connect(lambda *_, _fn=_remove_ref: _fn())
+        self._sync_dialog_surface()
         self._apply_titlebar_theme()
 
     @property
@@ -288,14 +291,33 @@ class QmlDialog(QDialog):
         if callable(stop):
             stop()
 
+    def _cleanup_theme_listener(self) -> None:
+        fn, self._remove_theme_listener = self._remove_theme_listener, None
+        if callable(fn):
+            fn()
+
+    def _sync_dialog_surface(self) -> None:
+        """给模态/独立 QML 弹窗设置与当前主题一致的底色，避免首帧编译前闪白。"""
+        bg = QColor(theme.BG_DARK)
+        pal = self.palette()
+        pal.setColor(QPalette.ColorRole.Window, bg)
+        self.setPalette(pal)
+        self.setAutoFillBackground(True)
+        self._host.setClearColor(bg)
+
     def done(self, result: int) -> None:
+        self._cleanup_theme_listener()
         self._stop_bridge()
         super().done(result)
 
     def _apply_titlebar_theme(self) -> None:
-        """同步原生 Windows 标题栏深浅色，避免暗黑主题弹窗顶着白色标题栏。"""
+        """同步原生 Windows 标题栏深浅色与宿主底色，避免暗黑主题弹窗顶着白色标题栏或闪白。"""
         try:
+            self._sync_dialog_surface()
             hwnd = int(self.winId())
+        except RuntimeError:
+            self._cleanup_theme_listener()
+            return
         except Exception:
             return
         apply_dwm_backdrop(hwnd, "solid", theme.is_dark_mode())
@@ -305,5 +327,6 @@ class QmlDialog(QDialog):
         self._apply_titlebar_theme()
 
     def closeEvent(self, event: Any) -> None:
+        self._cleanup_theme_listener()
         self._stop_bridge()
         super().closeEvent(event)

@@ -484,18 +484,18 @@ Window {
             }
         }
 
-        // 入场瞬时过曝闪白幕布（莱茵 6 幕仪式转场感）
+        // 入场瞬时强调色微脉冲（柔和不刺眼，彻底避免主窗构建期卡住导致白屏）
         Rectangle {
             id: flashVeil
             anchors.fill: parent
-            color: Theme.isDark ? Theme.textBright : Theme.primary
+            color: Theme.primary
             opacity: 0
             visible: opacity > 0.01
 
             SequentialAnimation {
                 id: introFlashAnim
-                NumberAnimation { target: flashVeil; property: "opacity"; from: 0.0; to: 0.72; duration: 90; easing.type: Easing.OutQuad }
-                NumberAnimation { target: flashVeil; property: "opacity"; to: 0.0; duration: 280; easing.type: Easing.OutCubic }
+                NumberAnimation { target: flashVeil; property: "opacity"; from: 0.0; to: 0.14; duration: 70; easing.type: Easing.OutQuad }
+                NumberAnimation { target: flashVeil; property: "opacity"; to: 0.0; duration: 180; easing.type: Easing.OutCubic }
             }
         }
     }

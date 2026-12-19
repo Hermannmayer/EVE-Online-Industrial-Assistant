@@ -21,6 +21,19 @@ FDialogFrame {
     readonly property var sb: typeof bridge !== "undefined" ? bridge : null
     //: 本次「获取模型」拿到的候选（下拉的 model 绑它，避免每次改动都回查配置）
     property var aiFetchedModels: []
+    //: 惰性装载标记：首次切到对应页签再实例化，显著降低打开设置弹窗的卡顿
+    property bool appearanceLoaded: false
+    property bool backupLoaded: false
+    property bool aiLoaded: false
+
+    function ensureTabLoaded(idx) {
+        if (idx === 1)
+            appearanceLoaded = true
+        else if (idx === 3)
+            backupLoaded = true
+        else if (idx === 4)
+            aiLoaded = true
+    }
 
     dlg: frame.sb
     applyVisible: true
@@ -42,6 +55,7 @@ FDialogFrame {
         FTabBar {
             id: tabBar
             objectName: "settingsTabs"
+            onCurrentIndexChanged: frame.ensureTabLoaded(currentIndex)
 
             TabButton {
                 text: qsTr("ESI 与数据")
@@ -129,9 +143,15 @@ FDialogFrame {
         }
 
         // ═══════════════════════════════════════════════════
-        //  Tab 2：外观
+        //  Tab 2：外观（按需惰性装载）
         // ═══════════════════════════════════════════════════
 
+        Loader {
+            id: appearanceTabLoader
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            active: frame.appearanceLoaded
+            sourceComponent: Component {
         ScrollView {
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -440,6 +460,9 @@ FDialogFrame {
             }
         }
 
+            }
+        }
+
         // ═══════════════════════════════════════════════════
         //  Tab 3：默认参数
         // ═══════════════════════════════════════════════════
@@ -471,9 +494,15 @@ FDialogFrame {
         }
 
         // ═══════════════════════════════════════════════════
-        //  Tab 4：备份（只备份用户数据）
+        //  Tab 4：备份（只备份用户数据，按需惰性装载）
         // ═══════════════════════════════════════════════════
 
+        Loader {
+            id: backupTabLoader
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            active: frame.backupLoaded
+            sourceComponent: Component {
         ColumnLayout {
             spacing: Theme.spacingMd
 
@@ -605,33 +634,143 @@ FDialogFrame {
             }
         }
 
+            }
+        }
+
         // ═══════════════════════════════════════════════════
-        //  页 3：AI（多协议 / 本地模型 / 能力配置）
+        //  页 3：AI（多协议 / 本地模型 / 能力配置，按需惰性装载）
         //  AI 的配置**只在这里做** —— 对话浮层右上角的齿轮也跳到本页，
         //  表单值由 QML 持有，打开本页时用 loadAiConfig() 回填，保存走「应用 / 确定」。
         // ═══════════════════════════════════════════════════
 
+        Loader {
+            id: aiTabLoader
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            active: frame.aiLoaded
+            sourceComponent: Component {
         Flickable {
             id: aiTabFlick
             clip: true
             contentWidth: width
-            contentHeight: aiTabCol.implicitHeight + Theme.spacingMd
+            contentHeight: aiTabCol.implicitHeight + Theme.spacingLg
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
             property string lastPresetUrl: ""
             property bool promptPreviewVisible: false
 
+            Component.onCompleted: refreshAiFields()
+
+            function refreshAiFields() {
+                if (!frame.sb)
+                    return;
+                const cfg = frame.sb.loadAiConfig();
+                aiBaseUrlField.text = cfg.base_url || "";
+                aiTabFlick.lastPresetUrl = cfg.base_url || "";
+                aiModelCombo.editText = cfg.model || "";
+                aiFastModelField.text = cfg.fast_model || "";
+                aiKeyField.text = "";
+                aiKeyField.placeholderText = cfg.api_key
+                    ? qsTr("已存 %1（留空 = 不改）").arg(cfg.api_key)
+                    : (cfg.requires_api_key === false ? qsTr("本地服务无需 API Key") : qsTr("sk-…"));
+                aiPriceInField.text = String(cfg.price_in != null ? cfg.price_in : 1.0);
+                aiPriceOutField.text = String(cfg.price_out != null ? cfg.price_out : 4.0);
+                aiMaxTokensField.text = String(cfg.max_tokens || 8192);
+                aiTemperatureField.text = String(cfg.temperature != null ? cfg.temperature : 0.3);
+                aiContextWindowField.text = String(cfg.context_window || 0);
+                aiSupportsImageCheck.checked = !!cfg.supports_image;
+                aiAllowLanCheck.checked = !!cfg.allow_lan;
+
+                const list = frame.sb.aiProviders || [];
+                for (let i = 0; i < list.length; ++i) {
+                    if (list[i].id === cfg.provider) {
+                        aiProviderCombo.currentIndex = i;
+                        break;
+                    }
+                }
+                frame.aiFetchedModels = cfg.models || [];
+                aiStatusLabel.text = "";
+            }
+
+            function saveAiFields() {
+                if (!frame.sb)
+                    return;
+                const pIn = parseFloat(aiPriceInField.text);
+                const pOut = parseFloat(aiPriceOutField.text);
+                const maxTok = parseInt(aiMaxTokensField.text, 10);
+                const temp = parseFloat(aiTemperatureField.text);
+                const ctxWin = parseInt(aiContextWindowField.text, 10);
+                frame.sb.saveAiConfig(
+                    aiBaseUrlField.text,
+                    aiModelCombo.editText,
+                    aiKeyField.text,
+                    isNaN(pIn) ? 1.0 : pIn,
+                    isNaN(pOut) ? 4.0 : pOut,
+                    {
+                        "provider": aiProviderCombo.currentValue || "custom",
+                        "models": frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels : [],
+                        "max_tokens": isNaN(maxTok) ? 8192 : maxTok,
+                        "temperature": isNaN(temp) ? 0.3 : temp,
+                        "supports_image": aiSupportsImageCheck.checked,
+                        "context_window": isNaN(ctxWin) ? 0 : ctxWin,
+                        "allow_lan": aiAllowLanCheck.checked,
+                        "fast_model": aiFastModelField.text,
+                    },
+                );
+                aiKeyField.text = "";
+            }
+
+            function handleModelsFetched(ok, models, message) {
+                aiStatusLabel.text = message;
+                if (ok && models && models.length > 0) {
+                    frame.aiFetchedModels = models;
+                    if (!aiModelCombo.editText)
+                        aiModelCombo.editText = models[0];
+                }
+            }
+
+            function handleConnectionTested(ok, message) {
+                aiStatusLabel.text = message;
+            }
+
+            function handleLocalProvidersDetected(found) {
+                if (!found || found.length === 0) {
+                    aiStatusLabel.text = qsTr("未检测到本机运行中的 Ollama (11434) 或 LM Studio (1234)");
+                    return;
+                }
+                const first = found[0];
+                const list = frame.sb ? frame.sb.aiProviders : [];
+                for (let i = 0; i < list.length; ++i) {
+                    if (list[i].id === first.provider) {
+                        aiProviderCombo.currentIndex = i;
+                        break;
+                    }
+                }
+                aiBaseUrlField.text = first.base_url || "";
+                aiTabFlick.lastPresetUrl = first.base_url || "";
+                if (first.models && first.models.length > 0) {
+                    frame.aiFetchedModels = first.models;
+                    aiModelCombo.editText = first.models[0];
+                }
+                aiKeyField.text = "";
+                aiKeyField.placeholderText = qsTr("本地服务无需 API Key");
+                aiStatusLabel.text = qsTr("已检测到 %1，共 %2 个本地模型").arg(first.name).arg((first.models || []).length);
+            }
+
             ColumnLayout {
                 id: aiTabCol
-                width: aiTabFlick.width - 8
+                width: Math.max(0, aiTabFlick.width - 12)
                 spacing: Theme.spacingMd
 
                 FSection {
                     title: qsTr("AI 模型与密钥")
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
 
                     GridLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         columns: 2
                         columnSpacing: Theme.spacingMd
                         rowSpacing: Theme.spacingSm
@@ -644,12 +783,14 @@ FDialogFrame {
                         }
                         RowLayout {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             spacing: Theme.spacingSm
 
                             FComboBox {
                                 id: aiProviderCombo
                                 objectName: "aiProvider"
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 textRole: "name"
                                 valueRole: "id"
                                 model: frame.sb ? frame.sb.aiProviders : []
@@ -683,6 +824,8 @@ FDialogFrame {
                                 objectName: "aiDetectLocal"
                                 text: qsTr("检测本地模型")
                                 compact: true
+                                Layout.fillWidth: false
+                                Layout.preferredWidth: implicitWidth
                                 onClicked: {
                                     if (!frame.sb)
                                         return;
@@ -702,6 +845,7 @@ FDialogFrame {
                             id: aiBaseUrlField
                             objectName: "aiBaseUrl"
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             placeholderText: "https://api.deepseek.com/v1"
                         }
 
@@ -713,12 +857,14 @@ FDialogFrame {
                         }
                         RowLayout {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             spacing: Theme.spacingSm
 
                             FComboBox {
                                 id: aiModelCombo
                                 objectName: "aiModelCombo"
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 editable: true
                                 model: frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels
                                                                          : (frame.sb ? frame.sb.aiModels : [])
@@ -738,6 +884,8 @@ FDialogFrame {
                                 objectName: "aiFetchModels"
                                 text: frame.sb && frame.sb.aiModelsLoading ? qsTr("获取中…") : qsTr("获取模型")
                                 compact: true
+                                Layout.fillWidth: false
+                                Layout.preferredWidth: implicitWidth
                                 enabled: !frame.sb || !frame.sb.aiModelsLoading
                                 onClicked: {
                                     if (!frame.sb) {
@@ -763,6 +911,7 @@ FDialogFrame {
                             id: aiKeyField
                             objectName: "aiKey"
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             echoMode: TextInput.Password
                             placeholderText: qsTr("留空 = 不改动已存密钥")
                         }
@@ -777,6 +926,7 @@ FDialogFrame {
                             id: aiFastModelField
                             objectName: "aiFastModel"
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             placeholderText: qsTr("留空 = 与主模型相同（用于快速摘要/标题生成）")
                         }
 
@@ -790,6 +940,7 @@ FDialogFrame {
                             id: aiPriceInField
                             objectName: "aiPriceIn"
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             placeholderText: "1.0"
                         }
 
@@ -803,6 +954,7 @@ FDialogFrame {
                             id: aiPriceOutField
                             objectName: "aiPriceOut"
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             placeholderText: "4.0"
                         }
 
@@ -816,13 +968,14 @@ FDialogFrame {
                             id: aiContextWindowField
                             objectName: "aiContextWindow"
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             placeholderText: qsTr("0 = 自动（如 128000 / 200000）")
                         }
                     }
 
-                    RowLayout {
+                    Flow {
                         Layout.fillWidth: true
-                        spacing: Theme.spacingLg
+                        spacing: Theme.spacingMd
 
                         FCheckBox {
                             id: aiSupportsImageCheck
@@ -835,12 +988,53 @@ FDialogFrame {
                             objectName: "aiAllowLan"
                             text: qsTr("允许局域网地址（192.168 / 10.x）")
                         }
-
-                        Item { Layout.fillWidth: true }
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: Theme.spacingSm
+
+                        Text {
+                            text: qsTr("输出上限")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiMaxTokensField
+                            objectName: "aiMaxTokens"
+                            Layout.preferredWidth: 84
+                            placeholderText: "4000"
+                        }
+
+                        Text {
+                            text: qsTr("温度")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(12)
+                        }
+                        FTextField {
+                            id: aiTemperatureField
+                            objectName: "aiTemperature"
+                            Layout.preferredWidth: 64
+                            placeholderText: "0.3"
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            text: frame.sb ? frame.sb.aiUsageText : ""
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(11)
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: Theme.spacingSm
 
                         FButton {
@@ -876,40 +1070,7 @@ FDialogFrame {
                             }
                         }
 
-                        Text {
-                            text: qsTr("输出上限")
-                            color: Theme.textSecondary
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(12)
-                        }
-                        FTextField {
-                            id: aiMaxTokensField
-                            objectName: "aiMaxTokens"
-                            Layout.preferredWidth: 78
-                            placeholderText: "4000"
-                        }
-
-                        Text {
-                            text: qsTr("温度")
-                            color: Theme.textSecondary
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(12)
-                        }
-                        FTextField {
-                            id: aiTemperatureField
-                            objectName: "aiTemperature"
-                            Layout.preferredWidth: 58
-                            placeholderText: "0.3"
-                        }
-
                         Item { Layout.fillWidth: true }
-
-                        Text {
-                            text: frame.sb ? frame.sb.aiUsageText : ""
-                            color: Theme.textSecondary
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(11)
-                        }
                     }
 
                     Text {
@@ -973,110 +1134,36 @@ FDialogFrame {
                 }
             }
         }
-    }
-
-    /* 打开「AI」页时回填已存配置（密钥只给打码提示，输入框留空）。 */
-    function refreshAiFields() {
-        if (!frame.sb)
-            return;
-        const cfg = frame.sb.loadAiConfig();
-        aiBaseUrlField.text = cfg.base_url || "";
-        aiTabFlick.lastPresetUrl = cfg.base_url || "";
-        aiModelCombo.editText = cfg.model || "";
-        aiFastModelField.text = cfg.fast_model || "";
-        aiKeyField.text = "";
-        aiKeyField.placeholderText = cfg.api_key
-            ? qsTr("已存 %1（留空 = 不改）").arg(cfg.api_key)
-            : (cfg.requires_api_key === false ? qsTr("本地服务无需 API Key") : qsTr("sk-…"));
-        aiPriceInField.text = String(cfg.price_in != null ? cfg.price_in : 1.0);
-        aiPriceOutField.text = String(cfg.price_out != null ? cfg.price_out : 4.0);
-        aiMaxTokensField.text = String(cfg.max_tokens || 8192);
-        aiTemperatureField.text = String(cfg.temperature != null ? cfg.temperature : 0.3);
-        aiContextWindowField.text = String(cfg.context_window || 0);
-        aiSupportsImageCheck.checked = !!cfg.supports_image;
-        aiAllowLanCheck.checked = !!cfg.allow_lan;
-
-        const list = frame.sb.aiProviders || [];
-        for (let i = 0; i < list.length; ++i) {
-            if (list[i].id === cfg.provider) {
-                aiProviderCombo.currentIndex = i;
-                break;
             }
         }
-        frame.aiFetchedModels = cfg.models || [];
-        aiStatusLabel.text = "";
     }
 
-    /* 保存：由「应用 / 确定」触发（隐藏的 AI 页也要能存，所以不依赖当前标签）。 */
+    /* 若用户本轮打开过「AI」页，则由「应用 / 确定」统一落盘；未访问过则无需重复写盘。 */
     function saveAiFields() {
-        if (!frame.sb)
-            return;
-        const pIn = parseFloat(aiPriceInField.text);
-        const pOut = parseFloat(aiPriceOutField.text);
-        const maxTok = parseInt(aiMaxTokensField.text, 10);
-        const temp = parseFloat(aiTemperatureField.text);
-        const ctxWin = parseInt(aiContextWindowField.text, 10);
-        frame.sb.saveAiConfig(
-            aiBaseUrlField.text,
-            aiModelCombo.editText,
-            aiKeyField.text,
-            isNaN(pIn) ? 1.0 : pIn,
-            isNaN(pOut) ? 4.0 : pOut,
-            {
-                "provider": aiProviderCombo.currentValue || "custom",
-                "models": frame.aiFetchedModels.length > 0 ? frame.aiFetchedModels : [],
-                "max_tokens": isNaN(maxTok) ? 8192 : maxTok,
-                "temperature": isNaN(temp) ? 0.3 : temp,
-                "supports_image": aiSupportsImageCheck.checked,
-                "context_window": isNaN(ctxWin) ? 0 : ctxWin,
-                "allow_lan": aiAllowLanCheck.checked,
-                "fast_model": aiFastModelField.text,
-            },
-        );
-        aiKeyField.text = "";
+        if (aiTabLoader.item)
+            aiTabLoader.item.saveAiFields()
     }
 
     Component.onCompleted: {
-        refreshAiFields()
-        if (frame.sb)
+        if (frame.sb) {
             tabBar.currentIndex = frame.sb.initialTab
+            frame.ensureTabLoaded(frame.sb.initialTab)
+        }
     }
 
     Connections {
         target: frame.sb
         function onAiModelsFetched(ok, models, message) {
-            aiStatusLabel.text = message;
-            if (ok && models && models.length > 0) {
-                frame.aiFetchedModels = models;
-                if (!aiModelCombo.editText)
-                    aiModelCombo.editText = models[0];
-            }
+            if (aiTabLoader.item)
+                aiTabLoader.item.handleModelsFetched(ok, models, message)
         }
         function onAiConnectionTested(ok, message) {
-            aiStatusLabel.text = message;
+            if (aiTabLoader.item)
+                aiTabLoader.item.handleConnectionTested(ok, message)
         }
         function onAiLocalProvidersDetected(found) {
-            if (!found || found.length === 0) {
-                aiStatusLabel.text = qsTr("未检测到本机运行中的 Ollama (11434) 或 LM Studio (1234)");
-                return;
-            }
-            const first = found[0];
-            const list = frame.sb ? frame.sb.aiProviders : [];
-            for (let i = 0; i < list.length; ++i) {
-                if (list[i].id === first.provider) {
-                    aiProviderCombo.currentIndex = i;
-                    break;
-                }
-            }
-            aiBaseUrlField.text = first.base_url || "";
-            aiTabFlick.lastPresetUrl = first.base_url || "";
-            if (first.models && first.models.length > 0) {
-                frame.aiFetchedModels = first.models;
-                aiModelCombo.editText = first.models[0];
-            }
-            aiKeyField.text = "";
-            aiKeyField.placeholderText = qsTr("本地服务无需 API Key");
-            aiStatusLabel.text = qsTr("已检测到 %1，共 %2 个本地模型").arg(first.name).arg((first.models || []).length);
+            if (aiTabLoader.item)
+                aiTabLoader.item.handleLocalProvidersDetected(found)
         }
     }
 }

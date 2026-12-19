@@ -377,13 +377,20 @@ def main():
         @Slot(bool, list)
         def handle(self, ready: bool, missing_keys: list) -> None:
             if ready:
-                win = _make_shell(HOT_RELOAD)  # splash 仍在屏，构建期无空白
+                splash.set_stage("正在装载主界面...")
 
-                def _show_main():
-                    win.show()
-                    splash.close()
+                def _build_and_complete() -> None:
+                    win = _make_shell(HOT_RELOAD)  # splash 仍在屏，构建期无空白
 
-                splash.complete(_show_main)
+                    def _show_main() -> None:
+                        win.show()
+                        splash.close()
+
+                    splash.complete(_show_main)
+
+                from PySide6.QtCore import QTimer
+
+                QTimer.singleShot(0, _build_and_complete)
             else:
                 # 有缺失 → 转交 InitWizard 自动下载（splash 已查过，免二次扫描）
                 from ui_qml.bridge.init_wizard_bridge import InitWizardQmlDialog as InitWizard

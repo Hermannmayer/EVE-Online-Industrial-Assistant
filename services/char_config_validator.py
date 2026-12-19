@@ -269,7 +269,7 @@ def load_char_config(path: str) -> dict:
     如果格式有问题，尝试迁移修复。
     """
     if not os.path.exists(path):
-        log.info("配置文件不存在: %s，使用默认配置", path)
+        log.debug("配置文件不存在: %s，使用默认配置", path)
         return dict(DEFAULT_CHAR_CONFIG)
 
     try:
