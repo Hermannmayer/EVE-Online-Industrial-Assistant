@@ -45,20 +45,15 @@ Item {
     readonly property int headerH: Math.max(24, fntSmall + 14)
     readonly property int pad: Theme.spacingSm
 
-    /* ── 三张折线图的高度（只在页面内存里，不落设置）────────────────
-       用户口径「那些折线图太窄了」：原来是写死的 170 / 130 / 200，宽度撑满详情面板后
-       宽高比到了 3~4:1，就是一条横带。默认值多给一截，并且让用户自己拖 —— 屏幕尺寸与
-       全局字号因人而异，替所有人挑一个「够高」的值只是把问题推给下一个人。
+    /* ── 制造材料折线图的高度（只在页面内存里，不落设置）────────────────
        ⚠️ 默认值必须**高于** `chartMinHeight`：低于下限时第一下拖动会先跳一下才跟手。 */
-    property int priceChartHeight: Math.round(260 * Theme.fontScale)
-    property int volumeChartHeight: Math.round(190 * Theme.fontScale)
     property int materialChartHeight: Math.round(260 * Theme.fontScale)
     //: 拖高下限：再矮时 `FLineChart` 的固定开销（轴标签 22 + 图例两行约 38）会把绘图区挤没
     readonly property int chartMinHeight: Math.round(160 * Theme.fontScale)
     //: 拖高上限：拖过一屏只是把下面的对比表推出几屏，收益递减（长图靠滚动看，不靠无限拖）
     readonly property int chartMaxHeight: Math.round(720 * Theme.fontScale)
 
-    //: 当前放大的图（"" = 没放大）：三张图共用一块覆盖层，靠它区分放大的是哪张
+    //: 当前放大的图（"" = 没放大）
     property string expandedChart: ""
 
     readonly property var detail: pane.watch ? pane.watch.detail : null
@@ -144,8 +139,8 @@ Item {
 
     function expandedEmptyText() {
         return pane.expandedChart === "material"
-                ? qsTr("本地没有材料挂单快照（先「更新价格」）")
-                : qsTr("本地没有成交历史（先「更新价格」）")
+                ? qsTr("本地没有材料挂单快照（先在顶部「数据同步 ▾」）")
+                : qsTr("本地没有成交历史（先在顶部「数据同步 ▾」）")
     }
 
     //: 右详情里的阈值按钮 → 由页面弹弹层（弹层目标行 = 当前选中行）
@@ -514,7 +509,7 @@ Item {
                     series: pane.materialSeries
                     // 归一化的基期是「每条线自己的首个显示点」，不是「加入时」价 —— 别写错
                     baseNote: pane.watch ? pane.watch.materialBaseNote : ""
-                    emptyText: qsTr("本地没有材料挂单快照（先「更新价格」）")
+                    emptyText: qsTr("本地没有材料挂单快照（先在顶部「数据同步 ▾」）")
                 }
             }
 

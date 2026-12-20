@@ -26,6 +26,14 @@ Item {
     readonly property int cW6: Math.round(62 * Theme.fontScale)
     readonly property int cFixed: cW1 + cW2 + cW3 + cW4 + cW5 + cW6
 
+    readonly property var _effectiveRefLines: {
+        if (root.pulse && root.pulse.detailRefLines && root.pulse.detailRefLines.length > 0)
+            return root.pulse.detailRefLines
+        if (root.pulse && root.pulse.itemRefLines)
+            return root.pulse.itemRefLines
+        return []
+    }
+
     function _color(token) {
         return root.tokenColorFn ? root.tokenColorFn(token) : Theme.textSecondary
     }
@@ -95,10 +103,21 @@ Item {
                 }
 
                 FButton {
+                    objectName: "detailCopyMultibuyButton"
+                    compact: true
+                    text: qsTr("复制 Multibuy")
+                    onClicked: {
+                        const tid = (root.pulse && root.pulse.detailTypeId) ? Number(root.pulse.detailTypeId) : 0
+                        if (root.pulse && tid > 0 && typeof root.pulse.copyMultibuyById === "function")
+                            root.pulse.copyMultibuyById(tid, 1)
+                    }
+                }
+
+                FButton {
                     compact: true
                     text: qsTr("问 AI")
                     onClicked: if (root.pulse)
-                        root.pulse.askAiMover(0, root.pulse.detailTitle)
+                        root.pulse.askAiMover((root.pulse && root.pulse.detailTypeId) ? root.pulse.detailTypeId : 0, root.pulse.detailTitle)
                 }
 
                 FButton {
@@ -213,9 +232,52 @@ Item {
                                 xLabels: root.pulse ? root.pulse.itemHistoryLabels : []
                                 priceBand: root.pulse ? root.pulse.itemPriceBand : []
                                 volumeBars: root.pulse ? root.pulse.itemVolumeBars : []
-                                refLines: root.pulse ? root.pulse.itemRefLines : []
+                                refLines: root._effectiveRefLines
                                 baseNote: root.pulse ? root.pulse.itemHistoryNote : ""
-                                emptyText: qsTr("本地没有成交历史（先在顶栏「更新价格」）")
+                                emptyText: qsTr("本地没有成交历史（先在顶部「数据同步 ▾」）")
+                            }
+
+                            // 参考线图例胶囊（持仓均价 / BOM 造价 / 进料与止盈线）
+                            Flow {
+                                objectName: "detailRefLineLegend"
+                                visible: root._effectiveRefLines.length > 0
+                                Layout.fillWidth: true
+                                spacing: Math.round(6 * Theme.fontScale)
+
+                                Repeater {
+                                    model: root._effectiveRefLines
+
+                                    Rectangle {
+                                        required property var modelData
+                                        implicitWidth: dRefLegRow.implicitWidth + Math.round(10 * Theme.fontScale)
+                                        implicitHeight: Math.round(18 * Theme.fontScale)
+                                        radius: Math.round(9 * Theme.fontScale)
+                                        color: Theme.bgSurfaceLight
+                                        border.width: 1
+                                        border.color: modelData.color || Theme.border
+
+                                        Row {
+                                            id: dRefLegRow
+                                            anchors.centerIn: parent
+                                            spacing: Math.round(4 * Theme.fontScale)
+
+                                            Rectangle {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: Math.round(8 * Theme.fontScale)
+                                                height: Math.round(2 * Theme.fontScale)
+                                                color: modelData.color || Theme.accentCyan
+                                            }
+
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: String(modelData.label || "")
+                                                color: Theme.textPrimary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Math.max(9, root.fntSmall - 1)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -472,9 +534,9 @@ Item {
                 xLabels: root.pulse ? root.pulse.itemHistoryLabels : []
                 priceBand: root.pulse ? root.pulse.itemPriceBand : []
                 volumeBars: root.pulse ? root.pulse.itemVolumeBars : []
-                refLines: root.pulse ? root.pulse.itemRefLines : []
+                refLines: root._effectiveRefLines
                 baseNote: root.pulse ? root.pulse.itemHistoryNote : ""
-                emptyText: qsTr("本地没有成交历史（先在顶栏「更新价格」）")
+                emptyText: qsTr("本地没有成交历史（先在顶部「数据同步 ▾」）")
             }
         }
     }

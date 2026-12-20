@@ -66,6 +66,25 @@ ColumnLayout {
         return qsTr("当前买一卖一扣税后仍具可观净价差的活跃商品，适合挂单做市套利")
     }
 
+    function _parseScaledNum(raw) {
+        if (typeof raw === "number")
+            return isNaN(raw) ? -1e18 : raw
+        const s = String(raw || "").trim().replace(/,/g, "")
+        if (!s || s === "—")
+            return -1e18
+        const m = s.match(/(-?\d+(?:\.\d+)?)\s*([kKmMbB])?/)
+        if (!m)
+            return -1e18
+        let v = Number(m[1])
+        if (isNaN(v))
+            return -1e18
+        const suf = (m[2] || "").toUpperCase()
+        if (suf === "B") v *= 1e9
+        else if (suf === "M") v *= 1e6
+        else if (suf === "K") v *= 1e3
+        return v
+    }
+
     readonly property var _filteredList: {
         const raw = root._filteredListRaw || []
         const out = []
@@ -79,14 +98,18 @@ ColumnLayout {
                 const sb = String(b.name || "")
                 return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
             }
-            const parseNum = function(row, k) {
-                if (row[k] !== undefined && row[k] !== null && typeof row[k] === "number") return row[k]
-                const txt = String(row[k + "Text"] || row[k] || "").replace(/[^0-9.\-]/g, "")
-                const n = Number(txt)
-                return isNaN(n) ? -1e18 : n
+            const getNum = function(row, k) {
+                if (row[k] !== undefined && row[k] !== null && typeof row[k] === "number" && !isNaN(row[k]))
+                    return row[k]
+                if (k === "priceVal") return root._parseScaledNum(row.priceVal !== undefined ? row.priceVal : (row.price !== undefined ? row.price : row.priceText))
+                if (k === "chgVal") return root._parseScaledNum(row.chgVal !== undefined ? row.chgVal : (row.chg !== undefined ? row.chg : row.chgText))
+                if (k === "spreadVal") return root._parseScaledNum(row.spreadVal !== undefined ? row.spreadVal : (row.spread !== undefined ? row.spread : row.spreadText))
+                if (k === "volRatio") return root._parseScaledNum(row.volRatio !== undefined ? row.volRatio : row.ratioText)
+                if (k === "dailyIskVal") return root._parseScaledNum(row.dailyIskVal !== undefined ? row.dailyIskVal : (row.dailyIsk !== undefined ? row.dailyIsk : row.dailyIskText))
+                return root._parseScaledNum(row[k] !== undefined ? row[k] : row[k + "Text"])
             }
-            const va = parseNum(a, sk)
-            const vb = parseNum(b, sk)
+            const va = getNum(a, sk)
+            const vb = getNum(b, sk)
             return desc ? (vb - va) : (va - vb)
         })
         return out
@@ -164,7 +187,7 @@ ColumnLayout {
                     height: root.rowH
 
                     Item {
-                        width: root._nameW(parent.width, Math.round(350 * Theme.fontScale))
+                        width: root._nameW(parent.width, Math.round(400 * Theme.fontScale))
                         height: parent.height
                         Text { anchors.fill: parent; text: qsTr("物品 / 信号") + root.moverSortArrow("name"); color: root.moverSortKey === "name" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "name"; verticalAlignment: Text.AlignVCenter }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("name") }
@@ -172,14 +195,15 @@ ColumnLayout {
                     Item {
                         width: Math.round(80 * Theme.fontScale)
                         height: parent.height
-                        Text { anchors.fill: parent; text: qsTr("现价") + root.moverSortArrow("price"); color: root.moverSortKey === "price" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "price"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("price") }
+                        Text { anchors.fill: parent; text: qsTr("现价") + root.moverSortArrow("priceVal"); color: root.moverSortKey === "priceVal" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "priceVal"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("priceVal") }
                     }
                     Item {
+                        readonly property string _colKey: root.moverTab === 2 ? "spreadVal" : "chgVal"
                         width: Math.round(70 * Theme.fontScale)
                         height: parent.height
-                        Text { anchors.fill: parent; text: (root.moverTab === 2 ? qsTr("价差") : qsTr("涨跌")) + root.moverSortArrow("chg"); color: root.moverSortKey === "chg" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "chg"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("chg") }
+                        Text { anchors.fill: parent; text: (root.moverTab === 2 ? qsTr("价差") : qsTr("涨跌")) + root.moverSortArrow(parent._colKey); color: root.moverSortKey === parent._colKey ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === parent._colKey; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort(parent._colKey) }
                     }
                     Item {
                         width: Math.round(62 * Theme.fontScale)
@@ -188,7 +212,7 @@ ColumnLayout {
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("volRatio") }
                     }
                     Text {
-                        width: Math.round(138 * Theme.fontScale)
+                        width: Math.max(204, Math.round(204 * Theme.fontScale))
                         height: parent.height
                         text: qsTr("操作")
                         color: Theme.textSecondary
@@ -226,7 +250,7 @@ ColumnLayout {
                                 anchors.fill: parent
 
                                 RowLayout {
-                                    width: root._nameW(parent.width, Math.round(350 * Theme.fontScale))
+                                    width: root._nameW(parent.width, Math.round(400 * Theme.fontScale))
                                     height: parent.height
                                     spacing: Math.round(4 * Theme.fontScale)
 
@@ -296,7 +320,7 @@ ColumnLayout {
                                     verticalAlignment: Text.AlignVCenter
                                 }
                                 Row {
-                                    width: Math.round(138 * Theme.fontScale)
+                                    width: Math.max(204, Math.round(204 * Theme.fontScale))
                                     height: parent.height
                                     layoutDirection: Qt.RightToLeft
                                     spacing: 2
@@ -309,12 +333,21 @@ ColumnLayout {
                                             root.pulse.askAiMover(itemTid, itemName)
                                     }
                                     FButton {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        compact: true
+                                        text: qsTr("+计划")
+                                        onClicked: {
+                                            if (root.pulse && itemTid > 0 && typeof root.pulse.addToPlanById === "function")
+                                                root.pulse.addToPlanById(itemTid, itemName)
+                                        }
+                                    }
+                                    FButton {
                                         readonly property bool isWatched: !!(root.pulse && root.pulse.watchedIds && itemTid > 0 && root.pulse.watchedIds.indexOf(itemTid) >= 0)
                                         anchors.verticalCenter: parent.verticalCenter
                                         compact: true
-                                        text: isWatched ? qsTr("已关注") : qsTr("+关注")
+                                        text: isWatched ? qsTr("✓") : qsTr("+关注")
                                         contentItem: Text {
-                                            text: parent.isWatched ? qsTr("已关注") : qsTr("+关注")
+                                            text: parent.isWatched ? qsTr("✓") : qsTr("+关注")
                                             color: parent.isWatched ? Theme.accentGreen : Theme.textPrimary
                                             font.family: Theme.fontFamily
                                             font.pixelSize: root.fntSmall
@@ -324,7 +357,9 @@ ColumnLayout {
                                         }
                                         onClicked: {
                                             if (root.pulse && itemTid > 0) {
-                                                if (typeof root.pulse.addToWatchlistById === "function")
+                                                if (typeof root.pulse.toggleWatchlistById === "function")
+                                                    root.pulse.toggleWatchlistById(itemTid, itemName)
+                                                else if (typeof root.pulse.addToWatchlistById === "function")
                                                     root.pulse.addToWatchlistById(itemTid, itemName)
                                                 else if (typeof root.pulse.addToWatchlist === "function")
                                                     root.pulse.addToWatchlist(itemTid)
@@ -352,11 +387,12 @@ ColumnLayout {
                     }
 
                     FTableClickArea {
+                        id: filteredClickArea
                         anchors.left: parent.left
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         anchors.right: parent.right
-                        anchors.rightMargin: Math.round(142 * Theme.fontScale)
+                        anchors.rightMargin: Math.max(208, Math.round(208 * Theme.fontScale))
                         owner: filteredList
                         rowHeight: root.rowH
                         cursorShape: Qt.PointingHandCursor
@@ -364,6 +400,68 @@ ColumnLayout {
                             const arr = root._filteredList
                             if (row >= 0 && row < arr.length && root.pulse)
                                 root.pulse.openItemById(arr[row].typeId, arr[row].name)
+                        }
+                        onRowRightClicked: (row, _col, x, y) => {
+                            const arr = root._filteredList
+                            if (row >= 0 && row < arr.length) {
+                                const item = arr[row]
+                                moverRowMenu.targetTid = Number(item.typeId !== undefined ? item.typeId : (item.type_id || 0))
+                                moverRowMenu.targetName = String(item.name || moverRowMenu.targetTid)
+                                const pt = filteredClickArea.mapToItem(root, x, y)
+                                moverRowMenu.popup(pt.x, pt.y)
+                            }
+                        }
+                    }
+
+                    Menu {
+                        id: moverRowMenu
+                        parent: root
+                        property int targetTid: 0
+                        property string targetName: ""
+                        readonly property bool targetWatched: !!(root.pulse && root.pulse.watchedIds && moverRowMenu.targetTid > 0 && root.pulse.watchedIds.indexOf(moverRowMenu.targetTid) >= 0)
+
+                        MenuItem {
+                            text: qsTr("看 K 线")
+                            onTriggered: {
+                                if (root.pulse && moverRowMenu.targetTid > 0) {
+                                    if (typeof root.pulse.selectKlineItem === "function")
+                                        root.pulse.selectKlineItem(moverRowMenu.targetTid)
+                                    else
+                                        root.pulse.openItemById(moverRowMenu.targetTid, moverRowMenu.targetName)
+                                }
+                            }
+                        }
+                        MenuItem {
+                            text: moverRowMenu.targetWatched ? qsTr("取消关注") : qsTr("加入关注")
+                            onTriggered: {
+                                if (root.pulse && moverRowMenu.targetTid > 0) {
+                                    if (typeof root.pulse.toggleWatchlistById === "function")
+                                        root.pulse.toggleWatchlistById(moverRowMenu.targetTid, moverRowMenu.targetName)
+                                    else if (typeof root.pulse.addToWatchlistById === "function")
+                                        root.pulse.addToWatchlistById(moverRowMenu.targetTid, moverRowMenu.targetName)
+                                }
+                            }
+                        }
+                        MenuItem {
+                            text: qsTr("+计划")
+                            onTriggered: {
+                                if (root.pulse && moverRowMenu.targetTid > 0 && typeof root.pulse.addToPlanById === "function")
+                                    root.pulse.addToPlanById(moverRowMenu.targetTid, moverRowMenu.targetName)
+                            }
+                        }
+                        MenuItem {
+                            text: qsTr("复制 Multibuy")
+                            onTriggered: {
+                                if (root.pulse && moverRowMenu.targetTid > 0 && typeof root.pulse.copyMultibuyById === "function")
+                                    root.pulse.copyMultibuyById(moverRowMenu.targetTid, 1)
+                            }
+                        }
+                        MenuItem {
+                            text: qsTr("问 AI")
+                            onTriggered: {
+                                if (root.pulse && moverRowMenu.targetTid > 0 && typeof root.pulse.askAiMover === "function")
+                                    root.pulse.askAiMover(moverRowMenu.targetTid, moverRowMenu.targetName)
+                            }
                         }
                     }
 

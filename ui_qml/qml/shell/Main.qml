@@ -112,7 +112,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             text: shell.priceAgeText
                             font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(11)
+                            font.pixelSize: Math.round(11 * Theme.fontScale)
                             color: Theme.textSecondary
                         }
                     }

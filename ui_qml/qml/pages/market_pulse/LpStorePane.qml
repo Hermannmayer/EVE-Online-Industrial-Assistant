@@ -21,6 +21,9 @@ Item {
             root.sortKey = key
             root.sortDesc = (key !== "name" && key !== "corpName")
         }
+        if (root.pulse && typeof root.pulse.setLpSortBy === "function") {
+            root.pulse.setLpSortBy(key === "liquidity" ? "liquidity" : "isk_per_lp")
+        }
     }
 
     function sortIndicator(key) {
@@ -34,8 +37,72 @@ Item {
     property int fntSmall: Math.round(11 * Theme.fontScale)
     property int rowH: Math.max(26, Math.round(12 * Theme.fontScale) + 14)
 
+    // 窄屏紧凑列模式（右侧打开 AI 抽屉或小窗时自动折叠次要列）
+    readonly property bool isCompact: width < Math.round(920 * Theme.fontScale)
+
+    // 常用军团收藏状态（带桥接防御）
+    readonly property var _favoriteCorps: (root.pulse && root.pulse.favoriteLpCorps) ? root.pulse.favoriteLpCorps : []
+    property bool localFavOnly: false
+    readonly property bool _favOnly: (root.pulse && root.pulse.lpFavOnly !== undefined) ? Boolean(root.pulse.lpFavOnly) : root.localFavOnly
+
+    // BPC 拆料与机库缺口展开状态
+    property int expandedBpcTid: 0
+    property string expandedBpcName: ""
+    property var expandedBpcBreakdown: null
+
+    function _isFavCorp(corpName) {
+        const cn = String(corpName || "").trim()
+        if (!cn) return false
+        const favs = root._favoriteCorps
+        for (let i = 0; i < favs.length; ++i) {
+            if (String(favs[i]).trim() === cn)
+                return true
+        }
+        return false
+    }
+
+    function _toggleFavCorp(corpName) {
+        const cn = String(corpName || "").trim()
+        if (!cn || !root.pulse) return
+        if (typeof root.pulse.toggleFavoriteLpCorp === "function")
+            root.pulse.toggleFavoriteLpCorp(cn)
+    }
+
+    function _setFavOnly(val) {
+        root.localFavOnly = val
+        if (root.pulse && typeof root.pulse.setLpFavOnly === "function")
+            root.pulse.setLpFavOnly(val)
+    }
+
+    function _openBpcBreakdown(tid, itemName) {
+        if (root.expandedBpcTid === tid && root.expandedBpcBreakdown !== null) {
+            root.expandedBpcTid = 0
+            root.expandedBpcName = ""
+            root.expandedBpcBreakdown = null
+            return
+        }
+        root.expandedBpcTid = tid
+        root.expandedBpcName = itemName
+        if (root.pulse && tid > 0 && typeof root.pulse.getLpBpcBreakdown === "function") {
+            root.expandedBpcBreakdown = root.pulse.getLpBpcBreakdown(tid, 1) || {}
+        } else {
+            root.expandedBpcBreakdown = { product_name: itemName, materials: [], total_missing_cost: 0, multibuy_text: "" }
+        }
+    }
+
+    function _fmtIsk(val) {
+        const n = Number(val || 0)
+        if (!isFinite(n) || n === 0) return "—"
+        const abs = Math.abs(n)
+        if (abs >= 1e9) return (n / 1e9).toFixed(2) + "B"
+        if (abs >= 1e6) return (n / 1e6).toFixed(2) + "M"
+        if (abs >= 1e3) return (n / 1e3).toFixed(1) + "K"
+        return n.toFixed(0)
+    }
+
     property string selectedFaction: ""
     property int selectedCorpId: 0
+    property string searchDraft: ""
     property string searchQuery: ""
     property double minDailyIsk: 0
     property string priceMode: "sell"   // "sell" | "buy"
@@ -135,6 +202,8 @@ Item {
             const c = String(r.corpName || r.corp || "").trim()
             const n = String(r.itemName || r.name || "").trim()
             const ot = String(r.offerType || r.offer_type || "item").toLowerCase()
+            if (root._favOnly && !root._isFavCorp(c))
+                continue
             if (root.selectedFaction !== "" && f !== root.selectedFaction)
                 continue
             if (root.selectedCorpId > 0 && cid > 0 && cid !== root.selectedCorpId)
@@ -156,8 +225,13 @@ Item {
                 const sb = String(sk === "name" ? (b.itemName || b.name || "") : (b.corpName || b.corp || ""))
                 return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
             }
-            const va = Number(a[sk] !== undefined ? a[sk] : -999999999)
-            const vb = Number(b[sk] !== undefined ? b[sk] : -999999999)
+            const getNum = function(row, k) {
+                if (k === "liquidity")
+                    return Number(row.liquidityScore !== undefined ? row.liquidityScore : -999999999)
+                return Number(row[k] !== undefined ? row[k] : -999999999)
+            }
+            const va = getNum(a, sk)
+            const vb = getNum(b, sk)
             return desc ? (vb - va) : (va - vb)
         })
         return out
@@ -260,13 +334,15 @@ Item {
             }
         }
 
-        // 工具栏第 1 行：刷新 + 势力筛选 + 价格口径切换
-        RowLayout {
+        // 工具栏第 1 行：提示 + 全部势力筛选（Flow 自动换行，不截断）+ 价格口径切换
+        Flow {
             Layout.fillWidth: true
             spacing: Math.round(6 * Theme.fontScale)
 
             Text {
-                text: qsTr("LP 表由顶部「数据同步」统一更新")
+                height: Math.round(28 * Theme.fontScale)
+                verticalAlignment: Text.AlignVCenter
+                text: qsTr("LP 表由顶部「数据同步 ▾」统一更新")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: root.fntSmall
@@ -287,7 +363,7 @@ Item {
             }
 
             Repeater {
-                model: root._factionList.slice(0, 6)
+                model: root._factionList
 
                 FButton {
                     required property string modelData
@@ -303,7 +379,7 @@ Item {
                 }
             }
 
-            Item { Layout.fillWidth: true }
+            Rectangle { width: 1; height: Math.round(18 * Theme.fontScale); color: Theme.border }
 
             FButton {
                 compact: true
@@ -340,6 +416,14 @@ Item {
                 font.pixelSize: root.fntSmall
             }
 
+            FButton {
+                objectName: "lpFavOnlyButton"
+                compact: true
+                primary: root._favOnly
+                text: qsTr("★ 常用军团")
+                onClicked: root._setFavOnly(!root._favOnly)
+            }
+
             FComboBox {
                 id: corpCombo
                 width: Math.round(180 * Theme.fontScale)
@@ -350,6 +434,23 @@ Item {
                     root._scheduleBridgeFilter()
                 }
                 onModelChanged: Qt.callLater(root._syncCorpComboIndex)
+            }
+
+            FButton {
+                objectName: "lpStarCorpButton"
+                visible: root._selectedCorpLabel !== ""
+                compact: true
+                primary: root._isFavCorp(root._selectedCorpLabel)
+                text: root._isFavCorp(root._selectedCorpLabel) ? qsTr("★ 已收藏") : qsTr("☆ 收藏军团")
+                onClicked: root._toggleFavCorp(root._selectedCorpLabel)
+            }
+
+            FButton {
+                objectName: "lpSortLiquidityButton"
+                compact: true
+                primary: root.sortKey === "liquidity"
+                text: qsTr("综合流动性") + root.sortIndicator("liquidity")
+                onClicked: root.toggleSort("liquidity")
             }
 
             Repeater {
@@ -394,7 +495,7 @@ Item {
                     font.pixelSize: root.fntSmall
                     clip: true
                     onTextChanged: {
-                        root.searchQuery = text
+                        root.searchDraft = text
                         lpSearchTimer.restart()
                     }
 
@@ -413,7 +514,10 @@ Item {
                     id: lpSearchTimer
                     interval: 180
                     repeat: false
-                    onTriggered: root._scheduleBridgeFilter()
+                    onTriggered: {
+                        root.searchQuery = root.searchDraft
+                        root._applyBridgeFilter()
+                    }
                 }
 
                 Item {
@@ -440,9 +544,11 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
+                            lpSearchTimer.stop()
                             lpSearchInput.text = ""
+                            root.searchDraft = ""
                             root.searchQuery = ""
-                            root._scheduleBridgeFilter()
+                            root._applyBridgeFilter()
                         }
                     }
                 }
@@ -496,218 +602,494 @@ Item {
             objectName: "lpStoreTablePanel"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            title: qsTr("LP 商店全量兑换排行")
+            title: qsTr("LP 商店全量兑换排行") + (root.isCompact ? qsTr("（紧凑模式）") : "")
 
-            ColumnLayout {
+            Flickable {
+                id: lpTableHScroll
                 anchors.fill: parent
-                spacing: 0
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                readonly property int minTableW: root.isCompact
+                                                 ? Math.round(620 * Theme.fontScale)
+                                                 : Math.round(1210 * Theme.fontScale)
+                contentWidth: Math.max(width, minTableW)
+                contentHeight: height
+                flickableDirection: Flickable.HorizontalFlick
+                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                // 可排序表头（与全局表头排序交互一致，点击切换降序/升序）
-                Row {
-                    Layout.fillWidth: true
-                    height: root.rowH
-                    clip: true
-                    readonly property int fixedW: Math.round(850 * Theme.fontScale)
-                    readonly property int nameW: Math.max(120, width - fixedW)
+                ColumnLayout {
+                    width: lpTableHScroll.contentWidth
+                    height: lpTableHScroll.height
+                    spacing: 0
 
-                    Repeater {
-                        model: [
-                            { key: "name", label: qsTr("兑换物品"), w: -1, align: Text.AlignLeft },
-                            { key: "corpName", label: qsTr("军团/势力"), w: Math.round(145 * Theme.fontScale), align: Text.AlignLeft },
-                            { key: "lpCost", label: qsTr("LP消耗"), w: Math.round(75 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "iskCost", label: qsTr("现金ISK"), w: Math.round(80 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "reqCost", label: qsTr("材料成本"), w: Math.round(80 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "buildCost", label: qsTr("造船BOM"), w: Math.round(80 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "price", label: qsTr("成品市价"), w: Math.round(85 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "iskPerLp", label: qsTr("净 ISK/LP"), w: Math.round(85 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "dailyIsk", label: qsTr("日均成交额"), w: Math.round(85 * Theme.fontScale), align: Text.AlignRight }
-                        ]
+                    // 可排序表头（与全局表头排序交互一致，点击切换降序/升序）
+                    Row {
+                        Layout.fillWidth: true
+                        height: root.rowH
+                        clip: true
+                        readonly property int fixedW: root.isCompact
+                                                      ? Math.round(455 * Theme.fontScale)
+                                                      : Math.round(1055 * Theme.fontScale)
+                        readonly property int nameW: Math.max(120, width - fixedW)
 
-                        Item {
-                            required property var modelData
-                            width: modelData.w < 0 ? parent.nameW : modelData.w
-                            height: parent.height
-                            Text {
-                                anchors.fill: parent
-                                text: modelData.label + root.sortIndicator(modelData.key)
-                                color: root.sortKey === modelData.key ? Theme.primary : Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: root.fntSmall
-                                font.bold: root.sortKey === modelData.key
-                                horizontalAlignment: modelData.align
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.toggleSort(modelData.key)
+                        Repeater {
+                            model: [
+                                { key: "name", label: qsTr("兑换物品"), w: -1, align: Text.AlignLeft, compact: true },
+                                { key: "corpName", label: qsTr("军团/势力"), w: Math.round(135 * Theme.fontScale), align: Text.AlignLeft, compact: false },
+                                { key: "lpCost", label: qsTr("LP消耗"), w: Math.round(70 * Theme.fontScale), align: Text.AlignRight, compact: false },
+                                { key: "iskCost", label: qsTr("现金ISK"), w: Math.round(72 * Theme.fontScale), align: Text.AlignRight, compact: false },
+                                { key: "reqCost", label: qsTr("材料成本"), w: Math.round(72 * Theme.fontScale), align: Text.AlignRight, compact: false },
+                                { key: "buildCost", label: qsTr("造船BOM"), w: Math.round(72 * Theme.fontScale), align: Text.AlignRight, compact: false },
+                                { key: "price", label: qsTr("成品市价"), w: Math.round(78 * Theme.fontScale), align: Text.AlignRight, compact: false },
+                                { key: "iskPerLp", label: qsTr("挂单净利"), w: Math.round(78 * Theme.fontScale), align: Text.AlignRight, compact: true },
+                                { key: "instantIskPerLp", label: qsTr("吃单净利"), w: Math.round(78 * Theme.fontScale), align: Text.AlignRight, compact: false },
+                                { key: "liquidity", label: qsTr("流动性"), w: Math.round(68 * Theme.fontScale), align: Text.AlignRight, compact: true },
+                                { key: "dailyIsk", label: qsTr("日均成交额"), w: Math.round(78 * Theme.fontScale), align: Text.AlignRight, compact: true }
+                            ]
+
+                            Item {
+                                required property var modelData
+                                visible: !root.isCompact || modelData.compact
+                                width: modelData.w < 0 ? parent.nameW : modelData.w
+                                height: parent.height
+                                Text {
+                                    anchors.fill: parent
+                                    text: modelData.label + root.sortIndicator(modelData.key)
+                                    color: root.sortKey === modelData.key ? Theme.primary : Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.fntSmall
+                                    font.bold: root.sortKey === modelData.key
+                                    horizontalAlignment: modelData.align
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.toggleSort(modelData.key)
+                                }
                             }
                         }
+                        Text {
+                            width: Math.max(230, Math.round(230 * Theme.fontScale))
+                            height: parent.height
+                            text: qsTr("操作")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                            horizontalAlignment: Text.AlignRight
+                            verticalAlignment: Text.AlignVCenter
+                        }
                     }
-                    Text { width: Math.round(135 * Theme.fontScale); height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                }
 
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
 
-                    ListView {
-                        id: lpFullList
-                        anchors.fill: parent
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: root._filteredRows
+                        ListView {
+                            id: lpFullList
+                            anchors.fill: parent
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            model: root._filteredRows
 
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                        delegate: Rectangle {
-                            required property var modelData
-                            required property int index
-                            readonly property int itemTid: Number(modelData.typeId !== undefined ? modelData.typeId : (modelData.type_id || 0))
-                            readonly property string itemName: String(modelData.itemName || modelData.name || itemTid)
-                            readonly property bool isWatched: root._isWatched(itemTid)
-                            readonly property bool isBpc: String(modelData.offerType || modelData.offer_type || "").toLowerCase() === "bpc"
-                            width: lpFullList.width
-                            height: root.rowH
-                            color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
+                            delegate: Rectangle {
+                                id: lpRowDelegate
+                                required property var modelData
+                                required property int index
+                                readonly property int itemTid: Number(modelData.typeId !== undefined ? modelData.typeId : (modelData.type_id || 0))
+                                readonly property string itemName: String(modelData.itemName || modelData.name || itemTid)
+                                readonly property string corpNameStr: String(modelData.corpName || modelData.corp || "")
+                                readonly property bool isWatched: root._isWatched(itemTid)
+                                readonly property bool isBpc: String(modelData.offerType || modelData.offer_type || "").toLowerCase() === "bpc"
+                                width: lpFullList.width
+                                height: root.rowH
+                                color: (isBpc && root.expandedBpcTid === itemTid)
+                                       ? Theme.bgSurfaceLight
+                                       : (index % 2 === 1 ? Theme.bgDark : Theme.bgSurface)
 
-                            Row {
-                                anchors.fill: parent
-                                readonly property int fixedW: Math.round(850 * Theme.fontScale)
-                                readonly property int nameW: Math.max(120, width - fixedW)
-
-                                RowLayout {
-                                    width: parent.nameW
-                                    height: parent.height
-                                    spacing: Math.round(5 * Theme.fontScale)
-
-                                    Rectangle {
-                                        visible: isBpc
-                                        implicitWidth: bpcTagTxt.implicitWidth + Math.round(8 * Theme.fontScale)
-                                        implicitHeight: Math.round(18 * Theme.fontScale)
-                                        radius: 3
-                                        color: Theme.bgDark
-                                        border.width: 1
-                                        border.color: Theme.accentOrange
-
-                                        Text {
-                                            id: bpcTagTxt
-                                            anchors.centerIn: parent
-                                            text: qsTr("蓝图造船")
-                                            color: Theme.accentOrange
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: Math.max(9, root.fntSmall - 2)
-                                            font.bold: true
+                                MouseArea {
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.RightButton | Qt.LeftButton
+                                    onClicked: (mouse) => {
+                                        if (mouse.button === Qt.RightButton) {
+                                            lpRowMenu.targetTid = lpRowDelegate.itemTid
+                                            lpRowMenu.targetName = lpRowDelegate.itemName
+                                            lpRowMenu.targetIsBpc = lpRowDelegate.isBpc
+                                            lpRowMenu.targetCorp = lpRowDelegate.corpNameStr
+                                            const pt = lpRowDelegate.mapToItem(root, mouse.x, mouse.y)
+                                            lpRowMenu.popup(pt.x, pt.y)
+                                        } else if (lpRowDelegate.isBpc && lpRowDelegate.itemTid > 0) {
+                                            root._openBpcBreakdown(lpRowDelegate.itemTid, lpRowDelegate.itemName)
                                         }
                                     }
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        height: parent.height
-                                        text: itemName
-                                        color: Theme.textPrimary
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: root.fntBase
-                                        verticalAlignment: Text.AlignVCenter
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                                Text {
-                                    width: Math.round(145 * Theme.fontScale); height: parent.height
-                                    text: (modelData.corpName || "—") + (modelData.factionName ? (" · " + modelData.factionName) : "")
-                                    color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-                                }
-                                Text { width: Math.round(75 * Theme.fontScale); height: parent.height; text: modelData.lpCostText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.iskCostText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.materialCostText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text {
-                                    width: Math.round(80 * Theme.fontScale); height: parent.height
-                                    text: isBpc ? (modelData.buildCostText || "—") : "—"
-                                    color: isBpc ? Theme.accentOrange : Theme.textSecondary
-                                    font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
-                                }
-                                Text {
-                                    width: Math.round(85 * Theme.fontScale); height: parent.height
-                                    text: (root.priceMode === "buy" ? modelData.buyPriceText : modelData.sellPriceText) || modelData.marketPriceText || "—"
-                                    color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
-                                }
-                                Text {
-                                    width: Math.round(85 * Theme.fontScale); height: parent.height
-                                    text: (root.priceMode === "buy" ? modelData.buyIskPerLpText : modelData.sellIskPerLpText) || modelData.iskPerLpText || "—"
-                                    color: Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: root.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
-                                }
-                                Text {
-                                    width: Math.round(85 * Theme.fontScale); height: parent.height
-                                    text: modelData.dailyIskText || modelData.volumeText || "—"
-                                    color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
                                 }
 
                                 Row {
-                                    width: Math.round(135 * Theme.fontScale)
-                                    height: parent.height
-                                    layoutDirection: Qt.RightToLeft
-                                    spacing: 2
+                                    anchors.fill: parent
+                                    readonly property int fixedW: root.isCompact
+                                                                  ? Math.round(455 * Theme.fontScale)
+                                                                  : Math.round(1055 * Theme.fontScale)
+                                    readonly property int nameW: Math.max(120, width - fixedW)
 
-                                    FButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: qsTr("问AI")
-                                        onClicked: if (root.pulse && itemTid > 0 && typeof root.pulse.askAiMover === "function")
-                                            root.pulse.askAiMover(itemTid, itemName)
-                                    }
+                                    RowLayout {
+                                        width: parent.nameW
+                                        height: parent.height
+                                        spacing: Math.round(5 * Theme.fontScale)
 
-                                    FButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: isWatched ? qsTr("✓") : qsTr("+关注")
-                                        contentItem: Text {
-                                            text: isWatched ? qsTr("✓") : qsTr("+关注")
-                                            color: isWatched ? Theme.accentGreen : Theme.textPrimary
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: root.fntSmall
-                                            font.bold: isWatched
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
-                                        onClicked: {
-                                            if (root.pulse && itemTid > 0) {
-                                                if (typeof root.pulse.addToWatchlistById === "function")
-                                                    root.pulse.addToWatchlistById(itemTid, itemName)
-                                                else if (typeof root.pulse.addToWatchlist === "function")
-                                                    root.pulse.addToWatchlist(itemTid)
+                                        Rectangle {
+                                            visible: isBpc
+                                            implicitWidth: bpcTagTxt.implicitWidth + Math.round(8 * Theme.fontScale)
+                                            implicitHeight: Math.round(18 * Theme.fontScale)
+                                            radius: 3
+                                            color: Theme.bgDark
+                                            border.width: 1
+                                            border.color: Theme.accentOrange
+
+                                            Text {
+                                                id: bpcTagTxt
+                                                anchors.centerIn: parent
+                                                text: qsTr("蓝图造船")
+                                                color: Theme.accentOrange
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Math.max(9, root.fntSmall - 2)
+                                                font.bold: true
                                             }
                                         }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            height: parent.height
+                                            text: itemName
+                                            color: Theme.textPrimary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: root.fntBase
+                                            verticalAlignment: Text.AlignVCenter
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                    Text {
+                                        visible: !root.isCompact
+                                        width: Math.round(135 * Theme.fontScale); height: parent.height
+                                        text: (modelData.corpName || "—") + (modelData.factionName ? (" · " + modelData.factionName) : "")
+                                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                                    }
+                                    Text { visible: !root.isCompact; width: Math.round(70 * Theme.fontScale); height: parent.height; text: modelData.lpCostText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    Text { visible: !root.isCompact; width: Math.round(72 * Theme.fontScale); height: parent.height; text: modelData.iskCostText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    Text { visible: !root.isCompact; width: Math.round(72 * Theme.fontScale); height: parent.height; text: modelData.materialCostText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    Text {
+                                        visible: !root.isCompact
+                                        width: Math.round(72 * Theme.fontScale); height: parent.height
+                                        text: isBpc ? (modelData.buildCostText || "—") : "—"
+                                        color: isBpc ? Theme.accentOrange : Theme.textSecondary
+                                        font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+                                    }
+                                    Text {
+                                        visible: !root.isCompact
+                                        width: Math.round(78 * Theme.fontScale); height: parent.height
+                                        text: (root.priceMode === "buy" ? modelData.buyPriceText : modelData.sellPriceText) || modelData.marketPriceText || "—"
+                                        color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+                                    }
+                                    // 挂单净利（orderIskPerLpText 优先）
+                                    Text {
+                                        width: Math.round(78 * Theme.fontScale); height: parent.height
+                                        text: modelData.orderIskPerLpText
+                                              || (root.priceMode === "buy" ? modelData.buyIskPerLpText : modelData.sellIskPerLpText)
+                                              || modelData.iskPerLpText || "—"
+                                        color: Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: root.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+                                    }
+                                    // 吃单净利（instantIskPerLpText）
+                                    Text {
+                                        visible: !root.isCompact
+                                        width: Math.round(78 * Theme.fontScale); height: parent.height
+                                        text: modelData.instantIskPerLpText || modelData.buyIskPerLpText || "—"
+                                        color: Theme.accentCyan; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+                                    }
+                                    // 综合流动性评分
+                                    Text {
+                                        width: Math.round(68 * Theme.fontScale); height: parent.height
+                                        text: modelData.liquidityScoreText || (modelData.liquidityScore !== undefined ? String(Math.round(Number(modelData.liquidityScore))) : "—")
+                                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+                                    }
+                                    Text {
+                                        width: Math.round(78 * Theme.fontScale); height: parent.height
+                                        text: modelData.dailyIskText || modelData.volumeText || "—"
+                                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
                                     }
 
-                                    FButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: qsTr("K线")
-                                        onClicked: {
-                                            if (root.pulse && itemTid > 0) {
-                                                if (typeof root.pulse.selectKlineItem === "function")
-                                                    root.pulse.selectKlineItem(itemTid)
-                                                root.openItemKline(itemTid, itemName)
+                                    Row {
+                                        width: Math.max(230, Math.round(230 * Theme.fontScale))
+                                        height: parent.height
+                                        layoutDirection: Qt.RightToLeft
+                                        spacing: 2
+
+                                        FButton {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            compact: true
+                                            text: qsTr("问AI")
+                                            onClicked: if (root.pulse && itemTid > 0 && typeof root.pulse.askAiMover === "function")
+                                                root.pulse.askAiMover(itemTid, itemName)
+                                        }
+
+                                        FButton {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            compact: true
+                                            text: qsTr("+计划")
+                                            onClicked: {
+                                                if (root.pulse && itemTid > 0 && typeof root.pulse.addToPlanById === "function")
+                                                    root.pulse.addToPlanById(itemTid, itemName)
+                                            }
+                                        }
+
+                                        FButton {
+                                            visible: isBpc
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            compact: true
+                                            primary: root.expandedBpcTid === itemTid
+                                            text: qsTr("拆料")
+                                            onClicked: root._openBpcBreakdown(itemTid, itemName)
+                                        }
+
+                                        FButton {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            compact: true
+                                            text: isWatched ? qsTr("✓") : qsTr("+关注")
+                                            contentItem: Text {
+                                                text: isWatched ? qsTr("✓") : qsTr("+关注")
+                                                color: isWatched ? Theme.accentGreen : Theme.textPrimary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: root.fntSmall
+                                                font.bold: isWatched
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+                                            onClicked: {
+                                                if (root.pulse && itemTid > 0) {
+                                                    if (typeof root.pulse.toggleWatchlistById === "function")
+                                                        root.pulse.toggleWatchlistById(itemTid, itemName)
+                                                    else if (typeof root.pulse.addToWatchlistById === "function")
+                                                        root.pulse.addToWatchlistById(itemTid, itemName)
+                                                    else if (typeof root.pulse.addToWatchlist === "function")
+                                                        root.pulse.addToWatchlist(itemTid)
+                                                }
+                                            }
+                                        }
+
+                                        FButton {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            compact: true
+                                            text: qsTr("K线")
+                                            onClicked: {
+                                                if (root.pulse && itemTid > 0) {
+                                                    if (typeof root.pulse.selectKlineItem === "function")
+                                                        root.pulse.selectKlineItem(itemTid)
+                                                    root.openItemKline(itemTid, itemName)
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    Text {
-                        anchors.centerIn: parent
-                        visible: lpFullList.count === 0
-                        text: root._rawRows.length === 0
-                              ? qsTr("尚未同步公开 LP 商店数据，点击上方「刷新 LP 表」开始拉取。")
-                              : qsTr("当前筛选条件下没有匹配的 LP 兑换项。")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
+                        Text {
+                            anchors.centerIn: parent
+                            visible: lpFullList.count === 0
+                            text: root._rawRows.length === 0
+                                  ? qsTr("尚未同步公开 LP 商店数据，请在顶部「数据同步 ▾」同步 LP 目录。")
+                                  : qsTr("当前筛选条件下没有匹配的 LP 兑换项。")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                        }
                     }
                 }
+            }
+        }
+
+        // 可展开 BPC 拆料与机库缺口面板
+        FPanel {
+            objectName: "lpBpcBreakdownPanel"
+            visible: root.expandedBpcTid > 0 && root.expandedBpcBreakdown !== null
+            Layout.fillWidth: true
+            implicitHeight: Math.min(Math.round(250 * Theme.fontScale), bpcCol.implicitHeight + Math.round(42 * Theme.fontScale))
+            title: qsTr("BPC 拆料与机库缺口 · %1").arg((root.expandedBpcBreakdown && root.expandedBpcBreakdown.product_name) ? root.expandedBpcBreakdown.product_name : root.expandedBpcName)
+
+            ColumnLayout {
+                id: bpcCol
+                anchors.fill: parent
+                spacing: Math.round(4 * Theme.fontScale)
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Math.round(8 * Theme.fontScale)
+
+                    Text {
+                        text: qsTr("缺口总估值：%1 ISK").arg(root._fmtIsk(root.expandedBpcBreakdown ? root.expandedBpcBreakdown.total_missing_cost : 0))
+                        color: Theme.accentOrange
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fntSmall
+                        font.bold: true
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    FButton {
+                        objectName: "lpBpcCopyMultibuyButton"
+                        compact: true
+                        text: qsTr("复制缺口 Multibuy")
+                        enabled: !!(root.expandedBpcBreakdown && root.expandedBpcBreakdown.multibuy_text && String(root.expandedBpcBreakdown.multibuy_text).trim() !== "")
+                        onClicked: {
+                            if (root.pulse && root.expandedBpcBreakdown && typeof root.pulse.copyMultibuyText === "function")
+                                root.pulse.copyMultibuyText(String(root.expandedBpcBreakdown.multibuy_text || ""))
+                        }
+                    }
+
+                    FButton {
+                        objectName: "lpBpcAddPlanButton"
+                        compact: true
+                        primary: true
+                        text: qsTr("加入制造计划")
+                        onClicked: {
+                            const bd = root.expandedBpcBreakdown
+                            const targetTid = (bd && Number(bd.product_type_id || 0) > 0) ? Number(bd.product_type_id) : root.expandedBpcTid
+                            const targetName = (bd && bd.product_name) ? String(bd.product_name) : root.expandedBpcName
+                            if (root.pulse && targetTid > 0 && typeof root.pulse.addToPlanById === "function")
+                                root.pulse.addToPlanById(targetTid, targetName)
+                        }
+                    }
+
+                    FButton {
+                        compact: true
+                        text: qsTr("收起")
+                        onClicked: {
+                            root.expandedBpcTid = 0
+                            root.expandedBpcName = ""
+                            root.expandedBpcBreakdown = null
+                        }
+                    }
+                }
+
+                // 拆料表头
+                Row {
+                    Layout.fillWidth: true
+                    height: Math.round(22 * Theme.fontScale)
+                    readonly property int fixedW: Math.round(360 * Theme.fontScale)
+                    readonly property int nameW: Math.max(120, width - fixedW)
+                    Text { width: parent.nameW; height: parent.height; text: qsTr("材料名称"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("需求量"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("机库库存"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("缺口数量"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("单价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("缺口成本"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                }
+
+                ListView {
+                    id: bpcMatList
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(Math.round(130 * Theme.fontScale), Math.max(Math.round(24 * Theme.fontScale), count * Math.round(24 * Theme.fontScale)))
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: (root.expandedBpcBreakdown && root.expandedBpcBreakdown.materials) ? root.expandedBpcBreakdown.materials : []
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        readonly property double missingQty: Number(modelData.missing_qty || 0)
+                        width: bpcMatList.width
+                        height: Math.round(24 * Theme.fontScale)
+                        color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
+
+                        Row {
+                            anchors.fill: parent
+                            readonly property int fixedW: Math.round(360 * Theme.fontScale)
+                            readonly property int nameW: Math.max(120, width - fixedW)
+                            Text { width: parent.nameW; height: parent.height; text: String(modelData.name || modelData.type_id || "—"); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                            Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: String(modelData.required_qty !== undefined ? modelData.required_qty : "—"); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: String(modelData.in_hangar_qty !== undefined ? modelData.in_hangar_qty : "0"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: String(modelData.missing_qty !== undefined ? modelData.missing_qty : "0"); color: missingQty > 0 ? Theme.accentRed : Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: missingQty > 0; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: root._fmtIsk(modelData.unit_price); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                            Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: root._fmtIsk(modelData.missing_cost); color: missingQty > 0 ? Theme.accentOrange : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+                }
+
+                Text {
+                    visible: bpcMatList.count === 0
+                    Layout.fillWidth: true
+                    text: qsTr("暂无该蓝图 BOM 拆料数据（请先同步蓝图与市场数据）。")
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: root.fntSmall
+                }
+            }
+        }
+    }
+
+    // 统一右键菜单（禁止 delegate 内 TapHandler）
+    Menu {
+        id: lpRowMenu
+        property int targetTid: 0
+        property string targetName: ""
+        property bool targetIsBpc: false
+        property string targetCorp: ""
+        readonly property bool targetWatched: root._isWatched(lpRowMenu.targetTid)
+
+        MenuItem {
+            text: qsTr("看 K 线")
+            onTriggered: {
+                if (root.pulse && lpRowMenu.targetTid > 0) {
+                    if (typeof root.pulse.selectKlineItem === "function")
+                        root.pulse.selectKlineItem(lpRowMenu.targetTid)
+                    root.openItemKline(lpRowMenu.targetTid, lpRowMenu.targetName)
+                }
+            }
+        }
+        MenuItem {
+            text: lpRowMenu.targetWatched ? qsTr("取消关注") : qsTr("加入关注")
+            onTriggered: {
+                if (root.pulse && lpRowMenu.targetTid > 0) {
+                    if (typeof root.pulse.toggleWatchlistById === "function")
+                        root.pulse.toggleWatchlistById(lpRowMenu.targetTid, lpRowMenu.targetName)
+                    else if (typeof root.pulse.addToWatchlistById === "function")
+                        root.pulse.addToWatchlistById(lpRowMenu.targetTid, lpRowMenu.targetName)
+                }
+            }
+        }
+        MenuItem {
+            text: qsTr("+计划")
+            onTriggered: {
+                if (root.pulse && lpRowMenu.targetTid > 0 && typeof root.pulse.addToPlanById === "function")
+                    root.pulse.addToPlanById(lpRowMenu.targetTid, lpRowMenu.targetName)
+            }
+        }
+        MenuItem {
+            text: qsTr("复制 Multibuy")
+            onTriggered: {
+                if (root.pulse && lpRowMenu.targetTid > 0 && typeof root.pulse.copyMultibuyById === "function")
+                    root.pulse.copyMultibuyById(lpRowMenu.targetTid, 1)
+            }
+        }
+        MenuItem {
+            visible: lpRowMenu.targetIsBpc
+            height: visible ? implicitHeight : 0
+            text: qsTr("拆料看缺口")
+            onTriggered: root._openBpcBreakdown(lpRowMenu.targetTid, lpRowMenu.targetName)
+        }
+        MenuItem {
+            visible: lpRowMenu.targetCorp !== ""
+            height: visible ? implicitHeight : 0
+            text: root._isFavCorp(lpRowMenu.targetCorp) ? qsTr("取消收藏该军团") : qsTr("★ 收藏该军团")
+            onTriggered: root._toggleFavCorp(lpRowMenu.targetCorp)
+        }
+        MenuItem {
+            text: qsTr("问 AI")
+            onTriggered: {
+                if (root.pulse && lpRowMenu.targetTid > 0 && typeof root.pulse.askAiMover === "function")
+                    root.pulse.askAiMover(lpRowMenu.targetTid, lpRowMenu.targetName)
             }
         }
     }

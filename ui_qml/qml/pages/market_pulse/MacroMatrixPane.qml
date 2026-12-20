@@ -18,7 +18,8 @@ Item {
     property int rowH: Math.max(28, Math.round(12 * Theme.fontScale) + 16)
 
     clip: true
-    property int selectedIndex: 0
+    readonly property bool isCompact: width < Math.round(920 * Theme.fontScale)
+    property string selectedSectorKey: ""
     property bool showAllConstituents: false
 
     // 板块矩阵排序
@@ -63,9 +64,15 @@ Item {
         return list
     }
     readonly property var _activeSector: {
-        if (root._sectors.length === 0) return null
-        const idx = Math.max(0, Math.min(root.selectedIndex, root._sectors.length - 1))
-        return root._sectors[idx]
+        const list = root._sectors
+        if (list.length === 0) return null
+        if (root.selectedSectorKey !== "") {
+            for (let i = 0; i < list.length; ++i) {
+                if (String(list[i].key || list[i].label || i) === root.selectedSectorKey)
+                    return list[i]
+            }
+        }
+        return list[0]
     }
     readonly property var _benchmarks: {
         if (!root._activeSector) return []
@@ -171,20 +178,23 @@ Item {
                     Layout.fillWidth: true
                     height: Math.round(26 * Theme.fontScale)
                     clip: true
-                    readonly property int fixedW: Math.round(520 * Theme.fontScale)
-                    readonly property int nameW: Math.max(140, width - fixedW)
+                    readonly property int fixedW: root.isCompact
+                                                  ? Math.round(310 * Theme.fontScale)
+                                                  : Math.round(520 * Theme.fontScale)
+                    readonly property int nameW: Math.max(120, width - fixedW)
 
                     Repeater {
                         model: [
-                            { key: "label", label: qsTr("经济大类"), w: -1, align: Text.AlignLeft },
-                            { key: "chg1", label: qsTr("1日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter },
-                            { key: "chg7", label: qsTr("7日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter },
-                            { key: "chg30", label: qsTr("30日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter },
-                            { key: "chg90", label: qsTr("90日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter },
-                            { key: "dailyIsk", label: qsTr("30日日均成交额"), w: Math.round(160 * Theme.fontScale), align: Text.AlignRight }
+                            { key: "label", label: qsTr("经济大类"), w: -1, align: Text.AlignLeft, compact: true },
+                            { key: "chg1", label: qsTr("1日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter, compact: false },
+                            { key: "chg7", label: qsTr("7日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter, compact: true },
+                            { key: "chg30", label: qsTr("30日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter, compact: true },
+                            { key: "chg90", label: qsTr("90日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter, compact: false },
+                            { key: "dailyIsk", label: qsTr("30日日均成交额"), w: Math.round(130 * Theme.fontScale), align: Text.AlignRight, compact: true }
                         ]
                         Item {
                             required property var modelData
+                            visible: !root.isCompact || modelData.compact
                             width: modelData.w < 0 ? parent.nameW : modelData.w
                             height: parent.height
                             Text {
@@ -212,7 +222,9 @@ Item {
                     Rectangle {
                         required property var modelData
                         required property int index
-                        readonly property bool isSelected: root.selectedIndex === index
+                        readonly property string sectorKey: String(modelData.key || modelData.label || index)
+                        readonly property bool isSelected: root._activeSector !== null
+                                                           && String(root._activeSector.key || root._activeSector.label || "") === String(modelData.key || modelData.label || "")
                         Layout.fillWidth: true
                         height: root.rowH
                         radius: Theme.radiusSmall
@@ -226,15 +238,17 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.selectedIndex = index
+                            onClicked: root.selectedSectorKey = parent.sectorKey
                         }
 
                         Row {
                             anchors.fill: parent
                             anchors.leftMargin: 6
                             anchors.rightMargin: 6
-                            readonly property int fixedW: Math.round(520 * Theme.fontScale)
-                            readonly property int nameW: Math.max(140, width - fixedW)
+                            readonly property int fixedW: root.isCompact
+                                                          ? Math.round(310 * Theme.fontScale)
+                                                          : Math.round(520 * Theme.fontScale)
+                            readonly property int nameW: Math.max(120, width - fixedW)
 
                             Text {
                                 width: parent.nameW; height: parent.height
@@ -249,14 +263,15 @@ Item {
 
                             Repeater {
                                 model: [
-                                    { txt: modelData.chg1dText || "—", tok: modelData.chg1dToken || "" },
-                                    { txt: modelData.chg7dText || "—", tok: modelData.chg7dToken || "" },
-                                    { txt: modelData.chg30dText || "—", tok: modelData.chg30dToken || "" },
-                                    { txt: modelData.chg90dText || "—", tok: modelData.chg90dToken || "" }
+                                    { txt: modelData.chg1dText || "—", tok: modelData.chg1dToken || "", compact: false },
+                                    { txt: modelData.chg7dText || "—", tok: modelData.chg7dToken || "", compact: true },
+                                    { txt: modelData.chg30dText || "—", tok: modelData.chg30dToken || "", compact: true },
+                                    { txt: modelData.chg90dText || "—", tok: modelData.chg90dToken || "", compact: false }
                                 ]
 
                                 Item {
                                     required property var modelData
+                                    visible: !root.isCompact || modelData.compact
                                     width: Math.round(90 * Theme.fontScale)
                                     height: root.rowH
 
@@ -282,7 +297,7 @@ Item {
                             }
 
                             Text {
-                                width: Math.round(160 * Theme.fontScale); height: parent.height
+                                width: Math.round(130 * Theme.fontScale); height: parent.height
                                 text: modelData.turnover30dText || modelData.turnoverText || "—"
                                 color: Theme.textPrimary
                                 font.family: Theme.fontFamily
@@ -298,7 +313,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.topMargin: root.pad
                     visible: root._sectors.length === 0
-                    text: qsTr("暂无宏观板块数据 —— 请先在顶栏「更新价格」补齐市场历史，或点击「刷新产业链」。")
+                    text: qsTr("暂无宏观板块数据 —— 请先在顶部「数据同步 ▾」补齐市场历史。")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: root.fntSmall
@@ -346,148 +361,251 @@ Item {
                     Item { Layout.fillWidth: true }
                 }
 
-                // 可排序成分表头
-                Row {
-                    Layout.fillWidth: true
-                    height: Math.round(26 * Theme.fontScale)
-                    clip: true
-                    readonly property int fixedW: Math.round(560 * Theme.fontScale)
-                    readonly property int nameW: Math.max(110, width - fixedW)
-
-                    Repeater {
-                        model: [
-                            { key: "name", label: qsTr("物品名称"), w: -1, align: Text.AlignLeft },
-                            { key: "price", label: qsTr("现价"), w: Math.round(85 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "chg1d", label: qsTr("1日%"), w: Math.round(62 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "chg7d", label: qsTr("7日%"), w: Math.round(62 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "chg30d", label: qsTr("30日%"), w: Math.round(62 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "dailyIsk", label: qsTr("日均成交额"), w: Math.round(84 * Theme.fontScale), align: Text.AlignRight },
-                            { key: "weightPct", label: qsTr("权重"), w: Math.round(55 * Theme.fontScale), align: Text.AlignRight }
-                        ]
-                        Item {
-                            required property var modelData
-                            width: modelData.w < 0 ? parent.nameW : modelData.w
-                            height: parent.height
-                            Text {
-                                anchors.fill: parent
-                                text: modelData.label + root.itemSortArrow(modelData.key)
-                                color: root.itemSortKey === modelData.key ? Theme.primary : Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: root.fntSmall
-                                font.bold: root.itemSortKey === modelData.key
-                                horizontalAlignment: modelData.align
-                                verticalAlignment: Text.AlignVCenter
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.toggleItemSort(modelData.key)
-                            }
-                        }
-                    }
-                    Text { width: Math.round(150 * Theme.fontScale); height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                }
-
-                Item {
+                Flickable {
+                    id: benchHScroll
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    readonly property int minBenchW: root.isCompact
+                                                     ? Math.round(540 * Theme.fontScale)
+                                                     : Math.round(760 * Theme.fontScale)
+                    contentWidth: Math.max(width, minBenchW)
+                    contentHeight: height
+                    flickableDirection: Flickable.HorizontalFlick
+                    ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                    ListView {
-                        id: benchmarkList
-                        anchors.fill: parent
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: root._benchmarks
+                    ColumnLayout {
+                        width: benchHScroll.contentWidth
+                        height: benchHScroll.height
+                        spacing: 0
 
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        // 可排序成分表头
+                        Row {
+                            Layout.fillWidth: true
+                            height: Math.round(26 * Theme.fontScale)
+                            clip: true
+                            readonly property int fixedW: root.isCompact
+                                                          ? Math.round(426 * Theme.fontScale)
+                                                          : Math.round(605 * Theme.fontScale)
+                            readonly property int nameW: Math.max(110, width - fixedW)
 
-                        delegate: Rectangle {
-                            required property var modelData
-                            required property int index
-                            readonly property int itemTid: Number(modelData.typeId !== undefined ? modelData.typeId : (modelData.type_id || 0))
-                            readonly property string itemName: String(modelData.name || itemTid)
-                            readonly property bool isWatched: root._isWatched(itemTid)
-                            width: benchmarkList.width
-                            height: root.rowH
-                            color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
+                            Repeater {
+                                model: [
+                                    { key: "name", label: qsTr("物品名称"), w: -1, align: Text.AlignLeft, compact: true },
+                                    { key: "price", label: qsTr("现价"), w: Math.round(85 * Theme.fontScale), align: Text.AlignRight, compact: true },
+                                    { key: "chg1d", label: qsTr("1日%"), w: Math.round(62 * Theme.fontScale), align: Text.AlignRight, compact: false },
+                                    { key: "chg7d", label: qsTr("7日%"), w: Math.round(62 * Theme.fontScale), align: Text.AlignRight, compact: true },
+                                    { key: "chg30d", label: qsTr("30日%"), w: Math.round(62 * Theme.fontScale), align: Text.AlignRight, compact: false },
+                                    { key: "dailyIsk", label: qsTr("日均成交额"), w: Math.round(84 * Theme.fontScale), align: Text.AlignRight, compact: true },
+                                    { key: "weightPct", label: qsTr("权重"), w: Math.round(55 * Theme.fontScale), align: Text.AlignRight, compact: false }
+                                ]
+                                Item {
+                                    required property var modelData
+                                    visible: !root.isCompact || modelData.compact
+                                    width: modelData.w < 0 ? parent.nameW : modelData.w
+                                    height: parent.height
+                                    Text {
+                                        anchors.fill: parent
+                                        text: modelData.label + root.itemSortArrow(modelData.key)
+                                        color: root.itemSortKey === modelData.key ? Theme.primary : Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntSmall
+                                        font.bold: root.itemSortKey === modelData.key
+                                        horizontalAlignment: modelData.align
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.toggleItemSort(modelData.key)
+                                    }
+                                }
+                            }
+                            Text { width: Math.round(195 * Theme.fontScale); height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        }
 
-                            Row {
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+
+                            ListView {
+                                id: benchmarkList
                                 anchors.fill: parent
                                 clip: true
-                                readonly property int fixedW: Math.round(560 * Theme.fontScale)
-                                readonly property int nameW: Math.max(110, width - fixedW)
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: root._benchmarks
 
-                                Text { width: parent.nameW; height: parent.height; text: itemName; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntBase; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-                                Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(62 * Theme.fontScale); height: parent.height; text: modelData.chg1dText || "—"; color: root._chgColor(modelData.chg1dText, modelData.chg1dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(62 * Theme.fontScale); height: parent.height; text: modelData.chg7dText || "—"; color: root._chgColor(modelData.chg7dText, modelData.chg7dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(62 * Theme.fontScale); height: parent.height; text: modelData.chg30dText || "—"; color: root._chgColor(modelData.chg30dText, modelData.chg30dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(84 * Theme.fontScale); height: parent.height; text: modelData.turnoverText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(55 * Theme.fontScale); height: parent.height; text: modelData.weightText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                                Row {
-                                    width: Math.round(150 * Theme.fontScale)
-                                    height: parent.height
-                                    layoutDirection: Qt.RightToLeft
-                                    spacing: 2
+                                delegate: Rectangle {
+                                    id: benchRowDelegate
+                                    required property var modelData
+                                    required property int index
+                                    readonly property int itemTid: Number(modelData.typeId !== undefined ? modelData.typeId : (modelData.type_id || 0))
+                                    readonly property string itemName: String(modelData.name || itemTid)
+                                    readonly property bool isWatched: root._isWatched(itemTid)
+                                    width: benchmarkList.width
+                                    height: root.rowH
+                                    color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
 
-                                    FButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: qsTr("问AI")
-                                        onClicked: if (root.pulse && itemTid > 0 && typeof root.pulse.askAiMover === "function")
-                                            root.pulse.askAiMover(itemTid, itemName)
-                                    }
-
-                                    FButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: isWatched ? qsTr("✓") : qsTr("+关注")
-                                        contentItem: Text {
-                                            text: isWatched ? qsTr("✓") : qsTr("+关注")
-                                            color: isWatched ? Theme.accentGreen : Theme.textPrimary
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: root.fntSmall
-                                            font.bold: isWatched
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
-                                        onClicked: {
-                                            if (root.pulse && itemTid > 0) {
-                                                if (typeof root.pulse.addToWatchlistById === "function")
-                                                    root.pulse.addToWatchlistById(itemTid, itemName)
-                                                else if (typeof root.pulse.addToWatchlist === "function")
-                                                    root.pulse.addToWatchlist(itemTid)
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.RightButton
+                                        onClicked: (mouse) => {
+                                            if (mouse.button === Qt.RightButton) {
+                                                benchRowMenu.targetTid = benchRowDelegate.itemTid
+                                                benchRowMenu.targetName = benchRowDelegate.itemName
+                                                const pt = benchRowDelegate.mapToItem(root, mouse.x, mouse.y)
+                                                benchRowMenu.popup(pt.x, pt.y)
                                             }
                                         }
                                     }
 
-                                    FButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: qsTr("看K线")
-                                        onClicked: {
-                                            if (root.pulse && itemTid > 0) {
-                                                if (typeof root.pulse.selectKlineItem === "function")
-                                                    root.pulse.selectKlineItem(itemTid)
-                                                root.openItemKline(itemTid, itemName)
+                                    Row {
+                                        anchors.fill: parent
+                                        clip: true
+                                        readonly property int fixedW: root.isCompact
+                                                                      ? Math.round(426 * Theme.fontScale)
+                                                                      : Math.round(605 * Theme.fontScale)
+                                        readonly property int nameW: Math.max(110, width - fixedW)
+
+                                        Text { width: parent.nameW; height: parent.height; text: itemName; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntBase; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                        Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { visible: !root.isCompact; width: Math.round(62 * Theme.fontScale); height: parent.height; text: modelData.chg1dText || "—"; color: root._chgColor(modelData.chg1dText, modelData.chg1dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { width: Math.round(62 * Theme.fontScale); height: parent.height; text: modelData.chg7dText || "—"; color: root._chgColor(modelData.chg7dText, modelData.chg7dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { visible: !root.isCompact; width: Math.round(62 * Theme.fontScale); height: parent.height; text: modelData.chg30dText || "—"; color: root._chgColor(modelData.chg30dText, modelData.chg30dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { width: Math.round(84 * Theme.fontScale); height: parent.height; text: modelData.turnoverText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { visible: !root.isCompact; width: Math.round(55 * Theme.fontScale); height: parent.height; text: modelData.weightText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+
+                                        Row {
+                                            width: Math.round(195 * Theme.fontScale)
+                                            height: parent.height
+                                            layoutDirection: Qt.RightToLeft
+                                            spacing: 2
+
+                                            FButton {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                compact: true
+                                                text: qsTr("问AI")
+                                                onClicked: if (root.pulse && itemTid > 0 && typeof root.pulse.askAiMover === "function")
+                                                    root.pulse.askAiMover(itemTid, itemName)
+                                            }
+
+                                            FButton {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                compact: true
+                                                text: qsTr("+计划")
+                                                onClicked: {
+                                                    if (root.pulse && itemTid > 0 && typeof root.pulse.addToPlanById === "function")
+                                                        root.pulse.addToPlanById(itemTid, itemName)
+                                                }
+                                            }
+
+                                            FButton {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                compact: true
+                                                text: isWatched ? qsTr("✓") : qsTr("+关注")
+                                                contentItem: Text {
+                                                    text: isWatched ? qsTr("✓") : qsTr("+关注")
+                                                    color: isWatched ? Theme.accentGreen : Theme.textPrimary
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: root.fntSmall
+                                                    font.bold: isWatched
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                }
+                                                onClicked: {
+                                                    if (root.pulse && itemTid > 0) {
+                                                        if (typeof root.pulse.toggleWatchlistById === "function")
+                                                            root.pulse.toggleWatchlistById(itemTid, itemName)
+                                                        else if (typeof root.pulse.addToWatchlistById === "function")
+                                                            root.pulse.addToWatchlistById(itemTid, itemName)
+                                                        else if (typeof root.pulse.addToWatchlist === "function")
+                                                            root.pulse.addToWatchlist(itemTid)
+                                                    }
+                                                }
+                                            }
+
+                                            FButton {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                compact: true
+                                                text: qsTr("K线")
+                                                onClicked: {
+                                                    if (root.pulse && itemTid > 0) {
+                                                        if (typeof root.pulse.selectKlineItem === "function")
+                                                            root.pulse.selectKlineItem(itemTid)
+                                                        root.openItemKline(itemTid, itemName)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
+
+                            Text {
+                                anchors.centerIn: parent
+                                visible: benchmarkList.count === 0
+                                text: qsTr("该板块暂无基准物品数据")
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: root.fntSmall
+                            }
                         }
                     }
-
-                    Text {
-                        anchors.centerIn: parent
-                        visible: benchmarkList.count === 0
-                        text: qsTr("该板块暂无基准物品数据")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
-                    }
                 }
+            }
+        }
+    }
+
+    // 统一右键菜单（禁止 delegate 内 TapHandler）
+    Menu {
+        id: benchRowMenu
+        property int targetTid: 0
+        property string targetName: ""
+        readonly property bool targetWatched: root._isWatched(benchRowMenu.targetTid)
+
+        MenuItem {
+            text: qsTr("看 K 线")
+            onTriggered: {
+                if (root.pulse && benchRowMenu.targetTid > 0) {
+                    if (typeof root.pulse.selectKlineItem === "function")
+                        root.pulse.selectKlineItem(benchRowMenu.targetTid)
+                    root.openItemKline(benchRowMenu.targetTid, benchRowMenu.targetName)
+                }
+            }
+        }
+        MenuItem {
+            text: benchRowMenu.targetWatched ? qsTr("取消关注") : qsTr("加入关注")
+            onTriggered: {
+                if (root.pulse && benchRowMenu.targetTid > 0) {
+                    if (typeof root.pulse.toggleWatchlistById === "function")
+                        root.pulse.toggleWatchlistById(benchRowMenu.targetTid, benchRowMenu.targetName)
+                    else if (typeof root.pulse.addToWatchlistById === "function")
+                        root.pulse.addToWatchlistById(benchRowMenu.targetTid, benchRowMenu.targetName)
+                }
+            }
+        }
+        MenuItem {
+            text: qsTr("+计划")
+            onTriggered: {
+                if (root.pulse && benchRowMenu.targetTid > 0 && typeof root.pulse.addToPlanById === "function")
+                    root.pulse.addToPlanById(benchRowMenu.targetTid, benchRowMenu.targetName)
+            }
+        }
+        MenuItem {
+            text: qsTr("复制 Multibuy")
+            onTriggered: {
+                if (root.pulse && benchRowMenu.targetTid > 0 && typeof root.pulse.copyMultibuyById === "function")
+                    root.pulse.copyMultibuyById(benchRowMenu.targetTid, 1)
+            }
+        }
+        MenuItem {
+            text: qsTr("问 AI")
+            onTriggered: {
+                if (root.pulse && benchRowMenu.targetTid > 0 && typeof root.pulse.askAiMover === "function")
+                    root.pulse.askAiMover(benchRowMenu.targetTid, benchRowMenu.targetName)
             }
         }
     }

@@ -738,7 +738,28 @@ Item {
         const firstSeries = chart.visibleSeries.length > 0 ? chart.visibleSeries[0] : null
         let pctChg = 0
         let maxDD = 0
-        if (firstSeries && firstSeries.points && firstSeries.points.length > e) {
+        let summaryLabel = firstSeries ? firstSeries.label : ""
+        if (chart.isCandleMode && chart.candles && chart.candles.length > e) {
+            const cs = chart.candles
+            const cStart = cs[s]
+            const cEnd = cs[e]
+            const _rawOpen = cStart ? Number(cStart.open) : 0; const vStart = (isFinite(_rawOpen) && _rawOpen > 0) ? _rawOpen : Number(cStart ? cStart.close : 0)
+            const vEnd = Number(cEnd && cEnd.close !== undefined ? cEnd.close : (cEnd ? cEnd.open : 0))
+            pctChg = vStart > 0 ? ((vEnd / vStart - 1.0) * 100.0) : 0
+            let peak = vStart
+            for (let i = s; i <= e; ++i) {
+                const c = cs[i]
+                if (!c) continue
+                const hi = Number(c.high !== undefined ? c.high : (c.close !== undefined ? c.close : c.open))
+                const lo = Number(c.low !== undefined ? c.low : (c.close !== undefined ? c.close : c.open))
+                if (hi > peak) peak = hi
+                if (peak > 0 && lo > 0) {
+                    const dd = (lo / peak - 1.0) * 100.0
+                    if (dd < maxDD) maxDD = dd
+                }
+            }
+            if (!summaryLabel) summaryLabel = qsTr("K线")
+        } else if (firstSeries && firstSeries.points && firstSeries.points.length > e) {
             const pts = firstSeries.points
             const vStart = Number(pts[s].y)
             const vEnd = Number(pts[e].y)
@@ -771,7 +792,7 @@ Item {
             days: e - s + 1,
             fromLabel: fromLabel,
             toLabel: toLabel,
-            label: firstSeries ? firstSeries.label : "",
+            label: summaryLabel,
             pctChg: pctChg,
             maxDrawdown: maxDD,
             avgVolume: avgVol

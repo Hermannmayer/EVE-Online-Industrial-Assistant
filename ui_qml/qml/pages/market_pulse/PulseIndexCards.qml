@@ -182,7 +182,7 @@ ColumnLayout {
                     Text {
                         Layout.fillWidth: true
                         visible: chainCard.modelData.memberCount !== undefined && Number(chainCard.modelData.memberCount) === 0
-                        text: qsTr("暂无历史数据，请先点顶栏「更新价格」")
+                        text: qsTr("暂无历史数据，请先点顶部「数据同步 ▾」")
                         color: Theme.accentYellow
                         font.family: Theme.fontFamily
                         font.pixelSize: root.fntSmall
@@ -196,7 +196,7 @@ ColumnLayout {
     Text {
         visible: root.mode === "chains" && (!root.pulse || !root.pulse.dynamicChains || root.pulse.dynamicChains.length === 0)
         Layout.fillWidth: true
-        text: qsTr("暂无产业链日线数据 —— 请先运行「刷新产业链」或切换至「宏观风向」查看板块收益矩阵。")
+        text: qsTr("暂无产业链日线数据 —— 请先在顶部「数据同步 ▾」同步行情历史，或切换至「宏观风向」查看板块收益矩阵。")
         color: Theme.textSecondary
         font.family: Theme.fontFamily
         font.pixelSize: root.fntSmall
@@ -347,7 +347,7 @@ ColumnLayout {
         objectName: "cardsEmpty"
         Layout.fillWidth: true
         visible: root.mode === "mer" && (root.pulse ? root.pulse.cards.length === 0 : true)
-        text: qsTr("还没有指数数据 —— 先在顶栏点「更新价格」补成交均价历史，再点右上「刷新指数」")
+        text: qsTr("还没有指数数据 —— 先在顶部「数据同步 ▾」补齐成交均价历史与工业指数")
         color: Theme.textSecondary
         font.family: Theme.fontFamily
         font.pixelSize: root.fntBase

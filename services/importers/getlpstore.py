@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import sqlite3
 from datetime import UTC, datetime
 from typing import Any
@@ -18,6 +19,11 @@ import aiohttp
 
 from core.logger import log
 from domain.market_depth import sell_price_reliable
+from services.bom_cost_engine import (
+    _calc_effective_qty,
+    _resolve_system_cost_index,
+    batch_load_blueprint_materials,
+)
 from services.database_manager import get_db
 from services.name_resolver import resolve_item_names_batch
 
@@ -89,6 +95,9 @@ CORP_FACTION_MAP: dict[int, str] = {
 
 #: 默认销售税率（卖单成交扣减）
 DEFAULT_SALES_TAX_RATE = 0.036
+
+#: 默认经纪人费率（挂卖单扣减）
+DEFAULT_BROKER_FEE_RATE = 0.03
 
 #: 吉他（The Forge）
 JITA_RID = 10000002
@@ -170,8 +179,14 @@ async def sync_lp_store_offers_async(
     failed_corps = 0
     total_offers = 0
 
+    sem = asyncio.Semaphore(6)
+
+    async def _bounded_fetch(session: aiohttp.ClientSession, cid: int):
+        async with sem:
+            return await _fetch_corp_offers(session, cid)
+
     async with aiohttp.ClientSession() as session:
-        results = await asyncio.gather(*(_fetch_corp_offers(session, cid) for cid in corp_ids))
+        results = await asyncio.gather(*(_bounded_fetch(session, cid) for cid in corp_ids))
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt") as conn:
@@ -293,13 +308,19 @@ def get_lp_exchange_rates(
     query: str = "",
     offer_type: str = "all",
     sales_tax_pct: float | None = None,
+    broker_fee_pct: float | None = None,
+    solar_system_id: int | None = None,
     _db=None,
 ) -> dict[str, Any]:
     """只读计算 LP 兑换率榜（ISK/LP 降序），支持阵营/军团/成交额/关键词/买卖价模式/报价类型/税率筛选。
 
     表 `lp_store_offers` 不存在或为空时，返回 `{"synced": False, "updated_at": None, "rows": [], "factions": []}`。
     成品公式：`net_profit = ref_price * quantity * (1 - tax_rate) - isk_cost - req_cost`。
-    BPC 公式：`net_profit = product_price * product_qty * offer_qty * (1 - tax_rate) - isk_cost - req_cost - build_cost`（ME 0）。
+    BPC 公式：`net_profit = product_price * product_qty * offer_qty * (1 - tax_rate) - isk_cost - req_cost - build_cost`（ME 0，含安装费）。
+    另提供双口径净利润指标：
+    - `instant_isk_per_lp`：直接吃买单即时出货（仅扣销售税，无经纪人费）
+    - `order_isk_per_lp`：挂卖单出货（扣销售税 + 经纪人费）
+    - `liquidity_score`：`max(0.0, order_isk_per_lp) * log10(max(1.0, daily_isk_30d))`（若日成交额 ≤ 0 则为 0.0）
     """
     top = max(0, int(limit))
     mode = "buy" if str(price_mode or "").strip().lower() == "buy" else "sell"
@@ -310,6 +331,7 @@ def get_lp_exchange_rates(
     if type_filter not in ("all", "item", "bpc"):
         type_filter = "all"
     tax_rate = DEFAULT_SALES_TAX_RATE if sales_tax_pct is None else max(0.0, float(sales_tax_pct)) / 100.0
+    broker_rate = DEFAULT_BROKER_FEE_RATE if broker_fee_pct is None else max(0.0, float(broker_fee_pct)) / 100.0
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref") as conn:
@@ -347,6 +369,8 @@ def get_lp_exchange_rates(
             except Exception:
                 pass
 
+        system_cost_idx = _resolve_system_cost_index(conn, solar_system_id, activity="manufacturing", schema="main")
+
         bp_product_map: dict[int, tuple[int, int]] = {}
         bp_materials_map: dict[int, list[tuple[int, float]]] = {}
         if offer_tids:
@@ -364,19 +388,10 @@ def get_lp_exchange_rates(
                             ).fetchall():
                                 if btid is not None and pid is not None:
                                     bp_product_map.setdefault(int(btid), (int(pid), max(1, int(pqty or 1))))
-                    if bp_product_map and _table_exists(bconn, "blueprint_materials"):
-                        bp_ids = sorted(bp_product_map.keys())
-                        for start in range(0, len(bp_ids), 900):
-                            chunk = bp_ids[start : start + 900]
-                            ph = ",".join("?" * len(chunk))
-                            for btid, mid, mqty in bconn.execute(
-                                f"""SELECT blueprint_type_id, material_type_id, quantity
-                                    FROM blueprint_materials
-                                    WHERE activity = 'manufacturing' AND blueprint_type_id IN ({ph})""",
-                                chunk,
-                            ).fetchall():
-                                if btid is not None and mid is not None:
-                                    bp_materials_map.setdefault(int(btid), []).append((int(mid), float(mqty or 0.0)))
+                    if bp_product_map:
+                        bp_materials_map = batch_load_blueprint_materials(
+                            bconn, bp_product_map.keys(), activity="manufacturing", bp_schema="main"
+                        )
             except Exception:
                 pass
 
@@ -397,6 +412,7 @@ def get_lp_exchange_rates(
                 continue
 
             build_cost = 0.0
+            install_fee = 0.0
             product_type_id = 0
             product_qty = 1
 
@@ -407,6 +423,7 @@ def get_lp_exchange_rates(
                 product_type_id, product_qty = prod_info
                 mats = bp_materials_map.get(tid, [])
                 mat_missing = False
+                eiv = 0.0
                 for mat_tid, mat_qty in mats:
                     if mat_qty <= 0:
                         continue
@@ -414,9 +431,14 @@ def get_lp_exchange_rates(
                     if not mp_mat or float(mp_mat["sell_price"]) <= 0:
                         mat_missing = True
                         break
-                    build_cost += float(mp_mat["sell_price"]) * mat_qty * qty
+                    eff_qty = _calc_effective_qty(mat_qty, runs=qty, me=0.0)
+                    unit_mp = float(mp_mat["sell_price"])
+                    build_cost += unit_mp * eff_qty
+                    eiv += unit_mp * mat_qty * qty
                 if mat_missing:
                     continue
+                install_fee = eiv * max(0.0, system_cost_idx) * 1.01
+                build_cost += install_fee
                 target_tid = product_type_id
             else:
                 target_tid = tid
@@ -452,10 +474,21 @@ def get_lp_exchange_rates(
             if req_missing:
                 continue
 
-            gross_rev = ref_price * (product_qty * qty if is_bpc else qty)
+            total_cost = float(isk_cost or 0.0) + req_cost + build_cost
+            out_units = product_qty * qty if is_bpc else qty
+            gross_rev = ref_price * out_units
             net_rev = gross_rev * (1.0 - tax_rate)
-            net_profit = net_rev - float(isk_cost or 0.0) - req_cost - build_cost
+            net_profit = net_rev - total_cost
             isk_per_lp = net_profit / lp
+
+            # 双口径净利润：即时吃买单（仅销售税）/ 挂卖单（销售税 + 经纪人费）
+            instant_net = (buy_price * out_units * (1.0 - tax_rate)) - total_cost if buy_price > 0 else 0.0
+            instant_isk_per_lp = (instant_net / lp) if buy_price > 0 else 0.0
+            order_fee_rate = tax_rate + broker_rate
+            order_net = (sell_price * out_units * (1.0 - order_fee_rate)) - total_cost if sell_price > 0 else 0.0
+            order_isk_per_lp = (order_net / lp) if sell_price > 0 else 0.0
+            liquidity_score = max(0.0, order_isk_per_lp) * math.log10(max(1.0, daily_isk)) if daily_isk > 0 else 0.0
+
             reliable = sell_price_reliable(price_row)
             fac = CORP_FACTION_MAP.get(cid, "其他势力")
 
@@ -490,7 +523,9 @@ def get_lp_exchange_rates(
                     "offer_type": row_offer_type,
                     "product_type_id": product_type_id,
                     "product_name": "",
+                    "product_qty": product_qty if is_bpc else 1,
                     "build_cost": round(build_cost, 2),
+                    "install_fee": round(install_fee, 2),
                     "quantity": qty,
                     "lp_cost": lp,
                     "isk_cost": float(isk_cost or 0.0),
@@ -504,6 +539,9 @@ def get_lp_exchange_rates(
                     "daily_isk_30d": round(daily_isk, 2),
                     "daily_vol_30d": round(daily_vol, 2),
                     "isk_per_lp": round(isk_per_lp, 2),
+                    "instant_isk_per_lp": round(instant_isk_per_lp, 2),
+                    "order_isk_per_lp": round(order_isk_per_lp, 2),
+                    "liquidity_score": round(liquidity_score, 2),
                     "reliable": reliable,
                 }
             )

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from collections.abc import Callable
@@ -821,17 +822,37 @@ def _latest_data_day(region_id: int) -> str | None:
         return None
 
 
+def _current_sync_cache_generation() -> int:
+    """读取 data_sync_service 的全局缓存代际号（服务尚未就绪时返回 0）。"""
+    try:
+        from services import data_sync_service
+
+        getter = getattr(data_sync_service, "get_cache_generation", None)
+        if callable(getter):
+            return int(getter() or 0)
+    except Exception:
+        pass
+    return 0
+
+
 def _load_cached_payload(region_id: int) -> dict:
-    """读本区域的 dashboard 缓存（缺失/超期/跨交易日/损坏 → `{}`）。
+    """读本区域的 dashboard 缓存（缺失/超期/跨交易日/代际过期/损坏 → `{}`）。
 
     返回值带上 `_fetched_at`（缓存时间戳，供界面显示「数据时间」）；其余键与 worker
     payload 同构，可直接交给 `_apply_payload`。
 
     「同日重复打开」命中：缓存未超 24h **且**最新成交日与缓存记录的一致（`_anchor`）。
-    一旦出现新成交日（哪怕尾部残缺日），就返回空 → 页面 `refresh()` 走一次增量刷新。
+    一旦出现新成交日（哪怕尾部残缺日）或 `cache_generation` 变化，就返回空。
     """
     cached = _read_json(_cache_path(region_id))
     if int(cached.get("schema_version") or 0) != _CACHE_SCHEMA_VERSION:
+        return {}
+    current_gen = _current_sync_cache_generation()
+    stored_gen = cached.get("cache_generation")
+    if stored_gen is None:
+        if current_gen > 0:
+            return {}
+    elif int(stored_gen or 0) != current_gen:
         return {}
     fetched = cached.get("fetched_at")
     if not isinstance(fetched, (int, float)):
@@ -852,7 +873,12 @@ def _save_cached_payload(payload: dict, region_id: int) -> None:
     try:
         _atomic_write_json(
             _cache_path(region_id),
-            {"schema_version": _CACHE_SCHEMA_VERSION, "fetched_at": time.time(), "payload": payload},
+            {
+                "schema_version": _CACHE_SCHEMA_VERSION,
+                "cache_generation": _current_sync_cache_generation(),
+                "fetched_at": time.time(),
+                "payload": payload,
+            },
         )
     except Exception:
         log.exception("写大盘页缓存失败（下次打开仍要等重算）")
@@ -1323,7 +1349,13 @@ class LpSyncWorker(QThread):
                 raise RuntimeError("LP 同步服务尚未就绪（services.importers.getlpstore.sync_lp_store_offers）")
             sync_fn()
             rates_fn = getattr(lp_svc, "get_lp_exchange_rates", None)
-            rates = rates_fn(region_id=self._region_id) if callable(rates_fn) else {}
+            if callable(rates_fn):
+                try:
+                    rates = rates_fn(region_id=self._region_id, limit=0)
+                except TypeError:
+                    rates = rates_fn(region_id=self._region_id)
+            else:
+                rates = {}
             self.finished_signal.emit(dict(rates or {}))
         except Exception as ex:
             log.exception("同步 LP 商店数据失败")
@@ -1536,10 +1568,41 @@ class MarketPulseBridge(QObject):
     barometerChanged = Signal()
     busyChanged = Signal()
     aiAskRequested = Signal(str, str)
+    klineRefLinesChanged = Signal()
+    detailRefLinesChanged = Signal()
+    favoriteLpCorpsChanged = Signal()
+    lpFavOnlyChanged = Signal()
+    aiAlertsChanged = Signal()
+    _syncEventArrived = Signal(object, int)
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._shell = shell
+        if shell is not None:
+            try:
+                shell._market_pulse_bridge = self  # type: ignore[attr-defined]
+            except Exception:
+                pass
+        self._sync_subscribed = False
+        self._kline_ref_lines: list[dict[str, Any]] = []
+        self._detail_ref_lines: list[dict[str, Any]] = []
+        self._lp_sort_by: str = "isk_per_lp"
+        self._favorite_lp_corps: list[str] = self._load_favorite_lp_corps()
+        self._lp_fav_only: bool = False
+        self._ai_alert_triggers: list[dict[str, Any]] = []
+        self._ai_alert_summary: str = ""
+        try:
+            from PySide6.QtCore import Qt
+
+            from services import data_sync_service
+
+            self._syncEventArrived.connect(self._apply_sync_event, Qt.ConnectionType.QueuedConnection)
+            sub_fn = getattr(data_sync_service, "subscribe_sync_event", None)
+            if callable(sub_fn):
+                sub_fn(self._on_sync_event)
+                self._sync_subscribed = True
+        except Exception:
+            pass
 
         self._cards: list[dict] = []
         self._series: list[dict] = []
@@ -1606,8 +1669,14 @@ class MarketPulseBridge(QObject):
         self._lp_updated_at: str = ""
         self._lp_synced: bool = False
         self._raw_barometer_cache: dict[str, Any] = {}
-        self._kline_cache: dict[tuple[int, int], dict[str, Any]] = {}
-        self._catalog_search_cache: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._cache_generation: int = 0
+        self._kline_cache: dict[tuple[int, int, int], dict[str, Any]] = {}
+        self._catalog_search_cache: dict[tuple[str, str, str, int], list[dict[str, Any]]] = {}
+        self._brain_chart_series_raw: dict[str, list[float]] = {
+            "tube": [],
+            "monthly_gross": [],
+            "monthly_net": [],
+        }
         self._brain_chart_mode: str = "tube"  # "tube" | "monthly_gross" | "monthly_net"
         self._sp_char_count: int = 1
         self._sp_holdings: dict[str, Any] = self._load_sp_holdings_disk()
@@ -1671,6 +1740,7 @@ class MarketPulseBridge(QObject):
 
         self._detail_open = False
         self._detail_title = ""
+        self._detail_type_id = 0
         self._detail_status = ""
         self._detail_rows: list[dict] = []
         self._advice: dict = dict(_EMPTY_ADVICE)
@@ -1770,6 +1840,7 @@ class MarketPulseBridge(QObject):
 
     detailOpen = Property(bool, lambda self: self._detail_open, notify=detailChanged)
     detailTitle = Property(str, lambda self: self._detail_title, notify=detailChanged)
+    detailTypeId = Property(int, lambda self: self._detail_type_id, notify=detailChanged)
     detailStatus = Property(str, lambda self: self._detail_status, notify=detailChanged)
     detailRows = Property(list, lambda self: self._detail_rows, notify=detailChanged)
 
@@ -1836,6 +1907,16 @@ class MarketPulseBridge(QObject):
     affectedAlerts = Property(list, lambda self: self._affected_alerts, notify=dataChanged)
     planCostImpacts = Property("QVariantList", lambda self: list(self._plan_cost_impacts), notify=dataChanged)  # type: ignore[arg-type]
     macroSectors = Property(list, lambda self: self._macro_sectors, notify=dataChanged)
+    klineRefLines = Property("QVariantList", lambda self: list(self._kline_ref_lines), notify=klineRefLinesChanged)  # type: ignore[arg-type]
+    detailRefLines = Property("QVariantList", lambda self: list(self._detail_ref_lines), notify=detailRefLinesChanged)  # type: ignore[arg-type]
+    lpSortBy = Property(str, lambda self: self._lp_sort_by, notify=lpChanged)
+    favoriteLpCorps = Property(
+        "QVariantList", lambda self: list(self._favorite_lp_corps), notify=favoriteLpCorpsChanged
+    )  # type: ignore[arg-type]
+    lpFavOnly = Property(bool, lambda self: bool(self._lp_fav_only), notify=lpFavOnlyChanged)
+    aiAlertCount = Property(int, lambda self: len(self._ai_alert_triggers), notify=aiAlertsChanged)
+    aiAlertSummary = Property(str, lambda self: str(self._ai_alert_summary), notify=aiAlertsChanged)
+    aiAlertTriggers = Property("QVariantList", lambda self: list(self._ai_alert_triggers), notify=aiAlertsChanged)  # type: ignore[arg-type]
 
     @Property("QVariantList", notify=watchlistChanged)  # type: ignore[arg-type]
     def watchedIds(self) -> list[int]:
@@ -2083,11 +2164,19 @@ class MarketPulseBridge(QObject):
             _calc_row("技能提取器", h["extQty"], h["extCost"], ext_p),
             _calc_row("大型技能注入器", h["injQty"], h["injCost"], inj_p),
         ]
+        has_active_holding = any(
+            (int(r.get("qty") or 0) > 0 and float(r.get("cost") or 0.0) > 0.0 and r.get("mktText") != _DASH)
+            for r in rows
+        )
         total_pnl = sum(r["pnlTotal"] for r in rows)
         h["rows"] = rows
         h["totalPnlText"] = (
-            (_isk_compact(total_pnl) if total_pnl >= 0 else ("-" + _isk_compact(abs(total_pnl))))
-            if total_pnl != 0
+            (
+                "0 ISK"
+                if total_pnl == 0
+                else (_isk_compact(total_pnl) if total_pnl > 0 else ("-" + _isk_compact(abs(total_pnl))))
+            )
+            if (has_active_holding or total_pnl != 0)
             else _DASH
         )
         h["totalPnlToken"] = "ACCENT_GREEN" if total_pnl > 0 else ("ACCENT_RED" if total_pnl < 0 else "TEXT_SECONDARY")
@@ -2101,6 +2190,40 @@ class MarketPulseBridge(QObject):
     def spCharCount(self) -> int:
         return self._sp_char_count
 
+    def _rebuild_brain_chart_series(self) -> None:
+        """仅基于已缓存的拔脑序列重建图表曲线（切模式/切角色数不重跑 _reload_barometer_sync）。"""
+        brain_bars = self._brain_chart_series_raw.get("tube") or []
+        mg_raw = self._brain_chart_series_raw.get("monthly_gross") or []
+        mn_raw = self._brain_chart_series_raw.get("monthly_net") or []
+        mult = max(1, int(self._sp_char_count))
+        if self._brain_chart_mode == "monthly_net" and mn_raw:
+            vals = [round((float(v) * mult) / 1e6, 2) for v in mn_raw]
+            lbl = f"{mult}号月净利 (扣月卡, M ISK)" if mult > 1 else "单号月净利 (扣月卡, M ISK)"
+            tok = "ACCENT_CYAN"
+        elif self._brain_chart_mode == "monthly_gross" and mg_raw:
+            vals = [round((float(v) * mult) / 1e6, 2) for v in mg_raw]
+            lbl = f"{mult}号月拔脑毛利 (M ISK)" if mult > 1 else "单号月拔脑毛利 (M ISK)"
+            tok = "ACCENT_YELLOW"
+        else:
+            vals = [round(float(v) / 1e6, 2) for v in brain_bars]
+            lbl = "单管扣税净利 (M ISK)"
+            tok = "ACCENT_GREEN"
+        brain_profit_series = (
+            [
+                {
+                    "label": lbl,
+                    "color": _contrast_color(tok),
+                    "points": [{"x": i, "y": y} for i, y in enumerate(vals)],
+                }
+            ]
+            if vals
+            else []
+        )
+        updated = dict(self._barometer)
+        updated["brainProfitSeries"] = brain_profit_series
+        self._barometer = updated
+        self.barometerChanged.emit()
+
     @Slot(str)
     def setBrainChartMode(self, mode: str) -> None:
         m = str(mode or "tube").strip()
@@ -2108,14 +2231,20 @@ class MarketPulseBridge(QObject):
             m = "tube"
         if m != self._brain_chart_mode:
             self._brain_chart_mode = m
-            self._reload_barometer_sync()
+            if self._raw_barometer_cache or any(self._brain_chart_series_raw.values()):
+                self._rebuild_brain_chart_series()
+            else:
+                self._reload_barometer_sync()
 
     @Slot(int)
     def setSpCharCount(self, count: int) -> None:
         n = max(1, min(50, int(count or 1)))
         if n != self._sp_char_count:
             self._sp_char_count = n
-            self._reload_barometer_sync()
+            if self._raw_barometer_cache or any(self._brain_chart_series_raw.values()):
+                self._rebuild_brain_chart_series()
+            else:
+                self._reload_barometer_sync()
 
     @Slot(int, float, int, float, int, float)
     def setSpHoldings(
@@ -2169,24 +2298,44 @@ class MarketPulseBridge(QObject):
         except Exception:
             log.debug("从机库读取 PLEX/脑浆持仓失败", exc_info=True)
 
+    def _current_cache_gen(self) -> int:
+        try:
+            from services.data_sync_service import get_cache_generation
+
+            return int(get_cache_generation()) + int(self._cache_generation)
+        except Exception:
+            return int(self._cache_generation)
+
     @Slot(int)
     def selectKlineItem(self, typeId: int) -> None:
-        """加载单个物品 K 线/分时数据并切换 chartMode='kline'。"""
+        """加载单个物品 K 线/分时数据并切换 chartMode='kline'（带 64 条 LRU 缓存与版本号校验）。"""
         tid = int(typeId or 0)
         if tid <= 0:
             return
-        raw: dict[str, Any] = {}
-        try:
-            chain_svc = _chain_service()
-            fn = getattr(chain_svc, "get_item_kline", None)
-            if callable(fn):
-                try:
-                    raw = dict(fn(tid, region_id=self._region_id(), days=self._range_days or 180) or {})
-                except TypeError:
-                    raw = dict(fn(tid, region_id=self._region_id()) or {})
-        except Exception:
-            log.exception("读取物品 K 线失败 type_id=%s", tid)
+        cache_key = (tid, int(self._region_id()), int(self._range_days or 180))
+        cached_entry = self._kline_cache.get(cache_key)
+        if isinstance(cached_entry, dict) and cached_entry.get("_gen") == self._cache_generation:
+            # LRU touch
+            self._kline_cache.pop(cache_key, None)
+            self._kline_cache[cache_key] = cached_entry
+            raw = dict(cached_entry.get("raw") or {})
+        else:
             raw = {}
+            try:
+                chain_svc = _chain_service()
+                fn = getattr(chain_svc, "get_item_kline", None)
+                if callable(fn):
+                    try:
+                        raw = dict(fn(tid, region_id=self._region_id(), days=self._range_days or 180) or {})
+                    except TypeError:
+                        raw = dict(fn(tid, region_id=self._region_id()) or {})
+            except Exception:
+                log.exception("读取物品 K 线失败 type_id=%s", tid)
+                raw = {}
+            if len(self._kline_cache) >= 64 and cache_key not in self._kline_cache:
+                oldest = next(iter(self._kline_cache))
+                self._kline_cache.pop(oldest, None)
+            self._kline_cache[cache_key] = {"_gen": self._cache_generation, "raw": dict(raw)}
         candles = list(raw.get("candles") or [])
         dates = [_short_date(str(d)) for d in (raw.get("dates") or [c.get("date", "") for c in candles])]
         price_val = raw.get("price")
@@ -2206,6 +2355,8 @@ class MarketPulseBridge(QObject):
             "intraday": list(raw.get("intraday") or []),
             "refLines": list(raw.get("ref_lines") or raw.get("refLines") or []),
         }
+        self._kline_ref_lines = self._load_industrial_anchors(tid)
+        self.klineRefLinesChanged.emit()
         self._chart_mode = "kline"
         self.chartChanged.emit()
 
@@ -2224,11 +2375,19 @@ class MarketPulseBridge(QObject):
 
     @Slot(str, str)
     def searchChainCatalog(self, query: str, role: str = "product") -> None:
-        """搜索当前产业链的完整物品目录（优先调后端 search_chain_catalog，缺失则过滤 chainComponents）。"""
+        """搜索当前产业链的完整物品目录（优先调后端 search_chain_catalog，带 64 条 LRU 缓存与版本号校验）。"""
         q = str(query or "").strip()
         r = str(role or "product").strip() or "product"
         self._chain_catalog_query = q
         self._chain_catalog_role = r
+        cache_key = (str(self._selected_chain_key or ""), q, r, int(self._region_id()))
+        cached_val = self._catalog_search_cache.get(cache_key)
+        if isinstance(cached_val, tuple) and len(cached_val) == 2 and cached_val[0] == self._cache_generation:
+            self._catalog_search_cache.pop(cache_key, None)
+            self._catalog_search_cache[cache_key] = cached_val
+            self._chain_catalog_rows = list(cached_val[1])
+            self.dataChanged.emit()
+            return
         raw_rows: list[dict[str, Any]] | None = None
         try:
             chain_svc = _chain_service()
@@ -2250,7 +2409,7 @@ class MarketPulseBridge(QObject):
             log.debug("search_chain_catalog 调用失败，退回内存过滤", exc_info=True)
             raw_rows = None
         if raw_rows is not None:
-            self._chain_catalog_rows = [_format_catalog_row(item) for item in raw_rows]
+            formatted = [_format_catalog_row(item) for item in raw_rows]
         else:
             q_low = q.lower()
             filtered = [
@@ -2259,7 +2418,12 @@ class MarketPulseBridge(QObject):
                 if (r in ("all", "") or str(c.get("role") or "") == r)
                 and (not q_low or q_low in str(c.get("name") or "").lower() or q_low == str(c.get("typeId") or ""))
             ]
-            self._chain_catalog_rows = [_format_catalog_row(item) for item in filtered]
+            formatted = [_format_catalog_row(item) for item in filtered]
+        if len(self._catalog_search_cache) >= 64 and cache_key not in self._catalog_search_cache:
+            oldest = next(iter(self._catalog_search_cache))
+            self._catalog_search_cache.pop(oldest, None)
+        self._catalog_search_cache[cache_key] = (self._current_cache_gen(), list(formatted))  # type: ignore[assignment]
+        self._chain_catalog_rows = formatted
         self.dataChanged.emit()
 
     @Slot(str, int, float, str, str)
@@ -2419,13 +2583,21 @@ class MarketPulseBridge(QObject):
         if not card:
             self.aiAskRequested.emit(f"请解读当前 EVE 市场 {key} 产业链走势与利润空间", "{}")
             return
+        card_raw = card.get("raw") if isinstance(card.get("raw"), dict) else {}
+        chain_movers = (
+            card.get("topMovers")
+            or card.get("top_movers")
+            or card_raw.get("top_movers")
+            or card_raw.get("topMovers")
+            or (self._chain_top_movers if key == self._selected_chain_key else [])
+        )
         ctx = json.dumps(
             {
                 "kind": "chain",
                 "key": key,
                 "label": card.get("label"),
                 "spread7d": card.get("spread7dText"),
-                "topMovers": self._chain_top_movers[:5],
+                "topMovers": list(chain_movers)[:5],
             },
             ensure_ascii=False,
         )
@@ -2505,6 +2677,7 @@ class MarketPulseBridge(QObject):
         """后台读完了：把结果装上并通知 QML（主线程）。"""
         self._apply_payload(payload)
         self._refresh_watched_ids()
+        self.refreshAiAlerts()
         if not self._dynamic_chains and not self._chain_busy and not self._auto_chain_refreshed:
             self._auto_chain_refreshed = True
             self.refreshChains()
@@ -2813,7 +2986,7 @@ class MarketPulseBridge(QObject):
             else (raw.get("omega_monthly_cost") if "omega_monthly_cost" in raw else raw.get("omegaMonthlyCost"))
         )
         if omega_val is None and plex_p is not None and plex_p > 0:
-            omega_val = plex_p * 500.0
+            omega_val = plex_p * float(self._sp_monthly_plex or 500.0)
         omega_text = str(raw.get("omegaMonthlyText") or "").strip()
         if not omega_text:
             omega_text = f"{_isk_compact(omega_val)} ISK" if omega_val is not None else _DASH
@@ -2930,8 +3103,13 @@ class MarketPulseBridge(QObject):
         brain_bars = [
             float(_as_float(v) or 0.0) for v in (raw.get("brain_profit_bars") or raw.get("brainProfitBars") or [])
         ]
-        mg_raw = list(raw.get("brain_monthly_gross_series") or [])
-        mn_raw = list(raw.get("brain_monthly_net_series") or [])
+        mg_raw = [float(_as_float(v) or 0.0) for v in (raw.get("brain_monthly_gross_series") or [])]
+        mn_raw = [float(_as_float(v) or 0.0) for v in (raw.get("brain_monthly_net_series") or [])]
+        self._brain_chart_series_raw = {
+            "tube": brain_bars,
+            "monthly_gross": mg_raw,
+            "monthly_net": mn_raw,
+        }
         mult = max(1, int(self._sp_char_count))
         if self._brain_chart_mode == "monthly_net" and mn_raw:
             vals = [round((float(_as_float(v) or 0.0) * mult) / 1e6, 2) for v in mn_raw]
@@ -3053,16 +3231,64 @@ class MarketPulseBridge(QObject):
         offer_type = "bpc" if is_bpc else "item"
         offer_type_label = "蓝图造船" if is_bpc else "直接兑换"
         product_name = str(r.get("product_name") or r.get("productName") or item_name)
+        product_qty_val = _as_float(r.get("product_qty") if "product_qty" in r else r.get("productQty")) or 1.0
+        rev_mult = (product_qty_val * qty_val) if is_bpc else qty_val
+
+        def _calc_isk_per_lp(unit_price: float | None, fee_rate: float | None = None) -> float | None:
+            if unit_price is None or unit_price <= 0 or lp_cost_val <= 0:
+                return None
+            rate = tax_rate if fee_rate is None else fee_rate
+            gross_rev = unit_price * rev_mult
+            net_rev = gross_rev * (1.0 - rate)
+            net_profit = net_rev - isk_cost_val - (req_val or 0.0) - (build_cost_val or 0.0)
+            return round(net_profit / lp_cost_val, 2)
+
+        broker_lvl = max(0, min(5, int(getattr(self, "_tax_broker", 5))))
+        broker_rate = 0.0
+        try:
+            from core.eve_formulas import calc_broker_rate
+            from core.skill_keys import BROKER_RELATIONS
+
+            broker_rate = max(0.0, float(calc_broker_rate({BROKER_RELATIONS: broker_lvl}, market_data={}))) / 100.0
+        except Exception:
+            broker_rate = max(0.0, 0.03 - 0.003 * broker_lvl)
 
         # 按当前 price_mode 与税率动态重算净 ISK/LP（支持纯内存切买/卖价和税率）
+        sell_isk_per_lp_val = _calc_isk_per_lp(sell_val)
+        buy_isk_per_lp_val = _calc_isk_per_lp(buy_val)
+        instant_isk_per_lp_val = _as_float(
+            r.get("instant_isk_per_lp") if "instant_isk_per_lp" in r else r.get("instantIskPerLp")
+        )
+        if instant_isk_per_lp_val is None:
+            instant_isk_per_lp_val = _calc_isk_per_lp(buy_val, fee_rate=tax_rate)
+        order_isk_per_lp_val = _as_float(
+            r.get("order_isk_per_lp") if "order_isk_per_lp" in r else r.get("orderIskPerLp")
+        )
+        if order_isk_per_lp_val is None:
+            order_isk_per_lp_val = _calc_isk_per_lp(sell_val, fee_rate=tax_rate + broker_rate)
         isk_per_lp_val = _as_float(r.get("isk_per_lp") if "isk_per_lp" in r else r.get("iskPerLp"))
-        if price_val is not None and price_val > 0 and lp_cost_val > 0 and "sell_price" in r:
-            gross_rev = price_val * qty_val
-            net_rev = gross_rev * (1.0 - tax_rate)
-            net_profit = net_rev - isk_cost_val - (req_val or 0.0) - (build_cost_val or 0.0)
-            isk_per_lp_val = round(net_profit / lp_cost_val, 2)
+        if "sell_price" in r and price_val is not None and price_val > 0 and lp_cost_val > 0:
+            recomputed = (
+                buy_isk_per_lp_val
+                if (price_mode == "buy" and buy_isk_per_lp_val is not None)
+                else _calc_isk_per_lp(price_val)
+            )
+            if recomputed is not None:
+                isk_per_lp_val = recomputed
+
+        liquidity_score_val = _as_float(r.get("liquidity_score") if "liquidity_score" in r else r.get("liquidityScore"))
+        if liquidity_score_val is None:
+            base_rate = max(
+                0.0, float(order_isk_per_lp_val if order_isk_per_lp_val is not None else (isk_per_lp_val or 0.0))
+            )
+            liquidity_score_val = base_rate * math.log10(max(1.0, float(daily_isk_val or 0.0)))
 
         isk_per_lp_text = _num(isk_per_lp_val)
+        sell_isk_per_lp_text = _num(sell_isk_per_lp_val if sell_isk_per_lp_val is not None else isk_per_lp_val)
+        buy_isk_per_lp_text = _num(buy_isk_per_lp_val if buy_isk_per_lp_val is not None else isk_per_lp_val)
+        instant_isk_per_lp_text = _num(instant_isk_per_lp_val)
+        order_isk_per_lp_text = _num(order_isk_per_lp_val)
+        liquidity_score_text = _num(liquidity_score_val)
         req_text = _isk_compact(req_val) if req_val is not None else _DASH
         price_text = _isk_compact(price_val) if price_val is not None else _DASH
         return {
@@ -3070,9 +3296,11 @@ class MarketPulseBridge(QObject):
             "factionName": faction_name,
             "corpId": corp_id,
             "corpName": corp_name,
+            "isFavoriteCorp": corp_name in getattr(self, "_favorite_lp_corps", ()),
             "name": item_name,
             "itemName": item_name,
             "productName": product_name,
+            "productQty": product_qty_val,
             "offerType": offer_type,
             "offerTypeLabel": offer_type_label,
             "buildCost": build_cost_val if build_cost_val is not None else 0.0,
@@ -3080,8 +3308,12 @@ class MarketPulseBridge(QObject):
             "typeId": int(_as_float(r.get("type_id") or r.get("typeId")) or 0),
             "iskPerLp": isk_per_lp_val if isk_per_lp_val is not None else -999999999.0,
             "iskPerLpText": isk_per_lp_text,
-            "sellIskPerLpText": isk_per_lp_text,
-            "buyIskPerLpText": isk_per_lp_text,
+            "sellIskPerLpText": sell_isk_per_lp_text,
+            "buyIskPerLpText": buy_isk_per_lp_text,
+            "instantIskPerLpText": instant_isk_per_lp_text,
+            "orderIskPerLpText": order_isk_per_lp_text,
+            "liquidityScore": float(liquidity_score_val or 0.0),
+            "liquidityScoreText": liquidity_score_text,
             "lpCost": lp_cost_val,
             "lpCostText": _int_text(lp_cost_val),
             "iskCost": isk_cost_val,
@@ -3108,6 +3340,7 @@ class MarketPulseBridge(QObject):
         min_daily = self._lp_min_daily_isk
         offer_filter = self._lp_offer_type
         q_low = self._lp_search_query.lower()
+        fav_set = set(self._favorite_lp_corps) if self._lp_fav_only else set()
 
         matched: list[dict[str, Any]] = []
         for r in self._lp_full_rows:
@@ -3115,6 +3348,9 @@ class MarketPulseBridge(QObject):
                 continue
             cid = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
             if corp_filter > 0 and cid != corp_filter:
+                continue
+            cname = str(r.get("corp_name") or r.get("corpName") or "")
+            if self._lp_fav_only and cname not in fav_set:
                 continue
             fname = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
             if fac_filter and fname != fac_filter:
@@ -3132,7 +3368,7 @@ class MarketPulseBridge(QObject):
                     + " "
                     + str(r.get("en_name") or "").lower()
                     + " "
-                    + str(r.get("corp_name") or r.get("corpName") or "").lower()
+                    + cname.lower()
                     + " "
                     + fname.lower()
                     + " "
@@ -3144,7 +3380,10 @@ class MarketPulseBridge(QObject):
             if row_fmt is not None:
                 matched.append(row_fmt)
 
-        matched.sort(key=lambda x: (-float(x["iskPerLp"]), -float(x["dailyIsk"]), int(x["typeId"])))
+        if self._lp_sort_by == "liquidity":
+            matched.sort(key=lambda x: (-float(x["liquidityScore"]), -float(x["iskPerLp"]), int(x["typeId"])))
+        else:
+            matched.sort(key=lambda x: (-float(x["iskPerLp"]), -float(x["dailyIsk"]), int(x["typeId"])))
         self._lp_rates = {
             "synced": self._lp_synced,
             "updated_at": self._lp_updated_at,
@@ -3234,17 +3473,24 @@ class MarketPulseBridge(QObject):
                     if "net_spread_pct" in m
                     else (m.get("spread_pct") if "spread_pct" in m else m.get("spreadPct"))
                 )
+                vol_ratio_v = m.get("volume_ratio") if "volume_ratio" in m else m.get("ratio")
+                price_v = m.get("price")
                 out.append(
                     {
                         "typeId": int(_as_float(m.get("typeId") or m.get("type_id")) or 0),
                         "name": str(m.get("name") or ""),
-                        "priceText": _num(m.get("price")),
+                        "priceText": _num(price_v),
+                        "priceVal": float(_as_float(price_v) or 0.0),
                         "chgText": _chg_display_text(chg_v),
+                        "chgVal": float(_as_float(chg_v) or 0.0),
                         "chgToken": _chg_token(chg_v),
                         "dailyIskText": str(m.get("dailyIskText") or _isk_compact(daily_isk)),
+                        "dailyIskVal": float(_as_float(daily_isk) or 0.0),
                         "volumeText": _int_text(m.get("volume")),
-                        "ratioText": _ratio(m.get("volume_ratio") or m.get("ratio")),
+                        "ratioText": _ratio(vol_ratio_v),
+                        "volRatio": float(_as_float(vol_ratio_v) or 0.0),
                         "spreadText": _pct(spread_v),
+                        "spreadVal": float(_as_float(spread_v) or 0.0),
                         "signalNote": str(m.get("signalNote") or m.get("signal_note") or m.get("note") or ""),
                     }
                 )
@@ -3306,7 +3552,11 @@ class MarketPulseBridge(QObject):
             bom_delta_pct = _as_float(p.get("bom_delta_pct") if "bom_delta_pct" in p else p.get("bomDeltaPct"))
             prod_delta = _as_float(p.get("product_delta_isk") if "product_delta_isk" in p else p.get("productDeltaIsk"))
             net_impact = _as_float(p.get("net_impact_isk") if "net_impact_isk" in p else p.get("netImpactIsk"))
-            top_chg = _as_float(p.get("top_driver_chg_pct") if "top_driver_chg_pct" in p else p.get("topDriverChgPct"))
+            top_chg = _as_float(
+                p.get("top_driver_chg_7d")
+                if "top_driver_chg_7d" in p
+                else (p.get("top_driver_chg_pct") if "top_driver_chg_pct" in p else p.get("topDriverChgPct"))
+            )
             top_delta = _as_float(
                 p.get("top_driver_delta_isk") if "top_driver_delta_isk" in p else p.get("topDriverDeltaIsk")
             )
@@ -3318,7 +3568,9 @@ class MarketPulseBridge(QObject):
             )
             out.append(
                 {
-                    "planName": str(p.get("plan_name") or p.get("planName") or p.get("name") or _DASH),
+                    "planName": str(
+                        p.get("product_name") or p.get("plan_name") or p.get("planName") or p.get("name") or _DASH
+                    ),
                     "productTypeId": int(_as_float(p.get("product_type_id") or p.get("productTypeId")) or 0),
                     "runsText": str(p.get("runsText") or (f"{int(runs_val):,} 批" if runs_val is not None else _DASH)),
                     "bomDeltaText": str(p.get("bomDeltaText") or _signed_isk(bom_delta)),
@@ -3523,9 +3775,12 @@ class MarketPulseBridge(QObject):
         """
         self._detail_open = True
         self._detail_title = str(name)
+        self._detail_type_id = int(type_id or 0)
         self._detail_status = "正在读本地数据…"
         self._detail_rows = []
+        self._detail_ref_lines = []
         self._advice = dict(_EMPTY_ADVICE)
+        self.detailRefLinesChanged.emit()
         self.detailChanged.emit()
 
         raw = self._safe(
@@ -3538,6 +3793,8 @@ class MarketPulseBridge(QObject):
         self._detail_rows = [_chain_view(row_) for row_ in raw]
         self._detail_status = _detail_note(raw)
         self._advice = self._load_advice(type_id)
+        self._detail_ref_lines = self._load_industrial_anchors(type_id)
+        self.detailRefLinesChanged.emit()
         # 走势图与传导链共用同一个抽屉：点开任意物品行都要能看「它自己」的价格曲线
         self._load_item_history(type_id, name)
         self.detailChanged.emit()
@@ -3643,6 +3900,70 @@ class MarketPulseBridge(QObject):
             return
         self._set_action_status(f"已加入制造列表：{name}（默认 1 批 × 1 并行，参数可在制造页调整）")
 
+    @Slot(int, str, result=bool)
+    def toggleWatchlistById(self, type_id: int, name: str = "") -> bool:
+        """一键切换关注状态（已关注则取消关注，未关注则加入关注，同步 watchedIds）。"""
+        tid = int(type_id or 0)
+        label = str(name or tid)
+        if tid <= 0:
+            return False
+        try:
+            wm = _watchlist_service()
+            rows = list(wm.get_watchlist() or []) if hasattr(wm, "get_watchlist") else []
+            existing = [
+                r
+                for r in rows
+                if int(r.get("type_id") or 0) == tid
+                and int(r.get("region_id") or self._region_id()) == self._region_id()
+            ]
+            if not existing:
+                existing = [r for r in rows if int(r.get("type_id") or 0) == tid]
+            if existing:
+                remove_fn = getattr(wm, "remove_from_watchlist", None) or getattr(wm, "remove_item", None)
+                if not callable(remove_fn):
+                    raise RuntimeError("watchlist_manager 缺少移除关注接口")
+                for row in existing:
+                    rid = int(row.get("id") or 0)
+                    if rid > 0:
+                        remove_fn(rid)
+                self._refresh_watched_ids(emit=False)
+                if self._watched_ids is not None:
+                    self._watched_ids = [x for x in self._watched_ids if x != tid]
+                self.watchlistChanged.emit()
+                self._set_action_status(f"已取消关注：{label}")
+                return True
+            self._insert_watchlist_item(tid, label)
+            return True
+        except Exception as ex:
+            log.exception("切换关注状态失败 type_id=%s", tid)
+            self._set_action_status(f"切换关注状态失败：{ex}")
+            return False
+
+    @Slot(int, str, result=bool)
+    def addToPlanById(self, type_id: int, name: str = "") -> bool:
+        """一键将该物品加入制造计划列表（复用现有蓝图校验与 _add_to_plan 逻辑）。"""
+        tid = int(type_id or 0)
+        label = str(name or tid)
+        if tid <= 0:
+            return False
+        try:
+            blueprint = _blueprint_repo().get_blueprint_for_product(tid)
+        except Exception as ex:
+            log.exception("查询制造蓝图失败 type_id=%s", tid)
+            self._set_action_status(f"加入制造列表失败：{ex}")
+            return False
+        if blueprint is None:
+            self._set_action_status(f"「{label}」不是制造产物（没有制造蓝图），不能加入制造列表")
+            return False
+        try:
+            _add_to_plan(tid, label)
+        except Exception as ex:
+            log.exception("加入制造列表失败 type_id=%s", tid)
+            self._set_action_status(f"加入制造列表失败：{ex}")
+            return False
+        self._set_action_status(f"已加入制造列表：{label}（默认 1 批 × 1 并行，参数可在制造页调整）")
+        return True
+
     def _set_action_status(self, text: str) -> None:
         """把行操作的结果写进页面状态栏（`statusText`）—— 成功与失败都要说清。"""
         self._status_text = str(text)
@@ -3671,6 +3992,7 @@ class MarketPulseBridge(QObject):
         if not self._detail_open:
             return
         self._detail_open = False
+        self._detail_type_id = 0
         self._detail_rows = []
         self._detail_status = ""
         self._advice = dict(_EMPTY_ADVICE)
@@ -4026,10 +4348,253 @@ class MarketPulseBridge(QObject):
         self._status_text = f"重算指数失败：{message}"
         self.refreshStateChanged.emit()
 
+    # ── Track 2 新增：同步总线 / 工业锚点 / Multibuy / LP 增强 / 0-Token AI 预警 ──
+
+    def _active_hangar_id(self) -> int | None:
+        try:
+            ai_bridge = getattr(self._shell, "_ai_bridge", None)
+            if ai_bridge is not None:
+                hid = int(getattr(ai_bridge, "_hangar_id", 0) or 0)
+                if hid > 0:
+                    return hid
+            from services import inventory_manager
+
+            hangars = list(inventory_manager.get_hangars() or [])
+            if hangars and isinstance(hangars[0], dict):
+                hid = int(hangars[0].get("id") or 0)
+                return hid if hid > 0 else None
+        except Exception:
+            pass
+        return None
+
+    def _on_sync_event(self, domains: Any = None, generation: int = 0) -> None:
+        """响应 data_sync_service 的同步完成事件（可能来自后台线程，仅发射 Queued 信号回主线程）。"""
+        try:
+            self._syncEventArrived.emit(domains, int(generation or 0))
+        except RuntimeError:
+            pass
+
+    @Slot(object, int)
+    def _apply_sync_event(self, domains: Any = None, generation: int = 0) -> None:
+        """在 Qt 主线程安全失效内存缓存并刷新页面与 0-Token 预警。"""
+        _ = domains
+        gen = int(generation or 0)
+        self._cache_generation = max(self._cache_generation + 1, gen)
+        self._kline_cache.clear()
+        self._catalog_search_cache.clear()
+        self.refresh(True)
+        self.refreshAiAlerts()
+
+    def _load_industrial_anchors(self, type_id: int) -> list[dict[str, Any]]:
+        tid = int(type_id or 0)
+        if tid <= 0:
+            return []
+        try:
+            chain_svc = _chain_service()
+            fn = getattr(chain_svc, "get_item_industrial_anchors", None)
+            if not callable(fn):
+                return []
+            hangar_id = self._active_hangar_id()
+            try:
+                res = fn(tid, region_id=self._region_id(), hangar_id=hangar_id)
+            except TypeError:
+                res = fn(tid, self._region_id(), hangar_id)
+            if isinstance(res, list):
+                return [x for x in res if isinstance(x, dict)]
+            if isinstance(res, dict):
+                lines = res.get("ref_lines") or res.get("refLines") or []
+                return [x for x in lines if isinstance(x, dict)]
+        except Exception:
+            log.debug("读取工业成本/持仓锚点失败 type_id=%s", tid, exc_info=True)
+        return []
+
+    def _resolve_item_name(self, type_id: int) -> str:
+        tid = int(type_id or 0)
+        if tid <= 0:
+            return ""
+        for collection in (
+            self._lp_full_rows,
+            self._chain_catalog_rows,
+            self._chain_components,
+            self._qualified,
+            self._market,
+            self._members,
+        ):
+            for row in collection or []:
+                if not isinstance(row, dict):
+                    continue
+                rtid = int(_as_float(row.get("typeId") or row.get("type_id")) or 0)
+                if rtid == tid:
+                    name = str(row.get("name") or row.get("itemName") or row.get("item_name") or "").strip()
+                    if name:
+                        return name
+        try:
+            from core.container import get_container
+
+            db = get_container().db
+            getter = getattr(db, "get_item_name", None)
+            if callable(getter):
+                name = str(getter(tid) or "").strip()
+                if name:
+                    return name
+        except Exception:
+            pass
+        return str(tid)
+
+    @Slot(int, int, result=str)
+    def copyMultibuyById(self, type_id: int, qty: int = 1) -> str:
+        """按 type_id 生成 EVE 多重购买文本（`<名称> <数量>`）并写入剪贴板。"""
+        tid = int(type_id or 0)
+        if tid <= 0:
+            return ""
+        safe_qty = max(1, int(qty or 1))
+        name = self._resolve_item_name(tid)
+        text = f"{name} {safe_qty}"
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(text)
+        self._set_action_status(f"已复制 Multibuy：{text}")
+        return text
+
+    @Slot(str, result=str)
+    def copyMultibuyText(self, text: str) -> str:
+        """将多行 EVE 多重购买文本写入剪贴板并提示用户。"""
+        clean = str(text or "").strip()
+        if not clean:
+            self._set_action_status("没有可复制的 Multibuy 内容")
+            return ""
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(clean)
+        line_count = len([ln for ln in clean.splitlines() if ln.strip()])
+        self._set_action_status(f"已复制 Multibuy（{line_count} 行）")
+        return clean
+
+    @Slot(int, int, result="QVariantMap")
+    def getLpBpcBreakdown(self, bpc_type_id: int, runs: int = 1) -> dict[str, Any]:
+        """调用 bom_cost_engine.get_bpc_material_gaps 获取 LP BPC 造船材料与机库缺口明细。"""
+        tid = int(bpc_type_id or 0)
+        safe_runs = max(1, int(runs or 1))
+        if tid <= 0:
+            return {"ok": False, "items": [], "note": "无效蓝图 ID"}
+        try:
+            from services import bom_cost_engine
+
+            fn = getattr(bom_cost_engine, "get_bpc_material_gaps", None)
+            if not callable(fn):
+                return {"ok": False, "items": [], "note": "后端尚未提供 get_bpc_material_gaps"}
+            hangar_id = self._active_hangar_id()
+            try:
+                res = fn(tid, hangar_id=hangar_id, region_id=self._region_id(), runs=safe_runs)
+            except TypeError:
+                res = fn(tid, hangar_id, self._region_id(), safe_runs)
+            if isinstance(res, dict):
+                return res
+            return {"ok": True, "items": list(res or [])}
+        except Exception as exc:
+            log.debug("读取 LP BPC 材料缺口失败 type_id=%s", tid, exc_info=True)
+            return {"ok": False, "items": [], "note": f"读取失败：{exc}"}
+
+    @staticmethod
+    def _favorite_lp_corps_path() -> str:
+        return os.path.join(data_dir(), "lp_favorite_corps.json")
+
+    def _load_favorite_lp_corps(self) -> list[str]:
+        raw = _read_json(self._favorite_lp_corps_path())
+        items = raw.get("corps") if isinstance(raw, dict) else []
+        if not isinstance(items, list):
+            return []
+        return [str(x).strip() for x in items if str(x or "").strip()]
+
+    def _save_favorite_lp_corps(self) -> None:
+        try:
+            _atomic_write_json(self._favorite_lp_corps_path(), {"corps": list(self._favorite_lp_corps)})
+        except Exception:
+            log.debug("保存收藏 LP 军团列表失败", exc_info=True)
+
+    @Slot(str)
+    def toggleFavoriteLpCorp(self, corp_name: str) -> None:
+        """收藏或取消收藏指定 LP 军团并落盘。"""
+        name = str(corp_name or "").strip()
+        if not name:
+            return
+        if name in self._favorite_lp_corps:
+            self._favorite_lp_corps = [c for c in self._favorite_lp_corps if c != name]
+        else:
+            self._favorite_lp_corps = [*self._favorite_lp_corps, name]
+        self._save_favorite_lp_corps()
+        self.favoriteLpCorpsChanged.emit()
+        self._apply_lp_memory_filter()
+        self.lpChanged.emit()
+
+    @Slot(bool)
+    def setLpFavOnly(self, enabled: bool) -> None:
+        """切换「仅显示收藏军团」开关。"""
+        flag = bool(enabled)
+        if flag == self._lp_fav_only:
+            return
+        self._lp_fav_only = flag
+        self.lpFavOnlyChanged.emit()
+        self._apply_lp_memory_filter()
+        self.lpChanged.emit()
+
+    @Slot(str)
+    def setLpSortBy(self, sort_by: str) -> None:
+        """切换 LP 排序模式（'isk_per_lp' | 'liquidity'）。"""
+        mode = "liquidity" if str(sort_by or "").strip().lower() == "liquidity" else "isk_per_lp"
+        if mode == self._lp_sort_by:
+            return
+        self._lp_sort_by = mode
+        self._apply_lp_memory_filter()
+        self.lpChanged.emit()
+
+    @Slot()
+    def refreshAiAlerts(self) -> None:
+        """0-Token 本地预警检测：调用 market_chain_service.compute_ai_alert_triggers，绝不调用 LLM。"""
+        triggers: list[dict[str, Any]] = []
+        summary = ""
+        try:
+            chain_svc = _chain_service()
+            fn = getattr(chain_svc, "compute_ai_alert_triggers", None)
+            if callable(fn):
+                hangar_id = self._active_hangar_id()
+                try:
+                    res = fn(region_id=self._region_id(), hangar_id=hangar_id)
+                except TypeError:
+                    res = fn(self._region_id(), hangar_id)
+                if isinstance(res, dict):
+                    triggers = [x for x in list(res.get("triggers") or res.get("items") or []) if isinstance(x, dict)]
+                    summary = str(res.get("summary") or "")
+                elif isinstance(res, list):
+                    triggers = [x for x in res if isinstance(x, dict)]
+        except Exception:
+            log.debug("本地 0-Token AI 预警计算失败", exc_info=True)
+        if not summary:
+            summary = f"{len(triggers)} 条异动/阈值预警" if triggers else "暂无异常预警"
+        self._ai_alert_triggers = triggers
+        self._ai_alert_summary = summary
+        self.aiAlertsChanged.emit()
+
     @Slot()
     def shutdown(self) -> None:
         """页面/外壳销毁前收尾在跑的线程（宿主先走而线程还在跑 → Qt 直接 abort）。"""
         from ui_qml.workers.lifecycle import drop_worker
+
+        if getattr(self, "_sync_subscribed", False):
+            try:
+                from services import data_sync_service
+
+                unsub_fn = getattr(data_sync_service, "unsubscribe_sync_event", None)
+                if callable(unsub_fn):
+                    unsub_fn(self._on_sync_event)
+            except Exception:
+                pass
+            self._sync_subscribed = False
+        if self._shell is not None and getattr(self._shell, "_market_pulse_bridge", None) is self:
+            try:
+                self._shell._market_pulse_bridge = None  # type: ignore[attr-defined]
+            except Exception:
+                pass
 
         # 五个 worker 都要收：`_worker`（刷新指数）、`_chain_worker`（刷新产业链）、`_load_worker`（整页读取）、`_lp_worker`（LP 同步）、`_everef_worker`（EVE Ref 历史补齐）
         for attr in ("_worker", "_chain_worker", "_load_worker", "_lp_worker", "_everef_worker"):

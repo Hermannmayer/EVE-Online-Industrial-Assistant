@@ -531,7 +531,7 @@ class WatchlistBridge(QObject):
         init_db()
         self._shell = shell
         self._model = WatchlistQmlModel()
-        self._price_changes: dict[int, dict] = {}
+        self._price_changes: dict[tuple[int, int], dict] = {}
         self._triggered_alerts: list[dict[str, Any]] = []
 
         self._search_text = ""
@@ -550,6 +550,7 @@ class WatchlistBridge(QObject):
         self._selected_kline: dict[str, Any] = _empty_kline()
         self._kline_range_days: int = 180
         self._kline_raw_cache: dict[tuple[int, int], tuple[float, dict[str, Any]]] = {}
+        self._last_cache_gen: int = -1
         self._history_cache: dict[tuple[int, int], tuple[float, list[tuple[str, float, int]]]] = {}
         self._chart_labels: list[str] = []
         self._price_series: list[dict] = []
@@ -651,6 +652,8 @@ class WatchlistBridge(QObject):
     def refresh(self) -> None:
         from services.watchlist_manager import get_watchlist
 
+        self._kline_raw_cache.clear()
+        self._history_cache.clear()
         rows = get_watchlist()
         # 涨幅按 `added_price` 算好塞进行里：左列表的「涨幅」列与排序共用同一份，不两处各算
         rise = {_tid(row): rise_pct(row) for row in rows}
@@ -664,6 +667,11 @@ class WatchlistBridge(QObject):
             )
             row["distToBuyText"] = _dist_to_buy_text(buy_p, buy_t)
             row["distToSellText"] = _dist_to_sell_text(sell_p, sell_t)
+            try:
+                raw_spread = row.get("min_net_spread_pct")
+                row["minNetSpreadPct"] = float(raw_spread) if raw_spread not in (None, "") else 0.0
+            except (TypeError, ValueError):
+                row["minNetSpreadPct"] = 0.0
         self._model.set_rows(sort_rows(rows, self._sort_index, rise))
         self.rowsChanged.emit()
         self._reselect()
@@ -766,7 +774,9 @@ class WatchlistBridge(QObject):
                 if hasattr(prev, "requestInterruption"):
                     prev.requestInterruption()  # type: ignore[attr-defined]
             except Exception:
-                pass
+                from core.logger import log
+
+                log.debug("关注物品问 AI 调用失败", exc_info=True)
         from ui_qml.workers.watchlist_workers import SuggestionWorker
 
         gen = self._suggest_gen
@@ -885,6 +895,7 @@ class WatchlistBridge(QObject):
             "name": item.get("zh_name") or item.get("en_name") or "",
             "buyThreshold": item.get("buy_threshold") or 0.0,
             "sellThreshold": item.get("sell_threshold") or 0.0,
+            "minNetSpreadPct": float(item.get("min_net_spread_pct") or 0.0),
             "typeId": _tid(item),
             "note": item.get("note") or "",
         }
@@ -951,19 +962,37 @@ class WatchlistBridge(QObject):
             f"- K 线窗口：{span_note}，区间最高 {hi_txt} / 最低 {lo_txt} ISK\n"
             f"请判断当前处于区间什么分位、我划的进料/出货线是否合理，以及具体挂单建议。"
         )
+        ai_bridge = getattr(self._shell, "_ai_bridge", None)
+        if ai_bridge is not None:
+            if hasattr(ai_bridge, "askWithContext"):
+                try:
+                    ai_bridge.askWithContext(prompt, f"关注物品：{name} (TypeID {tid})")
+                    return
+                except Exception:
+                    pass
+            if hasattr(ai_bridge, "askStrategyPrompt"):
+                try:
+                    ai_bridge.askStrategyPrompt(prompt)
+                    return
+                except Exception:
+                    pass
         ask_fn = getattr(self._shell, "ask_ai", None) or getattr(self._shell, "askAi", None)
         if callable(ask_fn):
             try:
                 ask_fn(prompt)
                 return
             except Exception:
-                pass
+                from core.logger import log
+
+                log.debug("关注物品问 AI 调用失败", exc_info=True)
         ai = getattr(self._shell, "ai", None)
         if ai is not None and hasattr(ai, "sendPrompt"):
             try:
                 ai.sendPrompt(prompt)
             except Exception:
-                pass
+                from core.logger import log
+
+                log.debug("关注物品问 AI 调用失败", exc_info=True)
 
     @Slot(int)
     def loadItemKline(self, row: int) -> None:
@@ -993,6 +1022,16 @@ class WatchlistBridge(QObject):
     def _load_kline_for_item(self, item: dict[str, Any]) -> None:
         type_id = _tid(item)
         region_id = int(item.get("region_id") or 0)
+        try:
+            from services.data_sync_service import get_cache_generation
+
+            cur_gen = int(get_cache_generation())
+            if cur_gen != self._last_cache_gen:
+                self._kline_raw_cache.clear()
+                self._history_cache.clear()
+                self._last_cache_gen = cur_gen
+        except Exception:
+            pass
         cache_key = (type_id, region_id)
         now = time.monotonic()
         cached = self._kline_raw_cache.get(cache_key)
@@ -1017,6 +1056,9 @@ class WatchlistBridge(QObject):
 
                 log.exception("读取关注物品 K 线失败 type_id=%s", type_id)
                 raw = {}
+            if len(self._kline_raw_cache) >= 64 and cache_key not in self._kline_raw_cache:
+                oldest = next(iter(self._kline_raw_cache))
+                self._kline_raw_cache.pop(oldest, None)
             self._kline_raw_cache[cache_key] = (now, raw)
 
         all_candles = list(raw.get("candles") or [])
@@ -1039,11 +1081,17 @@ class WatchlistBridge(QObject):
         # FLineChart.qml refLines 契约：[{value: real, label: string, color: color}]
         ref_lines: list[dict[str, Any]] = []
         if added_price is not None and added_price > 0:
-            ref_lines.append({"value": float(added_price), "label": "加入锚点", "color": "#94a3b8"})
+            ref_lines.append(
+                {"value": float(added_price), "label": "加入锚点", "color": theme.token_color("TEXT_SECONDARY")}
+            )
         if buy_thresh is not None and buy_thresh > 0:
-            ref_lines.append({"value": float(buy_thresh), "label": "进料提醒线", "color": "#22c55e"})
+            ref_lines.append(
+                {"value": float(buy_thresh), "label": "进料提醒线", "color": theme.token_color("ACCENT_GREEN")}
+            )
         if sell_thresh is not None and sell_thresh > 0:
-            ref_lines.append({"value": float(sell_thresh), "label": "出货止盈线", "color": "#ef4444"})
+            ref_lines.append(
+                {"value": float(sell_thresh), "label": "出货止盈线", "color": theme.token_color("ACCENT_RED")}
+            )
 
         chg_val: float | None = None
         if sell_price is not None and added_price is not None and added_price > 0:
@@ -1115,6 +1163,9 @@ class WatchlistBridge(QObject):
             self._history_points = hcached[1]
         else:
             pts = read_history(type_id, region_id)
+            if len(self._history_cache) >= 64 and hkey not in self._history_cache:
+                oldest = next(iter(self._history_cache))
+                self._history_cache.pop(oldest, None)
             self._history_cache[hkey] = (now, pts)
             self._history_points = pts
         self._rebuild_charts()
@@ -1219,7 +1270,7 @@ class WatchlistBridge(QObject):
                     int(item_id),
                     buy_threshold=buy_val,
                     sell_threshold=sell_val,
-                    vol_ratio_threshold=vol_val,
+                    volume_ratio_threshold=vol_val,
                 )
             except TypeError:
                 updater(int(item_id), buy_val, sell_val, vol_val)
@@ -1231,9 +1282,108 @@ class WatchlistBridge(QObject):
             )
         self.refresh()
 
+    @Slot(int, float, float, float, float)
+    def updateThresholds(
+        self,
+        item_id: int,
+        buy_threshold: float,
+        sell_threshold: float,
+        vol_ratio: float = 0.0,
+        min_net_spread_pct: float = 0.0,
+    ) -> None:
+        """更新买/卖价、量比及净价差(%)阈值（≤0 表示清除）并刷新列表。"""
+        from services import watchlist_manager
+
+        buy_val: float | None = float(buy_threshold) if float(buy_threshold or 0.0) > 0 else None
+        sell_val: float | None = float(sell_threshold) if float(sell_threshold or 0.0) > 0 else None
+        vol_val: float | None = float(vol_ratio) if float(vol_ratio or 0.0) > 0 else None
+        spread_val: float | None = float(min_net_spread_pct) if float(min_net_spread_pct or 0.0) > 0 else None
+        updater = getattr(watchlist_manager, "update_thresholds", None)
+        if callable(updater):
+            try:
+                updater(
+                    int(item_id),
+                    buy_threshold=buy_val,
+                    sell_threshold=sell_val,
+                    volume_ratio_threshold=vol_val,
+                    min_net_spread_pct=spread_val,
+                )
+            except TypeError:
+                try:
+                    updater(
+                        int(item_id),
+                        buy_threshold=buy_val,
+                        sell_threshold=sell_val,
+                        volume_ratio_threshold=vol_val,
+                    )
+                except TypeError:
+                    updater(int(item_id), buy_val, sell_val, vol_val)
+        else:
+            try:
+                watchlist_manager.update_watchlist_item(
+                    int(item_id),
+                    buy_threshold=buy_val,
+                    sell_threshold=sell_val,
+                    min_net_spread_pct=spread_val,
+                )
+            except TypeError:
+                watchlist_manager.update_watchlist_item(
+                    int(item_id),
+                    buy_threshold=buy_val,
+                    sell_threshold=sell_val,
+                )
+        self.refresh()
+
+    @Slot(int, float)
+    def setMinNetSpreadPct(self, item_id: int, pct: float) -> None:
+        """单独设置/清除净价差(%)提醒阈值（≤0 表示清除）。"""
+        from services import watchlist_manager
+
+        spread_val: float | None = float(pct) if float(pct or 0.0) > 0 else None
+        watchlist_manager.update_watchlist_item(int(item_id), min_net_spread_pct=spread_val)
+        self.refresh()
+
+    @Slot(int, int, result=str)
+    def copyMultibuyById(self, type_id: int, qty: int = 1) -> str:
+        """按 type_id 生成 EVE 多重购买文本（`<名称> <数量>`）并写入剪贴板。"""
+        from PySide6.QtGui import QGuiApplication
+
+        tid = int(type_id or 0)
+        if tid <= 0:
+            return ""
+        safe_qty = max(1, int(qty or 1))
+        name = ""
+        for row in self._model._rows:
+            if _tid(row) == tid:
+                name = str(row.get("zh_name") or row.get("en_name") or row.get("name") or "").strip()
+                if name:
+                    break
+        if not name:
+            try:
+                db = _market_db()
+                getter = getattr(db, "get_item_name", None)
+                if callable(getter):
+                    name = str(getter(tid) or "").strip()
+            except Exception:
+                name = ""
+        if not name:
+            name = str(tid)
+        text = f"{name} {safe_qty}"
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(text)
+        setter = getattr(self._shell, "set_status", None)
+        if callable(setter):
+            setter(f"已复制 Multibuy：{text}")
+        return text
+
+    def _project_price_changes_for_model(self) -> dict[int, dict]:
+        """为只读 WatchlistQmlModel 提供按 type_id 建键的视图，同时内部保持 (type_id, region_id) 键。"""
+        return {tid: c for (tid, _rid), c in self._price_changes.items()}
+
     @Slot()
     def checkAlerts(self) -> None:
-        """执行价格与阈值报警检测，更新 triggeredAlerts 并在新触发时发一次 alertTriggered。"""
+        """执行价格与阈值报警检测，尊重后端冷却期，更新 triggeredAlerts 并在新触发时发一次 alertTriggered。"""
         if self._shutting_down:
             return
         try:
@@ -1242,34 +1392,25 @@ class WatchlistBridge(QObject):
             prev_keys = {
                 (
                     int(a.get("type_id") or a.get("typeId") or 0),
+                    int(a.get("region_id") or 10000002),
                     str(a.get("reason") or a.get("alert_type") or ""),
                 )
                 for a in self._triggered_alerts
                 if isinstance(a, dict)
             }
             changes = list(check_price_changes() or [])
-            self._price_changes = {int(c["type_id"]): c for c in changes if isinstance(c, dict) and "type_id" in c}
+            self._price_changes = {
+                (int(c["type_id"]), int(c.get("region_id") or 10000002)): c
+                for c in changes
+                if isinstance(c, dict) and "type_id" in c
+            }
             alerts: list[dict[str, Any]] = [
                 c
                 for c in changes
                 if isinstance(c, dict) and (c.get("triggered") or c.get("alert_type") or c.get("reason"))
             ]
-            # 若服务未标记 triggered 字段，则回退检查当前列表中满足阈值的行
-            if not alerts:
-                for row in self._model._rows:
-                    if _triggered(row):
-                        alerts.append(
-                            {
-                                "type_id": _tid(row),
-                                "name": str(row.get("zh_name") or row.get("en_name") or _tid(row)),
-                                "alert_type": "threshold",
-                                "reason": "触及监控阈值",
-                                "buy_price": row.get("buy_price"),
-                                "sell_price": row.get("sell_price"),
-                            }
-                        )
             self._triggered_alerts = alerts
-            self._model.set_price_changes(self._price_changes)
+            self._model.set_price_changes(self._project_price_changes_for_model())
             self._model.refresh_colors()
             self.rowsChanged.emit()
             self.alertsChanged.emit()
@@ -1278,6 +1419,7 @@ class WatchlistBridge(QObject):
                 for a in alerts
                 if (
                     int(a.get("type_id") or a.get("typeId") or 0),
+                    int(a.get("region_id") or 10000002),
                     str(a.get("reason") or a.get("alert_type") or ""),
                 )
                 not in prev_keys
@@ -1304,9 +1446,13 @@ class WatchlistBridge(QObject):
         try:
             from services.watchlist_manager import check_price_changes
 
-            changes = check_price_changes()
-            self._price_changes = {c["type_id"]: c for c in changes}
-            self._model.set_price_changes(self._price_changes)
+            changes = list(check_price_changes() or [])
+            self._price_changes = {
+                (int(c["type_id"]), int(c.get("region_id") or 10000002)): c
+                for c in changes
+                if isinstance(c, dict) and "type_id" in c
+            }
+            self._model.set_price_changes(self._project_price_changes_for_model())
             self._model.refresh_colors()
             self.rowsChanged.emit()
         except Exception:

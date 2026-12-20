@@ -298,6 +298,26 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
+                        focus: true
+                        activeFocusOnTab: true
+                        Keys.onUpPressed: {
+                            if (watchList.count <= 0) return
+                            const next = Math.max(0, page.currentRow - 1)
+                            page.currentRow = next
+                            watchList.positionViewAtIndex(next, ListView.Contain)
+                            if (page.watch) page.watch.selectRow(next)
+                        }
+                        Keys.onDownPressed: {
+                            if (watchList.count <= 0) return
+                            const next = Math.min(watchList.count - 1, page.currentRow + 1)
+                            page.currentRow = next
+                            watchList.positionViewAtIndex(next, ListView.Contain)
+                            if (page.watch) page.watch.selectRow(next)
+                        }
+                        Keys.onDeletePressed: {
+                            if (page.currentRow >= 0)
+                                confirmPopup.open()
+                        }
 
                         /* ⚠️ `model` **不能**直接写 `page.watch.listRows`。
                          *
@@ -493,6 +513,7 @@ Item {
 
                             onRowClicked: function (row, _column) {
                                 page.currentRow = row
+                                watchList.forceActiveFocus()
                                 if (page.watch)
                                     page.watch.selectRow(row)
                             }

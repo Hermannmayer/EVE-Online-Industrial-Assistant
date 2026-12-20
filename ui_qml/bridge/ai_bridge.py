@@ -798,104 +798,298 @@ class _RefreshTask(QRunnable):
 
 
 def _collect_market_brief_snapshot(scope: str = "all") -> dict[str, Any]:
-    """收集用于 AI 投资研判的有界只读本地快照（严格 ≤40 条，绝不联网）。"""
+    """收集用于 AI 投资研判的有界只读本地快照（按 scope 差异化注入，绝不联网）。"""
+    import math
+
     from core.constants import TRADE_HUB_IDS
 
+    sc = str(scope or "market").strip().lower() or "market"
     region_id = int(TRADE_HUB_IDS.get("Jita", 10000002))
     snap: dict[str, Any] = {
-        "scope": str(scope or "all"),
+        "scope": sc,
         "region_id": region_id,
-        "chains": [],
-        "alerts": [],
-        "barometer": {},
-        "lp_top": [],
-        "watchlist": [],
     }
-    try:
-        from services import market_chain_service
+    include_market = sc in ("market", "all")
+    include_watchlist = sc in ("watchlist", "all")
+    include_inventory = sc in ("inventory", "all")
 
-        if hasattr(market_chain_service, "get_dynamic_chains"):
-            raw_chains = list(market_chain_service.get_dynamic_chains(region_id=region_id) or [])
-            snap["chains"] = [
-                {
-                    "key": str(c.get("key") or ""),
-                    "name": str(c.get("name") or c.get("label") or ""),
-                    "spread_7d": c.get("spread_7d") if "spread_7d" in c else c.get("spread7d"),
-                    "product_chg_7d": c.get("product_chg_7d") if "product_chg_7d" in c else c.get("output_chg7"),
-                    "cost_chg_7d": c.get("cost_chg_7d") if "cost_chg_7d" in c else c.get("input_chg7"),
-                    "top_movers": [
+    if include_market:
+        snap["chains"] = []
+        snap["barometer"] = {}
+        snap["lp_top"] = []
+        try:
+            from services import market_chain_service
+
+            if hasattr(market_chain_service, "get_dynamic_chains"):
+                raw_chains = list(market_chain_service.get_dynamic_chains(region_id=region_id) or [])
+                snap["chains"] = [
+                    {
+                        "key": str(c.get("key") or ""),
+                        "name": str(c.get("name") or c.get("label") or ""),
+                        "spread_7d": c.get("spread_7d") if "spread_7d" in c else c.get("spread7d"),
+                        "spread_30d": c.get("spread_30d") if "spread_30d" in c else c.get("spread30d"),
+                        "daily_isk_turnover": c.get("daily_isk_turnover")
+                        if "daily_isk_turnover" in c
+                        else c.get("turnover"),
+                        "product_chg_7d": c.get("product_chg_7d") if "product_chg_7d" in c else c.get("output_chg7"),
+                        "cost_chg_7d": c.get("cost_chg_7d") if "cost_chg_7d" in c else c.get("input_chg7"),
+                        "top_movers": [
+                            {
+                                "typeId": int(m.get("typeId") or m.get("type_id") or 0),
+                                "name": str(m.get("name") or ""),
+                                "role": str(m.get("role") or "product"),
+                                "chg_7d": m.get("chg_7d") if "chg_7d" in m else m.get("chg"),
+                                "daily_isk": m.get("daily_isk")
+                                if "daily_isk" in m
+                                else (m.get("dailyIsk") if "dailyIsk" in m else m.get("turnover")),
+                            }
+                            for m in list(c.get("top_movers") or [])[:3]
+                            if isinstance(m, dict)
+                        ],
+                    }
+                    for c in raw_chains[:6]
+                    if isinstance(c, dict)
+                ]
+            if hasattr(market_chain_service, "get_economic_barometer"):
+                raw_baro = dict(market_chain_service.get_economic_barometer(region_id=region_id, days=180) or {})
+                sp_table_raw = list(raw_baro.get("sp_cost_table") or raw_baro.get("spCostTable") or [])
+                snap["barometer"] = {
+                    "plex_price": raw_baro.get("plex_price") or raw_baro.get("plexPrice"),
+                    "plex_chg_7d": raw_baro.get("plex_chg_7d")
+                    if "plex_chg_7d" in raw_baro
+                    else raw_baro.get("plex_chg7"),
+                    "extractor_price": raw_baro.get("extractor_price")
+                    if "extractor_price" in raw_baro
+                    else raw_baro.get("extractorPrice"),
+                    "injector_price": raw_baro.get("injector_price")
+                    if "injector_price" in raw_baro
+                    else raw_baro.get("injectorPrice"),
+                    "breakeven_plex_isk": raw_baro.get("breakeven_plex_isk")
+                    if "breakeven_plex_isk" in raw_baro
+                    else raw_baro.get("breakevenPlexIsk"),
+                    "brain_net_profit": raw_baro.get("brain_net_profit")
+                    if "brain_net_profit" in raw_baro
+                    else raw_baro.get("net_yield"),
+                    "omega_monthly_isk": raw_baro.get("omega_monthly_isk")
+                    if "omega_monthly_isk" in raw_baro
+                    else raw_baro.get("omega_monthly_cost"),
+                    "skill_farm_monthly_net": raw_baro.get("skill_farm_monthly_net")
+                    if "skill_farm_monthly_net" in raw_baro
+                    else raw_baro.get("skill_farm_net"),
+                    "sp_cost_table": [
                         {
-                            "typeId": int(m.get("typeId") or m.get("type_id") or 0),
-                            "name": str(m.get("name") or ""),
-                            "chg_7d": m.get("chg_7d") if "chg_7d" in m else m.get("chg"),
+                            "method": str(r.get("method") or r.get("name") or ""),
+                            "sp_gain": r.get("sp_gain") or r.get("spGain"),
+                            "unit_price": r.get("unit_price") or r.get("unitPrice"),
+                            "isk_per_100k_sp": r.get("isk_per_100k_sp"),
+                            "cost_1m_sp": r.get("cost_1m_sp") if "cost_1m_sp" in r else r.get("cost1mSp"),
                         }
-                        for m in list(c.get("top_movers") or [])[:2]
+                        for r in sp_table_raw[:5]
+                        if isinstance(r, dict)
                     ],
                 }
-                for c in raw_chains[:6]
-            ]
-        if hasattr(market_chain_service, "get_affected_plan_alerts"):
-            raw_alerts = list(market_chain_service.get_affected_plan_alerts(region_id=region_id) or [])
-            snap["alerts"] = [
-                {
-                    "typeId": int(a.get("typeId") or a.get("type_id") or 0),
-                    "name": str(a.get("name") or ""),
-                    "source": str(a.get("source") or a.get("plan_name") or ""),
-                    "chg_pct": a.get("chg_pct") if "chg_pct" in a else a.get("chg"),
-                    "impact_isk": a.get("impact_isk") if "impact_isk" in a else a.get("impact"),
-                }
-                for a in raw_alerts[:8]
-            ]
-        if hasattr(market_chain_service, "get_economic_barometer"):
-            raw_baro = dict(market_chain_service.get_economic_barometer(region_id=region_id, days=180) or {})
-            snap["barometer"] = {
-                "plex_price": raw_baro.get("plex_price") or raw_baro.get("plexPrice"),
-                "plex_chg_7d": raw_baro.get("plex_chg_7d") if "plex_chg_7d" in raw_baro else raw_baro.get("plex_chg7"),
-                "brain_net_profit": raw_baro.get("brain_net_profit")
-                if "brain_net_profit" in raw_baro
-                else raw_baro.get("net_yield"),
-                "omega_monthly_isk": raw_baro.get("omega_monthly_isk")
-                if "omega_monthly_isk" in raw_baro
-                else raw_baro.get("omega_monthly_cost"),
-                "skill_farm_monthly_net": raw_baro.get("skill_farm_monthly_net")
-                if "skill_farm_monthly_net" in raw_baro
-                else raw_baro.get("skill_farm_net"),
+        except Exception:
+            log.debug("收集产业链/晴雨表快照失败", exc_info=True)
+
+        try:
+            from services.importers import getlpstore
+
+            if hasattr(getlpstore, "get_lp_exchange_rates"):
+                try:
+                    raw_lp = dict(getlpstore.get_lp_exchange_rates(region_id=region_id, limit=0) or {})
+                except TypeError:
+                    raw_lp = dict(getlpstore.get_lp_exchange_rates(region_id=region_id) or {})
+                lp_rows = [r for r in list(raw_lp.get("rows") or []) if isinstance(r, dict)]
+                # 仅保留可靠报价（若字段存在）并按流动性加权排序
+                reliable_rows = [r for r in lp_rows if r.get("reliable", True) is not False]
+                if not reliable_rows:
+                    reliable_rows = lp_rows
+
+                def _lp_liq_score(row: dict[str, Any]) -> float:
+                    rate = row.get("isk_per_lp") if "isk_per_lp" in row else row.get("iskPerLp")
+                    daily = row.get("daily_isk_30d") if "daily_isk_30d" in row else row.get("daily_isk")
+                    try:
+                        rate_f = float(rate or 0.0)
+                    except (TypeError, ValueError):
+                        rate_f = 0.0
+                    try:
+                        daily_f = max(0.0, float(daily or 0.0))
+                    except (TypeError, ValueError):
+                        daily_f = 0.0
+                    if rate_f <= 0:
+                        return -1.0
+                    return rate_f * math.log1p(daily_f / 1e6 + 1.0)
+
+                reliable_rows.sort(key=_lp_liq_score, reverse=True)
+                snap["lp_top"] = [
+                    {
+                        "corp_name": str(r.get("corp_name") or r.get("corpName") or ""),
+                        "typeId": int(r.get("type_id") or r.get("typeId") or 0),
+                        "name": str(r.get("name") or r.get("item_name") or r.get("itemName") or ""),
+                        "isk_per_lp": r.get("isk_per_lp") if "isk_per_lp" in r else r.get("iskPerLp"),
+                        "daily_isk_30d": r.get("daily_isk_30d")
+                        if "daily_isk_30d" in r
+                        else (r.get("daily_isk") if "daily_isk" in r else r.get("dailyIsk")),
+                        "offer_type": str(r.get("offer_type") or ("bpc" if r.get("is_bpc") else "item")),
+                    }
+                    for r in reliable_rows[:8]
+                ]
+        except Exception:
+            log.debug("收集 LP 快照失败", exc_info=True)
+
+    if include_watchlist:
+        snap["watchlist"] = []
+        try:
+            from services import watchlist_manager
+
+            if hasattr(watchlist_manager, "get_watchlist"):
+                raw_wl = list(watchlist_manager.get_watchlist() or [])
+                wl_items: list[dict[str, Any]] = []
+                for w in raw_wl[:20]:
+                    if not isinstance(w, dict):
+                        continue
+                    buy_p = w.get("buy_price")
+                    sell_p = w.get("sell_price")
+                    buy_t = w.get("buy_threshold")
+                    sell_t = w.get("sell_threshold")
+                    dist_buy_pct: float | None = None
+                    dist_sell_pct: float | None = None
+                    try:
+                        if buy_p and buy_t and float(buy_p) > 0 and float(buy_t) > 0:
+                            dist_buy_pct = round((float(buy_t) - float(buy_p)) / float(buy_p) * 100.0, 2)
+                    except (TypeError, ValueError):
+                        pass
+                    try:
+                        if sell_p and sell_t and float(sell_p) > 0 and float(sell_t) > 0:
+                            dist_sell_pct = round((float(sell_t) - float(sell_p)) / float(sell_p) * 100.0, 2)
+                    except (TypeError, ValueError):
+                        pass
+                    wl_items.append(
+                        {
+                            "typeId": int(w.get("type_id") or w.get("typeId") or 0),
+                            "name": str(
+                                w.get("zh_name") or w.get("name") or w.get("item_name") or w.get("en_name") or ""
+                            ),
+                            "buy_price": buy_p,
+                            "sell_price": sell_p,
+                            "added_price": w.get("added_price"),
+                            "buy_threshold": buy_t,
+                            "sell_threshold": sell_t,
+                            "dist_to_buy_pct": dist_buy_pct,
+                            "dist_to_sell_pct": dist_sell_pct,
+                            "note": str(w.get("note") or ""),
+                        }
+                    )
+                snap["watchlist"] = wl_items
+        except Exception:
+            log.debug("收集关注列表快照失败", exc_info=True)
+
+    if include_inventory:
+        snap["holdings_top"] = []
+        snap["blueprint_summary"] = {}
+        snap["plan_cost_impacts"] = []
+        try:
+            hangars = list(inventory_manager.get_hangars() or [])
+            aggregated: list[dict[str, Any]] = []
+            for hg in hangars:
+                if not isinstance(hg, dict):
+                    continue
+                hid = int(hg.get("id") or 0)
+                if hid <= 0:
+                    continue
+                hname = str(hg.get("name") or f"机库#{hid}")
+                for row in list(inventory_manager.get_inventory_rows(hid, region_id=region_id) or []):
+                    if not isinstance(row, dict):
+                        continue
+                    qty = int(row.get("quantity") or 0)
+                    unit_p = float(row.get("unit_price") or 0.0)
+                    total_v = unit_p * qty
+                    if qty <= 0:
+                        continue
+                    raw_cost = row.get("cost_price")
+                    cost_f: float | None = None
+                    pnl_pct: float | None = None
+                    try:
+                        if raw_cost not in (None, "") and float(raw_cost) > 0:
+                            cost_f = float(raw_cost)
+                            if unit_p > 0:
+                                pnl_pct = round((unit_p - cost_f) / cost_f * 100.0, 2)
+                    except (TypeError, ValueError):
+                        cost_f = None
+                    aggregated.append(
+                        {
+                            "typeId": int(row.get("type_id") or 0),
+                            "name": str(row.get("name") or ""),
+                            "quantity": qty,
+                            "unit_price": unit_p if unit_p > 0 else None,
+                            "total_value": round(total_v, 2) if total_v > 0 else 0.0,
+                            "estimated_value": round(total_v, 2) if total_v > 0 else 0.0,
+                            "cost_price": cost_f,
+                            "floating_pnl_pct": pnl_pct,
+                            "hangar_name": hname,
+                        }
+                    )
+            aggregated.sort(key=lambda x: float(x.get("total_value") or 0.0), reverse=True)
+            snap["holdings_top"] = aggregated[:15]
+        except Exception:
+            log.debug("收集机库持仓快照失败", exc_info=True)
+
+        try:
+            bps = list(inventory_manager.get_blueprints() or [])
+            bpo_cnt = sum(1 for b in bps if isinstance(b, dict) and b.get("is_bpo"))
+            snap["blueprint_summary"] = {
+                "total": len(bps),
+                "bpo": bpo_cnt,
+                "bpc": max(0, len(bps) - bpo_cnt),
             }
-    except Exception:
-        log.debug("收集产业链/晴雨表/预警快照失败", exc_info=True)
+        except Exception:
+            log.debug("收集蓝图摘要快照失败", exc_info=True)
 
-    try:
-        from services.importers import getlpstore
+        try:
+            from services import market_chain_service
 
-        if hasattr(getlpstore, "get_lp_exchange_rates"):
-            raw_lp = dict(getlpstore.get_lp_exchange_rates(region_id=region_id) or {})
-            snap["lp_top"] = [
-                {
-                    "corp_name": str(r.get("corp_name") or r.get("corpName") or ""),
-                    "typeId": int(r.get("type_id") or r.get("typeId") or 0),
-                    "name": str(r.get("name") or r.get("item_name") or r.get("itemName") or ""),
-                    "isk_per_lp": r.get("isk_per_lp") if "isk_per_lp" in r else r.get("iskPerLp"),
-                }
-                for r in list(raw_lp.get("rows") or [])[:8]
-            ]
-    except Exception:
-        log.debug("收集 LP 快照失败", exc_info=True)
+            if hasattr(market_chain_service, "get_plan_cost_impacts"):
+                raw_impacts = list(market_chain_service.get_plan_cost_impacts(region_id=region_id) or [])
+                snap["plan_cost_impacts"] = [
+                    {
+                        "plan_name": str(p.get("plan_name") or p.get("product_name") or p.get("name") or ""),
+                        "product_type_id": int(p.get("product_type_id") or p.get("productTypeId") or 0),
+                        "runs": p.get("runs"),
+                        "bom_delta_isk": p.get("bom_delta_isk"),
+                        "bom_delta_pct": p.get("bom_delta_pct"),
+                        "net_impact_isk": p.get("net_impact_isk"),
+                        "top_driver_name": str(p.get("top_driver_name") or ""),
+                        "top_driver_chg": p.get("top_driver_chg_7d")
+                        if "top_driver_chg_7d" in p
+                        else p.get("top_driver_chg_pct"),
+                    }
+                    for p in raw_impacts[:10]
+                    if isinstance(p, dict)
+                ]
+        except Exception:
+            log.debug("收集活跃制造计划成本变动失败", exc_info=True)
 
-    try:
-        from services import watchlist_manager
+    # 预警在 inventory / watchlist / all 中均有用；market 仅做宏观/LP/脑浆，不塞干扰
+    if include_inventory or include_watchlist:
+        snap["alerts"] = []
+        try:
+            from services import market_chain_service
 
-        if hasattr(watchlist_manager, "get_watchlist"):
-            raw_wl = list(watchlist_manager.get_watchlist() or [])
-            snap["watchlist"] = [
-                {
-                    "typeId": int(w.get("type_id") or w.get("typeId") or 0),
-                    "name": str(w.get("name") or w.get("item_name") or ""),
-                }
-                for w in raw_wl[:8]
-                if isinstance(w, dict)
-            ]
-    except Exception:
-        log.debug("收集关注列表快照失败", exc_info=True)
+            if hasattr(market_chain_service, "get_affected_plan_alerts"):
+                raw_alerts = list(market_chain_service.get_affected_plan_alerts(region_id=region_id) or [])
+                snap["alerts"] = [
+                    {
+                        "typeId": int(a.get("typeId") or a.get("type_id") or 0),
+                        "name": str(a.get("name") or ""),
+                        "source": str(a.get("source") or a.get("plan_name") or ""),
+                        "chg_pct": a.get("chg_pct") if "chg_pct" in a else a.get("chg"),
+                        "impact_isk": a.get("impact_isk") if "impact_isk" in a else a.get("impact"),
+                    }
+                    for a in raw_alerts[:8]
+                    if isinstance(a, dict)
+                ]
+        except Exception:
+            log.debug("收集预警快照失败", exc_info=True)
 
     return snap
 
@@ -1032,6 +1226,10 @@ def _parse_llm_brief_json(raw_text: str) -> tuple[list[str], list[dict[str, Any]
         for c in raw_cards[:8]:
             if not isinstance(c, dict):
                 continue
+            try:
+                tid_val = int(c.get("typeId") or 0)
+            except (TypeError, ValueError):
+                tid_val = 0
             cards.append(
                 {
                     "category": str(c.get("category") or "研判"),
@@ -1039,7 +1237,7 @@ def _parse_llm_brief_json(raw_text: str) -> tuple[list[str], list[dict[str, Any]
                     "title": str(c.get("title") or ""),
                     "reason": str(c.get("reason") or ""),
                     "evidence": str(c.get("evidence") or ""),
-                    "typeId": int(c.get("typeId") or 0),
+                    "typeId": tid_val,
                     "itemName": str(c.get("itemName") or ""),
                     "actionHint": str(c.get("actionHint") or ""),
                 }
@@ -1069,13 +1267,112 @@ def _detect_ai_brief_mode_label() -> str:
     return "本地数据研判（未配置 AI 密钥）"
 
 
-_DEFAULT_PROFILE_CAPITAL = "10b_50b"
-_DEFAULT_PROFILE_FOCUS = "T1/T2 制造"
-_DEFAULT_PROFILE_RISK = "均衡"
+_DEFAULT_PROFILE_CAPITAL = "10-50b"
+_DEFAULT_PROFILE_FOCUS = "manufacturing"
+_DEFAULT_PROFILE_RISK = "balanced"
+
+_PROFILE_CAPITAL_LABELS: dict[str, str] = {
+    "lt10b": "小资金（<10B ISK）",
+    "10-50b": "中型资金（10B–50B ISK）",
+    "50-200b": "大资金（50B–200B ISK）",
+    "gt200b": "巨量资金（>200B ISK）",
+}
+_PROFILE_FOCUS_LABELS: dict[str, str] = {
+    "manufacturing": "T1/T2 制造",
+    "faction_lp": "势力 LP 兑换",
+    "materials": "矿产与原料套利",
+    "hauling": "跨星域运输倒卖",
+}
+_PROFILE_RISK_LABELS: dict[str, str] = {
+    "conservative": "保守（稳健高流动性优先）",
+    "balanced": "均衡（兼顾收益与周转）",
+    "aggressive": "进取（允许波段囤货与高赔率）",
+}
+
+_LEGACY_CAPITAL_MAP: dict[str, str] = {
+    "lt10b": "lt10b",
+    "lt_10b": "lt10b",
+    "<10b": "lt10b",
+    "小资金": "lt10b",
+    "10-50b": "10-50b",
+    "10b_50b": "10-50b",
+    "10b-50b": "10-50b",
+    "中型": "10-50b",
+    "50-200b": "50-200b",
+    "50b_200b": "50-200b",
+    "50b-200b": "50-200b",
+    "大资金": "50-200b",
+    "gt200b": "gt200b",
+    "gt_200b": "gt200b",
+    ">200b": "gt200b",
+    "巨量": "gt200b",
+}
+_LEGACY_FOCUS_MAP: dict[str, str] = {
+    "manufacturing": "manufacturing",
+    "t1/t2 制造": "manufacturing",
+    "t1/t2制造": "manufacturing",
+    "制造": "manufacturing",
+    "faction_lp": "faction_lp",
+    "lp": "faction_lp",
+    "势力lp": "faction_lp",
+    "势力 lp": "faction_lp",
+    "lp 兑换": "faction_lp",
+    "materials": "materials",
+    "原料": "materials",
+    "矿物": "materials",
+    "矿产": "materials",
+    "hauling": "hauling",
+    "运输": "hauling",
+    "倒卖": "hauling",
+    "搬砖": "hauling",
+}
+_LEGACY_RISK_MAP: dict[str, str] = {
+    "conservative": "conservative",
+    "保守": "conservative",
+    "稳健": "conservative",
+    "balanced": "balanced",
+    "均衡": "balanced",
+    "中性": "balanced",
+    "aggressive": "aggressive",
+    "进取": "aggressive",
+    "激进": "aggressive",
+}
+
+
+def _normalize_profile_capital(val: str) -> str:
+    raw = str(val or "").strip().lower()
+    if raw in _PROFILE_CAPITAL_LABELS:
+        return raw
+    return _LEGACY_CAPITAL_MAP.get(raw, _DEFAULT_PROFILE_CAPITAL)
+
+
+def _normalize_profile_focus(val: str) -> str:
+    raw = str(val or "").strip().lower()
+    if raw in _PROFILE_FOCUS_LABELS:
+        return raw
+    return _LEGACY_FOCUS_MAP.get(raw, _DEFAULT_PROFILE_FOCUS)
+
+
+def _normalize_profile_risk(val: str) -> str:
+    raw = str(val or "").strip().lower()
+    if raw in _PROFILE_RISK_LABELS:
+        return raw
+    return _LEGACY_RISK_MAP.get(raw, _DEFAULT_PROFILE_RISK)
+
+
+def _format_profile_for_prompt(profile: dict[str, str]) -> str:
+    cap = _normalize_profile_capital(profile.get("capital", _DEFAULT_PROFILE_CAPITAL))
+    foc = _normalize_profile_focus(profile.get("focus", _DEFAULT_PROFILE_FOCUS))
+    rsk = _normalize_profile_risk(profile.get("risk", _DEFAULT_PROFILE_RISK))
+    return (
+        f"用户交易画像：资金规模={_PROFILE_CAPITAL_LABELS[cap]}，"
+        f"关注方向={_PROFILE_FOCUS_LABELS[foc]}，"
+        f"风险偏好={_PROFILE_RISK_LABELS[rsk]}。"
+    )
 
 
 def _load_ai_trading_profile() -> dict[str, str]:
-    """从 user.db 读取用户交易画像（失败退回默认值）。"""
+    """从 user.db 读取用户交易画像（失败退回默认值，兼容旧枚举自动映射）。"""
     defaults = {
         "capital": _DEFAULT_PROFILE_CAPITAL,
         "focus": _DEFAULT_PROFILE_FOCUS,
@@ -1093,9 +1390,9 @@ def _load_ai_trading_profile() -> dict[str, str]:
             row = conn.execute("SELECT capital, focus, risk FROM ai_trading_profile WHERE id = 1").fetchone()
             if row:
                 return {
-                    "capital": str(row[0] or _DEFAULT_PROFILE_CAPITAL),
-                    "focus": str(row[1] or _DEFAULT_PROFILE_FOCUS),
-                    "risk": str(row[2] or _DEFAULT_PROFILE_RISK),
+                    "capital": _normalize_profile_capital(str(row[0] or _DEFAULT_PROFILE_CAPITAL)),
+                    "focus": _normalize_profile_focus(str(row[1] or _DEFAULT_PROFILE_FOCUS)),
+                    "risk": _normalize_profile_risk(str(row[2] or _DEFAULT_PROFILE_RISK)),
                 }
     except Exception:
         log.debug("读取 AI 交易画像失败，使用默认值", exc_info=True)
@@ -1209,6 +1506,24 @@ def _fmt_brief_price(val: float | None) -> str:
     return f"{val:,.2f}"
 
 
+def _parse_created_at_epoch(raw: str) -> float | None:
+    """解析研判历史时间戳（支持 YYYY-MM-DD HH:MM / HH:MM:SS / ISO）。"""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
+        try:
+            return time.mktime(time.strptime(text[:19], fmt))
+        except ValueError:
+            continue
+    return None
+
+
+def _is_bearish_brief_category(category: str) -> bool:
+    cat = str(category or "")
+    return any(k in cat for k in ("止盈", "清仓", "风险", "减仓", "做空", "卖出"))
+
+
 def _load_ai_brief_history(limit: int = 30) -> list[dict[str, Any]]:
     """读取最近研判卡片并与当前 market_prices.sell_price 对比回测（0 LLM token）。"""
     rows: list[Any] = []
@@ -1232,32 +1547,72 @@ def _load_ai_brief_history(limit: int = 30) -> list[dict[str, Any]]:
         return []
     tids = [int(r[3] or 0) for r in rows]
     now_prices = _lookup_current_sell_prices(tids)
+    now_ts = time.time()
     out: list[dict[str, Any]] = []
     for created_at, category, title, type_id, item_name, base_price in rows:
         tid = int(type_id or 0)
+        created_str = str(created_at or "")
+        cat_str = str(category or "")
         base_f = float(base_price) if (base_price is not None and float(base_price) > 0) else None
         now_f = now_prices.get(tid) if tid > 0 else None
+        created_epoch = _parse_created_at_epoch(created_str)
+        age_hours = (now_ts - created_epoch) / 3600.0 if created_epoch is not None else None
+        is_bearish = _is_bearish_brief_category(cat_str)
+
         if base_f is not None and now_f is not None and base_f > 0:
             chg = (now_f - base_f) / base_f * 100.0
             chg_text = f"{chg:+.2f}%"
-            chg_token = "ACCENT_GREEN" if chg > 0 else ("ACCENT_RED" if chg < 0 else "TEXT_SECONDARY")
-            verdict = "走强" if chg >= 2.0 else ("走弱" if chg <= -2.0 else "震荡")
+            if age_hours is not None and age_hours < 24.0:
+                outcome = "观察中"
+                outcome_token = "TEXT_SECONDARY"
+            elif is_bearish:
+                if chg < 0:
+                    outcome = "命中"
+                    outcome_token = "ACCENT_GREEN"
+                elif chg > 0:
+                    outcome = "未命中"
+                    outcome_token = "ACCENT_RED"
+                else:
+                    outcome = "持平"
+                    outcome_token = "TEXT_SECONDARY"
+            else:
+                if chg > 0:
+                    outcome = "命中"
+                    outcome_token = "ACCENT_GREEN"
+                elif chg < 0:
+                    outcome = "未命中"
+                    outcome_token = "ACCENT_RED"
+                else:
+                    outcome = "持平"
+                    outcome_token = "TEXT_SECONDARY"
+            chg_token = outcome_token
         else:
             chg_text = "—"
             chg_token = "TEXT_SECONDARY"
-            verdict = "待对比"
+            outcome = "观察中" if (age_hours is not None and age_hours < 24.0) else "待对比"
+            outcome_token = "TEXT_SECONDARY"
+
+        base_txt = _fmt_brief_price(base_f)
+        now_txt = _fmt_brief_price(now_f)
         out.append(
             {
-                "createdAt": str(created_at or ""),
-                "category": str(category or ""),
+                "createdAt": created_str,
+                "createdAtText": created_str,
+                "category": cat_str,
+                "directionText": cat_str,
                 "title": str(title or ""),
                 "itemName": str(item_name or ""),
                 "typeId": tid,
-                "basePriceText": _fmt_brief_price(base_f),
-                "nowPriceText": _fmt_brief_price(now_f),
+                "basePriceText": base_txt,
+                "recPriceText": base_txt,
+                "nowPriceText": now_txt,
+                "curPriceText": now_txt,
                 "chgText": chg_text,
+                "actualChangeText": chg_text,
                 "chgToken": chg_token,
-                "verdictText": verdict,
+                "outcomeToken": outcome_token,
+                "verdictText": outcome,
+                "outcomeText": outcome,
             }
         )
     return out
@@ -1269,12 +1624,21 @@ def _load_persisted_ai_briefs() -> dict[str, dict[str, Any]]:
     try:
         from services.database_manager import get_db
 
-        conn = get_db().get_connection("market")
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS ai_brief_cache ("
-            "scope TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
-        )
-        rows = conn.execute("SELECT scope, payload_json FROM ai_brief_cache").fetchall()
+        db = get_db()
+        if hasattr(db, "connect"):
+            with db.connect("mkt") as conn:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS ai_brief_cache ("
+                    "scope TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+                )
+                rows = conn.execute("SELECT scope, payload_json FROM ai_brief_cache").fetchall()
+        else:
+            conn = db.get_connection("market")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS ai_brief_cache ("
+                "scope TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+            )
+            rows = conn.execute("SELECT scope, payload_json FROM ai_brief_cache").fetchall()
         for row in rows:
             sc = str(row[0] or "").strip()
             raw = str(row[1] or "").strip()
@@ -1285,9 +1649,10 @@ def _load_persisted_ai_briefs() -> dict[str, dict[str, Any]]:
                 if isinstance(data, dict):
                     out[sc] = data
             except Exception:
+                log.warning("解析持久化 AI 研判 JSON 失败: scope=%s", sc, exc_info=True)
                 continue
     except Exception:
-        pass
+        log.warning("读取持久化 AI 研判缓存失败", exc_info=True)
     return out
 
 
@@ -1297,18 +1662,31 @@ def _save_persisted_ai_brief(scope: str, entry: dict[str, Any]) -> None:
     try:
         from services.database_manager import get_db
 
-        conn = get_db().get_connection("market")
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS ai_brief_cache ("
-            "scope TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
-        )
-        conn.execute(
-            "INSERT OR REPLACE INTO ai_brief_cache (scope, payload_json, updated_at) VALUES (?, ?, ?)",
-            (sc, json.dumps(entry, ensure_ascii=False), str(entry.get("updated_at") or "")),
-        )
-        conn.commit()
+        db = get_db()
+        if hasattr(db, "connect"):
+            with db.connect("mkt") as conn:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS ai_brief_cache ("
+                    "scope TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO ai_brief_cache (scope, payload_json, updated_at) VALUES (?, ?, ?)",
+                    (sc, json.dumps(entry, ensure_ascii=False), str(entry.get("updated_at") or "")),
+                )
+                conn.commit()
+        else:
+            conn = db.get_connection("market")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS ai_brief_cache ("
+                "scope TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO ai_brief_cache (scope, payload_json, updated_at) VALUES (?, ?, ?)",
+                (sc, json.dumps(entry, ensure_ascii=False), str(entry.get("updated_at") or "")),
+            )
+            conn.commit()
     except Exception:
-        pass
+        log.warning("保存持久化 AI 研判缓存失败: scope=%s", sc, exc_info=True)
 
 
 class _AiBriefWorker(QThread):
@@ -1338,16 +1716,11 @@ class _AiBriefWorker(QThread):
             config = ai_settings.load_ai_config()
             if _is_ai_brief_ready(config):
                 client = AiClient(config)
-                profile_line = ""
-                if self._profile:
-                    profile_line = (
-                        f"用户交易画像：资金规模={self._profile.get('capital', _DEFAULT_PROFILE_CAPITAL)}，"
-                        f"关注方向={self._profile.get('focus', _DEFAULT_PROFILE_FOCUS)}，"
-                        f"风险偏好={self._profile.get('risk', _DEFAULT_PROFILE_RISK)}。"
-                    )
+                profile_line = _format_profile_for_prompt(self._profile) if self._profile else ""
                 sys_prompt = (
                     "你是 EVE Online 工业与市场研判助手。只能基于用户提供的 JSON 本地快照进行分析，"
                     "严禁编造任何未出现在快照中的价格或数字。"
+                    "单位口径：所有价差变动用 pp（百分点），涨跌幅用 %，货币统一用 ISK（未注明星域时默认 Jita 吉他市场）。"
                     + (f"\n{profile_line}\n" if profile_line else "\n")
                     + "请围绕 4 类可落地 EVE 工业动作输出：产线调仓(ACCENT_CYAN)、机库止盈/清仓(ACCENT_ORANGE)、低位建仓/囤货(ACCENT_GREEN)、周期套利窗口(ACCENT_PURPLE)。"
                     + "严禁空泛宏观废话，每条卡片必须给出明确的动作（开/停哪条产线、清哪批库存、建仓什么原料、换什么LP/脑浆）与快照数字依据。"
@@ -1391,10 +1764,42 @@ class _AiBriefWorker(QThread):
         )
 
 
+_IN_TAB_QA_MAX_ROUNDS = 3
+_IN_TAB_QA_BLOCKED_TOOL_SUBSTRINGS = (
+    "propose",
+    "create",
+    "delete",
+    "remove",
+    "update",
+    "insert",
+    "add_",
+    "write",
+    "apply",
+    "undo",
+)
+
+
+def _readonly_tool_schemas() -> list[dict[str, Any]]:
+    """返回严格只读的 AI 工具 schema（剔除所有提案与写操作工具）。"""
+    out: list[dict[str, Any]] = []
+    for schema in list(tool_schemas(include_mcp=False) or []):
+        if not isinstance(schema, dict):
+            continue
+        fn = schema.get("function") or {}
+        name = str(fn.get("name") or "").strip().lower()
+        if not name:
+            continue
+        if any(tok in name for tok in _IN_TAB_QA_BLOCKED_TOOL_SUBSTRINGS):
+            continue
+        out.append(schema)
+    return out
+
+
 class _AiInTabQaWorker(QThread):
-    """在「AI 投资建议」标签页内直接回答策略追问（不强行弹出右侧 AI 助手抽屉）。"""
+    """在「AI 投资建议」标签页内直接回答策略追问（支持只读工具查证、耗时统计与取消）。"""
 
     finished_ok = Signal(dict)
+    cancelled = Signal()
 
     def __init__(
         self,
@@ -1408,26 +1813,32 @@ class _AiInTabQaWorker(QThread):
         self._question = str(question or "").strip()
         self._scope = str(scope or "market").strip() or "market"
         self._profile = dict(profile or {})
+        self._cancel_event = threading.Event()
+
+    def cancel(self) -> None:
+        """请求取消当前页内追问。"""
+        self._cancel_event.set()
 
     def run(self) -> None:
+        t0 = time.monotonic()
         snap = _collect_market_brief_snapshot(self._scope)
         created_at = time.strftime("%H:%M", time.localtime())
         answer = ""
         mode = "本地数据推演"
+        used_tools: list[str] = []
+        if self._cancel_event.is_set():
+            self.cancelled.emit()
+            return
         try:
             config = ai_settings.load_ai_config()
             if _is_ai_brief_ready(config):
                 client = AiClient(config)
-                profile_line = ""
-                if self._profile:
-                    profile_line = (
-                        f"用户交易画像：资金规模={self._profile.get('capital', _DEFAULT_PROFILE_CAPITAL)}，"
-                        f"关注方向={self._profile.get('focus', _DEFAULT_PROFILE_FOCUS)}，"
-                        f"风险偏好={self._profile.get('risk', _DEFAULT_PROFILE_RISK)}。"
-                    )
+                profile_line = _format_profile_for_prompt(self._profile) if self._profile else ""
                 sys_prompt = (
-                    "你是 EVE Online 工业与市场策略分析助手。请仅基于下方提供的本地实时市场/机库快照回答用户的策略问题，"
-                    "严禁编造快照中不存在的价格或数字。输出结构清晰的中文分析（分点结论 + 关键数据依据 + 风险提示）。"
+                    "你是 EVE Online 工业与市场策略分析助手。请仅基于下方提供的本地实时市场/机库快照与只读工具查询结果回答用户的策略问题，"
+                    "严禁编造快照或工具结果中不存在的价格或数字。"
+                    "单位口径：所有价差变动用 pp（百分点），涨跌幅用 %，货币统一用 ISK（未注明星域时默认 Jita 吉他市场）。"
+                    "输出结构清晰的中文分析（分点结论 + 关键数据依据 + 风险提示）。"
                     + (("\n" + profile_line) if profile_line else "")
                 )
                 user_msg = (
@@ -1435,10 +1846,70 @@ class _AiInTabQaWorker(QThread):
                     f"用户问题：{self._question}\n"
                     f"本地市场快照 JSON：\n{json.dumps(snap, ensure_ascii=False)}"
                 )
-                resp = client.chat(
-                    [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}],
-                )
-                answer = str(getattr(resp, "content", "") or "").strip()
+                messages: list[dict[str, Any]] = [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_msg},
+                ]
+                ro_schemas = _readonly_tool_schemas()
+                ro_names = {str((s.get("function") or {}).get("name") or "") for s in ro_schemas}
+                tools_supported = bool(ro_schemas)
+                for _round in range(_IN_TAB_QA_MAX_ROUNDS):
+                    if self._cancel_event.is_set():
+                        self.cancelled.emit()
+                        return
+                    if tools_supported:
+                        try:
+                            resp = client.chat(messages, tools=ro_schemas)
+                        except (TypeError, AiClientError):
+                            # 模型或网关不支持 tool calling 时平滑降级为纯文本问答
+                            tools_supported = False
+                            resp = client.chat(messages)
+                    else:
+                        resp = client.chat(messages)
+                    if self._cancel_event.is_set():
+                        self.cancelled.emit()
+                        return
+                    tcalls = list(getattr(resp, "tool_calls", None) or [])
+                    if not tcalls or not tools_supported:
+                        answer = str(getattr(resp, "content", "") or "").strip()
+                        break
+                    tcalls_exec = tcalls[:MAX_ROUND_TOOL_CALLS]
+                    assistant_msg: dict[str, Any] = {
+                        "role": "assistant",
+                        "content": str(getattr(resp, "content", "") or ""),
+                        "tool_calls": tcalls_exec,
+                    }
+                    reasoning = str(getattr(resp, "reasoning", "") or "")
+                    if reasoning:
+                        assistant_msg["reasoning_content"] = reasoning
+                    messages.append(assistant_msg)
+                    for tc in tcalls_exec:
+                        if self._cancel_event.is_set():
+                            self.cancelled.emit()
+                            return
+                        name, args = _parse_tool_call(tc)
+                        call_id = str((tc or {}).get("id") or "")
+                        if name not in ro_names or any(
+                            tok in name.lower() for tok in _IN_TAB_QA_BLOCKED_TOOL_SUBSTRINGS
+                        ):
+                            result: dict[str, Any] = {
+                                "ok": False,
+                                "error": f"页内追问仅允许只读工具，已拦截 {name}",
+                            }
+                        else:
+                            used_tools.append(name)
+                            result = call_tool(name, args)
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": call_id,
+                                "content": _truncate_tool_result(result, MAX_TOOL_RESULT_CHARS),
+                            }
+                        )
+                else:
+                    if not self._cancel_event.is_set():
+                        final_resp = client.chat(messages)
+                        answer = str(getattr(final_resp, "content", "") or "").strip()
                 label = str(getattr(config, "model", "") or getattr(config, "provider", "") or "").strip()
                 mode = f"AI 深度分析（{label}）" if label else "AI 深度分析"
             if not answer:
@@ -1450,9 +1921,16 @@ class _AiInTabQaWorker(QThread):
                     lines.append(f"• [{c.get('category', '线索')}] {c.get('title', '')}：{c.get('reason', '')}")
                 answer = "\n".join(lines)
         except Exception as exc:
+            if self._cancel_event.is_set():
+                self.cancelled.emit()
+                return
             log.warning("页内 AI 策略追问失败: %s", exc)
             answer = f"调用 AI 分析失败（{type(exc).__name__}: {exc}），请稍后重试或检查系统设置中的 AI 配置。"
 
+        if self._cancel_event.is_set():
+            self.cancelled.emit()
+            return
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
         self.finished_ok.emit(
             {
                 "question": self._question,
@@ -1460,6 +1938,8 @@ class _AiInTabQaWorker(QThread):
                 "scope": self._scope,
                 "time": created_at,
                 "mode": mode,
+                "elapsed_ms": elapsed_ms,
+                "used_tools": used_tools,
             }
         )
 
@@ -1520,6 +2000,7 @@ class AiBridge(QObject):
         self._ai_brief_scope = "market"
         self._ai_briefs_by_scope: dict[str, dict[str, Any]] = _load_persisted_ai_briefs()
         self._in_tab_qa_busy: bool = False
+        self._in_tab_qa_cancelled: bool = False
         self._in_tab_qa_question: str = ""
         self._in_tab_qa_items: list[dict[str, Any]] = []
         self._in_tab_qa_worker: _AiInTabQaWorker | None = None
@@ -1595,6 +2076,17 @@ class AiBridge(QObject):
                 brief_worker.wait(1500)
             brief_worker.deleteLater()
         self._ai_brief_busy = False
+        qa_worker, self._in_tab_qa_worker = self._in_tab_qa_worker, None
+        if qa_worker is not None:
+            qa_worker.cancel()
+            if qa_worker.isRunning():
+                qa_worker.wait(1500)
+            if not qa_worker.isRunning():
+                qa_worker.deleteLater()
+            else:
+                qa_worker.finished.connect(qa_worker.deleteLater)
+        self._in_tab_qa_busy = False
+        self._in_tab_qa_question = ""
         while self._event_unsubs:
             unsub = self._event_unsubs.pop()
             unsub()
@@ -2228,10 +2720,10 @@ class AiBridge(QObject):
 
     @Slot(str, str, str)
     def saveAiTradingProfile(self, capital: str, focus: str, risk: str) -> None:
-        """保存用户交易画像（资金规模 / 关注方向 / 风险偏好）到 user.db。"""
-        cap = str(capital or _DEFAULT_PROFILE_CAPITAL).strip() or _DEFAULT_PROFILE_CAPITAL
-        foc = str(focus or _DEFAULT_PROFILE_FOCUS).strip() or _DEFAULT_PROFILE_FOCUS
-        rsk = str(risk or _DEFAULT_PROFILE_RISK).strip() or _DEFAULT_PROFILE_RISK
+        """保存用户交易画像（资金规模 / 关注方向 / 风险偏好）到 user.db（自动映射旧枚举）。"""
+        cap = _normalize_profile_capital(capital)
+        foc = _normalize_profile_focus(focus)
+        rsk = _normalize_profile_risk(risk)
         self._ai_profile = {"capital": cap, "focus": foc, "risk": rsk}
         _save_ai_trading_profile(cap, foc, rsk)
         self.aiProfileChanged.emit()
@@ -2318,32 +2810,185 @@ class AiBridge(QObject):
         self._in_tab_qa_busy = True
         self._in_tab_qa_question = clean
         self.inTabQaChanged.emit()
+        self._in_tab_qa_cancelled = False
         worker = _AiInTabQaWorker(clean, scope or self._ai_brief_scope, self, profile=self._get_ai_profile())
         self._in_tab_qa_worker = worker
         worker.finished_ok.connect(self._on_in_tab_qa_ready)
+        worker.cancelled.connect(self._on_in_tab_qa_cancelled)
         worker.start()
+
+    @Slot()
+    def cancelInTabQa(self) -> None:
+        """协作取消当前进行中的页内 AI 策略追问。"""
+        self._in_tab_qa_cancelled = True
+        worker = self._in_tab_qa_worker
+        if worker is not None:
+            worker.cancel()
+        if self._in_tab_qa_busy:
+            self._in_tab_qa_busy = False
+            self._in_tab_qa_question = ""
+            self.inTabQaChanged.emit()
+
+    @Slot()
+    def _on_in_tab_qa_cancelled(self) -> None:
+        worker, self._in_tab_qa_worker = self._in_tab_qa_worker, None
+        if worker is not None:
+            worker.deleteLater()
+        self._in_tab_qa_busy = False
+        self._in_tab_qa_question = ""
+        self.inTabQaChanged.emit()
 
     @Slot(dict)
     def _on_in_tab_qa_ready(self, payload: dict[str, Any]) -> None:
         worker, self._in_tab_qa_worker = self._in_tab_qa_worker, None
         if worker is not None:
             worker.deleteLater()
+        if self._in_tab_qa_cancelled:
+            self._in_tab_qa_busy = False
+            self._in_tab_qa_question = ""
+            self.inTabQaChanged.emit()
+            return
         self._in_tab_qa_busy = False
         self._in_tab_qa_question = ""
+        elapsed_ms = int(payload.get("elapsed_ms") or 0)
         item = {
             "question": str(payload.get("question") or ""),
             "answer": str(payload.get("answer") or ""),
             "scope": str(payload.get("scope") or "market"),
             "time": str(payload.get("time") or ""),
             "mode": str(payload.get("mode") or ""),
+            "elapsedMs": elapsed_ms,
+            "elapsedText": f"{elapsed_ms / 1000.0:.1f}s" if elapsed_ms > 0 else "",
+            "usedTools": list(payload.get("used_tools") or []),
         }
         self._in_tab_qa_items = [item] + self._in_tab_qa_items[:9]
         self.inTabQaChanged.emit()
+
+    @Slot(int, str, float, float)
+    def proposeWatchlistFromCard(
+        self, type_id: int, item_name: str, buy_line: float = 0.0, sell_line: float = 0.0
+    ) -> None:
+        """从 AI 研判卡片一键生成关注预警提案并打开右侧抽屉待用户确认（AI 严格只读）。"""
+        import math
+
+        from services.ai_proposals import build_watchlist_proposal
+
+        tid = int(type_id or 0)
+        if tid <= 0:
+            return
+        name = str(item_name or tid).strip() or str(tid)
+        buy_v = (
+            float(buy_line)
+            if (buy_line is not None and math.isfinite(float(buy_line)) and float(buy_line) > 0)
+            else None
+        )
+        sell_v = (
+            float(sell_line)
+            if (sell_line is not None and math.isfinite(float(sell_line)) and float(sell_line) > 0)
+            else None
+        )
+        proposal = build_watchlist_proposal(
+            [
+                {
+                    "type_id": tid,
+                    "name": name,
+                    "buy_threshold": buy_v,
+                    "sell_threshold": sell_v,
+                    "note": "来自 AI 投研卡片建议",
+                }
+            ],
+            title=f"AI 投研预警提案：{name}",
+        )
+        self._last_proposal = proposal
+        self._applied_note = ""
+        self.proposalChanged.emit()
+        if not self._chat_opened:
+            self.openChat()
+        else:
+            self.openChatRequested.emit()
+
+    @Slot(int, str, int)
+    def proposeBuildFromCard(self, type_id: int, item_name: str, runs: int = 1) -> None:
+        """从 AI 研判卡片一键生成制造计划提案并打开右侧抽屉待用户确认（AI 严格只读）。"""
+        from services.ai_proposals import build_proposal
+
+        tid = int(type_id or 0)
+        if tid <= 0:
+            return
+        name = str(item_name or tid).strip() or str(tid)
+        safe_runs = max(1, int(runs or 1))
+        hangar_id = int(getattr(self, "_hangar_id", 0) or 0)
+        bp_id = 0
+        try:
+            from services import bom_cost_engine
+
+            bp_map = bom_cost_engine.batch_load_blueprint_products([tid])
+            if tid in bp_map:
+                bp_id = int(bp_map[tid].get("blueprint_type_id") or 0)
+        except Exception:
+            bp_id = 0
+        proposal = build_proposal(
+            [
+                {
+                    "product_type_id": tid,
+                    "product_name": name,
+                    "blueprint_type_id": bp_id,
+                    "runs": safe_runs,
+                    "material_count": 0,
+                    "missing": [],
+                }
+            ],
+            hangar_id=hangar_id,
+            limit=1,
+        )
+        proposal["title"] = f"AI 投研制造草案：{name} × {safe_runs}"
+        self._last_proposal = proposal
+        self._applied_note = ""
+        self.proposalChanged.emit()
+        if not self._chat_opened:
+            self.openChat()
+        else:
+            self.openChatRequested.emit()
 
     @Slot()
     def clearInTabQa(self) -> None:
         self._in_tab_qa_items = []
         self.inTabQaChanged.emit()
+
+    @Slot(str, str)
+    def continueInDrawer(self, question: str, answer: str) -> None:
+        """将页内已生成的问答带上下文无缝转入右侧 AI 助手抽屉（避免重发浪费 Token）。"""
+        if self._busy:
+            self.openChat()
+            return
+        clean_q = _sanitize_text(question, MAX_USER_INPUT_CHARS)
+        clean_a = str(answer or "").strip()
+        if not clean_q and not clean_a:
+            return
+        if clean_q:
+            self._append(
+                {
+                    "role": "user",
+                    "text": clean_q,
+                    "reasoning": "",
+                    "pending": False,
+                    "image": "",
+                }
+            )
+        if clean_a:
+            self._append(
+                {
+                    "role": "assistant",
+                    "text": clean_a,
+                    "reasoning": "",
+                    "pending": False,
+                    "image": "",
+                }
+            )
+        if not self._chat_opened:
+            self.openChat()
+        else:
+            self.openChatRequested.emit()
 
     @Slot(str)
     def askStrategyPrompt(self, prompt_text: str) -> None:

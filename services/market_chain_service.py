@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import math
+import time
+from collections import OrderedDict
 from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import Any
@@ -754,6 +756,46 @@ def _resolve_names_ref(conn_mgr, tids: list[int]) -> dict[int, str]:
         return {}
 
 
+def _batch_blueprint_products(
+    conn,
+    product_ids: list[int],
+    activity: str = "manufacturing",
+) -> dict[int, tuple[int, int]]:
+    """批量预加载 `product_type_id -> (blueprint_type_id, output_qty)`（优先非测试蓝图、确定性排序）。"""
+    unique_pids = sorted({int(pid) for pid in product_ids if int(pid) > 0})
+    if not unique_pids or not _table_exists_in(conn, "bp", "blueprint_products"):
+        return {}
+    has_item = _table_exists_in(conn, "ref", "item")
+    best: dict[int, tuple[int, int, int]] = {}  # pid -> (is_test, bp_tid, out_qty)
+    for chunk in _chunks(unique_pids):
+        ph = ",".join("?" * len(chunk))
+        if has_item:
+            sql = f"""SELECT bp.product_type_id, bp.blueprint_type_id, bp.quantity,
+                             CASE WHEN COALESCE(i.en_name, '') LIKE 'Test %'
+                                       OR COALESCE(i.zh_name, '') LIKE '%测试%'
+                                  THEN 1 ELSE 0 END AS is_test
+                      FROM bp.blueprint_products bp
+                      LEFT JOIN ref.item i ON i.type_id = bp.blueprint_type_id
+                      WHERE bp.activity = ? AND bp.product_type_id IN ({ph})"""
+        else:
+            sql = f"""SELECT bp.product_type_id, bp.blueprint_type_id, bp.quantity, 0 AS is_test
+                      FROM bp.blueprint_products bp
+                      WHERE bp.activity = ? AND bp.product_type_id IN ({ph})"""
+        try:
+            rows = conn.execute(sql, (activity, *chunk)).fetchall()
+        except Exception:
+            rows = []
+        for pid_raw, bp_raw, qty_raw, is_test_raw in rows:
+            if pid_raw is None or bp_raw is None:
+                continue
+            pid_i = int(pid_raw)
+            cand = (int(is_test_raw or 0), int(bp_raw), max(1, int(qty_raw or 1)))
+            prev = best.get(pid_i)
+            if prev is None or (cand[0], cand[1]) < (prev[0], prev[1]):
+                best[pid_i] = cand
+    return {pid: (bp_tid, out_qty) for pid, (_is_test, bp_tid, out_qty) in best.items()}
+
+
 def _batch_manufacturing_margins(
     conn,
     product_ids: list[int],
@@ -778,21 +820,10 @@ def _batch_manufacturing_margins(
         return {}
 
     from core.eve_formulas import SALES_TAX_BASE
-    from services.blueprint_reader import get_blueprint_products
 
     eff_tax = (float(SALES_TAX_BASE) / 100.0) if tax_rate is None else max(0.0, float(tax_rate))
 
-    pid_to_bp: dict[int, tuple[int, int]] = {}
-    for pid in unique_pids:
-        try:
-            bp_row = get_blueprint_products(conn, pid, "manufacturing")
-        except Exception:
-            continue
-        if not bp_row:
-            continue
-        bp_tid = int(bp_row[0])
-        out_qty = max(1, int(bp_row[1] or 1)) if len(bp_row) > 1 else 1
-        pid_to_bp[pid] = (bp_tid, out_qty)
+    pid_to_bp = _batch_blueprint_products(conn, unique_pids, "manufacturing")
 
     if not pid_to_bp:
         return {}
@@ -990,26 +1021,22 @@ def _compute_chain_data(
     prod_ids = [tid for tid, _ in basket]
     prod_weights = _cap_weights(dict(basket))
 
-    # 收集蓝图直接材料（manufacturing 优先，否则 reaction）
+    # 收集蓝图直接材料（manufacturing 优先，否则 reaction —— 批量预加载消除 N+1）
     mat_weights_raw: dict[int, float] = {}
     if _table_exists_in(conn, "bp", "blueprint_products") and _table_exists_in(conn, "bp", "blueprint_materials"):
-        from services.blueprint_reader import get_blueprint_products
+        from services.bom_cost_engine import batch_load_product_materials
 
+        pm_map = batch_load_product_materials(
+            conn, prod_ids, activities=("manufacturing", "reaction"), bp_schema="bp", ref_schema="ref"
+        )
         for pid in prod_ids:
             pw = prod_weights.get(pid, 0.0)
-            for activity in ("manufacturing", "reaction"):
-                bp_row = get_blueprint_products(conn, pid, activity)
-                if not bp_row:
-                    continue
-                mats = conn.execute(
-                    "SELECT material_type_id, quantity FROM bp.blueprint_materials "
-                    "WHERE blueprint_type_id = ? AND activity = ?",
-                    (int(bp_row[0]), activity),
-                ).fetchall()
-                if mats:
-                    for mat_id, qty in mats:
-                        mat_weights_raw[int(mat_id)] = mat_weights_raw.get(int(mat_id), 0.0) + float(qty or 0.0) * pw
-                    break
+            entry = pm_map.get(pid)
+            if not entry:
+                continue
+            _bp_tid, _out_qty, _act, mats = entry
+            for mat_id, qty in mats:
+                mat_weights_raw[int(mat_id)] = mat_weights_raw.get(int(mat_id), 0.0) + float(qty or 0.0) * pw
 
         if chain_key == "t1_ships" and mat_weights_raw and _table_exists_in(conn, "ref", "item"):
             cols = _item_columns(conn)
@@ -1640,12 +1667,13 @@ def get_economic_barometer(
     )
     conn_mgr = _db or get_db()
 
-    remap_key = "balanced" if str(remap_mode or "").strip().lower() == "balanced" else "optimal"
+    remap_raw = str(remap_mode or "").strip().lower()
+    remap_key = "balanced" if remap_raw in ("balanced", "unremapped") else "optimal"
     prim, sec = (20, 20) if remap_key == "balanced" else (27, 21)
     imp = max(0, min(5, int(implant_bonus)))
     bio = max(0, min(5, int(biology_level)))
     tier_key = str(sp_tier or "50m_80m").strip().lower()
-    tier_alias = {"lt5m": "under_5m", "gt80m": "over_80m"}
+    tier_alias = {"lt5m": "under_5m", "lt_5m": "under_5m", "gt80m": "over_80m", "gt_80m": "over_80m"}
     tier_key = tier_alias.get(tier_key, tier_key)
     if tier_key not in ("under_5m", "5m_50m", "50m_80m", "over_80m"):
         tier_key = "50m_80m"
@@ -1889,42 +1917,54 @@ def get_economic_barometer(
                     for atid, asell in conn.execute(
                         f"""SELECT type_id, sell_price FROM market_prices
                             WHERE region_id = ? AND type_id IN ({aph}) AND sell_price > 0
-                            ORDER BY sell_price ASC LIMIT 5""",
+                            LIMIT 25""",
                         (region_id, *acc_map.keys()),
                     ).fetchall():
                         nm, en = acc_map[int(atid)]
                         accel_rows.append((int(atid), nm, en, float(asell)))
+                scored_accel: list[tuple[int, float, dict[str, Any], dict[str, Any]]] = []
                 for _atid, aname, aen, asell in accel_rows:
-                    raw_accelerators.append(
-                        {
-                            "type_id": int(_atid),
-                            "name": str(aname),
-                            "en_name": str(aen),
-                            "sell_price": float(asell),
-                        }
-                    )
                     specs = _estimate_accelerator_specs(str(aname)) or _estimate_accelerator_specs(str(aen))
                     accel_time_1m = "—"
+                    isk_per_10k_sp: float | None = None
                     if specs is not None:
                         bonus, hours = specs
                         sp_gain = int(round(90.0 * bonus * hours * (1.0 + 0.2 * bio)))
                         note = f"+{bonus}属性 · {int(hours)}h × 生物学Lv{bio}"
                         if sp_gain > 0:
+                            isk_per_10k_sp = float(asell) / (sp_gain / 10_000.0)
                             accel_days = 1_000_000.0 / sp_gain * hours * (1.0 + 0.2 * bio) / 24.0
                             accel_cnt = math.ceil(1_000_000.0 / sp_gain)
                             accel_time_1m = f"约 {accel_days:.1f} 天（需 {accel_cnt} 颗）"
                     else:
                         sp_gain = None
                         note = "当前吉他卖价（收益取决于生物技能）"
-                    sp_cost_table.append(
-                        _sp_cost_row(
-                            str(aname),
-                            sp_gain,
-                            float(asell),
-                            note,
-                            time_1m_sp=accel_time_1m,
+                    raw_item = {
+                        "type_id": int(_atid),
+                        "name": str(aname),
+                        "en_name": str(aen),
+                        "sell_price": float(asell),
+                        "isk_per_10k_sp": round(isk_per_10k_sp, 2) if isk_per_10k_sp is not None else None,
+                    }
+                    sp_row = _sp_cost_row(
+                        str(aname),
+                        sp_gain,
+                        float(asell),
+                        note,
+                        time_1m_sp=accel_time_1m,
+                    )
+                    scored_accel.append(
+                        (
+                            0 if isk_per_10k_sp is not None else 1,
+                            isk_per_10k_sp if isk_per_10k_sp is not None else float(asell),
+                            raw_item,
+                            sp_row,
                         )
                     )
+                scored_accel.sort(key=lambda item: (item[0], item[1]))
+                for _rank_g, _rank_v, raw_item, sp_row in scored_accel[:8]:
+                    raw_accelerators.append(raw_item)
+                    sp_cost_table.append(sp_row)
             except Exception:
                 pass
 
@@ -2032,12 +2072,15 @@ def recompute_economic_barometer_in_memory(
         f"脑抽/脑浆按吉他历史均价（无历史时回退实时卖价）· 销售税 {tax_pct:.2f}% · 基准 {int(m_plex)} PLEX/月"
     )
 
-    remap_key = "balanced" if str(remap_mode or "").strip().lower() == "balanced" else "optimal"
+    remap_raw = str(remap_mode or "").strip().lower()
+    remap_key = "balanced" if remap_raw in ("balanced", "unremapped") else "optimal"
     prim, sec = (20, 20) if remap_key == "balanced" else (27, 21)
     imp = max(0, min(5, int(implant_bonus)))
     bio = max(0, min(5, int(biology_level)))
     tier_key = str(sp_tier or "50m_80m").strip().lower()
-    tier_key = {"lt5m": "under_5m", "gt80m": "over_80m"}.get(tier_key, tier_key)
+    tier_key = {"lt5m": "under_5m", "lt_5m": "under_5m", "gt80m": "over_80m", "gt_80m": "over_80m"}.get(
+        tier_key, tier_key
+    )
     if tier_key not in ("under_5m", "5m_50m", "50m_80m", "over_80m"):
         tier_key = "50m_80m"
 
@@ -2338,7 +2381,8 @@ def get_affected_plan_alerts(
             ).fetchall():
                 tid_i = int(tid)
                 tracked[tid_i] = {
-                    "qty": float(qty or 0.0),
+                    "inventory_qty": float(qty or 0.0),
+                    "plan_qty": 0.0,
                     "source": "inventory",
                     "plan_names": [],
                 }
@@ -2352,28 +2396,55 @@ def get_affected_plan_alerts(
             has_bp = _table_exists_in(conn, "bp", "blueprint_products") and _table_exists_in(
                 conn, "bp", "blueprint_materials"
             )
-            if has_bp:
-                from services.blueprint_reader import get_blueprint_products
+            if has_bp and plans:
+                act_to_pids: dict[str, set[int]] = {}
+                for prod_id, _prod_name, _runs, activity in plans:
+                    if prod_id:
+                        act = str(activity or "manufacturing").strip() or "manufacturing"
+                        act_to_pids.setdefault(act, set()).add(int(prod_id))
+                bp_lookup: dict[tuple[int, str], tuple[int, int]] = {}
+                for act, pids in act_to_pids.items():
+                    for pid_k, bp_info in _batch_blueprint_products(conn, sorted(pids), act).items():
+                        bp_lookup[(pid_k, act)] = bp_info
+                bp_mats_map: dict[tuple[int, str], list[tuple[int, float]]] = {}
+                act_to_bpids: dict[str, set[int]] = {}
+                for (_pid_k, act), (bp_tid, _out_q) in bp_lookup.items():
+                    act_to_bpids.setdefault(act, set()).add(bp_tid)
+                for act, bp_ids in act_to_bpids.items():
+                    for chunk in _chunks(sorted(bp_ids)):
+                        bph = ",".join("?" * len(chunk))
+                        for bp_tid_raw, mat_raw, mqty_raw in conn.execute(
+                            f"SELECT blueprint_type_id, material_type_id, quantity FROM bp.blueprint_materials "
+                            f"WHERE activity = ? AND blueprint_type_id IN ({bph})",
+                            (act, *chunk),
+                        ).fetchall():
+                            if bp_tid_raw is not None and mat_raw is not None:
+                                bp_mats_map.setdefault((int(bp_tid_raw), act), []).append(
+                                    (int(mat_raw), float(mqty_raw or 0.0))
+                                )
 
                 for prod_id, prod_name, runs, activity in plans:
                     if not prod_id:
                         continue
                     runs_f = float(runs or 1)
-                    act = str(activity or "manufacturing")
+                    act = str(activity or "manufacturing").strip() or "manufacturing"
                     pname = str(prod_name or prod_id)
-                    bp_row = get_blueprint_products(conn, int(prod_id), act)
-                    if not bp_row:
+                    bp_info = bp_lookup.get((int(prod_id), act))
+                    if not bp_info:
                         continue
-                    mats = conn.execute(
-                        "SELECT material_type_id, quantity FROM bp.blueprint_materials "
-                        "WHERE blueprint_type_id = ? AND activity = ?",
-                        (int(bp_row[0]), act),
-                    ).fetchall()
-                    for mat_id, qty in mats:
-                        mid = int(mat_id)
-                        entry = tracked.setdefault(mid, {"qty": 0.0, "source": "plan", "plan_names": []})
+                    mats = bp_mats_map.get((bp_info[0], act), [])
+                    for mat_id, mqty in mats:
+                        entry = tracked.setdefault(
+                            mat_id,
+                            {
+                                "inventory_qty": 0.0,
+                                "plan_qty": 0.0,
+                                "source": "plan",
+                                "plan_names": [],
+                            },
+                        )
                         entry["source"] = "plan"
-                        entry["qty"] = float(entry["qty"]) + float(qty or 0.0) * runs_f
+                        entry["plan_qty"] = float(entry["plan_qty"]) + mqty * runs_f
                         names_list: list[str] = entry["plan_names"]  # type: ignore[assignment]
                         if pname not in names_list:
                             names_list.append(pname)
@@ -2406,16 +2477,41 @@ def get_affected_plan_alerts(
             if chg is None or abs(chg) < 3.0:
                 continue
             latest_price = s[max(s.keys())]
-            qty = float(info["qty"])
-            impact_isk = round(latest_price * qty * (chg / 100.0), 2)
+            inv_qty = float(info["inventory_qty"])
+            plan_qty = float(info["plan_qty"])
+            if plan_qty > 0 and plan_qty >= inv_qty:
+                dom_qty = plan_qty
+                if chg > 0:
+                    impact_direction = "adverse"
+                    impact_label = "补料承压"
+                else:
+                    impact_direction = "favorable"
+                    impact_label = "补料降本"
+                source_str = "plan"
+                source_label = "制造计划"
+            else:
+                dom_qty = inv_qty
+                if chg > 0:
+                    impact_direction = "favorable"
+                    impact_label = "库存增值"
+                else:
+                    impact_direction = "adverse"
+                    impact_label = "库存缩水"
+                source_str = "inventory"
+                source_label = "机库库存"
+            impact_isk = round(latest_price * dom_qty * (chg / 100.0), 2)
             alerts.append(
                 {
                     "type_id": tid,
                     "name": str(tid),
-                    "source": str(info["source"]),
-                    "source_label": "机库库存" if str(info["source"]) == "inventory" else "制造计划",
+                    "source": source_str,
+                    "source_label": source_label,
                     "chg_pct": chg,
-                    "qty": round(qty, 2),
+                    "inventory_qty": round(inv_qty, 2),
+                    "plan_qty": round(plan_qty, 2),
+                    "qty": round(dom_qty, 2),
+                    "impact_direction": impact_direction,
+                    "impact_label": impact_label,
                     "impact_isk": impact_isk,
                     "plan_names": list(info["plan_names"]),
                 }
@@ -2484,25 +2580,21 @@ def search_chain_catalog(
                 and _table_exists_in(conn, "bp", "blueprint_products")
                 and _table_exists_in(conn, "bp", "blueprint_materials")
             ):
-                from services.blueprint_reader import get_blueprint_products
+                from services.bom_cost_engine import batch_load_product_materials
 
                 basket = _select_basket(conn, chain_key, region_id, anchor)
-                for pid, _turn in basket:
-                    for activity in ("manufacturing", "reaction"):
-                        bp_row = get_blueprint_products(conn, pid, activity)
-                        if not bp_row:
-                            continue
-                        mats = conn.execute(
-                            "SELECT material_type_id, quantity FROM bp.blueprint_materials "
-                            "WHERE blueprint_type_id = ? AND activity = ?",
-                            (int(bp_row[0]), activity),
-                        ).fetchall()
-                        if mats:
-                            for mat_id, qty in mats:
-                                mid = int(mat_id)
-                                target_ids.add(mid)
-                                mat_weight_hint[mid] = mat_weight_hint.get(mid, 0.0) + float(qty or 0.0)
-                            break
+                pm_map = batch_load_product_materials(
+                    conn,
+                    [pid for pid, _turn in basket],
+                    activities=("manufacturing", "reaction"),
+                    bp_schema="bp",
+                    ref_schema="ref",
+                )
+                for _pid, (_bp_tid, _out_qty, _act, mats) in pm_map.items():
+                    for mat_id, qty in mats:
+                        mid = int(mat_id)
+                        target_ids.add(mid)
+                        mat_weight_hint[mid] = mat_weight_hint.get(mid, 0.0) + float(qty or 0.0)
 
         if not target_ids:
             return []
@@ -2647,12 +2739,16 @@ _MACRO_SECTOR_DEFS: tuple[dict[str, Any], ...] = (
     {"key": "consumables", "name": "弹药与消耗品", "category_id": 8, "benchmark_limit": 8},
 )
 
-_MACRO_MATRIX_CACHE: dict[tuple[int, str], dict[str, Any]] = {}
+_MACRO_MATRIX_CACHE: OrderedDict[tuple[int, str], tuple[float, dict[str, Any]]] = OrderedDict()
+_MACRO_MATRIX_TTL_SEC = 600.0
+_MACRO_MATRIX_MAX_SIZE = 16
 
 
 def clear_market_chain_caches() -> None:
     """清空市场产业链服务的进程级只读缓存（同步新行情后调用）。"""
+    global _ACCEL_TYPE_CACHE
     _MACRO_MATRIX_CACHE.clear()
+    _ACCEL_TYPE_CACHE = None
 
 
 def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, Any]:
@@ -2670,7 +2766,11 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
 
         cache_key = (int(region_id), anchor.isoformat())
         if _db is None and cache_key in _MACRO_MATRIX_CACHE:
-            return _MACRO_MATRIX_CACHE[cache_key]
+            cached_ts, cached_val = _MACRO_MATRIX_CACHE[cache_key]
+            if (time.monotonic() - cached_ts) < _MACRO_MATRIX_TTL_SEC:
+                _MACRO_MATRIX_CACHE.move_to_end(cache_key)
+                return cached_val
+            _MACRO_MATRIX_CACHE.pop(cache_key, None)
 
         cols = _item_columns(conn)
         has_zh = "zh_name" in cols
@@ -2825,7 +2925,10 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
             "sectors": sectors_out,
         }
         if _db is None:
-            _MACRO_MATRIX_CACHE[cache_key] = result
+            _MACRO_MATRIX_CACHE[cache_key] = (time.monotonic(), result)
+            _MACRO_MATRIX_CACHE.move_to_end(cache_key)
+            while len(_MACRO_MATRIX_CACHE) > _MACRO_MATRIX_MAX_SIZE:
+                _MACRO_MATRIX_CACHE.popitem(last=False)
         return result
 
 
@@ -3089,7 +3192,32 @@ def get_plan_cost_impacts(
         if not plans:
             return []
 
-        from services.blueprint_reader import get_blueprint_products
+        act_to_pids: dict[str, set[int]] = {}
+        for _pid_raw, prod_raw, _pname_raw, _runs_raw, _me_raw, act_raw in plans:
+            if prod_raw:
+                act = str(act_raw or "manufacturing").strip() or "manufacturing"
+                act_to_pids.setdefault(act, set()).add(int(prod_raw))
+        bp_lookup: dict[tuple[int, str], tuple[int, int]] = {}
+        for act, pids in act_to_pids.items():
+            for pid_k, bp_info in _batch_blueprint_products(conn, sorted(pids), act).items():
+                bp_lookup[(pid_k, act)] = bp_info
+
+        bp_mats_map: dict[tuple[int, str], list[tuple[int, float]]] = {}
+        act_to_bpids: dict[str, set[int]] = {}
+        for (_pid_k, act), (bp_tid, _out_q) in bp_lookup.items():
+            act_to_bpids.setdefault(act, set()).add(bp_tid)
+        for act, bp_ids in act_to_bpids.items():
+            for chunk in _chunks(sorted(bp_ids)):
+                bph = ",".join("?" * len(chunk))
+                for bp_tid_raw, mat_raw, mqty_raw in conn.execute(
+                    f"SELECT blueprint_type_id, material_type_id, quantity FROM bp.blueprint_materials "
+                    f"WHERE activity = ? AND blueprint_type_id IN ({bph})",
+                    (act, *chunk),
+                ).fetchall():
+                    if bp_tid_raw is not None and mat_raw is not None:
+                        qty_f = float(mqty_raw or 0.0)
+                        if qty_f > 0:
+                            bp_mats_map.setdefault((int(bp_tid_raw), act), []).append((int(mat_raw), qty_f))
 
         plan_specs: list[dict[str, Any]] = []
         all_tids: set[int] = set()
@@ -3101,21 +3229,14 @@ def get_plan_cost_impacts(
             me_lvl = max(0.0, min(10.0, float(me_raw or 0)))
             me_factor = 1.0 - me_lvl / 100.0
             act = str(act_raw or "manufacturing").strip() or "manufacturing"
-            bp_row = get_blueprint_products(conn, prod_tid, act)
-            if not bp_row:
+            bp_info = bp_lookup.get((prod_tid, act))
+            if not bp_info:
                 continue
-            mats = conn.execute(
-                "SELECT material_type_id, quantity FROM bp.blueprint_materials "
-                "WHERE blueprint_type_id = ? AND activity = ?",
-                (int(bp_row[0]), act),
-            ).fetchall()
+            bp_tid, out_qty = bp_info
+            mats = bp_mats_map.get((bp_tid, act), [])
             if not mats:
                 continue
-            mat_list = [
-                (int(mid), float(mqty or 0.0) * me_factor * runs_f) for mid, mqty in mats if float(mqty or 0.0) > 0
-            ]
-            if not mat_list:
-                continue
+            mat_list = [(mid, float(max(runs_f, math.ceil(base_qty * runs_f * me_factor)))) for mid, base_qty in mats]
             all_tids.add(prod_tid)
             for mid, _q in mat_list:
                 all_tids.add(mid)
@@ -3126,6 +3247,7 @@ def get_plan_cost_impacts(
                     "product_name": str(pname_raw or "").strip(),
                     "runs": int(runs_f) if runs_f.is_integer() else round(runs_f, 2),
                     "runs_f": runs_f,
+                    "out_qty": max(1, int(out_qty or 1)),
                     "me": int(me_lvl) if me_lvl.is_integer() else round(me_lvl, 1),
                     "activity": act,
                     "materials": mat_list,
@@ -3180,6 +3302,7 @@ def get_plan_cost_impacts(
         for spec in plan_specs:
             prod_tid = int(spec["product_type_id"])
             runs_f = float(spec["runs_f"])
+            out_qty = int(spec["out_qty"])
             bom_cost_now = 0.0
             bom_cost_7d = 0.0
             bom_delta_isk = 0.0
@@ -3212,14 +3335,17 @@ def get_plan_cost_impacts(
                 prod_chg_7d = round((prod_now / prod_7d - 1.0) * 100.0, 2)
 
             bom_delta_pct: float | None = round(bom_delta_isk / bom_cost_7d * 100.0, 2) if bom_cost_7d > 0 else None
-            net_impact_isk = round((prod_delta_isk or 0.0) * runs_f - bom_delta_isk, 2)
+            net_impact_isk = round((prod_delta_isk or 0.0) * out_qty * runs_f - bom_delta_isk, 2)
+            disp_name = spec["product_name"] or names.get(prod_tid, str(prod_tid))
 
             results.append(
                 {
                     "plan_id": int(spec["plan_id"]),
                     "product_type_id": prod_tid,
-                    "product_name": spec["product_name"] or names.get(prod_tid, str(prod_tid)),
+                    "product_name": disp_name,
+                    "plan_name": disp_name,
                     "runs": spec["runs"],
+                    "out_qty": out_qty,
                     "me": spec["me"],
                     "bom_cost_now": round(bom_cost_now, 2),
                     "bom_delta_isk": round(bom_delta_isk, 2),
@@ -3233,6 +3359,7 @@ def get_plan_cost_impacts(
                     if top_driver_tid is not None
                     else "",
                     "top_driver_chg_7d": top_driver_chg,
+                    "top_driver_chg_pct": top_driver_chg,
                     "top_driver_delta_isk": round(top_driver_delta, 2) if top_driver_tid is not None else 0.0,
                 }
             )
@@ -3241,16 +3368,268 @@ def get_plan_cost_impacts(
         return results[: max(0, int(limit))]
 
 
+_LAST_SP_SIGN: dict[int, int] = {}
+
+
+def get_item_industrial_anchors(
+    type_id: int,
+    region_id: int = JITA_RID,
+    hangar_id: int | None = None,
+    *,
+    _db=None,
+) -> list[dict[str, Any]]:
+    """返回指定物品的 K 线工业成本与持仓参考线（`FLineChart` 兼容 `refLines` 列表）。
+
+    每项格式：`{"value": float, "label": str, "color": str, "kind": str}`，最多包含 4 类锚点：
+    1. 「持仓均价」 (`kind="holding"`): 来自 `inventory_items` 加权平均成本
+    2. 「BOM 造价」 (`kind="bom"`): 来自 `bom_cost_engine.get_item_bom_cost`
+    3. 「进料预警」 (`kind="buy_alert"`): 来自 `watchlist_items.price_threshold_buy`
+    4. 「止盈预警」 (`kind="sell_alert"`): 来自 `watchlist_items.price_threshold_sell`
+    """
+    tid = int(type_id)
+    rid = int(region_id)
+    if tid <= 0:
+        return []
+
+    anchors: list[dict[str, Any]] = []
+    conn_mgr = _db or get_db()
+
+    # 1) 持仓均价 & 3) 进料/止盈预警（均在 user 库）
+    try:
+        with conn_mgr.connect("user") as uconn:
+            if _table_exists(uconn, "inventory_items"):
+                if hangar_id is not None:
+                    row = uconn.execute(
+                        """SELECT SUM(quantity * COALESCE(cost_price, 0)) / NULLIF(SUM(quantity), 0)
+                           FROM inventory_items
+                           WHERE type_id = ? AND hangar_id = ? AND quantity > 0""",
+                        (tid, int(hangar_id)),
+                    ).fetchone()
+                else:
+                    row = uconn.execute(
+                        """SELECT SUM(quantity * COALESCE(cost_price, 0)) / NULLIF(SUM(quantity), 0)
+                           FROM inventory_items
+                           WHERE type_id = ? AND quantity > 0""",
+                        (tid,),
+                    ).fetchone()
+                if row and row[0] and float(row[0]) > 0:
+                    anchors.append(
+                        {
+                            "value": round(float(row[0]), 2),
+                            "label": "持仓均价",
+                            "color": "#8be9fd",
+                            "kind": "holding",
+                        }
+                    )
+
+            if _table_exists(uconn, "watchlist_items"):
+                wrow = uconn.execute(
+                    """SELECT price_threshold_buy, price_threshold_sell
+                       FROM watchlist_items
+                       WHERE type_id = ? AND region_id = ?
+                       ORDER BY id DESC LIMIT 1""",
+                    (tid, rid),
+                ).fetchone()
+                if wrow:
+                    buy_th = float(wrow[0] or 0.0)
+                    sell_th = float(wrow[1] or 0.0)
+                    if buy_th > 0:
+                        anchors.append(
+                            {
+                                "value": round(buy_th, 2),
+                                "label": "进料预警",
+                                "color": "#50fa7b",
+                                "kind": "buy_alert",
+                            }
+                        )
+                    if sell_th > 0:
+                        anchors.append(
+                            {
+                                "value": round(sell_th, 2),
+                                "label": "止盈预警",
+                                "color": "#ff5555",
+                                "kind": "sell_alert",
+                            }
+                        )
+    except Exception:
+        pass
+
+    # 2) BOM 造价
+    try:
+        from services.bom_cost_engine import get_item_bom_cost
+
+        bom = get_item_bom_cost(tid, region_id=rid, _db=conn_mgr)
+        if bom and float(bom.get("total_unit_cost") or 0.0) > 0:
+            anchors.append(
+                {
+                    "value": round(float(bom["total_unit_cost"]), 2),
+                    "label": "BOM 造价",
+                    "color": "#ffb86c",
+                    "kind": "bom",
+                }
+            )
+    except Exception:
+        pass
+
+    return anchors
+
+
+def compute_ai_alert_triggers(
+    region_id: int = JITA_RID,
+    hangar_id: int | None = None,
+    *,
+    _db=None,
+) -> dict[str, Any]:
+    """0-Token 纯本地规则引擎：检测 4 类高价值工业/市场异动触发器。
+
+    1. 关注列表阈值触发（买价 ≤ 阈值 / 卖价 ≥ 阈值）
+    2. 活跃生产计划主料近 7 日涨幅 ≥ 5%（复用 `get_plan_cost_impacts`）
+    3. 脑浆农场月度净利润符号翻转或显著盈亏状态（复用 `get_economic_barometer`）
+    4. 动态产业链工业剪刀差突破 ±3pp（复用 `get_dynamic_chains`）
+
+    返回 `{"count": int, "triggers": list[dict], "summary": str}`（`triggers` 最多 8 条）。
+    """
+    rid = int(region_id)
+    _ = hangar_id
+    conn_mgr = _db or get_db()
+    triggers: list[dict[str, Any]] = []
+
+    # 1) Watchlist threshold breach
+    try:
+        with conn_mgr.connect("user", "mkt", "ref") as conn:
+            if _table_exists_in(conn, "main", "watchlist_items") and _table_exists(conn, "market_prices", schema="mkt"):
+                rows = conn.execute(
+                    """SELECT wi.type_id, wi.price_threshold_buy, wi.price_threshold_sell,
+                              mp.buy_price, mp.sell_price, i.zh_name
+                       FROM watchlist_items wi
+                       LEFT JOIN mkt.market_prices mp ON mp.type_id = wi.type_id AND mp.region_id = wi.region_id
+                       LEFT JOIN ref.item i ON i.type_id = wi.type_id
+                       WHERE wi.region_id = ?""",
+                    (rid,),
+                ).fetchall()
+                for tid_raw, buy_th_raw, sell_th_raw, buy_p_raw, sell_p_raw, zh_raw in rows:
+                    name = str(zh_raw or tid_raw)
+                    buy_p = float(buy_p_raw or 0.0)
+                    sell_p = float(sell_p_raw or 0.0)
+                    buy_th = float(buy_th_raw or 0.0)
+                    sell_th = float(sell_th_raw or 0.0)
+                    if buy_th > 0 and buy_p > 0 and buy_p <= buy_th:
+                        triggers.append(
+                            {
+                                "kind": "watchlist_buy",
+                                "severity": "info",
+                                "type_id": int(tid_raw),
+                                "title": f"{name} 触及进料预警",
+                                "detail": f"买价 {buy_p:,.2f} ≤ 阈值 {buy_th:,.2f}",
+                            }
+                        )
+                    if sell_th > 0 and sell_p > 0 and sell_p >= sell_th:
+                        triggers.append(
+                            {
+                                "kind": "watchlist_sell",
+                                "severity": "warn",
+                                "type_id": int(tid_raw),
+                                "title": f"{name} 触及止盈预警",
+                                "detail": f"卖价 {sell_p:,.2f} ≥ 阈值 {sell_th:,.2f}",
+                            }
+                        )
+    except Exception:
+        pass
+
+    # 2) Active manufacturing plan primary material surge >= 5%
+    try:
+        impacts = get_plan_cost_impacts(region_id=rid, limit=10, _db=conn_mgr)
+        for imp in impacts:
+            chg = imp.get("top_driver_chg_7d")
+            if chg is not None and float(chg) >= 5.0:
+                driver_name = str(imp.get("top_driver_name") or imp.get("top_driver_type_id") or "主料")
+                plan_name = str(imp.get("product_name") or imp.get("plan_name") or "")
+                triggers.append(
+                    {
+                        "kind": "plan_material_surge",
+                        "severity": "warn",
+                        "type_id": int(imp.get("top_driver_type_id") or 0),
+                        "title": f"计划「{plan_name}」主料 {driver_name} +{float(chg):.1f}%",
+                        "detail": f"BOM 成本变动 {float(imp.get('bom_delta_isk') or 0.0):+,.0f} ISK",
+                    }
+                )
+    except Exception:
+        pass
+
+    # 3) SP farm monthly net profit sign flip
+    try:
+        baro = get_economic_barometer(region_id=rid, _db=conn_mgr)
+        sp_net = baro.get("skill_farm_monthly_net") if isinstance(baro, dict) else None
+        if sp_net is not None:
+            sp_val = float(sp_net)
+            cur_sign = 1 if sp_val > 0 else (-1 if sp_val < 0 else 0)
+            prev_sign = _LAST_SP_SIGN.get(rid)
+            _LAST_SP_SIGN[rid] = cur_sign
+            if prev_sign is not None and prev_sign != cur_sign:
+                direction = "转正盈利" if cur_sign > 0 else ("转负亏损" if cur_sign < 0 else "归零")
+                triggers.append(
+                    {
+                        "kind": "sp_farm_sign_flip",
+                        "severity": "warn" if cur_sign < 0 else "info",
+                        "type_id": SKILL_INJECTOR_TYPE_ID,
+                        "title": f"脑浆农场月净利{direction}",
+                        "detail": f"当前 {sp_val / 1e6:+,.1f}M ISK/月",
+                    }
+                )
+            elif abs(sp_val) <= 50_000_000.0:
+                triggers.append(
+                    {
+                        "kind": "sp_farm_breakeven",
+                        "severity": "info",
+                        "type_id": SKILL_INJECTOR_TYPE_ID,
+                        "title": "脑浆农场逼近盈亏平衡线",
+                        "detail": f"当前 {sp_val / 1e6:+,.1f}M ISK/月",
+                    }
+                )
+    except Exception:
+        pass
+
+    # 4) Industrial scissors spread crossing ±3pp
+    try:
+        chains = get_dynamic_chains(region_id=rid, days=30, _db=conn_mgr)
+        for ch in chains:
+            s7 = ch.get("spread_7d")
+            if s7 is not None and abs(float(s7)) >= 3.0:
+                cname = str(ch.get("name") or ch.get("chain_key") or "")
+                s_val = float(s7)
+                triggers.append(
+                    {
+                        "kind": "chain_spread_cross",
+                        "severity": "info" if s_val > 0 else "warn",
+                        "type_id": 0,
+                        "title": f"{cname} 7日剪刀差 {s_val:+.2f}pp",
+                        "detail": "成品与原料走势显著分化（≥ ±3pp）",
+                    }
+                )
+    except Exception:
+        pass
+
+    top_triggers = triggers[:8]
+    summary = " · ".join(t["title"] for t in top_triggers[:4]) if top_triggers else ""
+    return {
+        "count": len(triggers),
+        "triggers": top_triggers,
+        "summary": summary,
+    }
+
+
 __all__ = [
     "CHG_WINDOWS",
     "JITA_RID",
     "MARKET_CHAIN_DAILY_DDL",
     "MARKET_CHAIN_MEMBERS_DDL",
     "PLEX_REGION_ID",
+    "compute_ai_alert_triggers",
     "get_affected_plan_alerts",
     "get_dynamic_chains",
     "get_economic_barometer",
     "get_filtered_movers",
+    "get_item_industrial_anchors",
     "get_item_kline",
     "get_macro_sector_matrix",
     "get_plan_cost_impacts",

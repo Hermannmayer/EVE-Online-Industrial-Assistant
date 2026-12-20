@@ -23,6 +23,24 @@ Item {
     readonly property bool _inTabQaBusy: (root.aiObj && root.aiObj.inTabQaBusy) ? true : false
     readonly property string _inTabQaQuestion: (root.aiObj && root.aiObj.inTabQaQuestion) ? String(root.aiObj.inTabQaQuestion) : ""
 
+    // 页内 Q&A 实时耗时秒表
+    property int _qaElapsedSec: 0
+    on_InTabQaBusyChanged: {
+        if (root._inTabQaBusy)
+            root._qaElapsedSec = 0
+    }
+    Timer {
+        id: inTabQaTimer
+        interval: 1000
+        repeat: true
+        running: root._inTabQaBusy
+        onTriggered: root._qaElapsedSec += 1
+    }
+
+    readonly property int _aiAlertCount: (root.pulse && root.pulse.aiAlertCount > 0) ? Number(root.pulse.aiAlertCount) : 0
+    readonly property string _aiAlertSummary: (root.pulse && root.pulse.aiAlertSummary) ? String(root.pulse.aiAlertSummary) : ""
+    readonly property var _aiAlertTriggers: (root.pulse && root.pulse.aiAlertTriggers) ? root.pulse.aiAlertTriggers : []
+
     readonly property string _scopeLabel: {
         if (root.scope === "watchlist") return qsTr("我的关注")
         if (root.scope === "inventory") return qsTr("我的机库与产线")
@@ -69,8 +87,49 @@ Item {
     }
 
     readonly property bool _briefBusy: (root.aiObj && root.aiObj.aiBriefBusy) ? true : false
+    readonly property string _briefError: (root.aiObj && root.aiObj.aiBriefError) ? String(root.aiObj.aiBriefError) : ""
     readonly property string _modeLabel: (root.aiObj && root.aiObj.aiBriefModeLabel) ? String(root.aiObj.aiBriefModeLabel) : qsTr("待生成")
     readonly property string _updatedAt: (root.aiObj && root.aiObj.aiBriefUpdatedAt) ? String(root.aiObj.aiBriefUpdatedAt) : ""
+
+    readonly property var _quickPrompts: {
+        if (root.scope === "watchlist") {
+            return [
+                qsTr("我关注的物品哪些接近买点？"),
+                qsTr("关注清单里哪些风险偏高需警惕？"),
+                qsTr("对比我关注标的的近期流动性与价差"),
+                qsTr("帮我规划关注物品的分批建仓/止盈")
+            ]
+        }
+        if (root.scope === "inventory") {
+            return [
+                qsTr("诊断我机库哪些货该优先清仓"),
+                qsTr("我的活跃制造计划原料成本有何变动？"),
+                qsTr("当前库存有哪些物料急需低位补料？"),
+                qsTr("机库现有材料最适合转产什么成品？")
+            ]
+        }
+        return [
+            qsTr("本周适合囤什么原料？"),
+            qsTr("当前大盘哪个产业链毛利扩张最明显？"),
+            qsTr("当前拔脑农场盈亏分析"),
+            qsTr("帮我挑高流动性 LP 变现品")
+        ]
+    }
+
+    function _syncTradingProfile() {
+        if (!root.aiObj) return
+        if (root.aiObj.aiProfileCapital) root.profileCapital = String(root.aiObj.aiProfileCapital)
+        if (root.aiObj.aiProfileFocus) root.profileFocus = String(root.aiObj.aiProfileFocus)
+        if (root.aiObj.aiProfileRisk) root.profileRisk = String(root.aiObj.aiProfileRisk)
+    }
+
+    Component.onCompleted: root._syncTradingProfile()
+
+    Connections {
+        target: root.aiObj
+        ignoreUnknownSignals: true
+        function onAiProfileChanged() { root._syncTradingProfile() }
+    }
 
     function _commitTradingProfile() {
         if (root.aiObj && typeof root.aiObj.saveAiTradingProfile === "function")
@@ -114,6 +173,92 @@ Item {
             y: root.pad
             width: aiScroll.width - 2 * root.pad
             spacing: root.pad
+
+            // 0-Token 事件驱动告警横幅
+            Rectangle {
+                objectName: "aiAlertBanner"
+                visible: root._aiAlertCount > 0
+                Layout.fillWidth: true
+                implicitHeight: alertBannerCol.implicitHeight + 2 * root.pad
+                radius: Theme.radiusSmall
+                color: Theme.bgSurfaceLight
+                border.width: 1
+                border.color: Theme.accentRed
+
+                ColumnLayout {
+                    id: alertBannerCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: root.pad
+                    spacing: Math.round(4 * Theme.fontScale)
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Math.round(6 * Theme.fontScale)
+
+                        Rectangle {
+                            width: Math.round(8 * Theme.fontScale)
+                            height: width
+                            radius: width / 2
+                            color: Theme.accentRed
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTr("检测到 %1 条 0-Token 触发信号：%2")
+                                  .arg(root._aiAlertCount)
+                                  .arg(root._aiAlertSummary !== "" ? root._aiAlertSummary : qsTr("可立即生成研判分析"))
+                            color: Theme.textBright
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                            font.bold: true
+                            wrapMode: Text.WordWrap
+                        }
+
+                        FButton {
+                            objectName: "aiAlertGenerateButton"
+                            compact: true
+                            primary: true
+                            enabled: !root._briefBusy
+                            text: qsTr("立即生成研判")
+                            onClicked: {
+                                if (root.aiObj && typeof root.aiObj.generateAiMarketBrief === "function")
+                                    root.aiObj.generateAiMarketBrief(root.scope)
+                            }
+                        }
+                    }
+
+                    Flow {
+                        visible: root._aiAlertTriggers.length > 0
+                        Layout.fillWidth: true
+                        spacing: Math.round(6 * Theme.fontScale)
+
+                        Repeater {
+                            model: root._aiAlertTriggers
+
+                            Rectangle {
+                                required property var modelData
+                                implicitWidth: trigTxt.implicitWidth + Math.round(12 * Theme.fontScale)
+                                implicitHeight: Math.round(20 * Theme.fontScale)
+                                radius: 3
+                                color: Theme.bgDark
+                                border.width: 1
+                                border.color: String(modelData.severity || "") === "high" ? Theme.accentRed : Theme.accentOrange
+
+                                Text {
+                                    id: trigTxt
+                                    anchors.centerIn: parent
+                                    text: String(modelData.title || modelData.detail || modelData.kind || "")
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.max(9, root.fntSmall - 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             // 顶部控制栏：范围选择 + 生成按钮 + 状态徽标
             RowLayout {
@@ -199,6 +344,32 @@ Item {
                     font.pixelSize: root.fntSmall
                     font.bold: true
                     elide: Text.ElideRight
+                }
+            }
+
+            // 错误提示条（生成失败时显式告知原因，保留上次研判记录）
+            Rectangle {
+                objectName: "aiBriefErrorBanner"
+                visible: root._briefError !== ""
+                Layout.fillWidth: true
+                implicitHeight: briefErrTxt.implicitHeight + Math.round(12 * Theme.fontScale)
+                radius: Theme.radiusSmall
+                color: Theme.bgSurfaceLight
+                border.width: 1
+                border.color: Theme.accentRed
+
+                Text {
+                    id: briefErrTxt
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: root.pad
+                    anchors.rightMargin: root.pad
+                    text: qsTr("研判生成提示：%1").arg(root._briefError)
+                    color: Theme.accentRed
+                    font.family: Theme.fontFamily
+                    font.pixelSize: root.fntSmall
+                    wrapMode: Text.WordWrap
                 }
             }
 
@@ -402,9 +573,14 @@ Item {
                         model: root._briefCards
 
                         Rectangle {
+                            id: aiCardDelegate
                             required property var modelData
-                            readonly property int itemTid: Number(modelData.typeId !== undefined ? modelData.typeId : (modelData.type_id || 0))
+                            readonly property int itemTid: Number((modelData.typeId !== undefined && modelData.typeId !== null) ? modelData.typeId : (modelData.type_id || 0)) || 0
                             readonly property string itemName: String(modelData.itemName || modelData.title || itemTid)
+                            readonly property double _rawBuyLine: Number((modelData.buyLine !== undefined && modelData.buyLine !== null) ? modelData.buyLine : (modelData.buy_line || 0))
+                            readonly property double _rawSellLine: Number((modelData.sellLine !== undefined && modelData.sellLine !== null) ? modelData.sellLine : (modelData.sell_line || 0))
+                            readonly property double buyLineVal: isFinite(_rawBuyLine) ? _rawBuyLine : 0
+                            readonly property double sellLineVal: isFinite(_rawSellLine) ? _rawSellLine : 0
                             readonly property bool isWatched: root._isWatched(itemTid)
                             readonly property color catColor: root._categoryColor(modelData.category)
                             Layout.fillWidth: true
@@ -413,6 +589,21 @@ Item {
                             color: Theme.bgDark
                             border.width: 1
                             border.color: Theme.border
+
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                onClicked: (mouse) => {
+                                    if (mouse.button === Qt.RightButton) {
+                                        aiCardMenu.targetTid = aiCardDelegate.itemTid
+                                        aiCardMenu.targetName = aiCardDelegate.itemName
+                                        aiCardMenu.targetBuyLine = aiCardDelegate.buyLineVal
+                                        aiCardMenu.targetSellLine = aiCardDelegate.sellLineVal
+                                        const pt = aiCardDelegate.mapToItem(root, mouse.x, mouse.y)
+                                        aiCardMenu.popup(pt.x, pt.y)
+                                    }
+                                }
+                            }
 
                             ColumnLayout {
                                 id: cardInnerCol
@@ -520,6 +711,52 @@ Item {
                                     font.pixelSize: root.fntSmall
                                     wrapMode: Text.WordWrap
                                 }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: String(modelData.actionHint || "") !== ""
+                                    text: qsTr("建议动作：%1").arg(String(modelData.actionHint || ""))
+                                    color: Theme.accentCyan
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.fntSmall
+                                    font.bold: true
+                                    wrapMode: Text.WordWrap
+                                }
+
+                                // 一键执行草案按钮条
+                                Flow {
+                                    visible: itemTid > 0
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: Math.round(2 * Theme.fontScale)
+                                    spacing: Math.round(6 * Theme.fontScale)
+
+                                    FButton {
+                                        compact: true
+                                        text: qsTr("写入预警线")
+                                        onClicked: {
+                                            if (root.aiObj && typeof root.aiObj.proposeWatchlistFromCard === "function")
+                                                root.aiObj.proposeWatchlistFromCard(aiCardDelegate.itemTid, aiCardDelegate.itemName, aiCardDelegate.buyLineVal, aiCardDelegate.sellLineVal)
+                                        }
+                                    }
+
+                                    FButton {
+                                        compact: true
+                                        text: qsTr("生成制造草案")
+                                        onClicked: {
+                                            if (root.aiObj && typeof root.aiObj.proposeBuildFromCard === "function")
+                                                root.aiObj.proposeBuildFromCard(aiCardDelegate.itemTid, aiCardDelegate.itemName, 1)
+                                        }
+                                    }
+
+                                    FButton {
+                                        compact: true
+                                        text: qsTr("复制 Multibuy")
+                                        onClicked: {
+                                            if (root.pulse && typeof root.pulse.copyMultibuyById === "function")
+                                                root.pulse.copyMultibuyById(aiCardDelegate.itemTid, 1)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -554,12 +791,7 @@ Item {
                         spacing: root.pad
 
                         Repeater {
-                            model: [
-                                qsTr("本周适合囤什么原料？"),
-                                qsTr("诊断我机库哪些货该清仓"),
-                                qsTr("当前拔脑农场盈亏分析"),
-                                qsTr("帮我挑高流动性 LP 变现品")
-                            ]
+                            model: root._quickPrompts
 
                             FButton {
                                 required property string modelData
@@ -641,27 +873,47 @@ Item {
                         }
                     }
 
-                    // 正在生成提示
+                    // 正在生成提示（含实时计时器 + 取消按钮）
                     Rectangle {
+                        objectName: "inTabQaBusyBanner"
                         visible: root._inTabQaBusy
                         Layout.fillWidth: true
-                        implicitHeight: busyQaTxt.implicitHeight + Math.round(14 * Theme.fontScale)
+                        implicitHeight: busyQaRow.implicitHeight + Math.round(14 * Theme.fontScale)
                         radius: Theme.radiusSmall
                         color: Theme.bgSurfaceLight
                         border.width: 1
                         border.color: Theme.accentCyan
 
-                        Text {
-                            id: busyQaTxt
+                        RowLayout {
+                            id: busyQaRow
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            anchors.margins: root.pad
-                            text: qsTr("正在基于本地快照生成页内分析：「%1」…").arg(root._inTabQaQuestion)
-                            color: Theme.accentCyan
-                            font.family: Theme.fontFamily
-                            font.pixelSize: root.fntSmall
-                            wrapMode: Text.WordWrap
+                            anchors.leftMargin: root.pad
+                            anchors.rightMargin: root.pad
+                            spacing: Math.round(8 * Theme.fontScale)
+
+                            Text {
+                                id: busyQaTxt
+                                Layout.fillWidth: true
+                                text: qsTr("正在基于本地快照生成页内分析：「%1」…（已用时 %2 秒）")
+                                      .arg(root._inTabQaQuestion)
+                                      .arg(root._qaElapsedSec)
+                                color: Theme.accentCyan
+                                font.family: Theme.fontFamily
+                                font.pixelSize: root.fntSmall
+                                wrapMode: Text.WordWrap
+                            }
+
+                            FButton {
+                                objectName: "cancelInTabQaButton"
+                                compact: true
+                                text: qsTr("取消")
+                                onClicked: {
+                                    if (root.aiObj && typeof root.aiObj.cancelInTabQa === "function")
+                                        root.aiObj.cancelInTabQa()
+                                }
+                            }
                         }
                     }
 
@@ -711,7 +963,9 @@ Item {
                                         compact: true
                                         text: qsTr("转右侧 AI 助手")
                                         onClicked: {
-                                            if (root.aiObj && typeof root.aiObj.askStrategyPrompt === "function")
+                                            if (root.aiObj && typeof root.aiObj.continueInDrawer === "function")
+                                                root.aiObj.continueInDrawer(modelData.question || "", modelData.answer || "")
+                                            else if (root.aiObj && typeof root.aiObj.askStrategyPrompt === "function")
                                                 root.aiObj.askStrategyPrompt(modelData.question || "")
                                         }
                                     }
@@ -855,9 +1109,13 @@ Item {
                                     Text {
                                         Layout.preferredWidth: Math.round(80 * Theme.fontScale)
                                         readonly property string chgStr: String(modelData.actualChangeText || "—")
+                                        readonly property string chgTok: String(modelData.chgToken || "")
                                         text: chgStr
-                                        color: chgStr.indexOf("+") === 0 ? Theme.accentGreen
-                                               : (chgStr.indexOf("-") === 0 ? Theme.accentRed : Theme.textSecondary)
+                                        color: chgTok === "ACCENT_GREEN" ? Theme.accentGreen
+                                               : (chgTok === "ACCENT_RED" ? Theme.accentRed
+                                                  : (chgTok === "TEXT_SECONDARY" ? Theme.textSecondary
+                                                     : (chgStr.indexOf("+") === 0 ? Theme.accentGreen
+                                                        : (chgStr.indexOf("-") === 0 ? Theme.accentRed : Theme.textSecondary))))
                                         font.family: Theme.fontFamily
                                         font.pixelSize: root.fntSmall
                                         font.bold: true
@@ -865,10 +1123,13 @@ Item {
                                     }
                                     Text {
                                         Layout.preferredWidth: Math.round(90 * Theme.fontScale)
+                                        readonly property string outTok: String(modelData.outcomeToken || "")
                                         text: String(modelData.outcomeText || modelData.result || "—")
-                                        color: Theme.textBright
+                                        color: outTok === "ACCENT_GREEN" ? Theme.accentGreen
+                                               : (outTok === "ACCENT_RED" ? Theme.accentRed : Theme.textSecondary)
                                         font.family: Theme.fontFamily
                                         font.pixelSize: root.fntSmall
+                                        font.bold: outTok === "ACCENT_GREEN" || outTok === "ACCENT_RED"
                                         horizontalAlignment: Text.AlignRight
                                         elide: Text.ElideRight
                                     }
@@ -886,6 +1147,59 @@ Item {
                             font.pixelSize: root.fntSmall
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // 推荐卡片右键菜单（禁止 delegate 内 TapHandler）
+    Menu {
+        id: aiCardMenu
+        property int targetTid: 0
+        property string targetName: ""
+        property double targetBuyLine: 0
+        property double targetSellLine: 0
+        readonly property bool targetWatched: root._isWatched(aiCardMenu.targetTid)
+
+        MenuItem {
+            text: qsTr("写入预警线")
+            onTriggered: {
+                if (root.aiObj && aiCardMenu.targetTid > 0 && typeof root.aiObj.proposeWatchlistFromCard === "function")
+                    root.aiObj.proposeWatchlistFromCard(aiCardMenu.targetTid, aiCardMenu.targetName, aiCardMenu.targetBuyLine, aiCardMenu.targetSellLine)
+            }
+        }
+        MenuItem {
+            text: qsTr("生成制造草案")
+            onTriggered: {
+                if (root.aiObj && aiCardMenu.targetTid > 0 && typeof root.aiObj.proposeBuildFromCard === "function")
+                    root.aiObj.proposeBuildFromCard(aiCardMenu.targetTid, aiCardMenu.targetName, 1)
+            }
+        }
+        MenuItem {
+            text: qsTr("复制 Multibuy")
+            onTriggered: {
+                if (root.pulse && aiCardMenu.targetTid > 0 && typeof root.pulse.copyMultibuyById === "function")
+                    root.pulse.copyMultibuyById(aiCardMenu.targetTid, 1)
+            }
+        }
+        MenuItem {
+            text: qsTr("看 K 线")
+            onTriggered: {
+                if (root.pulse && aiCardMenu.targetTid > 0) {
+                    if (typeof root.pulse.selectKlineItem === "function")
+                        root.pulse.selectKlineItem(aiCardMenu.targetTid)
+                    root.openItemKline(aiCardMenu.targetTid, aiCardMenu.targetName)
+                }
+            }
+        }
+        MenuItem {
+            text: aiCardMenu.targetWatched ? qsTr("取消关注") : qsTr("加入关注")
+            onTriggered: {
+                if (root.pulse && aiCardMenu.targetTid > 0) {
+                    if (typeof root.pulse.toggleWatchlistById === "function")
+                        root.pulse.toggleWatchlistById(aiCardMenu.targetTid, aiCardMenu.targetName)
+                    else if (typeof root.pulse.addToWatchlistById === "function")
+                        root.pulse.addToWatchlistById(aiCardMenu.targetTid, aiCardMenu.targetName)
                 }
             }
         }

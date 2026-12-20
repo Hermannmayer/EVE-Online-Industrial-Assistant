@@ -1,13 +1,15 @@
-"""统一数据同步中心（ESI & 第三方行情/历史/工业/LP 合一调度）。
+"""统一数据同步中心（ESI & 第三方行情/历史/工业/LP/资产 合一调度）。
 
 将原先散落在顶栏「更新价格」、PLEX 页「补齐历史 (EVE Ref)」、LP 页「刷新 LP 表」等各处的
-外部数据拉取收口到单一服务，按领域维护新鲜度（TTL）、支持智能增量同步与按项强制刷新，
-并在同步完成后统一清理市场监控只读缓存。
+外部数据拉取收口到单一服务，按 5 个领域维护新鲜度（TTL）、支持智能增量同步与按项强制刷新，
+并在同步完成后统一递增缓存版本号并清理市场监控只读缓存。
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -18,11 +20,66 @@ from services.database_manager import get_db
 
 log = logging.getLogger(__name__)
 
+_CACHE_GENERATION: int = 0
+_SYNC_EVENT_LOCK = threading.Lock()
+_SYNC_SUBSCRIBERS: list[Callable[[list[str], int], Any]] = []
+
+
+def subscribe_sync_event(callback: Callable[[list[str], int], Any]) -> None:
+    """注册同步完成事件回调：`callback(domains: list[str], generation: int)`。"""
+    if not callable(callback):
+        return
+    with _SYNC_EVENT_LOCK:
+        if callback not in _SYNC_SUBSCRIBERS:
+            _SYNC_SUBSCRIBERS.append(callback)
+
+
+def unsubscribe_sync_event(callback: Callable[[list[str], int], Any]) -> None:
+    """取消注册同步完成事件回调。"""
+    with _SYNC_EVENT_LOCK:
+        try:
+            _SYNC_SUBSCRIBERS.remove(callback)
+        except ValueError:
+            pass
+
+
+def _emit_sync_event(domains: list[str], generation: int) -> None:
+    """线程安全地广播同步完成事件；单个订阅者异常会被捕获记录，不影响同步流程。"""
+    with _SYNC_EVENT_LOCK:
+        listeners = list(_SYNC_SUBSCRIBERS)
+    dom_list = list(domains)
+    for cb in listeners:
+        try:
+            cb(dom_list, generation)
+        except Exception:
+            log.warning("同步事件回调执行失败 cb=%r", cb, exc_info=True)
+
+
+def get_cache_generation() -> int:
+    """返回当前进程内市场数据缓存版本号（每次成功同步后自增）。"""
+    return _CACHE_GENERATION
+
+
+def bump_cache_generation(*, _emit: bool = True) -> int:
+    """递增并返回进程内市场数据缓存版本号，默认自动触发同步事件广播。"""
+    global _CACHE_GENERATION
+    _CACHE_GENERATION += 1
+    gen = _CACHE_GENERATION
+    if _emit:
+        _emit_sync_event([], gen)
+    return gen
+
+
 __all__ = [
     "SYNC_DOMAINS",
     "SyncDomainMeta",
+    "_emit_sync_event",
+    "bump_cache_generation",
+    "get_cache_generation",
     "get_sync_status",
     "run_data_sync",
+    "subscribe_sync_event",
+    "unsubscribe_sync_event",
 ]
 
 
@@ -76,6 +133,19 @@ SYNC_DOMAINS: tuple[SyncDomainMeta, ...] = (
 _DOMAIN_MAP: dict[str, SyncDomainMeta] = {d.key: d for d in SYNC_DOMAINS}
 
 
+def _run_coro(coro: Any) -> Any:
+    """在同步上下文中安全执行协程（兼容已有事件循环场景）。"""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
 def _table_exists(conn, table: str) -> bool:
     row = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
@@ -108,12 +178,12 @@ def _format_age(ts: float | None, now_ts: float) -> str:
     return f"{delta // 86400} 天前"
 
 
-def _probe_db_timestamps(conn) -> dict[str, float]:
+def _probe_db_timestamps(conn, conn_mgr=None) -> dict[str, float]:
     """从各业务表反推真实数据更新时间（首次运行无 meta 记录时依然准确）。"""
     out: dict[str, float] = {}
     try:
         if _table_exists(conn, "market_prices"):
-            row = conn.execute("SELECT MAX(updated_at) FROM market_prices").fetchone()
+            row = conn.execute("SELECT MAX(fetch_time) FROM market_prices").fetchone()
             if row and row[0]:
                 out["prices"] = _parse_ts(row[0])
     except Exception:
@@ -139,6 +209,24 @@ def _probe_db_timestamps(conn) -> dict[str, float]:
                 out["industry"] = _parse_ts(row[0])
     except Exception:
         pass
+    if conn_mgr is not None:
+        try:
+            with conn_mgr.connect("user") as uconn:
+                for tbl, col in (
+                    ("inventory_items", "created_at"),
+                    ("inventory", "updated_at"),
+                    ("hangars", "updated_at"),
+                ):
+                    if _table_exists(uconn, tbl):
+                        cols = {str(r[1]) for r in uconn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+                        if col in cols:
+                            row = uconn.execute(f"SELECT MAX({col}) FROM {tbl}").fetchone()
+                            if row and row[0]:
+                                ts = _parse_ts(row[0])
+                                if ts > out.get("assets", 0.0):
+                                    out["assets"] = ts
+        except Exception:
+            pass
     return out
 
 
@@ -176,7 +264,7 @@ def get_sync_status(_db=None) -> list[dict[str, Any]]:
                 "SELECT domain, last_sync_ts, last_status, last_summary FROM data_sync_meta"
             ).fetchall():
                 meta_rows[str(dom)] = (float(ts or 0.0), str(st or ""), str(sm or ""))
-            probed = _probe_db_timestamps(conn)
+            probed = _probe_db_timestamps(conn, conn_mgr=conn_mgr)
     except Exception:
         log.debug("读取同步状态失败", exc_info=True)
 
@@ -185,7 +273,7 @@ def get_sync_status(_db=None) -> list[dict[str, Any]]:
         m_ts, m_status, m_summary = meta_rows.get(meta.key, (0.0, "", ""))
         p_ts = probed.get(meta.key, 0.0)
         eff_ts = max(m_ts, p_ts)
-        is_fresh = eff_ts > 0 and (now_ts - eff_ts) < meta.ttl_seconds
+        is_fresh = eff_ts > 0 and m_status not in ("skipped", "error") and (now_ts - eff_ts) < meta.ttl_seconds
         result.append(
             {
                 "key": meta.key,
@@ -233,9 +321,9 @@ def run_data_sync(
 ) -> dict[str, Any]:
     """统一执行指定领域的数据同步。
 
-    - `domains=None` 时遍历全部 4 个领域；
+    - `domains=None` 时遍历全部 5 个领域（prices / history / industry / lp_store / assets）；
     - `force=False`（智能增量模式）自动跳过仍在 TTL 内的新鲜领域；
-    - 完成后统一清空 `services.market_chain_service` 进程级只读缓存。
+    - 完成后统一递增缓存版本号并清空 `services.market_chain_service` 进程级只读缓存。
     """
     selected = [str(d) for d in (domains or [m.key for m in SYNC_DOMAINS]) if str(d) in _DOMAIN_MAP]
     status_map = {row["key"]: row for row in get_sync_status(_db=_db)}
@@ -250,6 +338,10 @@ def run_data_sync(
             except Exception:
                 pass
 
+    def _pct_cb(_pct: int, msg: str) -> None:
+        if msg:
+            _emit(str(msg))
+
     for key in selected:
         meta = _DOMAIN_MAP[key]
         st = status_map.get(key, {})
@@ -262,16 +354,17 @@ def run_data_sync(
             if key == "prices":
                 if callable(price_trigger):
                     price_trigger()
-                    summary = "已触发实时市场价格更新"
+                    summary = "已异步触发实时市场价格更新（完成后生效）"
+                    _record_sync_meta(key, "triggered", summary, _db=_db)
+                    outcomes[key] = {"status": "triggered", "summary": summary, "async": True}
                 else:
                     from services.importers import getprices
 
-                    if hasattr(getprices, "update_all_prices"):
-                        getprices.update_all_prices()
+                    getprices.run_price_update(progress_cb=_pct_cb if callable(progress_cb) else None)
                     summary = "实时市场价格已更新"
-                _record_sync_meta(key, "ok", summary, _db=_db)
-                outcomes[key] = {"status": "ok", "summary": summary}
-                any_updated = True
+                    _record_sync_meta(key, "ok", summary, _db=_db)
+                    outcomes[key] = {"status": "ok", "summary": summary}
+                    any_updated = True
 
             elif key == "history":
                 from services.importers.everef_history import sync_everef_history
@@ -290,11 +383,10 @@ def run_data_sync(
             elif key == "industry":
                 from services.importers import getindustry
 
-                if hasattr(getindustry, "update_industry_indices"):
-                    getindustry.update_industry_indices()
-                elif hasattr(getindustry, "fetch_and_save_cost_indices"):
-                    getindustry.fetch_and_save_cost_indices()
+                res = _run_coro(getindustry.run_industry_update(progress_cb=_pct_cb if callable(progress_cb) else None))
                 summary = "星系工业成本指数已更新"
+                if isinstance(res, dict) and res.get("systems"):
+                    summary = f"已更新 {int(res['systems'])} 个星系工业成本指数"
                 _record_sync_meta(key, "ok", summary, _db=_db)
                 outcomes[key] = {"status": "ok", "summary": summary}
                 any_updated = True
@@ -314,34 +406,41 @@ def run_data_sync(
                 any_updated = True
 
             elif key == "assets":
-                try:
-                    from services.importers import getblueprints
-
-                    if hasattr(getblueprints, "sync_all_character_blueprints"):
-                        getblueprints.sync_all_character_blueprints()
-                except Exception:
-                    pass
-                summary = "角色资产与蓝图同步已触发"
-                _record_sync_meta(key, "ok", summary, _db=_db)
-                outcomes[key] = {"status": "ok", "summary": summary}
-                any_updated = True
+                conn_mgr = _db or get_db()
+                char_count = 0
+                with conn_mgr.connect("user") as uconn:
+                    if _table_exists(uconn, "esi_tokens"):
+                        row = uconn.execute("SELECT COUNT(*) FROM esi_tokens").fetchone()
+                        char_count = int(row[0] or 0) if row else 0
+                if char_count <= 0:
+                    summary = "未检测到已授权 ESI 角色，已跳过"
+                    _record_sync_meta(key, "skipped", summary, _db=_db)
+                    outcomes[key] = {"status": "skipped", "summary": summary}
+                else:
+                    summary = f"已检测到 {char_count} 个授权角色，但后端尚未接入角色机库/蓝图 ESI 同步入口"
+                    _record_sync_meta(key, "skipped", summary, _db=_db)
+                    outcomes[key] = {"status": "skipped", "summary": summary}
 
         except Exception as exc:
             log.warning("数据同步失败 domain=%s: %s", key, exc, exc_info=True)
             err_msg = f"失败：{exc}"
             _record_sync_meta(key, "error", err_msg, _db=_db)
-            outcomes[key] = {"status": "error", "summary": err_msg}
+            outcomes[key] = {"status": "error", "summary": err_msg, "error": str(exc)}
 
     if any_updated:
+        gen = bump_cache_generation(_emit=False)
         try:
             from services.market_chain_service import clear_market_chain_caches
 
             clear_market_chain_caches()
         except Exception:
             pass
+        updated_domains = [k for k, v in outcomes.items() if v.get("status") == "ok"]
+        _emit_sync_event(updated_domains, gen)
 
     return {
         "updated": any_updated,
+        "cache_generation": get_cache_generation(),
         "outcomes": outcomes,
         "statuses": get_sync_status(_db=_db),
     }

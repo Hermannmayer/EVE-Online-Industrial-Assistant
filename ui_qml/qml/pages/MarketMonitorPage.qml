@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import "market_pulse"
 
@@ -111,22 +112,56 @@ Item {
                             required property string modelData
 
                             readonly property bool active: container.tabIndex === seg.index
+                            readonly property int alertCount: (seg.index === 5 && container.pulse && container.pulse.aiAlertCount > 0)
+                                                              ? Number(container.pulse.aiAlertCount) : 0
+                            readonly property string alertSummary: (seg.index === 5 && container.pulse && container.pulse.aiAlertSummary)
+                                                                   ? String(container.pulse.aiAlertSummary) : ""
 
-                            implicitWidth: segLabel.implicitWidth + 2 * Math.round(14 * Theme.fontScale)
+                            implicitWidth: segContentRow.implicitWidth + 2 * Math.round(14 * Theme.fontScale)
                             implicitHeight: Math.round(32 * Theme.fontScale)
                             radius: Theme.radiusSmall
                             color: seg.active ? Theme.primary
                                               : (segMouse.containsMouse ? Theme.bgHover : "transparent")
 
-                            Text {
-                                id: segLabel
+                            Row {
+                                id: segContentRow
                                 anchors.centerIn: parent
-                                text: seg.modelData
-                                color: seg.active ? Theme.textOnPrimary : Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: container.fntBase
-                                font.bold: seg.active
+                                spacing: Math.round(5 * Theme.fontScale)
+
+                                Text {
+                                    id: segLabel
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: seg.modelData
+                                    color: seg.active ? Theme.textOnPrimary : Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: container.fntBase
+                                    font.bold: seg.active
+                                }
+
+                                // 0-Token 事件驱动告警红点与计数徽标
+                                Rectangle {
+                                    objectName: "aiAlertBadge"
+                                    visible: seg.alertCount > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    implicitWidth: Math.max(Math.round(16 * Theme.fontScale), aiAlertCntTxt.implicitWidth + Math.round(8 * Theme.fontScale))
+                                    implicitHeight: Math.round(16 * Theme.fontScale)
+                                    radius: Math.round(8 * Theme.fontScale)
+                                    color: Theme.accentRed
+
+                                    Text {
+                                        id: aiAlertCntTxt
+                                        anchors.centerIn: parent
+                                        text: seg.alertCount > 99 ? "99+" : String(seg.alertCount)
+                                        color: "#ffffff"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Math.max(9, Math.round(10 * Theme.fontScale))
+                                        font.bold: true
+                                    }
+                                }
                             }
+
+                            ToolTip.visible: segMouse.containsMouse && seg.alertCount > 0 && seg.alertSummary !== ""
+                            ToolTip.text: seg.alertSummary
 
                             MouseArea {
                                 id: segMouse
@@ -201,8 +236,10 @@ Item {
                 sourceComponent: Component {
                     LpStorePane {
                         pulse: container.pulse
-                        onOpenItemKline: (_tid, _name) => {
+                        onOpenItemKline: (tid, _name) => {
                             container.tabIndex = 0
+                            if (container.pulse && tid > 0 && typeof container.pulse.selectKlineItem === "function")
+                                container.pulse.selectKlineItem(tid)
                         }
                     }
                 }
@@ -217,8 +254,10 @@ Item {
                 sourceComponent: Component {
                     MacroMatrixPane {
                         pulse: container.pulse
-                        onOpenItemKline: (_tid, _name) => {
+                        onOpenItemKline: (tid, _name) => {
                             container.tabIndex = 0
+                            if (container.pulse && tid > 0 && typeof container.pulse.selectKlineItem === "function")
+                                container.pulse.selectKlineItem(tid)
                         }
                     }
                 }
@@ -232,8 +271,10 @@ Item {
                 AiInvestmentPane {
                     anchors.fill: parent
                     pulse: container.pulse
-                    onOpenItemKline: (_tid, _name) => {
+                    onOpenItemKline: (tid, _name) => {
                         container.tabIndex = 0
+                        if (container.pulse && tid > 0 && typeof container.pulse.selectKlineItem === "function")
+                            container.pulse.selectKlineItem(tid)
                     }
                 }
             }

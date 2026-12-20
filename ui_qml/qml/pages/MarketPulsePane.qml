@@ -145,7 +145,10 @@ Item {
         rowMenu.openSoon()
     }
 
-    Component.onCompleted: if (page.pulse) page.pulse.refresh()
+    Component.onCompleted: {
+        if (page.pulse && (!page.hideTopViewTabs || page.initialView === "chains"))
+            page.pulse.refresh()
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -703,6 +706,26 @@ Item {
                             )
                         }
 
+                        function _syncHoldingsFields() {
+                            const h = spHoldingsPanel.hData || ({})
+                            if (!plexQtyIn.activeFocus) plexQtyIn.text = String(h.plexQty || 0)
+                            if (!plexCostIn.activeFocus) plexCostIn.text = (h.plexCost > 0) ? String(Math.round(h.plexCost)) : ""
+                            if (!extQtyIn.activeFocus) extQtyIn.text = String(h.extQty || 0)
+                            if (!extCostIn.activeFocus) extCostIn.text = (h.extCost > 0) ? String(Math.round(h.extCost)) : ""
+                            if (!injQtyIn.activeFocus) injQtyIn.text = String(h.injQty || 0)
+                            if (!injCostIn.activeFocus) injCostIn.text = (h.injCost > 0) ? String(Math.round(h.injCost)) : ""
+                        }
+
+                        Component.onCompleted: spHoldingsPanel._syncHoldingsFields()
+
+                        Connections {
+                            target: page.pulse
+                            ignoreUnknownSignals: true
+                            function onBarometerChanged() {
+                                spHoldingsPanel._syncHoldingsFields()
+                            }
+                        }
+
                         ColumnLayout {
                             id: spHoldingsCol
                             anchors.fill: parent
@@ -748,6 +771,7 @@ Item {
 
                                 // PLEX
                                 Rectangle {
+                                    id: plexCard
                                     Layout.fillWidth: true
                                     implicitHeight: Math.round(54 * Theme.fontScale)
                                     radius: Theme.radiusSmall
@@ -764,7 +788,7 @@ Item {
                                             Layout.fillWidth: true
                                             Text { text: qsTr("PLEX"); color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
                                             Item { Layout.fillWidth: true }
-                                            Text { text: (parent.parent.parent.r0.pnlTotalText || "—") + " (" + (parent.parent.parent.r0.pnlPctText || "—") + ")"; color: page.tokenColor(parent.parent.parent.r0.pnlToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
+                                            Text { text: (plexCard.r0.pnlTotalText || "—") + " (" + (plexCard.r0.pnlPctText || "—") + ")"; color: page.tokenColor(plexCard.r0.pnlToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
@@ -776,7 +800,6 @@ Item {
                                                 implicitHeight: Math.round(22 * Theme.fontScale)
                                                 font.pixelSize: page.fntSmall
                                                 color: Theme.textPrimary
-                                                text: String(spHoldingsPanel.hData.plexQty || 0)
                                                 background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
                                                 onEditingFinished: spHoldingsPanel._commitHoldings()
                                             }
@@ -788,7 +811,6 @@ Item {
                                                 font.pixelSize: page.fntSmall
                                                 color: Theme.textPrimary
                                                 placeholderText: qsTr("ISK")
-                                                text: (spHoldingsPanel.hData.plexCost > 0) ? String(Math.round(spHoldingsPanel.hData.plexCost)) : ""
                                                 background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
                                                 onEditingFinished: spHoldingsPanel._commitHoldings()
                                             }
@@ -798,6 +820,7 @@ Item {
 
                                 // 技能提取器
                                 Rectangle {
+                                    id: extCard
                                     Layout.fillWidth: true
                                     implicitHeight: Math.round(54 * Theme.fontScale)
                                     radius: Theme.radiusSmall
@@ -814,7 +837,7 @@ Item {
                                             Layout.fillWidth: true
                                             Text { text: qsTr("技能提取器"); color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
                                             Item { Layout.fillWidth: true }
-                                            Text { text: (parent.parent.parent.r1.pnlTotalText || "—") + " (" + (parent.parent.parent.r1.pnlPctText || "—") + ")"; color: page.tokenColor(parent.parent.parent.r1.pnlToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
+                                            Text { text: (extCard.r1.pnlTotalText || "—") + " (" + (extCard.r1.pnlPctText || "—") + ")"; color: page.tokenColor(extCard.r1.pnlToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
@@ -826,7 +849,6 @@ Item {
                                                 implicitHeight: Math.round(22 * Theme.fontScale)
                                                 font.pixelSize: page.fntSmall
                                                 color: Theme.textPrimary
-                                                text: String(spHoldingsPanel.hData.extQty || 0)
                                                 background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
                                                 onEditingFinished: spHoldingsPanel._commitHoldings()
                                             }
@@ -838,7 +860,6 @@ Item {
                                                 font.pixelSize: page.fntSmall
                                                 color: Theme.textPrimary
                                                 placeholderText: qsTr("ISK")
-                                                text: (spHoldingsPanel.hData.extCost > 0) ? String(Math.round(spHoldingsPanel.hData.extCost)) : ""
                                                 background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
                                                 onEditingFinished: spHoldingsPanel._commitHoldings()
                                             }
@@ -848,6 +869,7 @@ Item {
 
                                 // 大型技能注入器
                                 Rectangle {
+                                    id: injCard
                                     Layout.fillWidth: true
                                     implicitHeight: Math.round(54 * Theme.fontScale)
                                     radius: Theme.radiusSmall
@@ -864,7 +886,7 @@ Item {
                                             Layout.fillWidth: true
                                             Text { text: qsTr("大型技能注入器"); color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
                                             Item { Layout.fillWidth: true }
-                                            Text { text: (parent.parent.parent.r2.pnlTotalText || "—") + " (" + (parent.parent.parent.r2.pnlPctText || "—") + ")"; color: page.tokenColor(parent.parent.parent.r2.pnlToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
+                                            Text { text: (injCard.r2.pnlTotalText || "—") + " (" + (injCard.r2.pnlPctText || "—") + ")"; color: page.tokenColor(injCard.r2.pnlToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
@@ -876,7 +898,6 @@ Item {
                                                 implicitHeight: Math.round(22 * Theme.fontScale)
                                                 font.pixelSize: page.fntSmall
                                                 color: Theme.textPrimary
-                                                text: String(spHoldingsPanel.hData.injQty || 0)
                                                 background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
                                                 onEditingFinished: spHoldingsPanel._commitHoldings()
                                             }
@@ -888,7 +909,6 @@ Item {
                                                 font.pixelSize: page.fntSmall
                                                 color: Theme.textPrimary
                                                 placeholderText: qsTr("ISK")
-                                                text: (spHoldingsPanel.hData.injCost > 0) ? String(Math.round(spHoldingsPanel.hData.injCost)) : ""
                                                 background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
                                                 onEditingFinished: spHoldingsPanel._commitHoldings()
                                             }
@@ -1020,7 +1040,7 @@ Item {
                                 relativePct: false
                                 rebaseToViewport: false
                                 zoomable: true
-                                emptyText: qsTr("暂无 PLEX / 脑浆走势数据 —— 请先「更新价格」拉取历史")
+                                emptyText: qsTr("暂无 PLEX / 脑浆走势数据 —— 请先在顶部「数据同步 ▾」拉取历史")
                             }
                         }
                     }

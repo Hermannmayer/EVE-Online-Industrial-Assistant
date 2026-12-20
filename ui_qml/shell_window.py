@@ -328,13 +328,20 @@ class ShellWindowBridge(QObject):
                 self._window._data_sync_busy = False
                 self.syncStateChanged.emit()
                 self._window.set_status(done_msg)
-                # 若市场监控桥已加载，触发缓存刷新
+                # 若市场监控桥已加载，触发缓存刷新（兼容 _market_pulse_bridge 属性与页面钩子查找）
                 mp = getattr(self._window, "_market_pulse_bridge", None)
+                if mp is None:
+                    for _page in getattr(self._window, "_pages", {}).values():
+                        _hooks = getattr(_page, "hooks", None)
+                        _cand = getattr(_hooks, "pulse", None) or getattr(_hooks, "_pulse", None)
+                        if _cand is not None and hasattr(_cand, "refresh"):
+                            mp = _cand
+                            break
                 if mp is not None and hasattr(mp, "refresh"):
                     try:
                         mp.refresh(True)
                     except Exception:
-                        pass
+                        log.debug("数据同步完成后刷新 MarketPulseBridge 失败", exc_info=True)
 
             QTimer.singleShot(0, _finish)
 
@@ -855,6 +862,12 @@ class ShellWindow(QQuickView):
                 ai_bridge.shutdown()
             except Exception:
                 log.exception("AI 桥关机钩子失败")
+        mp_bridge = getattr(self, "_market_pulse_bridge", None)
+        if mp_bridge is not None and callable(getattr(mp_bridge, "shutdown", None)):
+            try:
+                mp_bridge.shutdown()
+            except Exception:
+                log.exception("市场大盘桥关机钩子失败")
         cart, self._trade_cart = self._trade_cart, None
         if cart is not None:
             try:

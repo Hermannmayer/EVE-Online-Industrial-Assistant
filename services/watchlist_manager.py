@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS watchlist_items (
     price_threshold_buy REAL,
     price_threshold_sell REAL,
     volume_ratio_threshold REAL,
+    min_net_spread_pct REAL,
     last_alert_at TEXT,
     last_buy_price REAL,
     last_sell_price REAL,
@@ -41,17 +42,70 @@ CREATE TABLE IF NOT EXISTS watchlist_items (
 #: 与关注的 region_id 无关）。取不到 → NULL，**不拿 0 冒充**。
 _ADDED_PRICE_REGION_ID = TRADE_HUB_IDS["Jita"]
 
+#: 进程内按条件独立冷却表：{(type_id, region_id, alert_type): last_ts_epoch}
+_MAX_COOLDOWN_ENTRIES = 4096
+_CONDITION_COOLDOWN: dict[tuple[int, int, str], float] = {}
 
-def _ensure_extra_columns(conn) -> None:
-    """惰性为既有 watchlist_items 表补齐可选阈值与告警冷却列。"""
-    for ddl in (
-        "ALTER TABLE watchlist_items ADD COLUMN volume_ratio_threshold REAL",
-        "ALTER TABLE watchlist_items ADD COLUMN last_alert_at TEXT",
+
+def _record_condition_cooldown(key: tuple[int, int, str], now_ts: float) -> None:
+    if len(_CONDITION_COOLDOWN) >= _MAX_COOLDOWN_ENTRIES and key not in _CONDITION_COOLDOWN:
+        # 淘汰最早记录的一批，保持有界
+        oldest = sorted(_CONDITION_COOLDOWN.items(), key=lambda kv: kv[1])[: _MAX_COOLDOWN_ENTRIES // 4]
+        for old_k, _ in oldest:
+            _CONDITION_COOLDOWN.pop(old_k, None)
+    _CONDITION_COOLDOWN[key] = now_ts
+
+
+def _in_condition_cooldown(key: tuple[int, int, str], now_ts: float, cooldown_minutes: float) -> bool:
+    if cooldown_minutes <= 0:
+        return False
+    prev_ts = _CONDITION_COOLDOWN.get(key)
+    if prev_ts is None:
+        return False
+    return (now_ts - prev_ts) < (cooldown_minutes * 60.0)
+
+
+_ENSURED_CONN_IDS: set[int] = set()
+_EXTRA_COLS_ENSURED: bool = False
+
+
+def _ensure_extra_columns(conn, *, force: bool = False) -> None:
+    """惰性为既有 watchlist_items 表补齐可选阈值与告警冷却列，并确保 (type_id, region_id) 唯一索引。"""
+    global _EXTRA_COLS_ENSURED
+    conn_id = id(conn)
+    if not force and conn_id in _ENSURED_CONN_IDS:
+        return
+    try:
+        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(watchlist_items)").fetchall()}
+    except Exception:
+        cols = set()
+    if not cols:
+        return
+    for col, ddl in (
+        ("volume_ratio_threshold", "ALTER TABLE watchlist_items ADD COLUMN volume_ratio_threshold REAL"),
+        ("min_net_spread_pct", "ALTER TABLE watchlist_items ADD COLUMN min_net_spread_pct REAL"),
+        ("last_alert_at", "ALTER TABLE watchlist_items ADD COLUMN last_alert_at TEXT"),
     ):
-        try:
-            conn.execute(ddl)
-        except Exception:
-            pass
+        if col not in cols:
+            try:
+                conn.execute(ddl)
+            except Exception:
+                pass
+    # 去重后建立唯一索引（保留最新 id）
+    try:
+        conn.execute(
+            """DELETE FROM watchlist_items
+               WHERE id NOT IN (
+                   SELECT MAX(id) FROM watchlist_items GROUP BY type_id, region_id
+               )"""
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_type_region ON watchlist_items(type_id, region_id)"
+        )
+    except Exception:
+        pass
+    _ENSURED_CONN_IDS.add(conn_id)
+    _EXTRA_COLS_ENSURED = True
 
 
 def init_db():
@@ -61,21 +115,27 @@ def init_db():
             s = stmt.strip()
             if s:
                 conn.execute(s)
-        _ensure_extra_columns(conn)
+        _ensure_extra_columns(conn, force=True)
 
 
 # ── CRUD ──
 
 
-def _added_sell_price(conn, type_id: int) -> float | None:
-    """加入关注那一刻的 Jita 卖价；没有记录或价格为空 → None（不拿 0 冒充）。"""
-    row = conn.execute(
-        "SELECT sell_price FROM mkt.market_prices WHERE type_id = ? AND region_id = ? ORDER BY fetch_time DESC LIMIT 1",
-        (type_id, _ADDED_PRICE_REGION_ID),
-    ).fetchone()
-    if not row or not row["sell_price"]:
-        return None
-    return float(row["sell_price"])
+def _added_sell_price(conn, type_id: int, region_id: int | None = None) -> float | None:
+    """加入关注那一刻的卖价：优先取当前关注 region_id，缺失时回退 Jita；仍无 → None。"""
+    candidates: list[int] = []
+    if region_id is not None:
+        candidates.append(int(region_id))
+    if _ADDED_PRICE_REGION_ID not in candidates:
+        candidates.append(_ADDED_PRICE_REGION_ID)
+    for rid in candidates:
+        row = conn.execute(
+            "SELECT sell_price FROM mkt.market_prices WHERE type_id = ? AND region_id = ? LIMIT 1",
+            (type_id, rid),
+        ).fetchone()
+        if row and row["sell_price"]:
+            return float(row["sell_price"])
+    return None
 
 
 def add_to_watchlist(
@@ -84,10 +144,11 @@ def add_to_watchlist(
     note: str = "",
     buy_threshold: float | None = None,
     sell_threshold: float | None = None,
+    min_net_spread_pct: float | None = None,
 ) -> int:
     """添加物品到关注列表，返回新记录 id。
 
-    同时记下加入时的 Jita 卖价（`added_price`）——「加入时 → 现在」涨跌的锚点。
+    同时记下加入时的卖价（优先当前 `region_id`，缺失时回退 Jita）——「加入时 → 现在」涨跌的锚点。
     价格库里没有这个物品时留 NULL（不是 0：0 会被读端当成「那时卖 0 ISK」）。
     """
     with _db().connect("user", "mkt") as conn:
@@ -100,12 +161,12 @@ def add_to_watchlist(
         existing = c.fetchone()
         if existing:
             return int(existing[0])
-        added_price = _added_sell_price(conn, type_id)
+        added_price = _added_sell_price(conn, type_id, region_id=region_id)
         c.execute(
             """INSERT INTO watchlist_items
-               (type_id, region_id, note, price_threshold_buy, price_threshold_sell, added_price)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (type_id, region_id, note, buy_threshold, sell_threshold, added_price),
+               (type_id, region_id, note, price_threshold_buy, price_threshold_sell, min_net_spread_pct, added_price)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (type_id, region_id, note, buy_threshold, sell_threshold, min_net_spread_pct, added_price),
         )
         conn.commit()
         return c.lastrowid or 0
@@ -133,13 +194,12 @@ def get_watchlist() -> list[dict]:
                    wi.created_at, wi.updated_at,
                    i.zh_name, i.en_name,
                    mp.buy_price, mp.sell_price, wi.added_price,
-                   wi.volume_ratio_threshold, wi.last_alert_at
+                   wi.volume_ratio_threshold, wi.last_alert_at,
+                   wi.min_net_spread_pct
             FROM watchlist_items wi
             LEFT JOIN ref.item i ON wi.type_id = i.type_id
             LEFT JOIN mkt.market_prices mp ON mp.type_id = wi.type_id
                 AND mp.region_id = wi.region_id
-                AND mp.fetch_time = (SELECT MAX(fetch_time) FROM mkt.market_prices
-                                     WHERE type_id = wi.type_id AND region_id = wi.region_id)
             ORDER BY i.zh_name
             """
         )
@@ -166,9 +226,13 @@ def get_watchlist() -> list[dict]:
                     "added_price": r[14],
                     "volume_ratio_threshold": r[15],
                     "last_alert_at": r[16],
+                    "min_net_spread_pct": r[17],
                 }
             )
         return items
+
+
+_UNSET: object = object()
 
 
 def update_watchlist_item(
@@ -176,8 +240,9 @@ def update_watchlist_item(
     note: str | None = None,
     buy_threshold: float | None = None,
     sell_threshold: float | None = None,
+    min_net_spread_pct: object = _UNSET,
 ) -> bool:
-    """更新关注物品的备注或阈值"""
+    """更新关注物品的备注或阈值（min_net_spread_pct 传 None 可清空，不传则保持不变）。"""
     from datetime import UTC, datetime
 
     updates: dict[str, object] = {}
@@ -187,6 +252,10 @@ def update_watchlist_item(
         updates["price_threshold_buy"] = buy_threshold
     if sell_threshold is not None:
         updates["price_threshold_sell"] = sell_threshold
+    if min_net_spread_pct is not _UNSET:
+        updates["min_net_spread_pct"] = (
+            float(min_net_spread_pct) if min_net_spread_pct is not None and float(min_net_spread_pct) > 0 else None
+        )
     if not updates:
         return False
     # 用 Python 时间戳（参数化写入），不能把字符串 "datetime('now')" 当值存进去
@@ -206,8 +275,9 @@ def update_thresholds(
     buy_threshold: float | None,
     sell_threshold: float | None,
     volume_ratio_threshold: float | None = None,
+    min_net_spread_pct: float | None = None,
 ) -> bool:
-    """更新关注物品的买价/卖价/放量比阈值（允许传 None 清空阈值）。"""
+    """更新关注物品的买价/卖价/放量比/净价差阈值（允许传 None 清空阈值）。"""
     from datetime import UTC, datetime
 
     now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
@@ -219,9 +289,10 @@ def update_thresholds(
                SET price_threshold_buy = ?,
                    price_threshold_sell = ?,
                    volume_ratio_threshold = ?,
+                   min_net_spread_pct = ?,
                    updated_at = ?
                WHERE id = ?""",
-            (buy_threshold, sell_threshold, volume_ratio_threshold, now_str, item_id),
+            (buy_threshold, sell_threshold, volume_ratio_threshold, min_net_spread_pct, now_str, item_id),
         )
         conn.commit()
         return bool(c.rowcount > 0)
@@ -271,17 +342,28 @@ def _latest_volume_ratio(conn, type_id: int, region_id: int) -> float | None:
     return round(vols[0] / avg_v, 2)
 
 
-def check_price_changes(cooldown_hours: float = 6.0) -> list[dict]:
-    """遍历关注列表，检测价格变动、买/卖价阈值穿越与放量异动（带冷却）。
+def check_price_changes(
+    cooldown_hours: float | None = None,
+    *,
+    cooldown_minutes: float = 60.0,
+    sales_tax_rate: float = 0.036,
+    broker_fee_rate: float = 0.03,
+) -> list[dict]:
+    """遍历关注列表，检测价格变动、买/卖价阈值穿越、放量异动与净价差翻正（按条件独立冷却）。
 
     兼容旧字段：`type_id`, `name`, `old_buy`, `new_buy`, `old_sell`, `new_sell`；
     新增结构化字段：`id`, `alert_type`, `message`, `current_price`, `threshold`。
+    冷却优先级：若显式传入 `cooldown_hours`（兼容旧调用），折算为分钟；否则使用 `cooldown_minutes`（默认 60 分钟）。
     """
     from datetime import UTC, datetime
 
     now_dt = datetime.now(UTC)
+    now_ts = now_dt.timestamp()
     now_iso = now_dt.isoformat()
     now_sql = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    eff_cd_min = float(cooldown_hours) * 60.0 if cooldown_hours is not None else float(cooldown_minutes)
+    tax_r = max(0.0, float(sales_tax_rate))
+    broker_r = max(0.0, float(broker_fee_rate))
 
     with _db().connect("user", "ref", "mkt") as conn:
         _ensure_extra_columns(conn)
@@ -291,13 +373,12 @@ def check_price_changes(cooldown_hours: float = 6.0) -> list[dict]:
             SELECT wi.id, wi.type_id, wi.region_id,
                    wi.last_buy_price, wi.last_sell_price,
                    wi.price_threshold_buy, wi.price_threshold_sell,
-                   wi.volume_ratio_threshold, wi.last_alert_at,
+                   wi.volume_ratio_threshold, wi.min_net_spread_pct,
+                   wi.last_alert_at,
                    mp.buy_price, mp.sell_price, i.zh_name
             FROM watchlist_items wi
             LEFT JOIN mkt.market_prices mp ON mp.type_id = wi.type_id
                 AND mp.region_id = wi.region_id
-                AND mp.fetch_time = (SELECT MAX(fetch_time) FROM mkt.market_prices
-                                     WHERE type_id = wi.type_id AND region_id = wi.region_id)
             LEFT JOIN ref.item i ON wi.type_id = i.type_id
             """
         )
@@ -312,11 +393,14 @@ def check_price_changes(cooldown_hours: float = 6.0) -> list[dict]:
                 buy_th,
                 sell_th,
                 vol_th,
-                last_alert_at,
+                spread_th,
+                _last_alert_at,
                 new_buy,
                 new_sell,
                 name,
             ) = row
+            tid_i = int(type_id)
+            rid_i = int(region_id)
             new_buy = float(new_buy or 0.0)
             new_sell = float(new_sell or 0.0)
             old_buy = float(old_buy or 0.0)
@@ -327,82 +411,118 @@ def check_price_changes(cooldown_hours: float = 6.0) -> list[dict]:
                 (old_buy and new_buy and abs(new_buy - old_buy) > 0.01)
                 or (old_sell and new_sell and abs(new_sell - old_sell) > 0.01)
             )
-            in_cd = _in_cooldown(last_alert_at, now_dt, float(cooldown_hours))
             triggered_alert = False
 
-            if not in_cd:
-                if buy_th is not None and new_buy > 0 and new_buy <= float(buy_th):
-                    changes.append(
-                        {
-                            "id": w_id,
-                            "type_id": type_id,
-                            "name": item_name,
-                            "alert_type": "buy_below",
-                            "message": f"{item_name} 买价降至 {new_buy:,.2f}（≤ 阈值 {float(buy_th):,.2f}）",
-                            "current_price": new_buy,
-                            "threshold": float(buy_th),
-                            "old_buy": old_buy,
-                            "new_buy": new_buy,
-                            "old_sell": old_sell,
-                            "new_sell": new_sell,
-                        }
-                    )
+            def _try_emit(alert_type: str, payload: dict, *, _tid: int = tid_i, _rid: int = rid_i) -> bool:
+                key = (_tid, _rid, alert_type)
+                if _in_condition_cooldown(key, now_ts, eff_cd_min):
+                    return False
+                _record_condition_cooldown(key, now_ts)
+                changes.append(payload)
+                return True
+
+            if buy_th is not None and new_buy > 0 and new_buy <= float(buy_th):
+                if _try_emit(
+                    "buy_below",
+                    {
+                        "id": w_id,
+                        "type_id": type_id,
+                        "name": item_name,
+                        "alert_type": "buy_below",
+                        "message": f"{item_name} 买价降至 {new_buy:,.2f}（≤ 阈值 {float(buy_th):,.2f}）",
+                        "current_price": new_buy,
+                        "threshold": float(buy_th),
+                        "old_buy": old_buy,
+                        "new_buy": new_buy,
+                        "old_sell": old_sell,
+                        "new_sell": new_sell,
+                    },
+                ):
                     triggered_alert = True
-                elif sell_th is not None and new_sell > 0 and new_sell >= float(sell_th):
-                    changes.append(
-                        {
-                            "id": w_id,
-                            "type_id": type_id,
-                            "name": item_name,
-                            "alert_type": "sell_above",
-                            "message": f"{item_name} 卖价升至 {new_sell:,.2f}（≥ 阈值 {float(sell_th):,.2f}）",
-                            "current_price": new_sell,
-                            "threshold": float(sell_th),
-                            "old_buy": old_buy,
-                            "new_buy": new_buy,
-                            "old_sell": old_sell,
-                            "new_sell": new_sell,
-                        }
-                    )
+
+            if sell_th is not None and new_sell > 0 and new_sell >= float(sell_th):
+                if _try_emit(
+                    "sell_above",
+                    {
+                        "id": w_id,
+                        "type_id": type_id,
+                        "name": item_name,
+                        "alert_type": "sell_above",
+                        "message": f"{item_name} 卖价升至 {new_sell:,.2f}（≥ 阈值 {float(sell_th):,.2f}）",
+                        "current_price": new_sell,
+                        "threshold": float(sell_th),
+                        "old_buy": old_buy,
+                        "new_buy": new_buy,
+                        "old_sell": old_sell,
+                        "new_sell": new_sell,
+                    },
+                ):
                     triggered_alert = True
-                elif vol_th is not None:
-                    vol_ratio = _latest_volume_ratio(conn, int(type_id), int(region_id))
-                    if vol_ratio is not None and vol_ratio >= float(vol_th):
-                        changes.append(
-                            {
-                                "id": w_id,
-                                "type_id": type_id,
-                                "name": item_name,
-                                "alert_type": "volume_spike",
-                                "message": f"{item_name} 成交放量 {vol_ratio:.2f}x（≥ 阈值 {float(vol_th):.2f}x）",
-                                "current_price": new_sell or new_buy,
-                                "threshold": float(vol_th),
-                                "old_buy": old_buy,
-                                "new_buy": new_buy,
-                                "old_sell": old_sell,
-                                "new_sell": new_sell,
-                            }
-                        )
-                        triggered_alert = True
-                elif price_changed:
-                    changes.append(
+
+            if vol_th is not None:
+                vol_ratio = _latest_volume_ratio(conn, tid_i, rid_i)
+                if vol_ratio is not None and vol_ratio >= float(vol_th):
+                    if _try_emit(
+                        "volume_spike",
                         {
                             "id": w_id,
                             "type_id": type_id,
                             "name": item_name,
-                            "alert_type": "price_change",
-                            "message": (
-                                f"{item_name} 价格变动：买 {old_buy:,.2f}→{new_buy:,.2f}，"
-                                f"卖 {old_sell:,.2f}→{new_sell:,.2f}"
-                            ),
+                            "alert_type": "volume_spike",
+                            "message": f"{item_name} 成交放量 {vol_ratio:.2f}x（≥ 阈值 {float(vol_th):.2f}x）",
                             "current_price": new_sell or new_buy,
-                            "threshold": None,
+                            "threshold": float(vol_th),
                             "old_buy": old_buy,
                             "new_buy": new_buy,
                             "old_sell": old_sell,
                             "new_sell": new_sell,
-                        }
-                    )
+                        },
+                    ):
+                        triggered_alert = True
+
+            if spread_th is not None and new_buy > 0 and new_sell > 0:
+                net_spread_pct = (new_sell * (1.0 - tax_r) - new_buy * (1.0 + broker_r)) / new_buy * 100.0
+                if net_spread_pct >= float(spread_th):
+                    if _try_emit(
+                        "net_spread",
+                        {
+                            "id": w_id,
+                            "type_id": type_id,
+                            "name": item_name,
+                            "alert_type": "net_spread",
+                            "message": (
+                                f"{item_name} 净价差达到 {net_spread_pct:.2f}%（≥ 阈值 {float(spread_th):.2f}%）"
+                            ),
+                            "current_price": round(net_spread_pct, 2),
+                            "threshold": float(spread_th),
+                            "old_buy": old_buy,
+                            "new_buy": new_buy,
+                            "old_sell": old_sell,
+                            "new_sell": new_sell,
+                        },
+                    ):
+                        triggered_alert = True
+
+            if price_changed:
+                if _try_emit(
+                    "price_change",
+                    {
+                        "id": w_id,
+                        "type_id": type_id,
+                        "name": item_name,
+                        "alert_type": "price_change",
+                        "message": (
+                            f"{item_name} 价格变动：买 {old_buy:,.2f}→{new_buy:,.2f}，"
+                            f"卖 {old_sell:,.2f}→{new_sell:,.2f}"
+                        ),
+                        "current_price": new_sell or new_buy,
+                        "threshold": None,
+                        "old_buy": old_buy,
+                        "new_buy": new_buy,
+                        "old_sell": old_sell,
+                        "new_sell": new_sell,
+                    },
+                ):
                     triggered_alert = True
 
             if triggered_alert:
@@ -412,7 +532,7 @@ def check_price_changes(cooldown_hours: float = 6.0) -> list[dict]:
                        WHERE id = ?""",
                     (new_buy, new_sell, now_iso, now_sql, w_id),
                 )
-            elif price_changed or old_buy == 0:
+            elif price_changed or old_buy == 0 or old_sell == 0:
                 c.execute(
                     """UPDATE watchlist_items
                        SET last_buy_price = ?, last_sell_price = ?, updated_at = ?
@@ -421,3 +541,6 @@ def check_price_changes(cooldown_hours: float = 6.0) -> list[dict]:
                 )
         conn.commit()
         return changes
+
+
+check_alerts = check_price_changes
