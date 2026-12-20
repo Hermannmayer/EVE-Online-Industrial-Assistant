@@ -40,8 +40,16 @@ MAX_ROUND_TOOL_CALLS = 8
 MAX_REPEAT_TOOL_CALLS = 2
 MAX_TOOL_RESULT_CHARS = 8000
 MAX_PAGE_CONTEXT_CHARS = 240
-DEFAULT_HISTORY_TOKEN_BUDGET = 24000
-MAX_HISTORY_TOKEN_BUDGET = 24000
+DEFAULT_HISTORY_TOKEN_BUDGET = 12000
+MAX_HISTORY_TOKEN_BUDGET = 12000
+#: 触发自动上下文压缩的估算 token 阈值（避免长对话每轮重复发送上万 token）
+COMPACT_TRIGGER_TOKENS = 4800
+#: 自动压缩时保留在原文里的最近消息条数（约 3 轮完整问答）
+COMPACT_KEEP_RECENT_MESSAGES = 6
+#: 压缩摘要最大字符数
+COMPACT_SUMMARY_MAX_CHARS = 1400
+#: 同轮多步工具调用中，2 轮前的旧 tool 输出超过此字符数则自动折叠
+IN_TURN_TOOL_COMPACT_CHARS = 500
 HISTORY_CONTEXT_RATIO = 0.65
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -139,6 +147,73 @@ def _trim_history(messages: list[dict[str, Any]], context_window: int = 0) -> li
     return kept
 
 
+def _message_plain_text(message: dict[str, Any]) -> str:
+    content = message.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = [
+            str(b.get("text") or "").strip()
+            for b in content
+            if isinstance(b, dict) and b.get("type") == "text"
+        ]
+        return " ".join(p for p in parts if p)
+    return ""
+
+
+def _history_signature(messages: list[dict[str, Any]]) -> tuple[int, str]:
+    if not messages:
+        return (0, "")
+    last = messages[-1]
+    tail = _message_plain_text(last)[-120:]
+    return (len(messages), f"{last.get('role', '')}:{len(tail)}:{tail}")
+
+
+def _extractive_compact_summary(
+    messages: list[dict[str, Any]],
+    max_chars: int = COMPACT_SUMMARY_MAX_CHARS,
+) -> str:
+    """零额外 token 的确定性摘要压缩：提炼早期问答要点，保留物品/数字/决策。"""
+    if not messages:
+        return ""
+    lines: list[str] = []
+    per_msg = max(60, min(120, max_chars // max(1, len(messages))))
+    for msg in messages:
+        role = "用户" if msg.get("role") == "user" else "助手"
+        text = " ".join(_message_plain_text(msg).split())
+        if not text:
+            continue
+        snippet = text if len(text) <= per_msg else (text[: per_msg - 1].rstrip() + "…")
+        lines.append(f"- {role}：{snippet}")
+    joined = "\n".join(lines)
+    if len(joined) > max_chars:
+        joined = joined[-max_chars:]
+        nl = joined.find("\n")
+        if 0 <= nl < 120:
+            joined = joined[nl + 1 :]
+    return joined.strip()
+
+
+def _compact_stale_tool_messages(messages: list[dict[str, Any]], keep_tail_count: int = 4) -> int:
+    """折叠同轮较早的冗长 tool 返回，避免多轮工具调用重复回传大段 JSON。"""
+    cutoff = max(1, len(messages) - keep_tail_count)
+    compacted = 0
+    for idx in range(1, cutoff):
+        msg = messages[idx]
+        if msg.get("role") != "tool":
+            continue
+        content = str(msg.get("content") or "")
+        if len(content) <= IN_TURN_TOOL_COMPACT_CHARS or '"_compacted": true' in content:
+            continue
+        preview = content[:360].rstrip()
+        msg["content"] = json.dumps(
+            {"_compacted": True, "original_chars": len(content), "preview": preview + "…"},
+            ensure_ascii=False,
+        )
+        compacted += 1
+    return compacted
+
+
 def _truncate_tool_result(result: Any, max_chars: int = MAX_TOOL_RESULT_CHARS) -> str:
     """结构化截断工具返回为合法 JSON 字符串；优先调用 `services.ai_tools.truncate_tool_result`。"""
     from services import ai_tools
@@ -189,12 +264,16 @@ class _ChatWorker(QThread):
         *,
         page_context: str = "",
         context_pills: list[dict[str, Any]] | None = None,
+        cached_summary: str = "",
+        cached_summary_sig: tuple[int, str] | None = None,
     ) -> None:
         super().__init__(parent)
         self._config = config
         self._history = history
         self._page_context = page_context
         self._context_pills = list(context_pills or [])
+        self._cached_summary = str(cached_summary or "")
+        self._cached_summary_sig = cached_summary_sig
         self._cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -346,6 +425,17 @@ class _ChatWorker(QThread):
         )
 
     def run(self) -> None:
+        try:
+            self._run_chat()
+        finally:
+            try:
+                from services.database_manager import get_db
+
+                get_db().close_thread_connections()
+            except Exception:
+                log.debug("关闭 AI 对话线程数据库连接失败", exc_info=True)
+
+    def _run_chat(self) -> None:
         client = _get_ai_client_cls()(self._config)
         system_prompt = SYSTEM_PROMPT
         safe_context = _sanitize_text(self._page_context, MAX_PAGE_CONTEXT_CHARS, single_line=True)
@@ -368,7 +458,69 @@ class _ChatWorker(QThread):
                 + "\n请优先围绕上述实体调用工具查证并回答。"
             )
 
-        trimmed_history = _trim_history(self._history, int(getattr(self._config, "context_window", 0) or 0))
+        ctx_win = int(getattr(self._config, "context_window", 0) or 0)
+        trigger_tokens = (
+            min(int(ctx_win * 0.35), COMPACT_TRIGGER_TOKENS)
+            if ctx_win > 0
+            else COMPACT_TRIGGER_TOKENS
+        )
+        raw_tokens = sum(_estimate_message_tokens(m) for m in self._history)
+        active_summary = self._cached_summary
+        active_summary_sig = self._cached_summary_sig
+        context_compacted = False
+        history_for_model = self._history
+
+        if len(self._history) > COMPACT_KEEP_RECENT_MESSAGES and (
+            raw_tokens > trigger_tokens or len(self._history) >= 10
+        ):
+            older = self._history[:-COMPACT_KEEP_RECENT_MESSAGES]
+            recent = self._history[-COMPACT_KEEP_RECENT_MESSAGES:]
+            sig = _history_signature(older)
+            if active_summary and active_summary_sig == sig:
+                context_compacted = True
+            else:
+                self.progress.emit("正在自动压缩早期上下文以节省 Token…")
+                llm_summary = ""
+                try:
+                    # 仅当客户端具备真实文本回复能力且未被取消时尝试轻量增量摘要
+                    compact_prompt = (
+                        "请将以下早期对话压缩成不超过 8 条精简中文要点（总字数<=500字），"
+                        "保留所有具体物品名、type_id、价格数字、机库/星域设定和已确认结论，去掉寒暄与重复过程。"
+                    )
+                    base_text = _extractive_compact_summary(older, max_chars=2400)
+                    if active_summary and active_summary_sig and active_summary_sig[0] < len(older):
+                        delta_older = older[active_summary_sig[0] :]
+                        delta_text = _extractive_compact_summary(delta_older, max_chars=1600)
+                        user_compact = f"已有摘要：\n{active_summary}\n\n新增早期对话：\n{delta_text}"
+                    else:
+                        user_compact = f"早期对话：\n{base_text}"
+                    sum_resp = _stream_or_chat(
+                        client,
+                        [
+                            {"role": "system", "content": compact_prompt},
+                            {"role": "user", "content": user_compact},
+                        ],
+                        max_tokens=512,
+                        cancel_event=self._cancel_event,
+                        timeout=30.0,
+                    )
+                    cand = str(getattr(sum_resp, "content", "") or "").strip()
+                    if cand and len(cand) >= 12 and not self._cancel_event.is_set():
+                        llm_summary = cand[:COMPACT_SUMMARY_MAX_CHARS]
+                except Exception:
+                    log.debug("LLM 增量上下文压缩失败，退回本地摘要压缩", exc_info=True)
+                active_summary = llm_summary or _extractive_compact_summary(older, max_chars=COMPACT_SUMMARY_MAX_CHARS)
+                active_summary_sig = sig
+                context_compacted = bool(active_summary)
+            if active_summary:
+                system_prompt += (
+                    "\n\n## 早期对话摘要（已自动压缩，用于节省 Token）\n"
+                    f"{active_summary}\n"
+                    "若需精确最新数据仍请调用工具，无需重复询问已确认的背景。"
+                )
+            history_for_model = recent
+
+        trimmed_history = _trim_history(history_for_model, ctx_win)
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *trimmed_history]
         used: list[str] = []
         call_counts: dict[tuple[str, str], int] = {}
@@ -399,10 +551,12 @@ class _ChatWorker(QThread):
             )
 
         try:
-            for _ in range(MAX_TOOL_ROUNDS):
+            for round_num in range(MAX_TOOL_ROUNDS):
                 if self._cancel_event.is_set():
                     _emit_cancelled()
                     return
+                if round_num >= 2:
+                    _compact_stale_tool_messages(messages, keep_tail_count=4)
                 response, was_cancelled = self._call_model(client, messages, tools=schemas)
                 prompt_tokens += int(getattr(response.usage, "prompt_tokens", 0) or 0)
                 completion_tokens += int(getattr(response.usage, "completion_tokens", 0) or 0)
@@ -466,6 +620,9 @@ class _ChatWorker(QThread):
                             "reasoning_tokens": reasoning_tokens,
                             "proposal": proposal,
                             "reasoning": "\n\n".join(reasoning_parts),
+                            "context_summary": active_summary,
+                            "context_summary_sig": active_summary_sig,
+                            "context_compacted": context_compacted,
                         }
                     )
                     return
@@ -566,6 +723,9 @@ class _ChatWorker(QThread):
                             "reasoning_tokens": reasoning_tokens,
                             "proposal": proposal,
                             "reasoning": "\n\n".join(reasoning_parts),
+                            "context_summary": active_summary,
+                            "context_summary_sig": active_summary_sig,
+                            "context_compacted": context_compacted,
                         }
                     )
                     return

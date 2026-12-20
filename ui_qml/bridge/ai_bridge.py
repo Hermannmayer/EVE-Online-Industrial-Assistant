@@ -38,8 +38,8 @@ MAX_REPEAT_TOOL_CALLS = 2
 MAX_TOOL_RESULT_CHARS = 8000
 MAX_USER_INPUT_CHARS = 4000
 MAX_PAGE_CONTEXT_CHARS = 240
-DEFAULT_HISTORY_TOKEN_BUDGET = 24000
-MAX_HISTORY_TOKEN_BUDGET = 24000
+DEFAULT_HISTORY_TOKEN_BUDGET = 12000
+MAX_HISTORY_TOKEN_BUDGET = 12000
 HISTORY_CONTEXT_RATIO = 0.65
 STREAM_COALESCE_MS = 16
 
@@ -171,6 +171,8 @@ from services.ai_brief_service import (  # noqa: E402, F401
 from ui_qml.workers.ai_workers import (  # noqa: E402, F401
     _IN_TAB_QA_BLOCKED_TOOL_SUBSTRINGS,
     _IN_TAB_QA_MAX_ROUNDS,
+    COMPACT_KEEP_RECENT_MESSAGES,
+    COMPACT_TRIGGER_TOKENS,
     _AiBriefWorker,
     _AiInTabQaWorker,
     _build_appraisal_data,
@@ -181,8 +183,10 @@ from ui_qml.workers.ai_workers import (  # noqa: E402, F401
     _compute_panel_snapshot,
     _estimate_message_tokens,
     _estimate_text_tokens,
+    _extractive_compact_summary,
     _has_chat_stream,
     _history_payload,
+    _history_signature,
     _non_chat_max_tokens,
     _parse_tool_call,
     _readonly_tool_schemas,
@@ -206,6 +210,7 @@ class AiBridge(QObject):
     refreshingChanged = Signal()
     statusTextChanged = Signal()
     usageTextChanged = Signal()
+    contextUsageChanged = Signal()
     messagesChanged = Signal()
     sessionsChanged = Signal()
     toolStepsChanged = Signal()
@@ -276,6 +281,10 @@ class AiBridge(QObject):
         self._current_page_key = ""
         self._page_context = ""
         self._context_pills: list[dict[str, Any]] = []
+        self._context_summary: str = ""
+        self._context_summary_sig: tuple[int, str] | None = None
+        self._context_banner_dismissed: bool = False
+        self.messagesChanged.connect(self.contextUsageChanged)
         self._tool_steps: list[dict[str, Any]] = []
         self._applied_note = ""
         self._applied_proposal_ids: set[str] = set()
@@ -315,7 +324,10 @@ class AiBridge(QObject):
         self.refresh()
 
     def _retire_worker(self, worker: QThread) -> None:
-        """保留已取消但仍在退出的 QThread 引用，直到 finished 再释放。"""
+        """安全释放 QThread：仍在运行时延后到 finished 后再 deleteLater，避免销毁运行中线程导致闪退。"""
+        if not worker.isRunning():
+            worker.deleteLater()
+            return
         if worker in self._retiring_workers:
             return
         self._retiring_workers.append(worker)
@@ -326,6 +338,8 @@ class AiBridge(QObject):
             w.deleteLater()
 
         worker.finished.connect(_cleanup)
+        if not worker.isRunning():
+            _cleanup(worker)
 
     def shutdown(self) -> None:
         """取消领域事件订阅、停止流式定时器、中止在途对话线程并使后台刷新失效。"""
@@ -752,6 +766,10 @@ class AiBridge(QObject):
         self.openChat()
         self.openChatRequested.emit()
         if clean_prompt:
+            if self._busy:
+                self._status_text = "AI 正在回复中，请稍候或先点「停止」再提问"
+                self.statusTextChanged.emit()
+                return
             if clean_context:
                 message = _sanitize_text(f"[当前大盘上下文] {clean_context}\n{clean_prompt}", MAX_USER_INPUT_CHARS)
             else:
@@ -841,6 +859,9 @@ class AiBridge(QObject):
         return md
 
     def _reload_active_session_messages(self) -> None:
+        self._context_summary = ""
+        self._context_summary_sig = None
+        self._context_banner_dismissed = False
         self._messages = _restore_history_messages()
         self._message_model.reset_messages(self._messages)
         self._last_proposal = {}
@@ -899,6 +920,96 @@ class AiBridge(QObject):
     @Property(str, notify=usageTextChanged)
     def usageText(self) -> str:
         return ai_chat_store.usage_text()
+
+    def _context_metrics(self) -> tuple[int, int, int, bool]:
+        """返回 `(active_tokens, raw_tokens, budget_tokens, compacted)`。"""
+        payload = _history_payload(self._messages)
+        if not payload:
+            return (0, 0, DEFAULT_HISTORY_TOKEN_BUDGET, False)
+        raw_tokens = sum(_estimate_message_tokens(m) for m in payload)
+        cfg = ai_settings.load_ai_config()
+        ctx_win = int(getattr(cfg, "context_window", 0) or 0)
+        budget = (
+            min(int(ctx_win * 0.65), MAX_HISTORY_TOKEN_BUDGET)
+            if ctx_win > 0
+            else DEFAULT_HISTORY_TOKEN_BUDGET
+        )
+        compacted = bool(self._context_summary and len(payload) > COMPACT_KEEP_RECENT_MESSAGES)
+        if compacted:
+            recent_tokens = sum(_estimate_message_tokens(m) for m in payload[-COMPACT_KEEP_RECENT_MESSAGES:])
+            summary_tokens = _estimate_message_tokens({"role": "system", "content": self._context_summary})
+            active_tokens = recent_tokens + summary_tokens
+        else:
+            active_tokens = raw_tokens
+        return (active_tokens, raw_tokens, max(1000, budget), compacted)
+
+    @Property(str, notify=contextUsageChanged)
+    def contextTokensText(self) -> str:
+        active, _raw, budget, compacted = self._context_metrics()
+        if active <= 0:
+            return ""
+        act_s = f"{active / 1000:.1f}K" if active >= 1000 else str(active)
+        bud_s = f"{budget / 1000:.0f}K"
+        return f"上下文 {act_s}/{bud_s}" + (" · 已压缩" if compacted else "")
+
+    @Property(float, notify=contextUsageChanged)
+    def contextUsageRatio(self) -> float:
+        active, _raw, budget, _compacted = self._context_metrics()
+        return min(1.0, active / max(1, budget))
+
+    @Property(bool, notify=contextUsageChanged)
+    def contextCompacted(self) -> bool:
+        return self._context_metrics()[3]
+
+    @Property(bool, notify=contextUsageChanged)
+    def suggestNewSession(self) -> bool:
+        if self._context_banner_dismissed:
+            return False
+        non_pending = [m for m in self._messages if not m.get("pending")]
+        if len(non_pending) < 6:
+            return False
+        active, raw, budget, compacted = self._context_metrics()
+        return (
+            compacted
+            or len(non_pending) >= 10
+            or raw >= COMPACT_TRIGGER_TOKENS
+            or (active / max(1, budget)) >= 0.60
+        )
+
+    @Property(str, notify=contextUsageChanged)
+    def contextBannerText(self) -> str:
+        non_pending = [m for m in self._messages if not m.get("pending")]
+        active, raw, _budget, compacted = self._context_metrics()
+        act_s = f"{active / 1000:.1f}K" if active >= 1000 else str(active)
+        if compacted:
+            older_cnt = max(0, len(non_pending) - COMPACT_KEEP_RECENT_MESSAGES)
+            return f"已压缩早期 {older_cnt} 条消息（当前约 {act_s} tokens），切换话题建议新开会话更省 Token"
+        raw_s = f"{raw / 1000:.1f}K" if raw >= 1000 else str(raw)
+        return f"当前会话已 {len(non_pending)} 条（约 {raw_s} tokens），继续追问较费 Token，建议新开会话或立即压缩"
+
+    @Slot()
+    def compactContext(self) -> None:
+        """手动立即压缩当前会话早期上下文（零额外 API 费用，立即可生效）。"""
+        if self._busy:
+            return
+        payload = _history_payload(self._messages)
+        if len(payload) <= COMPACT_KEEP_RECENT_MESSAGES:
+            self._status_text = "当前对话较短，无需压缩"
+            self.statusTextChanged.emit()
+            return
+        older = payload[:-COMPACT_KEEP_RECENT_MESSAGES]
+        summary = _extractive_compact_summary(older)
+        if summary:
+            self._context_summary = summary
+            self._context_summary_sig = _history_signature(older)
+            self._status_text = f"已压缩早期 {len(older)} 条对话，后续提问将显著节省 Token"
+            self.statusTextChanged.emit()
+            self.contextUsageChanged.emit()
+
+    @Slot()
+    def dismissContextBanner(self) -> None:
+        self._context_banner_dismissed = True
+        self.contextUsageChanged.emit()
 
     @Property(list, notify=messagesChanged)
     def messages(self) -> list[dict[str, Any]]:
@@ -1087,7 +1198,7 @@ class AiBridge(QObject):
         if worker is self._ai_brief_worker:
             self._ai_brief_worker = None
             if worker is not None:
-                worker.deleteLater()
+                self._retire_worker(worker)
         if self._ai_brief_busy or self._ai_brief_stage:
             self._ai_brief_busy = False
             self._ai_brief_stage = ""
@@ -1120,7 +1231,7 @@ class AiBridge(QObject):
             return
         worker, self._ai_brief_worker = self._ai_brief_worker, None
         if worker is not None:
-            worker.deleteLater()
+            self._retire_worker(worker)
         self._ai_brief_busy = False
         self._ai_brief_stage = ""
         sc = str(payload.get("scope") or self._ai_brief_scope)
@@ -1202,7 +1313,7 @@ class AiBridge(QObject):
             return
         worker, self._in_tab_qa_worker = self._in_tab_qa_worker, None
         if worker is not None:
-            worker.deleteLater()
+            self._retire_worker(worker)
         self._in_tab_qa_busy = False
         self._in_tab_qa_question = ""
         self.inTabQaChanged.emit()
@@ -1214,7 +1325,7 @@ class AiBridge(QObject):
             return
         worker, self._in_tab_qa_worker = self._in_tab_qa_worker, None
         if worker is not None:
-            worker.deleteLater()
+            self._retire_worker(worker)
         if self._in_tab_qa_cancelled:
             self._in_tab_qa_busy = False
             self._in_tab_qa_question = ""
@@ -1569,6 +1680,8 @@ class AiBridge(QObject):
             self,
             page_context=self._page_context,
             context_pills=self._context_pills,
+            cached_summary=self._context_summary,
+            cached_summary_sig=self._context_summary_sig,
         )
         self._worker.finished_ok.connect(self._on_chat_ok)
         self._worker.failed.connect(self._on_chat_failed)
@@ -1613,6 +1726,8 @@ class AiBridge(QObject):
         clean = _sanitize_text(new_text, MAX_USER_INPUT_CHARS)
         if not clean or index < 0 or index >= len(self._messages):
             return
+        self._context_summary = ""
+        self._context_summary_sig = None
         self._messages = self._messages[:index]
         self._message_model.reset_messages(self._messages)
         self.messagesChanged.emit()
@@ -1788,7 +1903,13 @@ class AiBridge(QObject):
     def _finish_chat(self, payload: dict[str, Any] | None) -> None:
         worker, self._worker = self._worker, None
         if worker is not None:
-            worker.deleteLater()
+            self._retire_worker(worker)
+        if isinstance(payload, dict) and payload.get("context_summary"):
+            self._context_summary = str(payload.get("context_summary") or "")
+            sig = payload.get("context_summary_sig")
+            if isinstance(sig, tuple) and len(sig) == 2:
+                self._context_summary_sig = sig
+            self.contextUsageChanged.emit()
         for message in self._messages:
             message.pop("image", None)
         self._busy = False
@@ -1818,7 +1939,7 @@ class AiBridge(QObject):
         worker, self._worker = self._worker, None
         if worker is not None:
             worker.cancel()
-            worker.finished.connect(worker.deleteLater)
+            self._retire_worker(worker)
         if self._busy:
             self._busy = False
             self.busyChanged.emit()
@@ -1834,6 +1955,9 @@ class AiBridge(QObject):
         self._stream_timer.stop()
         self._stream_r_buf.clear()
         self._stream_c_buf.clear()
+        self._context_summary = ""
+        self._context_summary_sig = None
+        self._context_banner_dismissed = False
         self._messages = []
         self._message_model.reset_messages([])
         self._last_proposal = {}

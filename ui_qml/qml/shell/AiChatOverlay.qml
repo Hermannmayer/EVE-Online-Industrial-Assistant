@@ -26,6 +26,11 @@ Rectangle {
     property bool busy: false
     property string statusText: ""
     property string usageText: ""
+    property string contextTokensText: ""
+    property real contextUsageRatio: 0.0
+    property bool contextCompacted: false
+    property bool suggestNewSession: false
+    property string contextBannerText: ""
     property var messages: []
     //: 可选 QAbstractListModel（绑定后流式刷新 O(1)，未绑定时回落 root.messages）
     property var messageModel: null
@@ -70,6 +75,9 @@ Rectangle {
     signal copyMessageRequested(int index)
     signal newSessionRequested()
     signal switchSessionRequested(string sessionId)
+    signal deleteSessionRequested(string sessionId)
+    signal compactContextRequested()
+    signal dismissContextBannerRequested()
     signal exportMarkdownRequested()
     signal navigateRequested(string pageKey)
 
@@ -304,23 +312,11 @@ Rectangle {
                 required property var modelData
                 anchors.verticalCenter: parent.verticalCenter
                 height: Math.round(22 * Theme.fontScale)
-                width: Math.min(130, sessionTabText.implicitWidth + 16)
+                width: Math.min(148, sessionTabText.implicitWidth + 32)
                 radius: Theme.radiusSmall
                 color: modelData.active ? Theme.bgSurfaceLight : "transparent"
                 border.width: modelData.active ? 1 : 0
                 border.color: Theme.accentCyan
-
-                Text {
-                    id: sessionTabText
-                    anchors.centerIn: parent
-                    width: parent.width - 10
-                    text: modelData.title || qsTr("新对话")
-                    color: modelData.active ? Theme.textBright : Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(10.5)
-                    elide: Text.ElideRight
-                    horizontalAlignment: Text.AlignHCenter
-                }
 
                 MouseArea {
                     anchors.fill: parent
@@ -328,6 +324,44 @@ Rectangle {
                     onClicked: {
                         if (!modelData.active && modelData.id)
                             root.switchSessionRequested(modelData.id)
+                    }
+                }
+
+                Text {
+                    id: sessionTabText
+                    anchors.left: parent.left
+                    anchors.right: sessionDelBtn.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 2
+                    text: modelData.title || qsTr("新对话")
+                    color: modelData.active ? Theme.textBright : Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(10.5)
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    id: sessionDelBtn
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.rightMargin: 5
+                    width: 14
+                    text: "×"
+                    color: delTabMouse.containsMouse ? Theme.danger : Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(11)
+                    horizontalAlignment: Text.AlignHCenter
+
+                    MouseArea {
+                        id: delTabMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (modelData.id)
+                                root.deleteSessionRequested(modelData.id)
+                        }
                     }
                 }
             }
@@ -354,7 +388,9 @@ Rectangle {
         anchors.top: sessionBar.visible ? sessionBar.bottom : header.bottom
         anchors.bottom: contextPillsBar.visible
                         ? contextPillsBar.top
-                        : (quickPromptsBar.visible ? quickPromptsBar.top : inputRow.top)
+                        : (contextBanner.visible
+                           ? contextBanner.top
+                           : (quickPromptsBar.visible ? quickPromptsBar.top : inputRow.top))
         spacing: 0
 
         Item {
@@ -981,7 +1017,7 @@ Rectangle {
         visible: root.configured && !!(root.contextPills && root.contextPills.length > 0)
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: quickPromptsBar.visible ? quickPromptsBar.top : inputRow.top
+        anchors.bottom: contextBanner.visible ? contextBanner.top : (quickPromptsBar.visible ? quickPromptsBar.top : inputRow.top)
         anchors.leftMargin: Theme.spacingMd
         anchors.rightMargin: Theme.spacingMd
         anchors.bottomMargin: visible ? Theme.spacingXs : 0
@@ -1021,6 +1057,74 @@ Rectangle {
     // ═══════════════════════════════════════════════════════════
     //  场景快捷提问栏 + 输入行
     // ═══════════════════════════════════════════════════════════
+
+    // ── 上下文过长 / 已压缩提示条（引导新开会话或一键压缩省 Token）──
+    Rectangle {
+        id: contextBanner
+        objectName: "aiContextBanner"
+        visible: root.configured && root.suggestNewSession && root.contextBannerText !== ""
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: quickPromptsBar.visible ? quickPromptsBar.top : inputRow.top
+        anchors.leftMargin: Theme.spacingMd
+        anchors.rightMargin: Theme.spacingMd
+        anchors.bottomMargin: visible ? Theme.spacingXs : 0
+        height: visible ? Math.max(30, bannerRow.implicitHeight + 10) : 0
+        radius: Theme.radiusSmall
+        color: Theme.bgSurfaceLight
+        border.width: 1
+        border.color: root.contextCompacted ? Theme.accentCyan : Theme.accentOrange
+
+        RowLayout {
+            id: bannerRow
+            anchors.fill: parent
+            anchors.leftMargin: Theme.spacingSm
+            anchors.rightMargin: Theme.spacingXs
+            spacing: Theme.spacingXs
+
+            Text {
+                Layout.fillWidth: true
+                text: root.contextBannerText
+                color: Theme.textPrimary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(10.5)
+                wrapMode: Text.WordWrap
+            }
+
+            FButton {
+                objectName: "aiBannerCompactBtn"
+                compact: true
+                visible: !root.contextCompacted && !root.busy && messageList.count > 6
+                text: qsTr("压缩")
+                onClicked: root.compactContextRequested()
+            }
+
+            FButton {
+                objectName: "aiBannerNewSessionBtn"
+                compact: true
+                primary: true
+                text: qsTr("新开会话")
+                onClicked: root.newSessionRequested()
+            }
+
+            Text {
+                text: "✕"
+                color: dismissBannerMouse.containsMouse ? Theme.textBright : Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(10.5)
+                Layout.leftMargin: 2
+                Layout.rightMargin: 2
+
+                MouseArea {
+                    id: dismissBannerMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.dismissContextBannerRequested()
+                }
+            }
+        }
+    }
 
     Flow {
         id: quickPromptsBar
@@ -1217,6 +1321,17 @@ Rectangle {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fs(10.5)
                 elide: Text.ElideRight
+            }
+
+            Text {
+                objectName: "aiChatContextTokens"
+                visible: root.contextTokensText !== ""
+                text: root.contextTokensText
+                color: root.contextUsageRatio >= 0.75
+                       ? Theme.accentOrange
+                       : (root.contextCompacted ? Theme.accentCyan : Theme.textSecondary)
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(10.5)
             }
 
             Text {

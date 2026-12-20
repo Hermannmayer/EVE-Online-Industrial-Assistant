@@ -349,6 +349,11 @@ Item {
                     busy: ai.busy
                     statusText: ai.statusText
                     usageText: ai.usageText
+                    contextTokensText: ai.contextTokensText
+                    contextUsageRatio: ai.contextUsageRatio
+                    contextCompacted: ai.contextCompacted
+                    suggestNewSession: ai.suggestNewSession
+                    contextBannerText: ai.contextBannerText
                     messages: ai.messages
                     messageModel: ai.messageModel
                     imageSupported: ai.imageSupported
@@ -378,6 +383,9 @@ Item {
                     onCopyMessageRequested: idx => ai.copyMessage(idx)
                     onNewSessionRequested: ai.newSession()
                     onSwitchSessionRequested: sid => ai.switchSession(sid)
+                    onDeleteSessionRequested: sid => ai.deleteSession(sid)
+                    onCompactContextRequested: ai.compactContext()
+                    onDismissContextBannerRequested: ai.dismissContextBanner()
                     onExportMarkdownRequested: ai.exportMarkdown()
                     onNavigateRequested: pageKey => ai.navigateTo(pageKey)
                 }

@@ -464,3 +464,80 @@ def test_worker_reasoning_exhausted_triggers_wrapup_and_clear_fallback(qapp) -> 
     assert len(ok_2) == 1
     assert "max_tokens（4000）" in ok_2[0]["content"]
     assert "最大输出 Token" in ok_2[0]["content"]
+def test_generate_ai_market_brief_does_not_destroy_running_thread(qtbot) -> None:
+    """_AiBriefWorker 发射 finished_ok 后仍在 finally 清理数据库连接，桥侧必须延后到 finished 再 deleteLater。"""
+    from ui_qml.bridge.ai_bridge import AiBridge
+
+    bridge = AiBridge()
+    try:
+        with qtbot.waitSignal(bridge.aiBriefChanged, timeout=5000):
+            bridge.generateAiMarketBrief("all")
+        qtbot.waitUntil(lambda: not bridge.aiBriefBusy, timeout=5000)
+        qtbot.waitUntil(lambda: not bridge._retiring_workers, timeout=5000)
+        assert not bridge.aiBriefBusy
+    finally:
+        bridge.shutdown()
+def test_ai_sidebar_auto_context_compaction_and_stale_tool_folding() -> None:
+    """长对话触发自动摘要压缩，同轮多步旧 tool 返回自动折叠以显著降低 prompt token。"""
+    from ui_qml.workers.ai_workers import (
+        _compact_stale_tool_messages,
+        _extractive_compact_summary,
+        _history_signature,
+    )
+
+    older = [
+        {"role": "user", "content": f"第 {i} 轮：请分析乌鸦级（type_id 638）在吉他市场的制造利润与原料走势。"}
+        if i % 2 == 0
+        else {"role": "assistant", "content": f"第 {i} 轮结论：乌鸦级现价 165M ISK，毛利 +8.2%，建议保持排产。" * 5}
+        for i in range(12)
+    ]
+    summary = _extractive_compact_summary(older, max_chars=800)
+    assert summary
+    assert len(summary) <= 800
+    assert "乌鸦级" in summary
+    sig = _history_signature(older)
+    assert sig[0] == 12
+
+    msgs = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]},
+        {"role": "tool", "tool_call_id": "1", "content": '{"rows": [' + ("12345," * 300) + ']}'},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "2"}]},
+        {"role": "tool", "tool_call_id": "2", "content": '{"rows": [1, 2, 3]}'},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "3"}]},
+        {"role": "tool", "tool_call_id": "3", "content": '{"latest": "keep full"}'},
+    ]
+    folded = _compact_stale_tool_messages(msgs, keep_tail_count=4)
+    assert folded == 1
+    assert '"_compacted": true' in msgs[3]["content"]
+    assert msgs[7]["content"] == '{"latest": "keep full"}'
+def test_ai_bridge_context_banner_manual_compact_and_reset(qtbot) -> None:
+    """长会话自动触发新开会话建议、支持一键手动压缩，清空或新开会话后重置。"""
+    from ui_qml.bridge.ai_bridge import AiBridge
+
+    bridge = AiBridge()
+    try:
+        bridge._messages = [
+            {"role": "user" if i % 2 == 0 else "assistant", "text": f"第 {i} 轮分析乌鸦级利润与吉他的矿产价格波动。" * 8}
+            for i in range(10)
+        ]
+        bridge.messagesChanged.emit()
+        assert bridge.suggestNewSession is True
+        assert "新开会话" in bridge.contextBannerText
+        assert "上下文" in bridge.contextTokensText
+
+        before_ratio = bridge.contextUsageRatio
+        bridge.compactContext()
+        assert bridge.contextCompacted is True
+        assert "已压缩" in bridge.contextTokensText
+        assert bridge.contextUsageRatio <= before_ratio
+
+        bridge.dismissContextBanner()
+        assert bridge.suggestNewSession is False
+
+        bridge.clearHistory()
+        assert bridge.contextCompacted is False
+        assert bridge.contextTokensText == ""
+    finally:
+        bridge.shutdown()
