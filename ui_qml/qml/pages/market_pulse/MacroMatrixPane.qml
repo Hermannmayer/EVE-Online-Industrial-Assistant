@@ -17,17 +17,79 @@ Item {
     property int fntSmall: Math.round(11 * Theme.fontScale)
     property int rowH: Math.max(28, Math.round(12 * Theme.fontScale) + 16)
 
+    clip: true
     property int selectedIndex: 0
+    property bool showAllConstituents: false
+
+    // 板块矩阵排序
+    property string sectorSortKey: ""
+    property bool sectorSortDesc: true
+    // 成分明细表排序
+    property string itemSortKey: "dailyIsk"
+    property bool itemSortDesc: true
 
     signal openItemKline(int typeId, string itemName)
 
-    readonly property var _sectors: (root.pulse && root.pulse.macroSectors) ? root.pulse.macroSectors : []
+    function toggleSectorSort(key) {
+        if (root.sectorSortKey === key) root.sectorSortDesc = !root.sectorSortDesc
+        else { root.sectorSortKey = key; root.sectorSortDesc = (key !== "label") }
+    }
+    function sectorSortArrow(key) { return root.sectorSortKey === key ? (root.sectorSortDesc ? " ▼" : " ▲") : "" }
+
+    function toggleItemSort(key) {
+        if (root.itemSortKey === key) root.itemSortDesc = !root.itemSortDesc
+        else { root.itemSortKey = key; root.itemSortDesc = (key !== "name") }
+    }
+    function itemSortArrow(key) { return root.itemSortKey === key ? (root.itemSortDesc ? " ▼" : " ▲") : "" }
+
+    readonly property var _sectors: {
+        const raw = (root.pulse && root.pulse.macroSectors) ? root.pulse.macroSectors : []
+        const list = []
+        for (let i = 0; i < raw.length; ++i) list.push(raw[i])
+        const sk = root.sectorSortKey
+        if (sk) {
+            const desc = root.sectorSortDesc
+            list.sort(function(a, b) {
+                if (sk === "label") {
+                    const sa = String(a.label || a.name || "")
+                    const sb = String(b.label || b.name || "")
+                    return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
+                }
+                const va = Number(a[sk] !== undefined ? a[sk] : -999999)
+                const vb = Number(b[sk] !== undefined ? b[sk] : -999999)
+                return desc ? (vb - va) : (va - vb)
+            })
+        }
+        return list
+    }
     readonly property var _activeSector: {
         if (root._sectors.length === 0) return null
         const idx = Math.max(0, Math.min(root.selectedIndex, root._sectors.length - 1))
         return root._sectors[idx]
     }
-    readonly property var _benchmarks: (root._activeSector && root._activeSector.benchmarks) ? root._activeSector.benchmarks : []
+    readonly property var _benchmarks: {
+        if (!root._activeSector) return []
+        const srcList = (root.showAllConstituents && root._activeSector.allItems && root._activeSector.allItems.length > 0)
+                        ? root._activeSector.allItems
+                        : (root._activeSector.benchmarks || [])
+        const out = []
+        for (let i = 0; i < srcList.length; ++i) out.push(srcList[i])
+        const sk = root.itemSortKey
+        const desc = root.itemSortDesc
+        if (sk) {
+            out.sort(function(a, b) {
+                if (sk === "name") {
+                    const sa = String(a.name || "")
+                    const sb = String(b.name || "")
+                    return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
+                }
+                const va = Number(a[sk] !== undefined ? a[sk] : -999999)
+                const vb = Number(b[sk] !== undefined ? b[sk] : -999999)
+                return desc ? (vb - va) : (va - vb)
+            })
+        }
+        return out
+    }
 
     function _tokenColor(token) {
         switch (token) {
@@ -104,19 +166,44 @@ Item {
                 anchors.fill: parent
                 spacing: 0
 
-                // 表头
+                // 可排序表头
                 Row {
                     Layout.fillWidth: true
                     height: Math.round(26 * Theme.fontScale)
+                    clip: true
                     readonly property int fixedW: Math.round(520 * Theme.fontScale)
                     readonly property int nameW: Math.max(140, width - fixedW)
 
-                    Text { width: parent.nameW; height: parent.height; text: qsTr("经济大类"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(90 * Theme.fontScale); height: parent.height; text: qsTr("1日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(90 * Theme.fontScale); height: parent.height; text: qsTr("7日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(90 * Theme.fontScale); height: parent.height; text: qsTr("30日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(90 * Theme.fontScale); height: parent.height; text: qsTr("90日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(160 * Theme.fontScale); height: parent.height; text: qsTr("30日日均成交额"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Repeater {
+                        model: [
+                            { key: "label", label: qsTr("经济大类"), w: -1, align: Text.AlignLeft },
+                            { key: "chg1", label: qsTr("1日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter },
+                            { key: "chg7", label: qsTr("7日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter },
+                            { key: "chg30", label: qsTr("30日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter },
+                            { key: "chg90", label: qsTr("90日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter },
+                            { key: "dailyIsk", label: qsTr("30日日均成交额"), w: Math.round(160 * Theme.fontScale), align: Text.AlignRight }
+                        ]
+                        Item {
+                            required property var modelData
+                            width: modelData.w < 0 ? parent.nameW : modelData.w
+                            height: parent.height
+                            Text {
+                                anchors.fill: parent
+                                text: modelData.label + root.sectorSortArrow(modelData.key)
+                                color: root.sectorSortKey === modelData.key ? Theme.primary : Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: root.fntSmall
+                                font.bold: root.sectorSortKey === modelData.key
+                                horizontalAlignment: modelData.align
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.toggleSectorSort(modelData.key)
+                            }
+                        }
+                    }
                 }
 
                 Repeater {
@@ -232,18 +319,73 @@ Item {
                 anchors.fill: parent
                 spacing: 0
 
+                // 核心篮子 vs 全部成分切换条
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 4
+                    spacing: Math.round(6 * Theme.fontScale)
+
+                    FButton {
+                        compact: true
+                        primary: !root.showAllConstituents
+                        text: qsTr("核心代表篮子 (%1)").arg((root._activeSector && root._activeSector.benchmarks) ? root._activeSector.benchmarks.length : 0)
+                        onClicked: root.showAllConstituents = false
+                    }
+                    FButton {
+                        compact: true
+                        primary: root.showAllConstituents
+                        text: qsTr("全部成分展开 (%1)").arg((root._activeSector && root._activeSector.allItems) ? root._activeSector.allItems.length : 0)
+                        onClicked: root.showAllConstituents = true
+                    }
+                    Text {
+                        text: root._activeSector ? qsTr("板块总计 %1 种有成交物品").arg(root._activeSector.itemCount || 0) : ""
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fntSmall
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                // 可排序成分表头
                 Row {
                     Layout.fillWidth: true
                     height: Math.round(26 * Theme.fontScale)
-                    readonly property int fixedW: Math.round(450 * Theme.fontScale)
-                    readonly property int nameW: Math.max(120, width - fixedW)
+                    clip: true
+                    readonly property int fixedW: Math.round(560 * Theme.fontScale)
+                    readonly property int nameW: Math.max(110, width - fixedW)
 
-                    Text { width: parent.nameW; height: parent.height; text: qsTr("物品名称"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(90 * Theme.fontScale); height: parent.height; text: qsTr("现价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(70 * Theme.fontScale); height: parent.height; text: qsTr("1日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(70 * Theme.fontScale); height: parent.height; text: qsTr("7日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: qsTr("日均成交额"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(135 * Theme.fontScale); height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Repeater {
+                        model: [
+                            { key: "name", label: qsTr("物品名称"), w: -1, align: Text.AlignLeft },
+                            { key: "price", label: qsTr("现价"), w: Math.round(85 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "chg1d", label: qsTr("1日%"), w: Math.round(62 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "chg7d", label: qsTr("7日%"), w: Math.round(62 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "chg30d", label: qsTr("30日%"), w: Math.round(62 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "dailyIsk", label: qsTr("日均成交额"), w: Math.round(84 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "weightPct", label: qsTr("权重"), w: Math.round(55 * Theme.fontScale), align: Text.AlignRight }
+                        ]
+                        Item {
+                            required property var modelData
+                            width: modelData.w < 0 ? parent.nameW : modelData.w
+                            height: parent.height
+                            Text {
+                                anchors.fill: parent
+                                text: modelData.label + root.itemSortArrow(modelData.key)
+                                color: root.itemSortKey === modelData.key ? Theme.primary : Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: root.fntSmall
+                                font.bold: root.itemSortKey === modelData.key
+                                horizontalAlignment: modelData.align
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.toggleItemSort(modelData.key)
+                            }
+                        }
+                    }
+                    Text { width: Math.round(150 * Theme.fontScale); height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                 }
 
                 Item {
@@ -271,17 +413,20 @@ Item {
 
                             Row {
                                 anchors.fill: parent
-                                readonly property int fixedW: Math.round(450 * Theme.fontScale)
-                                readonly property int nameW: Math.max(120, width - fixedW)
+                                clip: true
+                                readonly property int fixedW: Math.round(560 * Theme.fontScale)
+                                readonly property int nameW: Math.max(110, width - fixedW)
 
                                 Text { width: parent.nameW; height: parent.height; text: itemName; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntBase; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-                                Text { width: Math.round(90 * Theme.fontScale); height: parent.height; text: modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(70 * Theme.fontScale); height: parent.height; text: modelData.chg1dText || "—"; color: root._chgColor(modelData.chg1dText, modelData.chg1dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(70 * Theme.fontScale); height: parent.height; text: modelData.chg7dText || "—"; color: root._chgColor(modelData.chg7dText, modelData.chg7dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: modelData.turnoverText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(62 * Theme.fontScale); height: parent.height; text: modelData.chg1dText || "—"; color: root._chgColor(modelData.chg1dText, modelData.chg1dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(62 * Theme.fontScale); height: parent.height; text: modelData.chg7dText || "—"; color: root._chgColor(modelData.chg7dText, modelData.chg7dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(62 * Theme.fontScale); height: parent.height; text: modelData.chg30dText || "—"; color: root._chgColor(modelData.chg30dText, modelData.chg30dToken); font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(84 * Theme.fontScale); height: parent.height; text: modelData.turnoverText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(55 * Theme.fontScale); height: parent.height; text: modelData.weightText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
 
                                 Row {
-                                    width: Math.round(135 * Theme.fontScale)
+                                    width: Math.round(150 * Theme.fontScale)
                                     height: parent.height
                                     layoutDirection: Qt.RightToLeft
                                     spacing: 2

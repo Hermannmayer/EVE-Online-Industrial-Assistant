@@ -382,6 +382,7 @@ def get_lp_exchange_rates(
 
         all_valid: list[dict[str, Any]] = []
         faction_agg: dict[str, dict[str, Any]] = {}
+        corp_agg: dict[int, dict[str, Any]] = {}
         for row_corp_id, offer_id, type_id, quantity, lp_cost, isk_cost, ak_cost, req_items_json in raw_offers:
             cid = int(row_corp_id)
             tid = int(type_id)
@@ -463,6 +464,20 @@ def get_lp_exchange_rates(
             if isk_per_lp > f_entry["best_isk_per_lp"]:
                 f_entry["best_isk_per_lp"] = isk_per_lp
 
+            c_entry = corp_agg.setdefault(
+                cid,
+                {
+                    "corp_id": cid,
+                    "corp_name": DEFAULT_LP_CORPS.get(cid, str(cid)),
+                    "faction": fac,
+                    "offer_count": 0,
+                    "best_isk_per_lp": isk_per_lp,
+                },
+            )
+            c_entry["offer_count"] += 1
+            if isk_per_lp > c_entry["best_isk_per_lp"]:
+                c_entry["best_isk_per_lp"] = isk_per_lp
+
             all_valid.append(
                 {
                     "corp_id": cid,
@@ -504,6 +519,19 @@ def get_lp_exchange_rates(
             ],
             key=lambda x: (-int(str(x["offer_count"])), str(x["faction"])),
         )
+        corps_summary = sorted(
+            [
+                {
+                    "corp_id": int(v["corp_id"]),
+                    "corp_name": str(v["corp_name"]),
+                    "faction": str(v["faction"]),
+                    "offer_count": int(v["offer_count"]),
+                    "best_isk_per_lp": round(float(v["best_isk_per_lp"]), 2),
+                }
+                for v in corp_agg.values()
+            ],
+            key=lambda x: (str(x["faction"]), str(x["corp_name"]), int(x["corp_id"])),
+        )
 
         candidates = all_valid
         if corp_filter > 0:
@@ -519,13 +547,15 @@ def get_lp_exchange_rates(
                 "updated_at": updated_at,
                 "rows": [],
                 "factions": factions_summary,
+                "corps": corps_summary,
             }
 
-        # 如果有关键词过滤，需先解析所有候选物品名称再过滤并截断
-        target_rows = candidates if query_lower else candidates[:top]
+        # 如果有关键词过滤或 limit<=0（全量缓存模式），先解析名称再按需截断
+        cap_top = None if (limit is not None and int(limit) <= 0) else top
+        target_rows = candidates if (query_lower or cap_top is None) else candidates[:cap_top]
         _attach_lp_names_inplace(conn_mgr, target_rows)
         if query_lower:
-            target_rows = [
+            filtered_rows = [
                 r
                 for r in target_rows
                 if query_lower in r["name"].lower()
@@ -533,13 +563,15 @@ def get_lp_exchange_rates(
                 or query_lower in r["corp_name"].lower()
                 or query_lower in r["faction"].lower()
                 or query_lower in r["product_name"].lower()
-            ][:top]
+            ]
+            target_rows = filtered_rows if cap_top is None else filtered_rows[:cap_top]
 
         return {
             "synced": True,
             "updated_at": updated_at,
             "rows": target_rows,
             "factions": factions_summary,
+            "corps": corps_summary,
         }
 
 

@@ -363,47 +363,66 @@ def _format_macro_sector(raw: dict[str, Any]) -> dict[str, Any]:
         else (raw.get("daily_isk") if "daily_isk" in raw else raw.get("turnover"))
     )
     t_text = _isk_compact(turnover)
-    benchmarks: list[dict[str, Any]] = []
-    for bm in list(raw.get("benchmarks") or []):
-        if not isinstance(bm, dict):
-            continue
+
+    def _fmt_macro_item(bm: dict[str, Any]) -> dict[str, Any]:
         b_c1 = bm.get("chg_1d") if "chg_1d" in bm else bm.get("chg1")
         b_c7 = bm.get("chg_7d") if "chg_7d" in bm else bm.get("chg7")
+        b_c30 = bm.get("chg_30d") if "chg_30d" in bm else bm.get("chg30")
         b_turn = bm.get("daily_isk") if "daily_isk" in bm else bm.get("turnover")
-        benchmarks.append(
-            {
-                "typeId": int(_as_float(bm.get("type_id") or bm.get("typeId")) or 0),
-                "name": str(bm.get("name") or ""),
-                "priceText": _num(bm.get("price")),
-                "chg1dText": _pct(b_c1),
-                "chg1dToken": _chg_token(b_c1),
-                "chg7dText": _pct(b_c7),
-                "chg7dToken": _chg_token(b_c7),
-                "turnoverText": _isk_compact(b_turn),
-            }
-        )
+        b_price = _as_float(bm.get("price"))
+        b_w = _as_float(bm.get("weight_pct"))
+        return {
+            "typeId": int(_as_float(bm.get("type_id") or bm.get("typeId")) or 0),
+            "name": str(bm.get("name") or ""),
+            "price": b_price if b_price is not None else 0.0,
+            "priceText": _num(b_price),
+            "chg1d": _as_float(b_c1) if _as_float(b_c1) is not None else -999999.0,
+            "chg1dText": _pct(b_c1),
+            "chg1dToken": _chg_token(b_c1),
+            "chg7d": _as_float(b_c7) if _as_float(b_c7) is not None else -999999.0,
+            "chg7dText": _pct(b_c7),
+            "chg7dToken": _chg_token(b_c7),
+            "chg30d": _as_float(b_c30) if _as_float(b_c30) is not None else -999999.0,
+            "chg30dText": _pct(b_c30),
+            "chg30dToken": _chg_token(b_c30),
+            "dailyIsk": _as_float(b_turn) or 0.0,
+            "turnoverText": _isk_compact(b_turn),
+            "weightPct": b_w if b_w is not None else 0.0,
+            "weightText": f"{b_w:.1f}%" if b_w is not None else _DASH,
+        }
+
+    benchmarks = [_fmt_macro_item(bm) for bm in list(raw.get("benchmarks") or []) if isinstance(bm, dict)]
+    raw_all = list(raw.get("all_items") or [])
+    all_items = [_fmt_macro_item(it) for it in raw_all if isinstance(it, dict)] if raw_all else list(benchmarks)
     return {
         "key": str(raw.get("key") or ""),
         "label": str(raw.get("label") or raw.get("name") or raw.get("key") or ""),
+        "itemCount": int(_as_float(raw.get("item_count") or raw.get("itemCount")) or len(all_items)),
+        "chg1": _as_float(chg1) if _as_float(chg1) is not None else -999999.0,
         "chg1Text": _pct(chg1),
         "chg1Token": _chg_token(chg1),
         "chg1dText": _pct(chg1),
         "chg1dToken": _chg_token(chg1),
+        "chg7": _as_float(chg7) if _as_float(chg7) is not None else -999999.0,
         "chg7Text": _pct(chg7),
         "chg7Token": _chg_token(chg7),
         "chg7dText": _pct(chg7),
         "chg7dToken": _chg_token(chg7),
+        "chg30": _as_float(chg30) if _as_float(chg30) is not None else -999999.0,
         "chg30Text": _pct(chg30),
         "chg30Token": _chg_token(chg30),
         "chg30dText": _pct(chg30),
         "chg30dToken": _chg_token(chg30),
+        "chg90": _as_float(chg90) if _as_float(chg90) is not None else -999999.0,
         "chg90Text": _pct(chg90),
         "chg90Token": _chg_token(chg90),
         "chg90dText": _pct(chg90),
         "chg90dToken": _chg_token(chg90),
+        "dailyIsk": _as_float(turnover) or 0.0,
         "turnoverText": t_text,
         "turnover30dText": t_text,
         "benchmarks": benchmarks,
+        "allItems": all_items,
     }
 
 
@@ -1333,37 +1352,71 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
             log.debug("可选接口 %s 暂不可用或失败", attr, exc_info=True)
         return default
 
-    dynamic_chains = _opt_call(_chain_service, "get_dynamic_chains", region_id=region_id, default=[])
-    barometer = _opt_call(
-        _chain_service, "get_economic_barometer", region_id=region_id, days=int(barometer_days), default={}
-    )
-    if not barometer:
-        barometer = _opt_call(_chain_service, "get_economic_barometer", region_id=region_id, default={})
-    affected_alerts = _opt_call(_chain_service, "get_affected_plan_alerts", region_id=region_id, default=[])
-    plan_cost_impacts = _opt_call(_chain_service, "get_plan_cost_impacts", region_id=region_id, default=[])
-    filtered_movers = _opt_call(_chain_service, "get_filtered_movers", region_id=region_id, default={})
-    if not filtered_movers:
-        filtered_movers = _opt_call(_movers_service, "get_filtered_movers", region_id=region_id, default={})
-    lp_rates = _opt_call(_lp_store_service, "get_lp_exchange_rates", region_id=region_id, default={})
-    macro_sectors = _opt_call(_chain_service, "get_macro_sector_matrix", region_id=region_id, default=[])
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _load_barometer() -> dict[str, Any]:
+        # 后台始终按至少 365 天拉取原始序列，后续切换 90/180/365 及画像参数全走纯内存重算（0ms）
+        fetch_days = max(365, int(barometer_days))
+        res = _opt_call(_chain_service, "get_economic_barometer", region_id=region_id, days=fetch_days, default={})
+        if not res:
+            res = _opt_call(_chain_service, "get_economic_barometer", region_id=region_id, default={})
+        return dict(res or {})
+
+    def _load_lp() -> dict[str, Any]:
+        # 一次性全量加载 LP 目录（limit=0），后续所有筛选/排序全在内存完成（<2ms）
+        res = _opt_call(_lp_store_service, "get_lp_exchange_rates", region_id=region_id, limit=0, default={})
+        if not res:
+            res = _opt_call(_lp_store_service, "get_lp_exchange_rates", region_id=region_id, default={})
+        return dict(res or {})
+
+    def _load_filtered_movers() -> dict[str, Any]:
+        res = _opt_call(_chain_service, "get_filtered_movers", region_id=region_id, default={})
+        if not res:
+            res = _opt_call(_movers_service, "get_filtered_movers", region_id=region_id, default={})
+        return dict(res or {})
+
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="pulse-load") as pool:
+        f_chains = pool.submit(_opt_call, _chain_service, "get_dynamic_chains", region_id=region_id, default=[])
+        f_baro = pool.submit(_load_barometer)
+        f_lp = pool.submit(_load_lp)
+        f_macro = pool.submit(_opt_call, _chain_service, "get_macro_sector_matrix", region_id=region_id, default=[])
+        f_alerts = pool.submit(_opt_call, _chain_service, "get_affected_plan_alerts", region_id=region_id, default=[])
+        f_impacts = pool.submit(_opt_call, _chain_service, "get_plan_cost_impacts", region_id=region_id, default=[])
+        f_fmovers = pool.submit(_load_filtered_movers)
+        f_breadth = pool.submit(read, "读取市场广度", lambda: api.get_breadth(region_id), {})
+        f_turn = pool.submit(read, "读取日成交额序列", lambda: _turnover_series(region_id), [])
+        f_movers = pool.submit(
+            read,
+            "读取市场异动榜",
+            lambda: _movers_service().get_movers(
+                days=_MOVER_DAYS, limit=_MOVER_LIMIT, region_id=region_id, qualified_only=False
+            ),
+            [],
+        )
+        f_status = pool.submit(read, "读取各中心快照天数", _hub_snapshot_rows, [])
+
+        dynamic_chains = f_chains.result()
+        barometer = f_baro.result()
+        lp_rates = f_lp.result()
+        macro_sectors = f_macro.result()
+        affected_alerts = f_alerts.result()
+        plan_cost_impacts = f_impacts.result()
+        filtered_movers = f_fmovers.result()
+        breadth_val = dict(f_breadth.result() or {})
+        turnover_val = list(f_turn.result() or [])
+        movers_val = list(f_movers.result() or [])
+        status_val = list(f_status.result() or [])
+
     raw_macro_list = macro_sectors.get("sectors", []) if isinstance(macro_sectors, dict) else (macro_sectors or [])
     macro_sectors_clean = [s for s in list(raw_macro_list) if isinstance(s, dict)]
 
     return {
         "cards": cards_raw,
         "series": series_raw,
-        "breadth": dict(read("读取市场广度", lambda: api.get_breadth(region_id), {})),
-        "turnover": list(read("读取日成交额序列", lambda: _turnover_series(region_id), [])),
-        "movers": list(
-            read(
-                "读取市场异动榜",
-                lambda: _movers_service().get_movers(
-                    days=_MOVER_DAYS, limit=_MOVER_LIMIT, region_id=region_id, qualified_only=False
-                ),
-                [],
-            )
-        ),
-        "status": list(read("读取各中心快照天数", _hub_snapshot_rows, [])),
+        "breadth": breadth_val,
+        "turnover": turnover_val,
+        "movers": movers_val,
+        "status": status_val,
         "dynamic_chains": list(dynamic_chains or []),
         "barometer": dict(barometer or {}),
         "affected_alerts": list(affected_alerts or []),
@@ -1492,6 +1545,12 @@ class MarketPulseBridge(QObject):
         self._lp_rates: dict[str, Any] = {"synced": False, "updated_at": "", "rows": []}
         self._lp_factions: list[Any] = []
         self._lp_corps: list[dict[str, Any]] = []
+        self._lp_full_rows: list[dict[str, Any]] = []
+        self._lp_full_factions: list[str] = []
+        self._lp_full_corps: list[dict[str, Any]] = []
+        self._lp_updated_at: str = ""
+        self._lp_synced: bool = False
+        self._raw_barometer_cache: dict[str, Any] = {}
         self._lp_selected_faction = ""
         self._lp_selected_corp_id = 0
         self._lp_min_daily_isk = 0.0
@@ -1821,8 +1880,31 @@ class MarketPulseBridge(QObject):
             self.chartChanged.emit()
 
     def _reload_barometer_sync(self) -> None:
-        raw: dict[str, Any] = {}
         sales_tax_pct = _calc_sales_tax_pct(self._tax_accounting)
+        # 优先纯内存重算（零 SQLite 查库，<1ms，彻底消除点击属性/脑插/生物学卡死）
+        if self._raw_barometer_cache:
+            try:
+                chain_svc = _chain_service()
+                recompute_fn = getattr(chain_svc, "recompute_economic_barometer_in_memory", None)
+                if callable(recompute_fn):
+                    recomputed = recompute_fn(
+                        self._raw_barometer_cache,
+                        days=self._barometer_days,
+                        remap_mode=self._sp_remap_mode,
+                        implant_bonus=self._sp_implant_bonus,
+                        biology_level=self._sp_biology_level,
+                        sp_tier=self._sp_tier,
+                        sales_tax_pct=sales_tax_pct,
+                        monthly_plex=self._sp_monthly_plex,
+                    )
+                    if isinstance(recomputed, dict) and recomputed:
+                        self._apply_barometer(recomputed, update_cache=False)
+                        self.barometerChanged.emit()
+                        return
+            except Exception:
+                log.debug("纯内存重算经济晴雨表回退到查库", exc_info=True)
+
+        raw: dict[str, Any] = {}
         try:
             chain_svc = _chain_service()
             fn = getattr(chain_svc, "get_economic_barometer", None)
@@ -1831,7 +1913,7 @@ class MarketPulseBridge(QObject):
                     raw = dict(
                         fn(
                             region_id=self._region_id(),
-                            days=self._barometer_days,
+                            days=max(365, self._barometer_days),
                             remap_mode=self._sp_remap_mode,
                             implant_bonus=self._sp_implant_bonus,
                             biology_level=self._sp_biology_level,
@@ -1843,42 +1925,14 @@ class MarketPulseBridge(QObject):
                     )
                 except TypeError:
                     try:
-                        raw = dict(
-                            fn(
-                                region_id=self._region_id(),
-                                days=self._barometer_days,
-                                remap_mode=self._sp_remap_mode,
-                                implant_bonus=self._sp_implant_bonus,
-                                biology_level=self._sp_biology_level,
-                                sp_tier=self._sp_tier,
-                                sales_tax_pct=sales_tax_pct,
-                            )
-                            or {}
-                        )
+                        raw = dict(fn(region_id=self._region_id(), days=self._barometer_days) or {})
                     except TypeError:
-                        try:
-                            raw = dict(
-                                fn(
-                                    region_id=self._region_id(),
-                                    days=self._barometer_days,
-                                    remap_mode=self._sp_remap_mode,
-                                    implant_bonus=self._sp_implant_bonus,
-                                    biology_level=self._sp_biology_level,
-                                    sp_tier=self._sp_tier,
-                                )
-                                or {}
-                            )
-                        except TypeError:
-                            try:
-                                raw = dict(fn(region_id=self._region_id(), days=self._barometer_days) or {})
-                            except TypeError:
-                                raw = dict(fn(region_id=self._region_id()) or {})
+                        raw = dict(fn(region_id=self._region_id()) or {})
         except Exception:
             log.exception("刷新经济晴雨表失败 days=%s", self._barometer_days)
             raw = {}
-        self._apply_barometer(raw)
+        self._apply_barometer(raw, update_cache=True)
         self.barometerChanged.emit()
-        self.dataChanged.emit()
 
     @Slot(int, int)
     def setTaxSkills(self, accounting: int, broker: int) -> None:
@@ -2046,41 +2100,31 @@ class MarketPulseBridge(QObject):
         self._lp_search_query = str(query or "").strip()
         self._lp_offer_type = str(offer_type or "all").strip() or "all"
         sales_tax_pct = _calc_sales_tax_pct(self._tax_accounting)
+        if self._lp_full_rows:
+            self._apply_lp_memory_filter(sales_tax_pct=sales_tax_pct)
+            self.lpChanged.emit()
+            return
+
         raw: dict[str, Any] = {}
         try:
             lp_svc = _lp_store_service()
             fn = getattr(lp_svc, "get_lp_exchange_rates", None)
             if callable(fn):
-                base_kwargs: dict[str, Any] = {
-                    "region_id": self._region_id(),
-                    "faction": self._lp_selected_faction or None,
-                    "corp_id": self._lp_selected_corp_id or None,
-                    "min_daily_isk": self._lp_min_daily_isk,
-                    "price_mode": self._lp_price_mode,
-                    "query": self._lp_search_query or None,
-                    "limit": 200,
-                }
                 try:
                     raw = dict(
                         fn(
-                            **base_kwargs,
-                            offer_type=self._lp_offer_type,
+                            region_id=self._region_id(),
+                            limit=0,
                             sales_tax_pct=sales_tax_pct,
                         )
                         or {}
                     )
                 except TypeError:
-                    try:
-                        raw = dict(fn(**base_kwargs, offer_type=self._lp_offer_type) or {})
-                    except TypeError:
-                        try:
-                            raw = dict(fn(**base_kwargs) or {})
-                        except TypeError:
-                            raw = dict(fn(region_id=self._region_id()) or {})
+                    raw = dict(fn(region_id=self._region_id()) or {})
         except Exception:
             log.exception("筛选 LP 商店兑换率失败")
             raw = {}
-        self._apply_lp_rates(raw)
+        self._apply_lp_rates(raw, is_full_load=True)
         self.lpChanged.emit()
 
     @Slot()
@@ -2494,7 +2538,27 @@ class MarketPulseBridge(QObject):
             for m in movers_raw[:5]
         ]
 
-    def _apply_barometer(self, raw: dict[str, Any]) -> None:
+    def _apply_barometer(self, raw: dict[str, Any], *, update_cache: bool = True) -> None:
+        if update_cache and isinstance(raw, dict) and raw.get("_raw_series"):
+            self._raw_barometer_cache = dict(raw)
+            # 若后台按 365 天加载，按当前选定天数/画像立刻内存裁剪
+            try:
+                recompute_fn = getattr(_chain_service(), "recompute_economic_barometer_in_memory", None)
+                if callable(recompute_fn):
+                    sliced = recompute_fn(
+                        self._raw_barometer_cache,
+                        days=self._barometer_days,
+                        remap_mode=self._sp_remap_mode,
+                        implant_bonus=self._sp_implant_bonus,
+                        biology_level=self._sp_biology_level,
+                        sp_tier=self._sp_tier,
+                        sales_tax_pct=_calc_sales_tax_pct(self._tax_accounting),
+                        monthly_plex=self._sp_monthly_plex,
+                    )
+                    if isinstance(sliced, dict) and sliced:
+                        raw = sliced
+            except Exception:
+                pass
         if not raw:
             self._barometer = dict(_EMPTY_BAROMETER)
             return
@@ -2733,99 +2797,176 @@ class MarketPulseBridge(QObject):
             "note": str(raw.get("note") or f"PLEX / 脑浆提取与月卡成本 · 近 {self._barometer_days} 天"),
         }
 
-    def _apply_lp_rates(self, raw: dict[str, Any]) -> None:
-        if not raw:
-            self._lp_rates = {"synced": False, "updated_at": "", "rows": []}
-            return
-        rows = list(raw.get("rows") or [])
-        norm_rows = []
-        faction_names: list[str] = []
-        corps_map: dict[int, dict[str, Any]] = {}
-        for r in rows:
+    def _format_lp_row(self, r: dict[str, Any], *, price_mode: str, tax_rate: float) -> dict[str, Any] | None:
+        faction_name = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
+        corp_id = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
+        corp_name = str(r.get("corp_name") or r.get("corpName") or "")
+        item_name = str(r.get("name") or r.get("item_name") or r.get("itemName") or "")
+        sell_val = _as_float(r.get("sell_price") if "sell_price" in r else r.get("sellPrice"))
+        buy_val = _as_float(r.get("buy_price") if "buy_price" in r else r.get("buyPrice"))
+        price_val = (
+            buy_val
+            if (price_mode == "buy" and buy_val is not None and buy_val > 0)
+            else (
+                sell_val
+                if (sell_val is not None and sell_val > 0)
+                else _as_float(r.get("price") if "price" in r else r.get("unit_price"))
+            )
+        )
+        req_val = _as_float(
+            r.get("req_items_cost")
+            if "req_items_cost" in r
+            else (r.get("req_cost") if "req_cost" in r else (r.get("reqCost") or r.get("required_items_cost")))
+        )
+        daily_isk_val = _as_float(
+            r.get("daily_isk_30d")
+            if "daily_isk_30d" in r
+            else (r.get("daily_isk") if "daily_isk" in r else r.get("dailyIsk"))
+        )
+        vol_val = _as_float(
+            r.get("daily_vol_30d")
+            if "daily_vol_30d" in r
+            else (r.get("daily_volume") if "daily_volume" in r else r.get("volume"))
+        )
+        build_cost_val = _as_float(r.get("build_cost") if "build_cost" in r else r.get("buildCost"))
+        lp_cost_val = _as_float(r.get("lp_cost") if "lp_cost" in r else r.get("lpCost")) or 0.0
+        isk_cost_val = _as_float(r.get("isk_cost") if "isk_cost" in r else r.get("iskCost")) or 0.0
+        qty_val = _as_float(r.get("quantity")) or 1.0
+
+        raw_offer_type = str(r.get("offer_type") or r.get("offerType") or "").strip().lower()
+        is_bpc = raw_offer_type == "bpc" or bool(r.get("is_bpc"))
+        offer_type = "bpc" if is_bpc else "item"
+        offer_type_label = "蓝图造船" if is_bpc else "直接兑换"
+        product_name = str(r.get("product_name") or r.get("productName") or item_name)
+
+        # 按当前 price_mode 与税率动态重算净 ISK/LP（支持纯内存切买/卖价和税率）
+        isk_per_lp_val = _as_float(r.get("isk_per_lp") if "isk_per_lp" in r else r.get("iskPerLp"))
+        if price_val is not None and price_val > 0 and lp_cost_val > 0 and "sell_price" in r:
+            gross_rev = price_val * qty_val
+            net_rev = gross_rev * (1.0 - tax_rate)
+            net_profit = net_rev - isk_cost_val - (req_val or 0.0) - (build_cost_val or 0.0)
+            isk_per_lp_val = round(net_profit / lp_cost_val, 2)
+
+        isk_per_lp_text = _num(isk_per_lp_val)
+        req_text = _isk_compact(req_val) if req_val is not None else _DASH
+        price_text = _isk_compact(price_val) if price_val is not None else _DASH
+        return {
+            "faction": faction_name,
+            "factionName": faction_name,
+            "corpId": corp_id,
+            "corpName": corp_name,
+            "name": item_name,
+            "itemName": item_name,
+            "productName": product_name,
+            "offerType": offer_type,
+            "offerTypeLabel": offer_type_label,
+            "buildCost": build_cost_val if build_cost_val is not None else 0.0,
+            "buildCostText": _isk_compact(build_cost_val) if build_cost_val is not None else _DASH,
+            "typeId": int(_as_float(r.get("type_id") or r.get("typeId")) or 0),
+            "iskPerLp": isk_per_lp_val if isk_per_lp_val is not None else -999999999.0,
+            "iskPerLpText": isk_per_lp_text,
+            "sellIskPerLpText": isk_per_lp_text,
+            "buyIskPerLpText": isk_per_lp_text,
+            "lpCost": lp_cost_val,
+            "lpCostText": _int_text(lp_cost_val),
+            "iskCost": isk_cost_val,
+            "iskCostText": _isk_compact(isk_cost_val),
+            "reqCost": req_val if req_val is not None else 0.0,
+            "reqCostText": req_text,
+            "materialCostText": req_text,
+            "price": price_val if price_val is not None else 0.0,
+            "priceText": price_text,
+            "marketPriceText": price_text,
+            "sellPriceText": _isk_compact(sell_val) if sell_val is not None else price_text,
+            "buyPriceText": _isk_compact(buy_val) if buy_val is not None else price_text,
+            "dailyIsk": daily_isk_val if daily_isk_val is not None else 0.0,
+            "dailyIskText": _isk_compact(daily_isk_val) if daily_isk_val is not None else _DASH,
+            "volume": vol_val if vol_val is not None else 0.0,
+            "volumeText": _int_text(vol_val),
+        }
+
+    def _apply_lp_memory_filter(self, *, sales_tax_pct: float | None = None) -> None:
+        tax_pct = _calc_sales_tax_pct(self._tax_accounting) if sales_tax_pct is None else float(sales_tax_pct)
+        tax_rate = max(0.0, tax_pct) / 100.0
+        fac_filter = self._lp_selected_faction
+        corp_filter = self._lp_selected_corp_id
+        min_daily = self._lp_min_daily_isk
+        offer_filter = self._lp_offer_type
+        q_low = self._lp_search_query.lower()
+
+        matched: list[dict[str, Any]] = []
+        for r in self._lp_full_rows:
             if not isinstance(r, dict):
                 continue
             cid = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
-            cname = str(r.get("corp_name") or r.get("corpName") or "")
-            fname = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
-            if cid > 0 and cid not in corps_map:
-                corps_map[cid] = {"corpId": cid, "corpName": cname or str(cid), "faction": fname}
-        for r in rows[:200]:
-            if not isinstance(r, dict):
+            if corp_filter > 0 and cid != corp_filter:
                 continue
-            faction_name = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
-            corp_id = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
-            corp_name = str(r.get("corp_name") or r.get("corpName") or "")
-            item_name = str(r.get("name") or r.get("item_name") or r.get("itemName") or "")
-            if faction_name and faction_name not in faction_names:
-                faction_names.append(faction_name)
-            sell_val = r.get("sell_price") if "sell_price" in r else r.get("sellPrice")
-            buy_val = r.get("buy_price") if "buy_price" in r else r.get("buyPrice")
-            price_val = (
-                buy_val
-                if (self._lp_price_mode == "buy" and buy_val is not None)
-                else (sell_val if sell_val is not None else (r.get("price") if "price" in r else r.get("unit_price")))
-            )
-            req_val = (
-                r.get("req_items_cost")
-                if "req_items_cost" in r
-                else (r.get("req_cost") if "req_cost" in r else (r.get("reqCost") or r.get("required_items_cost")))
-            )
-            daily_isk_val = (
-                r.get("daily_isk_30d")
-                if "daily_isk_30d" in r
-                else (r.get("daily_isk") if "daily_isk" in r else r.get("dailyIsk"))
-            )
-            vol_val = (
-                r.get("daily_vol_30d")
-                if "daily_vol_30d" in r
-                else (r.get("daily_volume") if "daily_volume" in r else r.get("volume"))
-            )
-            build_cost_val = r.get("build_cost") if "build_cost" in r else r.get("buildCost")
-            raw_offer_type = str(r.get("offer_type") or r.get("offerType") or "").strip().lower()
-            is_bpc = raw_offer_type == "bpc" or bool(r.get("is_bpc"))
-            offer_type = "bpc" if is_bpc else "item"
-            offer_type_label = "蓝图造船" if is_bpc else "直接兑换"
-            product_name = str(r.get("product_name") or r.get("productName") or item_name)
-            isk_per_lp_text = _num(r.get("isk_per_lp") if "isk_per_lp" in r else r.get("iskPerLp"))
-            req_text = _isk_compact(req_val) if req_val is not None else _DASH
-            price_text = _isk_compact(price_val) if price_val is not None else _DASH
-            norm_rows.append(
-                {
-                    "faction": faction_name,
-                    "factionName": faction_name,
-                    "corpId": corp_id,
-                    "corpName": corp_name,
-                    "name": item_name,
-                    "itemName": item_name,
-                    "productName": product_name,
-                    "offerType": offer_type,
-                    "offerTypeLabel": offer_type_label,
-                    "buildCostText": _isk_compact(build_cost_val) if build_cost_val is not None else _DASH,
-                    "typeId": int(_as_float(r.get("type_id") or r.get("typeId")) or 0),
-                    "iskPerLpText": isk_per_lp_text,
-                    "sellIskPerLpText": isk_per_lp_text,
-                    "buyIskPerLpText": isk_per_lp_text,
-                    "lpCostText": _int_text(r.get("lp_cost") if "lp_cost" in r else r.get("lpCost")),
-                    "iskCostText": _isk_compact(r.get("isk_cost") if "isk_cost" in r else r.get("iskCost")),
-                    "reqCostText": req_text,
-                    "materialCostText": req_text,
-                    "priceText": price_text,
-                    "marketPriceText": price_text,
-                    "sellPriceText": _isk_compact(sell_val) if sell_val is not None else price_text,
-                    "buyPriceText": _isk_compact(buy_val) if buy_val is not None else price_text,
-                    "dailyIskText": _isk_compact(daily_isk_val) if daily_isk_val is not None else _DASH,
-                    "volumeText": _int_text(vol_val),
-                }
-            )
+            fname = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
+            if fac_filter and fname != fac_filter:
+                continue
+            raw_ot = str(r.get("offer_type") or r.get("offerType") or "item").strip().lower()
+            ot = "bpc" if (raw_ot == "bpc" or bool(r.get("is_bpc"))) else "item"
+            if offer_filter in ("item", "bpc") and ot != offer_filter:
+                continue
+            d_isk = _as_float(r.get("daily_isk_30d") if "daily_isk_30d" in r else r.get("daily_isk")) or 0.0
+            if min_daily > 0 and d_isk < min_daily:
+                continue
+            if q_low:
+                hay = (
+                    str(r.get("name") or r.get("item_name") or "").lower()
+                    + " "
+                    + str(r.get("en_name") or "").lower()
+                    + " "
+                    + str(r.get("corp_name") or r.get("corpName") or "").lower()
+                    + " "
+                    + fname.lower()
+                    + " "
+                    + str(r.get("product_name") or r.get("productName") or "").lower()
+                )
+                if q_low not in hay:
+                    continue
+            row_fmt = self._format_lp_row(r, price_mode=self._lp_price_mode, tax_rate=tax_rate)
+            if row_fmt is not None:
+                matched.append(row_fmt)
+
+        matched.sort(key=lambda x: (-float(x["iskPerLp"]), -float(x["dailyIsk"]), int(x["typeId"])))
+        self._lp_rates = {
+            "synced": self._lp_synced,
+            "updated_at": self._lp_updated_at,
+            "rows": matched[:200],
+            "total_matched": len(matched),
+        }
+
+    def _apply_lp_rates(self, raw: dict[str, Any], *, is_full_load: bool = True) -> None:
+        if not isinstance(raw, dict):
+            raw = {}
+        rows = [r for r in list(raw.get("rows") or []) if isinstance(r, dict)]
+        if is_full_load:
+            self._lp_full_rows = rows
+            self._lp_updated_at = str(raw.get("updated_at") or raw.get("updatedAt") or "")
+            self._lp_synced = bool(raw.get("synced", bool(rows)))
+
+        # 始终优先使用全量 factions / corps 元数据，绝不因当前筛选结果为空或窄化而丢失其他军团
         raw_factions = raw.get("factions")
         if isinstance(raw_factions, list) and raw_factions:
-            self._lp_factions = [
+            parsed_f = [
                 str(f.get("faction") if isinstance(f, dict) else f)
                 for f in raw_factions
                 if (f.get("faction") if isinstance(f, dict) else f)
             ]
-        elif faction_names:
-            self._lp_factions = faction_names
+            if parsed_f:
+                self._lp_full_factions = parsed_f
+                self._lp_factions = list(parsed_f)
+        elif is_full_load and rows:
+            f_seen: list[str] = []
+            for r in rows:
+                fn = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
+                if fn and fn not in f_seen:
+                    f_seen.append(fn)
+            if f_seen:
+                self._lp_full_factions = f_seen
+                self._lp_factions = list(f_seen)
+
         raw_corps = raw.get("corps")
         if isinstance(raw_corps, list) and raw_corps:
             parsed_corps: list[dict[str, Any]] = []
@@ -2842,14 +2983,24 @@ class MarketPulseBridge(QObject):
                         "faction": str(c.get("faction") or c.get("faction_name") or c.get("factionName") or ""),
                     }
                 )
-            self._lp_corps = sorted(parsed_corps, key=lambda c: (c["faction"], c["corpName"], c["corpId"]))
-        elif corps_map:
-            self._lp_corps = sorted(corps_map.values(), key=lambda c: (c["faction"], c["corpName"], c["corpId"]))
-        self._lp_rates = {
-            "synced": bool(raw.get("synced", bool(norm_rows))),
-            "updated_at": str(raw.get("updated_at") or raw.get("updatedAt") or ""),
-            "rows": norm_rows,
-        }
+            if parsed_corps:
+                sorted_corps = sorted(parsed_corps, key=lambda c: (c["faction"], c["corpName"], c["corpId"]))
+                self._lp_full_corps = sorted_corps
+                self._lp_corps = list(sorted_corps)
+        elif is_full_load and rows and not self._lp_full_corps:
+            corps_map: dict[int, dict[str, Any]] = {}
+            for r in rows:
+                cid = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
+                cname = str(r.get("corp_name") or r.get("corpName") or "")
+                fname = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
+                if cid > 0 and cid not in corps_map:
+                    corps_map[cid] = {"corpId": cid, "corpName": cname or str(cid), "faction": fname}
+            if corps_map:
+                sorted_corps = sorted(corps_map.values(), key=lambda c: (c["faction"], c["corpName"], c["corpId"]))
+                self._lp_full_corps = sorted_corps
+                self._lp_corps = list(sorted_corps)
+
+        self._apply_lp_memory_filter()
 
     def _apply_filtered_movers(self, raw: dict[str, Any]) -> None:
         def _fmt_list(items: list[dict]) -> list[dict]:

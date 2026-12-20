@@ -150,10 +150,37 @@ Item {
                     anchors.rightMargin: root.chromeInset
                     anchors.verticalCenter: parent.verticalCenter
                     icon: shell.iconFile("refresh")
-                    label: "更新价格"
-                    tooltip: "立即从 ESI 拉取价格"
-                    tint: Theme.textPrimary
-                    onClicked: shell.refreshPrice()
+                    label: shell.syncBusy ? "同步中…" : "数据同步 ▾"
+                    tooltip: "统一数据同步中心（实时行情 / EVE Ref 历史 / 工业指数 / LP 目录）"
+                    tint: shell.syncBusy ? Theme.accentCyan : Theme.textPrimary
+                    onClicked: {
+                        shell.refreshSyncStatus()
+                        syncCenterMenu.popup(priceButton, 0, priceButton.height + 4)
+                    }
+                }
+
+                FMenu {
+                    id: syncCenterMenu
+                    FMenuItem {
+                        text: "⚡ 智能增量同步（行情 + 历史 + 工业 + LP）"
+                        enabled: !shell.syncBusy
+                        onTriggered: shell.runDataSync("", false)
+                    }
+                    FMenuItem {
+                        text: "🔄 立即拉取实时行情与全域 PLEX"
+                        enabled: !shell.syncBusy
+                        onTriggered: shell.refreshPrice()
+                    }
+                    MenuSeparator {}
+                    Repeater {
+                        model: shell.syncDomains
+                        FMenuItem {
+                            required property var modelData
+                            text: (modelData.isFresh ? "✓ " : "• ") + modelData.label + "（" + modelData.ageText + "）"
+                            enabled: !shell.syncBusy
+                            onTriggered: shell.runDataSync(modelData.key, true)
+                        }
+                    }
                 }
 
                 /* 用 `FMenu` 而不是裸 `Menu`：Qt 官方 Fluent 样式把菜单表面画成中性灰图集

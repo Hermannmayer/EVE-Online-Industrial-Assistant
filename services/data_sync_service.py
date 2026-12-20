@@ -1,0 +1,327 @@
+"""统一数据同步中心（ESI & 第三方行情/历史/工业/LP 合一调度）。
+
+将原先散落在顶栏「更新价格」、PLEX 页「补齐历史 (EVE Ref)」、LP 页「刷新 LP 表」等各处的
+外部数据拉取收口到单一服务，按领域维护新鲜度（TTL）、支持智能增量同步与按项强制刷新，
+并在同步完成后统一清理市场监控只读缓存。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from services.database_manager import get_db
+
+log = logging.getLogger(__name__)
+
+__all__ = [
+    "SYNC_DOMAINS",
+    "SyncDomainMeta",
+    "get_sync_status",
+    "run_data_sync",
+]
+
+
+@dataclass(frozen=True)
+class SyncDomainMeta:
+    key: str
+    label: str
+    source: str
+    ttl_seconds: int
+    description: str
+
+
+SYNC_DOMAINS: tuple[SyncDomainMeta, ...] = (
+    SyncDomainMeta(
+        key="prices",
+        label="实时行情与全域 PLEX",
+        source="ESI /markets/",
+        ttl_seconds=30 * 60,
+        description="拉取选定星域买卖盘实时价与全域 PLEX 价格",
+    ),
+    SyncDomainMeta(
+        key="history",
+        label="日线历史补齐",
+        source="EVE Ref + ESI",
+        ttl_seconds=12 * 3600,
+        description="增量补齐吉他与全域 PLEX 日线 K 线与成交额历史",
+    ),
+    SyncDomainMeta(
+        key="industry",
+        label="星系工业成本指数",
+        source="ESI /industry/",
+        ttl_seconds=6 * 3600,
+        description="更新星系制造/反应/研究成本指数",
+    ),
+    SyncDomainMeta(
+        key="lp_store",
+        label="NPC 军团 LP 目录",
+        source="ESI /loyalty/",
+        ttl_seconds=7 * 24 * 3600,
+        description="同步 25 个主流势力 NPC 军团 LP 商店兑换表",
+    ),
+)
+
+_DOMAIN_MAP: dict[str, SyncDomainMeta] = {d.key: d for d in SYNC_DOMAINS}
+
+
+def _table_exists(conn, table: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (table,),
+    ).fetchone()
+    return row is not None
+
+
+def _ensure_sync_meta_table(conn) -> None:
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS data_sync_meta (
+               domain TEXT PRIMARY KEY,
+               last_sync_ts REAL NOT NULL DEFAULT 0,
+               last_status TEXT NOT NULL DEFAULT '',
+               last_summary TEXT NOT NULL DEFAULT ''
+           )"""
+    )
+
+
+def _format_age(ts: float | None, now_ts: float) -> str:
+    if not ts or ts <= 0:
+        return "从未同步"
+    delta = max(0, int(now_ts - ts))
+    if delta < 60:
+        return "刚刚"
+    if delta < 3600:
+        return f"{delta // 60} 分钟前"
+    if delta < 86400:
+        return f"{delta // 3600} 小时前"
+    return f"{delta // 86400} 天前"
+
+
+def _probe_db_timestamps(conn) -> dict[str, float]:
+    """从各业务表反推真实数据更新时间（首次运行无 meta 记录时依然准确）。"""
+    out: dict[str, float] = {}
+    try:
+        if _table_exists(conn, "market_prices"):
+            row = conn.execute("SELECT MAX(updated_at) FROM market_prices").fetchone()
+            if row and row[0]:
+                out["prices"] = _parse_ts(row[0])
+    except Exception:
+        pass
+    try:
+        if _table_exists(conn, "price_history"):
+            row = conn.execute("SELECT MAX(date) FROM price_history").fetchone()
+            if row and row[0]:
+                out["history"] = _parse_ts(row[0])
+    except Exception:
+        pass
+    try:
+        if _table_exists(conn, "lp_store_offers"):
+            row = conn.execute("SELECT MAX(updated_at) FROM lp_store_offers").fetchone()
+            if row and row[0]:
+                out["lp_store"] = _parse_ts(row[0])
+    except Exception:
+        pass
+    try:
+        if _table_exists(conn, "industry_cost_indices"):
+            row = conn.execute("SELECT MAX(updated_at) FROM industry_cost_indices").fetchone()
+            if row and row[0]:
+                out["industry"] = _parse_ts(row[0])
+    except Exception:
+        pass
+    return out
+
+
+def _parse_ts(val: Any) -> float:
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val or "").strip()
+    if not s:
+        return 0.0
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s[: len(fmt) + 2].rstrip("Z"), fmt).timestamp()
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return 0.0
+
+
+def get_sync_status(_db=None) -> list[dict[str, Any]]:
+    """返回所有同步领域的新鲜度状态（用于数据同步中心 UI 展示）。"""
+    now_ts = time.time()
+    conn_mgr = _db or get_db()
+    meta_rows: dict[str, tuple[float, str, str]] = {}
+    probed: dict[str, float] = {}
+    try:
+        with conn_mgr.connect("mkt") as conn:
+            _ensure_sync_meta_table(conn)
+            for dom, ts, st, sm in conn.execute(
+                "SELECT domain, last_sync_ts, last_status, last_summary FROM data_sync_meta"
+            ).fetchall():
+                meta_rows[str(dom)] = (float(ts or 0.0), str(st or ""), str(sm or ""))
+            probed = _probe_db_timestamps(conn)
+    except Exception:
+        log.debug("读取同步状态失败", exc_info=True)
+
+    result: list[dict[str, Any]] = []
+    for meta in SYNC_DOMAINS:
+        m_ts, m_status, m_summary = meta_rows.get(meta.key, (0.0, "", ""))
+        p_ts = probed.get(meta.key, 0.0)
+        eff_ts = max(m_ts, p_ts)
+        is_fresh = eff_ts > 0 and (now_ts - eff_ts) < meta.ttl_seconds
+        result.append(
+            {
+                "key": meta.key,
+                "label": meta.label,
+                "source": meta.source,
+                "description": meta.description,
+                "ttlSeconds": meta.ttl_seconds,
+                "lastSyncTs": eff_ts,
+                "ageText": _format_age(eff_ts, now_ts),
+                "isFresh": is_fresh,
+                "status": m_status or ("fresh" if is_fresh else ("stale" if eff_ts > 0 else "never")),
+                "summary": m_summary,
+            }
+        )
+    return result
+
+
+def _record_sync_meta(domain: str, status: str, summary: str, *, _db=None) -> None:
+    conn_mgr = _db or get_db()
+    try:
+        with conn_mgr.connect("mkt") as conn:
+            _ensure_sync_meta_table(conn)
+            conn.execute(
+                """INSERT INTO data_sync_meta (domain, last_sync_ts, last_status, last_summary)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(domain) DO UPDATE SET
+                       last_sync_ts = excluded.last_sync_ts,
+                       last_status = excluded.last_status,
+                       last_summary = excluded.last_summary""",
+                (domain, time.time(), status, summary[:200]),
+            )
+            conn.commit()
+    except Exception:
+        log.debug("写入同步元数据失败 domain=%s", domain, exc_info=True)
+
+
+def run_data_sync(
+    domains: list[str] | tuple[str, ...] | None = None,
+    *,
+    force: bool = False,
+    region_id: int = 10000002,
+    progress_cb: Callable[[str], None] | None = None,
+    price_trigger: Callable[[], Any] | None = None,
+    _db=None,
+) -> dict[str, Any]:
+    """统一执行指定领域的数据同步。
+
+    - `domains=None` 时遍历全部 4 个领域；
+    - `force=False`（智能增量模式）自动跳过仍在 TTL 内的新鲜领域；
+    - 完成后统一清空 `services.market_chain_service` 进程级只读缓存。
+    """
+    selected = [str(d) for d in (domains or [m.key for m in SYNC_DOMAINS]) if str(d) in _DOMAIN_MAP]
+    status_map = {row["key"]: row for row in get_sync_status(_db=_db)}
+
+    outcomes: dict[str, dict[str, Any]] = {}
+    any_updated = False
+
+    def _emit(msg: str) -> None:
+        if callable(progress_cb):
+            try:
+                progress_cb(msg)
+            except Exception:
+                pass
+
+    for key in selected:
+        meta = _DOMAIN_MAP[key]
+        st = status_map.get(key, {})
+        if not force and st.get("isFresh"):
+            outcomes[key] = {"status": "skipped", "summary": f"仍在有效期内（{st.get('ageText', '')}）"}
+            continue
+
+        _emit(f"正在同步：{meta.label} ({meta.source})…")
+        try:
+            if key == "prices":
+                if callable(price_trigger):
+                    price_trigger()
+                    summary = "已触发实时市场价格更新"
+                else:
+                    from services.importers import getprices
+
+                    if hasattr(getprices, "update_all_prices"):
+                        getprices.update_all_prices()
+                    summary = "实时市场价格已更新"
+                _record_sync_meta(key, "ok", summary, _db=_db)
+                outcomes[key] = {"status": "ok", "summary": summary}
+                any_updated = True
+
+            elif key == "history":
+                from services.importers.everef_history import sync_everef_history
+
+                res = sync_everef_history(days=30)
+                if isinstance(res, dict):
+                    days_n = int(res.get("days_synced") or res.get("days_imported") or 0)
+                    rows_n = int(res.get("rows_written") or res.get("rows_imported") or 0)
+                    summary = f"补齐 {days_n} 天历史（{rows_n} 条）"
+                else:
+                    summary = "历史日线补齐完成"
+                _record_sync_meta(key, "ok", summary, _db=_db)
+                outcomes[key] = {"status": "ok", "summary": summary}
+                any_updated = True
+
+            elif key == "industry":
+                from services.importers import getindustry
+
+                if hasattr(getindustry, "update_industry_indices"):
+                    getindustry.update_industry_indices()
+                elif hasattr(getindustry, "fetch_and_save_cost_indices"):
+                    getindustry.fetch_and_save_cost_indices()
+                summary = "星系工业成本指数已更新"
+                _record_sync_meta(key, "ok", summary, _db=_db)
+                outcomes[key] = {"status": "ok", "summary": summary}
+                any_updated = True
+
+            elif key == "lp_store":
+                from services.importers.getlpstore import sync_lp_store_offers
+
+                res = sync_lp_store_offers()
+                if isinstance(res, dict):
+                    cnt = int(res.get("offers_count") or res.get("total_offers") or 0)
+                    corps = int(res.get("corps_synced") or res.get("corps_count") or 0)
+                    summary = f"已同步 {corps} 家军团 / {cnt} 条 LP 兑换"
+                else:
+                    summary = "LP 商店目录已更新"
+                _record_sync_meta(key, "ok", summary, _db=_db)
+                outcomes[key] = {"status": "ok", "summary": summary}
+                any_updated = True
+
+        except Exception as exc:
+            log.warning("数据同步失败 domain=%s: %s", key, exc, exc_info=True)
+            err_msg = f"失败：{exc}"
+            _record_sync_meta(key, "error", err_msg, _db=_db)
+            outcomes[key] = {"status": "error", "summary": err_msg}
+
+    if any_updated:
+        try:
+            from services.market_chain_service import clear_market_chain_caches
+
+            clear_market_chain_caches()
+        except Exception:
+            pass
+
+    return {
+        "updated": any_updated,
+        "outcomes": outcomes,
+        "statuses": get_sync_status(_db=_db),
+    }

@@ -1341,6 +1341,79 @@ class _AiBriefWorker(QThread):
         )
 
 
+class _AiInTabQaWorker(QThread):
+    """在「AI 投资建议」标签页内直接回答策略追问（不强行弹出右侧 AI 助手抽屉）。"""
+
+    finished_ok = Signal(dict)
+
+    def __init__(
+        self,
+        question: str,
+        scope: str,
+        parent: QObject | None = None,
+        *,
+        profile: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._question = str(question or "").strip()
+        self._scope = str(scope or "market").strip() or "market"
+        self._profile = dict(profile or {})
+
+    def run(self) -> None:
+        snap = _collect_market_brief_snapshot(self._scope)
+        created_at = time.strftime("%H:%M", time.localtime())
+        answer = ""
+        mode = "本地数据推演"
+        try:
+            config = ai_settings.load_ai_config()
+            if _is_ai_brief_ready(config):
+                client = AiClient(config)
+                profile_line = ""
+                if self._profile:
+                    profile_line = (
+                        f"用户交易画像：资金规模={self._profile.get('capital', _DEFAULT_PROFILE_CAPITAL)}，"
+                        f"关注方向={self._profile.get('focus', _DEFAULT_PROFILE_FOCUS)}，"
+                        f"风险偏好={self._profile.get('risk', _DEFAULT_PROFILE_RISK)}。"
+                    )
+                sys_prompt = (
+                    "你是 EVE Online 工业与市场策略分析助手。请仅基于下方提供的本地实时市场/机库快照回答用户的策略问题，"
+                    "严禁编造快照中不存在的价格或数字。输出结构清晰的中文分析（分点结论 + 关键数据依据 + 风险提示）。"
+                    + (("\n" + profile_line) if profile_line else "")
+                )
+                user_msg = (
+                    f"分析范围：{self._scope}\n"
+                    f"用户问题：{self._question}\n"
+                    f"本地市场快照 JSON：\n{json.dumps(snap, ensure_ascii=False)}"
+                )
+                resp = client.chat(
+                    [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}],
+                )
+                answer = str(getattr(resp, "content", "") or "").strip()
+                label = str(getattr(config, "model", "") or getattr(config, "provider", "") or "").strip()
+                mode = f"AI 深度分析（{label}）" if label else "AI 深度分析"
+            if not answer:
+                fb_summary, fb_cards = _build_fallback_market_brief(snap)
+                lines = [f"【{mode}】针对「{self._question}」的本地快照要点："]
+                for s in fb_summary[:4]:
+                    lines.append(f"• {s}")
+                for c in fb_cards[:3]:
+                    lines.append(f"• [{c.get('category', '线索')}] {c.get('title', '')}：{c.get('reason', '')}")
+                answer = "\n".join(lines)
+        except Exception as exc:
+            log.warning("页内 AI 策略追问失败: %s", exc)
+            answer = f"调用 AI 分析失败（{type(exc).__name__}: {exc}），请稍后重试或检查系统设置中的 AI 配置。"
+
+        self.finished_ok.emit(
+            {
+                "question": self._question,
+                "answer": answer,
+                "scope": self._scope,
+                "time": created_at,
+                "mode": mode,
+            }
+        )
+
+
 class AiBridge(QObject):
     """AI 面板 + 对话的全局桥。"""
 
@@ -1363,6 +1436,7 @@ class AiBridge(QObject):
     blueprintsChanged = Signal()
     investmentChanged = Signal()
     aiBriefChanged = Signal()
+    inTabQaChanged = Signal()
     aiProfileChanged = Signal()
     drawerChanged = Signal()
     quickPromptsChanged = Signal()
@@ -1394,6 +1468,11 @@ class AiBridge(QObject):
         self._ai_brief_busy = False
         self._ai_brief_updated_at = ""
         self._ai_brief_scope = "all"
+        self._ai_briefs_by_scope: dict[str, dict[str, Any]] = {}
+        self._in_tab_qa_busy: bool = False
+        self._in_tab_qa_question: str = ""
+        self._in_tab_qa_items: list[dict[str, Any]] = []
+        self._in_tab_qa_worker: _AiInTabQaWorker | None = None
         self._ai_brief_summary: list[str] = []
         self._ai_brief_cards: list[dict[str, Any]] = []
         self._ai_brief_history: list[dict[str, Any]] = []
@@ -2120,20 +2199,98 @@ class AiBridge(QObject):
         worker.finished_ok.connect(self._on_ai_brief_ready)
         worker.start()
 
+    @Slot(str)
+    def selectAiBriefScope(self, scope: str) -> None:
+        """切换 AI 投资研判范围（综合大盘 / 我的关注 / 我的机库与产线），即时恢复对应范围缓存。"""
+        sc = str(scope or "market").strip() or "market"
+        self._ai_brief_scope = sc
+        cached = self._ai_briefs_by_scope.get(sc)
+        if isinstance(cached, dict):
+            self._ai_brief_updated_at = str(cached.get("updated_at") or "")
+            self._ai_brief_summary = list(cached.get("summary") or [])
+            self._ai_brief_cards = list(cached.get("cards") or [])
+            self._ai_brief_mode_label = str(cached.get("mode_label") or _detect_ai_brief_mode_label())
+            self._ai_brief_error = str(cached.get("error") or "")
+        else:
+            self._ai_brief_updated_at = ""
+            self._ai_brief_summary = []
+            self._ai_brief_cards = []
+            self._ai_brief_mode_label = _detect_ai_brief_mode_label()
+            self._ai_brief_error = ""
+        self.aiBriefChanged.emit()
+
     @Slot(dict)
     def _on_ai_brief_ready(self, payload: dict[str, Any]) -> None:
         worker, self._ai_brief_worker = self._ai_brief_worker, None
         if worker is not None:
             worker.deleteLater()
         self._ai_brief_busy = False
-        self._ai_brief_scope = str(payload.get("scope") or self._ai_brief_scope)
-        self._ai_brief_updated_at = str(payload.get("updated_at") or "")
-        self._ai_brief_summary = list(payload.get("summary") or [])
-        self._ai_brief_cards = list(payload.get("cards") or [])
-        self._ai_brief_mode_label = str(payload.get("mode_label") or _detect_ai_brief_mode_label())
-        self._ai_brief_error = str(payload.get("error") or "")
+        sc = str(payload.get("scope") or self._ai_brief_scope)
+        self._ai_brief_scope = sc
+        entry = {
+            "scope": sc,
+            "updated_at": str(payload.get("updated_at") or ""),
+            "summary": list(payload.get("summary") or []),
+            "cards": list(payload.get("cards") or []),
+            "mode_label": str(payload.get("mode_label") or _detect_ai_brief_mode_label()),
+            "error": str(payload.get("error") or ""),
+        }
+        self._ai_briefs_by_scope[sc] = entry
+        self._ai_brief_updated_at = entry["updated_at"]
+        self._ai_brief_summary = list(entry["summary"])
+        self._ai_brief_cards = list(entry["cards"])
+        self._ai_brief_mode_label = entry["mode_label"]
+        self._ai_brief_error = entry["error"]
         self._ai_brief_history = _load_ai_brief_history()
         self.aiBriefChanged.emit()
+
+    @Property(bool, notify=inTabQaChanged)
+    def inTabQaBusy(self) -> bool:
+        return bool(self._in_tab_qa_busy)
+
+    @Property(str, notify=inTabQaChanged)
+    def inTabQaQuestion(self) -> str:
+        return str(self._in_tab_qa_question)
+
+    @Property("QVariantList", notify=inTabQaChanged)
+    def inTabQaItems(self) -> list[dict[str, Any]]:
+        return list(self._in_tab_qa_items)
+
+    @Slot(str, str)
+    def askStrategyInTab(self, prompt_text: str, scope: str = "market") -> None:
+        """在当前「AI 投资建议」标签页内直接生成策略追问结果（不强开右侧 AI 抽屉）。"""
+        clean = _sanitize_text(prompt_text, MAX_USER_INPUT_CHARS)
+        if not clean or self._in_tab_qa_busy:
+            return
+        self._in_tab_qa_busy = True
+        self._in_tab_qa_question = clean
+        self.inTabQaChanged.emit()
+        worker = _AiInTabQaWorker(clean, scope or self._ai_brief_scope, self, profile=self._get_ai_profile())
+        self._in_tab_qa_worker = worker
+        worker.finished_ok.connect(self._on_in_tab_qa_ready)
+        worker.start()
+
+    @Slot(dict)
+    def _on_in_tab_qa_ready(self, payload: dict[str, Any]) -> None:
+        worker, self._in_tab_qa_worker = self._in_tab_qa_worker, None
+        if worker is not None:
+            worker.deleteLater()
+        self._in_tab_qa_busy = False
+        self._in_tab_qa_question = ""
+        item = {
+            "question": str(payload.get("question") or ""),
+            "answer": str(payload.get("answer") or ""),
+            "scope": str(payload.get("scope") or "market"),
+            "time": str(payload.get("time") or ""),
+            "mode": str(payload.get("mode") or ""),
+        }
+        self._in_tab_qa_items = [item] + self._in_tab_qa_items[:9]
+        self.inTabQaChanged.emit()
+
+    @Slot()
+    def clearInTabQa(self) -> None:
+        self._in_tab_qa_items = []
+        self.inTabQaChanged.emit()
 
     @Slot(str)
     def askStrategyPrompt(self, prompt_text: str) -> None:

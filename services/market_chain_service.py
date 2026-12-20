@@ -1852,6 +1852,7 @@ def get_economic_barometer(
                 )
             )
 
+        raw_accelerators: list[dict[str, Any]] = []
         if has_mp and _table_exists_in(conn, "ref", "item"):
             try:
                 accel_rows = conn.execute(
@@ -1868,6 +1869,14 @@ def get_economic_barometer(
                     (region_id,),
                 ).fetchall()
                 for _atid, aname, aen, asell in accel_rows:
+                    raw_accelerators.append(
+                        {
+                            "type_id": int(_atid),
+                            "name": str(aname),
+                            "en_name": str(aen),
+                            "sell_price": float(asell),
+                        }
+                    )
                     specs = _estimate_accelerator_specs(str(aname)) or _estimate_accelerator_specs(str(aen))
                     accel_time_1m = "—"
                     if specs is not None:
@@ -1951,7 +1960,282 @@ def get_economic_barometer(
             "brain_profit_bars": brain_profit_bars,
             "brain_margin_series": brain_margin_series,
             "plex_candles": plex_candles,
+            "_raw_accelerators": raw_accelerators,
+            "_raw_series": {
+                "dates": dates,
+                "plex": [series_map[PLEX_TYPE_ID].get(d) for d in dates],
+                "extractor": [series_map[SKILL_EXTRACTOR_TYPE_ID].get(d) for d in dates],
+                "injector": [series_map[SKILL_INJECTOR_TYPE_ID].get(d) for d in dates],
+                "plex_candles": plex_candles,
+                "max_days": int(days),
+            },
         }
+
+
+def recompute_economic_barometer_in_memory(
+    base: dict[str, Any],
+    *,
+    days: int | None = None,
+    remap_mode: str = "optimal",
+    implant_bonus: int = 5,
+    biology_level: int = 5,
+    sp_tier: str = "50m_80m",
+    sales_tax_pct: float | None = None,
+    monthly_plex: float = 500.0,
+) -> dict[str, Any] | None:
+    """纯内存重算经济晴雨表画像（零 SQLite 查询，<1ms）。
+
+    若 `base` 缺少缓存原始序列或请求天数超过已缓存窗口，返回 None 由调用方回退查库。
+    """
+    if not isinstance(base, dict) or not base:
+        return None
+    raw_series = base.get("_raw_series")
+    if not isinstance(raw_series, dict):
+        return None
+    max_days = int(raw_series.get("max_days") or base.get("days") or 365)
+    target_days = int(days or base.get("days") or max_days)
+    if target_days > max_days:
+        return None
+
+    from core.eve_formulas import SALES_TAX_BASE
+
+    tax_pct = float(SALES_TAX_BASE) if sales_tax_pct is None else max(0.0, float(sales_tax_pct))
+    tax_rate = tax_pct / 100.0
+    m_plex = max(50.0, min(1000.0, float(monthly_plex)))
+    price_basis_text = (
+        f"脑抽/脑浆按吉他历史均价（无历史时回退实时卖价）· 销售税 {tax_pct:.2f}% · 基准 {int(m_plex)} PLEX/月"
+    )
+
+    remap_key = "balanced" if str(remap_mode or "").strip().lower() == "balanced" else "optimal"
+    prim, sec = (20, 20) if remap_key == "balanced" else (27, 21)
+    imp = max(0, min(5, int(implant_bonus)))
+    bio = max(0, min(5, int(biology_level)))
+    tier_key = str(sp_tier or "50m_80m").strip().lower()
+    tier_key = {"lt5m": "under_5m", "gt80m": "over_80m"}.get(tier_key, tier_key)
+    if tier_key not in ("under_5m", "5m_50m", "50m_80m", "over_80m"):
+        tier_key = "50m_80m"
+
+    sp_per_hour = 60.0 * ((prim + imp) + 0.5 * (sec + imp))
+    monthly_sp = int(round(sp_per_hour * 24.0 * 30.0))
+    monthly_extractions = round(monthly_sp / 500_000.0, 2)
+    training_profile: dict[str, Any] = {
+        "remap_mode": remap_key,
+        "implant_bonus": imp,
+        "biology_level": bio,
+        "sp_tier": tier_key,
+        "sp_per_hour": round(sp_per_hour, 1),
+        "monthly_sp": monthly_sp,
+        "monthly_extractions": monthly_extractions,
+        "monthly_plex": m_plex,
+    }
+
+    plex_p = base.get("plex_price")
+    ext_p = base.get("extractor_price")
+    inj_p = base.get("injector_price")
+    small_inj_p = base.get("small_injector_price")
+
+    brain_profit: float | None = None
+    brain_margin: float | None = None
+    if ext_p is not None and inj_p is not None and float(ext_p) > 0:
+        brain_profit = round(float(inj_p) * (1.0 - tax_rate) - float(ext_p), 2)
+        brain_margin = round(brain_profit / float(ext_p) * 100.0, 2)
+
+    omega_monthly_isk = round(m_plex * float(plex_p), 2) if plex_p is not None else None
+    single_slot_monthly_gross = round(monthly_extractions * brain_profit, 2) if brain_profit is not None else None
+    breakeven_plex_isk = round(single_slot_monthly_gross / m_plex, 2) if single_slot_monthly_gross is not None else None
+    breakeven_plex_500 = round(single_slot_monthly_gross / 500.0, 2) if single_slot_monthly_gross is not None else None
+    skill_farm_monthly_net = (
+        round(single_slot_monthly_gross - omega_monthly_isk, 2)
+        if (single_slot_monthly_gross is not None and omega_monthly_isk is not None)
+        else None
+    )
+
+    def _sp_row(
+        method: str,
+        sp_gain: int | None,
+        unit_price: float | None,
+        note: str = "",
+        *,
+        is_user_tier: bool = False,
+        time_1m_sp: str = "—",
+    ) -> dict[str, Any]:
+        isk_per_100k: float | None = None
+        cost_1m_sp: float | None = None
+        if unit_price is not None and unit_price > 0 and sp_gain is not None and sp_gain > 0:
+            isk_per_100k = round(unit_price / (sp_gain / 100_000.0), 2)
+            cost_1m_sp = round(unit_price * (1_000_000.0 / sp_gain), 2)
+        return {
+            "method": method,
+            "sp_gain": sp_gain,
+            "unit_price": round(unit_price, 2) if unit_price is not None else None,
+            "isk_per_100k_sp": isk_per_100k,
+            "cost_1m_sp": cost_1m_sp,
+            "time_1m_sp": time_1m_sp,
+            "note": note,
+            "is_user_tier": is_user_tier,
+            "recommended": False,
+        }
+
+    remap_label = "优化洗点 27/21" if remap_key == "optimal" else "均衡属性 20/20"
+    omega_time_1m = f"约 {1_000_000.0 / sp_per_hour / 24.0:.1f} 天"
+    sp_cost_table: list[dict[str, Any]] = [
+        _sp_row(
+            f"{int(m_plex)} PLEX 月卡自然训练（+{imp}脑插 · {remap_label}）",
+            monthly_sp,
+            omega_monthly_isk,
+            f"约 {monthly_extractions:.2f} 管/月 · {sp_per_hour:.0f} SP/h",
+            is_user_tier=True,
+            time_1m_sp=omega_time_1m,
+        ),
+        _sp_row(
+            "大型技能注入器（50万SP 档，<500万SP）",
+            500_000,
+            inj_p,
+            "新号无衰减",
+            is_user_tier=(tier_key == "under_5m"),
+            time_1m_sp="瞬间完成",
+        ),
+        _sp_row(
+            "大型技能注入器（40万SP 档，500万~5000万SP）",
+            400_000,
+            inj_p,
+            "常规主力号",
+            is_user_tier=(tier_key == "5m_50m"),
+            time_1m_sp="瞬间完成",
+        ),
+        _sp_row(
+            "大型技能注入器（30万SP 档，5000万~8000万SP）",
+            300_000,
+            inj_p,
+            "进阶老号",
+            is_user_tier=(tier_key == "50m_80m"),
+            time_1m_sp="瞬间完成",
+        ),
+        _sp_row(
+            "大型技能注入器（15万SP 档，>8000万SP）",
+            150_000,
+            inj_p,
+            "老号重衰减",
+            is_user_tier=(tier_key == "over_80m"),
+            time_1m_sp="瞬间完成",
+        ),
+    ]
+    if small_inj_p is not None and float(small_inj_p) > 0:
+        tier_small_sp = {
+            "under_5m": 100_000,
+            "5m_50m": 80_000,
+            "50m_80m": 60_000,
+            "over_80m": 30_000,
+        }[tier_key]
+        sp_cost_table.append(
+            _sp_row(
+                f"小型技能注入器（{tier_small_sp // 10_000}万SP 档）",
+                tier_small_sp,
+                float(small_inj_p),
+                "等价 1/5 大脑浆",
+                is_user_tier=True,
+                time_1m_sp="瞬间完成",
+            )
+        )
+
+    for acc in list(base.get("_raw_accelerators") or []):
+        aname = str(acc.get("name") or "")
+        aen = str(acc.get("en_name") or "")
+        asell = float(acc.get("sell_price") or 0.0)
+        if asell <= 0:
+            continue
+        specs = _estimate_accelerator_specs(aname) or _estimate_accelerator_specs(aen)
+        accel_time_1m = "—"
+        if specs is not None:
+            bonus, hours = specs
+            sp_gain = int(round(90.0 * bonus * hours * (1.0 + 0.2 * bio)))
+            note = f"+{bonus}属性 · {int(hours)}h × 生物学Lv{bio}"
+            if sp_gain > 0:
+                accel_days = 1_000_000.0 / sp_gain * hours * (1.0 + 0.2 * bio) / 24.0
+                accel_cnt = math.ceil(1_000_000.0 / sp_gain)
+                accel_time_1m = f"约 {accel_days:.1f} 天（需 {accel_cnt} 颗）"
+        else:
+            sp_gain = None
+            note = "当前吉他卖价（收益取决于生物技能）"
+        sp_cost_table.append(_sp_row(aname, sp_gain, asell, note, time_1m_sp=accel_time_1m))
+
+    sp_cost_table.sort(
+        key=lambda r: (
+            0 if r["isk_per_100k_sp"] is not None else 1,
+            float(r["isk_per_100k_sp"]) if r["isk_per_100k_sp"] is not None else float("inf"),
+        )
+    )
+    for row in sp_cost_table:
+        if row["isk_per_100k_sp"] is not None:
+            row["recommended"] = True
+            break
+
+    all_dates = list(raw_series.get("dates") or [])
+    all_plex = list(raw_series.get("plex") or [])
+    all_ext = list(raw_series.get("extractor") or [])
+    all_inj = list(raw_series.get("injector") or [])
+    all_candles = list(raw_series.get("plex_candles") or [])
+
+    if all_dates and target_days < max_days:
+        try:
+            anchor_d = date.fromisoformat(str(all_dates[-1])[:10])
+            cutoff = (anchor_d - timedelta(days=max(1, target_days) - 1)).isoformat()
+            keep_idx = [i for i, d in enumerate(all_dates) if str(d)[:10] >= cutoff]
+        except Exception:
+            keep_idx = list(range(max(0, len(all_dates) - target_days), len(all_dates)))
+        dates = [all_dates[i] for i in keep_idx]
+        plex_vals = [all_plex[i] if i < len(all_plex) else None for i in keep_idx]
+        ext_vals = [all_ext[i] if i < len(all_ext) else None for i in keep_idx]
+        inj_vals = [all_inj[i] if i < len(all_inj) else None for i in keep_idx]
+        cutoff_d = dates[0] if dates else ""
+        plex_candles = [c for c in all_candles if str(c.get("date") or "")[:10] >= cutoff_d]
+    else:
+        dates = all_dates
+        plex_vals = all_plex
+        ext_vals = all_ext
+        inj_vals = all_inj
+        plex_candles = all_candles
+
+    plex_series: list[float | None] = []
+    brain_spread_series: list[float | None] = []
+    brain_profit_bars: list[float] = []
+    brain_margin_series: list[float] = []
+    for pv, ep, ip in zip(plex_vals, ext_vals, inj_vals, strict=False):
+        plex_series.append(round(float(pv), 2) if pv is not None else None)
+        if ep is not None and ip is not None and float(ep) > 0:
+            spread = round(float(ip) * (1.0 - tax_rate) - float(ep), 2)
+            brain_spread_series.append(spread)
+            brain_profit_bars.append(spread)
+            brain_margin_series.append(round(spread / float(ep) * 100.0, 2))
+        else:
+            brain_spread_series.append(None)
+            brain_profit_bars.append(0.0)
+            brain_margin_series.append(0.0)
+
+    out = dict(base)
+    out.update(
+        {
+            "days": target_days,
+            "brain_net_profit": brain_profit,
+            "brain_margin_pct": brain_margin,
+            "omega_monthly_isk": omega_monthly_isk,
+            "skill_farm_monthly_net": skill_farm_monthly_net,
+            "single_slot_monthly_gross": single_slot_monthly_gross,
+            "breakeven_plex_isk": breakeven_plex_isk,
+            "breakeven_plex_500": breakeven_plex_500,
+            "price_basis_text": price_basis_text,
+            "training_profile": training_profile,
+            "sp_cost_table": sp_cost_table,
+            "sales_tax_pct": tax_pct,
+            "dates": dates,
+            "plex_series": plex_series,
+            "brain_spread_series": brain_spread_series,
+            "brain_profit_bars": brain_profit_bars,
+            "brain_margin_series": brain_margin_series,
+            "plex_candles": plex_candles,
+        }
+    )
+    return out
 
 
 def get_affected_plan_alerts(
@@ -2269,19 +2553,32 @@ def search_chain_catalog(
         return result
 
 
-#: 宏观行业矩阵 6 大板块定义
+#: 宏观行业矩阵 6 大板块定义（每类默认展示 6-8 个核心代表，并支持展开查看全部成分）
 _MACRO_SECTOR_DEFS: tuple[dict[str, Any], ...] = (
-    {"key": "minerals", "name": "基础矿物", "group_ids": (18,)},
-    {"key": "moon_reactions", "name": "月矿与反应材", "group_ids": (427, 428, 429, 712, 974)},
-    {"key": "pi", "name": "行星产物 PI", "category_id": 43},
-    {"key": "ice_fuel", "name": "冰矿与燃料块", "group_ids": (423, 1136)},
-    {"key": "plex_sp", "name": "PLEX 与技能生态", "type_ids": (44992, 40519, 40520, 45635)},
-    {"key": "consumables", "name": "弹药与消耗品", "category_id": 8},
+    {"key": "minerals", "name": "基础矿物", "group_ids": (18,), "benchmark_limit": 8},
+    {"key": "moon_reactions", "name": "月矿与反应材", "group_ids": (427, 428, 429, 712, 974), "benchmark_limit": 8},
+    {"key": "pi", "name": "行星产物 PI", "category_id": 43, "benchmark_limit": 8},
+    {"key": "ice_fuel", "name": "冰矿与燃料块", "group_ids": (423, 1136), "benchmark_limit": 8},
+    {
+        "key": "plex_sp",
+        "name": "PLEX 与技能生态",
+        "type_ids": (44992, 40519, 40520, 45635),
+        "include_accelerators": True,
+        "benchmark_limit": 6,
+    },
+    {"key": "consumables", "name": "弹药与消耗品", "category_id": 8, "benchmark_limit": 8},
 )
+
+_MACRO_MATRIX_CACHE: dict[tuple[int, str], dict[str, Any]] = {}
+
+
+def clear_market_chain_caches() -> None:
+    """清空市场产业链服务的进程级只读缓存（同步新行情后调用）。"""
+    _MACRO_MATRIX_CACHE.clear()
 
 
 def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, Any]:
-    """计算 6 大宏观板块的成交额加权 1d / 7d / 30d / 90d 涨跌矩阵与基准标的。"""
+    """计算 6 大宏观板块的成交额加权 1d / 7d / 30d / 90d 涨跌矩阵与基准标的（带锚点日期缓存）。"""
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref") as conn:
         has_hist = _table_exists(conn, "price_history")
@@ -2292,6 +2589,10 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
         anchor = _latest_history_date(conn, region_id) or _latest_history_date(conn, PLEX_REGION_ID)
         if anchor is None:
             return {"region_id": region_id, "updated_date": None, "sectors": []}
+
+        cache_key = (int(region_id), anchor.isoformat())
+        if _db is None and cache_key in _MACRO_MATRIX_CACHE:
+            return _MACRO_MATRIX_CACHE[cache_key]
 
         cols = _item_columns(conn)
         has_zh = "zh_name" in cols
@@ -2334,6 +2635,20 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
                     tids_for_sec.append(tid_i)
                     sector_names[tid_i] = str(nm_raw or tid_i)
                     all_tids.add(tid_i)
+            if sec.get("include_accelerators"):
+                try:
+                    for tid_raw, nm_raw in conn.execute(
+                        f"""SELECT type_id, {name_expr} FROM ref.item
+                            WHERE zh_name LIKE '%脑部加速器%' OR en_name LIKE '%Cerebral Accelerator%'
+                            LIMIT 12"""
+                    ).fetchall():
+                        tid_i = int(tid_raw)
+                        if tid_i not in tids_for_sec:
+                            tids_for_sec.append(tid_i)
+                            sector_names[tid_i] = str(nm_raw or tid_i)
+                            all_tids.add(tid_i)
+                except Exception:
+                    pass
             sector_items[skey] = tids_for_sec
 
         start_180 = (anchor - timedelta(days=179)).isoformat()
@@ -2406,12 +2721,19 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
                         "type_id": tid,
                         "name": sector_names.get(tid, str(tid)),
                         "price": round(pts[-1][1], 2),
+                        "chg_1d": c1,
                         "chg_7d": c7,
+                        "chg_30d": c30,
                         "daily_isk": round(d_isk, 2),
                     }
                 )
 
             item_stats.sort(key=lambda x: (-float(x["daily_isk"]), int(x["type_id"])))
+            for it in item_stats:
+                it["weight_pct"] = (
+                    round(float(it["daily_isk"]) / total_daily_isk * 100.0, 2) if total_daily_isk > 0 else 0.0
+                )
+            bench_limit = int(sec.get("benchmark_limit") or 8)
             sectors_out.append(
                 {
                     "key": skey,
@@ -2422,15 +2744,19 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
                     "chg_7d": round(w_num[7] / w_den[7], 2) if w_den[7] > 0 else None,
                     "chg_30d": round(w_num[30] / w_den[30], 2) if w_den[30] > 0 else None,
                     "chg_90d": round(w_num[90] / w_den[90], 2) if w_den[90] > 0 else None,
-                    "benchmarks": item_stats[:4],
+                    "benchmarks": item_stats[:bench_limit],
+                    "all_items": item_stats[:40],
                 }
             )
 
-        return {
+        result = {
             "region_id": region_id,
             "updated_date": anchor.isoformat(),
             "sectors": sectors_out,
         }
+        if _db is None:
+            _MACRO_MATRIX_CACHE[cache_key] = result
+        return result
 
 
 #: 原料回调信号适用的 group_id / category_id（矿物、月矿/反应材、冰矿/燃料块、材料与行星产物 PI）

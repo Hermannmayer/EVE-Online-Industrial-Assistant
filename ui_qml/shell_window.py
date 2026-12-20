@@ -133,6 +133,7 @@ class ShellWindowBridge(QObject):
     autoUpdateChanged = Signal()
     pinnedChanged = Signal()
     maximizedChanged = Signal()
+    syncStateChanged = Signal()
     themeChanged = Signal()
 
     def __init__(self, window: ShellWindow) -> None:
@@ -265,9 +266,79 @@ class ShellWindowBridge(QObject):
     def navigate(self, key: str) -> None:
         self._window.navigate_to(key)
 
+    @Property("QVariantList", notify=syncStateChanged)
+    def syncDomains(self) -> list[dict]:
+        try:
+            from services.data_sync_service import get_sync_status
+
+            return get_sync_status()
+        except Exception:
+            return []
+
+    @Property(bool, notify=syncStateChanged)
+    def syncBusy(self) -> bool:
+        return bool(getattr(self._window, "_data_sync_busy", False))
+
+    @Slot()
+    def refreshSyncStatus(self) -> None:
+        self.syncStateChanged.emit()
+
     @Slot()
     def refreshPrice(self) -> None:
         self._window.trigger_price_update()
+
+    @Slot(str, bool)
+    def runDataSync(self, domain: str, force: bool = False) -> None:
+        """统一数据同步中心入口：domain='' 表示全部智能增量同步，否则同步指定领域。"""
+        dom = str(domain or "").strip()
+        if dom == "prices":
+            self._window.trigger_price_update()
+            return
+        if getattr(self._window, "_data_sync_busy", False):
+            self._window.set_status("数据同步正在进行中，请稍候…")
+            return
+        self._window._data_sync_busy = True
+        self.syncStateChanged.emit()
+        self._window.set_status("正在执行统一数据同步…")
+
+        import threading
+
+        from PySide6.QtCore import QTimer
+
+        def _job() -> None:
+            try:
+                from services.data_sync_service import run_data_sync
+
+                domains_arg = [dom] if dom else None
+                res = run_data_sync(
+                    domains=domains_arg,
+                    force=bool(force),
+                    price_trigger=(lambda: QTimer.singleShot(0, self._window.trigger_price_update))
+                    if (not dom or dom == "prices")
+                    else None,
+                    progress_cb=lambda msg: QTimer.singleShot(0, lambda m=msg: self._window.set_status(m)),
+                )
+                outcomes = res.get("outcomes") or {}
+                parts = [f"{k}:{v.get('status')}" for k, v in outcomes.items()]
+                done_msg = "统一数据同步完成（" + " · ".join(parts) + "）" if parts else "数据均为最新，无需重复同步"
+            except Exception as exc:
+                done_msg = f"数据同步失败：{exc}"
+
+            def _finish() -> None:
+                self._window._data_sync_busy = False
+                self.syncStateChanged.emit()
+                self._window.set_status(done_msg)
+                # 若市场监控桥已加载，触发缓存刷新
+                mp = getattr(self._window, "_market_pulse_bridge", None)
+                if mp is not None and hasattr(mp, "refresh"):
+                    try:
+                        mp.refresh(True)
+                    except Exception:
+                        pass
+
+            QTimer.singleShot(0, _finish)
+
+        threading.Thread(target=_job, daemon=True, name="unified-data-sync").start()
 
     @Slot(bool)
     def setAutoUpdate(self, enabled: bool) -> None:

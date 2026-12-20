@@ -11,6 +11,16 @@ import "../../components"
  */
 ColumnLayout {
     id: root
+    clip: true
+
+    property string moverSortKey: ""
+    property bool moverSortDesc: true
+
+    function toggleMoverSort(key) {
+        if (root.moverSortKey === key) root.moverSortDesc = !root.moverSortDesc
+        else { root.moverSortKey = key; root.moverSortDesc = (key !== "name") }
+    }
+    function moverSortArrow(key) { return root.moverSortKey === key ? (root.moverSortDesc ? " ▼" : " ▲") : "" }
 
     property var pulse: null
     property var tokenColorFn: null
@@ -34,7 +44,7 @@ ColumnLayout {
         return Math.max(90, total - fixed)
     }
 
-    readonly property var _filteredList: {
+    readonly property var _filteredListRaw: {
         if (!root.pulse || !root.pulse.filteredMovers)
             return []
         const fm = root.pulse.filteredMovers
@@ -56,6 +66,31 @@ ColumnLayout {
         return qsTr("当前买一卖一扣税后仍具可观净价差的活跃商品，适合挂单做市套利")
     }
 
+    readonly property var _filteredList: {
+        const raw = root._filteredListRaw || []
+        const out = []
+        for (let i = 0; i < raw.length; ++i) out.push(raw[i])
+        const sk = root.moverSortKey
+        if (!sk) return out
+        const desc = root.moverSortDesc
+        out.sort(function(a, b) {
+            if (sk === "name") {
+                const sa = String(a.name || "")
+                const sb = String(b.name || "")
+                return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
+            }
+            const parseNum = function(row, k) {
+                if (row[k] !== undefined && row[k] !== null && typeof row[k] === "number") return row[k]
+                const txt = String(row[k + "Text"] || row[k] || "").replace(/[^0-9.\-]/g, "")
+                const n = Number(txt)
+                return isNaN(n) ? -1e18 : n
+            }
+            const va = parseNum(a, sk)
+            const vb = parseNum(b, sk)
+            return desc ? (vb - va) : (va - vb)
+        })
+        return out
+    }
     readonly property var _planImpacts: (root.pulse && root.pulse.planCostImpacts) ? root.pulse.planCostImpacts : []
     readonly property bool _hasPlanImpacts: root._planImpacts.length > 0
 
@@ -128,44 +163,29 @@ ColumnLayout {
                     Layout.fillWidth: true
                     height: root.rowH
 
-                    Text {
+                    Item {
                         width: root._nameW(parent.width, Math.round(350 * Theme.fontScale))
                         height: parent.height
-                        text: qsTr("物品 / 信号")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
-                        verticalAlignment: Text.AlignVCenter
+                        Text { anchors.fill: parent; text: qsTr("物品 / 信号") + root.moverSortArrow("name"); color: root.moverSortKey === "name" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "name"; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("name") }
                     }
-                    Text {
+                    Item {
                         width: Math.round(80 * Theme.fontScale)
                         height: parent.height
-                        text: qsTr("现价")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
+                        Text { anchors.fill: parent; text: qsTr("现价") + root.moverSortArrow("price"); color: root.moverSortKey === "price" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "price"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("price") }
                     }
-                    Text {
+                    Item {
                         width: Math.round(70 * Theme.fontScale)
                         height: parent.height
-                        text: root.moverTab === 2 ? qsTr("价差") : qsTr("涨跌")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
+                        Text { anchors.fill: parent; text: (root.moverTab === 2 ? qsTr("价差") : qsTr("涨跌")) + root.moverSortArrow("chg"); color: root.moverSortKey === "chg" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "chg"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("chg") }
                     }
-                    Text {
+                    Item {
                         width: Math.round(62 * Theme.fontScale)
                         height: parent.height
-                        text: qsTr("量比")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
+                        Text { anchors.fill: parent; text: qsTr("量比") + root.moverSortArrow("volRatio"); color: root.moverSortKey === "volRatio" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "volRatio"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("volRatio") }
                     }
                     Text {
                         width: Math.round(138 * Theme.fontScale)

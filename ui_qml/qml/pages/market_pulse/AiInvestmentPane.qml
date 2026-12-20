@@ -16,7 +16,33 @@ Item {
     property int pad: Theme.spacingSm
     property int fntBase: Math.round(12 * Theme.fontScale)
     property int fntSmall: Math.round(11 * Theme.fontScale)
+    clip: true
     property string scope: "market"   // "market" | "watchlist" | "inventory"
+
+    readonly property var _inTabQaItems: (root.aiObj && root.aiObj.inTabQaItems) ? root.aiObj.inTabQaItems : []
+    readonly property bool _inTabQaBusy: (root.aiObj && root.aiObj.inTabQaBusy) ? true : false
+    readonly property string _inTabQaQuestion: (root.aiObj && root.aiObj.inTabQaQuestion) ? String(root.aiObj.inTabQaQuestion) : ""
+
+    readonly property string _scopeLabel: {
+        if (root.scope === "watchlist") return qsTr("我的关注")
+        if (root.scope === "inventory") return qsTr("我的机库与产线")
+        return qsTr("综合大盘")
+    }
+
+    readonly property string _scopePreviewText: {
+        if (root.scope === "watchlist") {
+            const cnt = (root.pulse && root.pulse.watchedIds) ? root.pulse.watchedIds.length : 0
+            return qsTr("当前研判范围：我的关注（已关注 %1 项物品）—— 点击「生成 AI 市场研判」将聚焦你的关注标的给进出货时机。").arg(cnt)
+        }
+        if (root.scope === "inventory") {
+            const alerts = (root.pulse && root.pulse.affectedAlerts) ? root.pulse.affectedAlerts.length : 0
+            const plans = (root.pulse && root.pulse.planCostImpacts) ? root.pulse.planCostImpacts.length : 0
+            return qsTr("当前研判范围：我的机库与产线（受影响物料预警 %1 条 · 制造计划成本追踪 %2 条）—— 将针对你的库存与产线生成清仓/补料建议。").arg(alerts).arg(plans)
+        }
+        const sectors = (root.pulse && root.pulse.macroSectors) ? root.pulse.macroSectors.length : 0
+        const chains = (root.pulse && root.pulse.dynamicChains) ? root.pulse.dynamicChains.length : 0
+        return qsTr("当前研判范围：综合大盘（%1 大宏观板块 · %2 条核心产业链 · PLEX/脑浆 · LP 商店）—— 全面扫描全市场机会与风险。").arg(sectors).arg(chains)
+    }
     property string profileCapital: "10-50b"      // "lt10b" | "10-50b" | "50-200b" | "gt200b"
     property string profileFocus: "manufacturing" // "manufacturing" | "faction_lp" | "materials" | "hauling"
     property string profileRisk: "balanced"       // "conservative" | "balanced" | "aggressive"
@@ -104,7 +130,11 @@ Item {
                         compact: true
                         primary: root.scope === modelData.key
                         text: modelData.label
-                        onClicked: root.scope = modelData.key
+                        onClicked: {
+                            root.scope = modelData.key
+                            if (root.aiObj && typeof root.aiObj.selectAiBriefScope === "function")
+                                root.aiObj.selectAiBriefScope(modelData.key)
+                        }
                     }
                 }
 
@@ -141,6 +171,31 @@ Item {
                 }
 
                 Item { Layout.fillWidth: true }
+            }
+
+            // 当前范围实时联动预览条（切换「综合大盘 / 我的关注 / 我的机库与产线」即时反馈）
+            Rectangle {
+                objectName: "aiScopePreviewBar"
+                Layout.fillWidth: true
+                implicitHeight: scopePreviewTxt.implicitHeight + Math.round(12 * Theme.fontScale)
+                radius: Theme.radiusSmall
+                color: Theme.bgSurfaceLight
+                border.width: 1
+                border.color: Theme.primary
+
+                Text {
+                    id: scopePreviewTxt
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: root.pad
+                    anchors.rightMargin: root.pad
+                    text: root._scopePreviewText
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: root.fntSmall
+                    wrapMode: Text.WordWrap
+                }
             }
 
             // 常驻免责声明
@@ -452,32 +507,197 @@ Item {
                 }
             }
 
-            // 底部 FPanel：快捷策略追问
+            // 页内策略追问与即时分析区（直接在当前标签页内生成展示，不再强跳右侧 AI 助手抽屉）
             FPanel {
                 objectName: "aiQuickPromptsPanel"
                 Layout.fillWidth: true
-                implicitHeight: promptsFlow.implicitHeight + Math.round(48 * Theme.fontScale)
-                title: qsTr("快捷策略追问")
+                implicitHeight: inTabQaCol.implicitHeight + Math.round(42 * Theme.fontScale)
+                title: qsTr("页内策略追问与深度分析 · 当前范围：%1").arg(root._scopeLabel)
 
-                Flow {
-                    id: promptsFlow
+                ColumnLayout {
+                    id: inTabQaCol
                     anchors.fill: parent
                     spacing: root.pad
 
-                    Repeater {
-                        model: [
-                            qsTr("本周适合囤什么原料？"),
-                            qsTr("诊断我机库哪些货该清仓"),
-                            qsTr("当前拔脑农场盈亏分析"),
-                            qsTr("帮我挑高流动性 LP 变现品")
-                        ]
+                    Flow {
+                        id: promptsFlow
+                        Layout.fillWidth: true
+                        spacing: root.pad
+
+                        Repeater {
+                            model: [
+                                qsTr("本周适合囤什么原料？"),
+                                qsTr("诊断我机库哪些货该清仓"),
+                                qsTr("当前拔脑农场盈亏分析"),
+                                qsTr("帮我挑高流动性 LP 变现品")
+                            ]
+
+                            FButton {
+                                required property string modelData
+                                enabled: !root._inTabQaBusy
+                                text: modelData
+                                onClicked: {
+                                    if (root.aiObj && typeof root.aiObj.askStrategyInTab === "function")
+                                        root.aiObj.askStrategyInTab(modelData, root.scope)
+                                    else if (root.aiObj && typeof root.aiObj.askStrategyPrompt === "function")
+                                        root.aiObj.askStrategyPrompt(modelData)
+                                }
+                            }
+                        }
+                    }
+
+                    // 页内自定义追问输入框
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Math.round(6 * Theme.fontScale)
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: Math.round(30 * Theme.fontScale)
+                            radius: Theme.radiusSmall
+                            color: Theme.bgDark
+                            border.width: 1
+                            border.color: inTabInput.activeFocus ? Theme.primary : Theme.border
+
+                            TextInput {
+                                id: inTabInput
+                                anchors.fill: parent
+                                anchors.leftMargin: root.pad
+                                anchors.rightMargin: root.pad
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: root.fntSmall
+                                clip: true
+                                enabled: !root._inTabQaBusy
+                                Keys.onReturnPressed: {
+                                    const q = text.trim()
+                                    if (q && root.aiObj && typeof root.aiObj.askStrategyInTab === "function") {
+                                        root.aiObj.askStrategyInTab(q, root.scope)
+                                        text = ""
+                                    }
+                                }
+
+                                Text {
+                                    anchors.fill: parent
+                                    verticalAlignment: Text.AlignVCenter
+                                    visible: !inTabInput.text
+                                    text: qsTr("在此直接输入策略追问（按回车在当前页生成分析，不弹出右侧栏）…")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.fntSmall
+                                }
+                            }
+                        }
 
                         FButton {
-                            required property string modelData
-                            text: modelData
+                            primary: true
+                            compact: true
+                            enabled: !root._inTabQaBusy && inTabInput.text.trim().length > 0
+                            text: root._inTabQaBusy ? qsTr("分析中…") : qsTr("页内生成")
                             onClicked: {
-                                if (root.aiObj && typeof root.aiObj.askStrategyPrompt === "function")
-                                    root.aiObj.askStrategyPrompt(modelData)
+                                const q = inTabInput.text.trim()
+                                if (q && root.aiObj && typeof root.aiObj.askStrategyInTab === "function") {
+                                    root.aiObj.askStrategyInTab(q, root.scope)
+                                    inTabInput.text = ""
+                                }
+                            }
+                        }
+
+                        FButton {
+                            compact: true
+                            visible: root._inTabQaItems.length > 0
+                            text: qsTr("清空")
+                            onClicked: if (root.aiObj && typeof root.aiObj.clearInTabQa === "function") root.aiObj.clearInTabQa()
+                        }
+                    }
+
+                    // 正在生成提示
+                    Rectangle {
+                        visible: root._inTabQaBusy
+                        Layout.fillWidth: true
+                        implicitHeight: busyQaTxt.implicitHeight + Math.round(14 * Theme.fontScale)
+                        radius: Theme.radiusSmall
+                        color: Theme.bgSurfaceLight
+                        border.width: 1
+                        border.color: Theme.accentCyan
+
+                        Text {
+                            id: busyQaTxt
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: root.pad
+                            text: qsTr("正在基于本地快照生成页内分析：「%1」…").arg(root._inTabQaQuestion)
+                            color: Theme.accentCyan
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    // 页内生成的策略分析结果卡片列表
+                    Repeater {
+                        model: root._inTabQaItems
+
+                        Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: qaCardCol.implicitHeight + 2 * root.pad
+                            radius: Theme.radiusSmall
+                            color: Theme.bgDark
+                            border.width: 1
+                            border.color: Theme.border
+
+                            ColumnLayout {
+                                id: qaCardCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: root.pad
+                                spacing: Math.round(4 * Theme.fontScale)
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Math.round(6 * Theme.fontScale)
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Q: " + (modelData.question || "")
+                                        color: Theme.textBright
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntBase
+                                        font.bold: true
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    Text {
+                                        text: (modelData.mode || "") + (modelData.time ? (" · " + modelData.time) : "")
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntSmall
+                                    }
+
+                                    FButton {
+                                        compact: true
+                                        text: qsTr("转右侧 AI 助手")
+                                        onClicked: {
+                                            if (root.aiObj && typeof root.aiObj.askStrategyPrompt === "function")
+                                                root.aiObj.askStrategyPrompt(modelData.question || "")
+                                        }
+                                    }
+                                }
+
+                                TextEdit {
+                                    Layout.fillWidth: true
+                                    readOnly: true
+                                    selectByMouse: true
+                                    wrapMode: TextEdit.Wrap
+                                    text: modelData.answer || ""
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.fntSmall
+                                }
                             }
                         }
                     }

@@ -9,6 +9,24 @@ import "../../components"
  */
 Item {
     id: root
+    clip: true
+
+    property string sortKey: "iskPerLp"
+    property bool sortDesc: true
+
+    function toggleSort(key) {
+        if (root.sortKey === key) {
+            root.sortDesc = !root.sortDesc
+        } else {
+            root.sortKey = key
+            root.sortDesc = (key !== "name" && key !== "corpName")
+        }
+    }
+
+    function sortIndicator(key) {
+        if (root.sortKey !== key) return ""
+        return root.sortDesc ? " ▼" : " ▲"
+    }
 
     property var pulse: typeof pulseBridge !== "undefined" ? pulseBridge : null
     property int pad: Theme.spacingSm
@@ -130,6 +148,18 @@ Item {
                 continue
             out.push(r)
         }
+        const sk = root.sortKey
+        const desc = root.sortDesc
+        out.sort(function(a, b) {
+            if (sk === "name" || sk === "corpName") {
+                const sa = String(sk === "name" ? (a.itemName || a.name || "") : (a.corpName || a.corp || ""))
+                const sb = String(sk === "name" ? (b.itemName || b.name || "") : (b.corpName || b.corp || ""))
+                return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
+            }
+            const va = Number(a[sk] !== undefined ? a[sk] : -999999999)
+            const vb = Number(b[sk] !== undefined ? b[sk] : -999999999)
+            return desc ? (vb - va) : (va - vb)
+        })
         return out
     }
 
@@ -299,12 +329,14 @@ Item {
             }
         }
 
-        // 工具栏第 2 行：军团下拉 + 兑换类型筛选 + 搜索框 + 最小日均成交额
-        RowLayout {
+        // 工具栏第 2 行：自适应 Flow 布局（打开右侧 AI 助手时自动折行，绝不溢出重叠）
+        Flow {
             Layout.fillWidth: true
             spacing: Math.round(6 * Theme.fontScale)
 
             Text {
+                height: Math.round(28 * Theme.fontScale)
+                verticalAlignment: Text.AlignVCenter
                 text: qsTr("军团：")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
@@ -313,7 +345,7 @@ Item {
 
             FComboBox {
                 id: corpCombo
-                Layout.preferredWidth: Math.round(180 * Theme.fontScale)
+                width: Math.round(180 * Theme.fontScale)
                 model: root._corpOptions
                 onActivated: (idx) => {
                     const entries = root._corpEntries
@@ -322,8 +354,6 @@ Item {
                 }
                 onModelChanged: Qt.callLater(root._syncCorpComboIndex)
             }
-
-            Rectangle { width: 1; height: Math.round(18 * Theme.fontScale); color: Theme.border }
 
             Repeater {
                 model: [
@@ -346,8 +376,8 @@ Item {
             }
 
             Rectangle {
-                Layout.preferredWidth: Math.round(190 * Theme.fontScale)
-                implicitHeight: Math.round(28 * Theme.fontScale)
+                width: Math.round(180 * Theme.fontScale)
+                height: Math.round(28 * Theme.fontScale)
                 radius: Theme.radiusSmall
                 color: Theme.bgSurface
                 border.width: 1
@@ -422,6 +452,8 @@ Item {
             }
 
             Text {
+                height: Math.round(28 * Theme.fontScale)
+                verticalAlignment: Text.AlignVCenter
                 text: qsTr("日均成交额：")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
@@ -448,9 +480,9 @@ Item {
                 }
             }
 
-            Item { Layout.fillWidth: true }
-
             Text {
+                height: Math.round(28 * Theme.fontScale)
+                verticalAlignment: Text.AlignVCenter
                 text: qsTr("共 %1 条 · %2")
                     .arg(root._filteredRows.length)
                     .arg((root.pulse && root.pulse.lpRates && root.pulse.lpRates.updated_at)
@@ -473,22 +505,49 @@ Item {
                 anchors.fill: parent
                 spacing: 0
 
-                // 表头
+                // 可排序表头（与全局表头排序交互一致，点击切换降序/升序）
                 Row {
                     Layout.fillWidth: true
                     height: root.rowH
+                    clip: true
                     readonly property int fixedW: Math.round(850 * Theme.fontScale)
                     readonly property int nameW: Math.max(120, width - fixedW)
 
-                    Text { width: parent.nameW; height: parent.height; text: qsTr("兑换物品"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(145 * Theme.fontScale); height: parent.height; text: qsTr("军团/势力"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(75 * Theme.fontScale); height: parent.height; text: qsTr("LP消耗"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("现金ISK"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("材料成本"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("造船BOM"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: qsTr("成品市价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: qsTr("净 ISK/LP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: qsTr("日均成交额"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Repeater {
+                        model: [
+                            { key: "name", label: qsTr("兑换物品"), w: -1, align: Text.AlignLeft },
+                            { key: "corpName", label: qsTr("军团/势力"), w: Math.round(145 * Theme.fontScale), align: Text.AlignLeft },
+                            { key: "lpCost", label: qsTr("LP消耗"), w: Math.round(75 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "iskCost", label: qsTr("现金ISK"), w: Math.round(80 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "reqCost", label: qsTr("材料成本"), w: Math.round(80 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "buildCost", label: qsTr("造船BOM"), w: Math.round(80 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "price", label: qsTr("成品市价"), w: Math.round(85 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "iskPerLp", label: qsTr("净 ISK/LP"), w: Math.round(85 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "dailyIsk", label: qsTr("日均成交额"), w: Math.round(85 * Theme.fontScale), align: Text.AlignRight }
+                        ]
+
+                        Item {
+                            required property var modelData
+                            width: modelData.w < 0 ? parent.nameW : modelData.w
+                            height: parent.height
+                            Text {
+                                anchors.fill: parent
+                                text: modelData.label + root.sortIndicator(modelData.key)
+                                color: root.sortKey === modelData.key ? Theme.primary : Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: root.fntSmall
+                                font.bold: root.sortKey === modelData.key
+                                horizontalAlignment: modelData.align
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.toggleSort(modelData.key)
+                            }
+                        }
+                    }
                     Text { width: Math.round(135 * Theme.fontScale); height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                 }
 

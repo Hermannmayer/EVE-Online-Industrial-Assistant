@@ -13,6 +13,7 @@ import "market_pulse"
  */
 Item {
     id: page
+    clip: true
 
     readonly property var pulse: typeof pulseBridge !== "undefined" ? pulseBridge
                                : (typeof bridge !== "undefined" ? bridge : null)
@@ -30,6 +31,40 @@ Item {
 
     property string initialView: "chains"
     property bool hideTopViewTabs: false
+    property string spSortKey: "iskPer100kSp"
+    property bool spSortDesc: false
+
+    function toggleSpSort(key) {
+        if (page.spSortKey === key) page.spSortDesc = !page.spSortDesc
+        else { page.spSortKey = key; page.spSortDesc = (key !== "iskPer100kSp" && key !== "cost1mSp" && key !== "method") }
+    }
+    function spSortArrow(key) { return page.spSortKey === key ? (page.spSortDesc ? " ▼" : " ▲") : "" }
+
+    readonly property var sortedSpCostTable: {
+        const raw = (page.pulse && page.pulse.barometer && page.pulse.barometer.spCostTable)
+                    ? page.pulse.barometer.spCostTable : []
+        const out = []
+        for (let i = 0; i < raw.length; ++i) out.push(raw[i])
+        const sk = page.spSortKey
+        const desc = page.spSortDesc
+        out.sort(function(a, b) {
+            if (sk === "method" || sk === "time1mSp") {
+                const sa = String(a[sk] || "")
+                const sb = String(b[sk] || "")
+                return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
+            }
+            const parseNum = function(row, k) {
+                if (row[k] !== undefined && row[k] !== null) return Number(row[k])
+                const s = String(row[k + "Text"] || row.iskPer100kText || row.cost1mSpText || "").replace(/[^0-9.\-]/g, "")
+                const n = Number(s)
+                return isNaN(n) ? 1e18 : n
+            }
+            const va = parseNum(a, sk)
+            const vb = parseNum(b, sk)
+            return desc ? (vb - va) : (va - vb)
+        })
+        return out
+    }
 
     readonly property string activeView: {
         if (page.hideTopViewTabs)
@@ -989,16 +1024,38 @@ Item {
                                 Layout.fillWidth: true
                                 height: page.rowH
                                 spacing: Math.round(6 * Theme.fontScale)
-                                Text { Layout.preferredWidth: Math.round(300 * Theme.fontScale); Layout.minimumWidth: Math.round(240 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("获取方式"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
-                                Text { Layout.preferredWidth: Math.round(115 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("补100万SP花费"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { Layout.preferredWidth: Math.round(105 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("补100万SP耗时"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { Layout.preferredWidth: Math.round(130 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("折合 ISK/10万SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { Layout.fillWidth: true; Layout.minimumWidth: Math.round(120 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("说明"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                clip: true
+
+                                Item {
+                                    Layout.preferredWidth: Math.round(280 * Theme.fontScale)
+                                    Layout.minimumWidth: Math.round(180 * Theme.fontScale)
+                                    Layout.fillHeight: true
+                                    Text { anchors.fill: parent; text: qsTr("获取方式") + page.spSortArrow("method"); color: page.spSortKey === "method" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "method"; verticalAlignment: Text.AlignVCenter }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("method") }
+                                }
+                                Item {
+                                    Layout.preferredWidth: Math.round(115 * Theme.fontScale)
+                                    Layout.fillHeight: true
+                                    Text { anchors.fill: parent; text: qsTr("补100万SP花费") + page.spSortArrow("cost1mSp"); color: page.spSortKey === "cost1mSp" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "cost1mSp"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("cost1mSp") }
+                                }
+                                Item {
+                                    Layout.preferredWidth: Math.round(105 * Theme.fontScale)
+                                    Layout.fillHeight: true
+                                    Text { anchors.fill: parent; text: qsTr("补100万SP耗时") + page.spSortArrow("time1mSp"); color: page.spSortKey === "time1mSp" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "time1mSp"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("time1mSp") }
+                                }
+                                Item {
+                                    Layout.preferredWidth: Math.round(130 * Theme.fontScale)
+                                    Layout.fillHeight: true
+                                    Text { anchors.fill: parent; text: qsTr("折合 ISK/10万SP") + page.spSortArrow("iskPer100kSp"); color: page.spSortKey === "iskPer100kSp" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "iskPer100kSp"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("iskPer100kSp") }
+                                }
+                                Text { Layout.fillWidth: true; Layout.minimumWidth: Math.round(90 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("说明"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                             }
 
                             Repeater {
-                                model: (page.pulse && page.pulse.barometer && page.pulse.barometer.spCostTable)
-                                       ? page.pulse.barometer.spCostTable : []
+                                model: page.sortedSpCostTable
 
                                 Rectangle {
                                     required property var modelData
