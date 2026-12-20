@@ -1049,14 +1049,235 @@ def _parse_llm_brief_json(raw_text: str) -> tuple[list[str], list[dict[str, Any]
     return summary[:6], cards
 
 
+def _is_ai_brief_ready(config: Any) -> bool:
+    """判断 AI 研判配置是否就绪（本地免密服务有 base_url，或云端服务有 api_key）。"""
+    requires_key = bool(getattr(config, "requires_api_key", True))
+    base_url = str(getattr(config, "base_url", "") or "").strip()
+    api_key = str(getattr(config, "api_key", "") or "").strip()
+    return (not requires_key and bool(base_url)) or (requires_key and bool(api_key))
+
+
+def _detect_ai_brief_mode_label() -> str:
+    """实时检测当前 AI 研判模式标签。"""
+    try:
+        config = ai_settings.load_ai_config()
+        if _is_ai_brief_ready(config):
+            label = str(getattr(config, "model", "") or getattr(config, "provider", "") or "").strip()
+            return f"AI 深度研判就绪（{label}）" if label else "AI 深度研判就绪"
+    except Exception:
+        log.debug("检测 AI 研判配置失败", exc_info=True)
+    return "本地数据研判（未配置 AI 密钥）"
+
+
+_DEFAULT_PROFILE_CAPITAL = "10b_50b"
+_DEFAULT_PROFILE_FOCUS = "T1/T2 制造"
+_DEFAULT_PROFILE_RISK = "均衡"
+
+
+def _load_ai_trading_profile() -> dict[str, str]:
+    """从 user.db 读取用户交易画像（失败退回默认值）。"""
+    defaults = {
+        "capital": _DEFAULT_PROFILE_CAPITAL,
+        "focus": _DEFAULT_PROFILE_FOCUS,
+        "risk": _DEFAULT_PROFILE_RISK,
+    }
+    try:
+        from services.database_manager import get_db
+
+        with get_db().connect("user") as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS ai_trading_profile ("
+                "id INTEGER PRIMARY KEY CHECK (id = 1), "
+                "capital TEXT, focus TEXT, risk TEXT, updated_at TEXT)"
+            )
+            row = conn.execute("SELECT capital, focus, risk FROM ai_trading_profile WHERE id = 1").fetchone()
+            if row:
+                return {
+                    "capital": str(row[0] or _DEFAULT_PROFILE_CAPITAL),
+                    "focus": str(row[1] or _DEFAULT_PROFILE_FOCUS),
+                    "risk": str(row[2] or _DEFAULT_PROFILE_RISK),
+                }
+    except Exception:
+        log.debug("读取 AI 交易画像失败，使用默认值", exc_info=True)
+    return defaults
+
+
+def _save_ai_trading_profile(capital: str, focus: str, risk: str) -> None:
+    """持久化用户交易画像到 user.db（best-effort）。"""
+    try:
+        from services.database_manager import get_db
+
+        now = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+        with get_db().connect("user") as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS ai_trading_profile ("
+                "id INTEGER PRIMARY KEY CHECK (id = 1), "
+                "capital TEXT, focus TEXT, risk TEXT, updated_at TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO ai_trading_profile(id, capital, focus, risk, updated_at) "
+                "VALUES (1, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET capital=excluded.capital, focus=excluded.focus, "
+                "risk=excluded.risk, updated_at=excluded.updated_at",
+                (capital, focus, risk, now),
+            )
+            conn.commit()
+    except Exception:
+        log.debug("保存 AI 交易画像失败", exc_info=True)
+
+
+def _lookup_current_sell_prices(type_ids: list[int]) -> dict[int, float]:
+    """从 mkt.market_prices 查询最新 Jita 卖价（用于历史研判回测，0 LLM token）。"""
+    clean_ids = sorted({int(t) for t in type_ids if int(t) > 0})
+    if not clean_ids:
+        return {}
+    prices: dict[int, float] = {}
+    try:
+        from core.constants import TRADE_HUB_IDS
+        from services.database_manager import get_db
+
+        region_id = int(TRADE_HUB_IDS.get("Jita", 10000002))
+        placeholders = ",".join("?" for _ in clean_ids)
+        with get_db().connect("mkt") as conn:
+            rows = conn.execute(
+                f"SELECT mp.type_id, mp.sell_price FROM market_prices mp "
+                f"WHERE mp.region_id = ? AND mp.type_id IN ({placeholders}) "
+                f"AND mp.fetch_time = ("
+                f"  SELECT MAX(fetch_time) FROM market_prices "
+                f"  WHERE type_id = mp.type_id AND region_id = mp.region_id"
+                f")",
+                [region_id, *clean_ids],
+            ).fetchall()
+            for tid, sell_p in rows:
+                if sell_p is not None and float(sell_p) > 0:
+                    prices[int(tid)] = float(sell_p)
+    except Exception:
+        log.debug("查询市场现价失败（用于 AI 研判回测）", exc_info=True)
+    return prices
+
+
+def _record_ai_brief_history(scope: str, cards: list[dict[str, Any]]) -> None:
+    """把本次研判卡片归档到 user.db ai_brief_history（best-effort）。"""
+    if not cards:
+        return
+    try:
+        from services.database_manager import get_db
+
+        now = time.strftime("%Y-%m-%d %H:%M", time.localtime())
+        tids = [int(c.get("typeId") or 0) for c in cards if isinstance(c, dict)]
+        current_prices = _lookup_current_sell_prices(tids)
+        with get_db().connect("user") as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS ai_brief_history ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "created_at TEXT, scope TEXT, category TEXT, title TEXT, "
+                "type_id INTEGER, item_name TEXT, base_price REAL)"
+            )
+            for c in cards[:8]:
+                if not isinstance(c, dict):
+                    continue
+                tid = int(c.get("typeId") or 0)
+                base_p = current_prices.get(tid) if tid > 0 else None
+                conn.execute(
+                    "INSERT INTO ai_brief_history(created_at, scope, category, title, type_id, item_name, base_price) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        now,
+                        str(scope or "all"),
+                        str(c.get("category") or "研判"),
+                        str(c.get("title") or ""),
+                        tid,
+                        str(c.get("itemName") or ""),
+                        base_p,
+                    ),
+                )
+            conn.commit()
+    except Exception:
+        log.debug("归档 AI 研判历史失败", exc_info=True)
+
+
+def _fmt_brief_price(val: float | None) -> str:
+    if val is None or val <= 0:
+        return "—"
+    abs_v = abs(val)
+    if abs_v >= 1e9:
+        return f"{val / 1e9:.2f}B"
+    if abs_v >= 1e6:
+        return f"{val / 1e6:.2f}M"
+    if abs_v >= 1e3:
+        return f"{val / 1e3:.1f}K"
+    return f"{val:,.2f}"
+
+
+def _load_ai_brief_history(limit: int = 30) -> list[dict[str, Any]]:
+    """读取最近研判卡片并与当前 market_prices.sell_price 对比回测（0 LLM token）。"""
+    rows: list[Any] = []
+    try:
+        from services.database_manager import get_db
+
+        with get_db().connect("user") as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS ai_brief_history ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "created_at TEXT, scope TEXT, category TEXT, title TEXT, "
+                "type_id INTEGER, item_name TEXT, base_price REAL)"
+            )
+            rows = conn.execute(
+                "SELECT created_at, category, title, type_id, item_name, base_price "
+                "FROM ai_brief_history ORDER BY id DESC LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+    except Exception:
+        log.debug("读取 AI 研判历史失败", exc_info=True)
+        return []
+    tids = [int(r[3] or 0) for r in rows]
+    now_prices = _lookup_current_sell_prices(tids)
+    out: list[dict[str, Any]] = []
+    for created_at, category, title, type_id, item_name, base_price in rows:
+        tid = int(type_id or 0)
+        base_f = float(base_price) if (base_price is not None and float(base_price) > 0) else None
+        now_f = now_prices.get(tid) if tid > 0 else None
+        if base_f is not None and now_f is not None and base_f > 0:
+            chg = (now_f - base_f) / base_f * 100.0
+            chg_text = f"{chg:+.2f}%"
+            chg_token = "ACCENT_GREEN" if chg > 0 else ("ACCENT_RED" if chg < 0 else "TEXT_SECONDARY")
+            verdict = "走强" if chg >= 2.0 else ("走弱" if chg <= -2.0 else "震荡")
+        else:
+            chg_text = "—"
+            chg_token = "TEXT_SECONDARY"
+            verdict = "待对比"
+        out.append(
+            {
+                "createdAt": str(created_at or ""),
+                "category": str(category or ""),
+                "title": str(title or ""),
+                "itemName": str(item_name or ""),
+                "typeId": tid,
+                "basePriceText": _fmt_brief_price(base_f),
+                "nowPriceText": _fmt_brief_price(now_f),
+                "chgText": chg_text,
+                "chgToken": chg_token,
+                "verdictText": verdict,
+            }
+        )
+    return out
+
+
 class _AiBriefWorker(QThread):
     """后台生成 AI 市场简报 / 投资研判（有 LLM 密钥走单次 JSON 调用，否则退回本地规则研判）。"""
 
     finished_ok = Signal(dict)
 
-    def __init__(self, scope: str, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        scope: str,
+        parent: QObject | None = None,
+        *,
+        profile: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(parent)
         self._scope = str(scope or "all")
+        self._profile = dict(profile or {})
 
     def run(self) -> None:
         snap = _collect_market_brief_snapshot(self._scope)
@@ -1067,12 +1288,20 @@ class _AiBriefWorker(QThread):
         cards: list[dict[str, Any]] = []
         try:
             config = ai_settings.load_ai_config()
-            if config.configured:
+            if _is_ai_brief_ready(config):
                 client = AiClient(config)
+                profile_line = ""
+                if self._profile:
+                    profile_line = (
+                        f"用户交易画像：资金规模={self._profile.get('capital', _DEFAULT_PROFILE_CAPITAL)}，"
+                        f"关注方向={self._profile.get('focus', _DEFAULT_PROFILE_FOCUS)}，"
+                        f"风险偏好={self._profile.get('risk', _DEFAULT_PROFILE_RISK)}。"
+                    )
                 sys_prompt = (
                     "你是 EVE Online 工业与市场研判助手。只能基于用户提供的 JSON 本地快照进行分析，"
                     "严禁编造任何未出现在快照中的价格或数字。"
-                    "请严格返回 JSON 对象，不要附加解释："
+                    + (f"\n{profile_line}\n" if profile_line else "\n")
+                    + "请严格返回 JSON 对象，不要附加解释："
                     '{"summary":["一句话结论1",...],'
                     '"cards":[{"category":"制造机会|成本风险|库存/计划预警|PLEX/脑浆|LP兑换",'
                     '"categoryToken":"ACCENT_GREEN|ACCENT_RED|ACCENT_YELLOW|ACCENT_CYAN|ACCENT_PURPLE",'
@@ -1087,7 +1316,8 @@ class _AiBriefWorker(QThread):
                 parsed = _parse_llm_brief_json(content)
                 if parsed is not None:
                     summary, cards = parsed
-                    mode_label = "AI 深度研判"
+                    label = str(getattr(config, "model", "") or getattr(config, "provider", "") or "").strip()
+                    mode_label = f"AI 深度研判（{label}）" if label else "AI 深度研判"
                 else:
                     err_msg = "AI 返回格式非标准 JSON，已自动切换为本地数据研判"
                     summary, cards = _build_fallback_market_brief(snap)
@@ -1098,6 +1328,7 @@ class _AiBriefWorker(QThread):
             err_msg = f"AI 调用失败（{type(exc).__name__}），已切换为本地数据研判"
             summary, cards = _build_fallback_market_brief(snap)
 
+        _record_ai_brief_history(self._scope, cards)
         self.finished_ok.emit(
             {
                 "scope": self._scope,
@@ -1132,6 +1363,7 @@ class AiBridge(QObject):
     blueprintsChanged = Signal()
     investmentChanged = Signal()
     aiBriefChanged = Signal()
+    aiProfileChanged = Signal()
     drawerChanged = Signal()
     quickPromptsChanged = Signal()
     navigateRequested = Signal(str, "QVariantMap")  # type: ignore[arg-type]
@@ -1164,8 +1396,10 @@ class AiBridge(QObject):
         self._ai_brief_scope = "all"
         self._ai_brief_summary: list[str] = []
         self._ai_brief_cards: list[dict[str, Any]] = []
-        self._ai_brief_mode_label = "本地数据研判（未配置 AI 密钥）"
+        self._ai_brief_history: list[dict[str, Any]] = []
+        self._ai_brief_mode_label = _detect_ai_brief_mode_label()
         self._ai_brief_error = ""
+        self._ai_profile: dict[str, str] | None = None
         self._ai_brief_worker: _AiBriefWorker | None = None
         self._worker: _ChatWorker | None = None
         self._loaded = False
@@ -1826,11 +2060,50 @@ class AiBridge(QObject):
 
     @Property(str, notify=aiBriefChanged)
     def aiBriefModeLabel(self) -> str:
+        if not self._ai_brief_updated_at:
+            return _detect_ai_brief_mode_label()
         return self._ai_brief_mode_label
 
     @Property(str, notify=aiBriefChanged)
     def aiBriefError(self) -> str:
         return self._ai_brief_error
+
+    @Property("QVariantList", notify=aiBriefChanged)  # type: ignore[arg-type]
+    def aiBriefHistory(self) -> list[dict[str, Any]]:
+        return list(self._ai_brief_history)
+
+    @Slot()
+    def refreshAiBriefHistory(self) -> None:
+        """读取历史研判卡片并与当前 market_prices.sell_price 对比回测（0 LLM token）。"""
+        self._ai_brief_history = _load_ai_brief_history()
+        self.aiBriefChanged.emit()
+
+    def _get_ai_profile(self) -> dict[str, str]:
+        if self._ai_profile is None:
+            self._ai_profile = _load_ai_trading_profile()
+        return self._ai_profile
+
+    @Property(str, notify=aiProfileChanged)
+    def aiProfileCapital(self) -> str:
+        return str(self._get_ai_profile().get("capital") or _DEFAULT_PROFILE_CAPITAL)
+
+    @Property(str, notify=aiProfileChanged)
+    def aiProfileFocus(self) -> str:
+        return str(self._get_ai_profile().get("focus") or _DEFAULT_PROFILE_FOCUS)
+
+    @Property(str, notify=aiProfileChanged)
+    def aiProfileRisk(self) -> str:
+        return str(self._get_ai_profile().get("risk") or _DEFAULT_PROFILE_RISK)
+
+    @Slot(str, str, str)
+    def saveAiTradingProfile(self, capital: str, focus: str, risk: str) -> None:
+        """保存用户交易画像（资金规模 / 关注方向 / 风险偏好）到 user.db。"""
+        cap = str(capital or _DEFAULT_PROFILE_CAPITAL).strip() or _DEFAULT_PROFILE_CAPITAL
+        foc = str(focus or _DEFAULT_PROFILE_FOCUS).strip() or _DEFAULT_PROFILE_FOCUS
+        rsk = str(risk or _DEFAULT_PROFILE_RISK).strip() or _DEFAULT_PROFILE_RISK
+        self._ai_profile = {"capital": cap, "focus": foc, "risk": rsk}
+        _save_ai_trading_profile(cap, foc, rsk)
+        self.aiProfileChanged.emit()
 
     @Slot(str)
     def generateAiMarketBrief(self, scope: str = "all") -> None:
@@ -1842,7 +2115,7 @@ class AiBridge(QObject):
         self._ai_brief_error = ""
         self.aiBriefChanged.emit()
 
-        worker = _AiBriefWorker(self._ai_brief_scope, self)
+        worker = _AiBriefWorker(self._ai_brief_scope, self, profile=self._get_ai_profile())
         self._ai_brief_worker = worker
         worker.finished_ok.connect(self._on_ai_brief_ready)
         worker.start()
@@ -1857,8 +2130,9 @@ class AiBridge(QObject):
         self._ai_brief_updated_at = str(payload.get("updated_at") or "")
         self._ai_brief_summary = list(payload.get("summary") or [])
         self._ai_brief_cards = list(payload.get("cards") or [])
-        self._ai_brief_mode_label = str(payload.get("mode_label") or "本地数据研判（未配置 AI 密钥）")
+        self._ai_brief_mode_label = str(payload.get("mode_label") or _detect_ai_brief_mode_label())
         self._ai_brief_error = str(payload.get("error") or "")
+        self._ai_brief_history = _load_ai_brief_history()
         self.aiBriefChanged.emit()
 
     @Slot(str)
@@ -2011,7 +2285,10 @@ class AiBridge(QObject):
     @Slot()
     def notifyConfigChanged(self) -> None:
         self._status_text = "" if ai_settings.is_configured() else "还没配置 API Key"
+        if not self._ai_brief_updated_at:
+            self._ai_brief_mode_label = _detect_ai_brief_mode_label()
         self.configuredChanged.emit()
+        self.aiBriefChanged.emit()
         self.statusTextChanged.emit()
 
     @Slot()

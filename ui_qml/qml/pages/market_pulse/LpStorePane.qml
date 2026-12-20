@@ -17,10 +17,11 @@ Item {
     property int rowH: Math.max(26, Math.round(12 * Theme.fontScale) + 14)
 
     property string selectedFaction: ""
-    property string selectedCorp: ""
+    property int selectedCorpId: 0
     property string searchQuery: ""
     property double minDailyIsk: 0
     property string priceMode: "sell"   // "sell" | "buy"
+    property string offerType: "all"    // "all" | "item" | "bpc"
 
     signal openItemKline(int typeId, string itemName)
 
@@ -49,22 +50,60 @@ Item {
         return out
     }
 
-    readonly property var _corpOptions: {
-        const out = [qsTr("全部军团")]
+    readonly property var _corpEntries: {
+        const out = [{ corpId: 0, label: qsTr("全部军团") }]
         const seen = {}
+        if (root.pulse && root.pulse.lpCorps && root.pulse.lpCorps.length > 0) {
+            const corps = root.pulse.lpCorps
+            for (let i = 0; i < corps.length; ++i) {
+                const c = corps[i]
+                const f = String(c.factionName || c.faction || "").trim()
+                if (root.selectedFaction !== "" && f !== "" && f !== root.selectedFaction)
+                    continue
+                const cid = Number(c.corpId !== undefined ? c.corpId : (c.corp_id || 0))
+                const label = String(c.corpName || c.name || c.label || "").trim()
+                if (cid > 0 && label && !seen[cid]) {
+                    seen[cid] = true
+                    out.push({ corpId: cid, label: label })
+                }
+            }
+            if (out.length > 1)
+                return out
+        }
         const rows = root._rawRows
         for (let i = 0; i < rows.length; ++i) {
             const r = rows[i]
             const f = String(r.factionName || r.faction || "").trim()
             if (root.selectedFaction !== "" && f !== root.selectedFaction)
                 continue
-            const c = String(r.corpName || r.corp || "").trim()
-            if (c && !seen[c]) {
-                seen[c] = true
-                out.push(c)
+            const cid = Number(r.corpId !== undefined ? r.corpId : (r.corp_id || 0))
+            const label = String(r.corpName || r.corp || "").trim()
+            const key = cid > 0 ? String(cid) : label
+            if (label && !seen[key]) {
+                seen[key] = true
+                out.push({ corpId: cid > 0 ? cid : 0, label: label })
             }
         }
         return out
+    }
+
+    readonly property var _corpOptions: {
+        const out = []
+        const entries = root._corpEntries
+        for (let i = 0; i < entries.length; ++i)
+            out.push(entries[i].label)
+        return out
+    }
+
+    readonly property string _selectedCorpLabel: {
+        if (root.selectedCorpId <= 0)
+            return ""
+        const entries = root._corpEntries
+        for (let i = 0; i < entries.length; ++i) {
+            if (entries[i].corpId === root.selectedCorpId)
+                return entries[i].label
+        }
+        return ""
     }
 
     readonly property var _filteredRows: {
@@ -74,11 +113,15 @@ Item {
         for (let i = 0; i < rows.length; ++i) {
             const r = rows[i]
             const f = String(r.factionName || r.faction || "").trim()
+            const cid = Number(r.corpId !== undefined ? r.corpId : (r.corp_id || 0))
             const c = String(r.corpName || r.corp || "").trim()
             const n = String(r.itemName || r.name || "").trim()
+            const ot = String(r.offerType || r.offer_type || "item").toLowerCase()
             if (root.selectedFaction !== "" && f !== root.selectedFaction)
                 continue
-            if (root.selectedCorp !== "" && c !== root.selectedCorp)
+            if (root.selectedCorpId > 0 && cid > 0 && cid !== root.selectedCorpId)
+                continue
+            if (root.offerType !== "all" && ot !== root.offerType)
                 continue
             if (q !== "" && n.toLowerCase().indexOf(q) < 0 && c.toLowerCase().indexOf(q) < 0)
                 continue
@@ -90,16 +133,59 @@ Item {
         return out
     }
 
+    function _syncCorpComboIndex() {
+        const entries = root._corpEntries
+        let targetIdx = 0
+        if (root.selectedCorpId > 0) {
+            for (let i = 0; i < entries.length; ++i) {
+                if (entries[i].corpId === root.selectedCorpId) {
+                    targetIdx = i
+                    break
+                }
+            }
+        }
+        if (corpCombo.currentIndex !== targetIdx && targetIdx >= 0 && targetIdx < entries.length)
+            corpCombo.currentIndex = targetIdx
+    }
+
+    function _scheduleBridgeFilter() {
+        lpFilterTimer.restart()
+    }
+
     function _applyBridgeFilter() {
         if (!root.pulse) return
-        if (typeof root.pulse.filterLpStore === "function") {
+        if (typeof root.pulse.filterLpStoreV2 === "function") {
+            root.pulse.filterLpStoreV2(
+                root.selectedFaction,
+                root.selectedCorpId,
+                root.minDailyIsk,
+                root.priceMode,
+                root.searchQuery,
+                root.offerType
+            )
+        } else if (typeof root.pulse.filterLpStore === "function") {
             root.pulse.filterLpStore(
                 root.selectedFaction,
-                root.selectedCorp,
+                root._selectedCorpLabel,
                 root.searchQuery,
                 root.minDailyIsk,
                 root.priceMode
             )
+        }
+    }
+
+    Timer {
+        id: lpFilterTimer
+        interval: 120
+        repeat: false
+        onTriggered: root._applyBridgeFilter()
+    }
+
+    Connections {
+        target: root.pulse
+        ignoreUnknownSignals: true
+        function onLpChanged() {
+            Qt.callLater(root._syncCorpComboIndex)
         }
     }
 
@@ -136,7 +222,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: root.pad
                 anchors.rightMargin: root.pad
-                text: qsTr("LP 商店变现分析：综合考量 LP 消耗、现金 ISK、附加材料成本与吉他成交深度，帮你挑出高流动性且高净值的 LP 兑换方案。")
+                text: qsTr("LP 商店变现分析：综合考量 LP 消耗、现金 ISK、附加材料/造船 BOM 成本与吉他成交深度，帮你挑出高流动性且高净值的 LP 兑换方案。")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: root.fntSmall
@@ -167,8 +253,9 @@ Item {
                 text: qsTr("全部势力")
                 onClicked: {
                     root.selectedFaction = ""
-                    root.selectedCorp = ""
-                    root._applyBridgeFilter()
+                    root.selectedCorpId = 0
+                    Qt.callLater(root._syncCorpComboIndex)
+                    root._scheduleBridgeFilter()
                 }
             }
 
@@ -182,8 +269,9 @@ Item {
                     text: modelData
                     onClicked: {
                         root.selectedFaction = modelData
-                        root.selectedCorp = ""
-                        root._applyBridgeFilter()
+                        root.selectedCorpId = 0
+                        Qt.callLater(root._syncCorpComboIndex)
+                        root._scheduleBridgeFilter()
                     }
                 }
             }
@@ -196,7 +284,7 @@ Item {
                 text: qsTr("按吉他卖价")
                 onClicked: {
                     root.priceMode = "sell"
-                    root._applyBridgeFilter()
+                    root._scheduleBridgeFilter()
                 }
             }
 
@@ -206,12 +294,12 @@ Item {
                 text: qsTr("按吉他买价")
                 onClicked: {
                     root.priceMode = "buy"
-                    root._applyBridgeFilter()
+                    root._scheduleBridgeFilter()
                 }
             }
         }
 
-        // 工具栏第 2 行：军团下拉 + 搜索框 + 最小日均成交额
+        // 工具栏第 2 行：军团下拉 + 兑换类型筛选 + 搜索框 + 最小日均成交额
         RowLayout {
             Layout.fillWidth: true
             spacing: Math.round(6 * Theme.fontScale)
@@ -228,13 +316,37 @@ Item {
                 Layout.preferredWidth: Math.round(180 * Theme.fontScale)
                 model: root._corpOptions
                 onActivated: (idx) => {
-                    root.selectedCorp = idx <= 0 ? "" : String(root._corpOptions[idx] || "")
-                    root._applyBridgeFilter()
+                    const entries = root._corpEntries
+                    root.selectedCorpId = (idx > 0 && idx < entries.length) ? Number(entries[idx].corpId || 0) : 0
+                    root._scheduleBridgeFilter()
+                }
+                onModelChanged: Qt.callLater(root._syncCorpComboIndex)
+            }
+
+            Rectangle { width: 1; height: Math.round(18 * Theme.fontScale); color: Theme.border }
+
+            Repeater {
+                model: [
+                    { key: "all", label: qsTr("全部") },
+                    { key: "item", label: qsTr("直接兑换") },
+                    { key: "bpc", label: qsTr("蓝图造船 (BPC)") }
+                ]
+
+                FButton {
+                    required property var modelData
+                    objectName: "lpOfferType_" + modelData.key
+                    compact: true
+                    primary: root.offerType === modelData.key
+                    text: modelData.label
+                    onClicked: {
+                        root.offerType = modelData.key
+                        root._scheduleBridgeFilter()
+                    }
                 }
             }
 
             Rectangle {
-                Layout.preferredWidth: Math.round(220 * Theme.fontScale)
+                Layout.preferredWidth: Math.round(190 * Theme.fontScale)
                 implicitHeight: Math.round(28 * Theme.fontScale)
                 radius: Theme.radiusSmall
                 color: Theme.bgSurface
@@ -274,7 +386,7 @@ Item {
                     id: lpSearchTimer
                     interval: 180
                     repeat: false
-                    onTriggered: root._applyBridgeFilter()
+                    onTriggered: root._scheduleBridgeFilter()
                 }
 
                 Item {
@@ -303,7 +415,7 @@ Item {
                         onClicked: {
                             lpSearchInput.text = ""
                             root.searchQuery = ""
-                            root._applyBridgeFilter()
+                            root._scheduleBridgeFilter()
                         }
                     }
                 }
@@ -331,7 +443,7 @@ Item {
                     text: modelData.label
                     onClicked: {
                         root.minDailyIsk = modelData.val
-                        root._applyBridgeFilter()
+                        root._scheduleBridgeFilter()
                     }
                 }
             }
@@ -365,7 +477,7 @@ Item {
                 Row {
                     Layout.fillWidth: true
                     height: root.rowH
-                    readonly property int fixedW: Math.round(770 * Theme.fontScale)
+                    readonly property int fixedW: Math.round(850 * Theme.fontScale)
                     readonly property int nameW: Math.max(120, width - fixedW)
 
                     Text { width: parent.nameW; height: parent.height; text: qsTr("兑换物品"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
@@ -373,6 +485,7 @@ Item {
                     Text { width: Math.round(75 * Theme.fontScale); height: parent.height; text: qsTr("LP消耗"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("现金ISK"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("材料成本"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("造船BOM"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: qsTr("成品市价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: qsTr("净 ISK/LP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(85 * Theme.fontScale); height: parent.height; text: qsTr("日均成交额"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
@@ -398,16 +511,52 @@ Item {
                             readonly property int itemTid: Number(modelData.typeId !== undefined ? modelData.typeId : (modelData.type_id || 0))
                             readonly property string itemName: String(modelData.itemName || modelData.name || itemTid)
                             readonly property bool isWatched: root._isWatched(itemTid)
+                            readonly property bool isBpc: String(modelData.offerType || modelData.offer_type || "").toLowerCase() === "bpc"
                             width: lpFullList.width
                             height: root.rowH
                             color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
 
                             Row {
                                 anchors.fill: parent
-                                readonly property int fixedW: Math.round(770 * Theme.fontScale)
+                                readonly property int fixedW: Math.round(850 * Theme.fontScale)
                                 readonly property int nameW: Math.max(120, width - fixedW)
 
-                                Text { width: parent.nameW; height: parent.height; text: itemName; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: root.fntBase; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                RowLayout {
+                                    width: parent.nameW
+                                    height: parent.height
+                                    spacing: Math.round(5 * Theme.fontScale)
+
+                                    Rectangle {
+                                        visible: isBpc
+                                        implicitWidth: bpcTagTxt.implicitWidth + Math.round(8 * Theme.fontScale)
+                                        implicitHeight: Math.round(18 * Theme.fontScale)
+                                        radius: 3
+                                        color: Theme.bgDark
+                                        border.width: 1
+                                        border.color: Theme.accentOrange
+
+                                        Text {
+                                            id: bpcTagTxt
+                                            anchors.centerIn: parent
+                                            text: qsTr("蓝图造船")
+                                            color: Theme.accentOrange
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Math.max(9, root.fntSmall - 2)
+                                            font.bold: true
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        height: parent.height
+                                        text: itemName
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntBase
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideRight
+                                    }
+                                }
                                 Text {
                                     width: Math.round(145 * Theme.fontScale); height: parent.height
                                     text: (modelData.corpName || "—") + (modelData.factionName ? (" · " + modelData.factionName) : "")
@@ -416,6 +565,12 @@ Item {
                                 Text { width: Math.round(75 * Theme.fontScale); height: parent.height; text: modelData.lpCostText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                                 Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.iskCostText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                                 Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.materialCostText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text {
+                                    width: Math.round(80 * Theme.fontScale); height: parent.height
+                                    text: isBpc ? (modelData.buildCostText || "—") : "—"
+                                    color: isBpc ? Theme.accentOrange : Theme.textSecondary
+                                    font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+                                }
                                 Text {
                                     width: Math.round(85 * Theme.fontScale); height: parent.height
                                     text: (root.priceMode === "buy" ? modelData.buyPriceText : modelData.sellPriceText) || modelData.marketPriceText || "—"

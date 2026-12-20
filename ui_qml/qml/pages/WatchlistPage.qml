@@ -178,6 +178,49 @@ Item {
             font.pixelSize: page.fntSmall
         }
 
+        // M2C：触发预警提示条（仅在 triggeredAlertCount > 0 时显示）
+        Rectangle {
+            objectName: "watchlistAlertBanner"
+            Layout.fillWidth: true
+            Layout.leftMargin: 2 * page.pad
+            Layout.rightMargin: 2 * page.pad
+            visible: page.watch && Number(page.watch.triggeredAlertCount || 0) > 0
+            implicitHeight: Math.round(34 * Theme.fontScale)
+            radius: Theme.radiusSmall
+            color: Theme.bgSurfaceLight
+            border.width: 1
+            border.color: Theme.accentOrange
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: page.pad
+                anchors.rightMargin: page.pad
+                spacing: page.pad
+
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("当前触发 %1 条价格/放量预警")
+                        .arg(page.watch ? Number(page.watch.triggeredAlertCount || 0) : 0)
+                    color: Theme.accentOrange
+                    font.family: Theme.fontFamily
+                    font.pixelSize: page.fntSmall
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                FButton {
+                    objectName: "checkAlertsNowButton"
+                    compact: true
+                    primary: true
+                    text: qsTr("立即检测预警")
+                    onClicked: {
+                        if (page.watch && typeof page.watch.checkAlerts === "function")
+                            page.watch.checkAlerts()
+                    }
+                }
+            }
+        }
+
         // ═══════════════════════════════════════════════════════
         //  2. 左列表 + 右详情（窄栏可拖拽）
         // ═══════════════════════════════════════════════════════

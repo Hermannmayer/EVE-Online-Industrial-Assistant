@@ -291,18 +291,25 @@ def get_lp_exchange_rates(
     corp_id: int = 0,
     price_mode: str = "sell",
     query: str = "",
+    offer_type: str = "all",
+    sales_tax_pct: float | None = None,
     _db=None,
 ) -> dict[str, Any]:
-    """只读计算 LP 兑换率榜（ISK/LP 降序），支持阵营/军团/成交额/关键词/买卖价模式筛选。
+    """只读计算 LP 兑换率榜（ISK/LP 降序），支持阵营/军团/成交额/关键词/买卖价模式/报价类型/税率筛选。
 
     表 `lp_store_offers` 不存在或为空时，返回 `{"synced": False, "updated_at": None, "rows": [], "factions": []}`。
-    公式：`net_profit = ref_price * quantity * (1 - 0.036) - isk_cost - req_cost`，`isk_per_lp = net_profit / lp_cost`。
+    成品公式：`net_profit = ref_price * quantity * (1 - tax_rate) - isk_cost - req_cost`。
+    BPC 公式：`net_profit = product_price * product_qty * offer_qty * (1 - tax_rate) - isk_cost - req_cost - build_cost`（ME 0）。
     """
     top = max(0, int(limit))
     mode = "buy" if str(price_mode or "").strip().lower() == "buy" else "sell"
     faction_filter = str(faction or "").strip()
     corp_filter = int(corp_id or 0)
     query_lower = str(query or "").strip().lower()
+    type_filter = str(offer_type or "all").strip().lower()
+    if type_filter not in ("all", "item", "bpc"):
+        type_filter = "all"
+    tax_rate = DEFAULT_SALES_TAX_RATE if sales_tax_pct is None else max(0.0, float(sales_tax_pct)) / 100.0
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref") as conn:
@@ -323,6 +330,56 @@ def get_lp_exchange_rates(
                WHERE lp_cost > 0"""
         ).fetchall()
 
+        offer_tids = sorted({int(r[2]) for r in raw_offers if r[2]})
+        blueprint_cat_ids: set[int] = set()
+        if offer_tids and _table_exists(conn, "item", schema="ref"):
+            try:
+                cols = {str(r[1]) for r in conn.execute("PRAGMA ref.table_info(item)").fetchall()}
+                if "category_id" in cols:
+                    for start in range(0, len(offer_tids), 900):
+                        chunk = offer_tids[start : start + 900]
+                        ph = ",".join("?" * len(chunk))
+                        for (btid,) in conn.execute(
+                            f"SELECT type_id FROM ref.item WHERE category_id = 9 AND type_id IN ({ph})",
+                            chunk,
+                        ).fetchall():
+                            blueprint_cat_ids.add(int(btid))
+            except Exception:
+                pass
+
+        bp_product_map: dict[int, tuple[int, int]] = {}
+        bp_materials_map: dict[int, list[tuple[int, float]]] = {}
+        if offer_tids:
+            try:
+                with conn_mgr.connect("bp") as bconn:
+                    if _table_exists(bconn, "blueprint_products"):
+                        for start in range(0, len(offer_tids), 900):
+                            chunk = offer_tids[start : start + 900]
+                            ph = ",".join("?" * len(chunk))
+                            for btid, pid, pqty in bconn.execute(
+                                f"""SELECT blueprint_type_id, product_type_id, quantity
+                                    FROM blueprint_products
+                                    WHERE activity = 'manufacturing' AND blueprint_type_id IN ({ph})""",
+                                chunk,
+                            ).fetchall():
+                                if btid is not None and pid is not None:
+                                    bp_product_map.setdefault(int(btid), (int(pid), max(1, int(pqty or 1))))
+                    if bp_product_map and _table_exists(bconn, "blueprint_materials"):
+                        bp_ids = sorted(bp_product_map.keys())
+                        for start in range(0, len(bp_ids), 900):
+                            chunk = bp_ids[start : start + 900]
+                            ph = ",".join("?" * len(chunk))
+                            for btid, mid, mqty in bconn.execute(
+                                f"""SELECT blueprint_type_id, material_type_id, quantity
+                                    FROM blueprint_materials
+                                    WHERE activity = 'manufacturing' AND blueprint_type_id IN ({ph})""",
+                                chunk,
+                            ).fetchall():
+                                if btid is not None and mid is not None:
+                                    bp_materials_map.setdefault(int(btid), []).append((int(mid), float(mqty or 0.0)))
+            except Exception:
+                pass
+
         all_valid: list[dict[str, Any]] = []
         faction_agg: dict[str, dict[str, Any]] = {}
         for row_corp_id, offer_id, type_id, quantity, lp_cost, isk_cost, ak_cost, req_items_json in raw_offers:
@@ -332,7 +389,38 @@ def get_lp_exchange_rates(
             lp = int(lp_cost or 0)
             if lp <= 0:
                 continue
-            price_row = prices.get(tid)
+
+            is_bpc = (tid in blueprint_cat_ids) or (tid in bp_product_map)
+            row_offer_type = "bpc" if is_bpc else "item"
+            if type_filter != "all" and row_offer_type != type_filter:
+                continue
+
+            build_cost = 0.0
+            product_type_id = 0
+            product_qty = 1
+
+            if is_bpc:
+                prod_info = bp_product_map.get(tid)
+                if not prod_info:
+                    continue
+                product_type_id, product_qty = prod_info
+                mats = bp_materials_map.get(tid, [])
+                mat_missing = False
+                for mat_tid, mat_qty in mats:
+                    if mat_qty <= 0:
+                        continue
+                    mp_mat = prices.get(mat_tid)
+                    if not mp_mat or float(mp_mat["sell_price"]) <= 0:
+                        mat_missing = True
+                        break
+                    build_cost += float(mp_mat["sell_price"]) * mat_qty * qty
+                if mat_missing:
+                    continue
+                target_tid = product_type_id
+            else:
+                target_tid = tid
+
+            price_row = prices.get(target_tid)
             if not price_row:
                 continue
             sell_price = float(price_row["sell_price"])
@@ -340,7 +428,7 @@ def get_lp_exchange_rates(
             ref_price = buy_price if mode == "buy" else sell_price
             if ref_price <= 0:
                 continue
-            daily_isk, daily_vol = daily_stats_map.get(tid, (0.0, 0.0))
+            daily_isk, daily_vol = daily_stats_map.get(target_tid, (0.0, 0.0))
             if daily_isk < min_daily_isk:
                 continue
 
@@ -363,9 +451,9 @@ def get_lp_exchange_rates(
             if req_missing:
                 continue
 
-            gross_rev = ref_price * qty
-            net_rev = gross_rev * (1.0 - DEFAULT_SALES_TAX_RATE)
-            net_profit = net_rev - float(isk_cost or 0.0) - req_cost
+            gross_rev = ref_price * (product_qty * qty if is_bpc else qty)
+            net_rev = gross_rev * (1.0 - tax_rate)
+            net_profit = net_rev - float(isk_cost or 0.0) - req_cost - build_cost
             isk_per_lp = net_profit / lp
             reliable = sell_price_reliable(price_row)
             fac = CORP_FACTION_MAP.get(cid, "其他势力")
@@ -384,6 +472,10 @@ def get_lp_exchange_rates(
                     "type_id": tid,
                     "name": str(tid),
                     "en_name": "",
+                    "offer_type": row_offer_type,
+                    "product_type_id": product_type_id,
+                    "product_name": "",
+                    "build_cost": round(build_cost, 2),
                     "quantity": qty,
                     "lp_cost": lp,
                     "isk_cost": float(isk_cost or 0.0),
@@ -440,6 +532,7 @@ def get_lp_exchange_rates(
                 or query_lower in r["en_name"].lower()
                 or query_lower in r["corp_name"].lower()
                 or query_lower in r["faction"].lower()
+                or query_lower in r["product_name"].lower()
             ][:top]
 
         return {
@@ -451,8 +544,11 @@ def get_lp_exchange_rates(
 
 
 def _attach_lp_names_inplace(conn_mgr, rows: list[dict[str, Any]]) -> None:
-    """用 ref 为主库的连接批量填充中英文名，避免 `no such table: item`。"""
-    tids = sorted({int(r["type_id"]) for r in rows})
+    """用 ref 为主库的连接批量填充中英文名及 BPC 产物名，避免 `no such table: item`。"""
+    tids = sorted(
+        {int(r["type_id"]) for r in rows}
+        | {int(r["product_type_id"]) for r in rows if int(r.get("product_type_id") or 0) > 0}
+    )
     if not tids:
         return
     zh_names: dict[int, str] = {}
@@ -478,6 +574,11 @@ def _attach_lp_names_inplace(conn_mgr, rows: list[dict[str, Any]]) -> None:
         tid = int(row["type_id"])
         row["name"] = zh_names.get(tid, str(tid))
         row["en_name"] = en_names.get(tid, "")
+        pid = int(row.get("product_type_id") or 0)
+        if pid > 0:
+            row["product_name"] = zh_names.get(pid, str(pid))
+        else:
+            row["product_name"] = ""
 
 
 def _attach_lp_names(conn_mgr, updated_at: str | None, top_rows: list[dict[str, Any]]) -> dict[str, Any]:

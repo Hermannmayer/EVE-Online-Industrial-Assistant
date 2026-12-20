@@ -320,3 +320,15 @@ class PriceHistoryService:
     def save(self, type_id: int, region_id: int, data: list[dict]) -> None:
         """写入缓存历史价格"""
         save_cache(type_id, region_id, data, _db=self._db)
+
+
+def sync_from_everef_archive(
+    region_ids: list[int] | None = None,
+    days: int = 90,
+    progress_cb=None,
+    _db=None,
+) -> dict:
+    """从 EVE Ref 每日归档回填 `price_history`（委托 `everef_history.sync_everef_history`）。"""
+    from services.importers.everef_history import sync_everef_history
+
+    return sync_everef_history(region_ids=region_ids, days=days, progress_cb=progress_cb, _db=_db)

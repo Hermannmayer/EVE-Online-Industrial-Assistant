@@ -177,6 +177,17 @@ Item {
             }
 
             FButton {
+                objectName: "syncEverefButton"
+                compact: true
+                text: (page.pulse && page.pulse.everefBusy) ? qsTr("补齐中…") : qsTr("补齐历史 (EVE Ref)")
+                enabled: page.pulse ? !page.pulse.everefBusy : false
+                onClicked: {
+                    if (page.pulse && typeof page.pulse.syncEverefHistory === "function")
+                        page.pulse.syncEverefHistory(90)
+                }
+            }
+
+            FButton {
                 objectName: "refreshIndexButton"
                 primary: true
                 text: {
@@ -542,7 +553,7 @@ Item {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.round(106 * Theme.fontScale)
+                            Layout.preferredHeight: Math.round(112 * Theme.fontScale)
                             radius: Theme.radius
                             color: Theme.bgSurface
                             border.width: 1
@@ -558,7 +569,7 @@ Item {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("技能农场月净盈亏（3.89抽 − 500 PLEX）")
+                                    text: qsTr("单号单月拔脑毛利 & 盈亏平衡 PLEX")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
@@ -566,8 +577,16 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: page.pulse && page.pulse.barometer ? (page.pulse.barometer.skillFarmNetText || "—") : "—"
-                                    color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.skillFarmNetToken : "")
+                                    text: {
+                                        const b = page.pulse ? page.pulse.barometer : null
+                                        if (!b) return "—"
+                                        return b.singleSlotMonthlyGrossText || b.netYieldText || "—"
+                                    }
+                                    color: {
+                                        const b = page.pulse ? page.pulse.barometer : null
+                                        if (!b) return Theme.textSecondary
+                                        return page.tokenColor(b.singleSlotMonthlyGrossToken || b.netYieldToken || "")
+                                    }
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Math.round(18 * Theme.fontScale)
                                     font.bold: true
@@ -575,7 +594,7 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("单抽扣税净利：%1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.netYieldText || "—") : "—")
+                                    text: qsTr("单管扣税净利：%1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.netYieldText || "—") : "—")
                                     color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.netYieldToken : "")
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
@@ -583,10 +602,67 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("已扣基础销售税")
+                                    text: qsTr("单月盈亏平衡 PLEX：%1（高于此价可对照年卡/MCT折扣）")
+                                          .arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.breakevenPlexText || "—") : "—")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: page.fntSmall
+                                    font.pixelSize: Math.max(9, page.fntSmall - 1)
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+
+                    // 计价口径说明 + 会计学税率快捷条
+                    Rectangle {
+                        objectName: "spPriceBasisTaxBar"
+                        Layout.fillWidth: true
+                        implicitHeight: Math.round(32 * Theme.fontScale)
+                        radius: Theme.radiusSmall
+                        color: Theme.bgSurfaceLight
+                        border.width: 1
+                        border.color: Theme.border
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: page.pad
+                            anchors.rightMargin: page.pad
+                            spacing: Math.round(8 * Theme.fontScale)
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: (page.pulse && page.pulse.barometer && page.pulse.barometer.priceBasisText)
+                                      ? page.pulse.barometer.priceBasisText
+                                      : qsTr("脑抽/脑浆按吉他均价 · 可调会计学等级")
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: page.fntSmall
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                text: qsTr("会计学税率：")
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: page.fntSmall
+                            }
+
+                            Repeater {
+                                model: [0, 4, 5]
+
+                                FButton {
+                                    required property int modelData
+                                    objectName: "taxAccountingBtn_Lv" + modelData
+                                    compact: true
+                                    primary: (page.pulse && page.pulse.taxAccountingLevel !== undefined
+                                              ? Number(page.pulse.taxAccountingLevel) : 5) === modelData
+                                    text: qsTr("会计学 Lv%1").arg(modelData)
+                                    onClicked: {
+                                        if (page.pulse && typeof page.pulse.setTaxSkills === "function") {
+                                            const brokerLv = (page.pulse.taxBrokerLevel !== undefined) ? Number(page.pulse.taxBrokerLevel) : 5
+                                            page.pulse.setTaxSkills(modelData, brokerLv)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -869,14 +945,15 @@ Item {
                             anchors.fill: parent
                             spacing: 0
 
-                            Row {
+                            RowLayout {
                                 Layout.fillWidth: true
                                 height: page.rowH
-                                Text { width: Math.round(230 * Theme.fontScale); height: parent.height; text: qsTr("获取方式"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(100 * Theme.fontScale); height: parent.height; text: qsTr("获得 SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(120 * Theme.fontScale); height: parent.height; text: qsTr("当前市价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(135 * Theme.fontScale); height: parent.height; text: qsTr("折合 ISK/10万SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.max(120, parent.width - Math.round(585 * Theme.fontScale)); height: parent.height; text: qsTr("说明"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                spacing: Math.round(6 * Theme.fontScale)
+                                Text { Layout.preferredWidth: Math.round(300 * Theme.fontScale); Layout.minimumWidth: Math.round(240 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("获取方式"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
+                                Text { Layout.preferredWidth: Math.round(95 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("获得 SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { Layout.preferredWidth: Math.round(115 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("当前市价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { Layout.preferredWidth: Math.round(130 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("折合 ISK/10万SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { Layout.fillWidth: true; Layout.minimumWidth: Math.round(120 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("说明"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                             }
 
                             Repeater {
@@ -893,50 +970,77 @@ Item {
                                     border.width: isRec ? 1 : 0
                                     border.color: Theme.accentGreen
 
-                                    Row {
+                                    RowLayout {
                                         anchors.fill: parent
-                                        Row {
-                                            width: Math.round(230 * Theme.fontScale)
-                                            height: parent.height
-                                            spacing: Math.round(6 * Theme.fontScale)
+                                        spacing: Math.round(6 * Theme.fontScale)
 
-                                            Text {
-                                                width: Math.max(80, parent.width - (isRec ? Math.round(54 * Theme.fontScale) : 0))
-                                                height: parent.height
-                                                text: modelData.method || "—"
-                                                color: isRec ? Theme.textBright : Theme.textPrimary
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: page.fntBase
-                                                font.bold: isRec
-                                                verticalAlignment: Text.AlignVCenter
-                                                elide: Text.ElideRight
-                                            }
+                                        Item {
+                                            Layout.preferredWidth: Math.round(300 * Theme.fontScale)
+                                            Layout.minimumWidth: Math.round(240 * Theme.fontScale)
+                                            Layout.fillHeight: true
 
-                                            Rectangle {
-                                                visible: isRec
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: recBadgeTxt.implicitWidth + Math.round(8 * Theme.fontScale)
-                                                height: Math.round(18 * Theme.fontScale)
-                                                radius: 3
-                                                color: Theme.bgDark
-                                                border.width: 1
-                                                border.color: Theme.accentGreen
+                                            HoverHandler { id: methodHover }
+                                            ToolTip.visible: methodHover.hovered && (modelData.method || "") !== ""
+                                            ToolTip.text: modelData.method || ""
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                spacing: Math.round(6 * Theme.fontScale)
 
                                                 Text {
-                                                    id: recBadgeTxt
-                                                    anchors.centerIn: parent
-                                                    text: qsTr("最划算")
-                                                    color: Theme.accentGreen
+                                                    Layout.fillWidth: true
+                                                    Layout.fillHeight: true
+                                                    text: modelData.method || "—"
+                                                    color: isRec ? Theme.textBright : Theme.textPrimary
                                                     font.family: Theme.fontFamily
-                                                    font.pixelSize: Math.max(9, page.fntSmall - 1)
-                                                    font.bold: true
+                                                    font.pixelSize: page.fntBase
+                                                    font.bold: isRec
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                Rectangle {
+                                                    visible: isRec
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    implicitWidth: recBadgeTxt.implicitWidth + Math.round(8 * Theme.fontScale)
+                                                    implicitHeight: Math.round(18 * Theme.fontScale)
+                                                    radius: 3
+                                                    color: Theme.bgDark
+                                                    border.width: 1
+                                                    border.color: Theme.accentGreen
+
+                                                    Text {
+                                                        id: recBadgeTxt
+                                                        anchors.centerIn: parent
+                                                        text: qsTr("最划算")
+                                                        color: Theme.accentGreen
+                                                        font.family: Theme.fontFamily
+                                                        font.pixelSize: Math.max(9, page.fntSmall - 1)
+                                                        font.bold: true
+                                                    }
                                                 }
                                             }
                                         }
-                                        Text { width: Math.round(100 * Theme.fontScale); height: parent.height; text: modelData.spText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { width: Math.round(120 * Theme.fontScale); height: parent.height; text: modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { width: Math.round(135 * Theme.fontScale); height: parent.height; text: modelData.costPer100kText || "—"; color: isRec ? Theme.accentGreen : Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { width: Math.max(120, parent.width - Math.round(585 * Theme.fontScale)); height: parent.height; text: modelData.note || ""; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+
+                                        Text { Layout.preferredWidth: Math.round(95 * Theme.fontScale); Layout.fillHeight: true; text: modelData.spText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { Layout.preferredWidth: Math.round(115 * Theme.fontScale); Layout.fillHeight: true; text: modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { Layout.preferredWidth: Math.round(130 * Theme.fontScale); Layout.fillHeight: true; text: modelData.costPer100kText || "—"; color: isRec ? Theme.accentGreen : Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: Math.round(120 * Theme.fontScale)
+                                            Layout.fillHeight: true
+                                            text: modelData.note || ""
+                                            color: Theme.textSecondary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: page.fntSmall
+                                            leftPadding: page.pad
+                                            verticalAlignment: Text.AlignVCenter
+                                            elide: Text.ElideRight
+
+                                            HoverHandler { id: noteHover }
+                                            ToolTip.visible: noteHover.hovered && (modelData.note || "") !== ""
+                                            ToolTip.text: modelData.note || ""
+                                        }
                                     }
                                 }
                             }

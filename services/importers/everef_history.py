@@ -1,0 +1,193 @@
+"""EVE Ref 每日市场历史归档批量导入器（market.db 可重建缓存）。
+
+数据源:
+  https://data.everef.net/market-history/{YYYY}/market-history-{YYYY-MM-DD}.csv.bz2
+
+表 `history_archive_meta` 位于 `market.db`，属于可重建缓存，不走 `schema_migrations`。
+"""
+
+from __future__ import annotations
+
+import bz2
+import csv
+import io
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+from services.database_manager import get_db
+
+EVEREF_HISTORY_URL = "https://data.everef.net/market-history/{year}/market-history-{date_str}.csv.bz2"
+EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0 (history-archive-sync)"
+DEFAULT_REGION_ID = 10000002  # The Forge (Jita)
+
+HISTORY_ARCHIVE_META_DDL = """
+    CREATE TABLE IF NOT EXISTS history_archive_meta (
+        date TEXT NOT NULL,
+        region_id INTEGER NOT NULL,
+        fetched_at TEXT NOT NULL,
+        PRIMARY KEY (date, region_id)
+    )
+"""
+
+
+def _ensure_tables(conn) -> None:
+    from services.price_history import PRICE_HISTORY_DDL, PRICE_HISTORY_INDEX_DDL
+
+    conn.execute(PRICE_HISTORY_DDL)
+    conn.execute(PRICE_HISTORY_INDEX_DDL)
+    conn.execute(HISTORY_ARCHIVE_META_DDL)
+
+
+def parse_everef_csv_bytes(
+    bz2_bytes: bytes,
+    target_regions: set[int],
+) -> list[tuple[int, int, str, float, float, float, int, int]]:
+    """解压 EVE Ref `.csv.bz2` 并按 `target_regions` 过滤。
+
+    返回 `(type_id, region_id, date, average, highest, lowest, volume, order_count)` 列表。
+    """
+    if not bz2_bytes or not target_regions:
+        return []
+    raw_text = bz2.decompress(bz2_bytes).decode("utf-8", errors="replace")
+    reader = csv.DictReader(io.StringIO(raw_text))
+    rows: list[tuple[int, int, str, float, float, float, int, int]] = []
+    for rec in reader:
+        try:
+            rid = int(rec["region_id"])
+            if rid not in target_regions:
+                continue
+            tid = int(rec["type_id"])
+            day = str(rec["date"]).strip()[:10]
+            avg = float(rec.get("average") or 0.0)
+            high = float(rec.get("highest") or avg)
+            low = float(rec.get("lowest") or avg)
+            vol = int(float(rec.get("volume") or 0))
+            oc = int(float(rec.get("order_count") or 0))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if tid <= 0 or not day:
+            continue
+        rows.append((tid, rid, day, avg, high, low, vol, oc))
+    return rows
+
+
+def _download_archive(url: str, *, timeout: float = 30.0) -> bytes | None:
+    """下载单个 `.csv.bz2` 归档；404 返回 None，其他异常向上抛出。"""
+    req = urllib.request.Request(url, headers={"User-Agent": EVEREF_USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return bytes(resp.read())
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+
+
+def sync_everef_history(
+    region_ids: list[int] | None = None,
+    days: int = 90,
+    progress_cb: Callable[[int, int, str], None] | None = None,
+    _db=None,
+) -> dict[str, Any]:
+    """从 EVE Ref 每日归档回填 `market.db.price_history`。
+
+    跳过 `history_archive_meta` 中已记录的 `(date, region_id)`。
+    返回 `{"days_imported": int, "rows_written": int, "days_skipped": int, "errors": list[str]}`。
+    """
+    targets = sorted({int(r) for r in (region_ids or [DEFAULT_REGION_ID]) if int(r) > 0})
+    window = max(1, int(days))
+    if not targets:
+        return {"days_imported": 0, "rows_written": 0, "days_skipped": 0, "errors": []}
+
+    today = date.today()
+    date_list = [(today - timedelta(days=offset)).isoformat() for offset in range(window - 1, -1, -1)]
+    total = len(date_list)
+
+    conn_mgr = _db or get_db()
+    with conn_mgr.connect("mkt") as conn:
+        _ensure_tables(conn)
+        ph = ",".join("?" * len(targets))
+        existing_meta: set[tuple[str, int]] = {
+            (str(d), int(rid))
+            for d, rid in conn.execute(
+                f"SELECT date, region_id FROM history_archive_meta WHERE region_id IN ({ph})",
+                targets,
+            ).fetchall()
+        }
+
+    days_imported = 0
+    rows_written = 0
+    days_skipped = 0
+    errors: list[str] = []
+
+    for idx, day_str in enumerate(date_list, start=1):
+        missing_regions = {rid for rid in targets if (day_str, rid) not in existing_meta}
+        if not missing_regions:
+            days_skipped += 1
+            if progress_cb is not None:
+                progress_cb(idx, total, day_str)
+            continue
+
+        year = day_str[:4]
+        url = EVEREF_HISTORY_URL.format(year=year, date_str=day_str)
+        try:
+            payload = _download_archive(url)
+        except Exception as exc:
+            errors.append(f"{day_str}: {exc}")
+            if progress_cb is not None:
+                progress_cb(idx, total, day_str)
+            continue
+
+        if payload is None:
+            # 404（当日或归档尚未发布）静默跳过
+            days_skipped += 1
+            if progress_cb is not None:
+                progress_cb(idx, total, day_str)
+            continue
+
+        try:
+            parsed = parse_everef_csv_bytes(payload, missing_regions)
+        except Exception as exc:
+            errors.append(f"{day_str} parse error: {exc}")
+            if progress_cb is not None:
+                progress_cb(idx, total, day_str)
+            continue
+
+        now_iso = datetime.now(UTC).isoformat()
+        with conn_mgr.connect("mkt") as conn:
+            _ensure_tables(conn)
+            if parsed:
+                conn.executemany(
+                    """INSERT OR REPLACE INTO price_history
+                       (type_id, region_id, date, average, highest, lowest, volume, order_count, fetched_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    [(*row, now_iso) for row in parsed],
+                )
+            conn.executemany(
+                "INSERT OR REPLACE INTO history_archive_meta (date, region_id, fetched_at) VALUES (?, ?, ?)",
+                [(day_str, rid, now_iso) for rid in sorted(missing_regions)],
+            )
+            conn.commit()
+
+        days_imported += 1
+        rows_written += len(parsed)
+        if progress_cb is not None:
+            progress_cb(idx, total, day_str)
+
+    return {
+        "days_imported": days_imported,
+        "rows_written": rows_written,
+        "days_skipped": days_skipped,
+        "errors": errors,
+    }
+
+
+__all__ = [
+    "EVEREF_HISTORY_URL",
+    "HISTORY_ARCHIVE_META_DDL",
+    "parse_everef_csv_bytes",
+    "sync_everef_history",
+]

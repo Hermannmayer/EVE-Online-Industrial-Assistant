@@ -753,6 +753,108 @@ def _resolve_names_ref(conn_mgr, tids: list[int]) -> dict[int, str]:
         return {}
 
 
+def _batch_manufacturing_margins(
+    conn,
+    product_ids: list[int],
+    region_id: int,
+    sell_prices: dict[int, float | None],
+    *,
+    me_factor: float = 0.9,
+    tax_rate: float | None = None,
+) -> dict[int, tuple[float | None, float | None]]:
+    """批量估算产品制造单件成本（ME 10 = 0.9）与销售毛利率（%）。
+
+    缺少蓝图、材料或任一材料卖价时，对应项返回 `(None, None)`。
+    """
+    unique_pids = sorted({int(pid) for pid in product_ids if int(pid) > 0})
+    if not unique_pids:
+        return {}
+    if not (
+        _table_exists_in(conn, "bp", "blueprint_products")
+        and _table_exists_in(conn, "bp", "blueprint_materials")
+        and _table_exists(conn, "market_prices")
+    ):
+        return {}
+
+    from core.eve_formulas import SALES_TAX_BASE
+    from services.blueprint_reader import get_blueprint_products
+
+    eff_tax = (float(SALES_TAX_BASE) / 100.0) if tax_rate is None else max(0.0, float(tax_rate))
+
+    pid_to_bp: dict[int, tuple[int, int]] = {}
+    for pid in unique_pids:
+        try:
+            bp_row = get_blueprint_products(conn, pid, "manufacturing")
+        except Exception:
+            continue
+        if not bp_row:
+            continue
+        bp_tid = int(bp_row[0])
+        out_qty = max(1, int(bp_row[1] or 1)) if len(bp_row) > 1 else 1
+        pid_to_bp[pid] = (bp_tid, out_qty)
+
+    if not pid_to_bp:
+        return {}
+
+    bp_ids = sorted({bp_tid for bp_tid, _ in pid_to_bp.values()})
+    bp_mats: dict[int, list[tuple[int, float]]] = {}
+    mat_ids: set[int] = set()
+    for chunk in _chunks(bp_ids):
+        ph = ",".join("?" * len(chunk))
+        for bp_tid, mat_tid, mqty in conn.execute(
+            f"""SELECT blueprint_type_id, material_type_id, quantity
+                FROM bp.blueprint_materials
+                WHERE activity = 'manufacturing' AND blueprint_type_id IN ({ph})""",
+            chunk,
+        ).fetchall():
+            if bp_tid is None or mat_tid is None:
+                continue
+            mid = int(mat_tid)
+            qty_f = float(mqty or 0.0)
+            if qty_f > 0:
+                bp_mats.setdefault(int(bp_tid), []).append((mid, qty_f))
+                mat_ids.add(mid)
+
+    if not mat_ids:
+        return {}
+
+    mat_sell: dict[int, float] = {}
+    for chunk in _chunks(sorted(mat_ids)):
+        ph = ",".join("?" * len(chunk))
+        for tid_raw, sell_raw in conn.execute(
+            f"SELECT type_id, sell_price FROM market_prices WHERE region_id = ? AND type_id IN ({ph})",
+            (region_id, *chunk),
+        ).fetchall():
+            sf = float(sell_raw or 0.0)
+            if sf > 0:
+                mat_sell[int(tid_raw)] = sf
+
+    out: dict[int, tuple[float | None, float | None]] = {}
+    for pid, (bp_tid, out_qty) in pid_to_bp.items():
+        mats = bp_mats.get(bp_tid)
+        if not mats:
+            out[pid] = (None, None)
+            continue
+        total_cost = 0.0
+        missing = False
+        for mid, qty_f in mats:
+            mp = mat_sell.get(mid)
+            if mp is None or mp <= 0:
+                missing = True
+                break
+            total_cost += qty_f * me_factor * mp
+        if missing or total_cost <= 0:
+            out[pid] = (None, None)
+            continue
+        unit_cost = round(total_cost / out_qty, 2)
+        sp = sell_prices.get(pid)
+        margin: float | None = None
+        if sp is not None and sp > 0:
+            margin = round((sp * (1.0 - eff_tax) - unit_cost) / sp * 100.0, 2)
+        out[pid] = (unit_cost, margin)
+    return out
+
+
 def _build_components(
     conn,
     raw_members: list[tuple[int, str, float]],
@@ -762,10 +864,11 @@ def _build_components(
     limit: int = 20,
     conn_mgr=None,
 ) -> list[dict[str, Any]]:
-    """构造股票板块式成分股表格行：`{type_id, name, role, price, chg_1d, chg_7d, chg_30d, daily_isk, vol_ratio}`。"""
+    """构造股票板块式成分股表格行：`{type_id, name, role, price, chg_1d, chg_7d, chg_30d, daily_isk, vol_ratio, build_cost, margin_pct}`。"""
     if not raw_members:
         return []
-    tids = sorted({int(tid) for tid, _, _ in raw_members})
+    sliced = raw_members[: max(0, int(limit))]
+    tids = sorted({int(tid) for tid, _, _ in sliced})
     start_60 = (anchor_date - timedelta(days=59)).isoformat()
     end_s = anchor_date.isoformat()
 
@@ -781,10 +884,30 @@ def _build_components(
             ).fetchall():
                 hist_p.setdefault(int(tid), []).append((str(day)[:10], float(avg or 0.0), float(vol or 0.0)))
 
+    prod_ids = [int(tid) for tid, role, _ in sliced if str(role) == "product"]
+    mp_sell: dict[int, float | None] = {}
+    if prod_ids and _table_exists(conn, "market_prices"):
+        for chunk in _chunks(sorted(set(prod_ids))):
+            ph = ",".join("?" * len(chunk))
+            for tid_raw, sell_raw in conn.execute(
+                f"SELECT type_id, sell_price FROM market_prices WHERE region_id = ? AND type_id IN ({ph})",
+                (region_id, *chunk),
+            ).fetchall():
+                sf = float(sell_raw or 0.0)
+                if sf > 0:
+                    mp_sell[int(tid_raw)] = sf
+    for pid in prod_ids:
+        if pid not in mp_sell:
+            pts_p = hist_p.get(pid, [])
+            mp_sell[pid] = float(pts_p[-1][1]) if pts_p else None
+    margin_map = _batch_manufacturing_margins(conn, prod_ids, region_id, mp_sell) if prod_ids else {}
+
     names = _resolve_names_ref(conn_mgr, tids) if conn_mgr is not None else {}
     rows: list[dict[str, Any]] = []
-    for tid, role, daily_isk in raw_members[: max(0, int(limit))]:
-        pts = hist_p.get(int(tid), [])
+    for tid, role, daily_isk in sliced:
+        tid_i = int(tid)
+        role_s = str(role)
+        pts = hist_p.get(tid_i, [])
         price_val: float | None = round(pts[-1][1], 2) if pts else None
         chg_1d: float | None = None
         if len(pts) >= 2 and pts[-2][1] > 0:
@@ -799,17 +922,23 @@ def _build_components(
                 avg_v = sum(vols) / len(vols)
                 if avg_v > 0:
                     vol_ratio = round(pts[-1][2] / avg_v, 2)
+        build_cost: float | None = None
+        margin_pct: float | None = None
+        if role_s == "product":
+            build_cost, margin_pct = margin_map.get(tid_i, (None, None))
         rows.append(
             {
-                "type_id": int(tid),
-                "name": names.get(int(tid), str(tid)),
-                "role": str(role),
+                "type_id": tid_i,
+                "name": names.get(tid_i, str(tid_i)),
+                "role": role_s,
                 "price": price_val,
                 "chg_1d": chg_1d,
                 "chg_7d": chg_7d,
                 "chg_30d": chg_30d,
                 "daily_isk": round(float(daily_isk or 0.0), 2),
                 "vol_ratio": vol_ratio,
+                "build_cost": build_cost,
+                "margin_pct": margin_pct,
             }
         )
     return rows
@@ -1469,12 +1598,15 @@ def get_economic_barometer(
     implant_bonus: int = 5,
     biology_level: int = 5,
     sp_tier: str = "50m_80m",
+    sales_tax_pct: float | None = None,
     _db=None,
 ) -> dict[str, Any]:
     """宏观晴雨表：PLEX、技能提取器、技能注入器、Omega 月卡与真实 EVE 技能点经济学模型。"""
     from core.eve_formulas import SALES_TAX_BASE
 
-    tax_rate = float(SALES_TAX_BASE) / 100.0
+    tax_pct = float(SALES_TAX_BASE) if sales_tax_pct is None else max(0.0, float(sales_tax_pct))
+    tax_rate = tax_pct / 100.0
+    price_basis_text = f"脑抽/脑浆按吉他历史均价（无历史时回退实时卖价）· 销售税 {tax_pct:.2f}% · 基准 500 PLEX/月"
     conn_mgr = _db or get_db()
 
     remap_key = "balanced" if str(remap_mode or "").strip().lower() == "balanced" else "optimal"
@@ -1557,9 +1689,12 @@ def get_economic_barometer(
                 "brain_margin_pct": None,
                 "omega_monthly_isk": None,
                 "skill_farm_monthly_net": None,
+                "single_slot_monthly_gross": None,
+                "breakeven_plex_isk": None,
+                "price_basis_text": price_basis_text,
                 "training_profile": training_profile,
                 "sp_cost_table": [],
-                "sales_tax_pct": float(SALES_TAX_BASE),
+                "sales_tax_pct": tax_pct,
                 "dates": [],
                 "plex_series": [],
                 "brain_spread_series": [],
@@ -1628,9 +1763,15 @@ def get_economic_barometer(
             brain_margin = round(brain_profit / ext_p * 100.0, 2)
 
         omega_monthly_isk: float | None = round(500.0 * plex_p, 2) if plex_p is not None else None
+        single_slot_monthly_gross: float | None = (
+            round(monthly_extractions * brain_profit, 2) if brain_profit is not None else None
+        )
+        breakeven_plex_isk: float | None = (
+            round(single_slot_monthly_gross / 500.0, 2) if single_slot_monthly_gross is not None else None
+        )
         skill_farm_monthly_net: float | None = (
-            round(monthly_extractions * brain_profit - omega_monthly_isk, 2)
-            if (brain_profit is not None and omega_monthly_isk is not None)
+            round(single_slot_monthly_gross - omega_monthly_isk, 2)
+            if (single_slot_monthly_gross is not None and omega_monthly_isk is not None)
             else None
         )
 
@@ -1769,9 +1910,12 @@ def get_economic_barometer(
             "brain_margin_pct": brain_margin,
             "omega_monthly_isk": omega_monthly_isk,
             "skill_farm_monthly_net": skill_farm_monthly_net,
+            "single_slot_monthly_gross": single_slot_monthly_gross,
+            "breakeven_plex_isk": breakeven_plex_isk,
+            "price_basis_text": price_basis_text,
             "training_profile": training_profile,
             "sp_cost_table": sp_cost_table,
-            "sales_tax_pct": float(SALES_TAX_BASE),
+            "sales_tax_pct": tax_pct,
             "dates": dates,
             "plex_series": plex_series,
             "brain_spread_series": brain_spread_series,
@@ -2070,15 +2214,30 @@ def search_chain_catalog(
                     int(r["type_id"]),
                 )
             )
-        else:
-            rows.sort(
-                key=lambda r: (
-                    -float(r["daily_isk"]),
-                    -(float(r["price"]) if r["price"] is not None else 0.0),
-                    int(r["type_id"]),
-                )
+            result = rows[:cap]
+            for r in result:
+                r["build_cost"] = None
+                r["margin_pct"] = None
+            return result
+
+        rows.sort(
+            key=lambda r: (
+                -float(r["daily_isk"]),
+                -(float(r["price"]) if r["price"] is not None else 0.0),
+                int(r["type_id"]),
             )
-        return rows[:cap]
+        )
+        result = rows[:cap]
+        prod_ids = [int(r["type_id"]) for r in result]
+        prod_prices: dict[int, float | None] = {
+            int(r["type_id"]): (float(r["price"]) if r["price"] is not None else None) for r in result
+        }
+        margin_map = _batch_manufacturing_margins(conn, prod_ids, region_id, prod_prices)
+        for r in result:
+            bc, mp = margin_map.get(int(r["type_id"]), (None, None))
+            r["build_cost"] = bc
+            r["margin_pct"] = mp
+        return result
 
 
 #: 宏观行业矩阵 6 大板块定义

@@ -592,7 +592,9 @@ FChartStage {
         FPanel {
             objectName: "chainTopMoversPanel"
             visible: chartStage.mode === "chains"
-            Layout.preferredWidth: Math.round(390 * Theme.fontScale)
+            Layout.preferredWidth: chartStage.roleFilter === "product"
+                                   ? Math.round(448 * Theme.fontScale)
+                                   : Math.round(396 * Theme.fontScale)
             Layout.fillHeight: true
             title: qsTr("板块全量行情表")
 
@@ -714,11 +716,14 @@ FChartStage {
                     Layout.fillWidth: true
                     height: Math.round(24 * Theme.fontScale)
                     spacing: 2
+                    readonly property bool showMargin: chartStage.roleFilter === "product"
+                    readonly property int fixedColsW: Math.round((showMargin ? 326 : 268) * Theme.fontScale)
 
-                    Text { width: Math.max(90, parent.width - Math.round(268 * Theme.fontScale)); height: parent.height; text: qsTr("名称"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.max(82, parent.width - parent.fixedColsW); height: parent.height; text: qsTr("名称"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(58 * Theme.fontScale); height: parent.height; text: qsTr("现价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(46 * Theme.fontScale); height: parent.height; text: qsTr("日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(46 * Theme.fontScale); height: parent.height; text: qsTr("7日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { visible: parent.showMargin; width: Math.round(56 * Theme.fontScale); height: parent.height; text: qsTr("制造毛利"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(50 * Theme.fontScale); height: parent.height; text: qsTr("成交额"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Text { width: Math.round(58 * Theme.fontScale); height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                 }
@@ -742,6 +747,8 @@ FChartStage {
                             readonly property int itemTid: Number(modelData.type_id !== undefined ? modelData.type_id : (modelData.typeId || 0))
                             readonly property string itemName: String(modelData.name || itemTid)
                             readonly property bool isWatched: chartStage._isWatched(itemTid)
+                            readonly property bool showMargin: chartStage.roleFilter === "product"
+                            readonly property string marginText: String(modelData.marginPctText || "—")
                             width: topMoversList.width
                             height: Math.round(30 * Theme.fontScale)
                             color: index % 2 === 1 ? Theme.bgDark : "transparent"
@@ -749,9 +756,10 @@ FChartStage {
                             Row {
                                 anchors.fill: parent
                                 spacing: 2
+                                readonly property int fixedColsW: Math.round((showMargin ? 326 : 268) * Theme.fontScale)
 
                                 Text {
-                                    width: Math.max(90, parent.width - Math.round(268 * Theme.fontScale))
+                                    width: Math.max(82, parent.width - parent.fixedColsW)
                                     height: parent.height
                                     text: itemName
                                     color: Theme.textPrimary
@@ -791,6 +799,22 @@ FChartStage {
                                     font.bold: true
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
+                                }
+                                Text {
+                                    visible: showMargin
+                                    width: Math.round(56 * Theme.fontScale)
+                                    height: parent.height
+                                    text: marginText
+                                    color: modelData.marginToken
+                                           ? chartStage._color(modelData.marginToken)
+                                           : (marginText.indexOf("+") === 0 ? Theme.accentGreen
+                                              : (marginText.indexOf("-") === 0 ? Theme.accentRed : Theme.textSecondary))
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: chartStage.fntSmall
+                                    font.bold: marginText !== "—"
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                 }
                                 Text {
                                     width: Math.round(50 * Theme.fontScale)

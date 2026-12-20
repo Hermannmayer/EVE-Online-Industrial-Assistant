@@ -474,6 +474,8 @@ class WatchlistBridge(QObject):
     materialsChanged = Signal()  # 右侧「显示制造材料」的表与归一化折线
     sortChanged = Signal()
     rangeChanged = Signal()  # 折线图时间粒度（近 7/30/90/180 天）
+    alertsChanged = Signal()
+    alertTriggered = Signal(str, str)  # (title, message)
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -483,6 +485,7 @@ class WatchlistBridge(QObject):
         self._shell = shell
         self._model = WatchlistQmlModel()
         self._price_changes: dict[int, dict] = {}
+        self._triggered_alerts: list[dict[str, Any]] = []
 
         self._search_text = ""
         self._suggestions: list[dict] = []
@@ -946,6 +949,107 @@ class WatchlistBridge(QObject):
         # 基期如实写：归一化用的是**每条线自己的首个显示点**，不是「加入时」价 —— 切粒度会
         # 换掉那个点，所以说明里只能写「首个显示点」，写「加入时」就是编。
         self._material_base_note = f"各线按自身首个显示点 = 100 归一化 · 当前显示最近 {days} 个交易日"
+
+    # ── 报警雷达与阈值（M2C）────────────────────────────────────
+
+    triggeredAlerts = Property("QVariantList", lambda self: list(self._triggered_alerts), notify=alertsChanged)  # type: ignore[arg-type]
+    triggeredAlertCount = Property(int, lambda self: len(self._triggered_alerts), notify=alertsChanged)
+
+    @Slot(int, float, float, float)
+    def setThresholds(
+        self,
+        item_id: int,
+        buy_threshold: float,
+        sell_threshold: float,
+        vol_ratio: float = 0.0,
+    ) -> None:
+        """按 watchlist item_id 设置买/卖价与量比阈值（≤0 表示清除）并刷新列表。"""
+        from services import watchlist_manager
+
+        buy_val: float | None = float(buy_threshold) if float(buy_threshold or 0.0) > 0 else None
+        sell_val: float | None = float(sell_threshold) if float(sell_threshold or 0.0) > 0 else None
+        vol_val: float | None = float(vol_ratio) if float(vol_ratio or 0.0) > 0 else None
+        updater = getattr(watchlist_manager, "update_thresholds", None)
+        if callable(updater):
+            try:
+                updater(
+                    int(item_id),
+                    buy_threshold=buy_val,
+                    sell_threshold=sell_val,
+                    vol_ratio_threshold=vol_val,
+                )
+            except TypeError:
+                updater(int(item_id), buy_val, sell_val, vol_val)
+        else:
+            watchlist_manager.update_watchlist_item(
+                int(item_id),
+                buy_threshold=buy_val,
+                sell_threshold=sell_val,
+            )
+        self.refresh()
+
+    @Slot()
+    def checkAlerts(self) -> None:
+        """执行价格与阈值报警检测，更新 triggeredAlerts 并在新触发时发一次 alertTriggered。"""
+        if self._shutting_down:
+            return
+        try:
+            from services.watchlist_manager import check_price_changes
+
+            prev_keys = {
+                (
+                    int(a.get("type_id") or a.get("typeId") or 0),
+                    str(a.get("reason") or a.get("alert_type") or ""),
+                )
+                for a in self._triggered_alerts
+                if isinstance(a, dict)
+            }
+            changes = list(check_price_changes() or [])
+            self._price_changes = {int(c["type_id"]): c for c in changes if isinstance(c, dict) and "type_id" in c}
+            alerts: list[dict[str, Any]] = [
+                c
+                for c in changes
+                if isinstance(c, dict) and (c.get("triggered") or c.get("alert_type") or c.get("reason"))
+            ]
+            # 若服务未标记 triggered 字段，则回退检查当前列表中满足阈值的行
+            if not alerts:
+                for row in self._model._rows:
+                    if _triggered(row):
+                        alerts.append(
+                            {
+                                "type_id": _tid(row),
+                                "name": str(row.get("zh_name") or row.get("en_name") or _tid(row)),
+                                "alert_type": "threshold",
+                                "reason": "触及监控阈值",
+                                "buy_price": row.get("buy_price"),
+                                "sell_price": row.get("sell_price"),
+                            }
+                        )
+            self._triggered_alerts = alerts
+            self._model.set_price_changes(self._price_changes)
+            self._model.refresh_colors()
+            self.rowsChanged.emit()
+            self.alertsChanged.emit()
+            new_alerts = [
+                a
+                for a in alerts
+                if (
+                    int(a.get("type_id") or a.get("typeId") or 0),
+                    str(a.get("reason") or a.get("alert_type") or ""),
+                )
+                not in prev_keys
+            ]
+            if new_alerts:
+                first = new_alerts[0]
+                title = f"市场关注预警（{len(new_alerts)} 项）"
+                first_name = str(first.get("name") or first.get("type_id") or "关注物品")
+                first_reason = str(first.get("reason") or first.get("alert_type") or "触发监控阈值")
+                msg = f"{first_name}：{first_reason}"
+                self.alertTriggered.emit(title, msg)
+        except Exception:
+            from core.logger import log
+
+            log.exception("价格预警检测失败")
 
     # ── 价格变化轮询 ──────────────────────────────────────────
 

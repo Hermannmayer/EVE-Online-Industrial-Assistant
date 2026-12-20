@@ -17,6 +17,10 @@ Item {
     property int fntBase: Math.round(12 * Theme.fontScale)
     property int fntSmall: Math.round(11 * Theme.fontScale)
     property string scope: "market"   // "market" | "watchlist" | "inventory"
+    property string profileCapital: "10-50b"      // "lt10b" | "10-50b" | "50-200b" | "gt200b"
+    property string profileFocus: "manufacturing" // "manufacturing" | "faction_lp" | "materials" | "hauling"
+    property string profileRisk: "balanced"       // "conservative" | "balanced" | "aggressive"
+    property bool historyExpanded: false
 
     signal openItemKline(int typeId, string itemName)
 
@@ -32,8 +36,19 @@ Item {
         return []
     }
 
+    readonly property var _briefHistory: {
+        if (root.aiObj && root.aiObj.aiBriefHistory)
+            return root.aiObj.aiBriefHistory
+        return []
+    }
+
     readonly property string _modeLabel: (root.aiObj && root.aiObj.aiBriefModeLabel) ? String(root.aiObj.aiBriefModeLabel) : qsTr("待生成")
     readonly property string _updatedAt: (root.aiObj && root.aiObj.aiBriefUpdatedAt) ? String(root.aiObj.aiBriefUpdatedAt) : ""
+
+    function _commitTradingProfile() {
+        if (root.aiObj && typeof root.aiObj.saveAiTradingProfile === "function")
+            root.aiObj.saveAiTradingProfile(root.profileCapital, root.profileFocus, root.profileRisk)
+    }
 
     function _categoryColor(cat) {
         const s = String(cat || "")
@@ -136,6 +151,115 @@ Item {
                 font.family: Theme.fontFamily
                 font.pixelSize: root.fntSmall
                 wrapMode: Text.WordWrap
+            }
+
+            // 个人资金与玩法画像条（M3A）
+            Rectangle {
+                objectName: "aiTradingProfileBar"
+                Layout.fillWidth: true
+                implicitHeight: profileFlow.implicitHeight + 2 * root.pad
+                radius: Theme.radiusSmall
+                color: Theme.bgSurface
+                border.width: 1
+                border.color: Theme.border
+
+                Flow {
+                    id: profileFlow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: root.pad
+                    spacing: Math.round(10 * Theme.fontScale)
+
+                    Row {
+                        spacing: Math.round(3 * Theme.fontScale)
+                        Text {
+                            height: Math.round(24 * Theme.fontScale)
+                            verticalAlignment: Text.AlignVCenter
+                            text: qsTr("流动资金：")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                        }
+                        Repeater {
+                            model: [
+                                { key: "lt10b", label: qsTr("<10亿") },
+                                { key: "10-50b", label: qsTr("10–50亿") },
+                                { key: "50-200b", label: qsTr("50–200亿") },
+                                { key: "gt200b", label: qsTr(">200亿") }
+                            ]
+                            FButton {
+                                required property var modelData
+                                compact: true
+                                primary: root.profileCapital === modelData.key
+                                text: modelData.label
+                                onClicked: {
+                                    root.profileCapital = modelData.key
+                                    root._commitTradingProfile()
+                                }
+                            }
+                        }
+                    }
+
+                    Row {
+                        spacing: Math.round(3 * Theme.fontScale)
+                        Text {
+                            height: Math.round(24 * Theme.fontScale)
+                            verticalAlignment: Text.AlignVCenter
+                            text: qsTr("主攻方向：")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                        }
+                        Repeater {
+                            model: [
+                                { key: "manufacturing", label: qsTr("T1/T2 制造") },
+                                { key: "faction_lp", label: qsTr("势力与LP") },
+                                { key: "materials", label: qsTr("原料囤货") },
+                                { key: "hauling", label: qsTr("跨区搬砖") }
+                            ]
+                            FButton {
+                                required property var modelData
+                                compact: true
+                                primary: root.profileFocus === modelData.key
+                                text: modelData.label
+                                onClicked: {
+                                    root.profileFocus = modelData.key
+                                    root._commitTradingProfile()
+                                }
+                            }
+                        }
+                    }
+
+                    Row {
+                        spacing: Math.round(3 * Theme.fontScale)
+                        Text {
+                            height: Math.round(24 * Theme.fontScale)
+                            verticalAlignment: Text.AlignVCenter
+                            text: qsTr("风险偏好：")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                        }
+                        Repeater {
+                            model: [
+                                { key: "conservative", label: qsTr("稳健") },
+                                { key: "balanced", label: qsTr("均衡") },
+                                { key: "aggressive", label: qsTr("激进") }
+                            ]
+                            FButton {
+                                required property var modelData
+                                compact: true
+                                primary: root.profileRisk === modelData.key
+                                text: modelData.label
+                                onClicked: {
+                                    root.profileRisk = modelData.key
+                                    root._commitTradingProfile()
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // 上部 FPanel：今日 AI 市场简报
@@ -355,6 +479,162 @@ Item {
                                 if (root.aiObj && typeof root.aiObj.askStrategyPrompt === "function")
                                     root.aiObj.askStrategyPrompt(modelData)
                             }
+                        }
+                    }
+                }
+            }
+
+            // 折叠式 FPanel：历史研判 7 日复盘（M3A）
+            FPanel {
+                objectName: "aiBriefHistoryPanel"
+                Layout.fillWidth: true
+                implicitHeight: historyCol.implicitHeight + Math.round(28 * Theme.fontScale)
+
+                ColumnLayout {
+                    id: historyCol
+                    anchors.fill: parent
+                    spacing: Math.round(6 * Theme.fontScale)
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Math.round(6 * Theme.fontScale)
+
+                        Text {
+                            text: qsTr("历史研判 7 日复盘")
+                            color: Theme.textBright
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntBase
+                            font.bold: true
+                        }
+
+                        Text {
+                            text: qsTr("（%1 条）").arg(root._briefHistory.length)
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        FButton {
+                            objectName: "refreshAiHistoryButton"
+                            compact: true
+                            text: qsTr("刷新复盘")
+                            onClicked: {
+                                if (root.aiObj && typeof root.aiObj.refreshAiBriefHistory === "function")
+                                    root.aiObj.refreshAiBriefHistory()
+                            }
+                        }
+
+                        FButton {
+                            objectName: "toggleAiHistoryButton"
+                            compact: true
+                            text: root.historyExpanded ? qsTr("收起") : qsTr("展开")
+                            onClicked: root.historyExpanded = !root.historyExpanded
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: root.historyExpanded
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            height: Math.round(26 * Theme.fontScale)
+                            spacing: Math.round(6 * Theme.fontScale)
+
+                            Text { Layout.preferredWidth: Math.round(105 * Theme.fontScale); text: qsTr("时间"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall }
+                            Text { Layout.preferredWidth: Math.round(72 * Theme.fontScale); text: qsTr("方向"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall }
+                            Text { Layout.fillWidth: true; Layout.minimumWidth: Math.round(120 * Theme.fontScale); text: qsTr("物品"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall }
+                            Text { Layout.preferredWidth: Math.round(165 * Theme.fontScale); text: qsTr("推荐价 → 现价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight }
+                            Text { Layout.preferredWidth: Math.round(80 * Theme.fontScale); text: qsTr("实际涨跌"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight }
+                            Text { Layout.preferredWidth: Math.round(90 * Theme.fontScale); text: qsTr("复盘结果"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight }
+                        }
+
+                        Repeater {
+                            model: root._briefHistory
+
+                            Rectangle {
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                height: Math.round(28 * Theme.fontScale)
+                                color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: Math.round(6 * Theme.fontScale)
+
+                                    Text {
+                                        Layout.preferredWidth: Math.round(105 * Theme.fontScale)
+                                        text: String(modelData.createdAtText || modelData.date || "—")
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntSmall
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.preferredWidth: Math.round(72 * Theme.fontScale)
+                                        text: String(modelData.directionText || modelData.category || "—")
+                                        color: root._categoryColor(modelData.directionText || modelData.category || "")
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntSmall
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: Math.round(120 * Theme.fontScale)
+                                        text: String(modelData.itemName || modelData.name || "—")
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntSmall
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.preferredWidth: Math.round(165 * Theme.fontScale)
+                                        text: qsTr("%1 → %2")
+                                              .arg(modelData.recPriceText || "—")
+                                              .arg(modelData.curPriceText || "—")
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntSmall
+                                        horizontalAlignment: Text.AlignRight
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.preferredWidth: Math.round(80 * Theme.fontScale)
+                                        readonly property string chgStr: String(modelData.actualChangeText || "—")
+                                        text: chgStr
+                                        color: chgStr.indexOf("+") === 0 ? Theme.accentGreen
+                                               : (chgStr.indexOf("-") === 0 ? Theme.accentRed : Theme.textSecondary)
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntSmall
+                                        font.bold: true
+                                        horizontalAlignment: Text.AlignRight
+                                    }
+                                    Text {
+                                        Layout.preferredWidth: Math.round(90 * Theme.fontScale)
+                                        text: String(modelData.outcomeText || modelData.result || "—")
+                                        color: Theme.textBright
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntSmall
+                                        horizontalAlignment: Text.AlignRight
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Math.round(4 * Theme.fontScale)
+                            visible: root._briefHistory.length === 0
+                            text: qsTr("暂无历史研判复盘记录 —— 点击「刷新复盘」或先生成一次市场研判。")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
                         }
                     }
                 }

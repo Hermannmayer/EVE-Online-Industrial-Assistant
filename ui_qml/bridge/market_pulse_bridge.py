@@ -204,6 +204,9 @@ _EMPTY_BAROMETER: dict[str, Any] = {
     "netYieldToken": "TEXT_SECONDARY",
     "skillFarmNetText": _DASH,
     "skillFarmNetToken": "TEXT_SECONDARY",
+    "singleSlotMonthlyGrossText": _DASH,
+    "breakevenPlexText": _DASH,
+    "priceBasisText": _DASH,
     "spCostTable": [],
     "spreadSeries": [],
     "brainProfitBars": [],
@@ -222,6 +225,15 @@ _EMPTY_BAROMETER: dict[str, Any] = {
     "days": DEFAULT_BAROMETER_DAYS,
     "note": "等待经济晴雨表数据（PLEX / 脑浆）",
 }
+
+
+def _calc_sales_tax_pct(accounting: int) -> float:
+    """按会计学等级计算销售税率（%）。"""
+    from core.eve_formulas import calc_sales_tax_rate
+    from core.skill_keys import ACCOUNTING
+
+    lvl = max(0, min(5, int(accounting)))
+    return float(calc_sales_tax_rate({ACCOUNTING: lvl}))
 
 
 def _calc_training_profile_defaults(
@@ -300,6 +312,11 @@ def _format_catalog_row(c: dict[str, Any]) -> dict[str, Any]:
     turnover_text = str(c.get("turnoverText") or c.get("dailyIskText") or _isk_compact(turnover))
     price_text = str(c.get("priceText") or _num(c.get("price")))
     vol_ratio_text = str(c.get("volRatioText") or _ratio(c.get("vol_ratio") or c.get("volume_ratio") or c.get("ratio")))
+    build_cost = c.get("build_cost") if "build_cost" in c else c.get("buildCost")
+    margin_pct = c.get("margin_pct") if "margin_pct" in c else c.get("marginPct")
+    build_cost_text = str(c.get("buildCostText") or (_isk_compact(build_cost) if build_cost is not None else _DASH))
+    margin_pct_text = str(c.get("marginPctText") or (_pct(margin_pct) if margin_pct is not None else _DASH))
+    margin_token = str(c.get("marginToken") or _chg_token(margin_pct))
     return {
         "typeId": int(_as_float(c.get("typeId") or c.get("type_id")) or 0),
         "name": str(c.get("name") or ""),
@@ -318,6 +335,9 @@ def _format_catalog_row(c: dict[str, Any]) -> dict[str, Any]:
         "turnoverText": turnover_text,
         "dailyIskText": turnover_text,
         "volRatioText": vol_ratio_text,
+        "buildCostText": build_cost_text,
+        "marginPctText": margin_pct_text,
+        "marginToken": margin_token,
     }
 
 
@@ -1229,6 +1249,31 @@ class LpSyncWorker(QThread):
             self.failed_signal.emit(str(ex))
 
 
+class EverefSyncWorker(QThread):
+    """EVE Ref 历史行情快速补齐后台线程。"""
+
+    finished_signal = Signal(object)  # int or dict result
+    failed_signal = Signal(str)
+
+    def __init__(self, region_id: int, days: int = 90, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._region_id = int(region_id)
+        self._days = max(1, int(days or 90))
+
+    def run(self) -> None:
+        try:
+            from services.importers import everef_history
+
+            sync_fn = getattr(everef_history, "sync_everef_history", None)
+            if not callable(sync_fn):
+                raise RuntimeError("EVE Ref 历史补齐服务尚未就绪（services.importers.everef_history）")
+            result = sync_fn(region_ids=[self._region_id, 19000001], days=self._days)
+            self.finished_signal.emit(result)
+        except Exception as ex:
+            log.exception("EVE Ref 历史同步失败")
+            self.failed_signal.emit(str(ex))
+
+
 #: 切页重读的 TTL（秒）：窗口内重复切到本页直接复用上次结果。
 #: 为什么要有：整页读取实测约 11 秒（卡片 3.1s + 曲线/成员 7.0s + 异动 0.8s，真实库 116 万行），
 #: 每次切页都重跑既浪费又让用户等；数据变化只可能来自「更新价格」或「刷新指数」，
@@ -1288,6 +1333,8 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
     filtered_movers = _opt_call(_movers_service, "get_filtered_movers", region_id=region_id, default={})
     lp_rates = _opt_call(_lp_store_service, "get_lp_exchange_rates", region_id=region_id, default={})
     macro_sectors = _opt_call(_chain_service, "get_macro_sector_matrix", region_id=region_id, default=[])
+    raw_macro_list = macro_sectors.get("sectors", []) if isinstance(macro_sectors, dict) else (macro_sectors or [])
+    macro_sectors_clean = [s for s in list(raw_macro_list) if isinstance(s, dict)]
 
     return {
         "cards": cards_raw,
@@ -1309,7 +1356,7 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
         "affected_alerts": list(affected_alerts or []),
         "filtered_movers": dict(filtered_movers or {}),
         "lp_rates": dict(lp_rates or {}),
-        "macro_sectors": list(macro_sectors or []),
+        "macro_sectors": macro_sectors_clean,
     }
 
 
@@ -1365,6 +1412,7 @@ class MarketPulseBridge(QObject):
     lpChanged = Signal()
     watchlistChanged = Signal()
     barometerChanged = Signal()
+    busyChanged = Signal()
     aiAskRequested = Signal(str, str)
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
@@ -1423,18 +1471,24 @@ class MarketPulseBridge(QObject):
         self._sp_implant_bonus = 5
         self._sp_biology_level = 5
         self._sp_tier = "50m_80m"
+        self._tax_accounting = 5
+        self._tax_broker = 5
         self._barometer: dict[str, Any] = dict(_EMPTY_BAROMETER)
         self._lp_rates: dict[str, Any] = {"synced": False, "updated_at": "", "rows": []}
         self._lp_factions: list[Any] = []
+        self._lp_corps: list[dict[str, Any]] = []
         self._lp_selected_faction = ""
         self._lp_selected_corp_id = 0
         self._lp_min_daily_isk = 0.0
         self._lp_price_mode = "sell"
         self._lp_search_query = ""
+        self._lp_offer_type = "all"
         self._lp_sync_busy = False
         self._lp_auto_tried = False
         self._auto_chain_refreshed = False
         self._lp_worker: LpSyncWorker | None = None
+        self._everef_busy = False
+        self._everef_worker: EverefSyncWorker | None = None
         self._chain_busy = False
         self._chain_worker: ChainRefreshWorker | None = None
         self._filtered_movers: dict[str, list[dict]] = {
@@ -1616,6 +1670,12 @@ class MarketPulseBridge(QObject):
     chainCatalogRole = Property(str, lambda self: self._chain_catalog_role, notify=dataChanged)
     klineData = Property(dict, lambda self: self._kline_data, notify=chartChanged)
     chainBusy = Property(bool, lambda self: self._chain_busy, notify=refreshStateChanged)
+    everefBusy = Property(bool, lambda self: self._everef_busy, notify=busyChanged)
+    taxAccountingLevel = Property(int, lambda self: self._tax_accounting, notify=barometerChanged)
+    taxBrokerLevel = Property(int, lambda self: self._tax_broker, notify=barometerChanged)
+    effectiveSalesTaxText = Property(
+        str, lambda self: f"{_calc_sales_tax_pct(self._tax_accounting):.3f}%", notify=barometerChanged
+    )
     barometerDays = Property(int, lambda self: self._barometer_days, notify=barometerChanged)
     spRemapMode = Property(str, lambda self: self._sp_remap_mode, notify=barometerChanged)
     spImplantBonus = Property(int, lambda self: self._sp_implant_bonus, notify=barometerChanged)
@@ -1625,12 +1685,14 @@ class MarketPulseBridge(QObject):
     lpRates = Property(dict, lambda self: self._lp_rates, notify=lpChanged)
     lpSyncBusy = Property(bool, lambda self: self._lp_sync_busy, notify=lpChanged)
     lpFactions = Property(list, lambda self: self._lp_factions, notify=lpChanged)
+    lpCorps = Property("QVariantList", lambda self: list(self._lp_corps), notify=lpChanged)  # type: ignore[arg-type]
     lpRows = Property(list, lambda self: list(self._lp_rates.get("rows") or []), notify=lpChanged)
     lpSelectedFaction = Property(str, lambda self: self._lp_selected_faction, notify=lpChanged)
     lpSelectedCorpId = Property(int, lambda self: self._lp_selected_corp_id, notify=lpChanged)
     lpMinDailyIsk = Property(float, lambda self: self._lp_min_daily_isk, notify=lpChanged)
     lpPriceMode = Property(str, lambda self: self._lp_price_mode, notify=lpChanged)
     lpSearchQuery = Property(str, lambda self: self._lp_search_query, notify=lpChanged)
+    lpOfferType = Property(str, lambda self: self._lp_offer_type, notify=lpChanged)
     filteredMovers = Property(dict, lambda self: self._filtered_movers, notify=dataChanged)
     affectedAlerts = Property(list, lambda self: self._affected_alerts, notify=dataChanged)
     macroSectors = Property(list, lambda self: self._macro_sectors, notify=dataChanged)
@@ -1739,6 +1801,7 @@ class MarketPulseBridge(QObject):
 
     def _reload_barometer_sync(self) -> None:
         raw: dict[str, Any] = {}
+        sales_tax_pct = _calc_sales_tax_pct(self._tax_accounting)
         try:
             chain_svc = _chain_service()
             fn = getattr(chain_svc, "get_economic_barometer", None)
@@ -1752,20 +1815,49 @@ class MarketPulseBridge(QObject):
                             implant_bonus=self._sp_implant_bonus,
                             biology_level=self._sp_biology_level,
                             sp_tier=self._sp_tier,
+                            sales_tax_pct=sales_tax_pct,
                         )
                         or {}
                     )
                 except TypeError:
                     try:
-                        raw = dict(fn(region_id=self._region_id(), days=self._barometer_days) or {})
+                        raw = dict(
+                            fn(
+                                region_id=self._region_id(),
+                                days=self._barometer_days,
+                                remap_mode=self._sp_remap_mode,
+                                implant_bonus=self._sp_implant_bonus,
+                                biology_level=self._sp_biology_level,
+                                sp_tier=self._sp_tier,
+                            )
+                            or {}
+                        )
                     except TypeError:
-                        raw = dict(fn(region_id=self._region_id()) or {})
+                        try:
+                            raw = dict(fn(region_id=self._region_id(), days=self._barometer_days) or {})
+                        except TypeError:
+                            raw = dict(fn(region_id=self._region_id()) or {})
         except Exception:
             log.exception("刷新经济晴雨表失败 days=%s", self._barometer_days)
             raw = {}
         self._apply_barometer(raw)
         self.barometerChanged.emit()
         self.dataChanged.emit()
+
+    @Slot(int, int)
+    def setTaxSkills(self, accounting: int, broker: int) -> None:
+        """设置角色税率技能等级（会计学 / 经纪人关系学）并刷新晴雨表与 LP 兑换率。"""
+        self._tax_accounting = max(0, min(5, int(accounting)))
+        self._tax_broker = max(0, min(5, int(broker)))
+        self._reload_barometer_sync()
+        self.filterLpStoreV2(
+            self._lp_selected_faction,
+            self._lp_selected_corp_id,
+            self._lp_min_daily_isk,
+            self._lp_price_mode,
+            self._lp_search_query,
+            self._lp_offer_type,
+        )
 
     @Slot(int)
     def setBarometerDays(self, days: int) -> None:
@@ -1883,31 +1975,63 @@ class MarketPulseBridge(QObject):
     @Slot(str, int, float, str, str)
     def filterLpStore(self, faction: str, corp_id: int, min_daily_isk: float, price_mode: str, query: str) -> None:
         """按势力 / 公司 / 最低日成交额 / 价格口径 / 关键词筛选 LP 商店兑换率。"""
+        self.filterLpStoreV2(faction, corp_id, min_daily_isk, price_mode, query, self._lp_offer_type)
+
+    @Slot(str, int, float, str, str, str)
+    def filterLpStoreV2(
+        self,
+        faction: str,
+        corp_id: int,
+        min_daily_isk: float,
+        price_mode: str,
+        query: str,
+        offer_type: str = "all",
+    ) -> None:
+        """按势力 / 公司 / 最低日成交额 / 价格口径 / 关键词 / 兑换类型筛选 LP 商店兑换率。"""
         self._lp_selected_faction = str(faction or "").strip()
-        self._lp_selected_corp_id = int(corp_id or 0)
-        self._lp_min_daily_isk = float(min_daily_isk or 0.0)
+        try:
+            self._lp_selected_corp_id = max(0, int(corp_id or 0))
+        except (TypeError, ValueError):
+            self._lp_selected_corp_id = 0
+        try:
+            self._lp_min_daily_isk = max(0.0, float(min_daily_isk or 0.0))
+        except (TypeError, ValueError):
+            self._lp_min_daily_isk = 0.0
         self._lp_price_mode = str(price_mode or "sell").strip() or "sell"
         self._lp_search_query = str(query or "").strip()
+        self._lp_offer_type = str(offer_type or "all").strip() or "all"
+        sales_tax_pct = _calc_sales_tax_pct(self._tax_accounting)
         raw: dict[str, Any] = {}
         try:
             lp_svc = _lp_store_service()
             fn = getattr(lp_svc, "get_lp_exchange_rates", None)
             if callable(fn):
+                base_kwargs: dict[str, Any] = {
+                    "region_id": self._region_id(),
+                    "faction": self._lp_selected_faction or None,
+                    "corp_id": self._lp_selected_corp_id or None,
+                    "min_daily_isk": self._lp_min_daily_isk,
+                    "price_mode": self._lp_price_mode,
+                    "query": self._lp_search_query or None,
+                    "limit": 200,
+                }
                 try:
                     raw = dict(
                         fn(
-                            region_id=self._region_id(),
-                            faction=self._lp_selected_faction or None,
-                            corp_id=self._lp_selected_corp_id or None,
-                            min_daily_isk=self._lp_min_daily_isk,
-                            price_mode=self._lp_price_mode,
-                            query=self._lp_search_query or None,
-                            limit=200,
+                            **base_kwargs,
+                            offer_type=self._lp_offer_type,
+                            sales_tax_pct=sales_tax_pct,
                         )
                         or {}
                     )
                 except TypeError:
-                    raw = dict(fn(region_id=self._region_id()) or {})
+                    try:
+                        raw = dict(fn(**base_kwargs, offer_type=self._lp_offer_type) or {})
+                    except TypeError:
+                        try:
+                            raw = dict(fn(**base_kwargs) or {})
+                        except TypeError:
+                            raw = dict(fn(region_id=self._region_id()) or {})
         except Exception:
             log.exception("筛选 LP 商店兑换率失败")
             raw = {}
@@ -1936,7 +2060,25 @@ class MarketPulseBridge(QObject):
     def _on_lp_synced(self, rates: object) -> None:
         self._lp_sync_busy = False
         self._lp_worker = None
-        self._apply_lp_rates(dict(rates or {}) if isinstance(rates, dict) else {})
+        has_active_filter = bool(
+            self._lp_selected_faction
+            or self._lp_selected_corp_id
+            or self._lp_min_daily_isk > 0
+            or self._lp_price_mode != "sell"
+            or self._lp_search_query
+            or self._lp_offer_type != "all"
+        )
+        if has_active_filter:
+            self.filterLpStoreV2(
+                self._lp_selected_faction,
+                self._lp_selected_corp_id,
+                self._lp_min_daily_isk,
+                self._lp_price_mode,
+                self._lp_search_query,
+                self._lp_offer_type,
+            )
+        else:
+            self._apply_lp_rates(dict(rates or {}) if isinstance(rates, dict) else {})
         self._status_text = f"LP 数据已同步（{len(self._lp_rates.get('rows') or [])} 条）"
         self.lpChanged.emit()
         self.refreshStateChanged.emit()
@@ -1947,6 +2089,47 @@ class MarketPulseBridge(QObject):
         self._lp_worker = None
         self._status_text = f"同步 LP 数据失败：{message}"
         self.lpChanged.emit()
+        self.refreshStateChanged.emit()
+
+    @Slot()
+    @Slot(int)
+    def syncEverefHistory(self, days: int = 90) -> None:
+        """后台线程从 EVE Ref 快速补齐历史行情，完成后刷新产业链。"""
+        if self._everef_busy:
+            return
+        target_days = max(1, int(days or 90))
+        self._everef_busy = True
+        self._status_text = f"正在从 EVE Ref 补齐最近 {target_days} 天历史…"
+        self.busyChanged.emit()
+        self.refreshStateChanged.emit()
+
+        from ui_qml.workers.trade_workers import spawn
+
+        worker = EverefSyncWorker(self._region_id(), days=target_days)
+        self._everef_worker = worker
+        worker.finished_signal.connect(lambda result, d=target_days: self._on_everef_synced(result, d))
+        worker.failed_signal.connect(self._on_everef_failed)
+        spawn(worker)
+
+    @Slot(object)
+    def _on_everef_synced(self, result: object, days: int = 90) -> None:
+        self._everef_busy = False
+        self._everef_worker = None
+        if isinstance(result, dict):
+            written = int(_as_float(result.get("written") or result.get("rows_written") or result.get("inserted")) or 0)
+        else:
+            written = int(_as_float(result) or 0)
+        self._status_text = f"EVE Ref 补齐 {days} 天历史（写入 {written} 条）"
+        self.busyChanged.emit()
+        self.refreshStateChanged.emit()
+        self.refreshChains()
+
+    @Slot(str)
+    def _on_everef_failed(self, message: str) -> None:
+        self._everef_busy = False
+        self._everef_worker = None
+        self._status_text = f"EVE Ref 历史补齐失败：{message}"
+        self.busyChanged.emit()
         self.refreshStateChanged.emit()
 
     @Slot(str)
@@ -2063,7 +2246,10 @@ class MarketPulseBridge(QObject):
         self._apply_lp_rates(dict(data.get("lp_rates") or {}))
         self._apply_filtered_movers(dict(data.get("filtered_movers") or {}))
         self._apply_affected_alerts(list(data.get("affected_alerts") or []))
-        self._macro_sectors = [_format_macro_sector(s) for s in list(data.get("macro_sectors") or [])]
+        raw_macro = data.get("macro_sectors") or []
+        if isinstance(raw_macro, dict):
+            raw_macro = raw_macro.get("sectors", []) or []
+        self._macro_sectors = [_format_macro_sector(s) for s in list(raw_macro) if isinstance(s, dict)]
         counts = (
             f"指数 {len(self._cards)} 个 · 异动 {len(self._qualified)} 条合格成分 / "
             f"{len(self._market)} 条全市场 · 成交额窗口 {len(self._turnover)} 天"
@@ -2228,6 +2414,17 @@ class MarketPulseBridge(QObject):
                 "chg7dToken": _chg_token(c.get("chg_7d") if "chg_7d" in c else c.get("chg")),
                 "dailyIskText": _isk_compact(c.get("daily_isk") or c.get("turnover") or c.get("isk")),
                 "volRatioText": _ratio(c.get("vol_ratio") or c.get("volume_ratio") or c.get("ratio")),
+                "buildCostText": (
+                    _isk_compact(c.get("build_cost") if "build_cost" in c else c.get("buildCost"))
+                    if (c.get("build_cost") if "build_cost" in c else c.get("buildCost")) is not None
+                    else _DASH
+                ),
+                "marginPctText": (
+                    _pct(c.get("margin_pct") if "margin_pct" in c else c.get("marginPct"))
+                    if (c.get("margin_pct") if "margin_pct" in c else c.get("marginPct")) is not None
+                    else _DASH
+                ),
+                "marginToken": _chg_token(c.get("margin_pct") if "margin_pct" in c else c.get("marginPct")),
             }
             for c in comps_raw[:30]
         ]
@@ -2438,6 +2635,18 @@ class MarketPulseBridge(QObject):
             else []
         )
 
+        single_slot_gross = _as_float(
+            raw.get("single_slot_monthly_gross")
+            if "single_slot_monthly_gross" in raw
+            else raw.get("singleSlotMonthlyGross")
+        )
+        breakeven_plex = _as_float(
+            raw.get("breakeven_plex_isk") if "breakeven_plex_isk" in raw else raw.get("breakevenPlexIsk")
+        )
+        price_basis_text = str(raw.get("price_basis_text") or raw.get("priceBasisText") or "").strip()
+        if not price_basis_text:
+            price_basis_text = "Jita 成交均价 / 500 PLEX 月卡" if plex_p is not None else _DASH
+
         x_labels_raw = raw.get("x_labels") or raw.get("xLabels") or raw.get("dates") or []
         self._barometer = {
             "plexPriceText": _num(plex_p),
@@ -2456,6 +2665,11 @@ class MarketPulseBridge(QObject):
             "netYieldToken": _chg_token(net_yield),
             "skillFarmNetText": farm_text,
             "skillFarmNetToken": farm_token,
+            "singleSlotMonthlyGrossText": (
+                f"{_isk_compact(single_slot_gross)} ISK" if single_slot_gross is not None else _DASH
+            ),
+            "breakevenPlexText": f"{_num(breakeven_plex)} ISK" if breakeven_plex is not None else _DASH,
+            "priceBasisText": price_basis_text,
             "spCostTable": sp_table,
             "trainingProfile": training_profile,
             "spreadSeries": spread_series,
@@ -2474,7 +2688,18 @@ class MarketPulseBridge(QObject):
         rows = list(raw.get("rows") or [])
         norm_rows = []
         faction_names: list[str] = []
+        corps_map: dict[int, dict[str, Any]] = {}
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            cid = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
+            cname = str(r.get("corp_name") or r.get("corpName") or "")
+            fname = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
+            if cid > 0 and cid not in corps_map:
+                corps_map[cid] = {"corpId": cid, "corpName": cname or str(cid), "faction": fname}
         for r in rows[:200]:
+            if not isinstance(r, dict):
+                continue
             faction_name = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
             corp_id = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
             corp_name = str(r.get("corp_name") or r.get("corpName") or "")
@@ -2503,6 +2728,12 @@ class MarketPulseBridge(QObject):
                 if "daily_vol_30d" in r
                 else (r.get("daily_volume") if "daily_volume" in r else r.get("volume"))
             )
+            build_cost_val = r.get("build_cost") if "build_cost" in r else r.get("buildCost")
+            raw_offer_type = str(r.get("offer_type") or r.get("offerType") or "").strip().lower()
+            is_bpc = raw_offer_type == "bpc" or bool(r.get("is_bpc"))
+            offer_type = "bpc" if is_bpc else "item"
+            offer_type_label = "蓝图造船" if is_bpc else "直接兑换"
+            product_name = str(r.get("product_name") or r.get("productName") or item_name)
             isk_per_lp_text = _num(r.get("isk_per_lp") if "isk_per_lp" in r else r.get("iskPerLp"))
             req_text = _isk_compact(req_val) if req_val is not None else _DASH
             price_text = _isk_compact(price_val) if price_val is not None else _DASH
@@ -2514,6 +2745,10 @@ class MarketPulseBridge(QObject):
                     "corpName": corp_name,
                     "name": item_name,
                     "itemName": item_name,
+                    "productName": product_name,
+                    "offerType": offer_type,
+                    "offerTypeLabel": offer_type_label,
+                    "buildCostText": _isk_compact(build_cost_val) if build_cost_val is not None else _DASH,
                     "typeId": int(_as_float(r.get("type_id") or r.get("typeId")) or 0),
                     "iskPerLpText": isk_per_lp_text,
                     "sellIskPerLpText": isk_per_lp_text,
@@ -2539,6 +2774,25 @@ class MarketPulseBridge(QObject):
             ]
         elif faction_names:
             self._lp_factions = faction_names
+        raw_corps = raw.get("corps")
+        if isinstance(raw_corps, list) and raw_corps:
+            parsed_corps: list[dict[str, Any]] = []
+            for c in raw_corps:
+                if not isinstance(c, dict):
+                    continue
+                cid = int(_as_float(c.get("corp_id") or c.get("corpId")) or 0)
+                if cid <= 0:
+                    continue
+                parsed_corps.append(
+                    {
+                        "corpId": cid,
+                        "corpName": str(c.get("corp_name") or c.get("corpName") or cid),
+                        "faction": str(c.get("faction") or c.get("faction_name") or c.get("factionName") or ""),
+                    }
+                )
+            self._lp_corps = sorted(parsed_corps, key=lambda c: (c["faction"], c["corpName"], c["corpId"]))
+        elif corps_map:
+            self._lp_corps = sorted(corps_map.values(), key=lambda c: (c["faction"], c["corpName"], c["corpId"]))
         self._lp_rates = {
             "synced": bool(raw.get("synced", bool(norm_rows))),
             "updated_at": str(raw.get("updated_at") or raw.get("updatedAt") or ""),
@@ -3291,8 +3545,8 @@ class MarketPulseBridge(QObject):
         """页面/外壳销毁前收尾在跑的线程（宿主先走而线程还在跑 → Qt 直接 abort）。"""
         from ui_qml.workers.lifecycle import drop_worker
 
-        # 四个 worker 都要收：`_worker`（刷新指数）、`_chain_worker`（刷新产业链）、`_load_worker`（整页读取）、`_lp_worker`（LP 同步）
-        for attr in ("_worker", "_chain_worker", "_load_worker", "_lp_worker"):
+        # 五个 worker 都要收：`_worker`（刷新指数）、`_chain_worker`（刷新产业链）、`_load_worker`（整页读取）、`_lp_worker`（LP 同步）、`_everef_worker`（EVE Ref 历史补齐）
+        for attr in ("_worker", "_chain_worker", "_load_worker", "_lp_worker", "_everef_worker"):
             worker = getattr(self, attr, None)
             if worker is not None:
                 drop_worker(worker)
@@ -3300,6 +3554,7 @@ class MarketPulseBridge(QObject):
         self._loading = False
         self._chain_busy = False
         self._lp_sync_busy = False
+        self._everef_busy = False
 
 
 _ADVICE_TITLES: dict[str, str] = {

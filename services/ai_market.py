@@ -11,10 +11,20 @@
 from __future__ import annotations
 
 import math
+from datetime import UTC, datetime
 from statistics import fmean, pstdev
 from typing import Any
 
-__all__ = ["ISK_LIQUIDITY_HIGH", "ISK_LIQUIDITY_LOW", "analyze", "liquidity_label", "trend_label"]
+__all__ = [
+    "ISK_LIQUIDITY_HIGH",
+    "ISK_LIQUIDITY_LOW",
+    "analyze",
+    "check_arbitrage_staleness",
+    "estimate_freight_cost",
+    "evaluate_cross_hub_arbitrage",
+    "liquidity_label",
+    "trend_label",
+]
 
 #: 日均成交量分档（件/天）：低于前者算「很差」，高于后者算「很好」
 LIQUIDITY_LOW = 20.0
@@ -99,11 +109,7 @@ def analyze(
     slope = _slope(prices)
     slope_pct = (slope / avg_price * 100.0) if avg_price else 0.0
 
-    returns = [
-        (prices[i] / prices[i - 1] - 1.0) * 100.0
-        for i in range(1, len(prices))
-        if prices[i - 1]
-    ]
+    returns = [(prices[i] / prices[i - 1] - 1.0) * 100.0 for i in range(1, len(prices)) if prices[i - 1]]
     vol = pstdev(returns) if len(returns) >= 2 else 0.0
 
     avg_volume = fmean(volumes)
@@ -142,4 +148,121 @@ def analyze(
         },
         "competition": None if competition is None else round(competition, 2),
         "verdict": verdict,
+    }
+
+
+def estimate_freight_cost(volume: float, buy_price: float) -> float:
+    """估算跨星域物流运费：体积 × 1000 ISK/m³ + 货值 × 1% 押金/保险费。"""
+    vol = max(0.0, float(volume or 0.0))
+    price = max(0.0, float(buy_price or 0.0))
+    return round(vol * 1000.0 + price * 0.01, 2)
+
+
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def check_arbitrage_staleness(
+    timestamps: list[str | None],
+    *,
+    now: datetime | None = None,
+    max_gap_hours: float = 2.0,
+    max_age_hours: float = 24.0,
+) -> dict[str, Any]:
+    """检查跨枢纽快照时间一致性与新鲜度。
+
+    规则：任意两枢纽 `updated_at` 相差 > 2 小时，或最旧快照距今 > 24 小时，
+    均返回 `stale_warning: True` 与中文告警原因。
+    """
+    ref_now = now.astimezone(UTC) if (now and now.tzinfo) else (now.replace(tzinfo=UTC) if now else datetime.now(UTC))
+    parsed = [dt for raw in timestamps if (dt := _parse_iso_utc(raw)) is not None]
+    if not parsed:
+        return {
+            "stale_warning": True,
+            "stale_reason": "缺少快照时间戳，禁止作为套利依据",
+            "gap_hours": None,
+            "age_hours": None,
+        }
+
+    oldest = min(parsed)
+    newest = max(parsed)
+    gap_hours = (newest - oldest).total_seconds() / 3600.0
+    age_hours = (ref_now - oldest).total_seconds() / 3600.0
+
+    if gap_hours > max_gap_hours:
+        return {
+            "stale_warning": True,
+            "stale_reason": f"快照时间不同步（相差 {gap_hours:.1f} 小时），禁止作为套利依据",
+            "gap_hours": round(gap_hours, 2),
+            "age_hours": round(age_hours, 2),
+        }
+    if age_hours > max_age_hours:
+        return {
+            "stale_warning": True,
+            "stale_reason": f"快照已过期（距今 {age_hours:.1f} 小时），禁止作为套利依据",
+            "gap_hours": round(gap_hours, 2),
+            "age_hours": round(age_hours, 2),
+        }
+    return {
+        "stale_warning": False,
+        "stale_reason": "",
+        "gap_hours": round(gap_hours, 2),
+        "age_hours": round(age_hours, 2),
+    }
+
+
+def evaluate_cross_hub_arbitrage(
+    hubs: list[dict[str, Any]],
+    *,
+    volume: float = 0.0,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """评估跨商贸枢纽套利机会，含快照时效校验与估算运费。"""
+    sell_valid = [h for h in hubs if h.get("sell_price") and float(h["sell_price"]) > 0]
+    buy_valid = [h for h in hubs if h.get("buy_price") and float(h["buy_price"]) > 0]
+    best_buy_from = min(sell_valid, key=lambda h: float(h["sell_price"])) if sell_valid else None
+    best_sell_to = max(sell_valid, key=lambda h: float(h["sell_price"])) if sell_valid else None
+    best_instant_sell = max(buy_valid, key=lambda h: float(h["buy_price"])) if buy_valid else None
+
+    spread_sell_pct: float | None = None
+    freight_cost = 0.0
+    if best_buy_from and best_sell_to and best_buy_from.get("region_id") != best_sell_to.get("region_id"):
+        low = float(best_buy_from["sell_price"])
+        high = float(best_sell_to["sell_price"])
+        freight_cost = estimate_freight_cost(volume, low)
+        if low > 0:
+            spread_sell_pct = round((high - low) / low * 100.0, 2)
+
+    instant_margin_pct: float | None = None
+    if best_buy_from and best_instant_sell and best_buy_from.get("region_id") != best_instant_sell.get("region_id"):
+        low = float(best_buy_from["sell_price"])
+        high = float(best_instant_sell["buy_price"])
+        if low > 0:
+            instant_margin_pct = round((high - low) / low * 100.0, 2)
+
+    timestamps = [str(h.get("updated_at") or h.get("fetch_time") or "") or None for h in hubs]
+    staleness = check_arbitrage_staleness(timestamps, now=now)
+
+    return {
+        "hubs": hubs,
+        "cheapest_sell_hub": best_buy_from.get("hub") if best_buy_from else None,
+        "highest_sell_hub": best_sell_to.get("hub") if best_sell_to else None,
+        "sell_to_sell_spread_pct": spread_sell_pct,
+        "highest_buy_hub": best_instant_sell.get("hub") if best_instant_sell else None,
+        "instant_buy_to_sell_spread_pct": instant_margin_pct,
+        "estimated_freight_cost": freight_cost,
+        **staleness,
     }
