@@ -359,18 +359,31 @@ def _format_chain_profit_summary(prod_chg_7: Any, cost_chg_7: Any, spread_7d: fl
 def _format_catalog_row(c: dict[str, Any]) -> dict[str, Any]:
     """统一格式化产业链目录/成分行（兼容 snake_case 与 camelCase）。"""
     role = str(c.get("role") or "product")
+    raw_price = c.get("price")
+    price_val = _as_float(raw_price)
     chg1 = c.get("chg_1d") if "chg_1d" in c else (c.get("chg1") if "chg1" in c else c.get("chg_pct"))
     chg7 = c.get("chg_7d") if "chg_7d" in c else (c.get("chg7") if "chg7" in c else c.get("chg"))
-    turnover = c.get("daily_isk") or c.get("turnover") or c.get("isk")
+    turnover = (
+        c.get("daily_isk")
+        if c.get("daily_isk") is not None
+        else (c.get("turnover") if c.get("turnover") is not None else c.get("isk"))
+    )
+    chg1_val = _as_float(chg1)
+    chg7_val = _as_float(chg7)
+    daily_isk_val = _as_float(turnover)
     chg1_text = str(c.get("chg1Text") or c.get("chg1dText") or _pct(chg1))
     chg1_token = str(c.get("chg1Token") or c.get("chg1dToken") or _chg_token(chg1))
     chg7_text = str(c.get("chg7Text") or c.get("chg7dText") or _pct(chg7))
     chg7_token = str(c.get("chg7Token") or c.get("chg7dToken") or _chg_token(chg7))
     turnover_text = str(c.get("turnoverText") or c.get("dailyIskText") or _isk_compact(turnover))
-    price_text = str(c.get("priceText") or _num(c.get("price")))
+    price_text = _isk_compact(price_val) if price_val is not None else str(c.get("priceText") or _DASH)
+    price_full_text = (
+        _num(price_val) if price_val is not None else str(c.get("priceFullText") or c.get("priceText") or _DASH)
+    )
     vol_ratio_text = str(c.get("volRatioText") or _ratio(c.get("vol_ratio") or c.get("volume_ratio") or c.get("ratio")))
     build_cost = c.get("build_cost") if "build_cost" in c else c.get("buildCost")
     margin_pct = c.get("margin_pct") if "margin_pct" in c else c.get("marginPct")
+    margin_pct_val = _as_float(margin_pct)
     build_cost_text = str(c.get("buildCostText") or (_isk_compact(build_cost) if build_cost is not None else _DASH))
     margin_pct_text = str(c.get("marginPctText") or (_pct(margin_pct) if margin_pct is not None else _DASH))
     margin_token = str(c.get("marginToken") or _chg_token(margin_pct))
@@ -381,19 +394,25 @@ def _format_catalog_row(c: dict[str, Any]) -> dict[str, Any]:
         "roleLabel": "原料" if role == "material" else "成品",
         "roleToken": "ACCENT_YELLOW" if role == "material" else "ACCENT_CYAN",
         "priceText": price_text,
+        "priceFullText": price_full_text,
+        "priceVal": price_val,
         "chg1Text": chg1_text,
         "chg1Token": chg1_token,
         "chg1dText": chg1_text,
         "chg1dToken": chg1_token,
+        "chg1dVal": chg1_val,
         "chg7Text": chg7_text,
         "chg7Token": chg7_token,
         "chg7dText": chg7_text,
         "chg7dToken": chg7_token,
+        "chg7dVal": chg7_val,
         "turnoverText": turnover_text,
         "dailyIskText": turnover_text,
+        "dailyIskVal": daily_isk_val,
         "volRatioText": vol_ratio_text,
         "buildCostText": build_cost_text,
         "marginPctText": margin_pct_text,
+        "marginPctVal": margin_pct_val,
         "marginToken": margin_token,
     }
 
@@ -2854,34 +2873,7 @@ class MarketPulseBridge(QObject):
         self._chain_volume_bars = [float(_as_float(v) or 0.0) for v in vol_bars]
         self._chain_daily_bars = daily_bars
         comps_raw = list(raw.get("components") or raw.get("members") or raw.get("top_movers") or [])
-        self._chain_components = [
-            {
-                "typeId": int(_as_float(c.get("typeId") or c.get("type_id")) or 0),
-                "name": str(c.get("name") or ""),
-                "role": str(c.get("role") or "product"),
-                "roleLabel": "原料" if str(c.get("role") or "") == "material" else "成品",
-                "roleToken": "ACCENT_YELLOW" if str(c.get("role") or "") == "material" else "ACCENT_CYAN",
-                "priceText": _num(c.get("price")),
-                "chg1dText": _pct(c.get("chg_1d") if "chg_1d" in c else c.get("chg_pct")),
-                "chg1dToken": _chg_token(c.get("chg_1d") if "chg_1d" in c else c.get("chg_pct")),
-                "chg7dText": _pct(c.get("chg_7d") if "chg_7d" in c else c.get("chg")),
-                "chg7dToken": _chg_token(c.get("chg_7d") if "chg_7d" in c else c.get("chg")),
-                "dailyIskText": _isk_compact(c.get("daily_isk") or c.get("turnover") or c.get("isk")),
-                "volRatioText": _ratio(c.get("vol_ratio") or c.get("volume_ratio") or c.get("ratio")),
-                "buildCostText": (
-                    _isk_compact(c.get("build_cost") if "build_cost" in c else c.get("buildCost"))
-                    if (c.get("build_cost") if "build_cost" in c else c.get("buildCost")) is not None
-                    else _DASH
-                ),
-                "marginPctText": (
-                    _pct(c.get("margin_pct") if "margin_pct" in c else c.get("marginPct"))
-                    if (c.get("margin_pct") if "margin_pct" in c else c.get("marginPct")) is not None
-                    else _DASH
-                ),
-                "marginToken": _chg_token(c.get("margin_pct") if "margin_pct" in c else c.get("marginPct")),
-            }
-            for c in comps_raw[:30]
-        ]
+        self._chain_components = [_format_catalog_row(c) for c in comps_raw[:30]]
         movers_raw = list(raw.get("top_movers") or raw.get("topMovers") or [])
         self._chain_top_movers = [
             {

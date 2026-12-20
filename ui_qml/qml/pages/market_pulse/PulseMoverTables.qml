@@ -13,14 +13,54 @@ ColumnLayout {
     id: root
     clip: true
 
-    property string moverSortKey: ""
+    property string moverSortKey: "chg"
     property bool moverSortDesc: true
+    property string planImpactSortKey: ""
+    property bool planImpactSortDesc: true
+    property string alertSortKey: ""
+    property bool alertSortDesc: true
+    property string memberSortKey: ""
+    property bool memberSortDesc: true
+    property string qualifiedSortKey: ""
+    property bool qualifiedSortDesc: true
+    property string marketSortKey: ""
+    property bool marketSortDesc: true
 
     function toggleMoverSort(key) {
         if (root.moverSortKey === key) root.moverSortDesc = !root.moverSortDesc
         else { root.moverSortKey = key; root.moverSortDesc = (key !== "name") }
     }
     function moverSortArrow(key) { return root.moverSortKey === key ? (root.moverSortDesc ? " ▼" : " ▲") : "" }
+
+    function togglePlanImpactSort(key) {
+        if (root.planImpactSortKey === key) root.planImpactSortDesc = !root.planImpactSortDesc
+        else { root.planImpactSortKey = key; root.planImpactSortDesc = (key !== "planName" && key !== "topDriverName") }
+    }
+    function planImpactSortArrow(key) { return root.planImpactSortKey === key ? (root.planImpactSortDesc ? " ▼" : " ▲") : "" }
+
+    function toggleAlertSort(key) {
+        if (root.alertSortKey === key) root.alertSortDesc = !root.alertSortDesc
+        else { root.alertSortKey = key; root.alertSortDesc = (key !== "name" && key !== "source") }
+    }
+    function alertSortArrow(key) { return root.alertSortKey === key ? (root.alertSortDesc ? " ▼" : " ▲") : "" }
+
+    function toggleMemberSort(key) {
+        if (root.memberSortKey === key) root.memberSortDesc = !root.memberSortDesc
+        else { root.memberSortKey = key; root.memberSortDesc = (key !== "name") }
+    }
+    function memberSortArrow(key) { return root.memberSortKey === key ? (root.memberSortDesc ? " ▼" : " ▲") : "" }
+
+    function toggleQualifiedSort(key) {
+        if (root.qualifiedSortKey === key) root.qualifiedSortDesc = !root.qualifiedSortDesc
+        else { root.qualifiedSortKey = key; root.qualifiedSortDesc = (key !== "name" && key !== "index") }
+    }
+    function qualifiedSortArrow(key) { return root.qualifiedSortKey === key ? (root.qualifiedSortDesc ? " ▼" : " ▲") : "" }
+
+    function toggleMarketSort(key) {
+        if (root.marketSortKey === key) root.marketSortDesc = !root.marketSortDesc
+        else { root.marketSortKey = key; root.marketSortDesc = (key !== "name" && key !== "index") }
+    }
+    function marketSortArrow(key) { return root.marketSortKey === key ? (root.marketSortDesc ? " ▼" : " ▲") : "" }
 
     property var pulse: null
     property var tokenColorFn: null
@@ -33,6 +73,18 @@ ColumnLayout {
     property int maxTableH: Math.round(360 * Theme.fontScale)
 
     signal rowMenuRequested(string section, int row, var source, real mouseX, real mouseY)
+
+    function _openRowMenuForItem(item, sourceArea, x, y) {
+        if (!item) return
+        const tid = Number(item.typeId !== undefined ? item.typeId : (item.type_id || 0))
+        if (tid <= 0) return
+        moverRowMenu.targetTid = tid
+        moverRowMenu.targetName = String(item.name || tid)
+        const pt = sourceArea.mapToItem(root, x, y)
+        moverRowMenu.x = pt.x
+        moverRowMenu.y = pt.y
+        moverRowMenu.popupSoon()
+    }
 
     spacing: root.pad
 
@@ -67,55 +119,145 @@ ColumnLayout {
     }
 
     function _parseScaledNum(raw) {
+        if (raw === null || raw === undefined)
+            return NaN
         if (typeof raw === "number")
-            return isNaN(raw) ? -1e18 : raw
+            return isNaN(raw) ? NaN : raw
         const s = String(raw || "").trim().replace(/,/g, "")
         if (!s || s === "—")
-            return -1e18
-        const m = s.match(/(-?\d+(?:\.\d+)?)\s*([kKmMbB])?/)
+            return NaN
+        const m = s.match(/(-?\d+(?:\.\d+)?)\s*([kKmMbBtT])?/)
         if (!m)
-            return -1e18
+            return NaN
         let v = Number(m[1])
         if (isNaN(v))
-            return -1e18
+            return NaN
         const suf = (m[2] || "").toUpperCase()
-        if (suf === "B") v *= 1e9
+        if (suf === "T") v *= 1e12
+        else if (suf === "B") v *= 1e9
         else if (suf === "M") v *= 1e6
         else if (suf === "K") v *= 1e3
         return v
     }
 
-    readonly property var _filteredList: {
-        const raw = root._filteredListRaw || []
+    function _sortWithNanBottom(raw, sk, desc, isTextKey, getText, getNum) {
         const out = []
-        for (let i = 0; i < raw.length; ++i) out.push(raw[i])
-        const sk = root.moverSortKey
-        if (!sk) return out
-        const desc = root.moverSortDesc
+        for (let i = 0; raw && i < raw.length; ++i) out.push(raw[i])
+        if (!sk || out.length <= 1) return out
         out.sort(function(a, b) {
-            if (sk === "name") {
-                const sa = String(a.name || "")
-                const sb = String(b.name || "")
+            if (isTextKey(sk)) {
+                const sa = String(getText(a, sk) || "")
+                const sb = String(getText(b, sk) || "")
                 return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
-            }
-            const getNum = function(row, k) {
-                if (row[k] !== undefined && row[k] !== null && typeof row[k] === "number" && !isNaN(row[k]))
-                    return row[k]
-                if (k === "priceVal") return root._parseScaledNum(row.priceVal !== undefined ? row.priceVal : (row.price !== undefined ? row.price : row.priceText))
-                if (k === "chgVal") return root._parseScaledNum(row.chgVal !== undefined ? row.chgVal : (row.chg !== undefined ? row.chg : row.chgText))
-                if (k === "spreadVal") return root._parseScaledNum(row.spreadVal !== undefined ? row.spreadVal : (row.spread !== undefined ? row.spread : row.spreadText))
-                if (k === "volRatio") return root._parseScaledNum(row.volRatio !== undefined ? row.volRatio : row.ratioText)
-                if (k === "dailyIskVal") return root._parseScaledNum(row.dailyIskVal !== undefined ? row.dailyIskVal : (row.dailyIsk !== undefined ? row.dailyIsk : row.dailyIskText))
-                return root._parseScaledNum(row[k] !== undefined ? row[k] : row[k + "Text"])
             }
             const va = getNum(a, sk)
             const vb = getNum(b, sk)
+            const aBad = (va === null || va === undefined || isNaN(va))
+            const bBad = (vb === null || vb === undefined || isNaN(vb))
+            if (aBad && bBad) return 0
+            if (aBad) return 1
+            if (bBad) return -1
             return desc ? (vb - va) : (va - vb)
         })
         return out
     }
+
+    readonly property var _filteredList: root._sortWithNanBottom(
+        root._filteredListRaw,
+        root.moverSortKey,
+        root.moverSortDesc,
+        function(k) { return k === "name" },
+        function(row, k) { return row[k] || "" },
+        function(row, k) {
+            if (k === "chg")
+                k = root.moverTab === 2 ? "spreadVal" : "chgVal"
+            if (row[k] !== undefined && row[k] !== null && typeof row[k] === "number" && !isNaN(row[k]))
+                return row[k]
+            if (k === "priceVal") return root._parseScaledNum(row.priceVal !== undefined && row.priceVal !== null ? row.priceVal : (row.price !== undefined ? row.price : row.priceText))
+            if (k === "chgVal") return root._parseScaledNum(row.chgVal !== undefined && row.chgVal !== null ? row.chgVal : (row.chg !== undefined ? row.chg : row.chgText))
+            if (k === "spreadVal") return root._parseScaledNum(row.spreadVal !== undefined && row.spreadVal !== null ? row.spreadVal : (row.spread !== undefined ? row.spread : row.spreadText))
+            if (k === "volRatio") return root._parseScaledNum(row.volRatio !== undefined && row.volRatio !== null ? row.volRatio : row.ratioText)
+            if (k === "dailyIskVal") return root._parseScaledNum(row.dailyIskVal !== undefined && row.dailyIskVal !== null ? row.dailyIskVal : (row.dailyIsk !== undefined ? row.dailyIsk : row.dailyIskText))
+            return root._parseScaledNum(row[k] !== undefined ? row[k] : row[k + "Text"])
+        }
+    )
+
     readonly property var _planImpacts: (root.pulse && root.pulse.planCostImpacts) ? root.pulse.planCostImpacts : []
     readonly property bool _hasPlanImpacts: root._planImpacts.length > 0
+
+    readonly property var _sortedPlanImpacts: root._sortWithNanBottom(
+        root._planImpacts,
+        root.planImpactSortKey,
+        root.planImpactSortDesc,
+        function(k) { return k === "planName" || k === "topDriverName" },
+        function(row, k) { return row[k] || "" },
+        function(row, k) {
+            if (k === "bomDelta") return root._parseScaledNum(row.bomDeltaVal !== undefined ? row.bomDeltaVal : (row.bomDelta !== undefined ? row.bomDelta : row.bomDeltaText))
+            if (k === "netImpact") return root._parseScaledNum(row.netImpactVal !== undefined ? row.netImpactVal : (row.netImpact !== undefined ? row.netImpact : row.netImpactText))
+            return root._parseScaledNum(row[k] !== undefined ? row[k] : row[k + "Text"])
+        }
+    )
+
+    readonly property var _sortedAlerts: root._sortWithNanBottom(
+        root.pulse ? root.pulse.affectedAlerts : [],
+        root.alertSortKey,
+        root.alertSortDesc,
+        function(k) { return k === "name" || k === "source" },
+        function(row, k) { return k === "source" ? (row.sourceLabel || row.sourceText || "") : (row[k] || "") },
+        function(row, k) {
+            if (k === "chg") return root._parseScaledNum(row.chgVal !== undefined ? row.chgVal : (row.chg !== undefined ? row.chg : row.chgText))
+            if (k === "impact") return root._parseScaledNum(row.impactVal !== undefined ? row.impactVal : (row.impact !== undefined ? row.impact : row.impactText))
+            return root._parseScaledNum(row[k] !== undefined ? row[k] : row[k + "Text"])
+        }
+    )
+
+    readonly property var _sortedMembers: root._sortWithNanBottom(
+        root.pulse ? root.pulse.members : [],
+        root.memberSortKey,
+        root.memberSortDesc,
+        function(k) { return k === "name" },
+        function(row, k) { return row[k] || "" },
+        function(row, k) {
+            if (k === "weight") return root._parseScaledNum(row.weightVal !== undefined ? row.weightVal : (row.weight !== undefined ? row.weight : row.weightText))
+            if (k === "price") return root._parseScaledNum(row.priceVal !== undefined ? row.priceVal : (row.price !== undefined ? row.price : row.priceText))
+            if (k === "chg30") return root._parseScaledNum(row.chg30Val !== undefined ? row.chg30Val : (row.chg30 !== undefined ? row.chg30 : row.chg30Text))
+            if (k === "contrib") return root._parseScaledNum(row.contribVal !== undefined ? row.contribVal : (row.contrib !== undefined ? row.contrib : row.contribText))
+            if (k === "capped") return row.capped ? 1 : 0
+            return root._parseScaledNum(row[k] !== undefined ? row[k] : row[k + "Text"])
+        }
+    )
+
+    readonly property var _sortedQualifiedMovers: root._sortWithNanBottom(
+        root.pulse ? root.pulse.qualifiedMovers : [],
+        root.qualifiedSortKey,
+        root.qualifiedSortDesc,
+        function(k) { return k === "name" || k === "index" },
+        function(row, k) { return k === "index" ? (row.indexText || "") : (row[k] || "") },
+        function(row, k) {
+            if (k === "price") return root._parseScaledNum(row.priceVal !== undefined ? row.priceVal : (row.price !== undefined ? row.price : row.priceText))
+            if (k === "chg") return root._parseScaledNum(row.chgVal !== undefined ? row.chgVal : (row.chg !== undefined ? row.chg : row.chgText))
+            if (k === "volume") return root._parseScaledNum(row.volumeVal !== undefined ? row.volumeVal : (row.volume !== undefined ? row.volume : row.volumeText))
+            if (k === "ratio") return root._parseScaledNum(row.ratioVal !== undefined ? row.ratioVal : (row.ratio !== undefined ? row.ratio : row.ratioText))
+            if (k === "thin") return row.thin ? 1 : (row.extreme ? 2 : 0)
+            return root._parseScaledNum(row[k] !== undefined ? row[k] : row[k + "Text"])
+        }
+    )
+
+    readonly property var _sortedMarketMovers: root._sortWithNanBottom(
+        root.pulse ? root.pulse.marketMovers : [],
+        root.marketSortKey,
+        root.marketSortDesc,
+        function(k) { return k === "name" || k === "index" },
+        function(row, k) { return k === "index" ? (row.indexText || "") : (row[k] || "") },
+        function(row, k) {
+            if (k === "price") return root._parseScaledNum(row.priceVal !== undefined ? row.priceVal : (row.price !== undefined ? row.price : row.priceText))
+            if (k === "chg") return root._parseScaledNum(row.chgVal !== undefined ? row.chgVal : (row.chg !== undefined ? row.chg : row.chgText))
+            if (k === "volume") return root._parseScaledNum(row.volumeVal !== undefined ? row.volumeVal : (row.volume !== undefined ? row.volume : row.volumeText))
+            if (k === "ratio") return root._parseScaledNum(row.ratioVal !== undefined ? row.ratioVal : (row.ratio !== undefined ? row.ratio : row.ratioText))
+            if (k === "thin") return row.thin ? 1 : (row.extreme ? 2 : 0)
+            return root._parseScaledNum(row[k] !== undefined ? row[k] : row[k + "Text"])
+        }
+    )
 
     // ── 列宽常量 ──────────────────────────────────────────────
     readonly property int mW1: Math.round(80 * Theme.fontScale)
@@ -199,11 +341,10 @@ ColumnLayout {
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("priceVal") }
                     }
                     Item {
-                        readonly property string _colKey: root.moverTab === 2 ? "spreadVal" : "chgVal"
                         width: Math.round(70 * Theme.fontScale)
                         height: parent.height
-                        Text { anchors.fill: parent; text: (root.moverTab === 2 ? qsTr("价差") : qsTr("涨跌")) + root.moverSortArrow(parent._colKey); color: root.moverSortKey === parent._colKey ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === parent._colKey; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort(parent._colKey) }
+                        Text { anchors.fill: parent; text: (root.moverTab === 2 ? qsTr("价差") : qsTr("涨跌")) + root.moverSortArrow("chg"); color: root.moverSortKey === "chg" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "chg"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("chg") }
                     }
                     Item {
                         width: Math.round(62 * Theme.fontScale)
@@ -403,24 +544,19 @@ ColumnLayout {
                         }
                         onRowRightClicked: (row, _col, x, y) => {
                             const arr = root._filteredList
-                            if (row >= 0 && row < arr.length) {
-                                const item = arr[row]
-                                moverRowMenu.targetTid = Number(item.typeId !== undefined ? item.typeId : (item.type_id || 0))
-                                moverRowMenu.targetName = String(item.name || moverRowMenu.targetTid)
-                                const pt = filteredClickArea.mapToItem(root, x, y)
-                                moverRowMenu.popup(pt.x, pt.y)
-                            }
+                            if (row >= 0 && row < arr.length)
+                                root._openRowMenuForItem(arr[row], filteredClickArea, x, y)
                         }
                     }
 
-                    Menu {
+                    FMenu {
                         id: moverRowMenu
                         parent: root
                         property int targetTid: 0
                         property string targetName: ""
                         readonly property bool targetWatched: !!(root.pulse && root.pulse.watchedIds && moverRowMenu.targetTid > 0 && root.pulse.watchedIds.indexOf(moverRowMenu.targetTid) >= 0)
 
-                        MenuItem {
+                        FMenuItem {
                             text: qsTr("看 K 线")
                             onTriggered: {
                                 if (root.pulse && moverRowMenu.targetTid > 0) {
@@ -431,7 +567,7 @@ ColumnLayout {
                                 }
                             }
                         }
-                        MenuItem {
+                        FMenuItem {
                             text: moverRowMenu.targetWatched ? qsTr("取消关注") : qsTr("加入关注")
                             onTriggered: {
                                 if (root.pulse && moverRowMenu.targetTid > 0) {
@@ -442,21 +578,22 @@ ColumnLayout {
                                 }
                             }
                         }
-                        MenuItem {
+                        FMenuItem {
                             text: qsTr("+计划")
                             onTriggered: {
                                 if (root.pulse && moverRowMenu.targetTid > 0 && typeof root.pulse.addToPlanById === "function")
                                     root.pulse.addToPlanById(moverRowMenu.targetTid, moverRowMenu.targetName)
                             }
                         }
-                        MenuItem {
+                        FMenuItem {
                             text: qsTr("复制 Multibuy")
                             onTriggered: {
                                 if (root.pulse && moverRowMenu.targetTid > 0 && typeof root.pulse.copyMultibuyById === "function")
                                     root.pulse.copyMultibuyById(moverRowMenu.targetTid, 1)
                             }
                         }
-                        MenuItem {
+                        FMenuSeparator {}
+                        FMenuItem {
                             text: qsTr("问 AI")
                             onTriggered: {
                                 if (root.pulse && moverRowMenu.targetTid > 0 && typeof root.pulse.askAiMover === "function")
@@ -507,10 +644,26 @@ ColumnLayout {
                     height: root.rowH
                     spacing: Math.round(6 * Theme.fontScale)
 
-                    Text { Layout.fillWidth: true; Layout.fillHeight: true; text: qsTr("排产计划 / 流程"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
-                    Text { Layout.preferredWidth: Math.round(86 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("7日原料变动"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { Layout.preferredWidth: Math.round(86 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("毛利影响"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { Layout.preferredWidth: Math.round(138 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("主因材料（点击看K线）"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Item {
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        Text { anchors.fill: parent; text: qsTr("排产计划 / 流程") + root.planImpactSortArrow("planName"); color: root.planImpactSortKey === "planName" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.planImpactSortKey === "planName"; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.togglePlanImpactSort("planName") }
+                    }
+                    Item {
+                        Layout.preferredWidth: Math.round(86 * Theme.fontScale); Layout.fillHeight: true
+                        Text { anchors.fill: parent; text: qsTr("7日原料变动") + root.planImpactSortArrow("bomDelta"); color: root.planImpactSortKey === "bomDelta" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.planImpactSortKey === "bomDelta"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.togglePlanImpactSort("bomDelta") }
+                    }
+                    Item {
+                        Layout.preferredWidth: Math.round(86 * Theme.fontScale); Layout.fillHeight: true
+                        Text { anchors.fill: parent; text: qsTr("毛利影响") + root.planImpactSortArrow("netImpact"); color: root.planImpactSortKey === "netImpact" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.planImpactSortKey === "netImpact"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.togglePlanImpactSort("netImpact") }
+                    }
+                    Item {
+                        Layout.preferredWidth: Math.round(138 * Theme.fontScale); Layout.fillHeight: true
+                        Text { anchors.fill: parent; text: qsTr("主因材料（点击看K线）") + root.planImpactSortArrow("topDriverName"); color: root.planImpactSortKey === "topDriverName" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.planImpactSortKey === "topDriverName"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.togglePlanImpactSort("topDriverName") }
+                    }
                 }
 
                 // ── 表头：回退视图（机库/计划受影响物料） ──────────────
@@ -519,44 +672,29 @@ ColumnLayout {
                     Layout.fillWidth: true
                     height: root.rowH
 
-                    Text {
+                    Item {
                         width: root._nameW(parent.width, Math.round(230 * Theme.fontScale))
                         height: parent.height
-                        text: qsTr("物料")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
-                        verticalAlignment: Text.AlignVCenter
+                        Text { anchors.fill: parent; text: qsTr("物料") + root.alertSortArrow("name"); color: root.alertSortKey === "name" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.alertSortKey === "name"; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleAlertSort("name") }
                     }
-                    Text {
+                    Item {
                         width: Math.round(68 * Theme.fontScale)
                         height: parent.height
-                        text: qsTr("来源")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
+                        Text { anchors.fill: parent; text: qsTr("来源") + root.alertSortArrow("source"); color: root.alertSortKey === "source" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.alertSortKey === "source"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleAlertSort("source") }
                     }
-                    Text {
+                    Item {
                         width: Math.round(66 * Theme.fontScale)
                         height: parent.height
-                        text: qsTr("7日涨跌")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
+                        Text { anchors.fill: parent; text: qsTr("7日涨跌") + root.alertSortArrow("chg"); color: root.alertSortKey === "chg" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.alertSortKey === "chg"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleAlertSort("chg") }
                     }
-                    Text {
+                    Item {
                         width: Math.round(96 * Theme.fontScale)
                         height: parent.height
-                        text: qsTr("估算影响")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntSmall
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
+                        Text { anchors.fill: parent; text: qsTr("估算影响") + root.alertSortArrow("impact"); color: root.alertSortKey === "impact" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.alertSortKey === "impact"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleAlertSort("impact") }
                     }
                 }
 
@@ -571,7 +709,7 @@ ColumnLayout {
                         visible: root._hasPlanImpacts
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
-                        model: root._planImpacts
+                        model: root._sortedPlanImpacts
 
                         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
@@ -678,7 +816,7 @@ ColumnLayout {
                         visible: !root._hasPlanImpacts
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
-                        model: root.pulse ? root.pulse.affectedAlerts : []
+                        model: root._sortedAlerts
 
                         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
@@ -746,7 +884,7 @@ ColumnLayout {
                         rowHeight: root.rowH
                         cursorShape: Qt.PointingHandCursor
                         onRowClicked: (row) => {
-                            const arr = root.pulse ? root.pulse.affectedAlerts : []
+                            const arr = root._sortedAlerts
                             if (row >= 0 && row < arr.length && root.pulse)
                                 root.pulse.openItemById(arr[row].typeId, arr[row].name)
                         }
@@ -788,12 +926,36 @@ ColumnLayout {
             Row {
                 width: memberCol.width
                 height: root.rowH
-                Text { width: memberCol.nameW; height: parent.height; text: qsTr("成分"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.mW1; height: parent.height; text: qsTr("权重"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.mW2; height: parent.height; text: qsTr("现价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.mW3; height: parent.height; text: qsTr("30 日涨跌"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.mW4; height: parent.height; text: qsTr("贡献"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.mW5; height: parent.height; text: qsTr("触顶"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                Item {
+                    width: memberCol.nameW; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("成分") + root.memberSortArrow("name"); color: root.memberSortKey === "name" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.memberSortKey === "name"; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMemberSort("name") }
+                }
+                Item {
+                    width: root.mW1; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("权重") + root.memberSortArrow("weight"); color: root.memberSortKey === "weight" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.memberSortKey === "weight"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMemberSort("weight") }
+                }
+                Item {
+                    width: root.mW2; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("现价") + root.memberSortArrow("price"); color: root.memberSortKey === "price" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.memberSortKey === "price"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMemberSort("price") }
+                }
+                Item {
+                    width: root.mW3; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("30 日涨跌") + root.memberSortArrow("chg30"); color: root.memberSortKey === "chg30" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.memberSortKey === "chg30"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMemberSort("chg30") }
+                }
+                Item {
+                    width: root.mW4; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("贡献") + root.memberSortArrow("contrib"); color: root.memberSortKey === "contrib" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.memberSortKey === "contrib"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMemberSort("contrib") }
+                }
+                Item {
+                    width: root.mW5; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("触顶") + root.memberSortArrow("capped"); color: root.memberSortKey === "capped" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.memberSortKey === "capped"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMemberSort("capped") }
+                }
             }
 
             Item {
@@ -806,7 +968,7 @@ ColumnLayout {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: contentHeight > height
-                    model: root.pulse ? root.pulse.members : []
+                    model: root._sortedMembers
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                     delegate: Rectangle {
@@ -835,8 +997,22 @@ ColumnLayout {
                     owner: memberList
                     rowHeight: root.rowH
                     cursorShape: Qt.PointingHandCursor
-                    onRowClicked: (row) => { if (root.pulse) root.pulse.openMember(row) }
-                    onRowRightClicked: (row, _col, x, y) => root.rowMenuRequested("member", row, memberClickArea, x, y)
+                    onRowClicked: (row) => {
+                        const arr = root._sortedMembers
+                        if (root.pulse && row >= 0 && row < arr.length) {
+                            const item = arr[row]
+                            const tid = Number(item.typeId !== undefined ? item.typeId : (item.type_id || 0))
+                            if (tid > 0 && typeof root.pulse.openItemById === "function")
+                                root.pulse.openItemById(tid, item.name || "")
+                            else
+                                root.pulse.openMember(row)
+                        }
+                    }
+                    onRowRightClicked: (row, _col, x, y) => {
+                        const arr = root._sortedMembers
+                        if (row >= 0 && row < arr.length)
+                            root._openRowMenuForItem(arr[row], memberClickArea, x, y)
+                    }
                 }
 
                 Text {
@@ -868,13 +1044,41 @@ ColumnLayout {
             Row {
                 width: qualifiedCol.width
                 height: root.rowH
-                Text { width: qualifiedCol.nameW; height: parent.height; text: qsTr("物品"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW1; height: parent.height; text: qsTr("现价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW2; height: parent.height; text: qsTr("涨跌"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW3; height: parent.height; text: qsTr("日成交量"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW4; height: parent.height; text: qsTr("量比"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW5; height: parent.height; text: qsTr("流动性"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW6; height: parent.height; text: qsTr("命中指数"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                Item {
+                    width: qualifiedCol.nameW; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("物品") + root.qualifiedSortArrow("name"); color: root.qualifiedSortKey === "name" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.qualifiedSortKey === "name"; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleQualifiedSort("name") }
+                }
+                Item {
+                    width: root.vW1; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("现价") + root.qualifiedSortArrow("price"); color: root.qualifiedSortKey === "price" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.qualifiedSortKey === "price"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleQualifiedSort("price") }
+                }
+                Item {
+                    width: root.vW2; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("涨跌") + root.qualifiedSortArrow("chg"); color: root.qualifiedSortKey === "chg" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.qualifiedSortKey === "chg"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleQualifiedSort("chg") }
+                }
+                Item {
+                    width: root.vW3; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("日成交量") + root.qualifiedSortArrow("volume"); color: root.qualifiedSortKey === "volume" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.qualifiedSortKey === "volume"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleQualifiedSort("volume") }
+                }
+                Item {
+                    width: root.vW4; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("量比") + root.qualifiedSortArrow("ratio"); color: root.qualifiedSortKey === "ratio" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.qualifiedSortKey === "ratio"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleQualifiedSort("ratio") }
+                }
+                Item {
+                    width: root.vW5; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("流动性") + root.qualifiedSortArrow("thin"); color: root.qualifiedSortKey === "thin" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.qualifiedSortKey === "thin"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleQualifiedSort("thin") }
+                }
+                Item {
+                    width: root.vW6; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("命中指数") + root.qualifiedSortArrow("index"); color: root.qualifiedSortKey === "index" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.qualifiedSortKey === "index"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleQualifiedSort("index") }
+                }
             }
 
             Item {
@@ -887,7 +1091,7 @@ ColumnLayout {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: contentHeight > height
-                    model: root.pulse ? root.pulse.qualifiedMovers : []
+                    model: root._sortedQualifiedMovers
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                     delegate: Rectangle {
@@ -917,8 +1121,22 @@ ColumnLayout {
                     owner: qualifiedList
                     rowHeight: root.rowH
                     cursorShape: Qt.PointingHandCursor
-                    onRowClicked: (row) => { if (root.pulse) root.pulse.openMover("qualified", row) }
-                    onRowRightClicked: (row, _col, x, y) => root.rowMenuRequested("qualified", row, qualifiedClickArea, x, y)
+                    onRowClicked: (row) => {
+                        const arr = root._sortedQualifiedMovers
+                        if (root.pulse && row >= 0 && row < arr.length) {
+                            const item = arr[row]
+                            const tid = Number(item.typeId !== undefined ? item.typeId : (item.type_id || 0))
+                            if (tid > 0 && typeof root.pulse.openItemById === "function")
+                                root.pulse.openItemById(tid, item.name || "")
+                            else
+                                root.pulse.openMover("qualified", row)
+                        }
+                    }
+                    onRowRightClicked: (row, _col, x, y) => {
+                        const arr = root._sortedQualifiedMovers
+                        if (row >= 0 && row < arr.length)
+                            root._openRowMenuForItem(arr[row], qualifiedClickArea, x, y)
+                    }
                 }
 
                 Text {
@@ -950,13 +1168,41 @@ ColumnLayout {
             Row {
                 width: marketCol.width
                 height: root.rowH
-                Text { width: marketCol.nameW; height: parent.height; text: qsTr("物品"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW1; height: parent.height; text: qsTr("现价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW2; height: parent.height; text: qsTr("涨跌"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW3; height: parent.height; text: qsTr("日成交量"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW4; height: parent.height; text: qsTr("量比"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW5; height: parent.height; text: qsTr("流动性"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                Text { width: root.vW6; height: parent.height; text: qsTr("命中指数"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                Item {
+                    width: marketCol.nameW; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("物品") + root.marketSortArrow("name"); color: root.marketSortKey === "name" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.marketSortKey === "name"; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMarketSort("name") }
+                }
+                Item {
+                    width: root.vW1; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("现价") + root.marketSortArrow("price"); color: root.marketSortKey === "price" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.marketSortKey === "price"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMarketSort("price") }
+                }
+                Item {
+                    width: root.vW2; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("涨跌") + root.marketSortArrow("chg"); color: root.marketSortKey === "chg" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.marketSortKey === "chg"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMarketSort("chg") }
+                }
+                Item {
+                    width: root.vW3; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("日成交量") + root.marketSortArrow("volume"); color: root.marketSortKey === "volume" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.marketSortKey === "volume"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMarketSort("volume") }
+                }
+                Item {
+                    width: root.vW4; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("量比") + root.marketSortArrow("ratio"); color: root.marketSortKey === "ratio" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.marketSortKey === "ratio"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMarketSort("ratio") }
+                }
+                Item {
+                    width: root.vW5; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("流动性") + root.marketSortArrow("thin"); color: root.marketSortKey === "thin" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.marketSortKey === "thin"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMarketSort("thin") }
+                }
+                Item {
+                    width: root.vW6; height: parent.height
+                    Text { anchors.fill: parent; text: qsTr("命中指数") + root.marketSortArrow("index"); color: root.marketSortKey === "index" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.marketSortKey === "index"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMarketSort("index") }
+                }
             }
 
             Item {
@@ -969,7 +1215,7 @@ ColumnLayout {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: contentHeight > height
-                    model: root.pulse ? root.pulse.marketMovers : []
+                    model: root._sortedMarketMovers
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                     delegate: Rectangle {
@@ -999,8 +1245,22 @@ ColumnLayout {
                     owner: marketList
                     rowHeight: root.rowH
                     cursorShape: Qt.PointingHandCursor
-                    onRowClicked: (row) => { if (root.pulse) root.pulse.openMover("market", row) }
-                    onRowRightClicked: (row, _col, x, y) => root.rowMenuRequested("market", row, marketClickArea, x, y)
+                    onRowClicked: (row) => {
+                        const arr = root._sortedMarketMovers
+                        if (root.pulse && row >= 0 && row < arr.length) {
+                            const item = arr[row]
+                            const tid = Number(item.typeId !== undefined ? item.typeId : (item.type_id || 0))
+                            if (tid > 0 && typeof root.pulse.openItemById === "function")
+                                root.pulse.openItemById(tid, item.name || "")
+                            else
+                                root.pulse.openMover("market", row)
+                        }
+                    }
+                    onRowRightClicked: (row, _col, x, y) => {
+                        const arr = root._sortedMarketMovers
+                        if (row >= 0 && row < arr.length)
+                            root._openRowMenuForItem(arr[row], marketClickArea, x, y)
+                    }
                 }
 
                 Text {

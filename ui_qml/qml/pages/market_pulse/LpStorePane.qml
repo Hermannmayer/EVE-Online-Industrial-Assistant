@@ -49,6 +49,43 @@ Item {
     property int expandedBpcTid: 0
     property string expandedBpcName: ""
     property var expandedBpcBreakdown: null
+    property string bpcSortKey: "missing_cost"
+    property bool bpcSortDesc: true
+
+    function toggleBpcSort(key) {
+        if (root.bpcSortKey === key) {
+            root.bpcSortDesc = !root.bpcSortDesc
+        } else {
+            root.bpcSortKey = key
+            root.bpcSortDesc = (key !== "name")
+        }
+    }
+
+    function bpcSortIndicator(key) {
+        if (root.bpcSortKey !== key) return ""
+        return root.bpcSortDesc ? " ▼" : " ▲"
+    }
+
+    readonly property var _sortedBpcMaterials: {
+        const raw = (root.expandedBpcBreakdown && root.expandedBpcBreakdown.materials)
+                    ? root.expandedBpcBreakdown.materials : []
+        const out = []
+        for (let i = 0; i < raw.length; ++i)
+            out.push(raw[i])
+        const sk = root.bpcSortKey
+        const desc = root.bpcSortDesc
+        out.sort(function(a, b) {
+            if (sk === "name") {
+                const sa = String(a.name || a.type_id || "")
+                const sb = String(b.name || b.type_id || "")
+                return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
+            }
+            const va = Number(a[sk] !== undefined ? a[sk] : -999999999)
+            const vb = Number(b[sk] !== undefined ? b[sk] : -999999999)
+            return desc ? (vb - va) : (va - vb)
+        })
+        return out
+    }
 
     function _isFavCorp(corpName) {
         const cn = String(corpName || "").trim()
@@ -720,7 +757,9 @@ Item {
                                             lpRowMenu.targetIsBpc = lpRowDelegate.isBpc
                                             lpRowMenu.targetCorp = lpRowDelegate.corpNameStr
                                             const pt = lpRowDelegate.mapToItem(root, mouse.x, mouse.y)
-                                            lpRowMenu.popup(pt.x, pt.y)
+                                            lpRowMenu.x = pt.x
+                                            lpRowMenu.y = pt.y
+                                            lpRowMenu.popupSoon()
                                         } else if (lpRowDelegate.isBpc && lpRowDelegate.itemTid > 0) {
                                             root._openBpcBreakdown(lpRowDelegate.itemTid, lpRowDelegate.itemName)
                                         }
@@ -972,18 +1011,47 @@ Item {
                     }
                 }
 
-                // 拆料表头
+                // 可排序拆料表头
                 Row {
                     Layout.fillWidth: true
                     height: Math.round(22 * Theme.fontScale)
                     readonly property int fixedW: Math.round(360 * Theme.fontScale)
                     readonly property int nameW: Math.max(120, width - fixedW)
-                    Text { width: parent.nameW; height: parent.height; text: qsTr("材料名称"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("需求量"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("机库库存"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("缺口数量"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("单价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                    Text { width: Math.round(72 * Theme.fontScale); height: parent.height; text: qsTr("缺口成本"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+
+                    Repeater {
+                        model: [
+                            { key: "name", label: qsTr("材料名称"), w: -1, align: Text.AlignLeft },
+                            { key: "required_qty", label: qsTr("需求量"), w: Math.round(72 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "in_hangar_qty", label: qsTr("机库库存"), w: Math.round(72 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "missing_qty", label: qsTr("缺口数量"), w: Math.round(72 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "unit_price", label: qsTr("单价"), w: Math.round(72 * Theme.fontScale), align: Text.AlignRight },
+                            { key: "missing_cost", label: qsTr("缺口成本"), w: Math.round(72 * Theme.fontScale), align: Text.AlignRight }
+                        ]
+
+                        Item {
+                            required property var modelData
+                            width: modelData.w < 0 ? parent.nameW : modelData.w
+                            height: parent.height
+
+                            Text {
+                                anchors.fill: parent
+                                text: modelData.label + root.bpcSortIndicator(modelData.key)
+                                color: root.bpcSortKey === modelData.key ? Theme.primary : Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: root.fntSmall
+                                font.bold: root.bpcSortKey === modelData.key
+                                horizontalAlignment: modelData.align
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.toggleBpcSort(modelData.key)
+                            }
+                        }
+                    }
                 }
 
                 ListView {
@@ -992,7 +1060,7 @@ Item {
                     Layout.preferredHeight: Math.min(Math.round(130 * Theme.fontScale), Math.max(Math.round(24 * Theme.fontScale), count * Math.round(24 * Theme.fontScale)))
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: (root.expandedBpcBreakdown && root.expandedBpcBreakdown.materials) ? root.expandedBpcBreakdown.materials : []
+                    model: root._sortedBpcMaterials
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                     delegate: Rectangle {
@@ -1030,7 +1098,7 @@ Item {
     }
 
     // 统一右键菜单（禁止 delegate 内 TapHandler）
-    Menu {
+    FMenu {
         id: lpRowMenu
         property int targetTid: 0
         property string targetName: ""
@@ -1038,7 +1106,7 @@ Item {
         property string targetCorp: ""
         readonly property bool targetWatched: root._isWatched(lpRowMenu.targetTid)
 
-        MenuItem {
+        FMenuItem {
             text: qsTr("看 K 线")
             onTriggered: {
                 if (root.pulse && lpRowMenu.targetTid > 0) {
@@ -1048,7 +1116,7 @@ Item {
                 }
             }
         }
-        MenuItem {
+        FMenuItem {
             text: lpRowMenu.targetWatched ? qsTr("取消关注") : qsTr("加入关注")
             onTriggered: {
                 if (root.pulse && lpRowMenu.targetTid > 0) {
@@ -1059,33 +1127,35 @@ Item {
                 }
             }
         }
-        MenuItem {
+        FMenuItem {
             text: qsTr("+计划")
             onTriggered: {
                 if (root.pulse && lpRowMenu.targetTid > 0 && typeof root.pulse.addToPlanById === "function")
                     root.pulse.addToPlanById(lpRowMenu.targetTid, lpRowMenu.targetName)
             }
         }
-        MenuItem {
+        FMenuItem {
             text: qsTr("复制 Multibuy")
             onTriggered: {
                 if (root.pulse && lpRowMenu.targetTid > 0 && typeof root.pulse.copyMultibuyById === "function")
                     root.pulse.copyMultibuyById(lpRowMenu.targetTid, 1)
             }
         }
-        MenuItem {
+        FMenuSeparator {
+            visible: lpRowMenu.targetIsBpc || lpRowMenu.targetCorp !== ""
+        }
+        FMenuItem {
             visible: lpRowMenu.targetIsBpc
-            height: visible ? implicitHeight : 0
             text: qsTr("拆料看缺口")
             onTriggered: root._openBpcBreakdown(lpRowMenu.targetTid, lpRowMenu.targetName)
         }
-        MenuItem {
+        FMenuItem {
             visible: lpRowMenu.targetCorp !== ""
-            height: visible ? implicitHeight : 0
             text: root._isFavCorp(lpRowMenu.targetCorp) ? qsTr("取消收藏该军团") : qsTr("★ 收藏该军团")
             onTriggered: root._toggleFavCorp(lpRowMenu.targetCorp)
         }
-        MenuItem {
+        FMenuSeparator {}
+        FMenuItem {
             text: qsTr("问 AI")
             onTriggered: {
                 if (root.pulse && lpRowMenu.targetTid > 0 && typeof root.pulse.askAiMover === "function")

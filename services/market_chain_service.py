@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import math
+import threading
 import time
 from collections import OrderedDict
 from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import Any
 
+from core.logger import log
 from services.bom_expander import expand_bom
 from services.database_manager import get_db
 from services.name_resolver import resolve_item_names_batch
@@ -3474,6 +3476,32 @@ def get_item_industrial_anchors(
     return anchors
 
 
+_TRIGGER_LAST_FIRED: dict[tuple[int, str, int, str], tuple[float, float]] = {}
+_TRIGGER_LOCK = threading.Lock()
+_TRIGGER_COOLDOWN_SECONDS = 1800.0
+
+
+def _should_fire_persistent_trigger(
+    key: tuple[int, str, int, str],
+    value: float,
+    now_ts: float,
+    *,
+    min_delta: float,
+    cooldown: float = _TRIGGER_COOLDOWN_SECONDS,
+) -> bool:
+    """持久化告警去抖：30 分钟冷却期内若数值变化未达阈值则抑制重复触发。"""
+    with _TRIGGER_LOCK:
+        prev = _TRIGGER_LAST_FIRED.get(key)
+        if prev is None:
+            _TRIGGER_LAST_FIRED[key] = (now_ts, value)
+            return True
+        last_ts, last_val = prev
+        if (now_ts - last_ts) >= cooldown or abs(value - last_val) >= min_delta:
+            _TRIGGER_LAST_FIRED[key] = (now_ts, value)
+            return True
+        return False
+
+
 def compute_ai_alert_triggers(
     region_id: int = JITA_RID,
     hangar_id: int | None = None,
@@ -3493,6 +3521,7 @@ def compute_ai_alert_triggers(
     _ = hangar_id
     conn_mgr = _db or get_db()
     triggers: list[dict[str, Any]] = []
+    now_ts = time.monotonic()
 
     # 1) Watchlist threshold breach
     try:
@@ -3502,7 +3531,14 @@ def compute_ai_alert_triggers(
                     """SELECT wi.type_id, wi.price_threshold_buy, wi.price_threshold_sell,
                               mp.buy_price, mp.sell_price, i.zh_name
                        FROM watchlist_items wi
-                       LEFT JOIN mkt.market_prices mp ON mp.type_id = wi.type_id AND mp.region_id = wi.region_id
+                       LEFT JOIN mkt.market_prices mp
+                         ON mp.type_id = wi.type_id
+                        AND mp.region_id = wi.region_id
+                        AND mp.fetch_time = (
+                            SELECT MAX(mp2.fetch_time)
+                            FROM mkt.market_prices mp2
+                            WHERE mp2.type_id = wi.type_id AND mp2.region_id = wi.region_id
+                        )
                        LEFT JOIN ref.item i ON i.type_id = wi.type_id
                        WHERE wi.region_id = ?""",
                     (rid,),
@@ -3534,7 +3570,7 @@ def compute_ai_alert_triggers(
                             }
                         )
     except Exception:
-        pass
+        log.debug("compute_ai_alert_triggers: 关注列表阈值检测失败 (region_id=%s)", rid, exc_info=True)
 
     # 2) Active manufacturing plan primary material surge >= 5%
     try:
@@ -3554,7 +3590,7 @@ def compute_ai_alert_triggers(
                     }
                 )
     except Exception:
-        pass
+        log.debug("compute_ai_alert_triggers: 活跃计划主料异动检测失败 (region_id=%s)", rid, exc_info=True)
 
     # 3) SP farm monthly net profit sign flip
     try:
@@ -3577,17 +3613,23 @@ def compute_ai_alert_triggers(
                     }
                 )
             elif abs(sp_val) <= 50_000_000.0:
-                triggers.append(
-                    {
-                        "kind": "sp_farm_breakeven",
-                        "severity": "info",
-                        "type_id": SKILL_INJECTOR_TYPE_ID,
-                        "title": "脑浆农场逼近盈亏平衡线",
-                        "detail": f"当前 {sp_val / 1e6:+,.1f}M ISK/月",
-                    }
-                )
+                if _should_fire_persistent_trigger(
+                    (rid, "sp_farm_breakeven", SKILL_INJECTOR_TYPE_ID, ""),
+                    sp_val,
+                    now_ts,
+                    min_delta=10_000_000.0,
+                ):
+                    triggers.append(
+                        {
+                            "kind": "sp_farm_breakeven",
+                            "severity": "info",
+                            "type_id": SKILL_INJECTOR_TYPE_ID,
+                            "title": "脑浆农场逼近盈亏平衡线",
+                            "detail": f"当前 {sp_val / 1e6:+,.1f}M ISK/月",
+                        }
+                    )
     except Exception:
-        pass
+        log.debug("compute_ai_alert_triggers: 脑浆农场盈亏检测失败 (region_id=%s)", rid, exc_info=True)
 
     # 4) Industrial scissors spread crossing ±3pp
     try:
@@ -3596,19 +3638,28 @@ def compute_ai_alert_triggers(
             s7 = ch.get("spread_7d")
             if s7 is not None and abs(float(s7)) >= 3.0:
                 cname = str(ch.get("name") or ch.get("chain_key") or "")
+                ckey = str(ch.get("chain_key") or ch.get("key") or cname)
                 s_val = float(s7)
-                triggers.append(
-                    {
-                        "kind": "chain_spread_cross",
-                        "severity": "info" if s_val > 0 else "warn",
-                        "type_id": 0,
-                        "title": f"{cname} 7日剪刀差 {s_val:+.2f}pp",
-                        "detail": "成品与原料走势显著分化（≥ ±3pp）",
-                    }
-                )
+                if _should_fire_persistent_trigger(
+                    (rid, "chain_spread_cross", 0, ckey),
+                    s_val,
+                    now_ts,
+                    min_delta=1.0,
+                ):
+                    triggers.append(
+                        {
+                            "kind": "chain_spread_cross",
+                            "severity": "info" if s_val > 0 else "warn",
+                            "type_id": 0,
+                            "title": f"{cname} 7日剪刀差 {s_val:+.2f}pp",
+                            "detail": "成品与原料走势显著分化（≥ ±3pp）",
+                        }
+                    )
     except Exception:
-        pass
+        log.debug("compute_ai_alert_triggers: 产业链剪刀差检测失败 (region_id=%s)", rid, exc_info=True)
 
+    _severity_rank = {"warn": 0, "info": 1}
+    triggers.sort(key=lambda t: _severity_rank.get(str(t.get("severity") or ""), 2))
     top_triggers = triggers[:8]
     summary = " · ".join(t["title"] for t in top_triggers[:4]) if top_triggers else ""
     return {

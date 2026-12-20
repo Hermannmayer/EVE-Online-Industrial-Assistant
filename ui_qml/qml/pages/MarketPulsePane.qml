@@ -54,12 +54,19 @@ Item {
                 return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
             }
             const parseNum = function(row, k) {
-                if (row[k] !== undefined && row[k] !== null) return Number(row[k])
-                const n = Number(row.iskPer10kSp)
-                return isNaN(n) ? 1e18 : n
+                const rawVal = row ? row[k] : undefined
+                if (rawVal === undefined || rawVal === null || rawVal === "" || rawVal === "—")
+                    return NaN
+                const n = Number(rawVal)
+                return isNaN(n) ? NaN : n
             }
             const va = parseNum(a, sk)
             const vb = parseNum(b, sk)
+            const aBad = isNaN(va)
+            const bBad = isNaN(vb)
+            if (aBad && bBad) return 0
+            if (aBad) return 1
+            if (bBad) return -1
             return desc ? (vb - va) : (va - vb)
         })
         return out

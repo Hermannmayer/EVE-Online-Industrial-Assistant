@@ -23,7 +23,7 @@ Item {
     property bool showAllConstituents: false
 
     // 板块矩阵排序
-    property string sectorSortKey: ""
+    property string sectorSortKey: "chg7d"
     property bool sectorSortDesc: true
     // 成分明细表排序
     property string itemSortKey: "dailyIsk"
@@ -56,8 +56,13 @@ Item {
                     const sb = String(b.label || b.name || "")
                     return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
                 }
-                const va = Number(a[sk] !== undefined ? a[sk] : -999999)
-                const vb = Number(b[sk] !== undefined ? b[sk] : -999999)
+                const getVal = function(row, k) {
+                    if (row[k] !== undefined) return Number(row[k])
+                    if (k === "chg7d" && row.chg7 !== undefined) return Number(row.chg7)
+                    return -999999
+                }
+                const va = getVal(a, sk)
+                const vb = getVal(b, sk)
                 return desc ? (vb - va) : (va - vb)
             })
         }
@@ -187,7 +192,7 @@ Item {
                         model: [
                             { key: "label", label: qsTr("经济大类"), w: -1, align: Text.AlignLeft, compact: true },
                             { key: "chg1", label: qsTr("1日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter, compact: false },
-                            { key: "chg7", label: qsTr("7日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter, compact: true },
+                            { key: "chg7d", label: qsTr("7日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter, compact: true },
                             { key: "chg30", label: qsTr("30日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter, compact: true },
                             { key: "chg90", label: qsTr("90日%"), w: Math.round(90 * Theme.fontScale), align: Text.AlignHCenter, compact: false },
                             { key: "dailyIsk", label: qsTr("30日日均成交额"), w: Math.round(130 * Theme.fontScale), align: Text.AlignRight, compact: true }
@@ -457,7 +462,9 @@ Item {
                                                 benchRowMenu.targetTid = benchRowDelegate.itemTid
                                                 benchRowMenu.targetName = benchRowDelegate.itemName
                                                 const pt = benchRowDelegate.mapToItem(root, mouse.x, mouse.y)
-                                                benchRowMenu.popup(pt.x, pt.y)
+                                                benchRowMenu.x = pt.x
+                                                benchRowMenu.y = pt.y
+                                                benchRowMenu.popupSoon()
                                             }
                                         }
                                     }
@@ -560,13 +567,13 @@ Item {
     }
 
     // 统一右键菜单（禁止 delegate 内 TapHandler）
-    Menu {
+    FMenu {
         id: benchRowMenu
         property int targetTid: 0
         property string targetName: ""
         readonly property bool targetWatched: root._isWatched(benchRowMenu.targetTid)
 
-        MenuItem {
+        FMenuItem {
             text: qsTr("看 K 线")
             onTriggered: {
                 if (root.pulse && benchRowMenu.targetTid > 0) {
@@ -576,7 +583,7 @@ Item {
                 }
             }
         }
-        MenuItem {
+        FMenuItem {
             text: benchRowMenu.targetWatched ? qsTr("取消关注") : qsTr("加入关注")
             onTriggered: {
                 if (root.pulse && benchRowMenu.targetTid > 0) {
@@ -587,21 +594,22 @@ Item {
                 }
             }
         }
-        MenuItem {
+        FMenuItem {
             text: qsTr("+计划")
             onTriggered: {
                 if (root.pulse && benchRowMenu.targetTid > 0 && typeof root.pulse.addToPlanById === "function")
                     root.pulse.addToPlanById(benchRowMenu.targetTid, benchRowMenu.targetName)
             }
         }
-        MenuItem {
+        FMenuItem {
             text: qsTr("复制 Multibuy")
             onTriggered: {
                 if (root.pulse && benchRowMenu.targetTid > 0 && typeof root.pulse.copyMultibuyById === "function")
                     root.pulse.copyMultibuyById(benchRowMenu.targetTid, 1)
             }
         }
-        MenuItem {
+        FMenuSeparator {}
+        FMenuItem {
             text: qsTr("问 AI")
             onTriggered: {
                 if (root.pulse && benchRowMenu.targetTid > 0 && typeof root.pulse.askAiMover === "function")

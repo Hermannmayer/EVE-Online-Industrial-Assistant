@@ -37,8 +37,27 @@ FChartStage {
     property bool localShowScissorsOverlay: false
     property string localChartMode: "overview"   // "overview" | "kline"
     property string roleFilter: "product"        // 默认「成品」，可选 "material"
-    property string catalogSortKey: ""
+    property string catalogSortKey: "dailyIsk"
     property bool catalogSortDesc: true
+
+    readonly property int colPriceW: Math.round(66 * Theme.fontScale)
+    readonly property int colChg1W: Math.round(58 * Theme.fontScale)
+    readonly property int colChg7W: Math.round(58 * Theme.fontScale)
+    readonly property int colMarginW: Math.round(64 * Theme.fontScale)
+    readonly property int colVolW: Math.round(62 * Theme.fontScale)
+    readonly property int colActW: Math.round(138 * Theme.fontScale)
+    readonly property int colGap: Math.round(6 * Theme.fontScale)
+
+    function catalogFixedColsW(showMargin) {
+        const gaps = showMargin ? 6 : 5
+        return chartStage.colPriceW
+             + chartStage.colChg1W
+             + chartStage.colChg7W
+             + (showMargin ? chartStage.colMarginW : 0)
+             + chartStage.colVolW
+             + chartStage.colActW
+             + gaps * chartStage.colGap
+    }
 
     function toggleCatalogSort(key) {
         if (chartStage.catalogSortKey === key)
@@ -54,19 +73,22 @@ FChartStage {
     }
 
     function _parseScaledNum(raw) {
+        if (raw === null || raw === undefined)
+            return NaN
         if (typeof raw === "number")
-            return isNaN(raw) ? -1e18 : raw
+            return isNaN(raw) ? NaN : raw
         const s = String(raw || "").trim().replace(/,/g, "")
         if (!s || s === "—")
-            return -1e18
-        const m = s.match(/(-?\d+(?:\.\d+)?)\s*([kKmMbB])?/)
+            return NaN
+        const m = s.match(/(-?\d+(?:\.\d+)?)\s*([kKmMbBtT])?/)
         if (!m)
-            return -1e18
+            return NaN
         let v = Number(m[1])
         if (isNaN(v))
-            return -1e18
+            return NaN
         const suf = (m[2] || "").toUpperCase()
-        if (suf === "B") v *= 1e9
+        if (suf === "T") v *= 1e12
+        else if (suf === "B") v *= 1e9
         else if (suf === "M") v *= 1e6
         else if (suf === "K") v *= 1e3
         return v
@@ -151,15 +173,24 @@ FChartStage {
                 }
                 const getVal = function(row, k) {
                     if (k === "price")
-                        return chartStage._parseScaledNum(row.priceVal !== undefined ? row.priceVal : (row.price !== undefined ? row.price : row.priceText))
+                        return chartStage._parseScaledNum(row.priceVal !== undefined && row.priceVal !== null ? row.priceVal : (row.price !== undefined ? row.price : row.priceText))
+                    if (k === "chg1d")
+                        return chartStage._parseScaledNum(row.chg1dVal !== undefined && row.chg1dVal !== null ? row.chg1dVal : (row.chg1d !== undefined ? row.chg1d : (row.chg1dText || row.chg1Text || row.todayChgText)))
                     if (k === "chg7d")
-                        return chartStage._parseScaledNum(row.chg7d !== undefined ? row.chg7d : (row.chg7 !== undefined ? row.chg7 : (row.chg7dText || row.chg7Text || row.contribText)))
-                    if (k === "turnover")
-                        return chartStage._parseScaledNum(row.dailyIskVal !== undefined ? row.dailyIskVal : (row.dailyIsk !== undefined ? row.dailyIsk : (row.turnover !== undefined ? row.turnover : (row.turnoverText || row.dailyIskText))))
+                        return chartStage._parseScaledNum(row.chg7dVal !== undefined && row.chg7dVal !== null ? row.chg7dVal : (row.chg7d !== undefined ? row.chg7d : (row.chg7 !== undefined ? row.chg7 : (row.chg7dText || row.chg7Text || row.contribText))))
+                    if (k === "marginPct")
+                        return chartStage._parseScaledNum(row.marginPctVal !== undefined && row.marginPctVal !== null ? row.marginPctVal : (row.marginPct !== undefined ? row.marginPct : row.marginPctText))
+                    if (k === "dailyIsk" || k === "turnover")
+                        return chartStage._parseScaledNum(row.dailyIskVal !== undefined && row.dailyIskVal !== null ? row.dailyIskVal : (row.dailyIsk !== undefined ? row.dailyIsk : (row.turnover !== undefined ? row.turnover : (row.dailyIskText || row.turnoverText))))
                     return chartStage._parseScaledNum(row[k])
                 }
                 const va = getVal(a, sk)
                 const vb = getVal(b, sk)
+                const aBad = (va === null || va === undefined || isNaN(va))
+                const bBad = (vb === null || vb === undefined || isNaN(vb))
+                if (aBad && bBad) return 0
+                if (aBad) return 1
+                if (bBad) return -1
                 return desc ? (vb - va) : (va - vb)
             })
         }
@@ -697,9 +728,7 @@ FChartStage {
         FPanel {
             objectName: "chainTopMoversPanel"
             visible: chartStage.mode === "chains"
-            Layout.preferredWidth: chartStage.roleFilter === "product"
-                                   ? Math.round(448 * Theme.fontScale)
-                                   : Math.round(396 * Theme.fontScale)
+            Layout.preferredWidth: Math.round((chartStage.roleFilter === "product" ? 596 : 526) * Theme.fontScale)
             Layout.fillHeight: true
             title: qsTr("板块全量行情表")
 
@@ -820,9 +849,9 @@ FChartStage {
                 Row {
                     Layout.fillWidth: true
                     height: Math.round(24 * Theme.fontScale)
-                    spacing: 2
+                    spacing: chartStage.colGap
                     readonly property bool showMargin: chartStage.roleFilter === "product"
-                    readonly property int fixedColsW: Math.round((showMargin ? 364 : 306) * Theme.fontScale)
+                    readonly property int fixedColsW: chartStage.catalogFixedColsW(showMargin)
 
                     Item {
                         width: Math.max(82, parent.width - parent.fixedColsW)
@@ -831,26 +860,37 @@ FChartStage {
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chartStage.toggleCatalogSort("name") }
                     }
                     Item {
-                        width: Math.round(58 * Theme.fontScale)
+                        width: chartStage.colPriceW
                         height: parent.height
                         Text { anchors.fill: parent; text: qsTr("现价") + chartStage.catalogSortArrow("price"); color: chartStage.catalogSortKey === "price" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; font.bold: chartStage.catalogSortKey === "price"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chartStage.toggleCatalogSort("price") }
                     }
-                    Text { width: Math.round(46 * Theme.fontScale); height: parent.height; text: qsTr("日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Item {
-                        width: Math.round(46 * Theme.fontScale)
+                        width: chartStage.colChg1W
+                        height: parent.height
+                        Text { anchors.fill: parent; text: qsTr("日%") + chartStage.catalogSortArrow("chg1d"); color: chartStage.catalogSortKey === "chg1d" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; font.bold: chartStage.catalogSortKey === "chg1d"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chartStage.toggleCatalogSort("chg1d") }
+                    }
+                    Item {
+                        width: chartStage.colChg7W
                         height: parent.height
                         Text { anchors.fill: parent; text: qsTr("7日%") + chartStage.catalogSortArrow("chg7d"); color: chartStage.catalogSortKey === "chg7d" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; font.bold: chartStage.catalogSortKey === "chg7d"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chartStage.toggleCatalogSort("chg7d") }
                     }
-                    Text { visible: parent.showMargin; width: Math.round(56 * Theme.fontScale); height: parent.height; text: qsTr("制造毛利"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                     Item {
-                        width: Math.round(50 * Theme.fontScale)
+                        visible: parent.showMargin
+                        width: chartStage.colMarginW
                         height: parent.height
-                        Text { anchors.fill: parent; text: qsTr("成交额") + chartStage.catalogSortArrow("turnover"); color: chartStage.catalogSortKey === "turnover" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; font.bold: chartStage.catalogSortKey === "turnover"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chartStage.toggleCatalogSort("turnover") }
+                        Text { anchors.fill: parent; text: qsTr("制造毛利") + chartStage.catalogSortArrow("marginPct"); color: chartStage.catalogSortKey === "marginPct" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; font.bold: chartStage.catalogSortKey === "marginPct"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chartStage.toggleCatalogSort("marginPct") }
                     }
-                    Text { width: Math.max(112, Math.round(112 * Theme.fontScale)); height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Item {
+                        width: chartStage.colVolW
+                        height: parent.height
+                        Text { anchors.fill: parent; text: qsTr("成交额") + chartStage.catalogSortArrow("dailyIsk"); color: chartStage.catalogSortKey === "dailyIsk" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; font.bold: chartStage.catalogSortKey === "dailyIsk"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chartStage.toggleCatalogSort("dailyIsk") }
+                    }
+                    Text { width: chartStage.colActW; height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                 }
 
                 Item {
@@ -880,8 +920,8 @@ FChartStage {
 
                             Row {
                                 anchors.fill: parent
-                                spacing: 2
-                                readonly property int fixedColsW: Math.round((showMargin ? 364 : 306) * Theme.fontScale)
+                                spacing: chartStage.colGap
+                                readonly property int fixedColsW: chartStage.catalogFixedColsW(showMargin)
 
                                 Text {
                                     width: Math.max(82, parent.width - parent.fixedColsW)
@@ -894,7 +934,7 @@ FChartStage {
                                     elide: Text.ElideRight
                                 }
                                 Text {
-                                    width: Math.round(58 * Theme.fontScale)
+                                    width: chartStage.colPriceW
                                     height: parent.height
                                     text: modelData.priceText || "—"
                                     color: Theme.textPrimary
@@ -905,7 +945,7 @@ FChartStage {
                                     elide: Text.ElideRight
                                 }
                                 Text {
-                                    width: Math.round(46 * Theme.fontScale)
+                                    width: chartStage.colChg1W
                                     height: parent.height
                                     text: modelData.chg1dText || modelData.chg1Text || modelData.todayChgText || "—"
                                     color: chartStage._color(modelData.chg1dToken || modelData.chg1Token || modelData.todayChgToken || "")
@@ -915,7 +955,7 @@ FChartStage {
                                     verticalAlignment: Text.AlignVCenter
                                 }
                                 Text {
-                                    width: Math.round(46 * Theme.fontScale)
+                                    width: chartStage.colChg7W
                                     height: parent.height
                                     text: modelData.chg7dText || modelData.chg7Text || modelData.contribText || "—"
                                     color: chartStage._color(modelData.chg7dToken || modelData.chg7Token || modelData.contribToken || "")
@@ -927,7 +967,7 @@ FChartStage {
                                 }
                                 Text {
                                     visible: showMargin
-                                    width: Math.round(56 * Theme.fontScale)
+                                    width: chartStage.colMarginW
                                     height: parent.height
                                     text: marginText
                                     color: modelData.marginToken
@@ -942,7 +982,7 @@ FChartStage {
                                     elide: Text.ElideRight
                                 }
                                 Text {
-                                    width: Math.round(50 * Theme.fontScale)
+                                    width: chartStage.colVolW
                                     height: parent.height
                                     text: modelData.turnoverText || modelData.dailyIskText || "—"
                                     color: Theme.textSecondary
@@ -954,18 +994,43 @@ FChartStage {
                                 }
 
                                 Row {
-                                    width: Math.max(112, Math.round(112 * Theme.fontScale))
+                                    width: chartStage.colActW
                                     height: parent.height
+                                    layoutDirection: Qt.RightToLeft
                                     spacing: 2
 
                                     FButton {
                                         anchors.verticalCenter: parent.verticalCenter
                                         compact: true
-                                        text: isWatched ? "✓" : "+"
+                                        text: qsTr("问AI")
                                         ToolTip.visible: hovered
-                                        ToolTip.text: isWatched ? qsTr("取消关注") : qsTr("+关注")
+                                        ToolTip.text: qsTr("问AI")
+                                        onClicked: {
+                                            if (chartStage.pulse && itemTid > 0 && typeof chartStage.pulse.askAiMover === "function")
+                                                chartStage.pulse.askAiMover(itemTid, itemName)
+                                        }
+                                    }
+
+                                    FButton {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        compact: true
+                                        text: qsTr("+计划")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("+计划")
+                                        onClicked: {
+                                            if (chartStage.pulse && itemTid > 0 && typeof chartStage.pulse.addToPlanById === "function")
+                                                chartStage.pulse.addToPlanById(itemTid, itemName)
+                                        }
+                                    }
+
+                                    FButton {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        compact: true
+                                        text: isWatched ? qsTr("已关") : qsTr("关注")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: isWatched ? qsTr("取消关注") : qsTr("加入关注")
                                         contentItem: Text {
-                                            text: isWatched ? "✓" : "+"
+                                            text: isWatched ? qsTr("已关") : qsTr("关注")
                                             color: isWatched ? Theme.accentGreen : Theme.textPrimary
                                             font.family: Theme.fontFamily
                                             font.pixelSize: chartStage.fntSmall
@@ -984,30 +1049,6 @@ FChartStage {
                                             }
                                         }
                                     }
-
-                                    FButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: qsTr("+计")
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: qsTr("+计划")
-                                        onClicked: {
-                                            if (chartStage.pulse && itemTid > 0 && typeof chartStage.pulse.addToPlanById === "function")
-                                                chartStage.pulse.addToPlanById(itemTid, itemName)
-                                        }
-                                    }
-
-                                    FButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: qsTr("问")
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: qsTr("问AI")
-                                        onClicked: {
-                                            if (chartStage.pulse && itemTid > 0 && typeof chartStage.pulse.askAiMover === "function")
-                                                chartStage.pulse.askAiMover(itemTid, itemName)
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -1019,7 +1060,7 @@ FChartStage {
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         anchors.right: parent.right
-                        anchors.rightMargin: Math.max(116, Math.round(116 * Theme.fontScale))
+                        anchors.rightMargin: chartStage.colActW + 4
                         owner: topMoversList
                         rowHeight: Math.round(30 * Theme.fontScale)
                         cursorShape: Qt.PointingHandCursor
@@ -1044,19 +1085,21 @@ FChartStage {
                                 catalogRowMenu.targetTid = Number(item.type_id !== undefined ? item.type_id : (item.typeId || 0))
                                 catalogRowMenu.targetName = String(item.name || catalogRowMenu.targetTid)
                                 const pt = catalogClickArea.mapToItem(chartStage, x, y)
-                                catalogRowMenu.popup(pt.x, pt.y)
+                                catalogRowMenu.x = pt.x
+                                catalogRowMenu.y = pt.y
+                                catalogRowMenu.popupSoon()
                             }
                         }
                     }
 
-                    Menu {
+                    FMenu {
                         id: catalogRowMenu
                         parent: chartStage
                         property int targetTid: 0
                         property string targetName: ""
                         readonly property bool targetWatched: chartStage._isWatched(catalogRowMenu.targetTid)
 
-                        MenuItem {
+                        FMenuItem {
                             text: qsTr("看 K 线")
                             onTriggered: {
                                 if (chartStage.pulse && catalogRowMenu.targetTid > 0) {
@@ -1069,7 +1112,7 @@ FChartStage {
                                 }
                             }
                         }
-                        MenuItem {
+                        FMenuItem {
                             text: catalogRowMenu.targetWatched ? qsTr("取消关注") : qsTr("加入关注")
                             onTriggered: {
                                 if (chartStage.pulse && catalogRowMenu.targetTid > 0) {
@@ -1080,21 +1123,22 @@ FChartStage {
                                 }
                             }
                         }
-                        MenuItem {
+                        FMenuItem {
                             text: qsTr("+计划")
                             onTriggered: {
                                 if (chartStage.pulse && catalogRowMenu.targetTid > 0 && typeof chartStage.pulse.addToPlanById === "function")
                                     chartStage.pulse.addToPlanById(catalogRowMenu.targetTid, catalogRowMenu.targetName)
                             }
                         }
-                        MenuItem {
+                        FMenuItem {
                             text: qsTr("复制 Multibuy")
                             onTriggered: {
                                 if (chartStage.pulse && catalogRowMenu.targetTid > 0 && typeof chartStage.pulse.copyMultibuyById === "function")
                                     chartStage.pulse.copyMultibuyById(catalogRowMenu.targetTid, 1)
                             }
                         }
-                        MenuItem {
+                        FMenuSeparator {}
+                        FMenuItem {
                             text: qsTr("问 AI")
                             onTriggered: {
                                 if (chartStage.pulse && catalogRowMenu.targetTid > 0 && typeof chartStage.pulse.askAiMover === "function")
