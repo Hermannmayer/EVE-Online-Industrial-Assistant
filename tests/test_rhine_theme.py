@@ -13,10 +13,11 @@ _QML_ROOT = Path(__file__).resolve().parent.parent / "ui_qml" / "qml"
 
 
 def test_rhine_themes_registered_with_exact_16_keys() -> None:
-    assert "rhine-lab-dark" in theme.THEME_REGISTRY
-    assert "rhine-lab-light" in theme.THEME_REGISTRY
-    assert "fluent-dark" in theme.THEME_REGISTRY
-    assert "fluent-light" in theme.THEME_REGISTRY
+    assert set(theme.THEME_REGISTRY.keys()) == {"rhine-lab-dark", "rhine-lab-light"}
+    assert "fluent-dark" not in theme.THEME_REGISTRY
+    assert "fluent-light" not in theme.THEME_REGISTRY
+    assert theme.THEME_REGISTRY["rhine-lab-dark"]["name_zh"] == "深色主题"
+    assert theme.THEME_REGISTRY["rhine-lab-light"]["name_zh"] == "浅色主题"
 
     expected = set(COLOR_TOKENS)
     for tid in ("rhine-lab-dark", "rhine-lab-light"):
@@ -34,15 +35,18 @@ def test_rhine_dark_is_default_and_toggle_stays_in_family(monkeypatch: pytest.Mo
     try:
         assert theme.load_theme_preference() == "rhine-lab-dark"
 
+        assert theme._resolve_theme_id("fluent-dark") == "rhine-lab-dark"
+        assert theme._resolve_theme_id("fluent-light") == "rhine-lab-light"
+        assert theme._resolve_theme_id("nonexistent-theme") == "rhine-lab-dark"
+
         theme.apply_theme("rhine-lab-dark")
         assert theme.is_rhine_theme() is True
         assert theme.toggle_theme() == "rhine-lab-light"
         assert theme.toggle_theme() == "rhine-lab-dark"
 
-        theme.apply_theme("fluent-dark")
-        assert theme.is_rhine_theme() is False
-        assert theme.toggle_theme() == "fluent-light"
-        assert theme.toggle_theme() == "fluent-dark"
+        theme.apply_theme("fluent-light")
+        assert theme.current_theme() == "rhine-lab-light"
+        assert theme.toggle_theme() == "rhine-lab-dark"
     finally:
         theme.apply_theme(orig_theme)
 

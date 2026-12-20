@@ -14,6 +14,8 @@ Button {
     property bool compact: false
     //: 放大一档尺寸（页面主操作用）。默认 false = 历史几何，改动面为零。
     property bool large: false
+    //: 是否启用离屏阴影层（默认关闭，避免大量按钮常驻 GPU FBO 纹理开销）。
+    property bool elevated: false
 
     TextMetrics {
         id: labelMetrics
@@ -93,7 +95,7 @@ Button {
                 }
             }
 
-            layer.enabled: true
+            layer.enabled: root.elevated
             layer.effect: MultiEffect {
                 shadowEnabled: !root.down
                 shadowBlur: hover.hovered ? Theme.controlBlur(4) : Theme.controlBlur(1)

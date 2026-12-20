@@ -222,9 +222,9 @@ class ThemeBridge(QObject):
     tableHeaderBorder = Property(QColor, _table_header_border, notify=changed)
     pageBg = Property(QColor, _page_bg, notify=changed)
 
-    # ── 莱茵生命视觉与动效配置 ──
+    # ── 视觉与动效配置（isRhine 恒为 True 以兼容既有 QML 绑定）──
 
-    isRhine = Property(bool, lambda self: theme.is_rhine_theme(), notify=changed)
+    isRhine = Property(bool, lambda self: True, notify=changed)
     rhineAccent = Property(str, lambda self: str(theme.get_rhine_options().get("accent", "orange")), notify=changed)
     rhineBgMode = Property(str, lambda self: str(theme.get_rhine_options().get("bg_mode", "horizon")), notify=changed)
     rhineTransition = Property(

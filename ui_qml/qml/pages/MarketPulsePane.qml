@@ -316,7 +316,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: page.pad
                             anchors.rightMargin: page.pad
-                            text: qsTr("使用说明：点顶部卡片切换 T1/T2/势力产业链 → 点右侧成分股直接在主图看真实日K线 → 按住 Ctrl+滚轮 缩放，Shift+拖拽 可框选区间问 AI")
+                            text: qsTr("点击卡片切换产业链，点击列表项查看日K线；Ctrl+滚轮缩放，Shift+拖拽框选。")
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: page.fntSmall
@@ -401,7 +401,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: page.pad
                             anchors.rightMargin: page.pad
-                            text: qsTr("使用说明：监控 PLEX 月卡、脑抽/脑浆养殖盈亏、SP 获取成本对比（月卡 vs 注入器 vs 加速器）及主流军团 LP 变现汇率")
+                            text: qsTr("PLEX 月卡、技能提取/注入盈亏与 SP 获取成本对比。")
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: page.fntSmall
@@ -625,7 +625,7 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("单月盈亏平衡 PLEX：%1（高于此价可对照年卡/MCT折扣）")
+                                    text: qsTr("单月盈亏平衡 PLEX：%1")
                                           .arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.breakevenPlexText || "—") : "—")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
@@ -1047,7 +1047,7 @@ Item {
                                 relativePct: false
                                 rebaseToViewport: false
                                 zoomable: true
-                                emptyText: qsTr("暂无 PLEX / 脑浆走势数据 —— 请先在顶部「数据同步 ▾」拉取历史")
+                                emptyText: qsTr("暂无 PLEX / 脑浆走势数据，请先通过「数据同步」更新")
                             }
                         }
                     }
@@ -1389,7 +1389,7 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.topMargin: Math.round(6 * Theme.fontScale)
                                 visible: !(page.pulse && page.pulse.barometer && page.pulse.barometer.spCostTable && page.pulse.barometer.spCostTable.length > 0)
-                                text: qsTr("暂无 SP 成本对照数据 —— 请通过顶部「数据同步」拉取行情与历史")
+                                text: qsTr("暂无 SP 成本数据，请先通过「数据同步」更新")
                                 color: Theme.textSecondary
                                 font.family: Theme.fontFamily
                                 font.pixelSize: page.fntSmall
@@ -1422,7 +1422,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: page.pad
                             anchors.rightMargin: page.pad
-                            text: qsTr("使用说明：CCP 官方月报口径 5 大宏观指数（看全服通胀与矿价大周期）；日常造船选品与 K 线请切回「产业链大盘」")
+                            text: qsTr("五大宏观指数（CCP 月报口径），用于观察全服通胀与矿价周期。")
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: page.fntSmall
@@ -1451,7 +1451,7 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("（按指数与广度规则推导，不是预测、也不是投资建议）")
+                                    text: qsTr("（规则推导，仅供参考）")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
@@ -1569,7 +1569,7 @@ Item {
                         objectName: "dataStatusSection"
                         Layout.fillWidth: true
                         implicitHeight: statusCol.implicitHeight + Math.round(38 * Theme.fontScale)
-                        title: qsTr("数据状态（各中心快照天数与最后日期）")
+                        title: qsTr("数据状态")
 
                         ColumnLayout {
                             id: statusCol

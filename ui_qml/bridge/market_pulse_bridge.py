@@ -1479,18 +1479,38 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
             res = _opt_call(_movers_service, "get_filtered_movers", region_id=region_id, default={})
         return dict(res or {})
 
+    def _run_with_db_cleanup(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            try:
+                from services.database_manager import get_db
+
+                get_db().close_thread_connections()
+            except Exception:
+                pass
+
     with ThreadPoolExecutor(max_workers=5, thread_name_prefix="pulse-load") as pool:
-        f_dash = pool.submit(_load_dashboard)
-        f_chains = pool.submit(_opt_call, _chain_service, "get_dynamic_chains", region_id=region_id, default=[])
-        f_baro = pool.submit(_load_barometer)
-        f_lp = pool.submit(_load_lp)
-        f_macro = pool.submit(_opt_call, _chain_service, "get_macro_sector_matrix", region_id=region_id, default=[])
-        f_alerts = pool.submit(_opt_call, _chain_service, "get_affected_plan_alerts", region_id=region_id, default=[])
-        f_impacts = pool.submit(_opt_call, _chain_service, "get_plan_cost_impacts", region_id=region_id, default=[])
-        f_fmovers = pool.submit(_load_filtered_movers)
-        f_breadth = pool.submit(read, "读取市场广度", lambda: api.get_breadth(region_id), {})
-        f_turn = pool.submit(read, "读取日成交额序列", lambda: _turnover_series(region_id), [])
+        f_dash = pool.submit(_run_with_db_cleanup, _load_dashboard)
+        f_chains = pool.submit(
+            _run_with_db_cleanup, _opt_call, _chain_service, "get_dynamic_chains", region_id=region_id, default=[]
+        )
+        f_baro = pool.submit(_run_with_db_cleanup, _load_barometer)
+        f_lp = pool.submit(_run_with_db_cleanup, _load_lp)
+        f_macro = pool.submit(
+            _run_with_db_cleanup, _opt_call, _chain_service, "get_macro_sector_matrix", region_id=region_id, default=[]
+        )
+        f_alerts = pool.submit(
+            _run_with_db_cleanup, _opt_call, _chain_service, "get_affected_plan_alerts", region_id=region_id, default=[]
+        )
+        f_impacts = pool.submit(
+            _run_with_db_cleanup, _opt_call, _chain_service, "get_plan_cost_impacts", region_id=region_id, default=[]
+        )
+        f_fmovers = pool.submit(_run_with_db_cleanup, _load_filtered_movers)
+        f_breadth = pool.submit(_run_with_db_cleanup, read, "读取市场广度", lambda: api.get_breadth(region_id), {})
+        f_turn = pool.submit(_run_with_db_cleanup, read, "读取日成交额序列", lambda: _turnover_series(region_id), [])
         f_movers = pool.submit(
+            _run_with_db_cleanup,
             read,
             "读取市场异动榜",
             lambda: _movers_service().get_movers(
@@ -1498,7 +1518,7 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
             ),
             [],
         )
-        f_status = pool.submit(read, "读取各中心快照天数", _hub_snapshot_rows, [])
+        f_status = pool.submit(_run_with_db_cleanup, read, "读取各中心快照天数", _hub_snapshot_rows, [])
 
         cards_raw, series_raw = f_dash.result()
         dynamic_chains = f_chains.result()
@@ -1557,6 +1577,77 @@ class PulseLoadWorker(QThread):
         except Exception as ex:
             log.exception("读取大盘页数据失败")
             self.failed_signal.emit(str(ex))
+
+
+class _CatalogSearchWorker(QThread):
+    """后台检索产业链目录（防止点击产业链卡片时阻塞主线程 2-3s）。"""
+
+    loaded_signal = Signal(int, object, list, int)  # (seq, cache_key, formatted_rows, cache_gen)
+
+    def __init__(
+        self,
+        seq: int,
+        chain_key: str,
+        query: str,
+        role: str,
+        region_id: int,
+        cache_gen: int,
+        fallback_components: list[dict[str, Any]],
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._seq = int(seq)
+        self._chain_key = str(chain_key or "")
+        self._query = str(query or "")
+        self._role = str(role or "product")
+        self._region_id = int(region_id)
+        self._cache_gen = int(cache_gen)
+        self._fallback_components = list(fallback_components)
+
+    def run(self) -> None:
+        try:
+            raw_rows: list[dict[str, Any]] | None = None
+            try:
+                chain_svc = _chain_service()
+                fn = getattr(chain_svc, "search_chain_catalog", None)
+                if callable(fn) and self._chain_key:
+                    try:
+                        raw_rows = list(
+                            fn(
+                                self._chain_key,
+                                query=self._query,
+                                role=self._role,
+                                region_id=self._region_id,
+                            )
+                            or []
+                        )
+                    except TypeError:
+                        raw_rows = list(fn(self._chain_key, query=self._query, role=self._role) or [])
+            except Exception:
+                log.debug("search_chain_catalog 后台调用失败，退回内存过滤", exc_info=True)
+                raw_rows = None
+
+            if raw_rows is not None:
+                formatted = [_format_catalog_row(item) for item in raw_rows]
+            else:
+                q_low = self._query.lower()
+                filtered = [
+                    c
+                    for c in self._fallback_components
+                    if (self._role in ("all", "") or str(c.get("role") or "") == self._role)
+                    and (not q_low or q_low in str(c.get("name") or "").lower() or q_low == str(c.get("typeId") or ""))
+                ]
+                formatted = [_format_catalog_row(item) for item in filtered]
+
+            cache_key = (self._chain_key, self._query, self._role, self._region_id)
+            self.loaded_signal.emit(self._seq, cache_key, formatted, self._cache_gen)
+        finally:
+            try:
+                from services.database_manager import get_db
+
+                get_db().close_thread_connections()
+            except Exception:
+                pass
 
 
 # ═══════════════════════════════════════════════════════════
@@ -1691,6 +1782,8 @@ class MarketPulseBridge(QObject):
         self._cache_generation: int = 0
         self._kline_cache: dict[tuple[int, int, int], dict[str, Any]] = {}
         self._catalog_search_cache: dict[tuple[str, str, str, int], list[dict[str, Any]]] = {}
+        self._catalog_search_seq: int = 0
+        self._catalog_worker: _CatalogSearchWorker | None = None
         self._brain_chart_series_raw: dict[str, list[float]] = {
             "tube": [],
             "monthly_gross": [],
@@ -2332,8 +2425,9 @@ class MarketPulseBridge(QObject):
         if tid <= 0:
             return
         cache_key = (tid, int(self._region_id()), int(self._range_days or 180))
+        kline_gen = self._current_cache_gen()
         cached_entry = self._kline_cache.get(cache_key)
-        if isinstance(cached_entry, dict) and cached_entry.get("_gen") == self._cache_generation:
+        if isinstance(cached_entry, dict) and cached_entry.get("_gen") == kline_gen:
             # LRU touch
             self._kline_cache.pop(cache_key, None)
             self._kline_cache[cache_key] = cached_entry
@@ -2354,7 +2448,7 @@ class MarketPulseBridge(QObject):
             if len(self._kline_cache) >= 64 and cache_key not in self._kline_cache:
                 oldest = next(iter(self._kline_cache))
                 self._kline_cache.pop(oldest, None)
-            self._kline_cache[cache_key] = {"_gen": self._cache_generation, "raw": dict(raw)}
+            self._kline_cache[cache_key] = {"_gen": kline_gen, "raw": dict(raw)}
         candles = list(raw.get("candles") or [])
         dates = [_short_date(str(d)) for d in (raw.get("dates") or [c.get("date", "") for c in candles])]
         price_val = raw.get("price")
@@ -2381,7 +2475,7 @@ class MarketPulseBridge(QObject):
 
     @Slot(str)
     def selectChain(self, key: str) -> None:
-        """选中某条产业链卡（切换主图剪刀差、成交额与当日拉动 Top 5）。"""
+        """选中某条产业链卡（主图与卡片立即切换，目录未命中缓存时后台异步加载）。"""
         target = str(key or "")
         if not target:
             return
@@ -2389,41 +2483,106 @@ class MarketPulseBridge(QObject):
         for card in self._dynamic_chains:
             card["selected"] = card.get("key") == target
         self._sync_selected_chain()
-        self.searchChainCatalog("", "product")
+        self._run_catalog_search("", "product", emit=False, async_on_miss=True)
         self.dataChanged.emit()
 
     @Slot(str, str)
     def searchChainCatalog(self, query: str, role: str = "product") -> None:
         """搜索当前产业链的完整物品目录（优先调后端 search_chain_catalog，带 64 条 LRU 缓存与版本号校验）。"""
+        self._run_catalog_search(query, role, emit=True, async_on_miss=False)
+
+    def _store_catalog_cache(
+        self, cache_key: tuple[str, str, str, int], formatted: list[dict[str, Any]], gen: int
+    ) -> None:
+        if len(self._catalog_search_cache) >= 64 and cache_key not in self._catalog_search_cache:
+            oldest = next(iter(self._catalog_search_cache))
+            self._catalog_search_cache.pop(oldest, None)
+        self._catalog_search_cache[cache_key] = (gen, list(formatted))  # type: ignore[assignment]
+
+    def _on_catalog_search_done(self, seq: int, cache_key: object, formatted: list[dict[str, Any]], gen: int) -> None:
+        if isinstance(cache_key, tuple) and len(cache_key) == 4:
+            self._store_catalog_cache(cache_key, formatted, int(gen))
+        if int(seq) != self._catalog_search_seq:
+            return
+        self._chain_catalog_rows = list(formatted)
+        self.dataChanged.emit()
+
+    def _run_catalog_search(
+        self,
+        query: str,
+        role: str = "product",
+        *,
+        emit: bool = True,
+        async_on_miss: bool = False,
+    ) -> None:
         q = str(query or "").strip()
         r = str(role or "product").strip() or "product"
         self._chain_catalog_query = q
         self._chain_catalog_role = r
-        cache_key = (str(self._selected_chain_key or ""), q, r, int(self._region_id()))
+        self._catalog_search_seq += 1
+        seq = self._catalog_search_seq
+        gen = self._current_cache_gen()
+        region_id = int(self._region_id())
+        chain_key = str(self._selected_chain_key or "")
+        cache_key = (chain_key, q, r, region_id)
         cached_val = self._catalog_search_cache.get(cache_key)
-        if isinstance(cached_val, tuple) and len(cached_val) == 2 and cached_val[0] == self._cache_generation:
+        if isinstance(cached_val, tuple) and len(cached_val) == 2 and cached_val[0] == gen:
             self._catalog_search_cache.pop(cache_key, None)
             self._catalog_search_cache[cache_key] = cached_val
             self._chain_catalog_rows = list(cached_val[1])
-            self.dataChanged.emit()
+            if emit:
+                self.dataChanged.emit()
             return
+
+        if async_on_miss and QGuiApplication.instance() is not None:
+            worker = _CatalogSearchWorker(
+                seq=seq,
+                chain_key=chain_key,
+                query=q,
+                role=r,
+                region_id=region_id,
+                cache_gen=gen,
+                fallback_components=list(self._chain_components),
+                parent=self,
+            )
+            workers = getattr(self, "_catalog_workers", None)
+            if workers is None:
+                workers = []
+                self._catalog_workers = workers
+            workers.append(worker)
+
+            def _cleanup_catalog_worker(w=worker) -> None:
+                try:
+                    workers.remove(w)
+                except ValueError:
+                    pass
+                if getattr(self, "_catalog_worker", None) is w:
+                    self._catalog_worker = None
+                w.deleteLater()
+
+            worker.loaded_signal.connect(self._on_catalog_search_done)
+            worker.finished.connect(_cleanup_catalog_worker)
+            self._catalog_worker = worker
+            worker.start()
+            return
+
         raw_rows: list[dict[str, Any]] | None = None
         try:
             chain_svc = _chain_service()
             fn = getattr(chain_svc, "search_chain_catalog", None)
-            if callable(fn) and self._selected_chain_key:
+            if callable(fn) and chain_key:
                 try:
                     raw_rows = list(
                         fn(
-                            self._selected_chain_key,
+                            chain_key,
                             query=q,
                             role=r,
-                            region_id=self._region_id(),
+                            region_id=region_id,
                         )
                         or []
                     )
                 except TypeError:
-                    raw_rows = list(fn(self._selected_chain_key, query=q, role=r) or [])
+                    raw_rows = list(fn(chain_key, query=q, role=r) or [])
         except Exception:
             log.debug("search_chain_catalog 调用失败，退回内存过滤", exc_info=True)
             raw_rows = None
@@ -2438,12 +2597,10 @@ class MarketPulseBridge(QObject):
                 and (not q_low or q_low in str(c.get("name") or "").lower() or q_low == str(c.get("typeId") or ""))
             ]
             formatted = [_format_catalog_row(item) for item in filtered]
-        if len(self._catalog_search_cache) >= 64 and cache_key not in self._catalog_search_cache:
-            oldest = next(iter(self._catalog_search_cache))
-            self._catalog_search_cache.pop(oldest, None)
-        self._catalog_search_cache[cache_key] = (self._current_cache_gen(), list(formatted))  # type: ignore[assignment]
+        self._store_catalog_cache(cache_key, formatted, self._current_cache_gen())
         self._chain_catalog_rows = formatted
-        self.dataChanged.emit()
+        if emit:
+            self.dataChanged.emit()
 
     @Slot(str, int, float, str, str)
     def filterLpStore(self, faction: str, corp_id: int, min_daily_isk: float, price_mode: str, query: str) -> None:
@@ -4589,11 +4746,15 @@ class MarketPulseBridge(QObject):
                 pass
 
         # 五个 worker 都要收：`_worker`（刷新指数）、`_chain_worker`（刷新产业链）、`_load_worker`（整页读取）、`_lp_worker`（LP 同步）、`_everef_worker`（EVE Ref 历史补齐）
-        for attr in ("_worker", "_chain_worker", "_load_worker", "_lp_worker", "_everef_worker"):
+        for attr in ("_worker", "_chain_worker", "_load_worker", "_lp_worker", "_everef_worker", "_catalog_worker"):
             worker = getattr(self, attr, None)
             if worker is not None:
                 drop_worker(worker)
                 setattr(self, attr, None)
+        for cworker in list(getattr(self, "_catalog_workers", None) or ()):
+            drop_worker(cworker)
+        if hasattr(self, "_catalog_workers"):
+            self._catalog_workers.clear()
         self._loading = False
         self._chain_busy = False
         self._lp_sync_busy = False

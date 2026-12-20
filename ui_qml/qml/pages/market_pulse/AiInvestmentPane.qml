@@ -50,16 +50,16 @@ Item {
     readonly property string _scopePreviewText: {
         if (root.scope === "watchlist") {
             const cnt = (root.pulse && root.pulse.watchedIds) ? root.pulse.watchedIds.length : 0
-            return qsTr("当前研判范围：我的关注（已关注 %1 项物品）—— 点击「生成 AI 市场研判」将聚焦你的关注标的给进出货时机。").arg(cnt)
+            return qsTr("范围：我的关注（%1 项）").arg(cnt)
         }
         if (root.scope === "inventory") {
             const alerts = (root.pulse && root.pulse.affectedAlerts) ? root.pulse.affectedAlerts.length : 0
             const plans = (root.pulse && root.pulse.planCostImpacts) ? root.pulse.planCostImpacts.length : 0
-            return qsTr("当前研判范围：我的机库与产线（受影响物料预警 %1 条 · 制造计划成本追踪 %2 条）—— 将针对你的库存与产线生成清仓/补料建议。").arg(alerts).arg(plans)
+            return qsTr("范围：我的机库与产线（预警 %1 条 · 制造计划 %2 条）").arg(alerts).arg(plans)
         }
         const sectors = (root.pulse && root.pulse.macroSectors) ? root.pulse.macroSectors.length : 0
         const chains = (root.pulse && root.pulse.dynamicChains) ? root.pulse.dynamicChains.length : 0
-        return qsTr("当前研判范围：综合大盘（%1 大宏观板块 · %2 条核心产业链 · PLEX/脑浆 · LP 商店）—— 全面扫描全市场机会与风险。").arg(sectors).arg(chains)
+        return qsTr("范围：综合大盘（%1 板块 · %2 产业链 · PLEX/SP · LP）").arg(sectors).arg(chains)
     }
     property string profileCapital: "10-50b"      // "lt10b" | "10-50b" | "50-200b" | "gt200b"
     property string profileFocus: "manufacturing" // "manufacturing" | "faction_lp" | "materials" | "hauling"
@@ -278,7 +278,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: qsTr("检测到 %1 条 0-Token 触发信号：%2")
+                            text: qsTr("检测到 %1 条触发信号：%2")
                                   .arg(root._aiAlertCount)
                                   .arg(root._aiAlertSummary !== "" ? root._aiAlertSummary : qsTr("可立即生成研判分析"))
                             color: Theme.textBright
@@ -519,7 +519,7 @@ Item {
             // 常驻免责声明
             Text {
                 Layout.fillWidth: true
-                text: qsTr("提示：以下研判基于本地行情与机库快照推导，仅供工业决策参考，不构成任何投资建议。")
+                text: qsTr("研判基于本地快照生成，仅供参考。")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: root.fntSmall
@@ -665,7 +665,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         visible: root._summaryLines.length === 0
-                        text: qsTr("尚未生成本次研判。点击上方「生成 AI 市场研判」，系统将按你选定的范围打包本地市场与机库快照进行分析（切换页签不会自动消耗额度）。")
+                        text: qsTr("尚未生成研判，点击上方「生成 AI 市场研判」。")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: root.fntSmall
@@ -1068,7 +1068,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         visible: root._briefCards.length === 0
-                        text: qsTr("暂无机会与风险卡片 —— 生成研判后将按「进料时机 / 出货时机 / 套利线索 / 风险预警」分类展示。")
+                        text: qsTr("暂无机会与风险卡片。")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: root.fntSmall
@@ -1082,7 +1082,7 @@ Item {
                 objectName: "aiQuickPromptsPanel"
                 Layout.fillWidth: true
                 implicitHeight: inTabQaCol.implicitHeight + Math.round(42 * Theme.fontScale)
-                title: qsTr("页内策略追问与深度分析 · 当前范围：%1").arg(root._scopeLabel)
+                title: qsTr("策略追问 · %1").arg(root._scopeLabel)
 
                 ColumnLayout {
                     id: inTabQaCol
@@ -1147,7 +1147,7 @@ Item {
                                     anchors.fill: parent
                                     verticalAlignment: Text.AlignVCenter
                                     visible: !inTabInput.text
-                                    text: qsTr("在此直接输入策略追问（按回车在当前页生成分析，不弹出右侧栏）…")
+                                    text: qsTr("输入追问，回车在当前页生成分析…")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: root.fntSmall
@@ -1200,7 +1200,7 @@ Item {
                             Text {
                                 id: busyQaTxt
                                 Layout.fillWidth: true
-                                text: qsTr("正在基于本地快照生成页内分析：「%1」…（已用时 %2 秒）")
+                                text: qsTr("正在分析：「%1」…（%2 秒）")
                                       .arg(root._inTabQaQuestion)
                                       .arg(root._qaElapsedSec)
                                 color: Theme.accentCyan
@@ -1575,7 +1575,7 @@ Item {
                             Layout.topMargin: Math.round(4 * Theme.fontScale)
                             visible: root._filteredBriefHistory.length === 0
                             text: root._briefHistory.length === 0
-                                  ? qsTr("暂无历史研判复盘记录 —— 点击「刷新复盘」或先生成一次市场研判。")
+                                  ? qsTr("暂无历史复盘记录。")
                                   : qsTr("当前筛选条件下无匹配的复盘记录。")
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily

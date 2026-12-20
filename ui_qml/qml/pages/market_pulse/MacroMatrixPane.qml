@@ -158,7 +158,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: root.pad
                 anchors.rightMargin: root.pad
-                text: qsTr("宏观风向用 6 大 EVE 经济板块的多周期真实涨跌幅（1日 / 7日 / 30日 / 90日）替代抽象的基期=100 折线，点击任意板块可在下方查看代表基准物品。")
+                text: qsTr("按 6 大经济板块查看多周期涨跌幅；点击行可查看下方基准物品。")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: root.fntSmall
@@ -171,7 +171,7 @@ Item {
             objectName: "macroSectorMatrixPanel"
             Layout.fillWidth: true
             implicitHeight: Math.max(Math.round(230 * Theme.fontScale), macroMatrixCol.implicitHeight + Math.round(42 * Theme.fontScale))
-            title: qsTr("六大经济板块多周期收益矩阵")
+            title: qsTr("经济板块收益矩阵")
 
             ColumnLayout {
                 id: macroMatrixCol
@@ -318,7 +318,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.topMargin: root.pad
                     visible: root._sectors.length === 0
-                    text: qsTr("暂无宏观板块数据 —— 请先在顶部「数据同步 ▾」补齐市场历史。")
+                    text: qsTr("暂无宏观板块数据，请先通过「数据同步」更新。")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: root.fntSmall

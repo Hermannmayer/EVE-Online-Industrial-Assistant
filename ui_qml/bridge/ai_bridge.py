@@ -648,6 +648,13 @@ class _ChatWorker(QThread):
                 return
             log.exception("AI 对话线程异常")
             self.failed.emit(f"内部错误（{type(exc).__name__}）")
+        finally:
+            try:
+                from services.database_manager import get_db
+
+                get_db().close_thread_connections()
+            except Exception:
+                pass
 
 
 def _parse_tool_call(tool_call: Any) -> tuple[str, dict[str, Any]]:
@@ -2187,8 +2194,136 @@ def _record_response_usage(
         log.debug("记录 AI 研判/追问 token 用量失败", exc_info=True)
 
 
+_NON_CHAT_MAX_TOKENS_CAP = 4096
+
+
+def _non_chat_max_tokens(config: Any) -> int:
+    raw = int(getattr(config, "max_tokens", 0) or _NON_CHAT_MAX_TOKENS_CAP)
+    return min(raw, _NON_CHAT_MAX_TOKENS_CAP) if raw > 0 else _NON_CHAT_MAX_TOKENS_CAP
+
+
+def _stream_or_chat(
+    client: Any,
+    messages: list[dict[str, Any]],
+    *,
+    max_tokens: int,
+    cancel_event: threading.Event | None = None,
+    tools: list[dict[str, Any]] | None = None,
+    timeout: float = 180.0,
+) -> Any:
+    """非主对话场景优先走流式 `chat_stream`（避免网关长响应超时），不支持时回退 `chat`。"""
+    from services.ai_client import AiResponse, AiUsage
+
+    if _has_chat_stream(client):
+        stream_fn = client.chat_stream
+        kwargs: dict[str, Any] = {}
+        if tools is not None:
+            kwargs["tools"] = tools
+        try:
+            params = inspect.signature(stream_fn).parameters
+            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+            if "max_tokens" in params or has_var_kw:
+                kwargs["max_tokens"] = max_tokens
+            if cancel_event is not None and ("cancel_event" in params or has_var_kw):
+                kwargs["cancel_event"] = cancel_event
+            if "timeout" in params or has_var_kw:
+                kwargs["timeout"] = timeout
+        except (TypeError, ValueError):
+            pass
+
+        stream = stream_fn(messages, **kwargs)
+        if not hasattr(stream, "__iter__"):
+            return stream
+
+        acc_content: list[str] = []
+        acc_reasoning: list[str] = []
+        tool_calls: list[dict[str, Any]] = []
+        usage = AiUsage()
+        final_response: Any = None
+        for chunk in stream:
+            if cancel_event is not None and cancel_event.is_set():
+                return AiResponse(
+                    content="".join(acc_content),
+                    reasoning="".join(acc_reasoning),
+                    tool_calls=tool_calls,
+                    usage=usage,
+                )
+            if isinstance(chunk, dict):
+                if chunk.get("type") == "done" and "response" in chunk:
+                    final_response = chunk["response"]
+                    break
+                c_type = chunk.get("type")
+                r_delta = str(chunk.get("reasoning_delta") or chunk.get("reasoning") or "")
+                c_delta = str(
+                    chunk.get("content_delta")
+                    or (chunk.get("delta") if c_type in (None, "", "content", "delta") else "")
+                    or chunk.get("content")
+                    or ""
+                )
+                if r_delta:
+                    acc_reasoning.append(r_delta)
+                if c_delta:
+                    acc_content.append(c_delta)
+                if chunk.get("tool_calls"):
+                    tool_calls = list(chunk["tool_calls"])
+                elif isinstance(chunk.get("tool_call"), dict):
+                    tool_calls.append(chunk["tool_call"])
+                raw_usage = chunk.get("usage")
+                if isinstance(raw_usage, AiUsage):
+                    usage = raw_usage
+                elif isinstance(raw_usage, dict):
+                    usage = AiUsage(
+                        prompt_tokens=int(raw_usage.get("prompt_tokens") or 0),
+                        completion_tokens=int(raw_usage.get("completion_tokens") or 0),
+                        cached_tokens=int(raw_usage.get("cached_tokens") or 0),
+                        reasoning_tokens=int(raw_usage.get("reasoning_tokens") or 0),
+                    )
+            else:
+                if isinstance(chunk, AiResponse) and (
+                    chunk.tool_calls
+                    or chunk.finish_reason
+                    or (not acc_content and not acc_reasoning and (chunk.content or chunk.reasoning))
+                ):
+                    if getattr(chunk, "done", True):
+                        final_response = chunk
+                        break
+                r_delta = str(getattr(chunk, "reasoning_delta", None) or getattr(chunk, "reasoning", None) or "")
+                c_delta = str(getattr(chunk, "content_delta", None) or getattr(chunk, "content", None) or "")
+                if r_delta:
+                    acc_reasoning.append(r_delta)
+                if c_delta:
+                    acc_content.append(c_delta)
+                if getattr(chunk, "tool_calls", None):
+                    tool_calls = list(chunk.tool_calls)
+                if isinstance(getattr(chunk, "usage", None), AiUsage):
+                    usage = chunk.usage
+        if final_response is not None:
+            return final_response
+        return AiResponse(
+            content="".join(acc_content),
+            reasoning="".join(acc_reasoning),
+            tool_calls=tool_calls,
+            usage=usage,
+        )
+
+    chat_fn = client.chat
+    chat_kwargs: dict[str, Any] = {}
+    if tools is not None:
+        chat_kwargs["tools"] = tools
+    try:
+        params = inspect.signature(chat_fn).parameters
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if "timeout" in params or has_var_kw:
+            chat_kwargs["timeout"] = timeout
+        if "max_tokens" in params or has_var_kw:
+            chat_kwargs["max_tokens"] = max_tokens
+    except (TypeError, ValueError):
+        pass
+    return chat_fn(messages, **chat_kwargs)
+
+
 class _AiBriefWorker(QThread):
-    """后台生成 AI 市场简报 / 投资研判（有 LLM 密钥走单次 JSON 调用，否则退回本地规则研判）。"""
+    """后台生成 AI 市场简报 / 投资研判（有 LLM 密钥走流式 JSON 调用，否则退回本地规则研判）。"""
 
     finished_ok = Signal(dict)
     progress_stage = Signal(str)
@@ -2213,6 +2348,17 @@ class _AiBriefWorker(QThread):
         self._cancel_event.set()
 
     def run(self) -> None:
+        try:
+            self._run_impl()
+        finally:
+            try:
+                from services.database_manager import get_db
+
+                get_db().close_thread_connections()
+            except Exception:
+                pass
+
+    def _run_impl(self) -> None:
         self.progress_stage.emit("正在采集市场快照…")
         snap = _collect_market_brief_snapshot(self._scope)
         if self._cancel_event.is_set():
@@ -2254,8 +2400,14 @@ class _AiBriefWorker(QThread):
                     '"expectedRoiPct":0.0,"horizon":"1d|7d|30d","confidence":60,"riskLevel":"low|med|high"}]}'
                 )
                 user_msg = f"研判范围：{self._scope}\n本地市场快照：\n{json.dumps(snap, ensure_ascii=False)}"
-                resp = client.chat(
+                eff_max_tokens = _non_chat_max_tokens(config)
+                eff_timeout = max(180.0, float(getattr(config, "timeout", 60.0) or 60.0))
+                resp = _stream_or_chat(
+                    client,
                     [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}],
+                    max_tokens=eff_max_tokens,
+                    cancel_event=self._cancel_event,
+                    timeout=eff_timeout,
                 )
                 usage = getattr(resp, "usage", None)
                 if usage is not None:
@@ -2374,6 +2526,17 @@ class _AiInTabQaWorker(QThread):
         self._cancel_event.set()
 
     def run(self) -> None:
+        try:
+            self._run_impl()
+        finally:
+            try:
+                from services.database_manager import get_db
+
+                get_db().close_thread_connections()
+            except Exception:
+                pass
+
+    def _run_impl(self) -> None:
         t0 = time.monotonic()
         snap = _collect_market_brief_snapshot(self._scope)
         created_at = time.strftime("%H:%M", time.localtime())
@@ -2391,6 +2554,8 @@ class _AiInTabQaWorker(QThread):
             config = ai_settings.load_ai_config()
             if _is_ai_brief_ready(config):
                 client = AiClient(config)
+                eff_max_tokens = _non_chat_max_tokens(config)
+                eff_timeout = max(180.0, float(getattr(config, "timeout", 60.0) or 60.0))
                 profile_line = _format_profile_for_prompt(self._profile) if self._profile else ""
                 sys_prompt = (
                     "你是 EVE Online 工业与市场策略分析助手。请仅基于下方提供的本地实时市场/机库快照与只读工具查询结果回答用户的策略问题，"
@@ -2427,13 +2592,32 @@ class _AiInTabQaWorker(QThread):
                         return
                     if tools_supported:
                         try:
-                            resp = client.chat(messages, tools=ro_schemas)
+                            resp = _stream_or_chat(
+                                client,
+                                messages,
+                                max_tokens=eff_max_tokens,
+                                cancel_event=self._cancel_event,
+                                tools=ro_schemas,
+                                timeout=eff_timeout,
+                            )
                         except (TypeError, AiClientError):
                             # 模型或网关不支持 tool calling 时平滑降级为纯文本问答
                             tools_supported = False
-                            resp = client.chat(messages)
+                            resp = _stream_or_chat(
+                                client,
+                                messages,
+                                max_tokens=eff_max_tokens,
+                                cancel_event=self._cancel_event,
+                                timeout=eff_timeout,
+                            )
                     else:
-                        resp = client.chat(messages)
+                        resp = _stream_or_chat(
+                            client,
+                            messages,
+                            max_tokens=eff_max_tokens,
+                            cancel_event=self._cancel_event,
+                            timeout=eff_timeout,
+                        )
                     _acc_usage(resp)
                     if self._cancel_event.is_set():
                         self.cancelled.emit()
@@ -2477,7 +2661,13 @@ class _AiInTabQaWorker(QThread):
                         )
                 else:
                     if not self._cancel_event.is_set():
-                        final_resp = client.chat(messages)
+                        final_resp = _stream_or_chat(
+                            client,
+                            messages,
+                            max_tokens=eff_max_tokens,
+                            cancel_event=self._cancel_event,
+                            timeout=eff_timeout,
+                        )
                         _acc_usage(final_resp)
                         answer = str(getattr(final_resp, "content", "") or "").strip()
                 _record_response_usage(config, usage_pt, usage_ct, usage_cached, usage_reasoning)

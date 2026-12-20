@@ -39,6 +39,7 @@ __all__ = [
     "unmark_proposal_applied",
     "usage_recent_days",
     "usage_text",
+    "usage_text_fast",
     "usage_today",
 ]
 
@@ -478,10 +479,39 @@ def usage_recent_days(days: int = 7) -> list[dict[str, Any]]:
         return [dict(hist[k]) for k in keys]
 
 
-def usage_text() -> str:
-    usage = usage_today()
+_USAGE_CACHE: tuple[str, int, int, str, str] | None = None
+
+
+def _format_usage_text(usage: dict[str, Any]) -> str:
     total = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
     tokens = f"{total / 1000:,.1f}k" if total >= 1000 else str(total)
     cached = int(usage.get("cached_tokens") or 0)
     cache_hint = f"（缓存 {cached / 1000:,.1f}k）" if cached >= 1000 else ""
     return f"今日 {int(usage.get('count') or 0)} 次 · {tokens} tokens{cache_hint} · ¥{float(usage.get('cost_cny') or 0):.2f}"
+
+
+def usage_text() -> str:
+    usage = usage_today()
+    return _format_usage_text(usage)
+
+
+def usage_text_fast() -> str:
+    """带 (path, mtime_ns, size, date) 缓存的今日用量文本，避免打开设置时重复反序列化全部会话。"""
+    global _USAGE_CACHE
+    today = date.today().isoformat()
+    path = history_path()
+    try:
+        st = os.stat(path)
+        key_mtime = st.st_mtime_ns
+        key_size = st.st_size
+    except OSError:
+        return _format_usage_text(_empty_usage(today))
+
+    with _LOCK:
+        cached = _USAGE_CACHE
+        if cached is not None and cached[:4] == (path, key_mtime, key_size, today):
+            return cached[4]
+        usage = _rollover(dict(_read().get("usage") or {}))
+        text = _format_usage_text(usage)
+        _USAGE_CACHE = (path, key_mtime, key_size, today, text)
+        return text

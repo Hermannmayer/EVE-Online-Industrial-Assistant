@@ -706,9 +706,9 @@ FChartStage {
                 baseNote: chartStage.mode === "chains" ? "" : (chartStage.pulse ? chartStage.pulse.baseNote : "")
                 emptyText: chartStage.mode === "chains"
                            ? (chartStage.isKlineMode
-                              ? qsTr("请点击右侧行情表中的物品查看日K线")
-                              : qsTr("暂无该产业链日线 —— 请先在顶部「数据同步 ▾」同步行情历史"))
-                           : qsTr("暂无指数序列 —— 请先在顶部「数据同步 ▾」补齐历史与指数")
+                              ? qsTr("点击右侧列表查看日K线")
+                              : qsTr("暂无产业链日线，请先通过「数据同步」更新"))
+                           : qsTr("暂无指数序列，请先通过「数据同步」更新")
                 interactive: true
                 pinnedIndex: chartStage.mode === "mer" ? chartStage.pinnedIndex : -1
                 zoomable: true

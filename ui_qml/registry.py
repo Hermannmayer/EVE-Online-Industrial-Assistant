@@ -177,14 +177,11 @@ def build_qml_page(
     for name, obj in spec.context.items():
         ctx.setContextProperty(name, obj)
 
-    component = QQmlComponent(engine)
-    try:
-        component.setData(_read_qml(spec.qml_file), QUrl.fromLocalFile(str(QML_ROOT / spec.qml_file)))
-    except OSError:
-        # 文件缺失/读不出来也要收敛成 None：外壳据此把本页记为暂缺，而不是启动即崩
-        # （批次 7.4 删了 Widgets 回退时，旧的 `build_page` 靠 `PageHost` 兜过这条）。
-        log.exception("页面 %s 的 QML(%s) 读不出来", key, spec.qml_file)
+    qml_path = QML_ROOT / spec.qml_file
+    if not qml_path.is_file():
+        log.error("页面 %s 的 QML(%s) 不存在", key, spec.qml_file)
         return None
+    component = QQmlComponent(engine, QUrl.fromLocalFile(str(qml_path)))
     if component.isError():
         log.error(
             "页面 %s 的 QML(%s) 加载失败：%s",

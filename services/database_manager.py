@@ -34,25 +34,46 @@ _DB_INIT_SQL = {
     "ref": """
         PRAGMA busy_timeout=30000;
         PRAGMA journal_mode=WAL;
-        PRAGMA cache_size=-8000;
+        PRAGMA synchronous=NORMAL;
+        PRAGMA temp_store=MEMORY;
+        PRAGMA cache_size=-32000;
     """,
     "mkt": """
         PRAGMA busy_timeout=30000;
         PRAGMA journal_mode=WAL;
-        PRAGMA cache_size=-8000;
+        PRAGMA synchronous=NORMAL;
+        PRAGMA temp_store=MEMORY;
+        PRAGMA cache_size=-32000;
     """,
     "user": """
         PRAGMA busy_timeout=30000;
         PRAGMA journal_mode=WAL;
-        PRAGMA cache_size=-4000;
+        PRAGMA synchronous=NORMAL;
+        PRAGMA temp_store=MEMORY;
+        PRAGMA cache_size=-8000;
         PRAGMA foreign_keys=ON;
     """,
     "bp": """
         PRAGMA busy_timeout=30000;
         PRAGMA journal_mode=WAL;
-        PRAGMA cache_size=-8000;
+        PRAGMA synchronous=NORMAL;
+        PRAGMA temp_store=MEMORY;
+        PRAGMA cache_size=-32000;
     """,
 }
+
+_MMAP_DB_ALIASES = frozenset({"ref", "mkt", "bp"})
+_MMAP_SIZE_BYTES = 67108864  # 64 MB
+
+
+def _apply_mmap_safe(conn: sqlite3.Connection, db_alias: str) -> None:
+    """为只读/重读库尝试启用 64MB mmap；不支持时静默忽略。"""
+    if db_alias not in _MMAP_DB_ALIASES:
+        return
+    try:
+        conn.execute(f"PRAGMA mmap_size={_MMAP_SIZE_BYTES}")
+    except sqlite3.OperationalError:
+        pass
 
 
 class DatabaseManager:
@@ -126,6 +147,7 @@ class DatabaseManager:
         init_sql = _DB_INIT_SQL.get(primary, "")
         if init_sql:
             conn.executescript(init_sql)
+        _apply_mmap_safe(conn, primary)
 
         # ATTACH 辅助库
         attached = set()
@@ -212,8 +234,11 @@ class DatabaseManager:
         mode_row = conn.execute("PRAGMA journal_mode").fetchone()
         if not mode_row or str(mode_row[0]).lower() != "wal":
             conn.execute("PRAGMA journal_mode=WAL")
-        cache_size = -4000 if db_alias == "user" else -8000
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA temp_store=MEMORY")
+        cache_size = -8000 if db_alias == "user" else -32000
         conn.execute(f"PRAGMA cache_size={cache_size}")
+        _apply_mmap_safe(conn, db_alias)
         if db_alias == "user":
             conn.execute("PRAGMA foreign_keys=ON")
         return conn

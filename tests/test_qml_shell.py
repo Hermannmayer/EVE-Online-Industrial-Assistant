@@ -114,7 +114,10 @@ def fresh_shell(app, mock_db, monkeypatch):
 
 
 def test_every_page_is_a_qml_item_not_a_widget(shell):
-    """页面必须是 `QQuickItem` —— 是 `QWidget` 就装不进 `QQuickWindow`。"""
+    """页面必须是 `QQuickItem` —— 默认启动懒加载首屏，遍历导航后全部按需装载。"""
+    assert len(shell._pages) == 1, "启动时应仅预载首屏页面"
+    for key in _KEYS:
+        assert shell.navigate_to(key) is True
     assert sorted(shell._pages) == sorted(_KEYS), "有页面没装载"
     for key, page in shell._pages.items():
         assert isinstance(page.item, QQuickItem), f"{key} 的页面不是 QQuickItem"
@@ -221,7 +224,7 @@ def test_every_nav_icon_color_is_a_token_and_meets_graphic_contrast(shell):
 
     original = theme.current_theme()
     try:
-        for name in ("fluent-dark", "fluent-light"):
+        for name in ("rhine-lab-dark", "rhine-lab-light"):
             theme.apply_theme(name)
             items = shell._bridge.navItems
             for key, label, _icon, _token in NAV_TREE:

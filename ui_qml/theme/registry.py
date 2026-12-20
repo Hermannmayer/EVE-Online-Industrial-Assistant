@@ -24,64 +24,11 @@ from core.logger import log
 from domain.theme_contrast import ensure_contrast
 
 # ═══════════════════════════════════════════
-#  色板定义 —— 微软 Fluent Design
+#  色板定义（深色 / 浅色双主题）
 # ═══════════════════════════════════════════
-# 取值来源：Fluent Design 规范。主蓝 #0078d4 是规范里的标志性蓝；
-# 强调色也取规范给的高饱和值（#e81123 / #00cc6a / #ffb900），
-# 避免整屏只有灰蓝、显得死气沉沉。
-#
 # 每套色板必须提供完全相同的 16 个键（由 tests/test_theme_registry.py 强制）。
-
-FLUENT_LIGHT = {
-    # 浅色按用户指定的 Desert Night 配色（深靛蓝 + 琥珀）。
-    # 主色 #1A237E / 辅助 #303F9F / 浅靛 #3949AB / 琥珀 #FFB300 / 浅琥珀 #FFE082。
-    # 红绿仍保留语义（估价页的卖价/买价要靠它们区分），只取同族的深饱和值。
-    "BG_DARK": "#f2f4fb",  # 页面底（带靛蓝倾向的浅灰）
-    "BG_SURFACE": "#ffffff",  # 卡片
-    "BG_SURFACE_LIGHT": "#e6eaf8",  # 选中/悬浮
-    "BG_HOVER": "#d8dff5",
-    "PRIMARY": "#1a237e",  # 深靛蓝
-    "ACCENT_RED": "#c62828",
-    "ACCENT_GREEN": "#2e7d32",
-    "ACCENT_YELLOW": "#ffb300",  # 琥珀
-    "ACCENT_ORANGE": "#ff8f00",
-    "ACCENT_PURPLE": "#4527a0",
-    "ACCENT_CYAN": "#3949ab",  # 浅靛
-    "TEXT_PRIMARY": "#1a1c2e",
-    "TEXT_BRIGHT": "#0d0f1f",
-    "TEXT_SECONDARY": "#565c78",
-    "TEXT_ON_PRIMARY": "#ffffff",
-    "BORDER": "#d6dbf0",
-}
-
-FLUENT_DARK = {
-    # 深色按用户指定的 Cyberpunk Dark Mode 配色（Tailwind slate + sky/purple/pink）。
-    # 底色 #0F172A / 浮起面 #1E293B 是 slate-900/800，强调色取 sky-400 等高明度色，
-    # 这样在深底上既亮眼又不刺眼。
-    "BG_DARK": "#0f172a",  # slate-900
-    "BG_SURFACE": "#1e293b",  # slate-800
-    "BG_SURFACE_LIGHT": "#24334b",  # 选中/悬浮
-    "BG_HOVER": "#2e4460",
-    "PRIMARY": "#38bdf8",  # sky-400：主色
-    "ACCENT_RED": "#f472b6",  # pink-400
-    "ACCENT_GREEN": "#34d399",  # emerald-400
-    "ACCENT_YELLOW": "#fbbf24",  # amber-400
-    "ACCENT_ORANGE": "#fb923c",  # orange-400
-    "ACCENT_PURPLE": "#c084fc",  # purple-400
-    "ACCENT_CYAN": "#22d3ee",  # cyan-400
-    "TEXT_PRIMARY": "#e2e8f0",  # slate-200
-    "TEXT_BRIGHT": "#f8fafc",  # slate-50
-    "TEXT_SECONDARY": "#94a3b8",  # slate-400
-    "TEXT_ON_PRIMARY": "#0f172a",  # 亮青底上用深字（对比度远高于白字）
-    "BORDER": "#334155",  # slate-700
-}
-
-
-# ═══════════════════════════════════════════
-#  色板定义 —— 莱茵生命（Rhine Lab 工业实验室美学）
-# ═══════════════════════════════════════════
-# 深色默认：冷黑石板底 + 莱茵橙高对比主色 + 实验室青绿遥测辅助色 + 2px 工业锐利圆角。
-# 浅色暖白：实验室档案暖白底 + 炭黑墨水字 + 莱茵橙主色。
+# 深色默认：冷黑石板底 + 橙色高对比主色 + 青绿辅助色 + 2px 圆角。
+# 浅色暖白：暖白底 + 炭黑墨水字 + 橙色主色。
 RHINE_LAB_DARK = {
     "BG_DARK": "#0d1015",
     "BG_SURFACE": "#141820",
@@ -91,7 +38,7 @@ RHINE_LAB_DARK = {
     "ACCENT_RED": "#ff4d5a",
     "ACCENT_GREEN": "#34d399",
     "ACCENT_YELLOW": "#f5b82e",
-    "ACCENT_ORANGE": "#ff6b2b",
+    "ACCENT_ORANGE": "#fb923c",
     "ACCENT_PURPLE": "#a78bfa",
     "ACCENT_CYAN": "#22d3ee",
     "TEXT_PRIMARY": "#e8ecf2",
@@ -110,7 +57,7 @@ RHINE_LAB_LIGHT = {
     "ACCENT_RED": "#d63344",
     "ACCENT_GREEN": "#1b8f5a",
     "ACCENT_YELLOW": "#c98a00",
-    "ACCENT_ORANGE": "#e85a1c",
+    "ACCENT_ORANGE": "#c2410c",
     "ACCENT_PURPLE": "#6d4aff",
     "ACCENT_CYAN": "#0e8c9e",
     "TEXT_PRIMARY": "#1d222b",
@@ -122,7 +69,7 @@ RHINE_LAB_LIGHT = {
 
 RHINE_ACCENT_PRESETS: dict[str, dict[str, str]] = {
     "orange": {
-        "name_zh": "莱茵橙",
+        "name_zh": "琥珀橙",
         "dark": "#ff6b2b",
         "light": "#e85a1c",
         "text_dark": "#0d1015",
@@ -182,7 +129,7 @@ class ThemeSpec(TypedDict):
 THEME_REGISTRY: dict[str, ThemeSpec] = {
     "rhine-lab-dark": {
         "id": "rhine-lab-dark",
-        "name_zh": "莱茵生命 · 暗黑",
+        "name_zh": "深色主题",
         "mode": "dark",
         "material": "mica",
         "radius": 2,
@@ -190,51 +137,36 @@ THEME_REGISTRY: dict[str, ThemeSpec] = {
     },
     "rhine-lab-light": {
         "id": "rhine-lab-light",
-        "name_zh": "莱茵生命 · 暖白",
+        "name_zh": "浅色主题",
         "mode": "light",
         "material": "mica",
         "radius": 2,
         "colors": RHINE_LAB_LIGHT,
     },
-    "fluent-dark": {
-        "id": "fluent-dark",
-        "name_zh": "Fluent 深色",
-        "mode": "dark",
-        "material": "mica",
-        "radius": 4,
-        "colors": FLUENT_DARK,
-    },
-    "fluent-light": {
-        "id": "fluent-light",
-        "name_zh": "Fluent 浅色",
-        "mode": "light",
-        "material": "mica",
-        "radius": 4,
-        "colors": FLUENT_LIGHT,
-    },
 }
 
-# 旧主题 id → 现存主题。历史上的 8 套配色已删除，用户 settings 里残留的旧 id
-# 在此兜底，避免升级后主题失效。
+# 旧主题 id → 现存主题（保留 rhine-lab-dark / rhine-lab-light 作为唯一规范 id，兼容历史设置）。
 _LEGACY_MAP = {
-    "dark": "fluent-dark",
-    "light": "fluent-light",
-    "one-dark": "fluent-dark",
-    "one-light": "fluent-light",
-    "eve-deep": "fluent-dark",
-    "eve-polar": "fluent-light",
-    "fluent-blue": "fluent-dark",
-    "fluent-bright": "fluent-light",
-    "cyber-neon": "fluent-dark",
-    "nord": "fluent-dark",
-    "tokyo-night": "fluent-dark",
-    "warm-sun": "fluent-light",
+    "dark": "rhine-lab-dark",
+    "light": "rhine-lab-light",
+    "fluent-dark": "rhine-lab-dark",
+    "fluent-light": "rhine-lab-light",
+    "one-dark": "rhine-lab-dark",
+    "one-light": "rhine-lab-light",
+    "eve-deep": "rhine-lab-dark",
+    "eve-polar": "rhine-lab-light",
+    "fluent-blue": "rhine-lab-dark",
+    "fluent-bright": "rhine-lab-light",
+    "cyber-neon": "rhine-lab-dark",
+    "nord": "rhine-lab-dark",
+    "tokyo-night": "rhine-lab-dark",
+    "warm-sun": "rhine-lab-light",
 }
 
 # 兼容层：旧调用方 / 测试仍可引用 THEMES["dark"/"light"]
 THEMES = {
-    "dark": FLUENT_DARK,
-    "light": FLUENT_LIGHT,
+    "dark": RHINE_LAB_DARK,
+    "light": RHINE_LAB_LIGHT,
 }
 
 # ── 模块级变量（运行时被 apply_theme 更新） ──
@@ -416,8 +348,11 @@ WINDOW_GEOMETRY_FILE: str | None = None
 
 
 def _resolve_theme_id(name: str) -> str:
-    """把（可能是 legacy 的）主题 id 解析为注册表中的 canonical id"""
-    return _LEGACY_MAP.get(name, name)
+    """把（可能是 legacy 或未知的）主题 id 解析为注册表中的 canonical id"""
+    resolved = _LEGACY_MAP.get(name, name)
+    if resolved not in THEME_REGISTRY:
+        return "rhine-lab-dark"
+    return resolved
 
 
 def apply_theme(theme_name: str) -> None:
@@ -564,13 +499,10 @@ def set_rhine_option(key: str, value: Any) -> bool:
 
 
 def toggle_theme() -> str:
-    """在当前主题系列内确定性互切深浅色，返回新主题 id"""
+    """在深色主题与浅色主题之间切换，返回新主题 id"""
     spec = current_theme_spec()
     is_dark = bool(spec and spec["mode"] == "dark")
-    if is_rhine_theme():
-        target = "rhine-lab-light" if is_dark else "rhine-lab-dark"
-    else:
-        target = "fluent-light" if is_dark else "fluent-dark"
+    target = "rhine-lab-light" if is_dark else "rhine-lab-dark"
     apply_theme(target)
     return target
 

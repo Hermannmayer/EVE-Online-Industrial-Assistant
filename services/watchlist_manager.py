@@ -383,6 +383,8 @@ def check_price_changes(
             """
         )
         changes: list[dict] = []
+        alert_updates: list[tuple[float, float, str, str, int]] = []
+        price_updates: list[tuple[float, float, str, int]] = []
         for row in c.fetchall():
             (
                 w_id,
@@ -526,19 +528,23 @@ def check_price_changes(
                     triggered_alert = True
 
             if triggered_alert:
-                c.execute(
-                    """UPDATE watchlist_items
-                       SET last_buy_price = ?, last_sell_price = ?, last_alert_at = ?, updated_at = ?
-                       WHERE id = ?""",
-                    (new_buy, new_sell, now_iso, now_sql, w_id),
-                )
+                alert_updates.append((new_buy, new_sell, now_iso, now_sql, w_id))
             elif price_changed or old_buy == 0 or old_sell == 0:
-                c.execute(
-                    """UPDATE watchlist_items
-                       SET last_buy_price = ?, last_sell_price = ?, updated_at = ?
-                       WHERE id = ?""",
-                    (new_buy, new_sell, now_sql, w_id),
-                )
+                price_updates.append((new_buy, new_sell, now_sql, w_id))
+        if alert_updates:
+            c.executemany(
+                """UPDATE watchlist_items
+                   SET last_buy_price = ?, last_sell_price = ?, last_alert_at = ?, updated_at = ?
+                   WHERE id = ?""",
+                alert_updates,
+            )
+        if price_updates:
+            c.executemany(
+                """UPDATE watchlist_items
+                   SET last_buy_price = ?, last_sell_price = ?, updated_at = ?
+                   WHERE id = ?""",
+                price_updates,
+            )
         conn.commit()
         return changes
 

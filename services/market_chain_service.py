@@ -559,8 +559,41 @@ def _load_turnover_rows(conn, region_id: int, anchor_date: date) -> list[tuple[i
     ]
 
 
+_ELIGIBLE_CACHE_LOCK = threading.Lock()
+_ELIGIBLE_CACHE: dict[tuple[int, str], dict[str, set[int]]] = {}
+
+
+def _eligible_cache_key(conn) -> tuple[int, str] | None:
+    """生成 (cache_generation, ref_db_path) 缓存键；内存/临时库无法取路径时返回 None（不缓存）。"""
+    try:
+        gen = 0
+        try:
+            from services.data_sync_service import get_cache_generation
+
+            gen = int(get_cache_generation())
+        except Exception:
+            gen = 0
+        ref_path = ""
+        for _seq, name, path in conn.execute("PRAGMA database_list").fetchall():
+            if str(name) == "ref":
+                ref_path = str(path or "")
+                break
+        if not ref_path:
+            return None
+        return (gen, ref_path)
+    except Exception:
+        return None
+
+
 def _classify_chain_eligible(conn) -> dict[str, set[int]] | None:
-    """按优先级（特殊 → 旗舰 → 势力 → T2 → T1 常规）互斥划分 5 条产业链候选物品集合。"""
+    """按优先级（特殊 → 旗舰 → 势力 → T2 → T1 常规）互斥划分 5 条产业链候选物品集合（按 cache_generation 记忆化）。"""
+    cache_key = _eligible_cache_key(conn)
+    if cache_key is not None:
+        with _ELIGIBLE_CACHE_LOCK:
+            cached = _ELIGIBLE_CACHE.get(cache_key)
+            if cached is not None:
+                return cached
+
     cols = _item_columns(conn)
     if "category_id" not in cols or not _table_exists_in(conn, "ref", "item"):
         return None
@@ -654,6 +687,14 @@ def _classify_chain_eligible(conn) -> dict[str, set[int]] | None:
 
         if cat_i == 6 and grp_i in t1_groups and meta_i in (None, 0, 1):
             buckets["t1_ships"].add(tid_i)
+
+    if cache_key is not None:
+        with _ELIGIBLE_CACHE_LOCK:
+            for stale_key in [k for k in _ELIGIBLE_CACHE if k[1] == cache_key[1] and k[0] != cache_key[0]]:
+                _ELIGIBLE_CACHE.pop(stale_key, None)
+            if len(_ELIGIBLE_CACHE) >= 16 and cache_key not in _ELIGIBLE_CACHE:
+                _ELIGIBLE_CACHE.pop(next(iter(_ELIGIBLE_CACHE)), None)
+            _ELIGIBLE_CACHE[cache_key] = buckets
 
     return buckets
 
@@ -1384,39 +1425,59 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
             )
             if cnt > 0:
                 anchor_date = _latest_history_date(conn, region_id) or date.today()
+                day_limit = max(1, int(days))
+                daily_by_chain: dict[str, list[tuple[Any, ...]]] = {}
+                for row in conn.execute(
+                    """SELECT chain_key, date, product_idx, cost_idx, turnover_isk, member_count
+                       FROM market_chain_daily
+                       WHERE region_id = ?
+                       ORDER BY chain_key ASC, date DESC""",
+                    (region_id,),
+                ).fetchall():
+                    ck_r = str(row[0])
+                    bucket = daily_by_chain.setdefault(ck_r, [])
+                    if len(bucket) < day_limit:
+                        bucket.append(row[1:])
+                for bucket in daily_by_chain.values():
+                    bucket.reverse()
+
+                members_by_chain: dict[str, list[tuple[Any, ...]]] = {}
+                all_member_tids: list[int] = []
+                for row in conn.execute(
+                    """SELECT chain_key, type_id, role, chg_7d, daily_isk, contribution
+                       FROM market_chain_members
+                       WHERE region_id = ?
+                       ORDER BY chain_key ASC, ABS(COALESCE(contribution, 0)) DESC, type_id ASC""",
+                    (region_id,),
+                ).fetchall():
+                    ck_r = str(row[0])
+                    members_by_chain.setdefault(ck_r, []).append(row[1:])
+                    all_member_tids.append(int(row[1]))
+
+                all_names = (
+                    _resolve_names_ref(conn_mgr, list(dict.fromkeys(all_member_tids))) if all_member_tids else {}
+                )
+
+                def _idx_chg(series: list[float | None], step: int) -> float | None:
+                    valid = [v for v in series if v is not None]
+                    if len(valid) < 2:
+                        return None
+                    base_val = valid[max(0, len(valid) - 1 - step)]
+                    if not base_val or base_val <= 0:
+                        return None
+                    return round((valid[-1] / base_val - 1.0) * 100.0, 2)
+
                 out: list[dict[str, Any]] = []
                 for chain_def in _CHAIN_DEFS:
                     ck = chain_def["key"]
-                    rows = conn.execute(
-                        """SELECT date, product_idx, cost_idx, turnover_isk, member_count
-                           FROM market_chain_daily
-                           WHERE chain_key = ? AND region_id = ?
-                           ORDER BY date DESC LIMIT ?""",
-                        (ck, region_id, max(1, int(days))),
-                    ).fetchall()
-                    rows.reverse()
+                    rows = daily_by_chain.get(ck, [])
                     dates = [str(r[0]) for r in rows]
                     p_series = [float(r[1]) if r[1] is not None else None for r in rows]
                     c_series = [float(r[2]) if r[2] is not None else None for r in rows]
                     t_series = [float(r[3] or 0.0) for r in rows]
                     member_count = int(rows[-1][4] or 0) if rows else 0
 
-                    def _idx_chg(series: list[float | None], step: int) -> float | None:
-                        valid = [v for v in series if v is not None]
-                        if len(valid) < 2:
-                            return None
-                        base_val = valid[max(0, len(valid) - 1 - step)]
-                        if not base_val or base_val <= 0:
-                            return None
-                        return round((valid[-1] / base_val - 1.0) * 100.0, 2)
-
-                    m_rows = conn.execute(
-                        """SELECT type_id, role, chg_7d, daily_isk, contribution
-                           FROM market_chain_members
-                           WHERE chain_key = ? AND region_id = ?
-                           ORDER BY ABS(COALESCE(contribution, 0)) DESC, type_id ASC""",
-                        (ck, region_id),
-                    ).fetchall()
+                    m_rows = members_by_chain.get(ck, [])
                     prod_contribs = [
                         float(contrib or 0.0)
                         for _t, role, c7_m, _d, contrib in m_rows
@@ -1435,11 +1496,10 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                     s30 = round(p30 - c30, 2) if (p30 is not None and c30 is not None) else None
                     daily_isk = round(sum(t_series[-30:]) / len(t_series[-30:]), 2) if t_series else 0.0
 
-                    names = _resolve_names_ref(conn_mgr, [int(r[0]) for r in m_rows]) if m_rows else {}
                     top_movers = [
                         {
                             "type_id": int(tid),
-                            "name": names.get(int(tid), str(tid)),
+                            "name": all_names.get(int(tid), str(tid)),
                             "role": str(role),
                             "chg_7d": float(c7_m) if c7_m is not None else None,
                             "daily_isk": float(d_isk or 0.0),

@@ -20,9 +20,11 @@ import math
 import os
 import weakref
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget
 
 from services import ai_chat_store, ai_settings, db_backup, user_settings
@@ -35,6 +37,42 @@ from ui_qml.theme import registry as theme
 __all__ = ["SettingsBridge", "SettingsQmlDialog", "ThemeSelectorBridge"]
 
 _QML_FILE = "dialogs/SettingsDialog.qml"
+
+
+def _format_backup_label(path: str) -> str:
+    """将备份文件路径格式化为简洁标签（如 '2026-12-20 12:00 · 1.2 MB'）。"""
+    try:
+        st = os.stat(path)
+        ts = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
+        size = st.st_size
+        if size >= 1024 * 1024:
+            size_text = f"{size / (1024 * 1024):.1f} MB"
+        elif size >= 1024:
+            size_text = f"{size / 1024:.0f} KB"
+        else:
+            size_text = f"{size} B"
+        return f"{ts} · {size_text}"
+    except OSError:
+        return os.path.basename(path)
+
+
+def _normalize_tab_index(tab: int | str) -> int:
+    """兼容旧版 tab 下标与字符串名，映射到新版 4 栏侧边栏索引（0常规 / 1主题 / 2AI / 3备份）。"""
+    if isinstance(tab, str):
+        key = tab.strip().lower()
+        return {"general": 0, "theme": 1, "appearance": 1, "ai": 2, "backup": 3}.get(key, 0)
+    idx = int(tab)
+    if idx <= 0:
+        return 0
+    if idx == 1:
+        return 1
+    if idx == 2:
+        return 2
+    if idx == 3:
+        return 3
+    # 旧版 initial_tab=4 为 AI 页签
+    return 2
+
 
 #: 卡片上预览的三个色块（与 Widgets 版 `_SWATCH_KEYS` 同序同源）
 _SWATCH_KEYS = ("BG_SURFACE", "PRIMARY", "TEXT_PRIMARY")
@@ -222,6 +260,8 @@ class SettingsBridge(DialogBridge):
     """系统设置对话框的桥。宿主 main_window 可为 None（只读展示，不落设置）。"""
 
     stateChanged = Signal()
+    initialTabChanged = Signal(int)
+    tabRequested = Signal(int)
     backupItemsChanged = Signal()
     backupStatusChanged = Signal()
     backupBusyChanged = Signal()
@@ -233,30 +273,31 @@ class SettingsBridge(DialogBridge):
     aiConnectionTested = Signal(bool, str)
     aiLocalProvidersDetected = Signal(list)
 
-    def __init__(self, main_window: Any = None, *, initial_tab: int = 0) -> None:
+    def __init__(self, main_window: Any = None, *, initial_tab: int | str = 0) -> None:
         super().__init__()
         self.set_title("系统设置")
-        #: 打开时停在第几个标签（聊天浮层的齿轮直接落到「AI」页）。
-        self._initial_tab = max(0, int(initial_tab))
+        #: 打开时停在哪个分组（0 常规 / 1 主题 / 2 AI / 3 备份；兼容旧版 initial_tab=4 -> 2）。
+        self._initial_tab = _normalize_tab_index(initial_tab)
         self._mw_ref, self._mw_strong = _hold_host(main_window)
         self._themes = ThemeSelectorBridge(self)
         self._interval = 0
         self._auto_update = False
         self._font_size = theme.BASE_FONT_PX
-        #: 备份设置**直接落 `services.user_settings`**，不走宿主 `_save_settings()` ——
-        #: 那三个键（间隔/自动更新/区域）属于外壳，备份不属于，塞进去就是两个来源。
+        #: 备份设置**直接落 `services.user_settings`**，不走宿主 `_save_settings()`
         self._backup_enabled = True
         self._backup_keep = BACKUP_KEEP_DEFAULT
-        #: 「立即备份 / 导出」的结果回显（失败也要说话，否则用户以为点了没反应）
         self._backup_status = ""
         self._backup_items: list[str] = []
+        self._backup_labels: list[str] = []
         self._backup_paths: list[str] = []
         self._backup_busy = False
+        self._backup_loaded = False
         self._ai_models: list[str] = []
         self._ai_usage_text = ""
         self._ai_models_loading = False
         self._ai_test_loading = False
-        self.reload_state()
+        self._ai_loaded = False
+        self.reload_general_state()
 
     @property
     def _mw(self) -> Any:
@@ -271,10 +312,17 @@ class SettingsBridge(DialogBridge):
 
     # ── 表单字段 ──────────────────────────────────────────────
 
-    @Property(int, constant=True)
+    @Property(int, notify=initialTabChanged)
     def initialTab(self) -> int:
-        """打开对话框时选中的标签下标（0 = 第一个）。"""
+        """打开对话框时选中的分组下标（0 常规 / 1 主题 / 2 AI / 3 备份）。"""
         return self._initial_tab
+
+    @Slot(int)
+    def selectTab(self, tab: int) -> None:
+        normalized = _normalize_tab_index(tab)
+        self._initial_tab = normalized
+        self.initialTabChanged.emit(normalized)
+        self.tabRequested.emit(normalized)
 
     @Property(int, notify=stateChanged)
     def interval(self) -> int:
@@ -373,8 +421,19 @@ class SettingsBridge(DialogBridge):
 
     @Property(list, notify=backupItemsChanged)
     def backupItems(self) -> list[str]:
-        """已有备份的**文件名**（新的在前）—— 设置页那个「还原到」下拉直接用。"""
+        """已有备份的**文件名**（新的在前）—— 兼容既有调用方。"""
         return list(self._backup_items)
+
+    @Property(list, notify=backupItemsChanged)
+    def backupLabels(self) -> list[str]:
+        """已有备份的格式化标签（如 '2026-12-20 12:00 · 1.2 MB'）。"""
+        return list(self._backup_labels)
+
+    @Slot()
+    def openBackupFolder(self) -> None:
+        """在系统文件管理器中打开备份目录。"""
+        folder = db_backup.backup_dir()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     @Slot(int)
     def restoreBackup(self, index: int) -> None:
@@ -400,6 +459,8 @@ class SettingsBridge(DialogBridge):
         self.backupBusyChanged.emit()
         self._backup_items = list(items)
         self._backup_paths = list(paths)
+        self._backup_labels = [_format_backup_label(p) for p in paths]
+        self._backup_loaded = True
         self.backupItemsChanged.emit()
         self._set_backup_status(message)
         self.backupFinished.emit(ok, message)
@@ -529,9 +590,13 @@ class SettingsBridge(DialogBridge):
         p_in = float(price_in) if math.isfinite(float(price_in)) else current.price_in
         p_out = float(price_out) if math.isfinite(float(price_out)) else current.price_out
 
+        raw_model = (model or "").strip()
+        existing_model = (current.model or "").strip()
+        resolved_model = raw_model or existing_model or ai_settings.DEFAULT_MODEL
+
         config = ai_settings.AiConfig(
             base_url=(base_url or ai_settings.DEFAULT_BASE_URL).strip(),
-            model=(model or ai_settings.DEFAULT_MODEL).strip(),
+            model=resolved_model,
             api_key=api_key if api_key else current.api_key,
             max_tokens=max(64, int(extra.get("max_tokens", current.max_tokens) or current.max_tokens)),
             temperature=min(2.0, max(0.0, temp)),
@@ -554,7 +619,8 @@ class SettingsBridge(DialogBridge):
         if callable(notify):
             notify()
         self._ai_models = list(config.models)
-        self._ai_usage_text = ai_chat_store.usage_text()
+        self._ai_usage_text = ai_chat_store.usage_text_fast()
+        self._ai_loaded = True
         self.aiStateChanged.emit()
         return True
 
@@ -620,26 +686,52 @@ class SettingsBridge(DialogBridge):
             )
         )
 
-    def reload_state(self) -> None:
-        """从 main_window / theme 读当前设置（原 `_load_state`）。
-
-        用 `getattr` 取默认值而不是直接取属性：宿主可能是测试替身或精简窗口，
-        缺字段时应当保持出厂值，而不是把对话框整个炸掉。
-        """
+    def reload_general_state(self) -> None:
+        """轻量刷新常规与主题状态（单次读 settings.json，不扫备份目录、不解 AI 密钥、不读聊天历史）。"""
         if self._mw is not None:
             self._interval = int(getattr(self._mw, "_update_interval_minutes", 0))
             self._auto_update = bool(getattr(self._mw, "_auto_update_enabled", False))
         self._font_size = round(theme.BASE_FONT_PX * theme.FONT_SCALE)
-        self._backup_enabled = user_settings.get_backup_enabled()
-        self._backup_keep = user_settings.get_backup_keep()
-        self._backup_paths = list(db_backup.list_backups())
-        self._backup_items = [os.path.basename(p) for p in self._backup_paths]
-        self._ai_models = list(ai_settings.load_ai_config().models)
-        self._ai_usage_text = ai_chat_store.usage_text()
+        # 单次读 settings.json 缓存备份开关与保留份数，避免多次读盘
+        raw_settings = user_settings.load_settings()
+        self._backup_enabled = bool(raw_settings.get("backup_enabled", True))
+        raw_keep = raw_settings.get("backup_keep", BACKUP_KEEP_DEFAULT)
+        try:
+            keep_int = int(raw_keep)
+        except (TypeError, ValueError):
+            keep_int = BACKUP_KEEP_DEFAULT
+        self._backup_keep = keep_int if keep_int in BACKUP_KEEP_ALLOWED else BACKUP_KEEP_DEFAULT
         self._themes.set_current(theme.current_theme())
         self.stateChanged.emit()
+
+    @Slot()
+    def ensure_backup_loaded(self) -> None:
+        """首次进入「备份」页时惰性扫描备份目录。"""
+        if self._backup_loaded:
+            return
+        self._backup_paths = list(db_backup.list_backups())
+        self._backup_items = [os.path.basename(p) for p in self._backup_paths]
+        self._backup_labels = [_format_backup_label(p) for p in self._backup_paths]
+        self._backup_loaded = True
         self.backupItemsChanged.emit()
+
+    @Slot()
+    def ensure_ai_loaded(self) -> None:
+        """首次进入「AI」页时惰性读取 AI 模型列表与今日用量缓存。"""
+        if self._ai_loaded:
+            return
+        self._ai_models = list(ai_settings.load_ai_config().models)
+        self._ai_usage_text = ai_chat_store.usage_text_fast()
+        self._ai_loaded = True
         self.aiStateChanged.emit()
+
+    def reload_state(self) -> None:
+        """完整刷新（保留给外部调用与测试复用）。"""
+        self._backup_loaded = False
+        self._ai_loaded = False
+        self.reload_general_state()
+        self.ensure_backup_loaded()
+        self.ensure_ai_loaded()
 
     # ── 按钮 ──────────────────────────────────────────────────
 
@@ -719,8 +811,16 @@ class SettingsBridge(DialogBridge):
 class SettingsQmlDialog(QmlDialog):
     """QML 版系统设置。`SettingsDialog(main_window, parent)` 的调用方原样可用。"""
 
-    def __init__(self, main_window: Any, parent: Any = None, *, initial_tab: int = 0) -> None:
+    def __init__(self, main_window: Any, parent: Any = None, *, initial_tab: int | str = 0) -> None:
         bridge = SettingsBridge(main_window, initial_tab=initial_tab)
         # 原版 `super().__init__(parent or main_window)`：没给 parent 就拿主窗口兜底（居中用）
-        super().__init__(_QML_FILE, bridge, parent=parent or main_window, size=(680, 580))
+        super().__init__(_QML_FILE, bridge, parent=parent or main_window, size=(820, 620))
+        self.setMinimumSize(740, 540)
         self._settings_bridge = bridge
+
+    def prepare_show(self, initial_tab: int | str = 0) -> None:
+        """复用既有对话框实例时刷新轻量状态并切换到目标分组。"""
+        self._settings_bridge._backup_loaded = False
+        self._settings_bridge._ai_loaded = False
+        self._settings_bridge.reload_general_state()
+        self._settings_bridge.selectTab(_normalize_tab_index(initial_tab))

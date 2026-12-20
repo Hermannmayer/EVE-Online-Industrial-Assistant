@@ -919,6 +919,58 @@ def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
     return cur.fetchone() is not None
 
 
+#: 幂等性能复合索引（启动检查时确保就绪，避免只读库或历史库报错）。
+_PERF_INDEXES: dict[str, tuple[tuple[str, str], ...]] = {
+    "mkt": (
+        (
+            "market_prices",
+            "CREATE INDEX IF NOT EXISTS idx_market_prices_type_region ON market_prices(type_id, region_id)",
+        ),
+    ),
+    "ref": (
+        (
+            "industry_system_costs",
+            "CREATE INDEX IF NOT EXISTS idx_isc_sys_act ON industry_system_costs(solar_system_id, activity)",
+        ),
+    ),
+    "user": (
+        (
+            "production_plans",
+            "CREATE INDEX IF NOT EXISTS idx_prod_plans_status_sub ON production_plans(status, sub_level)",
+        ),
+        (
+            "production_plans",
+            "CREATE INDEX IF NOT EXISTS idx_prod_plans_bp ON production_plans(assigned_blueprint_id)",
+        ),
+        (
+            "open_orders",
+            "CREATE INDEX IF NOT EXISTS idx_open_orders_type_rem ON open_orders(type_id, volume_remain)",
+        ),
+    ),
+}
+
+
+def _ensure_perf_indexes(db_alias: str, conn: sqlite3.Connection) -> None:
+    """幂等创建复合性能索引；只读库或表/列缺失时安全跳过。"""
+    specs = _PERF_INDEXES.get(db_alias, ())
+    if not specs:
+        return
+    changed = False
+    for table, ddl in specs:
+        try:
+            if not _table_exists(conn, table):
+                continue
+            conn.execute(ddl)
+            changed = True
+        except sqlite3.OperationalError:
+            log.debug("跳过性能索引创建 db=%s table=%s", db_alias, table, exc_info=True)
+    if changed:
+        try:
+            conn.commit()
+        except sqlite3.OperationalError:
+            log.debug("提交性能索引失败 db=%s", db_alias, exc_info=True)
+
+
 def _add_columns(
     db_path: str,
     table: str,
@@ -1173,6 +1225,7 @@ def ensure_schema(db_alias: str) -> dict:
             applied.append(f"v0→v{current}: 初始化版本号")
 
         after = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        _ensure_perf_indexes(db_alias, conn)
         return {"before": on_disk, "after": after, "applied": applied, "backup": backup}
 
     except Exception:

@@ -23,8 +23,8 @@ GridLayout {
 
     property var source: null
 
-    columns: 3
-    columnSpacing: Theme.spacingSm
+    columns: 2
+    columnSpacing: Theme.spacingMd
     rowSpacing: Theme.spacingSm
 
     Repeater {
@@ -37,11 +37,14 @@ GridLayout {
 
             readonly property bool selected: root.source ? root.source.currentThemeId === modelData.id : false
 
-            Layout.preferredWidth: Math.round(148 * Theme.fontScale)
+            Layout.fillWidth: true
+            Layout.preferredWidth: Math.round(220 * Theme.fontScale)
             Layout.preferredHeight: Math.round(88 * Theme.fontScale)
 
-            TapHandler {
-                onTapped: if (root.source)
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: if (root.source)
                     root.source.setCurrentTheme(card.modelData.id)
             }
 

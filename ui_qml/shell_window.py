@@ -140,6 +140,8 @@ class ShellWindowBridge(QObject):
         super().__init__(window)
         self._window = window
         self._logo_source_cache: dict[str, str] = {}
+        self._sync_domains_cache: list[dict] = []
+        self._sync_domains_refreshing = False
 
     # ── QML 读 ────────────────────────────────────────────────
 
@@ -268,12 +270,7 @@ class ShellWindowBridge(QObject):
 
     @Property("QVariantList", notify=syncStateChanged)
     def syncDomains(self) -> list[dict]:
-        try:
-            from services.data_sync_service import get_sync_status
-
-            return get_sync_status()
-        except Exception:
-            return []
+        return list(self._sync_domains_cache)
 
     @Property(bool, notify=syncStateChanged)
     def syncBusy(self) -> bool:
@@ -281,7 +278,38 @@ class ShellWindowBridge(QObject):
 
     @Slot()
     def refreshSyncStatus(self) -> None:
-        self.syncStateChanged.emit()
+        if self._sync_domains_refreshing or getattr(self._window, "_closing", False):
+            return
+        self._sync_domains_refreshing = True
+
+        import threading
+
+        def _fetch() -> None:
+            domains: list[dict] = []
+            try:
+                from services.data_sync_service import get_sync_status
+
+                domains = get_sync_status()
+            except Exception:
+                log.debug("异步刷新同步状态失败", exc_info=True)
+            finally:
+                try:
+                    from services.database_manager import get_db
+
+                    get_db().close_thread_connections()
+                except Exception:
+                    pass
+
+            def _apply() -> None:
+                self._sync_domains_refreshing = False
+                if getattr(self._window, "_closing", False):
+                    return
+                self._sync_domains_cache = domains
+                self._emit(self.syncStateChanged)
+
+            QTimer.singleShot(0, self, _apply)
+
+        threading.Thread(target=_fetch, daemon=True, name="sync-status-refresh").start()
 
     @Slot()
     def refreshPrice(self) -> None:
@@ -306,6 +334,7 @@ class ShellWindowBridge(QObject):
         from PySide6.QtCore import QTimer
 
         def _job() -> None:
+            statuses: list[dict] | None = None
             try:
                 from services.data_sync_service import run_data_sync
 
@@ -313,20 +342,33 @@ class ShellWindowBridge(QObject):
                 res = run_data_sync(
                     domains=domains_arg,
                     force=bool(force),
-                    price_trigger=(lambda: QTimer.singleShot(0, self._window.trigger_price_update))
+                    price_trigger=(lambda: QTimer.singleShot(0, self, self._window.trigger_price_update))
                     if (not dom or dom == "prices")
                     else None,
-                    progress_cb=lambda msg: QTimer.singleShot(0, lambda m=msg: self._window.set_status(m)),
+                    progress_cb=lambda msg: QTimer.singleShot(0, self, lambda m=msg: self._window.set_status(m)),
                 )
+                if isinstance(res.get("statuses"), list):
+                    statuses = res["statuses"]
                 outcomes = res.get("outcomes") or {}
                 parts = [f"{k}:{v.get('status')}" for k, v in outcomes.items()]
                 done_msg = "统一数据同步完成（" + " · ".join(parts) + "）" if parts else "数据均为最新，无需重复同步"
             except Exception as exc:
                 done_msg = f"数据同步失败：{exc}"
+            finally:
+                try:
+                    from services.database_manager import get_db
+
+                    get_db().close_thread_connections()
+                except Exception:
+                    pass
 
             def _finish() -> None:
                 self._window._data_sync_busy = False
-                self.syncStateChanged.emit()
+                if statuses is not None:
+                    self._sync_domains_cache = statuses
+                self._emit(self.syncStateChanged)
+                if statuses is None:
+                    self.refreshSyncStatus()
                 self._window.set_status(done_msg)
                 # 若市场监控桥已加载，触发缓存刷新（兼容 _market_pulse_bridge 属性与页面钩子查找）
                 mp = getattr(self._window, "_market_pulse_bridge", None)
@@ -343,7 +385,7 @@ class ShellWindowBridge(QObject):
                     except Exception:
                         log.debug("数据同步完成后刷新 MarketPulseBridge 失败", exc_info=True)
 
-            QTimer.singleShot(0, _finish)
+            QTimer.singleShot(0, self, _finish)
 
         threading.Thread(target=_job, daemon=True, name="unified-data-sync").start()
 
@@ -508,6 +550,8 @@ class ShellWindow(QQuickView):
         self._trade_cart: Any = None
         self._tray_icon: QSystemTrayIcon | None = None
         self._pages: dict[str, QmlPage] = {}
+        self._dirty_pages: set[str] = set()
+        self._settings_dialog: Any = None
         self._current_key = ""
         self._status_label = _StatusLabelShim(self)
         self._closing = False
@@ -822,10 +866,18 @@ class ShellWindow(QQuickView):
 
         与 `closeEvent` 一样不做幂等保护：重复调用时 `setSource(QUrl())` 是空操作。
         """
+        dlg, self._settings_dialog = getattr(self, "_settings_dialog", None), None
+        if dlg is not None:
+            try:
+                dlg.close()
+                dlg.deleteLater()
+            except Exception:
+                log.debug("关闭缓存设置对话框失败", exc_info=True)
         for page in self._pages.values():
             if page.item is not None:
                 page.item.deleteLater()
         self._pages.clear()
+        self._dirty_pages.clear()
         if self.rootObject() is not None:
             self.setSource(QUrl())  # 丢掉根对象（QQuickView 的公开做法）
 
@@ -927,20 +979,26 @@ class ShellWindow(QQuickView):
 
     def navigate_to(self, key: str) -> bool:
         """切到某个导航页（找不到返回 False）。"""
-        if key not in self._pages:
+        page = self._ensure_page(key)
+        if page is None:
             return False
         self._current_key = key
         # 告诉 AI 用户现在在哪一页：它据此把回答落到这一页的数据上（不用用户口述）
         notify = getattr(getattr(self, "_ai_bridge", None), "setPageContext", None)
         if callable(notify):
-            page = self._pages.get(key)
             notify(key, str(getattr(page, "title", "") or key))
-        for pkey, page in self._pages.items():
-            page.item.setVisible(pkey == key)
-        hooks = self._pages[key].hooks
+        for pkey, other in self._pages.items():
+            other.item.setVisible(pkey == key)
+            set_active = getattr(other.hooks, "set_active", None)
+            if callable(set_active):
+                set_active(pkey == key)
+        hooks = page.hooks
         target = getattr(hooks, _HOOK_STATUS, None)
         if callable(target):
             target()
+        if key in self._dirty_pages:
+            self._dirty_pages.discard(key)
+            self._refresh_single_page(key, page)
         # 「页面被切到前台」的同步。放在状态栏之后：钩子实现里可能改状态文案，
         # 让状态栏先落地再让页面同步。
         shown = getattr(hooks, _HOOK_SHOWN, None)
@@ -959,10 +1017,19 @@ class ShellWindow(QQuickView):
     def _refresh_ai_panels(self) -> None:
         """让全局 AI 桥按当前机库重算页内面板（幂等；没有 AI 桥时静默跳过）。
 
-        机库选择在仓库页，工业页与监控页共用同一份结果 —— 用户在某页改了机库再切页，
-        这三块必须跟着走，否则显示的是上一个机库的数。
+        抽屉关闭时只标记 dirty，待抽屉打开再刷新。
         """
         bridge = getattr(self, "_ai_bridge", None)
+        if bridge is None:
+            return
+        if not getattr(bridge, "chatOpened", False):
+            mark_dirty = getattr(bridge, "mark_dirty", None)
+            if callable(mark_dirty):
+                try:
+                    mark_dirty()
+                except Exception:
+                    log.debug("标记 AI 面板 dirty 失败", exc_info=True)
+            return
         refresh = getattr(bridge, "refresh", None)
         if not callable(refresh):
             return
@@ -978,31 +1045,51 @@ class ShellWindow(QQuickView):
     #  页面
     # ══════════════════════════════════════════════════════════
 
+    def _ensure_page(self, key: str) -> QmlPage | None:
+        """按需懒加载导航页（已构建则直接复用）。"""
+        existing = self._pages.get(key)
+        if existing is not None:
+            return existing
+        valid_keys = {k for k, _label, _icon, _color in NAV_TREE}
+        if key not in valid_keys:
+            return None
+        engine = self.engine()
+        if engine is None:
+            raise RuntimeError("外壳没有 QQmlEngine，无法建页面")
+        register_migrated_pages()
+        page = build_qml_page(key, self, engine, self._content_area)
+        if page is None:
+            log.warning("页面 %s 未迁移到 QML 或加载失败，本页暂缺", key)
+            return None
+        page.item.setVisible(False)
+        if self._content_area is not None:
+            page.item.setWidth(self._content_area.width())
+            page.item.setHeight(self._content_area.height())
+        self._pages[key] = page
+        if key == "watchlist":
+            pulse = getattr(page.hooks, "_pulse", None)
+            ask_sig = getattr(pulse, "aiAskRequested", None)
+            ai_bridge = getattr(self, "_ai_bridge", None)
+            if (
+                ask_sig is not None
+                and callable(getattr(ask_sig, "connect", None))
+                and ai_bridge is not None
+                and callable(getattr(ai_bridge, "askWithContext", None))
+            ):
+                ask_sig.connect(ai_bridge.askWithContext)
+        return page
+
     def _register_pages(self) -> None:
         register_migrated_pages()
         engine = self.engine()
         if engine is None:
             raise RuntimeError("外壳没有 QQmlEngine，无法建页面")
-        for key, _label, _icon, _color in NAV_TREE:
-            page = build_qml_page(key, self, engine, self._content_area)
-            if page is None:
-                log.warning("页面 %s 未迁移到 QML 或加载失败，本页暂缺", key)
-                continue
-            page.item.setVisible(False)
-            self._pages[key] = page
-            if key == "watchlist":
-                pulse = getattr(page.hooks, "_pulse", None)
-                ask_sig = getattr(pulse, "aiAskRequested", None)
-                ai_bridge = getattr(self, "_ai_bridge", None)
-                if (
-                    ask_sig is not None
-                    and callable(getattr(ask_sig, "connect", None))
-                    and ai_bridge is not None
-                    and callable(getattr(ai_bridge, "askWithContext", None))
-                ):
-                    ask_sig.connect(ai_bridge.askWithContext)
+        # 启动期只预建首屏默认页，其余页面在首次 navigate_to 时由 _ensure_page 懒加载。
+        landing_key = NAV_TREE[0][0] if NAV_TREE else ""
+        if landing_key:
+            self._ensure_page(landing_key)
         self._resize_pages()
-        log.info("QML 外壳已装载 %d/%d 个页面", len(self._pages), len(NAV_TREE))
+        log.info("QML 外壳已预载 %d/%d 个页面（其余按需懒加载）", len(self._pages), len(NAV_TREE))
 
     def _resize_pages(self) -> None:
         """页面尺寸跟随内容区（Item 之间的尺寸同步得显式做，QML 里写锚点也行，
@@ -1145,49 +1232,51 @@ class ShellWindow(QQuickView):
         get_event_bus().publish(EVENT_PRICES_UPDATED, {"message": message})
         self._check_and_notify_price_changes()
 
-    def _refresh_pages_after_price_update(self) -> None:
-        query_page = self._pages.get("query")
-        if query_page is not None and query_page.hooks is not None:
-            detail = getattr(query_page.hooks, "detail", None)
+    def _refresh_single_page(self, key: str, page: QmlPage) -> None:
+        hooks = getattr(page, "hooks", None)
+        if hooks is None:
+            return
+        if key == "query":
+            detail = getattr(hooks, "detail", None)
             reload_detail = getattr(detail, "reload", None) if detail is not None else None
             if callable(reload_detail):
                 reload_detail()
-            dashboard = getattr(query_page.hooks, "dashboard", None)
+            dashboard = getattr(hooks, "dashboard", None)
             refresh_dash = getattr(dashboard, "refresh", None) if dashboard is not None else None
             if callable(refresh_dash):
                 refresh_dash()
-
-        watchlist_page = self._pages.get("watchlist")
-        if watchlist_page is not None and watchlist_page.hooks is not None:
-            refresh_watch = getattr(watchlist_page.hooks, "refresh", None)
+            return
+        if key == "watchlist":
+            refresh_watch = getattr(hooks, "refresh", None)
             if callable(refresh_watch):
                 refresh_watch()
-            pulse = getattr(watchlist_page.hooks, "_pulse", None)
+            pulse = getattr(hooks, "_pulse", None)
             refresh_pulse = getattr(pulse, "refresh", None) if pulse is not None else None
             if callable(refresh_pulse):
                 refresh_pulse(force=True)
-
-        industry_page = self._pages.get("industry")
-        if industry_page is not None and industry_page.hooks is not None:
-            refresh_industry = getattr(industry_page.hooks, _HOOK_REFRESH, None)
+            return
+        if key == "industry":
+            refresh_industry = getattr(hooks, _HOOK_REFRESH, None)
             if callable(refresh_industry):
                 refresh_industry()
-
-        for extra_key in ("estimate", "trade", "storage"):
-            extra_page = self._pages.get(extra_key)
-            if extra_page is None or extra_page.hooks is None:
-                continue
+            return
+        if key in ("estimate", "trade", "storage"):
             for attr in ("recalculate", "refreshAll", "refresh"):
-                fn = getattr(extra_page.hooks, attr, None)
+                fn = getattr(hooks, attr, None)
                 if callable(fn):
                     fn()
                     break
 
-        ai_bridge = getattr(self, "_ai_bridge", None)
-        if ai_bridge is not None:
-            refresh_ai = getattr(ai_bridge, "refresh", None)
-            if callable(refresh_ai):
-                refresh_ai()
+    def _refresh_pages_after_price_update(self) -> None:
+        # 仅立即刷新当前可见页；其余已实例化页面记入 _dirty_pages，切过去时再刷。
+        # AiBridge 已订阅 EVENT_PRICES_UPDATED，无需在此处重复手动调用 ai_bridge.refresh()。
+        current_key = getattr(self, "_current_key", "")
+        for key, page in getattr(self, "_pages", {}).items():
+            if key == current_key:
+                self._dirty_pages.discard(key)
+                self._refresh_single_page(key, page)
+            else:
+                self._dirty_pages.add(key)
 
     @staticmethod
     def _fire_price_callbacks(active: Any, message: str) -> None:
@@ -1557,7 +1646,28 @@ class ShellWindow(QQuickView):
     def show_sys_settings(self, initial_tab: int = 0) -> None:
         from ui_qml.bridge.settings_bridge import SettingsQmlDialog
 
-        SettingsQmlDialog(self, self, initial_tab=initial_tab).exec()
+        dlg = getattr(self, "_settings_dialog", None)
+        if dlg is None:
+            dlg = SettingsQmlDialog(self, self, initial_tab=initial_tab)
+            self._settings_dialog = dlg
+        else:
+            if callable(getattr(dlg, "prepare_show", None)):
+                dlg.prepare_show(initial_tab)
+            else:
+                sb = getattr(dlg, "_settings_bridge", None)
+                if sb is not None:
+                    if callable(getattr(sb, "selectTab", None)):
+                        sb.selectTab(initial_tab)
+                    elif callable(getattr(sb, "select_tab", None)):
+                        sb.select_tab(initial_tab)
+                    elif hasattr(sb, "currentTab"):
+                        try:
+                            sb.currentTab = initial_tab
+                        except Exception:
+                            pass
+                    if callable(getattr(sb, "reload_state", None)):
+                        sb.reload_state()
+        dlg.exec()
 
     def show_hangar_settings(self) -> None:
         from ui_qml.bridge.hangar_settings_bridge import HangarSettingsQmlDialog

@@ -576,7 +576,8 @@ class WatchlistBridge(QObject):
         self._suggest_timer.timeout.connect(self._fire_suggest_worker)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.checkPriceChanges)
-        self._timer.start(CHECK_INTERVAL_MS)
+        #: 页面是否处于前台可见态；仅前台或显式刷新时才跑 60s 价格变化检测
+        self._is_active = False
         #: 关机收尾标记（见 `shutdown`）：已排队的 timeout 事件可能还会到，到了就跳过
         self._shutting_down = False
 
@@ -618,6 +619,18 @@ class WatchlistBridge(QObject):
 
             drop_worker(worker)
             self._suggest_worker = None
+
+    def set_active(self, active: bool) -> None:
+        """前台可见时才启用 60s 价格变化轮询，切离后暂停以省去无效全库查询。"""
+        if self._shutting_down:
+            return
+        self._is_active = bool(active)
+        if self._is_active:
+            if not self._timer.isActive():
+                self._timer.start(CHECK_INTERVAL_MS)
+        else:
+            if self._timer.isActive():
+                self._timer.stop()
 
     # ── 列表 ──────────────────────────────────────────────────
 

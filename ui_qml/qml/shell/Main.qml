@@ -139,7 +139,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     icon: shell.iconFile("star")
                     label: ai.chatOpened ? "隐藏 AI" : "AI 助手"
-                    tooltip: ai.configured ? "AI 工业助手（只读）" : "AI 尚未配置：点开后在右上角齿轮里设置"
+                    tooltip: ai.configured ? "AI 助手" : "尚未配置 AI，点击前往设置"
                     tint: ai.chatOpened ? Theme.primary : Theme.textPrimary
                     onClicked: ai.chatOpened ? ai.closeChat() : ai.openChat()
                 }
@@ -151,7 +151,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     icon: shell.iconFile("refresh")
                     label: shell.syncBusy ? "同步中…" : "数据同步 ▾"
-                    tooltip: "统一数据同步中心（实时行情 / EVE Ref 历史 / 工业指数 / LP 目录）"
+                    tooltip: "数据同步（行情 / 历史 / 工业指数 / LP）"
                     tint: shell.syncBusy ? Theme.accentCyan : Theme.textPrimary
                     onClicked: {
                         shell.refreshSyncStatus()
@@ -162,12 +162,12 @@ Item {
                 FMenu {
                     id: syncCenterMenu
                     FMenuItem {
-                        text: "⚡ 智能增量同步（行情 + 历史 + 工业 + LP）"
+                        text: "⚡ 智能增量同步"
                         enabled: !shell.syncBusy
                         onTriggered: shell.runDataSync("", false)
                     }
                     FMenuItem {
-                        text: "🔄 立即拉取实时行情与全域 PLEX"
+                        text: "🔄 拉取实时行情与 PLEX"
                         enabled: !shell.syncBusy
                         onTriggered: shell.refreshPrice()
                     }

@@ -629,8 +629,8 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     text: root._hasPlanImpacts
-                          ? qsTr("根据你在「制造」页的活跃排产计划，自动反推近 7 日原料成本与毛利变动；点击主因材料直达 K 线")
-                          : qsTr("你当前机库库存与活跃制造计划中，近7日涨跌 ≥ 3% 的受影响物料（估算金额变化）")
+                          ? qsTr("活跃排产计划近 7 日原料成本与毛利变动；点击主因材料查看 K 线。")
+                          : qsTr("机库与活跃排产中近 7 日涨跌 ≥ 3% 的物料。")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: root.fntSmall
@@ -896,7 +896,7 @@ ColumnLayout {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         visible: !root._hasPlanImpacts && alertList.count === 0
-                        text: qsTr("在「制造」页添加排产计划后，此处将自动反推每张制造单的 7 日原料成本与毛利变动")
+                        text: qsTr("在「制造」页添加排产计划后自动计算原料成本与毛利变动。")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: root.fntSmall
@@ -1033,7 +1033,7 @@ ColumnLayout {
         visible: root.mode === "mer"
         Layout.fillWidth: true
         implicitHeight: qualifiedCol.implicitHeight + Math.round(38 * Theme.fontScale)
-        title: qsTr("异动榜 ① 合格成分（过准入 + 流动性门槛，可信） · ") + (root.pulse ? root.pulse.moversNote : "")
+        title: qsTr("合格成分异动 · ") + (root.pulse ? root.pulse.moversNote : "")
 
         Column {
             id: qualifiedCol
@@ -1143,7 +1143,7 @@ ColumnLayout {
                     objectName: "qualifiedEmpty"
                     anchors.verticalCenter: parent.verticalCenter
                     visible: qualifiedList.count === 0
-                    text: qsTr("（没有合格成分异动 —— 样本不足或都在阈值内）")
+                    text: qsTr("暂无合格成分异动")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: root.fntSmall
@@ -1157,7 +1157,7 @@ ColumnLayout {
         visible: root.mode === "mer"
         Layout.fillWidth: true
         implicitHeight: marketCol.implicitHeight + Math.round(38 * Theme.fontScale)
-        title: qsTr("异动榜 ② 全市场（未过指数准入的也列出来，只作线索；标「极端」的是 ≥200% 的大幅波动）")
+        title: qsTr("全市场异动")
 
         Column {
             id: marketCol
@@ -1267,7 +1267,7 @@ ColumnLayout {
                     objectName: "marketEmpty"
                     anchors.verticalCenter: parent.verticalCenter
                     visible: marketList.count === 0
-                    text: qsTr("（全市场区没有异动数据）")
+                    text: qsTr("暂无全市场异动数据")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: root.fntSmall

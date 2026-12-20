@@ -55,6 +55,9 @@ PRICE_HISTORY_DDL = """
 #: `get_breadth` 2.04s、`_turnover_series` 0.67s、`get_index_series` 合计近 10s，
 #: 切到「市场监控」页一次性阻塞主线程 16 秒。加上本索引后这些范围扫描走索引。
 PRICE_HISTORY_INDEX_DDL = "CREATE INDEX IF NOT EXISTS idx_price_history_region_date ON price_history(region_id, date)"
+MARKET_PRICES_INDEX_DDL = (
+    "CREATE INDEX IF NOT EXISTS idx_market_prices_type_region ON market_prices(type_id, region_id)"
+)
 
 
 def _last_history_update(now: datetime) -> datetime:
@@ -74,6 +77,8 @@ def _ensure_table(db=None) -> None:
     with conn_mgr.connect("mkt") as conn:
         conn.execute(PRICE_HISTORY_DDL)
         conn.execute(PRICE_HISTORY_INDEX_DDL)
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='market_prices'").fetchone():
+            conn.execute(MARKET_PRICES_INDEX_DDL)
 
 
 async def fetch_history(

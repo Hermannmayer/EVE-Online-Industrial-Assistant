@@ -511,37 +511,75 @@ def update_quantity(item_id: int, quantity: int) -> bool:
 
 
 def move_items(item_ids: list[int], to_hangar_id: int):
-    """将指定库存行移动到目标机库，并按加权平均成本合并同物品。"""
+    """将指定库存行移动到目标机库，并按加权平均成本合并同物品（批量查询 + executemany）。"""
+    clean_ids = list(dict.fromkeys(int(i) for i in item_ids if i is not None))
+    if not clean_ids:
+        return
     with _default_db().connect("user") as conn:
         c = conn.cursor()
-        for item_id in item_ids:
-            c.execute("SELECT hangar_id, type_id, quantity, cost_price FROM inventory_items WHERE id = ?", (item_id,))
-            row = c.fetchone()
-            if not row or row[0] == to_hangar_id:
-                continue
-            _, type_id, qty, cost = row
-            cost = float(cost or 0.0)
-            c.execute("DELETE FROM inventory_items WHERE id = ?", (item_id,))
+        src_rows: list[tuple[int, int, int, float]] = []
+        for batch in chunked(clean_ids):
+            ph = in_placeholders(len(batch))
             c.execute(
-                "SELECT id, quantity, cost_price FROM inventory_items WHERE hangar_id = ? AND type_id = ?",
-                (to_hangar_id, type_id),
+                f"SELECT id, hangar_id, type_id, quantity, cost_price FROM inventory_items WHERE id IN ({ph})",
+                batch,
             )
-            existing = c.fetchone()
-            if existing:
-                tid, old_q, old_c = existing
-                old_c = float(old_c or 0.0)
+            for rid, hangar_id, type_id, qty, cost in c.fetchall():
+                if int(hangar_id) == int(to_hangar_id):
+                    continue
+                src_rows.append((int(rid), int(type_id), int(qty or 0), float(cost or 0.0)))
+
+        if not src_rows:
+            return
+
+        delete_params = [(rid,) for rid, _tid, _qty, _cost in src_rows]
+        move_type_ids = list(dict.fromkeys(tid for _rid, tid, _qty, _cost in src_rows))
+
+        existing_map: dict[int, tuple[int, int, float]] = {}
+        for batch in chunked(move_type_ids):
+            ph = in_placeholders(len(batch))
+            c.execute(
+                f"SELECT id, type_id, quantity, cost_price FROM inventory_items WHERE hangar_id = ? AND type_id IN ({ph})",
+                [to_hangar_id, *batch],
+            )
+            for eid, tid, old_q, old_c in c.fetchall():
+                existing_map[int(tid)] = (int(eid), int(old_q or 0), float(old_c or 0.0))
+
+        # 在内存中聚合可能重复的 type_id（按原始行顺序合并加权成本）
+        merged_existing: dict[int, tuple[int, int, float]] = dict(existing_map)
+        new_items: dict[int, tuple[int, float]] = {}
+        for _rid, tid, qty, cost in src_rows:
+            if tid in merged_existing:
+                eid, old_q, old_c = merged_existing[tid]
                 total_q = old_q + qty
                 avg_cost = (old_q * old_c + qty * cost) / total_q if total_q > 0 else 0.0
-                c.execute(
-                    "UPDATE inventory_items SET quantity = ?, cost_price = ? WHERE id = ?",
-                    (total_q, round(avg_cost, 2), tid),
-                )
+                merged_existing[tid] = (eid, total_q, avg_cost)
+            elif tid in new_items:
+                old_q, old_c = new_items[tid]
+                total_q = old_q + qty
+                avg_cost = (old_q * old_c + qty * cost) / total_q if total_q > 0 else 0.0
+                new_items[tid] = (total_q, avg_cost)
             else:
-                c.execute(
-                    """INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price, created_at)
-                             VALUES (?, ?, ?, ?, datetime('now'))""",
-                    (to_hangar_id, type_id, qty, cost),
-                )
+                new_items[tid] = (qty, cost)
+
+        update_params = [
+            (total_q, round(avg_cost, 2), eid)
+            for tid, (eid, total_q, avg_cost) in merged_existing.items()
+            if merged_existing[tid] != existing_map[tid]
+        ]
+        insert_params = [
+            (to_hangar_id, tid, qty, round(cost, 2) if qty > 0 else cost) for tid, (qty, cost) in new_items.items()
+        ]
+
+        c.executemany("DELETE FROM inventory_items WHERE id = ?", delete_params)
+        if update_params:
+            c.executemany("UPDATE inventory_items SET quantity = ?, cost_price = ? WHERE id = ?", update_params)
+        if insert_params:
+            c.executemany(
+                """INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price, created_at)
+                   VALUES (?, ?, ?, ?, datetime('now'))""",
+                insert_params,
+            )
 
 
 def _move_item_between_hangars(

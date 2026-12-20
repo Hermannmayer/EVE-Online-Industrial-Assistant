@@ -1545,7 +1545,7 @@ def build_data_dir(anchor: date, market: dict) -> dict:
         data_dir / "settings.json",
         {
             "update_regions": list(HUB_REGIONS.keys()),
-            "theme": "fluent-dark",
+            "theme": "rhine-lab-dark",
             "settings_version": 1,
             "default_mat_hangar_id": 2,
             "price_settings": {

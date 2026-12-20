@@ -363,7 +363,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: root.pad
                 anchors.rightMargin: root.pad
-                text: qsTr("LP 商店变现分析：综合考量 LP 消耗、现金 ISK、附加材料/造船 BOM 成本与吉他成交深度，帮你挑出高流动性且高净值的 LP 兑换方案。")
+                text: qsTr("对比 LP 消耗、现金 ISK、附加材料/BOM 成本与吉他成交深度。")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: root.fntSmall
@@ -379,7 +379,7 @@ Item {
             Text {
                 height: Math.round(28 * Theme.fontScale)
                 verticalAlignment: Text.AlignVCenter
-                text: qsTr("LP 表由顶部「数据同步 ▾」统一更新")
+                text: qsTr("由顶部「数据同步」更新")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: root.fntSmall
@@ -639,7 +639,7 @@ Item {
             objectName: "lpStoreTablePanel"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            title: qsTr("LP 商店全量兑换排行") + (root.isCompact ? qsTr("（紧凑模式）") : "")
+            title: qsTr("LP 兑换排行") + (root.isCompact ? qsTr("（紧凑）") : "")
 
             Flickable {
                 id: lpTableHScroll
@@ -937,8 +937,8 @@ Item {
                             anchors.centerIn: parent
                             visible: lpFullList.count === 0
                             text: root._rawRows.length === 0
-                                  ? qsTr("尚未同步公开 LP 商店数据，请在顶部「数据同步 ▾」同步 LP 目录。")
-                                  : qsTr("当前筛选条件下没有匹配的 LP 兑换项。")
+                                  ? qsTr("暂无 LP 商店数据，请先通过「数据同步」更新。")
+                                  : qsTr("无匹配的 LP 兑换项。")
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: root.fntSmall
@@ -1088,7 +1088,7 @@ Item {
                 Text {
                     visible: bpcMatList.count === 0
                     Layout.fillWidth: true
-                    text: qsTr("暂无该蓝图 BOM 拆料数据（请先同步蓝图与市场数据）。")
+                    text: qsTr("暂无蓝图 BOM 拆料数据。")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: root.fntSmall

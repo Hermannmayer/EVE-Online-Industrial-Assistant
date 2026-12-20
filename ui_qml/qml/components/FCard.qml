@@ -14,6 +14,8 @@ Item {
     // 静止层 1，悬停升至 4（阴影扩张）
     property int baseElevation: 1
     property bool interactive: true
+    //: 是否启用离屏阴影层（默认关闭，避免大量卡片常驻 GPU FBO 纹理开销）。
+    property bool elevated: false
     property alias radius: bg.radius
     property alias borderWidth: bg.border.width
 
@@ -63,7 +65,7 @@ Item {
                 }
             }
 
-            layer.enabled: true
+            layer.enabled: root.elevated
             layer.effect: MultiEffect {
                 shadowEnabled: true
                 shadowBlur: (hover.hovered && root.interactive)

@@ -24,7 +24,7 @@ Item {
         const cleanMsg = String(message || "").trim()
         if (cleanMsg === "")
             return
-        const cleanTitle = String(title || "莱茵生命终端").trim()
+        const cleanTitle = String(title || "系统提示").trim()
         // 避免短时间内完全相同文案重复刷屏
         if (toastModel.count > 0) {
             const top = toastModel.get(0)

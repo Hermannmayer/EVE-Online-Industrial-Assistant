@@ -341,15 +341,17 @@ class AiClient:
         response_format: dict[str, Any] | None = None,
         stream: bool = False,
         include_stream_usage: bool = True,
+        max_tokens: int | None = None,
     ) -> bytes:
         payload: dict[str, Any] = {
             "model": self._config.model,
             "messages": messages,
         }
+        eff_max_tokens = int(max_tokens) if max_tokens is not None else int(self._config.max_tokens)
         if _uses_max_completion_tokens(self._config.model, self._config.provider):
-            payload["max_completion_tokens"] = int(self._config.max_tokens)
+            payload["max_completion_tokens"] = eff_max_tokens
         else:
-            payload["max_tokens"] = int(self._config.max_tokens)
+            payload["max_tokens"] = eff_max_tokens
 
         if not is_reasoning_model(self._config.model):
             payload["temperature"] = float(self._config.temperature)
@@ -375,6 +377,7 @@ class AiClient:
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = None,
         stream: bool = False,
+        max_tokens: int | None = None,
     ) -> bytes:
         instructions_parts: list[str] = []
         input_items: list[dict[str, Any]] = []
@@ -424,10 +427,11 @@ class AiClient:
             else:
                 input_items.append({"role": role, "content": str(content or "")})
 
+        eff_max_tokens = int(max_tokens) if max_tokens is not None else int(self._config.max_tokens)
         payload: dict[str, Any] = {
             "model": self._config.model,
             "input": input_items,
-            "max_output_tokens": int(self._config.max_tokens),
+            "max_output_tokens": eff_max_tokens,
             "store": False,
         }
         if instructions_parts:
@@ -463,6 +467,7 @@ class AiClient:
         *,
         tools: list[dict[str, Any]] | None = None,
         stream: bool = False,
+        max_tokens: int | None = None,
     ) -> bytes:
         system_parts: list[str] = []
         converted: list[dict[str, Any]] = []
@@ -526,9 +531,10 @@ class AiClient:
                 converted.append({"role": "user", "content": str(content or "")})
 
         # Anthropic 协议不传 temperature/top_p/top_k，避免 Claude 4.x 与思考模式参数冲突
+        eff_max_tokens = int(max_tokens) if max_tokens is not None else int(self._config.max_tokens)
         payload: dict[str, Any] = {
             "model": self._config.model,
-            "max_tokens": int(self._config.max_tokens),
+            "max_tokens": eff_max_tokens,
             "messages": converted,
         }
         if system_parts:
@@ -590,19 +596,22 @@ class AiClient:
         tool_choice: str | None = None,
         response_format: dict[str, Any] | None = None,
         timeout: float | None = None,
+        max_tokens: int | None = None,
     ) -> AiResponse:
         """发一次非流式对话。失败抛 `AiClientError`（消息已是中文）。"""
         self._require_configured()
         proto = self.protocol
         if proto == "openai_responses":
-            body = self._build_responses_payload(messages, tools=tools, tool_choice=tool_choice, stream=False)
+            body = self._build_responses_payload(
+                messages, tools=tools, tool_choice=tool_choice, stream=False, max_tokens=max_tokens
+            )
         elif proto == "anthropic_messages":
-            body = self._build_anthropic_payload(messages, tools=tools, stream=False)
+            body = self._build_anthropic_payload(messages, tools=tools, stream=False, max_tokens=max_tokens)
         elif proto == "ollama_native":
-            body = json.dumps(
-                {"model": self._config.model, "messages": messages, "stream": False},
-                ensure_ascii=False,
-            ).encode("utf-8")
+            ollama_payload: dict[str, Any] = {"model": self._config.model, "messages": messages, "stream": False}
+            if max_tokens is not None:
+                ollama_payload["options"] = {"num_predict": int(max_tokens)}
+            body = json.dumps(ollama_payload, ensure_ascii=False).encode("utf-8")
         else:
             body = self._build_payload(
                 messages,
@@ -610,6 +619,7 @@ class AiClient:
                 tool_choice=tool_choice,
                 response_format=response_format,
                 stream=False,
+                max_tokens=max_tokens,
             )
 
         url = self._endpoint_url()
@@ -643,6 +653,7 @@ class AiClient:
         tool_choice: str | None = None,
         response_format: dict[str, Any] | None = None,
         timeout: float | None = None,
+        max_tokens: int | None = None,
         on_delta: Callable[[str, str], Any] | None = None,
         cancel_event: threading.Event | None = None,
     ) -> AiResponse:
@@ -664,14 +675,16 @@ class AiClient:
                 raise _cancelled_error()
 
             if proto == "openai_responses":
-                body = self._build_responses_payload(messages, tools=tools, tool_choice=tool_choice, stream=True)
+                body = self._build_responses_payload(
+                    messages, tools=tools, tool_choice=tool_choice, stream=True, max_tokens=max_tokens
+                )
             elif proto == "anthropic_messages":
-                body = self._build_anthropic_payload(messages, tools=tools, stream=True)
+                body = self._build_anthropic_payload(messages, tools=tools, stream=True, max_tokens=max_tokens)
             elif proto == "ollama_native":
-                body = json.dumps(
-                    {"model": self._config.model, "messages": messages, "stream": True},
-                    ensure_ascii=False,
-                ).encode("utf-8")
+                ollama_payload = {"model": self._config.model, "messages": messages, "stream": True}
+                if max_tokens is not None:
+                    ollama_payload["options"] = {"num_predict": int(max_tokens)}
+                body = json.dumps(ollama_payload, ensure_ascii=False).encode("utf-8")
             else:
                 body = self._build_payload(
                     messages,
@@ -680,6 +693,7 @@ class AiClient:
                     response_format=response_format,
                     stream=True,
                     include_stream_usage=include_usage,
+                    max_tokens=max_tokens,
                 )
 
             try:
@@ -1309,9 +1323,17 @@ class AiClient:
                 return data
         except urllib.error.HTTPError as exc:
             raise self._http_error(exc) from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
-            error = AiClientError(f"连不上模型服务：{exc}")
-            error.retryable = True  # type: ignore[attr-defined]
+        except TimeoutError as exc:
+            error = AiClientError(f"模型响应超时（超过 {timeout:g}s），请重试或降低输出上限")
+            error.retryable = False  # type: ignore[attr-defined]
+            raise error from exc
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                error = AiClientError(f"模型响应超时（超过 {timeout:g}s），请重试或降低输出上限")
+                error.retryable = False  # type: ignore[attr-defined]
+            else:
+                error = AiClientError(f"连不上模型服务：{exc}")
+                error.retryable = True  # type: ignore[attr-defined]
             raise error from exc
 
     # ── 非流式解析 ──

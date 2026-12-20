@@ -154,7 +154,29 @@ def _table_exists(conn, table: str) -> bool:
     return row is not None
 
 
-def _ensure_sync_meta_table(conn) -> None:
+_META_TABLE_LOCK = threading.Lock()
+_META_TABLE_READY: set[str] = set()
+
+
+def _meta_db_key(conn_mgr: Any, conn: Any) -> str:
+    """Resolve a stable cache key for the market DB file (empty string if unknown/in-memory)."""
+    for attr in ("mkt_db", "mkt_path"):
+        val = getattr(conn_mgr, attr, None)
+        if val:
+            return str(val)
+    try:
+        row = conn.execute("PRAGMA database_list").fetchone()
+        if row and len(row) >= 3 and row[2]:
+            return str(row[2])
+    except Exception:
+        pass
+    return ""
+
+
+def _ensure_sync_meta_table(conn, *, conn_mgr: Any = None, force: bool = False) -> str:
+    key = _meta_db_key(conn_mgr, conn)
+    if not force and key and key in _META_TABLE_READY:
+        return key
     conn.execute(
         """CREATE TABLE IF NOT EXISTS data_sync_meta (
                domain TEXT PRIMARY KEY,
@@ -163,6 +185,10 @@ def _ensure_sync_meta_table(conn) -> None:
                last_summary TEXT NOT NULL DEFAULT ''
            )"""
     )
+    if key:
+        with _META_TABLE_LOCK:
+            _META_TABLE_READY.add(key)
+    return key
 
 
 def _format_age(ts: float | None, now_ts: float) -> str:
@@ -259,10 +285,21 @@ def get_sync_status(_db=None) -> list[dict[str, Any]]:
     probed: dict[str, float] = {}
     try:
         with conn_mgr.connect("mkt") as conn:
-            _ensure_sync_meta_table(conn)
-            for dom, ts, st, sm in conn.execute(
-                "SELECT domain, last_sync_ts, last_status, last_summary FROM data_sync_meta"
-            ).fetchall():
+            key = _ensure_sync_meta_table(conn, conn_mgr=conn_mgr)
+            try:
+                rows = conn.execute(
+                    "SELECT domain, last_sync_ts, last_status, last_summary FROM data_sync_meta"
+                ).fetchall()
+            except Exception:
+                # 若底层 DB 文件在进程内被替换，清理缓存并重试一次建表
+                if key:
+                    with _META_TABLE_LOCK:
+                        _META_TABLE_READY.discard(key)
+                _ensure_sync_meta_table(conn, conn_mgr=conn_mgr, force=True)
+                rows = conn.execute(
+                    "SELECT domain, last_sync_ts, last_status, last_summary FROM data_sync_meta"
+                ).fetchall()
+            for dom, ts, st, sm in rows:
                 meta_rows[str(dom)] = (float(ts or 0.0), str(st or ""), str(sm or ""))
             probed = _probe_db_timestamps(conn, conn_mgr=conn_mgr)
     except Exception:
@@ -295,7 +332,7 @@ def _record_sync_meta(domain: str, status: str, summary: str, *, _db=None) -> No
     conn_mgr = _db or get_db()
     try:
         with conn_mgr.connect("mkt") as conn:
-            _ensure_sync_meta_table(conn)
+            _ensure_sync_meta_table(conn, conn_mgr=conn_mgr)
             conn.execute(
                 """INSERT INTO data_sync_meta (domain, last_sync_ts, last_status, last_summary)
                    VALUES (?, ?, ?, ?)

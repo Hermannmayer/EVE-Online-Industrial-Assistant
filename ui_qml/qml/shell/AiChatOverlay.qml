@@ -214,7 +214,7 @@ Rectangle {
                 Text {
                     id: readOnlyText
                     anchors.centerIn: parent
-                    text: qsTr("不直连 ESI · 写入需确认")
+                    text: qsTr("本地只读 · 写入需确认")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(10)
@@ -238,7 +238,7 @@ Rectangle {
                 Layout.alignment: Qt.AlignVCenter
                 visible: root.configured && messageList.count > 0
                 icon: "clipboard-text"
-                tooltip: qsTr("复制当前对话为 Markdown")
+                tooltip: qsTr("复制为 Markdown")
                 tint: Theme.textSecondary
                 onClicked: root.exportMarkdownRequested()
             }
@@ -256,7 +256,7 @@ Rectangle {
                 objectName: "aiChatSettings"
                 Layout.alignment: Qt.AlignVCenter
                 icon: "gear-six"
-                tooltip: qsTr("AI 设置（模型 / 密钥 / 本地探测）")
+                tooltip: qsTr("AI 设置")
                 tint: Theme.textSecondary
                 onClicked: root.settingsRequested()
             }
@@ -725,7 +725,7 @@ Rectangle {
                 visible: root.configured && messageList.count === 0
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: qsTr("问我库存、蓝图、排产、化矿或行情——我只读本机数据库，所有写操作均以提案卡片由你确认。\n快捷键：Ctrl+/ 开关侧栏 · Esc 关闭")
+                text: qsTr("查询库存、蓝图、排产、化矿或行情；写入操作需手动确认。\nCtrl+/ 开关 · Esc 关闭")
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fs(12)
@@ -746,7 +746,7 @@ Rectangle {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: qsTr("先配置 API Key 或检测本地 Ollama / LM Studio")
+                    text: qsTr("请先配置 API Key 或本地模型")
                     color: Theme.textPrimary
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(13)
