@@ -797,6 +797,319 @@ class _RefreshTask(QRunnable):
             bridge._refreshSucceeded.emit(self._seq, payload)
 
 
+def _collect_market_brief_snapshot(scope: str = "all") -> dict[str, Any]:
+    """收集用于 AI 投资研判的有界只读本地快照（严格 ≤40 条，绝不联网）。"""
+    from core.constants import TRADE_HUB_IDS
+
+    region_id = int(TRADE_HUB_IDS.get("Jita", 10000002))
+    snap: dict[str, Any] = {
+        "scope": str(scope or "all"),
+        "region_id": region_id,
+        "chains": [],
+        "alerts": [],
+        "barometer": {},
+        "lp_top": [],
+        "watchlist": [],
+    }
+    try:
+        from services import market_chain_service
+
+        if hasattr(market_chain_service, "get_dynamic_chains"):
+            raw_chains = list(market_chain_service.get_dynamic_chains(region_id=region_id) or [])
+            snap["chains"] = [
+                {
+                    "key": str(c.get("key") or ""),
+                    "name": str(c.get("name") or c.get("label") or ""),
+                    "spread_7d": c.get("spread_7d") if "spread_7d" in c else c.get("spread7d"),
+                    "product_chg_7d": c.get("product_chg_7d") if "product_chg_7d" in c else c.get("output_chg7"),
+                    "cost_chg_7d": c.get("cost_chg_7d") if "cost_chg_7d" in c else c.get("input_chg7"),
+                    "top_movers": [
+                        {
+                            "typeId": int(m.get("typeId") or m.get("type_id") or 0),
+                            "name": str(m.get("name") or ""),
+                            "chg_7d": m.get("chg_7d") if "chg_7d" in m else m.get("chg"),
+                        }
+                        for m in list(c.get("top_movers") or [])[:2]
+                    ],
+                }
+                for c in raw_chains[:6]
+            ]
+        if hasattr(market_chain_service, "get_affected_plan_alerts"):
+            raw_alerts = list(market_chain_service.get_affected_plan_alerts(region_id=region_id) or [])
+            snap["alerts"] = [
+                {
+                    "typeId": int(a.get("typeId") or a.get("type_id") or 0),
+                    "name": str(a.get("name") or ""),
+                    "source": str(a.get("source") or a.get("plan_name") or ""),
+                    "chg_pct": a.get("chg_pct") if "chg_pct" in a else a.get("chg"),
+                    "impact_isk": a.get("impact_isk") if "impact_isk" in a else a.get("impact"),
+                }
+                for a in raw_alerts[:8]
+            ]
+        if hasattr(market_chain_service, "get_economic_barometer"):
+            raw_baro = dict(market_chain_service.get_economic_barometer(region_id=region_id, days=180) or {})
+            snap["barometer"] = {
+                "plex_price": raw_baro.get("plex_price") or raw_baro.get("plexPrice"),
+                "plex_chg_7d": raw_baro.get("plex_chg_7d") if "plex_chg_7d" in raw_baro else raw_baro.get("plex_chg7"),
+                "brain_net_profit": raw_baro.get("brain_net_profit")
+                if "brain_net_profit" in raw_baro
+                else raw_baro.get("net_yield"),
+                "omega_monthly_isk": raw_baro.get("omega_monthly_isk")
+                if "omega_monthly_isk" in raw_baro
+                else raw_baro.get("omega_monthly_cost"),
+                "skill_farm_monthly_net": raw_baro.get("skill_farm_monthly_net")
+                if "skill_farm_monthly_net" in raw_baro
+                else raw_baro.get("skill_farm_net"),
+            }
+    except Exception:
+        log.debug("收集产业链/晴雨表/预警快照失败", exc_info=True)
+
+    try:
+        from services.importers import getlpstore
+
+        if hasattr(getlpstore, "get_lp_exchange_rates"):
+            raw_lp = dict(getlpstore.get_lp_exchange_rates(region_id=region_id) or {})
+            snap["lp_top"] = [
+                {
+                    "corp_name": str(r.get("corp_name") or r.get("corpName") or ""),
+                    "typeId": int(r.get("type_id") or r.get("typeId") or 0),
+                    "name": str(r.get("name") or r.get("item_name") or r.get("itemName") or ""),
+                    "isk_per_lp": r.get("isk_per_lp") if "isk_per_lp" in r else r.get("iskPerLp"),
+                }
+                for r in list(raw_lp.get("rows") or [])[:8]
+            ]
+    except Exception:
+        log.debug("收集 LP 快照失败", exc_info=True)
+
+    try:
+        from services import watchlist_manager
+
+        if hasattr(watchlist_manager, "get_watchlist"):
+            raw_wl = list(watchlist_manager.get_watchlist() or [])
+            snap["watchlist"] = [
+                {
+                    "typeId": int(w.get("type_id") or w.get("typeId") or 0),
+                    "name": str(w.get("name") or w.get("item_name") or ""),
+                }
+                for w in raw_wl[:8]
+                if isinstance(w, dict)
+            ]
+    except Exception:
+        log.debug("收集关注列表快照失败", exc_info=True)
+
+    return snap
+
+
+def _build_fallback_market_brief(snap: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]:
+    """未配置 AI 密钥或调用失败时的确定性本地研判（只使用快照里的真实数据）。"""
+    summary: list[str] = []
+    cards: list[dict[str, Any]] = []
+
+    chains = [c for c in (snap.get("chains") or []) if isinstance(c, dict)]
+    scored_chains = []
+    for c in chains:
+        sp = c.get("spread_7d")
+        if isinstance(sp, (int, float)):
+            scored_chains.append((float(sp), c))
+    scored_chains.sort(key=lambda x: x[0], reverse=True)
+
+    if scored_chains:
+        best_sp, best_c = scored_chains[0]
+        summary.append(f"近 7 日毛利剪刀差最强产业链：{best_c.get('name') or best_c.get('key')}（{best_sp:+.1f}pp）")
+        if best_sp >= 0.5:
+            mv = (best_c.get("top_movers") or [{}])[0]
+            cards.append(
+                {
+                    "category": "制造机会",
+                    "categoryToken": "ACCENT_GREEN",
+                    "title": f"{best_c.get('name') or best_c.get('key')} 毛利扩张",
+                    "reason": f"7日剪刀差 {best_sp:+.1f}pp，成品端相对原料走强。",
+                    "evidence": f"成品 {best_c.get('product_chg_7d', '—')} / 原料 {best_c.get('cost_chg_7d', '—')}",
+                    "typeId": int(mv.get("typeId") or 0),
+                    "itemName": str(mv.get("name") or ""),
+                    "actionHint": "查看产业链与代表物品",
+                }
+            )
+        worst_sp, worst_c = scored_chains[-1]
+        if worst_sp <= -0.5:
+            mv = (worst_c.get("top_movers") or [{}])[0]
+            cards.append(
+                {
+                    "category": "成本风险",
+                    "categoryToken": "ACCENT_RED",
+                    "title": f"{worst_c.get('name') or worst_c.get('key')} 成本承压",
+                    "reason": f"7日剪刀差 {worst_sp:+.1f}pp，原料涨速快于成品或成品走弱。",
+                    "evidence": f"成品 {worst_c.get('product_chg_7d', '—')} / 原料 {worst_c.get('cost_chg_7d', '—')}",
+                    "typeId": int(mv.get("typeId") or 0),
+                    "itemName": str(mv.get("name") or ""),
+                    "actionHint": "复核排产利润",
+                }
+            )
+
+    alerts = [a for a in (snap.get("alerts") or []) if isinstance(a, dict)]
+    if alerts:
+        top_alert = alerts[0]
+        chg_v = top_alert.get("chg_pct")
+        chg_txt = f"{float(chg_v):+.1f}%" if isinstance(chg_v, (int, float)) else "—"
+        summary.append(f"受影响制造计划/机库物料共 {len(alerts)} 项，首位：{top_alert.get('name') or '—'}（{chg_txt}）")
+        cards.append(
+            {
+                "category": "库存/计划预警",
+                "categoryToken": "ACCENT_YELLOW",
+                "title": f"{top_alert.get('name') or '物料异动'} 波动提醒",
+                "reason": f"近期价格变化 {chg_txt}，涉及来源：{top_alert.get('source') or '产线/机库'}。",
+                "evidence": f"估算影响 {top_alert.get('impact_isk') or '—'}",
+                "typeId": int(top_alert.get("typeId") or 0),
+                "itemName": str(top_alert.get("name") or ""),
+                "actionHint": "打开物品详情核对挂单",
+            }
+        )
+
+    baro = snap.get("barometer") or {}
+    farm_net = baro.get("skill_farm_monthly_net")
+    if isinstance(farm_net, (int, float)):
+        summary.append(f"技能农场月净盈亏约 {farm_net / 1e6:+.1f}M ISK（参考 500 PLEX 月卡口径）")
+        cards.append(
+            {
+                "category": "PLEX / 脑浆",
+                "categoryToken": "ACCENT_CYAN" if farm_net >= 0 else "ACCENT_ORANGE",
+                "title": "技能农场收益监控",
+                "reason": "按当前 PLEX 与注入器/提取器价格估算。",
+                "evidence": f"月净盈亏 {farm_net / 1e6:+.1f}M ISK",
+                "typeId": 0,
+                "itemName": "",
+                "actionHint": "前往 PLEX / 脑浆页查看明细",
+            }
+        )
+
+    lp_top = [r for r in (snap.get("lp_top") or []) if isinstance(r, dict)]
+    if lp_top:
+        best_lp = lp_top[0]
+        rate_v = best_lp.get("isk_per_lp")
+        rate_txt = f"{float(rate_v):,.0f} ISK/LP" if isinstance(rate_v, (int, float)) else "—"
+        summary.append(f"LP 兑换榜首：{best_lp.get('corp_name') or '—'} · {best_lp.get('name') or '—'}（{rate_txt}）")
+        cards.append(
+            {
+                "category": "LP 兑换",
+                "categoryToken": "ACCENT_PURPLE",
+                "title": f"{best_lp.get('name') or '高汇率物品'} 兑换机会",
+                "reason": f"{best_lp.get('corp_name') or ''} 汇率领先。",
+                "evidence": rate_txt,
+                "typeId": int(best_lp.get("typeId") or 0),
+                "itemName": str(best_lp.get("name") or ""),
+                "actionHint": "前往 LP 商店核实流动性",
+            }
+        )
+
+    if not summary:
+        summary.append("当前本地市场快照数据较少，请先同步价格与产业链后再生成研判。")
+    return summary[:5], cards[:6]
+
+
+def _parse_llm_brief_json(raw_text: str) -> tuple[list[str], list[dict[str, Any]]] | None:
+    """从 LLM 回复中提取严格 JSON `{summary: [...], cards: [...]}`。"""
+    text = str(raw_text or "").strip()
+    if not text:
+        return None
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        parsed = json.loads(text[start : end + 1])
+    except Exception:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    raw_summary = parsed.get("summary")
+    raw_cards = parsed.get("cards")
+    summary = [str(s).strip() for s in raw_summary if str(s).strip()] if isinstance(raw_summary, list) else []
+    cards: list[dict[str, Any]] = []
+    if isinstance(raw_cards, list):
+        for c in raw_cards[:8]:
+            if not isinstance(c, dict):
+                continue
+            cards.append(
+                {
+                    "category": str(c.get("category") or "研判"),
+                    "categoryToken": str(c.get("categoryToken") or "ACCENT_CYAN"),
+                    "title": str(c.get("title") or ""),
+                    "reason": str(c.get("reason") or ""),
+                    "evidence": str(c.get("evidence") or ""),
+                    "typeId": int(c.get("typeId") or 0),
+                    "itemName": str(c.get("itemName") or ""),
+                    "actionHint": str(c.get("actionHint") or ""),
+                }
+            )
+    if not summary and not cards:
+        return None
+    return summary[:6], cards
+
+
+class _AiBriefWorker(QThread):
+    """后台生成 AI 市场简报 / 投资研判（有 LLM 密钥走单次 JSON 调用，否则退回本地规则研判）。"""
+
+    finished_ok = Signal(dict)
+
+    def __init__(self, scope: str, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._scope = str(scope or "all")
+
+    def run(self) -> None:
+        snap = _collect_market_brief_snapshot(self._scope)
+        updated_at = time.strftime("%Y-%m-%d %H:%M", time.localtime())
+        mode_label = "本地数据研判（未配置 AI 密钥）"
+        err_msg = ""
+        summary: list[str] = []
+        cards: list[dict[str, Any]] = []
+        try:
+            config = ai_settings.load_ai_config()
+            if config.configured:
+                client = AiClient(config)
+                sys_prompt = (
+                    "你是 EVE Online 工业与市场研判助手。只能基于用户提供的 JSON 本地快照进行分析，"
+                    "严禁编造任何未出现在快照中的价格或数字。"
+                    "请严格返回 JSON 对象，不要附加解释："
+                    '{"summary":["一句话结论1",...],'
+                    '"cards":[{"category":"制造机会|成本风险|库存/计划预警|PLEX/脑浆|LP兑换",'
+                    '"categoryToken":"ACCENT_GREEN|ACCENT_RED|ACCENT_YELLOW|ACCENT_CYAN|ACCENT_PURPLE",'
+                    '"title":"标题","reason":"理由","evidence":"引用快照数据",'
+                    '"typeId":0,"itemName":"","actionHint":"建议动作"}]}'
+                )
+                user_msg = f"研判范围：{self._scope}\n本地市场快照：\n{json.dumps(snap, ensure_ascii=False)}"
+                resp = client.chat(
+                    [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}],
+                )
+                content = str(getattr(resp, "content", "") or "")
+                parsed = _parse_llm_brief_json(content)
+                if parsed is not None:
+                    summary, cards = parsed
+                    mode_label = "AI 深度研判"
+                else:
+                    err_msg = "AI 返回格式非标准 JSON，已自动切换为本地数据研判"
+                    summary, cards = _build_fallback_market_brief(snap)
+            else:
+                summary, cards = _build_fallback_market_brief(snap)
+        except Exception as exc:
+            log.warning("AI 投资研判调用失败，退回本地数据研判: %s", exc)
+            err_msg = f"AI 调用失败（{type(exc).__name__}），已切换为本地数据研判"
+            summary, cards = _build_fallback_market_brief(snap)
+
+        self.finished_ok.emit(
+            {
+                "scope": self._scope,
+                "updated_at": updated_at,
+                "summary": summary,
+                "cards": cards,
+                "mode_label": mode_label,
+                "error": err_msg,
+            }
+        )
+
+
 class AiBridge(QObject):
     """AI 面板 + 对话的全局桥。"""
 
@@ -818,6 +1131,7 @@ class AiBridge(QObject):
     startableChanged = Signal()
     blueprintsChanged = Signal()
     investmentChanged = Signal()
+    aiBriefChanged = Signal()
     drawerChanged = Signal()
     quickPromptsChanged = Signal()
     navigateRequested = Signal(str, "QVariantMap")  # type: ignore[arg-type]
@@ -845,6 +1159,14 @@ class AiBridge(QObject):
         self._startable_rows: list[dict[str, Any]] = []
         self._blueprint_summary: dict[str, Any] = {}
         self._investment_rows: list[dict[str, Any]] = []
+        self._ai_brief_busy = False
+        self._ai_brief_updated_at = ""
+        self._ai_brief_scope = "all"
+        self._ai_brief_summary: list[str] = []
+        self._ai_brief_cards: list[dict[str, Any]] = []
+        self._ai_brief_mode_label = "本地数据研判（未配置 AI 密钥）"
+        self._ai_brief_error = ""
+        self._ai_brief_worker: _AiBriefWorker | None = None
         self._worker: _ChatWorker | None = None
         self._loaded = False
         self._pending_image = ""
@@ -902,6 +1224,12 @@ class AiBridge(QObject):
             if worker.isRunning():
                 worker.wait(1500)
             worker.deleteLater()
+        brief_worker, self._ai_brief_worker = self._ai_brief_worker, None
+        if brief_worker is not None:
+            if brief_worker.isRunning():
+                brief_worker.wait(1500)
+            brief_worker.deleteLater()
+        self._ai_brief_busy = False
         while self._event_unsubs:
             unsub = self._event_unsubs.pop()
             unsub()
@@ -1475,6 +1803,73 @@ class AiBridge(QObject):
     @Property(list, notify=investmentChanged)
     def investmentRows(self) -> list[dict[str, Any]]:
         return self._investment_rows
+
+    @Property(bool, notify=aiBriefChanged)
+    def aiBriefBusy(self) -> bool:
+        return self._ai_brief_busy
+
+    @Property(str, notify=aiBriefChanged)
+    def aiBriefUpdatedAt(self) -> str:
+        return self._ai_brief_updated_at
+
+    @Property(str, notify=aiBriefChanged)
+    def aiBriefScope(self) -> str:
+        return self._ai_brief_scope
+
+    @Property("QVariantList", notify=aiBriefChanged)  # type: ignore[arg-type]
+    def aiBriefSummary(self) -> list[str]:
+        return list(self._ai_brief_summary)
+
+    @Property("QVariantList", notify=aiBriefChanged)  # type: ignore[arg-type]
+    def aiBriefCards(self) -> list[dict[str, Any]]:
+        return list(self._ai_brief_cards)
+
+    @Property(str, notify=aiBriefChanged)
+    def aiBriefModeLabel(self) -> str:
+        return self._ai_brief_mode_label
+
+    @Property(str, notify=aiBriefChanged)
+    def aiBriefError(self) -> str:
+        return self._ai_brief_error
+
+    @Slot(str)
+    def generateAiMarketBrief(self, scope: str = "all") -> None:
+        """在后台线程生成 AI 市场简报/投资研判并缓存（切页不会重复调用 LLM）。"""
+        if self._ai_brief_busy:
+            return
+        self._ai_brief_scope = str(scope or "all").strip() or "all"
+        self._ai_brief_busy = True
+        self._ai_brief_error = ""
+        self.aiBriefChanged.emit()
+
+        worker = _AiBriefWorker(self._ai_brief_scope, self)
+        self._ai_brief_worker = worker
+        worker.finished_ok.connect(self._on_ai_brief_ready)
+        worker.start()
+
+    @Slot(dict)
+    def _on_ai_brief_ready(self, payload: dict[str, Any]) -> None:
+        worker, self._ai_brief_worker = self._ai_brief_worker, None
+        if worker is not None:
+            worker.deleteLater()
+        self._ai_brief_busy = False
+        self._ai_brief_scope = str(payload.get("scope") or self._ai_brief_scope)
+        self._ai_brief_updated_at = str(payload.get("updated_at") or "")
+        self._ai_brief_summary = list(payload.get("summary") or [])
+        self._ai_brief_cards = list(payload.get("cards") or [])
+        self._ai_brief_mode_label = str(payload.get("mode_label") or "本地数据研判（未配置 AI 密钥）")
+        self._ai_brief_error = str(payload.get("error") or "")
+        self.aiBriefChanged.emit()
+
+    @Slot(str)
+    def askStrategyPrompt(self, prompt_text: str) -> None:
+        """打开/聚焦 AI 抽屉并通过现有聊天发送路径提交策略提问。"""
+        clean = _sanitize_text(prompt_text, MAX_USER_INPUT_CHARS)
+        if not clean:
+            return
+        if not self._chat_opened:
+            self.openChat()
+        self.send(clean)
 
     @Property(list, notify=quickPromptsChanged)
     def quickPrompts(self) -> list[str]:

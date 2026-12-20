@@ -303,27 +303,27 @@ _CHAIN_DEFS: tuple[dict[str, str], ...] = (
     {
         "key": "t1_ships",
         "name": "T1 常规舰船链",
-        "subtitle": "常规 T1 帝国舰船（不含旗舰/特殊/势力）· 30日成交额 Top 8",
+        "subtitle": "常规 T1 帝国舰船（不含旗舰/特殊/势力）· 30日成交额 Top 15",
     },
     {
         "key": "t2_ships_gear",
         "name": "T2 舰船与装备链",
-        "subtitle": "T2 舰船与核心装备（不含特殊/T3）· 30日成交额 Top 8",
+        "subtitle": "T2 舰船与核心装备（不含特殊/T3）· 30日成交额 Top 15",
     },
     {
         "key": "faction_ships_gear",
         "name": "势力舰船与装备链",
-        "subtitle": "海军/海盗/三神裔/EDENCOM/死亡无畏 · 30日成交额 Top 8",
+        "subtitle": "海军/海盗/三神裔/EDENCOM/死亡无畏 · 30日成交额 Top 15",
     },
     {
         "key": "capital_ships",
         "name": "旗舰级舰船链",
-        "subtitle": "泰坦/无畏/航母/超航/力辅/货舰/工业指挥 · 30日成交额 Top 8",
+        "subtitle": "泰坦/无畏/航母/超航/力辅/货舰/工业指挥 · 30日成交额 Top 15",
     },
     {
         "key": "special_ships",
         "name": "特殊舰船链",
-        "subtitle": "实践/元帅/SoCT/AT 等特殊限定舰船 · 30日成交额 Top 8",
+        "subtitle": "实践/元帅/SoCT/AT 等特殊限定舰船 · 30日成交额 Top 15",
     },
 )
 
@@ -659,7 +659,7 @@ def _select_basket(
     region_id: int,
     anchor_date: date,
     *,
-    top_n: int = 8,
+    top_n: int = 15,
     min_daily_isk: float | None = None,
     turnover_rows: list[tuple[int, float]] | None = None,
     eligible_ids: set[int] | None = None,
@@ -998,21 +998,43 @@ def _compute_chain_data(
             return None
         return round((valid[-1] / base_val - 1.0) * 100.0, 2)
 
-    prod_chg_7 = _idx_chg(product_series, 7)
-    cost_chg_7 = _idx_chg(cost_series, 7)
     prod_chg_30 = _idx_chg(product_series, 30)
     cost_chg_30 = _idx_chg(cost_series, 30)
-    spread_7 = round(prod_chg_7 - cost_chg_7, 2) if (prod_chg_7 is not None and cost_chg_7 is not None) else None
     spread_30 = round(prod_chg_30 - cost_chg_30, 2) if (prod_chg_30 is not None and cost_chg_30 is not None) else None
 
     daily_isk_turnover = round(sum(turn for _, turn in basket) / 30.0, 2)
     member_rows: list[tuple[Any, ...]] = []
     top_movers: list[dict[str, Any]] = []
     raw_members_for_comp: list[tuple[int, str, float]] = []
+
+    # 精确加性分解（产物侧）：仅在拥有有效 7d 涨跌的篮子成员上重新归一化权重
+    prod_chg_map: dict[int, float | None] = {
+        pid: _pct_change_from_series(price_by_tid.get(pid, {}), anchor_date, 7) for pid, _ in basket
+    }
+    valid_p_wsum = sum(
+        prod_weights.get(pid, 0.0)
+        for pid, c in prod_chg_map.items()
+        if c is not None and prod_weights.get(pid, 0.0) > 0
+    )
+    norm_p_weights: dict[int, float] = (
+        {
+            pid: prod_weights[pid] / valid_p_wsum
+            for pid, c in prod_chg_map.items()
+            if c is not None and prod_weights.get(pid, 0.0) > 0
+        }
+        if valid_p_wsum > 0
+        else {}
+    )
+    p_terms: list[float] = []
+    for pid, w in norm_p_weights.items():
+        c_val = prod_chg_map[pid]
+        if c_val is not None:
+            p_terms.append(w * c_val)
+    prod_chg_7: float | None = round(sum(p_terms), 2) if p_terms else _idx_chg(product_series, 7)
+
     for pid, turn in basket:
-        chg_7 = _pct_change_from_series(price_by_tid.get(pid, {}), anchor_date, 7)
-        w = prod_weights.get(pid, 0.0)
-        contrib = round((chg_7 or 0.0) * w, 2)
+        chg_7 = prod_chg_map.get(pid)
+        contrib = round(norm_p_weights[pid] * float(chg_7), 2) if (chg_7 is not None and pid in norm_p_weights) else 0.0
         d_isk = round(turn / 30.0, 2)
         member_rows.append((chain_key, region_id, pid, "product", chg_7, d_isk, contrib))
         raw_members_for_comp.append((pid, "product", d_isk))
@@ -1027,10 +1049,35 @@ def _compute_chain_data(
             }
         )
 
-    top_mats = sorted(mat_weights.items(), key=lambda kv: -kv[1])[:12]
-    for mid, w in top_mats:
-        chg_7 = _pct_change_from_series(price_by_tid.get(mid, {}), anchor_date, 7)
-        contrib = round((chg_7 or 0.0) * w, 2)
+    # 精确加性分解（原料侧）：活跃加权原料 Top 20，在有效 7d 成员上重新归一化权重
+    top_mats = sorted(mat_weights.items(), key=lambda kv: -kv[1])[:20]
+    mat_chg_map: dict[int, float | None] = {
+        mid: _pct_change_from_series(price_by_tid.get(mid, {}), anchor_date, 7) for mid, _ in top_mats
+    }
+    mat_w_map = dict(top_mats)
+    valid_m_wsum = sum(
+        mat_w_map.get(mid, 0.0) for mid, c in mat_chg_map.items() if c is not None and mat_w_map.get(mid, 0.0) > 0
+    )
+    norm_m_weights: dict[int, float] = (
+        {
+            mid: mat_w_map[mid] / valid_m_wsum
+            for mid, c in mat_chg_map.items()
+            if c is not None and mat_w_map.get(mid, 0.0) > 0
+        }
+        if valid_m_wsum > 0
+        else {}
+    )
+    m_terms: list[float] = []
+    for mid, w in norm_m_weights.items():
+        c_val = mat_chg_map[mid]
+        if c_val is not None:
+            m_terms.append(w * c_val)
+    cost_chg_7: float | None = round(sum(m_terms), 2) if m_terms else _idx_chg(cost_series, 7)
+    spread_7 = round(prod_chg_7 - cost_chg_7, 2) if (prod_chg_7 is not None and cost_chg_7 is not None) else None
+
+    for mid, _w in top_mats:
+        chg_7 = mat_chg_map.get(mid)
+        contrib = round(norm_m_weights[mid] * float(chg_7), 2) if (chg_7 is not None and mid in norm_m_weights) else 0.0
         m_turn_30 = sum(
             v for d, v in turn_by_tid.get(mid, {}).items() if d >= (anchor_date - timedelta(days=29)).isoformat()
         )
@@ -1057,7 +1104,7 @@ def _compute_chain_data(
     for row in top_movers:
         row["name"] = names.get(int(row["type_id"]), str(row["type_id"]))
 
-    components = _build_components(conn, raw_members_for_comp, region_id, anchor_date, limit=20, conn_mgr=conn_mgr)
+    components = _build_components(conn, raw_members_for_comp, region_id, anchor_date, limit=60, conn_mgr=conn_mgr)
     payload = {
         "key": chain_key,
         "name": chain_def["name"],
@@ -1204,14 +1251,6 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                             return None
                         return round((valid[-1] / base_val - 1.0) * 100.0, 2)
 
-                    p7 = _idx_chg(p_series, 7)
-                    c7 = _idx_chg(c_series, 7)
-                    p30 = _idx_chg(p_series, 30)
-                    c30 = _idx_chg(c_series, 30)
-                    s7 = round(p7 - c7, 2) if (p7 is not None and c7 is not None) else None
-                    s30 = round(p30 - c30, 2) if (p30 is not None and c30 is not None) else None
-                    daily_isk = round(sum(t_series[-30:]) / len(t_series[-30:]), 2) if t_series else 0.0
-
                     m_rows = conn.execute(
                         """SELECT type_id, role, chg_7d, daily_isk, contribution
                            FROM market_chain_members
@@ -1219,6 +1258,24 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                            ORDER BY ABS(COALESCE(contribution, 0)) DESC, type_id ASC""",
                         (ck, region_id),
                     ).fetchall()
+                    prod_contribs = [
+                        float(contrib or 0.0)
+                        for _t, role, c7_m, _d, contrib in m_rows
+                        if str(role) == "product" and c7_m is not None
+                    ]
+                    mat_contribs = [
+                        float(contrib or 0.0)
+                        for _t, role, c7_m, _d, contrib in m_rows
+                        if str(role) == "material" and c7_m is not None
+                    ]
+                    p7 = round(sum(prod_contribs), 2) if prod_contribs else _idx_chg(p_series, 7)
+                    c7 = round(sum(mat_contribs), 2) if mat_contribs else _idx_chg(c_series, 7)
+                    p30 = _idx_chg(p_series, 30)
+                    c30 = _idx_chg(c_series, 30)
+                    s7 = round(p7 - c7, 2) if (p7 is not None and c7 is not None) else None
+                    s30 = round(p30 - c30, 2) if (p30 is not None and c30 is not None) else None
+                    daily_isk = round(sum(t_series[-30:]) / len(t_series[-30:]), 2) if t_series else 0.0
+
                     names = _resolve_names_ref(conn_mgr, [int(r[0]) for r in m_rows]) if m_rows else {}
                     top_movers = [
                         {
@@ -1233,7 +1290,7 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                     ]
                     raw_members = [(int(tid), str(role), float(d_isk or 0.0)) for tid, role, _c7, d_isk, _c in m_rows]
                     components = _build_components(
-                        conn, raw_members, region_id, anchor_date, limit=20, conn_mgr=conn_mgr
+                        conn, raw_members, region_id, anchor_date, limit=60, conn_mgr=conn_mgr
                     )
                     out.append(
                         {
@@ -1376,12 +1433,72 @@ def get_item_kline(
     }
 
 
-def get_economic_barometer(region_id: int = JITA_RID, days: int = 365, _db=None) -> dict[str, Any]:
-    """宏观晴雨表：PLEX、技能提取器、技能注入器、Omega 月卡与技能点经济学模型。"""
+#: 脑部加速器属性加成与基础时长查找表（匹配项按顺序由高到低优先）
+_ACCELERATOR_SPECS: tuple[tuple[tuple[str, ...], int, float], ...] = (
+    (("天才", "genius"), 12, 24.0),
+    (("大师", "master-at-arms", "master at arms"), 10, 24.0),
+    (("专精", "specialist"), 10, 48.0),
+    (("专家", "expert"), 8, 48.0),
+    (("高级", "advanced"), 8, 24.0),
+    (("强效", "potent"), 6, 24.0),
+    (("延长", "extended"), 6, 48.0),
+    (("标准", "standard"), 4, 24.0),
+    (("基础", "basic"), 4, 24.0),
+    (("原型", "prototype"), 2, 24.0),
+)
+
+
+def _estimate_accelerator_specs(name: str) -> tuple[int, float] | None:
+    """估算脑部加速器的 `(属性加成, 基础持续小时)`；非加速器返回 None。"""
+    s = str(name or "").strip()
+    if not s:
+        return None
+    s_low = s.lower()
+    for markers, bonus, hours in _ACCELERATOR_SPECS:
+        if any((m in s) or (m in s_low) for m in markers):
+            return (bonus, hours)
+    if "脑部加速器" in s or "cerebral accelerator" in s_low:
+        return (4, 24.0)
+    return None
+
+
+def get_economic_barometer(
+    region_id: int = JITA_RID,
+    days: int = 365,
+    remap_mode: str = "optimal",
+    implant_bonus: int = 5,
+    biology_level: int = 5,
+    sp_tier: str = "50m_80m",
+    _db=None,
+) -> dict[str, Any]:
+    """宏观晴雨表：PLEX、技能提取器、技能注入器、Omega 月卡与真实 EVE 技能点经济学模型。"""
     from core.eve_formulas import SALES_TAX_BASE
 
     tax_rate = float(SALES_TAX_BASE) / 100.0
     conn_mgr = _db or get_db()
+
+    remap_key = "balanced" if str(remap_mode or "").strip().lower() == "balanced" else "optimal"
+    prim, sec = (20, 20) if remap_key == "balanced" else (27, 21)
+    imp = max(0, min(5, int(implant_bonus)))
+    bio = max(0, min(5, int(biology_level)))
+    tier_key = str(sp_tier or "50m_80m").strip().lower()
+    tier_alias = {"lt5m": "under_5m", "gt80m": "over_80m"}
+    tier_key = tier_alias.get(tier_key, tier_key)
+    if tier_key not in ("under_5m", "5m_50m", "50m_80m", "over_80m"):
+        tier_key = "50m_80m"
+
+    sp_per_hour = 60.0 * ((prim + imp) + 0.5 * (sec + imp))
+    monthly_sp = int(round(sp_per_hour * 24.0 * 30.0))
+    monthly_extractions = round(monthly_sp / 500_000.0, 2)
+    training_profile: dict[str, Any] = {
+        "remap_mode": remap_key,
+        "implant_bonus": imp,
+        "biology_level": bio,
+        "sp_tier": tier_key,
+        "sp_per_hour": round(sp_per_hour, 1),
+        "monthly_sp": monthly_sp,
+        "monthly_extractions": monthly_extractions,
+    }
 
     def _mp_fallback_price(conn, tid: int, rids: tuple[int, ...]) -> float | None:
         if not _table_exists(conn, "market_prices"):
@@ -1401,7 +1518,14 @@ def get_economic_barometer(region_id: int = JITA_RID, days: int = 365, _db=None)
                 return round(buy_v, 2)
         return None
 
-    def _sp_cost_row(method: str, sp_gain: int | None, unit_price: float | None, note: str = "") -> dict[str, Any]:
+    def _sp_cost_row(
+        method: str,
+        sp_gain: int | None,
+        unit_price: float | None,
+        note: str = "",
+        *,
+        is_user_tier: bool = False,
+    ) -> dict[str, Any]:
         isk_per_100k: float | None = None
         if unit_price is not None and unit_price > 0 and sp_gain is not None and sp_gain > 0:
             isk_per_100k = round(unit_price / (sp_gain / 100_000.0), 2)
@@ -1411,6 +1535,8 @@ def get_economic_barometer(region_id: int = JITA_RID, days: int = 365, _db=None)
             "unit_price": round(unit_price, 2) if unit_price is not None else None,
             "isk_per_100k_sp": isk_per_100k,
             "note": note,
+            "is_user_tier": is_user_tier,
+            "recommended": False,
         }
 
     with conn_mgr.connect("mkt", "ref") as conn:
@@ -1431,12 +1557,14 @@ def get_economic_barometer(region_id: int = JITA_RID, days: int = 365, _db=None)
                 "brain_margin_pct": None,
                 "omega_monthly_isk": None,
                 "skill_farm_monthly_net": None,
+                "training_profile": training_profile,
                 "sp_cost_table": [],
                 "sales_tax_pct": float(SALES_TAX_BASE),
                 "dates": [],
                 "plex_series": [],
                 "brain_spread_series": [],
                 "brain_profit_bars": [],
+                "brain_margin_series": [],
                 "plex_candles": [],
             }
 
@@ -1501,62 +1629,131 @@ def get_economic_barometer(region_id: int = JITA_RID, days: int = 365, _db=None)
 
         omega_monthly_isk: float | None = round(500.0 * plex_p, 2) if plex_p is not None else None
         skill_farm_monthly_net: float | None = (
-            round(3.89 * brain_profit - omega_monthly_isk, 2)
+            round(monthly_extractions * brain_profit - omega_monthly_isk, 2)
             if (brain_profit is not None and omega_monthly_isk is not None)
             else None
         )
 
+        remap_label = "优化洗点 27/21" if remap_key == "optimal" else "均衡属性 20/20"
         sp_cost_table: list[dict[str, Any]] = [
-            _sp_cost_row("500 PLEX 月卡自然训练（+5脑插）", 1_944_000, omega_monthly_isk, "约 3.89 管/月"),
-            _sp_cost_row("大型技能注入器（50万SP 档，<500万SP）", 500_000, inj_p, "新号无衰减"),
-            _sp_cost_row("大型技能注入器（40万SP 档，500万~5000万SP）", 400_000, inj_p, "常规主力号"),
-            _sp_cost_row("大型技能注入器（30万SP 档，5000万~8000万SP）", 300_000, inj_p, "进阶老号"),
-            _sp_cost_row("大型技能注入器（15万SP 档，>8000万SP）", 150_000, inj_p, "老号重衰减"),
+            _sp_cost_row(
+                f"500 PLEX 月卡自然训练（+{imp}脑插 · {remap_label}）",
+                monthly_sp,
+                omega_monthly_isk,
+                f"约 {monthly_extractions:.2f} 管/月 · {sp_per_hour:.0f} SP/h",
+                is_user_tier=True,
+            ),
+            _sp_cost_row(
+                "大型技能注入器（50万SP 档，<500万SP）",
+                500_000,
+                inj_p,
+                "新号无衰减",
+                is_user_tier=(tier_key == "under_5m"),
+            ),
+            _sp_cost_row(
+                "大型技能注入器（40万SP 档，500万~5000万SP）",
+                400_000,
+                inj_p,
+                "常规主力号",
+                is_user_tier=(tier_key == "5m_50m"),
+            ),
+            _sp_cost_row(
+                "大型技能注入器（30万SP 档，5000万~8000万SP）",
+                300_000,
+                inj_p,
+                "进阶老号",
+                is_user_tier=(tier_key == "50m_80m"),
+            ),
+            _sp_cost_row(
+                "大型技能注入器（15万SP 档，>8000万SP）",
+                150_000,
+                inj_p,
+                "老号重衰减",
+                is_user_tier=(tier_key == "over_80m"),
+            ),
         ]
         if small_inj_p is not None and small_inj_p > 0:
-            sp_cost_table.append(_sp_cost_row("小型技能注入器（10万SP 档）", 100_000, small_inj_p, "等价 1/5 大脑浆"))
+            tier_small_sp = {
+                "under_5m": 100_000,
+                "5m_50m": 80_000,
+                "50m_80m": 60_000,
+                "over_80m": 30_000,
+            }[tier_key]
+            sp_cost_table.append(
+                _sp_cost_row(
+                    f"小型技能注入器（{tier_small_sp // 10_000}万SP 档）",
+                    tier_small_sp,
+                    small_inj_p,
+                    "等价 1/5 大脑浆",
+                    is_user_tier=True,
+                )
+            )
 
         if has_mp and _table_exists_in(conn, "ref", "item"):
             try:
                 accel_rows = conn.execute(
                     """SELECT i.type_id,
                               COALESCE(NULLIF(i.zh_name, ''), NULLIF(i.en_name, ''), CAST(i.type_id AS TEXT)) AS name,
+                              COALESCE(i.en_name, '') AS en_name,
                               mp.sell_price
                        FROM ref.item i
                        JOIN market_prices mp ON mp.type_id = i.type_id AND mp.region_id = ?
                        WHERE (i.zh_name LIKE '%脑部加速器%' OR i.en_name LIKE '%Cerebral Accelerator%')
                          AND mp.sell_price > 0
                        ORDER BY mp.sell_price ASC
-                       LIMIT 3""",
+                       LIMIT 5""",
                     (region_id,),
                 ).fetchall()
-                for _atid, aname, asell in accel_rows:
+                for _atid, aname, aen, asell in accel_rows:
+                    specs = _estimate_accelerator_specs(str(aname)) or _estimate_accelerator_specs(str(aen))
+                    if specs is not None:
+                        bonus, hours = specs
+                        sp_gain = int(round(90.0 * bonus * hours * (1.0 + 0.2 * bio)))
+                        note = f"+{bonus}属性 · {int(hours)}h × 生物学Lv{bio}"
+                    else:
+                        sp_gain = None
+                        note = "当前吉他卖价（收益取决于生物技能）"
                     sp_cost_table.append(
                         _sp_cost_row(
                             str(aname),
-                            None,
+                            sp_gain,
                             float(asell),
-                            "当前吉他卖价（收益取决于生物技能）",
+                            note,
                         )
                     )
             except Exception:
                 pass
 
+        # 按 ISK / 10万SP 升序排序（无值放末尾），并标记最划算行 recommended=True
+        sp_cost_table.sort(
+            key=lambda r: (
+                0 if r["isk_per_100k_sp"] is not None else 1,
+                float(r["isk_per_100k_sp"]) if r["isk_per_100k_sp"] is not None else float("inf"),
+            )
+        )
+        for row in sp_cost_table:
+            if row["isk_per_100k_sp"] is not None:
+                row["recommended"] = True
+                break
+
         dates = sorted({d for s in series_map.values() for d in s})
         plex_series: list[float | None] = []
         brain_spread_series: list[float | None] = []
         brain_profit_bars: list[float] = []
+        brain_margin_series: list[float] = []
         for d in dates:
             plex_series.append(round(series_map[PLEX_TYPE_ID][d], 2) if d in series_map[PLEX_TYPE_ID] else None)
             ep = series_map[SKILL_EXTRACTOR_TYPE_ID].get(d)
             ip = series_map[SKILL_INJECTOR_TYPE_ID].get(d)
-            if ep is not None and ip is not None:
+            if ep is not None and ip is not None and ep > 0:
                 spread = round(ip * (1.0 - tax_rate) - ep, 2)
                 brain_spread_series.append(spread)
                 brain_profit_bars.append(spread)
+                brain_margin_series.append(round(spread / ep * 100.0, 2))
             else:
                 brain_spread_series.append(None)
                 brain_profit_bars.append(0.0)
+                brain_margin_series.append(0.0)
 
         return {
             "region_id": region_id,
@@ -1572,12 +1769,14 @@ def get_economic_barometer(region_id: int = JITA_RID, days: int = 365, _db=None)
             "brain_margin_pct": brain_margin,
             "omega_monthly_isk": omega_monthly_isk,
             "skill_farm_monthly_net": skill_farm_monthly_net,
+            "training_profile": training_profile,
             "sp_cost_table": sp_cost_table,
             "sales_tax_pct": float(SALES_TAX_BASE),
             "dates": dates,
             "plex_series": plex_series,
             "brain_spread_series": brain_spread_series,
             "brain_profit_bars": brain_profit_bars,
+            "brain_margin_series": brain_margin_series,
             "plex_candles": plex_candles,
         }
 
@@ -1696,6 +1895,356 @@ def get_affected_plan_alerts(
         return top_alerts
 
 
+def search_chain_catalog(
+    chain_key: str,
+    region_id: int = JITA_RID,
+    query: str = "",
+    role: str = "product",
+    limit: int = 200,
+    _db=None,
+) -> list[dict[str, Any]]:
+    """全量检索某条产业链下的产物或上游原料目录。
+
+    - `role == "product"`: 使用与 `_select_basket` 完全一致的分类规则 `_classify_chain_eligible` 覆盖 `ref.item` 全量候选。
+    - `role == "material"`: 返回该链的上游 BOM 原料列表（优先读 `market_chain_members`，否则从篮子蓝图现场汇总）。
+    返回字段：`type_id`, `name`, `en_name`, `role`, `price`, `chg_1d`, `chg_7d`, `daily_isk`, `contribution`。
+    """
+    role_key = "material" if str(role or "").strip().lower() == "material" else "product"
+    q_low = str(query or "").strip().lower()
+    cap = max(1, int(limit))
+
+    conn_mgr = _db or get_db()
+    with conn_mgr.connect("mkt", "ref", "bp") as conn:
+        has_ref = _table_exists_in(conn, "ref", "item")
+        has_hist = _table_exists(conn, "price_history")
+        has_mp = _table_exists(conn, "market_prices")
+        if not has_ref:
+            return []
+
+        anchor = _latest_history_date(conn, region_id) if has_hist else None
+        contrib_map: dict[int, float] = {}
+        mat_weight_hint: dict[int, float] = {}
+        if _table_exists(conn, "market_chain_members"):
+            for tid_raw, d_isk_raw, contrib_raw in conn.execute(
+                "SELECT type_id, daily_isk, contribution FROM market_chain_members "
+                "WHERE chain_key = ? AND region_id = ? AND role = ?",
+                (chain_key, region_id, role_key),
+            ).fetchall():
+                tid_i = int(tid_raw)
+                contrib_map[tid_i] = float(contrib_raw or 0.0)
+                if role_key == "material":
+                    mat_weight_hint[tid_i] = float(d_isk_raw or 0.0)
+
+        target_ids: set[int] = set()
+        if role_key == "product":
+            buckets = _classify_chain_eligible(conn)
+            if buckets is not None:
+                target_ids = set(buckets.get(chain_key, set()))
+        else:
+            if mat_weight_hint:
+                target_ids = set(mat_weight_hint.keys())
+            elif (
+                has_hist
+                and anchor is not None
+                and _table_exists_in(conn, "bp", "blueprint_products")
+                and _table_exists_in(conn, "bp", "blueprint_materials")
+            ):
+                from services.blueprint_reader import get_blueprint_products
+
+                basket = _select_basket(conn, chain_key, region_id, anchor)
+                for pid, _turn in basket:
+                    for activity in ("manufacturing", "reaction"):
+                        bp_row = get_blueprint_products(conn, pid, activity)
+                        if not bp_row:
+                            continue
+                        mats = conn.execute(
+                            "SELECT material_type_id, quantity FROM bp.blueprint_materials "
+                            "WHERE blueprint_type_id = ? AND activity = ?",
+                            (int(bp_row[0]), activity),
+                        ).fetchall()
+                        if mats:
+                            for mat_id, qty in mats:
+                                mid = int(mat_id)
+                                target_ids.add(mid)
+                                mat_weight_hint[mid] = mat_weight_hint.get(mid, 0.0) + float(qty or 0.0)
+                            break
+
+        if not target_ids:
+            return []
+
+        cols = _item_columns(conn)
+        has_zh = "zh_name" in cols
+        has_en = "en_name" in cols
+        sel_zh = "COALESCE(zh_name, '')" if has_zh else "''"
+        sel_en = "COALESCE(en_name, '')" if has_en else "''"
+
+        name_map: dict[int, tuple[str, str]] = {}
+        for chunk in _chunks(sorted(target_ids)):
+            ph = ",".join("?" * len(chunk))
+            for tid_raw, zh_raw, en_raw in conn.execute(
+                f"SELECT type_id, {sel_zh}, {sel_en} FROM ref.item WHERE type_id IN ({ph})",
+                chunk,
+            ).fetchall():
+                zh_s = str(zh_raw or "").strip()
+                en_s = str(en_raw or "").strip()
+                if q_low and (q_low not in zh_s.lower()) and (q_low not in en_s.lower()):
+                    continue
+                name_map[int(tid_raw)] = (zh_s or en_s or str(tid_raw), en_s)
+
+        if not name_map:
+            return []
+
+        matched_ids = sorted(name_map.keys())
+        mp_sell: dict[int, float] = {}
+        if has_mp:
+            for chunk in _chunks(matched_ids):
+                ph = ",".join("?" * len(chunk))
+                for tid_raw, sell_raw, buy_raw in conn.execute(
+                    f"SELECT type_id, sell_price, buy_price FROM market_prices "
+                    f"WHERE region_id = ? AND type_id IN ({ph})",
+                    (region_id, *chunk),
+                ).fetchall():
+                    sell_f = float(sell_raw or 0.0)
+                    buy_f = float(buy_raw or 0.0)
+                    if sell_f > 0:
+                        mp_sell[int(tid_raw)] = sell_f
+                    elif buy_f > 0:
+                        mp_sell[int(tid_raw)] = buy_f
+
+        hist_pts: dict[int, list[tuple[str, float, float]]] = {}
+        daily_isk_map: dict[int, float] = {}
+        if has_hist and anchor is not None:
+            start_30 = (anchor - timedelta(days=29)).isoformat()
+            end_s = anchor.isoformat()
+            for chunk in _chunks(matched_ids):
+                ph = ",".join("?" * len(chunk))
+                for tid_raw, day_raw, avg_raw, vol_raw in conn.execute(
+                    f"""SELECT type_id, date, average, volume FROM price_history
+                        WHERE region_id = ? AND type_id IN ({ph}) AND date BETWEEN ? AND ? AND average > 0
+                        ORDER BY type_id, date""",
+                    (region_id, *chunk, start_30, end_s),
+                ).fetchall():
+                    tid_i = int(tid_raw)
+                    avg_f = float(avg_raw or 0.0)
+                    vol_f = float(vol_raw or 0.0)
+                    hist_pts.setdefault(tid_i, []).append((str(day_raw)[:10], avg_f, vol_f))
+                    daily_isk_map[tid_i] = daily_isk_map.get(tid_i, 0.0) + (avg_f * vol_f) / 30.0
+
+        rows: list[dict[str, Any]] = []
+        for tid in matched_ids:
+            zh_name, en_name = name_map[tid]
+            pts = hist_pts.get(tid, [])
+            sell_p = mp_sell.get(tid)
+            hist_last = pts[-1][1] if pts else None
+            price_val: float | None = (
+                round(sell_p, 2)
+                if (sell_p is not None and sell_p > 0)
+                else (round(hist_last, 2) if hist_last else None)
+            )
+            chg_1d: float | None = None
+            if len(pts) >= 2 and pts[-2][1] > 0:
+                chg_1d = round((pts[-1][1] / pts[-2][1] - 1.0) * 100.0, 2)
+            chg_7d: float | None = None
+            if pts and anchor is not None:
+                chg_7d = _pct_change_from_series({d: p for d, p, _ in pts}, anchor, 7)
+            d_isk = round(daily_isk_map.get(tid, 0.0), 2)
+            rows.append(
+                {
+                    "type_id": tid,
+                    "name": zh_name,
+                    "en_name": en_name,
+                    "role": role_key,
+                    "price": price_val,
+                    "chg_1d": chg_1d,
+                    "chg_7d": chg_7d,
+                    "daily_isk": d_isk,
+                    "contribution": round(contrib_map.get(tid, 0.0), 2),
+                }
+            )
+
+        if role_key == "material":
+            rows.sort(
+                key=lambda r: (
+                    -mat_weight_hint.get(int(r["type_id"]), 0.0),
+                    -float(r["daily_isk"]),
+                    int(r["type_id"]),
+                )
+            )
+        else:
+            rows.sort(
+                key=lambda r: (
+                    -float(r["daily_isk"]),
+                    -(float(r["price"]) if r["price"] is not None else 0.0),
+                    int(r["type_id"]),
+                )
+            )
+        return rows[:cap]
+
+
+#: 宏观行业矩阵 6 大板块定义
+_MACRO_SECTOR_DEFS: tuple[dict[str, Any], ...] = (
+    {"key": "minerals", "name": "基础矿物", "group_ids": (18,)},
+    {"key": "moon_reactions", "name": "月矿与反应材", "group_ids": (427, 428, 429, 712, 974)},
+    {"key": "pi", "name": "行星产物 PI", "category_id": 43},
+    {"key": "ice_fuel", "name": "冰矿与燃料块", "group_ids": (423, 1136)},
+    {"key": "plex_sp", "name": "PLEX 与技能生态", "type_ids": (44992, 40519, 40520, 45635)},
+    {"key": "consumables", "name": "弹药与消耗品", "category_id": 8},
+)
+
+
+def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, Any]:
+    """计算 6 大宏观板块的成交额加权 1d / 7d / 30d / 90d 涨跌矩阵与基准标的。"""
+    conn_mgr = _db or get_db()
+    with conn_mgr.connect("mkt", "ref") as conn:
+        has_hist = _table_exists(conn, "price_history")
+        has_ref = _table_exists_in(conn, "ref", "item")
+        if not has_hist or not has_ref:
+            return {"region_id": region_id, "updated_date": None, "sectors": []}
+
+        anchor = _latest_history_date(conn, region_id) or _latest_history_date(conn, PLEX_REGION_ID)
+        if anchor is None:
+            return {"region_id": region_id, "updated_date": None, "sectors": []}
+
+        cols = _item_columns(conn)
+        has_zh = "zh_name" in cols
+        has_en = "en_name" in cols
+        has_grp = "group_id" in cols
+        has_cat = "category_id" in cols
+
+        sector_items: dict[str, list[int]] = {}
+        sector_names: dict[int, str] = {}
+        all_tids: set[int] = set()
+
+        name_expr = (
+            "COALESCE(NULLIF(zh_name, ''), NULLIF(en_name, ''), CAST(type_id AS TEXT))"
+            if (has_zh and has_en)
+            else ("COALESCE(NULLIF(zh_name, ''), CAST(type_id AS TEXT))" if has_zh else "CAST(type_id AS TEXT)")
+        )
+
+        for sec in _MACRO_SECTOR_DEFS:
+            skey = str(sec["key"])
+            sql: str | None = None
+            params: tuple[Any, ...] = ()
+            if "type_ids" in sec:
+                tlist = tuple(sec["type_ids"])
+                ph = ",".join("?" * len(tlist))
+                sql = f"SELECT type_id, {name_expr} FROM ref.item WHERE type_id IN ({ph})"
+                params = tlist
+            elif "group_ids" in sec and has_grp:
+                glist = tuple(sec["group_ids"])
+                ph = ",".join("?" * len(glist))
+                sql = f"SELECT type_id, {name_expr} FROM ref.item WHERE group_id IN ({ph})"
+                params = glist
+            elif "category_id" in sec and has_cat:
+                sql = f"SELECT type_id, {name_expr} FROM ref.item WHERE category_id = ?"
+                params = (int(sec["category_id"]),)
+
+            tids_for_sec: list[int] = []
+            if sql is not None:
+                for tid_raw, nm_raw in conn.execute(sql, params).fetchall():
+                    tid_i = int(tid_raw)
+                    tids_for_sec.append(tid_i)
+                    sector_names[tid_i] = str(nm_raw or tid_i)
+                    all_tids.add(tid_i)
+            sector_items[skey] = tids_for_sec
+
+        start_180 = (anchor - timedelta(days=179)).isoformat()
+        start_30 = (anchor - timedelta(days=29)).isoformat()
+        end_s = anchor.isoformat()
+
+        hist_map: dict[int, list[tuple[str, float, float]]] = {}
+        turn_30_map: dict[int, float] = {}
+        for chunk in _chunks(sorted(all_tids)):
+            ph = ",".join("?" * len(chunk))
+            for tid_raw, day_raw, avg_raw, vol_raw in conn.execute(
+                f"""SELECT type_id, date, average, volume FROM price_history
+                    WHERE region_id = ? AND type_id IN ({ph}) AND date BETWEEN ? AND ? AND average > 0
+                    ORDER BY type_id, date""",
+                (region_id, *chunk, start_180, end_s),
+            ).fetchall():
+                tid_i = int(tid_raw)
+                day_s = str(day_raw)[:10]
+                avg_f = float(avg_raw or 0.0)
+                vol_f = float(vol_raw or 0.0)
+                hist_map.setdefault(tid_i, []).append((day_s, avg_f, vol_f))
+                if day_s >= start_30:
+                    turn_30_map[tid_i] = turn_30_map.get(tid_i, 0.0) + avg_f * vol_f
+
+        # PLEX 全域市场兜底
+        if PLEX_TYPE_ID not in hist_map and region_id != PLEX_REGION_ID:
+            for day_raw, avg_raw, vol_raw in conn.execute(
+                """SELECT date, average, volume FROM price_history
+                   WHERE region_id = ? AND type_id = ? AND date BETWEEN ? AND ? AND average > 0
+                   ORDER BY date""",
+                (PLEX_REGION_ID, PLEX_TYPE_ID, start_180, end_s),
+            ).fetchall():
+                day_s = str(day_raw)[:10]
+                avg_f = float(avg_raw or 0.0)
+                vol_f = float(vol_raw or 0.0)
+                hist_map.setdefault(PLEX_TYPE_ID, []).append((day_s, avg_f, vol_f))
+                if day_s >= start_30:
+                    turn_30_map[PLEX_TYPE_ID] = turn_30_map.get(PLEX_TYPE_ID, 0.0) + avg_f * vol_f
+
+        sectors_out: list[dict[str, Any]] = []
+        for sec in _MACRO_SECTOR_DEFS:
+            skey = str(sec["key"])
+            tids_for_sec = sector_items.get(skey, [])
+            item_stats: list[dict[str, Any]] = []
+
+            w_num = {1: 0.0, 7: 0.0, 30: 0.0, 90: 0.0}
+            w_den = {1: 0.0, 7: 0.0, 30: 0.0, 90: 0.0}
+            total_daily_isk = 0.0
+
+            for tid in tids_for_sec:
+                pts = hist_map.get(tid)
+                if not pts:
+                    continue
+                d_isk = turn_30_map.get(tid, 0.0) / 30.0
+                total_daily_isk += d_isk
+                weight = d_isk if d_isk > 0 else 1.0
+                dp_map = {d: p for d, p, _ in pts}
+                c1: float | None = None
+                if len(pts) >= 2 and pts[-2][1] > 0:
+                    c1 = round((pts[-1][1] / pts[-2][1] - 1.0) * 100.0, 2)
+                c7 = _pct_change_from_series(dp_map, anchor, 7)
+                c30 = _pct_change_from_series(dp_map, anchor, 30)
+                c90 = _pct_change_from_series(dp_map, anchor, 90)
+                for win, val in ((1, c1), (7, c7), (30, c30), (90, c90)):
+                    if val is not None:
+                        w_num[win] += weight * val
+                        w_den[win] += weight
+                item_stats.append(
+                    {
+                        "type_id": tid,
+                        "name": sector_names.get(tid, str(tid)),
+                        "price": round(pts[-1][1], 2),
+                        "chg_7d": c7,
+                        "daily_isk": round(d_isk, 2),
+                    }
+                )
+
+            item_stats.sort(key=lambda x: (-float(x["daily_isk"]), int(x["type_id"])))
+            sectors_out.append(
+                {
+                    "key": skey,
+                    "name": str(sec["name"]),
+                    "item_count": len(item_stats),
+                    "daily_isk_30d": round(total_daily_isk, 2),
+                    "chg_1d": round(w_num[1] / w_den[1], 2) if w_den[1] > 0 else None,
+                    "chg_7d": round(w_num[7] / w_den[7], 2) if w_den[7] > 0 else None,
+                    "chg_30d": round(w_num[30] / w_den[30], 2) if w_den[30] > 0 else None,
+                    "chg_90d": round(w_num[90] / w_den[90], 2) if w_den[90] > 0 else None,
+                    "benchmarks": item_stats[:4],
+                }
+            )
+
+        return {
+            "region_id": region_id,
+            "updated_date": anchor.isoformat(),
+            "sectors": sectors_out,
+        }
+
+
 __all__ = [
     "CHG_WINDOWS",
     "JITA_RID",
@@ -1706,6 +2255,8 @@ __all__ = [
     "get_dynamic_chains",
     "get_economic_barometer",
     "get_item_kline",
+    "get_macro_sector_matrix",
     "get_transmission_chain",
     "refresh_chain_daily",
+    "search_chain_catalog",
 ]

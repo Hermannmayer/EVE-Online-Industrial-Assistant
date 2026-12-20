@@ -25,14 +25,66 @@ ESI_LP_OFFERS_URL = "https://esi.evetech.net/latest/loyalty/stores/{corp_id}/off
 
 #: 默认同步的高成交额 NPC 军团（corp_id -> 中文名）
 DEFAULT_LP_CORPS: dict[int, str] = {
-    1000130: "姐妹会 (Sisters of EVE)",
+    # 加达里合众国
     1000035: "加达里海军 (Caldari Navy)",
-    1000120: "联邦海军 (Federation Navy)",
+    1000180: "合众国护卫军 (State Protectorate)",
+    1000037: "加达里建设 (Caldari Constructions)",
+    1000036: "加达里商务 (Caldari Provisions)",
+    # 艾玛帝国
     1000084: "帝国海军 (Imperial Navy)",
+    1000179: "第24帝国远征军 (24th Imperial Crusade)",
+    1000086: "艾玛建设 (Amarr Constructions)",
+    1000072: "卡多尔家族 (Carthum Conglomerate)",
+    # 盖伦特联邦
+    1000120: "联邦海军 (Federation Navy)",
+    1000181: "联邦防御联盟 (Federal Defense Union)",
+    1000107: "联邦情报局 (Federal Intelligence Office)",
+    1000112: "杜沃尔实验室 (Duvolle Laboratories)",
+    # 米玛塔尔共和国
     1000051: "共和国舰队 (Republic Fleet)",
+    1000182: "部族解放力量 (Tribal Liberation Force)",
+    1000049: "布鲁托部族 (Brutor Tribe)",
+    1000050: "赛比斯托部族 (Sebiestor Tribe)",
+    # 姐妹会与中立
+    1000130: "姐妹会 (Sisters of EVE)",
     1000125: "统合部 (CONCORD)",
+    1000137: "莫德团 (Mordu's Legion)",
+    1000177: "联合矿业 (ORE)",
+    # 海盗势力
     1000127: "古斯塔斯 (Guristas)",
     1000135: "天蛇 (Serpentis)",
+    1000161: "天使企业联合体 (Angel Cartel)",
+    1000162: "血袭者同盟 (Blood Raiders)",
+    1000132: "萨沙共和国 (Sansha's Nation)",
+}
+
+#: 军团 -> 中文阵营分类映射
+CORP_FACTION_MAP: dict[int, str] = {
+    1000035: "加达里合众国",
+    1000180: "加达里合众国",
+    1000037: "加达里合众国",
+    1000036: "加达里合众国",
+    1000084: "艾玛帝国",
+    1000179: "艾玛帝国",
+    1000086: "艾玛帝国",
+    1000072: "艾玛帝国",
+    1000120: "盖伦特联邦",
+    1000181: "盖伦特联邦",
+    1000107: "盖伦特联邦",
+    1000112: "盖伦特联邦",
+    1000051: "米玛塔尔共和国",
+    1000182: "米玛塔尔共和国",
+    1000049: "米玛塔尔共和国",
+    1000050: "米玛塔尔共和国",
+    1000130: "姐妹会与中立",
+    1000125: "姐妹会与中立",
+    1000137: "姐妹会与中立",
+    1000177: "姐妹会与中立",
+    1000127: "海盗势力",
+    1000135: "海盗势力",
+    1000161: "海盗势力",
+    1000162: "海盗势力",
+    1000132: "海盗势力",
 }
 
 #: 默认销售税率（卖单成交扣减）
@@ -207,50 +259,63 @@ def _load_latest_prices(conn: sqlite3.Connection, region_id: int) -> dict[int, d
     return prices
 
 
-def _load_daily_isk_30d(conn: sqlite3.Connection, region_id: int) -> dict[int, float]:
-    """计算最近 30 天（按最新日期向前 30 天）各物品的日均 ISK 成交额（只读）。"""
+def _load_daily_stats_30d(conn: sqlite3.Connection, region_id: int) -> dict[int, tuple[float, float]]:
+    """计算最近 30 天（按最新日期向前 30 天）各物品的 `(日均ISK成交额, 日均成交量)`。"""
     if not _table_exists(conn, "price_history"):
         return {}
     row = conn.execute("SELECT MAX(date) FROM price_history WHERE region_id = ?", (region_id,)).fetchone()
     if not row or not row[0]:
         return {}
-    # 使用 SQLite date 函数计算 30 天窗口，避免受系统时区/旧演示数据日期漂移影响
-    out: dict[int, float] = {}
-    for type_id, total_isk in conn.execute(
-        """SELECT type_id, SUM(average * volume)
+    out: dict[int, tuple[float, float]] = {}
+    for type_id, total_isk, total_vol in conn.execute(
+        """SELECT type_id, SUM(average * volume), SUM(volume)
            FROM price_history
            WHERE region_id = ? AND date >= date(?, '-29 days')
            GROUP BY type_id""",
         (region_id, str(row[0])),
     ).fetchall():
-        out[int(type_id)] = float(total_isk or 0.0) / 30.0
+        out[int(type_id)] = (float(total_isk or 0.0) / 30.0, float(total_vol or 0.0) / 30.0)
     return out
 
 
+def _load_daily_isk_30d(conn: sqlite3.Connection, region_id: int) -> dict[int, float]:
+    """计算最近 30 天（按最新日期向前 30 天）各物品的日均 ISK 成交额（只读）。"""
+    return {tid: stats[0] for tid, stats in _load_daily_stats_30d(conn, region_id).items()}
+
+
 def get_lp_exchange_rates(
-    limit: int = 20,
     region_id: int = JITA_RID,
-    min_daily_isk: float = 50_000_000.0,
+    limit: int = 200,
+    min_daily_isk: float = 0.0,
+    faction: str = "",
+    corp_id: int = 0,
+    price_mode: str = "sell",
+    query: str = "",
     _db=None,
 ) -> dict[str, Any]:
-    """只读计算 LP 兑换率榜（ISK/LP 降序）。
+    """只读计算 LP 兑换率榜（ISK/LP 降序），支持阵营/军团/成交额/关键词/买卖价模式筛选。
 
-    表 `lp_store_offers` 不存在或为空时，返回 `{"synced": False, "updated_at": None, "rows": []}`。
-    公式：`isk_per_lp = (sell_price * quantity * (1 - 0.036) - isk_cost - req_cost) / lp_cost`。
+    表 `lp_store_offers` 不存在或为空时，返回 `{"synced": False, "updated_at": None, "rows": [], "factions": []}`。
+    公式：`net_profit = ref_price * quantity * (1 - 0.036) - isk_cost - req_cost`，`isk_per_lp = net_profit / lp_cost`。
     """
     top = max(0, int(limit))
+    mode = "buy" if str(price_mode or "").strip().lower() == "buy" else "sell"
+    faction_filter = str(faction or "").strip()
+    corp_filter = int(corp_id or 0)
+    query_lower = str(query or "").strip().lower()
+
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref") as conn:
         if not _table_exists(conn, "lp_store_offers"):
-            return {"synced": False, "updated_at": None, "rows": []}
+            return {"synced": False, "updated_at": None, "rows": [], "factions": []}
 
         meta = conn.execute("SELECT COUNT(*), MAX(updated_at) FROM lp_store_offers").fetchone()
         if not meta or int(meta[0] or 0) == 0:
-            return {"synced": False, "updated_at": None, "rows": []}
+            return {"synced": False, "updated_at": None, "rows": [], "factions": []}
         updated_at = str(meta[1]) if meta[1] else None
 
         prices = _load_latest_prices(conn, region_id)
-        daily_isk_map = _load_daily_isk_30d(conn, region_id)
+        daily_stats_map = _load_daily_stats_30d(conn, region_id)
 
         raw_offers = conn.execute(
             """SELECT corp_id, offer_id, type_id, quantity, lp_cost, isk_cost, ak_cost, req_items_json
@@ -258,9 +323,10 @@ def get_lp_exchange_rates(
                WHERE lp_cost > 0"""
         ).fetchall()
 
-        candidates: list[dict[str, Any]] = []
-        type_ids_to_name: set[int] = set()
-        for corp_id, offer_id, type_id, quantity, lp_cost, isk_cost, ak_cost, req_items_json in raw_offers:
+        all_valid: list[dict[str, Any]] = []
+        faction_agg: dict[str, dict[str, Any]] = {}
+        for row_corp_id, offer_id, type_id, quantity, lp_cost, isk_cost, ak_cost, req_items_json in raw_offers:
+            cid = int(row_corp_id)
             tid = int(type_id)
             qty = max(1, int(quantity or 1))
             lp = int(lp_cost or 0)
@@ -270,9 +336,11 @@ def get_lp_exchange_rates(
             if not price_row:
                 continue
             sell_price = float(price_row["sell_price"])
-            if sell_price <= 0:
+            buy_price = float(price_row["buy_price"])
+            ref_price = buy_price if mode == "buy" else sell_price
+            if ref_price <= 0:
                 continue
-            daily_isk = float(daily_isk_map.get(tid, 0.0))
+            daily_isk, daily_vol = daily_stats_map.get(tid, (0.0, 0.0))
             if daily_isk < min_daily_isk:
                 continue
 
@@ -295,50 +363,126 @@ def get_lp_exchange_rates(
             if req_missing:
                 continue
 
-            gross_rev = sell_price * qty
+            gross_rev = ref_price * qty
             net_rev = gross_rev * (1.0 - DEFAULT_SALES_TAX_RATE)
-            isk_per_lp = (net_rev - float(isk_cost or 0.0) - req_cost) / lp
+            net_profit = net_rev - float(isk_cost or 0.0) - req_cost
+            isk_per_lp = net_profit / lp
             reliable = sell_price_reliable(price_row)
-            type_ids_to_name.add(tid)
-            candidates.append(
+            fac = CORP_FACTION_MAP.get(cid, "其他势力")
+
+            f_entry = faction_agg.setdefault(fac, {"faction": fac, "offer_count": 0, "best_isk_per_lp": isk_per_lp})
+            f_entry["offer_count"] += 1
+            if isk_per_lp > f_entry["best_isk_per_lp"]:
+                f_entry["best_isk_per_lp"] = isk_per_lp
+
+            all_valid.append(
                 {
-                    "corp_id": int(corp_id),
-                    "corp_name": DEFAULT_LP_CORPS.get(int(corp_id), str(corp_id)),
+                    "corp_id": cid,
+                    "corp_name": DEFAULT_LP_CORPS.get(cid, str(cid)),
+                    "faction": fac,
                     "offer_id": int(offer_id),
                     "type_id": tid,
                     "name": str(tid),
+                    "en_name": "",
                     "quantity": qty,
                     "lp_cost": lp,
                     "isk_cost": float(isk_cost or 0.0),
                     "ak_cost": int(ak_cost or 0),
                     "req_cost": round(req_cost, 2),
+                    "req_items_cost": round(req_cost, 2),
                     "sell_price": sell_price,
+                    "buy_price": buy_price,
+                    "net_profit": round(net_profit, 2),
                     "daily_isk": round(daily_isk, 2),
+                    "daily_isk_30d": round(daily_isk, 2),
+                    "daily_vol_30d": round(daily_vol, 2),
                     "isk_per_lp": round(isk_per_lp, 2),
                     "reliable": reliable,
                 }
             )
 
-        candidates.sort(key=lambda r: (-r["isk_per_lp"], -r["daily_isk"], r["type_id"]))
-        top_rows = candidates[:top]
+        factions_summary = sorted(
+            [
+                {
+                    "faction": str(v["faction"]),
+                    "offer_count": int(v["offer_count"]),
+                    "best_isk_per_lp": round(float(v["best_isk_per_lp"]), 2),
+                }
+                for v in faction_agg.values()
+            ],
+            key=lambda x: (-int(str(x["offer_count"])), str(x["faction"])),
+        )
 
-        return (
-            {
+        candidates = all_valid
+        if corp_filter > 0:
+            candidates = [r for r in candidates if r["corp_id"] == corp_filter]
+        if faction_filter:
+            candidates = [r for r in candidates if r["faction"] == faction_filter]
+
+        candidates.sort(key=lambda r: (-r["isk_per_lp"], -r["daily_isk_30d"], r["type_id"]))
+
+        if not candidates:
+            return {
                 "synced": True,
                 "updated_at": updated_at,
-                "rows": top_rows,
+                "rows": [],
+                "factions": factions_summary,
             }
-            if not top_rows
-            else _attach_lp_names(conn_mgr, updated_at, top_rows)
-        )
+
+        # 如果有关键词过滤，需先解析所有候选物品名称再过滤并截断
+        target_rows = candidates if query_lower else candidates[:top]
+        _attach_lp_names_inplace(conn_mgr, target_rows)
+        if query_lower:
+            target_rows = [
+                r
+                for r in target_rows
+                if query_lower in r["name"].lower()
+                or query_lower in r["en_name"].lower()
+                or query_lower in r["corp_name"].lower()
+                or query_lower in r["faction"].lower()
+            ][:top]
+
+        return {
+            "synced": True,
+            "updated_at": updated_at,
+            "rows": target_rows,
+            "factions": factions_summary,
+        }
+
+
+def _attach_lp_names_inplace(conn_mgr, rows: list[dict[str, Any]]) -> None:
+    """用 ref 为主库的连接批量填充中英文名，避免 `no such table: item`。"""
+    tids = sorted({int(r["type_id"]) for r in rows})
+    if not tids:
+        return
+    zh_names: dict[int, str] = {}
+    en_names: dict[int, str] = {}
+    try:
+        with conn_mgr.connect("ref") as rconn:
+            zh_names = resolve_item_names_batch(rconn, tids)
+            if _table_exists(rconn, "item"):
+                cols = {str(r[1]) for r in rconn.execute("PRAGMA table_info(item)").fetchall()}
+                if "en_name" in cols:
+                    for start in range(0, len(tids), 900):
+                        chunk = tids[start : start + 900]
+                        ph = ",".join("?" * len(chunk))
+                        for tid, en in rconn.execute(
+                            f"SELECT type_id, en_name FROM item WHERE type_id IN ({ph})",
+                            chunk,
+                        ).fetchall():
+                            if en:
+                                en_names[int(tid)] = str(en)
+    except Exception:
+        pass
+    for row in rows:
+        tid = int(row["type_id"])
+        row["name"] = zh_names.get(tid, str(tid))
+        row["en_name"] = en_names.get(tid, "")
 
 
 def _attach_lp_names(conn_mgr, updated_at: str | None, top_rows: list[dict[str, Any]]) -> dict[str, Any]:
     """用 ref 为主库的连接调用 `resolve_item_names_batch`，避免 `no such table: item`。"""
-    with conn_mgr.connect("ref") as rconn:
-        names = resolve_item_names_batch(rconn, [r["type_id"] for r in top_rows])
-    for row in top_rows:
-        row["name"] = names.get(row["type_id"], str(row["type_id"]))
+    _attach_lp_names_inplace(conn_mgr, top_rows)
     return {
         "synced": True,
         "updated_at": updated_at,
@@ -347,6 +491,7 @@ def _attach_lp_names(conn_mgr, updated_at: str | None, top_rows: list[dict[str, 
 
 
 __all__ = [
+    "CORP_FACTION_MAP",
     "DEFAULT_LP_CORPS",
     "LP_STORE_OFFERS_DDL",
     "get_lp_exchange_rates",

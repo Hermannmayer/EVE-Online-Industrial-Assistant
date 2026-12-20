@@ -28,7 +28,17 @@ Item {
     property var rangeDetail: ({})
     property alias itemChartExpanded: detailDrawer.itemChartExpanded
 
-    readonly property string activeView: (page.pulse && page.pulse.activeView) ? page.pulse.activeView : "chains"
+    property string initialView: "chains"
+    property bool hideTopViewTabs: false
+
+    readonly property string activeView: {
+        if (page.hideTopViewTabs)
+            return page.initialView
+        if (page.pulse && page.pulse.activeView)
+            return page.pulse.activeView
+        return page.initialView
+    }
+    readonly property bool isPlexSpView: page.activeView === "plex_sp" || page.activeView === "lp_brain"
 
     readonly property int chartPanelHeight: {
         if (page.pulse && page.pulse.chartHeight > 0)
@@ -122,7 +132,9 @@ Item {
             spacing: page.pad
 
             Text {
-                text: qsTr("市场大盘")
+                text: page.hideTopViewTabs
+                      ? (page.isPlexSpView ? qsTr("PLEX 与技能点（SP）") : (page.activeView === "mer" ? qsTr("宏观指数") : qsTr("产业链大盘")))
+                      : qsTr("市场大盘")
                 color: Theme.textBright
                 font.family: Theme.fontFamily
                 font.pixelSize: Math.round(15 * Theme.fontScale)
@@ -130,22 +142,23 @@ Item {
                 verticalAlignment: Text.AlignVCenter
             }
 
-            // 分段视图按钮
+            // 分段视图按钮（被外层 6 页签托管时隐藏，避免重复页签）
             Row {
+                visible: !page.hideTopViewTabs
                 spacing: Math.round(4 * Theme.fontScale)
 
                 Repeater {
                     model: [
                         { key: "chains", label: qsTr("产业链大盘") },
-                        { key: "lp_brain", label: qsTr("PLEX·脑浆·LP") },
-                        { key: "mer", label: qsTr("宏观 MER") }
+                        { key: "lp_brain", label: qsTr("PLEX 与 SP") },
+                        { key: "mer", label: qsTr("宏观指数") }
                     ]
 
                     FButton {
                         required property var modelData
                         objectName: "viewTab_" + modelData.key
                         compact: true
-                        primary: page.activeView === modelData.key
+                        primary: page.activeView === modelData.key || (modelData.key === "lp_brain" && page.isPlexSpView)
                         text: modelData.label
                         onClicked: if (page.pulse) page.pulse.setActiveView(modelData.key)
                     }
@@ -170,22 +183,19 @@ Item {
                     if (!page.pulse) return qsTr("刷新")
                     if (page.activeView === "chains")
                         return page.pulse.chainBusy ? qsTr("刷新中…") : qsTr("刷新产业链")
-                    if (page.activeView === "lp_brain")
-                        return page.pulse.lpSyncBusy ? qsTr("同步中…") : qsTr("刷新 LP 表")
+                    if (page.isPlexSpView)
+                        return page.pulse.chainBusy ? qsTr("刷新中…") : qsTr("刷新 PLEX/SP")
                     return page.pulse.busy ? qsTr("重算中…") : qsTr("刷新指数")
                 }
                 enabled: {
                     if (!page.pulse) return false
-                    if (page.activeView === "chains") return !page.pulse.chainBusy
-                    if (page.activeView === "lp_brain") return !page.pulse.lpSyncBusy
+                    if (page.activeView === "chains" || page.isPlexSpView) return !page.pulse.chainBusy
                     return !page.pulse.busy
                 }
                 onClicked: {
                     if (!page.pulse) return
-                    if (page.activeView === "chains")
+                    if (page.activeView === "chains" || page.isPlexSpView)
                         page.pulse.refreshChains()
-                    else if (page.activeView === "lp_brain")
-                        page.pulse.syncLpStore()
                     else
                         page.pulse.refreshIndex()
                 }
@@ -333,7 +343,17 @@ Item {
                     property string lpChartMode: "plex"   // "plex" | "brain"
                     property int lpChartHeight: Math.round(360 * Theme.fontScale)
                     property bool lpChartExpanded: false
-                    visible: page.activeView === "lp_brain"
+                    property string spRemapMode: "mapped"     // "mapped" | "balanced"
+                    property int spImplantBonus: 4            // 0 | 3 | 4 | 5
+                    property int spBiologyLevel: 5            // 0..5
+                    property string spTier: "5to50m"          // "lt5m" | "5to50m" | "50to80m" | "gt80m"
+                    readonly property var _trainingProfile: (page.pulse && page.pulse.barometer && page.pulse.barometer.trainingProfile)
+                                                            ? page.pulse.barometer.trainingProfile : null
+                    function _commitSpProfile() {
+                        if (page.pulse && typeof page.pulse.setSpProfile === "function")
+                            page.pulse.setSpProfile(lpBrainView.spRemapMode, lpBrainView.spImplantBonus, lpBrainView.spBiologyLevel, lpBrainView.spTier)
+                    }
+                    visible: page.isPlexSpView
                     Layout.fillWidth: true
                     spacing: page.pad
 
@@ -641,23 +661,198 @@ Item {
                                 series: {
                                     const b = page.pulse ? page.pulse.barometer : null
                                     if (!b) return []
-                                    if (lpBrainView.lpChartMode === "brain" && b.brainProfitBars && b.brainProfitBars.length > 0) {
-                                        const pts = []
-                                        for (let i = 0; i < b.brainProfitBars.length; ++i)
-                                            pts.push({ x: i, y: Number(b.brainProfitBars[i] || 0) })
-                                        return [{ label: qsTr("脑浆净利"), color: Theme.accentGreen, points: pts }]
+                                    if (lpBrainView.lpChartMode === "brain") {
+                                        if (b.brainProfitSeries && b.brainProfitSeries.length > 0)
+                                            return b.brainProfitSeries
+                                        if (b.brainProfitBars && b.brainProfitBars.length > 0) {
+                                            const pts = []
+                                            for (let i = 0; i < b.brainProfitBars.length; ++i)
+                                                pts.push({ x: i, y: Number(b.brainProfitBars[i] || 0) })
+                                            return [{ label: qsTr("脑浆净利（ISK）"), color: Theme.accentGreen, points: pts }]
+                                        }
+                                        return []
                                     }
                                     return b.spreadSeries || []
                                 }
                                 xLabels: page.pulse && page.pulse.barometer ? (page.pulse.barometer.xLabels || []) : []
                                 candles: (lpBrainView.lpChartMode === "plex" && page.pulse && page.pulse.barometer)
                                          ? (page.pulse.barometer.plexCandles || []) : []
-                                dailyBars: (lpBrainView.lpChartMode === "brain" && page.pulse && page.pulse.barometer)
-                                           ? (page.pulse.barometer.brainProfitBars || []) : []
+                                dailyBars: []
                                 relativePct: false
-                                rebaseToViewport: true
+                                rebaseToViewport: false
                                 zoomable: true
                                 emptyText: qsTr("暂无 PLEX / 脑浆走势数据 —— 请先「更新价格」拉取历史")
+                            }
+                        }
+                    }
+
+                    // 角色训练配置条（属性分配 / 脑插 / 生物学 / 角色 SP）
+                    Rectangle {
+                        objectName: "spProfileConfigBar"
+                        Layout.fillWidth: true
+                        implicitHeight: spProfileCol.implicitHeight + 2 * page.pad
+                        radius: Theme.radiusSmall
+                        color: Theme.bgSurface
+                        border.width: 1
+                        border.color: Theme.border
+
+                        ColumnLayout {
+                            id: spProfileCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: page.pad
+                            spacing: Math.round(6 * Theme.fontScale)
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: Math.round(8 * Theme.fontScale)
+
+                                // 属性分配
+                                Row {
+                                    spacing: Math.round(3 * Theme.fontScale)
+                                    Text {
+                                        height: Math.round(24 * Theme.fontScale)
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: qsTr("属性分配：")
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: page.fntSmall
+                                    }
+                                    Repeater {
+                                        model: [
+                                            { key: "mapped", label: qsTr("专精 27/21") },
+                                            { key: "balanced", label: qsTr("均衡 20/20") }
+                                        ]
+                                        FButton {
+                                            required property var modelData
+                                            compact: true
+                                            primary: lpBrainView.spRemapMode === modelData.key
+                                            text: modelData.label
+                                            onClicked: {
+                                                lpBrainView.spRemapMode = modelData.key
+                                                lpBrainView._commitSpProfile()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 脑插
+                                Row {
+                                    spacing: Math.round(3 * Theme.fontScale)
+                                    Text {
+                                        height: Math.round(24 * Theme.fontScale)
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: qsTr("脑插：")
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: page.fntSmall
+                                    }
+                                    Repeater {
+                                        model: [
+                                            { val: 0, label: qsTr("无") },
+                                            { val: 3, label: "+3" },
+                                            { val: 4, label: "+4" },
+                                            { val: 5, label: "+5" }
+                                        ]
+                                        FButton {
+                                            required property var modelData
+                                            compact: true
+                                            primary: lpBrainView.spImplantBonus === modelData.val
+                                            text: modelData.label
+                                            onClicked: {
+                                                lpBrainView.spImplantBonus = modelData.val
+                                                lpBrainView._commitSpProfile()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 生物学
+                                Row {
+                                    spacing: Math.round(3 * Theme.fontScale)
+                                    Text {
+                                        height: Math.round(24 * Theme.fontScale)
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: qsTr("生物学：")
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: page.fntSmall
+                                    }
+                                    Repeater {
+                                        model: [0, 1, 2, 3, 4, 5]
+                                        FButton {
+                                            required property int modelData
+                                            compact: true
+                                            primary: lpBrainView.spBiologyLevel === modelData
+                                            text: "Lv" + modelData
+                                            onClicked: {
+                                                lpBrainView.spBiologyLevel = modelData
+                                                lpBrainView._commitSpProfile()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 角色 SP 档位
+                                Row {
+                                    spacing: Math.round(3 * Theme.fontScale)
+                                    Text {
+                                        height: Math.round(24 * Theme.fontScale)
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: qsTr("角色 SP：")
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: page.fntSmall
+                                    }
+                                    Repeater {
+                                        model: [
+                                            { key: "lt5m", label: "<5M" },
+                                            { key: "5to50m", label: "5–50M" },
+                                            { key: "50to80m", label: "50–80M" },
+                                            { key: "gt80m", label: ">80M" }
+                                        ]
+                                        FButton {
+                                            required property var modelData
+                                            compact: true
+                                            primary: lpBrainView.spTier === modelData.key
+                                            text: modelData.label
+                                            onClicked: {
+                                                lpBrainView.spTier = modelData.key
+                                                lpBrainView._commitSpProfile()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 动态计算结果摘要
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Math.round(16 * Theme.fontScale)
+
+                                Text {
+                                    text: qsTr("训练速度：%1").arg(lpBrainView._trainingProfile && lpBrainView._trainingProfile.spPerHourText ? lpBrainView._trainingProfile.spPerHourText : "—")
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    font.bold: true
+                                }
+                                Text {
+                                    text: qsTr("月产 SP：%1").arg(lpBrainView._trainingProfile && lpBrainView._trainingProfile.monthlySpText ? lpBrainView._trainingProfile.monthlySpText : "—")
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    font.bold: true
+                                }
+                                Text {
+                                    text: qsTr("月可提取：%1").arg(lpBrainView._trainingProfile && lpBrainView._trainingProfile.monthlyExtractionsText ? lpBrainView._trainingProfile.monthlyExtractionsText : "—")
+                                    color: Theme.accentGreen
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    font.bold: true
+                                }
+                                Item { Layout.fillWidth: true }
                             }
                         }
                     }
@@ -677,11 +872,11 @@ Item {
                             Row {
                                 Layout.fillWidth: true
                                 height: page.rowH
-                                Text { width: Math.round(210 * Theme.fontScale); height: parent.height; text: qsTr("获取方式"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(230 * Theme.fontScale); height: parent.height; text: qsTr("获取方式"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
                                 Text { width: Math.round(100 * Theme.fontScale); height: parent.height; text: qsTr("获得 SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                                 Text { width: Math.round(120 * Theme.fontScale); height: parent.height; text: qsTr("当前市价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(130 * Theme.fontScale); height: parent.height; text: qsTr("折合 ISK/10万SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.max(120, parent.width - Math.round(560 * Theme.fontScale)); height: parent.height; text: qsTr("说明"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                Text { width: Math.round(135 * Theme.fontScale); height: parent.height; text: qsTr("折合 ISK/10万SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.max(120, parent.width - Math.round(585 * Theme.fontScale)); height: parent.height; text: qsTr("说明"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                             }
 
                             Repeater {
@@ -691,17 +886,57 @@ Item {
                                 Rectangle {
                                     required property var modelData
                                     required property int index
+                                    readonly property bool isRec: modelData.recommended === true
                                     Layout.fillWidth: true
                                     height: page.rowH
-                                    color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
+                                    color: isRec ? Theme.bgSurfaceLight : (index % 2 === 1 ? Theme.bgDark : Theme.bgSurface)
+                                    border.width: isRec ? 1 : 0
+                                    border.color: Theme.accentGreen
 
                                     Row {
                                         anchors.fill: parent
-                                        Text { width: Math.round(210 * Theme.fontScale); height: parent.height; text: modelData.method || modelData.name || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-                                        Text { width: Math.round(100 * Theme.fontScale); height: parent.height; text: modelData.spText || modelData.sp || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { width: Math.round(120 * Theme.fontScale); height: parent.height; text: modelData.priceText || modelData.price || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { width: Math.round(130 * Theme.fontScale); height: parent.height; text: modelData.costPer100kText || modelData.cost_per_100k || "—"; color: Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { width: Math.max(120, parent.width - Math.round(560 * Theme.fontScale)); height: parent.height; text: modelData.note || ""; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                        Row {
+                                            width: Math.round(230 * Theme.fontScale)
+                                            height: parent.height
+                                            spacing: Math.round(6 * Theme.fontScale)
+
+                                            Text {
+                                                width: Math.max(80, parent.width - (isRec ? Math.round(54 * Theme.fontScale) : 0))
+                                                height: parent.height
+                                                text: modelData.method || "—"
+                                                color: isRec ? Theme.textBright : Theme.textPrimary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: page.fntBase
+                                                font.bold: isRec
+                                                verticalAlignment: Text.AlignVCenter
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Rectangle {
+                                                visible: isRec
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: recBadgeTxt.implicitWidth + Math.round(8 * Theme.fontScale)
+                                                height: Math.round(18 * Theme.fontScale)
+                                                radius: 3
+                                                color: Theme.bgDark
+                                                border.width: 1
+                                                border.color: Theme.accentGreen
+
+                                                Text {
+                                                    id: recBadgeTxt
+                                                    anchors.centerIn: parent
+                                                    text: qsTr("最划算")
+                                                    color: Theme.accentGreen
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: Math.max(9, page.fntSmall - 1)
+                                                    font.bold: true
+                                                }
+                                            }
+                                        }
+                                        Text { width: Math.round(100 * Theme.fontScale); height: parent.height; text: modelData.spText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { width: Math.round(120 * Theme.fontScale); height: parent.height; text: modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { width: Math.round(135 * Theme.fontScale); height: parent.height; text: modelData.costPer100kText || "—"; color: isRec ? Theme.accentGreen : Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { width: Math.max(120, parent.width - Math.round(585 * Theme.fontScale)); height: parent.height; text: modelData.note || ""; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                                     }
                                 }
                             }
@@ -714,112 +949,6 @@ Item {
                                 color: Theme.textSecondary
                                 font.family: Theme.fontFamily
                                 font.pixelSize: page.fntSmall
-                            }
-                        }
-                    }
-
-                    FPanel {
-                        objectName: "lpLeaderboardPanel"
-                        Layout.fillWidth: true
-                        implicitHeight: Math.round(360 * Theme.fontScale)
-                        title: qsTr("LP 商店 ISK/LP 排行榜")
-
-                        ColumnLayout {
-                            anchors.fill: parent
-                            spacing: page.pad
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: (page.pulse && page.pulse.lpSyncBusy)
-                                          ? qsTr("正在自动同步公开 LP 商店数据…")
-                                          : ((page.pulse && page.pulse.lpRates && page.pulse.lpRates.synced)
-                                             ? qsTr("更新时间：%1").arg(page.pulse.lpRates.updated_at || "—")
-                                             : qsTr("尚未同步公开 LP 商店数据"))
-                                    color: (page.pulse && page.pulse.lpSyncBusy) ? Theme.accentYellow : Theme.textSecondary
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: page.fntSmall
-                                }
-
-                                FButton {
-                                    objectName: "syncLpButton"
-                                    compact: true
-                                    primary: !(page.pulse && page.pulse.lpRates && page.pulse.lpRates.synced)
-                                    text: (page.pulse && page.pulse.lpSyncBusy) ? qsTr("同步中…") : qsTr("刷新 LP 表")
-                                    enabled: page.pulse ? !page.pulse.lpSyncBusy : false
-                                    onClicked: if (page.pulse) page.pulse.syncLpStore()
-                                }
-                            }
-
-                            Row {
-                                Layout.fillWidth: true
-                                height: page.rowH
-                                Text { width: Math.round(160 * Theme.fontScale); height: parent.height; text: qsTr("军团"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.max(120, parent.width - Math.round(400 * Theme.fontScale)); height: parent.height; text: qsTr("兑换物品"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("ISK/LP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("LP 消耗"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: qsTr("日均量"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                            }
-
-                            Item {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-
-                                ListView {
-                                    id: lpList
-                                    anchors.fill: parent
-                                    clip: true
-                                    boundsBehavior: Flickable.StopAtBounds
-                                    model: (page.pulse && page.pulse.lpRates && page.pulse.lpRates.rows) ? page.pulse.lpRates.rows : []
-
-                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        required property int index
-                                        width: lpList.width
-                                        height: page.rowH
-                                        color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
-
-                                        Row {
-                                            anchors.fill: parent
-                                            Text { width: Math.round(160 * Theme.fontScale); height: parent.height; text: modelData.corpName; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-                                            Text { width: Math.max(120, parent.width - Math.round(400 * Theme.fontScale)); height: parent.height; text: modelData.itemName; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-                                            Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.iskPerLpText; color: Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                            Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.lpCostText; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                            Text { width: Math.round(80 * Theme.fontScale); height: parent.height; text: modelData.volumeText; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        }
-                                    }
-                                }
-
-                                FTableClickArea {
-                                    anchors.fill: parent
-                                    owner: lpList
-                                    rowHeight: page.rowH
-                                    cursorShape: Qt.PointingHandCursor
-                                    onRowClicked: (row) => {
-                                        const rows = (page.pulse && page.pulse.lpRates && page.pulse.lpRates.rows) ? page.pulse.lpRates.rows : []
-                                        if (row >= 0 && row < rows.length && page.pulse && rows[row].typeId > 0) {
-                                            if (typeof page.pulse.selectKlineItem === "function") {
-                                                page.pulse.selectKlineItem(rows[row].typeId)
-                                                page.pulse.setActiveView("chains")
-                                            } else {
-                                                page.pulse.openItemById(rows[row].typeId, rows[row].itemName)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    visible: lpList.count === 0
-                                    text: qsTr("点击上方「刷新 LP 表」拉取各军团 LP 兑换率")
-                                    color: Theme.textSecondary
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: page.fntSmall
-                                }
                             }
                         }
                     }

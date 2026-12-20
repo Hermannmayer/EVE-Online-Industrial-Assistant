@@ -4,9 +4,9 @@ import QtQuick.Layouts
 import "../../components"
 
 /* 大盘页顶部卡片区：
- * - mode === "chains": 3 张动态产业链卡（T1/T2/Faction）+ 1 张 PLEX/脑浆晴雨表卡（含 7d 剪刀差与「问 AI」）
+ * - mode === "chains": 纯产业链中文板块卡（已移除重复的 PLEX/脑浆晴雨表卡）
  * - mode === "mer":    保留原 CCP MER 5 张大盘指数卡
- * ⚠️ 禁用 Theme.fs()；卡片高度由隐式高度驱动并加 clip。
+ * ⚠️ 禁用 Theme.fs()、Canvas、FSection；卡片高度由隐式高度驱动并加 clip。
  */
 ColumnLayout {
     id: root
@@ -26,17 +26,34 @@ ColumnLayout {
         return root.tokenColorFn ? root.tokenColorFn(token) : Theme.textSecondary
     }
 
-    // ── 产业链模式：5 张动态链卡 + 1 张经济晴雨表卡（2 行 × 3 列） ──────────
+    function _profitSummaryText(card) {
+        if (!card) return ""
+        if (card.profitSummary && String(card.profitSummary).trim() !== "")
+            return String(card.profitSummary)
+        const s = String(card.spread7dText || "")
+        if (s.indexOf("+") === 0)
+            return qsTr("7日制造毛利扩张（成品强于原料）")
+        if (s.indexOf("-") === 0)
+            return qsTr("7日制造毛利收窄（原料强于成品）")
+        return qsTr("7日成品与原料基本同步")
+    }
+
+    // ── 产业链模式：纯中文板块卡片（不含重复 PLEX/脑浆卡） ──────────
     GridLayout {
         objectName: "chainCardsRow"
         visible: root.mode === "chains"
         Layout.fillWidth: true
-        columns: 3
+        columns: {
+            const cnt = (root.pulse && root.pulse.dynamicChains) ? root.pulse.dynamicChains.length : 0
+            if (cnt >= 5) return 3
+            if (cnt === 4) return 4
+            return Math.max(1, Math.min(3, cnt || 3))
+        }
         columnSpacing: root.pad
         rowSpacing: root.pad
 
         Repeater {
-            model: (root.pulse && root.pulse.dynamicChains) ? root.pulse.dynamicChains.slice(0, 5) : []
+            model: (root.pulse && root.pulse.dynamicChains) ? root.pulse.dynamicChains : []
 
             Rectangle {
                 id: chainCard
@@ -55,7 +72,7 @@ ColumnLayout {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (root.pulse)
+                    onClicked: if (root.pulse && typeof root.pulse.selectChain === "function")
                         root.pulse.selectChain(chainCard.modelData.key)
                 }
 
@@ -80,7 +97,7 @@ ColumnLayout {
 
                         Text {
                             Layout.fillWidth: true
-                            text: chainCard.modelData.label
+                            text: chainCard.modelData.label || ""
                             color: Theme.textPrimary
                             font.family: Theme.fontFamily
                             font.pixelSize: root.fntBase
@@ -91,7 +108,7 @@ ColumnLayout {
                         FButton {
                             compact: true
                             text: qsTr("问AI")
-                            onClicked: if (root.pulse)
+                            onClicked: if (root.pulse && typeof root.pulse.askAiChain === "function")
                                 root.pulse.askAiChain(chainCard.modelData.key)
                         }
                     }
@@ -118,7 +135,17 @@ ColumnLayout {
 
                     Text {
                         Layout.fillWidth: true
-                        text: qsTr("7日剪刀差（成品 %1 · 原料 %2）")
+                        text: root._profitSummaryText(chainCard.modelData)
+                        color: root._color(chainCard.modelData.spread7dToken)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fntSmall
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("成品 %1 · 上游原料 %2")
                               .arg(chainCard.modelData.outputChg7Text || "—")
                               .arg(chainCard.modelData.inputChg7Text || "—")
                         color: Theme.textSecondary
@@ -164,98 +191,12 @@ ColumnLayout {
                 }
             }
         }
-
-        // 第 4 张：PLEX / 脑浆晴雨表卡
-        Rectangle {
-            objectName: "barometerCard"
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
-            Layout.preferredHeight: Math.max(root.minCardH, baroCol.implicitHeight + 2 * root.pad)
-            clip: true
-            radius: Theme.radius
-            color: Theme.bgSurface
-            border.width: 1
-            border.color: Theme.border
-
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: if (root.pulse)
-                    root.pulse.setActiveView("lp_brain")
-            }
-
-            ColumnLayout {
-                id: baroCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: root.pad
-                spacing: Math.round(4 * Theme.fontScale)
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: qsTr("PLEX / 脑浆晴雨表")
-                        color: Theme.textPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.fntBase
-                        font.bold: true
-                        elide: Text.ElideRight
-                    }
-
-                    FButton {
-                        compact: true
-                        text: qsTr("问AI")
-                        onClicked: if (root.pulse)
-                            root.pulse.askAiMover(44992, qsTr("PLEX 与脑浆套利晴雨表"))
-                    }
-
-                    FButton {
-                        compact: true
-                        text: qsTr("详情")
-                        onClicked: if (root.pulse)
-                            root.pulse.setActiveView("lp_brain")
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: root.pulse && root.pulse.barometer ? root.pulse.barometer.plexPriceText : "—"
-                    color: Theme.textBright
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Math.round(20 * Theme.fontScale)
-                    font.bold: true
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("PLEX 7日: %1").arg(root.pulse && root.pulse.barometer ? root.pulse.barometer.plexChg7Text : "—")
-                    color: root._color(root.pulse && root.pulse.barometer ? root.pulse.barometer.plexChg7Token : "")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: root.fntSmall
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("脑浆净收益: %1").arg(root.pulse && root.pulse.barometer ? root.pulse.barometer.netYieldText : "—")
-                    color: root._color(root.pulse && root.pulse.barometer ? root.pulse.barometer.netYieldToken : "")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: root.fntSmall
-                    elide: Text.ElideRight
-                }
-            }
-        }
     }
 
     Text {
         visible: root.mode === "chains" && (!root.pulse || !root.pulse.dynamicChains || root.pulse.dynamicChains.length === 0)
         Layout.fillWidth: true
-        text: qsTr("暂无产业链日线数据 —— 请先运行「刷新指数」或切换至「宏观 MER」查看基础五指数。")
+        text: qsTr("暂无产业链日线数据 —— 请先运行「刷新产业链」或切换至「宏观风向」查看板块收益矩阵。")
         color: Theme.textSecondary
         font.family: Theme.fontFamily
         font.pixelSize: root.fntSmall
@@ -391,7 +332,7 @@ ColumnLayout {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (root.pulse)
+                    onClicked: if (root.pulse && typeof root.pulse.selectIndex === "function")
                         root.pulse.selectIndex(indexCard.modelData.key)
 
                     ToolTip.visible: containsMouse && !!indexCard.modelData.toolTipText

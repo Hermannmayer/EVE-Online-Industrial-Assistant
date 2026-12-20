@@ -381,6 +381,12 @@ Item {
             const msg = String(shell.statusText || "").trim()
             if (msg === "" || msg === "就绪" || msg === root._lastStatusToast)
                 return
+            // 过滤中间进度提示，避免启动/同步期间堆叠大量浮窗遮挡按钮
+            const noisyTerms = ["初始化数据库", "获取基准价格", "正在更新", "拉取"]
+            const isProgress = noisyTerms.some(term => msg.indexOf(term) !== -1)
+                || msg.endsWith("...") || msg.endsWith("…")
+            if (isProgress)
+                return
             root._lastStatusToast = msg
             rhineToast.showToast("系统状态", msg)
         }

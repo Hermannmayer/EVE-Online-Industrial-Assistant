@@ -243,13 +243,25 @@ ColumnLayout {
                                             root.pulse.askAiMover(itemTid, itemName)
                                     }
                                     FButton {
+                                        readonly property bool isWatched: !!(root.pulse && root.pulse.watchedIds && itemTid > 0 && root.pulse.watchedIds.indexOf(itemTid) >= 0)
                                         anchors.verticalCenter: parent.verticalCenter
                                         compact: true
-                                        text: qsTr("+关注")
+                                        text: isWatched ? qsTr("已关注") : qsTr("+关注")
+                                        contentItem: Text {
+                                            text: parent.isWatched ? qsTr("已关注") : qsTr("+关注")
+                                            color: parent.isWatched ? Theme.accentGreen : Theme.textPrimary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: root.fntSmall
+                                            font.bold: parent.isWatched
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
                                         onClicked: {
                                             if (root.pulse && itemTid > 0) {
                                                 if (typeof root.pulse.addToWatchlistById === "function")
                                                     root.pulse.addToWatchlistById(itemTid, itemName)
+                                                else if (typeof root.pulse.addToWatchlist === "function")
+                                                    root.pulse.addToWatchlist(itemTid)
                                                 else
                                                     root.pulse.openItemById(itemTid, itemName)
                                             }

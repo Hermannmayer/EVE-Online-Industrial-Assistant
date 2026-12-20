@@ -1080,9 +1080,7 @@ async def main(regions: list[tuple[str, int]] | None = None, progress_cb: Callab
     regions = regions or TRADE_REGIONS
     region_names = [n for n, _ in regions]
     log.info(f"=== 价格拉取: {', '.join(region_names)} ===")
-    write_progress(0, 5, pm := "初始化数据库...")
-    if progress_cb:
-        progress_cb(0, pm)
+    log.debug("初始化数据库...")
     await init_db()
 
     write_progress(1, 5, pm := "获取基准价格(/markets/prices/)...")
