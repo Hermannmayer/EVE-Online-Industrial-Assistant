@@ -79,6 +79,15 @@ ColumnLayout {
                 anchors.fill: parent
                 spacing: Math.round(4 * Theme.fontScale)
 
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("近3日放量异动（日成交额 ≥ 2亿 ISK，已过滤冷门杂货；点行或「K线」看走势）")
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: root.fntSmall
+                    elide: Text.ElideRight
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Math.round(4 * Theme.fontScale)
@@ -302,14 +311,23 @@ ColumnLayout {
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 0
+                spacing: Math.round(4 * Theme.fontScale)
+
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("你当前机库库存与活跃制造计划中，近7日涨跌 ≥ 3% 的受影响物料（估算金额变化）")
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: root.fntSmall
+                    elide: Text.ElideRight
+                }
 
                 Row {
                     Layout.fillWidth: true
                     height: root.rowH
 
                     Text {
-                        width: root._nameW(parent.width, Math.round(140 * Theme.fontScale))
+                        width: root._nameW(parent.width, Math.round(230 * Theme.fontScale))
                         height: parent.height
                         text: qsTr("物料")
                         color: Theme.textSecondary
@@ -318,7 +336,7 @@ ColumnLayout {
                         verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: Math.round(70 * Theme.fontScale)
+                        width: Math.round(68 * Theme.fontScale)
                         height: parent.height
                         text: qsTr("来源")
                         color: Theme.textSecondary
@@ -328,9 +346,19 @@ ColumnLayout {
                         verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: Math.round(70 * Theme.fontScale)
+                        width: Math.round(66 * Theme.fontScale)
                         height: parent.height
                         text: qsTr("7日涨跌")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fntSmall
+                        horizontalAlignment: Text.AlignRight
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    Text {
+                        width: Math.round(96 * Theme.fontScale)
+                        height: parent.height
+                        text: qsTr("估算影响")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: root.fntSmall
@@ -363,7 +391,7 @@ ColumnLayout {
                                 anchors.fill: parent
 
                                 Text {
-                                    width: root._nameW(parent.width, Math.round(140 * Theme.fontScale))
+                                    width: root._nameW(parent.width, Math.round(230 * Theme.fontScale))
                                     height: parent.height
                                     text: modelData.name
                                     color: Theme.textPrimary
@@ -373,9 +401,9 @@ ColumnLayout {
                                     elide: Text.ElideRight
                                 }
                                 Text {
-                                    width: Math.round(70 * Theme.fontScale)
+                                    width: Math.round(68 * Theme.fontScale)
                                     height: parent.height
-                                    text: modelData.sourceText
+                                    text: modelData.sourceLabel || modelData.sourceText || qsTr("产线/机库")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: root.fntSmall
@@ -384,7 +412,7 @@ ColumnLayout {
                                     elide: Text.ElideRight
                                 }
                                 Text {
-                                    width: Math.round(70 * Theme.fontScale)
+                                    width: Math.round(66 * Theme.fontScale)
                                     height: parent.height
                                     text: modelData.chgText
                                     color: root._color(modelData.chgToken)
@@ -393,6 +421,17 @@ ColumnLayout {
                                     font.bold: true
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
+                                }
+                                Text {
+                                    width: Math.round(96 * Theme.fontScale)
+                                    height: parent.height
+                                    text: modelData.impactText || "—"
+                                    color: root._color(modelData.impactToken || modelData.chgToken)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.fntSmall
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                 }
                             }
                         }

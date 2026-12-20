@@ -630,6 +630,8 @@ EVEREF_HISTORY_URL = "https://data.everef.net/market-history/{year}/{date}/marke
 EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0"
 SKILL_EXTRACTOR_TYPE_ID = 40519
 SKILL_INJECTOR_TYPE_ID = 40520
+SMALL_INJECTOR_TYPE_ID = 45635
+ALPHA_INJECTOR_TYPE_ID = 46375
 _CORE_POOL_LIMIT = 300
 
 
@@ -789,7 +791,12 @@ async def fetch_history_from_everef(
 
 def _core_priority_type_ids(region_ids: list[int], all_type_ids: set[int]) -> set[int]:
     """构建 Core Priority Pool（<= 300 个 type）：自选/活跃计划/高成交额/PLEX 锚点。"""
-    priority: list[int] = [SKILL_EXTRACTOR_TYPE_ID, SKILL_INJECTOR_TYPE_ID]
+    priority: list[int] = [
+        SKILL_EXTRACTOR_TYPE_ID,
+        SKILL_INJECTOR_TYPE_ID,
+        SMALL_INJECTOR_TYPE_ID,
+        ALPHA_INJECTOR_TYPE_ID,
+    ]
     seen: set[int] = set(priority)
 
     def _add(tid: int | None) -> None:
@@ -798,7 +805,17 @@ def _core_priority_type_ids(region_ids: list[int], all_type_ids: set[int]) -> se
         t = int(tid)
         if t == PLEX_TYPE_ID or t in seen:
             return
-        if not all_type_ids or t in all_type_ids or t in (SKILL_EXTRACTOR_TYPE_ID, SKILL_INJECTOR_TYPE_ID):
+        if (
+            not all_type_ids
+            or t in all_type_ids
+            or t
+            in (
+                SKILL_EXTRACTOR_TYPE_ID,
+                SKILL_INJECTOR_TYPE_ID,
+                SMALL_INJECTOR_TYPE_ID,
+                ALPHA_INJECTOR_TYPE_ID,
+            )
+        ):
             seen.add(t)
             priority.append(t)
 

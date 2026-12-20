@@ -137,7 +137,7 @@ Item {
                 Repeater {
                     model: [
                         { key: "chains", label: qsTr("产业链大盘") },
-                        { key: "lp_brain", label: qsTr("LP 与脑浆") },
+                        { key: "lp_brain", label: qsTr("PLEX·脑浆·LP") },
                         { key: "mer", label: qsTr("宏观 MER") }
                     ]
 
@@ -166,9 +166,29 @@ Item {
             FButton {
                 objectName: "refreshIndexButton"
                 primary: true
-                text: (page.pulse && page.pulse.busy) ? qsTr("重算中…") : qsTr("刷新指数")
-                enabled: page.pulse ? !page.pulse.busy : false
-                onClicked: if (page.pulse) page.pulse.refreshIndex()
+                text: {
+                    if (!page.pulse) return qsTr("刷新")
+                    if (page.activeView === "chains")
+                        return page.pulse.chainBusy ? qsTr("刷新中…") : qsTr("刷新产业链")
+                    if (page.activeView === "lp_brain")
+                        return page.pulse.lpSyncBusy ? qsTr("同步中…") : qsTr("刷新 LP 表")
+                    return page.pulse.busy ? qsTr("重算中…") : qsTr("刷新指数")
+                }
+                enabled: {
+                    if (!page.pulse) return false
+                    if (page.activeView === "chains") return !page.pulse.chainBusy
+                    if (page.activeView === "lp_brain") return !page.pulse.lpSyncBusy
+                    return !page.pulse.busy
+                }
+                onClicked: {
+                    if (!page.pulse) return
+                    if (page.activeView === "chains")
+                        page.pulse.refreshChains()
+                    else if (page.activeView === "lp_brain")
+                        page.pulse.syncLpStore()
+                    else
+                        page.pulse.refreshIndex()
+                }
             }
         }
 
@@ -244,6 +264,30 @@ Item {
                     Layout.fillWidth: true
                     spacing: page.pad
 
+                    Rectangle {
+                        objectName: "chainsGuidanceBanner"
+                        Layout.fillWidth: true
+                        implicitHeight: chainsGuideText.implicitHeight + Math.round(10 * Theme.fontScale)
+                        radius: Theme.radiusSmall
+                        color: Theme.bgSurfaceLight
+                        border.width: 1
+                        border.color: Theme.border
+
+                        Text {
+                            id: chainsGuideText
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: page.pad
+                            anchors.rightMargin: page.pad
+                            text: qsTr("使用说明：点顶部卡片切换 T1/T2/势力产业链 → 点右侧成分股直接在主图看真实日K线 → 按住 Ctrl+滚轮 缩放，Shift+拖拽 可框选区间问 AI")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: page.fntSmall
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
                     PulseIndexCards {
                         Layout.fillWidth: true
                         mode: "chains"
@@ -282,23 +326,49 @@ Item {
                 }
 
                 // ═══════════════════════════════════════════════════
-                //  VIEW 2: LP 与脑浆 (lp_brain)
+                //  VIEW 2: PLEX·脑浆·LP (lp_brain)
                 // ═══════════════════════════════════════════════════
                 ColumnLayout {
                     id: lpBrainView
                     property string lpChartMode: "plex"   // "plex" | "brain"
+                    property int lpChartHeight: Math.round(360 * Theme.fontScale)
+                    property bool lpChartExpanded: false
                     visible: page.activeView === "lp_brain"
                     Layout.fillWidth: true
                     spacing: page.pad
 
-                    // 顶部 4 张晴雨表卡片：PLEX / 技能提取器 / 大型技能注入器 / 脑浆扣税净利
+                    Rectangle {
+                        objectName: "lpBrainGuidanceBanner"
+                        Layout.fillWidth: true
+                        implicitHeight: lpGuideText.implicitHeight + Math.round(10 * Theme.fontScale)
+                        radius: Theme.radiusSmall
+                        color: Theme.bgSurfaceLight
+                        border.width: 1
+                        border.color: Theme.border
+
+                        Text {
+                            id: lpGuideText
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: page.pad
+                            anchors.rightMargin: page.pad
+                            text: qsTr("使用说明：监控 PLEX 月卡、脑抽/脑浆养殖盈亏、SP 获取成本对比（月卡 vs 注入器 vs 加速器）及主流军团 LP 变现汇率")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: page.fntSmall
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    // 顶部 4 张晴雨表卡片：PLEX & 月卡 / 技能提取器 / 大型技能注入器 / 技能农场月净盈亏
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: page.pad
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.round(92 * Theme.fontScale)
+                            Layout.preferredHeight: Math.round(106 * Theme.fontScale)
                             radius: Theme.radius
                             color: Theme.bgSurface
                             border.width: 1
@@ -310,11 +380,11 @@ Item {
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 anchors.margins: page.pad
-                                spacing: 4
+                                spacing: 3
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("PLEX 全服现价")
+                                    text: qsTr("PLEX 全服现价 & 500 PLEX 月卡成本")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
@@ -331,6 +401,14 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
+                                    text: qsTr("月卡 500 PLEX：%1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.omegaMonthlyText || "—") : "—")
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
                                     text: qsTr("7日: %1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.plexChg7Text || "—") : "—")
                                     color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.plexChg7Token : "")
                                     font.family: Theme.fontFamily
@@ -342,7 +420,7 @@ Item {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.round(92 * Theme.fontScale)
+                            Layout.preferredHeight: Math.round(106 * Theme.fontScale)
                             radius: Theme.radius
                             color: Theme.bgSurface
                             border.width: 1
@@ -354,11 +432,11 @@ Item {
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 anchors.margins: page.pad
-                                spacing: 4
+                                spacing: 3
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("技能提取器")
+                                    text: qsTr("技能提取器（脑抽）")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
@@ -375,6 +453,14 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
+                                    text: qsTr("7日: %1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.extractorChg7Text || "—") : "—")
+                                    color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.extractorChg7Token : "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
                                     text: qsTr("Jita 成交均价")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
@@ -385,7 +471,7 @@ Item {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.round(92 * Theme.fontScale)
+                            Layout.preferredHeight: Math.round(106 * Theme.fontScale)
                             radius: Theme.radius
                             color: Theme.bgSurface
                             border.width: 1
@@ -397,11 +483,11 @@ Item {
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 anchors.margins: page.pad
-                                spacing: 4
+                                spacing: 3
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("大型技能注入器")
+                                    text: qsTr("大型技能注入器（脑浆）")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
@@ -418,6 +504,14 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
+                                    text: qsTr("7日: %1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.injectorChg7Text || "—") : "—")
+                                    color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.injectorChg7Token : "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
                                     text: qsTr("Jita 成交均价")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
@@ -428,7 +522,7 @@ Item {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.round(92 * Theme.fontScale)
+                            Layout.preferredHeight: Math.round(106 * Theme.fontScale)
                             radius: Theme.radius
                             color: Theme.bgSurface
                             border.width: 1
@@ -440,11 +534,11 @@ Item {
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 anchors.margins: page.pad
-                                spacing: 4
+                                spacing: 3
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("脑浆扣税净利")
+                                    text: qsTr("技能农场月净盈亏（3.89抽 − 500 PLEX）")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
@@ -452,11 +546,19 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: page.pulse && page.pulse.barometer ? (page.pulse.barometer.netYieldText || "—") : "—"
+                                    text: page.pulse && page.pulse.barometer ? (page.pulse.barometer.skillFarmNetText || "—") : "—"
+                                    color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.skillFarmNetToken : "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.round(18 * Theme.fontScale)
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("单抽扣税净利：%1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.netYieldText || "—") : "—")
                                     color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.netYieldToken : "")
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: Math.round(20 * Theme.fontScale)
-                                    font.bold: true
+                                    font.pixelSize: page.fntSmall
                                     elide: Text.ElideRight
                                 }
                                 Text {
@@ -472,11 +574,22 @@ Item {
 
                     FChartStage {
                         Layout.fillWidth: true
-                        stageHeight: Math.round(320 * Theme.fontScale)
-                        resizable: false
+                        stageHeight: lpBrainView.lpChartExpanded
+                                     ? Math.max(Math.round(520 * Theme.fontScale), Math.round(pulseScroll.height * 0.85))
+                                     : lpBrainView.lpChartHeight
+                        minHeight: Math.round(280 * Theme.fontScale)
+                        maxHeight: Math.max(Math.round(640 * Theme.fontScale), Math.round(pulseScroll.height * 0.92))
+                        resizable: true
+                        expanded: lpBrainView.lpChartExpanded
+                        onHeightEdited: (h) => {
+                            lpBrainView.lpChartExpanded = false
+                            lpBrainView.lpChartHeight = h
+                        }
+                        onExpandRequested: lpBrainView.lpChartExpanded = true
+                        onCollapseRequested: lpBrainView.lpChartExpanded = false
                         title: lpBrainView.lpChartMode === "brain"
                                ? qsTr("脑浆提取扣税净利走势")
-                               : qsTr("PLEX & 脑浆价差走势")
+                               : qsTr("PLEX 日K线走势")
                         note: page.pulse && page.pulse.barometer ? (page.pulse.barometer.note || "") : ""
 
                         ColumnLayout {
@@ -490,15 +603,35 @@ Item {
                                 FButton {
                                     compact: true
                                     primary: lpBrainView.lpChartMode === "plex"
-                                    text: qsTr("PLEX 走势")
+                                    text: qsTr("PLEX 日K线")
                                     onClicked: lpBrainView.lpChartMode = "plex"
                                 }
                                 FButton {
                                     compact: true
                                     primary: lpBrainView.lpChartMode === "brain"
-                                    text: qsTr("脑浆净利")
+                                    text: qsTr("脑浆每日净利")
                                     onClicked: lpBrainView.lpChartMode = "brain"
                                 }
+
+                                Item { width: Math.round(10 * Theme.fontScale) }
+
+                                Repeater {
+                                    model: [
+                                        { days: 90, label: qsTr("近 90 天") },
+                                        { days: 180, label: qsTr("近 180 天") },
+                                        { days: 365, label: qsTr("近 1 年 (365天)") }
+                                    ]
+
+                                    FButton {
+                                        required property var modelData
+                                        objectName: "barometerRange_" + modelData.days
+                                        compact: true
+                                        primary: (page.pulse ? page.pulse.barometerDays : 365) === modelData.days
+                                        text: modelData.label
+                                        onClicked: if (page.pulse) page.pulse.setBarometerDays(modelData.days)
+                                    }
+                                }
+
                                 Item { Layout.fillWidth: true }
                             }
 
@@ -521,11 +654,66 @@ Item {
                                          ? (page.pulse.barometer.plexCandles || []) : []
                                 dailyBars: (lpBrainView.lpChartMode === "brain" && page.pulse && page.pulse.barometer)
                                            ? (page.pulse.barometer.brainProfitBars || []) : []
-                                relativePct: lpBrainView.lpChartMode === "plex"
+                                relativePct: false
                                 rebaseToViewport: true
-                                spreadPair: lpBrainView.lpChartMode === "plex" ? [0, 1] : []
                                 zoomable: true
                                 emptyText: qsTr("暂无 PLEX / 脑浆走势数据 —— 请先「更新价格」拉取历史")
+                            }
+                        }
+                    }
+
+                    // SP 获取成本与加速器对照表
+                    FPanel {
+                        objectName: "spCostTablePanel"
+                        Layout.fillWidth: true
+                        implicitHeight: Math.max(Math.round(140 * Theme.fontScale), spTableCol.implicitHeight + Math.round(38 * Theme.fontScale))
+                        title: qsTr("SP 获取成本与加速器对照表")
+
+                        ColumnLayout {
+                            id: spTableCol
+                            anchors.fill: parent
+                            spacing: 0
+
+                            Row {
+                                Layout.fillWidth: true
+                                height: page.rowH
+                                Text { width: Math.round(210 * Theme.fontScale); height: parent.height; text: qsTr("获取方式"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(100 * Theme.fontScale); height: parent.height; text: qsTr("获得 SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(120 * Theme.fontScale); height: parent.height; text: qsTr("当前市价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.round(130 * Theme.fontScale); height: parent.height; text: qsTr("折合 ISK/10万SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { width: Math.max(120, parent.width - Math.round(560 * Theme.fontScale)); height: parent.height; text: qsTr("说明"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                            }
+
+                            Repeater {
+                                model: (page.pulse && page.pulse.barometer && page.pulse.barometer.spCostTable)
+                                       ? page.pulse.barometer.spCostTable : []
+
+                                Rectangle {
+                                    required property var modelData
+                                    required property int index
+                                    Layout.fillWidth: true
+                                    height: page.rowH
+                                    color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
+
+                                    Row {
+                                        anchors.fill: parent
+                                        Text { width: Math.round(210 * Theme.fontScale); height: parent.height; text: modelData.method || modelData.name || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                        Text { width: Math.round(100 * Theme.fontScale); height: parent.height; text: modelData.spText || modelData.sp || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { width: Math.round(120 * Theme.fontScale); height: parent.height; text: modelData.priceText || modelData.price || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { width: Math.round(130 * Theme.fontScale); height: parent.height; text: modelData.costPer100kText || modelData.cost_per_100k || "—"; color: Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { width: Math.max(120, parent.width - Math.round(560 * Theme.fontScale)); height: parent.height; text: modelData.note || ""; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.topMargin: Math.round(6 * Theme.fontScale)
+                                visible: !(page.pulse && page.pulse.barometer && page.pulse.barometer.spCostTable && page.pulse.barometer.spCostTable.length > 0)
+                                text: qsTr("暂无 SP 成本对照数据 —— 请先拉取 PLEX 与脑浆市场历史")
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: page.fntSmall
                             }
                         }
                     }
@@ -644,6 +832,30 @@ Item {
                     visible: page.activeView === "mer"
                     Layout.fillWidth: true
                     spacing: page.pad
+
+                    Rectangle {
+                        objectName: "merGuidanceBanner"
+                        Layout.fillWidth: true
+                        implicitHeight: merGuideText.implicitHeight + Math.round(10 * Theme.fontScale)
+                        radius: Theme.radiusSmall
+                        color: Theme.bgSurfaceLight
+                        border.width: 1
+                        border.color: Theme.border
+
+                        Text {
+                            id: merGuideText
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: page.pad
+                            anchors.rightMargin: page.pad
+                            text: qsTr("使用说明：CCP 官方月报口径 5 大宏观指数（看全服通胀与矿价大周期）；日常造船选品与 K 线请切回「产业链大盘」")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: page.fntSmall
+                            wrapMode: Text.WordWrap
+                        }
+                    }
 
                     FPanel {
                         objectName: "diagnosisPanel"

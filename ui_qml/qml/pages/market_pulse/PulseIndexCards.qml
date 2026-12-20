@@ -148,6 +148,16 @@ ColumnLayout {
                             elide: Text.ElideRight
                         }
                     }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: chainCard.modelData.memberCount !== undefined && Number(chainCard.modelData.memberCount) === 0
+                        text: qsTr("暂无历史数据，请先点顶栏「更新价格」")
+                        color: Theme.accentYellow
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fntSmall
+                        elide: Text.ElideRight
+                    }
                 }
             }
         }

@@ -32,7 +32,7 @@ FChartStage {
     property bool showMa20Overlay: true
     property bool showMa7Overlay: false
     property bool showMa30Overlay: false
-    property string localChartMode: "spread"
+    property string localChartMode: "daily_bars"
 
     readonly property string activeChartMode: {
         if (chartStage.pulse && chartStage.pulse.chartMode)
@@ -54,16 +54,8 @@ FChartStage {
         const p = chartStage.pulse
         if (!p) return []
         const m = chartStage.activeChartMode
-        if (m === "kline" || m === "intraday") {
+        if (m === "kline") {
             const kd = p.klineData
-            if (kd && m === "intraday" && kd.intraday) {
-                const out = []
-                if (kd.intraday.sell && kd.intraday.sell.length > 0)
-                    out.push({ label: qsTr("卖盘"), color: Theme.accentRed, points: kd.intraday.sell })
-                if (kd.intraday.buy && kd.intraday.buy.length > 0)
-                    out.push({ label: qsTr("买盘"), color: Theme.accentGreen, points: kd.intraday.buy })
-                if (out.length > 0) return out
-            }
             if (kd && kd.series && kd.series.length > 0)
                 return kd.series
             return []
@@ -82,8 +74,7 @@ FChartStage {
             return chartStage.pulse ? chartStage.pulse.xLabels : []
         const p = chartStage.pulse
         if (!p) return []
-        const m = chartStage.activeChartMode
-        if ((m === "kline" || m === "intraday") && p.klineData && p.klineData.dates)
+        if (chartStage.activeChartMode === "kline" && p.klineData && p.klineData.dates)
             return p.klineData.dates
         return p.chainXLabels || []
     }
@@ -92,8 +83,7 @@ FChartStage {
         if (chartStage.mode !== "chains") return []
         const p = chartStage.pulse
         if (!p) return []
-        const m = chartStage.activeChartMode
-        if ((m === "kline" || m === "intraday") && p.klineData && p.klineData.volumes)
+        if (chartStage.activeChartMode === "kline" && p.klineData && p.klineData.volumes)
             return p.klineData.volumes
         return p.chainVolumeBars || []
     }
@@ -101,7 +91,7 @@ FChartStage {
     readonly property var _effectiveRefLines: {
         if (chartStage.mode !== "chains") return []
         const p = chartStage.pulse
-        if (p && (chartStage.activeChartMode === "kline" || chartStage.activeChartMode === "intraday") && p.klineData && p.klineData.refLines)
+        if (p && chartStage.activeChartMode === "kline" && p.klineData && p.klineData.refLines)
             return p.klineData.refLines
         return []
     }
@@ -190,10 +180,9 @@ FChartStage {
 
             Repeater {
                 model: [
-                    { key: "daily_bars", label: qsTr("日涨跌柱") },
-                    { key: "spread", label: qsTr("剪刀差") },
                     { key: "kline", label: qsTr("单品K线") },
-                    { key: "intraday", label: qsTr("盘中分时") }
+                    { key: "daily_bars", label: qsTr("日涨跌柱") },
+                    { key: "spread", label: qsTr("剪刀差") }
                 ]
 
                 FButton {
@@ -368,9 +357,9 @@ FChartStage {
             showMa30Overlay: chartStage.mode === "chains" && chartStage.showMa30Overlay
             baseNote: chartStage.mode === "chains" ? "" : (chartStage.pulse ? chartStage.pulse.baseNote : "")
             emptyText: chartStage.mode === "chains"
-                       ? (chartStage.activeChartMode === "kline" || chartStage.activeChartMode === "intraday"
-                          ? qsTr("请点击右侧成分股查看单品K线/分时（或等待后端返回历史数据）")
-                          : qsTr("暂无该产业链日线 —— 请先点「刷新指数」"))
+                       ? (chartStage.activeChartMode === "kline"
+                          ? qsTr("请点击右侧成分股查看单品日K线（或等待后端返回历史数据）")
+                          : qsTr("暂无该产业链日线 —— 请先点「刷新产业链」"))
                        : qsTr("暂无指数序列 —— 先在顶栏「更新价格」补历史，再点「刷新指数」")
             interactive: true
             pinnedIndex: chartStage.mode === "mer" ? chartStage.pinnedIndex : -1
