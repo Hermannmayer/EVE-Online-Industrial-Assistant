@@ -51,10 +51,81 @@ Rectangle {
         chatInput.text = ""
     }
 
+    property bool _scrollPending: false
+
     function scrollToBottom() {
+        if (!root.opened)
+            return
         messageList.autoFollow = true
-        messageList.positionViewAtEnd()
-        Qt.callLater(messageList.positionViewAtEnd)
+        scheduleScrollToBottom()
+    }
+
+    function scheduleScrollToBottom() {
+        if (!root.opened || root._scrollPending)
+            return
+        root._scrollPending = true
+        Qt.callLater(function() {
+            root._scrollPending = false
+            if (root.opened && messageList.autoFollow && messageList.count > 0)
+                messageList.positionViewAtEnd()
+        })
+    }
+
+    // 安全的非递归 Markdown→扁平 HTML 渲染：规避 Qt 6 TextEdit.MarkdownText
+    // 在 QTextTable / 嵌套列表布局时触发 QQuickTextEdit::updateSize 无限递归卡死主线程
+    function _escapeHtml(str) {
+        return String(str || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+    }
+
+    function _renderInlineMarkdown(escapedLine) {
+        let s = escapedLine
+        s = s.replace(/`([^`]+)`/g, '<span style="font-family:monospace;background-color:#232833;"> $1 </span>')
+        s = s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+        s = s.replace(/__([^_]+)__/g, "<b>$1</b>")
+        s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<i>$2</i>")
+        return s
+    }
+
+    function renderSafeMarkdownHtml(raw) {
+        const src = String(raw || "")
+        if (!src)
+            return ""
+        const lines = src.replace(/\r\n/g, "\n").split("\n")
+        const out = []
+        let inCode = false
+        for (let i = 0; i < lines.length; ++i) {
+            const line = lines[i]
+            if (/^\s*```/.test(line)) {
+                inCode = !inCode
+                continue
+            }
+            if (inCode) {
+                out.push('<span style="font-family:monospace;color:' + Theme.textSecondary + ';">' + _escapeHtml(line) + "</span>")
+                continue
+            }
+            const trimmed = line.trim()
+            if (/^[-*_]{3,}$/.test(trimmed)) {
+                out.push('<span style="color:' + Theme.border + ';">────────────────</span>')
+                continue
+            }
+            const hMatch = line.match(/^\s*(#{1,4})\s+(.+)$/)
+            if (hMatch) {
+                out.push("<b>" + _renderInlineMarkdown(_escapeHtml(hMatch[2])) + "</b>")
+                continue
+            }
+            const bMatch = line.match(/^(\s*)[-*+]\s+(.+)$/)
+            if (bMatch) {
+                const indent = bMatch[1].length >= 2 ? "&nbsp;&nbsp;&nbsp;&nbsp;" : ""
+                out.push(indent + "• " + _renderInlineMarkdown(_escapeHtml(bMatch[2])))
+                continue
+            }
+            // Markdown 表格按扁平行输出，坚决不生成 <table> 以避免 QTextTable 布局死循环
+            out.push(_renderInlineMarkdown(_escapeHtml(line)))
+        }
+        return out.join("<br/>")
     }
 
     // ── 信号 ─────────────────────────────────────────────────
@@ -410,7 +481,8 @@ Rectangle {
                 visible: root.configured
                 clip: true
                 spacing: Theme.spacingSm
-                model: root.messageModel ? root.messageModel : root.messages
+                // 面板关闭时不绑定 model，避免启动期 width=0 时孵化历史消息委托
+                model: root.opened ? (root.messageModel ? root.messageModel : root.messages) : null
                 boundsBehavior: Flickable.StopAtBounds
 
                 // 智能自动滚动：用户在底部时跟随流式文本，上翻阅读历史时不抢滚动条
@@ -428,12 +500,12 @@ Rectangle {
                         autoFollow = atYEnd || (contentHeight <= height)
                 }
                 onCountChanged: {
-                    if (autoFollow)
+                    if (root.opened && autoFollow)
                         root.scrollToBottom()
                 }
                 onContentHeightChanged: {
-                    if (autoFollow)
-                        positionViewAtEnd()
+                    if (root.opened && autoFollow)
+                        root.scheduleScrollToBottom()
                 }
 
                 delegate: Item {
@@ -666,22 +738,23 @@ Rectangle {
                                 }
                             }
 
-                            // 正文（Markdown 渲染 + 鼠标划选复制）
+                            // 正文（安全扁平富文本渲染 + 鼠标划选复制；规避 Qt 6 MarkdownText 递归布局死循环）
                             TextEdit {
                                 id: messageTextEdit
                                 objectName: "aiChatMessageText" + messageRow.index
                                 Layout.fillWidth: true
-                                visible: text !== ""
+                                readonly property bool useRich: !messageRow.isUser && messageRow.msgText.length > 0 && messageRow.msgText.length <= 25000
+                                visible: messageRow.msgText !== "" && root.opened
                                 readOnly: true
                                 selectByMouse: true
-                                textFormat: TextEdit.MarkdownText
-                                text: messageRow.msgText
+                                textFormat: useRich ? TextEdit.RichText : TextEdit.PlainText
+                                text: useRich ? root.renderSafeMarkdownHtml(messageRow.msgText) : messageRow.msgText
                                 color: Theme.textPrimary
                                 selectionColor: Theme.accentCyan
                                 selectedTextColor: Theme.bgDark
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(12)
-                                wrapMode: TextEdit.Wrap
+                                wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
                             }
 
                             // 可点击证据芯片：点击直跳对应业务页面

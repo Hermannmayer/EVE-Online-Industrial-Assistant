@@ -158,3 +158,123 @@ def test_smoke_window_shutdown_with_active_worker(qtbot: Any) -> None:
         QCoreApplication.processEvents()
         assert not w.isRunning()
         assert fake_db.close_thread_connections.call_count >= 1
+
+
+
+
+def test_smoke_ai_chat_overlay_complex_markdown_no_freeze(qtbot: Any) -> None:
+    """路径 6：AiChatOverlay 恢复复杂 Markdown 历史时，关闭态不孵化委托，展开态安全渲染不卡死。"""
+    import pathlib
+
+    from PySide6.QtCore import QMetaObject, QObject, QUrl
+    from PySide6.QtQml import QQmlComponent, QQmlEngine
+    from PySide6.QtQuick import QQuickWindow
+
+    from ui_qml.bridge.theme_bridge import CONTEXT_NAME, theme_singleton
+    from ui_qml.models.chat_message_model import ChatMessageModel
+
+    repo_root = pathlib.Path(__file__).resolve().parent.parent
+    qml_root = repo_root / "ui_qml" / "qml"
+    overlay_qml = qml_root / "shell" / "AiChatOverlay.qml"
+
+    engine = QQmlEngine()
+    engine.addImportPath(str(qml_root))
+    engine.rootContext().setContextProperty(CONTEXT_NAME, theme_singleton())
+    window = QQuickWindow()
+    window.resize(400, 640)
+
+    comp = QQmlComponent(engine, QUrl.fromLocalFile(str(overlay_qml)))
+    assert comp.status() == QQmlComponent.Status.Ready, comp.errorString()
+
+    complex_md = (
+        "## 利润分析结论\n\n"
+        "| 物品 | 成本 (ISK) | 售价 (ISK) | 利润率 |\n"
+        "| --- | ---: | ---: | ---: |\n"
+        "| 三钛合金 | 4.10 | 4.55 | +10.9% |\n"
+        "| 裂谷级 | 420,000 | 510,000 | +21.4% |\n\n"
+        "---\n"
+        "- 一级建议：**优先补货**\n"
+        "  - 二级嵌套：`type_id=587` *安全边际高*\n"
+        "```python\n"
+        "margin = (sell - cost) / cost\n"
+        "```\n"
+        + "A" * 240
+    )
+    msg_model = ChatMessageModel(
+        [
+            {"role": "user", "text": "帮我分析下当前利润"},
+            {"role": "assistant", "text": complex_md, "ts": "12:00"},
+            {"role": "user", "text": "还有更详细的表吗？"},
+            {"role": "assistant", "text": complex_md, "ts": "12:01"},
+        ]
+    )
+
+    overlay = comp.createWithInitialProperties(
+        {
+            "opened": False,
+            "docked": True,
+            "configured": True,
+            "width": 0,
+            "height": 640,
+            "messageModel": msg_model,
+        }
+    )
+    assert overlay is not None, comp.errorString()
+    try:
+        overlay.setParentItem(window.contentItem())
+        window.show()
+        qtbot.wait(30)
+
+        msg_list = overlay.findChild(QObject, "aiChatMessages")
+        assert msg_list is not None
+        content_item = msg_list.property("contentItem")
+
+        def _snapshot_text_edits() -> dict[str, tuple[bool, str]]:
+            found: dict[str, tuple[bool, str]] = {}
+            if content_item is None:
+                return found
+            for child in content_item.childItems():
+                for obj in child.findChildren(QObject):
+                    name = obj.objectName()
+                    if name.startswith("aiChatMessageText"):
+                        found[name] = (bool(obj.property("useRich")), str(obj.property("text")))
+            return found
+
+        # 关闭态（width=0）严禁孵化历史消息委托
+        assert int(msg_list.property("count")) == 0
+        assert _snapshot_text_edits() == {}
+
+        # 展开面板后应快速完成扁平富文本布局，不得卡死
+        t0 = time.monotonic()
+        overlay.setProperty("width", 360)
+        overlay.setProperty("opened", True)
+        QMetaObject.invokeMethod(msg_list, "forceLayout")
+        qtbot.wait(50)
+        elapsed = time.monotonic() - t0
+        assert elapsed < 3.0, f"AiChatOverlay 展开渲染耗时过长: {elapsed:.2f}s"
+        assert int(msg_list.property("count")) == 4
+
+        edits = _snapshot_text_edits()
+        asst_keys = [k for k in ("aiChatMessageText1", "aiChatMessageText3") if k in edits]
+        assert asst_keys, f"未找到已渲染的助手消息 TextEdit，当前快照: {list(edits)}"
+        use_rich, rendered_html = edits[asst_keys[0]]
+        assert use_rich is True
+        assert "font-weight:700" in rendered_html and "利润分析结论" in rendered_html
+        assert "优先补货" in rendered_html
+        assert "font-style:italic" in rendered_html and "安全边际高" in rendered_html
+        assert "monospace" in rendered_html and "type_id=587" in rendered_html
+        assert "<table" not in rendered_html.lower()
+        assert "<ul" not in rendered_html.lower()
+        assert "<ol" not in rendered_html.lower()
+
+        # 用户消息保持纯文本，不经过 Markdown HTML 转换
+        for uk, expected in (("aiChatMessageText0", "帮我分析下当前利润"), ("aiChatMessageText2", "还有更详细的表吗？")):
+            if uk in edits:
+                u_rich, u_text = edits[uk]
+                assert u_rich is False
+                assert u_text == expected
+    finally:
+        overlay.deleteLater()
+        window.close()
+        window.deleteLater()
+        QCoreApplication.processEvents()

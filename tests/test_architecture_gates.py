@@ -218,3 +218,19 @@ def test_ai_sessions_delete_last_session_returns_explicit_ok_result(qapp, monkey
     assert bridge.reloaded == 1
     assert bridge.sessionsChanged.count == 1
     assert bridge._sessions_model.count == 0
+
+
+def test_no_markdown_text_format_in_qml() -> None:
+    """禁止在 QML 中使用 TextEdit.MarkdownText / Text.MarkdownText，避免 Qt 6 递归布局卡死主线程。"""
+    offenders: list[str] = []
+    qml_root = REPO_ROOT / "ui_qml" / "qml"
+    for p in sorted(qml_root.rglob("*.qml")):
+        rel = p.relative_to(REPO_ROOT)
+        for idx, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
+            code = line.split("//", 1)[0]
+            if "MarkdownText" in code:
+                offenders.append(f"{rel}:{idx}: {line.strip()}")
+    assert offenders == [], (
+        "发现 QML 使用 MarkdownText（Qt 6 存在 QTextDocumentLayout 递归卡死缺陷，请改用安全扁平 RichText）:\n"
+        + "\n".join(offenders)
+    )
