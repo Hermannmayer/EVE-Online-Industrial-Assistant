@@ -7,11 +7,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
+import zipfile
 from pathlib import Path
 
 from services import db_backup
+from services.diagnostic_bundle import export_diagnostic_bundle
 
 
 def _seed(db_manager) -> str:
@@ -130,3 +133,68 @@ def test_restore_refuses_a_missing_or_broken_file(tmp_path, db_manager):
         assert conn.execute("SELECT v FROM t").fetchone()[0] == "hello"
     finally:
         conn.close()
+
+
+# ── Merged from test_phase3_features.py (diagnostic bundle) ──
+
+def test_export_diagnostic_bundle_sanitizes_secrets_and_excludes_sensitive_files(
+    tmp_path: Path,
+) -> None:
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    (log_dir / "app.log").write_text(
+        "INFO key=sk-abc123XYZ_999\nDEBUG Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\n",
+        encoding="utf-8",
+    )
+    (log_dir / "user.db").write_bytes(b"SQLite format 3\x00secret")
+    (log_dir / "esi_tokens").write_text("refresh_token=super_secret", encoding="utf-8")
+
+    settings_path = tmp_path / "settings.json"
+    settings_path.write_text(
+        json.dumps(
+            {
+                "theme": "dark",
+                "ai": {
+                    "provider": "openai",
+                    "api_key_enc": "DPAPI_ENCRYPTED_BLOB",
+                    "note": "Bearer temp_token_123",
+                },
+                "esi_tokens": {"char1": "secret_refresh"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    dest_zip = tmp_path / "out" / "diag.zip"
+    out_path = export_diagnostic_bundle(
+        dest_zip,
+        log_dir=log_dir,
+        settings_path=settings_path,
+    )
+
+    assert out_path == dest_zip
+    assert dest_zip.is_file()
+
+    with zipfile.ZipFile(dest_zip, "r") as zf:
+        names = set(zf.namelist())
+        assert "env.json" in names
+        assert "settings.json" in names
+        assert "logs/app.log" in names
+        assert all("user.db" not in name for name in names)
+        assert all("esi_tokens" not in name for name in names)
+
+        env_data = json.loads(zf.read("env.json").decode("utf-8"))
+        assert "app_version" in env_data
+        assert "python" in env_data
+
+        log_text = zf.read("logs/app.log").decode("utf-8")
+        assert "sk-abc123XYZ_999" not in log_text
+        assert "eyJhbGciOiJIUzI1NiJ9" not in log_text
+        assert "[REDACTED_API_KEY]" in log_text
+        assert "Bearer [REDACTED]" in log_text
+
+        exported_settings = json.loads(zf.read("settings.json").decode("utf-8"))
+        assert exported_settings["theme"] == "dark"
+        assert "api_key_enc" not in exported_settings["ai"]
+        assert "esi_tokens" not in exported_settings
+        assert "temp_token_123" not in exported_settings["ai"]["note"]

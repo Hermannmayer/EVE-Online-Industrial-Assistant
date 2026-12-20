@@ -11,8 +11,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
+from PySide6.QtQml import QQmlComponent, QQmlContext, QQmlEngine, QQmlError
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QWidget
 
@@ -27,7 +30,7 @@ QML_ROOT = Path(__file__).resolve().parent / "qml"
 
 
 class PageHost(QQuickWidget):
-    """承载单个 QML 页面的宿主，加载失败时发 `load_failed` 供调用方回退。"""
+    """承载单个 QML 页面的宿主，复用共享 `QQmlEngine` 并隔离独立子 `QQmlContext`。"""
 
     load_failed = Signal(str)
 
@@ -36,34 +39,55 @@ class PageHost(QQuickWidget):
         qml_file: str,
         *,
         context: dict[str, QObject] | None = None,
+        engine: QQmlEngine | None = None,
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(parent)
+        if engine is None:
+            # 延迟导入避免与 ui_qml.window_host 形成循环依赖（window_host 导入 QML_ROOT）。
+            from ui_qml.window_host import get_shared_qml_engine
+
+            engine = get_shared_qml_engine()
+
+        super().__init__(engine, parent)
         self._qml_file = qml_file
+        self._engine: QQmlEngine = engine
+        self._component: QQmlComponent | None = None
+        self._component_errors: list[QQmlError] = []
+        self._ready = False
+        self._error_label: Any = None
+
         # H1：透明清屏，否则 QML 表面会盖住窗口级 Mica/Acrylic
         self.setClearColor(Qt.GlobalColor.transparent)
         self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
-        # Phosphor 图标供应器：QML 侧 `image://phosphor/<name>?c=<色>&s=<px>` 取染色 SVG。
-        # 每个宿主一个（QQuickWidget 各自持有 QQmlEngine；addImageProvider 会转移所有权，
-        # 同一个 provider 注册到两个引擎会在销毁时二次释放）。
-        self._icon_provider = PhosphorIconProvider()
-        engine = self.engine()
-        if engine is not None:
+        import_path = QML_ROOT.as_posix()
+        if import_path not in engine.importPathList():
+            engine.addImportPath(import_path)
+
+        # 共享引擎已注册 PhosphorIconProvider；仅在外部传入裸引擎且缺失时补注册。
+        self._icon_provider: PhosphorIconProvider | None = None
+        if engine.imageProvider(PROVIDER_ID) is None:
+            self._icon_provider = PhosphorIconProvider()
             engine.addImageProvider(PROVIDER_ID, self._icon_provider)
 
-        # Theme 单例对所有 QML 页面恒定可用
-        self.rootContext().setContextProperty(CONTEXT_NAME, theme_singleton())
+        # 子上下文挂到 self 名下，随宿主销毁；严禁直接写共享引擎的 rootContext。
+        self._context = QQmlContext(engine.rootContext(), self)
+        if engine.rootContext().contextProperty(CONTEXT_NAME) is None:
+            self._context.setContextProperty(CONTEXT_NAME, theme_singleton())
+
         # 注入的对象必须由宿主持有强引用：QML 的 context 不接管所有权，
         # 只传临时对象会被 GC 回收，表现为 contextProperty() 查不到（静默失效）。
         self._context_objects: dict[str, QObject] = {}
         for name, obj in (context or {}).items():
-            self.rootContext().setContextProperty(name, obj)
+            self._context.setContextProperty(name, obj)
             self._context_objects[name] = obj
 
+        ctx_objs = self._context_objects
+        self.destroyed.connect(lambda *_, _d=ctx_objs: _d.clear())
+
         self.statusChanged.connect(self._on_status_changed)
-        self.setSource(QUrl.fromLocalFile(str(self._resolve(qml_file))))
+        self._load_qml(self._resolve(qml_file))
 
     # ── 内部 ──
 
@@ -72,12 +96,49 @@ class PageHost(QQuickWidget):
         path = Path(qml_file)
         return path if path.is_absolute() else QML_ROOT / path
 
+    def _load_qml(self, path: Path) -> None:
+        """通过共享引擎 + 子上下文实例化 QML 根对象并注入 `setContent`。"""
+        url = QUrl.fromLocalFile(str(path))
+        try:
+            source_bytes = path.read_bytes()
+        except OSError as exc:
+            self._fail_load(f"无法读取 QML 文件 {path}: {exc}")
+            return
+
+        component = QQmlComponent(self._engine, self)
+        self._component = component
+        component.setData(source_bytes, url)
+        if component.isError():
+            self._component_errors = list(component.errors())
+            errors = "; ".join(str(err).strip() for err in self._component_errors)
+            self._fail_load(errors)
+            return
+
+        root_item = component.create(self._context)
+        if root_item is None or component.isError():
+            self._component_errors = list(component.errors())
+            errors = "; ".join(str(err).strip() for err in self._component_errors) or "根对象创建失败"
+            self._fail_load(errors)
+            return
+
+        if not isinstance(root_item, QQuickItem):
+            root_item.deleteLater()
+            self._fail_load(f"{self._qml_file} 的根元素不是 QQuickItem：{root_item!r}")
+            return
+
+        self.setContent(url, component, root_item)
+        self._ready = self.status() == QQuickWidget.Status.Ready
+
+    def _fail_load(self, errors: str) -> None:
+        self._ready = False
+        log.error("QML 页面加载失败 %s: %s", self._qml_file, errors)
+        self._show_load_error(errors)
+        self.load_failed.emit(errors)
+
     def _on_status_changed(self, status: QQuickWidget.Status) -> None:
         if status == QQuickWidget.Status.Error:
             errors = "; ".join(str(err).strip() for err in self.errors())
-            log.error("QML 页面加载失败 %s: %s", self._qml_file, errors)
-            self._show_load_error(errors)
-            self.load_failed.emit(errors)
+            self._fail_load(errors)
 
     def _show_load_error(self, errors: str) -> None:
         """加载失败时在宿主上盖一块**看得见**的错误面。
@@ -113,6 +174,16 @@ class PageHost(QQuickWidget):
     def qml_file(self) -> str:
         return self._qml_file
 
+    @property
+    def context(self) -> QQmlContext:
+        """本宿主隔离的子 QQmlContext（不污染共享引擎 rootContext）。"""
+        return self._context
+
+    def errors(self) -> list[QQmlError]:
+        """返回组件编译/实例化阶段或 QQuickWidget 的错误列表。"""
+        base = list(super().errors())
+        return base if base else list(self._component_errors)
+
     def ok(self) -> bool:
         """QML 是否加载成功。"""
-        return self.status() == QQuickWidget.Status.Ready
+        return self._ready and self.status() == QQuickWidget.Status.Ready

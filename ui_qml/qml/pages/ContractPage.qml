@@ -30,8 +30,7 @@ Item {
      * 才会加载，于是第一次打开合同页永远是空表、也不报错。 */
     Component.onCompleted: {
         if (page.contract) {
-            page.contract.refreshRegionLabel()
-            page.contract.loadTab()
+            page.contract.loadInitialAsync()
         }
     }
 
@@ -173,7 +172,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             height: 3
-            visible: page.contract ? page.contract.busy : false
+            visible: page.contract ? (page.contract.busy || page.contract.loading) : false
             color: Theme.bgSurfaceLight
             clip: true
 

@@ -89,7 +89,7 @@ Window {
      * 原来这里是给 `PageHost(QQuickWidget)` 的透明清屏色兜底（宿主设了
      * `setClearColor(transparent)`，页面没画到的地方会透出窗口背后的东西）。
      * 现在宿主就是本 `Window`，`color` 已经负责首帧清屏，这个矩形继续兜住
-     * 「内容区之下的整块表面」，与 `EstimatePage` / `DemoPage` 同款。 */
+     * 「内容区之下的整块表面」，与 `EstimatePage` 同款。 */
     Rectangle {
         anchors.fill: parent
         color: Theme.bgDark

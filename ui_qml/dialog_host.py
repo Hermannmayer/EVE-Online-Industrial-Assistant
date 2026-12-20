@@ -221,6 +221,16 @@ class QmlDialog(QDialog):
     def bridge(self) -> Any:
         return self._bridge
 
+    @property
+    def _quick(self) -> PageHost:
+        """底层 QQuickWidget 宿主（复用共享 QQmlEngine）。"""
+        return self._host
+
+    @property
+    def root_object(self) -> Any:
+        """QML 根对象（`PageHost.rootObject()`）。"""
+        return self._host.rootObject()
+
     # ── 属主窗口（层级） ─────────────────────────────────────
 
     def _bind_transient_parent(self, widget_parent: QWidget | None) -> None:

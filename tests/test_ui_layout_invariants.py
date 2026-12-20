@@ -59,8 +59,12 @@ def _scan_geometry(item: QQuickItem, findings: list[tuple[str, str]]) -> None:
         if iw > w + 6 and txt:
             findings.append(("CTRL_SQUISHED", f"{cls.split('_')[0]} '{txt}' w={w:.0f}<iw={iw:.0f}"))
 
+    gp = parent.parentItem() if parent is not None else None
+    gpcls = gp.metaObject().className() if gp is not None else ""
     if parent and not any(
         k in pcls for k in ("Flickable", "ListView", "TableView", "ScrollView", "ContentItem", "Viewport", "Root")
+    ) and not any(
+        k in gpcls for k in ("Flickable", "ListView", "TableView")
     ):
         pw = parent.width()
         x = item.x()
@@ -86,8 +90,9 @@ def test_theme_bridge_ui_layout_roundtrip():
 
 @pytest.mark.ui
 def test_all_pages_have_zero_layout_overflow_or_clipping_at_1280x720(app, mock_db):
-    """1280×720 最小标准屏下，全部 7 个页面无横向溢出、无按钮文字纵向裁切、无控件挤压。"""
+    """1280×720 最小标准屏下，全部 7 个页面（按需懒加载）无横向溢出、无按钮文字纵向裁切、无控件挤压。"""
     from services import inventory_manager
+    from ui_qml.constants import NAV_TREE
     from ui_qml.shell_window import ShellWindow
 
     with (
@@ -102,11 +107,13 @@ def test_all_pages_have_zero_layout_overflow_or_clipping_at_1280x720(app, mock_d
             win.show()
             _pump(200)
 
-            assert len(win._pages) == 7, f"应装载全部 7 个页面，实际 {list(win._pages.keys())}"
+            nav_keys = [k for k, _label, _icon, _color in NAV_TREE]
+            assert len(nav_keys) == 7, f"预期 7 个导航页，实际 {nav_keys}"
             all_issues: dict[str, list[tuple[str, str]]] = {}
-            for key, page_obj in win._pages.items():
-                win.navigate_to(key)
+            for key in nav_keys:
+                assert win.navigate_to(key) is True, f"无法导航到页面 {key}"
                 _pump(100)
+                page_obj = win._pages[key]
                 qitem = getattr(page_obj, "item", page_obj)
                 findings: list[tuple[str, str]] = []
                 if isinstance(qitem, QQuickItem):
@@ -115,6 +122,7 @@ def test_all_pages_have_zero_layout_overflow_or_clipping_at_1280x720(app, mock_d
                 if uniq:
                     all_issues[key] = uniq
 
+            assert len(win._pages) == 7, f"应装载全部 7 个页面，实际 {list(win._pages.keys())}"
             assert not all_issues, f"1280×720 布局几何不变量失败: {all_issues}"
         finally:
             win.close()

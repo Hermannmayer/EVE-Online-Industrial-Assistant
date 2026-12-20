@@ -85,9 +85,26 @@ CREATE TABLE IF NOT EXISTS user_blueprints (
 """
 
 
-def init_db():
-    """初始化用户库库存相关表结构并填充默认机库。"""
+_INIT_DB_PATHS: set[str] = set()
+
+
+def _db_file_key(conn) -> str:
+    """Resolve the underlying DB file path for once-only DDL guarding (empty for in-memory)."""
+    try:
+        for row in conn.execute("PRAGMA database_list").fetchall():
+            if len(row) >= 3 and row[1] == "main" and row[2]:
+                return str(row[2])
+    except Exception:
+        return ""
+    return ""
+
+
+def init_db(*, force: bool = False):
+    """初始化用户库库存相关表结构并填充默认机库（按 DB 路径幂等执行一次）。"""
     with _default_db().connect("user") as conn:
+        db_key = _db_file_key(conn)
+        if not force and db_key and db_key in _INIT_DB_PATHS:
+            return
         for stmt in SCHEMA.split(";"):
             s = stmt.strip()
             if s:
@@ -97,6 +114,8 @@ def init_db():
         if c.fetchone()[0] == 0:
             for name in DEFAULT_HANGARS:
                 c.execute("INSERT INTO hangars (name) VALUES (?)", (name,))
+        if db_key:
+            _INIT_DB_PATHS.add(db_key)
 
 
 def get_hangars() -> list[dict]:

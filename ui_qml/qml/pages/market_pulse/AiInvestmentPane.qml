@@ -65,6 +65,11 @@ Item {
     property string profileFocus: "manufacturing" // "manufacturing" | "faction_lp" | "materials" | "hauling"
     property string profileRisk: "balanced"       // "conservative" | "balanced" | "aggressive"
     property bool historyExpanded: false
+    property bool _historyLoaded: false
+    onHistoryExpandedChanged: {
+        if (root.historyExpanded)
+            root._historyLoaded = true
+    }
 
     signal openItemKline(int typeId, string itemName)
 
@@ -687,10 +692,23 @@ Item {
                     anchors.fill: parent
                     spacing: root.pad
 
-                    Repeater {
+                    ListView {
+                        id: cardsListView
+                        objectName: "aiBriefCardsList"
+                        visible: root._briefCards.length > 0
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(Math.round(680 * Theme.fontScale), contentHeight)
+                        spacing: root.pad
+                        clip: true
+                        interactive: contentHeight > height
+                        boundsBehavior: Flickable.StopAtBounds
                         model: root._briefCards
 
-                        Rectangle {
+                        ScrollBar.vertical: ScrollBar {
+                            policy: cardsListView.contentHeight > cardsListView.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                        }
+
+                        delegate: Rectangle {
                             id: aiCardDelegate
                             required property var modelData
                             readonly property int itemTid: Number((modelData.typeId !== undefined && modelData.typeId !== null) ? modelData.typeId : (modelData.type_id || 0)) || 0
@@ -712,7 +730,7 @@ Item {
                             readonly property bool hasBlueprintVal: modelData.hasBlueprint !== false
                             readonly property bool isWatched: root._isWatched(itemTid)
                             readonly property color catColor: root._categoryColor(modelData.category)
-                            Layout.fillWidth: true
+                            width: ListView.view ? ListView.view.width : 0
                             implicitHeight: cardInnerCol.implicitHeight + 2 * root.pad
                             radius: Theme.radiusSmall
                             color: Theme.bgDark
@@ -1222,12 +1240,25 @@ Item {
                     }
 
                     // 页内生成的策略分析结果卡片列表
-                    Repeater {
+                    ListView {
+                        id: inTabQaListView
+                        objectName: "inTabQaListView"
+                        visible: root._inTabQaItems.length > 0
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(Math.round(520 * Theme.fontScale), contentHeight)
+                        spacing: root.pad
+                        clip: true
+                        interactive: contentHeight > height
+                        boundsBehavior: Flickable.StopAtBounds
                         model: root._inTabQaItems
 
-                        Rectangle {
+                        ScrollBar.vertical: ScrollBar {
+                            policy: inTabQaListView.contentHeight > inTabQaListView.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                        }
+
+                        delegate: Rectangle {
                             required property var modelData
-                            Layout.fillWidth: true
+                            width: ListView.view ? ListView.view.width : 0
                             implicitHeight: qaCardCol.implicitHeight + 2 * root.pad
                             radius: Theme.radiusSmall
                             color: Theme.bgDark
@@ -1379,9 +1410,15 @@ Item {
                         }
                     }
 
-                    ColumnLayout {
+                    Loader {
+                        id: historyLoader
+                        objectName: "aiBriefHistoryLoader"
                         visible: root.historyExpanded
+                        active: root.historyExpanded || root._historyLoaded
                         Layout.fillWidth: true
+                        sourceComponent: Component {
+                    ColumnLayout {
+                        width: historyLoader.width
                         spacing: Math.round(4 * Theme.fontScale)
 
                         // KPI 汇总栏 + 结果筛选按钮
@@ -1469,16 +1506,28 @@ Item {
                             Text { Layout.preferredWidth: Math.round(90 * Theme.fontScale); text: qsTr("复盘结果"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight }
                         }
 
-                        Repeater {
+                        ListView {
+                            id: histListView
+                            objectName: "aiBriefHistoryList"
+                            visible: root._filteredBriefHistory.length > 0
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(Math.round(360 * Theme.fontScale), contentHeight)
+                            clip: true
+                            interactive: contentHeight > height
+                            boundsBehavior: Flickable.StopAtBounds
                             model: root._filteredBriefHistory
 
-                            Rectangle {
+                            ScrollBar.vertical: ScrollBar {
+                                policy: histListView.contentHeight > histListView.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                            }
+
+                            delegate: Rectangle {
                                 id: histRowDelegate
                                 required property var modelData
                                 required property int index
                                 readonly property int rowTid: Number((modelData.typeId !== undefined && modelData.typeId !== null) ? modelData.typeId : (modelData.type_id || 0)) || 0
                                 readonly property string rowName: String(modelData.itemName || modelData.name || rowTid)
-                                Layout.fillWidth: true
+                                width: ListView.view ? ListView.view.width : 0
                                 height: Math.round(28 * Theme.fontScale)
                                 color: histRowMouse.containsMouse && rowTid > 0
                                        ? Theme.bgHover
@@ -1580,6 +1629,8 @@ Item {
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: root.fntSmall
+                        }
+                    }
                         }
                     }
                 }

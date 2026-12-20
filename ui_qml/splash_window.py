@@ -1,14 +1,14 @@
-"""QML 启动画面 —— 顶替 Widgets 版启动画面。
+"""轻量级原生 QWidget 启动画面（零 QQmlEngine 开销）。
 
-完整说明见 docs/dev/module-notes.md 的 ui_qml/splash_window.py 一节。
+对外 API 与原 QML 版保持逐字一致：``SplashScreen`` / ``SplashBridge`` /
+``_FallbackSplash`` 均保留，``Main.py`` 的 ``StartupCheckWorker`` 信号直接连接到
+``set_stage`` / ``set_component``（通过 ``QObject`` 自动排队到 GUI 线程）。
 """
 
 from __future__ import annotations
 
-import sys
 import time
 from collections.abc import Callable
-from pathlib import Path
 
 from PySide6.QtCore import (
     Property,
@@ -18,48 +18,31 @@ from PySide6.QtCore import (
     QRectF,
     Qt,
     QTimer,
-    QUrl,
     Signal,
     Slot,
 )
-from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtQml import QQmlComponent, QQmlEngine
-from PySide6.QtQuick import QQuickWindow
-from PySide6.QtWidgets import QWidget
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen
+from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QLabel,
+    QProgressBar,
+    QVBoxLayout,
+    QWidget,
+)
 
-from core.logger import log
-from ui_qml.bridge import CONTEXT_NAME, theme_singleton
-from ui_qml.icon_provider import PROVIDER_ID, PhosphorIconProvider
+from core.version import __version__
 from ui_qml.theme import registry as theme
 
 __all__ = ["SplashBridge", "SplashScreen"]
 
-_SPLASH_QML = "shell/Splash.qml"
-
-# QML 文件根目录。**故意不从 `ui_qml.host` 取它的 `QML_ROOT`**：那会连带 import
-# `QtQuickWidgets`（宿主控件那一套），实测在启动最早那一刻白花 ~50ms 在首帧上
-# （首帧时间是本批的判据之一，见计划 7.2）。
-_QML_ROOT = Path(__file__).resolve().parent / "qml"
-
-#: 步骤状态：检查中 / 已就绪 / 未就绪（QML 侧按这三个值选图标与颜色）
 _STATE_CHECKING = "checking"
 _STATE_READY = "ready"
 _STATE_MISSING = "missing"
 
-#: 首帧钩子用的连接方式：**排回 GUI 线程**（`frameSwapped` 是渲染线程发的，
-#: 在那边动 QML 就是跨线程违规）+ **只跑一次**（它每帧都发）。
-#: PySide6 的 `ConnectionType` 不是 flag 枚举，只能这样按位或出来。
-_ONCE_ON_GUI_THREAD = Qt.ConnectionType(
-    Qt.ConnectionType.QueuedConnection.value | Qt.ConnectionType.SingleShotConnection.value
-)
-
 
 class SplashBridge(QObject):
-    """QML 启动画面的桥：步骤列表 + 阶段文案 + 提示行 + 进度。
-
-    进度由 Python 侧定时器推进（与旧实现同一套节奏），QML 只读 —— 不让 QML 自己存一份，
-    否则「显示 100% 了但收尾回调还没跑」这种两套状态迟早对不上。
-    """
+    """启动画面状态模型（保留供旧代码/测试引用）。"""
 
     stepsChanged = Signal()
     stageChanged = Signal()
@@ -68,40 +51,23 @@ class SplashBridge(QObject):
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        # 步骤列表先空着 —— 由 `load_steps()` 在 splash 显示之后填（它是这条启动路径上
-        # 最大的一笔同步开销，见该方法的说明）。空列表下 QML 只是不画步骤网格。
         self._steps: list[dict] = []
         self._stage = "正在检查数据就绪状态..."
         self._message = ""
         self._progress = 0
-
-    # ── QML 读 ────────────────────────────────────────────────
 
     steps = Property(list, lambda self: self._steps, notify=stepsChanged)
     stage = Property(str, lambda self: self._stage, notify=stageChanged)
     message = Property(str, lambda self: self._message, notify=messageChanged)
     progress = Property(int, lambda self: self._progress, notify=progressChanged)
 
-    # ── 步骤表（延迟到 splash 显示之后加载）────────────────────
-
     def load_steps(self) -> None:
-        """拉进 `services.init_service.STEPS`（首次 import 实测约 120ms）。
-
-        **故意不在 `__init__` 里做**：它跟首帧的渲染栈初始化（Qt Quick + RHI，
-        一次性约 250ms）在抢同一个线程 —— GUI 线程多做一点，首帧就晚一点。
-        由 `SplashScreen.show()` 排到首帧之后再叫这里（实测省下约 180ms）。
-
-        步骤进来后靠 **`stepsChanged`** 让 QML 重建 Repeater：走的是常规的 notify 绑定，
-        不依赖「事后补 context property 会不会重算」这种看求值时机的事。
-        """
         if self._steps:
             return
         from services.init_service import STEPS
 
         self._steps = [{"key": s.key, "name": s.name, "state": _STATE_CHECKING} for s in STEPS]
         self.stepsChanged.emit()
-
-    # ── QML 写（camelCase：QML 侧的命名，见 theme_bridge 的说明）──
 
     @Slot(str)
     def setStage(self, msg: str) -> None:
@@ -110,21 +76,14 @@ class SplashBridge(QObject):
 
     @Slot(str, str, bool)
     def setComponent(self, key: str, name: str, ready: bool) -> None:
-        """单个数据步骤的状态（进度统一由收尾动画驱动，不在这里动）。"""
         if not self._steps:
-            # 极罕见：信号抢在 `show()`（它会 load_steps）之前到。宁可在这里补一次，
-            # 也不要静默丢掉一个步骤 —— 那正是一次「检查完了但界面还写着检查中」。
             self.load_steps()
         if not any(s["key"] == key for s in self._steps):
-            return  # 未知 key 忽略（旧实现是 `self._icon_rows.get(key)` 拿到 None 就跳过）
+            return
         state = _STATE_READY if ready else _STATE_MISSING
-        # **重建整个列表**再发信号：就地改 dict 的话 QML 拿到的还是同一个对象，
-        # Repeater 的代理不会重建（改完「图标不变」这种静默失效）。
         self._steps = [{**s, "state": state} if s["key"] == key else s for s in self._steps]
         self.stepsChanged.emit()
         self.set_message(f"{name}：{'就绪' if ready else '未就绪'}")
-
-    # ── Python 侧驱动（QML 不直接调）────────────────────────────
 
     def set_progress(self, value: int) -> None:
         value = max(0, min(100, int(value)))
@@ -141,12 +100,152 @@ class SplashBridge(QObject):
         self.messageChanged.emit()
 
 
-class _FallbackSplash(QWidget):
-    """QML 加载失败时的最小兜底窗口（自绘圆角面板 + 百分比 + 阶段文案）。
+class _NativeSplashWidget(QWidget):
+    """无边框暗色主题原生 QWidget 启动窗。"""
 
-    存在的理由只有一个：**启动时不能什么都不显示**。它不追求还原视觉，
-    只保证「进程起来了、正在检查数据」这件事看得见。
-    """
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.setObjectName("splash_window")
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.SplashScreen
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFixedSize(400, 310)
+
+        self._step_labels: dict[str, QLabel] = {}
+        self._bg_color = QColor(theme.BG_SURFACE)
+        self._border_color = QColor(theme.BORDER)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(28, 26, 28, 24)
+        root.setSpacing(10)
+
+        # 标题 + 版本
+        title_row = QVBoxLayout()
+        title_row.setSpacing(4)
+
+        self._title_label = QLabel("EVE 工业助手", self)
+        self._title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title_font = QFont(self.font())
+        title_font.setPointSize(19)
+        title_font.setBold(True)
+        self._title_label.setFont(title_font)
+        self._title_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+        title_row.addWidget(self._title_label)
+
+        self._subtitle_label = QLabel(f"Industrial Assistant · v{__version__}", self)
+        self._subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._subtitle_label.setStyleSheet(
+            f"color: {theme.TEXT_SECONDARY}; font-size: 11px; background: transparent;"
+        )
+        title_row.addWidget(self._subtitle_label)
+        root.addLayout(title_row)
+
+        divider = QFrame(self)
+        divider.setFrameShape(QFrame.Shape.HLine)
+        divider.setFixedHeight(1)
+        divider.setStyleSheet(f"background: {theme.BORDER}; border: none;")
+        root.addWidget(divider)
+
+        # 进度百分比
+        self._percent_label = QLabel("0%", self)
+        self._percent_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        pct_font = QFont(self.font())
+        pct_font.setPointSize(24)
+        pct_font.setBold(True)
+        self._percent_label.setFont(pct_font)
+        self._percent_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+        root.addWidget(self._percent_label)
+
+        # 进度条
+        self._progress_bar = QProgressBar(self)
+        self._progress_bar.setRange(0, 100)
+        self._progress_bar.setValue(0)
+        self._progress_bar.setTextVisible(False)
+        self._progress_bar.setFixedHeight(6)
+        accent = getattr(theme, "ACCENT_BLUE", "#3b82f6")
+        self._progress_bar.setStyleSheet(
+            f"QProgressBar {{ background: {theme.BG_DARK}; border: none; border-radius: 3px; }}"
+            f"QProgressBar::chunk {{ background: {accent}; border-radius: 3px; }}"
+        )
+        root.addWidget(self._progress_bar)
+
+        # 阶段文案
+        self._stage_label = QLabel("正在检查数据就绪状态...", self)
+        self._stage_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._stage_label.setWordWrap(True)
+        self._stage_label.setStyleSheet(
+            f"color: {theme.TEXT_SECONDARY}; font-size: 12px; background: transparent;"
+        )
+        root.addWidget(self._stage_label)
+
+        # 步骤状态网格（由 set_component 按需填充）
+        self._steps_grid = QGridLayout()
+        self._steps_grid.setContentsMargins(0, 2, 0, 2)
+        self._steps_grid.setHorizontalSpacing(12)
+        self._steps_grid.setVerticalSpacing(4)
+        root.addLayout(self._steps_grid)
+
+        root.addStretch(1)
+
+        # 底部状态行
+        self._message_label = QLabel("", self)
+        self._message_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._message_label.setWordWrap(True)
+        self._message_label.setStyleSheet(
+            f"color: {theme.TEXT_SECONDARY}; font-size: 11px; background: transparent;"
+        )
+        root.addWidget(self._message_label)
+
+        self._center_on_screen()
+
+    def _center_on_screen(self) -> None:
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        geo = screen.availableGeometry()
+        x = geo.x() + (geo.width() - self.width()) // 2
+        y = geo.y() + (geo.height() - self.height()) // 2
+        self.move(x, y)
+
+    def paintEvent(self, event: object) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        painter.setBrush(self._bg_color)
+        painter.setPen(QPen(self._border_color, 1))
+        painter.drawRoundedRect(rect, 12, 12)
+
+    def set_stage(self, text: str) -> None:
+        self._stage_label.setText(str(text))
+
+    def set_message(self, text: str) -> None:
+        self._message_label.setText(str(text))
+
+    def set_progress(self, value: int) -> None:
+        clamped = max(0, min(100, int(value)))
+        self._progress_bar.setValue(clamped)
+        self._percent_label.setText(f"{clamped}%")
+
+    def set_component(self, key: str, name: str, ready: bool) -> None:
+        label = self._step_labels.get(key)
+        if label is None:
+            idx = len(self._step_labels)
+            label = QLabel(self)
+            label.setStyleSheet("font-size: 11px; background: transparent;")
+            self._step_labels[key] = label
+            self._steps_grid.addWidget(label, idx // 2, idx % 2)
+        dot = "●"
+        color = getattr(theme, "ACCENT_GREEN", "#22c55e") if ready else getattr(theme, "ACCENT_YELLOW", "#f59e0b")
+        status_text = "就绪" if ready else "未就绪"
+        label.setText(f'<span style="color:{color};">{dot}</span> {name}')
+        self.set_message(f"{name}：{status_text}")
+
+
+class _FallbackSplash(QWidget):
+    """最小兜底窗口（自绘圆角面板 + 百分比 + 阶段文案，保留供测试兼容）。"""
 
     def __init__(self) -> None:
         super().__init__(None)
@@ -156,8 +255,6 @@ class _FallbackSplash(QWidget):
         self._stage = "正在检查数据就绪状态..."
         self._message = ""
         self._progress = 0
-
-    # 与桥同形的最小接口（SplashScreen 两条路径共用一套调用）
 
     def set_stage(self, text: str) -> None:
         self._stage = str(text)
@@ -200,13 +297,10 @@ class _FallbackSplash(QWidget):
 
 
 class SplashScreen(QObject):
-    """启动画面：显示、状态更新、完成动画（对外接口与旧 QWidget 版逐字一致）。
+    """启动画面：轻量级原生 QWidget 实现，无独立 QQmlEngine。
 
     **必须是 QObject**：`Main.py` 把 `StartupCheckWorker`（QThread）的信号直接连到
-    `set_stage` / `set_component` 上，而 PySide 对**普通 Python 可调用对象**一律用
-    DirectConnection —— 槽会在工作线程里跑，去碰 QML 对象就是跨线程违规
-    （与 `Main.py` 里那个 `_StartupHandler` 注释讲的是同一件事）。
-    绑定到 QObject 的方法才会按接收者线程排队投递到 GUI 线程。
+    `set_stage` / `set_component` 上；绑定到 QObject 的方法才会按接收者线程排队投递到 GUI 线程。
     """
 
     def __init__(self, min_ms: int = 600, parent: QObject | None = None) -> None:
@@ -217,62 +311,21 @@ class SplashScreen(QObject):
         self._progress = 0
         self._fill_timer: QTimer | None = None
         self._fade: QPropertyAnimation | None = None
-
-        self._engine: QQmlEngine | None = None
-        self._component: QQmlComponent | None = None
-        self._icon_provider: PhosphorIconProvider | None = None
         self._bridge: SplashBridge | None = None
         self._fallback: _FallbackSplash | None = None
-        self._window: QWidget | QQuickWindow | None = None
+        self._window: _NativeSplashWidget | _FallbackSplash | None = _NativeSplashWidget()
 
-        try:
-            self._build_qml()
-        except Exception as exc:
-            # 兜底。**必须打 stderr**：此刻 qInstallMessageHandler 还没装，日志 handler
-            # 也可能还没落地，出问题时用户与开发者都得有一条能看见的线索。
-            print(f"[启动画面] QML 加载失败，退回最小兜底窗口：{exc}", file=sys.stderr, flush=True)
-            log.exception("QML 启动画面加载失败，退回最小兜底窗口")
-            self._teardown_qml()
-            self._fallback = _FallbackSplash()
-            self._window = self._fallback
+    # ── 生命周期（Main.py 调用）───────────────────────────────
 
-    # ── 构建 ─────────────────────────────────────────────────
+    def show(self) -> None:
+        """立即显示原生启动画面。"""
+        window = self._window
+        if window is not None:
+            window.show()
+        self._shown_at = time.monotonic()
 
-    def _build_qml(self) -> None:
-        engine = QQmlEngine()
-        self._engine = engine
-        self._bridge = SplashBridge()
-
-        ctx = engine.rootContext()
-        # QML 控件样式必须与生产一致（见 Main.py 的同名调用）
-        ctx.setContextProperty(CONTEXT_NAME, theme_singleton())
-        ctx.setContextProperty("splash", self._bridge)
-
-        # Phosphor 图标（步骤状态图标）：引擎接管 provider 的所有权
-        self._icon_provider = PhosphorIconProvider()
-        engine.addImageProvider(PROVIDER_ID, self._icon_provider)
-
-        path = _QML_ROOT / _SPLASH_QML
-        component = QQmlComponent(engine)
-        self._component = component
-        component.setData(path.read_bytes(), QUrl.fromLocalFile(str(path)))
-        if component.isError():
-            raise RuntimeError("; ".join(e.toString() for e in component.errors()))
-
-        window = component.create(ctx)
-        if not isinstance(window, QQuickWindow):
-            errors = "; ".join(e.toString() for e in component.errors())
-            raise RuntimeError(f"{_SPLASH_QML} 没给出窗口（根元素不是 Window）：{window!r} {errors}")
-        self._window = window
-
-    def _teardown_qml(self) -> None:
-        """丢掉 QML 这一侧（**只能排到下一个事件循环调**，见 `close()`）。
-
-        显式在 GUI 线程 `close() + deleteLater()` 顶层 `QQuickWindow`：
-        `component.create()` 产出的 `Window` 无父对象，若只清 Python 引用而落入循环 GC，
-        后台工作线程触发 GC 时会在非 GUI 线程析构 `QQuickWindow` / DXGI 渲染线程与定时器，
-        引发 `QObject::~QObject: Timers cannot be stopped from another thread` 与闪退。
-        """
+    def close(self) -> None:
+        """隐藏并延迟销毁启动窗，避免在动画信号处理器中就地删除目标对象。"""
         if self._fill_timer is not None:
             self._fill_timer.stop()
             self._fill_timer.deleteLater()
@@ -281,84 +334,48 @@ class SplashScreen(QObject):
             self._fade.stop()
             self._fade = None
         window = self._window
-        component = self._component
-        engine = self._engine
         self._window = None
-        self._component = None
-        self._engine = None
-        self._icon_provider = None
-        self._bridge = None
-        if isinstance(window, QQuickWindow):
-            window.close()
-            window.deleteLater()
-        if component is not None:
-            component.deleteLater()
-        if engine is not None:
-            engine.deleteLater()
-
-    # ── 生命周期（Main.py 调用）───────────────────────────────
-
-    def show(self) -> None:
-        """显示 splash，把步骤表的加载排到**首帧之后**。
-
-        实测（本机，同一脚本内 A/B，各 4 轮）：步骤表若在这之前加载，进程启动到
-        splash 出画是 538~614ms；挪到首帧之后是 381~408ms。差额的来源是渲染线程的
-        首次 sync 要等 GUI 线程回到事件循环 —— GUI 线程在 `show()` 之后接着干任何活，
-        都会原样推迟首帧。所以这里**不在 show() 里同步加载**，而是等 `frameSwapped`
-        （渲染线程发的，必须排回 GUI 线程再动 QML）。
-        """
-        window = self._window
+        self._fallback = None
         if window is not None:
-            window.show()
-        self._shown_at = time.monotonic()
-        if self._bridge is None:
-            return
-        if isinstance(window, QQuickWindow):
-            window.frameSwapped.connect(self._on_first_frame, _ONCE_ON_GUI_THREAD)
-        else:
-            self._bridge.load_steps()  # 兜底窗口没有渲染线程，直接加载
-
-    def _on_first_frame(self) -> None:
-        """首帧已出画 → 这时再拉步骤表（见 `show()`）。"""
-        if self._bridge is not None:
-            self._bridge.load_steps()
-
-    def close(self) -> None:
-        """收尾：藏窗口，然后把 QML 引擎排到下一拍拆掉。
-
-        **不能就地拆**：`close()` 是从淡出动画的 `finished` 回调里调进来的，
-        而那个动画的目标正是引擎拥有的窗口 —— 在信号处理器里销毁自己所属的对象，
-        Qt 会报 CRITICAL（与外壳「关闭要延迟一拍」同因）。
-        """
-        if self._window is not None:
-            self._window.hide()
-        if self._engine is not None:
-            QTimer.singleShot(0, self._teardown_qml)
+            window.hide()
+            window.deleteLater()
 
     # ── 状态更新（由 StartupCheckWorker 信号驱动）───────────────
 
     def set_stage(self, msg: str) -> None:
-        if self._bridge is not None:
-            self._bridge.setStage(str(msg))
+        if self._window is not None:
+            self._window.set_stage(str(msg))
         elif self._fallback is not None:
             self._fallback.set_stage(str(msg))
 
+    def set_status(self, msg: str) -> None:
+        """`set_stage` 的语义别名。"""
+        self.set_stage(msg)
+
+    def set_progress(self, value: int) -> None:
+        """直接更新进度百分比（0–100）。"""
+        self._progress = max(0, min(100, int(value)))
+        self._set_progress(self._progress)
+
     def set_component(self, key: str, name: str, ready: bool) -> None:
-        if self._bridge is not None:
-            self._bridge.setComponent(key, name, bool(ready))
+        window = self._window
+        if isinstance(window, _NativeSplashWidget):
+            window.set_component(key, name, bool(ready))
+        elif window is not None:
+            window.set_message(f"{name}：{'就绪' if ready else '未就绪'}")
         elif self._fallback is not None:
             self._fallback.set_message(f"{name}：{'就绪' if ready else '未就绪'}")
 
     def complete(self, on_done: Callable[[], None]) -> None:
-        """检查完成：保证最小显示时间 → 进度 0→100 快速动画 → 短暂停留 → 淡出。
-
-        检查阶段进度条不增长（避免被 worker 子线程 GIL 抢占拖住造成"卡住"观感），
-        检查完成后统一播放收尾动画。节奏与旧 QWidget 版逐项一致。
-        """
+        """检查完成：保证最小显示时间 → 进度 0→100 快速动画 → 短暂停留 → 淡出。"""
         self._on_done = on_done if callable(on_done) else (lambda: None)
         elapsed_ms = (time.monotonic() - self._shown_at) * 1000
         wait = max(0, int(self._min_ms - elapsed_ms))
         QTimer.singleShot(wait, self._start_fill)
+
+    def finish(self) -> None:
+        """立即结束并隐藏启动窗，触发回调（若已注册）。"""
+        self._finish()
 
     # ── 收尾动画 ─────────────────────────────────────────────
 
@@ -402,16 +419,16 @@ class SplashScreen(QObject):
         on_done, self._on_done = self._on_done, lambda: None
         on_done()
 
-    # ── 内部：把进度/提示送进当前这套显示（QML 或兜底）──────────
+    # ── 内部：把进度/提示送进当前窗口 ──────────────────────────
 
     def _set_progress(self, value: int) -> None:
-        if self._bridge is not None:
-            self._bridge.set_progress(value)
+        if self._window is not None:
+            self._window.set_progress(value)
         elif self._fallback is not None:
             self._fallback.set_progress(value)
 
     def _set_message(self, text: str) -> None:
-        if self._bridge is not None:
-            self._bridge.set_message(text)
+        if self._window is not None:
+            self._window.set_message(text)
         elif self._fallback is not None:
             self._fallback.set_message(text)

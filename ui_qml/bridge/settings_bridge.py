@@ -73,7 +73,6 @@ def _normalize_tab_index(tab: int | str) -> int:
     # 旧版 initial_tab=4 为 AI 页签
     return 2
 
-
 #: 卡片上预览的三个色块（与 Widgets 版 `_SWATCH_KEYS` 同序同源）
 _SWATCH_KEYS = ("BG_SURFACE", "PRIMARY", "TEXT_PRIMARY")
 

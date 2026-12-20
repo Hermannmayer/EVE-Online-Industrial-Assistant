@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import Property, QObject, Qt, Signal, Slot
+from PySide6.QtCore import Property, QObject, Qt, QThread, Signal, Slot
 
 from core.constants import TRADE_HUB_IDS, TRADE_HUBS
 from core.logger import log
@@ -56,8 +56,85 @@ def _next_sort_order(model: object, column: int, numeric: frozenset[int]) -> Qt.
     return Qt.SortOrder.DescendingOrder if column in numeric else Qt.SortOrder.AscendingOrder
 
 
+class _ContractInitialLoadWorker(QThread):
+    """后台异步执行合同页首屏只读查库（星域名 + 三页签条数 + 当前页签行）。"""
+
+    finished_signal = Signal(int, str, str, list, list, str)  # gen, tab_key, region_label, counts, rows, error
+
+    def __init__(
+        self,
+        gen: int,
+        region_id: int,
+        tab_key: str,
+        price_type: str,
+        jump_mode: str,
+        min_security: float,
+        base_filters: dict,
+        blueprint_only: bool,
+    ) -> None:
+        super().__init__(None)
+        self._gen = gen
+        self._region_id = region_id
+        self._tab_key = tab_key
+        self._price_type = price_type
+        self._jump_mode = jump_mode
+        self._min_security = min_security
+        self._base_filters = dict(base_filters)
+        self._blueprint_only = blueprint_only
+
+    def run(self) -> None:
+        from services.contract_service import (
+            count_tab,
+            load_auction_contracts,
+            load_courier_contracts,
+            load_exchange_contracts,
+            region_name,
+        )
+
+        try:
+            label = ""
+            try:
+                label = region_name(self._region_id)
+            except Exception:
+                log.exception("星域名称读取失败, region_id=%s", self._region_id)
+
+            counts: list[int] = []
+            for key in _TAB_KEYS:
+                filters = {**self._base_filters, "blueprint_only": self._blueprint_only if key == "exchange" else False}
+                try:
+                    counts.append(count_tab(self._region_id, _TAB_TYPES[key], filters))
+                except Exception:
+                    log.exception("页签条数统计失败, tab=%s", key)
+                    counts.append(0)
+
+            rows: list = []
+            error = ""
+            try:
+                if self._tab_key == "courier":
+                    rows = load_courier_contracts(
+                        self._region_id, self._jump_mode, self._min_security, self._base_filters
+                    )
+                elif self._tab_key == "auction":
+                    rows = load_auction_contracts(self._region_id, self._price_type, self._base_filters)
+                else:
+                    rows = load_exchange_contracts(self._region_id, self._price_type, self._base_filters)
+            except Exception as ex:
+                log.exception("合同查询失败, tab=%s", self._tab_key)
+                error = f"数据库查询失败: {ex}"
+
+            self.finished_signal.emit(self._gen, self._tab_key, label, counts, rows, error)
+        finally:
+            try:
+                from core.container import get_container
+
+                get_container().db_manager.close_thread_connections()
+            except Exception:
+                log.debug("关闭合同加载线程数据库连接失败", exc_info=True)
+
+
 class ContractBridge(QObject):
     rowsChanged = Signal()  # 行数 / 状态文案 / 进度
+    loadingChanged = Signal()  # 首屏异步加载态
     #: 当前页签的表格**即将整表换行**（`set_rows` → `beginResetModel`）。
     #: 自动补齐每 500 条就回灌一次列表；QML 侧在收到本信号时记下 `contentY`，
     #: 模型 reset 后还原 —— 否则用户滚在哪都会被拽回顶部（同关注页的滚动保持）。
@@ -72,6 +149,10 @@ class ContractBridge(QObject):
         self._shell = shell
         self._tab_index = 0
         self._status = "尚未拉取合同"
+        self._loading = False
+        self._load_gen = 0
+        self._load_worker: QThread | None = None
+        self._active_load_workers: list[_ContractInitialLoadWorker] = []
         self._busy_worker: QObject | None = None
         self._fill_worker: QObject | None = None
         self._items_worker: QObject | None = None
@@ -312,6 +393,7 @@ class ContractBridge(QObject):
 
     statusText = Property(str, lambda self: self._status, notify=rowsChanged)
     busy = Property(bool, lambda self: self._busy_worker is not None, notify=rowsChanged)
+    loading = Property(bool, lambda self: self._loading, notify=loadingChanged)
     tabCounts = Property(list, lambda self: list(self._tab_counts), notify=rowsChanged)
 
     # ── 表头排序（点一次排，再点一次反向）──
@@ -337,8 +419,60 @@ class ContractBridge(QObject):
         self.rowsChanged.emit()
 
     @Slot()
+    def loadInitialAsync(self) -> None:
+        """首屏异步查库（星域名 + 三页签条数 + 当前页签行），带代际守卫。"""
+        self._load_gen += 1
+        gen = self._load_gen
+        self._loading = True
+        self._status = "正在加载合同…"
+        self.loadingChanged.emit()
+        self.rowsChanged.emit()
+
+        worker = _ContractInitialLoadWorker(
+            gen=gen,
+            region_id=self._region_id,
+            tab_key=self._tab_key,
+            price_type=_PRICE_KEYS[self._price_type_index],
+            jump_mode=_JUMP_KEYS[self._jump_mode_index],
+            min_security=self._min_security,
+            base_filters=self._filter_params(),
+            blueprint_only=self._blueprint_only,
+        )
+        self._load_worker = worker
+        self._active_load_workers.append(worker)
+        worker.finished.connect(lambda w=worker: self._discard_load_worker(w))
+        worker.finished_signal.connect(self._on_initial_loaded)
+        spawn(worker)
+
+    def _discard_load_worker(self, worker: _ContractInitialLoadWorker) -> None:
+        if worker in self._active_load_workers:
+            self._active_load_workers.remove(worker)
+        if self._load_worker is worker:
+            self._load_worker = None
+
+    def _on_initial_loaded(
+        self, gen: int, tab_key: str, region_label: str, counts: list, rows: list, error: str
+    ) -> None:
+        if gen != self._load_gen:
+            return
+        self._load_worker = None
+        self._loading = False
+        self.loadingChanged.emit()
+        if region_label:
+            self._region_label = region_label
+            self.regionChanged.emit()
+        self._tab_counts = list(counts)
+        self._on_loaded(tab_key, rows, error)
+        if not error and self._page_shown:
+            self._start_backfill(rows)
+
+    @Slot()
     def loadTab(self) -> None:
         """切页签 / 改筛选 / 进页面都走这条：查库 + 刷新页签条数 + 起后台补齐。"""
+        self._load_gen += 1
+        if self._loading:
+            self._loading = False
+            self.loadingChanged.emit()
         self._refresh_tab_counts()
         self._reload_rows(auto_backfill=True)
 
@@ -471,17 +605,6 @@ class ContractBridge(QObject):
 
     # ── 补齐物品 / 发布者名字（价差与图标的前提）──
 
-    @staticmethod
-    def _preload_importers() -> None:
-        """起补齐线程**之前**，在主线程里把 `services.importers` 整包导完。
-
-        QThread 里现导它会与启动期的其他导入抢同一把模块锁 —— 实测直接
-        `_DeadlockError: deadlock detected by _ModuleLock('services.importers.getindustry')`
-        （合同页进场即自动补齐时必现：那一刻外壳正在装载其余页面）。手动补齐是启动之后
-        才点的，所以从前没暴露。导入只在第一次真正发生，之后是 `sys.modules` 命中。
-        """
-        import services.importers  # noqa: F401
-
     def _start_backfill(self, rows: list[dict]) -> None:
         """进页签后自动补齐**当前列表**缺的东西：发布者名字 + 合同物品。
 
@@ -501,7 +624,6 @@ class ContractBridge(QObject):
 
         from ui_qml.workers.contract_workers import ContractFillWorker
 
-        self._preload_importers()
         self._last_fill_reload_at = 0.0
         worker = ContractFillWorker(self._region_id, self._tab_key, issuer_ids=issuer_ids, contract_ids=contract_ids)
         self._busy_worker = worker
@@ -526,7 +648,6 @@ class ContractBridge(QObject):
 
         from ui_qml.workers.contract_workers import ContractFillWorker
 
-        self._preload_importers()
         self._last_fill_reload_at = 0.0
         self._status = "正在补齐本星域全部物品…"
         self.rowsChanged.emit()
@@ -630,9 +751,15 @@ class ContractBridge(QObject):
         if not isValid(self):
             return
 
-        for worker in (self._busy_worker, self._items_worker):
-            if worker is None or not isValid(worker):
+        self._load_gen += 1
+        workers = [self._busy_worker, self._items_worker, self._load_worker, *self._active_load_workers]
+        self._active_load_workers.clear()
+        self._load_worker = None
+        seen: set[int] = set()
+        for worker in workers:
+            if worker is None or not isValid(worker) or id(worker) in seen:
                 continue
+            seen.add(id(worker))
             stop = getattr(worker, "stop", None)
             if callable(stop) and worker is self._busy_worker:
                 stop()  # 补齐任务要主动请求中断，否则它会一直跑下去

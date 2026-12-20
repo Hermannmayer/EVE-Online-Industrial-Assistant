@@ -1,7 +1,7 @@
 """ESI HTTP 客户端单元测试"""
 
 import asyncio
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import aiohttp
 import pytest
@@ -256,5 +256,83 @@ class TestFetchState:
             async with client:
                 client.session.get = Mock(return_value=resp_500)
                 assert await client.fetch_state("https://esi.example.com/a") == (None, None, {})
+
+        asyncio.run(run())
+
+
+# ── Merged from test_phase1_client_importers.py (TestClientPhase1) ──
+
+def _make_mock_resp(status: int = 200, text: str = "{}", headers: dict | None = None):
+    mock = AsyncMock()
+    mock.status = status
+    mock.text = AsyncMock(return_value=text)
+    mock.json = AsyncMock(side_effect=ValueError("invalid json"))
+    mock.headers = headers or {}
+    if status >= 400:
+        err = aiohttp.ClientResponseError(status=status, request_info=Mock(), history=())
+        mock.raise_for_status = Mock(side_effect=err)
+    else:
+        mock.raise_for_status = Mock()
+    mock.__aenter__.return_value = mock
+    mock.__aexit__.return_value = None
+    return mock
+
+
+class TestClientPhase1:
+    def test_400_401_403_and_long_429_do_not_retry(self):
+        async def run():
+            for status in (400, 401, 403):
+                client = APIClient(retries=3)
+                async with client:
+                    client.session.get = Mock(return_value=_make_mock_resp(status=status))
+                    assert await client.fetch("https://esi.example.com/x") is None
+                    assert client.session.get.call_count == 1
+
+                    client.session.get.reset_mock()
+                    assert await client.fetch_state("https://esi.example.com/x") == (None, None, {})
+                    assert client.session.get.call_count == 1
+
+            client = APIClient(retries=3)
+            async with client:
+                long_429 = _make_mock_resp(status=429, headers={"Retry-After": "600"})
+                client.session.get = Mock(return_value=long_429)
+                assert await client.fetch("https://esi.example.com/x") is None
+                assert client.session.get.call_count == 1
+
+        asyncio.run(run())
+
+    def test_error_limit_and_420_trigger_backoff(self):
+        sleeps: list[float] = []
+
+        async def _fake_sleep(sec: float) -> None:
+            sleeps.append(sec)
+
+        async def run():
+            client = APIClient(retries=2)
+            async with client:
+                r_420 = _make_mock_resp(status=420, headers={"X-ESI-Error-Limit-Reset": "12"})
+                r_low = _make_mock_resp(
+                    status=200,
+                    text='{"ok": true}',
+                    headers={"X-ESI-Error-Limit-Remain": "3", "X-ESI-Error-Limit-Reset": "7"},
+                )
+                client.session.get = Mock(side_effect=[r_420, r_low])
+                with patch("services.client.asyncio.sleep", _fake_sleep):
+                    res = await client.fetch("https://esi.example.com/x")
+                assert res == {"ok": True}
+
+        asyncio.run(run())
+        assert sleeps == [12, 7]
+
+    def test_json_decode_error_and_non_list_fetch_state(self):
+        async def run():
+            client = APIClient(retries=3)
+            async with client:
+                client.session.get = Mock(return_value=_make_mock_resp(status=200, text="<html>bad</html>"))
+                assert await client.fetch("https://esi.example.com/x") is None
+                assert client.session.get.call_count == 1
+
+                client.session.get = Mock(return_value=_make_mock_resp(status=200, text='{"not": "a list"}'))
+                assert await client.fetch_state("https://esi.example.com/x") == (None, None, {})
 
         asyncio.run(run())

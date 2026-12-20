@@ -102,10 +102,15 @@ def create_qml_window(
     component = QQmlComponent(engine)
     component.setData(path.read_bytes(), QUrl.fromLocalFile(str(path)))
     if component.isError():
-        raise RuntimeError("; ".join(e.toString() for e in component.errors()))
+        err_msg = "; ".join(e.toString() for e in component.errors())
+        component.deleteLater()
+        ctx.deleteLater()
+        raise RuntimeError(err_msg)
 
     window = component.create(ctx)
     if not isinstance(window, QQuickWindow):
+        component.deleteLater()
+        ctx.deleteLater()
         raise RuntimeError(f"{qml_file} 的根元素不是 Window：{window!r}")
 
     component.setParent(window)

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from domain.eve_tick import next_undercut_price, round_eve_price, undercut_net_margin
 from services import market_browser_service as mbs
 from services import price_refresh_service as prs
 from services.ui_data_service import query_suggest_items
@@ -304,3 +305,41 @@ class TestQuerySuggestItems:
                 [(90000 + i, f"测试物{i}", f"TestItem{i}", "组", "组", 1.0, 99, 7) for i in range(25)],
             )
         assert len(query_suggest_items("测试物", db=db_manager)) == 25, "25 条前缀匹配必须全部返回（原先截成 10）"
+
+
+# ── Merged from test_phase3_features.py (EVE tick & undercut) ──
+
+def test_round_eve_price() -> None:
+    assert round_eve_price(0.0) == 0.0
+    assert round_eve_price(-12.3) == 0.0
+    assert round_eve_price(float("nan")) == 0.0
+    assert round_eve_price(123456.0) == 123500.0
+    assert round_eve_price(999.94) == 999.9
+    assert round_eve_price(999.96) == 1000.0
+    assert round_eve_price(100.04) == 100.0
+
+
+def test_next_undercut_price_sell_and_buy_boundaries() -> None:
+    assert next_undercut_price(1000.0, side="sell") == 999.9
+    assert next_undercut_price(999.9, side="sell") == 999.8
+    assert next_undercut_price(100.0, side="sell") == 99.99
+    assert next_undercut_price(1001.0, side="sell") == 1000.0
+
+    assert next_undercut_price(999.9, side="buy") == 1000.0
+    assert next_undercut_price(99.99, side="buy") == 100.0
+    assert next_undercut_price(1000.0, side="buy") == 1001.0
+    assert next_undercut_price(0.0, side="sell") == 0.0
+
+    with pytest.raises(ValueError):
+        next_undercut_price(100.0, side="invalid")
+
+
+def test_undercut_net_margin() -> None:
+    margin = undercut_net_margin(
+        1000.0,
+        800.0,
+        broker_rate=0.03,
+        sales_tax_rate=0.02,
+    )
+    assert margin == pytest.approx((1000.0 * 0.95 - 800.0) / 1000.0)
+    assert undercut_net_margin(0.0, 100.0) == 0.0

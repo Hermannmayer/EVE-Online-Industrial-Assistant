@@ -130,3 +130,95 @@ def test_industry_page_countdown_skips_when_inactive(app, mock_db, monkeypatch) 
         assert not called
     finally:
         page.shutdown()
+
+
+def test_page_host_shares_engine_with_isolated_child_context(app, tmp_path) -> None:
+    """多个 PageHost 复用共享 QQmlEngine，子上下文属性隔离且销毁不影响共享引擎。"""
+    from PySide6.QtCore import QObject
+
+    from ui_qml.host import PageHost
+
+    qml_file = tmp_path / "ProbeHost.qml"
+    qml_file.write_text(
+        "import QtQuick\n"
+        "Item {\n"
+        "    property var bound: bridge\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    reset_shared_qml_engine()
+    app.processEvents()
+    shared = get_shared_qml_engine()
+
+    b1 = QObject()
+    b2 = QObject()
+    h1 = PageHost(str(qml_file), context={"bridge": b1})
+    h2 = PageHost(str(qml_file), context={"bridge": b2})
+    try:
+        assert h1.ok() and h2.ok()
+        assert h1.engine() is shared
+        assert h2.engine() is shared
+        assert shared.rootContext().contextProperty("bridge") is None
+        assert h1.context.contextProperty("bridge") is b1
+        assert h2.context.contextProperty("bridge") is b2
+        assert h1.rootObject().property("bound") is b1
+        assert h2.rootObject().property("bound") is b2
+    finally:
+        h1.deleteLater()
+        h2.deleteLater()
+        app.processEvents()
+
+    assert isValid(get_shared_qml_engine())
+
+
+def test_qml_dialog_uses_shared_engine_and_exposes_compat_attrs(app, tmp_path) -> None:
+    """QmlDialog 复用共享 QQmlEngine，并保留 _quick / root_object 兼容属性。"""
+    from ui_qml.dialog_host import DialogBridge, QmlDialog
+
+    qml_file = tmp_path / "ProbeDialog.qml"
+    qml_file.write_text(
+        "import QtQuick\n"
+        "Item {\n"
+        "    property string titleText: bridge.title\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    shared = get_shared_qml_engine()
+    bridge = DialogBridge()
+    bridge.set_title("Probe")
+    dlg = QmlDialog(str(qml_file), bridge)
+    try:
+        assert dlg.ok()
+        assert dlg._quick.engine() is shared
+        assert dlg.root_object is not None
+        assert dlg.root_object.property("titleText") == "Probe"
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        app.processEvents()
+
+    assert isValid(get_shared_qml_engine())
+
+
+def test_splash_screen_is_native_qwidget_without_qml_engine(app) -> None:
+    """SplashScreen 使用原生 QWidget，不创建独立 QQmlEngine 且 API 完整。"""
+    from PySide6.QtWidgets import QWidget
+
+    from ui_qml.splash_window import SplashScreen
+
+    splash = SplashScreen(min_ms=0)
+    try:
+        assert isinstance(splash._window, QWidget)
+        assert not hasattr(splash, "_engine")
+        splash.show()
+        splash.set_stage("初始化中...")
+        splash.set_status("检查数据库...")
+        splash.set_progress(42)
+        splash.set_component("ref", "静态数据", True)
+        app.processEvents()
+        assert splash._progress == 42
+    finally:
+        splash.close()
+        app.processEvents()

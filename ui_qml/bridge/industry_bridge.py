@@ -95,6 +95,7 @@ class IndustryBridge(QObject):
         self._gantt_axis_start_ms = 0.0
         self._fill_open = False
         self._fill_rows: list[dict] = []
+        self._last_price_settings_snapshot = self._snapshot_price_settings()
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
         self._search_timer.timeout.connect(self._run_search)
@@ -406,6 +407,11 @@ class IndustryBridge(QObject):
     def priceSettings(self) -> dict:
         return get_price_settings()
 
+    @staticmethod
+    def _snapshot_price_settings(settings: dict[str, Any] | None = None) -> tuple[tuple[str, Any], ...]:
+        raw = get_price_settings() if settings is None else settings
+        return tuple(sorted((str(k), v) for k, v in raw.items()))
+
     @Slot(str, "QVariant")
     def setPriceSetting(self, key: str, value: Any) -> None:
         """任一价格设置变化 → 落盘 + 通知外部重算。
@@ -418,17 +424,23 @@ class IndustryBridge(QObject):
             return
         settings[key] = value
         save_settings({"price_settings": settings})
+        self._last_price_settings_snapshot = self._snapshot_price_settings(settings)
         self.priceSettingsChanged.emit()
         self._page.load_plans()
 
-    @Slot()
-    def reloadPriceSettings(self) -> None:
+    @Slot(result=bool)
+    def reloadPriceSettings(self) -> bool:
         """页面重新可见时同步一次。
 
         材料倍率与仓库页（导入预览 / 批量设置成本价）是**同一个** settings 字段，
-        在那边改完回到本页时不能还停在旧值。
+        在那边改完回到本页时不能还停在旧值；未变更时直接跳过发射信号。
         """
+        snapshot = self._snapshot_price_settings()
+        if snapshot == self._last_price_settings_snapshot:
+            return False
+        self._last_price_settings_snapshot = snapshot
         self.priceSettingsChanged.emit()
+        return True
 
     # ── 状态栏 ────────────────────────────────────────────────
 

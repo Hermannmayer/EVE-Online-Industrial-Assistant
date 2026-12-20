@@ -57,14 +57,14 @@ def test_v0_db_runs_all_migrations(tmp_mkt_db):
 
     result = sm.ensure_schema("mkt")
 
-    assert result["after"] == 5, "应从 v0 补跑到最新 v5"
+    assert result["after"] == sm.DB_SCHEMA_VERSIONS["mkt"], "应从 v0 补跑到最新"
     conn = sqlite3.connect(str(tmp_mkt_db))
     v = conn.execute("PRAGMA user_version").fetchone()[0]
     cols = {r[1] for r in conn.execute("PRAGMA table_info(market_prices)")}
     idxs = {r[1] for r in conn.execute("PRAGMA index_list(market_prices)")}
     conn.close()
 
-    assert v == 5
+    assert v == sm.DB_SCHEMA_VERSIONS["mkt"]
     assert "adjusted_price" in cols, "v1→v2 的 adjusted_price 列应补上"
     assert "idx_market_prices_fetch_time" in idxs, "v2→v3 的 fetch_time 索引应补上"
 
@@ -93,7 +93,7 @@ def test_mkt_v2_to_v3_creates_fetch_time_index(tmp_mkt_db):
 
     result = sm.ensure_schema("mkt")
 
-    assert result["after"] == 5
+    assert result["after"] == sm.DB_SCHEMA_VERSIONS["mkt"]
     assert any("索引" in s for s in result["applied"])
     conn = sqlite3.connect(str(tmp_mkt_db))
     idxs = {r[1] for r in conn.execute("PRAGMA index_list(market_prices)")}
@@ -111,7 +111,7 @@ def test_migrations_idempotent(tmp_mkt_db):
     conn = sqlite3.connect(str(tmp_mkt_db))
     v = conn.execute("PRAGMA user_version").fetchone()[0]
     conn.close()
-    assert v == 5
+    assert v == sm.DB_SCHEMA_VERSIONS["mkt"]
 
 
 def test_mkt_v3_to_v4_collects_snapshot_stats_without_an_index(tmp_mkt_db):
@@ -147,7 +147,7 @@ def test_mkt_v3_to_v4_collects_snapshot_stats_without_an_index(tmp_mkt_db):
 
     result = sm.ensure_schema("mkt")
 
-    assert result["after"] == 5
+    assert result["after"] == sm.DB_SCHEMA_VERSIONS["mkt"]
     conn = sqlite3.connect(str(tmp_mkt_db))
     idxs = {r[1] for r in conn.execute("PRAGMA index_list(market_volume_snapshots)")}
     stats = conn.execute("SELECT COUNT(*) FROM sqlite_stat1 WHERE tbl = 'market_volume_snapshots'").fetchone()[0]
@@ -1324,7 +1324,7 @@ def test_mkt_migration_continues_when_backup_fails(tmp_mkt_db, monkeypatch):
 
     result = sm.ensure_schema("mkt")
 
-    assert result["after"] == 5
+    assert result["after"] == sm.DB_SCHEMA_VERSIONS["mkt"]
     assert not result.get("failed")
 
 
@@ -1370,3 +1370,66 @@ def test_bp_v2_to_v3_adds_lookup_indexes(tmp_path, monkeypatch):
     assert {"idx_bp_materials_bp_act", "idx_bp_products_prod_act", "idx_bp_activities_bp"} <= names
     assert result["after"] == 3
     assert sm.ensure_schema("bp")["applied"] == []  # 幂等
+
+
+def test_mkt_v5_to_v6_creates_index_daily_and_ai_cache(tmp_mkt_db):
+    """mkt v5→v6：创建 market_index_daily 物化表及索引、price_history(region_id, date) 索引与 ai_brief_cache。"""
+    conn = sqlite3.connect(str(tmp_mkt_db))
+    conn.execute(
+        """
+        CREATE TABLE price_history (
+            type_id INTEGER NOT NULL,
+            region_id INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            average REAL,
+            volume INTEGER,
+            PRIMARY KEY (type_id, region_id, date)
+        )
+        """
+    )
+    conn.execute("PRAGMA user_version = 5")
+    conn.commit()
+    conn.close()
+
+    result = sm.ensure_schema("mkt")
+
+    assert result["after"] == sm.DB_SCHEMA_VERSIONS["mkt"]
+    assert not result.get("failed")
+    conn = sqlite3.connect(str(tmp_mkt_db))
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    conn.close()
+    assert {"market_index_daily", "ai_brief_cache"} <= tables
+    assert {"idx_market_index_daily_region_date", "idx_price_history_region_date"} <= indexes
+    assert sm.ensure_schema("mkt")["applied"] == []  # 幂等
+
+
+def test_user_v24_to_v25_drops_duplicate_index_and_consolidates_tables(tmp_user_db):
+    """user v24→v25：删除重复索引 idx_prod_plans_bp，保留 idx_prod_plans_assigned_bp 并收口运行期建表。"""
+    conn = sqlite3.connect(str(tmp_user_db))
+    conn.execute("CREATE TABLE production_plans (id INTEGER PRIMARY KEY, assigned_blueprint_id INTEGER)")
+    conn.execute("CREATE INDEX idx_prod_plans_bp ON production_plans(assigned_blueprint_id)")
+    conn.execute("CREATE INDEX idx_prod_plans_assigned_bp ON production_plans(assigned_blueprint_id)")
+    conn.execute("PRAGMA user_version = 24")
+    conn.commit()
+    conn.close()
+
+    result = sm.ensure_schema("user")
+
+    assert result["after"] == sm.DB_SCHEMA_VERSIONS["user"]
+    assert not result.get("failed")
+    conn = sqlite3.connect(str(tmp_user_db))
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    conn.close()
+    assert "idx_prod_plans_bp" not in indexes
+    assert "idx_prod_plans_assigned_bp" in indexes
+    assert {
+        "watchlist_items",
+        "hangars",
+        "inventory_items",
+        "user_blueprints",
+        "ai_trading_profile",
+        "ai_brief_history",
+    } <= tables
+    assert sm.ensure_schema("user")["applied"] == []  # 幂等

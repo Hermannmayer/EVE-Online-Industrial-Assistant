@@ -16,9 +16,10 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, Qt, Signal, Slot
+from PySide6.QtCore import Property, QObject, Qt, QThread, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -27,6 +28,7 @@ from services.event_bus import (
     EVENT_HANGAR_CONFIG_CHANGED,
     EVENT_INVENTORY_CHANGED,
     EVENT_PLANS_CHANGED,
+    EVENT_PRICES_UPDATED,
     get_event_bus,
 )
 from services.user_settings import get_price_settings, save_settings
@@ -34,6 +36,15 @@ from ui_qml.bridge.industry_bridge import PRICE_TYPES
 from ui_qml.models.inventory_qml_models import BlueprintQmlModel, InvQmlModel
 
 __all__ = ["InventoryBridge"]
+
+_LIVE_LOAD_WORKERS: set[QThread] = set()
+
+
+def _spawn_load_worker(worker: QThread) -> QThread:
+    _LIVE_LOAD_WORKERS.add(worker)
+    worker.finished.connect(lambda: _LIVE_LOAD_WORKERS.discard(worker))
+    worker.start()
+    return worker
 
 _TYPE_FILTERS = ["全部", "蓝图原图", "蓝图拷贝", "反应公式"]
 _TECH_FILTERS = ["全部", "T1", "T2", "T3"]
@@ -73,6 +84,191 @@ def _items_total_text(total: dict | None) -> str:
     return text
 
 
+class _InventoryLoadWorker(QThread):
+    """后台异步加载仓库页全部数据（init_db + 机库 + 物品 + 市场分类 + 蓝图与经济指标）。"""
+
+    finished_signal = Signal(int, dict)
+
+    def __init__(
+        self,
+        gen: int,
+        db_inited: bool,
+        hangar_index: int,
+        cached_categories: list[dict] | None,
+        cached_tech_levels: dict[int, int] | None,
+        cached_reaction_ids: set[int] | None,
+    ) -> None:
+        super().__init__(None)
+        self._gen = gen
+        self._db_inited = db_inited
+        self._hangar_index = hangar_index
+        self._cached_categories = cached_categories
+        self._cached_tech_levels = cached_tech_levels
+        self._cached_reaction_ids = cached_reaction_ids
+
+    def run(self) -> None:
+        from core.container import get_container
+        from core.logger import log
+        from services.inventory_manager import (
+            get_blueprint_materials_batch,
+            get_blueprint_product_info_batch,
+            get_blueprint_reaction_ids,
+            get_blueprint_status_map,
+            get_blueprint_tech_levels,
+            get_blueprints,
+            get_hangars,
+            get_items,
+            get_total_value,
+            init_db,
+        )
+        from services.name_resolver import resolve_system_display_names_batch
+
+        try:
+            if not self._db_inited:
+                init_db()
+
+            raw_hangars = get_hangars()
+            systems = resolve_system_display_names_batch(
+                [h["solar_system_id"] for h in raw_hangars if h.get("solar_system_id")]
+            )
+            hangars: list[dict] = []
+            for hangar in raw_hangars:
+                label = hangar["name"]
+                sid = hangar.get("solar_system_id")
+                if sid and sid in systems:
+                    label = f"{label} ({systems[sid]})"
+                hangars.append({**hangar, "label": label})
+
+            if hangars:
+                hangar_index = min(self._hangar_index, len(hangars) - 1)
+                current_hangar_id = hangars[hangar_index]["id"]
+            else:
+                hangar_index = 0
+                current_hangar_id = None
+
+            if current_hangar_id is not None:
+                items = get_items(current_hangar_id)
+                total_text = _items_total_text(get_total_value(current_hangar_id, "sell"))
+            else:
+                items = []
+                total_text = _items_total_text(None)
+
+            categories = self._cached_categories
+            category_error = ""
+            if not categories:
+                categories = [{"name": "全部", "id": None}]
+                try:
+                    for mgid, name in get_container().item_repo.get_root_market_categories():
+                        if name:
+                            categories.append({"name": name, "id": mgid})
+                except Exception:
+                    log.exception("加载市场分类失败")
+                    category_error = "市场分类加载失败，详见日志"
+
+            tech_levels = self._cached_tech_levels or get_blueprint_tech_levels()
+            reaction_ids = self._cached_reaction_ids or get_blueprint_reaction_ids()
+
+            blueprints = get_blueprints(current_hangar_id)
+            try:
+                from services.plan_execution import get_occupied_blueprint_ids
+
+                occupied = get_occupied_blueprint_ids()
+            except Exception:
+                occupied = set()
+
+            product_info = get_blueprint_product_info_batch([bp["blueprint_type_id"] for bp in blueprints])
+            bp_rows: list[dict] = []
+            for bp in blueprints:
+                bp["occupied"] = bp["id"] in occupied
+                bpid = bp["blueprint_type_id"]
+                info = product_info.get(bpid)
+                if info:
+                    bp["product_type_id"] = info["product_type_id"]
+                    bp["product_name"] = info["product_name"]
+                    bp["product_quantity"] = info["product_quantity"]
+                    bp["base_time"] = info["base_time"]
+                else:
+                    bp["product_type_id"] = None
+                    bp["product_name"] = "-"
+                    bp["product_quantity"] = 1
+                    bp["base_time"] = 0
+                if not bp.get("zh_name") and bp.get("product_name") and bp["product_name"] != "-":
+                    bp["display_name"] = bp["product_name"].replace(" II", "蓝图 II").replace(" I", "蓝图 I")
+                bp["tech_level"] = tech_levels.get(bpid, 1)
+                bp["is_reaction"] = bpid in reaction_ids
+                bp_rows.append(bp)
+
+            status_map = get_blueprint_status_map(bp_rows)
+            for row in bp_rows:
+                row["status"] = status_map.get(row["id"], "-")
+
+            if bp_rows:
+                settings = get_price_settings()
+                mat_region = _hub_region(settings.get("mat_hub"))
+                prod_region = _hub_region(settings.get("prod_hub"))
+                mat_price_type = str(settings.get("mat_price_type") or "sell")
+                prod_price_type = str(settings.get("prod_price_type") or "sell")
+                mat_mult = _positive_mult(settings.get("mat_mult"))
+                prod_mult = _positive_mult(settings.get("prod_mult"))
+
+                bp_materials = get_blueprint_materials_batch([r["blueprint_type_id"] for r in bp_rows])
+                material_ids = {mid for mats in bp_materials.values() for mid, _ in mats}
+                product_ids = {r["product_type_id"] for r in bp_rows if r.get("product_type_id")}
+
+                repo = get_container().market_repo
+                mat_prices = dict(repo.get_prices_by_region(sorted(material_ids), mat_region, mat_price_type)) if material_ids else {}
+                prod_prices = dict(repo.get_prices_by_region(sorted(product_ids), prod_region, prod_price_type)) if product_ids else {}
+
+                for row in bp_rows:
+                    materials = bp_materials.get(row["blueprint_type_id"], [])
+                    total_cost = sum(qty * mat_prices[mid] * mat_mult for mid, qty in materials if mat_prices.get(mid))
+                    product_id = row.get("product_type_id")
+                    product_price = prod_prices.get(product_id) if product_id else None
+                    row["material_cost"] = total_cost if total_cost > 0 else None
+                    row["revenue"] = (product_price * prod_mult * row.get("product_quantity", 1)) if product_price else None
+                    cost, revenue = row["material_cost"], row["revenue"]
+                    row["margin"] = ((revenue - cost) / cost * 100) if (cost and revenue) else None
+
+            self.finished_signal.emit(
+                self._gen,
+                {
+                    "hangars": hangars,
+                    "hangar_index": hangar_index,
+                    "current_hangar_id": current_hangar_id,
+                    "items": items,
+                    "total_text": total_text,
+                    "categories": categories,
+                    "category_error": category_error,
+                    "tech_levels": tech_levels,
+                    "reaction_ids": reaction_ids,
+                    "bp_rows": bp_rows,
+                },
+            )
+        except Exception as ex:
+            log.exception("仓库后台加载失败")
+            self.finished_signal.emit(
+                self._gen,
+                {
+                    "hangars": [],
+                    "hangar_index": 0,
+                    "current_hangar_id": None,
+                    "items": [],
+                    "total_text": _items_total_text(None),
+                    "categories": self._cached_categories or [{"name": "全部", "id": None}],
+                    "category_error": "",
+                    "tech_levels": self._cached_tech_levels or {},
+                    "reaction_ids": self._cached_reaction_ids or set(),
+                    "bp_rows": [],
+                    "error": str(ex),
+                },
+            )
+        finally:
+            try:
+                get_container().db_manager.close_thread_connections()
+            except Exception:
+                log.debug("关闭仓库加载线程数据库连接失败", exc_info=True)
+
+
 class InventoryBridge(QObject):
     """仓库页（机库 + 蓝图）的 QML 后端。"""
 
@@ -81,14 +277,20 @@ class InventoryBridge(QObject):
     blueprintsChanged = Signal()  # 蓝图表 + 统计 + 过滤器
     selectionChanged = Signal()  # 选中集（含修订号）
     priceSettingsChanged = Signal()  # 蓝图管理的价格来源设置变化（QML 重读 priceSettings）
+    loadingChanged = Signal()  # 异步首次加载 / 刷新态
     _domainEventTriggered = Signal(str)
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        from services.inventory_manager import init_db
-
-        init_db()
         self._shell = shell
+        self._db_inited = False
+        self._initialized = False
+        self._dirty = True
+        self._last_loaded_ts = 0.0
+        self._loading = False
+        self._load_gen = 0
+        self._load_worker: QThread | None = None
+        self._active_load_workers: list[_InventoryLoadWorker] = []
 
         # ── 机库 ──
         self._hangars: list[dict] = []
@@ -108,7 +310,7 @@ class InventoryBridge(QObject):
         self._bp_market_index = 0
         self._bp_search = ""
         self._bp_selection: set[int] = set()
-        self._bp_categories: list[dict] = []
+        self._bp_categories: list[dict] = [{"name": "全部", "id": None}]
         #: 市场分类加载失败时的说明（非空就拼进蓝图表的状态文案，见 `_load_market_categories`）
         self._bp_category_error = ""
         self._bp_tech_levels: dict[int, int] = {}
@@ -119,30 +321,59 @@ class InventoryBridge(QObject):
         self._bp_sort_col = -1
         self._bp_sort_asc = True
 
-        self._reload_hangars()
-        self.refreshItems()  # 构造时就把当前机库的物品表填上（否则首次进页面是空的）
-        self._load_market_categories()
-        self.loadBlueprints()
         self._event_unsubs: list[Any] = []
         self._domainEventTriggered.connect(self._on_domain_event)
         bus = get_event_bus()
-        for event_name in (EVENT_PLANS_CHANGED, EVENT_HANGAR_CONFIG_CHANGED):
+        for event_name in (EVENT_PLANS_CHANGED, EVENT_HANGAR_CONFIG_CHANGED, EVENT_PRICES_UPDATED):
             self._event_unsubs.append(
                 bus.subscribe(event_name, lambda _payload, ev=event_name: self._domainEventTriggered.emit(ev))  # type: ignore[misc]
             )
         unsubs = self._event_unsubs
         self.destroyed.connect(lambda: [u() for u in unsubs])
 
+    loading = Property(bool, lambda self: self._loading, notify=loadingChanged)
+
+    def _ensure_db(self) -> None:
+        if not self._db_inited:
+            from services.inventory_manager import init_db
+
+            init_db()
+            self._db_inited = True
+
+    def mark_dirty(self) -> None:
+        self._dirty = True
+
     @Slot(str)
     def _on_domain_event(self, event_name: str) -> None:
-        """响应领域事件：计划变化刷新蓝图占用，机库变更整页重载。"""
+        """响应领域事件：先标脏；计划变更刷新蓝图占用，机库变更按需异步重载。"""
+        self._dirty = True
         if event_name == EVENT_PLANS_CHANGED:
             self.loadBlueprints()
-        elif event_name == EVENT_HANGAR_CONFIG_CHANGED:
-            self.refreshAll()
+        elif event_name == EVENT_HANGAR_CONFIG_CHANGED and self._initialized:
+            self._start_async_refresh()
+
+    def _discard_load_worker(self, worker: _InventoryLoadWorker) -> None:
+        if worker in self._active_load_workers:
+            self._active_load_workers.remove(worker)
+        if self._load_worker is worker:
+            self._load_worker = None
 
     def shutdown(self) -> None:
-        """取消领域事件订阅。"""
+        """取消领域事件订阅并安全收尾后台加载线程。"""
+        from shiboken6 import isValid
+
+        from ui_qml.workers.lifecycle import drop_worker
+
+        if isValid(self):
+            self._load_gen += 1
+            workers = list(self._active_load_workers)
+            self._active_load_workers.clear()
+            if self._load_worker is not None and self._load_worker not in workers:
+                workers.append(self._load_worker)
+            self._load_worker = None
+            for w in workers:
+                if isValid(w):
+                    drop_worker(w, wait_ms=3000)
         while self._event_unsubs:
             unsub = self._event_unsubs.pop()
             unsub()
@@ -1039,18 +1270,83 @@ class InventoryBridge(QObject):
         if clipboard is not None:
             clipboard.setText(text)
 
+    def _start_async_refresh(self) -> None:
+        self._load_gen += 1
+        gen = self._load_gen
+        self._loading = True
+        self.loadingChanged.emit()
+
+        cached_categories = self._bp_categories if len(self._bp_categories) > 1 else None
+        cached_tech_levels = self._bp_tech_levels or None
+        cached_reaction_ids = self._bp_reaction_ids or None
+
+        worker = _InventoryLoadWorker(
+            gen=gen,
+            db_inited=self._db_inited,
+            hangar_index=self._hangar_index,
+            cached_categories=cached_categories,
+            cached_tech_levels=cached_tech_levels,
+            cached_reaction_ids=cached_reaction_ids,
+        )
+        self._load_worker = worker
+        self._active_load_workers.append(worker)
+        worker.finished.connect(lambda w=worker: self._discard_load_worker(w))
+        worker.finished_signal.connect(self._on_async_loaded)
+        _spawn_load_worker(worker)
+
+    def _on_async_loaded(self, gen: int, payload: dict[str, Any]) -> None:
+        if gen != self._load_gen:
+            return
+        self._load_worker = None
+        self._loading = False
+        if payload.get("error"):
+            self.loadingChanged.emit()
+            return
+        self._db_inited = True
+        self._initialized = True
+        self._dirty = False
+        self._last_loaded_ts = time.monotonic()
+
+        self._hangars = payload["hangars"]
+        self._hangar_index = payload["hangar_index"]
+        self._current_hangar_id = payload["current_hangar_id"]
+        self.hangarChanged.emit()
+
+        items = payload["items"]
+        self._items.set_rows(items)
+        self._items_count = f"共 {len(items)} 项" if self._current_hangar_id is not None else ""
+        self._items_total = payload["total_text"]
+        self.itemsChanged.emit()
+
+        self._bp_categories = payload["categories"]
+        self._bp_category_error = payload["category_error"]
+        self._bp_tech_levels = payload["tech_levels"]
+        self._bp_reaction_ids = payload["reaction_ids"]
+        self._bp_all_rows = payload["bp_rows"]
+        self.applyBlueprintFilter()
+        self.loadingChanged.emit()
+
     @Slot()
     def refreshAll(self) -> None:
+        self._load_gen += 1
+        if self._loading:
+            self._loading = False
+            self.loadingChanged.emit()
+        self._ensure_db()
         self._reload_hangars()
         self.refreshItems()
+        if len(self._bp_categories) <= 1:
+            self._load_market_categories()
         self.loadBlueprints()
+        self._initialized = True
+        self._dirty = False
+        self._last_loaded_ts = time.monotonic()
 
     def on_shown(self) -> None:
-        """页面被切到前台：机库可能刚在「机库设置」里增删改过，整页重取一遍。
+        """页面被切到前台：仅在未初始化或已标脏时异步重载，避免重复切页重复重算。
 
-        机库增删改**不发信号**（`HangarSettingsBridge` 只管自己那份列表），而本页的
-        `_hangars` 与物品表是构造时算好的 —— 不重取就是「新建了机库、仓库管理里看不到、
-        也没法当入库目标」（用户 2026-10-06 报）。外壳 `navigate_to` 按名调这个钩子
-        （见 `shell_window._HOOK_SHOWN`）。
+        机库增删改由 `shell_window` 发布 `EVENT_HANGAR_CONFIG_CHANGED`，价格与计划变更
+        分别由 `EVENT_PRICES_UPDATED` / `EVENT_PLANS_CHANGED` 标脏；本页自身增删改也会标脏。
         """
-        self.refreshAll()
+        if not self._initialized or self._dirty:
+            self._start_async_refresh()

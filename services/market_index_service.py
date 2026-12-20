@@ -452,7 +452,7 @@ CHG_WINDOWS: tuple[tuple[str, int], ...] = (
     ("chg180", 180),
 )
 
-#: `market_index_daily` 建表语句（market.db 是可重建缓存，不走 schema_migrations）
+#: `market_index_daily` 建表语句（现由 `services/schema_migrations.py` 的 `mkt` v6 统一管理，此处保留供建表/测试引用）
 MARKET_INDEX_DDL = """
     CREATE TABLE IF NOT EXISTS market_index_daily (
         type_id INTEGER NOT NULL,
@@ -860,28 +860,62 @@ def _table_exists(conn, name: str) -> bool:
 COVERAGE_RATIO = 0.5
 
 
+#: `_last_history_day` 回看窗口天数：避免在 180 万+ 行 `price_history` 上对整个星域做 `GROUP BY date`。
+_ANCHOR_LOOKBACK_DAYS = 60
+
+
 def _last_history_day(conn_mgr, region_id: int) -> date | None:
     """最新**已补齐**的**成交**数据日（只看 `price_history`，覆盖数达标的那天）。
 
     广度/成交额这类「当日成交」统计必须用它：全服价表里的日子没有成交量，
     拿来当统计日会得到 0 家涨跌（见 `get_breadth`）。
+
+    优化：先通过 `(region_id, date)` 索引 O(log N) 取 `MAX(date)`，再把 `GROUP BY date`
+    限制在近 `_ANCHOR_LOOKBACK_DAYS` 天窗口内，避免扫描整张星域历史表。
     """
     best: str | None = None
     with conn_mgr.connect("mkt") as conn:
         if _table_exists(conn, "price_history"):
-            rows = conn.execute(
-                "SELECT date, COUNT(*) FROM price_history WHERE region_id = ? GROUP BY date ORDER BY date",
+            max_row = conn.execute(
+                "SELECT MAX(date) FROM price_history WHERE region_id = ?",
                 (region_id,),
-            ).fetchall()
-            if rows:
-                typical = max(int(r[1] or 0) for r in rows)
-                threshold = typical * COVERAGE_RATIO
-                # 从最后往前找第一个「覆盖数达标」的日子（通常就是倒数第二天）
-                for day, count in reversed(rows):
-                    if int(count or 0) >= threshold:
-                        best = str(day)
-                        break
-    return date.fromisoformat(best) if best else None
+            ).fetchone()
+            max_day_raw = max_row[0] if max_row else None
+            if max_day_raw:
+                try:
+                    cutoff = (date.fromisoformat(str(max_day_raw)) - timedelta(days=_ANCHOR_LOOKBACK_DAYS)).isoformat()
+                except ValueError:
+                    cutoff = None
+                if cutoff is not None:
+                    rows = conn.execute(
+                        "SELECT date, COUNT(*) FROM price_history "
+                        "WHERE region_id = ? AND date >= ? GROUP BY date ORDER BY date",
+                        (region_id, cutoff),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT date, COUNT(*) FROM price_history WHERE region_id = ? GROUP BY date ORDER BY date",
+                        (region_id,),
+                    ).fetchall()
+                if rows:
+                    typical = max(int(r[1] or 0) for r in rows)
+                    threshold = typical * COVERAGE_RATIO
+                    # 从最后往前找第一个「覆盖数达标」的日子（通常就是倒数第二天）
+                    for day, count in reversed(rows):
+                        if int(count or 0) >= threshold:
+                            best = str(day)
+                            break
+    if not best:
+        return None
+    try:
+        return date.fromisoformat(best)
+    except ValueError:
+        for day_val, _cnt in reversed(rows):
+            try:
+                return date.fromisoformat(str(day_val))
+            except ValueError:
+                continue
+        return None
 
 
 def latest_price_day(region_id: int = JITA_RID, _db=None) -> str | None:
@@ -1254,6 +1288,26 @@ def _persist_points(
             )
 
 
+def read_materialized_index_daily(region_id: int, key: str, *, _db=None) -> list[dict]:
+    """公开 API：读取 `market_index_daily` 物化表里某星域某指数的逐日点位。"""
+    return _read_materialized(_db or get_db(), region_id, key)
+
+
+def upsert_materialized_index_daily(
+    region_id: int,
+    key: str,
+    points: Sequence[dict],
+    *,
+    replace: bool = False,
+    _db=None,
+) -> int:
+    """公开 API：幂等写入/更新 `market_index_daily` 物化表点位，返回写入行数。"""
+    if INDEX_TYPE_IDS.get(key) is None:
+        return 0
+    _persist_points(_db or get_db(), region_id, key, points, replace=replace)
+    return len(points)
+
+
 def _resolve_points(
     conn_mgr,
     region_id: int,
@@ -1422,6 +1476,11 @@ def refresh_index_daily(region_id: int = JITA_RID) -> int:
             )
     clear_index_memory_cache()
     return len(rows)
+
+
+def rebuild_market_index_daily(region_id: int = JITA_RID) -> int:
+    """公开 API：完整重建指定星域的 `market_index_daily` 物化表（委托 `refresh_index_daily`）。"""
+    return refresh_index_daily(region_id=region_id)
 
 
 def _pct(value: float | None, base: float | None) -> float | None:

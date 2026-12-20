@@ -828,3 +828,14 @@ def test_verify_resolved_host_allows_tun_fake_ip_for_https_only(monkeypatch) -> 
     monkeypatch.setattr(ai_settings.socket, "getaddrinfo", fake_dns("169.254.169.254"))
     with pytest.raises(ValueError, match="169.254.0.0/16"):
         ai_settings.verify_resolved_host("https://api.deepseek.com/v1", allow_lan=True)
+
+
+# ── Merged from test_adversarial_audit_fixes.py (format_purchase_multibuy) ──
+
+def test_p3_format_purchase_multibuy_accepts_items_and_proposal_dict():
+    from services.ai_proposals import format_purchase_multibuy
+
+    items = [{"name": "三钛合金", "runs": 1000}]
+    assert "三钛合金" in format_purchase_multibuy(items)
+    assert "1000" in format_purchase_multibuy(items)
+    assert "三钛合金" in format_purchase_multibuy({"kind": "purchase", "items": items})

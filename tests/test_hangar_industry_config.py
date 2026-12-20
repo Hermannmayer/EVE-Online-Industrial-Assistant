@@ -435,3 +435,15 @@ def test_rig_category_for_product(category_id, group_id, expected, broad_rigs):
         assert rig_category_applies("equipment", expected) is (expected == "equipment")
     else:
         assert rig_category_applies("equipment", None) is False
+
+
+# ── Merged from test_adversarial_audit_fixes.py (rig security multipliers) ──
+
+def test_f4_rig_security_multipliers():
+    from services.hangar_industry_config import rig_security_multiplier
+
+    assert rig_security_multiplier(0.9) == pytest.approx(1.0)
+    assert rig_security_multiplier(0.45) == pytest.approx(1.0)
+    assert rig_security_multiplier(0.3) == pytest.approx(1.9)
+    assert rig_security_multiplier(0.0) == pytest.approx(2.1)
+    assert rig_security_multiplier(-0.5) == pytest.approx(2.1)

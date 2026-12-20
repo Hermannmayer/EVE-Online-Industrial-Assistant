@@ -65,15 +65,26 @@ def _in_condition_cooldown(key: tuple[int, int, str], now_ts: float, cooldown_mi
     return (now_ts - prev_ts) < (cooldown_minutes * 60.0)
 
 
-_ENSURED_CONN_IDS: set[int] = set()
+_ENSURED_DB_PATHS: set[str] = set()
 _EXTRA_COLS_ENSURED: bool = False
+
+
+def _db_file_key(conn) -> str:
+    """Resolve the underlying DB file path for once-only DDL guarding (empty for in-memory)."""
+    try:
+        for row in conn.execute("PRAGMA database_list").fetchall():
+            if len(row) >= 3 and row[1] == "main" and row[2]:
+                return str(row[2])
+    except Exception:
+        return ""
+    return ""
 
 
 def _ensure_extra_columns(conn, *, force: bool = False) -> None:
     """惰性为既有 watchlist_items 表补齐可选阈值与告警冷却列，并确保 (type_id, region_id) 唯一索引。"""
     global _EXTRA_COLS_ENSURED
-    conn_id = id(conn)
-    if not force and conn_id in _ENSURED_CONN_IDS:
+    db_key = _db_file_key(conn)
+    if not force and db_key and db_key in _ENSURED_DB_PATHS:
         return
     try:
         cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(watchlist_items)").fetchall()}
@@ -104,7 +115,8 @@ def _ensure_extra_columns(conn, *, force: bool = False) -> None:
         )
     except Exception:
         pass
-    _ENSURED_CONN_IDS.add(conn_id)
+    if db_key:
+        _ENSURED_DB_PATHS.add(db_key)
     _EXTRA_COLS_ENSURED = True
 
 

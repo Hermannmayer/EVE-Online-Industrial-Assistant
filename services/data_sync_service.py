@@ -169,7 +169,7 @@ def _meta_db_key(conn_mgr: Any, conn: Any) -> str:
         if row and len(row) >= 3 and row[2]:
             return str(row[2])
     except Exception:
-        pass
+        log.debug("读取 PRAGMA database_list 失败", exc_info=True)
     return ""
 
 
@@ -213,28 +213,28 @@ def _probe_db_timestamps(conn, conn_mgr=None) -> dict[str, float]:
             if row and row[0]:
                 out["prices"] = _parse_ts(row[0])
     except Exception:
-        pass
+        log.debug("探测 market_prices 更新时间失败", exc_info=True)
     try:
         if _table_exists(conn, "price_history"):
             row = conn.execute("SELECT MAX(date) FROM price_history").fetchone()
             if row and row[0]:
                 out["history"] = _parse_ts(row[0])
     except Exception:
-        pass
+        log.debug("探测 price_history 更新时间失败", exc_info=True)
     try:
         if _table_exists(conn, "lp_store_offers"):
             row = conn.execute("SELECT MAX(updated_at) FROM lp_store_offers").fetchone()
             if row and row[0]:
                 out["lp_store"] = _parse_ts(row[0])
     except Exception:
-        pass
+        log.debug("探测 lp_store_offers 更新时间失败", exc_info=True)
     try:
         if _table_exists(conn, "industry_cost_indices"):
             row = conn.execute("SELECT MAX(updated_at) FROM industry_cost_indices").fetchone()
             if row and row[0]:
                 out["industry"] = _parse_ts(row[0])
     except Exception:
-        pass
+        log.debug("探测 industry_cost_indices 更新时间失败", exc_info=True)
     if conn_mgr is not None:
         try:
             with conn_mgr.connect("user") as uconn:
@@ -252,7 +252,7 @@ def _probe_db_timestamps(conn, conn_mgr=None) -> dict[str, float]:
                                 if ts > out.get("assets", 0.0):
                                     out["assets"] = ts
         except Exception:
-            pass
+            log.debug("探测 user 库资产更新时间失败", exc_info=True)
     return out
 
 
@@ -373,7 +373,7 @@ def run_data_sync(
             try:
                 progress_cb(msg)
             except Exception:
-                pass
+                log.debug("同步进度回调执行失败 msg=%s", msg, exc_info=True)
 
     def _pct_cb(_pct: int, msg: str) -> None:
         if msg:
@@ -413,6 +413,12 @@ def run_data_sync(
                     summary = f"补齐 {days_n} 天历史（{rows_n} 条）"
                 else:
                     summary = "历史日线补齐完成"
+                try:
+                    from services.market_index_service import rebuild_market_index_daily
+
+                    rebuild_market_index_daily(region_id=region_id)
+                except Exception:
+                    log.warning("历史同步后刷新 market_index_daily 失败（已忽略，读路径会自动兜底）", exc_info=True)
                 _record_sync_meta(key, "ok", summary, _db=_db)
                 outcomes[key] = {"status": "ok", "summary": summary}
                 any_updated = True
@@ -471,7 +477,7 @@ def run_data_sync(
 
             clear_market_chain_caches()
         except Exception:
-            pass
+            log.debug("清理 market_chain 缓存失败", exc_info=True)
         updated_domains = [k for k, v in outcomes.items() if v.get("status") == "ok"]
         _emit_sync_event(updated_domains, gen)
 

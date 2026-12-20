@@ -333,3 +333,27 @@ class TestCourierMetrics:
         short = courier_metrics(_contract(reward=10_000_000.0, volume=1_000.0), 5, _NOW)
         long = courier_metrics(_contract(reward=10_000_000.0, volume=1_000.0), 50, _NOW)
         assert short["isk_per_jump_m3"] > long["isk_per_jump_m3"]
+
+
+# ── Merged from test_adversarial_audit_fixes.py (formulas & contracts) ──
+
+def test_wave3b_formulas_and_contracts():
+    """F7/F16/F19/F20: 2位小数取整、经纪人费下限常量、发明技能钳制、合同制造利润扣税。"""
+    from core.eve_formulas import BROKER_FEE_MIN_ISK
+    from domain.contract_analysis import manufacturing_profit
+    from domain.formulas import calc_material_for_runs
+    from domain.research import invention_probability
+
+    assert BROKER_FEE_MIN_ISK == 100.0
+    # F7: 100.004 rounds to 100.00 -> ceil = 100
+    assert calc_material_for_runs(100, me_level=0, runs=1, structure_mat_saving=1.00004) == 100
+    # F19: skills > 5 clamped to 5
+    assert invention_probability(0.3, 99, 99, 99) == invention_probability(0.3, 5, 5, 5)
+    # F20: install fee & market tax deducted when provided
+    bp = {"is_blueprint_copy": True, "runs": 1, "material_efficiency": 0}
+    recipe = {"product_type_id": 100, "output_qty": 1, "materials": [(1, 10)]}
+    prices = {100: 1000.0, 1: 50.0}
+    gross = manufacturing_profit(bp, recipe, prices)
+    net = manufacturing_profit(bp, recipe, prices, install_fee_rate=0.05, market_tax_rate=0.04)
+    assert gross == 500.0
+    assert net == pytest.approx(500.0 - 500.0 * 0.05 - 1000.0 * 0.04)

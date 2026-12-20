@@ -28,8 +28,8 @@ BACKUP_KEEP = 5
 # 每次有 schema 变更时加 1
 DB_SCHEMA_VERSIONS: dict[str, int] = {
     "ref": 1,
-    "mkt": 5,  # v1→v2: adjusted_price 列; v2→v3: market_prices(fetch_time) 索引; v3→v4: market_volume_snapshots 统计信息（**不建索引**，理由见迁移函数）; v4→v5: market_prices(region_id, type_id) 索引
-    "user": 24,  # v1→v2: user_blueprints.cost_per_run;  v2→v3: production_plans 扩展列;  v3→v4: production_plans 执行列;  v4→v5: 机库/计划星系列 + facility_cost_mult 补齐;  v5→v6: hangars 设施类型/设施税/改件;  v6→v7: plan_blueprint_bindings 多蓝图绑定表;  v7→v8: 回填空星系计划（从材料机库带出）;  v8→v9: 修复 production_plans 缺 v2 扩展列的历史库;  v9→v10: production_plans 扣减快照列（撤销精确返还）;  v10→v11: price_snapshots 表收口到迁移;  v11→v12: production_plans 引用式子项需求列（source_mother_ids/component_parent_type_id/demand，共享合并+母项联动重算）;  v12→v13: production_plans 科研作业列（activity/decryptor_type_id/success_rate/research_target_level/actual_output_runs）;  v13→v14: 修复「版本已到 13 但科研列缺失」的历史库;  v14→v15: production_plans 启动成本快照列（material_cost_snapshot，入库/撤销按启动时成本）;  v15→v16: user_blueprints 原图权威化（runs<0 → is_bpo=1/runs=0，-1 退场）;  v16→v17: asset_snapshots / open_orders 表;  v17→v18: asset_snapshots.line_value 列（运行中产线价值）+ order_events 台账表;  v18→v19: esi_tokens 表（按角色绑定的 ESI 刷新令牌）;  v19→v20: open_orders 归属列（char_id/is_corp —— 挂单变动按「角色 × 军团单」分组比较，多来源并存时不再互相误判成交）;  v20→v21: 回填制造计划的 product_name（多蓝图批量加入规划时整批写成第一张蓝图产品名的历史脏数据）;  v21→v22: watchlist_items.added_price（加入关注时的 Jita 卖价，取不到留 NULL）;  v22→v23: production_plans.bp_attempt_short（发明强制完成的尝试流程缺口审计列）;  v23→v24: production_plans.subitem_cost_snapshot（子项删除前固化自制成本，母项成本不回落市价）
+    "mkt": 6,  # v1→v2: adjusted_price 列; v2→v3: market_prices(fetch_time) 索引; v3→v4: market_volume_snapshots 统计信息（**不建索引**，理由见迁移函数）; v4→v5: market_prices(region_id, type_id) 索引; v5→v6: market_index_daily 物化表及索引 + price_history(region_id, date) 索引 + ai_brief_cache 表
+    "user": 25,  # v1→v2: user_blueprints.cost_per_run;  v2→v3: production_plans 扩展列;  v3→v4: production_plans 执行列;  v4→v5: 机库/计划星系列 + facility_cost_mult 补齐;  v5→v6: hangars 设施类型/设施税/改件;  v6→v7: plan_blueprint_bindings 多蓝图绑定表;  v7→v8: 回填空星系计划（从材料机库带出）;  v8→v9: 修复 production_plans 缺 v2 扩展列的历史库;  v9→v10: production_plans 扣减快照列（撤销精确返还）;  v10→v11: price_snapshots 表收口到迁移;  v11→v12: production_plans 引用式子项需求列（source_mother_ids/component_parent_type_id/demand，共享合并+母项联动重算）;  v12→v13: production_plans 科研作业列（activity/decryptor_type_id/success_rate/research_target_level/actual_output_runs）;  v13→v14: 修复「版本已到 13 但科研列缺失」的历史库;  v14→v15: production_plans 启动成本快照列（material_cost_snapshot，入库/撤销按启动时成本）;  v15→v16: user_blueprints 原图权威化（runs<0 → is_bpo=1/runs=0，-1 退场）;  v16→v17: asset_snapshots / open_orders 表;  v17→v18: asset_snapshots.line_value 列（运行中产线价值）+ order_events 台账表;  v18→v19: esi_tokens 表（按角色绑定的 ESI 刷新令牌）;  v19→v20: open_orders 归属列（char_id/is_corp —— 挂单变动按「角色 × 军团单」分组比较，多来源并存时不再互相误判成交）;  v20→v21: 回填制造计划的 product_name（多蓝图批量加入规划时整批写成第一张蓝图产品名的历史脏数据）;  v21→v22: watchlist_items.added_price（加入关注时的 Jita 卖价，取不到留 NULL）;  v22→v23: production_plans.bp_attempt_short（发明强制完成的尝试流程缺口审计列）;  v23→v24: production_plans.subitem_cost_snapshot（子项删除前固化自制成本，母项成本不回落市价）;  v24→v25: 删除重复索引 idx_prod_plans_bp 并收口 watchlist/inventory/ai_trading_profile/ai_brief_history 表结构
     "bp": 3,  # v1→v2: blueprint_materials.wastefactor 列;  v2→v3: 蓝图表查找索引（逐件研究成本 37×）
 }
 
@@ -118,6 +118,44 @@ def _migrate_mkt_v4_to_v5(db_path: str, conn: sqlite3.Connection | None = None) 
     finally:
         if own_conn:
             c.close()
+
+
+_MKT_V6_TABLES_SQL = """
+CREATE TABLE IF NOT EXISTS market_index_daily (
+    type_id INTEGER NOT NULL,
+    region_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    price REAL NOT NULL,
+    volume INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (type_id, region_id, date)
+);
+CREATE INDEX IF NOT EXISTS idx_market_index_daily_region_date
+    ON market_index_daily(region_id, date);
+CREATE TABLE IF NOT EXISTS ai_brief_cache (
+    scope TEXT PRIMARY KEY,
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+
+def _migrate_mkt_v5_to_v6(db_path: str, conn: sqlite3.Connection | None = None) -> str:
+    """v5→v6: 收口 market_index_daily 物化表及索引、price_history(region_id, date) 索引与 ai_brief_cache。"""
+    own_conn = conn is None
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
+    try:
+        _exec_statements(c, _MKT_V6_TABLES_SQL)
+        idx_note = ""
+        if _table_exists(c, "price_history"):
+            c.execute("CREATE INDEX IF NOT EXISTS idx_price_history_region_date ON price_history(region_id, date)")
+            idx_note = " + price_history(region_id, date) 索引"
+        if own_conn:
+            c.commit()
+        return f"新增 market_index_daily / ai_brief_cache 表{idx_note}"
+    finally:
+        if own_conn:
+            c.close()
+
 
 
 def _migrate_user_v1_to_v2(db_path: str, conn: sqlite3.Connection | None = None) -> str:
@@ -825,6 +863,131 @@ def _migrate_user_v23_to_v24(db_path: str, conn: sqlite3.Connection | None = Non
             c.close()
 
 
+_USER_V25_TABLES_SQL = """
+CREATE TABLE IF NOT EXISTS watchlist_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type_id INTEGER NOT NULL,
+    region_id INTEGER NOT NULL DEFAULT 10000002,
+    note TEXT,
+    price_threshold_buy REAL,
+    price_threshold_sell REAL,
+    volume_ratio_threshold REAL,
+    min_net_spread_pct REAL,
+    last_alert_at TEXT,
+    last_buy_price REAL,
+    last_sell_price REAL,
+    added_price REAL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS hangars (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    notes TEXT DEFAULT '',
+    solar_system_id INTEGER DEFAULT NULL,
+    facility_type TEXT DEFAULT NULL,
+    facility_tax REAL DEFAULT NULL,
+    rigs TEXT DEFAULT NULL
+);
+CREATE TABLE IF NOT EXISTS inventory_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hangar_id INTEGER NOT NULL,
+    type_id INTEGER NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 0,
+    cost_price REAL DEFAULT 0,
+    created_at TEXT,
+    FOREIGN KEY (hangar_id) REFERENCES hangars(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_item ON inventory_items(hangar_id, type_id);
+CREATE TABLE IF NOT EXISTS user_blueprints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hangar_id INTEGER NOT NULL,
+    blueprint_type_id INTEGER NOT NULL,
+    is_bpo INTEGER NOT NULL DEFAULT 1,
+    me_level INTEGER NOT NULL DEFAULT 0,
+    te_level INTEGER NOT NULL DEFAULT 0,
+    runs INTEGER NOT NULL DEFAULT 1,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    notes TEXT DEFAULT '',
+    cost_per_run REAL DEFAULT 0,
+    FOREIGN KEY (hangar_id) REFERENCES hangars(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ai_trading_profile (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    capital TEXT,
+    focus TEXT,
+    risk TEXT,
+    updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS ai_brief_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT,
+    scope TEXT,
+    category TEXT,
+    direction TEXT,
+    title TEXT,
+    type_id INTEGER,
+    item_name TEXT,
+    base_price REAL
+);
+"""
+
+
+def _migrate_user_v24_to_v25(db_path: str, conn: sqlite3.Connection | None = None) -> str:
+    """v24→v25: 删除重复索引 idx_prod_plans_bp，收口 watchlist / inventory / AI 表结构。
+
+    - 删除与 ``idx_prod_plans_assigned_bp`` 完全重复的 ``idx_prod_plans_bp``。
+    - 将此前分散在 ``watchlist_manager.py`` / ``inventory_manager.py`` / ``ai_bridge.py``
+      的运行期建表收口到集中迁移（幂等 IF NOT EXISTS + 补齐可选列）。
+    """
+    own_conn = conn is None
+    c: sqlite3.Connection = _open(db_path) if conn is None else conn
+    try:
+        c.execute("DROP INDEX IF EXISTS idx_prod_plans_bp")
+        if _table_exists(c, "production_plans"):
+            plan_cols = {str(r[1]) for r in c.execute("PRAGMA table_info(production_plans)").fetchall()}
+            if "assigned_blueprint_id" in plan_cols:
+                c.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_prod_plans_assigned_bp ON production_plans(assigned_blueprint_id)"
+                )
+        _exec_statements(c, _USER_V25_TABLES_SQL)
+        net = 0
+        net += _add_columns(
+            db_path,
+            "watchlist_items",
+            [
+                ("volume_ratio_threshold", "REAL"),
+                ("min_net_spread_pct", "REAL"),
+                ("last_alert_at", "TEXT"),
+                ("added_price", "REAL DEFAULT NULL"),
+            ],
+            conn=c,
+        )
+        c.execute(
+            """DELETE FROM watchlist_items
+               WHERE id NOT IN (
+                   SELECT MAX(id) FROM watchlist_items GROUP BY type_id, region_id
+               )"""
+        )
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_type_region ON watchlist_items(type_id, region_id)")
+        net += _add_columns(
+            db_path,
+            "ai_brief_history",
+            [
+                ("direction", "TEXT"),
+                ("scope", "TEXT"),
+            ],
+            conn=c,
+        )
+        if own_conn:
+            c.commit()
+        return f"删除重复索引 idx_prod_plans_bp + 收口 watchlist/inventory/ai 表 (补齐 {net} 列)"
+    finally:
+        if own_conn:
+            c.close()
+
+
+
 def _migrate_bp_v2_to_v3(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v2→v3: 蓝图表查找索引（实测逐件研究成本 3.92ms → 0.10ms）"""
     from services.blueprint_reader import blueprint_index_sql
@@ -872,6 +1035,7 @@ _MIGRATIONS: dict[str, dict[int, Callable[..., str]]] = {
         2: _migrate_mkt_v2_to_v3,
         3: _migrate_mkt_v3_to_v4,
         4: _migrate_mkt_v4_to_v5,
+        5: _migrate_mkt_v5_to_v6,
     },
     "user": {
         1: _migrate_user_v1_to_v2,
@@ -897,6 +1061,7 @@ _MIGRATIONS: dict[str, dict[int, Callable[..., str]]] = {
         21: _migrate_user_v21_to_v22,
         22: _migrate_user_v22_to_v23,
         23: _migrate_user_v23_to_v24,
+        24: _migrate_user_v24_to_v25,
     },
     "bp": {
         1: _migrate_bp_v1_to_v2,
@@ -926,6 +1091,10 @@ _PERF_INDEXES: dict[str, tuple[tuple[str, str], ...]] = {
             "market_prices",
             "CREATE INDEX IF NOT EXISTS idx_market_prices_type_region ON market_prices(type_id, region_id)",
         ),
+        (
+            "market_index_daily",
+            "CREATE INDEX IF NOT EXISTS idx_market_index_daily_region_date ON market_index_daily(region_id, date)",
+        ),
     ),
     "ref": (
         (
@@ -937,10 +1106,6 @@ _PERF_INDEXES: dict[str, tuple[tuple[str, str], ...]] = {
         (
             "production_plans",
             "CREATE INDEX IF NOT EXISTS idx_prod_plans_status_sub ON production_plans(status, sub_level)",
-        ),
-        (
-            "production_plans",
-            "CREATE INDEX IF NOT EXISTS idx_prod_plans_bp ON production_plans(assigned_blueprint_id)",
         ),
         (
             "open_orders",

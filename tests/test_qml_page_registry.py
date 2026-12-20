@@ -47,10 +47,24 @@ def _restore_registry():
     QML_BRIDGES.update(original_bridges)
 
 
-def _register_demo() -> None:
+def _register_temp_page(tmp_path) -> str:
+    """写一个最小内联 QML 页并登记到 QML_PAGES["estimate"]，避免依赖已删除的 DemoPage.qml。"""
+    qml_file = tmp_path / "FixturePage.qml"
+    qml_file.write_text(
+        "import QtQuick\n"
+        "Item {\n"
+        "    Rectangle {\n"
+        "        anchors.fill: parent\n"
+        "        color: Theme.pageBg\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    rel_or_abs = str(qml_file)
     QML_PAGES.clear()
     QML_BRIDGES.clear()
-    QML_PAGES["estimate"] = "pages/DemoPage.qml"
+    QML_PAGES["estimate"] = rel_or_abs
+    return rel_or_abs
 
 
 def _engine_with_theme() -> QQmlEngine:
@@ -69,21 +83,21 @@ def test_unregistered_key_returns_none(qapp):
     assert build_page_spec("estimate", None) is None
 
 
-def test_registered_key_returns_spec(qapp):
-    _register_demo()
+def test_registered_key_returns_spec(qapp, tmp_path):
+    qml_path = _register_temp_page(tmp_path)
     spec = build_page_spec("estimate", None)
     assert spec is not None
-    assert spec.qml_file == "pages/DemoPage.qml"
+    assert spec.qml_file == qml_path
     assert spec.hooks is None, "没有 bridge 的纯展示页不该塞一个空钩子"
 
 
-def test_shell_bridge_is_injected_and_stays_alive(qapp):
+def test_shell_bridge_is_injected_and_stays_alive(qapp, tmp_path):
     """`shell` 必须注入**且**由规格的 context 持有强引用。
 
     QML 的 context 不接管所有权：只传临时对象的话会被 GC 回收，
     表现为 `contextProperty("shell")` 查不到（静默失效，页面调用全无反应）。
     """
-    _register_demo()
+    _register_temp_page(tmp_path)
     shell = _FakeShell()
     spec = build_page_spec("estimate", shell)
     assert spec is not None
@@ -115,13 +129,14 @@ def test_build_qml_page_returns_none_for_unregistered_key(qapp):
 
 def test_build_qml_page_returns_none_for_a_missing_file(qapp):
     """QML 文件不存在时返回 None（不抛）—— 外壳据此把本页记为暂缺。"""
-    _register_demo()
+    QML_PAGES.clear()
+    QML_BRIDGES.clear()
     QML_PAGES["estimate"] = "pages/DoesNotExist.qml"
     assert build_qml_page("estimate", None, _engine_with_theme(), QQuickItem()) is None
 
 
-def test_build_qml_page_instantiates_and_parents_the_item(qapp):
-    _register_demo()
+def test_build_qml_page_instantiates_and_parents_the_item(qapp, tmp_path):
+    _register_temp_page(tmp_path)
     root = QQuickItem()
     page = build_qml_page("estimate", None, _engine_with_theme(), root)
     assert page is not None, "登记的整页 QML 应当能实例化"

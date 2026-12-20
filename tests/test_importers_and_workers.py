@@ -7,10 +7,12 @@ import io
 import json
 import os
 import sqlite3
+import threading
 import time
 import zipfile
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiosqlite
@@ -18,7 +20,8 @@ import pytest
 import yaml
 from PySide6.QtCore import Qt
 
-from services.importers import getprices, getrigdata, sde_cache, sde_loader
+from services import price_refresh_service as prs
+from services.importers import getblueprints, getcontracts, getitems, getprices, getrigdata, sde_cache, sde_loader
 from services.importers.getblueprints import parse_activities
 from services.importers.getcontracts import (
     CONTRACT_TYPE_MAP,
@@ -55,6 +58,7 @@ from services.importers.sde_loader import (
     write_meta_groups,
     write_universe,
 )
+from services.init_service import STEPS, InitService, StepStatus
 from services.price_history import NOT_MODIFIED
 from ui_qml.models.contract_models import (
     _SORT_KEYS,
@@ -75,10 +79,12 @@ from ui_qml.models.inventory_helpers import BlueprintTableModel
 from ui_qml.models.inventory_qml_models import BlueprintQmlModel
 from ui_qml.models.plan_qml_model import PlanQmlModel
 from ui_qml.models.plan_table_constants import COL_MAKE_COST, COL_PROFIT
+from ui_qml.workers import esi_skill_worker, init_workers, lifecycle, order_workers, startup_worker
 from ui_qml.workers import esi_skill_worker as esw
 from ui_qml.workers import esi_wallet_worker as eww
-from ui_qml.workers import order_workers
 from ui_qml.workers.esi_skill_worker import EsiAuthRevoked, EsiScopeMissing
+from ui_qml.workers.industry_page_workers import PlanPriceRefreshWorker
+from ui_qml.workers.lifecycle import _DETACHED, detach_worker, drop_worker, wait_detached
 from ui_qml.workers.order_workers import OrderFetchWorker
 
 # ════════════════════════════════════════════════════════════════
@@ -1416,7 +1422,9 @@ class TestHistoryImport:
     async def test_ttl_and_active_prefilter(self):
         now = datetime.now(UTC).isoformat()
         with _HistoryHarness(fetched_rows=[(t, now) for t in _HIST_CANDIDATES]) as h:
-            assert await getprices.fetch_and_save_histories(getprices.TRADE_REGIONS) == 0
+            assert (
+                await getprices.fetch_and_save_histories(getprices.TRADE_REGIONS, use_everef=False, full_scan=True) == 0
+            )
         h.fetch_history.assert_not_awaited()
         h.api.assert_not_called()
 
@@ -1424,7 +1432,7 @@ class TestHistoryImport:
         with _HistoryHarness(
             fetched_rows=[(2, stale)], history=lambda *a, **kw: None, active_by_region={_REGION: [1]}
         ) as h2:
-            await getprices.fetch_and_save_histories([("Jita", _REGION)])
+            await getprices.fetch_and_save_histories([("Jita", _REGION)], use_everef=False, full_scan=True)
         assert {(c.args[1], c.args[0]) for c in h2.fetch_history.await_args_list} == {
             (_REGION, 1),
             (_REGION, 2),
@@ -1441,7 +1449,9 @@ class TestHistoryImport:
             raise TimeoutError("timeout")
 
         with _HistoryHarness(history=_hist) as h:
-            written = await getprices.fetch_and_save_histories(getprices.TRADE_REGIONS)
+            written = await getprices.fetch_and_save_histories(
+                getprices.TRADE_REGIONS, use_everef=False, full_scan=True
+            )
         assert written == len(getprices.TRADE_REGIONS)
         deletes = [c for c in h.db.execute.await_args_list if c.args and "DELETE FROM price_history" in c.args[0]]
         assert len(deletes) == len(getprices.TRADE_REGIONS)
@@ -1451,7 +1461,7 @@ class TestHistoryImport:
             fetched_rows=[(t, stale, '"etag-1"') for t in _HIST_CANDIDATES],
             history=AsyncMock(return_value=NOT_MODIFIED),
         ) as h3:
-            assert await getprices.fetch_and_save_histories([("Jita", _REGION)]) == 0
+            assert await getprices.fetch_and_save_histories([("Jita", _REGION)], use_everef=False, full_scan=True) == 0
         assert h3.db.executemany.await_count == 0
         updates = [
             c for c in h3.db.execute.await_args_list if c.args and "UPDATE price_history SET fetched_at" in c.args[0]
@@ -1471,3 +1481,511 @@ class TestHistoryImport:
         with _HistoryHarness() as h2:
             assert await getprices.save_global_price_snapshot({}) == 0
         h2.db.executemany.assert_not_awaited()
+
+
+# ── Merged from test_phase0_importers_workers.py ──
+
+@pytest.mark.asyncio
+async def test_save_prices_merges_fields_and_preserves_adjusted_price(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "market.db")
+    monkeypatch.setattr(getprices, "DATABASE_PATH", db_path)
+    await getprices.init_db()
+
+    baseline = {
+        34: {
+            "buy_price": 4.0,
+            "sell_price": 5.0,
+            "adjusted_price": 4.56,
+            "buy_volume": 0,
+            "sell_volume": 0,
+        }
+    }
+    order_prices = {
+        10000002: {
+            34: {
+                "buy_price": 4.2,
+                "sell_price": 4.8,
+                "buy_volume": 1000,
+                "sell_volume": 2000,
+            }
+        }
+    }
+    written = await getprices.save_prices(baseline, order_prices, region_ids=[10000002], complete_regions={10000002})
+    assert written == 1
+
+    conn = sqlite3.connect(db_path)
+    row = conn.execute(
+        "SELECT buy_price, sell_price, adjusted_price FROM market_prices WHERE type_id = 34 AND region_id = 10000002"
+    ).fetchone()
+    conn.close()
+    assert row == (4.2, 4.8, 4.56)
+
+
+@pytest.mark.asyncio
+async def test_fetch_orders_detailed_marks_incomplete_when_discover_pages_fails(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "market.db")
+    monkeypatch.setattr(getprices, "DATABASE_PATH", db_path)
+    await getprices.init_db()
+
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "INSERT INTO market_prices (type_id, region_id, buy_price, sell_price, adjusted_price) VALUES (34, 10000002, 5.0, 6.0, 5.5)"
+    )
+    conn.commit()
+    conn.close()
+
+    client = MagicMock()
+    client.fetch_raw = AsyncMock(return_value=[])
+    with (
+        patch("services.importers.getprices.APIClient") as mock_api,
+        patch("services.importers.getprices.discover_pages", AsyncMock(return_value={})),
+    ):
+        mock_api.return_value.__aenter__ = AsyncMock(return_value=client)
+        mock_api.return_value.__aexit__ = AsyncMock(return_value=False)
+        order_prices, complete_regions = await getprices.fetch_orders_detailed([("Jita", 10000002)])
+
+    assert 10000002 not in complete_regions
+    await getprices.save_prices({}, order_prices, region_ids=[10000002], complete_regions=complete_regions)
+
+    conn = sqlite3.connect(db_path)
+    row = conn.execute("SELECT buy_price, sell_price FROM market_prices WHERE type_id = 34").fetchone()
+    conn.close()
+    assert row == (5.0, 6.0)
+
+
+@pytest.mark.asyncio
+async def test_fetch_contract_pages_uses_fetch_state_once_and_fails_cleanly():
+    session = MagicMock()
+    session.fetch_raw = AsyncMock()
+    session.get_headers = AsyncMock()
+    session.fetch_state = AsyncMock(return_value=(200, [{"contract_id": 1}], {"X-Pages": "1"}))
+
+    contracts, complete = await getcontracts._fetch_contract_pages_detailed(session, 10000002)
+    assert complete is True
+    assert len(contracts) == 1
+    assert session.fetch_state.await_count == 1
+    session.fetch_raw.assert_not_awaited()
+    session.get_headers.assert_not_awaited()
+
+    session.fetch_state = AsyncMock(return_value=(503, None, {}))
+    contracts_fail, complete_fail = await getcontracts._fetch_contract_pages_detailed(session, 10000002)
+    assert contracts_fail == []
+    assert complete_fail is False
+
+
+def test_sde_cache_json_zip_validation_and_https_enforced(tmp_path, monkeypatch):
+    monkeypatch.setenv(sde_cache.SDE_ZIP_URL_ENV, "http://insecure.example.com/sde.zip")
+    with pytest.raises(ValueError, match="https://"):
+        sde_cache._resolve_sde_zip_url_sync()
+
+    monkeypatch.setattr(sde_cache, "CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(sde_cache, "_DISK_CACHE_SIZE_THRESHOLD", 0)
+    sde_cache.clear_yaml_cache()
+
+    yaml_file = tmp_path / "sample.yaml"
+    yaml_file.write_text("34:\n  name: Tritanium\n", encoding="utf-8")
+    loaded = sde_cache.load_yaml("sample.yaml")
+    assert loaded[34]["name"] == "Tritanium"
+    assert (tmp_path / "sample.json").exists()
+    assert not (tmp_path / "sample.pkl").exists()
+
+    sde_cache.clear_yaml_cache()
+    loaded_from_json = sde_cache.load_yaml("sample.yaml")
+    assert loaded_from_json == loaded
+
+    bomb_zip = tmp_path / "bomb.zip"
+    with zipfile.ZipFile(bomb_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("blueprints.yaml", "A" * 200_000)
+
+    monkeypatch.setattr(sde_cache, "_MAX_ZIP_COMPRESSION_RATIO", 5)
+    with zipfile.ZipFile(bomb_zip, "r") as zf:
+        with pytest.raises(ValueError, match="压缩比过高"):
+            sde_cache.extract_zip_member_atomic(zf, "blueprints.yaml", str(tmp_path / "out.yaml"))
+
+    monkeypatch.setattr(sde_cache, "_MAX_ZIP_COMPRESSION_RATIO", 10000)
+    monkeypatch.setattr(getblueprints, "SDE_ZIP_PATH", str(bomb_zip))
+    monkeypatch.setattr(getblueprints, "CACHE_FILE", str(tmp_path / "bp.yaml"))
+    out_path = getblueprints._extract_blueprints_yaml()
+    assert (tmp_path / "bp.yaml").exists()
+    assert out_path == str(tmp_path / "bp.yaml")
+
+
+@pytest.mark.asyncio
+async def test_esi_token_encryption_and_refresh_lock_prevents_stale_delete(tmp_path, monkeypatch):
+    db_path = tmp_path / "user.db"
+
+    def conn_factory(_alias):
+        return sqlite3.connect(str(db_path))
+
+    class _FakeDb:
+        def direct_connect(self, alias):
+            c = conn_factory(alias)
+            c.row_factory = sqlite3.Row
+            return c
+
+    monkeypatch.setattr("core.container.get_container", lambda: SimpleNamespace(db=_FakeDb()))
+
+    esi_skill_worker.save_token_row(1001, "Tester", "ref_old", "acc_old", "2000-01-01T00:00:00Z")
+    raw_conn = sqlite3.connect(str(db_path))
+    stored = raw_conn.execute("SELECT refresh_token, access_token FROM esi_tokens WHERE character_id = 1001").fetchone()
+    assert stored[0] != "ref_old" and stored[0].startswith(("dpapi:", "b64:"))
+    assert stored[1] != "acc_old" and stored[1].startswith(("dpapi:", "b64:"))
+
+    raw_conn.execute(
+        "INSERT INTO esi_tokens (character_id, character_name, refresh_token, access_token, access_expires_at) "
+        "VALUES (1002, 'Legacy', 'plain_ref', 'plain_acc', '2099-01-01T00:00:00Z')"
+    )
+    raw_conn.commit()
+    raw_conn.close()
+
+    legacy = esi_skill_worker.load_token_row("Legacy")
+    assert legacy is not None
+    assert legacy["refresh_token"] == "plain_ref"
+    assert legacy["access_token"] == "plain_acc"
+
+    async def fake_post_token(_client, data):
+        if data["refresh_token"] == "ref_old":
+            esi_skill_worker.save_token_row(1001, "Tester", "ref_new", "acc_new", "2099-01-01T00:00:00Z")
+            raise esi_skill_worker._TokenError("invalid_grant", "stale token", 400)
+        return {}
+
+    worker = esi_skill_worker.EsiSkillImportWorker("Tester")
+    with patch.object(esi_skill_worker, "_post_token", side_effect=fake_post_token):
+        access, cid, _name = await worker._obtain_token(MagicMock(), "Tester", allow_browser=False)
+
+    assert access == "acc_new"
+    assert cid == 1001
+    row_after = esi_skill_worker.load_token_row_by_id(1001)
+    assert row_after is not None
+    assert row_after["refresh_token"] == "ref_new"
+
+
+def test_lifecycle_detach_rechecks_running_and_wait_detached_uses_wait(monkeypatch):
+    lifecycle._DETACHED.clear()
+
+    class _StoppedWorker:
+        finished = SimpleNamespace(connect=lambda _cb: None)
+
+        def setParent(self, _p):
+            pass
+
+        def isRunning(self):
+            return False
+
+    stopped_worker = _StoppedWorker()
+    lifecycle._detach(stopped_worker)
+    assert stopped_worker not in lifecycle._DETACHED
+
+    waited = []
+    running = True
+
+    class _ActiveWorker:
+        def wait(self, ms):
+            waited.append(ms)
+            nonlocal running
+            running = False
+            return True
+
+        def isRunning(self):
+            return running
+
+    active = _ActiveWorker()
+    lifecycle._DETACHED.add(active)
+    monkeypatch.setattr(time, "sleep", lambda _s: pytest.fail("wait_detached 不应调用 time.sleep"))
+    remaining = lifecycle.wait_detached(timeout_ms=500)
+    assert remaining == 0
+    assert waited and waited[0] > 0
+
+
+def test_init_service_cancel_cross_thread_and_startup_worker_failure(monkeypatch):
+    assert not hasattr(init_workers.InitServiceWorker, "retry")
+    assert not hasattr(init_workers.InitServiceWorker, "retry_all_failed")
+
+    service = InitService()
+    results = []
+    service.all_completed.connect(lambda ok, msg: results.append((ok, msg)))
+    service.on_all_completed = lambda ok, msg: results.append((ok, msg))
+
+    started = threading.Event()
+    release = threading.Event()
+
+    async def fake_step(_key):
+        started.set()
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return True, "ok"
+
+    def run_bg():
+        with (
+            patch.object(service, "_run_step", side_effect=fake_step),
+            patch.object(service, "check_network", new=AsyncMock(return_value=True)),
+            patch.object(service, "_prepare_ref_db_for_parallel", new=lambda: None),
+        ):
+            service.start(["schema"])
+
+    t = threading.Thread(target=run_bg)
+    t.start()
+    assert started.wait(timeout=2.0)
+    service.cancel()
+    release.set()
+    t.join(timeout=2.0)
+
+    assert service.get_status()["schema"] == StepStatus.CANCELLED
+    assert any(ok is False for ok, _msg in results)
+    assert all(ok is False for ok, _msg in results)
+
+    emitted = []
+    sw = startup_worker.StartupCheckWorker()
+    sw.finished_all.connect(lambda ready, missing: emitted.append((ready, missing)))
+    monkeypatch.setattr(sw, "_run_migrations", lambda: (_ for _ in ()).throw(RuntimeError("db error")))
+    sw.run()
+    assert len(emitted) == 1
+    assert emitted[0][0] is False
+    assert emitted[0][1] == [s.key for s in STEPS]
+
+
+@pytest.mark.asyncio
+async def test_order_worker_failure_raises_and_shared_coroutine_holds_no_qthread():
+    client = MagicMock()
+    client.fetch_state = AsyncMock(return_value=(None, None, {}))
+
+    worker = order_workers.OrderFetchWorker(34, 10000002)
+    with pytest.raises(RuntimeError, match="订单拉取失败"):
+        await worker._fetch_orders(client)
+
+    captured_locals = []
+
+    def fake_run_coroutine_threadsafe(coro, _loop):
+        captured_locals.append(dict(coro.cr_frame.f_locals))
+        coro.close()
+        fut = MagicMock()
+        fut.result.side_effect = RuntimeError("订单拉取失败（网络/限流），请稍后重试")
+        return fut
+
+    errors = []
+    finished = []
+    worker.error_signal.connect(lambda tid, msg: errors.append((tid, msg)))
+    worker.finished_signal.connect(lambda tid, b, s: finished.append((tid, b, s)))
+
+    with (
+        patch.object(order_workers, "_shared_loop", return_value=MagicMock()),
+        patch.object(order_workers.asyncio, "run_coroutine_threadsafe", side_effect=fake_run_coroutine_threadsafe),
+    ):
+        worker.run()
+
+    assert len(errors) == 1
+    assert finished == []
+    assert len(captured_locals) == 1
+    assert "self" not in captured_locals[0]
+    assert not any(isinstance(v, order_workers.OrderFetchWorker) for v in captured_locals[0].values())
+
+
+# ── Merged from test_phase1_client_importers.py (importers/prices/workers) ──
+
+class TestGetItemsPhase1:
+    def test_write_items_preserves_meta_and_resolves_int_mkt_group(self, tmp_path, monkeypatch):
+        ref_db = tmp_path / "reference.db"
+        monkeypatch.setattr(getitems, "DATABASE_PATH", str(ref_db))
+
+        async def _fake_yaml(name: str):
+            if name == "typeIDs.yaml":
+                return {
+                    34: {
+                        "name": {"en": "Tritanium", "zh": "三钛合金"},
+                        "groupID": 18,
+                        "marketGroupID": 1857,
+                        "volume": 0.01,
+                    }
+                }
+            if name == "groupIDs.yaml":
+                return {18: {"name": {"en": "Mineral", "zh": "矿物"}}}
+            if name == "marketGroups.yaml":
+                return {1857: {"name": {"en": "Minerals", "zh": "矿物"}, "iconID": 22}}
+            return {}
+
+        monkeypatch.setattr(getitems, "load_yaml_async", _fake_yaml)
+
+        async def run():
+            await getitems.initialize_database()
+            conn = sqlite3.connect(ref_db)
+            conn.execute("INSERT INTO item (type_id, en_name, meta_group_id, category_id) VALUES (34, '', 1, 4)")
+            conn.commit()
+            conn.close()
+
+            await getitems.write_items()
+
+            conn = sqlite3.connect(ref_db)
+            row = conn.execute(
+                "SELECT zh_name, iconID, meta_group_id, category_id FROM item WHERE type_id=34"
+            ).fetchone()
+            conn.close()
+            assert row == ("三钛合金", 22, 1, 4)
+
+        asyncio.run(run())
+
+    def test_fill_missing_blueprint_names_chunks_and_attaches_safely(self, tmp_path, monkeypatch):
+        ref_db = tmp_path / "reference.db"
+        bp_db = tmp_path / "blueprint.db"
+        monkeypatch.setattr(getitems, "DATABASE_PATH", str(ref_db))
+        monkeypatch.setattr("core.paths.blueprint_db_path", lambda: str(bp_db))
+
+        bp_ids = list(range(1000, 2100))
+        bconn = sqlite3.connect(bp_db)
+        bconn.execute("CREATE TABLE blueprint_activities (blueprint_type_id INTEGER)")
+        bconn.executemany("INSERT INTO blueprint_activities VALUES (?)", [(i,) for i in bp_ids])
+        bconn.commit()
+        bconn.close()
+
+        async def _fake_yaml(name: str):
+            if name == "typeIDs.yaml":
+                return {1000: {"name": {"en": "BP 1000", "zh": "蓝图 1000"}}}
+            return {}
+
+        monkeypatch.setattr(getitems, "load_yaml_async", _fake_yaml)
+
+        async def run():
+            await getitems.initialize_database()
+            conn = sqlite3.connect(ref_db)
+            conn.execute("INSERT INTO item (type_id, en_name, zh_name) VALUES (1000, '', '')")
+            conn.commit()
+            conn.close()
+
+            await getitems.fill_missing_blueprint_names()
+
+            conn = sqlite3.connect(ref_db)
+            row = conn.execute("SELECT en_name, zh_name FROM item WHERE type_id=1000").fetchone()
+            conn.close()
+            assert row == ("BP 1000", "蓝图 1000")
+
+        asyncio.run(run())
+
+
+class TestPriceRefreshServicePhase1:
+    def test_check_stale_type_ids_chunks_and_filters_region(self, tmp_path, monkeypatch):
+        mkt_db = tmp_path / "market.db"
+        monkeypatch.setattr(prs, "MKT_DB", str(mkt_db))
+
+        conn = sqlite3.connect(mkt_db)
+        conn.execute(
+            """CREATE TABLE market_prices (
+                type_id INTEGER, region_id INTEGER, buy_price REAL, sell_price REAL,
+                adjusted_price REAL, buy_volume INTEGER, sell_volume INTEGER, fetch_time TEXT
+            )"""
+        )
+        conn.execute("INSERT INTO market_prices VALUES (1, 10000002, 1.0, 2.0, 0.0, 10, 10, datetime('now'))")
+        conn.execute("INSERT INTO market_prices VALUES (2, 10000043, 1.0, 2.0, 0.0, 10, 10, datetime('now'))")
+        conn.commit()
+        conn.close()
+
+        all_ids = set(range(1, 1205))
+        stale_jita = asyncio.run(prs.check_stale_type_ids(all_ids))
+        assert 1 not in stale_jita
+        assert 2 in stale_jita
+        assert len(stale_jita) == len(all_ids) - 1
+
+        stale_amarr = asyncio.run(prs.check_stale_type_ids(all_ids, region_id=10000043))
+        assert 2 not in stale_amarr
+        assert 1 in stale_amarr
+
+
+class TestWorkersAndLifecyclePhase1:
+    def test_plan_price_refresh_worker_maps_failed_ids_deterministically(self, tmp_path, monkeypatch):
+        mkt_db = tmp_path / "market.db"
+        monkeypatch.setattr(prs, "MKT_DB", str(mkt_db))
+        conn = sqlite3.connect(mkt_db)
+        conn.execute(
+            """CREATE TABLE market_prices (
+                type_id INTEGER, region_id INTEGER, buy_price REAL, sell_price REAL,
+                adjusted_price REAL, buy_volume INTEGER, sell_volume INTEGER, fetch_time TEXT
+            )"""
+        )
+        conn.commit()
+        conn.close()
+
+        class _FakeClient:
+            def __init__(self, **_kw):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return None
+
+            async def fetch_state(self, url: str):
+                if "type_id=10" in url:
+                    return None, None, {}
+                return 200, [{"price": 100.0, "volume_remain": 5}], {}
+
+        monkeypatch.setattr("services.client.APIClient", _FakeClient)
+        worker = PlanPriceRefreshWorker({10, 200})
+        saved = asyncio.run(worker._fetch_and_save())
+        assert saved == 1
+        assert worker._failed_count == 1
+
+        conn = sqlite3.connect(mkt_db)
+        rows = conn.execute("SELECT type_id FROM market_prices").fetchall()
+        conn.close()
+        assert rows == [(200,)]
+
+    def test_lifecycle_deletes_detached_worker_and_cancels_consistently(self):
+        class _FakeSignal:
+            def __init__(self):
+                self._callbacks = []
+
+            def connect(self, cb):
+                self._callbacks.append(cb)
+
+            def emit(self):
+                for cb in list(self._callbacks):
+                    cb()
+
+        class _FakeWorker:
+            def __init__(self, running: bool = True, finish_on_wait: bool = False):
+                self._running = running
+                self._finish_on_wait = finish_on_wait
+                self.cancelled = False
+                self.interrupted = False
+                self.deleted = False
+                self.parent = object()
+                self.finished = _FakeSignal()
+
+            def isRunning(self):
+                return self._running
+
+            def cancel(self):
+                self.cancelled = True
+
+            def requestInterruption(self):
+                self.interrupted = True
+
+            def wait(self, _ms: int):
+                if self._finish_on_wait:
+                    self._running = False
+                    return True
+                return False
+
+            def setParent(self, p):
+                self.parent = p
+
+            def deleteLater(self):
+                self.deleted = True
+
+        w1 = _FakeWorker(running=True, finish_on_wait=False)
+        detach_worker(w1, cancel=True)
+        assert w1.cancelled and w1.interrupted
+        assert w1.parent is None
+        assert w1 in _DETACHED
+
+        w1._running = False
+        w1.finished.emit()
+        assert w1 not in _DETACHED
+        assert w1.deleted
+
+        w2 = _FakeWorker(running=True, finish_on_wait=False)
+        drop_worker(w2, cancel=True, wait_ms=10)
+        assert w2.cancelled and w2.interrupted
+        assert w2 in _DETACHED
+        w2._running = False
+        assert wait_detached(timeout_ms=100) == 0
+        assert w2.deleted

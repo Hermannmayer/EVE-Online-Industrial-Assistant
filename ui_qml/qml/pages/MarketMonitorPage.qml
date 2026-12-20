@@ -32,6 +32,7 @@ Item {
     property bool _plexVisited: false
     property bool _lpVisited: false
     property bool _macroVisited: false
+    property bool _aiVisited: false
     property bool _watchDirty: false
 
     onTabIndexChanged: {
@@ -48,6 +49,8 @@ Item {
             _lpVisited = true
         } else if (tabIndex === 4) {
             _macroVisited = true
+        } else if (tabIndex === 5) {
+            _aiVisited = true
         }
     }
 
@@ -213,16 +216,91 @@ Item {
                 }
             }
 
-            // Tab 2: PLEX 与 SP
+            // Tab 2: PLEX 与 SP（直连独立 PlexSpPane，避免重复实例化完整 MarketPulsePane）
             Loader {
                 id: plexSpLoader
                 objectName: "plexSpLoader"
                 asynchronous: false
                 active: container._plexVisited
                 sourceComponent: Component {
-                    MarketPulsePane {
-                        initialView: "plex_sp"
-                        hideTopViewTabs: true
+                    Rectangle {
+                        color: Theme.bgDark
+                        clip: true
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 0
+
+                            RowLayout {
+                                objectName: "plexSpToolbar"
+                                Layout.fillWidth: true
+                                Layout.margins: container.pad
+                                spacing: container.pad
+
+                                Text {
+                                    text: qsTr("PLEX 与技能点（SP）")
+                                    color: Theme.textBright
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.round(15 * Theme.fontScale)
+                                    font.bold: true
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Text {
+                                    text: qsTr("行情与历史由顶部「数据同步」统一更新")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.round(11 * Theme.fontScale)
+                                }
+                            }
+
+                            Flickable {
+                                id: plexSpScroll
+                                objectName: "plexSpScroll"
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                contentWidth: width
+                                contentHeight: plexSpContent.y + plexSpContent.implicitHeight + container.pad
+
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                PlexSpPane {
+                                    id: plexSpContent
+                                    x: container.pad
+                                    y: container.pad
+                                    width: plexSpScroll.width - 2 * container.pad
+                                    pulse: container.pulse
+                                    pad: container.pad
+                                    fntBase: container.fntBase
+                                    fntSmall: Math.round(11 * Theme.fontScale)
+                                    rowH: Math.max(24, Math.round(12 * Theme.fontScale) + 12)
+                                    viewportHeight: plexSpScroll.height
+                                }
+                            }
+
+                            Rectangle {
+                                objectName: "plexSpStatusBar"
+                                Layout.fillWidth: true
+                                implicitHeight: Math.max(28, Math.round(11 * Theme.fontScale) + 14)
+                                color: Theme.bgSurface
+
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 2 * container.pad
+                                    anchors.rightMargin: 2 * container.pad
+                                    text: container.pulse ? container.pulse.statusText : ""
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.round(11 * Theme.fontScale)
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -263,18 +341,26 @@ Item {
                 }
             }
 
-            // Tab 5: AI 投资建议（保留 objectName: "investmentPane"）
+            // Tab 5: AI 投资建议（保留 objectName: "investmentPane"，按需懒加载）
             Item {
                 id: investmentPane
                 objectName: "investmentPane"
 
-                AiInvestmentPane {
+                Loader {
+                    id: aiLoader
+                    objectName: "aiLoader"
                     anchors.fill: parent
-                    pulse: container.pulse
-                    onOpenItemKline: (tid, _name) => {
-                        container.tabIndex = 0
-                        if (container.pulse && tid > 0 && typeof container.pulse.selectKlineItem === "function")
-                            container.pulse.selectKlineItem(tid)
+                    asynchronous: false
+                    active: container._aiVisited
+                    sourceComponent: Component {
+                        AiInvestmentPane {
+                            pulse: container.pulse
+                            onOpenItemKline: (tid, _name) => {
+                                container.tabIndex = 0
+                                if (container.pulse && tid > 0 && typeof container.pulse.selectKlineItem === "function")
+                                    container.pulse.selectKlineItem(tid)
+                            }
+                        }
                     }
                 }
             }

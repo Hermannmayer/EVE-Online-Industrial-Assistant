@@ -29,6 +29,7 @@ __all__ = [
     "TOOLS",
     "ToolArgumentError",
     "ToolSpec",
+    "build_system_prompt",
     "call",
     "tool_names",
     "tool_schemas",
@@ -60,7 +61,7 @@ class ToolSpec:
     description: str
     params: dict[str, Any]
     handler: Callable[[dict[str, Any]], Any]
-    max_rows: int = 200
+    max_rows: int = 60
     sources: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -154,6 +155,7 @@ def _h_inventory_stock(args: dict[str, Any]) -> list[dict[str, Any]]:
 
     hangar_id = int(args["hangar_id"])
     wanted = set(args.get("type_ids") or [])
+    limit = int(args.get("limit") or 60)
     stock = inventory_manager.get_hangar_stock(hangar_id)
     names = _names(list(stock))
     items: list[dict[str, Any]] = [
@@ -162,7 +164,7 @@ def _h_inventory_stock(args: dict[str, Any]) -> list[dict[str, Any]]:
         if not wanted or tid in wanted
     ]
     items.sort(key=lambda item: (-int(item["quantity"]), int(item["type_id"])))
-    return items
+    return items[: max(1, min(200, limit))]
 
 
 def _h_inventory_cost_map(args: dict[str, Any]) -> list[dict[str, Any]]:
@@ -995,11 +997,79 @@ def _margin_pct(row: dict[str, Any]) -> float | None:
 
 
 # ══════════════════════════════════════════════════════════════════
-#  注册表
+#  合并工具 handler（对外暴露精简工具集，内部保留全部旧名兼容）
 # ══════════════════════════════════════════════════════════════════
 
-_HANGAR_PARAM = {"type": "integer", "description": "机库 id；不传 = 全部机库", "minimum": 1}
-_REGION_PARAM = {"type": "integer", "description": f"星域 id；不传 = 吉他 {JITA_RID}", "minimum": 1}
+
+def _h_inventory_appraise(args: dict[str, Any]) -> dict[str, Any] | list[dict[str, Any]]:
+    if bool(args.get("group_by_hangar")):
+        return _h_inventory_summary(args)
+    return _h_analytics_appraise(args)
+
+
+def _h_analytics_startable_or_propose(args: dict[str, Any]) -> list[dict[str, Any]] | dict[str, Any]:
+    if bool(args.get("as_proposal")):
+        return _h_plan_propose_build(args)
+    return _h_analytics_startable(args)
+
+
+def _h_market_snapshot(args: dict[str, Any]) -> dict[str, Any]:
+    type_id = int(args["type_id"])
+    region_id = int(args.get("region_id") or JITA_RID)
+    days = int(args.get("days") or 30)
+    raw_include = args.get("include")
+    include = list(raw_include) if raw_include else ["price", "analyze"]
+    out: dict[str, Any] = {
+        "type_id": type_id,
+        "region_id": region_id,
+        "name": _names([type_id]).get(type_id, str(type_id)),
+    }
+    if "price" in include:
+        price_rows = _h_market_price({"type_id": type_id, "region_id": region_id})
+        out["price"] = price_rows[0] if price_rows else None
+    if "history" in include:
+        out["history"] = _h_market_history({"type_id": type_id, "region_id": region_id, "days": days})
+    if "advice" in include:
+        out["advice"] = _h_market_advice({"type_id": type_id, "region_id": region_id})
+    if "analyze" in include:
+        out["analyze"] = _h_market_analyze({"type_id": type_id, "region_id": region_id, "days": max(3, min(90, days))})
+    return out
+
+
+def _h_market_pulse(args: dict[str, Any]) -> dict[str, Any]:
+    if args.get("chain_key"):
+        return _h_market_industry_chain(args)
+    return _h_market_pulse_overview(args)
+
+
+def _h_research_eval(args: dict[str, Any]) -> dict[str, Any]:
+    type_id = args.get("type_id")
+    bp_id = args.get("blueprint_type_id")
+    if type_id is None and bp_id is None:
+        raise ToolArgumentError("缺少必填参数：type_id 或 blueprint_type_id 至少传一个")
+    out: dict[str, Any] = {}
+    if type_id is not None:
+        rows = _h_research_cost({"type_id": int(type_id)})
+        out["cost"] = rows[0] if rows else None
+    if bp_id is not None:
+        out["roi"] = _h_research_roi({"blueprint_type_id": int(bp_id)})
+    return out
+
+
+def _h_plan_list_unified(args: dict[str, Any]) -> list[dict[str, Any]]:
+    if bool(args.get("include_readiness")):
+        return _h_plan_readiness(args)
+    if args.get("plan_id") is not None:
+        return _h_plan_metrics(args)
+    return _h_plan_list(args)
+
+
+# ══════════════════════════════════════════════════════════════════
+#  注册表（精简暴露给 LLM 的 schema；旧工具名在 _LEGACY_TOOLS 中保留兼容）
+# ══════════════════════════════════════════════════════════════════
+
+_HANGAR_PARAM = {"type": "integer", "description": "机库 id，缺省=全部", "minimum": 1}
+_REGION_PARAM = {"type": "integer", "description": f"星域 id，缺省={JITA_RID}", "minimum": 1}
 
 
 def _obj(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -1007,37 +1077,45 @@ def _obj(properties: dict[str, Any], required: list[str] | None = None) -> dict[
 
 
 TOOLS: dict[str, ToolSpec] = {
-    "inventory.summary": ToolSpec(
-        name="inventory.summary",
-        description="机库资产汇总：总估值、卖价不可信剔除额、死钱占比、成本倒挂条数、按市场分类的占比。用户问「我值多少钱」「压在哪」时用。",
-        params=_obj({"hangar_id": _HANGAR_PARAM}),
-        handler=_h_inventory_summary,
+    "inventory.appraise": ToolSpec(
+        name="inventory.appraise",
+        description="库存盘点与估值：总值、死钱占比、成本倒挂、分类占比；group_by_hangar=true 按机库拆分。",
+        params=_obj({"hangar_id": _HANGAR_PARAM, "group_by_hangar": {"type": "boolean"}}),
+        handler=_h_inventory_appraise,
         sources=("user.db.inventory_items", "mkt.market_prices", "ref.item"),
     ),
     "inventory.stock": ToolSpec(
         name="inventory.stock",
-        description="某机库的库存清单（type_id / 名称 / 数量），按数量降序。用户问「我有什么」「哪个仓库的矿最多」时用。",
+        description="某机库库存清单（type_id/名称/数量，按数量降序）。默认返回 60 条，可传 limit 最高 200。",
         params=_obj(
             {
                 "hangar_id": {"type": "integer", "minimum": 1},
                 "type_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 200},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200},
             },
             ["hangar_id"],
         ),
         handler=_h_inventory_stock,
-        max_rows=200,
+        max_rows=60,
         sources=("user.db.inventory_items",),
     ),
     "inventory.cost_map": ToolSpec(
         name="inventory.cost_map",
-        description="某机库每个物品的入库成本价。算个人利润率、判断「买了就亏」时用。",
+        description="某机库各物品入库成本价。",
         params=_obj({"hangar_id": {"type": "integer", "minimum": 1}}, ["hangar_id"]),
         handler=_h_inventory_cost_map,
         sources=("user.db.inventory_items",),
     ),
+    "inventory.hangars": ToolSpec(
+        name="inventory.hangars",
+        description="列出所有机库配置（id、名称、星系、设施、税率、改件）。",
+        params=_obj({}),
+        handler=_h_inventory_hangars,
+        sources=("user.db.hangars",),
+    ),
     "blueprint.owned": ToolSpec(
         name="blueprint.owned",
-        description="用户拥有的蓝图（BPO / BPC、ME / TE、可跑次数）。可按是否原版、ME 下限筛选。",
+        description="用户拥有的蓝图（BPO/BPC、ME/TE、runs），可按 is_bpo/me_min 筛选。",
         params=_obj(
             {
                 "hangar_id": _HANGAR_PARAM,
@@ -1050,7 +1128,7 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "blueprint.materials": ToolSpec(
         name="blueprint.materials",
-        description="某张蓝图的材料清单（单次运行的原始用量，传 hangar_id 时顺带标注库存与缺口）。activity 可取 manufacturing / reaction / invention / copying。",
+        description="蓝图材料清单（单次运行；传 hangar_id 标注库存与缺口）。",
         params=_obj(
             {
                 "blueprint_type_id": {"type": "integer", "minimum": 1},
@@ -1067,7 +1145,7 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "bom.expand": ToolSpec(
         name="bom.expand",
-        description="从成品递归展开完整材料树，给出总材料成本与叶子材料清单（传 hangar_id 时顺带标注各材料库存与缺口）。",
+        description="递归展开成品完整材料树与总成本（传 hangar_id 标注缺口）。",
         params=_obj(
             {
                 "type_id": {"type": "integer", "minimum": 1},
@@ -1080,18 +1158,304 @@ TOOLS: dict[str, ToolSpec] = {
         handler=_h_bom_expand,
         sources=("blueprint.db", "mkt.market_prices"),
     ),
+    "market.snapshot": ToolSpec(
+        name="market.snapshot",
+        description="单物品市场全量快照：按 include 组合 price/history/advice/analyze（默认 price+analyze）。",
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "region_id": _REGION_PARAM,
+                "days": {"type": "integer", "minimum": 1, "maximum": 180},
+                "include": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": ["price", "history", "advice", "analyze"]},
+                    "maxItems": 4,
+                },
+            },
+            ["type_id"],
+        ),
+        handler=_h_market_snapshot,
+        sources=("mkt.market_prices", "mkt.price_history", "mkt.market_volume_snapshots"),
+    ),
+    "market.chain": ToolSpec(
+        name="market.chain",
+        description="产物成本传导链：用量、成本占比、30/90/180天涨跌与未跟涨度。",
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "max_depth_rows": {"type": "integer", "minimum": 1, "maximum": 60},
+            },
+            ["type_id"],
+        ),
+        handler=_h_market_chain,
+        max_rows=60,
+        sources=("mkt.price_history", "blueprint.db"),
+    ),
+    "market.pulse": ToolSpec(
+        name="market.pulse",
+        description="市场脉搏：不传 chain_key 返回总览（三条产业链+晴雨表+计划告警）；传 chain_key 返回单链详情。",
+        params=_obj(
+            {
+                "chain_key": {"type": "string", "enum": ["t1_ships", "t2_ships_gear", "faction_ships_gear"]},
+                "days": {"type": "integer", "minimum": 7, "maximum": 180},
+                "region_id": _REGION_PARAM,
+            }
+        ),
+        handler=_h_market_pulse,
+        max_rows=60,
+        sources=("mkt.market_chain_daily", "mkt.market_chain_members", "mkt.price_history"),
+    ),
+    "market.movers": ToolSpec(
+        name="market.movers",
+        description="近 N 天成交均价异动榜（涨跌幅、日均量、放量倍数）。",
+        params=_obj(
+            {
+                "days": {"type": "integer", "minimum": 1, "maximum": 30},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                "region_id": _REGION_PARAM,
+                "qualified_only": {"type": "boolean"},
+            }
+        ),
+        handler=_h_market_movers,
+        max_rows=60,
+        sources=("mkt.price_history", "ref.item"),
+    ),
+    "market.lp_rates": ToolSpec(
+        name="market.lp_rates",
+        description="NPC 军团 LP 兑换比例榜（按 ISK/LP 降序，只读本地缓存）。",
+        params=_obj(
+            {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                "region_id": _REGION_PARAM,
+                "min_daily_isk": {"type": "number", "minimum": 0},
+            }
+        ),
+        handler=_h_market_lp_rates,
+        max_rows=60,
+        sources=("mkt.lp_store_offers", "mkt.market_prices", "mkt.price_history"),
+    ),
+    "trade.arbitrage": ToolSpec(
+        name="trade.arbitrage",
+        description="对比五大商贸枢纽买卖价与跨区价差。",
+        params=_obj({"type_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
+        handler=_h_trade_arbitrage,
+        sources=("mkt.market_prices", "ref.item"),
+    ),
+    "plan.list": ToolSpec(
+        name="plan.list",
+        description="生产计划查询：传 plan_id 看单条完整指标；include_readiness=true 做开工门禁缺口诊断；否则列摘要。",
+        params=_obj(
+            {
+                "status": {"type": "string", "enum": [*PLAN_ACTIVE_STATUSES, *PLAN_TERMINAL_STATUSES]},
+                "plan_id": {"type": "integer", "minimum": 1},
+                "include_readiness": {"type": "boolean"},
+            }
+        ),
+        handler=_h_plan_list_unified,
+        max_rows=60,
+        sources=("user.db.production_plans", "user.db.inventory_items"),
+    ),
+    "plan.gantt": ToolSpec(
+        name="plan.gantt",
+        description="活跃计划排产甘特图摘要（总耗时与产线瓶颈）。",
+        params=_obj({}),
+        handler=_h_plan_gantt,
+        sources=("user.db.production_plans",),
+    ),
+    "procurement.aggregate": ToolSpec(
+        name="procurement.aggregate",
+        description="活跃计划汇总待采购清单（扣减机库库存）。",
+        params=_obj(
+            {
+                "hangar_id": _HANGAR_PARAM,
+                "region_id": _REGION_PARAM,
+                "price_type": {"type": "string", "enum": ["sell", "buy"]},
+            }
+        ),
+        handler=_h_procurement_aggregate,
+        sources=("user.db.production_plans", "user.db.inventory_items", "mkt.market_prices"),
+    ),
+    "refining.eval": ToolSpec(
+        name="refining.eval",
+        description="化矿收益评估：直卖原矿 vs 化矿卖矿物。",
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "quantity": {"type": "integer", "minimum": 1, "maximum": 100000000},
+                "yield_pct": {"type": "number", "minimum": 1, "maximum": 100},
+            },
+            ["type_id"],
+        ),
+        handler=_h_refining_eval,
+        sources=("ref.item", "mkt.market_prices"),
+    ),
+    "contract.list": ToolSpec(
+        name="contract.list",
+        description="本机缓存的公开合同列表（item_exchange/auction/courier）。",
+        params=_obj(
+            {
+                "region_id": _REGION_PARAM,
+                "contract_type": {"type": "string", "enum": ["item_exchange", "auction", "courier"]},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 60},
+            }
+        ),
+        handler=_h_contract_list,
+        max_rows=60,
+        sources=("mkt.contracts",),
+    ),
+    "research.eval": ToolSpec(
+        name="research.eval",
+        description="科研/发明成本评估：传 type_id 查物品拷贝发明成本，传 blueprint_type_id 查蓝图单次明细。",
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "blueprint_type_id": {"type": "integer", "minimum": 1},
+            }
+        ),
+        handler=_h_research_eval,
+        sources=("blueprint.db", "mkt.market_prices"),
+    ),
+    "analytics.startable": ToolSpec(
+        name="analytics.startable",
+        description="当前库存能立刻开工的蓝图榜单；as_proposal=true 生成可勾选建单提案（不写库）。",
+        params=_obj(
+            {
+                "hangar_id": {"type": "integer", "minimum": 1},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+                "as_proposal": {"type": "boolean"},
+            },
+            ["hangar_id"],
+        ),
+        handler=_h_analytics_startable_or_propose,
+        max_rows=60,
+        sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
+    ),
+    "purchase.propose": ToolSpec(
+        name="purchase.propose",
+        description="按 BOM 与库存生成采购缺口提案（不可直接应用）。",
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "runs": {"type": "integer", "minimum": 1, "maximum": 10000},
+                "hangar_id": {"type": "integer", "minimum": 1},
+            },
+            ["type_id", "hangar_id"],
+        ),
+        handler=_h_purchase_propose,
+        sources=("blueprint.db", "user.db.inventory_items"),
+    ),
+    "watchlist.propose": ToolSpec(
+        name="watchlist.propose",
+        description="生成加入市场关注列表的提案（不写库，用户勾选后应用）。",
+        params=_obj(
+            {
+                "type_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 20},
+                "region_id": _REGION_PARAM,
+                "note": {"type": "string", "maxLength": 200},
+            },
+            ["type_ids"],
+        ),
+        handler=_h_watchlist_propose,
+        sources=("ref.item",),
+    ),
+    "analytics.blueprints": ToolSpec(
+        name="analytics.blueprints",
+        description="蓝图组合诊断：总数、BPO/BPC、ME分布、未使用蓝图。",
+        params=_obj({"hangar_id": _HANGAR_PARAM}),
+        handler=_h_analytics_blueprints,
+        sources=("user.db.user_blueprints", "user.db.production_plans"),
+    ),
+    "analytics.investment": ToolSpec(
+        name="analytics.investment",
+        description="投资建议榜单：按估值取头部给建仓/持有/清仓判定。",
+        params=_obj({"hangar_id": _HANGAR_PARAM, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}),
+        handler=_h_analytics_investment,
+        max_rows=20,
+        sources=("user.db.inventory_items", "mkt"),
+    ),
+    "item.search": ToolSpec(
+        name="item.search",
+        description="按中英文名搜索物品与制造蓝图 blueprint_type_id（查未知物品前先调此工具）。",
+        params=_obj(
+            {
+                "query": {"type": "string"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+            },
+            ["query"],
+        ),
+        handler=_h_item_search,
+        max_rows=50,
+        sources=("ref.item", "blueprint.db.blueprint_products"),
+    ),
+    "character.capacity": ToolSpec(
+        name="character.capacity",
+        description="各角色制造/科研/反应并行槽位占用。",
+        params=_obj({"include_pending": {"type": "boolean"}}),
+        handler=_h_character_capacity,
+        sources=("char_config.json", "user.db.production_plans"),
+    ),
+    "orders.open": ToolSpec(
+        name="orders.open",
+        description="当前活跃挂单列表（买/卖单、价格、余量、角色）。默认返回 60 条，可传 limit 最高 200。",
+        params=_obj(
+            {
+                "is_buy": {"type": "boolean"},
+                "type_id": {"type": "integer", "minimum": 1},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+            }
+        ),
+        handler=_h_orders_open,
+        max_rows=60,
+        sources=("user.db.open_orders",),
+    ),
+    "watchlist.list": ToolSpec(
+        name="watchlist.list",
+        description="市场关注列表（阈值、最新价、加入价、备注）。",
+        params=_obj({}),
+        handler=_h_watchlist_list,
+        sources=("user.db.watchlist_items", "mkt.market_prices", "ref.item"),
+    ),
+}
+
+#: 旧工具名兼容映射 —— 不暴露给 `tool_schemas()`，但 `call()` 仍支持全部历史调用方与测试。
+_LEGACY_TOOLS: dict[str, ToolSpec] = {
+    "inventory.summary": ToolSpec(
+        name="inventory.summary",
+        description="机库资产汇总（兼容旧名）。",
+        params=_obj({"hangar_id": _HANGAR_PARAM}),
+        handler=_h_inventory_summary,
+        sources=("user.db.inventory_items", "mkt.market_prices", "ref.item"),
+    ),
+    "analytics.appraise": ToolSpec(
+        name="analytics.appraise",
+        description="AI 盘点（兼容旧名）。",
+        params=_obj({"hangar_id": _HANGAR_PARAM}),
+        handler=_h_analytics_appraise,
+        sources=("user.db.inventory_items", "mkt"),
+    ),
+    "plan.propose_build": ToolSpec(
+        name="plan.propose_build",
+        description="生成加入生产计划的提案（兼容旧名）。",
+        params=_obj(
+            {"hangar_id": {"type": "integer", "minimum": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}},
+            ["hangar_id"],
+        ),
+        handler=_h_plan_propose_build,
+        sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
+    ),
     "market.price": ToolSpec(
         name="market.price",
-        description="某物品在指定星域的买价 / 卖价 / 买卖挂单量与快照时间。",
+        description="某物品实时快照买卖价（兼容旧名）。",
         params=_obj(
-            {"type_id": {"type": "integer", "minimum": 1}, "region_id": {"type": "integer", "minimum": 1}}, ["type_id"]
+            {"type_id": {"type": "integer", "minimum": 1}, "region_id": {"type": "integer", "minimum": 1}},
+            ["type_id"],
         ),
         handler=_h_market_price,
         sources=("mkt.market_prices",),
     ),
     "market.history": ToolSpec(
         name="market.history",
-        description="某物品近 N 天日 K 历史行情（均价、最高/最低价、成交量、订单数）。",
+        description="某物品历史日 K 行情（兼容旧名）。",
         params=_obj(
             {
                 "type_id": {"type": "integer", "minimum": 1},
@@ -1106,167 +1470,17 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "market.advice": ToolSpec(
         name="market.advice",
-        description="单个物品「挂单还是直接吃单」的判定，含 verdict（no_data / avoid_thin / two_sided / take_orders）与理由。",
+        description="挂单/吃单建议（兼容旧名）。",
         params=_obj(
-            {"type_id": {"type": "integer", "minimum": 1}, "region_id": {"type": "integer", "minimum": 1}}, ["type_id"]
+            {"type_id": {"type": "integer", "minimum": 1}, "region_id": {"type": "integer", "minimum": 1}},
+            ["type_id"],
         ),
         handler=_h_market_advice,
         sources=("mkt.price_history", "mkt.market_volume_snapshots"),
     ),
-    "market.chain": ToolSpec(
-        name="market.chain",
-        description="从某产物逐级下钻的成本传导链：各材料的用量、成本占比、30/90/180 天涨跌与「未跟涨度」。",
-        params=_obj(
-            {
-                "type_id": {"type": "integer", "minimum": 1},
-                "max_depth_rows": {"type": "integer", "minimum": 1, "maximum": 60},
-            },
-            ["type_id"],
-        ),
-        handler=_h_market_chain,
-        max_rows=60,
-        sources=("mkt.price_history", "blueprint.db"),
-    ),
-    "trade.arbitrage": ToolSpec(
-        name="trade.arbitrage",
-        description="对比五大商贸枢纽（Jita / Amarr / Dodixie / Rens / Hek）的买/卖价与跨区价差百分比，排查搬砖套利机会。",
-        params=_obj({"type_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
-        handler=_h_trade_arbitrage,
-        sources=("mkt.market_prices", "ref.item"),
-    ),
-    "plan.list": ToolSpec(
-        name="plan.list",
-        description="生产计划列表（产品、可跑次数、状态、利润、利润率、ISK/小时）。可按状态筛选。",
-        params=_obj({"status": {"type": "string", "enum": [*PLAN_ACTIVE_STATUSES, *PLAN_TERMINAL_STATUSES]}}),
-        handler=_h_plan_list,
-        sources=("user.db.production_plans",),
-    ),
-    "plan.metrics": ToolSpec(
-        name="plan.metrics",
-        description="单条生产计划的完整指标行（含材料成本、市场利润率、个人利润率、ISK/小时）。",
-        params=_obj({"plan_id": {"type": "integer", "minimum": 1}}, ["plan_id"]),
-        handler=_h_plan_metrics,
-        sources=("user.db.production_plans",),
-    ),
-    "plan.readiness": ToolSpec(
-        name="plan.readiness",
-        description="开工门禁诊断：检查计划是否满足开工条件、卡在哪些缺口材料或未完成子计划。",
-        params=_obj({"plan_id": {"type": "integer", "minimum": 1, "description": "不传 = 检查全部活跃计划"}}),
-        handler=_h_plan_readiness,
-        max_rows=60,
-        sources=("user.db.production_plans", "user.db.inventory_items"),
-    ),
-    "plan.gantt": ToolSpec(
-        name="plan.gantt",
-        description="排产甘特图摘要：当前活跃计划的总耗时上限、排期行与产线瓶颈。",
-        params=_obj({}),
-        handler=_h_plan_gantt,
-        sources=("user.db.production_plans",),
-    ),
-    "procurement.aggregate": ToolSpec(
-        name="procurement.aggregate",
-        description="全计划汇总待采购清单：聚合所有活跃生产计划的材料需求并扣减机库库存，返回缺口与总采购额。",
-        params=_obj(
-            {
-                "hangar_id": _HANGAR_PARAM,
-                "region_id": _REGION_PARAM,
-                "price_type": {"type": "string", "enum": ["sell", "buy"]},
-            }
-        ),
-        handler=_h_procurement_aggregate,
-        sources=("user.db.production_plans", "user.db.inventory_items", "mkt.market_prices"),
-    ),
-    "refining.eval": ToolSpec(
-        name="refining.eval",
-        description="化矿/精炼收益评估：比较直接出售原矿/物品 vs 化矿后卖矿物的 ISK 收益与差额。",
-        params=_obj(
-            {
-                "type_id": {"type": "integer", "minimum": 1},
-                "quantity": {"type": "integer", "minimum": 1, "maximum": 100000000},
-                "yield_pct": {
-                    "type": "number",
-                    "minimum": 1,
-                    "maximum": 100,
-                    "description": "可选：自定义精炼率(%)，如 89.2",
-                },
-            },
-            ["type_id"],
-        ),
-        handler=_h_refining_eval,
-        sources=("ref.item", "mkt.market_prices"),
-    ),
-    "contract.list": ToolSpec(
-        name="contract.list",
-        description="读取本机缓存的公开合同列表（item_exchange / auction / courier），用于排查低价合同或高酬快递。",
-        params=_obj(
-            {
-                "region_id": _REGION_PARAM,
-                "contract_type": {"type": "string", "enum": ["item_exchange", "auction", "courier"]},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 60},
-            }
-        ),
-        handler=_h_contract_list,
-        max_rows=60,
-        sources=("mkt.contracts",),
-    ),
-    "research.cost": ToolSpec(
-        name="research.cost",
-        description="某物品的拷贝 / 发明成本（含数据核心、安装费、成功率折算）。",
-        params=_obj({"type_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
-        handler=_h_research_cost,
-        sources=("blueprint.db", "mkt.market_prices"),
-    ),
-    "research.roi": ToolSpec(
-        name="research.roi",
-        description="某张蓝图的科研/发明单次成本明细与数据核心构成（传 blueprint_type_id）。",
-        params=_obj({"blueprint_type_id": {"type": "integer", "minimum": 1}}, ["blueprint_type_id"]),
-        handler=_h_research_roi,
-        sources=("blueprint.db", "mkt.market_prices"),
-    ),
-    "analytics.appraise": ToolSpec(
-        name="analytics.appraise",
-        description="AI 盘点：总资产、卖价不可信剔除、死钱占比、成本倒挂、分类占比。用户问「帮我盘一下」时用。",
-        params=_obj({"hangar_id": _HANGAR_PARAM}),
-        handler=_h_analytics_appraise,
-        sources=("user.db.inventory_items", "mkt"),
-    ),
-    "analytics.startable": ToolSpec(
-        name="analytics.startable",
-        description="库存能立刻开工的蓝图榜单：可跑次数、缺口材料、材料数与参考产值。用户问「现在能造什么」时用。",
-        params=_obj(
-            {
-                "hangar_id": {"type": "integer", "minimum": 1},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 200},
-            },
-            ["hangar_id"],
-        ),
-        handler=_h_analytics_startable,
-        max_rows=50,
-        sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
-    ),
-    "purchase.propose": ToolSpec(
-        name="purchase.propose",
-        description=(
-            "按 BOM 与当前库存算出「照这个清单买」的采购提案（逐材料缺口与预估金额）。"
-            "注意采购由生产计划派生，这张清单不可直接应用。用户问「造 X 要买什么」时用。"
-        ),
-        params=_obj(
-            {
-                "type_id": {"type": "integer", "minimum": 1},
-                "runs": {"type": "integer", "minimum": 1, "maximum": 10000},
-                "hangar_id": {"type": "integer", "minimum": 1},
-            },
-            ["type_id", "hangar_id"],
-        ),
-        handler=_h_purchase_propose,
-        sources=("blueprint.db", "user.db.inventory_items"),
-    ),
     "market.analyze": ToolSpec(
         name="market.analyze",
-        description=(
-            "单物品市场画像：近 N 天趋势（最小二乘斜率）、波动率、日均成交量与流动性分档、"
-            "挂单量÷日成交的竞争度。用户问「这个东西行情怎么样 / 能不能囤」时用。"
-        ),
+        description="单物品市场画像（兼容旧名）。",
         params=_obj(
             {
                 "type_id": {"type": "integer", "minimum": 1},
@@ -1278,168 +1492,62 @@ TOOLS: dict[str, ToolSpec] = {
         handler=_h_market_analyze,
         sources=("mkt.price_history", "mkt.market_prices"),
     ),
-    "plan.propose_build": ToolSpec(
-        name="plan.propose_build",
-        description=(
-            "生成「加入生产计划」的**提案**（不会真的写库）：按当前库存给出能开工的产品、"
-            "可跑轮次与缺口材料。用户说「能造什么 / 帮我排个计划」时用；"
-            "结果会渲染成可勾选卡片，用户点应用才落库。"
-        ),
-        params=_obj(
-            {"hangar_id": {"type": "integer", "minimum": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}},
-            ["hangar_id"],
-        ),
-        handler=_h_plan_propose_build,
-        sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
-    ),
-    "watchlist.propose": ToolSpec(
-        name="watchlist.propose",
-        description=(
-            "生成「加入市场关注列表」的**提案**（不会真的写库）：传入建议监控的 type_ids，"
-            "前端会渲染为可勾选卡片，用户点应用后才写入关注列表。"
-        ),
-        params=_obj(
-            {
-                "type_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 20},
-                "region_id": _REGION_PARAM,
-                "note": {"type": "string", "maxLength": 200},
-            },
-            ["type_ids"],
-        ),
-        handler=_h_watchlist_propose,
-        sources=("ref.item",),
-    ),
-    "analytics.blueprints": ToolSpec(
-        name="analytics.blueprints",
-        description="蓝图组合诊断：总数、BPO / BPC 拆分、ME 分布、从未被计划使用的图（可清理）。",
-        params=_obj({"hangar_id": _HANGAR_PARAM}),
-        handler=_h_analytics_blueprints,
-        sources=("user.db.user_blueprints", "user.db.production_plans"),
-    ),
-    "analytics.investment": ToolSpec(
-        name="analytics.investment",
-        description="投资建议榜单：按估值取头部物品，给「建仓 / 持有 / 清仓」判定与依据。",
-        params=_obj({"hangar_id": _HANGAR_PARAM, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}),
-        handler=_h_analytics_investment,
-        max_rows=20,
-        sources=("user.db.inventory_items", "mkt"),
-    ),
-    "item.search": ToolSpec(
-        name="item.search",
-        description="按中英文名模糊搜索物品，返回 type_id、中英文名、分类与对应制造蓝图 blueprint_type_id。查任何不确定的物品前必须先调此工具确认 type_id。",
-        params=_obj(
-            {
-                "query": {"type": "string", "description": "物品中英文名称关键词"},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "最多返回条数，默认 10"},
-            },
-            ["query"],
-        ),
-        handler=_h_item_search,
-        max_rows=50,
-        sources=("ref.item", "blueprint.db.blueprint_products"),
-    ),
-    "inventory.hangars": ToolSpec(
-        name="inventory.hangars",
-        description="列出用户所有机库的配置信息（id、名称、星系、设施类型、设施税、改件）。",
-        params=_obj({}),
-        handler=_h_inventory_hangars,
-        sources=("user.db.hangars",),
-    ),
-    "character.capacity": ToolSpec(
-        name="character.capacity",
-        description="各角色的三类产线（制造 / 科研 / 反应）已占用与最大并行槽位数。",
-        params=_obj(
-            {
-                "include_pending": {
-                    "type": "boolean",
-                    "description": "是否包含待生产/待下线计划（默认 true；false=仅统计运行中）",
-                }
-            }
-        ),
-        handler=_h_character_capacity,
-        sources=("char_config.json", "user.db.production_plans"),
-    ),
-    "orders.open": ToolSpec(
-        name="orders.open",
-        description="当前活跃挂单列表（买单/卖单、价格、剩余量、地点、角色归属）。",
-        params=_obj(
-            {
-                "is_buy": {"type": "boolean", "description": "true=只看买单，false=只看卖单，不传=全部"},
-                "type_id": {"type": "integer", "minimum": 1, "description": "按物品 type_id 筛选"},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "最多返回条数，默认 100"},
-            }
-        ),
-        handler=_h_orders_open,
-        max_rows=200,
-        sources=("user.db.open_orders",),
-    ),
-    "watchlist.list": ToolSpec(
-        name="watchlist.list",
-        description="市场关注列表（关注物品、阈值、最新买卖价、加入时价格与备注）。",
-        params=_obj({}),
-        handler=_h_watchlist_list,
-        sources=("user.db.watchlist_items", "mkt.market_prices", "ref.item"),
-    ),
-    "market.movers": ToolSpec(
-        name="market.movers",
-        description="近 N 天市场成交均价异动榜（涨跌幅、日均成交量、放量倍数、指数成分）。",
-        params=_obj(
-            {
-                "days": {"type": "integer", "minimum": 1, "maximum": 30, "description": "对比窗口天数，默认 3"},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "最多返回条数，默认 20"},
-                "region_id": _REGION_PARAM,
-                "qualified_only": {"type": "boolean", "description": "是否仅返回通过指数准入的物品，默认 false"},
-            }
-        ),
-        handler=_h_market_movers,
-        max_rows=100,
-        sources=("mkt.price_history", "ref.item"),
-    ),
     "market.pulse_overview": ToolSpec(
         name="market.pulse_overview",
-        description="市场脉搏总览：三条动态产业链（T1舰船/T2舰船装备/势力舰船装备）摘要、宏观晴雨表（PLEX与脑浆套利）及受影响生产计划告警。",
+        description="市场脉搏总览（兼容旧名）。",
         params=_obj(
             {
                 "region_id": _REGION_PARAM,
-                "days": {"type": "integer", "minimum": 7, "maximum": 180, "description": "统计窗口天数，默认 90"},
+                "days": {"type": "integer", "minimum": 7, "maximum": 180},
             }
         ),
         handler=_h_market_pulse_overview,
-        max_rows=200,
+        max_rows=60,
         sources=("mkt.market_chain_daily", "mkt.price_history", "user.db.production_plans"),
     ),
     "market.industry_chain": ToolSpec(
         name="market.industry_chain",
-        description="单条动态产业链详情：返回链级涨跌/剪刀差及贡献前 15 的产品与核心材料。",
+        description="单条动态产业链详情（兼容旧名）。",
         params=_obj(
             {
-                "chain_key": {
-                    "type": "string",
-                    "enum": ["t1_ships", "t2_ships_gear", "faction_ships_gear"],
-                    "description": "产业链 key",
-                },
-                "days": {"type": "integer", "minimum": 7, "maximum": 180, "description": "统计窗口天数，默认 90"},
+                "chain_key": {"type": "string", "enum": ["t1_ships", "t2_ships_gear", "faction_ships_gear"]},
+                "days": {"type": "integer", "minimum": 7, "maximum": 180},
                 "region_id": _REGION_PARAM,
             },
             ["chain_key"],
         ),
         handler=_h_market_industry_chain,
-        max_rows=200,
+        max_rows=60,
         sources=("mkt.market_chain_daily", "mkt.market_chain_members", "mkt.price_history"),
     ),
-    "market.lp_rates": ToolSpec(
-        name="market.lp_rates",
-        description="读取 NPC 军团 LP 商店兑换比例榜（按 ISK/LP 降序，只读本地缓存）。",
-        params=_obj(
-            {
-                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "最多返回条数，默认 20"},
-                "region_id": _REGION_PARAM,
-                "min_daily_isk": {"type": "number", "minimum": 0, "description": "最低日均成交额门槛，默认 50000000"},
-            }
-        ),
-        handler=_h_market_lp_rates,
-        max_rows=200,
-        sources=("mkt.lp_store_offers", "mkt.market_prices", "mkt.price_history"),
+    "research.cost": ToolSpec(
+        name="research.cost",
+        description="物品拷贝/发明成本（兼容旧名）。",
+        params=_obj({"type_id": {"type": "integer", "minimum": 1}}, ["type_id"]),
+        handler=_h_research_cost,
+        sources=("blueprint.db", "mkt.market_prices"),
+    ),
+    "research.roi": ToolSpec(
+        name="research.roi",
+        description="蓝图科研单次成本明细（兼容旧名）。",
+        params=_obj({"blueprint_type_id": {"type": "integer", "minimum": 1}}, ["blueprint_type_id"]),
+        handler=_h_research_roi,
+        sources=("blueprint.db", "mkt.market_prices"),
+    ),
+    "plan.metrics": ToolSpec(
+        name="plan.metrics",
+        description="单条生产计划指标（兼容旧名）。",
+        params=_obj({"plan_id": {"type": "integer", "minimum": 1}}, ["plan_id"]),
+        handler=_h_plan_metrics,
+        sources=("user.db.production_plans",),
+    ),
+    "plan.readiness": ToolSpec(
+        name="plan.readiness",
+        description="开工门禁诊断（兼容旧名）。",
+        params=_obj({"plan_id": {"type": "integer", "minimum": 1}}),
+        handler=_h_plan_readiness,
+        max_rows=60,
+        sources=("user.db.production_plans", "user.db.inventory_items"),
     ),
 }
 
@@ -1584,7 +1692,7 @@ def call(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
 
         return call_mcp_tool(tool_name, dict(args or {}))
 
-    spec = TOOLS.get(tool_name)
+    spec = TOOLS.get(tool_name) or _LEGACY_TOOLS.get(tool_name)
     if spec is None:
         return {"ok": False, "data": None, "error": f"没有这个工具：{name}", "meta": {"tool": name}}
     try:
@@ -1597,9 +1705,12 @@ def call(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         return {"ok": False, "data": None, "error": f"{name} 查询失败（{type(exc).__name__}）", "meta": {"tool": name}}
 
     rows = len(data) if isinstance(data, list | tuple) else None
+    effective_max = spec.max_rows
+    if "limit" in cleaned and isinstance(cleaned["limit"], int):
+        effective_max = max(effective_max, min(200, cleaned["limit"]))
     truncated = False
-    if isinstance(data, list) and len(data) > spec.max_rows:
-        data = data[: spec.max_rows]
+    if isinstance(data, list) and len(data) > effective_max:
+        data = data[:effective_max]
         truncated = True
     return {
         "ok": True,
@@ -1754,10 +1865,10 @@ SYSTEM_PROMPT = """你是「EVE 商人助手」内置的工业数据分析助手
 ## 能力边界
 1. 你只能通过工具读取本机数据库。你没有联网能力，也不能调用任何 ESI 接口。
 2. 你不能执行任何写操作：不能下单、不能改库存、不能启动产线、不能改蓝图。
-   所有写操作由用户在界面手工完成；需要时你只**列出清单**或调用提案工具（`plan.propose_build` / `purchase.propose` / `watchlist.propose`），由用户点按钮落库。
+   所有写操作由用户在界面手工完成；需要时你只**列出清单**或调用提案工具（`analytics.startable`（传 `as_proposal=true`） / `purchase.propose` / `watchlist.propose`），由用户点按钮落库。
 3. 你不能生成或执行 SQL。需要数据就调工具；工具没提供的，直接说「查不到」。
 4. 涉及具体物品时，必须先调用 `item.search` 确认 `type_id`（以及对应的 `blueprint_type_id`），严禁凭记忆猜测或编造 ID。
-5. 当消息中附带用户当前页面或选中实体的上下文标记时，优先结合该上下文调对应工具查证（例如 `plan.readiness`、`plan.gantt`、`procurement.aggregate`、`refining.eval`、`trade.arbitrage`、`contract.list`、`research.roi`）。
+5. 当消息中附带用户当前页面或选中实体的上下文标记时，优先结合该上下文调对应工具查证（例如 `plan.list`（传 `include_readiness=true`）、`plan.gantt`、`procurement.aggregate`、`refining.eval`、`trade.arbitrage`、`contract.list`、`research.eval`）。
 
 ## 数据口径
 - 价格来自本机 market.db 快照，不是实时行情。若 meta.as_of 距今超过 30 分钟，
@@ -1775,3 +1886,33 @@ SYSTEM_PROMPT = """你是「EVE 商人助手」内置的工业数据分析助手
 - 不预测价格
 - 不编造 type_id、物品名、价格
 """
+
+_BRIEF_MODE_PROMPT = """
+## 市场研判与投资简报口径
+只能基于用户提供的 JSON 本地快照进行分析，严禁编造任何未出现在快照中的价格或数字。
+单位口径：所有价差变动用 pp（百分点），涨跌幅用 %，货币统一用 ISK（未注明星域时默认 Jita 吉他市场）。
+请围绕 4 类可落地 EVE 工业动作输出：产线调仓(ACCENT_CYAN)、机库止盈/清仓(ACCENT_ORANGE)、低位建仓/囤货(ACCENT_GREEN)、周期套利窗口(ACCENT_PURPLE)。
+严禁空泛宏观废话，每条卡片必须给出明确的动作与快照数字依据。
+每条卡片的 typeId 必须从快照 candidates 列表中挑选（无具体标的则填 0）。
+请严格返回 JSON 对象，不要附加解释：
+{"summary":["一句话动作结论1",...],"cards":[{"category":"产线调仓|机库止盈/清仓|低位建仓/囤货|周期套利窗口","categoryToken":"ACCENT_CYAN|ACCENT_ORANGE|ACCENT_GREEN|ACCENT_PURPLE","direction":"long|short|neutral|arb","typeId":0,"itemName":"","title":"动作标题","reason":"可操作理由与风险控制","evidence":"引用快照具体数字","actionHint":"具体执行动作","buyLine":0.0,"sellLine":0.0,"stopLoss":0.0,"expectedRoiPct":0.0,"horizon":"1d|7d|30d","confidence":60,"riskLevel":"low|med|high"}]}"""
+
+_QA_MODE_PROMPT = """
+## 页内策略追问口径
+仅基于下方提供的本地实时市场/机库快照与只读工具查询结果回答用户的策略问题，严禁编造快照或工具结果中不存在的价格或数字。
+单位口径：所有价差变动用 pp（百分点），涨跌幅用 %，货币统一用 ISK（未注明星域时默认 Jita 吉他市场）。
+输出结构清晰的中文分析（分点结论 + 关键数据依据 + 风险提示）。"""
+
+
+def build_system_prompt(mode: str = "chat", extra: str = "") -> str:
+    """构建共享系统提示词（chat / brief / qa 统一复用核心安全边界与口径）。"""
+    mode_norm = str(mode or "chat").strip().lower()
+    parts = [SYSTEM_PROMPT.rstrip()]
+    if mode_norm == "brief":
+        parts.append(_BRIEF_MODE_PROMPT.strip())
+    elif mode_norm == "qa":
+        parts.append(_QA_MODE_PROMPT.strip())
+    extra_clean = str(extra or "").strip()
+    if extra_clean:
+        parts.append(extra_clean)
+    return "\n\n".join(parts)

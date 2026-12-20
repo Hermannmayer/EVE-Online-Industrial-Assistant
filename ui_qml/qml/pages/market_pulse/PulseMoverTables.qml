@@ -329,7 +329,7 @@ ColumnLayout {
                     height: root.rowH
 
                     Item {
-                        width: root._nameW(parent.width, Math.round(400 * Theme.fontScale))
+                        width: root._nameW(parent.width, Math.round(80 * Theme.fontScale) + Math.round(70 * Theme.fontScale) + Math.round(62 * Theme.fontScale) + Math.max(204, Math.round(204 * Theme.fontScale)))
                         height: parent.height
                         Text { anchors.fill: parent; text: qsTr("物品 / 信号") + root.moverSortArrow("name"); color: root.moverSortKey === "name" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; font.bold: root.moverSortKey === "name"; verticalAlignment: Text.AlignVCenter }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleMoverSort("name") }
@@ -391,7 +391,7 @@ ColumnLayout {
                                 anchors.fill: parent
 
                                 RowLayout {
-                                    width: root._nameW(parent.width, Math.round(400 * Theme.fontScale))
+                                    width: root._nameW(parent.width, Math.round(80 * Theme.fontScale) + Math.round(70 * Theme.fontScale) + Math.round(62 * Theme.fontScale) + Math.max(204, Math.round(204 * Theme.fontScale)))
                                     height: parent.height
                                     spacing: Math.round(4 * Theme.fontScale)
 
