@@ -1,0 +1,84 @@
+/**
+ * pywebview (WebView2) 原生桌面能力桥接封装。
+ * 浏览器模式下自动平滑降级为 window.open 与应用内提示。
+ */
+
+interface PyWebViewApi {
+  is_desktop?: () => Promise<boolean>;
+  window_minimize?: () => Promise<{ ok: boolean }>;
+  window_toggle_maximize?: () => Promise<{ ok: boolean; maximized: boolean }>;
+  window_set_on_top?: (onTop: boolean) => Promise<{ ok: boolean; on_top: boolean }>;
+  window_hide_to_tray?: () => Promise<{ ok: boolean }>;
+  window_close?: () => Promise<{ ok: boolean }>;
+  open_tool_window?: (
+    key: string,
+    path: string,
+    title: string,
+    width?: number,
+    height?: number,
+    onTop?: boolean
+  ) => Promise<{ ok: boolean; reused?: boolean; on_top?: boolean }>;
+  set_tool_on_top?: (key: string, onTop: boolean) => Promise<{ ok: boolean; on_top?: boolean }>;
+  close_tool_window?: (key: string) => Promise<{ ok: boolean }>;
+  open_external_url?: (url: string) => Promise<{ ok: boolean }>;
+  open_path_in_explorer?: (path: string) => Promise<{ ok: boolean }>;
+}
+
+declare global {
+  interface Window {
+    pywebview?: {
+      api?: PyWebViewApi;
+    };
+  }
+}
+
+export function getDesktopApi(): PyWebViewApi | null {
+  return window.pywebview?.api ?? null;
+}
+
+export function isDesktopEnv(): boolean {
+  return Boolean(window.pywebview?.api);
+}
+
+export async function openToolWindow(
+  key: string,
+  path: string,
+  title: string,
+  width = 820,
+  height = 640,
+  onTop = true
+): Promise<void> {
+  const api = getDesktopApi();
+  if (api?.open_tool_window) {
+    await api.open_tool_window(key, path, title, width, height, onTop);
+    return;
+  }
+  const features = `popup=yes,width=${width},height=${height},resizable=yes,scrollbars=yes`;
+  window.open(path, `eve_tool_${key}`, features);
+}
+
+export async function setToolOnTop(key: string, onTop: boolean): Promise<boolean> {
+  const api = getDesktopApi();
+  if (api?.set_tool_on_top) {
+    const res = await api.set_tool_on_top(key, onTop);
+    return Boolean(res?.ok);
+  }
+  return false;
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  }
+}

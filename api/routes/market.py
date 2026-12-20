@@ -1,0 +1,78 @@
+"""市场查价、历史 K 线（DuckDB + Parquet）、指数与贸易购物车路由。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Query
+
+from services import history_parquet_store, item_valuation_service
+from services.trade_cart_service import TradeCartService
+
+router = APIRouter()
+
+
+@router.get("/prices")
+def get_prices(
+    type_ids: str = Query(..., description="逗号分隔的 type_id 列表"),
+    hub: str = Query(default="Jita"),
+) -> dict[str, Any]:
+    """批量查询最新市场价格快照。"""
+    ids = [int(x.strip()) for x in type_ids.split(",") if x.strip().isdigit()]
+    data = item_valuation_service.get_price_snapshot(ids, hub=hub)
+    return {"hub": hub, "items": list(data.values())}
+
+
+@router.get("/history/{type_id}")
+def get_item_history(
+    type_id: int,
+    region_id: int = Query(default=10000002, ge=1),
+    days: int | None = Query(default=180, ge=1, le=730),
+) -> dict[str, Any]:
+    """从 DuckDB + Parquet 查询单物品历史 K 线（未就绪时自动回退 SQLite）。"""
+    if history_parquet_store.has_parquet_history():
+        rows = history_parquet_store.query_item_history(type_id, region_id, days=days)
+        source = "duckdb_parquet"
+    else:
+        from services.price_history import read_history
+
+        raw = read_history(type_id, region_id)
+        if days is not None:
+            raw = raw[-days:]
+        rows = [
+            {"date": dt, "average": avg, "highest": avg, "lowest": avg, "volume": vol, "order_count": 0}
+            for dt, avg, vol in raw
+        ]
+        source = "sqlite_fallback"
+    return {"type_id": type_id, "region_id": region_id, "source": source, "items": rows}
+
+
+@router.get("/index")
+def get_weighted_index(
+    type_ids: str = Query(default="34,35,36,37,38,39,40,11399"),
+    region_id: int = Query(default=10000002, ge=1),
+    ma_window: int = Query(default=7, ge=1, le=60),
+) -> dict[str, Any]:
+    """基于 DuckDB 窗口函数计算加权价格指数与移动均线。"""
+    ids = [int(x.strip()) for x in type_ids.split(",") if x.strip().isdigit()]
+    items = history_parquet_store.query_daily_weighted_index(ids, region_id, ma_window=ma_window)
+    return {"region_id": region_id, "type_ids": ids, "ma_window": ma_window, "items": items}
+
+
+@router.post("/estimate")
+def estimate_batch(payload: dict[str, Any]) -> dict[str, Any]:
+    """批量物品估价接口（直接复用 `item_valuation_service.evaluate_estimate_batch`）。"""
+    return item_valuation_service.evaluate_estimate_batch(
+        list(payload.get("items") or []),
+        hub=str(payload.get("hub") or "Jita"),
+        discount=float(payload.get("discount") or 1.0),
+        price_type=str(payload.get("price_type") or "sell"),
+    )
+
+
+@router.get("/cart")
+def get_trade_cart() -> dict[str, Any]:
+    """读取当前贸易购物车分组与汇总。"""
+    svc = TradeCartService()
+    svc.load()
+    return {"groups": svc.groups(), "totals": svc.totals(), "count": svc.count()}

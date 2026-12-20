@@ -75,13 +75,13 @@ def _h_trade_arbitrage(args: dict[str, Any]) -> dict[str, Any]:
     """跨商贸枢纽价差对比（Jita / Amarr / Dodixie / Rens / Hek）。"""
     type_id = int(args["type_id"])
     hub_ids = tuple(TRADE_HUBS.keys())
-    placeholders = ",".join("?" * len(hub_ids))
-    with get_db().connect("mkt") as conn:
-        rows = conn.execute(
-            f"SELECT region_id, buy_price, sell_price, buy_volume, sell_volume, fetch_time"
-            f" FROM market_prices WHERE type_id = ? AND region_id IN ({placeholders})",
-            (type_id, *hub_ids),
-        ).fetchall()
+    rows = get_db().query_by_ids(
+        "mkt",
+        "SELECT region_id, buy_price, sell_price, buy_volume, sell_volume, fetch_time"
+        " FROM market_prices WHERE type_id = ? AND region_id IN ({placeholders})",
+        hub_ids,
+        prefix_params=(type_id,),
+    )
     by_region: dict[int, dict[str, Any]] = {}
     for rid, buy_p, sell_p, buy_v, sell_v, ftime in rows:
         rid_i = int(rid)

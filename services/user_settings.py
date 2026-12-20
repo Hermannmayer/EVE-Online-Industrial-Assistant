@@ -4,7 +4,6 @@
 不强迁既有调用方；新增的默认机库设置等统一走这里。
 """
 
-import json
 import os
 import threading
 from collections.abc import Callable
@@ -12,6 +11,7 @@ from datetime import datetime
 
 from core.logger import log
 from core.paths import data_dir
+from services.json_store import read_json_strict, write_json
 
 SETTINGS_PATH = os.path.join(data_dir(), "settings.json")
 _SETTINGS_LOCK = threading.RLock()
@@ -45,13 +45,11 @@ def _read_raw() -> dict | None:
     区分这两种情况很重要：写入前的 read-modify-write 只有在「文件不存在」时
     才可以从空字典起步；「读失败」时若也当作空，就会把用户其余设置全部抹掉。
     """
-    try:
-        with open(SETTINGS_PATH, encoding="utf-8") as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        return {}
-    except (json.JSONDecodeError, OSError):
+    data, failed = read_json_strict(SETTINGS_PATH)
+    if failed:
         return None
+    if data is None:
+        return {}
     return data if isinstance(data, dict) else None
 
 
@@ -80,21 +78,7 @@ def load_settings() -> dict:
 def _write_all(data: dict) -> None:
     """全量写盘（含删除键），通过临时文件 + fsync + os.replace 原子替换。"""
     with _SETTINGS_LOCK:
-        os.makedirs(os.path.dirname(SETTINGS_PATH) or ".", exist_ok=True)
-        tmp_path = f"{SETTINGS_PATH}.tmp.{os.getpid()}.{threading.get_ident()}"
-        try:
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_path, SETTINGS_PATH)
-        except Exception:
-            if os.path.exists(tmp_path):
-                try:
-                    os.remove(tmp_path)
-                except OSError:
-                    pass
-            raise
+        write_json(SETTINGS_PATH, data, indent=2, fsync=True)
 
 
 def save_settings(data: dict) -> None:

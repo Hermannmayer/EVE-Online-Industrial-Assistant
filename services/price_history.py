@@ -170,8 +170,14 @@ def get_cached_history(type_id: int, region_id: int = REGION_ID, _db=None) -> li
             now = datetime.now(UTC).replace(tzinfo=None)
             if fetched.tzinfo:
                 fetched = fetched.replace(tzinfo=None)
-            # 已跨过最近一次 ESI 日更点 ⇒ 缓存过期（一天只拉一次，见 02-07）
             if fetched >= _last_history_update(now):
+                if _db is None:
+                    from services.history_parquet_store import has_parquet_history, query_item_history
+
+                    if has_parquet_history():
+                        pq_rows = query_item_history(type_id, region_id)
+                        if pq_rows:
+                            return pq_rows
                 rows = conn.execute(
                     "SELECT date, average, highest, lowest, volume, order_count "
                     "FROM price_history WHERE type_id=? AND region_id=? "
@@ -190,6 +196,13 @@ def read_history(type_id: int, region_id: int, _db=None) -> list[tuple[str, floa
     `_db` 只供测试注入 DatabaseManager，缺省走本模块的 `get_db()`。
     只读路径**不做 DDL**：表还没建（从没更新过价格）就是没有数据，不能顺手建表。
     """
+    if _db is None:
+        from services.history_parquet_store import has_parquet_history, query_item_history
+
+        if has_parquet_history():
+            pq_rows = query_item_history(int(type_id), int(region_id))
+            if pq_rows:
+                return [(str(r["date"]), float(r["average"] or 0.0), int(r["volume"] or 0)) for r in pq_rows]
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt") as conn:
         # 只读路径不做 DDL：表还没建（从没更新过价格）就是没有数据

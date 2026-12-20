@@ -14,8 +14,6 @@ QML 迁移前这里还带着 QSS 生成（14 个 `_*_styles()` + `get_stylesheet
 **QML 侧不套 QSS**，它靠 `Theme` 绑定的属性重绘。
 """
 
-import json
-import os
 import weakref
 from collections.abc import Callable
 from typing import Any, TypedDict, cast
@@ -620,9 +618,9 @@ def save_window_geometry(window):
     try:
         geo = window.geometry()
         data = {"x": geo.x(), "y": geo.y(), "w": geo.width(), "h": geo.height()}
-        os.makedirs(os.path.dirname(WINDOW_GEOMETRY_FILE), exist_ok=True)
-        with open(WINDOW_GEOMETRY_FILE, "w") as f:
-            json.dump(data, f)
+        from services.json_store import write_json
+
+        write_json(WINDOW_GEOMETRY_FILE, data, indent=None)
     except Exception:
         log.debug("ui_qml/theme/registry.py:625 suppressed exception", exc_info=True)
 
@@ -679,14 +677,9 @@ def restore_window_geometry(window):
         window.resize(*_DEFAULT_WINDOW_SIZE)
         return
 
-    data = None
-    try:
-        if os.path.exists(WINDOW_GEOMETRY_FILE):
-            with open(WINDOW_GEOMETRY_FILE) as f:
-                data = json.load(f)
-    # 文件损坏 / 缺字段 / 类型不对 → 落到下面的居中分支
-    except Exception:
-        data = None
+    from services.json_store import read_json
+
+    data = read_json(WINDOW_GEOMETRY_FILE, default=None)
 
     rect = None
     if data is not None:

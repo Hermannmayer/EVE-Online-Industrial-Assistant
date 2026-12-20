@@ -62,21 +62,16 @@ _RECALC_STATUSES: tuple[str, ...] = (PLAN_STATUS_PENDING, "")
 
 def _status_match(row: dict, filter_key: str) -> bool:
     """行是否命中状态筛选（「全部」/未知筛选 → 全命中）。"""
-    allowed = _STATUS_FILTERS.get(filter_key)
-    return allowed is None or str(row.get("status") or "").lower() in allowed
+    from services.industry_view_service import status_match
+
+    return status_match(row, filter_key, _STATUS_FILTERS)
 
 
 def _category_match(row: dict, line: str) -> bool:
-    """行是否命中类别筛选（`""` = 全部 → 全命中）。
+    """行是否命中类别筛选（`""` = 全部 → 全命中）。"""
+    from services.industry_view_service import category_match
 
-    类别按**三类产线**归类（`char_capacity.capacity_line_for_category`：拷贝/发明/
-    ME-TE 研究 → 科研），与占用面板同一个口径。
-    """
-    if not line:
-        return True
-    from services.char_capacity import capacity_line_for_category
-
-    return capacity_line_for_category(str(row.get("category") or "")) == line
+    return category_match(row, line)
 
 
 def _default_mat_hangar_id() -> int | None:
@@ -292,97 +287,22 @@ class IndustryPage(QObject):
     # ── 材料不足标注（派生字段，不落库）─────────────────────────
 
     def _material_stock(self, hangar_ids: set[int]) -> dict[int, dict[int, int]]:
-        """按机库各取一次库存快照。
+        """按机库各取一次库存快照。"""
+        from services.industry_view_service import fetch_material_stock
 
-        `plan_execution.check_materials` 不传 `stock=` 时会**每个计划各查一次库**，
-        行数一多就是 N 次查询 —— 所以先取好再逐行传进去。
-        """
-        from services import inventory_manager
-
-        out: dict[int, dict[int, int]] = {}
-        for hid in hangar_ids:
-            try:
-                out[hid] = inventory_manager.get_hangar_stock(hid)
-            except Exception:
-                log.exception("读取机库库存失败: %s", hid)
-                out[hid] = {}
-        return out
+        return fetch_material_stock(hangar_ids)
 
     def _material_fingerprint(self, rows: list[dict]) -> tuple:
-        """库存内容 + 待生产行特征的指纹。
+        """库存内容 + 待生产行特征的指纹。"""
+        from services.industry_view_service import compute_material_fingerprint
 
-        本函数自己要查一次库存（每机库一次）——省下的是**每条计划一次评分**那步。
-        库存或计划参数一变指纹就变，所以材料补齐后能自己发现并重算，
-        不会像只靠 `load_plans` 那样把「材料不足」一直挂到用户手动刷新。
-        """
-        from services import inventory_manager
-
-        pending = [r for r in rows if (r.get("status") or "") == "pending"]
-        hids = sorted({int(r["mat_hangar_id"]) for r in pending if r.get("mat_hangar_id")})
-        stock_fp: list[frozenset | None] = []
-        for hid in hids:
-            try:
-                stock_fp.append(frozenset(inventory_manager.get_hangar_stock(hid).items()))
-            except Exception:
-                stock_fp.append(None)
-        plans_fp = tuple(
-            (r.get("id"), r.get("runs"), r.get("parallels"), r.get("me_level"), r.get("mat_hangar_id")) for r in pending
-        )
-        return (tuple(hids), tuple(stock_fp), plans_fp)
+        return compute_material_fingerprint(rows)
 
     def _annotate_material_status(self, rows: list[dict]) -> None:
-        """给**待生产**行标注缺料 / 等子项情况（派生字段，不落库）。
+        """给待生产行标注缺料 / 等子项派生字段。"""
+        from services.industry_view_service import annotate_material_status
 
-        只算 pending 行：其余状态与「能不能启动」无关，算了也没人看。
-
-        写的是**派生字段**，**绝不覆写 `plan["status"]`** —— 覆写会同时污染第 7 列的
-        排序键、右键菜单的互斥分支（判 `status === "pending"`）与落库路径。
-
-        两个派生字段的优先级：**等子项优先于缺料**。子项是母项的前置条件；而母项对
-        自制中间件的那份需求，本来就由子线排产去造（采购侧也不买它，见
-        `plan_aggregator.self_made_type_ids`），把它标成「材料不足」会让用户去采购一个
-        买不到的东西（用户报的「采购说不用买、产线却说子项缺料」）。
-        `check_materials(..., all_plans=rows)` 已经把「子线将产出」计入，所以这里的
-        `short` 只剩「子线也补不上 / 真该买的原材料」，那才是缺料。
-        """
-        from services.plan_execution import _pending_children_output_by_type, check_materials
-        from services.plan_start_check import pending_children_count
-
-        pending = [r for r in rows if (r.get("status") or "") == "pending"]
-        if not pending:
-            return
-        hids = {int(r["mat_hangar_id"]) for r in pending if r.get("mat_hangar_id")}
-        stock = self._material_stock(hids)
-        # 子线将产出算一次给所有行共用（逐行重算就是 N 次全库查询）
-        from_children = _pending_children_output_by_type(rows)
-        for r in pending:
-            r["material_status"] = None
-            r["material_short_tip"] = ""
-            # 子项是母项的前置条件：同组还有未完成的子项 → 母项这一行「等子项」，
-            # 不是「材料不足」。判定复用 `plan_start_check`（启动小助手的唯一真源），
-            # 两处永不漂移。数量进派生字段、文本由模型拼（与 `material_short_tip` 分工一致）。
-            waiting = pending_children_count(r, rows)
-            r["material_waiting"] = waiting
-            r["material_waiting_tip"] = f"等待 {waiting} 条子项完成" if waiting else ""
-            hid = r.get("mat_hangar_id")
-            if not hid:
-                continue
-            try:
-                res = check_materials(r, int(hid), stock=stock.get(int(hid)), all_plans=from_children)
-            except Exception:
-                log.exception("材料判定失败: %s", r.get("id"))
-                continue
-            short = [x for x in res if (x.get("missing") or 0) > 0]
-            if not short:
-                continue
-            r["material_status"] = "short"
-            tip = "\n".join(f"{x.get('name') or x['type_id']}: 缺 {x['missing']:,.0f}" for x in short[:8])
-            if len(short) > 8:
-                tip += f"\n… 等 {len(short)} 种"
-            # 还在等子项的母项：子线没补齐的那部分也一并说清楚，两种原因都写在 tooltip 里
-            if waiting:
-                tip = f"{r['material_waiting_tip']}\n子线补不上、仍需采购的部分：\n{tip}"
-            r["material_short_tip"] = tip
+        annotate_material_status(rows)
 
     def _refresh_material_status(self) -> None:
         """心跳里顺手刷新缺料标注；指纹没变则连评分都不做，只花每机库一次库存查询。
@@ -405,19 +325,12 @@ class IndustryPage(QObject):
     # ── load_plans ────────────────────────────────────────────
 
     def _visible_rows(self, rows: list[dict]) -> list[dict]:
-        """按当前（状态 + 类别）筛出**要显示的行**。
+        """按当前（状态 + 类别）筛出要显示的行。"""
+        from services.industry_view_service import filter_visible_plans
 
-        `rows` 一律是**全量**（含所有拆解组子项，不论状态），派生字段也已标好；
-        本函数只决定哪些行进表格 —— 判定口径与显示口径分离。
-
-        历史缺陷（用户报的「筛选后重算」）：原先直接把筛选串喂给
-        `plan_service.load_plans`，SQL 先按状态筛掉同组的运行中/待下线子项，
-        `pending_children_count` 与 `_pending_children_output_by_type` 于是看不到它们，
-        母项从「等待 N 条子项」掉到「材料不足」，成本/利润率也被重算成另一套值。
-        """
-        status = self._bridge.current_filter()
-        line = self._bridge.current_category()
-        return [r for r in rows if _status_match(r, status) and _category_match(r, line)]
+        return filter_visible_plans(
+            rows, self._bridge.current_filter(), self._bridge.current_category(), _STATUS_FILTERS
+        )
 
     def load_plans(self):
         # 首次加载前补算：重启后已超时的进行中计划 → ready（避免永远停在生产中）

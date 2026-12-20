@@ -24,12 +24,13 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
-from collections.abc import Generator
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
-from typing import Literal
+from typing import Any, Literal
 
 from core.logger import log
 from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
+from core.sql_utils import SQLITE_IN_CHUNK, chunked, in_placeholders
 
 # 数据库标识符
 DB_ALIAS = Literal["ref", "mkt", "user", "bp"]
@@ -232,6 +233,64 @@ class DatabaseManager:
             if not conn.in_transaction:
                 conn.execute("BEGIN IMMEDIATE")
             yield conn
+
+    def query_all(
+        self,
+        primary: DB_ALIAS,
+        sql: str,
+        params: Sequence[Any] = (),
+        *attach: DB_ALIAS,
+    ) -> list[sqlite3.Row]:
+        """执行只读查询并返回全部结果行。"""
+        with self.connect(primary, *attach) as conn:
+            return list(conn.execute(sql, params).fetchall())
+
+    def query_one(
+        self,
+        primary: DB_ALIAS,
+        sql: str,
+        params: Sequence[Any] = (),
+        *attach: DB_ALIAS,
+    ) -> sqlite3.Row | None:
+        """执行只读查询并返回首行，无匹配时返回 None。"""
+        with self.connect(primary, *attach) as conn:
+            row: sqlite3.Row | None = conn.execute(sql, params).fetchone()
+            return row
+
+    def query_by_ids(
+        self,
+        primary: DB_ALIAS,
+        sql_template: str,
+        ids: Iterable[Any],
+        *,
+        prefix_params: Sequence[Any] = (),
+        suffix_params: Sequence[Any] = (),
+        attach: tuple[DB_ALIAS, ...] = (),
+        chunk_size: int = SQLITE_IN_CHUNK,
+    ) -> list[sqlite3.Row]:
+        """按 ID 列表去重保序分块执行 IN 查询，合并返回全部结果行；空输入不建连。"""
+        unique_ids = list(dict.fromkeys(ids))
+        if not unique_ids:
+            return []
+        rows: list[sqlite3.Row] = []
+        with self.connect(primary, *attach) as conn:
+            for batch in chunked(unique_ids, chunk_size):
+                sql = sql_template.format(placeholders=in_placeholders(len(batch)))
+                params = (*prefix_params, *batch, *suffix_params)
+                rows.extend(conn.execute(sql, params).fetchall())
+        return rows
+
+    def execute_write(
+        self,
+        primary: DB_ALIAS,
+        sql: str,
+        params: Sequence[Any] = (),
+        *attach: DB_ALIAS,
+    ) -> int:
+        """在按库串行化写事务中执行单条写 SQL，返回受影响行数。"""
+        with self.write_transaction(primary, *attach) as conn:
+            cur = conn.execute(sql, params)
+            return int(cur.rowcount)
 
     def checkpoint(
         self,

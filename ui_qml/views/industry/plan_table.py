@@ -45,12 +45,10 @@ _RUNNING_STATUSES = PLAN_RUNNING_STATUSES
 
 
 def _plan_level(plan: dict) -> int:
-    """行层级：0=母项，>0=子项。
+    """行层级：0=母项，>0=子项。"""
+    from services.industry_plan_ops import plan_level
 
-    DB 列是 `sub_level`，`child_level` 只是 enrich 注入的别名 —— 两者都要看，
-    只读一个会让「刚下发还没重载的行」被判错层级（进而跳过级联/收缩）。
-    """
-    return int(plan.get("child_level") or plan.get("sub_level") or 0)
+    return plan_level(plan)
 
 
 class PlanTable(QObject):
@@ -733,27 +731,12 @@ class PlanTable(QObject):
 
     def _rebuild_subitems(self) -> None:
         """计划（母项）变更后自动联动重放子项。幂等：无拆解时零副作用。"""
-        from services.plan_rebuild import rebuild_children
+        from services.industry_plan_ops import rebuild_subitems_safe
 
-        try:
-            rebuild_children()
-        except Exception:
-            from core.logger import log
-
-            log.exception("自动重放子项失败")
+        rebuild_subitems_safe()
 
     def _delete_rows(self, rows: list[int]) -> None:
-        """删除产线：删本行 + 连带的子项，解除蓝图绑定，**不动库存材料**。
-
-        - 删母项：其引用的子项若不再被任何母项引用则级联收缩；仍被其他母项引用则保留
-          （需求式收缩，跨母项共享件不会被连坐）。
-        - 删子项：沿 `component_parent_type_id` 一并删除**同组子孙**（子项自己的下级产线
-          也是它的「连带子项」，不收就会留下一串没人引用的孤儿行挂在表里）。
-        - 删子项后不会因后续编辑母项/重放被自动加回，仅显式「母项拆解」才会重新生成。
-        - **不动库存**：不返还已扣减材料、不改任何盘点行（领域模型见 AUDIT-20260801.md：
-          与游戏「取消产线只退蓝图」一致）。要退材料请走「撤销启动（返还材料）」；
-          在产计划被删后材料不会退回，所以删前必须让用户知情。
-        """
+        """删除产线：删本行 + 连带的子项，解除蓝图绑定，不动库存材料。"""
         if self._model is None:
             return
         plans = self._model._plans
@@ -762,88 +745,26 @@ class PlanTable(QObject):
         if not selected_ids:
             return
 
-        cascade_rows, kept_running = self._cascade_children(deleted_rows, exclude=selected_ids)
-        target_ids = selected_ids | {int(p["id"]) for p in cascade_rows}
-
-        running = [p for p in deleted_rows if (p.get("status") or "").lower() in _RUNNING_STATUSES]
-        if running:
-            names = "、".join(str(p.get("product_name") or p.get("id")) for p in running[:3])
-            if len(running) > 3:
-                names += f" 等 {len(running)} 条"
-            text = (
-                f"要删除的 {len(target_ids)} 条产线里有 {len(running)} 条正在生产：{names}。\n\n"
-                "「删除产线」将解除蓝图绑定，并删除这些计划行及其连带的子项。\n"
-                "已扣减的材料不会返还，库存不动（与游戏「取消产线只退蓝图」一致）。\n\n"
-                "若只是软件误点、游戏尚未开造，请改用「撤销启动（返还材料）」。\n\n"
-                "确定继续？"
-            )
-        else:
-            extra = (
-                f"，其中连带子项 {len(target_ids) - len(selected_ids)} 条"
-                if len(target_ids) > len(selected_ids)
-                else ""
-            )
-            text = f"确定删除 {len(selected_ids)} 条产线{extra}？\n\n蓝图绑定会解除，库存材料不动。"
-        if kept_running:
-            text += f"\n\n另有 {len(kept_running)} 条在产子项不会删除（在产产线不砍）。"
+        from services.industry_plan_ops import build_delete_confirmation_text, delete_plans_with_cascade
         from ui_qml.bridge.message_dialog import FMessageDialog
 
+        cascade_rows, kept_running = self._cascade_children(deleted_rows, exclude=selected_ids)
+        target_ids = selected_ids | {int(p["id"]) for p in cascade_rows}
+        text = build_delete_confirmation_text(deleted_rows, selected_ids, target_ids, kept_running)
         if not FMessageDialog.question(self, "删除产线", text):
             return
 
-        from services import plan_execution
-        from services.plan_rebuild import rebuild_children
-
-        # 先释放绑定再删行：`delete_many` 不清理 `plan_blueprint_bindings`，
-        # 残留的孤儿绑定行会继续占着蓝图。
-        for pid in target_ids:
-            plan_execution.release_blueprint(pid)
-
-        get_container().plan_repo.delete_many(sorted(target_ids))
+        delete_plans_with_cascade(deleted_rows, target_ids, container=get_container())
         self._model._plans = [p for p in plans if p.get("id") not in target_ids]
         self._model.beginResetModel()
         self._model.endResetModel()
-
-        mothers = [p for p in deleted_rows if _plan_level(p) == 0]
-        if mothers:
-            rebuild_children(create=False, prune=True)
-            # 母项没了 → 它名下已完成的子项行不该继续挂在表里（`rebuild_children` 的 prune
-            # 显式豁免 `_DONE_STATUSES`，靠它清不掉）。组号取原始列 group_number ——
-            # `group_id` 只是 enrich 注入的别名。
-            for gid in {int(p.get("group_number") or 0) for p in mothers} - {0}:
-                plan_execution.remove_completed_children(gid)
-        else:
-            # 仅删子项 → 不重建不收缩（保持已删产线消失；重放会把它加回来）
-            rebuild_children()
         self.plan_updated.emit()
 
     def _cascade_children(self, deleted_rows: list[dict], *, exclude: set[int]) -> tuple[list[dict], list[dict]]:
-        """被删子项「连带的子项」= 同组、沿 `component_parent_type_id` 的下级产线。
+        """被删子项连带的下级产线，返回 `(要删的行, 因在产而留下的行)`。"""
+        from services.industry_plan_ops import cascade_children
 
-        返回 `(要删的行, 因在产而留下的行)`。
-
-        - **只从子项起步**：母项的收缩走 `rebuild_children(prune=True)` —— 那条按「是否仍被
-          活跃母项引用」判定，跨母项共享件不会被误删；血缘式连坐只用在子项这一支。
-        - 复用 `plan_decompose.collect_removed_child_ids`：与「母项拆解」预览里移除组件时
-          删同组子孙是同一条语义，两处不该各写一套（也省得对「同层兄弟」误伤）。
-        - 在产（in_progress/running）的行不删，与 `plan_rebuild._is_locked` 的既有口径一致：
-          已投产产线不砍，把它保下来比删掉让用户去游戏里找产线强。
-        """
-        removed_types = {
-            int(p["product_type_id"]) for p in deleted_rows if _plan_level(p) > 0 and p.get("product_type_id")
-        }
-        if not removed_types:
-            return [], []
-        from services.plan_decompose import collect_removed_child_ids
-
-        all_children = get_container().plan_repo.get_all_sub_plans()
-        doomed = collect_removed_child_ids(all_children, removed_types) - exclude
-        if not doomed:
-            return [], []
-        rows = [r for r in all_children if int(r["id"]) in doomed]
-        kept = [r for r in rows if (r.get("status") or "").lower() in _RUNNING_STATUSES]
-        kept_ids = {int(r["id"]) for r in kept}
-        return [r for r in rows if int(r["id"]) not in kept_ids], kept
+        return cascade_children(deleted_rows, exclude=exclude, container=get_container())
 
     # ── Phase 3 占位 ────────────────────────────────────────
 

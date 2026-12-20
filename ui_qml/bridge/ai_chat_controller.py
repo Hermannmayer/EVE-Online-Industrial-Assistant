@@ -37,14 +37,16 @@ class AiChatController:
     def _b(self) -> AiBridge:
         bridge = self._bridge_ref()
         if bridge is None:
-            raise RuntimeError('AiBridge 已销毁')
+            raise RuntimeError("AiBridge 已销毁")
         return bridge
 
     # ── 图片附件 ──
 
     def attach_image(self, path: str) -> str:
         from services import ai_image
+        from ui_qml.ai_image_codec import install_qt_image_encoder
 
+        install_qt_image_encoder()
         b = self._b
         if not ai_settings.load_ai_config().supports_image:
             return "当前模型未开启图片输入：系统设置 → AI → 勾选「支持图片」，或换一个多模态模型"
@@ -70,7 +72,9 @@ class AiChatController:
         from PySide6.QtGui import QGuiApplication
 
         from services import ai_image
+        from ui_qml.ai_image_codec import install_qt_image_encoder
 
+        install_qt_image_encoder()
         b = self._b
         if not ai_settings.load_ai_config().supports_image:
             message = "当前模型未开启图片输入：系统设置 → AI → 勾选「支持图片」"
@@ -204,6 +208,7 @@ class AiChatController:
         b.busyChanged.emit()
         history = _history_payload(b._messages)
         from ui_qml.bridge import ai_bridge as _ab
+
         b._worker = _ab._ChatWorker(
             config,
             history,

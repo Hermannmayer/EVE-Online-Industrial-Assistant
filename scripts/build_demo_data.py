@@ -59,70 +59,38 @@ for _stream in (sys.stdout, sys.stderr):
 #  1. 常量：虚构名字 / 固定种子 / 行星级常量
 # ════════════════════════════════════════════════════════════════
 
-#: 固定随机种子 —— 同一台机器、同一天重复执行得到逐字节相同的数据。
-SEED = 20261011
+_DEMO_SEED = json.loads((Path(__file__).resolve().parent / "fixtures" / "demo_seed.json").read_text(encoding="utf-8"))
 
-#: 虚构人物（**不得**使用真实角色名）
-CHAR_MAIN = "演示角色"
-CHAR_ALT = "Demo Trader"
+SEED = int(_DEMO_SEED["seed"])
+
+CHAR_MAIN = str(_DEMO_SEED["characters"]["main"])
+CHAR_ALT = str(_DEMO_SEED["characters"]["alt"])
 CHAR_NAMES = (CHAR_MAIN, CHAR_ALT)
 
-#: 虚构机库
-HANGAR_MAIN = "演示总仓"
-HANGAR_LINE = "演示生产线"
-HANGAR_REACTOR = "演示反应堆"
-HANGAR_TRADE = "演示贸易仓"
+HANGAR_MAIN = str(_DEMO_SEED["hangars"]["main"])
+HANGAR_LINE = str(_DEMO_SEED["hangars"]["line"])
+HANGAR_REACTOR = str(_DEMO_SEED["hangars"]["reactor"])
+HANGAR_TRADE = str(_DEMO_SEED["hangars"]["trade"])
 
-#: 虚构公司/发行方（合同用），名字明显是演示数据
-DEMO_ISSUERS = (
-    (900000001, "演示物流公司"),
-    (900000002, "Demo Freight Co"),
-    (900000003, "演示矿业集团"),
-)
+DEMO_ISSUERS = tuple((int(cid), str(name)) for cid, name in _DEMO_SEED["demo_issuers"])
 
-#: 区域（贸易中心）—— 与 core.constants.TRADE_HUB_IDS 一致
-HUB_REGIONS: dict[str, int] = {
-    "Jita": 10000002,
-    "Amarr": 10000043,
-    "Dodixie": 10000032,
-    "Rens": 10000030,
-    "Hek": 10000028,
-}
+HUB_REGIONS: dict[str, int] = {str(k): int(v) for k, v in _DEMO_SEED["hub_regions"].items()}
 
-#: 8 种基础矿物（CCP MPI 口径）+ PLEX —— 价格为**合成值**，不是真实行情
-MINERAL_TYPES: tuple[int, ...] = (34, 35, 36, 37, 38, 39, 40, 11399)
-PLEX_TYPE_ID = 44992
-#: 矿物/PLEX 的合成基准价（ISK）。量级贴近游戏，但数值是编的。
-BASE_PRICES: dict[int, float] = {
-    34: 4.35,
-    35: 5.80,
-    36: 9.10,
-    37: 12.60,
-    38: 71.0,
-    39: 545.0,
-    40: 1180.0,
-    11399: 19_400.0,
-    PLEX_TYPE_ID: 4_850_000.0,
-}
+MINERAL_TYPES: tuple[int, ...] = tuple(int(t) for t in _DEMO_SEED["mineral_types"])
+PLEX_TYPE_ID = int(_DEMO_SEED["plex_type_id"])
+BASE_PRICES: dict[int, float] = {int(k): float(v) for k, v in _DEMO_SEED["base_prices"].items()}
 
-#: 指数用的保留负数 type_id（与 services.market_index_service.INDEX_TYPE_IDS 同值）
-INDEX_KEYS = ("mpi", "pppi", "sppi", "cpi", "plex")
-INDEX_TYPE_IDS = {"mpi": -1, "pppi": -2, "sppi": -3, "cpi": -4, "plex": -5}
+INDEX_KEYS = tuple(str(k) for k in _DEMO_SEED["index_keys"])
+INDEX_TYPE_IDS = {str(k): int(v) for k, v in _DEMO_SEED["index_type_ids"].items()}
 
-#: 时间轴长度：资产折线 ≥14 天、指数 ≥30 天、链条的 180 天窗口也要够
-ASSET_DAYS = 120
-HISTORY_DAYS = 200
-SNAPSHOT_DAYS = 60
+ASSET_DAYS = int(_DEMO_SEED["windows"]["asset_days"])
+HISTORY_DAYS = int(_DEMO_SEED["windows"]["history_days"])
+SNAPSHOT_DAYS = int(_DEMO_SEED["windows"]["snapshot_days"])
 
-#: 两行「市价不可信」教材数据的盘口量。
-#: 离群行：卖侧只有 3 件（低于 `PRICE_CREDIBLE_MIN_SELL_VOLUME=100`），买侧 200 万件
-#: → `domain.market_depth.sell_price_reliable` 判 `False`。
-#: 对照行：卖侧 5.2 万件 → 判 `True`。
-#: 生成与 `--check-only` 的回捞共用这三个常量，保证两次口径一致。
-OUTLIER_SELL_VOLUME = 3
-OUTLIER_BUY_VOLUME = 2_000_000
-THICK_SELL_VOLUME = 52_000
-THICK_BUY_VOLUME = 48_000
+OUTLIER_SELL_VOLUME = int(_DEMO_SEED["depth_volumes"]["outlier_sell_volume"])
+OUTLIER_BUY_VOLUME = int(_DEMO_SEED["depth_volumes"]["outlier_buy_volume"])
+THICK_SELL_VOLUME = int(_DEMO_SEED["depth_volumes"]["thick_sell_volume"])
+THICK_BUY_VOLUME = int(_DEMO_SEED["depth_volumes"]["thick_buy_volume"])
 
 #: 演示根自身路径的守卫（绝不写进真实仓库）
 _MARKER_FILE = ".eve-demo-root"

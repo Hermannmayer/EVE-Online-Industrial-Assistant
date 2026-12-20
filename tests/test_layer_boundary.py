@@ -47,9 +47,63 @@ def test_core_layer_must_not_depend_on_ui_or_services() -> None:
 
 
 def test_services_layer_must_not_depend_on_ui_qml() -> None:
-    """services/ 服务层禁止反向依赖 ui_qml/。"""
-    violations = _scan_forbidden_imports(REPO_ROOT / "services", ("ui_qml",))
+    """services/ 服务层禁止反向依赖 ui_qml/ 或 PySide6。"""
+    violations = _scan_forbidden_imports(REPO_ROOT / "services", ("ui_qml", "PySide6"))
     assert violations == [], "services/ 出现跨层依赖：\n" + "\n".join(violations)
+
+
+def test_modular_monolith_domain_isolation() -> None:
+    """平级业务域（ai / contracts / market_pulse / industry / inventory）禁止新增交叉直接导入。"""
+    services_dir = REPO_ROOT / "services"
+    domain_prefixes: dict[str, tuple[str, ...]] = {
+        "ai": ("ai_",),
+        "contracts": ("contract",),
+        "market_pulse": ("market_pulse", "market_index", "market_chain"),
+        "industry": ("plan_", "industry_", "launcher_", "procurement_"),
+        "inventory": ("inventory_", "hangar_", "blueprint_inventory"),
+    }
+    allowed_cross_edges: set[tuple[str, str, str]] = {
+        ("industry", "ai", "services.ai_tools.common"),
+        ("industry", "ai", "services.ai_tools.inventory_tools"),
+        ("industry", "ai", "services.ai_tools.market_tools"),
+        ("industry", "ai", "services.ai_tools.proposal_tools"),
+        ("industry", "inventory", "services.hangar_industry_config"),
+        ("industry", "inventory", "services.inventory_manager"),
+        ("inventory", "ai", "services.ai_tools.common"),
+        ("inventory", "industry", "services.plan_category"),
+        ("inventory", "industry", "services.plan_job_kinds"),
+    }
+
+    def _classify(stem: str) -> str | None:
+        for domain, prefixes in domain_prefixes.items():
+            if any(stem.startswith(pref) for pref in prefixes):
+                return domain
+        return None
+
+    violations: list[str] = []
+    for path in sorted(services_dir.rglob("*.py")):
+        src_domain = _classify(path.stem)
+        if src_domain is None:
+            continue
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        for node in ast.walk(tree):
+            modules: list[str] = []
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                modules = [node.module]
+            for mod in modules:
+                if not mod.startswith("services."):
+                    continue
+                target_stem = mod.split(".")[1]
+                dst_domain = _classify(target_stem)
+                if dst_domain is None or dst_domain == src_domain:
+                    continue
+                if (src_domain, dst_domain, mod) not in allowed_cross_edges:
+                    lineno = getattr(node, "lineno", 0)
+                    violations.append(f"{rel}:{lineno} [{src_domain} -> {dst_domain}] imports {mod}")
+    assert violations == [], "检测到未授权的业务域交叉依赖：\n" + "\n".join(violations)
 
 
 def test_qmllint_zero_errors() -> None:

@@ -230,26 +230,9 @@ class ProcurementDialog(QObject):
 
     def _reload_plans(self) -> None:
         """重新加载活跃计划、推导机库标签并重算（自给自足，不由调用方传入）。"""
-        from services import inventory_manager
-        from services.plan_service import load_active_plans_for_procurement
+        from services.procurement_service import load_procurement_context
 
-        self._active_plans = load_active_plans_for_procurement()
-        default_hid = inventory_manager.get_default_mat_hangar_and_system()[0]
-        self._default_mat_hangar_id = default_hid
-
-        mat_hids = {p.get("mat_hangar_id") for p in self._active_plans if p.get("mat_hangar_id")}
-        if not mat_hids and default_hid is not None:
-            mat_hids = {default_hid}
-        if not mat_hids:
-            label = "未配置材料机库"
-        elif len(mat_hids) == 1:
-            hid = next(iter(mat_hids))
-            label = inventory_manager.get_hangar_name(hid) or f"机库 #{hid}"
-        else:
-            label = f"{len(mat_hids)} 个材料机库"
-        # 标题写进字段、由 QML 的 `Window.title` 绑定（原来是 `setWindowTitle`）——
-        # 跟着下面 `recalculate()` 里的 `_notify()` 一起刷新。
-        self._window_title = f"待采购 - 材料需求 ({label})"
+        self._active_plans, self._default_mat_hangar_id, self._window_title = load_procurement_context()
         self.recalculate()
 
     # ── 生命周期（单实例复用：关闭后重开必须能继续刷新）──
@@ -308,38 +291,16 @@ class ProcurementDialog(QObject):
 
     def recalculate(self) -> None:
         """根据生产计划和库存计算需要采购的材料。"""
-        from core.constants import TRADE_HUB_IDS
-        from core.container import get_container
-        from services.plan_aggregator import aggregate_procurement, self_made_type_ids
+        from services.procurement_service import compute_procurement_state
 
-        self._rows = []
-        rows: list[dict] = []
-        # 与状态栏「备料中采购」口径一致：仅统计未运行且已勾选备料的计划，
-        # ready/running 计划材料已扣库存，计入会虚高。
-        proc_plans = [
-            p for p in self._active_plans if p.get("materials_ready", 0) and (p.get("status") or "pending") == "pending"
-        ]
-        with get_container().db.connect("user", "ref", "bp", "mkt") as conn:
-            rows, _cost, _vol = aggregate_procurement(
-                conn,
-                proc_plans,
-                hangar_id=None,
-                default_hangar_id=self._default_mat_hangar_id,
-                region_id=TRADE_HUB_IDS.get(self._hub_text, 10000002),
-                price_type=self._price_type,
-                # 自制件集合按**全量**活跃计划算：`proc_plans` 只留了备料中的，而子项产线
-                # 往往正在生产中 —— 拿它现算会把子线漏掉、产物被重复计成待采购。
-                self_made=self_made_type_ids(self._active_plans),
-            )
-        self._rows = rows
-        self._apply_deleted_filter()
-        self._apply_manual_overrides()
-        self._apply_make_costs()
-
-        # 检查是否有「待下线」的计划，显示「完成所有」按钮
-        ready_plans = [p for p in self._active_plans if p.get("status") == "ready"]
-        self._complete_all_text = f"完成所有 ({len(ready_plans)} 项)" if ready_plans else ""
-
+        self._rows, self._complete_all_text = compute_procurement_state(
+            self._active_plans,
+            default_mat_hangar_id=self._default_mat_hangar_id,
+            hub_text=self._hub_text,
+            price_type=self._price_type,
+            deleted_ids=self._deleted_ids,
+            manual_overrides=self._manual_overrides,
+        )
         if not self._rows:
             self._sections = {"buy": [], "stock": []}
             self._summary_text = "无活跃计划材料需求"
@@ -362,16 +323,12 @@ class ProcurementDialog(QObject):
 
     def _sort_rows(self, section: str, column: int, ascending: bool) -> None:
         """按列排序该分区。列 0 用显示名（`casefold`），其余按数值 —— 对齐原表模型。"""
-        if not 0 <= column < len(_SORT_FIELDS):
-            return
-        field = _SORT_FIELDS[column]
+        from services.procurement_service import sort_procurement_rows
+
         rows = self._sections.get(section)
         if rows is None:
             return
-        if field == "name":
-            rows.sort(key=lambda r: display_name(r).casefold(), reverse=not ascending)
-        else:
-            rows.sort(key=lambda r: r.get(field) or 0.0, reverse=not ascending)
+        sort_procurement_rows(rows, column, ascending, display_name_fn=display_name, sort_fields=_SORT_FIELDS)
 
     def sort_section(self, section: str, column: int) -> None:
         """点表头：同列反向、换列从升序开始（与 QTableView 一致）。"""
@@ -383,73 +340,36 @@ class ProcurementDialog(QObject):
         self._sort_rows(section, column, ascending)
 
     def _apply_deleted_filter(self) -> None:
-        """滤掉本次打开期间删掉的行 —— 轮询/刷新重算不得把它们放回来（关闭窗口后清空）。"""
-        if self._deleted_ids:
-            self._rows = [r for r in self._rows if int(r.get("type_id") or 0) not in self._deleted_ids]
+        """滤掉本次打开期间删掉的行。"""
+        from services.procurement_service import apply_deleted_filter
+
+        self._rows = apply_deleted_filter(self._rows, self._deleted_ids)
 
     def _apply_manual_overrides(self) -> None:
-        """把用户手改的采购量回放到刚算出的行上 —— 轮询重算不丢改动。"""
-        if not self._manual_overrides:
-            return
-        for row in self._rows:
-            tid = row.get("type_id")
-            if tid is not None and int(tid) in self._manual_overrides:
-                qty = self._manual_overrides[int(tid)]
-                row["to_buy"] = qty
-                row["total"] = qty * row.get("price", 0)
+        """把用户手改的采购量回放到刚算出的行上。"""
+        from services.procurement_service import apply_manual_overrides
+
+        apply_manual_overrides(self._rows, self._manual_overrides)
 
     def _apply_make_costs(self) -> None:
-        """给每行补「自制成本（每件）」—— 判断这件料自己造还是买。
+        """给每行补单位自制成本（异常退化为 None）。"""
+        from services.procurement_service import apply_make_costs
 
-        口径由 `ScoringService.manufacturing_unit_costs` 提供（= `domain.scoring` 的
-        `make_cost_per_unit`：料钱 + 作业费 + 研究费 ÷ 单轮产出，**不含**经纪费/改单费/销售税
-        —— 那两笔是「卖出去才产生的花费」；**制造走用户手上最好的那张蓝图**的 ME/TE、
-        T2 含拷贝/发明研究费、**反应产物走配方** —— 两类都在服务里，本窗不分支）。
-        本窗**不传 `cost_overrides`**（按整颗料自己的配方算，不按拆解组自制价折算）——
-        那只有计划大表按同组子项才算。参数与上面 `aggregate_procurement` 保持同源 ——
-        同一个 hub / 卖价买价 / 材料机库的设施与税，否则这一列与旁边的市价列不可比。
-
-        「材料倍率」：本窗没有这个控件，聚合调用也没传 `price_mult`（= 1.0），故这里同样 1.0。
-
-        服务对**既没有制造配方、也没有反应配方**（或取不到价格）的物品不返回 key
-        （矿物、数据核心、解码器、科研行的产物）→ 这里保持 `None`，界面显示 `—`，
-        不拿 0 冒充成本。
-
-        整段用 try 兜住：这列是**附加信息**，它算不出来（库里缺价格/表被锁）不该让整张采购表
-        开不出来 —— 失败时全列退化成 `—` 并写日志，其余列照常。
-        """
-        from core.container import get_container
-
-        ids = [int(r["type_id"]) for r in self._rows if r.get("type_id")]
-        if not ids:
-            return
-        try:
-            costs = (
-                get_container()
-                .scoring_service()
-                .manufacturing_unit_costs(
-                    ids,
-                    mat_hub=self._hub_text,
-                    price_type_mat=self._price_type,
-                    mat_mult=1.0,
-                    hangar_id=self._default_mat_hangar_id,
-                )
-            )
-            resolved = {int(k): float(v) for k, v in dict(costs).items()}
-        except Exception:
-            log.exception("计算自制成本失败，该列退化为「—」")
-            resolved = {}
-        for row in self._rows:
-            row["make_cost"] = resolved.get(int(row.get("type_id") or 0))
+        apply_make_costs(
+            self._rows,
+            hub_text=self._hub_text,
+            price_type=self._price_type,
+            default_mat_hangar_id=self._default_mat_hangar_id,
+        )
 
     def _update_summary(self) -> None:
         """底部统计（两分区汇总）。"""
-        all_rows = self._sections["buy"] + self._sections["stock"]
-        total_cost = sum(r.get("total", 0) for r in all_rows)
-        total_volume = sum(r.get("volume", 0) for r in all_rows)
-        self._summary_text = (
-            f"共 {len(all_rows)} 种材料 | 需采购总金额: {total_cost:,.0f} ISK | 总体积: {total_volume:,.2f} m³"
-            f" | 来源: {self._hub_text} ({self._price_type})"
+        from services.procurement_service import format_summary_text
+
+        self._summary_text = format_summary_text(
+            self._sections["buy"] + self._sections["stock"],
+            hub_text=self._hub_text,
+            price_type=self._price_type,
         )
 
     # ── 行交互 ────────────────────────────────────────────
@@ -533,13 +453,14 @@ class ProcurementDialog(QObject):
         self.show_copy_hint("已复制整行")
 
     def copy_all_to_clipboard(self) -> None:
-        """将需采购清单复制到剪贴板（格式：凡晶石*4）——只复制 to_buy>0 的需采购分区。"""
+        """将需采购清单复制到剪贴板（只复制 to_buy>0 的需采购分区）。"""
+        from services.procurement_service import format_buy_clipboard_lines
+
         rows = self._sections["buy"]
         if not rows:
             return
-        lines = [f"{display_name(r)}* {r.get('to_buy', 0):.0f}" for r in rows]
-        QGuiApplication.clipboard().setText("\n".join(lines))
-        total_qty = sum(r.get("to_buy", 0) for r in rows)
+        text, total_qty = format_buy_clipboard_lines(rows, display_name_fn=display_name)
+        QGuiApplication.clipboard().setText(text)
         self.show_copy_hint(f"已复制 {len(rows)} 种材料（共 {total_qty:,.0f} 个）到剪贴板")
 
     def show_copy_hint(self, text: str) -> None:

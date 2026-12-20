@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, get_type_hints
 
 from core.logger import log
 
@@ -39,10 +41,91 @@ class ToolSpec:
     sources: tuple[str, ...] = field(default_factory=tuple)
 
 
+TOOL_REGISTRY: dict[str, ToolSpec] = {}
+
+_PY_TYPE_TO_JSON: dict[type, str] = {
+    int: "integer",
+    float: "number",
+    bool: "boolean",
+    str: "string",
+    list: "array",
+    dict: "object",
+}
+
+
+def param_spec(kind: str, *, description: str = "", **constraints: Any) -> dict[str, Any]:
+    """构建单个参数的 JSON Schema 描述。"""
+    spec: dict[str, Any] = {"type": kind}
+    if description:
+        spec["description"] = description
+    spec.update(constraints)
+    return spec
+
+
+def object_schema(properties: dict[str, Any], required: Sequence[str] = ()) -> dict[str, Any]:
+    """构建禁额外字段的 JSON Schema object 定义。"""
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(required),
+        "additionalProperties": False,
+    }
+
+
+def _derive_schema_from_fn(fn: Callable[..., Any]) -> dict[str, Any]:
+    sig = inspect.signature(fn)
+    hints: dict[str, Any] = {}
+    with suppress(Exception):
+        hints = get_type_hints(fn)
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+    for pname, param in sig.parameters.items():
+        if pname in ("args", "kwargs"):
+            continue
+        ann = hints.get(pname)
+        json_type = _PY_TYPE_TO_JSON.get(ann, "string") if isinstance(ann, type) else "string"
+        properties[pname] = {"type": json_type}
+        if param.default is inspect.Parameter.empty:
+            required.append(pname)
+    return object_schema(properties, required)
+
+
+def ai_tool(
+    name: str,
+    description: str,
+    *,
+    params: dict[str, Any] | None = None,
+    required: Sequence[str] = (),
+    max_rows: int = 80,
+    sources: tuple[str, ...] = (),
+) -> Callable[[Callable[[dict[str, Any]], Any]], Callable[[dict[str, Any]], Any]]:
+    """装饰器：将函数注册为 AI 只读工具并自动生成或规范化 JSON Schema。"""
+
+    def _decorator(fn: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]], Any]:
+        if params is None:
+            schema = _derive_schema_from_fn(fn)
+        elif params.get("type") == "object" and "properties" in params:
+            schema = params
+        else:
+            schema = object_schema(params, required)
+        TOOL_REGISTRY[name] = ToolSpec(
+            name=name,
+            description=description,
+            params=schema,
+            handler=fn,
+            max_rows=max_rows,
+            sources=sources,
+        )
+        return fn
+
+    return _decorator
+
+
 def _as_of(type_id: int | None = None, region_id: int | None = None) -> str | None:
     """价格快照时间 —— 优先按本次查询的 type_id/region_id 精确取，缺省时回退全局最新时间。"""
     try:
         from services import ai_tools as _ai_tools_pkg
+
         with _ai_tools_pkg.get_db().connect("mkt") as conn:
             row = None
             if type_id is not None and region_id is not None:
@@ -71,17 +154,30 @@ def _names(type_ids: list[int]) -> dict[int, str]:
     result: dict[int, str] = {}
     try:
         from services import ai_tools as _ai_tools_pkg
-        with _ai_tools_pkg.get_db().connect("ref") as conn:
-            for offset in range(0, len(unique_ids), _NAME_CHUNK_SIZE):
-                chunk = unique_ids[offset : offset + _NAME_CHUNK_SIZE]
-                placeholders = ",".join("?" * len(chunk))
-                rows = conn.execute(
-                    f"SELECT type_id, COALESCE(NULLIF(zh_name, ''), en_name, CAST(type_id AS TEXT))"
-                    f" FROM item WHERE type_id IN ({placeholders})",
-                    tuple(chunk),
-                ).fetchall()
-                for tid, name in rows:
-                    result[int(tid)] = str(name)
+
+        db = _ai_tools_pkg.get_db()
+        if hasattr(db, "query_by_ids"):
+            rows = db.query_by_ids(
+                "ref",
+                "SELECT type_id, COALESCE(NULLIF(zh_name, ''), en_name, CAST(type_id AS TEXT))"
+                " FROM item WHERE type_id IN ({placeholders})",
+                unique_ids,
+                chunk_size=_NAME_CHUNK_SIZE,
+            )
+            for tid, name in rows:
+                result[int(tid)] = str(name)
+        else:
+            from core.sql_utils import chunked, in_placeholders
+
+            with db.connect("ref") as conn:
+                for chunk in chunked(unique_ids, _NAME_CHUNK_SIZE):
+                    rows = conn.execute(
+                        "SELECT type_id, COALESCE(NULLIF(zh_name, ''), en_name, CAST(type_id AS TEXT))"
+                        f" FROM item WHERE type_id IN ({in_placeholders(len(chunk))})",
+                        tuple(chunk),
+                    ).fetchall()
+                    for tid, name in rows:
+                        result[int(tid)] = str(name)
         return result
     except sqlite3.Error:
         log.debug("批量取物品名失败", exc_info=True)

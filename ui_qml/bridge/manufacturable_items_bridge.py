@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 from typing import Any
 
@@ -999,31 +998,27 @@ class ManufacturableItemsBridge(DialogBridge):
         筛选器也落盘（用户要求「不希望每次都去设置」）：类别 / 库存 / 日销量 /
         利润率下限。窗口下次打开时按落盘值还原；越界或已下线的选项退回默认（0 / 空）。
         """
-        path = self._settings_path()
-        if not os.path.exists(path):
+        from services.json_store import read_json
+
+        saved = read_json(self._settings_path(), default=None)
+        if not isinstance(saved, dict):
             return
-        try:
-            with open(path, encoding="utf-8") as f:
-                saved = json.load(f)
-            self._mfg.update(saved.get("mfg", {}))
-            filters = saved.get("filters", {})
-            if isinstance(filters, dict):
-                cat = self._clamp_index(filters.get("category"), len(self._categories))
-                if cat is not None:
-                    self._cat_index = cat
-                stock = self._clamp_index(filters.get("stock"), len(_STOCK_FILTERS))
-                if stock is not None:
-                    self._stock_index = stock
-                sales = self._clamp_index(filters.get("sales"), len(_SALES_FILTERS))
-                if sales is not None:
-                    self._sales_index = sales
-                margin = filters.get("min_margin")
-                if isinstance(margin, str):
-                    self._min_margin_text = margin
-                    self._min_margin = self._parse_margin(margin)
-        except Exception:
-            # 原版这里是一段裸 `except: pass`；本仓禁止，改为记日志后按默认值继续
-            log.exception("读取可制造物品设置失败 path=%s", path)
+        self._mfg.update(saved.get("mfg", {}))
+        filters = saved.get("filters", {})
+        if isinstance(filters, dict):
+            cat = self._clamp_index(filters.get("category"), len(self._categories))
+            if cat is not None:
+                self._cat_index = cat
+            stock = self._clamp_index(filters.get("stock"), len(_STOCK_FILTERS))
+            if stock is not None:
+                self._stock_index = stock
+            sales = self._clamp_index(filters.get("sales"), len(_SALES_FILTERS))
+            if sales is not None:
+                self._sales_index = sales
+            margin = filters.get("min_margin")
+            if isinstance(margin, str):
+                self._min_margin_text = margin
+                self._min_margin = self._parse_margin(margin)
 
     @staticmethod
     def _clamp_index(value: Any, size: int) -> int | None:
@@ -1034,8 +1029,9 @@ class ManufacturableItemsBridge(DialogBridge):
 
     def _save_settings(self) -> None:
         """落盘：评分参数 + 当前筛选器（用户要求筛选项能保存）。"""
+        from services.json_store import write_json
+
         path = self._settings_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
         payload = {
             "mfg": self._mfg,
             "filters": {
@@ -1046,8 +1042,7 @@ class ManufacturableItemsBridge(DialogBridge):
             },
         }
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False, indent=2)
+            write_json(path, payload, indent=2)
         except Exception:
             log.exception("保存可制造物品设置失败 path=%s", path)
 

@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 from typing import Any
 
@@ -864,24 +863,20 @@ class AllItemsBridge(DialogBridge):
         return os.path.join(data_dir(), "score_settings.json")
 
     def _load_settings(self) -> None:
-        path = self._settings_path()
-        if not os.path.exists(path):
+        from services.json_store import read_json
+
+        saved = read_json(self._settings_path(), default=None)
+        if not isinstance(saved, dict):
             return
-        try:
-            with open(path, encoding="utf-8") as f:
-                saved = json.load(f)
-            self._mfg.update(saved.get("mfg", {}))
-            self._trade.update(saved.get("trade", {}))
-        except Exception:
-            # 原版这里是一段裸 `except: pass`；本仓禁止，改为记日志后按默认值继续
-            log.exception("读取评分设置失败 path=%s", path)
+        self._mfg.update(saved.get("mfg", {}))
+        self._trade.update(saved.get("trade", {}))
 
     def _save_settings(self) -> None:
+        from services.json_store import write_json
+
         path = self._settings_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump({"mfg": self._mfg, "trade": self._trade}, f, ensure_ascii=False, indent=2)
+            write_json(path, {"mfg": self._mfg, "trade": self._trade}, indent=2)
         except Exception:
             log.exception("保存评分设置失败 path=%s", path)
 

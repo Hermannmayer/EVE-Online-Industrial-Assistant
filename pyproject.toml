@@ -12,6 +12,12 @@ dependencies = [
     "PyYAML~=6.0.0",
     "openpyxl~=3.1.0",
     "watchdog~=6.0.0",
+    "duckdb>=2.0.1",
+    "fastapi>=0.168.3",
+    "uvicorn>=0.58.0",
+    "pywebview>=6.2.1",
+    "pystray>=0.19.5",
+    "pillow>=13.0.0",
 ]
 
 [dependency-groups]
@@ -26,6 +32,7 @@ dev = [
     "python-semantic-release~=10.6.1",
     "pyinstaller~=6.20.0",   # build_release.py 打包（release.yml 用）
     "pre-commit>=4.6.2",
+    "httpx>=0.29.0",
 ]
 
 [tool.uv]

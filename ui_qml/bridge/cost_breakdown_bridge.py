@@ -111,23 +111,22 @@ class CostBreakdownBridge(DialogBridge):
         self.contentChanged.emit()
 
     def _load_data_inner(self, type_id: int) -> None:
+        from services.item_valuation_service import evaluate_plan_cost_breakdown
+
         runs = max(int(self._plan.get("runs", 1)), 1)
         parallels = max(int(self._plan.get("parallels", 1)), 1)
         total_mult = runs * parallels
 
-        # 统一调用 calculate_plan_metrics()，与主表批量重算路径一致
-        metrics = (
-            get_container()
-            .scoring_service()
-            .calculate_plan_metrics(
-                self._plan,
-                self._char_config or {},
-                price_type_mat=self._price_type_mat,
-                price_type_prod=self._price_type_prod,
-                mat_mult=self._mat_mult,
-                prod_mult=self._prod_mult,
-            )
+        base_eval = evaluate_plan_cost_breakdown(
+            self._plan,
+            char_config=self._char_config or {},
+            price_type_mat=self._price_type_mat,
+            price_type_prod=self._price_type_prod,
+            mat_mult=self._mat_mult,
+            prod_mult=self._prod_mult,
+            container=get_container(),
         )
+        metrics = base_eval["metrics"]
 
         # 拆解母项：自制子项按其制造价（材料+作业费）计入成本，而非市场买入价
         sub_cost_map: dict[int, SubitemCost] = {}
@@ -144,28 +143,30 @@ class CostBreakdownBridge(DialogBridge):
             log.exception("计算拆解子项成本失败: %s", self._plan.get("product_name"))
             sub_cost_map = {}
 
-        # 市场口径利润率 = 调整前留存（个人口径的调整只换材料成本，收入/费用不动）
-        market_margin = metrics.get("margin", 0) or 0
         if sub_cost_map:
-            from services.scoring_service import ScoringService
-
-            adj_mat, profit, margin, _ = ScoringService.adjust_mother_metrics(metrics, sub_cost_map, total_mult)
-            material_cost = adj_mat
+            eval_res = evaluate_plan_cost_breakdown(
+                self._plan,
+                char_config=self._char_config or {},
+                price_type_mat=self._price_type_mat,
+                price_type_prod=self._price_type_prod,
+                mat_mult=self._mat_mult,
+                prod_mult=self._prod_mult,
+                sub_cost_map=sub_cost_map,
+                container=get_container(),
+            )
         else:
-            material_cost = metrics.get("material_cost", 0)
-            profit = metrics.get("profit", 0)
-            margin = metrics.get("margin", 0)
+            eval_res = base_eval
 
-        score = metrics.get("score", 0) or 0
-        hours = metrics.get("calculated_time", 0) / 3600 if metrics.get("calculated_time") else 0
-        # ISK/h 与上面这份利润**同口径**：手动重算，不取市场口径的 `metrics["iskph"]`
-        # （实测原写法在同一个汇总框里给出「利润 +3.4 亿 / ISK/h −514 万」这种自相矛盾的值）
-        isk_per_hour = profit / hours if hours > 0 else 0
-        daily_output = metrics.get("daily_output", 0)
+        market_margin = eval_res["market_margin"]
+        material_cost = eval_res["material_cost"]
+        profit = eval_res["profit"]
+        margin = eval_res["margin"]
+        score = eval_res["score"]
+        hours = eval_res["hours"]
+        isk_per_hour = eval_res["isk_per_hour"]
+        daily_output = eval_res["daily_output"]
 
-        # 统一从 calculate_plan_metrics 的结果取 breakdown/材料/状态（避免双重解析不一致，
-        # 也确保明细与主表利润使用相同的机库结构加成/设施税）
-        status = metrics.get("status", "")
+        status = eval_res["status"]
         if status:
             tips = {"no_blueprint": "未找到蓝图", "no_price": "无价格数据", "no_materials": "无需材料"}
             self._status_text = tips.get(status, f"状态: {status}")

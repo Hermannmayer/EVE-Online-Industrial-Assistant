@@ -1,7 +1,5 @@
 """角色配置文件校验和迁移"""
 
-import json
-import os
 from typing import Any
 
 from core.logger import log
@@ -268,18 +266,14 @@ def load_char_config(path: str) -> dict:
     如果 JSON 损坏，返回默认配置并在日志中记录。
     如果格式有问题，尝试迁移修复。
     """
-    if not os.path.exists(path):
-        log.debug("配置文件不存在: %s，使用默认配置", path)
-        return dict(DEFAULT_CHAR_CONFIG)
+    from services.json_store import read_json_strict
 
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        log.error("配置文件 JSON 解析失败: %s, 错误: %s", path, e)
+    data, failed = read_json_strict(path)
+    if failed:
+        log.error("读取或解析配置文件失败: %s，使用默认配置", path)
         return dict(DEFAULT_CHAR_CONFIG)
-    except Exception as e:
-        log.error("读取配置文件失败: %s, 错误: %s", path, e)
+    if data is None:
+        log.debug("配置文件不存在: %s，使用默认配置", path)
         return dict(DEFAULT_CHAR_CONFIG)
 
     # 校验配置

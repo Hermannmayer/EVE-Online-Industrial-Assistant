@@ -1,0 +1,57 @@
+{
+  "seed": 20261011,
+  "characters": {
+    "main": "演示角色",
+    "alt": "Demo Trader"
+  },
+  "hangars": {
+    "main": "演示总仓",
+    "line": "演示生产线",
+    "reactor": "演示反应堆",
+    "trade": "演示贸易仓"
+  },
+  "demo_issuers": [
+    [900000001, "演示物流公司"],
+    [900000002, "Demo Freight Co"],
+    [900000003, "演示矿业集团"]
+  ],
+  "hub_regions": {
+    "Jita": 10000002,
+    "Amarr": 10000043,
+    "Dodixie": 10000032,
+    "Rens": 10000030,
+    "Hek": 10000028
+  },
+  "mineral_types": [34, 35, 36, 37, 38, 39, 40, 11399],
+  "plex_type_id": 44992,
+  "base_prices": {
+    "34": 4.35,
+    "35": 5.8,
+    "36": 9.1,
+    "37": 12.6,
+    "38": 71.0,
+    "39": 545.0,
+    "40": 1180.0,
+    "11399": 19400.0,
+    "44992": 4850000.0
+  },
+  "index_keys": ["mpi", "pppi", "sppi", "cpi", "plex"],
+  "index_type_ids": {
+    "mpi": -1,
+    "pppi": -2,
+    "sppi": -3,
+    "cpi": -4,
+    "plex": -5
+  },
+  "windows": {
+    "asset_days": 120,
+    "history_days": 200,
+    "snapshot_days": 60
+  },
+  "depth_volumes": {
+    "outlier_sell_volume": 3,
+    "outlier_buy_volume": 2000000,
+    "thick_sell_volume": 52000,
+    "thick_buy_volume": 48000
+  }
+}

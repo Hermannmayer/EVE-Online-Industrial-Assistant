@@ -1,0 +1,82 @@
+"""FastAPI 应用装配：注册 REST 路由、全局 SSE、后台调度器与静态 Web 前端托管。"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from api import events
+from api.routes import ai, contract_trade, estimate, industry, inventory, market, pulse, query, system
+from api.scheduler import get_scheduler
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_DEFAULT_WEB_DIST = _REPO_ROOT / "web" / "dist"
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    events.get_broadcaster().ensure_wired()
+    get_scheduler().start()
+    try:
+        yield
+    finally:
+        get_scheduler().stop()
+
+
+def create_app(*, web_dist: str | Path | None = None) -> FastAPI:
+    """创建并配置 EVE Online 工业助手 FastAPI 应用实例。"""
+    app = FastAPI(
+        title="EVE Online 工业助手 API",
+        version="2.0.0",
+        description="面向 React 19 + WebView2 桌面壳的极薄本地 Web API，直接复用纯 Python services/ 层。",
+        lifespan=_lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    app.include_router(events.router, prefix="/api/events", tags=["events"])
+    app.include_router(system.router, prefix="/api/system", tags=["system"])
+    app.include_router(query.router, prefix="/api/query", tags=["query"])
+    app.include_router(estimate.router, prefix="/api/estimate", tags=["estimate"])
+    app.include_router(inventory.router, prefix="/api/inventory", tags=["inventory"])
+    app.include_router(industry.router, prefix="/api/industry", tags=["industry"])
+    app.include_router(market.router, prefix="/api/market", tags=["market"])
+    app.include_router(contract_trade.router, prefix="/api/commerce", tags=["commerce"])
+    app.include_router(pulse.router, prefix="/api/pulse", tags=["pulse"])
+    app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
+
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True, "service": "eve-industrial-assistant"}
+
+    dist_dir = Path(web_dist) if web_dist is not None else _DEFAULT_WEB_DIST
+    if dist_dir.exists() and (dist_dir / "index.html").exists():
+        assets_dir = dist_dir / "assets"
+        if assets_dir.exists():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+        @app.get("/{full_path:path}")
+        def spa_fallback(full_path: str) -> Any:
+            if full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail=f"API 路径不存在: /{full_path}")
+            target = dist_dir / full_path
+            if full_path and target.is_file():
+                return FileResponse(str(target))
+            return FileResponse(str(dist_dir / "index.html"))
+
+    return app
+
+
+app = create_app()

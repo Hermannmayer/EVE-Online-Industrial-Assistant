@@ -62,21 +62,21 @@ def fetch_latest_market_prices(region_id: int, type_ids: list[int]) -> dict[int,
         return {}
     out: dict[int, tuple[float | None, float | None]] = {}
     try:
-        placeholders = ",".join("?" for _ in clean_ids)
-        with _get_db().connect("mkt") as conn:
-            rows = conn.execute(
-                f"SELECT mp.type_id, mp.sell_price, mp.buy_price FROM market_prices mp "
-                f"WHERE mp.region_id = ? AND mp.type_id IN ({placeholders}) "
-                f"AND mp.fetch_time = ("
-                f"  SELECT MAX(fetch_time) FROM market_prices "
-                f"  WHERE type_id = mp.type_id AND region_id = mp.region_id"
-                f")",
-                [int(region_id), *clean_ids],
-            ).fetchall()
-            for tid_r, sell_r, buy_r in rows:
-                sell_v = round(float(sell_r), 2) if (sell_r is not None and float(sell_r) > 0) else None
-                buy_v = round(float(buy_r), 2) if (buy_r is not None and float(buy_r) > 0) else None
-                out[int(tid_r)] = (sell_v, buy_v)
+        rows = _get_db().query_by_ids(
+            "mkt",
+            "SELECT mp.type_id, mp.sell_price, mp.buy_price FROM market_prices mp "
+            "WHERE mp.region_id = ? AND mp.type_id IN ({placeholders}) "
+            "AND mp.fetch_time = ("
+            "  SELECT MAX(fetch_time) FROM market_prices "
+            "  WHERE type_id = mp.type_id AND region_id = mp.region_id"
+            ")",
+            clean_ids,
+            prefix_params=(int(region_id),),
+        )
+        for tid_r, sell_r, buy_r in rows:
+            sell_v = round(float(sell_r), 2) if (sell_r is not None and float(sell_r) > 0) else None
+            buy_v = round(float(buy_r), 2) if (buy_r is not None and float(buy_r) > 0) else None
+            out[int(tid_r)] = (sell_v, buy_v)
     except Exception:
         log.debug("补齐候选标的现价失败", exc_info=True)
     return out
@@ -92,20 +92,20 @@ def fetch_latest_sell_prices(type_ids: list[int]) -> dict[int, float]:
         from core.constants import TRADE_HUB_IDS
 
         region_id = int(TRADE_HUB_IDS.get("Jita", 10000002))
-        placeholders = ",".join("?" for _ in clean_ids)
-        with _get_db().connect("mkt") as conn:
-            rows = conn.execute(
-                f"SELECT mp.type_id, mp.sell_price FROM market_prices mp "
-                f"WHERE mp.region_id = ? AND mp.type_id IN ({placeholders}) "
-                f"AND mp.fetch_time = ("
-                f"  SELECT MAX(fetch_time) FROM market_prices "
-                f"  WHERE type_id = mp.type_id AND region_id = mp.region_id"
-                f")",
-                [region_id, *clean_ids],
-            ).fetchall()
-            for tid, sell_p in rows:
-                if sell_p is not None and float(sell_p) > 0:
-                    prices[int(tid)] = float(sell_p)
+        rows = _get_db().query_by_ids(
+            "mkt",
+            "SELECT mp.type_id, mp.sell_price FROM market_prices mp "
+            "WHERE mp.region_id = ? AND mp.type_id IN ({placeholders}) "
+            "AND mp.fetch_time = ("
+            "  SELECT MAX(fetch_time) FROM market_prices "
+            "  WHERE type_id = mp.type_id AND region_id = mp.region_id"
+            ")",
+            clean_ids,
+            prefix_params=(region_id,),
+        )
+        for tid, sell_p in rows:
+            if sell_p is not None and float(sell_p) > 0:
+                prices[int(tid)] = float(sell_p)
     except Exception:
         log.debug("查询市场现价失败（用于 AI 研判回测）", exc_info=True)
     return prices

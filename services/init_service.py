@@ -13,23 +13,39 @@
 """
 
 import asyncio
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum, auto
+from typing import Any
 
 from core.logger import log
 
-try:
-    from PySide6.QtCore import QObject, Signal
-except ImportError:
-    # 无 Qt 环境（CLI 模式）下 fallback
-    class Signal:  # type: ignore[no-redef]
-        def __init__(self, *types): ...
-        def connect(self, slot): ...
-        def emit(self, *args): ...
 
-    class QObject:  # type: ignore[no-redef]
-        pass
+class _Signal:
+    """线程安全的纯 Python 信号，支持 connect / disconnect / emit。"""
+
+    def __init__(self, *_types: Any) -> None:
+        self._lock = threading.RLock()
+        self._slots: list[Callable[..., Any]] = []
+
+    def connect(self, slot: Callable[..., Any]) -> None:
+        if not callable(slot):
+            raise TypeError(f"signal slot must be callable, got {type(slot).__name__}")
+        with self._lock:
+            if slot not in self._slots:
+                self._slots.append(slot)
+
+    def disconnect(self, slot: Callable[..., Any]) -> None:
+        with self._lock:
+            if slot in self._slots:
+                self._slots.remove(slot)
+
+    def emit(self, *args: Any) -> None:
+        with self._lock:
+            snapshot = list(self._slots)
+        for slot in snapshot:
+            slot(*args)
 
 
 # ── 步骤定义 ──
@@ -119,7 +135,7 @@ def get_missing_steps() -> list[InitStep]:
 # ══════════════════════════════════════════════════════
 
 
-class InitService(QObject):
+class InitService:
     """初始化流程控制器
 
     信号（GUI 模式）：
@@ -136,15 +152,13 @@ class InitService(QObject):
         on_all_completed(success, summary)
     """
 
-    # Qt 信号
-    step_started = Signal(str, str)  # step_key, step_name
-    step_progress = Signal(str, int, str)  # step_key, percent_0_100, message
-    step_completed = Signal(str, bool, str)  # step_key, success, message
-    all_completed = Signal(bool, str)  # all_done, summary
-    network_status = Signal(bool, str)  # ok, message
-
-    def __init__(self, parent: QObject | None = None):
-        super().__init__(parent)
+    def __init__(self, parent: Any = None):
+        self._parent = parent
+        self.step_started = _Signal(str, str)  # step_key, step_name
+        self.step_progress = _Signal(str, int, str)  # step_key, percent_0_100, message
+        self.step_completed = _Signal(str, bool, str)  # step_key, success, message
+        self.all_completed = _Signal(bool, str)  # all_done, summary
+        self.network_status = _Signal(bool, str)  # ok, message
 
         # 每步状态: key → StepStatus
         self._status: dict[str, StepStatus] = {s.key: StepStatus.PENDING for s in STEPS}

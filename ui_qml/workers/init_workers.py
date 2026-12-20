@@ -43,13 +43,13 @@ class InitServiceWorker(ManagedWorker):
         self._service.start(self._step_keys)
 
     def _relay_signals(self):
-        """将 InitService 的 Qt 信号转发到本 Worker 的信号"""
+        """将 InitService 的信号转发到本 Worker 的 Qt 信号"""
         for sig_name in self._SIGNAL_MAP:
             sig = getattr(self._service, sig_name, None)
             target = getattr(self, sig_name, None)
             if sig and target:
                 try:
-                    sig.connect(target)
+                    sig.connect(target.emit)
                 except TypeError:
                     pass  # Qt 环境外忽略
 

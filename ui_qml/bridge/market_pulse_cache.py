@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import time
 from collections import OrderedDict
@@ -11,6 +10,7 @@ from typing import Any
 
 from core.logger import log
 from core.paths import data_dir
+from services.json_store import read_json, write_json
 
 #: 磁盘缓存的保鲜期（秒）：24h 内打开直接显示缓存、不再自动重算；
 #: 超期/缺失才由页面 `refresh()` 拉一次新数据。
@@ -32,24 +32,13 @@ def _cache_path(region_id: int) -> str:
 
 
 def _read_json(path: str) -> dict:
-    if not os.path.exists(path):
-        return {}
-    try:
-        with open(path, encoding="utf-8") as handle:
-            loaded = json.load(handle)
-    except Exception:
-        # 吞的是「读缓存/设置」这类失败（文件损坏、权限、半截写入）—— 退回默认值即可
-        log.exception("读取 %s 失败，按默认值处理", os.path.basename(path))
-        return {}
+    loaded = read_json(path, default={})
     return loaded if isinstance(loaded, dict) else {}
 
 
 def _atomic_write_json(path: str, payload: dict) -> None:
-    """先写临时文件再 `os.replace` —— 半截写入会毁掉缓存/设置，用户下次启动直接报错。"""
-    tmp = f"{path}.tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False)
-    os.replace(tmp, path)
+    """通过临时文件 + `os.replace` 原子写入 JSON。"""
+    write_json(path, payload, indent=None)
 
 
 def _read_settings() -> dict:

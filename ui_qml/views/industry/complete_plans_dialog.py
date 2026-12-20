@@ -1,34 +1,14 @@
-"""下线确认的**业务函数**（展示对话框已迁到 QML，见 `ui_qml/bridge/complete_plans_bridge.py`）。
+"""下线确认弹窗适配层（纯业务编排已下沉至 `services.plan_completion_service`）。"""
 
-把一批「待下线(ready)」计划下线：更新每条计划 deposit_hangar_id 并完成入库（不可逆）。
-本模块只留落库与「发明结果回填」的编排，不再是 QDialog。
-"""
+from __future__ import annotations
 
 from core.container import get_container
-from services import plan_execution
-from services.industry_dialog_queries import set_plan_deposit_hangar
+from services import plan_completion_service
 from ui_qml.bridge.message_dialog import FMessageDialog
 
 
 def _bp_attempt_short(plan_id: int | None) -> int:
-    """读该计划完成时落库的 `bp_attempt_short`（发明强制完成的尝试流程缺口）。0=无缺口。
-
-    为什么事后查库而不是读 `complete_plan` 返回值：`plan_execution` 只把缺口拼进
-    成功消息文本里（`"⚠ 发明流程不足…缺口 N 已记入审计列"`），文本解析不可靠；
-    审计列才是权威落库值（v22→v23）。读失败（旧库无列）→ 0，不影响下线。
-    """
-    if not plan_id:
-        return 0
-    c = get_container()
-    repo = getattr(c, "plan_repo", None)
-    if repo is not None:
-        return int(repo.get_bp_attempt_short(int(plan_id)))
-    db = getattr(c, "db", None)
-    if db is None:
-        return 0
-    from services.repositories.plan_repository import PlanRepository
-
-    return PlanRepository(db).get_bp_attempt_short(int(plan_id))
+    return plan_completion_service.bp_attempt_short(plan_id, container=get_container())
 
 
 def complete_plans(
@@ -41,96 +21,21 @@ def complete_plans(
     update_hangar: bool = True,
     hangar_ids: list[int] | None = None,
 ) -> dict:
-    """把一批 ready 计划下线到指定机库。
-
-    完整说明见 docs/dev/module-notes.md 的 ui_qml/views/industry/complete_plans_dialog.py :: complete_plans 一节。
-    """
-    completed = 0
-    deposited = 0
-    removed = 0
-    failed: list[str] = []
-    failed_reasons: list[str] = []
-    skipped: list[str] = []
-    shortfalls: list[dict] = []
-    notices: list[str] = []
-    scalar_deposit = hangar_id if hangar_id and hangar_id > 0 else None
-
-    # 待回填的发明行先一次性收集，**整批只弹一个列表对话框**（逐条弹窗是 N 次点击）。
-    # 用**下标**而不是 plan id 记集合：下标与 `plans` 一一对应，不受 id 缺失/重复影响。
-    pending_indexes: set[int] = set()
-    outcomes: dict[int, tuple[int, int]] = {}
-    if ask_outcome:
-        pending_indexes = {i for i, plan in enumerate(plans) if _is_pending_invention(plan)}
-        if pending_indexes:
-            batch = _ask_invention_outcomes([plans[i] for i in sorted(pending_indexes)], parent)
-            if batch is not None:
-                outcomes = batch
-            # batch is None（用户取消）→ outcomes 留空，下面这些行落进 skipped
-
-    for i, plan in enumerate(plans):
-        if update_hangar:
-            # 逐条优先：给了 hangar_ids 就按序号取，否则整批用同一个标量（向后兼容）
-            if hangar_ids is not None:
-                one = hangar_ids[i] if i < len(hangar_ids) else hangar_id
-                deposit = one if one and one > 0 else None
-            else:
-                deposit = scalar_deposit
-            set_plan_deposit_hangar(get_container().db, plan["id"], deposit)
-        actual = None
-        actual_bpc = None
-        if i in pending_indexes:
-            outcome = outcomes.get(int(plan.get("id") or 0))
-            if outcome is None:  # 用户在列表里取消 / 该行没拿到回填
-                skipped.append(plan.get("product_name") or str(plan.get("id")))
-                continue
-            actual, actual_bpc = outcome
-        res = plan_execution.complete_plan(
-            plan,
-            actual_output_runs=actual,
-            actual_bpc_count=actual_bpc,
-            allow_bp_short=allow_bp_short,
-        )
-        if res.get("ok"):
-            completed += 1
-            if res.get("deposited"):
-                deposited += 1
-            removed += int(res.get("removed") or 0)
-            name = plan.get("product_name") or str(plan.get("id"))
-            gap = _bp_attempt_short(plan.get("id"))
-            if gap > 0:
-                shortfalls.append({"name": name, "gap": gap})
-                notices.append(
-                    f"{name}：发明声明尝试数超过绑定 BPC 可用流程，缺口 {gap} 已记入审计列"
-                    "（材料按声明扣、输入流程按实际扣）"
-                )
-            elif res.get("message"):
-                notices.append(f"{name}：{res['message']}")
-        else:
-            name = plan.get("product_name") or str(plan.get("id"))
-            failed.append(name)
-            failed_reasons.append(f"{name}：{res.get('message') or '未知原因'}")
-    return {
-        "completed": completed,
-        "deposited": deposited,
-        "removed": removed,
-        "failed": failed,
-        "skipped": skipped,
-        "failed_reasons": failed_reasons,
-        "shortfalls": shortfalls,
-        "notices": notices,
-    }
+    """将一批 ready 计划下线到指定机库（按需弹窗回填发明结果）。"""
+    return plan_completion_service.complete_plans(
+        plans,
+        hangar_id,
+        ask_outcome=ask_outcome,
+        allow_bp_short=allow_bp_short,
+        update_hangar=update_hangar,
+        hangar_ids=hangar_ids,
+        outcome_provider=(lambda pending: _ask_invention_outcomes(pending, parent)) if ask_outcome else None,
+        container=get_container(),
+    )
 
 
 def complete_one_plan(parent, plan: dict) -> dict | None:
-    """单行下线端到端：选产出机库 → 蓝图流程预检 → complete_plans → 失败告警。
-
-    **非 None 即成功**；返回 None 表示「用户取消」或「已弹过失败告警」。
-    调用方拿到 None 直接返回即可 —— 千万不要把它当成失败结果去改本地状态
-    （会让失败的计划在界面上显示成已完成）。
-
-    计划表格的单行下线与小助手的行内「可下线」共用本函数，两条入口的机库选择、
-    流程预检与失败提示口径因此完全一致。
-    """
+    """单行下线端到端：选产出机库 → 蓝图流程预检 → complete_plans → 失败告警。"""
     from services.inventory_manager import get_hangars
     from services.user_settings import get_default_hangar_id
     from ui_qml.bridge.complete_guard import confirm_bp_shortfall
@@ -152,8 +57,6 @@ def complete_one_plan(parent, plan: dict) -> dict | None:
         detail = "\n".join(result.get("failed_reasons") or []) or "、".join(result["failed"]) or "未知错误"
         FMessageDialog.warning(parent, "下线失败", detail)
         return None
-    # 成功但**有流程缺口**：以前只回滚/拒绝时才提示，强制放行的缺口提示被丢弃，
-    # 用户看不到「材料按声明扣、输入流程按实际扣」这条审计事实（06-3/03-3 同族）。
     if result.get("shortfalls"):
         detail = "\n".join(note for note in (result.get("notices") or []) if "缺口" in note) or "流程缺口已记入审计列"
         FMessageDialog.information(parent, "下线完成（有流程缺口）", detail)
@@ -161,147 +64,45 @@ def complete_one_plan(parent, plan: dict) -> dict | None:
 
 
 def _is_pending_invention(plan: dict) -> bool:
-    """发明行且尚未回填实际产出。"""
-    from services.plan_job_kinds import normalize
-
-    return normalize(plan.get("activity")) == "invention" and plan.get("actual_output_runs") is None
+    return plan_completion_service.is_pending_invention(plan)
 
 
 def _invention_defaults_from_sde(plan: dict) -> tuple[int, float]:
-    """从 SDE 取该发明计划的 (T1→T2 基础流程数, 基础成功率)。
-
-    为什么需要它：表格行**没跑过评分**时 `plan["breakdown"]` 是空的，而回填框的
-    「每张流程数」只从 breakdown 取 —— 于是界面上出现「每张 0 流程、共 0 流程」，
-    用户在框里填多少条成功产线都会换算成 0 流程入库（2026-10-11 用户报的 bug）。
-    这里查权威来源：
-      - 基础流程 = `blueprint_products.quantity`（T1→T2 那条发明行，缺省 10）
-      - 基础成功率 = 同一批产物条目里命中本蓝图那条的 `probability`
-
-    查不到（蓝图库未初始化 / 该蓝图不是发明产物）→ (0, 0.0)，由调用方兜底。
-    """
-    from core.container import get_container
-    from core.logger import log
-    from services.research_plans import invention_base_runs, resolve_invention_source
-
-    t2_bp = int(plan.get("blueprint_type_id") or plan.get("product_type_id") or 0)
-    if not t2_bp:
-        return 0, 0.0
-    try:
-        with get_container().db.connect("bp", "ref") as conn:
-            src = resolve_invention_source(conn, t2_bp)
-            if not src:
-                return 0, 0.0
-            base_runs = invention_base_runs(conn, t2_bp, int(src["t1_blueprint_type_id"]))
-            probability = next(
-                (
-                    float(o.get("base_probability") or 0.0)
-                    for o in (src.get("outcomes") or [])
-                    if int(o.get("blueprint_type_id") or 0) == t2_bp
-                ),
-                0.0,
-            )
-    except Exception:
-        log.exception("读取发明基础数据失败 plan=%s", plan.get("id"))
-        return 0, 0.0
-    return base_runs, probability
+    return plan_completion_service.invention_defaults_from_sde(plan, container=get_container())
 
 
 def _invention_attempts(plan: dict) -> int:
-    """本发明的**总尝试次数** = `runs × parallels`（与评分侧同一口径）。
-
-    为什么必须乘 `parallels`：`runs` 是**每条并行线**的尝试次数（计划表单里那栏的标签
-    就叫「每线尝试次数」），启动时按总次数扣解码器与数据核心 —— 计划 364 runs=10 ×
-    parallels=5 实际跑了 50 次，只显示 10 的话用户没法判断成功数该填到多少，输入框上限
-    也跟着错。breakdown 有权威值时优先用它（评分侧 `total_attempts = max(1, runs) *
-    max(1, parallels)`，见 `services/scoring_service.py`）。
-    """
-    scored = int((plan.get("breakdown") or {}).get("attempts") or 0)
-    if scored > 0:
-        return scored
-    return max(int(plan.get("runs") or 1), 1) * max(int(plan.get("parallels") or 1), 1)
+    return plan_completion_service.invention_attempts(plan)
 
 
 def _invention_expected(plan: dict) -> tuple[int, int, int, int]:
-    """算出该发明计划的 `(每次成功产出的流程数, 期望成功产线数, 期望流程数, 总尝试次数)`。
-
-    单条对话框与批量列表**共用这一份口径** —— 两处各写一套公式必然漂移，
-    而「每张流程数」算错会让用户填多少条成功产线都换算成错数入库（2026-10-11 的 bug）。
-    breakdown 缺任一项就回 SDE 取权威值：`runs_per` = `invention_output_runs(base_runs, 解码器)`，
-    成功率优先取 breakdown 的 `success_rate`，否则用 SDE 基础成功率。
-    """
-    from domain.research import get_decryptor, invention_output_runs
-
-    bd = plan.get("breakdown") or {}
-    attempts = _invention_attempts(plan)
-    expected_runs = int(bd.get("expected_runs") or bd.get("output_runs") or 0)
-    runs_per = int(bd.get("runs_per_bpc") or 0)
-    expected_bpc = int(bd.get("expected_bpc") or 0)
-    decryptor = get_decryptor(plan.get("decryptor_type_id"))
-
-    # breakdown 缺任一项就回 SDE 取权威值 —— 尤其是 `runs_per`：「每次成功产出的流程数」
-    # 是 base_runs + 解码器修正，不该因为没跑过评分就变成 0。
-    if runs_per <= 0 or expected_bpc <= 0:
-        base_runs, base_probability = _invention_defaults_from_sde(plan)
-        if runs_per <= 0:
-            runs_per = invention_output_runs(base_runs, decryptor)
-        if expected_bpc <= 0:
-            rate = bd.get("success_rate")
-            # 有评分成功率就用它，否则用 SDE 基础成功率（未计技能加成，属保守粗估）
-            expected_bpc = round(attempts * (float(rate) if rate is not None else base_probability))
-    # 连基础成功率都取不到（蓝图库没初始化等）→ 退化为「每条产线成功一次」
-    if expected_bpc <= 0:
-        expected_bpc = attempts
-    # 最后一道兜底：仍然没有每次流程数时，从「期望流程 ÷ 期望张数」反推
-    if runs_per <= 0 and expected_bpc > 0 and expected_runs > 0:
-        runs_per = max(1, expected_runs // expected_bpc)
-    if expected_runs <= 0 and runs_per > 0:
-        expected_runs = expected_bpc * runs_per
-    return runs_per, expected_bpc, expected_runs, attempts
+    return plan_completion_service.invention_expected(plan, container=get_container())
 
 
 def _invention_row(plan: dict) -> dict:
-    """列表对话框的一行（只读展示 + 预填期望成功数）—— 数值走 `_invention_expected`。"""
-    from domain.research import get_decryptor
-
-    runs_per, expected_bpc, _expected_runs, attempts = _invention_expected(plan)
-    decryptor = get_decryptor(plan.get("decryptor_type_id"))
-    return {
-        "plan_id": plan.get("id"),
-        "name": plan.get("product_name") or str(plan.get("id")),
-        "attempts": attempts,
-        "decryptor": decryptor.name if decryptor else "不使用",
-        "runs_per_bpc": runs_per,
-        "expected_bpc": expected_bpc,
-    }
+    return plan_completion_service.invention_row(plan, container=get_container())
 
 
 def _ask_invention_outcomes(plans: list[dict], parent) -> dict[int, tuple[int, int]] | None:
-    """回填本批待回填的发明行：**多条一次列表，单条仍走单条对话框**。
-
-    单条时不做「一行表格」：计划表格的单行「下线」与小助手的行内「可下线」都经
-    `complete_plan` 的单条路径，形态与改写前逐字一致（`_ask_invention_outcome`）。
-
-    Returns: `{plan_id: (实际产出流程数, BPC 张数)}`；用户取消 → None（调用方跳过这些行）。
-    """
+    """回填本批待回填的发明行：多条一次列表，单条走单条对话框。"""
     if len(plans) == 1:
         one = _ask_invention_outcome(plans[0], parent)
         return None if one is None else {int(plans[0].get("id") or 0): one}
 
+    from PySide6.QtWidgets import QDialog
+
     from ui_qml.bridge.invention_batch_bridge import InventionOutcomeListQmlDialog
 
     dlg = InventionOutcomeListQmlDialog([_invention_row(plan) for plan in plans], parent)
-    from PySide6.QtWidgets import QDialog
-
     if dlg.exec() != QDialog.DialogCode.Accepted:
         return None
     return dlg.outcome()
 
 
 def _ask_invention_outcome(plan: dict, parent) -> tuple[int, int] | None:
-    """弹**单条**发明结果回填对话框。返回 (实际产出流程数, BPC 张数)；取消 → None。
+    """弹出单条发明结果回填对话框；取消返回 None。"""
+    from PySide6.QtWidgets import QDialog
 
-    批量下线已改走 `_ask_invention_outcomes`；这里保留给单行下线与小助手路径。
-    """
     from domain.research import get_decryptor
     from ui_qml.bridge.invention_outcome_bridge import InventionOutcomeQmlDialog as InventionOutcomeDialog
 
@@ -312,13 +113,11 @@ def _ask_invention_outcome(plan: dict, parent) -> tuple[int, int] | None:
         plan_name=plan.get("product_name") or str(plan.get("id")),
         expected_runs=expected_runs,
         expected_bpc=expected_bpc,
-        attempts=attempts,  # 与列表行同口径（runs × parallels），不再退回单线次数
+        attempts=attempts,
         decryptor_name=decryptor.name if decryptor else "",
         runs_per_bpc=runs_per,
         parent=parent,
     )
-    from PySide6.QtWidgets import QDialog
-
     if dlg.exec() != QDialog.DialogCode.Accepted:
         return None
     return dlg.outcome()

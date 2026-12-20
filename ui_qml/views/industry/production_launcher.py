@@ -22,12 +22,11 @@ from services.char_capacity import (
     CAPACITY_LINE_MANUFACTURING,
     CAPACITY_LINE_REACTION,
     CAPACITY_LINE_RESEARCH,
-    active_lines_by_category,
     capacity_line_for_category,
     line_label,
     max_lines_for_category,
 )
-from services.char_config_resolver import get_character_list, load_all_data
+from services.char_config_resolver import get_character_list
 from services.plan_category import (
     CATEGORY_COPYING,
     CATEGORY_INVENTION,
@@ -35,7 +34,7 @@ from services.plan_category import (
     CATEGORY_REACTION,
     CATEGORY_RESEARCH,
 )
-from services.plan_service import group_and_sort_plans, load_plans_for_wizard
+from services.plan_service import load_plans_for_wizard
 from services.plan_start_check import can_force_start, plan_start_block
 from services.terminology import term
 from ui_qml.bridge.input_dialog import InputQmlDialog
@@ -161,20 +160,16 @@ _ROW_EXECUTOR_W = 104
 
 def _fmt_hms(seconds) -> str:
     """秒 → HH:MM:SS（<1 小时也显示 HH:MM:SS，保持行内对齐）。"""
-    seconds = max(int(seconds or 0), 0)
-    h, rem = divmod(seconds, 3600)
-    m, s = divmod(rem, 60)
-    return f"{h:02d}:{m:02d}:{s:02d}"
+    from services.launcher_service import fmt_hms
+
+    return fmt_hms(seconds)
 
 
 def _fmt_remaining(plan: dict) -> str:
     """运行中计划剩余时长文本。"""
-    rem = plan_execution.remaining_seconds(plan)
-    if rem is None:
-        return ""
-    if rem <= 0:
-        return "已超时"
-    return _fmt_hms(rem)
+    from services.launcher_service import fmt_remaining
+
+    return fmt_remaining(plan)
 
 
 def _default_mat_hangar_id() -> int | None:
@@ -525,98 +520,62 @@ class ProductionLauncher(QObject):
             self._notify_tick()
 
     def _refresh_occupancy(self) -> None:
-        """算出占用面板要画的内容：每角色一行（含每类产线的占用/容量/上限）。
+        """算出占用面板要画的内容：每角色一行（含每类产线的占用/容量/上限）。"""
+        from services.launcher_service import compute_occupancy_snapshot
 
-        行内方块区宽度按各类产线的**最大容量**比例分配（`slotTotal` = 各类上限之和），
-        这样「制造 13 格 / 科研 1 格」不会在一行里留下十几个空档，各行也仍能纵向对齐。
-        """
-        self._usage = active_lines_by_category(self._all_plans)
-        data = load_all_data()
-        chars_data = data.get("characters", {}) or {}
-        chars = list(self._char_list)
-        for c in self._usage:
-            if c and c not in chars:
-                chars.append(c)
-
-        if not chars:
-            self._occ_summary = "（无人物配置，请在人物设置中添加）"
+        usage_map, raw_rows, summary, _slot_total = compute_occupancy_snapshot(
+            self._all_plans,
+            self._char_list,
+            _LINE_TYPES,
+        )
+        self._usage = usage_map
+        if not raw_rows:
+            self._occ_summary = summary
             self._occ_rows = []
             self._notify_occupancy()
             return
 
-        # 统一角色名列宽 → 各行的产线方块保持纵向对齐（逐行自算会错位）
         name_font = QFont(theme.FONT_FAMILY)
         name_font.setPixelSize(theme.fs(_FS_BODY))
         name_font.setBold(True)
         fm = QFontMetrics(name_font)
-        name_width = max((fm.horizontalAdvance(c or "(未分配)") for c in chars), default=_NAME_W) + _GAP_SM
+        name_width = max((fm.horizontalAdvance(r["name"]) for r in raw_rows), default=_NAME_W) + _GAP_SM
         name_width = max(_MIN_NAME_W, min(name_width, _MAX_NAME_W))
 
-        per_char: list[tuple[str, dict[str, tuple[int, int]]]] = []
-        line_caps: dict[str, int] = dict.fromkeys(_LINE_TYPES, 0)
-        active_total = 0
-        max_total = 0
-        for char in chars:
-            skills = (chars_data.get(char, {}) or {}).get("skills", {}) or {}
-            usage = self._usage.get(char or "", {})
-            per_line: dict[str, tuple[int, int]] = {}
-            for line in _LINE_TYPES:
-                mx = max_lines_for_category(char, line, skills=skills)
-                active = usage.get(line, 0)
-                per_line[line] = (active, mx)
-                line_caps[line] = max(line_caps[line], mx)
-                active_total += active
-                max_total += mx
-            per_char.append((char, per_line))
-
-        slot_total = max(sum(line_caps.values()), 1)
         rows: list[dict] = []
-        for char, per_line in per_char:
-            lines_data = []
-            for line in _LINE_TYPES:
-                active, mx = per_line[line]
-                # 颜色在 Python 侧解析并由 ensure_contrast 校正到 WCAG 非文字 3:1 ——
-                # 强调色是给填充用的中间调，部分浅色主题下直接用会不达标。
-                # 计算在 `domain/theme_contrast`（纯 hex），这里只把结果包成 QColor 给 QML 用。
-                accent = str(getattr(theme, _LINE_COLORS[line]))
-                lines_data.append(
-                    {
-                        "label": line_label(line),
-                        "color": QColor(ensure_contrast(accent, theme.BG_DARK)).name(),
-                        "active": int(active),
-                        "max": int(mx),
-                        "cap": int(line_caps[line]),
-                    }
-                )
-            status_text, status_token = self._char_status(per_line)
+        for raw in raw_rows:
+            lines_data = [
+                {
+                    "label": ln["label"],
+                    "color": QColor(
+                        ensure_contrast(str(getattr(theme, _LINE_COLORS[ln["line"]])), theme.BG_DARK)
+                    ).name(),
+                    "active": ln["active"],
+                    "max": ln["max"],
+                    "cap": ln["cap"],
+                }
+                for ln in raw["lines"]
+            ]
             rows.append(
                 {
-                    "name": char or "(未分配)",
+                    "name": raw["name"],
                     "nameWidth": name_width,
                     "lines": lines_data,
-                    "statusText": status_text,
-                    "statusColor": str(getattr(theme, status_token)),
-                    "slotTotal": slot_total,
+                    "statusText": raw["statusText"],
+                    "statusColor": str(getattr(theme, raw["statusToken"])),
+                    "slotTotal": raw["slotTotal"],
                 }
             )
-
         self._occ_rows = rows
-        self._occ_summary = f"{len(chars)} 人物 · 占用 {active_total}/{max_total}"
+        self._occ_summary = summary
         self._notify_occupancy()
 
     @staticmethod
     def _char_status(per_line: dict[str, tuple[int, int]]) -> tuple[str, str]:
-        """(状态文本, 语义色 token) —— 超员 / 空闲 / 生产中。
+        """(状态文本, 语义色 token) —— 超员 / 空闲 / 生产中。"""
+        from services.launcher_service import char_status
 
-        文本以「空闲/生产中/超员」开头（既有测试依赖这个契约）。
-        """
-        active_total = sum(per_line.get(line, (0, 0))[0] for line in _LINE_TYPES)
-        max_total = sum(per_line.get(line, (0, 0))[1] for line in _LINE_TYPES)
-        if active_total > max_total:
-            return f"超员 +{active_total - max_total}", "ACCENT_RED"
-        if active_total == 0:
-            return "空闲", "ACCENT_GREEN"
-        return "生产中", "PRIMARY"
+        return char_status(per_line, _LINE_TYPES)
 
     def _match_filters(self, plan: dict) -> bool:
         cats = self._line_filter_cats()
@@ -629,13 +588,14 @@ class ProductionLauncher(QObject):
         return bool(plan_char == char)
 
     def _apply_filters(self) -> None:
-        full = group_and_sort_plans(self._all_plans)
-        # 自动展开：子项全部完成（_pending_children==0）的组不再折叠
-        for p in full:
-            gid = int(p.get("group_id") or 0)
-            if gid and int(p.get("child_level") or 0) == 0 and not p.get("_pending_children"):
-                self._collapsed.discard(gid)
-        visible = [p for p in full if self._match_filters(p) and not self._is_collapsed_child(p)]
+        from services.launcher_service import filter_launcher_plans
+
+        full, visible = filter_launcher_plans(
+            self._all_plans,
+            cats=self._line_filter_cats(),
+            char_filter=self._char_filter_value(),
+            collapsed=self._collapsed,
+        )
         self._visible_plans = visible
         self._sync_rows(visible)
         self._update_filter_summary(len(full), len(visible))
@@ -697,18 +657,14 @@ class ProductionLauncher(QObject):
             return int(cached[1])
         count = 0
         if is_pending and mat:
-            try:
-                missing = [
-                    r
-                    for r in plan_execution.check_materials(
-                        plan, mat, stock=self._stock_cache.get(int(mat)), all_plans=self._all_plans
-                    )
-                    if (r.get("missing") or 0) > 0
-                ]
-                count = len(missing)
-            except Exception:
-                log.exception("材料缺口计算失败 plan_id=%s", plan.get("id"))
-                count = 0
+            from services.launcher_service import compute_shortfall_count
+
+            count = compute_shortfall_count(
+                plan,
+                mat_hangar_id=mat,
+                stock=self._stock_cache.get(int(mat)),
+                all_plans=self._all_plans,
+            )
         self._shortfall_cache[pid] = (fp, count)
         return count
 

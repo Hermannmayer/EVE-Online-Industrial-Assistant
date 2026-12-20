@@ -6,9 +6,7 @@
 
 from __future__ import annotations
 
-import json
 import os
-import tempfile
 import threading
 import uuid
 from datetime import date, datetime
@@ -16,6 +14,7 @@ from typing import Any
 
 from core.logger import log
 from core.paths import data_dir
+from services.json_store import read_json_strict, write_json
 
 __all__ = [
     "MAX_MESSAGES",
@@ -150,36 +149,21 @@ def _normalize_data(data: Any) -> dict[str, Any]:
 
 def _read() -> dict[str, Any]:
     path = history_path()
-    if not os.path.exists(path):
-        return _empty()
-    try:
-        with open(path, encoding="utf-8") as handle:
-            raw = json.load(handle)
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
-        log.warning("对话历史损坏，已带时间戳备份并从空历史开始：%s", path, exc_info=True)
+    raw, failed = read_json_strict(path)
+    if failed:
+        log.warning("对话历史损坏，已带时间戳备份并从空历史开始：%s", path)
         _backup_corrupt(path)
+        return _empty()
+    if raw is None:
         return _empty()
     return _normalize_data(raw)
 
 
 def _write(data: dict[str, Any]) -> None:
     path = history_path()
-    parent = os.path.dirname(path) or "."
-    tmp_path = ""
     try:
-        os.makedirs(parent, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(prefix=".ai_chat_history_", suffix=".tmp", dir=parent)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False, indent=2)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_path, path)
+        write_json(path, data, indent=2, fsync=True)
     except OSError:
-        if tmp_path and os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
         log.warning("写入对话历史失败：%s", path, exc_info=True)
 
 

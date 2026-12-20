@@ -280,15 +280,15 @@ def _h_analytics_startable(args: dict[str, Any]) -> list[dict[str, Any]]:
     sell_prices: dict[int, float] = {}
     if prod_ids:
         try:
-            placeholders = ",".join("?" * len(prod_ids))
-            with get_db().connect("mkt") as conn:
-                for tid, sp in conn.execute(
-                    f"SELECT type_id, sell_price FROM market_prices"
-                    f" WHERE region_id = ? AND type_id IN ({placeholders})",
-                    (JITA_RID, *prod_ids),
-                ).fetchall():
-                    if sp is not None:
-                        sell_prices[int(tid)] = float(sp)
+            rows_price = get_db().query_by_ids(
+                "mkt",
+                "SELECT type_id, sell_price FROM market_prices WHERE region_id = ? AND type_id IN ({placeholders})",
+                prod_ids,
+                prefix_params=(JITA_RID,),
+            )
+            for tid, sp in rows_price:
+                if sp is not None:
+                    sell_prices[int(tid)] = float(sp)
         except sqlite3.Error:
             log.debug("补齐 startable 产成品价格失败", exc_info=True)
 
