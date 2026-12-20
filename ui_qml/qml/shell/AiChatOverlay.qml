@@ -35,6 +35,8 @@ Rectangle {
     //: 可选 QAbstractListModel（绑定后流式刷新 O(1)，未绑定时回落 root.messages）
     property var messageModel: null
     property var contextPills: []
+    property var contextPillsModel: null
+    property var sessionsModel: null
     property var sessions: []
     property string activeSessionId: ""
 
@@ -292,7 +294,7 @@ Rectangle {
     // ── 多会话切换条（有 2 个及以上会话时显示）──
     Rectangle {
         id: sessionBar
-        visible: root.configured && !!(root.sessions && root.sessions.length > 1)
+        visible: root.configured && ((root.sessionsModel ? root.sessionsModel.count : (root.sessions ? root.sessions.length : 0)) > 1)
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: header.bottom
@@ -306,7 +308,7 @@ Rectangle {
             orientation: ListView.Horizontal
             spacing: Theme.spacingXs
             clip: true
-            model: root.sessions || []
+            model: root.sessionsModel || root.sessions || []
 
             delegate: Rectangle {
                 required property var modelData
@@ -322,8 +324,9 @@ Rectangle {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        if (!modelData.active && modelData.id)
-                            root.switchSessionRequested(modelData.id)
+                        const sid = modelData ? String(modelData.id || "") : ""
+                        if (!modelData.active && sid)
+                            Qt.callLater(function() { root.switchSessionRequested(sid) })
                     }
                 }
 
@@ -359,8 +362,9 @@ Rectangle {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (modelData.id)
-                                root.deleteSessionRequested(modelData.id)
+                            const sid = modelData ? String(modelData.id || "") : ""
+                            if (sid)
+                                Qt.callLater(function() { root.deleteSessionRequested(sid) })
                         }
                     }
                 }
@@ -1014,7 +1018,7 @@ Rectangle {
     Flow {
         id: contextPillsBar
         objectName: "aiContextPillsBar"
-        visible: root.configured && !!(root.contextPills && root.contextPills.length > 0)
+        visible: root.configured && ((root.contextPillsModel ? root.contextPillsModel.count : (root.contextPills ? root.contextPills.length : 0)) > 0)
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: contextBanner.visible ? contextBanner.top : (quickPromptsBar.visible ? quickPromptsBar.top : inputRow.top)
@@ -1024,7 +1028,7 @@ Rectangle {
         spacing: Theme.spacingXs
 
         Repeater {
-            model: root.contextPills || []
+            model: root.contextPillsModel || root.contextPills || []
 
             Rectangle {
                 required property var modelData
@@ -1048,7 +1052,12 @@ Rectangle {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.removeContextPillRequested(index)
+                    onClicked: {
+                        var pillIdx = index;
+                        Qt.callLater(function () {
+                            root.removeContextPillRequested(pillIdx);
+                        });
+                    }
                 }
             }
         }

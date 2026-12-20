@@ -7,12 +7,13 @@
 
 from typing import ClassVar
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, Signal
 
 from services.init_service import InitService
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
-class InitServiceWorker(QThread):
+class InitServiceWorker(ManagedWorker):
     """QThread wrapper — 在后台线程运行 InitService，支持全流程或单步执行"""
 
     step_started = Signal(str, str)  # step_key, step_name

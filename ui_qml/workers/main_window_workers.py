@@ -5,7 +5,7 @@
 
 from datetime import UTC, datetime
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.container import get_container
 from core.logger import log
@@ -23,6 +23,7 @@ from core.logger import log
 #: 后者会把函数对象绑死在模块上，`monkeypatch.setattr(getprices, "run_price_update", …)`
 #: （`tests/conftest.py` 的断网护栏）就再也拦不住它了。
 from services.importers import getprices
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
 def needs_price_update(diff_seconds: float, interval_minutes: int) -> bool:
@@ -35,7 +36,7 @@ def needs_price_update(diff_seconds: float, interval_minutes: int) -> bool:
     return diff_seconds >= interval_minutes * 60 - 60
 
 
-class PriceUpdateWorker(QThread):
+class PriceUpdateWorker(ManagedWorker):
     """后台线程执行价格更新"""
 
     finished_signal = Signal(bool, str)  # success, message
@@ -58,7 +59,7 @@ class PriceUpdateWorker(QThread):
             self.finished_signal.emit(False, str(e))
 
 
-class PriceCheckWorker(QThread):
+class PriceCheckWorker(ManagedWorker):
     """后台线程检查价格数据时效"""
 
     result = Signal(bool, str)  # needs_update, status_text

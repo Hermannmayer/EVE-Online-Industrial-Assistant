@@ -13,9 +13,10 @@ import concurrent.futures
 import threading
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.logger import log
+from ui_qml.workers.managed_worker import ManagedWorker
 
 if TYPE_CHECKING:
     from services.client import APIClient
@@ -234,7 +235,7 @@ async def _fetch_shared_orders(type_id: int, region_id: int, cancel_event: threa
     return await _fetch_orders_for_type(await _shared_client(), type_id, region_id, cancel_event)
 
 
-class OrderFetchWorker(QThread):
+class OrderFetchWorker(ManagedWorker):
     """后台获取 ESI 订单数据"""
 
     finished_signal = Signal(int, list, list)  # type_id, buy_orders, sell_orders

@@ -199,8 +199,15 @@ Item {
                             id: removeArea
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: if (page.cmp)
-                                page.cmp.removeItem(itemRow.index)
+                            onClicked: {
+                                if (!page.cmp)
+                                    return;
+                                var idx = itemRow.index;
+                                Qt.callLater(function () {
+                                    if (page.cmp)
+                                        page.cmp.removeItem(idx);
+                                });
+                            }
                         }
                     }
                 }

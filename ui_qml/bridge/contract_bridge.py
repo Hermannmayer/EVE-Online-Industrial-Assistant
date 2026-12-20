@@ -32,6 +32,7 @@ from ui_qml.models.contract_models import (
     ContractTableModel,
 )
 from ui_qml.workers.contract_workers import spawn
+from ui_qml.workers.managed_worker import ManagedWorker
 
 __all__ = ["ContractBridge"]
 
@@ -56,7 +57,7 @@ def _next_sort_order(model: object, column: int, numeric: frozenset[int]) -> Qt.
     return Qt.SortOrder.DescendingOrder if column in numeric else Qt.SortOrder.AscendingOrder
 
 
-class _ContractInitialLoadWorker(QThread):
+class _ContractInitialLoadWorker(ManagedWorker):
     """后台异步执行合同页首屏只读查库（星域名 + 三页签条数 + 当前页签行）。"""
 
     finished_signal = Signal(int, str, str, list, list, str)  # gen, tab_key, region_label, counts, rows, error

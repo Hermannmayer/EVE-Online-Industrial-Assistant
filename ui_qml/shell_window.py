@@ -63,6 +63,7 @@ from ui_qml.page_hooks import (
 )
 from ui_qml.registry import QmlPage, build_qml_page, register_migrated_pages
 from ui_qml.theme import registry as theme
+from ui_qml.workers.managed_worker import ManagedWorker
 
 __all__ = ["ShellWindow", "ShellWindowBridge"]
 
@@ -102,7 +103,7 @@ class _StatusLabelShim:
         self._window.set_status(text)
 
 
-class _DailyBackupWorker(QThread):
+class _DailyBackupWorker(ManagedWorker):
     """后台执行每日 user.db 自动备份，避免阻塞 UI 主线程。"""
 
     def __init__(self, keep: int, parent: QObject | None = None) -> None:

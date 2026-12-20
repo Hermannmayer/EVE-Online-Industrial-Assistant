@@ -137,6 +137,25 @@ FChartStage {
         return m
     }
 
+    readonly property bool _useNativeCatalogModel: {
+        const p = chartStage.pulse
+        if (!p || !p.chainCatalogModel)
+            return false
+        const sk = chartStage.catalogSortKey
+        return p.chainCatalogModel.count > 0
+            && (sk === "dailyIsk" || sk === "turnover" || !sk)
+            && chartStage.catalogSortDesc
+    }
+
+    function _catalogRowAt(row) {
+        if (row < 0)
+            return null
+        if (chartStage._useNativeCatalogModel && chartStage.pulse && chartStage.pulse.chainCatalogModel)
+            return chartStage.pulse.chainCatalogModel.get(row)
+        const list = chartStage._componentRows
+        return (list && row < list.length) ? list[row] : null
+    }
+
     readonly property var _componentRows: {
         const p = chartStage.pulse
         if (!p) return []
@@ -914,7 +933,7 @@ FChartStage {
                         clip: true
                         reuseItems: true
                         boundsBehavior: Flickable.StopAtBounds
-                        model: chartStage._componentRows
+                        model: chartStage._useNativeCatalogModel ? chartStage.pulse.chainCatalogModel : chartStage._componentRows
 
                         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
@@ -1114,9 +1133,8 @@ FChartStage {
                         rowHeight: Math.round(30 * Theme.fontScale)
                         cursorShape: Qt.PointingHandCursor
                         onRowClicked: (row) => {
-                            const list = chartStage._componentRows
-                            if (row >= 0 && row < list.length && chartStage.pulse) {
-                                const item = list[row]
+                            const item = chartStage._catalogRowAt(row)
+                            if (item && chartStage.pulse) {
                                 const tid = Number(item.type_id !== undefined ? item.type_id : (item.typeId || 0))
                                 const name = String(item.name || tid)
                                 if (typeof chartStage.pulse.selectKlineItem === "function") {
@@ -1128,9 +1146,8 @@ FChartStage {
                             }
                         }
                         onRowRightClicked: (row, _col, x, y) => {
-                            const list = chartStage._componentRows
-                            if (row >= 0 && row < list.length) {
-                                const item = list[row]
+                            const item = chartStage._catalogRowAt(row)
+                            if (item) {
                                 catalogRowMenu.targetTid = Number(item.type_id !== undefined ? item.type_id : (item.typeId || 0))
                                 catalogRowMenu.targetName = String(item.name || catalogRowMenu.targetTid)
                                 const pt = catalogClickArea.mapToItem(chartStage, x, y)

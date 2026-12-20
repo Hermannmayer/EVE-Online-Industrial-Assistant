@@ -1,9 +1,11 @@
 """蓝图批量加入规划时的派生指标计算线程。"""
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
+
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
-class _BulkPlanMetricsWorker(QThread):
+class _BulkPlanMetricsWorker(ManagedWorker):
     """后台批量计算各组合并后的派生指标（评分较重，避免卡死 UI）。"""
 
     done = Signal(list)

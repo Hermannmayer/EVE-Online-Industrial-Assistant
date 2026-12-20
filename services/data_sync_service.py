@@ -274,6 +274,7 @@ def _parse_ts(val: Any) -> float:
     try:
         return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
     except Exception:
+        log.debug("services/data_sync_service.py:276 suppressed exception", exc_info=True)
         return 0.0
 
 

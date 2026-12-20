@@ -7,12 +7,14 @@
             return calc_xxx_score(type_id=self._type_id, ...)
 """
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
+from core.logger import log
 from services.char_config_resolver import resolve_char_config
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
-class BaseScoreWorker(QThread):
+class BaseScoreWorker(ManagedWorker):
     """单物品评分 Worker 基类 — 子类实现 _compute() → dict"""
 
     finished_signal = Signal(dict)
@@ -34,13 +36,13 @@ class BaseScoreWorker(QThread):
 
                 get_db().close_thread_connections()
             except Exception:
-                pass
+                log.debug("ui_qml/workers/base_worker.py:38 suppressed exception", exc_info=True)
 
     def _compute(self) -> dict:
         raise NotImplementedError
 
 
-class BaseBatchScoreWorker(QThread):
+class BaseBatchScoreWorker(ManagedWorker):
     """批量评分 Worker 基类 — 子类实现 _batch_calc(item) → dict"""
 
     progress = Signal(int, int)
@@ -77,7 +79,7 @@ class BaseBatchScoreWorker(QThread):
 
                 get_db().close_thread_connections()
             except Exception:
-                pass
+                log.debug("ui_qml/workers/base_worker.py:81 suppressed exception", exc_info=True)
 
     def _calc_item(self, item) -> dict:
         raise NotImplementedError

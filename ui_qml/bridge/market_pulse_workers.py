@@ -6,7 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, Signal
 
 from core.logger import log
 from ui_qml.bridge.market_pulse_formatters import (
@@ -17,6 +17,7 @@ from ui_qml.bridge.market_pulse_formatters import (
     DEFAULT_BAROMETER_DAYS,
     _format_catalog_row,
 )
+from ui_qml.workers.managed_worker import ManagedWorker
 
 __all__ = [
     "ChainRefreshWorker",
@@ -88,7 +89,7 @@ def _close_thread_db_connections() -> None:
         log.debug("关闭后台线程数据库连接失败", exc_info=True)
 
 
-class IndexRefreshWorker(QThread):
+class IndexRefreshWorker(ManagedWorker):
     """「刷新指数」后台线程 —— 重算 `market_index_daily` 物化表。"""
 
     finished_signal = Signal(int)  # 写入的日指数行数
@@ -131,7 +132,7 @@ class IndexRefreshWorker(QThread):
             _close_thread_db_connections()
 
 
-class ChainRefreshWorker(QThread):
+class ChainRefreshWorker(ManagedWorker):
     """快速刷新产业链物化缓存（只跑 `refresh_chain_daily`，不触碰 74 万行 MER 5 指数重算）。"""
 
     chains_ready_signal = Signal(object)  # list[dict] refreshed dynamic chains
@@ -179,7 +180,7 @@ class ChainRefreshWorker(QThread):
             _close_thread_db_connections()
 
 
-class LpSyncWorker(QThread):
+class LpSyncWorker(ManagedWorker):
     """「同步公开 LP 表」后台线程（调用 `services.importers.getlpstore.sync_lp_store_offers`）。"""
 
     finished_signal = Signal(object)  # dict result from get_lp_exchange_rates / sync
@@ -219,7 +220,7 @@ class LpSyncWorker(QThread):
             _close_thread_db_connections()
 
 
-class EverefSyncWorker(QThread):
+class EverefSyncWorker(ManagedWorker):
     """EVE Ref 历史行情快速补齐后台线程。"""
 
     finished_signal = Signal(object)  # int or dict result
@@ -371,7 +372,7 @@ def load_payload(
     }
 
 
-class PulseLoadWorker(QThread):
+class PulseLoadWorker(ManagedWorker):
     """整页数据后台读取（卡片/曲线/篮子成员/广度/成交额/异动/数据状态行）。"""
 
     loaded_signal = Signal(object)  # dict payload
@@ -400,7 +401,7 @@ class PulseLoadWorker(QThread):
             _close_thread_db_connections()
 
 
-class _CatalogSearchWorker(QThread):
+class _CatalogSearchWorker(ManagedWorker):
     """后台检索产业链目录（防止点击产业链卡片时阻塞主线程 2-3s）。"""
 
     loaded_signal = Signal(int, object, list, int)  # (seq, cache_key, formatted_rows, cache_gen)

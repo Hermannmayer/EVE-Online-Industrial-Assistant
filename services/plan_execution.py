@@ -1132,7 +1132,7 @@ def complete_plan(
                 if fee_row and fee_row[0]:
                     extra_cost += float(fee_row[0])
             except Exception:
-                pass
+                log.debug("services/plan_execution.py:1134 suppressed exception", exc_info=True)
             if bound_ids:
                 try:
                     bpc_rows = conn.execute(
@@ -1144,7 +1144,7 @@ def complete_plan(
                     if bpc_cprs:
                         extra_cost += (sum(bpc_cprs) / len(bpc_cprs)) * total_mult
                 except Exception:
-                    pass
+                    log.debug("services/plan_execution.py:1146 suppressed exception", exc_info=True)
             cost_basis = base_mat_cost + extra_cost
             cost_price = cost_basis / max(total_qty, 1)
             inventory_manager.add_item(deposit_hangar_id, product_type_id, total_qty, round(cost_price, 2), conn=conn)

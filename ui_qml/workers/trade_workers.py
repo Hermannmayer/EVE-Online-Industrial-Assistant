@@ -4,6 +4,7 @@ from PySide6.QtCore import QThread, Signal
 
 from core.logger import log
 from services.market_browser_service import fetch_cross_region_spread, fetch_hub_order_change
+from ui_qml.workers.managed_worker import ManagedWorker
 
 _LIVE_WORKERS: set[QThread] = set()
 
@@ -16,7 +17,7 @@ def spawn(worker: QThread) -> QThread:
     return worker
 
 
-class CrossRegionRankWorker(QThread):
+class CrossRegionRankWorker(ManagedWorker):
     """A → B 全品类价差排行（含 B 侧挂单变化 + 两端的日成交量）。"""
 
     finished_signal = Signal(list)

@@ -216,6 +216,7 @@ def _build_ssl_context() -> ssl.SSLContext | None:
         ctx: ssl.SSLContext = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         return ctx
     except Exception:
+        log.debug("services/ai_client.py:218 suppressed exception", exc_info=True)
         return None
 
 

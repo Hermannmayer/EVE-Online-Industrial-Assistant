@@ -3,6 +3,7 @@
 """
 
 from core.constants import TRADE_HUB_IDS
+from core.logger import log
 from services.database_manager import DatabaseManager
 
 
@@ -76,6 +77,7 @@ def _db_file_key(conn) -> str:
             if len(row) >= 3 and row[1] == "main" and row[2]:
                 return str(row[2])
     except Exception:
+        log.debug("services/watchlist_manager.py:79 suppressed exception", exc_info=True)
         return ""
     return ""
 
@@ -101,7 +103,7 @@ def _ensure_extra_columns(conn, *, force: bool = False) -> None:
             try:
                 conn.execute(ddl)
             except Exception:
-                pass
+                log.debug("services/watchlist_manager.py:104 suppressed exception", exc_info=True)
     # 去重后建立唯一索引（保留最新 id）
     try:
         conn.execute(
@@ -114,7 +116,7 @@ def _ensure_extra_columns(conn, *, force: bool = False) -> None:
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_type_region ON watchlist_items(type_id, region_id)"
         )
     except Exception:
-        pass
+        log.debug("services/watchlist_manager.py:117 suppressed exception", exc_info=True)
     if db_key:
         _ENSURED_DB_PATHS.add(db_key)
     _EXTRA_COLS_ENSURED = True
@@ -344,6 +346,7 @@ def _latest_volume_ratio(conn, type_id: int, region_id: int) -> float | None:
             (type_id, region_id),
         ).fetchall()
     except Exception:
+        log.debug("services/watchlist_manager.py:347 suppressed exception", exc_info=True)
         return None
     if len(rows) < 2:
         return None

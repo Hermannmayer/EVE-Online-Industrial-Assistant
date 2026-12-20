@@ -611,3 +611,33 @@ def test_brief_truncated_json_repair_and_reasoning_max_tokens() -> None:
     assert _non_chat_max_tokens(r_cfg) >= 8192
     r_cfg_big = ai_settings.AiConfig(provider="deepseek", model="deepseek-reasoner", max_tokens=16384)
     assert _non_chat_max_tokens(r_cfg_big) == 16384
+
+
+def test_delete_and_switch_empty_session_updates_ui_and_defers_qml(qtbot) -> None:
+    """删除或切换至空会话时必须正常刷新会话列表，且 QML 关闭按钮必须异步延迟发出信号防 delegate UAF 闪退。"""
+    from pathlib import Path
+
+    from ui_qml.bridge.ai_bridge import AiBridge
+
+    qml_src = Path("ui_qml/qml/shell/AiChatOverlay.qml").read_text(encoding="utf-8")
+    assert "Qt.callLater(function() { root.deleteSessionRequested(sid) })" in qml_src
+    assert "Qt.callLater(function() { root.switchSessionRequested(sid) })" in qml_src
+
+    bridge = AiBridge()
+    try:
+        sid1 = bridge.newSession()
+        sid2 = bridge.newSession()
+        assert len(bridge.sessions) >= 2
+
+        fired = []
+        bridge.sessionsChanged.connect(lambda: fired.append("sessions"))
+        bridge.switchSession(sid1)
+        assert bridge.activeSessionId == sid1
+        assert "sessions" in fired
+
+        fired.clear()
+        bridge.deleteSession(sid2)
+        assert all(s["id"] != sid2 for s in bridge.sessions)
+        assert "sessions" in fired
+    finally:
+        bridge.shutdown()

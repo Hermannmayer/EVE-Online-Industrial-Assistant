@@ -2,10 +2,11 @@
 仓库页面 — 蓝图导入后台线程
 """
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.container import get_container
 from domain.blueprint_sync import group_key
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
 def parse_blueprint_clipboard(raw: str, conn) -> tuple[list[dict], int, int]:
@@ -76,7 +77,7 @@ def snapshot_blueprints(hangar_id: int) -> dict[tuple, tuple[int, tuple[int, ...
     return {k: (len(v), tuple(sorted(v))) for k, v in acc.items()}
 
 
-class _BlueprintImportWorker(QThread):
+class _BlueprintImportWorker(ManagedWorker):
     """后台线程：解析剪贴板 → 比对库 → 产出 diff（增/删/更新）供预览确认"""
 
     progress = Signal(int, int, str)  # type: ignore[assignment]  # QThread 基类 Signal 无参数，子类覆盖 arity 属存根误报

@@ -14,6 +14,7 @@ from typing import Any
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from core.constants import HUB_NAMES, TRADE_HUB_IDS
+from core.logger import log
 from ui_qml.models.watchlist_qml_model import DASH, WatchlistQmlModel
 from ui_qml.theme import registry as theme
 
@@ -787,7 +788,6 @@ class WatchlistBridge(QObject):
                 if hasattr(prev, "requestInterruption"):
                     prev.requestInterruption()  # type: ignore[attr-defined]
             except Exception:
-                from core.logger import log
 
                 log.debug("关注物品问 AI 调用失败", exc_info=True)
         from ui_qml.workers.watchlist_workers import SuggestionWorker
@@ -982,20 +982,19 @@ class WatchlistBridge(QObject):
                     ai_bridge.askWithContext(prompt, f"关注物品：{name} (TypeID {tid})")
                     return
                 except Exception:
-                    pass
+                    log.debug("ui_qml/bridge/watchlist_bridge.py:984 suppressed exception", exc_info=True)
             if hasattr(ai_bridge, "askStrategyPrompt"):
                 try:
                     ai_bridge.askStrategyPrompt(prompt)
                     return
                 except Exception:
-                    pass
+                    log.debug("ui_qml/bridge/watchlist_bridge.py:990 suppressed exception", exc_info=True)
         ask_fn = getattr(self._shell, "ask_ai", None) or getattr(self._shell, "askAi", None)
         if callable(ask_fn):
             try:
                 ask_fn(prompt)
                 return
             except Exception:
-                from core.logger import log
 
                 log.debug("关注物品问 AI 调用失败", exc_info=True)
         ai = getattr(self._shell, "ai", None)
@@ -1003,7 +1002,6 @@ class WatchlistBridge(QObject):
             try:
                 ai.sendPrompt(prompt)
             except Exception:
-                from core.logger import log
 
                 log.debug("关注物品问 AI 调用失败", exc_info=True)
 
@@ -1044,7 +1042,7 @@ class WatchlistBridge(QObject):
                 self._history_cache.clear()
                 self._last_cache_gen = cur_gen
         except Exception:
-            pass
+            log.debug("ui_qml/bridge/watchlist_bridge.py:1046 suppressed exception", exc_info=True)
         cache_key = (type_id, region_id)
         now = time.monotonic()
         cached = self._kline_raw_cache.get(cache_key)
@@ -1065,7 +1063,6 @@ class WatchlistBridge(QObject):
                         except TypeError:
                             raw = dict(fn(type_id, region_id) or {})
             except Exception:
-                from core.logger import log
 
                 log.exception("读取关注物品 K 线失败 type_id=%s", type_id)
                 raw = {}
@@ -1235,7 +1232,6 @@ class WatchlistBridge(QObject):
         try:
             payload = load_materials(_tid(item), int(item.get("region_id") or 0), MATERIAL_DEPTH)
         except Exception:  # 展开/取价是外部依赖（ref/bp 库、定价服务），失败不该掀翻页面
-            from core.logger import log
 
             log.exception("BOM 材料展开失败")
             payload = {"rows": [], "series": [], "hint": "材料展开失败（详见日志）"}
@@ -1445,7 +1441,6 @@ class WatchlistBridge(QObject):
                 msg = f"{first_name}：{first_reason}"
                 self.alertTriggered.emit(title, msg)
         except Exception:
-            from core.logger import log
 
             log.exception("价格预警检测失败")
 
@@ -1469,7 +1464,6 @@ class WatchlistBridge(QObject):
             self._model.refresh_colors()
             self.rowsChanged.emit()
         except Exception:
-            from core.logger import log
 
             log.exception("价格变化检测失败")
 

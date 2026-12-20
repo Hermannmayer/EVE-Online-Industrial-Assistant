@@ -362,7 +362,9 @@ Item {
                     proposalNote: ai.proposalNote
                     canUndoProposal: ai.canUndoProposal
                     contextPills: ai.contextPills
+                    contextPillsModel: ai.contextPillsModel
                     sessions: ai.sessions
+                    sessionsModel: ai.sessionsModel
                     activeSessionId: ai.activeSessionId
                     onProposalApplyRequested: indices => ai.applyProposal(indices)
                     onProposalApplyWithOverridesRequested: (indices, overrides) => ai.applyProposalWithOverrides(indices, overrides)

@@ -1,12 +1,13 @@
 """估价页面 — 精炼相关后台 Worker"""
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.container import get_container
 from core.logger import log
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
-class RefineWorker(QThread):
+class RefineWorker(ManagedWorker):
     """后台精炼计算 Worker — 继承 QThread 模式，参考 ClipboardParseWorker"""
 
     result_signal = Signal(dict)  # 精炼计算结果

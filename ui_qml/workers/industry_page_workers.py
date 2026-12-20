@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import asyncio
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.container import get_container
 from core.logger import log
 from domain.market_depth import BUY, SELL, depth_price
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
-class IndustryDataWorker(QThread):
+class IndustryDataWorker(ManagedWorker):
     """后台线程拉取工业系统成本指数 + 设施数据"""
 
     finished_signal = Signal(bool, str)  # success, message
@@ -39,7 +40,7 @@ def init_plan_db():
         log.exception("初始化生产计划数据库失败")
 
 
-class PlanPriceRefreshWorker(QThread):
+class PlanPriceRefreshWorker(ManagedWorker):
     """定向拉取计划涉及物品的 ESI 市场价格——带 5 分钟缓存"""
 
     finished_signal = Signal(bool, str)  # success, message

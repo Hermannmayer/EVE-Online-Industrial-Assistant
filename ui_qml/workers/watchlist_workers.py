@@ -1,11 +1,12 @@
 """关注列表的候选搜索线程。"""
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.container import get_container
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
-class SuggestionWorker(QThread):
+class SuggestionWorker(ManagedWorker):
     """后台候选搜索"""
 
     finished_signal = Signal(list)

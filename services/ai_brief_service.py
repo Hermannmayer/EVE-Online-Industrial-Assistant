@@ -840,6 +840,7 @@ def _try_decode_json_dict(candidate: str) -> dict[str, Any] | None:
             if isinstance(obj, dict):
                 return obj
         except Exception:
+            log.debug("services/ai_brief_service.py:842 suppressed exception", exc_info=True)
             continue
     return None
 
@@ -900,7 +901,7 @@ def _extract_brief_dict(text: str) -> dict[str, Any] | None:
             pos = max(idx + 1, end_idx)
             continue
         except Exception:
-            pass
+            log.debug("services/ai_brief_service.py:902 suppressed exception", exc_info=True)
         pos = idx + 1
 
     # 5. 兜底：截取首 `{` 到尾 `}` 并清理尾逗号再试

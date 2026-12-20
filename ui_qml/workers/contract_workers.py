@@ -18,6 +18,7 @@ from __future__ import annotations
 from PySide6.QtCore import QThread, Signal
 
 from core.logger import log
+from ui_qml.workers.managed_worker import ManagedWorker
 
 #: 在跑的 worker 的强引用集合 —— QThread **不能在运行中被析构**。
 #: 挂到桥上（`parent=bridge`）就会随宿主一起走，宿主先销毁即崩；挂在这里则跑到自然结束。
@@ -32,7 +33,7 @@ def spawn(worker: QThread) -> QThread:
     return worker
 
 
-class ContractFetchWorker(QThread):
+class ContractFetchWorker(ManagedWorker):
     """拉取合同**列表**（不含物品）—— 每个星域拉完立刻落库。"""
 
     finished_signal = Signal(bool, str)
@@ -53,7 +54,7 @@ class ContractFetchWorker(QThread):
             self.finished_signal.emit(False, str(ex))
 
 
-class ContractFillWorker(QThread):
+class ContractFillWorker(ManagedWorker):
     """后台补齐 —— **先补发布者名字，再补物品详情**，分批拉、分批回写、可随时中断。
 
     物品是「价差」列与图标列的前提，发布者名字是「去游戏里按发布者搜合同」的前提
@@ -113,7 +114,7 @@ class ContractFillWorker(QThread):
             self.finished_signal.emit(0, f"补齐失败: {ex}")
 
 
-class ContractItemsLoadWorker(QThread):
+class ContractItemsLoadWorker(ManagedWorker):
     """加载某份合同的物品明细（含市价，供详情面板显示）。"""
 
     finished_signal = Signal(list)

@@ -11,7 +11,7 @@ import time
 import weakref
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, QRunnable, QThread, Signal
+from PySide6.QtCore import QObject, QRunnable, Signal
 
 from core.logger import log
 from domain.ai_metrics import appraise
@@ -30,6 +30,7 @@ from services.ai_brief_service import (
 from services.ai_client import AiClient, AiClientError
 from services.ai_tools import SYSTEM_PROMPT, build_system_prompt, tool_schemas
 from services.ai_tools import call as call_tool
+from ui_qml.workers.managed_worker import ManagedWorker
 
 if TYPE_CHECKING:
     from ui_qml.bridge.ai_bridge import AiBridge
@@ -288,7 +289,7 @@ def _has_chat_stream(client: Any) -> bool:
     return callable(getattr(client, "chat_stream", None))
 
 
-class _ChatWorker(QThread):
+class _ChatWorker(ManagedWorker):
     """在子线程里跑「模型 → 工具 → 模型」的循环，支持流式输出与协作式取消。"""
 
     finished_ok = Signal(dict)
@@ -1122,7 +1123,7 @@ def _stream_or_chat(
     return chat_fn(messages, **chat_kwargs)
 
 
-class _AiBriefWorker(QThread):
+class _AiBriefWorker(ManagedWorker):
     """后台生成 AI 市场简报 / 投资研判（有 LLM 密钥走流式 JSON 调用，否则退回本地规则研判）。"""
 
     finished_ok = Signal(dict)
@@ -1303,7 +1304,7 @@ def _readonly_tool_schemas() -> list[dict[str, Any]]:
     return out
 
 
-class _AiInTabQaWorker(QThread):
+class _AiInTabQaWorker(ManagedWorker):
     """在「AI 投资建议」标签页内直接回答策略追问（支持只读工具查证、耗时统计与取消）。"""
 
     finished_ok = Signal(dict)

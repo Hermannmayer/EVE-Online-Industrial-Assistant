@@ -7,13 +7,14 @@
 `ui_data_service.query_search_items` / `_basic` 变成死代码，一并清掉）。
 """
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.container import get_container
 from services.ui_data_service import query_suggest_items
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
-class SuggestionWorker(QThread):
+class SuggestionWorker(ManagedWorker):
     """后台候选搜索"""
 
     finished_signal = Signal(list)  # list of (type_id, display, zh_name)

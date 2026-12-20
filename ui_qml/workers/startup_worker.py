@@ -4,12 +4,13 @@
 user 表初始化、数据就绪扫描）移入子线程，避免主线程阻塞 splash 动画。
 """
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.logger import log
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
-class StartupCheckWorker(QThread):
+class StartupCheckWorker(ManagedWorker):
     """后台顺序执行迁移与数据检查，逐步上报进度。"""
 
     stage = Signal(str)  # 阶段提示："迁移数据库" / "检查数据"

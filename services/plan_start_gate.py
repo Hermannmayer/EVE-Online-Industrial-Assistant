@@ -307,7 +307,7 @@ def _has_pending_children(conn, plan: dict) -> bool:
                 if pid_str in tokens:
                     return True
         except Exception:
-            pass
+            log.debug("services/plan_start_gate.py:309 suppressed exception", exc_info=True)
     return False
 
 

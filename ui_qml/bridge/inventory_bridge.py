@@ -34,6 +34,7 @@ from services.event_bus import (
 from services.user_settings import get_price_settings, save_settings
 from ui_qml.bridge.industry_bridge import PRICE_TYPES
 from ui_qml.models.inventory_qml_models import BlueprintQmlModel, InvQmlModel
+from ui_qml.workers.managed_worker import ManagedWorker
 
 __all__ = ["InventoryBridge"]
 
@@ -84,7 +85,7 @@ def _items_total_text(total: dict | None) -> str:
     return text
 
 
-class _InventoryLoadWorker(QThread):
+class _InventoryLoadWorker(ManagedWorker):
     """后台异步加载仓库页全部数据（init_db + 机库 + 物品 + 市场分类 + 蓝图与经济指标）。"""
 
     finished_signal = Signal(int, dict)

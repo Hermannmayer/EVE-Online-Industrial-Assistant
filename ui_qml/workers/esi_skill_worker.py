@@ -28,9 +28,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import aiohttp
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.logger import log
+from ui_qml.workers.managed_worker import ManagedWorker
 
 #: 新建的专用 Native 应用（PKCE 公共客户端，无 secret）
 CLIENT_ID = "248d379a8723486bbc2a7d6d0c1718a1"
@@ -435,7 +436,7 @@ def _resolve_skill_names(skill_ids: list[int]) -> dict[int, str]:
         conn.close()
 
 
-class EsiSkillImportWorker(QThread):
+class EsiSkillImportWorker(ManagedWorker):
     """拉取一个角色的技能 / 技能队列 / 植入体。
 
     产出 `result_signal` 的载荷：`{character_id, character_name, skills: {中文名: 等级}, implants: [type_id]}`。

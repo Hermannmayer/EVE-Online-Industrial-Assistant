@@ -23,11 +23,13 @@ from services.event_bus import (
     EVENT_INVENTORY_CHANGED,
     EVENT_PLANS_CHANGED,
     EVENT_PRICES_UPDATED,
-    EVENT_WATCHLIST_CHANGED,
     get_event_bus,
 )
+from ui_qml.bridge import ai_proposals as _proposals_mod
+from ui_qml.bridge import ai_sessions as _sessions_mod
 from ui_qml.constants import NAV_TREE
 from ui_qml.models.chat_message_model import ChatMessageModel
+from ui_qml.models.dict_list_model import DictListModel
 
 __all__ = ["AiBridge"]
 
@@ -245,6 +247,8 @@ class AiBridge(QObject):
         self._status_text = ""
         self._messages: list[dict[str, Any]] = _restore_history_messages()
         self._message_model = ChatMessageModel(self._messages, self)
+        self._sessions_model = DictListModel(_sessions_mod.list_sessions_safe(), parent=self)
+        self._context_pills_model = DictListModel([], parent=self)
         self._hangars: list[dict[str, Any]] = []
         self._hangar_index = 0
         self._drawer_expanded = False
@@ -447,133 +451,12 @@ class AiBridge(QObject):
     @Slot("QVariantList", "QVariantMap", result=str)
     def applyProposalWithOverrides(self, indices: list[Any], overrides: dict[str, Any]) -> str:
         """把勾选的提案项落库，支持卡片内微调的 runs/parallels 覆盖值与持久化幂等。"""
-        from services import plan_service, watchlist_manager
-        from services.ai_proposals import plan_rows, watchlist_rows
-
-        if not self._last_proposal or not self._last_proposal.get("items"):
-            self._applied_note = "没有可应用的提案"
-            self.proposalChanged.emit()
-            return self._applied_note
-
-        kind = str(self._last_proposal.get("kind") or "")
-        if kind not in ("build", "watchlist"):
-            self._applied_note = "该提案仅支持复制，不能直接落库"
-            self.proposalChanged.emit()
-            return self._applied_note
-
-        pid = self._proposal_key(self._last_proposal)
-        if self._is_applied(pid):
-            self._applied_note = "该提案已应用，勿重复提交"
-            self.proposalChanged.emit()
-            return self._applied_note
-
-        int_indices = [int(i) for i in indices]
-        if kind == "watchlist":
-            rows = watchlist_rows(self._last_proposal, int_indices)
-            if not rows:
-                self._applied_note = "没有选中任何条目"
-                self.proposalChanged.emit()
-                return self._applied_note
-            inserted_ids: list[int] = []
-            try:
-                for row in rows:
-                    wid = watchlist_manager.add_to_watchlist(
-                        type_id=int(row["type_id"]),
-                        region_id=int(row["region_id"]),
-                        note=str(row.get("note") or ""),
-                        buy_threshold=row.get("buy_threshold"),
-                        sell_threshold=row.get("sell_threshold"),
-                    )
-                    if wid:
-                        inserted_ids.append(int(wid))
-            except Exception as exc:
-                log.exception("应用 AI 关注提案失败")
-                self._applied_note = f"写入失败（{type(exc).__name__}），看日志"
-                self.proposalChanged.emit()
-                return self._applied_note
-            if pid:
-                self._applied_proposal_ids.add(pid)
-                ai_chat_store.mark_proposal_applied(pid)
-            self._last_applied_action = {"pid": pid, "kind": "watchlist", "ids": inserted_ids}
-            self._applied_note = f"已加入 {len(inserted_ids)} 项到市场关注"
-            self.proposalChanged.emit()
-            self._status_text = self._applied_note
-            self.statusTextChanged.emit()
-            if inserted_ids:
-                get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal", "count": len(inserted_ids)})
-            return self._applied_note
-
-        # kind == "build"
-        parsed_overrides: dict[int, dict[str, Any]] = {}
-        if isinstance(overrides, dict):
-            for k, v in overrides.items():
-                try:
-                    if isinstance(v, dict):
-                        parsed_overrides[int(k)] = v
-                except (TypeError, ValueError):
-                    continue
-
-        rows = plan_rows(self._last_proposal, int_indices, overrides=parsed_overrides)
-        if not rows:
-            self._applied_note = "没有选中任何条目"
-            self.proposalChanged.emit()
-            return self._applied_note
-        try:
-            ids = plan_service.insert_plans_batch(rows, auto_bind=True)
-        except Exception as exc:
-            log.exception("应用 AI 提案失败")
-            self._applied_note = f"写入失败（{type(exc).__name__}），看日志"
-            self.proposalChanged.emit()
-            return self._applied_note
-        if pid:
-            self._applied_proposal_ids.add(pid)
-            ai_chat_store.mark_proposal_applied(pid)
-        self._last_applied_action = {"pid": pid, "kind": "build", "ids": list(ids)}
-        self._applied_note = f"已新增 {len(ids)} 条计划：" + " ".join(f"#{i}" for i in ids)
-        self.proposalChanged.emit()
-        self._status_text = self._applied_note
-        self.statusTextChanged.emit()
-        if ids:
-            get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal", "count": len(ids)})
-        return self._applied_note
+        return _proposals_mod.execute_apply_proposal(self, indices, overrides).note
 
     @Slot(result=str)
     def undoLastProposal(self) -> str:
         """撤销最近一次已应用的提案（删除刚插入的计划或关注项）。"""
-        from core.container import get_container
-        from services import watchlist_manager
-
-        action = self._last_applied_action
-        ids = list(action.get("ids") or [])
-        kind = str(action.get("kind") or "")
-        pid = str(action.get("pid") or "")
-        if not ids:
-            return "没有可撤销的提案操作"
-        removed = 0
-        try:
-            if kind == "build":
-                removed = int(get_container().plan_repo.delete_many([int(plan_id) for plan_id in ids]))
-                get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_undo", "count": removed})
-            elif kind == "watchlist":
-                for wid in ids:
-                    if watchlist_manager.remove_from_watchlist(int(wid)):
-                        removed += 1
-                get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal_undo", "count": removed})
-        except Exception as exc:
-            log.exception("撤销 AI 提案失败")
-            self._applied_note = f"撤销失败（{type(exc).__name__}）"
-            self.proposalChanged.emit()
-            return self._applied_note
-
-        if pid:
-            self._applied_proposal_ids.discard(pid)
-            ai_chat_store.unmark_proposal_applied(pid)
-        self._last_applied_action = {}
-        self._applied_note = f"已撤销刚刚写入的 {removed} 条记录"
-        self.proposalChanged.emit()
-        self._status_text = self._applied_note
-        self.statusTextChanged.emit()
-        return self._applied_note
+        return _proposals_mod.execute_undo_proposal(self).note
 
     @Slot()
     def dismissProposal(self) -> None:
@@ -730,18 +613,21 @@ class AiBridge(QObject):
             if existing["kind"] == pill["kind"] and existing["label"] == pill["label"]:
                 return
         self._context_pills = [*self._context_pills[-7:], pill]
+        self._context_pills_model.set_items(self._context_pills)
         self.contextPillsChanged.emit()
 
     @Slot(int)
     def removeContextPill(self, index: int) -> None:
         if 0 <= index < len(self._context_pills):
             self._context_pills = [p for i, p in enumerate(self._context_pills) if i != index]
+            self._context_pills_model.set_items(self._context_pills)
             self.contextPillsChanged.emit()
 
     @Slot()
     def clearContextPills(self) -> None:
         if self._context_pills:
             self._context_pills = []
+            self._context_pills_model.clear()
             self.contextPillsChanged.emit()
 
     @Slot(str, str, "QVariantMap", str)
@@ -795,10 +681,7 @@ class AiBridge(QObject):
 
     @Property(list, notify=sessionsChanged)
     def sessions(self) -> list[dict[str, Any]]:
-        try:
-            return ai_chat_store.list_sessions()
-        except Exception:
-            return []
+        return _sessions_mod.list_sessions_safe()
 
     @Property(str, notify=sessionsChanged)
     def activeSessionId(self) -> str:
@@ -816,33 +699,19 @@ class AiBridge(QObject):
 
     @Slot(result=str)
     def newSession(self) -> str:
-        if self._busy or self._worker is not None:
-            self._detach_active_worker()
-        session = ai_chat_store.create_session()
-        self._reload_active_session_messages()
-        self.sessionsChanged.emit()
-        return str(session.get("id") or "")
+        return _sessions_mod.create_session_action(self).session_id
 
     @Slot(str)
     def switchSession(self, session_id: str) -> None:
-        if self._busy or self._worker is not None:
-            self._detach_active_worker()
-        if ai_chat_store.switch_session(str(session_id or "")):
-            self._reload_active_session_messages()
-            self.sessionsChanged.emit()
+        _sessions_mod.switch_session_action(self, session_id)
 
     @Slot(str, str)
     def renameSession(self, session_id: str, title: str) -> None:
-        if ai_chat_store.rename_session(str(session_id or ""), str(title or "")):
-            self.sessionsChanged.emit()
+        _sessions_mod.rename_session_action(self, session_id, title)
 
     @Slot(str)
     def deleteSession(self, session_id: str) -> None:
-        if self._busy or self._worker is not None:
-            self._detach_active_worker()
-        if ai_chat_store.delete_session(str(session_id or "")):
-            self._reload_active_session_messages()
-            self.sessionsChanged.emit()
+        _sessions_mod.delete_session_action(self, session_id)
 
     @Slot(str, result=list)
     def searchSessions(self, keyword: str) -> list[dict[str, Any]]:
@@ -873,6 +742,7 @@ class AiBridge(QObject):
         self.messagesChanged.emit()
         self.proposalChanged.emit()
         self.toolStepsChanged.emit()
+        self.contextUsageChanged.emit()
 
     # ── 基础属性 ──
 
@@ -880,6 +750,16 @@ class AiBridge(QObject):
     def messageModel(self) -> ChatMessageModel:
         """增量式消息模型，供 QML ListView O(1) 刷新。"""
         return self._message_model
+
+    @Property(QObject, constant=True)
+    def sessionsModel(self) -> DictListModel:
+        """增量式多会话模型，供会话标签栏绑定。"""
+        return self._sessions_model
+
+    @Property(QObject, constant=True)
+    def contextPillsModel(self) -> DictListModel:
+        """增量式上下文胶囊模型，避免点击移除时整包重建。"""
+        return self._context_pills_model
 
     @Property(list, notify=toolStepsChanged)
     def toolSteps(self) -> list[dict[str, Any]]:
@@ -1357,89 +1237,12 @@ class AiBridge(QObject):
         self, type_id: int, item_name: str, buy_line: float = 0.0, sell_line: float = 0.0
     ) -> None:
         """从 AI 研判卡片一键生成关注预警提案并打开右侧抽屉待用户确认（AI 严格只读）。"""
-        import math
-
-        from services.ai_proposals import build_watchlist_proposal
-
-        tid = int(type_id or 0)
-        if tid <= 0:
-            return
-        name = str(item_name or tid).strip() or str(tid)
-        buy_v = (
-            float(buy_line)
-            if (buy_line is not None and math.isfinite(float(buy_line)) and float(buy_line) > 0)
-            else None
-        )
-        sell_v = (
-            float(sell_line)
-            if (sell_line is not None and math.isfinite(float(sell_line)) and float(sell_line) > 0)
-            else None
-        )
-        proposal = build_watchlist_proposal(
-            [
-                {
-                    "type_id": tid,
-                    "name": name,
-                    "buy_threshold": buy_v,
-                    "sell_threshold": sell_v,
-                    "note": "来自 AI 投研卡片建议",
-                }
-            ],
-            title=f"AI 投研预警提案：{name}",
-        )
-        self._last_proposal = proposal
-        self._applied_note = ""
-        self.proposalChanged.emit()
-        if not self._chat_opened:
-            self.openChat()
-        else:
-            self.openChatRequested.emit()
+        _proposals_mod.execute_propose_watchlist_from_card(self, type_id, item_name, buy_line, sell_line)
 
     @Slot(int, str, int)
     def proposeBuildFromCard(self, type_id: int, item_name: str, runs: int = 1) -> None:
         """从 AI 研判卡片一键生成制造计划提案并打开右侧抽屉待用户确认（AI 严格只读）。"""
-        from services.ai_proposals import build_proposal
-
-        tid = int(type_id or 0)
-        if tid <= 0:
-            return
-        name = str(item_name or tid).strip() or str(tid)
-        safe_runs = max(1, int(runs or 1))
-        hangar_id = int(self._current_hangar_id() or 0)
-        bp_id = 0
-        try:
-            from services import bom_cost_engine
-            from services.database_manager import get_db
-
-            with get_db().connect("bp", "ref") as conn:
-                bp_map = bom_cost_engine.batch_load_blueprint_products(conn, [tid])
-                if tid in bp_map:
-                    bp_id = int(bp_map[tid][0])
-        except Exception:
-            log.debug("proposeBuildFromCard 查询蓝图失败: type_id=%s", tid, exc_info=True)
-            bp_id = 0
-        proposal = build_proposal(
-            [
-                {
-                    "product_type_id": tid,
-                    "product_name": name,
-                    "blueprint_type_id": bp_id,
-                    "runs": safe_runs,
-                    "material_count": 0,
-                    "missing": [],
-                }
-            ],
-            hangar_id=hangar_id,
-            limit=1,
-        )
-        proposal["title"] = f"AI 投研制造草案：{name} × {safe_runs}"
-        self._last_proposal = proposal
-        self._applied_note = ""
-        self.proposalChanged.emit()
-        if not self._chat_opened:
-            self.openChat()
-        else:
-            self.openChatRequested.emit()
+        _proposals_mod.execute_propose_build_from_card(self, type_id, item_name, runs)
 
     @Slot()
     def clearInTabQa(self) -> None:
@@ -1755,6 +1558,7 @@ class AiBridge(QObject):
         self.messagesChanged.emit()
         try:
             ai_chat_store.append_message(message)
+            _sessions_mod.sync_sessions_model(self._sessions_model)
             self.sessionsChanged.emit()
         except OSError:
             log.debug("写对话历史失败", exc_info=True)
@@ -1940,6 +1744,9 @@ class AiBridge(QObject):
     def _detach_active_worker(self) -> None:
         """中止并解绑当前在途 worker，避免旧会话迟到信号污染新状态。"""
         worker, self._worker = self._worker, None
+        self._stream_timer.stop()
+        self._stream_r_buf.clear()
+        self._stream_c_buf.clear()
         if worker is not None:
             worker.cancel()
             self._retire_worker(worker)
@@ -1973,4 +1780,5 @@ class AiBridge(QObject):
         self.toolStepsChanged.emit()
         self.statusTextChanged.emit()
         ai_chat_store.clear()
+        _sessions_mod.sync_sessions_model(self._sessions_model)
         self.sessionsChanged.emit()

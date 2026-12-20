@@ -1,8 +1,9 @@
 """估价页面 — 剪贴板解析 Worker + 物品搜索"""
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.container import get_container
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
 def _parse_clipboard(text: str) -> list[tuple[str, int, float]]:
@@ -69,7 +70,7 @@ def _search_item_by_name(name: str) -> dict | None:
     return search_item_by_name(name, db=get_container().db)
 
 
-class ClipboardParseWorker(QThread):
+class ClipboardParseWorker(ManagedWorker):
     """后台解析剪贴板并查找物品/价格"""
 
     result_signal = Signal(list)  # list[dict] rows ready for table

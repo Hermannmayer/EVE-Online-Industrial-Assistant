@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.container import get_container
 from core.logger import log
 from ui_qml.workers.base_worker import BaseBatchScoreWorker, BaseScoreWorker
+from ui_qml.workers.managed_worker import ManagedWorker
 
 if TYPE_CHECKING:
     from services.plan_metrics import SubitemCost
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 _ZERO_COST_STATUSES = frozenset({"no_price", "no_blueprint", "no_materials"})
 
 
-class SearchWorker(QThread):
+class SearchWorker(ManagedWorker):
     """搜索可制造物品"""
 
     finished_signal = Signal(list)
@@ -343,7 +344,7 @@ class BatchPlanCalcWorker(BaseBatchScoreWorker):
         self.finished_signal.emit(results)
 
 
-class RankWorker(QThread):
+class RankWorker(ManagedWorker):
     """批量评分所有可制造物品"""
 
     progress = Signal(int, int)
@@ -432,7 +433,7 @@ class RankWorker(QThread):
         self.done.emit(time.time() - started)
 
 
-class ProcurementSummaryWorker(QThread):
+class ProcurementSummaryWorker(ManagedWorker):
     """后台聚合「备料中」计划的待采购金额/体积（统计条模式，按计划机库扣库存）"""
 
     finished_signal = Signal(float, float)  # total_cost, total_volume

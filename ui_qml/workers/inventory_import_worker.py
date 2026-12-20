@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.constants import TRADE_HUB_IDS
 from core.container import get_container
@@ -15,6 +15,7 @@ from core.logger import log
 from services.inventory_clipboard_service import parse_clipboard
 from services.inventory_import import compute_import_diff
 from services.inventory_manager import apply_inventory_import, get_items
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
 def item_display_name(item: dict) -> str:
@@ -85,7 +86,7 @@ def apply_import_and_diff(
     return {"added": added, "moved": moved, "changes": compute_import_diff(before, after, names, type_ids)}
 
 
-class InventoryImportFetchWorker(QThread):
+class InventoryImportFetchWorker(ManagedWorker):
     """后台线程：解析剪贴板 + 取预览所需数据（见 ``build_import_preview``）。"""
 
     finished_signal = Signal(dict)
@@ -106,7 +107,7 @@ class InventoryImportFetchWorker(QThread):
         self.finished_signal.emit(payload)
 
 
-class InventoryImportApplyWorker(QThread):
+class InventoryImportApplyWorker(ManagedWorker):
     """后台线程：落库 + 导入后快照 + 变动对比（见 ``apply_import_and_diff``）。"""
 
     finished_signal = Signal(dict)

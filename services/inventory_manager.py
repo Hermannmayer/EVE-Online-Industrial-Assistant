@@ -9,6 +9,7 @@ from typing import Any
 
 from core.constants import PLAN_LOCKED_STATUSES
 from core.container import get_container
+from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain.market_depth import sell_price_reliable
 from services import blueprint_inventory_service as _blueprint_service
@@ -95,6 +96,7 @@ def _db_file_key(conn) -> str:
             if len(row) >= 3 and row[1] == "main" and row[2]:
                 return str(row[2])
     except Exception:
+        log.debug("services/inventory_manager.py:98 suppressed exception", exc_info=True)
         return ""
     return ""
 

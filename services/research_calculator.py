@@ -142,6 +142,7 @@ def _market_prices(type_ids: list[int]) -> dict[int, float]:
                     elif adj > 0:
                         result[r[0]] = adj
     except Exception:
+        log.debug("services/research_calculator.py:144 suppressed exception", exc_info=True)
         return {}
     return result
 

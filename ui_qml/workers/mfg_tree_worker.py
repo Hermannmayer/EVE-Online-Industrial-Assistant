@@ -1,11 +1,12 @@
 """可制造物品的分类树加载线程。"""
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.container import get_container
+from ui_qml.workers.managed_worker import ManagedWorker
 
 
-class MfgTreeW(QThread):
+class MfgTreeW(ManagedWorker):
     """加载可制造物品市场分类树
 
     `done` 载 `(树 items, {product_type_id: market_group_id})`：分类树与

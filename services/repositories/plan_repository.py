@@ -144,6 +144,7 @@ class PlanRepository:
                 ).fetchone()
             return int(row[0] or 0) if row else 0
         except Exception:
+            log.debug("services/repositories/plan_repository.py:146 suppressed exception", exc_info=True)
             return 0
 
     def get_all_sub_plans(self) -> list[dict]:

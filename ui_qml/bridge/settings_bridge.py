@@ -33,6 +33,7 @@ from services.user_settings import BACKUP_KEEP_ALLOWED, BACKUP_KEEP_DEFAULT
 from ui_qml.dialog_host import DialogBridge, QmlDialog
 from ui_qml.file_dialogs import get_save_filename
 from ui_qml.theme import registry as theme
+from ui_qml.workers.managed_worker import ManagedWorker
 
 __all__ = ["SettingsBridge", "SettingsQmlDialog", "ThemeSelectorBridge"]
 
@@ -79,7 +80,7 @@ _SWATCH_KEYS = ("BG_SURFACE", "PRIMARY", "TEXT_PRIMARY")
 _INFLIGHT_WORKERS: set[QThread] = set()
 
 
-class _AiModelsWorker(QThread):
+class _AiModelsWorker(ManagedWorker):
     """后台拉取 AI 模型列表（同时采集服务商上报的各模型上下文窗口长度）。"""
 
     resultReady = Signal(bool, list, str, dict)
@@ -103,7 +104,7 @@ class _AiModelsWorker(QThread):
         self.resultReady.emit(True, models, f"拿到 {len(models)} 个模型", ctx_map)
 
 
-class _AiTestWorker(QThread):
+class _AiTestWorker(ManagedWorker):
     """后台测试 AI 连通性。"""
 
     resultReady = Signal(bool, str)
@@ -119,7 +120,7 @@ class _AiTestWorker(QThread):
         self.resultReady.emit(ok, ("成功：" if ok else "失败：") + message)
 
 
-class _LocalDetectWorker(QThread):
+class _LocalDetectWorker(ManagedWorker):
     """后台探测本机 Ollama / LM Studio 运行状态。"""
 
     resultReady = Signal(list)
@@ -129,7 +130,7 @@ class _LocalDetectWorker(QThread):
         self.resultReady.emit(found)
 
 
-class _BackupWorker(QThread):
+class _BackupWorker(ManagedWorker):
     """后台执行用户数据备份、导出或还原。"""
 
     resultReady = Signal(bool, str, list, list)

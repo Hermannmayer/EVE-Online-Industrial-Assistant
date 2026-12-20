@@ -1,10 +1,11 @@
 """对比后台计算 — CompareWorker + 物品搜索/名称辅助函数"""
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Signal
 
 from core.cache import TtlLRUCache
 from core.container import get_container
 from services.char_config_resolver import get_character
+from ui_qml.workers.managed_worker import ManagedWorker
 
 _cache = TtlLRUCache(max_size=500, ttl_seconds=1800)
 
@@ -26,7 +27,7 @@ def item_name(type_id: int) -> str:
     return str(get_container().item_repo.get_name(type_id))
 
 
-class CompareWorker(QThread):
+class CompareWorker(ManagedWorker):
     """后台对比计算 Worker"""
 
     progress = Signal(int, int)

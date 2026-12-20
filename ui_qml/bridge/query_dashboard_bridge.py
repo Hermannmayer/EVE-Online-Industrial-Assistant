@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QThread, Signal, Slot
+from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtWidgets import QApplication, QWidget
 
 import ui_qml.theme.registry as theme
@@ -42,6 +42,7 @@ from ui_qml.bridge.message_dialog import FMessageDialog
 from ui_qml.bridge.occupancy import LINE_COLORS, build_occupancy_blocks, char_status, occupancy_summary
 from ui_qml.bridge.price_chart_bridge import axis_values, map_values, nice_range, pick_indices
 from ui_qml.bridge.summary_dialog import cell
+from ui_qml.workers.managed_worker import ManagedWorker
 
 __all__ = [
     "QueryDashboardBridge",
@@ -1660,7 +1661,7 @@ def _order_position_text(price: float, is_buy: bool, quote: Mapping[str, Any] | 
     return f"{_NOT_FIRST_TEXT}（{detail}）", _TOKEN_NOT_FIRST
 
 
-class _MarketQuoteWorker(QThread):
+class _MarketQuoteWorker(ManagedWorker):
     """显式刷新行情：对一批 `(type_id, region_id)` 拉 ESI 订单簿，取最优买/卖价。
 
     **只读取、不写库**；结果只用于本次显示（用户拍板：默认吃本地缓存，点按钮才请求 ESI）。

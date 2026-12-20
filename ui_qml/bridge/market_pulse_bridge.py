@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import time
 from collections.abc import Callable
@@ -21,7 +20,9 @@ from PySide6.QtGui import QGuiApplication
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from core.paths import data_dir
+from ui_qml.bridge import market_pulse_barometer as _barometer_mod
 from ui_qml.bridge import market_pulse_cache as _cache_mod
+from ui_qml.bridge import market_pulse_lp as _lp_mod
 from ui_qml.bridge import market_pulse_workers as _workers_mod
 from ui_qml.bridge.market_pulse_cache import (
     _CACHE_MAX_AGE_S,
@@ -62,7 +63,6 @@ from ui_qml.bridge.market_pulse_formatters import (
     _advice_view,
     _as_float,
     _calc_sales_tax_pct,
-    _calc_training_profile_defaults,
     _card_meta,
     _card_view,
     _chain_view,
@@ -80,7 +80,6 @@ from ui_qml.bridge.market_pulse_formatters import (
     _format_chain_profit_summary,
     _format_data_time,
     _format_macro_sector,
-    _format_sp_cost_row,
     _int_text,
     _isk_compact,
     _longest_dates,
@@ -108,6 +107,7 @@ from ui_qml.bridge.market_pulse_workers import (
     _CatalogSearchWorker,
     _run_with_db_cleanup,
 )
+from ui_qml.models.dict_list_model import DictListModel
 
 __all__ = [
     "BAROMETER_DAY_OPTIONS",
@@ -357,6 +357,7 @@ class MarketPulseBridge(QObject):
         self._chain_components: list[dict] = []
         self._chain_top_movers: list[dict] = []
         self._chain_catalog_rows: list[dict] = []
+        self._chain_catalog_model = DictListModel(parent=self)
         self._chain_catalog_query = ""
         self._chain_catalog_role = "product"
         self._kline_data: dict[str, Any] = {
@@ -595,6 +596,7 @@ class MarketPulseBridge(QObject):
     chainComponents = Property(list, lambda self: self._chain_components, notify=chainSelectionChanged)
     chainTopMovers = Property(list, lambda self: self._chain_top_movers, notify=chainSelectionChanged)
     chainCatalogRows = Property(list, lambda self: self._chain_catalog_rows, notify=chainCatalogChanged)
+    chainCatalogModel = Property(QObject, lambda self: self._chain_catalog_model, constant=True)
     chainCatalogQuery = Property(str, lambda self: self._chain_catalog_query, notify=chainCatalogChanged)
     chainCatalogRole = Property(str, lambda self: self._chain_catalog_role, notify=chainCatalogChanged)
     klineData = Property(dict, lambda self: self._kline_data, notify=chartChanged)
@@ -912,36 +914,7 @@ class MarketPulseBridge(QObject):
 
     def _rebuild_brain_chart_series(self) -> None:
         """仅基于已缓存的拔脑序列重建图表曲线（切模式/切角色数不重跑 _reload_barometer_sync）。"""
-        brain_bars = self._brain_chart_series_raw.get("tube") or []
-        mg_raw = self._brain_chart_series_raw.get("monthly_gross") or []
-        mn_raw = self._brain_chart_series_raw.get("monthly_net") or []
-        mult = max(1, int(self._sp_char_count))
-        if self._brain_chart_mode == "monthly_net" and mn_raw:
-            vals = [round((float(v) * mult) / 1e6, 2) for v in mn_raw]
-            lbl = f"{mult}号月净利 (扣月卡, M ISK)" if mult > 1 else "单号月净利 (扣月卡, M ISK)"
-            tok = "ACCENT_CYAN"
-        elif self._brain_chart_mode == "monthly_gross" and mg_raw:
-            vals = [round((float(v) * mult) / 1e6, 2) for v in mg_raw]
-            lbl = f"{mult}号月拔脑毛利 (M ISK)" if mult > 1 else "单号月拔脑毛利 (M ISK)"
-            tok = "ACCENT_YELLOW"
-        else:
-            vals = [round(float(v) / 1e6, 2) for v in brain_bars]
-            lbl = "单管扣税净利 (M ISK)"
-            tok = "ACCENT_GREEN"
-        brain_profit_series = (
-            [
-                {
-                    "label": lbl,
-                    "color": _contrast_color(tok),
-                    "points": [{"x": i, "y": y} for i, y in enumerate(vals)],
-                }
-            ]
-            if vals
-            else []
-        )
-        updated = dict(self._barometer)
-        updated["brainProfitSeries"] = brain_profit_series
-        self._barometer = updated
+        _barometer_mod.rebuild_brain_chart_series_state(self)
         self.barometerChanged.emit()
 
     @Slot(str)
@@ -1024,6 +997,7 @@ class MarketPulseBridge(QObject):
 
             return int(get_cache_generation()) + int(self._cache_generation)
         except Exception:
+            log.debug("ui_qml/bridge/market_pulse_bridge.py:999 suppressed exception", exc_info=True)
             return int(self._cache_generation)
 
     @Slot(int)
@@ -1101,7 +1075,7 @@ class MarketPulseBridge(QObject):
             self._chain_catalog_query = ""
             self._chain_catalog_role = "product"
             self._catalog_search_seq += 1
-            self._chain_catalog_rows = list(cached_val[1])
+            self._set_chain_catalog_rows(list(cached_val[1]))
             self.chainSelectionChanged.emit()
             self.chainCatalogChanged.emit()
             return
@@ -1113,6 +1087,12 @@ class MarketPulseBridge(QObject):
         """搜索当前产业链的完整物品目录（优先调后端 search_chain_catalog，带 64 条 LRU 缓存与异步后台检索）。"""
         use_async = QGuiApplication.instance() is not None
         self._run_catalog_search(query, role, emit=True, async_on_miss=use_async)
+
+    def _set_chain_catalog_rows(self, rows: list[dict[str, Any]], *, emit: bool = False) -> None:
+        self._chain_catalog_rows = list(rows)
+        self._chain_catalog_model.set_items(self._chain_catalog_rows, key_field="typeId")
+        if emit:
+            self.chainCatalogChanged.emit()
 
     def _store_catalog_cache(
         self, cache_key: tuple[str, str, str, int], formatted: list[dict[str, Any]], gen: int
@@ -1129,8 +1109,7 @@ class MarketPulseBridge(QObject):
             self._store_catalog_cache(cache_key, formatted, int(gen))
         if int(seq) != self._catalog_search_seq:
             return
-        self._chain_catalog_rows = list(formatted)
-        self.chainCatalogChanged.emit()
+        self._set_chain_catalog_rows(list(formatted), emit=True)
 
     def _run_catalog_search(
         self,
@@ -1154,16 +1133,12 @@ class MarketPulseBridge(QObject):
         if isinstance(cached_val, tuple) and len(cached_val) == 2 and cached_val[0] == gen:
             self._catalog_search_cache.pop(cache_key, None)
             self._catalog_search_cache[cache_key] = cached_val
-            self._chain_catalog_rows = list(cached_val[1])
-            if emit:
-                self.chainCatalogChanged.emit()
+            self._set_chain_catalog_rows(list(cached_val[1]), emit=emit)
             return
 
         if async_on_miss and QGuiApplication.instance() is not None:
             if self._chain_catalog_rows:
-                self._chain_catalog_rows = []
-                if emit:
-                    self.chainCatalogChanged.emit()
+                self._set_chain_catalog_rows([], emit=emit)
             worker = _CatalogSearchWorker(
                 seq=seq,
                 chain_key=chain_key,
@@ -1681,558 +1656,16 @@ class MarketPulseBridge(QObject):
         ]
 
     def _apply_barometer(self, raw: dict[str, Any], *, update_cache: bool = True) -> None:
-        if update_cache and isinstance(raw, dict) and raw.get("_raw_series"):
-            self._raw_barometer_cache = dict(raw)
-            # 若后台按 365 天加载，按当前选定天数/画像立刻内存裁剪
-            try:
-                recompute_fn = getattr(_chain_service(), "recompute_economic_barometer_in_memory", None)
-                if callable(recompute_fn):
-                    sliced = recompute_fn(
-                        self._raw_barometer_cache,
-                        days=self._barometer_days,
-                        remap_mode=self._sp_remap_mode,
-                        implant_bonus=self._sp_implant_bonus,
-                        biology_level=self._sp_biology_level,
-                        sp_tier=self._sp_tier,
-                        sales_tax_pct=_calc_sales_tax_pct(self._tax_accounting),
-                        monthly_plex=self._sp_monthly_plex,
-                    )
-                    if isinstance(sliced, dict) and sliced:
-                        raw = sliced
-            except Exception:
-                log.debug("按窗口切片经济晴雨表失败，退回原数据", exc_info=True)
-        if not raw:
-            self._barometer = dict(_EMPTY_BAROMETER)
-            return
-        spread_series: list[dict] = []
-        raw_series = list(raw.get("series") or [])
-        if raw_series:
-            for idx, s in enumerate(raw_series):
-                pts = [
-                    {"x": i, "y": float(_as_float(p.get("y") if "y" in p else p.get("value")) or 0.0)}
-                    for i, p in enumerate(s.get("points") or [])
-                ]
-                tok = str(s.get("color") or s.get("token") or _SERIES_TOKENS[idx % len(_SERIES_TOKENS)])
-                spread_series.append(
-                    {
-                        "label": str(s.get("label") or f"指标 {idx + 1}"),
-                        "color": _contrast_color(tok),
-                        "points": pts,
-                        "note": str(s.get("note") or ""),
-                    }
-                )
-        else:
-            plex_seq = list(raw.get("plex_series") or [])
-            if plex_seq:
-                spread_series.append(
-                    {
-                        "label": "PLEX 均价",
-                        "color": _contrast_color("PRIMARY"),
-                        "points": [{"x": i, "y": float(v)} for i, v in enumerate(plex_seq) if v is not None],
-                        "note": "",
-                    }
-                )
-        plex_p = _as_float(raw.get("plex_price") if "plex_price" in raw else raw.get("plexPrice"))
-        ext_p = _as_float(raw.get("extractor_price") if "extractor_price" in raw else raw.get("extractorPrice"))
-        inj_p = _as_float(raw.get("injector_price") if "injector_price" in raw else raw.get("injectorPrice"))
-        plex_chg1 = raw.get("plex_chg1") if "plex_chg1" in raw else raw.get("plexChg1")
-        plex_chg7 = (
-            raw.get("plex_chg_7d")
-            if "plex_chg_7d" in raw
-            else (raw.get("plex_chg7") if "plex_chg7" in raw else raw.get("plexChg7"))
-        )
-        inj_chg7 = (
-            raw.get("injector_chg_7d")
-            if "injector_chg_7d" in raw
-            else (raw.get("injector_chg7") if "injector_chg7" in raw else raw.get("injectorChg7"))
-        )
-        ext_chg7 = (
-            raw.get("extractor_chg_7d")
-            if "extractor_chg_7d" in raw
-            else (raw.get("extractor_chg7") if "extractor_chg7" in raw else raw.get("extractorChg7"))
-        )
-        net_yield = _as_float(
-            raw.get("brain_net_profit")
-            if "brain_net_profit" in raw
-            else (raw.get("net_yield") if "net_yield" in raw else raw.get("netYield"))
-        )
-
-        # 500 PLEX 月卡成本（兼容 Track A `omega_monthly_isk` 与旧 `omega_monthly_cost`）
-        omega_val = _as_float(
-            raw.get("omega_monthly_isk")
-            if "omega_monthly_isk" in raw
-            else (raw.get("omega_monthly_cost") if "omega_monthly_cost" in raw else raw.get("omegaMonthlyCost"))
-        )
-        if omega_val is None and plex_p is not None and plex_p > 0:
-            omega_val = plex_p * float(self._sp_monthly_plex or 500.0)
-        omega_text = str(raw.get("omegaMonthlyText") or "").strip()
-        if not omega_text:
-            omega_text = f"{_isk_compact(omega_val)} ISK" if omega_val is not None else _DASH
-
-        # 技能农场月净盈亏（兼容 Track A `skill_farm_monthly_net` 与旧 `skill_farm_net`）
-        farm_val = _as_float(
-            raw.get("skill_farm_monthly_net")
-            if "skill_farm_monthly_net" in raw
-            else (raw.get("skill_farm_net") if "skill_farm_net" in raw else raw.get("skillFarmNet"))
-        )
-        if farm_val is None and net_yield is not None and omega_val is not None:
-            farm_val = net_yield * 3.89 - omega_val
-        farm_text = str(raw.get("skillFarmNetText") or "").strip()
-        if not farm_text:
-            if farm_val is not None:
-                sign = "+" if farm_val > 0 else ""
-                farm_text = f"{sign}{_isk_compact(farm_val)} ISK"
-            else:
-                farm_text = _DASH
-        farm_token = str(raw.get("skillFarmNetToken") or "").strip() or _chg_token(farm_val)
-
-        # SP 训练画像
-        raw_profile = raw.get("training_profile") or raw.get("trainingProfile") or {}
-        if isinstance(raw_profile, dict) and raw_profile:
-            imp_raw = _as_float(
-                raw_profile.get("implant_bonus") if "implant_bonus" in raw_profile else raw_profile.get("implantBonus")
-            )
-            bio_raw = _as_float(
-                raw_profile.get("biology_level") if "biology_level" in raw_profile else raw_profile.get("biologyLevel")
-            )
-            default_prof = _calc_training_profile_defaults(
-                remap_mode=str(raw_profile.get("remap_mode") or raw_profile.get("remapMode") or self._sp_remap_mode),
-                implant_bonus=int(imp_raw) if imp_raw is not None else self._sp_implant_bonus,
-                biology_level=int(bio_raw) if bio_raw is not None else self._sp_biology_level,
-                sp_tier=str(raw_profile.get("sp_tier") or raw_profile.get("spTier") or self._sp_tier),
-                monthly_plex=self._sp_monthly_plex,
-            )
-            sp_h = _as_float(raw_profile.get("sp_per_hour") or raw_profile.get("spPerHour"))
-            m_sp = _as_float(raw_profile.get("monthly_sp") or raw_profile.get("monthlySp"))
-            m_ext = _as_float(raw_profile.get("monthly_extractions") or raw_profile.get("monthlyExtractions"))
-            m_plex = _as_float(
-                raw_profile.get("monthly_plex") if "monthly_plex" in raw_profile else raw_profile.get("monthlyPlex")
-            )
-            training_profile = {
-                "remapMode": default_prof["remapMode"],
-                "implantBonus": default_prof["implantBonus"],
-                "biologyLevel": default_prof["biologyLevel"],
-                "spTier": default_prof["spTier"],
-                "monthlyPlex": float(m_plex) if m_plex is not None and m_plex > 0 else float(self._sp_monthly_plex),
-                "spPerHourText": str(
-                    raw_profile.get("spPerHourText")
-                    or (f"{sp_h:,.0f} SP/h" if sp_h is not None else default_prof["spPerHourText"])
-                ),
-                "monthlySpText": str(
-                    raw_profile.get("monthlySpText")
-                    or (f"{m_sp:,.0f} SP" if m_sp is not None else default_prof["monthlySpText"])
-                ),
-                "monthlyExtractionsText": str(
-                    raw_profile.get("monthlyExtractionsText")
-                    or (f"{m_ext:.2f} 管/月" if m_ext is not None else default_prof["monthlyExtractionsText"])
-                ),
-            }
-        else:
-            training_profile = _calc_training_profile_defaults(
-                remap_mode=self._sp_remap_mode,
-                implant_bonus=self._sp_implant_bonus,
-                biology_level=self._sp_biology_level,
-                sp_tier=self._sp_tier,
-                monthly_plex=self._sp_monthly_plex,
-            )
-
-        # SP 获取成本与加速器对照表（统一归一化成 camelCase）
-        raw_sp_table = list(raw.get("sp_cost_table") or raw.get("spCostTable") or [])
-        sp_table = [_format_sp_cost_row(r) for r in raw_sp_table if isinstance(r, dict)]
-        if not sp_table:
-            if omega_val is not None and omega_val > 0:
-                sp_table.append(
-                    _format_sp_cost_row(
-                        {
-                            "method": "Omega 月卡挂机（基础速率）",
-                            "spText": "1,944,000",
-                            "priceText": f"{_isk_compact(omega_val)} ISK",
-                            "costPer100kText": _isk_compact(omega_val / 19.44),
-                            "note": "500 PLEX / 30 天（2,700 SP/h 基准）",
-                        }
-                    )
-                )
-            if inj_p is not None and inj_p > 0:
-                sp_table.append(
-                    _format_sp_cost_row(
-                        {
-                            "method": "大型技能注入器（50M–80M）",
-                            "spText": "300,000",
-                            "priceText": f"{_isk_compact(inj_p)} ISK",
-                            "costPer100kText": _isk_compact(inj_p / 3.0),
-                            "note": "高技能角色递减档位参考",
-                            "isUserTier": self._sp_tier == "50m_80m",
-                        }
-                    )
-                )
-                sp_table.append(
-                    _format_sp_cost_row(
-                        {
-                            "method": "大型技能注入器（<5M 新号）",
-                            "spText": "500,000",
-                            "priceText": f"{_isk_compact(inj_p)} ISK",
-                            "costPer100kText": _isk_compact(inj_p / 5.0),
-                            "note": "满额 50 万 SP",
-                            "isUserTier": self._sp_tier == "lt_5m",
-                        }
-                    )
-                )
-
-        brain_bars = [
-            float(_as_float(v) or 0.0) for v in (raw.get("brain_profit_bars") or raw.get("brainProfitBars") or [])
-        ]
-        mg_raw = [float(_as_float(v) or 0.0) for v in (raw.get("brain_monthly_gross_series") or [])]
-        mn_raw = [float(_as_float(v) or 0.0) for v in (raw.get("brain_monthly_net_series") or [])]
-        self._brain_chart_series_raw = {
-            "tube": brain_bars,
-            "monthly_gross": mg_raw,
-            "monthly_net": mn_raw,
-        }
-        mult = max(1, int(self._sp_char_count))
-        if self._brain_chart_mode == "monthly_net" and mn_raw:
-            vals = [round((float(_as_float(v) or 0.0) * mult) / 1e6, 2) for v in mn_raw]
-            lbl = f"{mult}号月净利 (扣月卡, M ISK)" if mult > 1 else "单号月净利 (扣月卡, M ISK)"
-            tok = "ACCENT_CYAN"
-        elif self._brain_chart_mode == "monthly_gross" and mg_raw:
-            vals = [round((float(_as_float(v) or 0.0) * mult) / 1e6, 2) for v in mg_raw]
-            lbl = f"{mult}号月拔脑毛利 (M ISK)" if mult > 1 else "单号月拔脑毛利 (M ISK)"
-            tok = "ACCENT_YELLOW"
-        else:
-            vals = [round(v / 1e6, 2) for v in brain_bars]
-            lbl = "单管扣税净利 (M ISK)"
-            tok = "ACCENT_GREEN"
-        brain_profit_series = (
-            [
-                {
-                    "label": lbl,
-                    "color": _contrast_color(tok),
-                    "points": [{"x": i, "y": y} for i, y in enumerate(vals)],
-                }
-            ]
-            if vals
-            else []
-        )
-
-        single_slot_gross = _as_float(
-            raw.get("single_slot_monthly_gross")
-            if "single_slot_monthly_gross" in raw
-            else raw.get("singleSlotMonthlyGross")
-        )
-        breakeven_plex = _as_float(
-            raw.get("breakeven_plex_isk") if "breakeven_plex_isk" in raw else raw.get("breakevenPlexIsk")
-        )
-        price_basis_text = str(raw.get("price_basis_text") or raw.get("priceBasisText") or "").strip()
-        if not price_basis_text:
-            price_basis_text = "Jita 成交均价 / 500 PLEX 月卡" if plex_p is not None else _DASH
-
-        x_labels_raw = raw.get("x_labels") or raw.get("xLabels") or raw.get("dates") or []
-        self._barometer = {
-            "plexPriceText": _num(plex_p),
-            "plexChg1Text": _pct(plex_chg1),
-            "plexChg1Token": _chg_token(plex_chg1),
-            "plexChg7Text": _pct(plex_chg7),
-            "plexChg7Token": _chg_token(plex_chg7),
-            "omegaMonthlyText": omega_text,
-            "injectorPriceText": _num(inj_p),
-            "injectorChg7Text": _pct(inj_chg7),
-            "injectorChg7Token": _chg_token(inj_chg7),
-            "extractorPriceText": _num(ext_p),
-            "extractorChg7Text": _pct(ext_chg7),
-            "extractorChg7Token": _chg_token(ext_chg7),
-            "netYieldText": _isk_compact(net_yield) if net_yield is not None else _DASH,
-            "netYieldToken": _chg_token(net_yield),
-            "skillFarmNetText": farm_text,
-            "skillFarmNetToken": farm_token,
-            "singleSlotMonthlyGrossText": (
-                f"{_isk_compact(single_slot_gross)} ISK" if single_slot_gross is not None else _DASH
-            ),
-            "breakevenPlexText": f"{_num(breakeven_plex)} ISK" if breakeven_plex is not None else _DASH,
-            "priceBasisText": price_basis_text,
-            "spCostTable": sp_table,
-            "plexPct90dText": (f"{float(raw['plex_pct_90d']):.0f}%" if raw.get("plex_pct_90d") is not None else _DASH),
-            "plexPct365dText": (
-                f"{float(raw['plex_pct_365d']):.0f}%" if raw.get("plex_pct_365d") is not None else _DASH
-            ),
-            "plexRange365dText": (
-                f"{_isk_compact(raw.get('plex_low_365d'))} ~ {_isk_compact(raw.get('plex_high_365d'))}"
-                if (raw.get("plex_low_365d") and raw.get("plex_high_365d"))
-                else _DASH
-            ),
-            "trainingProfile": training_profile,
-            "spreadSeries": spread_series,
-            "brainProfitBars": brain_bars,
-            "brainProfitSeries": brain_profit_series,
-            "plexCandles": list(raw.get("plex_candles") or raw.get("plexCandles") or []),
-            "xLabels": [_short_date(str(d)) for d in x_labels_raw],
-            "days": int(_as_float(raw.get("days")) or self._barometer_days),
-            "note": str(raw.get("note") or f"PLEX / 脑浆提取与月卡成本 · 近 {self._barometer_days} 天"),
-        }
+        _barometer_mod.apply_barometer_state(self, raw, chain_service_fn=_chain_service, update_cache=update_cache)
 
     def _format_lp_row(self, r: dict[str, Any], *, price_mode: str, tax_rate: float) -> dict[str, Any] | None:
-        faction_name = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
-        corp_id = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
-        corp_name = str(r.get("corp_name") or r.get("corpName") or "")
-        item_name = str(r.get("name") or r.get("item_name") or r.get("itemName") or "")
-        sell_val = _as_float(r.get("sell_price") if "sell_price" in r else r.get("sellPrice"))
-        buy_val = _as_float(r.get("buy_price") if "buy_price" in r else r.get("buyPrice"))
-        price_val = (
-            buy_val
-            if (price_mode == "buy" and buy_val is not None and buy_val > 0)
-            else (
-                sell_val
-                if (sell_val is not None and sell_val > 0)
-                else _as_float(r.get("price") if "price" in r else r.get("unit_price"))
-            )
-        )
-        req_val = _as_float(
-            r.get("req_items_cost")
-            if "req_items_cost" in r
-            else (r.get("req_cost") if "req_cost" in r else (r.get("reqCost") or r.get("required_items_cost")))
-        )
-        daily_isk_val = _as_float(
-            r.get("daily_isk_30d")
-            if "daily_isk_30d" in r
-            else (r.get("daily_isk") if "daily_isk" in r else r.get("dailyIsk"))
-        )
-        vol_val = _as_float(
-            r.get("daily_vol_30d")
-            if "daily_vol_30d" in r
-            else (r.get("daily_volume") if "daily_volume" in r else r.get("volume"))
-        )
-        build_cost_val = _as_float(r.get("build_cost") if "build_cost" in r else r.get("buildCost"))
-        lp_cost_val = _as_float(r.get("lp_cost") if "lp_cost" in r else r.get("lpCost")) or 0.0
-        isk_cost_val = _as_float(r.get("isk_cost") if "isk_cost" in r else r.get("iskCost")) or 0.0
-        qty_val = _as_float(r.get("quantity")) or 1.0
-
-        raw_offer_type = str(r.get("offer_type") or r.get("offerType") or "").strip().lower()
-        is_bpc = raw_offer_type == "bpc" or bool(r.get("is_bpc"))
-        offer_type = "bpc" if is_bpc else "item"
-        offer_type_label = "蓝图造船" if is_bpc else "直接兑换"
-        product_name = str(r.get("product_name") or r.get("productName") or item_name)
-        product_qty_val = _as_float(r.get("product_qty") if "product_qty" in r else r.get("productQty")) or 1.0
-        rev_mult = (product_qty_val * qty_val) if is_bpc else qty_val
-
-        def _calc_isk_per_lp(unit_price: float | None, fee_rate: float | None = None) -> float | None:
-            if unit_price is None or unit_price <= 0 or lp_cost_val <= 0:
-                return None
-            rate = tax_rate if fee_rate is None else fee_rate
-            gross_rev = unit_price * rev_mult
-            net_rev = gross_rev * (1.0 - rate)
-            net_profit = net_rev - isk_cost_val - (req_val or 0.0) - (build_cost_val or 0.0)
-            return round(net_profit / lp_cost_val, 2)
-
-        broker_lvl = max(0, min(5, int(getattr(self, "_tax_broker", 5))))
-        broker_rate = 0.0
-        try:
-            from core.eve_formulas import calc_broker_rate
-            from core.skill_keys import BROKER_RELATIONS
-
-            broker_rate = max(0.0, float(calc_broker_rate({BROKER_RELATIONS: broker_lvl}, market_data={}))) / 100.0
-        except Exception:
-            broker_rate = max(0.0, 0.03 - 0.003 * broker_lvl)
-
-        # 按当前 price_mode 与税率动态重算净 ISK/LP（支持纯内存切买/卖价和税率）
-        sell_isk_per_lp_val = _calc_isk_per_lp(sell_val)
-        buy_isk_per_lp_val = _calc_isk_per_lp(buy_val)
-        instant_isk_per_lp_val = _as_float(
-            r.get("instant_isk_per_lp") if "instant_isk_per_lp" in r else r.get("instantIskPerLp")
-        )
-        if instant_isk_per_lp_val is None:
-            instant_isk_per_lp_val = _calc_isk_per_lp(buy_val, fee_rate=tax_rate)
-        order_isk_per_lp_val = _as_float(
-            r.get("order_isk_per_lp") if "order_isk_per_lp" in r else r.get("orderIskPerLp")
-        )
-        if order_isk_per_lp_val is None:
-            order_isk_per_lp_val = _calc_isk_per_lp(sell_val, fee_rate=tax_rate + broker_rate)
-        isk_per_lp_val = _as_float(r.get("isk_per_lp") if "isk_per_lp" in r else r.get("iskPerLp"))
-        if "sell_price" in r and price_val is not None and price_val > 0 and lp_cost_val > 0:
-            recomputed = (
-                buy_isk_per_lp_val
-                if (price_mode == "buy" and buy_isk_per_lp_val is not None)
-                else _calc_isk_per_lp(price_val)
-            )
-            if recomputed is not None:
-                isk_per_lp_val = recomputed
-
-        liquidity_score_val = _as_float(r.get("liquidity_score") if "liquidity_score" in r else r.get("liquidityScore"))
-        if liquidity_score_val is None:
-            base_rate = max(
-                0.0, float(order_isk_per_lp_val if order_isk_per_lp_val is not None else (isk_per_lp_val or 0.0))
-            )
-            liquidity_score_val = base_rate * math.log10(max(1.0, float(daily_isk_val or 0.0)))
-
-        isk_per_lp_text = _num(isk_per_lp_val)
-        sell_isk_per_lp_text = _num(sell_isk_per_lp_val if sell_isk_per_lp_val is not None else isk_per_lp_val)
-        buy_isk_per_lp_text = _num(buy_isk_per_lp_val if buy_isk_per_lp_val is not None else isk_per_lp_val)
-        instant_isk_per_lp_text = _num(instant_isk_per_lp_val)
-        order_isk_per_lp_text = _num(order_isk_per_lp_val)
-        liquidity_score_text = _num(liquidity_score_val)
-        req_text = _isk_compact(req_val) if req_val is not None else _DASH
-        price_text = _isk_compact(price_val) if price_val is not None else _DASH
-        return {
-            "faction": faction_name,
-            "factionName": faction_name,
-            "corpId": corp_id,
-            "corpName": corp_name,
-            "isFavoriteCorp": corp_name in getattr(self, "_favorite_lp_corps", ()),
-            "name": item_name,
-            "itemName": item_name,
-            "productName": product_name,
-            "productQty": product_qty_val,
-            "offerType": offer_type,
-            "offerTypeLabel": offer_type_label,
-            "buildCost": build_cost_val if build_cost_val is not None else 0.0,
-            "buildCostText": _isk_compact(build_cost_val) if build_cost_val is not None else _DASH,
-            "typeId": int(_as_float(r.get("type_id") or r.get("typeId")) or 0),
-            "iskPerLp": isk_per_lp_val if isk_per_lp_val is not None else -999999999.0,
-            "iskPerLpText": isk_per_lp_text,
-            "sellIskPerLpText": sell_isk_per_lp_text,
-            "buyIskPerLpText": buy_isk_per_lp_text,
-            "instantIskPerLpText": instant_isk_per_lp_text,
-            "orderIskPerLpText": order_isk_per_lp_text,
-            "liquidityScore": float(liquidity_score_val or 0.0),
-            "liquidityScoreText": liquidity_score_text,
-            "lpCost": lp_cost_val,
-            "lpCostText": _int_text(lp_cost_val),
-            "iskCost": isk_cost_val,
-            "iskCostText": _isk_compact(isk_cost_val),
-            "reqCost": req_val if req_val is not None else 0.0,
-            "reqCostText": req_text,
-            "materialCostText": req_text,
-            "price": price_val if price_val is not None else 0.0,
-            "priceText": price_text,
-            "marketPriceText": price_text,
-            "sellPriceText": _isk_compact(sell_val) if sell_val is not None else price_text,
-            "buyPriceText": _isk_compact(buy_val) if buy_val is not None else price_text,
-            "dailyIsk": daily_isk_val if daily_isk_val is not None else 0.0,
-            "dailyIskText": _isk_compact(daily_isk_val) if daily_isk_val is not None else _DASH,
-            "volume": vol_val if vol_val is not None else 0.0,
-            "volumeText": _int_text(vol_val),
-        }
+        return _lp_mod.format_lp_row_data(self, r, price_mode=price_mode, tax_rate=tax_rate)
 
     def _apply_lp_memory_filter(self, *, sales_tax_pct: float | None = None) -> None:
-        tax_pct = _calc_sales_tax_pct(self._tax_accounting) if sales_tax_pct is None else float(sales_tax_pct)
-        tax_rate = max(0.0, tax_pct) / 100.0
-        fac_filter = self._lp_selected_faction
-        corp_filter = self._lp_selected_corp_id
-        min_daily = self._lp_min_daily_isk
-        offer_filter = self._lp_offer_type
-        q_low = self._lp_search_query.lower()
-        fav_set = set(self._favorite_lp_corps) if self._lp_fav_only else set()
-
-        matched: list[dict[str, Any]] = []
-        for r in self._lp_full_rows:
-            if not isinstance(r, dict):
-                continue
-            cid = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
-            if corp_filter > 0 and cid != corp_filter:
-                continue
-            cname = str(r.get("corp_name") or r.get("corpName") or "")
-            if self._lp_fav_only and cname not in fav_set:
-                continue
-            fname = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
-            if fac_filter and fname != fac_filter:
-                continue
-            raw_ot = str(r.get("offer_type") or r.get("offerType") or "item").strip().lower()
-            ot = "bpc" if (raw_ot == "bpc" or bool(r.get("is_bpc"))) else "item"
-            if offer_filter in ("item", "bpc") and ot != offer_filter:
-                continue
-            d_isk = _as_float(r.get("daily_isk_30d") if "daily_isk_30d" in r else r.get("daily_isk")) or 0.0
-            if min_daily > 0 and d_isk < min_daily:
-                continue
-            if q_low:
-                hay = (
-                    str(r.get("name") or r.get("item_name") or "").lower()
-                    + " "
-                    + str(r.get("en_name") or "").lower()
-                    + " "
-                    + cname.lower()
-                    + " "
-                    + fname.lower()
-                    + " "
-                    + str(r.get("product_name") or r.get("productName") or "").lower()
-                )
-                if q_low not in hay:
-                    continue
-            row_fmt = self._format_lp_row(r, price_mode=self._lp_price_mode, tax_rate=tax_rate)
-            if row_fmt is not None:
-                matched.append(row_fmt)
-
-        if self._lp_sort_by == "liquidity":
-            matched.sort(key=lambda x: (-float(x["liquidityScore"]), -float(x["iskPerLp"]), int(x["typeId"])))
-        else:
-            matched.sort(key=lambda x: (-float(x["iskPerLp"]), -float(x["dailyIsk"]), int(x["typeId"])))
-        self._lp_rates = {
-            "synced": self._lp_synced,
-            "updated_at": self._lp_updated_at,
-            "rows": matched[:200],
-            "total_matched": len(matched),
-        }
+        _lp_mod.apply_lp_memory_filter_state(self, sales_tax_pct=sales_tax_pct)
 
     def _apply_lp_rates(self, raw: dict[str, Any], *, is_full_load: bool = True) -> None:
-        if not isinstance(raw, dict):
-            raw = {}
-        rows = [r for r in list(raw.get("rows") or []) if isinstance(r, dict)]
-        if is_full_load:
-            self._lp_full_rows = rows
-            self._lp_updated_at = str(raw.get("updated_at") or raw.get("updatedAt") or "")
-            self._lp_synced = bool(raw.get("synced", bool(rows)))
-
-        # 始终优先使用全量 factions / corps 元数据，绝不因当前筛选结果为空或窄化而丢失其他军团
-        raw_factions = raw.get("factions")
-        if isinstance(raw_factions, list) and raw_factions:
-            parsed_f = [
-                str(f.get("faction") if isinstance(f, dict) else f)
-                for f in raw_factions
-                if (f.get("faction") if isinstance(f, dict) else f)
-            ]
-            if parsed_f:
-                self._lp_full_factions = parsed_f
-                self._lp_factions = list(parsed_f)
-        elif is_full_load and rows:
-            f_seen: list[str] = []
-            for r in rows:
-                fn = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
-                if fn and fn not in f_seen:
-                    f_seen.append(fn)
-            if f_seen:
-                self._lp_full_factions = f_seen
-                self._lp_factions = list(f_seen)
-
-        raw_corps = raw.get("corps")
-        if isinstance(raw_corps, list) and raw_corps:
-            parsed_corps: list[dict[str, Any]] = []
-            for c in raw_corps:
-                if not isinstance(c, dict):
-                    continue
-                cid = int(_as_float(c.get("corp_id") or c.get("corpId")) or 0)
-                if cid <= 0:
-                    continue
-                parsed_corps.append(
-                    {
-                        "corpId": cid,
-                        "corpName": str(c.get("corp_name") or c.get("corpName") or cid),
-                        "faction": str(c.get("faction") or c.get("faction_name") or c.get("factionName") or ""),
-                    }
-                )
-            if parsed_corps:
-                sorted_corps = sorted(parsed_corps, key=lambda c: (c["faction"], c["corpName"], c["corpId"]))
-                self._lp_full_corps = sorted_corps
-                self._lp_corps = list(sorted_corps)
-        elif is_full_load and rows and not self._lp_full_corps:
-            corps_map: dict[int, dict[str, Any]] = {}
-            for r in rows:
-                cid = int(_as_float(r.get("corp_id") or r.get("corpId")) or 0)
-                cname = str(r.get("corp_name") or r.get("corpName") or "")
-                fname = str(r.get("faction") or r.get("faction_name") or r.get("factionName") or "")
-                if cid > 0 and cid not in corps_map:
-                    corps_map[cid] = {"corpId": cid, "corpName": cname or str(cid), "faction": fname}
-            if corps_map:
-                sorted_corps = sorted(corps_map.values(), key=lambda c: (c["faction"], c["corpName"], c["corpId"]))
-                self._lp_full_corps = sorted_corps
-                self._lp_corps = list(sorted_corps)
-
-        self._apply_lp_memory_filter()
+        _lp_mod.apply_lp_rates_state(self, raw, is_full_load=is_full_load)
 
     def _apply_filtered_movers(self, raw: dict[str, Any]) -> None:
         def _fmt_list(items: list[dict]) -> list[dict]:

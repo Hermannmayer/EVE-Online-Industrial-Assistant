@@ -15,6 +15,7 @@ from collections.abc import Iterable, Iterator
 from typing import Any
 
 from core.constants import TRADE_HUB_IDS
+from core.logger import log
 from services.database_manager import get_db
 
 JITA_RID: int = int(TRADE_HUB_IDS["Jita"])
@@ -36,6 +37,7 @@ def _table_exists(conn: sqlite3.Connection, table_name: str, schema: str = "main
             is not None
         )
     except Exception:
+        log.debug("services/bom_cost_engine.py:39 suppressed exception", exc_info=True)
         return False
 
 
@@ -68,7 +70,7 @@ def _resolve_system_cost_index(
         if row and row[0] is not None:
             return max(0.0, float(row[0]))
     except Exception:
-        pass
+        log.debug("services/bom_cost_engine.py:71 suppressed exception", exc_info=True)
     return 0.0
 
 
@@ -475,7 +477,7 @@ def get_bpc_material_gaps(
                             has_hangar_data = True
                             hangar_qty[int(tid_raw)] = q_int
             except Exception:
-                pass
+                log.debug("services/bom_cost_engine.py:478 suppressed exception", exc_info=True)
 
         materials_out: list[dict[str, Any]] = []
         total_missing_cost = 0.0

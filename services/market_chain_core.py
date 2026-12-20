@@ -39,6 +39,7 @@ def _table_exists(conn, name: str, schema: str = "main") -> bool:
             is not None
         )
     except Exception:
+        log.debug("services/market_chain_core.py:41 suppressed exception", exc_info=True)
         return False
 
 
@@ -461,6 +462,7 @@ def _item_columns(conn) -> set[str]:
         rows = conn.execute("PRAGMA ref.table_info(item)").fetchall()
         return {str(r[1]) for r in rows}
     except Exception:
+        log.debug("services/market_chain_core.py:463 suppressed exception", exc_info=True)
         return set()
 
 
@@ -474,6 +476,7 @@ def _table_exists_in(conn, schema: str, name: str) -> bool:
             is not None
         )
     except Exception:
+        log.debug("services/market_chain_core.py:476 suppressed exception", exc_info=True)
         return False
 
 
@@ -579,6 +582,7 @@ def _eligible_cache_key(conn) -> tuple[int, str] | None:
             return None
         return (gen, ref_path)
     except Exception:
+        log.debug("services/market_chain_core.py:581 suppressed exception", exc_info=True)
         return None
 
 
@@ -793,6 +797,7 @@ def _resolve_names_ref(conn_mgr, tids: list[int]) -> dict[int, str]:
         with conn_mgr.connect("ref") as rconn:
             return resolve_item_names_batch(rconn, tids)
     except Exception:
+        log.debug("services/market_chain_core.py:795 suppressed exception", exc_info=True)
         return {}
 
 

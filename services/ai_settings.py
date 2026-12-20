@@ -222,6 +222,7 @@ def _keyring_set(plain: str) -> bool:
         keyring.set_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT, plain)
         return True
     except Exception:
+        log.debug("services/ai_settings.py:224 suppressed exception", exc_info=True)
         return False
 
 
@@ -231,6 +232,7 @@ def _keyring_get() -> str:
 
         return str(keyring.get_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT) or "")
     except Exception:
+        log.debug("services/ai_settings.py:233 suppressed exception", exc_info=True)
         return ""
 
 
