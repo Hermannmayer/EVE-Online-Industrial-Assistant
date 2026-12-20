@@ -26,13 +26,18 @@ _SQL_PARAM_CHUNK = 900
 _Point = tuple[str, float, float]
 
 
-def _table_exists(conn, name: str) -> bool:
-    """market.db 里有没有这张表。
-
-    必须写 `mkt.sqlite_master`：本服务的连接主库是 `ref`，裸 `sqlite_master` 只会看到
-    `reference.db`（踩过：`price_history` 明明有数据，这里却判成没有表，于是全链 `source=None`）。
-    """
-    return conn.execute("SELECT 1 FROM mkt.sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+def _table_exists(conn, name: str, schema: str = "main") -> bool:
+    """检查指定 schema 里有没有这张表（`connect("mkt", ...)` 主库是 `main`，`connect("ref", "mkt", ...)` 时才传 `schema="mkt"`）。"""
+    try:
+        return (
+            conn.execute(
+                f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name=?",
+                (name,),
+            ).fetchone()
+            is not None
+        )
+    except Exception:
+        return False
 
 
 def _chunks(ids: list[int]) -> Iterator[list[int]]:
@@ -40,18 +45,25 @@ def _chunks(ids: list[int]) -> Iterator[list[int]]:
         yield ids[start : start + _SQL_PARAM_CHUNK]
 
 
-def _fetch_series(conn, ids: list[int], region_id: int, lookback_start: str) -> dict[int, tuple[str, list[_Point]]]:
+def _fetch_series(
+    conn,
+    ids: list[int],
+    region_id: int,
+    lookback_start: str,
+    schema: str = "main",
+) -> dict[int, tuple[str, list[_Point]]]:
     """`{type_id: (source, [(date, price, weight)])}` —— 成交均价优先，挂单价兜底。
 
     `weight` 是窗口加权用的权重：成交均价用成交量；挂单价没有成交量，权重固定 0（= 算术平均）。
     """
+    prefix = "" if schema == "main" else f"{schema}."
     out: dict[int, tuple[str, list[_Point]]] = {}
-    if _table_exists(conn, "price_history"):
+    if _table_exists(conn, "price_history", schema=schema):
         history: dict[int, list[_Point]] = {}
         for chunk in _chunks(ids):
             ph = ",".join("?" * len(chunk))
             for tid, day, avg, vol in conn.execute(
-                f"SELECT type_id, date, average, volume FROM price_history "
+                f"SELECT type_id, date, average, volume FROM {prefix}price_history "
                 f"WHERE region_id = ? AND type_id IN ({ph}) AND date >= ? ORDER BY type_id, date",
                 (region_id, *chunk, lookback_start),
             ).fetchall():
@@ -59,12 +71,12 @@ def _fetch_series(conn, ids: list[int], region_id: int, lookback_start: str) -> 
         out.update({tid: ("history", rows) for tid, rows in history.items()})
 
     missing = [tid for tid in ids if tid not in out]
-    if missing and _table_exists(conn, "market_volume_snapshots"):
+    if missing and _table_exists(conn, "market_volume_snapshots", schema=schema):
         snapshots: dict[int, list[_Point]] = {}
         for chunk in _chunks(missing):
             ph = ",".join("?" * len(chunk))
             for tid, day, sell in conn.execute(
-                f"SELECT type_id, date, sell_price FROM market_volume_snapshots "
+                f"SELECT type_id, date, sell_price FROM {prefix}market_volume_snapshots "
                 f"WHERE region_id = ? AND type_id IN ({ph}) AND date >= ? AND sell_price > 0 "
                 f"ORDER BY type_id, date",
                 (region_id, *chunk, lookback_start),
@@ -168,7 +180,7 @@ def get_transmission_chain(
                     break
 
         # 2) 价格来源与 30/90/180 天涨幅
-        series = _fetch_series(conn, involved, region_id, lookback_start)
+        series = _fetch_series(conn, involved, region_id, lookback_start, schema="mkt")
         price: dict[int, float | None] = {}
         source: dict[int, str | None] = {}
         change: dict[int, dict[int, float | None]] = {}
@@ -307,6 +319,7 @@ _CHAIN_DEFS: tuple[dict[str, str], ...] = (
 
 #: 宏观晴雨表锚点物品
 PLEX_TYPE_ID = 44992
+PLEX_REGION_ID = 19000001
 SKILL_EXTRACTOR_TYPE_ID = 40519
 SKILL_INJECTOR_TYPE_ID = 40520
 
@@ -335,16 +348,64 @@ def _table_exists_in(conn, schema: str, name: str) -> bool:
         return False
 
 
-def _latest_history_date(conn, region_id: int) -> date | None:
-    if not _table_exists(conn, "price_history"):
+def _latest_history_date(conn, region_id: int, schema: str = "main") -> date | None:
+    if not _table_exists(conn, "price_history", schema=schema):
         return None
-    row = conn.execute("SELECT MAX(date) FROM mkt.price_history WHERE region_id = ?", (region_id,)).fetchone()
+    prefix = "" if schema == "main" else f"{schema}."
+    row = conn.execute(f"SELECT MAX(date) FROM {prefix}price_history WHERE region_id = ?", (region_id,)).fetchone()
     if not row or not row[0]:
         return None
     try:
         return date.fromisoformat(str(row[0])[:10])
     except ValueError:
         return None
+
+
+def _daily_chg_series(product_series: list[float | None]) -> list[float]:
+    """根据指数序列计算日涨跌幅（%），首日或缺失/零基值为 0.0。"""
+    out: list[float] = []
+    prev: float | None = None
+    for val in product_series:
+        if prev is None or val is None or prev <= 0:
+            out.append(0.0)
+        else:
+            out.append(round((val / prev - 1.0) * 100.0, 2))
+        if val is not None and val > 0:
+            prev = val
+    return out
+
+
+def _build_candles(rows: list[tuple[Any, ...]]) -> list[dict[str, Any]]:
+    """把 `(date, average, highest, lowest, volume, order_count)` 升序行转为股票级 K 线列表。"""
+    candles: list[dict[str, Any]] = []
+    prev_close: float | None = None
+    for r in rows:
+        day_s = str(r[0])[:10]
+        close = float(r[1] or 0.0)
+        if close <= 0:
+            continue
+        open_p = prev_close if (prev_close is not None and prev_close > 0) else close
+        high_raw = float(r[2] or close)
+        high = max(high_raw, open_p, close)
+        low_raw = float(r[3] or 0.0)
+        low = min(low_raw, open_p, close) if low_raw > 0 else min(open_p, close)
+        vol = float(r[4] or 0.0)
+        turnover = round(close * vol, 2)
+        chg_pct = round((close / open_p - 1.0) * 100.0, 2) if open_p > 0 else 0.0
+        candles.append(
+            {
+                "date": day_s,
+                "open": round(open_p, 2),
+                "close": round(close, 2),
+                "high": round(high, 2),
+                "low": round(low, 2),
+                "volume": vol,
+                "turnover": turnover,
+                "chg_pct": chg_pct,
+            }
+        )
+        prev_close = close
+    return candles
 
 
 def _select_basket(
@@ -362,8 +423,9 @@ def _select_basket(
 
     if min_daily_isk is None:
         total_types = int(
-            conn.execute("SELECT COUNT(DISTINCT type_id) FROM mkt.price_history WHERE region_id = ?", (region_id,))
-            .fetchone()[0]
+            conn.execute(
+                "SELECT COUNT(DISTINCT type_id) FROM price_history WHERE region_id = ?", (region_id,)
+            ).fetchone()[0]
             or 0
         )
         min_daily_isk = 500_000_000.0 if total_types > 500 else 0.0
@@ -373,7 +435,7 @@ def _select_basket(
 
     turnover_rows = conn.execute(
         """SELECT type_id, SUM(volume * average) AS turnover
-           FROM mkt.price_history
+           FROM price_history
            WHERE region_id = ? AND date BETWEEN ? AND ? AND average > 0 AND volume > 0
            GROUP BY type_id
            ORDER BY turnover DESC""",
@@ -472,12 +534,86 @@ def _pct_change_from_series(date_price: dict[str, float], anchor: date, window_d
     return None
 
 
+def _resolve_names_ref(conn_mgr, tids: list[int]) -> dict[int, str]:
+    """用 ref 为主库的连接解析物品名，避免在 `connect('mkt', 'ref')` 下报 `no such table: item`。"""
+    if not tids:
+        return {}
+    try:
+        with conn_mgr.connect("ref") as rconn:
+            return resolve_item_names_batch(rconn, tids)
+    except Exception:
+        return {}
+
+
+def _build_components(
+    conn,
+    raw_members: list[tuple[int, str, float]],
+    region_id: int,
+    anchor_date: date,
+    *,
+    limit: int = 20,
+    conn_mgr=None,
+) -> list[dict[str, Any]]:
+    """构造股票板块式成分股表格行：`{type_id, name, role, price, chg_1d, chg_7d, chg_30d, daily_isk, vol_ratio}`。"""
+    if not raw_members:
+        return []
+    tids = sorted({int(tid) for tid, _, _ in raw_members})
+    start_60 = (anchor_date - timedelta(days=59)).isoformat()
+    end_s = anchor_date.isoformat()
+
+    hist_p: dict[int, list[tuple[str, float, float]]] = {}
+    if _table_exists(conn, "price_history"):
+        for chunk in _chunks(tids):
+            ph = ",".join("?" * len(chunk))
+            for tid, day, avg, vol in conn.execute(
+                f"""SELECT type_id, date, average, volume FROM price_history
+                    WHERE region_id = ? AND type_id IN ({ph}) AND date BETWEEN ? AND ? AND average > 0
+                    ORDER BY type_id, date""",
+                (region_id, *chunk, start_60, end_s),
+            ).fetchall():
+                hist_p.setdefault(int(tid), []).append((str(day)[:10], float(avg or 0.0), float(vol or 0.0)))
+
+    names = _resolve_names_ref(conn_mgr, tids) if conn_mgr is not None else {}
+    rows: list[dict[str, Any]] = []
+    for tid, role, daily_isk in raw_members[: max(0, int(limit))]:
+        pts = hist_p.get(int(tid), [])
+        price_val: float | None = round(pts[-1][1], 2) if pts else None
+        chg_1d: float | None = None
+        if len(pts) >= 2 and pts[-2][1] > 0:
+            chg_1d = round((pts[-1][1] / pts[-2][1] - 1.0) * 100.0, 2)
+        dp_map = {d: p for d, p, _ in pts}
+        chg_7d = _pct_change_from_series(dp_map, anchor_date, 7)
+        chg_30d = _pct_change_from_series(dp_map, anchor_date, 30)
+        vol_ratio: float | None = None
+        if len(pts) >= 2:
+            vols = [v for _, _, v in pts[-30:] if v > 0]
+            if vols:
+                avg_v = sum(vols) / len(vols)
+                if avg_v > 0:
+                    vol_ratio = round(pts[-1][2] / avg_v, 2)
+        rows.append(
+            {
+                "type_id": int(tid),
+                "name": names.get(int(tid), str(tid)),
+                "role": str(role),
+                "price": price_val,
+                "chg_1d": chg_1d,
+                "chg_7d": chg_7d,
+                "chg_30d": chg_30d,
+                "daily_isk": round(float(daily_isk or 0.0), 2),
+                "vol_ratio": vol_ratio,
+            }
+        )
+    return rows
+
+
 def _compute_chain_data(
     conn,
     chain_def: dict[str, str],
     region_id: int,
     days: int,
     anchor_date: date,
+    conn_mgr=None,
 ) -> tuple[dict[str, Any], list[tuple[Any, ...]]]:
     """计算单条动态产业链的时间序列与成分贡献。"""
     chain_key = chain_def["key"]
@@ -497,7 +633,9 @@ def _compute_chain_data(
             "product_series": [],
             "cost_series": [],
             "turnover_series": [],
+            "daily_chg_series": [],
             "top_movers": [],
+            "components": [],
             "caliber": "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
         }
         return empty, []
@@ -535,7 +673,7 @@ def _compute_chain_data(
     for chunk in _chunks(all_ids):
         ph = ",".join("?" * len(chunk))
         for tid, day, avg, vol in conn.execute(
-            f"""SELECT type_id, date, average, volume FROM mkt.price_history
+            f"""SELECT type_id, date, average, volume FROM price_history
                 WHERE region_id = ? AND type_id IN ({ph}) AND date BETWEEN ? AND ?
                 ORDER BY date""",
             (region_id, *chunk, start_date, end_date),
@@ -630,12 +768,14 @@ def _compute_chain_data(
     daily_isk_turnover = round(sum(turn for _, turn in basket) / 30.0, 2)
     member_rows: list[tuple[Any, ...]] = []
     top_movers: list[dict[str, Any]] = []
+    raw_members_for_comp: list[tuple[int, str, float]] = []
     for pid, turn in basket:
         chg_7 = _pct_change_from_series(price_by_tid.get(pid, {}), anchor_date, 7)
         w = prod_weights.get(pid, 0.0)
         contrib = round((chg_7 or 0.0) * w, 2)
         d_isk = round(turn / 30.0, 2)
         member_rows.append((chain_key, region_id, pid, "product", chg_7, d_isk, contrib))
+        raw_members_for_comp.append((pid, "product", d_isk))
         top_movers.append(
             {
                 "type_id": pid,
@@ -647,7 +787,7 @@ def _compute_chain_data(
             }
         )
 
-    top_mats = sorted(mat_weights.items(), key=lambda kv: -kv[1])[:8]
+    top_mats = sorted(mat_weights.items(), key=lambda kv: -kv[1])[:12]
     for mid, w in top_mats:
         chg_7 = _pct_change_from_series(price_by_tid.get(mid, {}), anchor_date, 7)
         contrib = round((chg_7 or 0.0) * w, 2)
@@ -656,6 +796,7 @@ def _compute_chain_data(
         )
         d_isk = round(m_turn_30 / 30.0, 2)
         member_rows.append((chain_key, region_id, mid, "material", chg_7, d_isk, contrib))
+        raw_members_for_comp.append((mid, "material", d_isk))
         top_movers.append(
             {
                 "type_id": mid,
@@ -668,10 +809,15 @@ def _compute_chain_data(
         )
 
     top_movers.sort(key=lambda r: (-abs(float(r["contribution"] or 0.0)), int(r["type_id"])))
-    names = resolve_item_names_batch(conn, [int(r["type_id"]) for r in top_movers]) if top_movers else {}
+    names = (
+        _resolve_names_ref(conn_mgr, [int(r["type_id"]) for r in top_movers])
+        if (top_movers and conn_mgr is not None)
+        else {}
+    )
     for row in top_movers:
         row["name"] = names.get(int(row["type_id"]), str(row["type_id"]))
 
+    components = _build_components(conn, raw_members_for_comp, region_id, anchor_date, limit=20, conn_mgr=conn_mgr)
     payload = {
         "key": chain_key,
         "name": chain_def["name"],
@@ -686,7 +832,9 @@ def _compute_chain_data(
         "product_series": product_series,
         "cost_series": cost_series,
         "turnover_series": turnover_series,
+        "daily_chg_series": _daily_chg_series(product_series),
         "top_movers": top_movers,
+        "components": components,
         "caliber": "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
     }
     return payload, member_rows
@@ -699,22 +847,22 @@ def refresh_chain_daily(region_id: int = JITA_RID, days: int = 180, _db=None) ->
     now_iso = datetime.now(UTC).isoformat()
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref", "bp") as conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS mkt.market_chain_daily (chain_key TEXT NOT NULL, region_id INTEGER NOT NULL, date TEXT NOT NULL, product_idx REAL, cost_idx REAL, turnover_isk REAL, member_count INTEGER, PRIMARY KEY (chain_key, region_id, date))")
-        conn.execute("CREATE TABLE IF NOT EXISTS mkt.market_chain_members (chain_key TEXT NOT NULL, region_id INTEGER NOT NULL, type_id INTEGER NOT NULL, role TEXT NOT NULL, chg_7d REAL, daily_isk REAL, contribution REAL, updated_at TEXT, PRIMARY KEY (chain_key, region_id, type_id, role))")
+        conn.execute(MARKET_CHAIN_DAILY_DDL)
+        conn.execute(MARKET_CHAIN_MEMBERS_DDL)
 
         anchor_date = _latest_history_date(conn, region_id) or date.today()
         daily_rows_total = 0
         member_rows_total = 0
 
         for chain_def in _CHAIN_DEFS:
-            payload, member_rows = _compute_chain_data(conn, chain_def, region_id, days, anchor_date)
+            payload, member_rows = _compute_chain_data(conn, chain_def, region_id, days, anchor_date, conn_mgr=conn_mgr)
             chain_key = chain_def["key"]
             conn.execute(
-                "DELETE FROM mkt.market_chain_daily WHERE chain_key = ? AND region_id = ?",
+                "DELETE FROM market_chain_daily WHERE chain_key = ? AND region_id = ?",
                 (chain_key, region_id),
             )
             conn.execute(
-                "DELETE FROM mkt.market_chain_members WHERE chain_key = ? AND region_id = ?",
+                "DELETE FROM market_chain_members WHERE chain_key = ? AND region_id = ?",
                 (chain_key, region_id),
             )
             d_batch = [
@@ -737,7 +885,7 @@ def refresh_chain_daily(region_id: int = JITA_RID, days: int = 180, _db=None) ->
             ]
             if d_batch:
                 conn.executemany(
-                    """INSERT OR REPLACE INTO mkt.market_chain_daily
+                    """INSERT OR REPLACE INTO market_chain_daily
                        (chain_key, region_id, date, product_idx, cost_idx, turnover_isk, member_count)
                        VALUES (?, ?, ?, ?, ?, ?, ?)""",
                     d_batch,
@@ -747,7 +895,7 @@ def refresh_chain_daily(region_id: int = JITA_RID, days: int = 180, _db=None) ->
             m_batch = [(*mr, now_iso) for mr in member_rows]
             if m_batch:
                 conn.executemany(
-                    """INSERT OR REPLACE INTO mkt.market_chain_members
+                    """INSERT OR REPLACE INTO market_chain_members
                        (chain_key, region_id, type_id, role, chg_7d, daily_isk, contribution, updated_at)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                     m_batch,
@@ -772,18 +920,19 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
         if _table_exists(conn, "market_chain_daily") and _table_exists(conn, "market_chain_members"):
             cnt = int(
                 conn.execute(
-                    "SELECT COUNT(*) FROM mkt.market_chain_daily WHERE region_id = ?",
+                    "SELECT COUNT(*) FROM market_chain_daily WHERE region_id = ?",
                     (region_id,),
                 ).fetchone()[0]
                 or 0
             )
             if cnt > 0:
+                anchor_date = _latest_history_date(conn, region_id) or date.today()
                 out: list[dict[str, Any]] = []
                 for chain_def in _CHAIN_DEFS:
                     ck = chain_def["key"]
                     rows = conn.execute(
                         """SELECT date, product_idx, cost_idx, turnover_isk, member_count
-                           FROM mkt.market_chain_daily
+                           FROM market_chain_daily
                            WHERE chain_key = ? AND region_id = ?
                            ORDER BY date DESC LIMIT ?""",
                         (ck, region_id, max(1, int(days))),
@@ -814,12 +963,12 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
 
                     m_rows = conn.execute(
                         """SELECT type_id, role, chg_7d, daily_isk, contribution
-                           FROM mkt.market_chain_members
+                           FROM market_chain_members
                            WHERE chain_key = ? AND region_id = ?
                            ORDER BY ABS(COALESCE(contribution, 0)) DESC, type_id ASC""",
                         (ck, region_id),
                     ).fetchall()
-                    names = resolve_item_names_batch(conn, [int(r[0]) for r in m_rows]) if m_rows else {}
+                    names = _resolve_names_ref(conn_mgr, [int(r[0]) for r in m_rows]) if m_rows else {}
                     top_movers = [
                         {
                             "type_id": int(tid),
@@ -831,6 +980,10 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                         }
                         for tid, role, c7_m, d_isk, contrib in m_rows
                     ]
+                    raw_members = [(int(tid), str(role), float(d_isk or 0.0)) for tid, role, _c7, d_isk, _c in m_rows]
+                    components = _build_components(
+                        conn, raw_members, region_id, anchor_date, limit=20, conn_mgr=conn_mgr
+                    )
                     out.append(
                         {
                             "key": ck,
@@ -846,7 +999,9 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                             "product_series": p_series,
                             "cost_series": c_series,
                             "turnover_series": t_series,
+                            "daily_chg_series": _daily_chg_series(p_series),
                             "top_movers": top_movers,
+                            "components": components,
                             "caliber": "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
                         }
                     )
@@ -855,7 +1010,105 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
         if not _table_exists(conn, "price_history"):
             return []
         anchor_date = _latest_history_date(conn, region_id) or date.today()
-        return [_compute_chain_data(conn, cd, region_id, days, anchor_date)[0] for cd in _CHAIN_DEFS]
+        return [_compute_chain_data(conn, cd, region_id, days, anchor_date, conn_mgr=conn_mgr)[0] for cd in _CHAIN_DEFS]
+
+
+def get_item_kline(
+    type_id: int,
+    region_id: int = JITA_RID,
+    days: int = 90,
+    _db=None,
+) -> dict[str, Any]:
+    """查询单个物品的股票级 K 线、当前盘口参考价与日内分时快照。"""
+    tid = int(type_id)
+    conn_mgr = _db or get_db()
+    candles: list[dict[str, Any]] = []
+    dates: list[str] = []
+    buy_price: float | None = None
+    sell_price: float | None = None
+    item_name = str(tid)
+    intraday: list[dict[str, Any]] = []
+
+    with conn_mgr.connect("mkt", "ref") as conn:
+        if _table_exists_in(conn, "ref", "item"):
+            names = _resolve_names_ref(conn_mgr, [tid])
+            item_name = names.get(tid, str(tid))
+
+        if _table_exists(conn, "price_history"):
+            query_rid = region_id
+            anchor = _latest_history_date(conn, query_rid)
+            rows: list[tuple[Any, ...]] = []
+            if anchor is not None:
+                start_s = (anchor - timedelta(days=max(1, int(days)) - 1)).isoformat()
+                end_s = anchor.isoformat()
+                rows = conn.execute(
+                    """SELECT date, average, highest, lowest, volume, order_count
+                       FROM price_history
+                       WHERE region_id = ? AND type_id = ? AND date BETWEEN ? AND ? AND average > 0
+                       ORDER BY date ASC""",
+                    (query_rid, tid, start_s, end_s),
+                ).fetchall()
+            if not rows and tid == PLEX_TYPE_ID and query_rid != PLEX_REGION_ID:
+                query_rid = PLEX_REGION_ID
+                anchor = _latest_history_date(conn, query_rid)
+                if anchor is not None:
+                    start_s = (anchor - timedelta(days=max(1, int(days)) - 1)).isoformat()
+                    end_s = anchor.isoformat()
+                    rows = conn.execute(
+                        """SELECT date, average, highest, lowest, volume, order_count
+                           FROM price_history
+                           WHERE region_id = ? AND type_id = ? AND date BETWEEN ? AND ? AND average > 0
+                           ORDER BY date ASC""",
+                        (query_rid, tid, start_s, end_s),
+                    ).fetchall()
+            candles = _build_candles(rows)
+            dates = [c["date"] for c in candles]
+
+        if _table_exists(conn, "market_prices"):
+            mp = conn.execute(
+                "SELECT buy_price, sell_price FROM market_prices WHERE region_id = ? AND type_id = ?",
+                (region_id, tid),
+            ).fetchone()
+            if (not mp or (not mp[0] and not mp[1])) and tid == PLEX_TYPE_ID and region_id != PLEX_REGION_ID:
+                mp = conn.execute(
+                    "SELECT buy_price, sell_price FROM market_prices WHERE region_id = ? AND type_id = ?",
+                    (PLEX_REGION_ID, tid),
+                ).fetchone()
+            if mp:
+                buy_price = float(mp[0]) if mp[0] is not None and float(mp[0]) > 0 else None
+                sell_price = float(mp[1]) if mp[1] is not None and float(mp[1]) > 0 else None
+
+    try:
+        with conn_mgr.connect("user") as uconn:
+            if _table_exists(uconn, "price_snapshots"):
+                srows = uconn.execute(
+                    """SELECT fetched_at, sell_price, buy_price
+                       FROM price_snapshots
+                       WHERE type_id = ? AND region_id = ?
+                       ORDER BY fetched_at DESC LIMIT 96""",
+                    (tid, region_id),
+                ).fetchall()
+                srows.reverse()
+                intraday = [
+                    {
+                        "time": str(r[0]),
+                        "sell": float(r[1]) if r[1] is not None else None,
+                        "buy": float(r[2]) if r[2] is not None else None,
+                    }
+                    for r in srows
+                ]
+    except Exception:
+        intraday = []
+
+    return {
+        "type_id": tid,
+        "name": item_name,
+        "dates": dates,
+        "candles": candles,
+        "intraday": intraday,
+        "buy_price": buy_price,
+        "sell_price": sell_price,
+    }
 
 
 def get_economic_barometer(region_id: int = JITA_RID, days: int = 90, _db=None) -> dict[str, Any]:
@@ -881,22 +1134,43 @@ def get_economic_barometer(region_id: int = JITA_RID, days: int = 90, _db=None) 
                 "dates": [],
                 "plex_series": [],
                 "brain_spread_series": [],
+                "brain_profit_bars": [],
+                "plex_candles": [],
             }
 
-        anchor = _latest_history_date(conn, region_id) or date.today()
+        anchor = _latest_history_date(conn, region_id) or _latest_history_date(conn, PLEX_REGION_ID) or date.today()
         start_s = (anchor - timedelta(days=max(1, int(days)) - 1)).isoformat()
         end_s = anchor.isoformat()
 
         tids = (PLEX_TYPE_ID, SKILL_EXTRACTOR_TYPE_ID, SKILL_INJECTOR_TYPE_ID)
         ph = ",".join("?" * len(tids))
         series_map: dict[int, dict[str, float]] = {tid: {} for tid in tids}
-        for tid, day, avg in conn.execute(
-            f"""SELECT type_id, date, average FROM mkt.price_history
+        plex_rows: list[tuple[Any, ...]] = []
+        for tid, day, avg, high, low, vol, cnt in conn.execute(
+            f"""SELECT type_id, date, average, highest, lowest, volume, order_count
+                FROM price_history
                 WHERE region_id = ? AND type_id IN ({ph}) AND date BETWEEN ? AND ? AND average > 0
                 ORDER BY date""",
             (region_id, *tids, start_s, end_s),
         ).fetchall():
-            series_map[int(tid)][str(day)[:10]] = float(avg)
+            tid_i = int(tid)
+            series_map[tid_i][str(day)[:10]] = float(avg)
+            if tid_i == PLEX_TYPE_ID:
+                plex_rows.append((day, avg, high, low, vol, cnt))
+
+        # PLEX 2025-07 起迁移至 Global PLEX Market (19000001)
+        if not plex_rows and region_id != PLEX_REGION_ID:
+            for day, avg, high, low, vol, cnt in conn.execute(
+                """SELECT date, average, highest, lowest, volume, order_count
+                   FROM price_history
+                   WHERE region_id = ? AND type_id = ? AND date BETWEEN ? AND ? AND average > 0
+                   ORDER BY date""",
+                (PLEX_REGION_ID, PLEX_TYPE_ID, start_s, end_s),
+            ).fetchall():
+                series_map[PLEX_TYPE_ID][str(day)[:10]] = float(avg)
+                plex_rows.append((day, avg, high, low, vol, cnt))
+
+        plex_candles = _build_candles(plex_rows)
 
         def _latest(tid: int) -> float | None:
             s = series_map.get(tid, {})
@@ -916,14 +1190,18 @@ def get_economic_barometer(region_id: int = JITA_RID, days: int = 90, _db=None) 
         dates = sorted({d for s in series_map.values() for d in s})
         plex_series: list[float | None] = []
         brain_spread_series: list[float | None] = []
+        brain_profit_bars: list[float] = []
         for d in dates:
             plex_series.append(round(series_map[PLEX_TYPE_ID][d], 2) if d in series_map[PLEX_TYPE_ID] else None)
             ep = series_map[SKILL_EXTRACTOR_TYPE_ID].get(d)
             ip = series_map[SKILL_INJECTOR_TYPE_ID].get(d)
             if ep is not None and ip is not None:
-                brain_spread_series.append(round(ip * (1.0 - tax_rate) - ep, 2))
+                spread = round(ip * (1.0 - tax_rate) - ep, 2)
+                brain_spread_series.append(spread)
+                brain_profit_bars.append(spread)
             else:
                 brain_spread_series.append(None)
+                brain_profit_bars.append(0.0)
 
         return {
             "region_id": region_id,
@@ -940,6 +1218,8 @@ def get_economic_barometer(region_id: int = JITA_RID, days: int = 90, _db=None) 
             "dates": dates,
             "plex_series": plex_series,
             "brain_spread_series": brain_spread_series,
+            "brain_profit_bars": brain_profit_bars,
+            "plex_candles": plex_candles,
         }
 
 
@@ -954,14 +1234,14 @@ def get_affected_plan_alerts(
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("user", "mkt", "ref", "bp") as conn:
-        if not _table_exists(conn, "price_history"):
+        if not _table_exists(conn, "price_history", schema="mkt"):
             return []
 
         tracked: dict[int, dict[str, Any]] = {}
 
-        if _table_exists_in(conn, "user", "inventory_items"):
+        if _table_exists_in(conn, "main", "inventory_items"):
             for tid, qty in conn.execute(
-                "SELECT type_id, SUM(quantity) FROM user.inventory_items WHERE quantity > 0 GROUP BY type_id"
+                "SELECT type_id, SUM(quantity) FROM inventory_items WHERE quantity > 0 GROUP BY type_id"
             ).fetchall():
                 tid_i = int(tid)
                 tracked[tid_i] = {
@@ -970,11 +1250,10 @@ def get_affected_plan_alerts(
                     "plan_names": [],
                 }
 
-        if _table_exists_in(conn, "user", "production_plans"):
+        if _table_exists_in(conn, "main", "production_plans"):
             ph = ",".join("?" * len(PLAN_ACTIVE_STATUSES))
             plans = conn.execute(
-                f"SELECT product_type_id, product_name, runs, activity FROM user.production_plans "
-                f"WHERE status IN ({ph})",
+                f"SELECT product_type_id, product_name, runs, activity FROM production_plans WHERE status IN ({ph})",
                 tuple(PLAN_ACTIVE_STATUSES),
             ).fetchall()
             has_bp = _table_exists_in(conn, "bp", "blueprint_products") and _table_exists_in(
@@ -1009,7 +1288,7 @@ def get_affected_plan_alerts(
         if not tracked:
             return []
 
-        anchor = _latest_history_date(conn, region_id) or date.today()
+        anchor = _latest_history_date(conn, region_id, schema="mkt") or date.today()
         start_s = (anchor - timedelta(days=2 * max(1, int(days)) - 1)).isoformat()
         end_s = anchor.isoformat()
 
@@ -1051,7 +1330,7 @@ def get_affected_plan_alerts(
         alerts.sort(key=lambda a: (-abs(float(a["impact_isk"])), int(a["type_id"])))
         top_alerts = alerts[: max(0, int(limit))]
         if top_alerts:
-            names = resolve_item_names_batch(conn, [int(a["type_id"]) for a in top_alerts])
+            names = _resolve_names_ref(conn_mgr, [int(a["type_id"]) for a in top_alerts])
             for alert in top_alerts:
                 alert["name"] = names.get(int(alert["type_id"]), str(alert["type_id"]))
         return top_alerts
@@ -1062,9 +1341,11 @@ __all__ = [
     "JITA_RID",
     "MARKET_CHAIN_DAILY_DDL",
     "MARKET_CHAIN_MEMBERS_DDL",
+    "PLEX_REGION_ID",
     "get_affected_plan_alerts",
     "get_dynamic_chains",
     "get_economic_barometer",
+    "get_item_kline",
     "get_transmission_chain",
     "refresh_chain_daily",
 ]

@@ -104,7 +104,7 @@ ColumnLayout {
                     height: root.rowH
 
                     Text {
-                        width: root._nameW(parent.width, Math.round(250 * Theme.fontScale))
+                        width: root._nameW(parent.width, Math.round(350 * Theme.fontScale))
                         height: parent.height
                         text: qsTr("物品")
                         color: Theme.textSecondary
@@ -113,7 +113,7 @@ ColumnLayout {
                         verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: Math.round(90 * Theme.fontScale)
+                        width: Math.round(80 * Theme.fontScale)
                         height: parent.height
                         text: qsTr("现价")
                         color: Theme.textSecondary
@@ -123,7 +123,7 @@ ColumnLayout {
                         verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: Math.round(76 * Theme.fontScale)
+                        width: Math.round(70 * Theme.fontScale)
                         height: parent.height
                         text: root.moverTab === 2 ? qsTr("价差") : qsTr("涨跌")
                         color: Theme.textSecondary
@@ -133,9 +133,19 @@ ColumnLayout {
                         verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: Math.round(84 * Theme.fontScale)
+                        width: Math.round(62 * Theme.fontScale)
                         height: parent.height
                         text: qsTr("量比")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.fntSmall
+                        horizontalAlignment: Text.AlignRight
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    Text {
+                        width: Math.round(138 * Theme.fontScale)
+                        height: parent.height
+                        text: qsTr("操作")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: root.fntSmall
@@ -160,6 +170,8 @@ ColumnLayout {
                         delegate: Rectangle {
                             required property var modelData
                             required property int index
+                            readonly property int itemTid: Number(modelData.typeId !== undefined ? modelData.typeId : (modelData.type_id || 0))
+                            readonly property string itemName: String(modelData.name || itemTid)
                             width: filteredList.width
                             height: root.rowH
                             color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
@@ -168,9 +180,9 @@ ColumnLayout {
                                 anchors.fill: parent
 
                                 Text {
-                                    width: root._nameW(parent.width, Math.round(250 * Theme.fontScale))
+                                    width: root._nameW(parent.width, Math.round(350 * Theme.fontScale))
                                     height: parent.height
-                                    text: modelData.name
+                                    text: itemName
                                     color: Theme.textPrimary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: root.fntBase
@@ -178,7 +190,7 @@ ColumnLayout {
                                     elide: Text.ElideRight
                                 }
                                 Text {
-                                    width: Math.round(90 * Theme.fontScale)
+                                    width: Math.round(80 * Theme.fontScale)
                                     height: parent.height
                                     text: modelData.priceText
                                     color: Theme.textPrimary
@@ -188,7 +200,7 @@ ColumnLayout {
                                     verticalAlignment: Text.AlignVCenter
                                 }
                                 Text {
-                                    width: Math.round(76 * Theme.fontScale)
+                                    width: Math.round(70 * Theme.fontScale)
                                     height: parent.height
                                     text: root.moverTab === 2 ? modelData.spreadText : modelData.chgText
                                     color: root._color(modelData.chgToken)
@@ -199,7 +211,7 @@ ColumnLayout {
                                     verticalAlignment: Text.AlignVCenter
                                 }
                                 Text {
-                                    width: Math.round(84 * Theme.fontScale)
+                                    width: Math.round(62 * Theme.fontScale)
                                     height: parent.height
                                     text: modelData.ratioText
                                     color: Theme.textSecondary
@@ -208,12 +220,56 @@ ColumnLayout {
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                 }
+                                Row {
+                                    width: Math.round(138 * Theme.fontScale)
+                                    height: parent.height
+                                    layoutDirection: Qt.RightToLeft
+                                    spacing: 2
+
+                                    FButton {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        compact: true
+                                        text: qsTr("问AI")
+                                        onClicked: if (root.pulse && itemTid > 0)
+                                            root.pulse.askAiMover(itemTid, itemName)
+                                    }
+                                    FButton {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        compact: true
+                                        text: qsTr("+关注")
+                                        onClicked: {
+                                            if (root.pulse && itemTid > 0) {
+                                                if (typeof root.pulse.addToWatchlistById === "function")
+                                                    root.pulse.addToWatchlistById(itemTid, itemName)
+                                                else
+                                                    root.pulse.openItemById(itemTid, itemName)
+                                            }
+                                        }
+                                    }
+                                    FButton {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        compact: true
+                                        text: qsTr("K线")
+                                        onClicked: {
+                                            if (root.pulse && itemTid > 0) {
+                                                if (typeof root.pulse.selectKlineItem === "function")
+                                                    root.pulse.selectKlineItem(itemTid)
+                                                else
+                                                    root.pulse.openItemById(itemTid, itemName)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
                     FTableClickArea {
-                        anchors.fill: parent
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.right: parent.right
+                        anchors.rightMargin: Math.round(142 * Theme.fontScale)
                         owner: filteredList
                         rowHeight: root.rowH
                         cursorShape: Qt.PointingHandCursor

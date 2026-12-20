@@ -79,14 +79,21 @@ Item {
             elide: Text.ElideRight
         }
 
+        TextMetrics {
+            id: noteMetrics
+            font: noteText.font
+            text: noteText.text
+        }
+
         /* note 与标题抢宽度：不设上限时一句长补充说明会把标题挤成「…」，而标题才是这一块
-           的主语。上限取标题行的 45%，超出部分交给省略号。 */
+           的主语。上限取标题行的 45%，超出部分交给省略号。用 TextMetrics 避免 elided Text
+           上的 width <-> implicitWidth 绑定环。 */
         Text {
             id: noteText
             anchors.right: expandButton.left
             anchors.rightMargin: root.gap
             anchors.verticalCenter: parent.verticalCenter
-            width: visible ? Math.min(implicitWidth, headerRow.width * 0.45) : 0
+            width: visible ? Math.min(Math.ceil(noteMetrics.advanceWidth), Math.floor(headerRow.width * 0.45)) : 0
             visible: root.note !== ""
             text: root.note
             horizontalAlignment: Text.AlignRight

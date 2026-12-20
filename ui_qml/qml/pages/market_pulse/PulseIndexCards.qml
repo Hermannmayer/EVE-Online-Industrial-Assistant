@@ -123,6 +123,31 @@ ColumnLayout {
                         font.pixelSize: root.fntSmall
                         elide: Text.ElideRight
                     }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Math.round(6 * Theme.fontScale)
+                        visible: (chainCard.modelData.todayChgText || chainCard.modelData.outputChg1Text || chainCard.modelData.turnoverText || "") !== ""
+
+                        Text {
+                            visible: (chainCard.modelData.todayChgText || chainCard.modelData.outputChg1Text || "") !== ""
+                            text: qsTr("今日 %1").arg(chainCard.modelData.todayChgText || chainCard.modelData.outputChg1Text || "—")
+                            color: root._color(chainCard.modelData.todayChgToken || chainCard.modelData.outputChg1Token || "")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            visible: (chainCard.modelData.turnoverText || "") !== ""
+                            text: qsTr("日均 %1").arg(chainCard.modelData.turnoverText || "—")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.fntSmall
+                            elide: Text.ElideRight
+                        }
+                    }
                 }
             }
         }
@@ -155,6 +180,7 @@ ColumnLayout {
 
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: 4
 
                     Text {
                         Layout.fillWidth: true
@@ -164,6 +190,13 @@ ColumnLayout {
                         font.pixelSize: root.fntBase
                         font.bold: true
                         elide: Text.ElideRight
+                    }
+
+                    FButton {
+                        compact: true
+                        text: qsTr("问AI")
+                        onClicked: if (root.pulse)
+                            root.pulse.askAiMover(44992, qsTr("PLEX 与脑浆套利晴雨表"))
                     }
 
                     FButton {
@@ -217,9 +250,12 @@ ColumnLayout {
 
     // ── 宏观 MER 模式：原 5 张大盘指数卡 ──────────────────────
     Flow {
+        id: merFlow
         objectName: "indexCards"
         visible: root.mode === "mer"
         Layout.fillWidth: true
+        Layout.preferredHeight: merFlow.implicitHeight
+        Layout.minimumHeight: (root.pulse && root.pulse.cards && root.pulse.cards.length > 0) ? root.minCardH : 0
         spacing: root.pad
 
         Repeater {
@@ -231,7 +267,8 @@ ColumnLayout {
                 readonly property bool picked: modelData.selected === true
 
                 width: Math.min(root.width > 0 ? root.width : root.cardW, root.cardW)
-                height: Math.max(root.minCardH, cardCol.implicitHeight + 2 * root.pad)
+                implicitHeight: Math.max(root.minCardH, cardCol.implicitHeight + 2 * root.pad)
+                height: implicitHeight
                 clip: true
                 radius: Theme.radius
                 color: indexCard.picked ? Theme.bgSurfaceLight : Theme.bgSurface

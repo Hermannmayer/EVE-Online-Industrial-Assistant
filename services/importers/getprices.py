@@ -7,12 +7,16 @@
 """
 
 import asyncio
+import bz2
+import csv
+import io
 import json
 import os
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
+import aiohttp
 import aiosqlite
 
 from core.constants import TRADE_HUB_IDS
@@ -621,6 +625,250 @@ async def _touch_histories(pairs: list[tuple[int, int]], fetched_at: str) -> int
     return len(pairs)
 
 
+#: EVE Ref 每日全服市场历史归档 URL 模板
+EVEREF_HISTORY_URL = "https://data.everef.net/market-history/{year}/{date}/market-history-{date}.csv.bz2"
+EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0"
+SKILL_EXTRACTOR_TYPE_ID = 40519
+SKILL_INJECTOR_TYPE_ID = 40520
+_CORE_POOL_LIMIT = 300
+
+
+def parse_everef_history_csv(bz2_bytes: bytes, target_regions: set[int]) -> list[tuple]:
+    """解析 EVE Ref 每日 `.csv.bz2` 市场历史文件并过滤到 `target_regions`。
+
+    CSV 列：`date,region_id,type_id,average,highest,lowest,order_count,volume`。
+    返回 `[(type_id, region_id, date, average, highest, lowest, volume, order_count), ...]`。
+    """
+    if not bz2_bytes or not target_regions:
+        return []
+    rows: list[tuple] = []
+    with bz2.BZ2File(io.BytesIO(bz2_bytes), "rb") as raw:
+        with io.TextIOWrapper(raw, encoding="utf-8", newline="") as text:
+            reader = csv.DictReader(text)
+            for rec in reader:
+                try:
+                    rid = int(rec["region_id"])
+                    if rid not in target_regions:
+                        continue
+                    tid = int(rec["type_id"])
+                    day = str(rec["date"]).strip()[:10]
+                    avg = float(rec["average"])
+                    high = float(rec.get("highest") or avg)
+                    low = float(rec.get("lowest") or avg)
+                    vol = int(float(rec.get("volume") or 0))
+                    order_count = int(float(rec.get("order_count") or 0))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if day and avg > 0:
+                    rows.append((tid, rid, day, avg, high, low, vol, order_count))
+    return rows
+
+
+async def _missing_everef_dates(region_ids: list[int], days_back: int) -> list[str]:
+    """找出最近 `days_back` 天里 `price_history` 覆盖稀疏或缺失的 UTC 日期（升序）。"""
+    now = datetime.now(UTC)
+    max_offset = 1 if now.hour < 12 else 0
+    candidates = [
+        (now - timedelta(days=offset)).strftime("%Y-%m-%d")
+        for offset in range(max_offset, max(1, int(days_back)) + max_offset)
+    ]
+    normal_rids = [rid for rid in region_ids if rid != PLEX_REGION_ID]
+    missing: list[str] = []
+    async with aiosqlite.connect(_db_path(), timeout=30) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
+        await db.execute(PRICE_HISTORY_DDL)
+        await db.execute(PRICE_HISTORY_INDEX_DDL)
+        await db.commit()
+        for day in candidates:
+            sparse = False
+            for rid in normal_rids:
+                cur = await db.execute(
+                    "SELECT COUNT(*) FROM price_history WHERE region_id = ? AND date = ?",
+                    (rid, day),
+                )
+                row = await cur.fetchone()
+                await cur.close()
+                if int(row[0] if row else 0) < 100:
+                    sparse = True
+                    break
+            if not sparse and PLEX_REGION_ID in region_ids:
+                cur = await db.execute(
+                    "SELECT COUNT(*) FROM price_history WHERE region_id = ? AND date = ?",
+                    (PLEX_REGION_ID, day),
+                )
+                row = await cur.fetchone()
+                await cur.close()
+                if int(row[0] if row else 0) < 1:
+                    sparse = True
+            if sparse:
+                missing.append(day)
+    missing.sort()
+    return missing
+
+
+async def fetch_history_from_everef(
+    region_ids: list[int],
+    days_back: int = 14,
+    progress_cb: Callable[[int, str], None] | None = None,
+) -> int:
+    """从 EVE Ref 并发拉取缺失日期的 `.csv.bz2` 全量历史并批量写入 `price_history`。
+
+    任何网络错误只记 warning 并返回 0，绝不抛出，确保 ESI 兜底路径接管。
+    """
+    if not region_ids:
+        return 0
+    target_regions = set(region_ids)
+    try:
+        missing_dates = await _missing_everef_dates(region_ids, days_back)
+    except Exception as exc:
+        log.warning("EVE Ref 缺失日期检查失败，回退 ESI: %s", exc)
+        return 0
+    if not missing_dates:
+        return 0
+
+    total = len(missing_dates)
+    done = 0
+    total_written = 0
+    fetched_at = datetime.now(UTC).isoformat()
+    sem = asyncio.Semaphore(4)
+    timeout = aiohttp.ClientTimeout(total=20)
+    headers = {"User-Agent": EVEREF_USER_AGENT}
+
+    async def _download_one(session: aiohttp.ClientSession, day: str) -> tuple[str, bytes | None]:
+        year = day[:4]
+        url = EVEREF_HISTORY_URL.format(year=year, date=day)
+        async with sem:
+            try:
+                async with session.get(url, headers=headers, timeout=timeout) as resp:
+                    if resp.status == 404:
+                        log.debug("EVE Ref 当日归档暂未发布 (404): %s", url)
+                        return day, None
+                    if resp.status != 200:
+                        log.warning("EVE Ref 下载失败 status=%s url=%s", resp.status, url)
+                        return day, None
+                    return day, await resp.read()
+            except Exception as exc:
+                log.warning("EVE Ref 下载异常 day=%s: %s", day, exc)
+                return day, None
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            tasks = [asyncio.create_task(_download_one(session, d)) for d in missing_dates]
+            for fut in asyncio.as_completed(tasks):
+                day, blob = await fut
+                if blob:
+                    try:
+                        parsed = parse_everef_history_csv(blob, target_regions)
+                    except Exception as exc:
+                        log.warning("EVE Ref 解析失败 day=%s: %s", day, exc)
+                        parsed = []
+                    if parsed:
+                        async with aiosqlite.connect(_db_path(), timeout=30) as db:
+                            await db.execute("PRAGMA busy_timeout=30000")
+                            await db.executemany(
+                                """
+                                INSERT OR REPLACE INTO price_history
+                                (type_id, region_id, date, average, highest, lowest, volume, order_count, fetched_at, etag)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                                """,
+                                [(*row, fetched_at) for row in parsed],
+                            )
+                            await db.commit()
+                        total_written += len(parsed)
+                done += 1
+                if progress_cb:
+                    pct = min(99, int(done / total * 100))
+                    progress_cb(pct, f"EVE Ref 极速同步历史 {done}/{total} 天")
+    except Exception as exc:
+        log.warning("EVE Ref 批量同步异常，回退 ESI: %s", exc)
+        return total_written
+
+    log.info("EVE Ref 极速同步完成：%s 天，写入 %s 行", total, total_written)
+    return total_written
+
+
+def _core_priority_type_ids(region_ids: list[int], all_type_ids: set[int]) -> set[int]:
+    """构建 Core Priority Pool（<= 300 个 type）：自选/活跃计划/高成交额/PLEX 锚点。"""
+    priority: list[int] = [SKILL_EXTRACTOR_TYPE_ID, SKILL_INJECTOR_TYPE_ID]
+    seen: set[int] = set(priority)
+
+    def _add(tid: int | None) -> None:
+        if not tid or len(priority) >= _CORE_POOL_LIMIT:
+            return
+        t = int(tid)
+        if t == PLEX_TYPE_ID or t in seen:
+            return
+        if not all_type_ids or t in all_type_ids or t in (SKILL_EXTRACTOR_TYPE_ID, SKILL_INJECTOR_TYPE_ID):
+            seen.add(t)
+            priority.append(t)
+
+    db_mgr = get_container().db
+    try:
+        with db_mgr.connect("user", "bp") as conn:
+            has_watch = (
+                conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watchlist'").fetchone()
+                is not None
+            )
+            if has_watch:
+                for (tid,) in conn.execute("SELECT type_id FROM watchlist").fetchall():
+                    _add(tid)
+            has_plans = (
+                conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_plans'").fetchone()
+                is not None
+            )
+            if has_plans:
+                from core.constants import PLAN_ACTIVE_STATUSES
+                from services.blueprint_reader import get_blueprint_products
+
+                ph = ",".join("?" * len(PLAN_ACTIVE_STATUSES))
+                plans = conn.execute(
+                    f"SELECT product_type_id, activity FROM production_plans WHERE status IN ({ph})",
+                    tuple(PLAN_ACTIVE_STATUSES),
+                ).fetchall()
+                has_bp = (
+                    conn.execute(
+                        "SELECT 1 FROM bp.sqlite_master WHERE type='table' AND name='blueprint_materials'"
+                    ).fetchone()
+                    is not None
+                )
+                for prod_id, activity in plans:
+                    _add(prod_id)
+                    if has_bp and prod_id:
+                        act = str(activity or "manufacturing")
+                        bp_row = get_blueprint_products(conn, int(prod_id), act)
+                        if bp_row:
+                            for (mat_id,) in conn.execute(
+                                "SELECT material_type_id FROM bp.blueprint_materials "
+                                "WHERE blueprint_type_id = ? AND activity = ?",
+                                (int(bp_row[0]), act),
+                            ).fetchall():
+                                _add(mat_id)
+    except Exception as exc:
+        log.debug("读取核心优先级池 user/bp 失败，降级使用 market_prices: %s", exc)
+
+    if len(priority) < _CORE_POOL_LIMIT and region_ids:
+        try:
+            with db_mgr.connect("mkt") as mconn:
+                ph = ",".join("?" * len(region_ids))
+                rows = mconn.execute(
+                    f"""SELECT type_id, MAX(COALESCE(sell_price, 0) * COALESCE(sell_volume, 0)) AS est_val
+                        FROM market_prices
+                        WHERE region_id IN ({ph})
+                        GROUP BY type_id
+                        ORDER BY est_val DESC
+                        LIMIT ?""",
+                    (*region_ids, _CORE_POOL_LIMIT * 2),
+                ).fetchall()
+                for tid, _val in rows:
+                    if len(priority) >= _CORE_POOL_LIMIT:
+                        break
+                    _add(tid)
+        except Exception as exc:
+            log.debug("读取 market_prices 高成交额物品失败: %s", exc)
+
+    return set(priority[:_CORE_POOL_LIMIT])
+
+
 def _material_type_ids() -> set[int]:
     """被制造/反应蓝图当材料用的 type（实测 1646 个 distinct）。
 
@@ -638,6 +886,9 @@ def _material_type_ids() -> set[int]:
 async def fetch_and_save_histories(
     regions: list[tuple[str, int]],
     progress_cb: Callable[[int, str], None] | None = None,
+    *,
+    use_everef: bool = True,
+    full_scan: bool = False,
 ) -> int:
     """按 TTL 增量拉取「产物 ∪ 材料」+「PLEX 全域」的市场历史，写入 market.db.price_history。
 
@@ -648,15 +899,26 @@ async def fetch_and_save_histories(
         log.info("本次没有要更新的区域，跳过市场历史拉取")
         return 0
 
+    everef_written = 0
+    if use_everef:
+        everef_regions = list(dict.fromkeys([*region_ids, PLEX_REGION_ID]))
+        everef_written = await fetch_history_from_everef(everef_regions, days_back=14, progress_cb=progress_cb)
+
     repo = get_container().blueprint_repo
     type_ids = set(repo.get_all_product_ids("manufacturing"))
     type_ids |= set(repo.get_all_product_ids("reaction"))
     type_ids |= _material_type_ids()
     if not type_ids:
         log.warning("蓝图库里没有可制造/反应产物及其材料，跳过市场历史拉取")
-        return 0
+        return everef_written
     # PLEX 不属于「贸易中心的候选集」，它走上面的全域 region 单独一条任务
     type_ids.discard(PLEX_TYPE_ID)
+
+    if not full_scan:
+        pool = _core_priority_type_ids(region_ids, type_ids)
+        if pool:
+            log.info("市场历史 ESI 补拉限定核心优先级池：%s 个物品（原 %s 个）", len(pool), len(type_ids))
+            type_ids = pool
 
     now = datetime.now(UTC)
     cutoff = now - timedelta(seconds=HISTORY_TTL_SECONDS)
@@ -672,7 +934,7 @@ async def fetch_and_save_histories(
         )
         if progress_cb:
             progress_cb(100, "市场历史已是最新")
-        return 0
+        return everef_written
 
     total = len(pending)
     considered = len(type_ids) * len(region_ids) + 1  # +1 = PLEX 全域任务
@@ -693,15 +955,25 @@ async def fetch_and_save_histories(
     async with APIClient(concurrency=10, timeout=30) as client:
         for start in range(0, total, _HISTORY_BATCH):
             batch = pending[start : start + _HISTORY_BATCH]
-            results = await asyncio.gather(
-                *[_fetch_history_with_limit(client, rid, tid, etag) for rid, tid, etag in batch],
-                return_exceptions=True,
-            )
+
+            async def _run_item(rid: int, tid: int, etag: str | None):
+                try:
+                    return rid, tid, await _fetch_history_with_limit(client, rid, tid, etag), None
+                except BaseException as err:
+                    return rid, tid, None, err
+
+            tasks = [asyncio.create_task(_run_item(rid, tid, etag)) for rid, tid, etag in batch]
             entries: dict[tuple[int, int], tuple[list[tuple], str | None]] = {}
             touched: list[tuple[int, int]] = []
-            for (rid, tid, _etag), outcome in zip(batch, results, strict=True):
-                if isinstance(outcome, BaseException):
-                    log.warning("市场历史拉取异常，跳过 type=%s region=%s: %s", tid, rid, outcome)
+            for fut in asyncio.as_completed(tasks):
+                rid, tid, outcome, exc = await fut
+                done += 1
+                if progress_cb and (done % 10 == 0 or done == total):
+                    progress_cb(min(100, int(done / total * 100)), f"拉取市场历史 {done}/{total}")
+                if exc is not None:
+                    log.warning("市场历史拉取异常，跳过 type=%s region=%s: %s", tid, rid, exc)
+                    continue
+                if outcome is None:
                     continue
                 result, new_etag = outcome
                 if result is NOT_MODIFIED:
@@ -713,12 +985,9 @@ async def fetch_and_save_histories(
                     log.debug("市场历史为空/404，跳过 type=%s region=%s", tid, rid)
                     continue
                 if not isinstance(result, list):
-                    # `fetch_history` 的返回类型含 NOT_MODIFIED 哨兵；上面已排除它，
-                    # 这里再窄化一次供 mypy 与运行期兜底（不可能是别的类型）。
                     log.warning("市场历史返回类型异常，跳过 type=%s region=%s: %r", tid, rid, type(result))
                     continue
                 try:
-                    # 只有「这条载荷本身坏掉」（缺 date/average 等）才跳过，不牵连同批其余条目
                     rows = [
                         (
                             tid,
@@ -739,17 +1008,15 @@ async def fetch_and_save_histories(
                 entries[(tid, rid)] = (rows, new_etag)
             written += await _save_histories(entries, date_cutoff)
             not_modified += await _touch_histories(touched, fetched_at)
-            done += len(batch)
-            if progress_cb:
-                progress_cb(min(100, int(done / total * 100)), f"拉取市场历史 {done}/{total}")
     log.info(
-        "市场历史写入 %s 行（304 命中 %s 条；空/404 跳过 %s 条；本轮请求 %s 条）",
+        "市场历史写入 %s 行（EVE Ref %s 行；304 命中 %s 条；空/404 跳过 %s 条；本轮 ESI 请求 %s 条）",
         written,
+        everef_written,
         not_modified,
         empty_skipped,
         total,
     )
-    return written
+    return everef_written + written
 
 
 async def save_global_price_snapshot(baseline: dict[int, dict], day: str | None = None) -> int:

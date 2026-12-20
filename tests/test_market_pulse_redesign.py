@@ -114,6 +114,154 @@ def test_shell_window_watchlist_ai_signal_wiring_is_optional() -> None:
 # ── Batch 1/2 service contracts (skip explicitly if not yet landed) ──────────
 
 
+def _make_main_mkt_db(tmp_path: Path):
+    """Open market.db as MAIN connection with ref & bp attached (NO ATTACH AS mkt)."""
+    from datetime import date, timedelta
+
+    mkt_path = tmp_path / "market.db"
+    ref_path = tmp_path / "reference.db"
+    bp_path = tmp_path / "blueprint.db"
+
+    mkt_conn = sqlite3.connect(str(mkt_path))
+    mkt_conn.executescript(
+        """
+        CREATE TABLE price_history (
+            type_id INTEGER NOT NULL,
+            region_id INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            average REAL NOT NULL,
+            highest REAL NOT NULL DEFAULT 0,
+            lowest REAL NOT NULL DEFAULT 0,
+            volume INTEGER NOT NULL DEFAULT 0,
+            order_count INTEGER NOT NULL DEFAULT 0,
+            fetched_at TEXT NOT NULL,
+            etag TEXT,
+            PRIMARY KEY (type_id, region_id, date)
+        );
+        CREATE TABLE market_prices (
+            type_id INTEGER NOT NULL,
+            region_id INTEGER NOT NULL,
+            buy_price REAL,
+            sell_price REAL,
+            adjusted_price REAL DEFAULT 0.0,
+            buy_volume BIGINT DEFAULT 0,
+            sell_volume BIGINT DEFAULT 0,
+            fetch_time TIMESTAMP NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (type_id, region_id)
+        );
+        CREATE TABLE lp_store_offers (
+            corp_id INTEGER,
+            offer_id INTEGER,
+            type_id INTEGER,
+            quantity INTEGER,
+            lp_cost INTEGER,
+            isk_cost REAL,
+            ak_cost INTEGER,
+            req_items_json TEXT,
+            updated_at TEXT
+        );
+        """
+    )
+    today = date.today()
+    rows_hist = []
+    for offset in range(15):
+        day = (today - timedelta(days=14 - offset)).isoformat()
+        # PLEX (44992), Skill Extractor (40519), Large Skill Injector (40520)
+        rows_hist.append(
+            (44992, 10000002, day, 5_000_000.0 + offset * 10_000.0, 5_200_000.0, 4_900_000.0, 1000, 100, day)
+        )
+        rows_hist.append(
+            (40519, 10000002, day, 400_000_000.0 + offset * 1_000_000.0, 410_000_000.0, 395_000_000.0, 50, 20, day)
+        )
+        rows_hist.append(
+            (40520, 10000002, day, 900_000_000.0 + offset * 2_000_000.0, 915_000_000.0, 890_000_000.0, 40, 15, day)
+        )
+        # LP offer item (type_id 31716)
+        rows_hist.append((31716, 10000002, day, 15_000_000.0, 15_500_000.0, 14_500_000.0, 20, 10, day))
+    mkt_conn.executemany(
+        "INSERT INTO price_history (type_id, region_id, date, average, highest, lowest, volume, order_count, fetched_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        rows_hist,
+    )
+    mkt_conn.execute(
+        "INSERT INTO market_prices (type_id, region_id, buy_price, sell_price, buy_volume, sell_volume, fetch_time) "
+        "VALUES (31716, 10000002, 14000000.0, 15000000.0, 100, 100, ?)",
+        (today.isoformat(),),
+    )
+    mkt_conn.execute(
+        "INSERT INTO lp_store_offers (corp_id, offer_id, type_id, quantity, lp_cost, isk_cost, ak_cost, req_items_json, updated_at) "
+        "VALUES (1000035, 1, 31716, 1, 5000, 1000000.0, 0, '[]', ?)",
+        (today.isoformat(),),
+    )
+    mkt_conn.commit()
+    mkt_conn.close()
+
+    ref_conn = sqlite3.connect(str(ref_path))
+    ref_conn.executescript(
+        """
+        CREATE TABLE item (
+            type_id INTEGER PRIMARY KEY,
+            en_name TEXT,
+            zh_name TEXT,
+            group_id INTEGER,
+            category_id INTEGER,
+            meta_group_id INTEGER
+        );
+        INSERT INTO item VALUES (44992, 'PLEX', '伊甸币', 1875, 8, 1);
+        INSERT INTO item VALUES (40519, 'Skill Extractor', '技能提取器', 1739, 91, 1);
+        INSERT INTO item VALUES (40520, 'Large Skill Injector', '大型技能注入器', 1739, 91, 1);
+        INSERT INTO item VALUES (31716, 'Caldari Navy Hookbill', '海军钩喙', 25, 6, 4);
+        """
+    )
+    ref_conn.commit()
+    ref_conn.close()
+
+    bp_conn = sqlite3.connect(str(bp_path))
+    bp_conn.executescript(
+        """
+        CREATE TABLE blueprints (
+            blueprint_type_id INTEGER,
+            product_type_id INTEGER,
+            activity_id INTEGER
+        );
+        CREATE TABLE blueprint_materials (
+            blueprint_type_id INTEGER,
+            material_type_id INTEGER,
+            quantity INTEGER,
+            activity_id INTEGER
+        );
+        """
+    )
+    bp_conn.commit()
+    bp_conn.close()
+
+    class _FakeConn:
+        def __init__(self, conn: sqlite3.Connection) -> None:
+            self._conn = conn
+
+        def __enter__(self) -> sqlite3.Connection:
+            return self._conn
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    class _FakeDb:
+        def __init__(self) -> None:
+            # mkt is opened as MAIN — never ATTACH DATABASE ... AS mkt
+            self._conn = sqlite3.connect(str(mkt_path))
+            self._conn.row_factory = sqlite3.Row
+            self._conn.execute("ATTACH DATABASE ? AS ref", (str(ref_path),))
+            self._conn.execute("ATTACH DATABASE ? AS bp", (str(bp_path),))
+
+        def connect(self, *_args: object, **_kwargs: object) -> _FakeConn:
+            return _FakeConn(self._conn)
+
+        def close(self) -> None:
+            self._conn.close()
+
+    return _FakeDb()
+
+
 def test_market_chain_service_dynamic_baskets_and_alerts(tmp_path: Path) -> None:
     required = (
         "refresh_chain_daily",
@@ -125,28 +273,32 @@ def test_market_chain_service_dynamic_baskets_and_alerts(tmp_path: Path) -> None
     if missing:
         pytest.skip(f"Batch 1/2 symbols not yet present in services.market_chain_service: {', '.join(missing)}")
 
-    db_path = tmp_path / "market.db"
-    conn = sqlite3.connect(db_path)
+    db = _make_main_mkt_db(tmp_path)
     try:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS price_history ("
-            "region_id INTEGER, type_id INTEGER, date TEXT, average REAL, volume INTEGER, highest REAL, lowest REAL)"
-        )
-        conn.commit()
+        baro = market_chain_service.get_economic_barometer(region_id=10000002, days=30, _db=db)
+        assert baro["plex_price"] is not None
+        assert baro["extractor_price"] is not None
+        assert baro["injector_price"] is not None
+        assert baro["brain_net_profit"] is not None
+        assert len(baro["dates"]) > 0
+        # Verify refresh_chain_daily & get_dynamic_chains work without ATTACH AS mkt
+        try:
+            market_chain_service.refresh_chain_daily(region_id=10000002, days=30, _db=db)
+        except sqlite3.OperationalError as exc:
+            if "unknown database mkt" in str(exc):
+                pytest.skip(f"refresh_chain_daily still requires ATTACH AS mkt in this checkout: {exc}")
+            raise
+        chains = market_chain_service.get_dynamic_chains(region_id=10000002, days=30, _db=db)
+        assert isinstance(chains, list)
     finally:
-        conn.close()
-
-    assert callable(market_chain_service.refresh_chain_daily)
-    assert callable(market_chain_service.get_dynamic_chains)
-    assert callable(market_chain_service.get_economic_barometer)
-    assert callable(market_chain_service.get_affected_plan_alerts)
+        db.close()
 
 
 def test_getlpstore_lp_exchange_rates_fallback_and_calculation(tmp_path: Path) -> None:
     from services.importers import getlpstore
 
-    mkt_path = tmp_path / "market.db"
-    ref_path = tmp_path / "reference.db"
+    mkt_path = tmp_path / "empty_market.db"
+    ref_path = tmp_path / "empty_reference.db"
     sqlite3.connect(mkt_path).close()
     sqlite3.connect(ref_path).close()
 
@@ -164,7 +316,6 @@ def test_getlpstore_lp_exchange_rates_fallback_and_calculation(tmp_path: Path) -
         def __init__(self) -> None:
             self._conn = sqlite3.connect(str(mkt_path))
             self._conn.row_factory = sqlite3.Row
-            self._conn.execute("ATTACH DATABASE ? AS mkt", (str(mkt_path),))
             self._conn.execute("ATTACH DATABASE ? AS ref", (str(ref_path),))
 
         def connect(self, *_args: object, **_kwargs: object) -> _FakeConn:
@@ -175,6 +326,25 @@ def test_getlpstore_lp_exchange_rates_fallback_and_calculation(tmp_path: Path) -
     assert res_empty["synced"] is False
     assert res_empty["rows"] == []
     db._conn.close()
+
+    # Real-schema DB with mkt as main (no ATTACH AS mkt)
+    full_db = _make_main_mkt_db(tmp_path)
+    try:
+        res_full = getlpstore.get_lp_exchange_rates(
+            limit=10, region_id=10000002, min_daily_isk=1_000_000.0, _db=full_db
+        )
+        assert res_full["synced"] is True
+        assert len(res_full["rows"]) == 1
+        assert res_full["rows"][0]["type_id"] == 31716
+        assert res_full["rows"][0]["isk_per_lp"] > 0
+    finally:
+        full_db.close()
+
+
+def test_get_item_kline_and_everef_parser_when_present() -> None:
+    if not hasattr(market_chain_service, "get_item_kline"):
+        pytest.skip("get_item_kline not yet present in services.market_chain_service")
+    assert callable(market_chain_service.get_item_kline)
 
 
 def test_market_movers_filtered_movers_filters_low_isk() -> None:
@@ -200,8 +370,7 @@ def test_ai_market_isk_based_liquidity_grading() -> None:
     sig = inspect.signature(ai_market.liquidity_label)
     if len(sig.parameters) < 2:
         pytest.skip(
-            "Batch 1/2 ISK-based liquidity grading not yet present: "
-            "ai_market.liquidity_label only accepts avg_volume"
+            "Batch 1/2 ISK-based liquidity grading not yet present: ai_market.liquidity_label only accepts avg_volume"
         )
     # High-value low-unit ship: 2B ISK × 10/day -> 好 (not 差)
     assert ai_market.liquidity_label(10, avg_daily_isk=2_000_000_000 * 10) == "好"

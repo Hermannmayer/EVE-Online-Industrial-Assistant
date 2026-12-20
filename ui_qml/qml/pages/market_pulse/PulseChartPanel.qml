@@ -27,8 +27,99 @@ FChartStage {
     property var pinnedDetail: ({})
     property var rangeDetail: ({})
 
+    property bool showMa5Overlay: true
+    property bool showMa10Overlay: false
+    property bool showMa20Overlay: true
     property bool showMa7Overlay: false
     property bool showMa30Overlay: false
+    property string localChartMode: "spread"
+
+    readonly property string activeChartMode: {
+        if (chartStage.pulse && chartStage.pulse.chartMode)
+            return String(chartStage.pulse.chartMode)
+        return chartStage.localChartMode
+    }
+
+    readonly property var _componentRows: {
+        if (chartStage.pulse && chartStage.pulse.chainComponents && chartStage.pulse.chainComponents.length > 0)
+            return chartStage.pulse.chainComponents
+        if (chartStage.pulse && chartStage.pulse.chainTopMovers)
+            return chartStage.pulse.chainTopMovers
+        return []
+    }
+
+    readonly property var _effectiveSeries: {
+        if (chartStage.mode !== "chains")
+            return chartStage._series(chartStage.pulse ? chartStage.pulse.displaySeries : [])
+        const p = chartStage.pulse
+        if (!p) return []
+        const m = chartStage.activeChartMode
+        if (m === "kline" || m === "intraday") {
+            const kd = p.klineData
+            if (kd && m === "intraday" && kd.intraday) {
+                const out = []
+                if (kd.intraday.sell && kd.intraday.sell.length > 0)
+                    out.push({ label: qsTr("卖盘"), color: Theme.accentRed, points: kd.intraday.sell })
+                if (kd.intraday.buy && kd.intraday.buy.length > 0)
+                    out.push({ label: qsTr("买盘"), color: Theme.accentGreen, points: kd.intraday.buy })
+                if (out.length > 0) return out
+            }
+            if (kd && kd.series && kd.series.length > 0)
+                return kd.series
+            return []
+        }
+        if (m === "daily_bars" && p.chainDailyBars && p.chainDailyBars.length > 0) {
+            const pts = []
+            for (let i = 0; i < p.chainDailyBars.length; ++i)
+                pts.push({ x: i, y: Number(p.chainDailyBars[i] || 0) })
+            return [{ label: qsTr("日涨跌%"), color: Theme.primary, points: pts }]
+        }
+        return p.chainChartSeries || []
+    }
+
+    readonly property var _effectiveXLabels: {
+        if (chartStage.mode !== "chains")
+            return chartStage.pulse ? chartStage.pulse.xLabels : []
+        const p = chartStage.pulse
+        if (!p) return []
+        const m = chartStage.activeChartMode
+        if ((m === "kline" || m === "intraday") && p.klineData && p.klineData.dates)
+            return p.klineData.dates
+        return p.chainXLabels || []
+    }
+
+    readonly property var _effectiveVolumeBars: {
+        if (chartStage.mode !== "chains") return []
+        const p = chartStage.pulse
+        if (!p) return []
+        const m = chartStage.activeChartMode
+        if ((m === "kline" || m === "intraday") && p.klineData && p.klineData.volumes)
+            return p.klineData.volumes
+        return p.chainVolumeBars || []
+    }
+
+    readonly property var _effectiveRefLines: {
+        if (chartStage.mode !== "chains") return []
+        const p = chartStage.pulse
+        if (p && (chartStage.activeChartMode === "kline" || chartStage.activeChartMode === "intraday") && p.klineData && p.klineData.refLines)
+            return p.klineData.refLines
+        return []
+    }
+
+    function _setChartMode(m) {
+        chartStage.localChartMode = m
+        if (chartStage.pulse && typeof chartStage.pulse.setChartMode === "function")
+            chartStage.pulse.setChartMode(m)
+    }
+
+    function _zoomBy(factor) {
+        const total = pulseChart._pointCount
+        if (total <= 1) return
+        const curSpan = Math.max(7, pulseChart._to - pulseChart._from + 1)
+        const nextSpan = Math.max(7, Math.min(total, Math.round(curSpan * factor)))
+        const center = (pulseChart._from + pulseChart._to) / 2
+        pulseChart.applyView(center - nextSpan / 2, nextSpan)
+    }
 
     signal pointClicked(int index)
     signal rangeSelected(int from, int to)
@@ -67,7 +158,7 @@ FChartStage {
               ? qsTr("五大指数 · 7 日均线（基期=100）")
               : qsTr("五大指数（基期=100）"))
     note: chartStage.mode === "chains"
-          ? qsTr("0% 基准 = 视口起点 · Shift+拖拽框选可问 AI")
+          ? qsTr("0% 基准 = 视口起点 · Shift+拖拽框选可问 AI · Ctrl+滚轮缩放")
           : (chartStage.pulse ? chartStage.pulse.baseNote : "")
     onHeightEdited: (height) => chartStage.heightCommitted(height)
     expanded: chartStage.stageHeight >= Math.round(chartStage.viewportHeight * 0.85)
@@ -82,15 +173,39 @@ FChartStage {
         restoreMode: Binding.RestoreBindingOrValue
     }
 
-    // 顶部控制条
+    // 顶部控制条（股票终端风格：模式切换 + 时间粒度 + MA 均线 + 缩放按钮）
     RowLayout {
         id: rangeBar
         objectName: "rangeBar"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: Math.round(24 * Theme.fontScale)
+        height: Math.round(26 * Theme.fontScale)
         spacing: Math.round(4 * Theme.fontScale)
+
+        // 图表模式分段按钮（chains 模式）
+        Row {
+            visible: chartStage.mode === "chains"
+            spacing: Math.round(2 * Theme.fontScale)
+
+            Repeater {
+                model: [
+                    { key: "daily_bars", label: qsTr("日涨跌柱") },
+                    { key: "spread", label: qsTr("剪刀差") },
+                    { key: "kline", label: qsTr("单品K线") },
+                    { key: "intraday", label: qsTr("盘中分时") }
+                ]
+
+                FButton {
+                    required property var modelData
+                    objectName: "chartMode_" + modelData.key
+                    compact: true
+                    primary: chartStage.activeChartMode === modelData.key
+                    text: modelData.label
+                    onClicked: chartStage._setChartMode(modelData.key)
+                }
+            }
+        }
 
         Repeater {
             model: chartStage.pulse ? chartStage.pulse.rangeLabels : []
@@ -129,14 +244,35 @@ FChartStage {
         }
 
         FCheckBox {
-            visible: chartStage.mode === "chains"
+            visible: chartStage.mode === "chains" && chartStage.activeChartMode === "kline"
+            text: qsTr("MA5")
+            checked: chartStage.showMa5Overlay
+            onToggled: chartStage.showMa5Overlay = checked
+        }
+
+        FCheckBox {
+            visible: chartStage.mode === "chains" && chartStage.activeChartMode === "kline"
+            text: qsTr("MA10")
+            checked: chartStage.showMa10Overlay
+            onToggled: chartStage.showMa10Overlay = checked
+        }
+
+        FCheckBox {
+            visible: chartStage.mode === "chains" && chartStage.activeChartMode === "kline"
+            text: qsTr("MA20")
+            checked: chartStage.showMa20Overlay
+            onToggled: chartStage.showMa20Overlay = checked
+        }
+
+        FCheckBox {
+            visible: chartStage.mode === "chains" && chartStage.activeChartMode !== "kline"
             text: qsTr("MA7")
             checked: chartStage.showMa7Overlay
             onToggled: chartStage.showMa7Overlay = checked
         }
 
         FCheckBox {
-            visible: chartStage.mode === "chains"
+            visible: chartStage.mode === "chains" && chartStage.activeChartMode !== "kline"
             text: qsTr("MA30")
             checked: chartStage.showMa30Overlay
             onToggled: chartStage.showMa30Overlay = checked
@@ -144,11 +280,42 @@ FChartStage {
 
         Item { Layout.fillWidth: true }
 
+        Text {
+            visible: chartStage.mode === "chains"
+            text: qsTr("Ctrl+滚轮缩放")
+            color: Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Math.max(9, chartStage.fntSmall - 1)
+        }
+
+        FButton {
+            objectName: "chartZoomInButton"
+            compact: true
+            text: "+"
+            onClicked: {
+                if (typeof pulseChart.zoomIn === "function")
+                    pulseChart.zoomIn()
+                else
+                    chartStage._zoomBy(0.7)
+            }
+        }
+
+        FButton {
+            objectName: "chartZoomOutButton"
+            compact: true
+            text: "-"
+            onClicked: {
+                if (typeof pulseChart.zoomOut === "function")
+                    pulseChart.zoomOut()
+                else
+                    chartStage._zoomBy(1.4)
+            }
+        }
+
         FButton {
             objectName: "chartResetViewButton"
             compact: true
-            visible: pulseChart.zoomed
-            text: qsTr("复位缩放")
+            text: qsTr("复位")
             onClicked: pulseChart.resetView()
         }
 
@@ -164,7 +331,7 @@ FChartStage {
         }
     }
 
-    // 主体：左图 + 右侧「当日拉动 Top 5」（chains 模式）
+    // 主体：左图 + 右侧「成分股行情表」（chains 模式）
     RowLayout {
         anchors.left: parent.left
         anchors.right: parent.right
@@ -178,28 +345,32 @@ FChartStage {
             objectName: "pulseChart"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            series: chartStage.mode === "chains"
-                    ? (chartStage.pulse ? chartStage.pulse.chainChartSeries : [])
-                    : chartStage._series(chartStage.pulse ? chartStage.pulse.displaySeries : [])
-            xLabels: chartStage.mode === "chains"
-                     ? (chartStage.pulse ? chartStage.pulse.chainXLabels : [])
-                     : (chartStage.pulse ? chartStage.pulse.xLabels : [])
+            series: chartStage._effectiveSeries
+            candles: (chartStage.mode === "chains" && chartStage.activeChartMode === "kline" && chartStage.pulse && chartStage.pulse.klineData)
+                     ? (chartStage.pulse.klineData.candles || []) : []
+            dailyBars: (chartStage.mode === "chains" && chartStage.activeChartMode === "daily_bars" && chartStage.pulse)
+                       ? (chartStage.pulse.chainDailyBars || []) : []
+            showMa5: chartStage.showMa5Overlay
+            showMa10: chartStage.showMa10Overlay
+            showMa20: chartStage.showMa20Overlay
+            xLabels: chartStage._effectiveXLabels
             normalize: chartStage.mode === "mer"
-            relativePct: chartStage.mode === "chains"
+            relativePct: chartStage.mode === "chains" && chartStage.activeChartMode === "spread"
             rebaseToViewport: true
-            spreadPair: chartStage.mode === "chains" ? [0, 1] : []
+            spreadPair: (chartStage.mode === "chains" && chartStage.activeChartMode === "spread") ? [0, 1] : []
             spreadPosColor: (chartStage._activeChainCard() && chartStage._activeChainCard().spreadPosColor)
                             ? chartStage._activeChainCard().spreadPosColor : "#3322c55e"
             spreadNegColor: (chartStage._activeChainCard() && chartStage._activeChainCard().spreadNegColor)
                             ? chartStage._activeChainCard().spreadNegColor : "#33ef4444"
-            volumeBars: chartStage.mode === "chains"
-                        ? (chartStage.pulse ? chartStage.pulse.chainVolumeBars : [])
-                        : []
+            volumeBars: chartStage._effectiveVolumeBars
+            refLines: chartStage._effectiveRefLines
             showMa7Overlay: chartStage.mode === "chains" && chartStage.showMa7Overlay
             showMa30Overlay: chartStage.mode === "chains" && chartStage.showMa30Overlay
             baseNote: chartStage.mode === "chains" ? "" : (chartStage.pulse ? chartStage.pulse.baseNote : "")
             emptyText: chartStage.mode === "chains"
-                       ? qsTr("暂无该产业链日线 —— 请先点「刷新指数」")
+                       ? (chartStage.activeChartMode === "kline" || chartStage.activeChartMode === "intraday"
+                          ? qsTr("请点击右侧成分股查看单品K线/分时（或等待后端返回历史数据）")
+                          : qsTr("暂无该产业链日线 —— 请先点「刷新指数」"))
                        : qsTr("暂无指数序列 —— 先在顶栏「更新价格」补历史，再点「刷新指数」")
             interactive: true
             pinnedIndex: chartStage.mode === "mer" ? chartStage.pinnedIndex : -1
@@ -215,73 +386,180 @@ FChartStage {
             }
         }
 
-        // 右侧「当日拉动 Top 5」
+        // 右侧「成分股行情表」（优先 pulse.chainComponents，回退 pulse.chainTopMovers）
         FPanel {
             objectName: "chainTopMoversPanel"
             visible: chartStage.mode === "chains"
-            Layout.preferredWidth: Math.round(230 * Theme.fontScale)
+            Layout.preferredWidth: Math.round(370 * Theme.fontScale)
             Layout.fillHeight: true
-            title: qsTr("当日拉动 Top 5")
+            title: qsTr("成分股行情表")
 
-            ListView {
-                id: topMoversList
+            ColumnLayout {
                 anchors.fill: parent
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: chartStage.pulse ? chartStage.pulse.chainTopMovers : []
+                spacing: 0
 
-                delegate: Rectangle {
-                    required property var modelData
-                    required property int index
-                    width: topMoversList.width
-                    height: Math.round(32 * Theme.fontScale)
-                    color: index % 2 === 1 ? Theme.bgDark : "transparent"
+                Row {
+                    Layout.fillWidth: true
+                    height: Math.round(24 * Theme.fontScale)
+                    spacing: 2
 
-                    RowLayout {
+                    Text { width: Math.max(80, parent.width - Math.round(268 * Theme.fontScale)); height: parent.height; text: qsTr("名称"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(58 * Theme.fontScale); height: parent.height; text: qsTr("现价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(46 * Theme.fontScale); height: parent.height; text: qsTr("日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(46 * Theme.fontScale); height: parent.height; text: qsTr("7日%"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(50 * Theme.fontScale); height: parent.height; text: qsTr("成交额"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { width: Math.round(58 * Theme.fontScale); height: parent.height; text: qsTr("操作"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: chartStage.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    ListView {
+                        id: topMoversList
                         anchors.fill: parent
-                        anchors.leftMargin: 4
-                        anchors.rightMargin: 4
-                        spacing: 4
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: chartStage._componentRows
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: modelData.name
-                            color: Theme.textPrimary
-                            font.family: Theme.fontFamily
-                            font.pixelSize: chartStage.fntSmall
-                            elide: Text.ElideRight
-                        }
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                        Text {
-                            text: modelData.contribText
-                            color: chartStage._color(modelData.contribToken)
-                            font.family: Theme.fontFamily
-                            font.pixelSize: chartStage.fntSmall
-                            font.bold: true
+                        delegate: Rectangle {
+                            required property var modelData
+                            required property int index
+                            readonly property int itemTid: Number(modelData.type_id !== undefined ? modelData.type_id : (modelData.typeId || 0))
+                            readonly property string itemName: String(modelData.name || itemTid)
+                            width: topMoversList.width
+                            height: Math.round(30 * Theme.fontScale)
+                            color: index % 2 === 1 ? Theme.bgDark : "transparent"
+
+                            Row {
+                                anchors.fill: parent
+                                spacing: 2
+
+                                Text {
+                                    width: Math.max(80, parent.width - Math.round(268 * Theme.fontScale))
+                                    height: parent.height
+                                    text: itemName
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: chartStage.fntSmall
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: Math.round(58 * Theme.fontScale)
+                                    height: parent.height
+                                    text: modelData.priceText || "—"
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: chartStage.fntSmall
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: Math.round(46 * Theme.fontScale)
+                                    height: parent.height
+                                    text: modelData.chg1Text || modelData.todayChgText || "—"
+                                    color: chartStage._color(modelData.chg1Token || modelData.todayChgToken || "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: chartStage.fntSmall
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                Text {
+                                    width: Math.round(46 * Theme.fontScale)
+                                    height: parent.height
+                                    text: modelData.chg7Text || modelData.contribText || "—"
+                                    color: chartStage._color(modelData.chg7Token || modelData.contribToken || "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: chartStage.fntSmall
+                                    font.bold: true
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                Text {
+                                    width: Math.round(50 * Theme.fontScale)
+                                    height: parent.height
+                                    text: modelData.turnoverText || modelData.dailyIskText || "—"
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: chartStage.fntSmall
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+
+                                Row {
+                                    width: Math.round(58 * Theme.fontScale)
+                                    height: parent.height
+                                    spacing: 2
+
+                                    FButton {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        compact: true
+                                        text: qsTr("+")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("加入关注")
+                                        onClicked: {
+                                            if (chartStage.pulse && itemTid > 0) {
+                                                if (typeof chartStage.pulse.addToWatchlistById === "function")
+                                                    chartStage.pulse.addToWatchlistById(itemTid, itemName)
+                                                else
+                                                    chartStage.pulse.openItemById(itemTid, itemName)
+                                            }
+                                        }
+                                    }
+
+                                    FButton {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        compact: true
+                                        text: qsTr("AI")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("问AI")
+                                        onClicked: {
+                                            if (chartStage.pulse && itemTid > 0)
+                                                chartStage.pulse.askAiMover(itemTid, itemName)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                }
 
-                FTableClickArea {
-                    anchors.fill: parent
-                    owner: topMoversList
-                    rowHeight: Math.round(32 * Theme.fontScale)
-                    cursorShape: Qt.PointingHandCursor
-                    onRowClicked: (row) => {
-                        const list = chartStage.pulse ? chartStage.pulse.chainTopMovers : []
-                        if (row >= 0 && row < list.length && chartStage.pulse)
-                            chartStage.pulse.openItemById(list[row].typeId, list[row].name)
+                    FTableClickArea {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.right: parent.right
+                        anchors.rightMargin: Math.round(62 * Theme.fontScale)
+                        owner: topMoversList
+                        rowHeight: Math.round(30 * Theme.fontScale)
+                        cursorShape: Qt.PointingHandCursor
+                        onRowClicked: (row) => {
+                            const list = chartStage._componentRows
+                            if (row >= 0 && row < list.length && chartStage.pulse) {
+                                const item = list[row]
+                                const tid = Number(item.type_id !== undefined ? item.type_id : (item.typeId || 0))
+                                const name = String(item.name || tid)
+                                if (typeof chartStage.pulse.selectKlineItem === "function")
+                                    chartStage.pulse.selectKlineItem(tid)
+                                else
+                                    chartStage.pulse.openItemById(tid, name)
+                            }
+                        }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: topMoversList.count === 0
+                        text: qsTr("暂无成分股数据")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: chartStage.fntSmall
                     }
                 }
-            }
-
-            Text {
-                anchors.centerIn: parent
-                visible: topMoversList.count === 0
-                text: qsTr("暂无拉动数据")
-                color: Theme.textSecondary
-                font.family: Theme.fontFamily
-                font.pixelSize: chartStage.fntSmall
             }
         }
     }

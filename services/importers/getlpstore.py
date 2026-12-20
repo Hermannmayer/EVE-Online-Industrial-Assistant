@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS lp_store_offers (
 _ETAG_CACHE: dict[int, str] = {}
 
 
-def _table_exists(conn: sqlite3.Connection, table_name: str, schema: str = "mkt") -> bool:
+def _table_exists(conn: sqlite3.Connection, table_name: str, schema: str = "main") -> bool:
     """检查指定库中是否存在表。"""
     row = conn.execute(
         f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name=?",
@@ -321,16 +321,29 @@ def get_lp_exchange_rates(
 
         candidates.sort(key=lambda r: (-r["isk_per_lp"], -r["daily_isk"], r["type_id"]))
         top_rows = candidates[:top]
-        if top_rows:
-            names = resolve_item_names_batch(conn, [r["type_id"] for r in top_rows])
-            for row in top_rows:
-                row["name"] = names.get(row["type_id"], str(row["type_id"]))
 
-        return {
-            "synced": True,
-            "updated_at": updated_at,
-            "rows": top_rows,
-        }
+        return (
+            {
+                "synced": True,
+                "updated_at": updated_at,
+                "rows": top_rows,
+            }
+            if not top_rows
+            else _attach_lp_names(conn_mgr, updated_at, top_rows)
+        )
+
+
+def _attach_lp_names(conn_mgr, updated_at: str | None, top_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """用 ref 为主库的连接调用 `resolve_item_names_batch`，避免 `no such table: item`。"""
+    with conn_mgr.connect("ref") as rconn:
+        names = resolve_item_names_batch(rconn, [r["type_id"] for r in top_rows])
+    for row in top_rows:
+        row["name"] = names.get(row["type_id"], str(row["type_id"]))
+    return {
+        "synced": True,
+        "updated_at": updated_at,
+        "rows": top_rows,
+    }
 
 
 __all__ = [

@@ -163,13 +163,21 @@ def _spread_fill_hex(hex_color: str, alpha: str = "33") -> str:
 #: 经济晴雨表空态模板（避免 QML 读 undefined）
 _EMPTY_BAROMETER: dict[str, Any] = {
     "plexPriceText": _DASH,
+    "plexChg1Text": _DASH,
+    "plexChg1Token": "TEXT_SECONDARY",
     "plexChg7Text": _DASH,
     "plexChg7Token": "TEXT_SECONDARY",
     "injectorPriceText": _DASH,
+    "injectorChg7Text": _DASH,
+    "injectorChg7Token": "TEXT_SECONDARY",
     "extractorPriceText": _DASH,
+    "extractorChg7Text": _DASH,
+    "extractorChg7Token": "TEXT_SECONDARY",
     "netYieldText": _DASH,
     "netYieldToken": "TEXT_SECONDARY",
     "spreadSeries": [],
+    "brainProfitBars": [],
+    "plexCandles": [],
     "xLabels": [],
     "note": "等待经济晴雨表数据（PLEX / 脑浆）",
 }
@@ -273,6 +281,23 @@ def _ratio(value: Any) -> str:
     """量比（倍数）。"""
     number = _as_float(value)
     return _DASH if number is None else f"{number:.1f}×"
+
+
+def _isk_compact(value: Any) -> str:
+    """紧凑 ISK 金额（成交额显示用）。"""
+    number = _as_float(value)
+    if number is None:
+        return _DASH
+    abs_v = abs(number)
+    if abs_v >= 1e12:
+        return f"{number / 1e12:.2f}T"
+    if abs_v >= 1e9:
+        return f"{number / 1e9:.2f}B"
+    if abs_v >= 1e6:
+        return f"{number / 1e6:.2f}M"
+    if abs_v >= 1e3:
+        return f"{number / 1e3:.1f}K"
+    return f"{number:,.0f}"
 
 
 def _source_text(value: Any) -> str:
@@ -917,6 +942,7 @@ class IndexRefreshWorker(QThread):
     """
 
     finished_signal = Signal(int)  # 写入的日指数行数
+    chains_ready_signal = Signal(object)  # list[dict] refreshed dynamic chains
     failed_signal = Signal(str)
 
     def __init__(self, region_id: int, parent: QObject | None = None) -> None:
@@ -931,6 +957,11 @@ class IndexRefreshWorker(QThread):
                 refresh_chain = getattr(chain_svc, "refresh_chain_daily", None)
                 if callable(refresh_chain):
                     refresh_chain(self._region_id)
+                get_chains = getattr(chain_svc, "get_dynamic_chains", None)
+                if callable(get_chains):
+                    refreshed = get_chains(region_id=self._region_id)
+                    if refreshed:
+                        self.chains_ready_signal.emit(list(refreshed))
             except Exception:
                 log.exception("重算产业链日线失败（忽略，不影响基础指数）")
             self.finished_signal.emit(int(written or 0))
@@ -1118,16 +1149,31 @@ class MarketPulseBridge(QObject):
 
         #: Batch 2 视图与产业链/晴雨表/LP/预警/高流动性异动状态
         self._active_view = "chains"
+        self._chart_mode = "daily_bars"
         self._dynamic_chains_raw: list[dict] = []
         self._dynamic_chains: list[dict] = []
         self._selected_chain_key = ""
         self._chain_chart_series: list[dict] = []
         self._chain_x_labels: list[str] = []
         self._chain_volume_bars: list[float] = []
+        self._chain_daily_bars: list[float] = []
+        self._chain_components: list[dict] = []
         self._chain_top_movers: list[dict] = []
+        self._kline_data: dict[str, Any] = {
+            "type_id": 0,
+            "name": "",
+            "priceText": _DASH,
+            "chg1dText": _DASH,
+            "dates": [],
+            "candles": [],
+            "intraday": [],
+            "refLines": [],
+        }
         self._barometer: dict[str, Any] = dict(_EMPTY_BAROMETER)
         self._lp_rates: dict[str, Any] = {"synced": False, "updated_at": "", "rows": []}
         self._lp_sync_busy = False
+        self._lp_auto_tried = False
+        self._auto_chain_refreshed = False
         self._lp_worker: LpSyncWorker | None = None
         self._filtered_movers: dict[str, list[dict]] = {
             "gainers": [],
@@ -1183,6 +1229,7 @@ class MarketPulseBridge(QObject):
         self._item_price_band: list[dict] = []
         self._item_volume_bars: list[float] = []
         self._item_ref_lines: list[dict] = []
+        self._item_candles: list[dict] = []
         self._item_range_index = _clamp_item_range_index(_read_settings().get("item_range_index"))
 
         #: 主图高度（px）：0 = 还没拖过，由页面按视口算默认值
@@ -1285,16 +1332,21 @@ class MarketPulseBridge(QObject):
     itemPriceBand = Property(list, lambda self: self._item_price_band, notify=detailChanged)
     itemVolumeBars = Property(list, lambda self: self._item_volume_bars, notify=detailChanged)
     itemRefLines = Property(list, lambda self: self._item_ref_lines, notify=detailChanged)
+    itemCandles = Property(list, lambda self: self._item_candles, notify=detailChanged)
 
     # ── Batch 2: 产业链大盘 / LP 与脑浆 / AI 解读 ────────────
 
     activeView = Property(str, lambda self: self._active_view, notify=viewChanged)
+    chartMode = Property(str, lambda self: self._chart_mode, notify=chartChanged)
     dynamicChains = Property(list, lambda self: self._dynamic_chains, notify=dataChanged)
     selectedChainKey = Property(str, lambda self: self._selected_chain_key, notify=dataChanged)
     chainChartSeries = Property(list, lambda self: self._chain_chart_series, notify=dataChanged)
     chainXLabels = Property(list, lambda self: self._chain_x_labels, notify=dataChanged)
     chainVolumeBars = Property(list, lambda self: self._chain_volume_bars, notify=dataChanged)
+    chainDailyBars = Property(list, lambda self: self._chain_daily_bars, notify=dataChanged)
+    chainComponents = Property(list, lambda self: self._chain_components, notify=dataChanged)
     chainTopMovers = Property(list, lambda self: self._chain_top_movers, notify=dataChanged)
+    klineData = Property(dict, lambda self: self._kline_data, notify=chartChanged)
     barometer = Property(dict, lambda self: self._barometer, notify=dataChanged)
     lpRates = Property(dict, lambda self: self._lp_rates, notify=lpChanged)
     lpSyncBusy = Property(bool, lambda self: self._lp_sync_busy, notify=lpChanged)
@@ -1309,6 +1361,63 @@ class MarketPulseBridge(QObject):
             return
         self._active_view = target
         self.viewChanged.emit()
+        if (
+            target == "lp_brain"
+            and not self._lp_rates.get("synced")
+            and not self._lp_sync_busy
+            and not self._lp_auto_tried
+        ):
+            self._lp_auto_tried = True
+            self.syncLpStore()
+
+    @Slot(str)
+    def setChartMode(self, mode: str) -> None:
+        """切换主图模式：'daily_bars' | 'spread' | 'kline' | 'intraday'。"""
+        target = str(mode or "").strip()
+        if target not in ("daily_bars", "spread", "kline", "intraday") or target == self._chart_mode:
+            return
+        self._chart_mode = target
+        self.chartChanged.emit()
+
+    @Slot(int)
+    def selectKlineItem(self, typeId: int) -> None:
+        """加载单个物品 K 线/分时数据并切换 chartMode='kline'。"""
+        tid = int(typeId or 0)
+        if tid <= 0:
+            return
+        raw: dict[str, Any] = {}
+        try:
+            chain_svc = _chain_service()
+            fn = getattr(chain_svc, "get_item_kline", None)
+            if callable(fn):
+                try:
+                    raw = dict(fn(tid, region_id=self._region_id(), days=self._range_days or 180) or {})
+                except TypeError:
+                    raw = dict(fn(tid, region_id=self._region_id()) or {})
+        except Exception:
+            log.exception("读取物品 K 线失败 type_id=%s", tid)
+            raw = {}
+        candles = list(raw.get("candles") or [])
+        dates = [_short_date(str(d)) for d in (raw.get("dates") or [c.get("date", "") for c in candles])]
+        price_val = raw.get("price")
+        if price_val is None and candles:
+            price_val = candles[-1].get("close")
+        chg1_val = raw.get("chg_1d") if "chg_1d" in raw else raw.get("chg1d")
+        if chg1_val is None and candles:
+            chg1_val = candles[-1].get("chg_pct")
+        self._kline_data = {
+            "type_id": tid,
+            "name": str(raw.get("name") or tid),
+            "priceText": _num(price_val),
+            "chg1dText": _pct(chg1_val),
+            "chg1dToken": _chg_token(chg1_val),
+            "dates": dates,
+            "candles": candles,
+            "intraday": list(raw.get("intraday") or []),
+            "refLines": list(raw.get("ref_lines") or raw.get("refLines") or []),
+        }
+        self._chart_mode = "kline"
+        self.chartChanged.emit()
 
     @Slot(str)
     def selectChain(self, key: str) -> None:
@@ -1449,6 +1558,9 @@ class MarketPulseBridge(QObject):
     def _on_loaded(self, payload: object) -> None:
         """后台读完了：把结果装上并通知 QML（主线程）。"""
         self._apply_payload(payload)
+        if not self._dynamic_chains and not self._busy and not self._auto_chain_refreshed:
+            self._auto_chain_refreshed = True
+            self.refreshIndex()
 
     def _apply_payload(self, payload: object, *, fetched_at: float | None = None, persist: bool = True) -> None:
         """装配整页 payload。
@@ -1531,6 +1643,8 @@ class MarketPulseBridge(QObject):
             self._chain_chart_series = []
             self._chain_x_labels = []
             self._chain_volume_bars = []
+            self._chain_daily_bars = []
+            self._chain_components = []
             self._chain_top_movers = []
             return
         raw = card.get("raw") or {}
@@ -1562,9 +1676,39 @@ class MarketPulseBridge(QObject):
         vol_bars = list(raw.get("volume_bars") or raw.get("volumeBars") or [])
         if days and len(vol_bars) > days:
             vol_bars = vol_bars[-days:]
+        daily_raw = list(raw.get("daily_bars") or raw.get("dailyBars") or [])
+        if daily_raw:
+            if days and len(daily_raw) > days:
+                daily_raw = daily_raw[-days:]
+            daily_bars = [float(_as_float(v) or 0.0) for v in daily_raw]
+        elif series_out and series_out[0]["points"]:
+            pts0 = series_out[0]["points"]
+            daily_bars = [0.0]
+            for i in range(1, len(pts0)):
+                prev = float(pts0[i - 1]["y"])
+                curr = float(pts0[i]["y"])
+                daily_bars.append(((curr / prev - 1.0) * 100.0) if prev else 0.0)
+        else:
+            daily_bars = []
         self._chain_chart_series = series_out
         self._chain_x_labels = x_labels
         self._chain_volume_bars = [float(_as_float(v) or 0.0) for v in vol_bars]
+        self._chain_daily_bars = daily_bars
+        comps_raw = list(raw.get("components") or raw.get("members") or raw.get("top_movers") or [])
+        self._chain_components = [
+            {
+                "typeId": int(_as_float(c.get("typeId") or c.get("type_id")) or 0),
+                "name": str(c.get("name") or ""),
+                "priceText": _num(c.get("price")),
+                "chg1dText": _pct(c.get("chg_1d") if "chg_1d" in c else c.get("chg_pct")),
+                "chg1dToken": _chg_token(c.get("chg_1d") if "chg_1d" in c else c.get("chg_pct")),
+                "chg7dText": _pct(c.get("chg_7d") if "chg_7d" in c else c.get("chg")),
+                "chg7dToken": _chg_token(c.get("chg_7d") if "chg_7d" in c else c.get("chg")),
+                "dailyIskText": _isk_compact(c.get("daily_isk") or c.get("turnover") or c.get("isk")),
+                "volRatioText": _ratio(c.get("vol_ratio") or c.get("volume_ratio") or c.get("ratio")),
+            }
+            for c in comps_raw[:30]
+        ]
         movers_raw = list(raw.get("top_movers") or raw.get("topMovers") or [])
         self._chain_top_movers = [
             {
@@ -1597,15 +1741,30 @@ class MarketPulseBridge(QObject):
                     "note": str(s.get("note") or ""),
                 }
             )
+        plex_chg1 = raw.get("plex_chg1") if "plex_chg1" in raw else raw.get("plexChg1")
+        plex_chg7 = raw.get("plex_chg7") if "plex_chg7" in raw else raw.get("plexChg7")
+        inj_chg7 = raw.get("injector_chg7") if "injector_chg7" in raw else raw.get("injectorChg7")
+        ext_chg7 = raw.get("extractor_chg7") if "extractor_chg7" in raw else raw.get("extractorChg7")
+        net_yield = raw.get("net_yield") if "net_yield" in raw else raw.get("netYield")
         self._barometer = {
             "plexPriceText": _num(raw.get("plex_price") or raw.get("plexPrice")),
-            "plexChg7Text": _pct(raw.get("plex_chg7") if "plex_chg7" in raw else raw.get("plexChg7")),
-            "plexChg7Token": _chg_token(raw.get("plex_chg7") if "plex_chg7" in raw else raw.get("plexChg7")),
+            "plexChg1Text": _pct(plex_chg1),
+            "plexChg1Token": _chg_token(plex_chg1),
+            "plexChg7Text": _pct(plex_chg7),
+            "plexChg7Token": _chg_token(plex_chg7),
             "injectorPriceText": _num(raw.get("injector_price") or raw.get("injectorPrice")),
+            "injectorChg7Text": _pct(inj_chg7),
+            "injectorChg7Token": _chg_token(inj_chg7),
             "extractorPriceText": _num(raw.get("extractor_price") or raw.get("extractorPrice")),
-            "netYieldText": _num(raw.get("net_yield") or raw.get("netYield")),
-            "netYieldToken": _chg_token(raw.get("net_yield") or raw.get("netYield")),
+            "extractorChg7Text": _pct(ext_chg7),
+            "extractorChg7Token": _chg_token(ext_chg7),
+            "netYieldText": _num(net_yield),
+            "netYieldToken": _chg_token(net_yield),
             "spreadSeries": spread_series,
+            "brainProfitBars": [
+                float(_as_float(v) or 0.0) for v in (raw.get("brain_profit_bars") or raw.get("brainProfitBars") or [])
+            ],
+            "plexCandles": list(raw.get("plex_candles") or raw.get("plexCandles") or []),
             "xLabels": [_short_date(str(d)) for d in (raw.get("x_labels") or raw.get("xLabels") or [])],
             "note": str(raw.get("note") or "PLEX 与脑浆提取净收益"),
         }
@@ -1887,19 +2046,33 @@ class MarketPulseBridge(QObject):
         QGuiApplication.clipboard().setText(name)
         self._set_action_status(f"已复制名称: {name}")
 
+    @Slot(int)
     @Slot(str, int)
-    def addToWatchlist(self, section: str, row: int) -> None:
-        """右键「加入关注列表」：写 `user.db` 的关注表（走既有 `watchlist_manager`）。
+    def addToWatchlist(self, section_or_type_id: str | int, row: int | None = None) -> None:
+        """加入关注列表：支持 `(typeId)` 或右键 `(section, row)` 两种调用签名。
 
         物品已经关注过时服务返回已存在的行 id（同样是成功），所以只有 id ≤ 0 才算失败。
         """
-        data = self._row_of(section, row)
-        if data is None:
-            return
-        type_id = int(data.get("typeId") or 0)
-        name = str(data.get("name") or type_id)
+        if row is None:
+            type_id = int(section_or_type_id or 0)
+            name = str(type_id)
+            if type_id <= 0:
+                return
+        else:
+            data = self._row_of(str(section_or_type_id), int(row))
+            if data is None:
+                return
+            type_id = int(data.get("typeId") or 0)
+            name = str(data.get("name") or type_id)
         try:
-            new_id = int(_watchlist_service().add_to_watchlist(type_id, region_id=self._region_id()) or 0)
+            wm = _watchlist_service()
+            add_fn = getattr(wm, "add_item", None) or getattr(wm, "add_to_watchlist", None)
+            if not callable(add_fn):
+                raise RuntimeError("watchlist_manager 缺少添加关注接口")
+            try:
+                new_id = int(add_fn(type_id, region_id=self._region_id()) or 0)
+            except TypeError:
+                new_id = int(add_fn(type_id) or 0)
         except Exception as ex:
             # 吞的是 user.db 写失败（被写锁住 / 表还没建）与 market_prices 读失败：
             # 右键动作必须让用户知道成没成，不能静默失败
@@ -2182,7 +2355,10 @@ class MarketPulseBridge(QObject):
                 from services.price_history import read_history
 
                 raw = list(read_history(int(type_id), self._region_id()) or [])
-                self._item_raw = [(str(d), float(avg or 0.0), float(vol or 0.0), float(avg or 0.0), float(avg or 0.0)) for d, avg, vol in raw]
+                self._item_raw = [
+                    (str(d), float(avg or 0.0), float(vol or 0.0), float(avg or 0.0), float(avg or 0.0))
+                    for d, avg, vol in raw
+                ]
             except Exception:
                 log.exception("读取物品成交历史失败：%s", name)
                 self._item_raw = []
@@ -2196,17 +2372,34 @@ class MarketPulseBridge(QObject):
         volumes: list[dict] = []
         band: list[dict] = []
         vol_bars: list[float] = []
+        candles: list[dict] = []
         labels: list[str] = []
+        prev_close: float | None = None
         for i, row in enumerate(rows):
             day = str(row[0])
             avg = float(row[1])
             vol = float(row[2])
             hi = float(row[3]) if len(row) > 3 else avg
             lo = float(row[4]) if len(row) > 4 else avg
+            op = prev_close if (prev_close is not None and prev_close > 0) else avg
+            chg_pct = ((avg / prev_close - 1.0) * 100.0) if (prev_close is not None and prev_close > 0) else 0.0
+            prev_close = avg
             prices.append({"x": i, "y": avg})
             volumes.append({"x": i, "y": vol})
             band.append({"hi": hi, "lo": lo})
             vol_bars.append(vol)
+            candles.append(
+                {
+                    "date": day,
+                    "open": op,
+                    "close": avg,
+                    "high": max(hi, op, avg),
+                    "low": min(lo, op, avg),
+                    "volume": vol,
+                    "turnover": avg * vol,
+                    "chg_pct": chg_pct,
+                }
+            )
             labels.append(_short_date(day))
         self._item_history = [{"label": "成交均价", "token": "PRIMARY", "points": prices, "note": ""}] if prices else []
         self._item_volume = (
@@ -2214,6 +2407,7 @@ class MarketPulseBridge(QObject):
         )
         self._item_price_band = band
         self._item_volume_bars = vol_bars
+        self._item_candles = candles
         self._item_labels = labels
         ref_lines: list[dict] = []
         buy_p = _as_float(self._advice.get("buyPrice"))
@@ -2241,9 +2435,17 @@ class MarketPulseBridge(QObject):
 
         worker = IndexRefreshWorker(self._region_id())
         self._worker = worker
+        worker.chains_ready_signal.connect(self._on_chains_ready)
         worker.finished_signal.connect(self._on_index_refreshed)
         worker.failed_signal.connect(self._on_index_failed)
         spawn(worker)
+
+    @Slot(object)
+    def _on_chains_ready(self, chains: object) -> None:
+        """`IndexRefreshWorker` 算完产业链日线后立即刷新 UI。"""
+        if isinstance(chains, list) and chains:
+            self._apply_chains(chains)
+            self.dataChanged.emit()
 
     def _on_index_refreshed(self, written: int) -> None:
         self._busy = False

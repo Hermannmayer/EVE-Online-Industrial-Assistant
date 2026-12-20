@@ -209,6 +209,7 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: Math.round(190 * Theme.fontScale)
                                 series: root._series(root.pulse ? root.pulse.itemHistory : [])
+                                candles: (root.pulse && root.pulse.itemCandles) ? root.pulse.itemCandles : []
                                 xLabels: root.pulse ? root.pulse.itemHistoryLabels : []
                                 priceBand: root.pulse ? root.pulse.itemPriceBand : []
                                 volumeBars: root.pulse ? root.pulse.itemVolumeBars : []
@@ -466,6 +467,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 series: root._series(root.pulse ? root.pulse.itemHistory : [])
+                                candles: (root.pulse && root.pulse.itemCandles) ? root.pulse.itemCandles : []
                 xLabels: root.pulse ? root.pulse.itemHistoryLabels : []
                 priceBand: root.pulse ? root.pulse.itemPriceBand : []
                 volumeBars: root.pulse ? root.pulse.itemVolumeBars : []

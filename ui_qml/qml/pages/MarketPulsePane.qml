@@ -285,72 +285,248 @@ Item {
                 //  VIEW 2: LP 与脑浆 (lp_brain)
                 // ═══════════════════════════════════════════════════
                 ColumnLayout {
+                    id: lpBrainView
+                    property string lpChartMode: "plex"   // "plex" | "brain"
                     visible: page.activeView === "lp_brain"
                     Layout.fillWidth: true
                     spacing: page.pad
 
-                    // 晴雨表 KPI 摘要条
-                    FPanel {
+                    // 顶部 4 张晴雨表卡片：PLEX / 技能提取器 / 大型技能注入器 / 脑浆扣税净利
+                    RowLayout {
                         Layout.fillWidth: true
-                        implicitHeight: Math.round(74 * Theme.fontScale)
-                        title: qsTr("PLEX 与脑浆提取净收益晴雨表")
+                        spacing: page.pad
 
-                        RowLayout {
-                            anchors.fill: parent
-                            spacing: 2 * page.pad
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.round(92 * Theme.fontScale)
+                            radius: Theme.radius
+                            color: Theme.bgSurface
+                            border.width: 1
+                            border.color: Theme.border
+                            clip: true
 
-                            Text {
-                                text: qsTr("PLEX 现价: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.plexPriceText : "—")
-                                color: Theme.textBright
-                                font.family: Theme.fontFamily
-                                font.pixelSize: page.fntBase
-                                font.bold: true
+                            ColumnLayout {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: page.pad
+                                spacing: 4
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("PLEX 全服现价")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: page.pulse && page.pulse.barometer ? (page.pulse.barometer.plexPriceText || "—") : "—"
+                                    color: Theme.textBright
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.round(18 * Theme.fontScale)
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("7日: %1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.plexChg7Text || "—") : "—")
+                                    color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.plexChg7Token : "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    elide: Text.ElideRight
+                                }
                             }
-                            Text {
-                                text: qsTr("7日: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.plexChg7Text : "—")
-                                color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.plexChg7Token : "")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: page.fntBase
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.round(92 * Theme.fontScale)
+                            radius: Theme.radius
+                            color: Theme.bgSurface
+                            border.width: 1
+                            border.color: Theme.border
+                            clip: true
+
+                            ColumnLayout {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: page.pad
+                                spacing: 4
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("技能提取器")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: page.pulse && page.pulse.barometer ? (page.pulse.barometer.extractorPriceText || "—") : "—"
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.round(18 * Theme.fontScale)
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Jita 成交均价")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                }
                             }
-                            Text {
-                                text: qsTr("大型注入器: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.injectorPriceText : "—")
-                                color: Theme.textPrimary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: page.fntBase
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.round(92 * Theme.fontScale)
+                            radius: Theme.radius
+                            color: Theme.bgSurface
+                            border.width: 1
+                            border.color: Theme.border
+                            clip: true
+
+                            ColumnLayout {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: page.pad
+                                spacing: 4
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("大型技能注入器")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: page.pulse && page.pulse.barometer ? (page.pulse.barometer.injectorPriceText || "—") : "—"
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.round(18 * Theme.fontScale)
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Jita 成交均价")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                }
                             }
-                            Text {
-                                text: qsTr("提取器: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.extractorPriceText : "—")
-                                color: Theme.textPrimary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: page.fntBase
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.round(92 * Theme.fontScale)
+                            radius: Theme.radius
+                            color: Theme.bgSurface
+                            border.width: 1
+                            border.color: Theme.border
+                            clip: true
+
+                            ColumnLayout {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: page.pad
+                                spacing: 4
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("脑浆扣税净利")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: page.pulse && page.pulse.barometer ? (page.pulse.barometer.netYieldText || "—") : "—"
+                                    color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.netYieldToken : "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.round(20 * Theme.fontScale)
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("已扣基础销售税")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                }
                             }
-                            Text {
-                                text: qsTr("脑浆净收益: %1").arg(page.pulse && page.pulse.barometer ? page.pulse.barometer.netYieldText : "—")
-                                color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.netYieldToken : "")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: page.fntBase
-                                font.bold: true
-                            }
-                            Item { Layout.fillWidth: true }
                         }
                     }
 
                     FChartStage {
                         Layout.fillWidth: true
-                        stageHeight: Math.round(300 * Theme.fontScale)
+                        stageHeight: Math.round(320 * Theme.fontScale)
                         resizable: false
-                        title: qsTr("PLEX & 脑浆价差走势")
-                        note: page.pulse && page.pulse.barometer ? page.pulse.barometer.note : ""
+                        title: lpBrainView.lpChartMode === "brain"
+                               ? qsTr("脑浆提取扣税净利走势")
+                               : qsTr("PLEX & 脑浆价差走势")
+                        note: page.pulse && page.pulse.barometer ? (page.pulse.barometer.note || "") : ""
 
-                        FLineChart {
+                        ColumnLayout {
                             anchors.fill: parent
-                            series: page.pulse && page.pulse.barometer ? (page.pulse.barometer.spreadSeries || []) : []
-                            xLabels: page.pulse && page.pulse.barometer ? (page.pulse.barometer.xLabels || []) : []
-                            relativePct: true
-                            rebaseToViewport: true
-                            spreadPair: [0, 1]
-                            zoomable: true
-                            emptyText: qsTr("暂无 PLEX / 脑浆走势数据 —— 请先「更新价格」拉取历史")
+                            spacing: Math.round(4 * Theme.fontScale)
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Math.round(4 * Theme.fontScale)
+
+                                FButton {
+                                    compact: true
+                                    primary: lpBrainView.lpChartMode === "plex"
+                                    text: qsTr("PLEX 走势")
+                                    onClicked: lpBrainView.lpChartMode = "plex"
+                                }
+                                FButton {
+                                    compact: true
+                                    primary: lpBrainView.lpChartMode === "brain"
+                                    text: qsTr("脑浆净利")
+                                    onClicked: lpBrainView.lpChartMode = "brain"
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
+
+                            FLineChart {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                series: {
+                                    const b = page.pulse ? page.pulse.barometer : null
+                                    if (!b) return []
+                                    if (lpBrainView.lpChartMode === "brain" && b.brainProfitBars && b.brainProfitBars.length > 0) {
+                                        const pts = []
+                                        for (let i = 0; i < b.brainProfitBars.length; ++i)
+                                            pts.push({ x: i, y: Number(b.brainProfitBars[i] || 0) })
+                                        return [{ label: qsTr("脑浆净利"), color: Theme.accentGreen, points: pts }]
+                                    }
+                                    return b.spreadSeries || []
+                                }
+                                xLabels: page.pulse && page.pulse.barometer ? (page.pulse.barometer.xLabels || []) : []
+                                candles: (lpBrainView.lpChartMode === "plex" && page.pulse && page.pulse.barometer)
+                                         ? (page.pulse.barometer.plexCandles || []) : []
+                                dailyBars: (lpBrainView.lpChartMode === "brain" && page.pulse && page.pulse.barometer)
+                                           ? (page.pulse.barometer.brainProfitBars || []) : []
+                                relativePct: lpBrainView.lpChartMode === "plex"
+                                rebaseToViewport: true
+                                spreadPair: lpBrainView.lpChartMode === "plex" ? [0, 1] : []
+                                zoomable: true
+                                emptyText: qsTr("暂无 PLEX / 脑浆走势数据 —— 请先「更新价格」拉取历史")
+                            }
                         }
                     }
 
@@ -369,10 +545,12 @@ Item {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: (page.pulse && page.pulse.lpRates && page.pulse.lpRates.synced)
-                                          ? qsTr("更新时间：%1").arg(page.pulse.lpRates.updated_at || "—")
-                                          : qsTr("尚未同步公开 LP 商店数据")
-                                    color: Theme.textSecondary
+                                    text: (page.pulse && page.pulse.lpSyncBusy)
+                                          ? qsTr("正在自动同步公开 LP 商店数据…")
+                                          : ((page.pulse && page.pulse.lpRates && page.pulse.lpRates.synced)
+                                             ? qsTr("更新时间：%1").arg(page.pulse.lpRates.updated_at || "—")
+                                             : qsTr("尚未同步公开 LP 商店数据"))
+                                    color: (page.pulse && page.pulse.lpSyncBusy) ? Theme.accentYellow : Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall
                                 }
@@ -381,7 +559,7 @@ Item {
                                     objectName: "syncLpButton"
                                     compact: true
                                     primary: !(page.pulse && page.pulse.lpRates && page.pulse.lpRates.synced)
-                                    text: (page.pulse && page.pulse.lpSyncBusy) ? qsTr("同步中…") : qsTr("同步公开 LP 表")
+                                    text: (page.pulse && page.pulse.lpSyncBusy) ? qsTr("同步中…") : qsTr("刷新 LP 表")
                                     enabled: page.pulse ? !page.pulse.lpSyncBusy : false
                                     onClicked: if (page.pulse) page.pulse.syncLpStore()
                                 }
@@ -435,15 +613,21 @@ Item {
                                     cursorShape: Qt.PointingHandCursor
                                     onRowClicked: (row) => {
                                         const rows = (page.pulse && page.pulse.lpRates && page.pulse.lpRates.rows) ? page.pulse.lpRates.rows : []
-                                        if (row >= 0 && row < rows.length && page.pulse && rows[row].typeId > 0)
-                                            page.pulse.openItemById(rows[row].typeId, rows[row].itemName)
+                                        if (row >= 0 && row < rows.length && page.pulse && rows[row].typeId > 0) {
+                                            if (typeof page.pulse.selectKlineItem === "function") {
+                                                page.pulse.selectKlineItem(rows[row].typeId)
+                                                page.pulse.setActiveView("chains")
+                                            } else {
+                                                page.pulse.openItemById(rows[row].typeId, rows[row].itemName)
+                                            }
+                                        }
                                     }
                                 }
 
                                 Text {
                                     anchors.centerIn: parent
                                     visible: lpList.count === 0
-                                    text: qsTr("点击上方「同步公开 LP 表」拉取各军团 LP 兑换率")
+                                    text: qsTr("点击上方「刷新 LP 表」拉取各军团 LP 兑换率")
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: page.fntSmall

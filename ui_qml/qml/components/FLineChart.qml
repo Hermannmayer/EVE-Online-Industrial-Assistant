@@ -57,6 +57,22 @@ Item {
     //: 拖拽选区卡片点击「问 AI 解读」时触发
     signal askAiForRange(int from, int to, var summary)
 
+    // ── 新增股票行情模式属性（纯 QtQuick.Shapes PathSvg，0 Canvas）──
+    //: K 线数组：`[{date, open, close, high, low, volume, turnover, chg_pct}]`
+    property var candles: []
+    //: 每日涨跌幅柱状图数组（%）：`[0.0, 1.2, -0.8, ...]`（当 candles 为空时生效）
+    property var dailyBars: []
+    //: 红涨绿跌配色（可自定义）
+    property color upColor: "#ef4444"
+    property color downColor: "#22c55e"
+    //: K 线叠加均线开关
+    property bool showMa5: true
+    property bool showMa10: false
+    property bool showMa20: true
+
+    readonly property bool isCandleMode: (chart.candles || []).length > 0
+    readonly property bool isDailyBarMode: !chart.isCandleMode && (chart.dailyBars || []).length > 0
+
     // ── 布局度量 ──────────────────────────────────────────────
     readonly property int fntSmall: Math.round(11 * Theme.fontScale)
     readonly property int fntBase: Math.round(12 * Theme.fontScale)
@@ -70,16 +86,30 @@ Item {
     readonly property int plotW: Math.max(0, width - padL - padR)
     readonly property int plotH: Math.max(0, height - padT - padB - legendH)
 
+    readonly property bool hasCandleVolume: {
+        if (!chart.isCandleMode)
+            return false
+        const cs = chart.candles || []
+        for (let i = 0; i < cs.length; ++i) {
+            if (cs[i] && Number(cs[i].volume || 0) > 0)
+                return true
+        }
+        return false
+    }
     readonly property bool hasVolume: {
+        if (chart.isCandleMode)
+            return chart.hasCandleVolume
         const vb = chart.volumeBars || []
         return vb.length > 0
     }
-    readonly property int mainPlotH: hasVolume ? Math.max(20, Math.floor(plotH * 0.74)) : plotH
+    readonly property int mainPlotH: hasVolume ? Math.max(20, Math.floor(plotH * 0.72)) : plotH
     readonly property int volGap: hasVolume ? Math.max(4, Math.round(plotH * 0.04)) : 0
     readonly property int volTop: mainPlotH + volGap
     readonly property int volH: hasVolume ? Math.max(8, plotH - volTop) : 0
 
     readonly property bool hasData: {
+        if (chart.isCandleMode || chart.isDailyBarMode)
+            return true
         const rows = chart.series || []
         for (let i = 0; i < rows.length; ++i) {
             if (rows[i] && rows[i].points && rows[i].points.length > 0)
@@ -100,12 +130,16 @@ Item {
     }
 
     readonly property int _pointCount: {
+        if (chart.isCandleMode)
+            return (chart.candles || []).length
         const rows = chart.series || []
         let n = 0
         for (let i = 0; i < rows.length; ++i) {
             if (rows[i] && rows[i].points)
                 n = Math.max(n, rows[i].points.length)
         }
+        if (chart.isDailyBarMode)
+            n = Math.max(n, (chart.dailyBars || []).length)
         return n
     }
     readonly property int _lastIndex: Math.max(0, chart._pointCount - 1)
@@ -190,6 +224,48 @@ Item {
     function _valueRange() {
         let lo = Number.POSITIVE_INFINITY
         let hi = Number.NEGATIVE_INFINITY
+        if (chart.isCandleMode) {
+            const cs = chart.candles || []
+            for (let j = chart._from; j <= chart._to && j < cs.length; ++j) {
+                const c = cs[j]
+                if (!c) continue
+                const cLo = Number(c.low !== undefined ? c.low : c.close)
+                const cHi = Number(c.high !== undefined ? c.high : c.close)
+                if (isFinite(cLo) && cLo < lo) lo = cLo
+                if (isFinite(cHi) && cHi > hi) hi = cHi
+            }
+            if (chart.refLines && chart.refLines.length > 0) {
+                const rls = chart.refLines
+                for (let k = 0; k < rls.length; ++k) {
+                    const rv = Number(rls[k].value)
+                    if (isFinite(rv) && rv > 0) {
+                        if (rv < lo) lo = rv
+                        if (rv > hi) hi = rv
+                    }
+                }
+            }
+            if (!isFinite(lo) || !isFinite(hi))
+                return { lo: 0, hi: 1 }
+            if (lo === hi)
+                return { lo: lo * 0.99, hi: hi * 1.01 }
+            const pad = (hi - lo) * 0.04
+            return { lo: Math.max(0, lo - pad), hi: hi + pad }
+        }
+        if (chart.isDailyBarMode) {
+            const db = chart.dailyBars || []
+            lo = 0
+            hi = 0
+            for (let j = chart._from; j <= chart._to && j < db.length; ++j) {
+                const v = Number(db[j])
+                if (!isFinite(v)) continue
+                if (v < lo) lo = v
+                if (v > hi) hi = v
+            }
+            if (lo === hi)
+                return { lo: -1, hi: 1 }
+            const pad = (hi - lo) * 0.08
+            return { lo: lo - pad, hi: hi + pad }
+        }
         const rows = chart.visibleSeries
         for (let i = 0; i < rows.length; ++i) {
             const vs = chart._valuesForRow(rows[i], i)
@@ -241,12 +317,13 @@ Item {
         const step = (norm <= 1 ? 1 : (norm <= 2 ? 2 : (norm <= 5 ? 5 : 10))) * mag
         const niceLo = Math.floor(lo / step) * step
         const niceHi = Math.ceil(hi / step) * step
+        const asPct = (chart.relativePct || chart.isDailyBarMode) && !chart.isCandleMode
         const ticks = []
         for (let v = niceLo; v <= niceHi + step / 2; v += step) {
             ticks.push({
                 raw: v,
                 pos: (v - niceLo) / Math.max(1e-9, niceHi - niceLo),
-                label: chart.relativePct ? ((v > 0 ? "+" : "") + v.toFixed(1) + "%") : chart.formatValue(v)
+                label: asPct ? ((v > 0 ? "+" : "") + v.toFixed(1) + "%") : chart.formatValue(v)
             })
         }
         return { lo: niceLo, hi: niceHi, step: step, ticks: ticks }
@@ -347,6 +424,30 @@ Item {
         chart.viewChanged(chart.viewFrom, chart.viewTo)
     }
 
+    function zoomIn() {
+        const count = chart._pointCount
+        if (count <= 7)
+            return
+        const cur = chart._to - chart._from + 1
+        const target = Math.max(7, Math.round(cur * 0.72))
+        if (target === cur)
+            return
+        const center = chart._from + (cur - 1) / 2
+        chart.applyView(center - (target - 1) / 2, target)
+    }
+
+    function zoomOut() {
+        const count = chart._pointCount
+        if (count <= 1)
+            return
+        const cur = chart._to - chart._from + 1
+        const target = Math.min(count, Math.round(cur * 1.38))
+        if (target === cur)
+            return
+        const center = chart._from + (cur - 1) / 2
+        chart.applyView(center - (target - 1) / 2, target)
+    }
+
     function resetView() {
         chart.viewFrom = 0
         chart.viewTo = -1
@@ -358,9 +459,151 @@ Item {
         chart.selectTo = -1
     }
 
+    function _labelAt(idx) {
+        if (idx < 0)
+            return ""
+        if (chart.xLabels && idx < chart.xLabels.length && chart.xLabels[idx])
+            return String(chart.xLabels[idx])
+        if (chart.isCandleMode) {
+            const cs = chart.candles || []
+            if (idx < cs.length && cs[idx] && cs[idx].date) {
+                const d = String(cs[idx].date)
+                return d.length >= 10 && d[4] === "-" ? d.slice(5) : d
+            }
+        }
+        return ""
+    }
+
     readonly property var _range: _valueRange()
     readonly property var _axis: axisFor(_range.lo, _range.hi, 4)
     readonly property var _xTicks: chart.hasData ? chart.xTickIndexes(chart._pointCount) : []
+
+    // ── K 线收盘价数组（供 MA5 / MA10 / MA20 计算）────────────
+    readonly property var _candleCloses: {
+        if (!chart.isCandleMode)
+            return []
+        const cs = chart.candles || []
+        const out = []
+        for (let i = 0; i < cs.length; ++i)
+            out.push(Number(cs[i] ? (cs[i].close !== undefined ? cs[i].close : 0) : 0))
+        return out
+    }
+
+    // ── K 线批量 SVG Path（仅 2 个 ShapePath：红涨 + 绿跌）──────
+    readonly property var _candlePaths: {
+        if (!chart.isCandleMode || chart.plotW <= 0 || chart.mainPlotH <= 0)
+            return { up: "", down: "" }
+        const cs = chart.candles || []
+        const start = chart._from
+        const end = Math.min(chart._to, cs.length - 1)
+        const n = end - start + 1
+        if (n <= 0)
+            return { up: "", down: "" }
+        const slotW = chart.plotW / Math.max(1, n)
+        const halfBody = Math.max(1.0, Math.min(7.0, slotW * 0.36))
+        let upD = ""
+        let downD = ""
+        for (let i = start; i <= end; ++i) {
+            const c = cs[i]
+            if (!c) continue
+            const op = Number(c.open !== undefined ? c.open : c.close)
+            const cl = Number(c.close !== undefined ? c.close : op)
+            const hi = Number(c.high !== undefined ? c.high : Math.max(op, cl))
+            const lo = Number(c.low !== undefined ? c.low : Math.min(op, cl))
+            if (!isFinite(op) || !isFinite(cl)) continue
+            const cx = chart.xOf(i)
+            const yHi = chart.yOfValue(hi)
+            const yLo = chart.yOfValue(lo)
+            const yOp = chart.yOfValue(op)
+            const yCl = chart.yOfValue(cl)
+            let yTop = Math.min(yOp, yCl)
+            let yBot = Math.max(yOp, yCl)
+            if (yBot - yTop < 1.5) {
+                const mid = (yTop + yBot) / 2
+                yTop = mid - 0.75
+                yBot = mid + 0.75
+            }
+            const seg = "M" + cx.toFixed(1) + "," + yHi.toFixed(1)
+                      + "L" + cx.toFixed(1) + "," + yLo.toFixed(1)
+                      + "M" + (cx - halfBody).toFixed(1) + "," + yTop.toFixed(1)
+                      + "L" + (cx + halfBody).toFixed(1) + "," + yTop.toFixed(1)
+                      + "L" + (cx + halfBody).toFixed(1) + "," + yBot.toFixed(1)
+                      + "L" + (cx - halfBody).toFixed(1) + "," + yBot.toFixed(1) + "Z"
+            if (cl >= op) upD += seg
+            else downD += seg
+        }
+        return { up: upD, down: downD }
+    }
+
+    // ── K 线红绿成交量副图 SVG Path（2 个 ShapePath）──────────
+    readonly property var _candleVolPaths: {
+        if (!chart.isCandleMode || !chart.hasCandleVolume || chart.volH <= 0 || chart.plotW <= 0)
+            return { up: "", down: "", barW: 1 }
+        const cs = chart.candles || []
+        const start = chart._from
+        const end = Math.min(chart._to, cs.length - 1)
+        const n = end - start + 1
+        if (n <= 0)
+            return { up: "", down: "", barW: 1 }
+        let maxV = 0
+        for (let i = start; i <= end; ++i) {
+            const v = Number(cs[i] ? (cs[i].volume || 0) : 0)
+            if (isFinite(v) && v > maxV) maxV = v
+        }
+        if (maxV <= 0)
+            return { up: "", down: "", barW: 1 }
+        const slotW = chart.plotW / Math.max(1, n)
+        const barW = Math.max(1.0, Math.min(10.0, slotW * 0.65))
+        const yBase = chart.volTop + chart.volH
+        let upD = ""
+        let downD = ""
+        for (let i = start; i <= end; ++i) {
+            const c = cs[i]
+            if (!c) continue
+            const v = Number(c.volume || 0)
+            if (!isFinite(v) || v <= 0) continue
+            const h = Math.max(1.0, (v / maxV) * chart.volH)
+            const x = chart.xOf(i)
+            const seg = "M" + x.toFixed(1) + "," + yBase.toFixed(1) + "L" + x.toFixed(1) + "," + (yBase - h).toFixed(1)
+            const op = Number(c.open !== undefined ? c.open : c.close)
+            const cl = Number(c.close !== undefined ? c.close : op)
+            if (cl >= op) upD += seg
+            else downD += seg
+        }
+        return { up: upD, down: downD, barW: barW }
+    }
+
+    // ── 每日涨跌幅柱状图 SVG Path（2 个 ShapePath：0% 线上下）──
+    readonly property var _dailyBarPaths: {
+        if (!chart.isDailyBarMode || chart.plotW <= 0 || chart.mainPlotH <= 0)
+            return { up: "", down: "" }
+        const db = chart.dailyBars || []
+        const start = chart._from
+        const end = Math.min(chart._to, db.length - 1)
+        const n = end - start + 1
+        if (n <= 0)
+            return { up: "", down: "" }
+        const slotW = chart.plotW / Math.max(1, n)
+        const halfW = Math.max(1.0, Math.min(8.0, slotW * 0.34))
+        const y0 = chart.yOfValue(0)
+        let upD = ""
+        let downD = ""
+        for (let i = start; i <= end; ++i) {
+            const v = Number(db[i])
+            if (!isFinite(v) || v === 0) continue
+            const cx = chart.xOf(i)
+            const y1 = chart.yOfValue(v)
+            const yTop = Math.min(y0, y1)
+            const yBot = Math.max(y0, y1)
+            const seg = "M" + (cx - halfW).toFixed(1) + "," + yTop.toFixed(1)
+                      + "L" + (cx + halfW).toFixed(1) + "," + yTop.toFixed(1)
+                      + "L" + (cx + halfW).toFixed(1) + "," + yBot.toFixed(1)
+                      + "L" + (cx - halfW).toFixed(1) + "," + yBot.toFixed(1) + "Z"
+            if (v > 0) upD += seg
+            else downD += seg
+        }
+        return { up: upD, down: downD }
+    }
 
     // ── 剪刀差填充 SVG Path（分正/负两个 PathSvg，交叉点线性插值）──
     readonly property var _spreadPaths: {
@@ -537,6 +780,33 @@ Item {
 
     // ── 右侧最新值气泡（避免过多重叠）──────────────────────────
     readonly property var _latestBadges: {
+        if (chart.isCandleMode) {
+            const cs = chart.candles || []
+            if (cs.length === 0) return []
+            const idx = Math.min(chart._to, cs.length - 1)
+            const c = cs[idx]
+            if (!c) return []
+            const op = Number(c.open !== undefined ? c.open : c.close)
+            const cl = Number(c.close !== undefined ? c.close : op)
+            return [{
+                label: "收盘",
+                color: cl >= op ? chart.upColor : chart.downColor,
+                y: chart.yOfValue(cl),
+                text: chart.formatValue(cl)
+            }]
+        }
+        if (chart.isDailyBarMode) {
+            const db = chart.dailyBars || []
+            if (db.length === 0) return []
+            const idx = Math.min(chart._to, db.length - 1)
+            const v = Number(db[idx] || 0)
+            return [{
+                label: "日涨跌",
+                color: v >= 0 ? chart.upColor : chart.downColor,
+                y: chart.yOfValue(v),
+                text: (v > 0 ? "+" : "") + v.toFixed(1) + "%"
+            }]
+        }
         const rows = chart.visibleSeries
         const items = []
         for (let i = 0; i < rows.length; ++i) {
@@ -561,6 +831,21 @@ Item {
     }
 
     readonly property real _tipAnchorY: {
+        if (chart.isCandleMode) {
+            const cs = chart.candles || []
+            if (chart.activeIndex >= chart._from && chart.activeIndex <= chart._to && chart.activeIndex < cs.length) {
+                const c = cs[chart.activeIndex]
+                if (c && c.close !== undefined)
+                    return chart.yOfValue(Number(c.close))
+            }
+            return chart.mainPlotH / 2
+        }
+        if (chart.isDailyBarMode) {
+            const db = chart.dailyBars || []
+            if (chart.activeIndex >= chart._from && chart.activeIndex <= chart._to && chart.activeIndex < db.length)
+                return chart.yOfValue(Number(db[chart.activeIndex] || 0))
+            return chart.yOfValue(0)
+        }
         const rows = chart.visibleSeries
         let best = Number.POSITIVE_INFINITY
         for (let i = 0; i < rows.length; ++i) {
@@ -620,10 +905,10 @@ Item {
             }
         }
 
-        // relativePct 0% 虚线基准线
+        // relativePct / dailyBarMode 0% 虚线基准线
         Shape {
             anchors.fill: parent
-            visible: chart.relativePct && chart._axis.lo <= 0 && chart._axis.hi >= 0
+            visible: (chart.relativePct || chart.isDailyBarMode) && chart._axis.lo <= 0 && chart._axis.hi >= 0
             ShapePath {
                 strokeColor: Theme.textSecondary
                 strokeWidth: 1
@@ -659,7 +944,7 @@ Item {
         // 单物品高低价带（单个 ShapePath）
         Shape {
             anchors.fill: parent
-            visible: chart._bandPath !== ""
+            visible: !chart.isCandleMode && !chart.isDailyBarMode && chart._bandPath !== ""
             ShapePath {
                 strokeColor: "transparent"
                 fillColor: Theme.primary
@@ -672,7 +957,8 @@ Item {
         // 剪刀差填充（正/负各一个 ShapePath）
         Shape {
             anchors.fill: parent
-            visible: chart._spreadPaths.pos !== "" || chart._spreadPaths.neg !== ""
+            visible: !chart.isCandleMode && !chart.isDailyBarMode
+                     && (chart._spreadPaths.pos !== "" || chart._spreadPaths.neg !== "")
             ShapePath {
                 strokeColor: "transparent"
                 fillColor: chart.spreadPosColor
@@ -685,11 +971,11 @@ Item {
             }
         }
 
-        // 成交量柱状图（单个 Shape / ShapePath，ZERO Repeater）
+        // 成交量柱状图（普通模式：单个 Shape / ShapePath，ZERO Repeater）
         Shape {
             objectName: "flineVolumeShape"
             anchors.fill: parent
-            visible: chart.hasVolume && chart._volumeGeom.path !== ""
+            visible: !chart.isCandleMode && chart.hasVolume && chart._volumeGeom.path !== ""
             ShapePath {
                 strokeColor: Theme.accentCyan
                 strokeWidth: chart._volumeGeom.barW
@@ -698,6 +984,29 @@ Item {
                 PathSvg { path: chart._volumeGeom.path }
             }
             opacity: 0.42
+        }
+
+        // K 线红绿成交量副图（2 个批量 ShapePath：upVolPath / downVolPath）
+        Shape {
+            objectName: "flineCandleVolumeShape"
+            anchors.fill: parent
+            visible: chart.isCandleMode && chart.hasCandleVolume
+                     && (chart._candleVolPaths.up !== "" || chart._candleVolPaths.down !== "")
+            opacity: 0.55
+            ShapePath {
+                strokeColor: chart.upColor
+                strokeWidth: chart._candleVolPaths.barW
+                capStyle: ShapePath.FlatCap
+                fillColor: "transparent"
+                PathSvg { path: chart._candleVolPaths.up }
+            }
+            ShapePath {
+                strokeColor: chart.downColor
+                strokeWidth: chart._candleVolPaths.barW
+                capStyle: ShapePath.FlatCap
+                fillColor: "transparent"
+                PathSvg { path: chart._candleVolPaths.down }
+            }
         }
 
         // 成交量分隔线
@@ -711,9 +1020,109 @@ Item {
             opacity: 0.4
         }
 
-        // 原始折线（倒序声明让第一条压在最上）
+        // 每日涨跌幅柱状图（2 个批量 ShapePath：红涨在 0% 上方，绿跌在 0% 下方）
+        Shape {
+            objectName: "flineDailyBarsShape"
+            anchors.fill: parent
+            visible: chart.isDailyBarMode
+                     && (chart._dailyBarPaths.up !== "" || chart._dailyBarPaths.down !== "")
+            opacity: 0.85
+            ShapePath {
+                strokeColor: "transparent"
+                fillColor: chart.upColor
+                PathSvg { path: chart._dailyBarPaths.up }
+            }
+            ShapePath {
+                strokeColor: "transparent"
+                fillColor: chart.downColor
+                PathSvg { path: chart._dailyBarPaths.down }
+            }
+        }
+
+        // 每日涨跌幅模式：可选 7 日均线趋势叠加
+        Shape {
+            anchors.fill: parent
+            antialiasing: true
+            visible: chart.isDailyBarMode && chart.showMa7Overlay
+            opacity: 0.9
+            ShapePath {
+                strokeColor: "#f59e0b"
+                strokeWidth: 1.5
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathPolyline {
+                    path: chart.isDailyBarMode ? chart._maPixels(chart.dailyBars || [], 7) : []
+                }
+            }
+        }
+
+        // K 线蜡烛图（2 个批量 ShapePath：红涨影线+实体，绿跌影线+实体）
+        Shape {
+            objectName: "flineCandleShape"
+            anchors.fill: parent
+            visible: chart.isCandleMode
+                     && (chart._candlePaths.up !== "" || chart._candlePaths.down !== "")
+            ShapePath {
+                strokeColor: chart.upColor
+                strokeWidth: 1
+                fillColor: chart.upColor
+                PathSvg { path: chart._candlePaths.up }
+            }
+            ShapePath {
+                strokeColor: chart.downColor
+                strokeWidth: 1
+                fillColor: chart.downColor
+                PathSvg { path: chart._candlePaths.down }
+            }
+        }
+
+        // K 线 MA5 叠加
+        Shape {
+            anchors.fill: parent
+            antialiasing: true
+            visible: chart.isCandleMode && chart.showMa5
+            opacity: 0.9
+            ShapePath {
+                strokeColor: "#f59e0b"
+                strokeWidth: 1.2
+                fillColor: "transparent"
+                PathPolyline { path: chart.isCandleMode ? chart._maPixels(chart._candleCloses, 5) : [] }
+            }
+        }
+
+        // K 线 MA10 叠加
+        Shape {
+            anchors.fill: parent
+            antialiasing: true
+            visible: chart.isCandleMode && chart.showMa10
+            opacity: 0.9
+            ShapePath {
+                strokeColor: "#38bdf8"
+                strokeWidth: 1.2
+                fillColor: "transparent"
+                PathPolyline { path: chart.isCandleMode ? chart._maPixels(chart._candleCloses, 10) : [] }
+            }
+        }
+
+        // K 线 MA20 叠加
+        Shape {
+            anchors.fill: parent
+            antialiasing: true
+            visible: chart.isCandleMode && chart.showMa20
+            opacity: 0.9
+            ShapePath {
+                strokeColor: "#a855f7"
+                strokeWidth: 1.2
+                fillColor: "transparent"
+                PathPolyline { path: chart.isCandleMode ? chart._maPixels(chart._candleCloses, 20) : [] }
+            }
+        }
+
+        // 原始折线（倒序声明让第一条压在最上；仅在非 K 线/非柱状图模式）
         Repeater {
-            model: chart.hasData ? chart.visibleSeries.slice().reverse() : []
+            model: (chart.hasData && !chart.isCandleMode && !chart.isDailyBarMode)
+                   ? chart.visibleSeries.slice().reverse() : []
 
             Shape {
                 required property var modelData
@@ -735,7 +1144,8 @@ Item {
 
         // MA7 虚线叠加（不替换原始线）
         Repeater {
-            model: (chart.hasData && chart.showMa7Overlay) ? chart.visibleSeries : []
+            model: (chart.hasData && !chart.isCandleMode && !chart.isDailyBarMode && chart.showMa7Overlay)
+                   ? chart.visibleSeries : []
 
             Shape {
                 required property var modelData
@@ -758,7 +1168,8 @@ Item {
 
         // MA30 虚线叠加（不替换原始线）
         Repeater {
-            model: (chart.hasData && chart.showMa30Overlay) ? chart.visibleSeries : []
+            model: (chart.hasData && !chart.isCandleMode && !chart.isDailyBarMode && chart.showMa30Overlay)
+                   ? chart.visibleSeries : []
 
             Shape {
                 required property var modelData
@@ -817,8 +1228,12 @@ Item {
         WheelHandler {
             objectName: "flineZoomWheel"
             enabled: chart.zoomable && chart.hasData
-            acceptedModifiers: Qt.NoModifier
+            acceptedModifiers: Qt.ControlModifier
             onWheel: (event) => {
+                if (!(event.modifiers & Qt.ControlModifier)) {
+                    event.accepted = false
+                    return
+                }
                 const count = chart._pointCount
                 if (count <= 1)
                     return
@@ -826,6 +1241,7 @@ Item {
                 const ratio = Math.max(0, Math.min(1, event.x / Math.max(1, chart.plotW)))
                 const target = Math.max(7, Math.min(count,
                                                  Math.round(cur * (event.angleDelta.y > 0 ? 0.8 : 1.25))))
+                event.accepted = true
                 if (target === cur)
                     return
                 chart.applyView(chart._from + ratio * (cur - 1) - ratio * (target - 1), target)
@@ -925,7 +1341,7 @@ Item {
 
         // 活跃 X 序号上的圆点
         Repeater {
-            model: chart.activeIndex >= 0 ? chart.visibleSeries : []
+            model: (!chart.isCandleMode && !chart.isDailyBarMode && chart.activeIndex >= 0) ? chart.visibleSeries : []
 
             Rectangle {
                 required property var modelData
@@ -991,7 +1407,7 @@ Item {
         // Y 轴悬停值徽章
         Rectangle {
             visible: chart.activeIndex >= chart._from && chart.activeIndex <= chart._to
-                     && chart.visibleSeries.length > 0
+                     && (chart.isCandleMode || chart.isDailyBarMode || chart.visibleSeries.length > 0)
             x: 2
             width: chart.padL - 6
             height: yBadgeTxt.implicitHeight + 4
@@ -1004,6 +1420,17 @@ Item {
                 id: yBadgeTxt
                 anchors.centerIn: parent
                 text: {
+                    if (chart.isCandleMode) {
+                        const cs = chart.candles || []
+                        const c = (chart.activeIndex >= 0 && chart.activeIndex < cs.length) ? cs[chart.activeIndex] : null
+                        return c && c.close !== undefined ? chart.formatValue(Number(c.close)) : ""
+                    }
+                    if (chart.isDailyBarMode) {
+                        const db = chart.dailyBars || []
+                        if (chart.activeIndex < 0 || chart.activeIndex >= db.length) return ""
+                        const v = Number(db[chart.activeIndex] || 0)
+                        return (v > 0 ? "+" : "") + v.toFixed(1) + "%"
+                    }
                     const s = chart.visibleSeries[0]
                     if (!s) return ""
                     const vs = chart.valuesOf(s)
@@ -1020,7 +1447,7 @@ Item {
         // X 轴悬停日期徽章
         Rectangle {
             visible: chart.activeIndex >= chart._from && chart.activeIndex <= chart._to
-                     && chart.xLabels && chart.activeIndex < chart.xLabels.length
+                     && chart._labelAt(chart.activeIndex) !== ""
             x: Math.max(chart.padL, Math.min(chart.padL + chart.plotW - width,
                                              chart.padL + chart.xOf(chart.activeIndex) - width / 2))
             y: chart.padT + chart.plotH + 2
@@ -1032,8 +1459,7 @@ Item {
             Text {
                 id: xBadgeTxt
                 anchors.centerIn: parent
-                text: (chart.xLabels && chart.activeIndex >= 0 && chart.activeIndex < chart.xLabels.length)
-                      ? chart.xLabels[chart.activeIndex] : ""
+                text: chart._labelAt(chart.activeIndex)
                 color: Theme.textOnPrimary
                 font.family: Theme.fontFamily
                 font.pixelSize: Math.max(9, chart.fntSmall - 1)
@@ -1065,18 +1491,89 @@ Item {
                 anchors.centerIn: parent
                 spacing: 2
 
+                readonly property var _activeCandle: {
+                    if (!chart.isCandleMode) return null
+                    const cs = chart.candles || []
+                    return (chart.activeIndex >= 0 && chart.activeIndex < cs.length) ? cs[chart.activeIndex] : null
+                }
+
                 Text {
-                    text: (chart.xLabels && chart.activeIndex >= 0 && chart.xLabels.length > chart.activeIndex)
-                          ? chart.xLabels[chart.activeIndex] + (chart.pinnedIndex >= 0 ? "  " + qsTr("已钉住") : "")
-                          : ""
+                    text: {
+                        const lbl = (hoverCol._activeCandle && hoverCol._activeCandle.date)
+                            ? String(hoverCol._activeCandle.date)
+                            : chart._labelAt(chart.activeIndex)
+                        return lbl + (chart.pinnedIndex >= 0 ? "  " + qsTr("已钉住") : "")
+                    }
                     color: Theme.textBright
                     font.family: Theme.fontFamily
                     font.pixelSize: chart.fntSmall
                     font.bold: true
                 }
 
+                // K 线 OHLCV 详情
+                Text {
+                    visible: hoverCol._activeCandle !== null
+                    text: {
+                        const c = hoverCol._activeCandle
+                        if (!c) return ""
+                        const op = Number(c.open !== undefined ? c.open : c.close)
+                        const cl = Number(c.close !== undefined ? c.close : op)
+                        const hi = Number(c.high !== undefined ? c.high : Math.max(op, cl))
+                        const lo = Number(c.low !== undefined ? c.low : Math.min(op, cl))
+                        return qsTr("开 %1  收 %2  高 %3  低 %4")
+                               .arg(chart.formatValue(op)).arg(chart.formatValue(cl))
+                               .arg(chart.formatValue(hi)).arg(chart.formatValue(lo))
+                    }
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: chart.fntSmall
+                }
+
+                Text {
+                    visible: hoverCol._activeCandle !== null
+                    text: {
+                        const c = hoverCol._activeCandle
+                        if (!c) return ""
+                        const chg = c.chg_pct !== undefined && c.chg_pct !== null
+                            ? Number(c.chg_pct)
+                            : (Number(c.open) ? (Number(c.close) / Number(c.open) - 1) * 100 : 0)
+                        const vol = Number(c.volume || 0)
+                        const turn = Number(c.turnover || 0)
+                        return qsTr("涨跌 %1  量 %2  额 %3")
+                               .arg(chart._fmtPct(chg))
+                               .arg(chart.formatValue(vol))
+                               .arg(chart.formatValue(turn))
+                    }
+                    color: {
+                        const c = hoverCol._activeCandle
+                        if (!c) return Theme.textSecondary
+                        const cl = Number(c.close !== undefined ? c.close : 0)
+                        const op = Number(c.open !== undefined ? c.open : cl)
+                        return cl >= op ? chart.upColor : chart.downColor
+                    }
+                    font.family: Theme.fontFamily
+                    font.pixelSize: chart.fntSmall
+                }
+
+                // 日涨跌柱状图详情
+                Text {
+                    visible: chart.isDailyBarMode
+                    text: {
+                        const db = chart.dailyBars || []
+                        if (chart.activeIndex < 0 || chart.activeIndex >= db.length) return ""
+                        return qsTr("日涨跌  %1").arg(chart._fmtPct(Number(db[chart.activeIndex] || 0)))
+                    }
+                    color: {
+                        const db = chart.dailyBars || []
+                        if (chart.activeIndex < 0 || chart.activeIndex >= db.length) return Theme.textSecondary
+                        return Number(db[chart.activeIndex] || 0) >= 0 ? chart.upColor : chart.downColor
+                    }
+                    font.family: Theme.fontFamily
+                    font.pixelSize: chart.fntSmall
+                }
+
                 Repeater {
-                    model: hoverTip.visible ? chart.visibleSeries : []
+                    model: (hoverTip.visible && !chart.isCandleMode && !chart.isDailyBarMode) ? chart.visibleSeries : []
 
                     Row {
                         required property var modelData
@@ -1199,7 +1696,7 @@ Item {
             y: chart.padT + (1 - modelData.pos) * chart.mainPlotH - height / 2
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignRight
-            text: modelData.label + (chart.relativePct ? "" : chart.unit)
+            text: modelData.label + ((chart.relativePct || (chart.isDailyBarMode && !chart.isCandleMode)) ? "" : chart.unit)
             color: Theme.textSecondary
             font.family: Theme.fontFamily
             font.pixelSize: chart.fntSmall
@@ -1218,7 +1715,7 @@ Item {
             readonly property bool _last: index === (chart._xTicks.length - 1)
             x: chart.padL + chart.xOf(modelData) - (_first ? 0 : (_last ? width : width / 2))
             y: chart.padT + chart.plotH + Theme.spacingXs
-            text: (chart.xLabels && chart.xLabels.length > modelData) ? chart.xLabels[modelData] : ""
+            text: chart._labelAt(modelData)
             color: modelData === chart.activeIndex ? Theme.textPrimary : Theme.textSecondary
             font.bold: modelData === chart.activeIndex
             font.family: Theme.fontFamily
