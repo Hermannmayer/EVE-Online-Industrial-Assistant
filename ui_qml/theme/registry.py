@@ -468,7 +468,7 @@ def load_rhine_options() -> dict[str, Any]:
                 elif key in _RHINE_ALLOWED and str(val) in _RHINE_ALLOWED[key]:
                     merged[key] = str(val)
     except Exception:
-        pass
+        log.debug("ui_qml/theme/registry.py:471 suppressed exception", exc_info=True)
     _rhine_options = merged
     return dict(_rhine_options)
 
@@ -493,7 +493,7 @@ def set_rhine_option(key: str, value: Any) -> bool:
 
         save_settings({"rhine": dict(_rhine_options)})
     except Exception:
-        pass
+        log.debug("ui_qml/theme/registry.py:496 suppressed exception", exc_info=True)
     apply_theme(_current_theme)
     return True
 
@@ -547,7 +547,7 @@ def save_theme_preference(theme_name: str):
 
         save_settings({"theme": theme_name})
     except Exception:
-        pass
+        log.debug("ui_qml/theme/registry.py:550 suppressed exception", exc_info=True)
 
 
 def load_theme_preference() -> str:
@@ -558,6 +558,7 @@ def load_theme_preference() -> str:
 
         raw = cast(str, load_settings().get("theme", "rhine-lab-dark"))
     except Exception:
+        log.debug("ui_qml/theme/registry.py:560 suppressed exception", exc_info=True)
         return "rhine-lab-dark"
     canonical = _resolve_theme_id(raw)
     if canonical != raw:
@@ -593,6 +594,7 @@ def load_font_scale() -> float:
 
         px = float(load_settings().get("font_size", BASE_FONT_PX))
     except Exception:
+        log.debug("ui_qml/theme/registry.py:595 suppressed exception", exc_info=True)
         return 1.0
     return max(0.5, min(2.0, px / BASE_FONT_PX))
 
@@ -604,7 +606,7 @@ def save_font_scale(scale: float) -> None:
 
         save_settings({"font_size": round(BASE_FONT_PX * scale)})
     except Exception:
-        pass
+        log.debug("ui_qml/theme/registry.py:607 suppressed exception", exc_info=True)
 
 
 def set_geometry_file(path: str):
@@ -622,7 +624,7 @@ def save_window_geometry(window):
         with open(WINDOW_GEOMETRY_FILE, "w") as f:
             json.dump(data, f)
     except Exception:
-        pass
+        log.debug("ui_qml/theme/registry.py:625 suppressed exception", exc_info=True)
 
 
 #: 无保存值（首次启动 / 文件损坏 / 位置已失效）时的默认窗口尺寸。

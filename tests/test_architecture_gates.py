@@ -73,35 +73,19 @@ def test_no_sync_delegate_self_destruction_in_qml() -> None:
 
 
 def test_no_silent_exception_swallows_in_core_pipelines() -> None:
-    """核心 AI / 市场 / 生产链路禁止单行静默 `except Exception: pass/return/continue`。"""
-    core_files = [
-        "services/ai_brief_service.py",
-        "services/ai_settings.py",
-        "services/ai_client.py",
-        "services/market_chain_core.py",
-        "services/watchlist_manager.py",
-        "services/bom_cost_engine.py",
-        "services/plan_execution.py",
-        "services/data_sync_service.py",
-        "services/inventory_manager.py",
-        "services/plan_start_gate.py",
-        "services/repositories/plan_repository.py",
-        "services/research_calculator.py",
-        "ui_qml/bridge/market_pulse_bridge.py",
-        "ui_qml/bridge/watchlist_bridge.py",
-        "ui_qml/workers/base_worker.py",
-    ]
+    """全仓生产代码（core / services / ui_qml）禁止单行静默 `except Exception: pass/return/continue`。"""
     offenders: list[str] = []
-    for rel_str in core_files:
-        p = REPO_ROOT / rel_str
-        src = p.read_text(encoding="utf-8")
-        tree = ast.parse(src, filename=rel_str)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ExceptHandler):
-                if node.type is None or (isinstance(node.type, ast.Name) and node.type.id == "Exception"):
-                    if len(node.body) == 1 and isinstance(node.body[0], (ast.Pass, ast.Continue, ast.Return)):
-                        offenders.append(f"{rel_str}:{node.lineno}")
-    assert offenders == [], "核心链路发现静默吞异常（请至少记录 log.debug(..., exc_info=True)）:\n" + "\n".join(
+    for top in ("core", "services", "ui_qml"):
+        for p in sorted((REPO_ROOT / top).rglob("*.py")):
+            rel_str = p.relative_to(REPO_ROOT).as_posix()
+            src = p.read_text(encoding="utf-8", errors="ignore")
+            tree = ast.parse(src, filename=rel_str)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ExceptHandler):
+                    if node.type is None or (isinstance(node.type, ast.Name) and node.type.id == "Exception"):
+                        if len(node.body) == 1 and isinstance(node.body[0], (ast.Pass, ast.Continue, ast.Return)):
+                            offenders.append(f"{rel_str}:{node.lineno}")
+    assert offenders == [], "全仓生产代码发现静默吞异常（请至少记录 log.debug(..., exc_info=True)）:\n" + "\n".join(
         offenders
     )
 

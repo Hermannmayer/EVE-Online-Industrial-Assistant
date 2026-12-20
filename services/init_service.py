@@ -444,7 +444,7 @@ class InitService(QObject):
             conn.close()
         except Exception:
             # 库尚不存在（全新初始化时 schema 步骤会创建），静默跳过
-            pass
+            log.debug("services/init_service.py:447 suppressed exception", exc_info=True)
 
     def _deps_satisfied(self, step: InitStep) -> bool:
         """检查前置步骤是否已完成。

@@ -3,6 +3,7 @@
 from PySide6.QtCore import QAbstractTableModel, QSortFilterProxyModel, Qt
 from PySide6.QtGui import QColor
 
+from core.logger import log
 from ui_qml.icon_cache import load_item_icon
 from ui_qml.theme import registry as theme
 
@@ -153,4 +154,5 @@ class Proxy(QSortFilterProxyModel):
             rn = float(rv.replace(",", "").replace(DASH, "0"))
             return ln < rn
         except Exception:
+            log.debug("ui_qml/models/all_items_models.py:155 suppressed exception", exc_info=True)
             return lv < rv

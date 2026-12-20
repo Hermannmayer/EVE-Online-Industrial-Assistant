@@ -367,7 +367,7 @@ def get_lp_exchange_rates(
                         ).fetchall():
                             blueprint_cat_ids.add(int(btid))
             except Exception:
-                pass
+                log.debug("services/importers/getlpstore.py:370 suppressed exception", exc_info=True)
 
         system_cost_idx = _resolve_system_cost_index(conn, solar_system_id, activity="manufacturing", schema="main")
 
@@ -393,7 +393,7 @@ def get_lp_exchange_rates(
                             bconn, bp_product_map.keys(), activity="manufacturing", bp_schema="main"
                         )
             except Exception:
-                pass
+                log.debug("services/importers/getlpstore.py:396 suppressed exception", exc_info=True)
 
         all_valid: list[dict[str, Any]] = []
         faction_agg: dict[str, dict[str, Any]] = {}
@@ -639,7 +639,7 @@ def _attach_lp_names_inplace(conn_mgr, rows: list[dict[str, Any]]) -> None:
                             if en:
                                 en_names[int(tid)] = str(en)
     except Exception:
-        pass
+        log.debug("services/importers/getlpstore.py:642 suppressed exception", exc_info=True)
     for row in rows:
         tid = int(row["type_id"])
         row["name"] = zh_names.get(tid, str(tid))

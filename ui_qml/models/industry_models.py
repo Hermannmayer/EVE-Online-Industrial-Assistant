@@ -393,6 +393,8 @@ class PlanTableModel(QAbstractTableModel):
     # ── flags / setData — 行内编辑 ───────────────────────────────
 
     def flags(self, index):
+        if not index.isValid():
+            return Qt.ItemFlag.NoItemFlags
         base = Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled
         col = index.column()
         if col in self._EDITABLE_COLS:

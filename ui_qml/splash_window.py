@@ -276,6 +276,7 @@ class SplashScreen(QObject):
 
     # ── 状态更新（由 StartupCheckWorker 信号驱动）───────────────
 
+    @Slot(str)
     def set_stage(self, msg: str) -> None:
         if self._bridge is not None:
             self._bridge.setStage(str(msg))
@@ -289,6 +290,7 @@ class SplashScreen(QObject):
         self._progress = max(0, min(100, int(value)))
         self._set_progress(self._progress)
 
+    @Slot(str, str, bool)
     def set_component(self, key: str, name: str, ready: bool) -> None:
         if self._bridge is not None:
             self._bridge.setComponent(key, name, bool(ready))

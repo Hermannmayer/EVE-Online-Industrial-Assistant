@@ -457,7 +457,7 @@ def test_shutdown_detaches_uninterruptible_worker(fresh_shell, monkeypatch):
     monkeypatch.setattr(
         lifecycle_mod,
         "drop_worker",
-        lambda worker, wait_ms=3000: real_drop_worker(worker, wait_ms=80),
+        lambda worker, *, cancel=False, wait_ms=3000: real_drop_worker(worker, cancel=cancel, wait_ms=80),
     )
     monkeypatch.setattr(ShellWindow, "_init_price_check", lambda self: None)
     fresh_shell._pages.clear()  # 只关心线程收尾，绕开页面关机钩子

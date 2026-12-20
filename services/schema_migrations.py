@@ -1318,6 +1318,7 @@ def _read_disk_version_safe(db_path: str) -> int | None:
         return _get_version(db_path)
     except Exception:
         # 吞的是 sqlite3.Error / OSError：诊断回读失败时返回 None
+        log.debug("services/schema_migrations.py:1319 suppressed exception", exc_info=True)
         return None
 
 
@@ -1400,12 +1401,12 @@ def ensure_schema(db_alias: str) -> dict:
                     conn.rollback()
             except Exception:
                 # 吞的是 sqlite3.Error：异常处理路径中确保释放连接
-                pass
+                log.debug("services/schema_migrations.py:1403 suppressed exception", exc_info=True)
             try:
                 conn.close()
             except Exception:
                 # 吞的是 sqlite3.Error：异常处理路径中确保释放连接
-                pass
+                log.debug("services/schema_migrations.py:1408 suppressed exception", exc_info=True)
             conn = None
         if backup and _restore_from_backup(db_path, backup):
             applied = []

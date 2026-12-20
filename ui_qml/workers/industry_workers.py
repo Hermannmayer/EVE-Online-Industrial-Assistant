@@ -251,6 +251,7 @@ class BatchPlanCalcWorker(BaseBatchScoreWorker):
                 cost_overrides=cost_overrides,
             )
         except Exception:
+            log.debug("ui_qml/workers/industry_workers.py:253 suppressed exception", exc_info=True)
             return result.get("margin", 0) or 0
 
     def _get_inventory_cost_map(self) -> dict[int, tuple[int, float]]:

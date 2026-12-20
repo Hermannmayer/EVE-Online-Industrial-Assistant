@@ -21,6 +21,7 @@ from PySide6.QtCore import Property, QObject, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
+from core.logger import log
 from ui_qml.theme import registry as theme
 
 __all__ = ["ThemeBridge", "COLOR_TOKENS", "theme_singleton", "CONTEXT_NAME"]
@@ -66,6 +67,7 @@ def _detect_reduced_motion() -> bool:
             return False
         return not bool(enabled.value)
     except Exception:
+        log.debug("ui_qml/bridge/theme_bridge.py:68 suppressed exception", exc_info=True)
         return False
 
 

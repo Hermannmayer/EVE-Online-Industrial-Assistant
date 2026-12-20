@@ -14,6 +14,7 @@ from typing import Any
 
 from PySide6.QtCore import Property, Signal, Slot
 
+from core.logger import log
 from domain.research import (
     ACTIVITY_INVENTION,
     ACTIVITY_RESEARCH_ME,
@@ -146,7 +147,7 @@ class PlanEditBridge(DialogBridge):
             for hangar in inventory_manager.get_hangars():
                 out.append({"id": hangar.get("id"), "name": hangar.get("name", "")})
         except Exception:
-            pass
+            log.debug("ui_qml/bridge/plan_edit_bridge.py:149 suppressed exception", exc_info=True)
         return out
 
     def _index_of_hangar(self, hangar_id: Any) -> int:

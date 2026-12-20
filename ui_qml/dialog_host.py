@@ -11,6 +11,7 @@ from PySide6.QtCore import Property, QObject, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication, QPalette, QWindow
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
 
+from core.logger import log
 from ui_qml.dwm import apply_dwm_backdrop
 from ui_qml.host import PageHost
 from ui_qml.theme import registry as theme
@@ -329,6 +330,7 @@ class QmlDialog(QDialog):
             self._cleanup_theme_listener()
             return
         except Exception:
+            log.debug("ui_qml/dialog_host.py:331 suppressed exception", exc_info=True)
             return
         apply_dwm_backdrop(hwnd, "solid", theme.is_dark_mode())
 

@@ -48,26 +48,41 @@ def _docstring_ids(tree: ast.AST) -> set[int]:
     return ids
 
 
+def _ai_tools_py_files() -> list[Path]:
+    pkg = REPO_ROOT / "services" / "ai_tools"
+    if pkg.is_dir():
+        return sorted(pkg.glob("*.py"))
+    return [REPO_ROOT / "services" / "ai_tools.py"]
+
+
 def test_handlers_are_readonly() -> None:
-    """闸门 3：`services/ai_tools.py` 里不得出现任何写 SQL。"""
-    source = (REPO_ROOT / "services" / "ai_tools.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    skip = _docstring_ids(tree)
-    offenders = [
-        node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and id(node) not in skip
-        and _WRITE_SQL.search(node.value)
-    ]
+    """闸门 3：`services/ai_tools/` 所有模块里不得出现任何写 SQL。"""
+    offenders: list[str] = []
+    for path in _ai_tools_py_files():
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        skip = _docstring_ids(tree)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and id(node) not in skip
+                and _WRITE_SQL.search(node.value)
+            ):
+                offenders.append(f"{path.name}: {node.value}")
     assert not offenders, f"ai_tools 里出现了写 SQL：{offenders}"
 
 
 def test_no_third_party_http_imports() -> None:
     """AI 链路只用标准库：不得 import `httpx` / `requests`。"""
-    for name in ("ai_tools.py", "ai_client.py", "ai_chat_store.py", "ai_settings.py"):
-        source = (REPO_ROOT / "services" / name).read_text(encoding="utf-8")
+    targets = [
+        *_ai_tools_py_files(),
+        REPO_ROOT / "services" / "ai_client.py",
+        REPO_ROOT / "services" / "ai_chat_store.py",
+        REPO_ROOT / "services" / "ai_settings.py",
+    ]
+    for path in targets:
+        source = path.read_text(encoding="utf-8")
         tree = ast.parse(source)
         imported: set[str] = set()
         for node in ast.walk(tree):
@@ -75,7 +90,7 @@ def test_no_third_party_http_imports() -> None:
                 imported.update(alias.name.split(".")[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.add(node.module.split(".")[0])
-        assert not ({"httpx", "requests", "aiohttp"} & imported), f"{name} 引入了第三方 HTTP 库"
+        assert not ({"httpx", "requests", "aiohttp"} & imported), f"{path.name} 引入了第三方 HTTP 库"
 
 
 def test_no_esi_endpoint_in_ai_chain() -> None:
@@ -85,7 +100,7 @@ def test_no_esi_endpoint_in_ai_chain() -> None:
     是禁令本身，不是违规。
     """
     targets = [
-        REPO_ROOT / "services" / "ai_tools.py",
+        *_ai_tools_py_files(),
         REPO_ROOT / "services" / "ai_client.py",
         REPO_ROOT / "ui_qml" / "bridge" / "ai_bridge.py",
     ]

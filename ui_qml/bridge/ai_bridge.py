@@ -27,6 +27,8 @@ from services.event_bus import (
 )
 from ui_qml.bridge import ai_proposals as _proposals_mod
 from ui_qml.bridge import ai_sessions as _sessions_mod
+from ui_qml.bridge.ai_brief_controller import AiBriefController
+from ui_qml.bridge.ai_chat_controller import AiChatController
 from ui_qml.constants import NAV_TREE
 from ui_qml.models.chat_message_model import ChatMessageModel
 from ui_qml.models.dict_list_model import DictListModel
@@ -306,9 +308,27 @@ class AiBridge(QObject):
         self._domainEventTriggered.connect(self._on_domain_event)
         self._refreshSucceeded.connect(self._on_refresh_succeeded)
         self._refreshFailed.connect(self._on_refresh_failed)
+        self._brief_ctrl_inst: AiBriefController | None = None
+        self._chat_ctrl_inst: AiChatController | None = None
         self._subscribe_domain_events()
         unsubs = self._event_unsubs
         self.destroyed.connect(lambda: [u() for u in unsubs])
+
+    @property
+    def _brief_ctrl(self) -> AiBriefController:
+        ctrl = getattr(self, "_brief_ctrl_inst", None)
+        if ctrl is None:
+            ctrl = AiBriefController(self)
+            self._brief_ctrl_inst = ctrl
+        return ctrl
+
+    @property
+    def _chat_ctrl(self) -> AiChatController:
+        ctrl = getattr(self, "_chat_ctrl_inst", None)
+        if ctrl is None:
+            ctrl = AiChatController(self)
+            self._chat_ctrl_inst = ctrl
+        return ctrl
 
     def _subscribe_domain_events(self) -> None:
         bus = get_event_bus()
@@ -510,81 +530,19 @@ class AiBridge(QObject):
 
     @Slot(str, result=str)
     def attachImage(self, path: str) -> str:
-        from services import ai_image
-
-        if not ai_settings.load_ai_config().supports_image:
-            return "当前模型未开启图片输入：系统设置 → AI → 勾选「支持图片」，或换一个多模态模型"
-        url = ai_image.from_file(path or "")
-        if not url:
-            return "这张图片读不了（格式不支持，或超过 10 MB / 1600 万像素）"
-        self._pending_image = url
-        self._pending_image_path = path
-        self.pendingImageChanged.emit()
-        return ""
+        return self._chat_ctrl.attach_image(path)
 
     @Slot(result=bool)
     def hasClipboardImage(self) -> bool:
-        from PySide6.QtGui import QGuiApplication
-
-        clipboard = QGuiApplication.clipboard()
-        if clipboard is None:
-            return False
-        image = clipboard.image()
-        return bool(image is not None and not image.isNull())
+        return self._chat_ctrl.has_clipboard_image()
 
     @Slot(result=str)
     def pasteImage(self) -> str:
-        from PySide6.QtCore import QBuffer, QIODevice
-        from PySide6.QtGui import QGuiApplication
-
-        from services import ai_image
-
-        if not ai_settings.load_ai_config().supports_image:
-            message = "当前模型未开启图片输入：系统设置 → AI → 勾选「支持图片」"
-            self._status_text = message
-            self.statusTextChanged.emit()
-            return message
-        clipboard = QGuiApplication.clipboard()
-        image = clipboard.image() if clipboard is not None else None
-        if image is None or image.isNull():
-            message = "剪贴板里没有图片"
-            self._status_text = message
-            self.statusTextChanged.emit()
-            return message
-        buffer = QBuffer()
-        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-        image.save(buffer, b"PNG")
-        url = ai_image.from_bytes(bytes(buffer.data().data()))
-        if not url:
-            message = "这张图片读不了（超过 10 MB / 1600 万像素）"
-            self._status_text = message
-            self.statusTextChanged.emit()
-            return message
-        self._pending_image = url
-        self._pending_image_path = ""
-        self.pendingImageChanged.emit()
-        self._status_text = "已从剪贴板附图"
-        self.statusTextChanged.emit()
-        return ""
+        return self._chat_ctrl.paste_image()
 
     @Slot(str, result=str)
     def pickImage(self, parent_hint: str = "") -> str:
-        from PySide6.QtWidgets import QApplication
-
-        from ui_qml.file_dialogs import get_open_filename
-
-        parent = QApplication.activeWindow()
-        path = get_open_filename(parent, "选择要发给 AI 的图片", "图片 (*.png *.jpg *.jpeg *.webp *.gif)")
-        if not path:
-            return ""
-        error = self.attachImage(path)
-        if error:
-            self._status_text = error
-            self.statusTextChanged.emit()
-            return error
-        self._status_text = ""
-        self.statusTextChanged.emit()
-        return ""
+        return self._chat_ctrl.pick_image(parent_hint)
 
     @Slot()
     def clearImage(self) -> None:
@@ -600,35 +558,15 @@ class AiBridge(QObject):
 
     @Slot(str, str, "QVariantMap")
     def addContextPill(self, kind: str, label: str, data: dict[str, Any]) -> None:
-        clean_label = _sanitize_text(label, 80, single_line=True)
-        if not clean_label:
-            return
-        pill = {
-            "kind": _sanitize_text(kind or "item", 32, single_line=True),
-            "label": clean_label,
-            "data": dict(data or {}),
-        }
-        # 去重
-        for existing in self._context_pills:
-            if existing["kind"] == pill["kind"] and existing["label"] == pill["label"]:
-                return
-        self._context_pills = [*self._context_pills[-7:], pill]
-        self._context_pills_model.set_items(self._context_pills)
-        self.contextPillsChanged.emit()
+        self._chat_ctrl.add_context_pill(kind, label, data)
 
     @Slot(int)
     def removeContextPill(self, index: int) -> None:
-        if 0 <= index < len(self._context_pills):
-            self._context_pills = [p for i, p in enumerate(self._context_pills) if i != index]
-            self._context_pills_model.set_items(self._context_pills)
-            self.contextPillsChanged.emit()
+        self._chat_ctrl.remove_context_pill(index)
 
     @Slot()
     def clearContextPills(self) -> None:
-        if self._context_pills:
-            self._context_pills = []
-            self._context_pills_model.clear()
-            self.contextPillsChanged.emit()
+        self._chat_ctrl.clear_context_pills()
 
     @Slot(str, str, "QVariantMap", str)
     def askAboutEntity(self, kind: str, label: str, data: dict[str, Any], prompt: str = "") -> None:
@@ -642,27 +580,7 @@ class AiBridge(QObject):
     @Slot(str, str)
     def askWithContext(self, prompt: str, context_summary: str = "") -> None:
         """从大盘等业务面板一键唤起右下角 AI 对话并携带紧凑上下文。"""
-        clean_prompt = _sanitize_text(prompt, MAX_USER_INPUT_CHARS)
-        clean_context = _sanitize_text(context_summary, MAX_PAGE_CONTEXT_CHARS, single_line=True)
-        if clean_context:
-            base = self._page_context.split(" | ")[0] if self._page_context else ""
-            if base and base not in clean_context:
-                combined = f"{base} | {clean_context}"
-            else:
-                combined = clean_context
-            self._page_context = _sanitize_text(combined, MAX_PAGE_CONTEXT_CHARS, single_line=True)
-        self.openChat()
-        self.openChatRequested.emit()
-        if clean_prompt:
-            if self._busy:
-                self._status_text = "AI 正在回复中，请稍候或先点「停止」再提问"
-                self.statusTextChanged.emit()
-                return
-            if clean_context:
-                message = _sanitize_text(f"[当前大盘上下文] {clean_context}\n{clean_prompt}", MAX_USER_INPUT_CHARS)
-            else:
-                message = clean_prompt
-            self.send(message)
+        self._chat_ctrl.ask_with_context(prompt, context_summary)
 
     @Slot(str)
     def openEvidence(self, tool_name: str) -> None:
@@ -985,27 +903,15 @@ class AiBridge(QObject):
     @Slot()
     def refreshAiBriefHistory(self) -> None:
         """读取历史研判卡片并与当前 market_prices.sell_price 对比回测（0 LLM token）。"""
-        self._ai_brief_history = _load_ai_brief_history()
-        self._ai_brief_history_stats = _compute_ai_brief_history_stats(self._ai_brief_history)
-        self.aiBriefHistoryChanged.emit()
-        self.aiBriefChanged.emit()
+        self._brief_ctrl.refresh_history()
 
     @Slot()
     def dismissAiBriefError(self) -> None:
         """清除当前 AI 研判错误提示。"""
-        cached = self._ai_briefs_by_scope.get(self._ai_brief_scope)
-        had_cached_err = isinstance(cached, dict) and bool(cached.get("error"))
-        if not self._ai_brief_error and not had_cached_err:
-            return
-        self._ai_brief_error = ""
-        if isinstance(cached, dict):
-            cached["error"] = ""
-        self.aiBriefChanged.emit()
+        self._brief_ctrl.dismiss_error()
 
     def _get_ai_profile(self) -> dict[str, str]:
-        if self._ai_profile is None:
-            self._ai_profile = _load_ai_trading_profile()
-        return self._ai_profile
+        return self._brief_ctrl.get_profile()
 
     @Property(str, notify=aiProfileChanged)
     def aiProfileCapital(self) -> str:
@@ -1021,129 +927,31 @@ class AiBridge(QObject):
 
     @Slot(str, str, str)
     def saveAiTradingProfile(self, capital: str, focus: str, risk: str) -> None:
-        """保存用户交易画像（资金规模 / 关注方向 / 风险偏好）到 user.db（自动映射旧枚举）。"""
-        cap = _normalize_profile_capital(capital)
-        foc = _normalize_profile_focus(focus)
-        rsk = _normalize_profile_risk(risk)
-        self._ai_profile = {"capital": cap, "focus": foc, "risk": rsk}
-        _save_ai_trading_profile(cap, foc, rsk)
-        self.aiProfileChanged.emit()
+        self._brief_ctrl.save_profile(capital, focus, risk)
 
     @Slot(str)
     def generateAiMarketBrief(self, scope: str = "all") -> None:
-        """在后台线程生成 AI 市场简报/投资研判并缓存（切页不会重复调用 LLM）。"""
-        if self._ai_brief_busy:
-            return
-        sc = str(scope or "all").strip() or "all"
-        self._ai_brief_scope = sc
-        self._ai_brief_busy = True
-        self._ai_brief_stage = "正在采集市场快照…"
-        self._ai_brief_error = ""
-        self.aiBriefChanged.emit()
-
-        prev_entry = self._ai_briefs_by_scope.get(sc) or {}
-        prev_cards = list(prev_entry.get("cards") or [])
-        worker = _AiBriefWorker(sc, self, profile=self._get_ai_profile(), prev_cards=prev_cards)
-        self._ai_brief_worker = worker
-        worker.progress_stage.connect(self._on_ai_brief_stage)
-        worker.cancelled.connect(self._on_ai_brief_cancelled)
-        worker.finished_ok.connect(self._on_ai_brief_ready)
-        worker.start()
+        self._brief_ctrl.generate_brief(scope)
 
     @Slot()
     def cancelMarketBrief(self) -> None:
-        """协作取消当前正在运行的 AI 市场研判任务。"""
-        worker, self._ai_brief_worker = self._ai_brief_worker, None
-        if worker is not None:
-            worker.cancel()
-            if worker.isRunning():
-                self._retire_worker(worker)
-            else:
-                worker.deleteLater()
-        if self._ai_brief_busy or self._ai_brief_stage:
-            self._ai_brief_busy = False
-            self._ai_brief_stage = ""
-            self.aiBriefChanged.emit()
+        self._brief_ctrl.cancel_brief()
 
     @Slot(str)
     def _on_ai_brief_stage(self, stage_text: str) -> None:
-        sender = self.sender()
-        if sender is not None and sender is not self._ai_brief_worker:
-            return
-        self._ai_brief_stage = str(stage_text or "")
-        self.aiBriefChanged.emit()
+        self._brief_ctrl.on_brief_stage(stage_text)
 
     @Slot()
     def _on_ai_brief_cancelled(self) -> None:
-        worker = self.sender()
-        if worker is not None and worker is not self._ai_brief_worker:
-            return
-        if worker is self._ai_brief_worker:
-            self._ai_brief_worker = None
-            if worker is not None:
-                self._retire_worker(worker)
-        if self._ai_brief_busy or self._ai_brief_stage:
-            self._ai_brief_busy = False
-            self._ai_brief_stage = ""
-            self.aiBriefChanged.emit()
+        self._brief_ctrl.on_brief_cancelled()
 
     @Slot(str)
     def selectAiBriefScope(self, scope: str) -> None:
-        """切换 AI 投资研判范围（综合大盘 / 我的关注 / 我的机库与产线），即时恢复对应范围缓存。"""
-        sc = str(scope or "market").strip() or "market"
-        self._ai_brief_scope = sc
-        cached = self._ai_briefs_by_scope.get(sc)
-        if isinstance(cached, dict):
-            self._ai_brief_updated_at = str(cached.get("updated_at") or "")
-            self._ai_brief_summary = list(cached.get("summary") or [])
-            self._ai_brief_cards = list(cached.get("cards") or [])
-            self._ai_brief_mode_label = str(cached.get("mode_label") or _detect_ai_brief_mode_label())
-            self._ai_brief_error = str(cached.get("error") or "")
-        else:
-            self._ai_brief_updated_at = ""
-            self._ai_brief_summary = []
-            self._ai_brief_cards = []
-            self._ai_brief_mode_label = _detect_ai_brief_mode_label()
-            self._ai_brief_error = ""
-        self.aiBriefChanged.emit()
+        self._brief_ctrl.select_scope(scope)
 
     @Slot(dict)
     def _on_ai_brief_ready(self, payload: dict[str, Any]) -> None:
-        sender = self.sender()
-        if sender is not None and sender is not self._ai_brief_worker:
-            return
-        worker, self._ai_brief_worker = self._ai_brief_worker, None
-        if worker is not None:
-            self._retire_worker(worker)
-        self._ai_brief_busy = False
-        self._ai_brief_stage = ""
-        sc = str(payload.get("scope") or self._ai_brief_scope)
-        entry = {
-            "scope": sc,
-            "updated_at": str(payload.get("updated_at") or ""),
-            "summary": list(payload.get("summary") or []),
-            "cards": list(payload.get("cards") or []),
-            "mode_label": str(payload.get("mode_label") or _detect_ai_brief_mode_label()),
-            "error": str(payload.get("error") or ""),
-        }
-        # 始终按 scope 写入缓存，但仅当仍在当前展示 scope 时更新展示字段（防止切页竞态串台）
-        self._ai_briefs_by_scope[sc] = entry
-        if sc == self._ai_brief_scope:
-            self._ai_brief_updated_at = entry["updated_at"]
-            self._ai_brief_summary = list(entry["summary"])
-            self._ai_brief_cards = list(entry["cards"])
-            self._ai_brief_mode_label = entry["mode_label"]
-            self._ai_brief_error = entry["error"]
-        if "history" in payload and isinstance(payload["history"], list):
-            self._ai_brief_history = list(payload["history"])
-            stats = payload.get("history_stats")
-            self._ai_brief_history_stats = (
-                dict(stats) if isinstance(stats, dict) else _compute_ai_brief_history_stats(self._ai_brief_history)
-            )
-            self.aiBriefHistoryChanged.emit()
-        if int(payload.get("prompt_tokens") or 0) > 0 or int(payload.get("completion_tokens") or 0) > 0:
-            self.usageTextChanged.emit()
-        self.aiBriefChanged.emit()
+        self._brief_ctrl.on_brief_ready(payload)
 
     @Property(bool, notify=inTabQaChanged)
     def inTabQaBusy(self) -> bool:
@@ -1159,78 +967,19 @@ class AiBridge(QObject):
 
     @Slot(str, str)
     def askStrategyInTab(self, prompt_text: str, scope: str = "market") -> None:
-        """在当前「AI 投资建议」标签页内直接生成策略追问结果（不强开右侧 AI 抽屉）。"""
-        clean = _sanitize_text(prompt_text, MAX_USER_INPUT_CHARS)
-        if not clean or self._in_tab_qa_busy:
-            return
-        self._in_tab_qa_busy = True
-        self._in_tab_qa_question = clean
-        self.inTabQaChanged.emit()
-        self._in_tab_qa_cancelled = False
-        worker = _AiInTabQaWorker(clean, scope or self._ai_brief_scope, self, profile=self._get_ai_profile())
-        self._in_tab_qa_worker = worker
-        worker.finished_ok.connect(self._on_in_tab_qa_ready)
-        worker.cancelled.connect(self._on_in_tab_qa_cancelled)
-        worker.start()
+        self._brief_ctrl.ask_strategy_in_tab(prompt_text, scope)
 
     @Slot()
     def cancelInTabQa(self) -> None:
-        """协作取消当前进行中的页内 AI 策略追问。"""
-        self._in_tab_qa_cancelled = True
-        worker, self._in_tab_qa_worker = self._in_tab_qa_worker, None
-        if worker is not None:
-            worker.cancel()
-            if worker.isRunning():
-                self._retire_worker(worker)
-            else:
-                worker.deleteLater()
-        if self._in_tab_qa_busy:
-            self._in_tab_qa_busy = False
-            self._in_tab_qa_question = ""
-            self.inTabQaChanged.emit()
+        self._brief_ctrl.cancel_in_tab_qa()
 
     @Slot()
     def _on_in_tab_qa_cancelled(self) -> None:
-        sender = self.sender()
-        if sender is not None and sender is not self._in_tab_qa_worker:
-            return
-        worker, self._in_tab_qa_worker = self._in_tab_qa_worker, None
-        if worker is not None:
-            self._retire_worker(worker)
-        self._in_tab_qa_busy = False
-        self._in_tab_qa_question = ""
-        self.inTabQaChanged.emit()
+        self._brief_ctrl.on_in_tab_qa_cancelled()
 
     @Slot(dict)
     def _on_in_tab_qa_ready(self, payload: dict[str, Any]) -> None:
-        sender = self.sender()
-        if sender is not None and sender is not self._in_tab_qa_worker:
-            return
-        worker, self._in_tab_qa_worker = self._in_tab_qa_worker, None
-        if worker is not None:
-            self._retire_worker(worker)
-        if self._in_tab_qa_cancelled:
-            self._in_tab_qa_busy = False
-            self._in_tab_qa_question = ""
-            self.inTabQaChanged.emit()
-            return
-        self._in_tab_qa_busy = False
-        self._in_tab_qa_question = ""
-        elapsed_ms = int(payload.get("elapsed_ms") or 0)
-        item = {
-            "question": str(payload.get("question") or ""),
-            "answer": str(payload.get("answer") or ""),
-            "scope": str(payload.get("scope") or "market"),
-            "time": str(payload.get("time") or ""),
-            "mode": str(payload.get("mode") or ""),
-            "elapsedMs": elapsed_ms,
-            "elapsedText": f"{elapsed_ms / 1000.0:.1f}s" if elapsed_ms > 0 else "",
-            "usedTools": list(payload.get("used_tools") or []),
-        }
-        self._in_tab_qa_items = [item] + self._in_tab_qa_items[:9]
-        if int(payload.get("prompt_tokens") or 0) > 0 or int(payload.get("completion_tokens") or 0) > 0:
-            self.usageTextChanged.emit()
-        self.inTabQaChanged.emit()
+        self._brief_ctrl.on_in_tab_qa_ready(payload)
 
     @Slot(int, str, float, float)
     def proposeWatchlistFromCard(
@@ -1251,48 +1000,11 @@ class AiBridge(QObject):
 
     @Slot(str, str)
     def continueInDrawer(self, question: str, answer: str) -> None:
-        """将页内已生成的问答带上下文无缝转入右侧 AI 助手抽屉（避免重发浪费 Token）。"""
-        if self._busy:
-            self.openChat()
-            return
-        clean_q = _sanitize_text(question, MAX_USER_INPUT_CHARS)
-        clean_a = str(answer or "").strip()
-        if not clean_q and not clean_a:
-            return
-        if clean_q:
-            self._append(
-                {
-                    "role": "user",
-                    "text": clean_q,
-                    "reasoning": "",
-                    "pending": False,
-                    "image": "",
-                }
-            )
-        if clean_a:
-            self._append(
-                {
-                    "role": "assistant",
-                    "text": clean_a,
-                    "reasoning": "",
-                    "pending": False,
-                    "image": "",
-                }
-            )
-        if not self._chat_opened:
-            self.openChat()
-        else:
-            self.openChatRequested.emit()
+        self._brief_ctrl.continue_in_drawer(question, answer)
 
     @Slot(str)
     def askStrategyPrompt(self, prompt_text: str) -> None:
-        """打开/聚焦 AI 抽屉并通过现有聊天发送路径提交策略提问。"""
-        clean = _sanitize_text(prompt_text, MAX_USER_INPUT_CHARS)
-        if not clean:
-            return
-        if not self._chat_opened:
-            self.openChat()
-        self.send(clean)
+        self._brief_ctrl.ask_strategy_prompt(prompt_text)
 
     @Property(list, notify=quickPromptsChanged)
     def quickPrompts(self) -> list[str]:
@@ -1455,90 +1167,21 @@ class AiBridge(QObject):
     @Slot(str)
     def send(self, text: str) -> None:
         """发一条消息（子线程跑模型，主线程回填）。"""
-        content = _sanitize_text(text, MAX_USER_INPUT_CHARS)
-        if not content or self._busy:
-            return
-        config = ai_settings.load_ai_config()
-        if not config.configured:
-            self._status_text = (
-                "还没配置 API Key，点右上角齿轮" if config.requires_api_key else "还没配置本地服务地址，点右上角齿轮"
-            )
-            self.statusTextChanged.emit()
-            return
-
-        image = self._pending_image
-        self._append({"role": "user", "text": content, "image": image} if image else {"role": "user", "text": content})
-        if image:
-            self.clearImage()
-        self._tool_steps = []
-        self.toolStepsChanged.emit()
-        pending = {"role": "assistant", "text": "", "meta": "正在思考…", "pending": True}
-        self._messages.append(pending)
-        self._message_model.append_message(pending)
-        self.messagesChanged.emit()
-
-        self._busy = True
-        self.busyChanged.emit()
-        history = _history_payload(self._messages)
-        self._worker = _ChatWorker(
-            config,
-            history,
-            self,
-            page_context=self._page_context,
-            context_pills=self._context_pills,
-            cached_summary=self._context_summary,
-            cached_summary_sig=self._context_summary_sig,
-        )
-        self._worker.finished_ok.connect(self._on_chat_ok)
-        self._worker.failed.connect(self._on_chat_failed)
-        self._worker.cancelled.connect(self._on_chat_cancelled)
-        self._worker.stream_chunk.connect(self._on_stream_chunk)
-        self._worker.progress.connect(self._on_progress)
-        self._worker.tool_step.connect(self._on_tool_step)
-        self._worker.start()
+        self._chat_ctrl.send(text)
 
     @Slot(int)
     def copyMessage(self, index: int) -> None:
-        from PySide6.QtGui import QGuiApplication
-
-        if 0 <= index < len(self._messages):
-            raw = str(self._messages[index].get("text") or "")
-            cb = QGuiApplication.clipboard()
-            if cb is not None and raw:
-                cb.setText(raw)
-                self._status_text = "已复制回答正文"
-                self.statusTextChanged.emit()
+        self._chat_ctrl.copy_message(index)
 
     @Slot()
     def regenerateLast(self) -> None:
         """重新生成上一条助手回复。"""
-        if self._busy or not self._messages:
-            return
-        last_user_idx = -1
-        for i in range(len(self._messages) - 1, -1, -1):
-            if self._messages[i].get("role") == "user":
-                last_user_idx = i
-                break
-        if last_user_idx < 0:
-            return
-        prompt = str(self._messages[last_user_idx].get("text") or "")
-        self.editAndResend(last_user_idx, prompt)
+        self._chat_ctrl.regenerate_last()
 
     @Slot(int, str)
     def editAndResend(self, index: int, new_text: str) -> None:
         """从指定消息下标截断历史并重新发送。"""
-        if self._busy:
-            return
-        clean = _sanitize_text(new_text, MAX_USER_INPUT_CHARS)
-        if not clean or index < 0 or index >= len(self._messages):
-            return
-        self._context_summary = ""
-        self._context_summary_sig = None
-        self._messages = self._messages[:index]
-        self._message_model.reset_messages(self._messages)
-        self.messagesChanged.emit()
-        ai_chat_store.truncate_from(index)
-        self.send(clean)
+        self._chat_ctrl.edit_and_resend(index, new_text)
 
     @Slot()
     def cancel(self) -> None:
@@ -1549,74 +1192,19 @@ class AiBridge(QObject):
         self.statusTextChanged.emit()
 
     def _append(self, message: dict[str, Any]) -> None:
-        self._messages.append(message)
-        self._message_model.append_message(message)
-        overflow = len(self._messages) - ai_chat_store.MAX_MESSAGES
-        if overflow > 0:
-            del self._messages[:overflow]
-            self._message_model.trim_head(overflow)
-        self.messagesChanged.emit()
-        try:
-            ai_chat_store.append_message(message)
-            _sessions_mod.sync_sessions_model(self._sessions_model)
-            self.sessionsChanged.emit()
-        except OSError:
-            log.debug("写对话历史失败", exc_info=True)
+        self._chat_ctrl.append_message(message)
 
     @Slot(str, str)
     def _on_stream_chunk(self, reasoning_delta: str, content_delta: str) -> None:
-        if self._is_stale_worker():
-            return
-        """首块零延迟刷出（leading-edge），35ms 窗口内后续突发块合并刷盘（trailing-edge）。"""
-        if not self._messages or not self._messages[-1].get("pending"):
-            return
-        if reasoning_delta:
-            self._stream_r_buf.append(reasoning_delta)
-        if content_delta:
-            self._stream_c_buf.append(content_delta)
-        first_content = bool(content_delta) and not str(self._messages[-1].get("text") or "")
-        if not self._stream_timer.isActive() or first_content:
-            self._flush_stream_buffer()
-            self._stream_timer.start()
+        self._chat_ctrl.on_stream_chunk(reasoning_delta, content_delta)
 
     @Slot()
     def _flush_stream_buffer(self) -> None:
-        if not self._stream_r_buf and not self._stream_c_buf:
-            return
-        r_piece = "".join(self._stream_r_buf)
-        c_piece = "".join(self._stream_c_buf)
-        self._stream_r_buf.clear()
-        self._stream_c_buf.clear()
-        if not self._messages or not self._messages[-1].get("pending"):
-            return
-        last = dict(self._messages[-1])
-        if r_piece:
-            last["reasoning"] = str(last.get("reasoning") or "") + r_piece
-        if c_piece:
-            last["text"] = str(last.get("text") or "") + c_piece
-        self._messages[-1] = last
-        self._message_model.update_last_pending(reasoning_delta=r_piece, content_delta=c_piece)
-        self.messagesChanged.emit()
+        self._chat_ctrl.flush_stream_buffer()
 
     @Slot(dict)
     def _on_tool_step(self, step: dict[str, Any]) -> None:
-        if self._is_stale_worker():
-            return
-        name = str(step.get("name") or "")
-        status = str(step.get("status") or "")
-        updated = list(self._tool_steps)
-        if status in ("ok", "error"):
-            for i in range(len(updated) - 1, -1, -1):
-                if updated[i].get("name") == name and updated[i].get("status") == "running":
-                    updated[i] = dict(step)
-                    break
-            else:
-                updated.append(dict(step))
-        else:
-            updated.append(dict(step))
-        self._tool_steps = updated
-        self._message_model.update_last_pending(tool_steps=updated)
-        self.toolStepsChanged.emit()
+        self._chat_ctrl.on_tool_step(step)
 
     @Slot(str)
     def _on_progress(self, text: str) -> None:
@@ -1627,119 +1215,18 @@ class AiBridge(QObject):
 
     @Slot(dict)
     def _on_chat_ok(self, payload: dict[str, Any]) -> None:
-        if self._is_stale_worker():
-            return
-        self._stream_timer.stop()
-        self._flush_stream_buffer()
-        used = payload.get("used_tools") or []
-        dedup_evidence = list(dict.fromkeys(str(t) for t in used if t))
-        total_tok = int(payload.get("prompt_tokens") or 0) + int(payload.get("completion_tokens") or 0)
-        meta = f"调了 {len(used)} 个工具 · {total_tok} tokens"
-        message: dict[str, Any] = {
-            "role": "assistant",
-            "text": str(payload.get("content") or "（模型没有返回内容）"),
-            "meta": meta,
-            "evidence": dedup_evidence,
-        }
-        if self._tool_steps:
-            message["tool_steps"] = list(self._tool_steps)
-        reasoning = str(payload.get("reasoning") or "").strip()
-        if reasoning:
-            message["reasoning"] = reasoning
-        self._messages = [m for m in self._messages if not m.get("pending")]
-        self._message_model.remove_pending()
-        self.messagesChanged.emit()
-        self._append(message)
-        if payload.get("proposal"):
-            self._last_proposal = payload["proposal"]
-            pid = self._proposal_key(self._last_proposal)
-            self._applied_note = "该提案已应用" if self._is_applied(pid) else ""
-            self._last_applied_action = {}
-            self.proposalChanged.emit()
-        self._finish_chat(payload)
+        self._chat_ctrl.on_chat_ok(payload)
 
     @Slot(dict)
     def _on_chat_cancelled(self, payload: dict[str, Any]) -> None:
-        if self._is_stale_worker():
-            return
-        self._stream_timer.stop()
-        self._flush_stream_buffer()
-        pending_text = ""
-        pending_reasoning = ""
-        for msg in reversed(self._messages):
-            if msg.get("pending"):
-                pending_text = str(msg.get("text") or "")
-                pending_reasoning = str(msg.get("reasoning") or "")
-                break
-        used = payload.get("used_tools") or []
-        dedup_evidence = list(dict.fromkeys(str(t) for t in used if t))
-        content = str(payload.get("content") or "").strip() or pending_text.strip() or "（已中止生成）"
-        meta = f"已中止 · 调了 {len(used)} 个工具" if used else "已中止"
-        message: dict[str, Any] = {
-            "role": "assistant",
-            "text": content,
-            "meta": meta,
-            "evidence": dedup_evidence,
-        }
-        reasoning = str(payload.get("reasoning") or "").strip() or pending_reasoning.strip()
-        if reasoning:
-            message["reasoning"] = reasoning
-        self._messages = [m for m in self._messages if not m.get("pending")]
-        self._message_model.remove_pending()
-        self.messagesChanged.emit()
-        self._append(message)
-        if payload.get("proposal"):
-            self._last_proposal = payload["proposal"]
-            pid = self._proposal_key(self._last_proposal)
-            self._applied_note = "该提案已应用" if self._is_applied(pid) else ""
-            self.proposalChanged.emit()
-        self._finish_chat(payload)
+        self._chat_ctrl.on_chat_cancelled(payload)
 
     @Slot(str)
     def _on_chat_failed(self, message: str) -> None:
-        if self._is_stale_worker():
-            return
-        self._stream_timer.stop()
-        self._flush_stream_buffer()
-        self._messages = [m for m in self._messages if not m.get("pending")]
-        self._message_model.remove_pending()
-        self.messagesChanged.emit()
-        self._append({"role": "assistant", "text": message, "meta": "调用失败", "failed": True})
-        self._finish_chat(None)
+        self._chat_ctrl.on_chat_failed(message)
 
     def _finish_chat(self, payload: dict[str, Any] | None) -> None:
-        worker, self._worker = self._worker, None
-        if worker is not None:
-            self._retire_worker(worker)
-        if isinstance(payload, dict) and payload.get("context_summary"):
-            self._context_summary = str(payload.get("context_summary") or "")
-            sig = payload.get("context_summary_sig")
-            if isinstance(sig, tuple) and len(sig) == 2:
-                self._context_summary_sig = sig
-            self.contextUsageChanged.emit()
-        for message in self._messages:
-            message.pop("image", None)
-        self._busy = False
-        self.busyChanged.emit()
-        self._status_text = ""
-        self.statusTextChanged.emit()
-        if payload is not None:
-            config = ai_settings.load_ai_config()
-            pt = int(payload.get("prompt_tokens") or 0)
-            ct = int(payload.get("completion_tokens") or 0)
-            cached = int(payload.get("cached_tokens") or 0)
-            rtok = int(payload.get("reasoning_tokens") or 0)
-            try:
-                ai_chat_store.record_usage(
-                    prompt_tokens=pt,
-                    completion_tokens=ct,
-                    cost_cny=(pt / 1e6) * config.price_in + (ct / 1e6) * config.price_out,
-                    cached_tokens=cached,
-                    reasoning_tokens=rtok,
-                )
-            except OSError:
-                log.debug("写用量失败", exc_info=True)
-            self.usageTextChanged.emit()
+        self._chat_ctrl.finish_chat(payload)
 
     def _detach_active_worker(self) -> None:
         """中止并解绑当前在途 worker，避免旧会话迟到信号污染新状态。"""
@@ -1761,24 +1248,4 @@ class AiBridge(QObject):
     @Slot()
     def clearHistory(self) -> None:
         """清空当前会话历史：先中止在途生成，并清理提案与状态。"""
-        self._detach_active_worker()
-        self._stream_timer.stop()
-        self._stream_r_buf.clear()
-        self._stream_c_buf.clear()
-        self._context_summary = ""
-        self._context_summary_sig = None
-        self._context_banner_dismissed = False
-        self._messages = []
-        self._message_model.reset_messages([])
-        self._last_proposal = {}
-        self._applied_note = ""
-        self._last_applied_action = {}
-        self._tool_steps = []
-        self._status_text = ""
-        self.messagesChanged.emit()
-        self.proposalChanged.emit()
-        self.toolStepsChanged.emit()
-        self.statusTextChanged.emit()
-        ai_chat_store.clear()
-        _sessions_mod.sync_sessions_model(self._sessions_model)
-        self.sessionsChanged.emit()
+        self._chat_ctrl.clear_history()

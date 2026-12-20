@@ -165,7 +165,7 @@ async def init_db():
         except Exception:
             # 吞的是「列已存在」这一条（SQLite 无 IF NOT EXISTS 的 ADD COLUMN）；
             # 其它错误（磁盘/锁）会在后续 INSERT 时暴露，不在这里掩盖
-            pass
+            log.debug("services/importers/getprices.py:168 suppressed exception", exc_info=True)
         await db.commit()
 
 

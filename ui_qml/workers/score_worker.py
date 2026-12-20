@@ -73,7 +73,7 @@ class ScoreW(BaseBatchScoreWorker):
             try:
                 self._calc_item(item)
             except Exception:
-                pass
+                log.debug("ui_qml/workers/score_worker.py:76 suppressed exception", exc_info=True)
             if (i + 1) % 50 == 0 or i == total - 1:
                 self.progress.emit(i + 1, total)
         self.done.emit(self._items)

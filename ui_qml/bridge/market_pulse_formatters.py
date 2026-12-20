@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from core.constants import TRADE_HUB_IDS
+from core.logger import log
 
 #: 缺值占位符（与全仓一致：不用 0 冒充「没数据」）
 _DASH = "—"
@@ -77,6 +78,7 @@ def _contrast_color(color_or_token: str, bg_hex: str | None = None) -> str:
     try:
         return ensure_contrast(color, bg, MIN_NON_TEXT_RATIO)
     except Exception:
+        log.debug("ui_qml/bridge/market_pulse_formatters.py:79 suppressed exception", exc_info=True)
         return color
 
 

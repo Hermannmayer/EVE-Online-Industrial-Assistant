@@ -231,6 +231,9 @@ def apply_lp_memory_filter_state(bridge: Any, *, sales_tax_pct: float | None = N
         "rows": matched[:200],
         "total_matched": len(matched),
     }
+    lp_model = getattr(bridge, "_lp_rows_model", None)
+    if lp_model is not None:
+        lp_model.set_items(matched[:200])
 
 
 def apply_lp_rates_state(bridge: Any, raw: dict[str, Any], *, is_full_load: bool = True) -> None:

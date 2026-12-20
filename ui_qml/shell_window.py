@@ -90,7 +90,7 @@ class _ShellRunnable(QRunnable):
 
                 get_db().close_thread_connections()
             except Exception:
-                pass
+                log.debug("_ShellRunnable 线程连接释放跳过", exc_info=True)
 
 
 class _StatusLabelShim:
@@ -682,8 +682,27 @@ class ShellWindow(QQuickView):
                 cart.dispose()
             except Exception:
                 log.exception("购物车窗口关闭失败")
-        for worker in self.findChildren(QThread):
-            drop_worker(worker, wait_ms=3000)
+        from ui_qml.workers.lifecycle import wait_detached
+
+        seen: set[int] = set()
+        explicit_workers = [
+            getattr(self, "_price_worker", None),
+            getattr(self, "_price_check_worker", None),
+            getattr(self, "_backup_worker", None),
+        ]
+        for worker in [*explicit_workers, *self.findChildren(QThread)]:
+            if worker is None or id(worker) in seen:
+                continue
+            seen.add(id(worker))
+            drop_worker(worker, cancel=True, wait_ms=3000)
+        try:
+            QThreadPool.globalInstance().waitForDone(3000)
+        except Exception:
+            log.debug("ShellWindow QThreadPool waitForDone 跳过", exc_info=True)
+        try:
+            wait_detached(timeout_ms=3000)
+        except Exception:
+            log.debug("ShellWindow wait_detached 跳过", exc_info=True)
 
     # ══════════════════════════════════════════════════════════
     #  外壳公开 API

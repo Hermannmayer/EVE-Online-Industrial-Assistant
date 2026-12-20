@@ -53,6 +53,7 @@ def _hangars() -> list[dict]:
     try:
         return inventory_manager.get_hangars()
     except Exception:
+        log.debug("ui_qml/bridge/research_plan_bridge.py:55 suppressed exception", exc_info=True)
         return []
 
 
@@ -63,6 +64,7 @@ def _default_hangar_id(key: str) -> int | None:
 
         return user_settings.get_default_hangar_id(key)
     except Exception:
+        log.debug("ui_qml/bridge/research_plan_bridge.py:65 suppressed exception", exc_info=True)
         return None
 
 

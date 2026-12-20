@@ -57,6 +57,7 @@ class InitServiceWorker(ManagedWorker):
 
     def cancel(self):
         """取消初始化"""
+        super().cancel()
         self._service.cancel()
 
     def skip(self, step_key: str) -> bool:

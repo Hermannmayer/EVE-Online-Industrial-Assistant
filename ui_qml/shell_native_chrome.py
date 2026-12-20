@@ -43,6 +43,7 @@ def resize_border_width() -> int:
         padded = int(user32.GetSystemMetrics(SM_CXPADDEDBORDER))
         return max(6, frame + padded)
     except Exception:
+        log.debug("ui_qml/shell_native_chrome.py:45 suppressed exception", exc_info=True)
         return 6
 
 

@@ -104,6 +104,7 @@ def _win_version() -> tuple[int, int, int] | None:
         ver = sys.getwindowsversion()  # type: ignore[attr-defined]
         return (ver.major, ver.minor, ver.build)
     except Exception:
+        log.debug("ui_qml/dwm.py:106 suppressed exception", exc_info=True)
         return None
 
 
@@ -120,6 +121,7 @@ def _set_attr(hwnd: int, attr: int, value: int) -> bool:
         ok = dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(ctypes.c_int(value)), ctypes.sizeof(ctypes.c_int))
         return bool(ok == 0)
     except Exception:
+        log.debug("ui_qml/dwm.py:122 suppressed exception", exc_info=True)
         return False
 
 

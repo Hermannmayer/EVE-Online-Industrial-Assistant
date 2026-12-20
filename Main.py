@@ -200,7 +200,7 @@ def _global_exception_handler(exc_type, exc_value, exc_traceback):
             msg.setStandardButtons(QMessageBox.StandardButton.Ok)
             msg.exec()
         except Exception:
-            pass
+            log.debug("显示崩溃弹窗失败", exc_info=True)
 
 
 def _make_shell(hot_reload: bool):
@@ -347,8 +347,36 @@ def main():
 
     from services.database_manager import get_db
 
-    app.aboutToQuit.connect(unlock)
-    app.aboutToQuit.connect(get_db().close_all)
+    def _graceful_shutdown() -> None:
+        from PySide6.QtCore import QThreadPool
+
+        from ui_qml.window_host import reset_shared_qml_engine
+        from ui_qml.workers.lifecycle import wait_detached
+
+        try:
+            QThreadPool.globalInstance().waitForDone(3000)
+        except Exception:
+            log.debug("QThreadPool waitForDone 跳过", exc_info=True)
+        try:
+            wait_detached(timeout_ms=3000)
+        except Exception:
+            log.debug("wait_detached 跳过", exc_info=True)
+        try:
+            reset_shared_qml_engine()
+        except Exception:
+            log.debug("reset_shared_qml_engine 跳过", exc_info=True)
+        db = get_db()
+        try:
+            db.checkpoint_all(mode="TRUNCATE")
+        except Exception:
+            log.debug("退出 WAL checkpoint 跳过", exc_info=True)
+        try:
+            db.close_all()
+        except Exception:
+            log.debug("db.close_all 跳过", exc_info=True)
+        unlock()
+
+    app.aboutToQuit.connect(_graceful_shutdown)
 
     from ui_qml.workers.startup_worker import StartupCheckWorker
 
@@ -374,6 +402,10 @@ def main():
         （GUI 线程）排队投递，这才是安全的。
         """
 
+        def __init__(self) -> None:
+            super().__init__()
+            self._main_window = None
+
         @Slot(bool, list)
         def handle(self, ready: bool, missing_keys: list) -> None:
             if ready:
@@ -381,6 +413,7 @@ def main():
 
                 def _build_and_complete() -> None:
                     win = _make_shell(HOT_RELOAD)  # splash 仍在屏，构建期无空白
+                    self._main_window = win
 
                     def _show_main() -> None:
                         win.show()
@@ -397,7 +430,9 @@ def main():
 
                 def _show_wizard_then_main():
                     InitWizard(auto_mode=True, prechecked_missing=missing_keys).exec()
-                    _make_shell(HOT_RELOAD).show()
+                    win = _make_shell(HOT_RELOAD)
+                    self._main_window = win
+                    win.show()
 
                 splash.complete(_show_wizard_then_main)
 

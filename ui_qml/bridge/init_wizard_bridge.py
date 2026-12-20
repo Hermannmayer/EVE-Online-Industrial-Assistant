@@ -436,7 +436,7 @@ class InitWizardBridge(DialogBridge):
             self._eta_text = f"✅ {summary}  🕐 已用 {self._elapsed_now()}"
             if self._auto_mode:
                 if self._worker:
-                    self._worker.wait()
+                    drop_worker(self._worker, cancel=False, wait_ms=1500)
                 if self._on_done_callback:
                     self._on_done_callback()
                 self.accept()
@@ -560,9 +560,10 @@ class InitWizardQmlDialog(QmlDialog):
     # ── 关窗语义（原 `closeEvent` / `reject`）─────────────────
 
     def showEvent(self, event: Any) -> None:
-        """显示时重新刷一次步骤状态（原 `showEvent` 里调 `_init_steps_from_check`）。"""
+        """显示时重新刷一次步骤状态（运行中跳过，避免在主线程重复全库扫描）。"""
         super().showEvent(event)
-        self.bridge.refresh_steps()
+        if not self.bridge.runActive:
+            self.bridge.refresh_steps()
 
     def reject(self) -> None:
         """ESC / 关窗：运行中忽略，空闲态真实关闭。
