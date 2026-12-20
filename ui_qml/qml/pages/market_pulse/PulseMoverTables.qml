@@ -38,10 +38,26 @@ ColumnLayout {
         if (!root.pulse || !root.pulse.filteredMovers)
             return []
         const fm = root.pulse.filteredMovers
-        if (root.moverTab === 1) return fm.losers || []
-        if (root.moverTab === 2) return fm.spread_expanders || []
-        return fm.gainers || []
+        if (root.moverTab === 0)
+            return (fm.pullback_materials && fm.pullback_materials.length > 0)
+                   ? fm.pullback_materials : (fm.losers || [])
+        if (root.moverTab === 1)
+            return (fm.volume_spikes && fm.volume_spikes.length > 0)
+                   ? fm.volume_spikes : (fm.gainers || [])
+        return (fm.net_spread_ops && fm.net_spread_ops.length > 0)
+               ? fm.net_spread_ops : (fm.spread_expanders || [])
     }
+
+    readonly property string _moverExplanation: {
+        if (root.moverTab === 0)
+            return qsTr("近 7 日明显回调且流动性充足的常用原料，适合分批挂买单抄底备料")
+        if (root.moverTab === 1)
+            return qsTr("近 3 日成交显著放量且价格异动的高流动商品，留意补货或出货窗口")
+        return qsTr("当前买一卖一扣税后仍具可观净价差的活跃商品，适合挂单做市套利")
+    }
+
+    readonly property var _planImpacts: (root.pulse && root.pulse.planCostImpacts) ? root.pulse.planCostImpacts : []
+    readonly property bool _hasPlanImpacts: root._planImpacts.length > 0
 
     // ── 列宽常量 ──────────────────────────────────────────────
     readonly property int mW1: Math.round(80 * Theme.fontScale)
@@ -73,7 +89,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.preferredWidth: 3
             implicitHeight: Math.round(320 * Theme.fontScale)
-            title: qsTr("高流动性异动榜（≤20 条）")
+            title: qsTr("商贸机会信号（日均额 ≥ 5 亿 ISK）")
 
             ColumnLayout {
                 anchors.fill: parent
@@ -81,7 +97,7 @@ ColumnLayout {
 
                 Text {
                     Layout.fillWidth: true
-                    text: qsTr("近3日放量异动（日成交额 ≥ 2亿 ISK，已过滤冷门杂货；点行或「K线」看走势）")
+                    text: root._moverExplanation
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: root.fntSmall
@@ -93,7 +109,7 @@ ColumnLayout {
                     spacing: Math.round(4 * Theme.fontScale)
 
                     Repeater {
-                        model: [qsTr("放量上涨"), qsTr("放量下跌"), qsTr("剪刀差扩张")]
+                        model: [qsTr("进料回调口"), qsTr("放量异动"), qsTr("高价差挂单")]
 
                         FButton {
                             required property var modelData
@@ -115,7 +131,7 @@ ColumnLayout {
                     Text {
                         width: root._nameW(parent.width, Math.round(350 * Theme.fontScale))
                         height: parent.height
-                        text: qsTr("物品")
+                        text: qsTr("物品 / 信号")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: root.fntSmall
@@ -181,6 +197,7 @@ ColumnLayout {
                             required property int index
                             readonly property int itemTid: Number(modelData.typeId !== undefined ? modelData.typeId : (modelData.type_id || 0))
                             readonly property string itemName: String(modelData.name || itemTid)
+                            readonly property string sigNote: String(modelData.signalNote || "")
                             width: filteredList.width
                             height: root.rowH
                             color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
@@ -188,15 +205,44 @@ ColumnLayout {
                             Row {
                                 anchors.fill: parent
 
-                                Text {
+                                RowLayout {
                                     width: root._nameW(parent.width, Math.round(350 * Theme.fontScale))
                                     height: parent.height
-                                    text: itemName
-                                    color: Theme.textPrimary
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: root.fntBase
-                                    verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
+                                    spacing: Math.round(4 * Theme.fontScale)
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        text: itemName
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntBase
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Rectangle {
+                                        visible: sigNote !== ""
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.maximumWidth: Math.round(108 * Theme.fontScale)
+                                        implicitWidth: sigNoteTxt.implicitWidth + Math.round(8 * Theme.fontScale)
+                                        implicitHeight: Math.round(17 * Theme.fontScale)
+                                        radius: 3
+                                        color: Theme.bgSurfaceLight
+                                        border.width: 1
+                                        border.color: Theme.border
+
+                                        Text {
+                                            id: sigNoteTxt
+                                            anchors.centerIn: parent
+                                            width: Math.min(implicitWidth, Math.round(100 * Theme.fontScale))
+                                            text: sigNote
+                                            color: Theme.accentCyan
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Math.max(9, root.fntSmall - 1)
+                                            elide: Text.ElideRight
+                                        }
+                                    }
                                 }
                                 Text {
                                     width: Math.round(80 * Theme.fontScale)
@@ -319,7 +365,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.preferredWidth: 2
             implicitHeight: Math.round(320 * Theme.fontScale)
-            title: qsTr("我的产线 / 机库受影响物料")
+            title: qsTr("我的产线成本变动（近 7 日）")
 
             ColumnLayout {
                 anchors.fill: parent
@@ -327,14 +373,31 @@ ColumnLayout {
 
                 Text {
                     Layout.fillWidth: true
-                    text: qsTr("你当前机库库存与活跃制造计划中，近7日涨跌 ≥ 3% 的受影响物料（估算金额变化）")
+                    text: root._hasPlanImpacts
+                          ? qsTr("根据你在「制造」页的活跃排产计划，自动反推近 7 日原料成本与毛利变动；点击主因材料直达 K 线")
+                          : qsTr("你当前机库库存与活跃制造计划中，近7日涨跌 ≥ 3% 的受影响物料（估算金额变化）")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: root.fntSmall
                     elide: Text.ElideRight
                 }
 
+                // ── 表头：计划成本变动视图 ──────────────────────────────
+                RowLayout {
+                    visible: root._hasPlanImpacts
+                    Layout.fillWidth: true
+                    height: root.rowH
+                    spacing: Math.round(6 * Theme.fontScale)
+
+                    Text { Layout.fillWidth: true; Layout.fillHeight: true; text: qsTr("排产计划 / 流程"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; verticalAlignment: Text.AlignVCenter }
+                    Text { Layout.preferredWidth: Math.round(86 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("7日原料变动"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { Layout.preferredWidth: Math.round(86 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("毛利影响"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                    Text { Layout.preferredWidth: Math.round(138 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("主因材料（点击看K线）"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: root.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                }
+
+                // ── 表头：回退视图（机库/计划受影响物料） ──────────────
                 Row {
+                    visible: !root._hasPlanImpacts
                     Layout.fillWidth: true
                     height: root.rowH
 
@@ -383,9 +446,118 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
+                    // ── per-plan impact rows ──────────────────────────────
+                    ListView {
+                        id: planImpactList
+                        anchors.fill: parent
+                        visible: root._hasPlanImpacts
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: root._planImpacts
+
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                        delegate: Rectangle {
+                            required property var modelData
+                            required property int index
+                            readonly property int driverTid: Number(modelData.topDriverTypeId || 0)
+                            readonly property string driverName: String(modelData.topDriverName || "")
+                            readonly property string driverChg: String(modelData.topDriverChgText || "")
+                            width: planImpactList.width
+                            height: Math.max(root.rowH + 6, Math.round(32 * Theme.fontScale))
+                            color: index % 2 === 1 ? Theme.bgDark : Theme.bgSurface
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 2
+                                anchors.rightMargin: 2
+                                spacing: Math.round(6 * Theme.fontScale)
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    spacing: 1
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: modelData.planName || "—"
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.fntBase
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        visible: (modelData.runsText || "") !== ""
+                                        text: modelData.runsText || ""
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Math.max(9, root.fntSmall - 1)
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                Text {
+                                    Layout.preferredWidth: Math.round(86 * Theme.fontScale)
+                                    Layout.fillHeight: true
+                                    text: modelData.bomDeltaText || "—"
+                                    color: root._color(modelData.bomDeltaToken || modelData.netImpactToken || "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.fntSmall
+                                    font.bold: true
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    Layout.preferredWidth: Math.round(86 * Theme.fontScale)
+                                    Layout.fillHeight: true
+                                    text: modelData.netImpactText || "—"
+                                    color: root._color(modelData.netImpactToken || modelData.bomDeltaToken || "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.fntSmall
+                                    font.bold: true
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+
+                                FButton {
+                                    visible: driverName !== ""
+                                    Layout.preferredWidth: Math.round(138 * Theme.fontScale)
+                                    Layout.alignment: Qt.AlignVCenter
+                                    compact: true
+                                    text: qsTr("主因：%1 %2").arg(driverName).arg(driverChg)
+                                    onClicked: {
+                                        if (root.pulse && driverTid > 0 && typeof root.pulse.selectKlineItem === "function")
+                                            root.pulse.selectKlineItem(driverTid)
+                                        else if (root.pulse && driverTid > 0)
+                                            root.pulse.openItemById(driverTid, driverName)
+                                    }
+                                }
+
+                                Text {
+                                    visible: driverName === ""
+                                    Layout.preferredWidth: Math.round(138 * Theme.fontScale)
+                                    Layout.fillHeight: true
+                                    text: "—"
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.fntSmall
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                            }
+                        }
+                    }
+
+                    // ── 回退列表：affectedAlerts ───────────────────────────
                     ListView {
                         id: alertList
                         anchors.fill: parent
+                        visible: !root._hasPlanImpacts
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         model: root.pulse ? root.pulse.affectedAlerts : []
@@ -451,6 +623,7 @@ ColumnLayout {
 
                     FTableClickArea {
                         anchors.fill: parent
+                        visible: !root._hasPlanImpacts
                         owner: alertList
                         rowHeight: root.rowH
                         cursorShape: Qt.PointingHandCursor
@@ -463,8 +636,11 @@ ColumnLayout {
 
                     Text {
                         anchors.centerIn: parent
-                        visible: alertList.count === 0
-                        text: qsTr("当前产线/机库无受波动影响的物料")
+                        width: parent.width - 2 * root.pad
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        visible: !root._hasPlanImpacts && alertList.count === 0
+                        text: qsTr("在「制造」页添加排产计划后，此处将自动反推每张制造单的 7 日原料成本与毛利变动")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: root.fntSmall

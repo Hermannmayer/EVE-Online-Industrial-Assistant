@@ -358,6 +358,8 @@ Item {
                     property int spImplantBonus: 4            // 0 | 3 | 4 | 5
                     property int spBiologyLevel: 5            // 0..5
                     property string spTier: "5to50m"          // "lt5m" | "5to50m" | "50to80m" | "gt80m"
+                    property int spMonthlyPlex: (page.pulse && page.pulse.spMonthlyPlex !== undefined)
+                                                ? Number(page.pulse.spMonthlyPlex) : 500
                     readonly property var _trainingProfile: (page.pulse && page.pulse.barometer && page.pulse.barometer.trainingProfile)
                                                             ? page.pulse.barometer.trainingProfile : null
                     function _commitSpProfile() {
@@ -902,6 +904,44 @@ Item {
                                 }
                             }
 
+                            // 单月订阅成本预设
+                            RowLayout {
+                                objectName: "spMonthlyPlexRow"
+                                Layout.fillWidth: true
+                                spacing: Math.round(6 * Theme.fontScale)
+
+                                Text {
+                                    height: Math.round(24 * Theme.fontScale)
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("单月订阅成本：")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                }
+
+                                Repeater {
+                                    model: [
+                                        { val: 500, label: qsTr("500 PLEX (原价)") },
+                                        { val: 325, label: qsTr("325 PLEX (年卡折合)") },
+                                        { val: 200, label: qsTr("200 PLEX (MCT折合)") }
+                                    ]
+                                    FButton {
+                                        required property var modelData
+                                        objectName: "spMonthlyPlexBtn_" + modelData.val
+                                        compact: true
+                                        primary: lpBrainView.spMonthlyPlex === modelData.val
+                                        text: modelData.label
+                                        onClicked: {
+                                            lpBrainView.spMonthlyPlex = modelData.val
+                                            if (page.pulse && typeof page.pulse.setSpMonthlyPlex === "function")
+                                                page.pulse.setSpMonthlyPlex(modelData.val)
+                                        }
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+                            }
+
                             // 动态计算结果摘要
                             RowLayout {
                                 Layout.fillWidth: true
@@ -950,8 +990,8 @@ Item {
                                 height: page.rowH
                                 spacing: Math.round(6 * Theme.fontScale)
                                 Text { Layout.preferredWidth: Math.round(300 * Theme.fontScale); Layout.minimumWidth: Math.round(240 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("获取方式"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; verticalAlignment: Text.AlignVCenter }
-                                Text { Layout.preferredWidth: Math.round(95 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("获得 SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                Text { Layout.preferredWidth: Math.round(115 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("当前市价"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { Layout.preferredWidth: Math.round(115 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("补100万SP花费"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                Text { Layout.preferredWidth: Math.round(105 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("补100万SP耗时"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                                 Text { Layout.preferredWidth: Math.round(130 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("折合 ISK/10万SP"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                                 Text { Layout.fillWidth: true; Layout.minimumWidth: Math.round(120 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("说明"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                             }
@@ -1022,9 +1062,9 @@ Item {
                                             }
                                         }
 
-                                        Text { Layout.preferredWidth: Math.round(95 * Theme.fontScale); Layout.fillHeight: true; text: modelData.spText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { Layout.preferredWidth: Math.round(115 * Theme.fontScale); Layout.fillHeight: true; text: modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { Layout.preferredWidth: Math.round(130 * Theme.fontScale); Layout.fillHeight: true; text: modelData.costPer100kText || "—"; color: isRec ? Theme.accentGreen : Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { Layout.preferredWidth: Math.round(115 * Theme.fontScale); Layout.fillHeight: true; text: modelData.cost1mText || modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { Layout.preferredWidth: Math.round(105 * Theme.fontScale); Layout.fillHeight: true; text: modelData.time1mText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { Layout.preferredWidth: Math.round(130 * Theme.fontScale); Layout.fillHeight: true; text: modelData.costPer100kText || "—"; color: Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                                         Text {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: Math.round(120 * Theme.fontScale)

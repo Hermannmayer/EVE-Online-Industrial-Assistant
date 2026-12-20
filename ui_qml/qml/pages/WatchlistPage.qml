@@ -43,6 +43,15 @@ Item {
     property string thresholdKind: "buy"
     //: 顶部提示（添加失败等），短暂显示
     property string hint: ""
+    //: 单品 K 线与价格参考线数据（由桥属性 selectedKline 提供）
+    readonly property var selectedKline: (page.watch && page.watch.selectedKline) ? page.watch.selectedKline : ({})
+    property int klineChartHeight: Math.round(260 * Theme.fontScale)
+    property bool klineChartExpanded: false
+
+    onCurrentRowChanged: {
+        if (page.watch && typeof page.watch.loadItemKline === "function")
+            page.watch.loadItemKline(page.currentRow)
+    }
 
     // 整页不透明底（宿主是透明清屏的 QQuickWidget，见 IndustryPage 的同款说明）
     Rectangle {
@@ -399,26 +408,72 @@ Item {
                                 fillMode: Image.PreserveAspectFit
                             }
 
-                            Text {
-                                id: rowNameText
+                            RowLayout {
+                                id: rowNameRow
                                 anchors.left: rowIcon.right
                                 anchors.leftMargin: 6
                                 anchors.right: parent.right
                                 anchors.rightMargin: 6
                                 anchors.top: parent.top
                                 anchors.topMargin: Math.round(3 * Theme.fontScale)
-                                text: rowCard.modelData.name
-                                color: rowCard.isCurrent ? Theme.tableRowSelectedText : Theme.textPrimary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: page.fntBase
-                                elide: Text.ElideRight
+                                spacing: 4
+
+                                Text {
+                                    id: rowNameText
+                                    Layout.fillWidth: true
+                                    text: rowCard.modelData.name
+                                    color: rowCard.isCurrent ? Theme.tableRowSelectedText : Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntBase
+                                    elide: Text.ElideRight
+                                }
+
+                                Rectangle {
+                                    visible: String(rowCard.modelData.distToBuyText || "") !== ""
+                                    implicitWidth: buyBadgeTxt.implicitWidth + 6
+                                    implicitHeight: Math.round(15 * Theme.fontScale)
+                                    radius: 3
+                                    color: Theme.bgSurfaceLight
+                                    border.width: 1
+                                    border.color: Theme.accentGreen
+
+                                    Text {
+                                        id: buyBadgeTxt
+                                        anchors.centerIn: parent
+                                        text: String(rowCard.modelData.distToBuyText || "")
+                                        color: Theme.accentGreen
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Math.max(9, page.fntSmall - 2)
+                                        font.bold: true
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: String(rowCard.modelData.distToSellText || "") !== ""
+                                    implicitWidth: sellBadgeTxt.implicitWidth + 6
+                                    implicitHeight: Math.round(15 * Theme.fontScale)
+                                    radius: 3
+                                    color: Theme.bgSurfaceLight
+                                    border.width: 1
+                                    border.color: Theme.accentOrange
+
+                                    Text {
+                                        id: sellBadgeTxt
+                                        anchors.centerIn: parent
+                                        text: String(rowCard.modelData.distToSellText || "")
+                                        color: Theme.accentOrange
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Math.max(9, page.fntSmall - 2)
+                                        font.bold: true
+                                    }
+                                }
                             }
 
                             Text {
-                                anchors.left: rowNameText.left
+                                anchors.left: rowNameRow.left
                                 anchors.right: parent.right
                                 anchors.rightMargin: 6
-                                anchors.top: rowNameText.bottom
+                                anchors.top: rowNameRow.bottom
                                 text: qsTr("买 %1  卖 %2  %3").arg(rowCard.modelData.buyText).arg(rowCard.modelData.sellText).arg(rowCard.modelData.riseText)
                                 color: rowCard.isCurrent ? Theme.tableRowSelectedText : Theme.textSecondary
                                 font.family: "Consolas"
@@ -465,6 +520,7 @@ Item {
 
             // ── 右：选中物品详情 ────────────────────────────────
             Rectangle {
+                id: watchDetailFrame
                 objectName: "watchDetailFrame"
                 SplitView.fillWidth: true
                 SplitView.minimumWidth: 320
@@ -473,14 +529,126 @@ Item {
                 border.width: 1
                 border.color: Theme.border
 
-                WatchlistDetailPane {
-                    id: detailPane
+                ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: 2
-                    watch: page.watch
+                    anchors.margins: 4
+                    spacing: page.pad
 
-                    onThresholdRequested: function (kind) {
-                        page.openThreshold(page.currentRow, kind)
+                    // 单品 K 线与价格参考线
+                    FChartStage {
+                        objectName: "watchKlineStage"
+                        Layout.fillWidth: true
+                        stageHeight: page.klineChartExpanded
+                                     ? Math.max(Math.round(420 * Theme.fontScale), Math.round(watchDetailFrame.height * 0.85))
+                                     : page.klineChartHeight
+                        minHeight: Math.round(180 * Theme.fontScale)
+                        maxHeight: Math.max(Math.round(520 * Theme.fontScale), Math.round(watchDetailFrame.height * 0.9))
+                        resizable: true
+                        expanded: page.klineChartExpanded
+                        onHeightEdited: (h) => {
+                            page.klineChartExpanded = false
+                            page.klineChartHeight = h
+                        }
+                        onExpandRequested: page.klineChartExpanded = true
+                        onCollapseRequested: page.klineChartExpanded = false
+                        title: qsTr("单品 K 线与价格参考线")
+                        note: page.selectedKline.name ? String(page.selectedKline.name) : ""
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: Math.round(4 * Theme.fontScale)
+
+                            // 头部行情条 + 快捷阈值按钮 + 问 AI
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Math.round(8 * Theme.fontScale)
+
+                                Text {
+                                    text: page.selectedKline.name ? String(page.selectedKline.name) : qsTr("未选择物品")
+                                    color: Theme.textBright
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.round(13 * Theme.fontScale)
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                    Layout.maximumWidth: Math.round(180 * Theme.fontScale)
+                                }
+
+                                Text {
+                                    visible: !!(page.selectedKline.sellPriceText || page.selectedKline.buyPriceText)
+                                    text: qsTr("卖 %1 · 买 %2")
+                                          .arg(page.selectedKline.sellPriceText || "—")
+                                          .arg(page.selectedKline.buyPriceText || "—")
+                                    color: Theme.textPrimary
+                                    font.family: "Consolas"
+                                    font.pixelSize: page.fntSmall
+                                }
+
+                                Text {
+                                    visible: String(page.selectedKline.chgFromAddedText || "") !== ""
+                                    text: qsTr("较加入 %1").arg(String(page.selectedKline.chgFromAddedText || ""))
+                                    color: String(page.selectedKline.chgFromAddedText || "").indexOf("+") === 0
+                                           ? Theme.accentRed
+                                           : (String(page.selectedKline.chgFromAddedText || "").indexOf("-") === 0
+                                              ? Theme.accentGreen : Theme.textSecondary)
+                                    font.family: "Consolas"
+                                    font.pixelSize: page.fntSmall
+                                    font.bold: true
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                FButton {
+                                    compact: true
+                                    enabled: page.currentRow >= 0
+                                    text: qsTr("设进料线")
+                                    onClicked: page.openThreshold(page.currentRow, "buy")
+                                }
+
+                                FButton {
+                                    compact: true
+                                    enabled: page.currentRow >= 0
+                                    text: qsTr("设出货线")
+                                    onClicked: page.openThreshold(page.currentRow, "sell")
+                                }
+
+                                FButton {
+                                    compact: true
+                                    primary: true
+                                    enabled: page.currentRow >= 0
+                                    text: qsTr("问 AI")
+                                    onClicked: {
+                                        if (page.watch && typeof page.watch.askAiItem === "function")
+                                            page.watch.askAiItem(page.currentRow)
+                                        else if (page.watch && typeof page.watch.askAi === "function")
+                                            page.watch.askAi(page.currentRow)
+                                    }
+                                }
+                            }
+
+                            FLineChart {
+                                id: watchKlineChart
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                candles: page.selectedKline.candles || []
+                                xLabels: page.selectedKline.xLabels || []
+                                refLines: page.selectedKline.refLines || []
+                                zoomable: true
+                                showMa5: true
+                                showMa20: true
+                                emptyText: qsTr("点击左侧关注物品查看 K 线与进料/出货参考线")
+                            }
+                        }
+                    }
+
+                    WatchlistDetailPane {
+                        id: detailPane
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        watch: page.watch
+
+                        onThresholdRequested: function (kind) {
+                            page.openThreshold(page.currentRow, kind)
+                        }
                     }
                 }
             }

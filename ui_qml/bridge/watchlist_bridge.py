@@ -144,6 +144,51 @@ def _triggered(row: dict[str, Any]) -> bool:
     )
 
 
+def _short_date(value: str) -> str:
+    """`2026-10-05` → `10-05`（K 线横轴标签）。"""
+    return value[5:] if len(value) >= 10 and value[4] == "-" else value
+
+
+def _empty_kline() -> dict[str, Any]:
+    return {
+        "typeId": 0,
+        "name": "",
+        "dates": [],
+        "candles": [],
+        "xLabels": [],
+        "refLines": [],
+        "sellPriceText": DASH,
+        "buyPriceText": DASH,
+        "addedPriceText": DASH,
+        "chgFromAddedText": DASH,
+        "chgFromAddedToken": "",
+        "buyThresholdText": DASH,
+        "sellThresholdText": DASH,
+        "buyThresholdVal": 0.0,
+        "sellThresholdVal": 0.0,
+    }
+
+
+def _dist_to_buy_text(buy_price: float | None, buy_thresh: float | None) -> str:
+    """距离进料买价提醒线的文案（如 `-3.2% 触发` 或 `已触及`）。"""
+    if buy_thresh is None or buy_price is None:
+        return ""
+    if buy_price <= buy_thresh:
+        return "已触及"
+    pct = (buy_thresh - buy_price) / buy_price * 100.0
+    return f"{pct:+.1f}% 触发"
+
+
+def _dist_to_sell_text(sell_price: float | None, sell_thresh: float | None) -> str:
+    """距离出货止盈卖价线的文案（如 `+5.4% 触发` 或 `已触及`）。"""
+    if sell_thresh is None or sell_price is None:
+        return ""
+    if sell_price >= sell_thresh:
+        return "已触及"
+    pct = (sell_thresh - sell_price) / sell_price * 100.0
+    return f"{pct:+.1f}% 触发"
+
+
 def sort_rows(
     rows: list[dict[str, Any]],
     mode: int,
@@ -476,6 +521,7 @@ class WatchlistBridge(QObject):
     rangeChanged = Signal()  # 折线图时间粒度（近 7/30/90/180 天）
     alertsChanged = Signal()
     alertTriggered = Signal(str, str)  # (title, message)
+    klineChanged = Signal()
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -500,6 +546,7 @@ class WatchlistBridge(QObject):
         #: 选中项的 `watchlist_items.id` —— 刷新/排序后按它重新定位（行号会变）
         self._selected_id: int | None = None
         self._detail: dict[str, Any] = {"valid": False, "rows": []}
+        self._selected_kline: dict[str, Any] = _empty_kline()
         self._chart_labels: list[str] = []
         self._price_series: list[dict] = []
         self._volume_series: list[dict] = []
@@ -605,10 +652,22 @@ class WatchlistBridge(QObject):
         rise = {_tid(row): rise_pct(row) for row in rows}
         for row in rows:
             row["rise_text"] = _fmt_pct(rise.get(_tid(row)))
+            buy_p = _num(row.get("buy_price"))
+            sell_p = _num(row.get("sell_price"))
+            buy_t = _num(row.get("price_threshold_buy") if "price_threshold_buy" in row else row.get("buy_threshold"))
+            sell_t = _num(
+                row.get("price_threshold_sell") if "price_threshold_sell" in row else row.get("sell_threshold")
+            )
+            row["distToBuyText"] = _dist_to_buy_text(buy_p, buy_t)
+            row["distToSellText"] = _dist_to_sell_text(sell_p, sell_t)
         self._model.set_rows(sort_rows(rows, self._sort_index, rise))
         self.rowsChanged.emit()
         self._reselect()
         self.detailChanged.emit()
+        # 若当前已加载某物品 K 线，刷新后同步更新其参考线与实时价
+        cur_tid = int(self._selected_kline.get("typeId") or 0)
+        if cur_tid > 0:
+            self.loadItemKlineByTypeId(cur_tid)
         self._push_status()
 
     def _reselect(self) -> None:
@@ -838,6 +897,106 @@ class WatchlistBridge(QObject):
     rangeIndex = Property(int, lambda self: self._range_index, notify=rangeChanged)
     #: 图上写出来的口径 + 粒度说明（主物品这两条线是**绝对值**，材料叠加图才归一化）
     baseNote = Property(str, lambda self: self._base_note, notify=detailChanged)
+    selectedKline = Property("QVariantMap", lambda self: dict(self._selected_kline), notify=klineChanged)  # type: ignore[arg-type]
+
+    @Slot(int)
+    def loadItemKline(self, row: int) -> None:
+        """按行号加载该关注物品的 180 日 K 线与锚点/阈值参考线。"""
+        item = self._row(row)
+        if item is None:
+            self._selected_kline = _empty_kline()
+            self.klineChanged.emit()
+            return
+        self._load_kline_for_item(item)
+
+    @Slot(int)
+    def loadItemKlineByTypeId(self, type_id: int) -> None:
+        """按 type_id 查找关注物品并加载 180 日 K 线与锚点/阈值参考线。"""
+        tid = int(type_id or 0)
+        if tid <= 0:
+            self._selected_kline = _empty_kline()
+            self.klineChanged.emit()
+            return
+        target = next((r for r in self._model._rows if _tid(r) == tid), None)
+        if target is None:
+            self._selected_kline = _empty_kline()
+            self.klineChanged.emit()
+            return
+        self._load_kline_for_item(target)
+
+    def _load_kline_for_item(self, item: dict[str, Any]) -> None:
+        type_id = _tid(item)
+        region_id = int(item.get("region_id") or 0)
+        raw: dict[str, Any] = {}
+        try:
+            from services import market_chain_service
+
+            fn = getattr(market_chain_service, "get_item_kline", None)
+            if callable(fn):
+                try:
+                    raw = dict(fn(type_id, region_id, days=180) or {})
+                except TypeError:
+                    try:
+                        raw = dict(fn(type_id, region_id=region_id, days=180) or {})
+                    except TypeError:
+                        raw = dict(fn(type_id, region_id) or {})
+        except Exception:
+            from core.logger import log
+
+            log.exception("读取关注物品 K 线失败 type_id=%s", type_id)
+            raw = {}
+
+        candles = list(raw.get("candles") or [])
+        dates = [str(d) for d in (raw.get("dates") or [c.get("date", "") for c in candles])]
+        x_labels = [_short_date(d) for d in dates]
+
+        buy_price = _num(item.get("buy_price"))
+        sell_price = _num(item.get("sell_price"))
+        added_price = _num(item.get("added_price"))
+        buy_thresh = _num(
+            item.get("price_threshold_buy") if "price_threshold_buy" in item else item.get("buy_threshold")
+        )
+        sell_thresh = _num(
+            item.get("price_threshold_sell") if "price_threshold_sell" in item else item.get("sell_threshold")
+        )
+
+        # FLineChart.qml refLines 契约：[{value: real, label: string, color: color}]
+        ref_lines: list[dict[str, Any]] = []
+        if added_price is not None and added_price > 0:
+            ref_lines.append({"value": float(added_price), "label": "加入锚点", "color": "#94a3b8"})
+        if buy_thresh is not None and buy_thresh > 0:
+            ref_lines.append({"value": float(buy_thresh), "label": "进料提醒线", "color": "#22c55e"})
+        if sell_thresh is not None and sell_thresh > 0:
+            ref_lines.append({"value": float(sell_thresh), "label": "出货止盈线", "color": "#ef4444"})
+
+        chg_val: float | None = None
+        if sell_price is not None and added_price is not None and added_price > 0:
+            chg_val = (sell_price - added_price) / added_price * 100.0
+        elif candles and added_price is not None and added_price > 0:
+            last_close = _num(candles[-1].get("close"))
+            if last_close is not None:
+                chg_val = (last_close - added_price) / added_price * 100.0
+
+        chg_token = "" if chg_val is None or chg_val == 0 else ("ACCENT_GREEN" if chg_val > 0 else "ACCENT_RED")
+
+        self._selected_kline = {
+            "typeId": type_id,
+            "name": str(item.get("zh_name") or item.get("en_name") or raw.get("name") or type_id),
+            "dates": dates,
+            "candles": candles,
+            "xLabels": x_labels,
+            "refLines": ref_lines,
+            "sellPriceText": _fmt_price(sell_price),
+            "buyPriceText": _fmt_price(buy_price),
+            "addedPriceText": _fmt_price(added_price),
+            "chgFromAddedText": _fmt_pct(chg_val),
+            "chgFromAddedToken": chg_token,
+            "buyThresholdText": _fmt_price(buy_thresh),
+            "sellThresholdText": _fmt_price(sell_thresh),
+            "buyThresholdVal": float(buy_thresh) if buy_thresh is not None else 0.0,
+            "sellThresholdVal": float(sell_thresh) if sell_thresh is not None else 0.0,
+        }
+        self.klineChanged.emit()
 
     @Slot(int)
     def setRangeIndex(self, index: int) -> None:

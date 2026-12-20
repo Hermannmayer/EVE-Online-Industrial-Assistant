@@ -216,6 +216,7 @@ _EMPTY_BAROMETER: dict[str, Any] = {
         "implantBonus": 5,
         "biologyLevel": 5,
         "spTier": "50m_80m",
+        "monthlyPlex": 500.0,
         "spPerHourText": "2,700 SP/h",
         "monthlySpText": "1,944,000 SP",
         "monthlyExtractionsText": "3.89 管/月",
@@ -241,6 +242,7 @@ def _calc_training_profile_defaults(
     implant_bonus: int = 5,
     biology_level: int = 5,
     sp_tier: str = "50m_80m",
+    monthly_plex: float = 500.0,
 ) -> dict[str, Any]:
     """按属性重分配与插头本地估算训练速率（后端未返回 training_profile 时的兜底）。"""
     mode = str(remap_mode or "optimal")
@@ -261,6 +263,7 @@ def _calc_training_profile_defaults(
         "implantBonus": imp,
         "biologyLevel": bio,
         "spTier": str(sp_tier or "50m_80m"),
+        "monthlyPlex": max(50.0, min(1000.0, float(monthly_plex))),
         "spPerHourText": f"{sp_per_hour:,.0f} SP/h",
         "monthlySpText": f"{monthly_sp:,.0f} SP",
         "monthlyExtractionsText": f"{monthly_extractions:.2f} 管/月",
@@ -272,11 +275,18 @@ def _format_sp_cost_row(r: dict[str, Any]) -> dict[str, Any]:
     sp_gain = r.get("sp_gain")
     unit_price = r.get("unit_price")
     isk_per_100k = r.get("isk_per_100k_sp")
+    cost_1m_sp = r.get("cost_1m_sp") if "cost_1m_sp" in r else r.get("cost1mSp")
+    cost_1m_val = _as_float(cost_1m_sp)
+    time_1m_sp = r.get("time_1m_sp") if "time_1m_sp" in r else r.get("time1mSp")
     return {
         "method": str(r.get("method") or r.get("name") or _DASH),
         "spText": str(r.get("spText") or (f"{int(sp_gain):,}" if sp_gain else _DASH)),
         "priceText": str(r.get("priceText") or (f"{_isk_compact(unit_price)} ISK" if unit_price else _DASH)),
         "costPer100kText": str(r.get("costPer100kText") or (_isk_compact(isk_per_100k) if isk_per_100k else _DASH)),
+        "cost1mText": str(
+            r.get("cost1mText") or (f"{_isk_compact(cost_1m_val)} ISK" if cost_1m_val is not None else _DASH)
+        ),
+        "time1mText": str(r.get("time1mText") or (str(time_1m_sp) if time_1m_sp not in (None, "") else _DASH)),
         "note": str(r.get("note") or ""),
         "recommended": bool(r.get("recommended", False)),
         "isUserTier": bool(r.get("is_user_tier") or r.get("isUserTier") or False),
@@ -1330,7 +1340,10 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
     if not barometer:
         barometer = _opt_call(_chain_service, "get_economic_barometer", region_id=region_id, default={})
     affected_alerts = _opt_call(_chain_service, "get_affected_plan_alerts", region_id=region_id, default=[])
-    filtered_movers = _opt_call(_movers_service, "get_filtered_movers", region_id=region_id, default={})
+    plan_cost_impacts = _opt_call(_chain_service, "get_plan_cost_impacts", region_id=region_id, default=[])
+    filtered_movers = _opt_call(_chain_service, "get_filtered_movers", region_id=region_id, default={})
+    if not filtered_movers:
+        filtered_movers = _opt_call(_movers_service, "get_filtered_movers", region_id=region_id, default={})
     lp_rates = _opt_call(_lp_store_service, "get_lp_exchange_rates", region_id=region_id, default={})
     macro_sectors = _opt_call(_chain_service, "get_macro_sector_matrix", region_id=region_id, default=[])
     raw_macro_list = macro_sectors.get("sectors", []) if isinstance(macro_sectors, dict) else (macro_sectors or [])
@@ -1354,6 +1367,7 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
         "dynamic_chains": list(dynamic_chains or []),
         "barometer": dict(barometer or {}),
         "affected_alerts": list(affected_alerts or []),
+        "plan_cost_impacts": list(plan_cost_impacts or []),
         "filtered_movers": dict(filtered_movers or {}),
         "lp_rates": dict(lp_rates or {}),
         "macro_sectors": macro_sectors_clean,
@@ -1471,6 +1485,7 @@ class MarketPulseBridge(QObject):
         self._sp_implant_bonus = 5
         self._sp_biology_level = 5
         self._sp_tier = "50m_80m"
+        self._sp_monthly_plex = 500.0
         self._tax_accounting = 5
         self._tax_broker = 5
         self._barometer: dict[str, Any] = dict(_EMPTY_BAROMETER)
@@ -1495,8 +1510,12 @@ class MarketPulseBridge(QObject):
             "gainers": [],
             "losers": [],
             "spread_expanders": [],
+            "pullback_materials": [],
+            "volume_spikes": [],
+            "net_spread_ops": [],
         }
         self._affected_alerts: list[dict] = []
+        self._plan_cost_impacts: list[dict[str, Any]] = []
         self._macro_sectors: list[dict] = []
         self._watched_ids: list[int] | None = None
 
@@ -1681,6 +1700,7 @@ class MarketPulseBridge(QObject):
     spImplantBonus = Property(int, lambda self: self._sp_implant_bonus, notify=barometerChanged)
     spBiologyLevel = Property(int, lambda self: self._sp_biology_level, notify=barometerChanged)
     spTier = Property(str, lambda self: self._sp_tier, notify=barometerChanged)
+    spMonthlyPlex = Property(float, lambda self: self._sp_monthly_plex, notify=barometerChanged)
     barometer = Property(dict, lambda self: self._barometer, notify=barometerChanged)
     lpRates = Property(dict, lambda self: self._lp_rates, notify=lpChanged)
     lpSyncBusy = Property(bool, lambda self: self._lp_sync_busy, notify=lpChanged)
@@ -1695,6 +1715,7 @@ class MarketPulseBridge(QObject):
     lpOfferType = Property(str, lambda self: self._lp_offer_type, notify=lpChanged)
     filteredMovers = Property(dict, lambda self: self._filtered_movers, notify=dataChanged)
     affectedAlerts = Property(list, lambda self: self._affected_alerts, notify=dataChanged)
+    planCostImpacts = Property("QVariantList", lambda self: list(self._plan_cost_impacts), notify=dataChanged)  # type: ignore[arg-type]
     macroSectors = Property(list, lambda self: self._macro_sectors, notify=dataChanged)
 
     @Property("QVariantList", notify=watchlistChanged)  # type: ignore[arg-type]
@@ -1816,6 +1837,7 @@ class MarketPulseBridge(QObject):
                             biology_level=self._sp_biology_level,
                             sp_tier=self._sp_tier,
                             sales_tax_pct=sales_tax_pct,
+                            monthly_plex=self._sp_monthly_plex,
                         )
                         or {}
                     )
@@ -1829,14 +1851,28 @@ class MarketPulseBridge(QObject):
                                 implant_bonus=self._sp_implant_bonus,
                                 biology_level=self._sp_biology_level,
                                 sp_tier=self._sp_tier,
+                                sales_tax_pct=sales_tax_pct,
                             )
                             or {}
                         )
                     except TypeError:
                         try:
-                            raw = dict(fn(region_id=self._region_id(), days=self._barometer_days) or {})
+                            raw = dict(
+                                fn(
+                                    region_id=self._region_id(),
+                                    days=self._barometer_days,
+                                    remap_mode=self._sp_remap_mode,
+                                    implant_bonus=self._sp_implant_bonus,
+                                    biology_level=self._sp_biology_level,
+                                    sp_tier=self._sp_tier,
+                                )
+                                or {}
+                            )
                         except TypeError:
-                            raw = dict(fn(region_id=self._region_id()) or {})
+                            try:
+                                raw = dict(fn(region_id=self._region_id(), days=self._barometer_days) or {})
+                            except TypeError:
+                                raw = dict(fn(region_id=self._region_id()) or {})
         except Exception:
             log.exception("刷新经济晴雨表失败 days=%s", self._barometer_days)
             raw = {}
@@ -1877,6 +1913,15 @@ class MarketPulseBridge(QObject):
         self._sp_implant_bonus = max(0, min(5, int(implant_bonus)))
         self._sp_biology_level = max(0, min(5, int(biology_level)))
         self._sp_tier = str(sp_tier or "50m_80m")
+        self._reload_barometer_sync()
+
+    @Slot(float)
+    def setSpMonthlyPlex(self, plex_count: float) -> None:
+        """设置自定义月卡 PLEX 折算数量（50..1000）并重算晴雨表。"""
+        val = max(50.0, min(1000.0, float(plex_count or 500.0)))
+        if abs(val - self._sp_monthly_plex) < 1e-6:
+            return
+        self._sp_monthly_plex = val
         self._reload_barometer_sync()
 
     @Slot(int)
@@ -2246,6 +2291,7 @@ class MarketPulseBridge(QObject):
         self._apply_lp_rates(dict(data.get("lp_rates") or {}))
         self._apply_filtered_movers(dict(data.get("filtered_movers") or {}))
         self._apply_affected_alerts(list(data.get("affected_alerts") or []))
+        self._apply_plan_cost_impacts(list(data.get("plan_cost_impacts") or []))
         raw_macro = data.get("macro_sectors") or []
         if isinstance(raw_macro, dict):
             raw_macro = raw_macro.get("sectors", []) or []
@@ -2548,15 +2594,20 @@ class MarketPulseBridge(QObject):
                 implant_bonus=int(imp_raw) if imp_raw is not None else self._sp_implant_bonus,
                 biology_level=int(bio_raw) if bio_raw is not None else self._sp_biology_level,
                 sp_tier=str(raw_profile.get("sp_tier") or raw_profile.get("spTier") or self._sp_tier),
+                monthly_plex=self._sp_monthly_plex,
             )
             sp_h = _as_float(raw_profile.get("sp_per_hour") or raw_profile.get("spPerHour"))
             m_sp = _as_float(raw_profile.get("monthly_sp") or raw_profile.get("monthlySp"))
             m_ext = _as_float(raw_profile.get("monthly_extractions") or raw_profile.get("monthlyExtractions"))
+            m_plex = _as_float(
+                raw_profile.get("monthly_plex") if "monthly_plex" in raw_profile else raw_profile.get("monthlyPlex")
+            )
             training_profile = {
                 "remapMode": default_prof["remapMode"],
                 "implantBonus": default_prof["implantBonus"],
                 "biologyLevel": default_prof["biologyLevel"],
                 "spTier": default_prof["spTier"],
+                "monthlyPlex": float(m_plex) if m_plex is not None and m_plex > 0 else float(self._sp_monthly_plex),
                 "spPerHourText": str(
                     raw_profile.get("spPerHourText")
                     or (f"{sp_h:,.0f} SP/h" if sp_h is not None else default_prof["spPerHourText"])
@@ -2576,6 +2627,7 @@ class MarketPulseBridge(QObject):
                 implant_bonus=self._sp_implant_bonus,
                 biology_level=self._sp_biology_level,
                 sp_tier=self._sp_tier,
+                monthly_plex=self._sp_monthly_plex,
             )
 
         # SP 获取成本与加速器对照表（统一归一化成 camelCase）
@@ -2803,7 +2855,19 @@ class MarketPulseBridge(QObject):
         def _fmt_list(items: list[dict]) -> list[dict]:
             out: list[dict] = []
             for m in (items or [])[:_MOVER_DISPLAY_CAP]:
+                if not isinstance(m, dict):
+                    continue
                 chg_v = m.get("chg") if "chg" in m else m.get("chg_pct")
+                daily_isk = (
+                    m.get("daily_isk")
+                    if "daily_isk" in m
+                    else (m.get("dailyIsk") if "dailyIsk" in m else m.get("turnover"))
+                )
+                spread_v = (
+                    m.get("net_spread_pct")
+                    if "net_spread_pct" in m
+                    else (m.get("spread_pct") if "spread_pct" in m else m.get("spreadPct"))
+                )
                 out.append(
                     {
                         "typeId": int(_as_float(m.get("typeId") or m.get("type_id")) or 0),
@@ -2811,9 +2875,11 @@ class MarketPulseBridge(QObject):
                         "priceText": _num(m.get("price")),
                         "chgText": _chg_display_text(chg_v),
                         "chgToken": _chg_token(chg_v),
+                        "dailyIskText": str(m.get("dailyIskText") or _isk_compact(daily_isk)),
                         "volumeText": _int_text(m.get("volume")),
                         "ratioText": _ratio(m.get("volume_ratio") or m.get("ratio")),
-                        "spreadText": _pct(m.get("spread_pct") or m.get("spreadPct")),
+                        "spreadText": _pct(spread_v),
+                        "signalNote": str(m.get("signalNote") or m.get("signal_note") or m.get("note") or ""),
                     }
                 )
             return out
@@ -2822,6 +2888,9 @@ class MarketPulseBridge(QObject):
             "gainers": _fmt_list(list(raw.get("gainers") or [])),
             "losers": _fmt_list(list(raw.get("losers") or [])),
             "spread_expanders": _fmt_list(list(raw.get("spread_expanders") or raw.get("spreadExpanders") or [])),
+            "pullback_materials": _fmt_list(list(raw.get("pullback_materials") or raw.get("pullbackMaterials") or [])),
+            "volume_spikes": _fmt_list(list(raw.get("volume_spikes") or raw.get("volumeSpikes") or [])),
+            "net_spread_ops": _fmt_list(list(raw.get("net_spread_ops") or raw.get("netSpreadOps") or [])),
         }
 
     def _apply_affected_alerts(self, raw: list[dict]) -> None:
@@ -2854,6 +2923,57 @@ class MarketPulseBridge(QObject):
                 }
             )
         self._affected_alerts = out
+
+    def _apply_plan_cost_impacts(self, raw: list[dict]) -> None:
+        def _signed_isk(val: float | None) -> str:
+            if val is None:
+                return _DASH
+            sign = "+" if val > 0 else ""
+            return f"{sign}{_isk_compact(val)} ISK"
+
+        out: list[dict[str, Any]] = []
+        for p in (raw or [])[:_MOVER_DISPLAY_CAP]:
+            if not isinstance(p, dict):
+                continue
+            runs_val = _as_float(p.get("runs"))
+            bom_delta = _as_float(p.get("bom_delta_isk") if "bom_delta_isk" in p else p.get("bomDeltaIsk"))
+            bom_delta_pct = _as_float(p.get("bom_delta_pct") if "bom_delta_pct" in p else p.get("bomDeltaPct"))
+            prod_delta = _as_float(p.get("product_delta_isk") if "product_delta_isk" in p else p.get("productDeltaIsk"))
+            net_impact = _as_float(p.get("net_impact_isk") if "net_impact_isk" in p else p.get("netImpactIsk"))
+            top_chg = _as_float(p.get("top_driver_chg_pct") if "top_driver_chg_pct" in p else p.get("topDriverChgPct"))
+            top_delta = _as_float(
+                p.get("top_driver_delta_isk") if "top_driver_delta_isk" in p else p.get("topDriverDeltaIsk")
+            )
+            # 成本上涨是利空（红），成本下降是利好（绿）
+            bom_token = (
+                "TEXT_SECONDARY"
+                if bom_delta is None or bom_delta == 0
+                else ("ACCENT_RED" if bom_delta > 0 else "ACCENT_GREEN")
+            )
+            out.append(
+                {
+                    "planName": str(p.get("plan_name") or p.get("planName") or p.get("name") or _DASH),
+                    "productTypeId": int(_as_float(p.get("product_type_id") or p.get("productTypeId")) or 0),
+                    "runsText": str(p.get("runsText") or (f"{int(runs_val):,} 批" if runs_val is not None else _DASH)),
+                    "bomDeltaText": str(p.get("bomDeltaText") or _signed_isk(bom_delta)),
+                    "bomDeltaToken": str(p.get("bomDeltaToken") or bom_token),
+                    "bomDeltaPctText": str(
+                        p.get("bomDeltaPctText") or (_DASH if bom_delta_pct is None else f"{bom_delta_pct:+.1f}%")
+                    ),
+                    "productDeltaText": str(p.get("productDeltaText") or _signed_isk(prod_delta)),
+                    "productDeltaToken": str(p.get("productDeltaToken") or _chg_token(prod_delta)),
+                    "netImpactText": str(p.get("netImpactText") or _signed_isk(net_impact)),
+                    "netImpactToken": str(p.get("netImpactToken") or _chg_token(net_impact)),
+                    "topDriverName": str(p.get("top_driver_name") or p.get("topDriverName") or _DASH),
+                    "topDriverTypeId": int(_as_float(p.get("top_driver_type_id") or p.get("topDriverTypeId")) or 0),
+                    "topDriverChgText": str(
+                        p.get("topDriverChgText") or (_DASH if top_chg is None else f"{top_chg:+.1f}%")
+                    ),
+                    "topDriverChgToken": str(p.get("topDriverChgToken") or _chg_token(top_chg)),
+                    "topDriverDeltaText": str(p.get("topDriverDeltaText") or _signed_isk(top_delta)),
+                }
+            )
+        self._plan_cost_impacts = out
 
     @Slot(str)
     def _on_load_failed(self, message: str) -> None:
