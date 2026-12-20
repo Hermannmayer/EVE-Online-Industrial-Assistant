@@ -177,6 +177,18 @@ def sync_everef_history(
         if progress_cb is not None:
             progress_cb(idx, total, day_str)
 
+    if rows_written > 0:
+        keep_window = max(int(days), 180)
+        cutoff_str = (datetime.now(UTC).date() - timedelta(days=keep_window)).isoformat()
+        try:
+            with conn_mgr.connect("mkt") as conn:
+                conn.execute("DELETE FROM price_history WHERE date < ?", (cutoff_str,))
+                conn.commit()
+        except Exception:
+            from core.logger import log
+
+            log.debug("EVE Ref 回填后裁剪过期 price_history 失败", exc_info=True)
+
     return {
         "days_imported": days_imported,
         "rows_written": rows_written,

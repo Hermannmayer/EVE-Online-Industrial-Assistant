@@ -1076,3 +1076,42 @@ def test_qml_structural_guards() -> None:
         assert not re.search(r"(?<![A-Za-z0-9_])Canvas\s*\{", code), f"Forbidden Canvas in {f.name}"
         assert "FSection" not in code, f"Forbidden FSection in {f.name}"
         assert "TapHandler" not in code, f"Forbidden TapHandler in {f.name}"
+def test_parse_llm_brief_json_handles_think_tags_prose_and_trailing_commas() -> None:
+    """_parse_llm_brief_json 兼容推理模型 <think> 标签、前后说明、代码块、尾逗号与外层包装。"""
+    from services.ai_brief_service import _parse_llm_brief_json
+
+    raw_think = """<think>先检查快照 {fake: 1} 再输出</think>
+以下为研判结果：
+```json
+{
+  "summary": ["T1 船体毛利扩张 +2.0pp",],
+  "cards": [
+    {
+      "category": "产线调仓",
+      "categoryToken": "ACCENT_CYAN",
+      "direction": "long",
+      "typeId": 0,
+      "itemName": "",
+      "title": "提高 T1 战列产线占比",
+      "reason": "成品强于原料",
+      "evidence": "7日价差 +2.0pp",
+      "actionHint": "优先排产高周转船体",
+      "confidence": 75,
+      "riskLevel": "low",
+    },
+  ],
+}
+```
+以上供参考。"""
+    parsed = _parse_llm_brief_json(raw_think)
+    assert parsed is not None
+    summary, cards = parsed
+    assert len(summary) == 1
+    assert "T1" in summary[0]
+    assert len(cards) == 1
+    assert cards[0]["title"] == "提高 T1 战列产线占比"
+
+    raw_envelope = '{"data": {"summary": "单条字符串结论", "cards": []}}'
+    parsed2 = _parse_llm_brief_json(raw_envelope)
+    assert parsed2 is not None
+    assert parsed2[0] == ["单条字符串结论"]

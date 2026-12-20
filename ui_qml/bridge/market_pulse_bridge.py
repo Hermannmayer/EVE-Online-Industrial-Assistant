@@ -287,10 +287,14 @@ class MarketPulseBridge(QObject):
     favoriteLpCorpsChanged = Signal()
     lpFavOnlyChanged = Signal()
     aiAlertsChanged = Signal()
+    chainSelectionChanged = Signal()
+    chainCatalogChanged = Signal()
     _syncEventArrived = Signal(object, int)
 
     def __init__(self, shell: object | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
+        self.dataChanged.connect(self.chainSelectionChanged)
+        self.dataChanged.connect(self.chainCatalogChanged)
         self._shell = shell
         if shell is not None:
             try:
@@ -583,16 +587,16 @@ class MarketPulseBridge(QObject):
     chartMode = Property(str, lambda self: self._chart_mode, notify=chartChanged)
     showScissorsOverlay = Property(bool, lambda self: self._show_scissors_overlay, notify=chartChanged)
     dynamicChains = Property(list, lambda self: self._dynamic_chains, notify=dataChanged)
-    selectedChainKey = Property(str, lambda self: self._selected_chain_key, notify=dataChanged)
-    chainChartSeries = Property(list, lambda self: self._chain_chart_series, notify=dataChanged)
-    chainXLabels = Property(list, lambda self: self._chain_x_labels, notify=dataChanged)
-    chainVolumeBars = Property(list, lambda self: self._chain_volume_bars, notify=dataChanged)
-    chainDailyBars = Property(list, lambda self: self._chain_daily_bars, notify=dataChanged)
-    chainComponents = Property(list, lambda self: self._chain_components, notify=dataChanged)
-    chainTopMovers = Property(list, lambda self: self._chain_top_movers, notify=dataChanged)
-    chainCatalogRows = Property(list, lambda self: self._chain_catalog_rows, notify=dataChanged)
-    chainCatalogQuery = Property(str, lambda self: self._chain_catalog_query, notify=dataChanged)
-    chainCatalogRole = Property(str, lambda self: self._chain_catalog_role, notify=dataChanged)
+    selectedChainKey = Property(str, lambda self: self._selected_chain_key, notify=chainSelectionChanged)
+    chainChartSeries = Property(list, lambda self: self._chain_chart_series, notify=chainSelectionChanged)
+    chainXLabels = Property(list, lambda self: self._chain_x_labels, notify=chainSelectionChanged)
+    chainVolumeBars = Property(list, lambda self: self._chain_volume_bars, notify=chainSelectionChanged)
+    chainDailyBars = Property(list, lambda self: self._chain_daily_bars, notify=chainSelectionChanged)
+    chainComponents = Property(list, lambda self: self._chain_components, notify=chainSelectionChanged)
+    chainTopMovers = Property(list, lambda self: self._chain_top_movers, notify=chainSelectionChanged)
+    chainCatalogRows = Property(list, lambda self: self._chain_catalog_rows, notify=chainCatalogChanged)
+    chainCatalogQuery = Property(str, lambda self: self._chain_catalog_query, notify=chainCatalogChanged)
+    chainCatalogRole = Property(str, lambda self: self._chain_catalog_role, notify=chainCatalogChanged)
     klineData = Property(dict, lambda self: self._kline_data, notify=chartChanged)
     chainBusy = Property(bool, lambda self: self._chain_busy, notify=refreshStateChanged)
     everefBusy = Property(bool, lambda self: self._everef_busy, notify=busyChanged)
@@ -1079,16 +1083,16 @@ class MarketPulseBridge(QObject):
 
     @Slot(str)
     def selectChain(self, key: str) -> None:
-        """选中某条产业链卡（主图与卡片立即切换，目录未命中缓存时后台异步加载）。"""
+        """选中某条产业链卡（仅触发细粒度信号，避免整页 37 个属性与卡片 Repeater 重建）。"""
         target = str(key or "")
-        if not target:
+        if not target or target == self._selected_chain_key:
             return
         self._selected_chain_key = target
         for card in self._dynamic_chains:
             card["selected"] = card.get("key") == target
         self._sync_selected_chain()
-        self._run_catalog_search("", "product", emit=False, async_on_miss=True)
-        self.dataChanged.emit()
+        self.chainSelectionChanged.emit()
+        self._run_catalog_search("", "product", emit=True, async_on_miss=True)
 
     @Slot(str, str)
     def searchChainCatalog(self, query: str, role: str = "product") -> None:
@@ -1111,7 +1115,7 @@ class MarketPulseBridge(QObject):
         if int(seq) != self._catalog_search_seq:
             return
         self._chain_catalog_rows = list(formatted)
-        self.dataChanged.emit()
+        self.chainCatalogChanged.emit()
 
     def _run_catalog_search(
         self,
@@ -1137,10 +1141,14 @@ class MarketPulseBridge(QObject):
             self._catalog_search_cache[cache_key] = cached_val
             self._chain_catalog_rows = list(cached_val[1])
             if emit:
-                self.dataChanged.emit()
+                self.chainCatalogChanged.emit()
             return
 
         if async_on_miss and QGuiApplication.instance() is not None:
+            if self._chain_catalog_rows:
+                self._chain_catalog_rows = []
+                if emit:
+                    self.chainCatalogChanged.emit()
             worker = _CatalogSearchWorker(
                 seq=seq,
                 chain_key=chain_key,

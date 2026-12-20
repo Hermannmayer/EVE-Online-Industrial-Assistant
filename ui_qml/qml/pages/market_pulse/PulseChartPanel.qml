@@ -901,6 +901,7 @@ FChartStage {
                         id: topMoversList
                         anchors.fill: parent
                         clip: true
+                        reuseItems: true
                         boundsBehavior: Flickable.StopAtBounds
                         model: chartStage._componentRows
 

@@ -202,16 +202,19 @@ def test_qml_dialog_uses_shared_engine_and_exposes_compat_attrs(app, tmp_path) -
     assert isValid(get_shared_qml_engine())
 
 
-def test_splash_screen_is_native_qwidget_without_qml_engine(app) -> None:
-    """SplashScreen 使用原生 QWidget，不创建独立 QQmlEngine 且 API 完整。"""
-    from PySide6.QtWidgets import QWidget
+def test_splash_screen_reuses_shared_qml_engine(app) -> None:
+    """SplashScreen 保留 QML 动画窗口并复用全局共享 QQmlEngine，关闭后共享引擎保持有效。"""
+    from PySide6.QtQuick import QQuickWindow
+    from shiboken6 import isValid
 
     from ui_qml.splash_window import SplashScreen
+    from ui_qml.window_host import get_shared_qml_engine
 
+    shared = get_shared_qml_engine()
     splash = SplashScreen(min_ms=0)
     try:
-        assert isinstance(splash._window, QWidget)
-        assert not hasattr(splash, "_engine")
+        assert isinstance(splash._window, QQuickWindow)
+        assert splash._engine is shared
         splash.show()
         splash.set_stage("初始化中...")
         splash.set_status("检查数据库...")
@@ -222,3 +225,4 @@ def test_splash_screen_is_native_qwidget_without_qml_engine(app) -> None:
     finally:
         splash.close()
         app.processEvents()
+    assert isValid(shared)

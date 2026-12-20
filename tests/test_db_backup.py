@@ -198,3 +198,69 @@ def test_export_diagnostic_bundle_sanitizes_secrets_and_excludes_sensitive_files
         assert "api_key_enc" not in exported_settings["ai"]
         assert "esi_tokens" not in exported_settings
         assert "temp_token_123" not in exported_settings["ai"]["note"]
+def test_db_maintenance_prunes_old_history_cleans_junk_and_throttles(tmp_path) -> None:
+    """db_maintenance 裁剪 180 天前行情、清理旧市场备份与废弃表，并按 24h 节流且不碰 user.db 备份。"""
+    import sqlite3
+    from datetime import UTC, datetime, timedelta
+
+    from services.db_maintenance import maybe_run_daily_maintenance, run_daily_maintenance
+
+    db_dir = tmp_path / "database"
+    backups_dir = db_dir / "backups"
+    backups_dir.mkdir(parents=True)
+
+    # 1. 造一个包含新旧日期的 market.db
+    mkt_db = db_dir / "market.db"
+    old_day = (datetime.now(UTC) - timedelta(days=240)).strftime("%Y-%m-%d")
+    keep_day = (datetime.now(UTC) - timedelta(days=10)).strftime("%Y-%m-%d")
+    conn = sqlite3.connect(str(mkt_db))
+    conn.execute("CREATE TABLE price_history (type_id INTEGER, region_id INTEGER, date TEXT, average REAL)")
+    conn.executemany(
+        "INSERT INTO price_history VALUES (?, ?, ?, ?)",
+        [(i, 10000002, old_day, 100.0) for i in range(500)] + [(1, 10000002, keep_day, 200.0)],
+    )
+    conn.commit()
+    conn.close()
+
+    # 2. 造旧 market 备份、有效 user 备份、0 字节 junk、遗留 items.db、reference.db 废弃蓝图表
+    (backups_dir / "market-20260101.db").write_bytes(b"old-market-backup")
+    user_bkp = backups_dir / "user-20260101.db"
+    user_bkp.write_bytes(b"keep-user-backup")
+    (db_dir / "bp.db").write_bytes(b"")
+    (db_dir / "items.db").write_bytes(b"legacy")
+
+    ref_db = db_dir / "reference.db"
+    rconn = sqlite3.connect(str(ref_db))
+    rconn.execute("CREATE TABLE item (type_id INTEGER PRIMARY KEY)")
+    rconn.execute("CREATE TABLE blueprint_materials (blueprint_type_id INTEGER)")
+    rconn.commit()
+    rconn.close()
+
+    # 3. 执行维护（压低 vacuum 字节阈值以验证 VACUUM 触发）
+    res = run_daily_maintenance(db_dir, keep_days=180, vacuum_min_free_bytes=1)
+    assert res["pruned_price_history"] == 500
+    assert res["vacuumed"] is True
+    assert res["market_backups"] == 1
+    assert res["junk_files"] == 1
+    assert res["archived_items_db"] == 1
+    assert res["dropped_ref_bp_tables"] == 1
+
+    # user.db 备份完好无损，近期行情保留，items.db 已归档，reference.db 仅剩 item 表
+    assert user_bkp.is_file()
+    assert not (backups_dir / "market-20260101.db").exists()
+    assert (db_dir / "archive" / "items.db").is_file()
+
+    c2 = sqlite3.connect(str(mkt_db))
+    assert c2.execute("SELECT COUNT(*) FROM price_history").fetchone()[0] == 1
+    c2.close()
+
+    rc2 = sqlite3.connect(str(ref_db))
+    tables = {r[0] for r in rc2.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    assert tables == {"item"}
+    rc2.close()
+
+    # 4. 24h 节流：首次执行写 marker，紧接着第二次直接跳过
+    first = maybe_run_daily_maintenance(db_dir, interval_seconds=3600)
+    assert first["skipped"] is False
+    second = maybe_run_daily_maintenance(db_dir, interval_seconds=3600)
+    assert second["skipped"] is True

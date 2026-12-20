@@ -58,7 +58,7 @@ ColumnLayout {
             Rectangle {
                 id: chainCard
                 required property var modelData
-                readonly property bool picked: modelData.selected === true
+                readonly property bool picked: (root.pulse && root.pulse.selectedChainKey) ? (root.pulse.selectedChainKey === modelData.key) : (modelData.selected === true)
 
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1

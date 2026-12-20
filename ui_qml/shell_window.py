@@ -540,6 +540,7 @@ class ShellWindow(QQuickView):
         # 此处不再重复在主线程同步扫描。
         QTimer.singleShot(100, self._init_tray_icon)
         QTimer.singleShot(1200, self._maybe_daily_backup)
+        QTimer.singleShot(2500, self._maybe_daily_maintenance)
 
         app = QApplication.instance()
         if app is not None:
@@ -1034,6 +1035,22 @@ class ShellWindow(QQuickView):
         worker.finished.connect(worker.deleteLater)
         worker.finished.connect(lambda w=worker: self._clear_worker_ref("_backup_worker", w))
         worker.start()
+
+    def _maybe_daily_maintenance(self) -> None:
+        import os
+
+        if self._closing or os.environ.get("EVE_DISABLE_GEOMETRY_SAVE") == "1":
+            return
+
+        def _job() -> None:
+            try:
+                from services.db_maintenance import maybe_run_daily_maintenance
+
+                maybe_run_daily_maintenance()
+            except Exception:
+                log.debug("每日数据库自动维护失败（不影响主流程）", exc_info=True)
+
+        QThreadPool.globalInstance().start(_ShellRunnable(_job))
 
     def _check_hot_reload(self) -> None:
         from core import hot_reload as _hr
