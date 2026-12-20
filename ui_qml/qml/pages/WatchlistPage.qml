@@ -25,6 +25,7 @@ import "watchlist"
  */
 Item {
     id: page
+    clip: true
 
     /* 监控桥，由 `PageHost` 以 context property `bridge` 注入。
      * 别名不与 context property 同名（同名声明会遮蔽它，恒为 null 且无报错）。 */
@@ -597,6 +598,20 @@ Item {
 
                                 Item { Layout.fillWidth: true }
 
+                                Repeater {
+                                    model: [
+                                        { days: 30, label: "30天" },
+                                        { days: 90, label: "90天" },
+                                        { days: 180, label: "180天" }
+                                    ]
+                                    delegate: FButton {
+                                        compact: true
+                                        primary: (page.watch ? page.watch.klineRangeDays : 180) === modelData.days
+                                        text: modelData.label
+                                        onClicked: if (page.watch) page.watch.setKlineRangeDays(modelData.days)
+                                    }
+                                }
+
                                 FButton {
                                     compact: true
                                     enabled: page.currentRow >= 0
@@ -615,7 +630,7 @@ Item {
                                     compact: true
                                     primary: true
                                     enabled: page.currentRow >= 0
-                                    text: qsTr("问 AI")
+                                    text: qsTr("带划线问 AI")
                                     onClicked: {
                                         if (page.watch && typeof page.watch.askAiItem === "function")
                                             page.watch.askAiItem(page.currentRow)
@@ -665,10 +680,11 @@ Item {
             Layout.bottomMargin: 2 * page.pad
             spacing: page.pad
 
-            FButton {
-                text: qsTr("刷新价格")
-                onClicked: if (page.watch)
-                    page.watch.checkPriceChanges()
+            Text {
+                text: qsTr("价格与历史由顶部「数据同步」统一更新")
+                color: Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: page.fntSmall
             }
 
             FButton {

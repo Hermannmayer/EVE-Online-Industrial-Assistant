@@ -68,6 +68,7 @@ Item {
         return []
     }
 
+    readonly property bool _briefBusy: (root.aiObj && root.aiObj.aiBriefBusy) ? true : false
     readonly property string _modeLabel: (root.aiObj && root.aiObj.aiBriefModeLabel) ? String(root.aiObj.aiBriefModeLabel) : qsTr("待生成")
     readonly property string _updatedAt: (root.aiObj && root.aiObj.aiBriefUpdatedAt) ? String(root.aiObj.aiBriefUpdatedAt) : ""
 
@@ -78,9 +79,10 @@ Item {
 
     function _categoryColor(cat) {
         const s = String(cat || "")
-        if (s.indexOf("进料") >= 0) return Theme.accentBlue
-        if (s.indexOf("出货") >= 0) return Theme.accentGreen
-        if (s.indexOf("套利") >= 0) return Theme.accentOrange
+        if (s.indexOf("产线") >= 0 || s.indexOf("制造") >= 0) return Theme.accentCyan
+        if (s.indexOf("止盈") >= 0 || s.indexOf("清仓") >= 0 || s.indexOf("库存") >= 0) return Theme.accentOrange
+        if (s.indexOf("建仓") >= 0 || s.indexOf("囤货") >= 0 || s.indexOf("进料") >= 0) return Theme.accentGreen
+        if (s.indexOf("套利") >= 0 || s.indexOf("周期") >= 0 || s.indexOf("LP") >= 0) return Theme.accentPurple
         if (s.indexOf("风险") >= 0) return Theme.accentRed
         return Theme.primary
     }
@@ -143,7 +145,8 @@ Item {
                 FButton {
                     objectName: "generateAiBriefButton"
                     primary: true
-                    text: qsTr("生成 AI 市场研判")
+                    enabled: !root._briefBusy
+                    text: root._briefBusy ? qsTr("研判生成中…") : qsTr("生成 AI 市场研判")
                     onClicked: {
                         if (root.aiObj && typeof root.aiObj.generateAiMarketBrief === "function")
                             root.aiObj.generateAiMarketBrief(root.scope)
@@ -171,6 +174,32 @@ Item {
                 }
 
                 Item { Layout.fillWidth: true }
+            }
+
+            // 后台生成进度条（生成期间保留下方上次研判结果，绝不空白）
+            Rectangle {
+                objectName: "aiBriefProgressBanner"
+                visible: root._briefBusy
+                Layout.fillWidth: true
+                implicitHeight: Math.round(30 * Theme.fontScale)
+                radius: Theme.radiusSmall
+                color: Theme.bgSurfaceLight
+                border.width: 1
+                border.color: Theme.accentCyan
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: root.pad
+                    anchors.rightMargin: root.pad
+                    text: qsTr("正在后台调用 AI 分析本地市场与机库快照，请稍候（下方保留上次研判记录供参考）…")
+                    color: Theme.accentCyan
+                    font.family: Theme.fontFamily
+                    font.pixelSize: root.fntSmall
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
             }
 
             // 当前范围实时联动预览条（切换「综合大盘 / 我的关注 / 我的机库与产线」即时反馈）

@@ -31,12 +31,12 @@ Item {
 
     property string initialView: "chains"
     property bool hideTopViewTabs: false
-    property string spSortKey: "iskPer100kSp"
+    property string spSortKey: "iskPer10kSp"
     property bool spSortDesc: false
 
     function toggleSpSort(key) {
         if (page.spSortKey === key) page.spSortDesc = !page.spSortDesc
-        else { page.spSortKey = key; page.spSortDesc = (key !== "iskPer100kSp" && key !== "cost1mSp" && key !== "method") }
+        else { page.spSortKey = key; page.spSortDesc = (key === "spGain") }
     }
     function spSortArrow(key) { return page.spSortKey === key ? (page.spSortDesc ? " ▼" : " ▲") : "" }
 
@@ -48,15 +48,14 @@ Item {
         const sk = page.spSortKey
         const desc = page.spSortDesc
         out.sort(function(a, b) {
-            if (sk === "method" || sk === "time1mSp") {
-                const sa = String(a[sk] || "")
-                const sb = String(b[sk] || "")
+            if (sk === "method") {
+                const sa = String(a.method || "")
+                const sb = String(b.method || "")
                 return desc ? sb.localeCompare(sa) : sa.localeCompare(sb)
             }
             const parseNum = function(row, k) {
                 if (row[k] !== undefined && row[k] !== null) return Number(row[k])
-                const s = String(row[k + "Text"] || row.iskPer100kText || row.cost1mSpText || "").replace(/[^0-9.\-]/g, "")
-                const n = Number(s)
+                const n = Number(row.iskPer10kSp)
                 return isNaN(n) ? 1e18 : n
             }
             const va = parseNum(a, sk)
@@ -211,40 +210,11 @@ Item {
                 onToggled: if (page.pulse) page.pulse.setShowMa7(checked)
             }
 
-            FButton {
-                objectName: "syncEverefButton"
-                compact: true
-                text: (page.pulse && page.pulse.everefBusy) ? qsTr("补齐中…") : qsTr("补齐历史 (EVE Ref)")
-                enabled: page.pulse ? !page.pulse.everefBusy : false
-                onClicked: {
-                    if (page.pulse && typeof page.pulse.syncEverefHistory === "function")
-                        page.pulse.syncEverefHistory(90)
-                }
-            }
-
-            FButton {
-                objectName: "refreshIndexButton"
-                primary: true
-                text: {
-                    if (!page.pulse) return qsTr("刷新")
-                    if (page.activeView === "chains")
-                        return page.pulse.chainBusy ? qsTr("刷新中…") : qsTr("刷新产业链")
-                    if (page.isPlexSpView)
-                        return page.pulse.chainBusy ? qsTr("刷新中…") : qsTr("刷新 PLEX/SP")
-                    return page.pulse.busy ? qsTr("重算中…") : qsTr("刷新指数")
-                }
-                enabled: {
-                    if (!page.pulse) return false
-                    if (page.activeView === "chains" || page.isPlexSpView) return !page.pulse.chainBusy
-                    return !page.pulse.busy
-                }
-                onClicked: {
-                    if (!page.pulse) return
-                    if (page.activeView === "chains" || page.isPlexSpView)
-                        page.pulse.refreshChains()
-                    else
-                        page.pulse.refreshIndex()
-                }
+            Text {
+                text: qsTr("行情与历史由顶部「数据同步」统一更新")
+                color: Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: page.fntSmall
             }
         }
 
@@ -477,10 +447,16 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTr("7日: %1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.plexChg7Text || "—") : "—")
+                                    text: {
+                                        const b = page.pulse ? page.pulse.barometer : null
+                                        const c7 = b ? (b.plexChg7Text || "—") : "—"
+                                        const p90 = b ? (b.plexPct90dText || "—") : "—"
+                                        const p365 = b ? (b.plexPct365dText || "—") : "—"
+                                        return qsTr("7日: %1 · 90日分位 %2 · 年分位 %3").arg(c7).arg(p90).arg(p365)
+                                    }
                                     color: page.tokenColor(page.pulse && page.pulse.barometer ? page.pulse.barometer.plexChg7Token : "")
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: page.fntSmall
+                                    font.pixelSize: Math.max(9, page.fntSmall - 1)
                                     elide: Text.ElideRight
                                 }
                             }
@@ -705,6 +681,224 @@ Item {
                         }
                     }
 
+                    // 我的 PLEX / 脑抽 / 脑浆 持仓成本与市价浮盈对比
+                    FPanel {
+                        id: spHoldingsPanel
+                        objectName: "spHoldingsPanel"
+                        Layout.fillWidth: true
+                        implicitHeight: spHoldingsCol.implicitHeight + Math.round(38 * Theme.fontScale)
+                        title: qsTr("我的持仓成本 vs 市场现价")
+                        readonly property var hData: (page.pulse && page.pulse.spHoldings) ? page.pulse.spHoldings : ({})
+
+                        function _commitHoldings() {
+                            if (!page.pulse || typeof page.pulse.setSpHoldings !== "function")
+                                return
+                            page.pulse.setSpHoldings(
+                                parseInt(plexQtyIn.text) || 0,
+                                parseFloat(plexCostIn.text) || 0,
+                                parseInt(extQtyIn.text) || 0,
+                                parseFloat(extCostIn.text) || 0,
+                                parseInt(injQtyIn.text) || 0,
+                                parseFloat(injCostIn.text) || 0
+                            )
+                        }
+
+                        ColumnLayout {
+                            id: spHoldingsCol
+                            anchors.fill: parent
+                            spacing: Math.round(6 * Theme.fontScale)
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Math.round(8 * Theme.fontScale)
+
+                                Text {
+                                    text: qsTr("合计扣税浮盈/亏：")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                }
+                                Text {
+                                    text: spHoldingsPanel.hData.totalPnlText || "—"
+                                    color: page.tokenColor(spHoldingsPanel.hData.totalPnlToken || "")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntBase
+                                    font.bold: true
+                                }
+                                Text {
+                                    visible: !!(page.pulse && page.pulse.barometer && page.pulse.barometer.plexRange365dText && page.pulse.barometer.plexRange365dText !== "—")
+                                    text: qsTr("· PLEX 年内区间：%1").arg(page.pulse && page.pulse.barometer ? (page.pulse.barometer.plexRange365dText || "—") : "—")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: page.fntSmall
+                                }
+                                Item { Layout.fillWidth: true }
+                                FButton {
+                                    objectName: "loadSpHoldingsBtn"
+                                    compact: true
+                                    text: qsTr("从机库读取持仓")
+                                    onClicked: if (page.pulse && typeof page.pulse.loadSpHoldingsFromAssets === "function")
+                                        page.pulse.loadSpHoldingsFromAssets()
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Math.round(8 * Theme.fontScale)
+
+                                // PLEX
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: Math.round(54 * Theme.fontScale)
+                                    radius: Theme.radiusSmall
+                                    color: Theme.bgDark
+                                    border.width: 1
+                                    border.color: Theme.border
+                                    readonly property var r0: (spHoldingsPanel.hData.rows && spHoldingsPanel.hData.rows.length > 0) ? spHoldingsPanel.hData.rows[0] : ({})
+
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: Math.round(5 * Theme.fontScale)
+                                        spacing: 2
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: qsTr("PLEX"); color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
+                                            Item { Layout.fillWidth: true }
+                                            Text { text: (parent.parent.parent.r0.pnlTotalText || "—") + " (" + (parent.parent.parent.r0.pnlPctText || "—") + ")"; color: page.tokenColor(parent.parent.parent.r0.pnlToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Text { text: qsTr("量"); color: Theme.textSecondary; font.pixelSize: page.fntSmall }
+                                            TextField {
+                                                id: plexQtyIn
+                                                Layout.preferredWidth: Math.round(62 * Theme.fontScale)
+                                                implicitHeight: Math.round(22 * Theme.fontScale)
+                                                font.pixelSize: page.fntSmall
+                                                color: Theme.textPrimary
+                                                text: String(spHoldingsPanel.hData.plexQty || 0)
+                                                background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
+                                                onEditingFinished: spHoldingsPanel._commitHoldings()
+                                            }
+                                            Text { text: qsTr("均价"); color: Theme.textSecondary; font.pixelSize: page.fntSmall }
+                                            TextField {
+                                                id: plexCostIn
+                                                Layout.fillWidth: true
+                                                implicitHeight: Math.round(22 * Theme.fontScale)
+                                                font.pixelSize: page.fntSmall
+                                                color: Theme.textPrimary
+                                                placeholderText: qsTr("ISK")
+                                                text: (spHoldingsPanel.hData.plexCost > 0) ? String(Math.round(spHoldingsPanel.hData.plexCost)) : ""
+                                                background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
+                                                onEditingFinished: spHoldingsPanel._commitHoldings()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 技能提取器
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: Math.round(54 * Theme.fontScale)
+                                    radius: Theme.radiusSmall
+                                    color: Theme.bgDark
+                                    border.width: 1
+                                    border.color: Theme.border
+                                    readonly property var r1: (spHoldingsPanel.hData.rows && spHoldingsPanel.hData.rows.length > 1) ? spHoldingsPanel.hData.rows[1] : ({})
+
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: Math.round(5 * Theme.fontScale)
+                                        spacing: 2
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: qsTr("技能提取器"); color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
+                                            Item { Layout.fillWidth: true }
+                                            Text { text: (parent.parent.parent.r1.pnlTotalText || "—") + " (" + (parent.parent.parent.r1.pnlPctText || "—") + ")"; color: page.tokenColor(parent.parent.parent.r1.pnlToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Text { text: qsTr("量"); color: Theme.textSecondary; font.pixelSize: page.fntSmall }
+                                            TextField {
+                                                id: extQtyIn
+                                                Layout.preferredWidth: Math.round(54 * Theme.fontScale)
+                                                implicitHeight: Math.round(22 * Theme.fontScale)
+                                                font.pixelSize: page.fntSmall
+                                                color: Theme.textPrimary
+                                                text: String(spHoldingsPanel.hData.extQty || 0)
+                                                background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
+                                                onEditingFinished: spHoldingsPanel._commitHoldings()
+                                            }
+                                            Text { text: qsTr("均价"); color: Theme.textSecondary; font.pixelSize: page.fntSmall }
+                                            TextField {
+                                                id: extCostIn
+                                                Layout.fillWidth: true
+                                                implicitHeight: Math.round(22 * Theme.fontScale)
+                                                font.pixelSize: page.fntSmall
+                                                color: Theme.textPrimary
+                                                placeholderText: qsTr("ISK")
+                                                text: (spHoldingsPanel.hData.extCost > 0) ? String(Math.round(spHoldingsPanel.hData.extCost)) : ""
+                                                background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
+                                                onEditingFinished: spHoldingsPanel._commitHoldings()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 大型技能注入器
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: Math.round(54 * Theme.fontScale)
+                                    radius: Theme.radiusSmall
+                                    color: Theme.bgDark
+                                    border.width: 1
+                                    border.color: Theme.border
+                                    readonly property var r2: (spHoldingsPanel.hData.rows && spHoldingsPanel.hData.rows.length > 2) ? spHoldingsPanel.hData.rows[2] : ({})
+
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: Math.round(5 * Theme.fontScale)
+                                        spacing: 2
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: qsTr("大型技能注入器"); color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
+                                            Item { Layout.fillWidth: true }
+                                            Text { text: (parent.parent.parent.r2.pnlTotalText || "—") + " (" + (parent.parent.parent.r2.pnlPctText || "—") + ")"; color: page.tokenColor(parent.parent.parent.r2.pnlToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: true }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Text { text: qsTr("量"); color: Theme.textSecondary; font.pixelSize: page.fntSmall }
+                                            TextField {
+                                                id: injQtyIn
+                                                Layout.preferredWidth: Math.round(54 * Theme.fontScale)
+                                                implicitHeight: Math.round(22 * Theme.fontScale)
+                                                font.pixelSize: page.fntSmall
+                                                color: Theme.textPrimary
+                                                text: String(spHoldingsPanel.hData.injQty || 0)
+                                                background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
+                                                onEditingFinished: spHoldingsPanel._commitHoldings()
+                                            }
+                                            Text { text: qsTr("均价"); color: Theme.textSecondary; font.pixelSize: page.fntSmall }
+                                            TextField {
+                                                id: injCostIn
+                                                Layout.fillWidth: true
+                                                implicitHeight: Math.round(22 * Theme.fontScale)
+                                                font.pixelSize: page.fntSmall
+                                                color: Theme.textPrimary
+                                                placeholderText: qsTr("ISK")
+                                                text: (spHoldingsPanel.hData.injCost > 0) ? String(Math.round(spHoldingsPanel.hData.injCost)) : ""
+                                                background: Rectangle { color: Theme.bgSurface; border.color: Theme.border; radius: 3 }
+                                                onEditingFinished: spHoldingsPanel._commitHoldings()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     FChartStage {
                         Layout.fillWidth: true
                         stageHeight: lpBrainView.lpChartExpanded
@@ -742,11 +936,43 @@ Item {
                                 FButton {
                                     compact: true
                                     primary: lpBrainView.lpChartMode === "brain"
-                                    text: qsTr("脑浆每日净利")
+                                    text: qsTr("脑浆利润走势")
                                     onClicked: lpBrainView.lpChartMode = "brain"
                                 }
 
-                                Item { width: Math.round(10 * Theme.fontScale) }
+                                Row {
+                                    visible: lpBrainView.lpChartMode === "brain"
+                                    spacing: Math.round(3 * Theme.fontScale)
+                                    Repeater {
+                                        model: [
+                                            { key: "tube", label: qsTr("单管净利") },
+                                            { key: "monthly_gross", label: qsTr("月毛利") },
+                                            { key: "monthly_net", label: qsTr("月净利(含月卡)") }
+                                        ]
+                                        FButton {
+                                            required property var modelData
+                                            compact: true
+                                            primary: (page.pulse ? page.pulse.brainChartMode : "tube") === modelData.key
+                                            text: modelData.label
+                                            onClicked: if (page.pulse && typeof page.pulse.setBrainChartMode === "function")
+                                                page.pulse.setBrainChartMode(modelData.key)
+                                        }
+                                    }
+                                    Repeater {
+                                        model: [1, 3, 5, 10]
+                                        FButton {
+                                            required property int modelData
+                                            visible: (page.pulse ? page.pulse.brainChartMode : "tube") !== "tube"
+                                            compact: true
+                                            primary: (page.pulse ? page.pulse.spCharCount : 1) === modelData
+                                            text: qsTr("%1号").arg(modelData)
+                                            onClicked: if (page.pulse && typeof page.pulse.setSpCharCount === "function")
+                                                page.pulse.setSpCharCount(modelData)
+                                        }
+                                    }
+                                }
+
+                                Item { width: Math.round(6 * Theme.fontScale) }
 
                                 Repeater {
                                     model: [
@@ -1008,7 +1234,7 @@ Item {
                         }
                     }
 
-                    // SP 获取成本与加速器对照表
+                    // SP 获取成本与加速器对照表（精简 5 列：获取方式 / 获得 SP / 当前市价 / 折合 ISK/万SP / 相比月卡溢价）
                     FPanel {
                         objectName: "spCostTablePanel"
                         Layout.fillWidth: true
@@ -1027,31 +1253,36 @@ Item {
                                 clip: true
 
                                 Item {
-                                    Layout.preferredWidth: Math.round(280 * Theme.fontScale)
+                                    Layout.fillWidth: true
                                     Layout.minimumWidth: Math.round(180 * Theme.fontScale)
                                     Layout.fillHeight: true
                                     Text { anchors.fill: parent; text: qsTr("获取方式") + page.spSortArrow("method"); color: page.spSortKey === "method" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "method"; verticalAlignment: Text.AlignVCenter }
                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("method") }
                                 }
                                 Item {
-                                    Layout.preferredWidth: Math.round(115 * Theme.fontScale)
+                                    Layout.preferredWidth: Math.round(92 * Theme.fontScale)
                                     Layout.fillHeight: true
-                                    Text { anchors.fill: parent; text: qsTr("补100万SP花费") + page.spSortArrow("cost1mSp"); color: page.spSortKey === "cost1mSp" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "cost1mSp"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("cost1mSp") }
+                                    Text { anchors.fill: parent; text: qsTr("获得 SP") + page.spSortArrow("spGain"); color: page.spSortKey === "spGain" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "spGain"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("spGain") }
                                 }
                                 Item {
-                                    Layout.preferredWidth: Math.round(105 * Theme.fontScale)
+                                    Layout.preferredWidth: Math.round(108 * Theme.fontScale)
                                     Layout.fillHeight: true
-                                    Text { anchors.fill: parent; text: qsTr("补100万SP耗时") + page.spSortArrow("time1mSp"); color: page.spSortKey === "time1mSp" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "time1mSp"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("time1mSp") }
+                                    Text { anchors.fill: parent; text: qsTr("当前市价") + page.spSortArrow("unitPrice"); color: page.spSortKey === "unitPrice" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "unitPrice"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("unitPrice") }
                                 }
                                 Item {
-                                    Layout.preferredWidth: Math.round(130 * Theme.fontScale)
+                                    Layout.preferredWidth: Math.round(122 * Theme.fontScale)
                                     Layout.fillHeight: true
-                                    Text { anchors.fill: parent; text: qsTr("折合 ISK/10万SP") + page.spSortArrow("iskPer100kSp"); color: page.spSortKey === "iskPer100kSp" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "iskPer100kSp"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("iskPer100kSp") }
+                                    Text { anchors.fill: parent; text: qsTr("折合 ISK/万SP") + page.spSortArrow("iskPer10kSp"); color: page.spSortKey === "iskPer10kSp" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "iskPer10kSp"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("iskPer10kSp") }
                                 }
-                                Text { Layout.fillWidth: true; Layout.minimumWidth: Math.round(90 * Theme.fontScale); Layout.fillHeight: true; text: qsTr("说明"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; leftPadding: page.pad; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                Item {
+                                    Layout.preferredWidth: Math.round(108 * Theme.fontScale)
+                                    Layout.fillHeight: true
+                                    Text { anchors.fill: parent; text: qsTr("相比月卡溢价") + page.spSortArrow("premiumVsOmegaPct"); color: page.spSortKey === "premiumVsOmegaPct" ? Theme.primary : Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: page.spSortKey === "premiumVsOmegaPct"; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleSpSort("premiumVsOmegaPct") }
+                                }
                             }
 
                             Repeater {
@@ -1072,13 +1303,13 @@ Item {
                                         spacing: Math.round(6 * Theme.fontScale)
 
                                         Item {
-                                            Layout.preferredWidth: Math.round(300 * Theme.fontScale)
-                                            Layout.minimumWidth: Math.round(240 * Theme.fontScale)
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: Math.round(180 * Theme.fontScale)
                                             Layout.fillHeight: true
 
                                             HoverHandler { id: methodHover }
                                             ToolTip.visible: methodHover.hovered && (modelData.method || "") !== ""
-                                            ToolTip.text: modelData.method || ""
+                                            ToolTip.text: (modelData.method || "") + ((modelData.note || "") ? ("\n" + modelData.note) : "")
 
                                             RowLayout {
                                                 anchors.fill: parent
@@ -1119,25 +1350,10 @@ Item {
                                             }
                                         }
 
-                                        Text { Layout.preferredWidth: Math.round(115 * Theme.fontScale); Layout.fillHeight: true; text: modelData.cost1mText || modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { Layout.preferredWidth: Math.round(105 * Theme.fontScale); Layout.fillHeight: true; text: modelData.time1mText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text { Layout.preferredWidth: Math.round(130 * Theme.fontScale); Layout.fillHeight: true; text: modelData.costPer100kText || "—"; color: Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: Math.round(120 * Theme.fontScale)
-                                            Layout.fillHeight: true
-                                            text: modelData.note || ""
-                                            color: Theme.textSecondary
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: page.fntSmall
-                                            leftPadding: page.pad
-                                            verticalAlignment: Text.AlignVCenter
-                                            elide: Text.ElideRight
-
-                                            HoverHandler { id: noteHover }
-                                            ToolTip.visible: noteHover.hovered && (modelData.note || "") !== ""
-                                            ToolTip.text: modelData.note || ""
-                                        }
+                                        Text { Layout.preferredWidth: Math.round(92 * Theme.fontScale); Layout.fillHeight: true; text: modelData.spGainText || "—"; color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { Layout.preferredWidth: Math.round(108 * Theme.fontScale); Layout.fillHeight: true; text: modelData.unitPriceText || modelData.priceText || "—"; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { Layout.preferredWidth: Math.round(122 * Theme.fontScale); Layout.fillHeight: true; text: modelData.iskPer10kText || modelData.costPer100kText || "—"; color: Theme.accentGreen; font.family: Theme.fontFamily; font.pixelSize: page.fntBase; font.bold: true; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+                                        Text { Layout.preferredWidth: Math.round(108 * Theme.fontScale); Layout.fillHeight: true; text: modelData.premiumVsOmegaText || "—"; color: page.tokenColor(modelData.premiumToken || ""); font.family: Theme.fontFamily; font.pixelSize: page.fntSmall; font.bold: isRec; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
                                     }
                                 }
                             }
@@ -1146,7 +1362,7 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.topMargin: Math.round(6 * Theme.fontScale)
                                 visible: !(page.pulse && page.pulse.barometer && page.pulse.barometer.spCostTable && page.pulse.barometer.spCostTable.length > 0)
-                                text: qsTr("暂无 SP 成本对照数据 —— 请先拉取 PLEX 与脑浆市场历史")
+                                text: qsTr("暂无 SP 成本对照数据 —— 请通过顶部「数据同步」拉取行情与历史")
                                 color: Theme.textSecondary
                                 font.family: Theme.fontFamily
                                 font.pixelSize: page.fntSmall

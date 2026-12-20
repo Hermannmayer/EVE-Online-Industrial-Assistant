@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import deque
 from collections.abc import Iterable
 from datetime import date, timedelta
@@ -547,6 +548,9 @@ class WatchlistBridge(QObject):
         self._selected_id: int | None = None
         self._detail: dict[str, Any] = {"valid": False, "rows": []}
         self._selected_kline: dict[str, Any] = _empty_kline()
+        self._kline_range_days: int = 180
+        self._kline_raw_cache: dict[tuple[int, int], tuple[float, dict[str, Any]]] = {}
+        self._history_cache: dict[tuple[int, int], tuple[float, list[tuple[str, float, int]]]] = {}
         self._chart_labels: list[str] = []
         self._price_series: list[dict] = []
         self._volume_series: list[dict] = []
@@ -898,6 +902,68 @@ class WatchlistBridge(QObject):
     #: 图上写出来的口径 + 粒度说明（主物品这两条线是**绝对值**，材料叠加图才归一化）
     baseNote = Property(str, lambda self: self._base_note, notify=detailChanged)
     selectedKline = Property("QVariantMap", lambda self: dict(self._selected_kline), notify=klineChanged)  # type: ignore[arg-type]
+    klineRangeDays = Property(int, lambda self: self._kline_range_days, notify=klineChanged)
+
+    @Slot(int)
+    def setKlineRangeDays(self, days: int) -> None:
+        """切换 K 线显示窗口（30 / 90 / 180 天），纯内存切片不重查 SQLite。"""
+        val = int(days or 180)
+        if val not in (30, 90, 180) or val == self._kline_range_days:
+            return
+        self._kline_range_days = val
+        item = self._row(self._selected_row)
+        if item is not None:
+            self._load_kline_for_item(item)
+        else:
+            self.klineChanged.emit()
+
+    @Slot(int)
+    def askAiItem(self, row: int) -> None:
+        """把当前选中关注物品的 K 线区间、买卖价与进料/出货参考线打包发给 AI 助手分析。"""
+        item = self._row(row)
+        if item is None:
+            return
+        name = str(item.get("zh_name") or item.get("en_name") or _tid(item))
+        tid = _tid(item)
+        kl = self._selected_kline or {}
+        sell_txt = str(kl.get("sellPriceText") or _fmt_price(_num(item.get("sell_price"))))
+        buy_txt = str(kl.get("buyPriceText") or _fmt_price(_num(item.get("buy_price"))))
+        added_txt = str(kl.get("addedPriceText") or _fmt_price(_num(item.get("added_price"))))
+        chg_txt = str(kl.get("chgFromAddedText") or "—")
+        buy_line = str(kl.get("buyThresholdText") or "未设置")
+        sell_line = str(kl.get("sellThresholdText") or "未设置")
+        candles = list(kl.get("candles") or [])
+        span_note = f"近 {self._kline_range_days} 天（有效 {len(candles)} 个交易日）"
+        hi_txt = lo_txt = "—"
+        if candles:
+            highs = [float(c.get("high") or c.get("close") or 0) for c in candles if c.get("high") or c.get("close")]
+            lows = [float(c.get("low") or c.get("close") or 0) for c in candles if c.get("low") or c.get("close")]
+            if highs:
+                hi_txt = _fmt_price(max(highs))
+            if lows:
+                lo_txt = _fmt_price(min(lows))
+        prompt = (
+            f"请结合以下我当前关注的物品行情与 K 线参考线，给出进料建仓、挂单止盈与风险判断：\n"
+            f"- 物品：{name} (TypeID {tid})\n"
+            f"- 当前吉他卖一：{sell_txt} ISK，买一：{buy_txt} ISK\n"
+            f"- 加入关注时参考价：{added_txt} ISK（较加入 {chg_txt}）\n"
+            f"- 已划参考线：进料提醒线 {buy_line} / 出货止盈线 {sell_line}\n"
+            f"- K 线窗口：{span_note}，区间最高 {hi_txt} / 最低 {lo_txt} ISK\n"
+            f"请判断当前处于区间什么分位、我划的进料/出货线是否合理，以及具体挂单建议。"
+        )
+        ask_fn = getattr(self._shell, "ask_ai", None) or getattr(self._shell, "askAi", None)
+        if callable(ask_fn):
+            try:
+                ask_fn(prompt)
+                return
+            except Exception:
+                pass
+        ai = getattr(self._shell, "ai", None)
+        if ai is not None and hasattr(ai, "sendPrompt"):
+            try:
+                ai.sendPrompt(prompt)
+            except Exception:
+                pass
 
     @Slot(int)
     def loadItemKline(self, row: int) -> None:
@@ -927,27 +993,37 @@ class WatchlistBridge(QObject):
     def _load_kline_for_item(self, item: dict[str, Any]) -> None:
         type_id = _tid(item)
         region_id = int(item.get("region_id") or 0)
-        raw: dict[str, Any] = {}
-        try:
-            from services import market_chain_service
-
-            fn = getattr(market_chain_service, "get_item_kline", None)
-            if callable(fn):
-                try:
-                    raw = dict(fn(type_id, region_id, days=180) or {})
-                except TypeError:
-                    try:
-                        raw = dict(fn(type_id, region_id=region_id, days=180) or {})
-                    except TypeError:
-                        raw = dict(fn(type_id, region_id) or {})
-        except Exception:
-            from core.logger import log
-
-            log.exception("读取关注物品 K 线失败 type_id=%s", type_id)
+        cache_key = (type_id, region_id)
+        now = time.monotonic()
+        cached = self._kline_raw_cache.get(cache_key)
+        if cached is not None and (now - cached[0]) < 300.0:
+            raw = cached[1]
+        else:
             raw = {}
+            try:
+                from services import market_chain_service
 
-        candles = list(raw.get("candles") or [])
-        dates = [str(d) for d in (raw.get("dates") or [c.get("date", "") for c in candles])]
+                fn = getattr(market_chain_service, "get_item_kline", None)
+                if callable(fn):
+                    try:
+                        raw = dict(fn(type_id, region_id, days=180) or {})
+                    except TypeError:
+                        try:
+                            raw = dict(fn(type_id, region_id=region_id, days=180) or {})
+                        except TypeError:
+                            raw = dict(fn(type_id, region_id) or {})
+            except Exception:
+                from core.logger import log
+
+                log.exception("读取关注物品 K 线失败 type_id=%s", type_id)
+                raw = {}
+            self._kline_raw_cache[cache_key] = (now, raw)
+
+        all_candles = list(raw.get("candles") or [])
+        all_dates = [str(d) for d in (raw.get("dates") or [c.get("date", "") for c in all_candles])]
+        days = int(self._kline_range_days or 180)
+        candles = all_candles[-days:] if len(all_candles) > days else all_candles
+        dates = all_dates[-days:] if len(all_dates) > days else all_dates
         x_labels = [_short_date(d) for d in dates]
 
         buy_price = _num(item.get("buy_price"))
@@ -1032,7 +1108,15 @@ class WatchlistBridge(QObject):
             return
         type_id = _tid(item)
         region_id = int(item.get("region_id") or 0)
-        self._history_points = read_history(type_id, region_id)
+        hkey = (type_id, region_id)
+        now = time.monotonic()
+        hcached = self._history_cache.get(hkey)
+        if hcached is not None and (now - hcached[0]) < 300.0:
+            self._history_points = hcached[1]
+        else:
+            pts = read_history(type_id, region_id)
+            self._history_cache[hkey] = (now, pts)
+            self._history_points = pts
         self._rebuild_charts()
         self._detail = {
             "valid": True,

@@ -288,6 +288,52 @@ def _format_sp_cost_row(r: dict[str, Any]) -> dict[str, Any]:
         ),
         "time1mText": str(r.get("time1mText") or (str(time_1m_sp) if time_1m_sp not in (None, "") else _DASH)),
         "note": str(r.get("note") or ""),
+        "spGain": int(_as_float(r.get("sp_gain") or r.get("spGain")) or 0),
+        "spGainText": _int_text(r.get("sp_gain") or r.get("spGain"))
+        if (r.get("sp_gain") or r.get("spGain"))
+        else str(r.get("spText") or _DASH),
+        "unitPrice": _as_float(r.get("unit_price") or r.get("unitPrice")) or 0.0,
+        "unitPriceText": _isk_compact(r.get("unit_price") or r.get("unitPrice"))
+        if (r.get("unit_price") or r.get("unitPrice"))
+        else str(r.get("priceText") or _DASH),
+        "iskPer10kSp": (
+            float(_as_float(r.get("isk_per_10k_sp")))
+            if _as_float(r.get("isk_per_10k_sp")) is not None
+            else (
+                round(float(_as_float(r.get("isk_per_100k_sp"))) / 10.0, 2)
+                if _as_float(r.get("isk_per_100k_sp")) is not None
+                else 1e18
+            )
+        ),
+        "iskPer10kText": (
+            _isk_compact(r.get("isk_per_10k_sp"))
+            if _as_float(r.get("isk_per_10k_sp")) is not None
+            else (
+                _isk_compact(float(_as_float(r.get("isk_per_100k_sp"))) / 10.0)
+                if _as_float(r.get("isk_per_100k_sp")) is not None
+                else _DASH
+            )
+        ),
+        "premiumVsOmegaPct": (
+            float(_as_float(r.get("premium_vs_omega_pct")))
+            if _as_float(r.get("premium_vs_omega_pct")) is not None
+            else 1e9
+        ),
+        "premiumVsOmegaText": (
+            "基准"
+            if (
+                _as_float(r.get("premium_vs_omega_pct")) is not None
+                and abs(float(_as_float(r.get("premium_vs_omega_pct")))) < 0.05
+            )
+            else (
+                _pct(r.get("premium_vs_omega_pct")) if _as_float(r.get("premium_vs_omega_pct")) is not None else _DASH
+            )
+        ),
+        "premiumToken": _chg_token(
+            -float(_as_float(r.get("premium_vs_omega_pct")))
+            if _as_float(r.get("premium_vs_omega_pct")) is not None
+            else None
+        ),
         "recommended": bool(r.get("recommended", False)),
         "isUserTier": bool(r.get("is_user_tier") or r.get("isUserTier") or False),
     }
@@ -678,6 +724,7 @@ def _write_settings(payload: dict) -> None:
 #: **直接显示缓存、不再自动重算**；超期/缺失才由页面 `refresh()` 拉一次新数据。
 #: 「刷新指数」按钮永远 `force=True` 重算并重写缓存（见 `_on_index_refreshed`）。
 _CACHE_MAX_AGE_S = 24 * 3600
+_CACHE_SCHEMA_VERSION = 8
 
 
 #: 抽屉里物品走势的时间粒度（与主图 RANGE_OPTIONS 分开：price_history 是逐日数据，
@@ -784,6 +831,8 @@ def _load_cached_payload(region_id: int) -> dict:
     一旦出现新成交日（哪怕尾部残缺日），就返回空 → 页面 `refresh()` 走一次增量刷新。
     """
     cached = _read_json(_cache_path(region_id))
+    if int(cached.get("schema_version") or 0) != _CACHE_SCHEMA_VERSION:
+        return {}
     fetched = cached.get("fetched_at")
     if not isinstance(fetched, (int, float)):
         return {}
@@ -801,7 +850,10 @@ def _load_cached_payload(region_id: int) -> dict:
 def _save_cached_payload(payload: dict, region_id: int) -> None:
     """存一份本区域的 dashboard 缓存（失败只记日志：缓存坏了不该影响页面）。"""
     try:
-        _atomic_write_json(_cache_path(region_id), {"fetched_at": time.time(), "payload": payload})
+        _atomic_write_json(
+            _cache_path(region_id),
+            {"schema_version": _CACHE_SCHEMA_VERSION, "fetched_at": time.time(), "payload": payload},
+        )
     except Exception:
         log.exception("写大盘页缓存失败（下次打开仍要等重算）")
 
@@ -1333,13 +1385,14 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
     # 卡片 + 序列**一次算完**：分别调 `get_index_cards` / `get_index_series` 会把同一套
     # 成分/权重/逐日累乘跑两遍（真实库实测合计约 13s）。`get_dashboard` 是它们的合并版，
     # 形状逐字段一致 —— 服务还没落地时退回分别调（并行开发期的过渡路径）。
-    dashboard = read("读取指数卡片与序列", lambda: dict(api.get_dashboard(region_id)), {})
-    if dashboard:
-        cards_raw = list(dashboard.get("cards") or [])
-        series_raw = list(dashboard.get("series") or [])
-    else:
-        cards_raw = list(read("读取指数卡片", lambda: api.get_index_cards(region_id), []))
-        series_raw = list(read("读取指数序列", lambda: api.get_index_series(keys=None, region_id=region_id), []))
+    def _load_dashboard() -> tuple[list, list]:
+        dashboard = read("读取指数卡片与序列", lambda: dict(api.get_dashboard(region_id)), {})
+        if dashboard:
+            return list(dashboard.get("cards") or []), list(dashboard.get("series") or [])
+        return (
+            list(read("读取指数卡片", lambda: api.get_index_cards(region_id), [])),
+            list(read("读取指数序列", lambda: api.get_index_series(keys=None, region_id=region_id), [])),
+        )
 
     # Batch 1 新服务（惰性调用，未落地或空库时优雅降级）
     def _opt_call(mod_fn: Callable[[], Any], attr: str, *args: Any, default: Any = None, **kwargs: Any) -> Any:
@@ -1375,7 +1428,8 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
             res = _opt_call(_movers_service, "get_filtered_movers", region_id=region_id, default={})
         return dict(res or {})
 
-    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="pulse-load") as pool:
+    with ThreadPoolExecutor(max_workers=5, thread_name_prefix="pulse-load") as pool:
+        f_dash = pool.submit(_load_dashboard)
         f_chains = pool.submit(_opt_call, _chain_service, "get_dynamic_chains", region_id=region_id, default=[])
         f_baro = pool.submit(_load_barometer)
         f_lp = pool.submit(_load_lp)
@@ -1395,6 +1449,7 @@ def _load_payload(region_id: int, barometer_days: int = DEFAULT_BAROMETER_DAYS) 
         )
         f_status = pool.submit(read, "读取各中心快照天数", _hub_snapshot_rows, [])
 
+        cards_raw, series_raw = f_dash.result()
         dynamic_chains = f_chains.result()
         barometer = f_baro.result()
         lp_rates = f_lp.result()
@@ -1551,6 +1606,11 @@ class MarketPulseBridge(QObject):
         self._lp_updated_at: str = ""
         self._lp_synced: bool = False
         self._raw_barometer_cache: dict[str, Any] = {}
+        self._kline_cache: dict[tuple[int, int], dict[str, Any]] = {}
+        self._catalog_search_cache: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._brain_chart_mode: str = "tube"  # "tube" | "monthly_gross" | "monthly_net"
+        self._sp_char_count: int = 1
+        self._sp_holdings: dict[str, Any] = self._load_sp_holdings_disk()
         self._lp_selected_faction = ""
         self._lp_selected_corp_id = 0
         self._lp_min_daily_isk = 0.0
@@ -1971,12 +2031,143 @@ class MarketPulseBridge(QObject):
 
     @Slot(float)
     def setSpMonthlyPlex(self, plex_count: float) -> None:
-        """设置自定义月卡 PLEX 折算数量（50..1000）并重算晴雨表。"""
+        """设置自定义月卡 PLEX 折算数量（50..1000）并纯内存重算晴雨表（<1ms）。"""
         val = max(50.0, min(1000.0, float(plex_count or 500.0)))
         if abs(val - self._sp_monthly_plex) < 1e-6:
             return
         self._sp_monthly_plex = val
         self._reload_barometer_sync()
+
+    def _sp_holdings_path(self) -> str:
+        return os.path.join(data_dir(), "sp_holdings_cost.json")
+
+    def _load_sp_holdings_disk(self) -> dict[str, Any]:
+        raw = _read_json(self._sp_holdings_path())
+        return {
+            "plexQty": int(_as_float(raw.get("plexQty")) or 0),
+            "plexCost": float(_as_float(raw.get("plexCost")) or 0.0),
+            "extQty": int(_as_float(raw.get("extQty")) or 0),
+            "extCost": float(_as_float(raw.get("extCost")) or 0.0),
+            "injQty": int(_as_float(raw.get("injQty")) or 0),
+            "injCost": float(_as_float(raw.get("injCost")) or 0.0),
+        }
+
+    @Property("QVariantMap", notify=barometerChanged)
+    def spHoldings(self) -> dict[str, Any]:
+        h = dict(self._sp_holdings)
+        plex_p = _as_float(self._raw_barometer_cache.get("plex_price")) or 0.0
+        ext_p = _as_float(self._raw_barometer_cache.get("extractor_price")) or 0.0
+        inj_p = _as_float(self._raw_barometer_cache.get("injector_price")) or 0.0
+        tax_rate = _calc_sales_tax_pct(self._tax_accounting) / 100.0
+
+        def _calc_row(label: str, qty: int, cost: float, mkt: float) -> dict[str, Any]:
+            pnl_unit = (mkt * (1.0 - tax_rate) - cost) if (mkt > 0 and cost > 0) else 0.0
+            pnl_total = pnl_unit * qty if qty > 0 else 0.0
+            pnl_pct = (pnl_unit / cost * 100.0) if (mkt > 0 and cost > 0) else None
+            return {
+                "label": label,
+                "qty": qty,
+                "cost": cost,
+                "costText": _isk_compact(cost) if cost > 0 else _DASH,
+                "mktText": _isk_compact(mkt) if mkt > 0 else _DASH,
+                "pnlTotal": pnl_total,
+                "pnlTotalText": (_isk_compact(pnl_total) if pnl_total >= 0 else ("-" + _isk_compact(abs(pnl_total))))
+                if (qty > 0 and cost > 0 and mkt > 0)
+                else _DASH,
+                "pnlPctText": _pct(pnl_pct) if pnl_pct is not None else _DASH,
+                "pnlToken": _chg_token(pnl_pct),
+            }
+
+        rows = [
+            _calc_row("PLEX", h["plexQty"], h["plexCost"], plex_p),
+            _calc_row("技能提取器", h["extQty"], h["extCost"], ext_p),
+            _calc_row("大型技能注入器", h["injQty"], h["injCost"], inj_p),
+        ]
+        total_pnl = sum(r["pnlTotal"] for r in rows)
+        h["rows"] = rows
+        h["totalPnlText"] = (
+            (_isk_compact(total_pnl) if total_pnl >= 0 else ("-" + _isk_compact(abs(total_pnl))))
+            if total_pnl != 0
+            else _DASH
+        )
+        h["totalPnlToken"] = "ACCENT_GREEN" if total_pnl > 0 else ("ACCENT_RED" if total_pnl < 0 else "TEXT_SECONDARY")
+        return h
+
+    @Property(str, notify=barometerChanged)
+    def brainChartMode(self) -> str:
+        return self._brain_chart_mode
+
+    @Property(int, notify=barometerChanged)
+    def spCharCount(self) -> int:
+        return self._sp_char_count
+
+    @Slot(str)
+    def setBrainChartMode(self, mode: str) -> None:
+        m = str(mode or "tube").strip()
+        if m not in ("tube", "monthly_gross", "monthly_net"):
+            m = "tube"
+        if m != self._brain_chart_mode:
+            self._brain_chart_mode = m
+            self._reload_barometer_sync()
+
+    @Slot(int)
+    def setSpCharCount(self, count: int) -> None:
+        n = max(1, min(50, int(count or 1)))
+        if n != self._sp_char_count:
+            self._sp_char_count = n
+            self._reload_barometer_sync()
+
+    @Slot(int, float, int, float, int, float)
+    def setSpHoldings(
+        self,
+        plex_qty: int,
+        plex_cost: float,
+        ext_qty: int,
+        ext_cost: float,
+        inj_qty: int,
+        inj_cost: float,
+    ) -> None:
+        """保存用户自定义的 PLEX / 脑抽 / 脑浆持仓量与买入均价并纯内存重算浮盈。"""
+        self._sp_holdings = {
+            "plexQty": max(0, int(plex_qty or 0)),
+            "plexCost": max(0.0, float(plex_cost or 0.0)),
+            "extQty": max(0, int(ext_qty or 0)),
+            "extCost": max(0.0, float(ext_cost or 0.0)),
+            "injQty": max(0, int(inj_qty or 0)),
+            "injCost": max(0.0, float(inj_cost or 0.0)),
+        }
+        try:
+            _atomic_write_json(self._sp_holdings_path(), self._sp_holdings)
+        except Exception:
+            pass
+        self.barometerChanged.emit()
+
+    @Slot()
+    def loadSpHoldingsFromAssets(self) -> None:
+        """从本地机库库存自动读取 PLEX(44992) / 脑抽(40519) / 大脑浆(40520) 持有数量。"""
+        try:
+            from services import inventory_manager
+
+            hangars = inventory_manager.get_hangars() or []
+            counts = {44992: 0, 40519: 0, 40520: 0}
+            for hg in hangars:
+                hid = int(hg.get("id") or 0)
+                if hid <= 0:
+                    continue
+                for row in inventory_manager.get_inventory_rows(hid) or []:
+                    tid = int(row.get("type_id") or 0)
+                    if tid in counts:
+                        counts[tid] += int(row.get("quantity") or 0)
+            self._sp_holdings["plexQty"] = counts[44992]
+            self._sp_holdings["extQty"] = counts[40519]
+            self._sp_holdings["injQty"] = counts[40520]
+            try:
+                _atomic_write_json(self._sp_holdings_path(), self._sp_holdings)
+            except Exception:
+                pass
+            self.barometerChanged.emit()
+        except Exception:
+            log.debug("从机库读取 PLEX/脑浆持仓失败", exc_info=True)
 
     @Slot(int)
     def selectKlineItem(self, typeId: int) -> None:
@@ -2739,15 +2930,30 @@ class MarketPulseBridge(QObject):
         brain_bars = [
             float(_as_float(v) or 0.0) for v in (raw.get("brain_profit_bars") or raw.get("brainProfitBars") or [])
         ]
+        mg_raw = list(raw.get("brain_monthly_gross_series") or [])
+        mn_raw = list(raw.get("brain_monthly_net_series") or [])
+        mult = max(1, int(self._sp_char_count))
+        if self._brain_chart_mode == "monthly_net" and mn_raw:
+            vals = [round((float(_as_float(v) or 0.0) * mult) / 1e6, 2) for v in mn_raw]
+            lbl = f"{mult}号月净利 (扣月卡, M ISK)" if mult > 1 else "单号月净利 (扣月卡, M ISK)"
+            tok = "ACCENT_CYAN"
+        elif self._brain_chart_mode == "monthly_gross" and mg_raw:
+            vals = [round((float(_as_float(v) or 0.0) * mult) / 1e6, 2) for v in mg_raw]
+            lbl = f"{mult}号月拔脑毛利 (M ISK)" if mult > 1 else "单号月拔脑毛利 (M ISK)"
+            tok = "ACCENT_YELLOW"
+        else:
+            vals = [round(v / 1e6, 2) for v in brain_bars]
+            lbl = "单管扣税净利 (M ISK)"
+            tok = "ACCENT_GREEN"
         brain_profit_series = (
             [
                 {
-                    "label": "单管扣税净利 (M ISK)",
-                    "color": _contrast_color("ACCENT_GREEN"),
-                    "points": [{"x": i, "y": round(v / 1e6, 2)} for i, v in enumerate(brain_bars)],
+                    "label": lbl,
+                    "color": _contrast_color(tok),
+                    "points": [{"x": i, "y": y} for i, y in enumerate(vals)],
                 }
             ]
-            if brain_bars
+            if vals
             else []
         )
 
@@ -2787,6 +2993,15 @@ class MarketPulseBridge(QObject):
             "breakevenPlexText": f"{_num(breakeven_plex)} ISK" if breakeven_plex is not None else _DASH,
             "priceBasisText": price_basis_text,
             "spCostTable": sp_table,
+            "plexPct90dText": (f"{float(raw['plex_pct_90d']):.0f}%" if raw.get("plex_pct_90d") is not None else _DASH),
+            "plexPct365dText": (
+                f"{float(raw['plex_pct_365d']):.0f}%" if raw.get("plex_pct_365d") is not None else _DASH
+            ),
+            "plexRange365dText": (
+                f"{_isk_compact(raw.get('plex_low_365d'))} ~ {_isk_compact(raw.get('plex_high_365d'))}"
+                if (raw.get("plex_low_365d") and raw.get("plex_high_365d"))
+                else _DASH
+            ),
             "trainingProfile": training_profile,
             "spreadSeries": spread_series,
             "brainProfitBars": brain_bars,

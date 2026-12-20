@@ -1263,6 +1263,54 @@ def _load_ai_brief_history(limit: int = 30) -> list[dict[str, Any]]:
     return out
 
 
+def _load_persisted_ai_briefs() -> dict[str, dict[str, Any]]:
+    """从 market.db 的 ai_brief_cache 读取各范围最近一次 AI 投资研判（应用重启不空白）。"""
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        from services.database_manager import get_db
+
+        conn = get_db().get_connection("market")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS ai_brief_cache ("
+            "scope TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        rows = conn.execute("SELECT scope, payload_json FROM ai_brief_cache").fetchall()
+        for row in rows:
+            sc = str(row[0] or "").strip()
+            raw = str(row[1] or "").strip()
+            if not sc or not raw:
+                continue
+            try:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    out[sc] = data
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return out
+
+
+def _save_persisted_ai_brief(scope: str, entry: dict[str, Any]) -> None:
+    """将最新一次 AI 投资研判按 scope 持久化到 market.db（可重建缓存表）。"""
+    sc = str(scope or "market").strip() or "market"
+    try:
+        from services.database_manager import get_db
+
+        conn = get_db().get_connection("market")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS ai_brief_cache ("
+            "scope TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO ai_brief_cache (scope, payload_json, updated_at) VALUES (?, ?, ?)",
+            (sc, json.dumps(entry, ensure_ascii=False), str(entry.get("updated_at") or "")),
+        )
+        conn.commit()
+    except Exception:
+        pass
+
+
 class _AiBriefWorker(QThread):
     """后台生成 AI 市场简报 / 投资研判（有 LLM 密钥走单次 JSON 调用，否则退回本地规则研判）。"""
 
@@ -1301,12 +1349,14 @@ class _AiBriefWorker(QThread):
                     "你是 EVE Online 工业与市场研判助手。只能基于用户提供的 JSON 本地快照进行分析，"
                     "严禁编造任何未出现在快照中的价格或数字。"
                     + (f"\n{profile_line}\n" if profile_line else "\n")
+                    + "请围绕 4 类可落地 EVE 工业动作输出：产线调仓(ACCENT_CYAN)、机库止盈/清仓(ACCENT_ORANGE)、低位建仓/囤货(ACCENT_GREEN)、周期套利窗口(ACCENT_PURPLE)。"
+                    + "严禁空泛宏观废话，每条卡片必须给出明确的动作（开/停哪条产线、清哪批库存、建仓什么原料、换什么LP/脑浆）与快照数字依据。"
                     + "请严格返回 JSON 对象，不要附加解释："
-                    '{"summary":["一句话结论1",...],'
-                    '"cards":[{"category":"制造机会|成本风险|库存/计划预警|PLEX/脑浆|LP兑换",'
-                    '"categoryToken":"ACCENT_GREEN|ACCENT_RED|ACCENT_YELLOW|ACCENT_CYAN|ACCENT_PURPLE",'
-                    '"title":"标题","reason":"理由","evidence":"引用快照数据",'
-                    '"typeId":0,"itemName":"","actionHint":"建议动作"}]}'
+                    '{"summary":["一句话动作结论1",...],'
+                    '"cards":[{"category":"产线调仓|机库止盈/清仓|低位建仓/囤货|周期套利窗口",'
+                    '"categoryToken":"ACCENT_CYAN|ACCENT_ORANGE|ACCENT_GREEN|ACCENT_PURPLE",'
+                    '"title":"动作标题","reason":"可操作理由与风险控制","evidence":"引用快照具体数字",'
+                    '"typeId":0,"itemName":"","actionHint":"具体执行动作"}]}'
                 )
                 user_msg = f"研判范围：{self._scope}\n本地市场快照：\n{json.dumps(snap, ensure_ascii=False)}"
                 resp = client.chat(
@@ -1467,17 +1517,19 @@ class AiBridge(QObject):
         self._investment_rows: list[dict[str, Any]] = []
         self._ai_brief_busy = False
         self._ai_brief_updated_at = ""
-        self._ai_brief_scope = "all"
-        self._ai_briefs_by_scope: dict[str, dict[str, Any]] = {}
+        self._ai_brief_scope = "market"
+        self._ai_briefs_by_scope: dict[str, dict[str, Any]] = _load_persisted_ai_briefs()
         self._in_tab_qa_busy: bool = False
         self._in_tab_qa_question: str = ""
         self._in_tab_qa_items: list[dict[str, Any]] = []
         self._in_tab_qa_worker: _AiInTabQaWorker | None = None
-        self._ai_brief_summary: list[str] = []
-        self._ai_brief_cards: list[dict[str, Any]] = []
+        _init_brief = self._ai_briefs_by_scope.get("market") or self._ai_briefs_by_scope.get("all") or {}
+        self._ai_brief_updated_at = str(_init_brief.get("updated_at") or "")
+        self._ai_brief_summary: list[str] = list(_init_brief.get("summary") or [])
+        self._ai_brief_cards: list[dict[str, Any]] = list(_init_brief.get("cards") or [])
         self._ai_brief_history: list[dict[str, Any]] = []
-        self._ai_brief_mode_label = _detect_ai_brief_mode_label()
-        self._ai_brief_error = ""
+        self._ai_brief_mode_label = str(_init_brief.get("mode_label") or _detect_ai_brief_mode_label())
+        self._ai_brief_error = str(_init_brief.get("error") or "")
         self._ai_profile: dict[str, str] | None = None
         self._ai_brief_worker: _AiBriefWorker | None = None
         self._worker: _ChatWorker | None = None
@@ -2236,6 +2288,7 @@ class AiBridge(QObject):
             "error": str(payload.get("error") or ""),
         }
         self._ai_briefs_by_scope[sc] = entry
+        _save_persisted_ai_brief(sc, entry)
         self._ai_brief_updated_at = entry["updated_at"]
         self._ai_brief_summary = list(entry["summary"])
         self._ai_brief_cards = list(entry["cards"])

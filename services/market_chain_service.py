@@ -1592,6 +1592,32 @@ def _estimate_accelerator_specs(name: str) -> tuple[int, float] | None:
     return None
 
 
+_ACCEL_TYPE_CACHE: list[tuple[int, str, str]] | None = None
+
+
+def _get_cached_accelerator_types(conn) -> list[tuple[int, str, str]]:
+    """进程级缓存脑部加速器 type_id，避免每次查询对 4.5 万行 ref.item 做 LIKE '%...%' 全表扫。"""
+    global _ACCEL_TYPE_CACHE
+    if _ACCEL_TYPE_CACHE is not None:
+        return _ACCEL_TYPE_CACHE
+    rows: list[tuple[int, str, str]] = []
+    try:
+        if _table_exists_in(conn, "ref", "item"):
+            for tid, zh, en in conn.execute(
+                """SELECT type_id,
+                          COALESCE(NULLIF(zh_name, ''), NULLIF(en_name, ''), CAST(type_id AS TEXT)),
+                          COALESCE(en_name, '')
+                   FROM ref.item
+                   WHERE zh_name LIKE '%脑部加速器%' OR en_name LIKE '%Cerebral Accelerator%'
+                   LIMIT 20"""
+            ).fetchall():
+                rows.append((int(tid), str(zh), str(en)))
+    except Exception:
+        pass
+    _ACCEL_TYPE_CACHE = rows
+    return rows
+
+
 def get_economic_barometer(
     region_id: int = JITA_RID,
     days: int = 365,
@@ -1853,21 +1879,21 @@ def get_economic_barometer(
             )
 
         raw_accelerators: list[dict[str, Any]] = []
-        if has_mp and _table_exists_in(conn, "ref", "item"):
+        if has_mp:
             try:
-                accel_rows = conn.execute(
-                    """SELECT i.type_id,
-                              COALESCE(NULLIF(i.zh_name, ''), NULLIF(i.en_name, ''), CAST(i.type_id AS TEXT)) AS name,
-                              COALESCE(i.en_name, '') AS en_name,
-                              mp.sell_price
-                       FROM ref.item i
-                       JOIN market_prices mp ON mp.type_id = i.type_id AND mp.region_id = ?
-                       WHERE (i.zh_name LIKE '%脑部加速器%' OR i.en_name LIKE '%Cerebral Accelerator%')
-                         AND mp.sell_price > 0
-                       ORDER BY mp.sell_price ASC
-                       LIMIT 5""",
-                    (region_id,),
-                ).fetchall()
+                cached_acc = _get_cached_accelerator_types(conn)
+                accel_rows: list[tuple[int, str, str, float]] = []
+                if cached_acc:
+                    acc_map = {t[0]: (t[1], t[2]) for t in cached_acc}
+                    aph = ",".join("?" * len(acc_map))
+                    for atid, asell in conn.execute(
+                        f"""SELECT type_id, sell_price FROM market_prices
+                            WHERE region_id = ? AND type_id IN ({aph}) AND sell_price > 0
+                            ORDER BY sell_price ASC LIMIT 5""",
+                        (region_id, *acc_map.keys()),
+                    ).fetchall():
+                        nm, en = acc_map[int(atid)]
+                        accel_rows.append((int(atid), nm, en, float(asell)))
                 for _atid, aname, aen, asell in accel_rows:
                     raw_accelerators.append(
                         {
@@ -2212,6 +2238,52 @@ def recompute_economic_barometer_in_memory(
             brain_profit_bars.append(0.0)
             brain_margin_series.append(0.0)
 
+    # 计算每行相比月卡自然训练的溢价百分比 + 折合 ISK/万SP
+    omega_100k = next(
+        (
+            float(r["isk_per_100k_sp"])
+            for r in sp_cost_table
+            if "月卡自然训练" in str(r.get("method", "")) and r.get("isk_per_100k_sp")
+        ),
+        None,
+    )
+    for row in sp_cost_table:
+        v100k = row.get("isk_per_100k_sp")
+        row["isk_per_10k_sp"] = round(float(v100k) / 10.0, 2) if v100k is not None else None
+        if v100k is not None and omega_100k and omega_100k > 0:
+            row["premium_vs_omega_pct"] = round((float(v100k) / omega_100k - 1.0) * 100.0, 1)
+        else:
+            row["premium_vs_omega_pct"] = None
+
+    # 计算单号月毛利 & 单号月净利序列（按月卡 PLEX 成本）
+    brain_monthly_gross_series: list[float | None] = []
+    brain_monthly_net_series: list[float | None] = []
+    for pv, spread in zip(plex_series, brain_spread_series, strict=False):
+        if spread is not None:
+            mg = round(float(spread) * monthly_extractions, 2)
+            brain_monthly_gross_series.append(mg)
+            if pv is not None:
+                brain_monthly_net_series.append(round(mg - float(pv) * m_plex, 2))
+            else:
+                brain_monthly_net_series.append(None)
+        else:
+            brain_monthly_gross_series.append(None)
+            brain_monthly_net_series.append(None)
+
+    # PLEX 90d / 365d 历史价格分位
+    valid_plex_365 = [float(x) for x in all_plex if x is not None and float(x) > 0]
+    valid_plex_90 = valid_plex_365[-90:] if len(valid_plex_365) > 90 else valid_plex_365
+    plex_pct_365 = (
+        round(sum(1 for x in valid_plex_365 if x <= float(plex_p)) / len(valid_plex_365) * 100.0, 1)
+        if (plex_p and valid_plex_365)
+        else None
+    )
+    plex_pct_90 = (
+        round(sum(1 for x in valid_plex_90 if x <= float(plex_p)) / len(valid_plex_90) * 100.0, 1)
+        if (plex_p and valid_plex_90)
+        else None
+    )
+
     out = dict(base)
     out.update(
         {
@@ -2229,7 +2301,13 @@ def recompute_economic_barometer_in_memory(
             "sales_tax_pct": tax_pct,
             "dates": dates,
             "plex_series": plex_series,
+            "plex_pct_90d": plex_pct_90,
+            "plex_pct_365d": plex_pct_365,
+            "plex_low_365d": round(min(valid_plex_365), 2) if valid_plex_365 else None,
+            "plex_high_365d": round(max(valid_plex_365), 2) if valid_plex_365 else None,
             "brain_spread_series": brain_spread_series,
+            "brain_monthly_gross_series": brain_monthly_gross_series,
+            "brain_monthly_net_series": brain_monthly_net_series,
             "brain_profit_bars": brain_profit_bars,
             "brain_margin_series": brain_margin_series,
             "plex_candles": plex_candles,
@@ -2636,19 +2714,11 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
                     sector_names[tid_i] = str(nm_raw or tid_i)
                     all_tids.add(tid_i)
             if sec.get("include_accelerators"):
-                try:
-                    for tid_raw, nm_raw in conn.execute(
-                        f"""SELECT type_id, {name_expr} FROM ref.item
-                            WHERE zh_name LIKE '%脑部加速器%' OR en_name LIKE '%Cerebral Accelerator%'
-                            LIMIT 12"""
-                    ).fetchall():
-                        tid_i = int(tid_raw)
-                        if tid_i not in tids_for_sec:
-                            tids_for_sec.append(tid_i)
-                            sector_names[tid_i] = str(nm_raw or tid_i)
-                            all_tids.add(tid_i)
-                except Exception:
-                    pass
+                for tid_i, nm_raw, _en in _get_cached_accelerator_types(conn)[:12]:
+                    if tid_i not in tids_for_sec:
+                        tids_for_sec.append(tid_i)
+                        sector_names[tid_i] = str(nm_raw or tid_i)
+                        all_tids.add(tid_i)
             sector_items[skey] = tids_for_sec
 
         start_180 = (anchor - timedelta(days=179)).isoformat()

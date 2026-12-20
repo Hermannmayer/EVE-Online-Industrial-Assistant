@@ -265,14 +265,11 @@ Item {
             Layout.fillWidth: true
             spacing: Math.round(6 * Theme.fontScale)
 
-            FButton {
-                objectName: "lpStoreSyncButton"
-                compact: true
-                primary: root._rawRows.length === 0
-                text: (root.pulse && root.pulse.lpSyncBusy) ? qsTr("同步中…") : qsTr("刷新 LP 表")
-                enabled: root.pulse ? !root.pulse.lpSyncBusy : false
-                onClicked: if (root.pulse && typeof root.pulse.syncLpStore === "function")
-                    root.pulse.syncLpStore()
+            Text {
+                text: qsTr("LP 表由顶部「数据同步」统一更新")
+                color: Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: root.fntSmall
             }
 
             Rectangle { width: 1; height: Math.round(18 * Theme.fontScale); color: Theme.border }

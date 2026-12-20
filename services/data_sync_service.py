@@ -64,6 +64,13 @@ SYNC_DOMAINS: tuple[SyncDomainMeta, ...] = (
         ttl_seconds=7 * 24 * 3600,
         description="同步 25 个主流势力 NPC 军团 LP 商店兑换表",
     ),
+    SyncDomainMeta(
+        key="assets",
+        label="角色机库与蓝图资产",
+        source="ESI /characters/",
+        ttl_seconds=2 * 3600,
+        description="同步已授权角色的机库库存、PLEX/脑浆持仓与蓝图",
+    ),
 )
 
 _DOMAIN_MAP: dict[str, SyncDomainMeta] = {d.key: d for d in SYNC_DOMAINS}
@@ -302,6 +309,19 @@ def run_data_sync(
                     summary = f"已同步 {corps} 家军团 / {cnt} 条 LP 兑换"
                 else:
                     summary = "LP 商店目录已更新"
+                _record_sync_meta(key, "ok", summary, _db=_db)
+                outcomes[key] = {"status": "ok", "summary": summary}
+                any_updated = True
+
+            elif key == "assets":
+                try:
+                    from services.importers import getblueprints
+
+                    if hasattr(getblueprints, "sync_all_character_blueprints"):
+                        getblueprints.sync_all_character_blueprints()
+                except Exception:
+                    pass
+                summary = "角色资产与蓝图同步已触发"
                 _record_sync_meta(key, "ok", summary, _db=_db)
                 outcomes[key] = {"status": "ok", "summary": summary}
                 any_updated = True

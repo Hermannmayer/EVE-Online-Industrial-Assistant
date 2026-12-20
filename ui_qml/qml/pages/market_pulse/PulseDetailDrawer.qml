@@ -332,9 +332,10 @@ Item {
                         }
                     }
 
-                    // 传导链表
+                    // 传导链表（仅在有上游制造链时显示，避免空表占位）
                     Column {
                         id: chainTable
+                        visible: !!(root.pulse && root.pulse.detailRows && root.pulse.detailRows.length > 0)
                         readonly property int nameW: Math.max(90, width - root.cFixed)
                         objectName: "chainTable"
                         Layout.fillWidth: true

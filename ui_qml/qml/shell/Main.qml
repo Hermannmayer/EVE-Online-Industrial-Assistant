@@ -264,6 +264,7 @@ Item {
                 id: contentArea
                 objectName: "contentArea"
                 z: 1
+                clip: true
                 anchors.left: navBackground.right
                 anchors.right: aiDock.visible ? aiDock.left : parent.right
                 anchors.top: parent.top
@@ -297,6 +298,8 @@ Item {
             Rectangle {
                 id: aiDock
                 objectName: "aiDock"
+                z: 10
+                clip: true
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom

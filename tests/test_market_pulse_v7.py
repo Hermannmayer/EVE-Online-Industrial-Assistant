@@ -160,9 +160,9 @@ def test_data_sync_service_status_and_smart_skip(tmp_path) -> None:
     """统一数据同步中心返回 4 大领域新鲜度，并按 TTL 智能跳过新鲜项。"""
     from services.data_sync_service import SYNC_DOMAINS, get_sync_status
 
-    assert [d.key for d in SYNC_DOMAINS] == ["prices", "history", "industry", "lp_store"]
+    assert [d.key for d in SYNC_DOMAINS] == ["prices", "history", "industry", "lp_store", "assets"]
     statuses = get_sync_status()
-    assert len(statuses) == 4
+    assert len(statuses) == 5
     assert all("ageText" in s and "isFresh" in s for s in statuses)
 
 

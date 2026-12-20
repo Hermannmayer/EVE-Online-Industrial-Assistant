@@ -15,6 +15,7 @@ import "market_pulse"
  */
 Item {
     id: container
+    clip: true
 
     readonly property var pulse: typeof pulseBridge !== "undefined" ? pulseBridge : null
     readonly property var watch: typeof bridge !== "undefined" ? bridge : null
@@ -25,17 +26,40 @@ Item {
     //: 当前页签下标：0=产业链大盘, 1=关注物品, 2=PLEX与SP, 3=LP商店, 4=宏观风向, 5=AI投资建议
     property int tabIndex: 0
 
+    // Load-Once Keep-Alive：每个页签仅首次访问时加载，之后常驻内存，彻底消除反复销毁重建导致的 0.5-1s 卡顿
+    property bool _watchVisited: false
+    property bool _plexVisited: false
+    property bool _lpVisited: false
+    property bool _macroVisited: false
+    property bool _watchDirty: false
+
     onTabIndexChanged: {
-        if (tabIndex === 1 && container.watch && typeof container.watch.refresh === "function")
-            container.watch.refresh()
+        if (tabIndex === 1) {
+            if (!_watchVisited) {
+                _watchVisited = true
+            } else if (_watchDirty && container.watch && typeof container.watch.refresh === "function") {
+                _watchDirty = false
+                container.watch.refresh()
+            }
+        } else if (tabIndex === 2) {
+            _plexVisited = true
+        } else if (tabIndex === 3) {
+            _lpVisited = true
+        } else if (tabIndex === 4) {
+            _macroVisited = true
+        }
     }
 
     Connections {
         target: container.pulse
         ignoreUnknownSignals: true
         function onWatchlistChanged() {
-            if (container.watch && typeof container.watch.refresh === "function")
+            if (container.tabIndex === 1 && container.watch && typeof container.watch.refresh === "function") {
+                container._watchDirty = false
                 container.watch.refresh()
+            } else {
+                container._watchDirty = true
+            }
         }
     }
 
@@ -146,7 +170,7 @@ Item {
                 id: watchLoader
                 objectName: "watchLoader"
                 asynchronous: false
-                active: container.tabIndex === 1
+                active: container._watchVisited
                 source: "WatchlistPage.qml"
                 onLoaded: {
                     if (container.watch && typeof container.watch.refresh === "function")
@@ -159,7 +183,7 @@ Item {
                 id: plexSpLoader
                 objectName: "plexSpLoader"
                 asynchronous: false
-                active: container.tabIndex === 2
+                active: container._plexVisited
                 sourceComponent: Component {
                     MarketPulsePane {
                         initialView: "plex_sp"
@@ -173,7 +197,7 @@ Item {
                 id: lpStoreLoader
                 objectName: "lpStoreLoader"
                 asynchronous: false
-                active: container.tabIndex === 3
+                active: container._lpVisited
                 sourceComponent: Component {
                     LpStorePane {
                         pulse: container.pulse
@@ -189,7 +213,7 @@ Item {
                 id: macroMatrixLoader
                 objectName: "macroMatrixLoader"
                 asynchronous: false
-                active: container.tabIndex === 4
+                active: container._macroVisited
                 sourceComponent: Component {
                     MacroMatrixPane {
                         pulse: container.pulse
