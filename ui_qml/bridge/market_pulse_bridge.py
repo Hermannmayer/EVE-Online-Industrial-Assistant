@@ -165,11 +165,15 @@ _CHAIN_FALLBACK_LABELS: dict[str, str] = {
     "t1_ships": "T1 常规舰船链",
     "t2_ships_gear": "T2 舰船与装备链",
     "faction_ships_gear": "势力舰船与装备链",
+    "capital_ships": "旗舰级舰船链",
+    "special_ships": "特殊舰船链",
 }
 _CHAIN_FALLBACK_SUBTITLES: dict[str, str] = {
-    "t1_ships": "T1 常规舰船 · 近 30 日成交额 Top 8",
-    "t2_ships_gear": "T2 舰船与装备 · 近 30 日成交额 Top 8",
-    "faction_ships_gear": "势力舰船与装备 · 近 30 日成交额 Top 8",
+    "t1_ships": "常规 T1 帝国舰船（不含旗舰/特殊/势力）· 近 30 日成交额 Top 8",
+    "t2_ships_gear": "T2 舰船与核心装备（不含特殊/T3）· 近 30 日成交额 Top 8",
+    "faction_ships_gear": "海军/海盗/三神裔/EDENCOM/死亡无畏 · 近 30 日成交额 Top 8",
+    "capital_ships": "泰坦/无畏/航母/超航/力辅/货舰/工业指挥 · 近 30 日成交额 Top 8",
+    "special_ships": "实践/元帅/SoCT/AT 等特殊限定舰船 · 近 30 日成交额 Top 8",
 }
 
 #: 受影响物料来源中文映射
@@ -1456,6 +1460,14 @@ class MarketPulseBridge(QObject):
         if target not in ("daily_bars", "spread", "kline") or target == self._chart_mode:
             return
         self._chart_mode = target
+        if target == "kline" and not (self._kline_data.get("candles") or []):
+            first_prod = next(
+                (c for c in self._chain_components if c.get("role") == "product" and int(c.get("typeId") or 0) > 0),
+                self._chain_components[0] if self._chain_components else None,
+            )
+            if first_prod and int(first_prod.get("typeId") or 0) > 0:
+                self.selectKlineItem(int(first_prod["typeId"]))
+                return
         self.chartChanged.emit()
 
     @Slot(int)
@@ -1723,6 +1735,11 @@ class MarketPulseBridge(QObject):
             member_count = int(
                 _as_float(raw.get("member_count") if "member_count" in raw else raw.get("memberCount")) or 0
             )
+            prod_chg_7 = raw.get("product_chg_7d") if "product_chg_7d" in raw else raw.get("output_chg7")
+            cost_chg_7 = raw.get("cost_chg_7d") if "cost_chg_7d" in raw else raw.get("input_chg7")
+            daily_turn = _as_float(
+                raw.get("daily_isk_turnover") if "daily_isk_turnover" in raw else raw.get("turnover")
+            )
             cards.append(
                 {
                     "key": key,
@@ -1735,8 +1752,9 @@ class MarketPulseBridge(QObject):
                     "spread7dToken": _chg_token(spread_7d),
                     "spreadPosColor": _spread_fill_hex(_contrast_color("ACCENT_GREEN")),
                     "spreadNegColor": _spread_fill_hex(_contrast_color("ACCENT_RED")),
-                    "outputChg7Text": _pct(raw.get("output_chg7")),
-                    "inputChg7Text": _pct(raw.get("input_chg7")),
+                    "outputChg7Text": _pct(prod_chg_7),
+                    "inputChg7Text": _pct(cost_chg_7),
+                    "turnoverText": _isk_compact(daily_turn) if daily_turn else "",
                     "valueText": str(raw.get("value_text") or _pct(spread_7d)),
                     "selected": False,
                     "raw": raw,
@@ -1762,6 +1780,20 @@ class MarketPulseBridge(QObject):
         raw = card.get("raw") or {}
         days = self._range_days
         raw_series = list(raw.get("series") or [])
+        if not raw_series:
+            raw_dates = list(raw.get("dates") or [])
+            prod_seq = list(raw.get("product_series") or [])
+            cost_seq = list(raw.get("cost_series") or [])
+            if raw_dates and prod_seq:
+                prod_pts = [
+                    {"date": d, "y": float(v)} for d, v in zip(raw_dates, prod_seq, strict=False) if v is not None
+                ]
+                raw_series.append({"label": "成品指数", "color": "ACCENT_CYAN", "points": prod_pts})
+            if raw_dates and cost_seq:
+                cost_pts = [
+                    {"date": d, "y": float(v)} for d, v in zip(raw_dates, cost_seq, strict=False) if v is not None
+                ]
+                raw_series.append({"label": "原料成本", "color": "ACCENT_ORANGE", "points": cost_pts})
         series_out: list[dict] = []
         x_labels: list[str] = []
         longest = 0
@@ -1785,10 +1817,10 @@ class MarketPulseBridge(QObject):
             if len(pts) > longest:
                 longest = len(pts)
                 x_labels = [_short_date(str(p.get("date") or p.get("label") or "")) for p in pts]
-        vol_bars = list(raw.get("volume_bars") or raw.get("volumeBars") or [])
+        vol_bars = list(raw.get("volume_bars") or raw.get("volumeBars") or raw.get("turnover_series") or [])
         if days and len(vol_bars) > days:
             vol_bars = vol_bars[-days:]
-        daily_raw = list(raw.get("daily_bars") or raw.get("dailyBars") or [])
+        daily_raw = list(raw.get("daily_bars") or raw.get("dailyBars") or raw.get("daily_chg_series") or [])
         if daily_raw:
             if days and len(daily_raw) > days:
                 daily_raw = daily_raw[-days:]
@@ -1811,6 +1843,9 @@ class MarketPulseBridge(QObject):
             {
                 "typeId": int(_as_float(c.get("typeId") or c.get("type_id")) or 0),
                 "name": str(c.get("name") or ""),
+                "role": str(c.get("role") or "product"),
+                "roleLabel": "原料" if str(c.get("role") or "") == "material" else "成品",
+                "roleToken": "ACCENT_YELLOW" if str(c.get("role") or "") == "material" else "ACCENT_CYAN",
                 "priceText": _num(c.get("price")),
                 "chg1dText": _pct(c.get("chg_1d") if "chg_1d" in c else c.get("chg_pct")),
                 "chg1dToken": _chg_token(c.get("chg_1d") if "chg_1d" in c else c.get("chg_pct")),
@@ -1826,10 +1861,17 @@ class MarketPulseBridge(QObject):
             {
                 "typeId": int(_as_float(m.get("typeId") or m.get("type_id")) or 0),
                 "name": str(m.get("name") or ""),
-                "chgText": _pct(m.get("chg") if "chg" in m else m.get("chg_pct")),
-                "chgToken": _chg_token(m.get("chg") if "chg" in m else m.get("chg_pct")),
-                "contribText": _pp_text(_as_float(m.get("contrib"))),
-                "contribToken": _chg_token(m.get("contrib")),
+                "role": str(m.get("role") or "product"),
+                "roleLabel": "原料" if str(m.get("role") or "") == "material" else "成品",
+                "roleToken": "ACCENT_YELLOW" if str(m.get("role") or "") == "material" else "ACCENT_CYAN",
+                "chgText": _pct(
+                    m.get("chg_7d") if "chg_7d" in m else (m.get("chg") if "chg" in m else m.get("chg_pct"))
+                ),
+                "chgToken": _chg_token(
+                    m.get("chg_7d") if "chg_7d" in m else (m.get("chg") if "chg" in m else m.get("chg_pct"))
+                ),
+                "contribText": _pp_text(_as_float(m.get("contribution") if "contribution" in m else m.get("contrib"))),
+                "contribToken": _chg_token(m.get("contribution") if "contribution" in m else m.get("contrib")),
             }
             for m in movers_raw[:5]
         ]

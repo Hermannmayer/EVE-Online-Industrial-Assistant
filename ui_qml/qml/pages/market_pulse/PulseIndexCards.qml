@@ -26,15 +26,17 @@ ColumnLayout {
         return root.tokenColorFn ? root.tokenColorFn(token) : Theme.textSecondary
     }
 
-    // ── 产业链模式：3 张动态链卡 + 1 张经济晴雨表卡 ──────────
-    RowLayout {
+    // ── 产业链模式：5 张动态链卡 + 1 张经济晴雨表卡（2 行 × 3 列） ──────────
+    GridLayout {
         objectName: "chainCardsRow"
         visible: root.mode === "chains"
         Layout.fillWidth: true
-        spacing: root.pad
+        columns: 3
+        columnSpacing: root.pad
+        rowSpacing: root.pad
 
         Repeater {
-            model: (root.pulse && root.pulse.dynamicChains) ? root.pulse.dynamicChains.slice(0, 3) : []
+            model: (root.pulse && root.pulse.dynamicChains) ? root.pulse.dynamicChains.slice(0, 5) : []
 
             Rectangle {
                 id: chainCard
@@ -42,6 +44,7 @@ ColumnLayout {
                 readonly property bool picked: modelData.selected === true
 
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1
                 Layout.preferredHeight: Math.max(root.minCardH, chainCardCol.implicitHeight + 2 * root.pad)
                 clip: true
                 radius: Theme.radius
@@ -166,6 +169,7 @@ ColumnLayout {
         Rectangle {
             objectName: "barometerCard"
             Layout.fillWidth: true
+            Layout.preferredWidth: 1
             Layout.preferredHeight: Math.max(root.minCardH, baroCol.implicitHeight + 2 * root.pad)
             clip: true
             radius: Theme.radius

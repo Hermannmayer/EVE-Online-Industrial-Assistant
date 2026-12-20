@@ -298,29 +298,42 @@ CREATE TABLE IF NOT EXISTS market_chain_members (
 )
 """
 
-#: 3 条动态产业链定义
+#: 5 条动态产业链定义
 _CHAIN_DEFS: tuple[dict[str, str], ...] = (
     {
         "key": "t1_ships",
         "name": "T1 常规舰船链",
-        "subtitle": "常规 T1 船体（不含旗舰）· 30日成交额 Top 8",
+        "subtitle": "常规 T1 帝国舰船（不含旗舰/特殊/势力）· 30日成交额 Top 8",
     },
     {
         "key": "t2_ships_gear",
         "name": "T2 舰船与装备链",
-        "subtitle": "T2 舰船与核心装备 · 30日成交额 Top 8",
+        "subtitle": "T2 舰船与核心装备（不含特殊/T3）· 30日成交额 Top 8",
     },
     {
         "key": "faction_ships_gear",
         "name": "势力舰船与装备链",
-        "subtitle": "势力船体与势力装备 · 30日成交额 Top 8",
+        "subtitle": "海军/海盗/三神裔/EDENCOM/死亡无畏 · 30日成交额 Top 8",
+    },
+    {
+        "key": "capital_ships",
+        "name": "旗舰级舰船链",
+        "subtitle": "泰坦/无畏/航母/超航/力辅/货舰/工业指挥 · 30日成交额 Top 8",
+    },
+    {
+        "key": "special_ships",
+        "name": "特殊舰船链",
+        "subtitle": "实践/元帅/SoCT/AT 等特殊限定舰船 · 30日成交额 Top 8",
     },
 )
 
-#: 旗舰级舰船 group_id（Titan, Dreadnought, Freighter, Carrier, Supercarrier, Capital Industrial, Jump Freighter, FAX, Lancer Dreadnought）
-_CAPITAL_SHIP_GROUP_IDS: tuple[int, ...] = (30, 485, 513, 547, 659, 883, 902, 1538, 4594)
+#: 旗舰级舰船 group_id（含工业指挥舰 941：逆戟鲸/海豚/弓头鲸，货舰/跳货 513/902）
+_CAPITAL_SHIP_GROUP_IDS: tuple[int, ...] = (30, 485, 513, 547, 659, 883, 902, 941, 1538, 4594)
 
-#: T2 舰船 group_id
+#: T1 常规帝国舰船允许的 group_id（排除太空舱 29、穿梭机 31、轻型护卫 237、考察原型 1022、公民船 2001）
+_T1_REGULAR_SHIP_GROUP_IDS: tuple[int, ...] = (25, 26, 27, 28, 419, 420, 463, 1201)
+
+#: T2 舰船 group_id（排除 T3 战略巡洋 963 与战术驱逐 1305）
 _T2_SHIP_GROUP_IDS: tuple[int, ...] = (
     324,
     358,
@@ -338,12 +351,57 @@ _T2_SHIP_GROUP_IDS: tuple[int, ...] = (
     898,
     900,
     906,
-    963,
-    1201,
     1202,
-    1305,
+    1283,
     1527,
     1534,
+)
+
+#: 特殊舰船 market_group_id（实践级/元帅级/巨蟒级/帝国型/政府型/部族型/AT 限定/奢华游艇等）
+_SPECIAL_SHIP_MARKET_GROUP_IDS: tuple[int, ...] = (
+    1614,
+    1618,
+    1619,
+    1620,
+    1621,
+    1623,
+    1624,
+    1631,
+    1698,
+    1699,
+    1837,
+    1838,
+    1932,
+    2702,
+)
+
+#: 势力舰船 market_group_id（海军/舰队/海盗/死亡无畏/三神裔/EDENCOM/新势力船体）
+_FACTION_SHIP_MARKET_GROUP_IDS: tuple[int, ...] = (
+    1365,
+    1366,
+    1370,
+    1371,
+    1379,
+    1380,
+    1390,
+    1392,
+    1704,
+    2426,
+    2428,
+    2430,
+    2523,
+    2525,
+    2526,
+    3481,
+    3483,
+    3531,
+    3534,
+    3536,
+    3537,
+    3538,
+    3577,
+    3578,
+    3580,
 )
 
 #: 势力舰船与势力装备名称特征词（中英文）
@@ -477,6 +535,124 @@ def _build_candles(rows: list[tuple[Any, ...]]) -> list[dict[str, Any]]:
     return candles
 
 
+def _load_turnover_rows(conn, region_id: int, anchor_date: date) -> list[tuple[int, float]]:
+    """一次查询近 30 天成交额排行（供多条产业链共享）。"""
+    if not _table_exists(conn, "price_history"):
+        return []
+    start_30 = (anchor_date - timedelta(days=29)).isoformat()
+    end_30 = anchor_date.isoformat()
+    return [
+        (int(tid), float(turn or 0.0))
+        for tid, turn in conn.execute(
+            """SELECT type_id, SUM(volume * average) AS turnover
+               FROM price_history
+               WHERE region_id = ? AND date BETWEEN ? AND ? AND average > 0 AND volume > 0
+               GROUP BY type_id
+               ORDER BY turnover DESC""",
+            (region_id, start_30, end_30),
+        ).fetchall()
+    ]
+
+
+def _classify_chain_eligible(conn) -> dict[str, set[int]] | None:
+    """按优先级（特殊 → 旗舰 → 势力 → T2 → T1 常规）互斥划分 5 条产业链候选物品集合。"""
+    cols = _item_columns(conn)
+    if "category_id" not in cols or not _table_exists_in(conn, "ref", "item"):
+        return None
+
+    has_meta = "meta_group_id" in cols
+    has_group = "group_id" in cols
+    has_mgrp = "market_group_id" in cols
+    has_en = "en_name" in cols
+    has_zh = "zh_name" in cols
+
+    invention_products: set[int] = set()
+    if _table_exists_in(conn, "bp", "blueprint_products"):
+        try:
+            for (pid,) in conn.execute(
+                "SELECT product_type_id FROM bp.blueprint_products WHERE activity = 'invention'"
+            ).fetchall():
+                if pid is not None:
+                    invention_products.add(int(pid))
+        except Exception:
+            invention_products = set()
+
+    select_cols = [
+        "type_id",
+        "category_id",
+        "meta_group_id" if has_meta else "NULL",
+        "group_id" if has_group else "NULL",
+        "market_group_id" if has_mgrp else "NULL",
+        "en_name" if has_en else "''",
+        "zh_name" if has_zh else "''",
+    ]
+    rows = conn.execute(f"SELECT {', '.join(select_cols)} FROM ref.item WHERE category_id IN (6, 7)").fetchall()
+
+    cap_groups = set(_CAPITAL_SHIP_GROUP_IDS)
+    t1_groups = set(_T1_REGULAR_SHIP_GROUP_IDS)
+    t2_groups = set(_T2_SHIP_GROUP_IDS)
+    special_mgroups = set(_SPECIAL_SHIP_MARKET_GROUP_IDS)
+    faction_mgroups = set(_FACTION_SHIP_MARKET_GROUP_IDS)
+    faction_markers_lower = tuple(m.lower() for m in _FACTION_NAME_MARKERS)
+
+    buckets: dict[str, set[int]] = {
+        "t1_ships": set(),
+        "t2_ships_gear": set(),
+        "faction_ships_gear": set(),
+        "capital_ships": set(),
+        "special_ships": set(),
+    }
+
+    for tid_raw, cat_raw, meta_raw, grp_raw, mgrp_raw, en_raw, zh_raw in rows:
+        tid_i = int(tid_raw)
+        cat_i = int(cat_raw) if cat_raw is not None else -1
+        meta_i = int(meta_raw) if meta_raw is not None else None
+        grp_i = int(grp_raw) if grp_raw is not None else None
+        mgrp_i = int(mgrp_raw) if mgrp_raw is not None else None
+        en_s = str(en_raw or "")
+        zh_s = str(zh_raw or "")
+
+        if cat_i == 6 and mgrp_i in special_mgroups:
+            buckets["special_ships"].add(tid_i)
+            continue
+
+        if cat_i == 6 and grp_i in cap_groups:
+            buckets["capital_ships"].add(tid_i)
+            continue
+
+        if cat_i == 6 and mgrp_i in faction_mgroups:
+            buckets["faction_ships_gear"].add(tid_i)
+            continue
+
+        en_lower = en_s.lower()
+        is_faction_marker = meta_i == 4 or any(
+            (m in zh_s) or (m_low in en_lower)
+            for m, m_low in zip(_FACTION_NAME_MARKERS, faction_markers_lower, strict=True)
+        )
+        if is_faction_marker:
+            buckets["faction_ships_gear"].add(tid_i)
+            continue
+
+        if cat_i == 6 and grp_i in (963, 1305):
+            continue
+
+        is_t2 = (
+            meta_i == 2
+            or grp_i in t2_groups
+            or en_s.endswith(" II")
+            or zh_s.endswith(" II")
+            or tid_i in invention_products
+        )
+        if is_t2:
+            buckets["t2_ships_gear"].add(tid_i)
+            continue
+
+        if cat_i == 6 and grp_i in t1_groups and meta_i in (None, 0, 1):
+            buckets["t1_ships"].add(tid_i)
+
+    return buckets
+
+
 def _select_basket(
     conn,
     chain_key: str,
@@ -485,119 +661,26 @@ def _select_basket(
     *,
     top_n: int = 8,
     min_daily_isk: float | None = None,
+    turnover_rows: list[tuple[int, float]] | None = None,
+    eligible_ids: set[int] | None = None,
 ) -> list[tuple[int, float]]:
     """从近 30 天 `price_history` 中按 ISK 成交额选出某条链的 Top N 产品。"""
-    if not _table_exists(conn, "price_history"):
+    rows = turnover_rows if turnover_rows is not None else _load_turnover_rows(conn, region_id, anchor_date)
+    if not rows:
         return []
 
     if min_daily_isk is None:
-        total_types = int(
-            conn.execute(
-                "SELECT COUNT(DISTINCT type_id) FROM price_history WHERE region_id = ?", (region_id,)
-            ).fetchone()[0]
-            or 0
-        )
-        min_daily_isk = 500_000_000.0 if total_types > 500 else 0.0
+        min_daily_isk = 500_000_000.0 if len(rows) > 500 else 0.0
 
-    start_30 = (anchor_date - timedelta(days=29)).isoformat()
-    end_30 = anchor_date.isoformat()
-
-    turnover_rows = conn.execute(
-        """SELECT type_id, SUM(volume * average) AS turnover
-           FROM price_history
-           WHERE region_id = ? AND date BETWEEN ? AND ? AND average > 0 AND volume > 0
-           GROUP BY type_id
-           ORDER BY turnover DESC""",
-        (region_id, start_30, end_30),
-    ).fetchall()
-    if not turnover_rows:
-        return []
-
-    cols = _item_columns(conn)
-    has_cat = "category_id" in cols
-    has_meta = "meta_group_id" in cols
-    has_group = "group_id" in cols
-    has_en = "en_name" in cols
-    has_zh = "zh_name" in cols
-
-    eligible_ids: set[int] | None = None
-    if has_cat and _table_exists_in(conn, "ref", "item"):
-        invention_products: set[int] = set()
-        if _table_exists_in(conn, "bp", "blueprint_products"):
-            try:
-                for (pid,) in conn.execute(
-                    "SELECT product_type_id FROM bp.blueprint_products WHERE activity = 'invention'"
-                ).fetchall():
-                    if pid is not None:
-                        invention_products.add(int(pid))
-            except Exception:
-                invention_products = set()
-
-        select_cols = [
-            "type_id",
-            "category_id",
-            "meta_group_id" if has_meta else "NULL",
-            "group_id" if has_group else "NULL",
-            "en_name" if has_en else "''",
-            "zh_name" if has_zh else "''",
-        ]
-        rows = conn.execute(f"SELECT {', '.join(select_cols)} FROM ref.item WHERE category_id IN (6, 7)").fetchall()
-
-        cap_groups = set(_CAPITAL_SHIP_GROUP_IDS)
-        t2_groups = set(_T2_SHIP_GROUP_IDS)
-        faction_markers_lower = tuple(m.lower() for m in _FACTION_NAME_MARKERS)
-
-        t2_ids: set[int] = set()
-        faction_ids: set[int] = set()
-        t1_ids: set[int] = set()
-
-        for tid_raw, cat_raw, meta_raw, grp_raw, en_raw, zh_raw in rows:
-            tid_i = int(tid_raw)
-            cat_i = int(cat_raw) if cat_raw is not None else -1
-            meta_i = int(meta_raw) if meta_raw is not None else None
-            grp_i = int(grp_raw) if grp_raw is not None else None
-            en_s = str(en_raw or "")
-            zh_s = str(zh_raw or "")
-
-            if grp_i in cap_groups:
-                continue
-
-            is_t2 = (
-                meta_i == 2
-                or grp_i in t2_groups
-                or en_s.endswith(" II")
-                or zh_s.endswith(" II")
-                or tid_i in invention_products
-            )
-            if is_t2:
-                t2_ids.add(tid_i)
-                continue
-
-            en_lower = en_s.lower()
-            is_faction = meta_i == 4 or any(
-                (m in zh_s) or (m_low in en_lower)
-                for m, m_low in zip(_FACTION_NAME_MARKERS, faction_markers_lower, strict=True)
-            )
-            if is_faction:
-                faction_ids.add(tid_i)
-                continue
-
-            if cat_i == 6 and meta_i in (None, 0, 1):
-                t1_ids.add(tid_i)
-
-        if chain_key == "t1_ships":
-            eligible_ids = t1_ids
-        elif chain_key == "t2_ships_gear":
-            eligible_ids = t2_ids
-        else:
-            eligible_ids = faction_ids
+    if eligible_ids is None:
+        buckets = _classify_chain_eligible(conn)
+        if buckets is not None:
+            eligible_ids = buckets.get(chain_key, set())
 
     min_total_30 = min_daily_isk * 30.0
     selected: list[tuple[int, float]] = []
     fallback: list[tuple[int, float]] = []
-    for tid, turn in turnover_rows:
-        tid_i = int(tid)
-        turn_f = float(turn or 0.0)
+    for tid_i, turn_f in rows:
         if eligible_ids is not None and tid_i not in eligible_ids:
             continue
         fallback.append((tid_i, turn_f))
@@ -739,10 +822,19 @@ def _compute_chain_data(
     days: int,
     anchor_date: date,
     conn_mgr=None,
+    turnover_rows: list[tuple[int, float]] | None = None,
+    eligible_ids: set[int] | None = None,
 ) -> tuple[dict[str, Any], list[tuple[Any, ...]]]:
     """计算单条动态产业链的时间序列与成分贡献。"""
     chain_key = chain_def["key"]
-    basket = _select_basket(conn, chain_key, region_id, anchor_date)
+    basket = _select_basket(
+        conn,
+        chain_key,
+        region_id,
+        anchor_date,
+        turnover_rows=turnover_rows,
+        eligible_ids=eligible_ids,
+    )
     if not basket:
         empty: dict[str, Any] = {
             "key": chain_key,
@@ -999,12 +1091,23 @@ def refresh_chain_daily(region_id: int = JITA_RID, days: int = 180, _db=None) ->
         conn.execute(MARKET_CHAIN_MEMBERS_DDL)
 
         anchor_date = _latest_history_date(conn, region_id) or date.today()
+        turnover_rows = _load_turnover_rows(conn, region_id, anchor_date)
+        eligible_buckets = _classify_chain_eligible(conn)
         daily_rows_total = 0
         member_rows_total = 0
 
         for chain_def in _CHAIN_DEFS:
-            payload, member_rows = _compute_chain_data(conn, chain_def, region_id, days, anchor_date, conn_mgr=conn_mgr)
             chain_key = chain_def["key"]
+            payload, member_rows = _compute_chain_data(
+                conn,
+                chain_def,
+                region_id,
+                days,
+                anchor_date,
+                conn_mgr=conn_mgr,
+                turnover_rows=turnover_rows,
+                eligible_ids=eligible_buckets.get(chain_key, set()) if eligible_buckets is not None else None,
+            )
             conn.execute(
                 "DELETE FROM market_chain_daily WHERE chain_key = ? AND region_id = ?",
                 (chain_key, region_id),
@@ -1158,7 +1261,21 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
         if not _table_exists(conn, "price_history"):
             return []
         anchor_date = _latest_history_date(conn, region_id) or date.today()
-        return [_compute_chain_data(conn, cd, region_id, days, anchor_date, conn_mgr=conn_mgr)[0] for cd in _CHAIN_DEFS]
+        turnover_rows = _load_turnover_rows(conn, region_id, anchor_date)
+        eligible_buckets = _classify_chain_eligible(conn)
+        return [
+            _compute_chain_data(
+                conn,
+                cd,
+                region_id,
+                days,
+                anchor_date,
+                conn_mgr=conn_mgr,
+                turnover_rows=turnover_rows,
+                eligible_ids=eligible_buckets.get(cd["key"], set()) if eligible_buckets is not None else None,
+            )[0]
+            for cd in _CHAIN_DEFS
+        ]
 
 
 def get_item_kline(

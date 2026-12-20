@@ -33,6 +33,7 @@ FChartStage {
     property bool showMa7Overlay: false
     property bool showMa30Overlay: false
     property string localChartMode: "daily_bars"
+    property string roleFilter: "all"   // "all" | "product" | "material"
 
     readonly property string activeChartMode: {
         if (chartStage.pulse && chartStage.pulse.chartMode)
@@ -41,11 +42,20 @@ FChartStage {
     }
 
     readonly property var _componentRows: {
+        let base = []
         if (chartStage.pulse && chartStage.pulse.chainComponents && chartStage.pulse.chainComponents.length > 0)
-            return chartStage.pulse.chainComponents
-        if (chartStage.pulse && chartStage.pulse.chainTopMovers)
-            return chartStage.pulse.chainTopMovers
-        return []
+            base = chartStage.pulse.chainComponents
+        else if (chartStage.pulse && chartStage.pulse.chainTopMovers)
+            base = chartStage.pulse.chainTopMovers
+        if (chartStage.roleFilter === "all")
+            return base
+        const out = []
+        for (let i = 0; i < base.length; ++i) {
+            const r = String(base[i].role || "product")
+            if (r === chartStage.roleFilter)
+                out.push(base[i])
+        }
+        return out
     }
 
     readonly property var _effectiveSeries: {
@@ -83,8 +93,18 @@ FChartStage {
         if (chartStage.mode !== "chains") return []
         const p = chartStage.pulse
         if (!p) return []
-        if (chartStage.activeChartMode === "kline" && p.klineData && p.klineData.volumes)
-            return p.klineData.volumes
+        if (chartStage.activeChartMode === "kline" && p.klineData) {
+            if (p.klineData.volumes && p.klineData.volumes.length > 0)
+                return p.klineData.volumes
+            const cs = p.klineData.candles || []
+            if (cs.length > 0) {
+                const vols = []
+                for (let i = 0; i < cs.length; ++i)
+                    vols.push(Number(cs[i].volume || 0))
+                return vols
+            }
+            return []
+        }
         return p.chainVolumeBars || []
     }
 
@@ -385,7 +405,28 @@ FChartStage {
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 0
+                spacing: 2
+
+                Row {
+                    Layout.fillWidth: true
+                    spacing: Math.round(4 * Theme.fontScale)
+
+                    Repeater {
+                        model: [
+                            { key: "all", label: qsTr("全部") },
+                            { key: "product", label: qsTr("成品") },
+                            { key: "material", label: qsTr("原料") }
+                        ]
+
+                        FButton {
+                            required property var modelData
+                            compact: true
+                            primary: chartStage.roleFilter === modelData.key
+                            text: modelData.label
+                            onClicked: chartStage.roleFilter = modelData.key
+                        }
+                    }
+                }
 
                 Row {
                     Layout.fillWidth: true
@@ -426,15 +467,41 @@ FChartStage {
                                 anchors.fill: parent
                                 spacing: 2
 
-                                Text {
+                                Row {
                                     width: Math.max(80, parent.width - Math.round(268 * Theme.fontScale))
                                     height: parent.height
-                                    text: itemName
-                                    color: Theme.textPrimary
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: chartStage.fntSmall
-                                    verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
+                                    spacing: 3
+
+                                    Rectangle {
+                                        readonly property bool isMat: String(modelData.role || "") === "material"
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: roleBadgeText.implicitWidth + Math.round(8 * Theme.fontScale)
+                                        height: Math.round(16 * Theme.fontScale)
+                                        radius: 3
+                                        color: isMat ? Theme.bgSurfaceLight : Theme.bgHover
+                                        border.width: 1
+                                        border.color: isMat ? Theme.accentYellow : Theme.accentCyan
+
+                                        Text {
+                                            id: roleBadgeText
+                                            anchors.centerIn: parent
+                                            text: modelData.roleLabel || (parent.isMat ? qsTr("原料") : qsTr("成品"))
+                                            color: parent.isMat ? Theme.accentYellow : Theme.accentCyan
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Math.max(9, chartStage.fntSmall - 2)
+                                        }
+                                    }
+
+                                    Text {
+                                        width: Math.max(24, parent.width - Math.round(36 * Theme.fontScale))
+                                        height: parent.height
+                                        text: itemName
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: chartStage.fntSmall
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideRight
+                                    }
                                 }
                                 Text {
                                     width: Math.round(58 * Theme.fontScale)
@@ -450,8 +517,8 @@ FChartStage {
                                 Text {
                                     width: Math.round(46 * Theme.fontScale)
                                     height: parent.height
-                                    text: modelData.chg1Text || modelData.todayChgText || "—"
-                                    color: chartStage._color(modelData.chg1Token || modelData.todayChgToken || "")
+                                    text: modelData.chg1dText || modelData.chg1Text || modelData.todayChgText || "—"
+                                    color: chartStage._color(modelData.chg1dToken || modelData.chg1Token || modelData.todayChgToken || "")
                                     font.family: Theme.fontFamily
                                     font.pixelSize: chartStage.fntSmall
                                     horizontalAlignment: Text.AlignRight
@@ -460,8 +527,8 @@ FChartStage {
                                 Text {
                                     width: Math.round(46 * Theme.fontScale)
                                     height: parent.height
-                                    text: modelData.chg7Text || modelData.contribText || "—"
-                                    color: chartStage._color(modelData.chg7Token || modelData.contribToken || "")
+                                    text: modelData.chg7dText || modelData.chg7Text || modelData.contribText || "—"
+                                    color: chartStage._color(modelData.chg7dToken || modelData.chg7Token || modelData.contribToken || "")
                                     font.family: Theme.fontFamily
                                     font.pixelSize: chartStage.fntSmall
                                     font.bold: true
@@ -493,8 +560,8 @@ FChartStage {
                                         ToolTip.text: qsTr("加入关注")
                                         onClicked: {
                                             if (chartStage.pulse && itemTid > 0) {
-                                                if (typeof chartStage.pulse.addToWatchlistById === "function")
-                                                    chartStage.pulse.addToWatchlistById(itemTid, itemName)
+                                                if (typeof chartStage.pulse.addToWatchlist === "function")
+                                                    chartStage.pulse.addToWatchlist(itemTid)
                                                 else
                                                     chartStage.pulse.openItemById(itemTid, itemName)
                                             }
