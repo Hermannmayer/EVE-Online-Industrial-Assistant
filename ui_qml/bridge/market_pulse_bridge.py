@@ -1083,7 +1083,7 @@ class MarketPulseBridge(QObject):
 
     @Slot(str)
     def selectChain(self, key: str) -> None:
-        """选中某条产业链卡（仅触发细粒度信号，避免整页 37 个属性与卡片 Repeater 重建）。"""
+        """选中某条产业链卡（合并信号发射，缓存命中单次原子刷新，未命中异步查询不卡主线程）。"""
         target = str(key or "")
         if not target or target == self._selected_chain_key:
             return
@@ -1091,13 +1091,28 @@ class MarketPulseBridge(QObject):
         for card in self._dynamic_chains:
             card["selected"] = card.get("key") == target
         self._sync_selected_chain()
+        # 缓存命中时先更新 _chain_catalog_rows 再发射信号，避免 QML 列表二次重绘
+        gen = self._current_cache_gen()
+        cache_key = (target, "", "product", int(self._region_id()))
+        cached_val = self._catalog_search_cache.get(cache_key)
+        if isinstance(cached_val, tuple) and len(cached_val) == 2 and cached_val[0] == gen:
+            self._catalog_search_cache.pop(cache_key, None)
+            self._catalog_search_cache[cache_key] = cached_val
+            self._chain_catalog_query = ""
+            self._chain_catalog_role = "product"
+            self._catalog_search_seq += 1
+            self._chain_catalog_rows = list(cached_val[1])
+            self.chainSelectionChanged.emit()
+            self.chainCatalogChanged.emit()
+            return
         self.chainSelectionChanged.emit()
         self._run_catalog_search("", "product", emit=True, async_on_miss=True)
 
     @Slot(str, str)
     def searchChainCatalog(self, query: str, role: str = "product") -> None:
-        """搜索当前产业链的完整物品目录（优先调后端 search_chain_catalog，带 64 条 LRU 缓存与版本号校验）。"""
-        self._run_catalog_search(query, role, emit=True, async_on_miss=False)
+        """搜索当前产业链的完整物品目录（优先调后端 search_chain_catalog，带 64 条 LRU 缓存与异步后台检索）。"""
+        use_async = QGuiApplication.instance() is not None
+        self._run_catalog_search(query, role, emit=True, async_on_miss=use_async)
 
     def _store_catalog_cache(
         self, cache_key: tuple[str, str, str, int], formatted: list[dict[str, Any]], gen: int

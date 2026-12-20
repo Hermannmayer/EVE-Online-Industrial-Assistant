@@ -195,6 +195,8 @@ from ui_qml.workers.ai_workers import (  # noqa: E402, F401
     _stream_or_chat,
     _trim_history,
     _truncate_tool_result,
+    effective_context_window,
+    history_token_budget,
 )
 
 
@@ -921,19 +923,25 @@ class AiBridge(QObject):
     def usageText(self) -> str:
         return ai_chat_store.usage_text()
 
+    @staticmethod
+    def _fmt_tok_count(n: int) -> str:
+        if n >= 1_000_000:
+            return f"{n / 1_000_000:.1f}M"
+        if n >= 10_000:
+            return f"{n / 1000:.0f}K"
+        if n >= 1000:
+            return f"{n / 1000:.1f}K"
+        return str(n)
+
     def _context_metrics(self) -> tuple[int, int, int, bool]:
         """返回 `(active_tokens, raw_tokens, budget_tokens, compacted)`。"""
+        cfg = ai_settings.load_ai_config()
+        ctx_win = effective_context_window(cfg)
+        budget = history_token_budget(ctx_win)
         payload = _history_payload(self._messages)
         if not payload:
-            return (0, 0, DEFAULT_HISTORY_TOKEN_BUDGET, False)
+            return (0, 0, max(1000, budget), False)
         raw_tokens = sum(_estimate_message_tokens(m) for m in payload)
-        cfg = ai_settings.load_ai_config()
-        ctx_win = int(getattr(cfg, "context_window", 0) or 0)
-        budget = (
-            min(int(ctx_win * 0.65), MAX_HISTORY_TOKEN_BUDGET)
-            if ctx_win > 0
-            else DEFAULT_HISTORY_TOKEN_BUDGET
-        )
         compacted = bool(self._context_summary and len(payload) > COMPACT_KEEP_RECENT_MESSAGES)
         if compacted:
             recent_tokens = sum(_estimate_message_tokens(m) for m in payload[-COMPACT_KEEP_RECENT_MESSAGES:])
@@ -948,8 +956,8 @@ class AiBridge(QObject):
         active, _raw, budget, compacted = self._context_metrics()
         if active <= 0:
             return ""
-        act_s = f"{active / 1000:.1f}K" if active >= 1000 else str(active)
-        bud_s = f"{budget / 1000:.0f}K"
+        act_s = self._fmt_tok_count(active)
+        bud_s = self._fmt_tok_count(budget)
         return f"上下文 {act_s}/{bud_s}" + (" · 已压缩" if compacted else "")
 
     @Property(float, notify=contextUsageChanged)
@@ -968,13 +976,8 @@ class AiBridge(QObject):
         non_pending = [m for m in self._messages if not m.get("pending")]
         if len(non_pending) < 6:
             return False
-        active, raw, budget, compacted = self._context_metrics()
-        return (
-            compacted
-            or len(non_pending) >= 10
-            or raw >= COMPACT_TRIGGER_TOKENS
-            or (active / max(1, budget)) >= 0.60
-        )
+        active, _raw, budget, compacted = self._context_metrics()
+        return compacted or (active / max(1, budget)) >= 0.75
 
     @Property(str, notify=contextUsageChanged)
     def contextBannerText(self) -> str:

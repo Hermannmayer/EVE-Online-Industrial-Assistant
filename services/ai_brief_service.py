@@ -915,7 +915,70 @@ def _extract_brief_dict(text: str) -> dict[str, Any] | None:
             if fallback_dict is None:
                 fallback_dict = obj
 
+    # 6. 截断 JSON 自动补全修复（应对推理模型触及 max_tokens 导致尾部未闭合）
+    if start >= 0:
+        repaired = _repair_truncated_json(cleaned[start:])
+        if repaired is not None:
+            unwrapped = _unwrap(repaired)
+            if unwrapped is not None:
+                return unwrapped
+            if fallback_dict is None:
+                fallback_dict = repaired
+
     return fallback_dict
+
+
+def _repair_truncated_json(raw: str) -> dict[str, Any] | None:
+    """尝试修复因 max_tokens 截断而未闭合的 JSON 对象，保留已完整生成的 summary / cards。"""
+    s = str(raw or "").strip()
+    if not s.startswith("{"):
+        return None
+
+    # 逐步回退到最后一个可能合法的分隔点（`,` / `}` / `]` / `"`），补齐未闭合的引号和括号栈
+    def _close_prefix(prefix: str) -> dict[str, Any] | None:
+        in_str = False
+        escaped = False
+        stack: list[str] = []
+        for ch in prefix:
+            if in_str:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_str = False
+            else:
+                if ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    stack.append("}")
+                elif ch == "[":
+                    stack.append("]")
+                elif ch in ("}", "]") and stack and stack[-1] == ch:
+                    stack.pop()
+        candidate = prefix
+        if in_str:
+            if escaped:
+                candidate = candidate[:-1]
+            candidate += '"'
+        # 去掉末尾悬挂逗号或冒号
+        candidate = re.sub(r"[,:\s]+$", "", candidate)
+        candidate += "".join(reversed(stack))
+        return _try_decode_json_dict(candidate)
+
+    direct = _close_prefix(s)
+    if direct is not None:
+        return direct
+    # 若末尾停在半个 key/value 上，向前退到上一个完整元素边界（`}` 或 `]` 或 `,`）
+    for cut_char in ("}", "]", ","):
+        idx = s.rfind(cut_char)
+        while idx > 1:
+            part = s[: idx + (0 if cut_char == "," else 1)]
+            repaired = _close_prefix(part)
+            if repaired is not None:
+                return repaired
+            idx = s.rfind(cut_char, 0, idx)
+    return None
 
 
 def _parse_llm_brief_json(

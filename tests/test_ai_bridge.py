@@ -502,7 +502,7 @@ def test_ai_sidebar_auto_context_compaction_and_stale_tool_folding() -> None:
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "q"},
         {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]},
-        {"role": "tool", "tool_call_id": "1", "content": '{"rows": [' + ("12345," * 300) + ']}'},
+        {"role": "tool", "tool_call_id": "1", "content": '{"rows": [' + ("12345," * 500) + ']}'},
         {"role": "assistant", "content": "", "tool_calls": [{"id": "2"}]},
         {"role": "tool", "tool_call_id": "2", "content": '{"rows": [1, 2, 3]}'},
         {"role": "assistant", "content": "", "tool_calls": [{"id": "3"}]},
@@ -512,24 +512,34 @@ def test_ai_sidebar_auto_context_compaction_and_stale_tool_folding() -> None:
     assert folded == 1
     assert '"_compacted": true' in msgs[3]["content"]
     assert msgs[7]["content"] == '{"latest": "keep full"}'
-def test_ai_bridge_context_banner_manual_compact_and_reset(qtbot) -> None:
-    """长会话自动触发新开会话建议、支持一键手动压缩，清空或新开会话后重置。"""
+
+
+def test_ai_bridge_context_banner_manual_compact_and_reset(qtbot, monkeypatch) -> None:
+    """按模型真实上下文窗口计算用量，支持一键手动压缩，清空或新开会话后重置。"""
+    from services import ai_settings
     from ui_qml.bridge.ai_bridge import AiBridge
 
+    monkeypatch.setattr(
+        ai_settings,
+        "load_ai_config",
+        lambda: ai_settings.AiConfig(provider="gemini", model="gemini-2.5-pro", context_window=0),
+    )
     bridge = AiBridge()
     try:
+        # 1M 模型下普通 10 轮对话不应被误判为上下文耗尽
         bridge._messages = [
             {"role": "user" if i % 2 == 0 else "assistant", "text": f"第 {i} 轮分析乌鸦级利润与吉他的矿产价格波动。" * 8}
             for i in range(10)
         ]
         bridge.messagesChanged.emit()
-        assert bridge.suggestNewSession is True
-        assert "新开会话" in bridge.contextBannerText
+        assert bridge.suggestNewSession is False
         assert "上下文" in bridge.contextTokensText
+        assert "800K" in bridge.contextTokensText
 
         before_ratio = bridge.contextUsageRatio
         bridge.compactContext()
         assert bridge.contextCompacted is True
+        assert bridge.suggestNewSession is True
         assert "已压缩" in bridge.contextTokensText
         assert bridge.contextUsageRatio <= before_ratio
 
@@ -541,3 +551,63 @@ def test_ai_bridge_context_banner_manual_compact_and_reset(qtbot) -> None:
         assert bridge.contextTokensText == ""
     finally:
         bridge.shutdown()
+
+
+def test_auto_context_window_and_opencode_budget() -> None:
+    """自动上下文窗口应遵循 /models 实测与 LiteLLM 规格表（1M/128K），按百分比计算预算与工具截断上限。"""
+    from services import ai_providers, ai_settings
+    from ui_qml.workers.ai_workers import (
+        compact_trigger_tokens,
+        effective_context_window,
+        history_token_budget,
+        tool_result_max_chars,
+    )
+
+    assert ai_providers.resolve_context_window("gemini", "gemini-2.5-pro") == 1_000_000
+    assert ai_providers.resolve_context_window("deepseek", "deepseek-reasoner") == 128_000
+    assert (
+        ai_providers.resolve_context_window(
+            "openrouter",
+            "custom/my-1m-model",
+            detected_map={"custom/my-1m-model": 1_048_576},
+        )
+        == 1_048_576
+    )
+
+    cfg_1m = ai_settings.AiConfig(provider="gemini", model="gemini-2.5-pro")
+    ctx_1m = effective_context_window(cfg_1m)
+    assert ctx_1m == 1_000_000
+    assert history_token_budget(ctx_1m) == 800_000
+    assert compact_trigger_tokens(ctx_1m) == 640_000
+    assert tool_result_max_chars(ctx_1m) == 64_000
+
+    cfg_128k = ai_settings.AiConfig(provider="deepseek", model="deepseek-chat")
+    ctx_128k = effective_context_window(cfg_128k)
+    assert ctx_128k == 128_000
+    assert history_token_budget(ctx_128k) == 102_400
+    assert tool_result_max_chars(ctx_128k) == 32_000
+
+
+def test_brief_truncated_json_repair_and_reasoning_max_tokens() -> None:
+    """截断的 AI 研判 JSON 应自动修复闭合，推理模型应获得 16384 输出上限。"""
+    from services import ai_settings
+    from services.ai_brief_service import _parse_llm_brief_json
+    from ui_qml.workers.ai_workers import _non_chat_max_tokens
+
+    truncated = (
+        '{"summary":["乌鸦级毛利扩张，建议维持排产"],'
+        '"cards":[{"category":"产线调仓","categoryToken":"ACCENT_CYAN","direction":"long",'
+        '"typeId":638,"itemName":"乌鸦级","title":"乌鸦级扩产","reason":"成品强于原料",'
+        '"evidence":"+8.2%","actionHint":"继续排产"},{"category":"低位建仓","title":"未写完被截断'
+    )
+    parsed = _parse_llm_brief_json(truncated, snapshot={"candidates": [{"typeId": 638, "name": "乌鸦级"}]})
+    assert parsed is not None
+    summary, cards = parsed
+    assert summary == ["乌鸦级毛利扩张，建议维持排产"]
+    assert len(cards) >= 1
+    assert cards[0]["typeId"] == 638
+
+    r_cfg = ai_settings.AiConfig(provider="gemini", model="gemini-2.5-pro", max_tokens=8192)
+    assert _non_chat_max_tokens(r_cfg) >= 8192
+    r_cfg_big = ai_settings.AiConfig(provider="deepseek", model="deepseek-reasoner", max_tokens=16384)
+    assert _non_chat_max_tokens(r_cfg_big) == 16384

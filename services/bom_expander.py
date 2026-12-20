@@ -497,7 +497,7 @@ def reverse_lookup(
             }
         )
 
-    out.sort(key=lambda row: (-int(row["runs"]), str(row["product_name"])))
+    out.sort(key=lambda row: (-int(row["runs"]), len(row["missing"]), str(row["product_name"])))
     return out[: max(1, int(limit))]
 
 

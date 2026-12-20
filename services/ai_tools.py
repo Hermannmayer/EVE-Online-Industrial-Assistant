@@ -184,6 +184,9 @@ def _h_blueprint_owned(args: dict[str, Any]) -> list[dict[str, Any]]:
     hangar_id = args.get("hangar_id")
     is_bpo = args.get("is_bpo")
     me_min = int(args.get("me_min") or 0)
+    query = str(args.get("query") or "").strip().lower()
+    offset = max(0, int(args.get("offset") or 0))
+    limit = max(1, min(500, int(args.get("limit") or 100)))
     rows = inventory_manager.get_blueprints(int(hangar_id) if hangar_id is not None else None)
     out: list[dict[str, Any]] = []
     for row in rows:
@@ -191,18 +194,24 @@ def _h_blueprint_owned(args: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         if int(row.get("me_level") or 0) < me_min:
             continue
+        prod_name = str(row.get("product_name") or "")
+        bp_name = str(row.get("blueprint_name") or "")
+        display_name = prod_name or bp_name
+        if query and query not in prod_name.lower() and query not in bp_name.lower():
+            continue
         out.append(
             {
                 "id": int(row.get("id") or 0),
                 "blueprint_type_id": int(row.get("blueprint_type_id") or 0),
-                "name": str(row.get("product_name") or row.get("blueprint_name") or ""),
+                "name": display_name,
+                "hangar_id": int(row["hangar_id"]) if row.get("hangar_id") is not None else None,
                 "is_bpo": bool(row.get("is_bpo")),
                 "me_level": int(row.get("me_level") or 0),
                 "te_level": int(row.get("te_level") or 0),
                 "runs": int(row.get("runs") or 0),
             }
         )
-    return out
+    return out[offset : offset + limit]
 
 
 def _h_blueprint_materials(args: dict[str, Any]) -> list[dict[str, Any]]:
@@ -608,9 +617,17 @@ def _h_analytics_startable(args: dict[str, Any]) -> list[dict[str, Any]]:
     from services.bom_expander import reverse_lookup
 
     hangar_id = int(args["hangar_id"])
-    limit = int(args.get("limit") or 30)
+    limit = max(1, min(200, int(args.get("limit") or 60)))
+    only_startable = bool(args.get("only_startable"))
+    query = str(args.get("query") or "").strip().lower()
     stock = inventory_manager.get_hangar_stock(hangar_id)
-    rows = reverse_lookup(stock, limit=max(1, limit))
+    fetch_cap = 2000 if (only_startable or query) else limit
+    rows = reverse_lookup(stock, limit=fetch_cap)
+    if only_startable:
+        rows = [r for r in rows if int(r.get("runs") or 0) > 0]
+    if query:
+        rows = [r for r in rows if query in str(r.get("product_name") or "").lower()]
+    rows = rows[:limit]
 
     # 批量补齐产成品吉他卖价，方便模型按产值排序解说
     prod_ids = [int(r["product_type_id"]) for r in rows]
@@ -947,7 +964,7 @@ def _h_analytics_blueprints(args: dict[str, Any]) -> dict[str, Any]:
         "unused_count": len(unused),
         "unused_sample": [
             {"blueprint_type_id": int(row.get("blueprint_type_id") or 0), "name": str(row.get("product_name") or "")}
-            for row in unused[:20]
+            for row in unused[:50]
         ],
     }
 
@@ -1115,15 +1132,19 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "blueprint.owned": ToolSpec(
         name="blueprint.owned",
-        description="用户拥有的蓝图（BPO/BPC、ME/TE、runs），可按 is_bpo/me_min 筛选。",
+        description="用户拥有的蓝图（BPO/BPC、ME/TE、runs、所在机库），支持按关键词 query、is_bpo、me_min 筛选与分页 limit/offset。",
         params=_obj(
             {
                 "hangar_id": _HANGAR_PARAM,
                 "is_bpo": {"type": "boolean"},
                 "me_min": {"type": "integer", "minimum": 0, "maximum": 10},
+                "query": {"type": "string", "maxLength": 120},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+                "offset": {"type": "integer", "minimum": 0},
             }
         ),
         handler=_h_blueprint_owned,
+        max_rows=500,
         sources=("user.db.user_blueprints",),
     ),
     "blueprint.materials": ToolSpec(
@@ -1317,17 +1338,19 @@ TOOLS: dict[str, ToolSpec] = {
     ),
     "analytics.startable": ToolSpec(
         name="analytics.startable",
-        description="当前库存能立刻开工的蓝图榜单；as_proposal=true 生成可勾选建单提案（不写库）。",
+        description="当前库存能立刻开工（及缺料最少）的蓝图榜单；支持 only_startable=true 只看可开工项、query 按名筛选；as_proposal=true 生成可勾选建单提案（不写库）。",
         params=_obj(
             {
                 "hangar_id": {"type": "integer", "minimum": 1},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+                "only_startable": {"type": "boolean"},
+                "query": {"type": "string", "maxLength": 120},
                 "as_proposal": {"type": "boolean"},
             },
             ["hangar_id"],
         ),
         handler=_h_analytics_startable_or_propose,
-        max_rows=60,
+        max_rows=200,
         sources=("user.db.inventory_items", "user.db.user_blueprints", "blueprint.db"),
     ),
     "purchase.propose": ToolSpec(
@@ -1707,7 +1730,7 @@ def call(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
     rows = len(data) if isinstance(data, list | tuple) else None
     effective_max = spec.max_rows
     if "limit" in cleaned and isinstance(cleaned["limit"], int):
-        effective_max = max(effective_max, min(200, cleaned["limit"]))
+        effective_max = max(effective_max, min(500, cleaned["limit"]))
     truncated = False
     if isinstance(data, list) and len(data) > effective_max:
         data = data[:effective_max]

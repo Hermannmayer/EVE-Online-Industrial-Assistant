@@ -38,19 +38,68 @@ MAX_TOOL_ROUNDS = 16
 MAX_TOTAL_TOOL_CALLS = 24
 MAX_ROUND_TOOL_CALLS = 8
 MAX_REPEAT_TOOL_CALLS = 2
-MAX_TOOL_RESULT_CHARS = 8000
+#: 默认/小上下文模型工具结果字符上限（大上下文模型按 context_window 动态放大）
+MAX_TOOL_RESULT_CHARS = 12000
 MAX_PAGE_CONTEXT_CHARS = 240
-DEFAULT_HISTORY_TOKEN_BUDGET = 12000
-MAX_HISTORY_TOKEN_BUDGET = 12000
-#: 触发自动上下文压缩的估算 token 阈值（避免长对话每轮重复发送上万 token）
-COMPACT_TRIGGER_TOKENS = 4800
-#: 自动压缩时保留在原文里的最近消息条数（约 3 轮完整问答）
+#: 对齐 OpenCode / Cline：保留 20%（至少 16K）输出与安全缓冲，剩余 80% 均可用于上下文
+COMPACT_BUFFER_RATIO = 0.20
+COMPACT_MIN_BUFFER_TOKENS = 16_384
+#: 当历史占用达到可用上下文预算的 80% 时触发自动压缩
+COMPACT_TRIGGER_RATIO = 0.80
+#: 兜底默认上下文窗口（仅当完全无法探测模型规格时使用）
+DEFAULT_HISTORY_TOKEN_BUDGET = 102_400
+#: 兼容旧导出名（不再人为压死 1M/128K 模型上下文）
+MAX_HISTORY_TOKEN_BUDGET = 1_000_000
+#: 兼容旧导出名
+COMPACT_TRIGGER_TOKENS = 81_920
+#: 自动压缩时保留在原文里的最近消息条数（至少 3 轮完整问答）
 COMPACT_KEEP_RECENT_MESSAGES = 6
 #: 压缩摘要最大字符数
-COMPACT_SUMMARY_MAX_CHARS = 1400
-#: 同轮多步工具调用中，2 轮前的旧 tool 输出超过此字符数则自动折叠
-IN_TURN_TOOL_COMPACT_CHARS = 500
-HISTORY_CONTEXT_RATIO = 0.65
+COMPACT_SUMMARY_MAX_CHARS = 2400
+#: 同轮多步工具调用中，较早 tool 输出在接近上下文预算时折叠的阈值
+IN_TURN_TOOL_COMPACT_CHARS = 2000
+HISTORY_CONTEXT_RATIO = 0.80
+
+
+def effective_context_window(config: Any) -> int:
+    """解析模型真实上下文窗口（用户设置 > `/models` 实测 > LiteLLM 规格表 > 128K）。"""
+    eff = getattr(config, "effective_context_window", None)
+    if isinstance(eff, int) and eff > 0:
+        return eff
+    from services import ai_providers
+
+    return ai_providers.resolve_context_window(
+        str(getattr(config, "provider", "") or ""),
+        str(getattr(config, "model", "") or ""),
+        configured=int(getattr(config, "context_window", 0) or 0),
+        detected_map=getattr(config, "model_context_windows", None),
+    )
+
+
+def history_token_budget(context_window: int = 0) -> int:
+    """OpenCode 风格百分比缓冲：为系统提示与输出预留 max(16K, 20%)，其余全部可用。"""
+    ctx = int(context_window or 0)
+    if ctx <= 0:
+        return DEFAULT_HISTORY_TOKEN_BUDGET
+    buffer_tokens = max(COMPACT_MIN_BUFFER_TOKENS, int(ctx * COMPACT_BUFFER_RATIO))
+    if ctx <= buffer_tokens:
+        return max(4096, int(ctx * 0.70))
+    return max(8192, ctx - buffer_tokens)
+
+
+def compact_trigger_tokens(context_window: int = 0) -> int:
+    """达到可用上下文预算的 80% 才触发自动压缩（128K≈82K，200K≈128K，1M≈640K）。"""
+    return max(6000, int(history_token_budget(context_window) * COMPACT_TRIGGER_RATIO))
+
+
+def tool_result_max_chars(context_window: int = 0) -> int:
+    """按模型真实上下文窗口动态放宽单次工具返回字符上限，避免 1M/128K 模型被截断到 19 条。"""
+    ctx = int(context_window or 0)
+    if ctx >= 200_000:
+        return 64_000
+    if ctx >= 64_000:
+        return 32_000
+    return MAX_TOOL_RESULT_CHARS
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SINGLE_LINE_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -127,14 +176,10 @@ def _estimate_message_tokens(message: dict[str, Any]) -> int:
 
 
 def _trim_history(messages: list[dict[str, Any]], context_window: int = 0) -> list[dict[str, Any]]:
-    """按 `min(context_window * 0.65, 24000)` 动态裁剪历史，从最新消息向前保留至少 1 条。"""
+    """按模型真实上下文窗口（预留 20% 缓冲）动态裁剪历史，从最新消息向前保留至少 1 条。"""
     if not messages:
         return []
-    budget = (
-        min(int(context_window * HISTORY_CONTEXT_RATIO), MAX_HISTORY_TOKEN_BUDGET)
-        if context_window and context_window > 0
-        else DEFAULT_HISTORY_TOKEN_BUDGET
-    )
+    budget = history_token_budget(context_window)
     kept: list[dict[str, Any]] = []
     used_tokens = 0
     for msg in reversed(messages):
@@ -458,21 +503,16 @@ class _ChatWorker(QThread):
                 + "\n请优先围绕上述实体调用工具查证并回答。"
             )
 
-        ctx_win = int(getattr(self._config, "context_window", 0) or 0)
-        trigger_tokens = (
-            min(int(ctx_win * 0.35), COMPACT_TRIGGER_TOKENS)
-            if ctx_win > 0
-            else COMPACT_TRIGGER_TOKENS
-        )
+        ctx_win = effective_context_window(self._config)
+        trigger_tokens = compact_trigger_tokens(ctx_win)
+        eff_tool_max_chars = tool_result_max_chars(ctx_win)
         raw_tokens = sum(_estimate_message_tokens(m) for m in self._history)
         active_summary = self._cached_summary
         active_summary_sig = self._cached_summary_sig
         context_compacted = False
         history_for_model = self._history
 
-        if len(self._history) > COMPACT_KEEP_RECENT_MESSAGES and (
-            raw_tokens > trigger_tokens or len(self._history) >= 10
-        ):
+        if len(self._history) > COMPACT_KEEP_RECENT_MESSAGES and raw_tokens > trigger_tokens:
             older = self._history[:-COMPACT_KEEP_RECENT_MESSAGES]
             recent = self._history[-COMPACT_KEEP_RECENT_MESSAGES:]
             sig = _history_signature(older)
@@ -556,7 +596,9 @@ class _ChatWorker(QThread):
                     _emit_cancelled()
                     return
                 if round_num >= 2:
-                    _compact_stale_tool_messages(messages, keep_tail_count=4)
+                    cur_tokens = sum(_estimate_message_tokens(m) for m in messages)
+                    if cur_tokens > int(history_token_budget(ctx_win) * 0.50):
+                        _compact_stale_tool_messages(messages, keep_tail_count=4)
                 response, was_cancelled = self._call_model(client, messages, tools=schemas)
                 prompt_tokens += int(getattr(response.usage, "prompt_tokens", 0) or 0)
                 completion_tokens += int(getattr(response.usage, "completion_tokens", 0) or 0)
@@ -693,7 +735,7 @@ class _ChatWorker(QThread):
                         {
                             "role": "tool",
                             "tool_call_id": call_id,
-                            "content": _truncate_tool_result(result, MAX_TOOL_RESULT_CHARS),
+                            "content": _truncate_tool_result(result, eff_tool_max_chars),
                         }
                     )
                 if force_converge:
@@ -936,12 +978,23 @@ def _record_response_usage(
         log.debug("记录 AI 研判/追问 token 用量失败", exc_info=True)
 
 
-_NON_CHAT_MAX_TOKENS_CAP = 4096
+_NON_CHAT_MAX_TOKENS_CAP = 8192
+_NON_CHAT_REASONING_MAX_TOKENS_CAP = 16384
 
 
 def _non_chat_max_tokens(config: Any) -> int:
-    raw = int(getattr(config, "max_tokens", 0) or _NON_CHAT_MAX_TOKENS_CAP)
-    return min(raw, _NON_CHAT_MAX_TOKENS_CAP) if raw > 0 else _NON_CHAT_MAX_TOKENS_CAP
+    """非主对话场景输出上限：推理/思考模型给足 16384 预算，避免思考过程吃光配额截断 JSON。"""
+    from services.ai_client import is_reasoning_model
+    from services.ai_providers import infer_model_capabilities
+
+    model_name = str(getattr(config, "model", "") or "")
+    provider_id = str(getattr(config, "provider", "") or "")
+    is_thinking = is_reasoning_model(model_name) or infer_model_capabilities(provider_id, model_name).supports_reasoning
+    cap = _NON_CHAT_REASONING_MAX_TOKENS_CAP if is_thinking else _NON_CHAT_MAX_TOKENS_CAP
+    raw = int(getattr(config, "max_tokens", 0) or cap)
+    if is_thinking:
+        return max(min(raw, cap), 8192) if raw > 0 else cap
+    return min(raw, cap) if raw > 0 else cap
 
 
 def _stream_or_chat(
@@ -951,6 +1004,7 @@ def _stream_or_chat(
     max_tokens: int,
     cancel_event: threading.Event | None = None,
     tools: list[dict[str, Any]] | None = None,
+    response_format: dict[str, Any] | None = None,
     timeout: float = 180.0,
 ) -> Any:
     """非主对话场景优先走流式 `chat_stream`（避免网关长响应超时），不支持时回退 `chat`。"""
@@ -970,6 +1024,8 @@ def _stream_or_chat(
                 kwargs["cancel_event"] = cancel_event
             if "timeout" in params or has_var_kw:
                 kwargs["timeout"] = timeout
+            if response_format is not None and ("response_format" in params or has_var_kw):
+                kwargs["response_format"] = response_format
         except (TypeError, ValueError):
             pass
 
@@ -1059,6 +1115,8 @@ def _stream_or_chat(
             chat_kwargs["timeout"] = timeout
         if "max_tokens" in params or has_var_kw:
             chat_kwargs["max_tokens"] = max_tokens
+        if response_format is not None and ("response_format" in params or has_var_kw):
+            chat_kwargs["response_format"] = response_format
     except (TypeError, ValueError):
         log.debug("检查 _stream_or_chat 签名失败", exc_info=True)
     return chat_fn(messages, **chat_kwargs)
@@ -1126,11 +1184,14 @@ class _AiBriefWorker(QThread):
                 user_msg = f"研判范围：{self._scope}\n本地市场快照：\n{json.dumps(snap, ensure_ascii=False)}"
                 eff_max_tokens = _non_chat_max_tokens(config)
                 eff_timeout = max(180.0, float(getattr(config, "timeout", 60.0) or 60.0))
+                proto = str(getattr(config, "effective_protocol", "openai_chat") or "openai_chat")
+                rf = {"type": "json_object"} if proto == "openai_chat" else None
                 resp = _stream_or_chat(
                     client,
                     [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}],
                     max_tokens=eff_max_tokens,
                     cancel_event=self._cancel_event,
+                    response_format=rf,
                     timeout=eff_timeout,
                 )
                 usage = getattr(resp, "usage", None)
@@ -1144,13 +1205,30 @@ class _AiBriefWorker(QThread):
                     self.cancelled.emit()
                     return
                 content = str(getattr(resp, "content", "") or "")
+                reasoning_txt = str(getattr(resp, "reasoning", "") or "")
+                finish_reason = str(getattr(resp, "finish_reason", "") or "")
                 parsed = _parse_llm_brief_json(content, snapshot=snap, prev_cards=self._prev_cards)
+                if parsed is None and reasoning_txt:
+                    parsed = _parse_llm_brief_json(reasoning_txt, snapshot=snap, prev_cards=self._prev_cards)
                 if parsed is not None:
                     summary, cards = parsed
                     label = str(getattr(config, "model", "") or getattr(config, "provider", "") or "").strip()
                     mode_label = f"AI 深度研判（{label}）" if label else "AI 深度研判"
                 else:
-                    err_msg = "AI 返回格式非标准 JSON，已自动切换为本地数据研判"
+                    log.warning(
+                        "AI 研判降级：finish_reason=%s content_len=%d reasoning_len=%d max_tokens=%d",
+                        finish_reason,
+                        len(content),
+                        len(reasoning_txt),
+                        eff_max_tokens,
+                    )
+                    if not content.strip() and reasoning_txt and finish_reason == "length":
+                        err_msg = (
+                            f"模型思考过程耗尽输出上限（{eff_max_tokens} tokens）未输出 JSON，"
+                            "已自动切换为本地数据研判"
+                        )
+                    else:
+                        err_msg = "AI 返回格式非标准 JSON，已自动切换为本地数据研判"
                     summary, cards = _build_fallback_market_brief(snap, prev_cards=self._prev_cards)
             else:
                 summary, cards = _build_fallback_market_brief(snap, prev_cards=self._prev_cards)

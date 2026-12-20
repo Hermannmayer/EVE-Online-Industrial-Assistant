@@ -103,6 +103,18 @@ class AiConfig:
     fast_model: str = ""
     #: 协议驱动覆盖（空字符串 = 按 provider 预设推断）
     protocol: str = ""
+    #: 由 `/models` 接口动态探测到的各模型上下文窗口映射 `{model_id: context_tokens}`
+    model_context_windows: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def effective_context_window(self) -> int:
+        """当前模型实际生效的上下文窗口（用户手填 > `/models` 实测 > LiteLLM 规格表 > 128K）。"""
+        return ai_providers.resolve_context_window(
+            self.provider,
+            self.model,
+            configured=self.context_window,
+            detected_map=self.model_context_windows,
+        )
 
     @property
     def effective_protocol(self) -> str:
@@ -138,6 +150,7 @@ class AiConfig:
         data["configured"] = self.configured
         data["requires_api_key"] = self.requires_api_key
         data["effective_protocol"] = self.effective_protocol
+        data["effective_context_window"] = self.effective_context_window
         return data
 
 
@@ -418,6 +431,13 @@ def load_ai_config() -> AiConfig:
         allow_lan=allow_lan,
         fast_model=str(section.get("fast_model") or "").strip(),
         protocol=str(section.get("protocol") or "").strip(),
+        model_context_windows={
+            str(k): int(v)
+            for k, v in (section.get("model_context_windows") or {}).items()
+            if str(k).strip() and _safe_int(v, 0) > 0
+        }
+        if isinstance(section.get("model_context_windows"), dict)
+        else {},
     )
 
 
@@ -441,6 +461,11 @@ def save_ai_config(config: AiConfig) -> None:
         "allow_lan": bool(config.allow_lan),
         "fast_model": str(config.fast_model or "").strip(),
         "protocol": str(config.protocol or "").strip(),
+        "model_context_windows": {
+            str(k): int(v)
+            for k, v in (config.model_context_windows or {}).items()
+            if str(k).strip() and int(v or 0) > 0
+        },
     }
     user_settings.save_settings(data)
 

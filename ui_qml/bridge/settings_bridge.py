@@ -80,9 +80,9 @@ _INFLIGHT_WORKERS: set[QThread] = set()
 
 
 class _AiModelsWorker(QThread):
-    """后台拉取 AI 模型列表。"""
+    """后台拉取 AI 模型列表（同时采集服务商上报的各模型上下文窗口长度）。"""
 
-    resultReady = Signal(bool, list, str)
+    resultReady = Signal(bool, list, str, dict)
 
     def __init__(self, config: ai_settings.AiConfig) -> None:
         super().__init__(None)
@@ -91,12 +91,16 @@ class _AiModelsWorker(QThread):
     def run(self) -> None:
         from services.ai_client import AiClient, AiClientError
 
+        client = AiClient(self._config)
         try:
-            models = AiClient(self._config).list_models()
+            if hasattr(client, "list_models_with_meta"):
+                models, ctx_map = client.list_models_with_meta()
+            else:
+                models, ctx_map = client.list_models(), {}
         except AiClientError as exc:
-            self.resultReady.emit(False, [], str(exc))
+            self.resultReady.emit(False, [], str(exc), {})
             return
-        self.resultReady.emit(True, models, f"拿到 {len(models)} 个模型")
+        self.resultReady.emit(True, models, f"拿到 {len(models)} 个模型", ctx_map)
 
 
 class _AiTestWorker(QThread):
@@ -557,12 +561,25 @@ class SettingsBridge(DialogBridge):
         self.aiModelsLoadingChanged.emit()
         self._start_worker(_AiModelsWorker(config), self._on_ai_models_fetched)
 
-    @Slot(bool, list, str)
-    def _on_ai_models_fetched(self, ok: bool, models: list[str], message: str) -> None:
+    @Slot(bool, list, str, dict)
+    def _on_ai_models_fetched(
+        self, ok: bool, models: list[str], message: str, ctx_map: dict[str, int] | None = None
+    ) -> None:
         self._ai_models_loading = False
         self.aiModelsLoadingChanged.emit()
         if ok:
             self._ai_models = list(models)
+            if ctx_map:
+                merged = dict(getattr(self, "_ai_model_ctx_map", None) or {})
+                merged.update({str(k): int(v) for k, v in ctx_map.items() if int(v or 0) > 0})
+                self._ai_model_ctx_map = merged
+                try:
+                    cur = ai_settings.load_ai_config()
+                    persisted_map = dict(cur.model_context_windows or {})
+                    persisted_map.update(merged)
+                    ai_settings.save_ai_config(replace(cur, model_context_windows=persisted_map))
+                except OSError:
+                    pass
             self.aiStateChanged.emit()
         self.aiModelsFetched.emit(ok, list(models), message)
 
@@ -609,6 +626,10 @@ class SettingsBridge(DialogBridge):
             allow_lan=bool(extra.get("allow_lan", current.allow_lan)),
             fast_model=str(extra.get("fast_model", current.fast_model) or "").strip(),
             protocol=str(extra.get("protocol", current.protocol) or "").strip(),
+            model_context_windows={
+                **(current.model_context_windows or {}),
+                **(getattr(self, "_ai_model_ctx_map", None) or {}),
+            },
         )
         try:
             ai_settings.save_ai_config(config)

@@ -129,14 +129,26 @@ FChartStage {
         return null
     }
 
+    readonly property var _watchedMap: {
+        const m = ({})
+        const ids = (chartStage.pulse && chartStage.pulse.watchedIds) ? chartStage.pulse.watchedIds : []
+        for (let i = 0; i < ids.length; ++i)
+            m[Number(ids[i])] = true
+        return m
+    }
+
     readonly property var _componentRows: {
         const p = chartStage.pulse
         if (!p) return []
         const q = catalogSearchInput.text.trim().toLowerCase()
+        const sk = chartStage.catalogSortKey
+        const desc = chartStage.catalogSortDesc
         let out = []
-        // 优先使用 Track B 的服务端搜索结果 chainCatalogRows
+        // 优先使用 Track B 的服务端搜索结果 chainCatalogRows（后端已按 dailyIsk 降序排好，默认排序零拷贝直通）
         if (p.chainCatalogRows && p.chainCatalogRows.length > 0) {
-            for (let i = 0; i < p.chainCatalogRows.length; ++i) out.push(p.chainCatalogRows[i])
+            if ((sk === "dailyIsk" || sk === "turnover" || !sk) && desc)
+                return p.chainCatalogRows
+            out = p.chainCatalogRows.slice()
         } else if (p.chainCatalogRows && q !== "" && typeof p.searchChainCatalog === "function") {
             out = []
         } else {
@@ -162,7 +174,6 @@ FChartStage {
             }
         }
 
-        const sk = chartStage.catalogSortKey
         if (sk && out.length > 1) {
             const desc = chartStage.catalogSortDesc
             out.sort(function(a, b) {
@@ -262,9 +273,9 @@ FChartStage {
     }
 
     function _isWatched(tid) {
-        if (!chartStage.pulse || !chartStage.pulse.watchedIds || tid <= 0)
+        if (tid <= 0)
             return false
-        return chartStage.pulse.watchedIds.indexOf(tid) >= 0
+        return chartStage._watchedMap[Number(tid)] === true
     }
 
     function _setChartMode(m) {
@@ -998,55 +1009,92 @@ FChartStage {
                                     width: chartStage.colActW
                                     height: parent.height
                                     layoutDirection: Qt.RightToLeft
-                                    spacing: 2
+                                    spacing: 3
 
-                                    FButton {
+                                    Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: qsTr("问AI")
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: qsTr("问AI")
-                                        onClicked: {
-                                            if (chartStage.pulse && itemTid > 0 && typeof chartStage.pulse.askAiMover === "function")
-                                                chartStage.pulse.askAiMover(itemTid, itemName)
+                                        width: Math.round(36 * Theme.fontScale)
+                                        height: Math.round(22 * Theme.fontScale)
+                                        radius: Theme.radiusSmall
+                                        color: aiActMa.containsMouse ? Theme.bgHover : Theme.bgSurfaceLight
+                                        border.width: 1
+                                        border.color: Theme.border
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: qsTr("问AI")
+                                            color: Theme.textPrimary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: chartStage.fntSmall
+                                        }
+                                        MouseArea {
+                                            id: aiActMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (chartStage.pulse && itemTid > 0 && typeof chartStage.pulse.askAiMover === "function")
+                                                    chartStage.pulse.askAiMover(itemTid, itemName)
+                                            }
                                         }
                                     }
 
-                                    FButton {
+                                    Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: qsTr("+计划")
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: qsTr("+计划")
-                                        onClicked: {
-                                            if (chartStage.pulse && itemTid > 0 && typeof chartStage.pulse.addToPlanById === "function")
-                                                chartStage.pulse.addToPlanById(itemTid, itemName)
+                                        width: Math.round(44 * Theme.fontScale)
+                                        height: Math.round(22 * Theme.fontScale)
+                                        radius: Theme.radiusSmall
+                                        color: planActMa.containsMouse ? Theme.bgHover : Theme.bgSurfaceLight
+                                        border.width: 1
+                                        border.color: Theme.border
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: qsTr("+计划")
+                                            color: Theme.textPrimary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: chartStage.fntSmall
+                                        }
+                                        MouseArea {
+                                            id: planActMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (chartStage.pulse && itemTid > 0 && typeof chartStage.pulse.addToPlanById === "function")
+                                                    chartStage.pulse.addToPlanById(itemTid, itemName)
+                                            }
                                         }
                                     }
 
-                                    FButton {
+                                    Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        compact: true
-                                        text: isWatched ? qsTr("已关") : qsTr("关注")
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: isWatched ? qsTr("取消关注") : qsTr("加入关注")
-                                        contentItem: Text {
+                                        width: Math.round(38 * Theme.fontScale)
+                                        height: Math.round(22 * Theme.fontScale)
+                                        radius: Theme.radiusSmall
+                                        color: watchActMa.containsMouse ? Theme.bgHover : Theme.bgSurfaceLight
+                                        border.width: 1
+                                        border.color: isWatched ? Theme.accentGreen : Theme.border
+                                        Text {
+                                            anchors.centerIn: parent
                                             text: isWatched ? qsTr("已关") : qsTr("关注")
                                             color: isWatched ? Theme.accentGreen : Theme.textPrimary
                                             font.family: Theme.fontFamily
                                             font.pixelSize: chartStage.fntSmall
                                             font.bold: isWatched
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
                                         }
-                                        onClicked: {
-                                            if (chartStage.pulse && itemTid > 0) {
-                                                if (typeof chartStage.pulse.toggleWatchlistById === "function")
-                                                    chartStage.pulse.toggleWatchlistById(itemTid, itemName)
-                                                else if (typeof chartStage.pulse.addToWatchlistById === "function")
-                                                    chartStage.pulse.addToWatchlistById(itemTid, itemName)
-                                                else if (typeof chartStage.pulse.addToWatchlist === "function")
-                                                    chartStage.pulse.addToWatchlist(itemTid)
+                                        MouseArea {
+                                            id: watchActMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (chartStage.pulse && itemTid > 0) {
+                                                    if (typeof chartStage.pulse.toggleWatchlistById === "function")
+                                                        chartStage.pulse.toggleWatchlistById(itemTid, itemName)
+                                                    else if (typeof chartStage.pulse.addToWatchlistById === "function")
+                                                        chartStage.pulse.addToWatchlistById(itemTid, itemName)
+                                                    else if (typeof chartStage.pulse.addToWatchlist === "function")
+                                                        chartStage.pulse.addToWatchlist(itemTid)
+                                                }
                                             }
                                         }
                                     }

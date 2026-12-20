@@ -50,6 +50,8 @@ _REASONING_MODEL_RE = re.compile(
     r"|qwen3[^/]*thinking"
     r"|kimi-k2-thinking"
     r"|glm-z1"
+    r"|gemini-2\.5"
+    r"|gemini-3"
     r"|thinking(?:$|[-_.])"
     r")"
 )
@@ -625,6 +627,8 @@ class AiClient:
         url = self._endpoint_url()
         headers = self._auth_headers()
 
+        use_response_format = response_format
+        retried_without_rf = False
         last_error = ""
         for attempt in range(MAX_RETRIES + 1):
             try:
@@ -637,6 +641,24 @@ class AiClient:
                     return self._parse_ollama(raw)
                 return self._parse(raw)
             except AiClientError as exc:
+                if (
+                    proto == "openai_chat"
+                    and use_response_format is not None
+                    and not retried_without_rf
+                    and getattr(exc, "status_code", 0) == 400
+                ):
+                    use_response_format = None
+                    retried_without_rf = True
+                    body = self._build_payload(
+                        messages,
+                        tools=tools,
+                        tool_choice=tool_choice,
+                        response_format=None,
+                        stream=False,
+                        max_tokens=max_tokens,
+                    )
+                    log.info("网关不支持 response_format，自动去掉后重试")
+                    continue
                 if getattr(exc, "retryable", False) is False:
                     raise
                 last_error = str(exc)
@@ -669,6 +691,8 @@ class AiClient:
 
         include_usage = True
         retried_without_stream_options = False
+        eff_response_format = response_format
+        retried_without_rf = False
         last_error = ""
         for attempt in range(MAX_RETRIES + 1):
             if cancel_event is not None and cancel_event.is_set():
@@ -690,7 +714,7 @@ class AiClient:
                     messages,
                     tools=tools,
                     tool_choice=tool_choice,
-                    response_format=response_format,
+                    response_format=eff_response_format,
                     stream=True,
                     include_stream_usage=include_usage,
                     max_tokens=max_tokens,
@@ -711,7 +735,17 @@ class AiClient:
                     )
                 return self._post_stream(url, body, headers, req_timeout, on_delta=on_delta, cancel_event=cancel_event)
             except AiClientError as exc:
-                # 兼容旧网关：若带 stream_options 返回 400，立即降级去掉 stream_options 重试一次
+                # 兼容旧网关：若带 response_format 或 stream_options 返回 400，自动降级去掉后重试
+                if (
+                    proto == "openai_chat"
+                    and eff_response_format is not None
+                    and not retried_without_rf
+                    and getattr(exc, "status_code", 0) == 400
+                ):
+                    eff_response_format = None
+                    retried_without_rf = True
+                    log.info("流式网关不支持 response_format，自动去掉后重试")
+                    continue
                 if (
                     proto == "openai_chat"
                     and include_usage
@@ -743,8 +777,29 @@ class AiClient:
         model = response.model or self._config.model
         return True, f"连接正常 · {model} · {response.usage.total} tokens"
 
-    def list_models(self, timeout: float = 20.0) -> list[str]:
-        """拉服务商支持的模型 id。支持 OpenAI `/models`、Anthropic `/models` 与 Ollama `/api/tags`。"""
+    @staticmethod
+    def _extract_model_context_length(row: dict[str, Any]) -> int:
+        """从 `/models` 单条元数据中探测上下文窗口（兼容 OpenRouter / vLLM / LM Studio / Gemini / 通用网关）。"""
+        for key in (
+            "context_length",
+            "context_window",
+            "max_model_len",
+            "input_token_limit",
+            "max_input_tokens",
+            "max_context_length",
+        ):
+            val = _int_or_zero(row.get(key))
+            if val >= 2048:
+                return val
+        top_provider = row.get("top_provider")
+        if isinstance(top_provider, dict):
+            val = _int_or_zero(top_provider.get("context_length"))
+            if val >= 2048:
+                return val
+        return 0
+
+    def list_models_with_meta(self, timeout: float = 20.0) -> tuple[list[str], dict[str, int]]:
+        """拉服务商支持的模型 id 及其元数据上报的上下文窗口映射 `{model_id: context_window}`。"""
         self._require_configured()
         base = self._config.base_url.rstrip("/")
         proto = self.protocol
@@ -764,14 +819,30 @@ class AiClient:
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise AiClientError("模型列表不是 JSON，可能 Base URL 填错了") from exc
 
+        ctx_map: dict[str, int] = {}
         if proto == "ollama_native":
             rows = data.get("models") if isinstance(data, dict) else None
             models = sorted({str(row.get("name")) for row in rows or [] if isinstance(row, dict) and row.get("name")})
+            for row in rows or []:
+                if isinstance(row, dict) and row.get("name"):
+                    ctx = self._extract_model_context_length(row)
+                    if ctx > 0:
+                        ctx_map[str(row["name"])] = ctx
         else:
             rows = data.get("data") if isinstance(data, dict) else None
             models = sorted({str(row.get("id")) for row in rows or [] if isinstance(row, dict) and row.get("id")})
+            for row in rows or []:
+                if isinstance(row, dict) and row.get("id"):
+                    ctx = self._extract_model_context_length(row)
+                    if ctx > 0:
+                        ctx_map[str(row["id"])] = ctx
         if not models:
             raise AiClientError("服务商没有返回任何模型，可能不支持自动拉取模型列表")
+        return models, ctx_map
+
+    def list_models(self, timeout: float = 20.0) -> list[str]:
+        """拉服务商支持的模型 id。支持 OpenAI `/models`、Anthropic `/models` 与 Ollama `/api/tags`。"""
+        models, _ctx = self.list_models_with_meta(timeout=timeout)
         return models
 
     # ── 内部网络与流式解析 ──

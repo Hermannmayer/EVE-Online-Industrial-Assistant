@@ -11,11 +11,17 @@ from dataclasses import dataclass
 
 __all__ = [
     "AI_PROVIDERS",
+    "DEFAULT_CONTEXT_WINDOW",
     "AiProvider",
     "ModelProfile",
     "find_provider",
+    "infer_context_window",
     "infer_model_capabilities",
+    "resolve_context_window",
 ]
+
+#: 未知模型时的默认上下文窗口（对齐现代主流模型 128K 标准，而非人为压低到 12K）
+DEFAULT_CONTEXT_WINDOW = 128_000
 
 _VISION_RE = re.compile(
     r"(?:^|[-_/.:])(?:gpt-4o|gpt-4\.1|gpt-5|o1|o3|o4|claude-3|claude-4|gemini|vl|vision|pixtral|llava|minicpm-v|qwen2\.5-vl|qwen3-vl|glm-4v|doubao-.*vision)(?:$|\b|[-_/.:])",
@@ -226,16 +232,7 @@ def infer_model_capabilities(provider_id: str, model_id: str, *, protocol: str =
     ):
         max_tokens_param = "max_completion_tokens"
 
-    ctx = 0
-    low = name.lower()
-    if "gemini-2.5" in low or "gemini-3" in low:
-        ctx = 1_000_000
-    elif "claude" in low:
-        ctx = 200_000
-    elif "gpt-4o" in low or "gpt-4.1" in low or "gpt-5" in low or "o3" in low or "o4" in low:
-        ctx = 128_000
-    elif "deepseek" in low or "qwen" in low or "glm-4" in low:
-        ctx = 64_000
+    ctx = infer_context_window(name, provider_id=provider_id)
 
     return ModelProfile(
         provider_id=provider_id or "custom",
@@ -249,3 +246,83 @@ def infer_model_capabilities(provider_id: str, model_id: str, *, protocol: str =
         max_tokens_param=max_tokens_param,
         context_window=ctx,
     )
+
+
+_CTX_SIZE_SUFFIX_RE = re.compile(r"(?:^|[-_/.:])(\d+)(k|m)(?:$|[-_/.:])", re.IGNORECASE)
+
+
+def infer_context_window(model_id: str, *, provider_id: str = "") -> int:
+    """按 LiteLLM 模型规格表启发式推断模型上下文窗口（tokens）。
+
+    优先级：显式尺寸后缀（如 `-1m` / `-256k` / `-128k`）→ 已知模型家族精确窗口 → 0（未知）。
+    """
+    low = (model_id or "").strip().lower()
+    if not low:
+        return 0
+
+    # 1. 模型名自带显式上下文后缀（如 moonshot-v1-128k / claude-sonnet-4-1m / qwen2.5-1m）
+    m_suffix = _CTX_SIZE_SUFFIX_RE.search(low)
+    if m_suffix:
+        num = int(m_suffix.group(1))
+        unit = m_suffix.group(2).lower()
+        if unit == "m" and 1 <= num <= 10:
+            return num * 1_000_000
+        if unit == "k" and 8 <= num <= 2048:
+            return num * 1_000
+
+    # 2. 1M+ 级别超长上下文家族（对齐 LiteLLM model_prices_and_context_window.json）
+    if any(k in low for k in ("gemini-1.5", "gemini-2.0", "gemini-2.5", "gemini-3", "gemini-pro", "gemini-flash")):
+        return 1_000_000
+    if "gpt-4.1" in low:
+        return 1_047_576
+    if any(k in low for k in ("qwen-long", "minimax-m1", "llama-4-scout", "llama4-scout")):
+        return 1_000_000
+
+    # 3. 200K–400K 家族
+    if "gpt-5" in low:
+        return 400_000
+    if any(k in low for k in ("claude", "o3", "o4", "o1")):
+        return 200_000
+
+    # 4. 128K–131K 主流家族（DeepSeek V3/R1 / Qwen3/Plus/Max / Kimi / GLM-4 / Doubao / GPT-4o）
+    if any(k in low for k in ("qwen3", "qwen-plus", "qwen-max", "qwen-turbo", "qwen2.5", "qwq")):
+        return 131_072
+    if any(k in low for k in ("deepseek", "gpt-4o", "kimi", "moonshot", "glm-4", "glm-z1", "doubao", "grok")):
+        return 128_000
+
+    # 5. 其余已知小窗口或供应商默认
+    if "llama-3" in low or "mistral" in low:
+        return 128_000
+    if provider_id == "gemini":
+        return 1_000_000
+    return 0
+
+
+def resolve_context_window(
+    provider_id: str,
+    model_id: str,
+    *,
+    configured: int = 0,
+    detected_map: dict[str, int] | None = None,
+) -> int:
+    """统一解析当前模型真实上下文窗口（对齐 Cline / OpenCode 自动探测优先原则）：
+
+    1. 用户在设置中明确填写的 `context_window > 0`
+    2. 服务商 `/models` 接口动态返回的 `context_length` / `max_model_len` / `input_token_limit`
+    3. 内置 LiteLLM 规格表启发式推断
+    4. 兜底 `DEFAULT_CONTEXT_WINDOW`（128,000）
+    """
+    if configured and int(configured) > 0:
+        return int(configured)
+    if detected_map and model_id:
+        direct = detected_map.get(model_id)
+        if direct and int(direct) > 0:
+            return int(direct)
+        low_target = model_id.strip().lower()
+        for k, v in detected_map.items():
+            if k.strip().lower() == low_target and int(v or 0) > 0:
+                return int(v)
+    inferred = infer_context_window(model_id, provider_id=provider_id)
+    if inferred > 0:
+        return inferred
+    return DEFAULT_CONTEXT_WINDOW
