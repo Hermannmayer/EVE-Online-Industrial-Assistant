@@ -56,7 +56,7 @@ def get_price_snapshot(
         "SELECT mp.type_id, mp.sell_price, mp.buy_price, mp.sell_volume, mp.buy_volume, mp.fetch_time "
         "FROM market_prices mp "
         "WHERE mp.region_id = ? AND mp.type_id IN ({placeholders}) "
-        "AND mp.fetch_time = ("
+        "AND mp.fetch_time IS ("
         "  SELECT MAX(fetch_time) FROM market_prices "
         "  WHERE type_id = mp.type_id AND region_id = mp.region_id"
         ")",

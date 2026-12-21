@@ -1,5 +1,5 @@
 /**
- * 莱茵启动仪式 SplashScreen：1:1 复刻 Splash.qml 核心视觉（双轨反向旋转弧 / 六边形框 / 遥测进度 / SKIP [ESC]）。
+ * 莱茵启动仪式 SplashScreen：仅在主窗口挂载（绝不在独立小工具窗播放）。
  */
 
 import React, { useEffect, useState } from "react";
@@ -7,16 +7,23 @@ import { AnimatePresence, motion } from "motion/react";
 import { useShellStore } from "../../stores/useShellStore";
 
 export const SplashScreen: React.FC = () => {
+  const initialized = useShellStore((s) => s.initialized);
+  const themeId = useShellStore((s) => s.themeId);
   const splashEnabled = useShellStore((s) => s.rhine.splash_enabled);
-  const [visible, setVisible] = useState(splashEnabled);
+  const [dismissed, setDismissed] = useState(false);
   const [progress, setProgress] = useState(0);
   const [stageText, setStageText] = useState("INITIALIZING RHINE LAB KERNEL...");
 
+  const visible = initialized && splashEnabled && !dismissed;
+  const logoSrc = themeId === "rhine-lab-light" ? "/assets/logo_light.png" : "/assets/logo_dark.png";
+
   useEffect(() => {
+    if (!initialized) return;
     if (!splashEnabled) {
-      setVisible(false);
+      setDismissed(true);
       return;
     }
+    if (dismissed) return;
     const stages = [
       { at: 20, text: "MOUNTING DUCKDB / PARQUET ARCHIVE..." },
       { at: 50, text: "SYNCING SQLITE SCHEMAS & CACHE..." },
@@ -30,7 +37,7 @@ export const SplashScreen: React.FC = () => {
         if (hit) setStageText(hit.text);
         if (next >= 100) {
           window.clearInterval(timer);
-          window.setTimeout(() => setVisible(false), 220);
+          window.setTimeout(() => setDismissed(true), 220);
         }
         return next;
       });
@@ -39,7 +46,7 @@ export const SplashScreen: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         window.clearInterval(timer);
-        setVisible(false);
+        setDismissed(true);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -47,7 +54,7 @@ export const SplashScreen: React.FC = () => {
       window.clearInterval(timer);
       window.removeEventListener("keydown", onKey);
     };
-  }, [splashEnabled]);
+  }, [initialized, splashEnabled, dismissed]);
 
   return (
     <AnimatePresence>
@@ -56,10 +63,9 @@ export const SplashScreen: React.FC = () => {
           initial={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.28 }}
-          onClick={() => setVisible(false)}
+          onClick={() => setDismissed(true)}
           className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-[var(--bg-dark)] text-[var(--text-primary)] select-none cursor-pointer"
         >
-          {/* 细网格底纹 */}
           <div
             className="pointer-events-none absolute inset-0 opacity-20"
             style={{
@@ -74,7 +80,6 @@ export const SplashScreen: React.FC = () => {
               <span className="text-[var(--primary)]">BOOTING</span>
             </div>
 
-            {/* 双轨反向旋转弧 + Logo */}
             <div className="relative w-32 h-32 flex items-center justify-center">
               <svg
                 className="absolute inset-0 w-full h-full"
@@ -106,7 +111,7 @@ export const SplashScreen: React.FC = () => {
                   strokeDasharray="36 16"
                 />
               </svg>
-              <img src="/assets/logo_dark.png" alt="Logo" className="w-14 h-14 object-contain" />
+              <img src={logoSrc} alt="Logo" className="w-14 h-14 object-contain" />
             </div>
 
             <div className="w-full space-y-2">

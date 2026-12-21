@@ -1,5 +1,5 @@
 /**
- * 莱茵切页转场遮罩（iris / glitch / none）与右上角 Toast 通知堆叠（最多 3 条、3.6s 悬停暂停）。
+ * 莱茵切页转场遮罩（iris / glitch / none）与右上角 Toast 通知堆叠（最多 3 条、3.6s 悬停暂停、自动避让右侧 AI 停靠栏）。
  */
 
 import React, { useEffect, useState } from "react";
@@ -14,7 +14,7 @@ export const RhineTransitionOverlay: React.FC = () => {
   useEffect(() => {
     if (tick === 0 || transition === "none") return;
     setVisible(true);
-    const t = window.setTimeout(() => setVisible(false), 180);
+    const t = window.setTimeout(() => setVisible(false), 210);
     return () => window.clearTimeout(t);
   }, [tick, transition]);
 
@@ -23,15 +23,19 @@ export const RhineTransitionOverlay: React.FC = () => {
   return (
     <motion.div
       key={tick}
-      initial={{ opacity: 0.45 }}
-      animate={{ opacity: 0 }}
-      transition={{ duration: 0.18 }}
-      className="pointer-events-none absolute inset-0 z-40"
+      initial={
+        transition === "glitch"
+          ? { opacity: 0.55, x: -6 }
+          : { opacity: 0.42, scale: 0.985 }
+      }
+      animate={{ opacity: 0, x: 0, scale: 1 }}
+      transition={{ duration: 0.12, ease: "easeOut" }}
+      className="pointer-events-none absolute inset-0 z-40 overflow-hidden"
       style={{
         background:
           transition === "glitch"
-            ? "linear-gradient(180deg, rgba(34,211,238,0.18) 0%, transparent 14%)"
-            : "radial-gradient(circle at center, transparent 40%, rgba(255,107,43,0.12) 100%)",
+            ? "repeating-linear-gradient(180deg, rgba(34,211,238,0.14) 0px, rgba(34,211,238,0.14) 2px, transparent 2px, transparent 6px)"
+            : "radial-gradient(circle at center, transparent 35%, color-mix(in srgb, var(--primary) 16%, transparent) 100%)",
       }}
     >
       <div
@@ -42,12 +46,23 @@ export const RhineTransitionOverlay: React.FC = () => {
   );
 };
 
-export const RhineToastOverlay: React.FC = () => {
+export const RhineToastOverlay: React.FC<{ offsetTop?: number; avoidAiDock?: boolean }> = ({
+  offsetTop = 78,
+  avoidAiDock = true,
+}) => {
   const toasts = useShellStore((s) => s.toasts);
   const dismiss = useShellStore((s) => s.dismissToast);
+  const aiOpen = useShellStore((s) => s.aiOpen);
+  const aiWidth = useShellStore((s) => s.aiWidth);
 
+  const rightPx = avoidAiDock && aiOpen ? aiWidth + 16 : 16;
+
+  const bottomPx = offsetTop < 50 ? 28 : 34;
   return (
-    <div className="fixed top-[78px] right-4 z-[90] flex flex-col gap-2 w-[300px] pointer-events-none">
+    <div
+      style={{ bottom: bottomPx, right: rightPx }}
+      className="fixed z-[90] flex flex-col-reverse gap-2 w-[300px] pointer-events-none transition-[right] duration-150"
+    >
       <AnimatePresence>
         {toasts.map((t) => (
           <ToastCard key={t.id} item={t} onDismiss={() => dismiss(t.id)} />

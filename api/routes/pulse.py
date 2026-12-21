@@ -45,19 +45,33 @@ def _resolve_type_names(type_ids: list[int]) -> dict[int, str]:
     if not clean:
         return {}
     db = get_db()
-    if not _table_exists("ref", "invTypes"):
-        return {}
     ph = ",".join("?" for _ in clean)
-    try:
-        rows = db.query_all(
-            "ref",
-            f"SELECT typeID, typeName FROM invTypes WHERE typeID IN ({ph})",
-            tuple(clean),
-        )
-        return {int(dict(r)["typeID"]): str(dict(r)["typeName"]) for r in rows}
-    except Exception:
-        log.debug("解析物品名称失败", exc_info=True)
-        return {}
+    if _table_exists("ref", "item"):
+        try:
+            rows = db.query_all(
+                "ref",
+                f"SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({ph})",
+                tuple(clean),
+            )
+            return {
+                int(dict(r)["type_id"]): str(
+                    dict(r).get("zh_name") or dict(r).get("en_name") or f"Type #{dict(r)['type_id']}"
+                )
+                for r in rows
+            }
+        except Exception:
+            log.debug("从 item 解析物品名称失败", exc_info=True)
+    if _table_exists("ref", "invTypes"):
+        try:
+            rows = db.query_all(
+                "ref",
+                f"SELECT typeID, typeName FROM invTypes WHERE typeID IN ({ph})",
+                tuple(clean),
+            )
+            return {int(dict(r)["typeID"]): str(dict(r)["typeName"]) for r in rows}
+        except Exception:
+            log.debug("从 invTypes 解析物品名称失败", exc_info=True)
+    return {}
 
 
 def _resolve_corp_names(corp_ids: list[int]) -> dict[int, str]:
@@ -65,6 +79,22 @@ def _resolve_corp_names(corp_ids: list[int]) -> dict[int, str]:
     if not clean:
         return {}
     db = get_db()
+    if _table_exists("ref", "npc_corporation"):
+        ph = ",".join("?" for _ in clean)
+        try:
+            rows = db.query_all(
+                "ref",
+                f"SELECT corporation_id AS cid, zh_name, en_name FROM npc_corporation WHERE corporation_id IN ({ph})",
+                tuple(clean),
+            )
+            if rows:
+                return {
+                    int(dict(r)["cid"]): str(dict(r).get("zh_name") or dict(r).get("en_name") or "")
+                    for r in rows
+                    if dict(r).get("zh_name") or dict(r).get("en_name")
+                }
+        except Exception:
+            log.debug("从 npc_corporation 解析军团名称失败", exc_info=True)
     for table, id_col, name_col in (
         ("invNames", "itemID", "itemName"),
         ("crpNPCCorporations", "corporationID", "corporationName"),
@@ -209,6 +239,8 @@ def add_watchlist_item(payload: dict[str, Any]) -> dict[str, Any]:
     note = str(payload.get("note") or "")
     buy_th = _parse_float_opt(payload.get("price_threshold_buy", payload.get("buy_threshold")))
     sell_th = _parse_float_opt(payload.get("price_threshold_sell", payload.get("sell_threshold")))
+    vol_ratio = _parse_float_opt(payload.get("volume_ratio_threshold"))
+    min_spread = _parse_float_opt(payload.get("min_net_spread_pct"))
     table = _watchlist_table_name() or "watchlist_items"
     if table == "watchlist_items":
         existing = db.query_one(
@@ -220,15 +252,16 @@ def add_watchlist_item(payload: dict[str, Any]) -> dict[str, Any]:
             db.execute_write(
                 "user",
                 "UPDATE watchlist_items SET note = ?, price_threshold_buy = ?, price_threshold_sell = ?, "
+                "volume_ratio_threshold = ?, min_net_spread_pct = ?, "
                 "updated_at = datetime('now') WHERE type_id = ? AND region_id = ?",
-                (note, buy_th, sell_th, tid, rid),
+                (note, buy_th, sell_th, vol_ratio, min_spread, tid, rid),
             )
         else:
             db.execute_write(
                 "user",
-                "INSERT INTO watchlist_items (type_id, region_id, note, price_threshold_buy, price_threshold_sell) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (tid, rid, note, buy_th, sell_th),
+                "INSERT INTO watchlist_items (type_id, region_id, note, price_threshold_buy, price_threshold_sell, volume_ratio_threshold, min_net_spread_pct) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (tid, rid, note, buy_th, sell_th, vol_ratio, min_spread),
             )
     else:
         region_name = str(payload.get("region") or _REGION_NAME_BY_ID.get(rid, "Jita"))
@@ -465,9 +498,12 @@ def pulse_macro(region_id: int = Query(default=10000002)) -> dict[str, Any]:
 
 @router.get("/lp")
 def pulse_lp(
-    limit: int = Query(default=100, ge=10, le=300),
+    limit: int = Query(default=150, ge=10, le=500),
     corp_id: int = Query(default=0),
     q: str = Query(default=""),
+    price_basis: str = Query(default="sell"),
+    offer_type: str = Query(default="all"),
+    min_profit: float = Query(default=-1e18),
 ) -> dict[str, Any]:
     """查询 LP 商店兑换排行；若本地无 lp_store_offers 表则返回空列表及友好提示。"""
     if not _table_exists("mkt", "lp_store_offers"):
@@ -482,7 +518,6 @@ def pulse_lp(
     if corp_id and int(corp_id) > 0:
         sql += " WHERE corp_id = ?"
         params.append(int(corp_id))
-    sql += " LIMIT 1500"
     raw_rows = [dict(r) for r in db.query_all("mkt", sql, tuple(params))]
     if not raw_rows:
         return {
@@ -493,20 +528,21 @@ def pulse_lp(
 
     all_tids: set[int] = set()
     corp_ids: set[int] = set()
-    parsed_reqs: dict[int, list[dict[str, Any]]] = {}
+    parsed_reqs: dict[tuple[int, int], list[dict[str, Any]]] = {}
     for r in raw_rows:
         all_tids.add(int(r.get("type_id") or 0))
         corp_ids.add(int(r.get("corp_id") or 0))
+        cid_key = int(r.get("corp_id") or 0)
         offer_id = int(r.get("offer_id") or 0)
         try:
             req_list = json.loads(str(r.get("req_items_json") or "[]"))
             if isinstance(req_list, list):
-                parsed_reqs[offer_id] = req_list
+                parsed_reqs[(cid_key, offer_id)] = req_list
                 for req in req_list:
                     if isinstance(req, dict) and req.get("type_id"):
                         all_tids.add(int(req["type_id"]))
         except (TypeError, ValueError):
-            parsed_reqs[offer_id] = []
+            parsed_reqs[(cid_key, offer_id)] = []
 
     names = _resolve_type_names(list(all_tids))
     corp_names = _resolve_corp_names(list(corp_ids))
@@ -526,17 +562,28 @@ def pulse_lp(
         if kw and kw not in item_name.lower() and kw not in corp_name.lower() and kw != str(tid):
             continue
         p = prices.get(tid, {})
+        is_bpc = "蓝图" in item_name or "Blueprint" in item_name
+        if offer_type == "bpc" and not is_bpc:
+            continue
+        if offer_type == "item" and is_bpc:
+            continue
         sell_price = float(p.get("sell_price") or 0.0)
         buy_price = float(p.get("buy_price") or 0.0)
-        gross_value = sell_price * qty
+        unit_val = buy_price if price_basis == "buy" else sell_price
+        gross_value = unit_val * qty
         req_cost = 0.0
-        for req in parsed_reqs.get(offer_id, []):
+        for req in parsed_reqs.get((cid, offer_id), []):
             rtid = int(req.get("type_id") or 0)
             rqty = float(req.get("quantity") or 0.0)
-            rp = float(prices.get(rtid, {}).get("sell_price") or 0.0)
+            rp_row = prices.get(rtid, {})
+            rp = float(
+                rp_row.get("buy_price" if price_basis == "buy" else "sell_price") or rp_row.get("sell_price") or 0.0
+            )
             req_cost += rp * rqty
         net_profit = gross_value - isk_cost - req_cost
-        isk_per_lp = round(net_profit / lp_cost, 2) if (lp_cost > 0 and sell_price > 0) else None
+        if unit_val > 0 and net_profit < min_profit:
+            continue
+        isk_per_lp = round(net_profit / lp_cost, 2) if (lp_cost > 0 and unit_val > 0) else None
         items.append(
             {
                 "corp_id": cid,
@@ -550,8 +597,8 @@ def pulse_lp(
                 "req_cost": round(req_cost, 2),
                 "sell_price": sell_price or None,
                 "buy_price": buy_price or None,
-                "gross_value": round(gross_value, 2) if sell_price > 0 else None,
-                "net_profit": round(net_profit, 2) if sell_price > 0 else None,
+                "gross_value": round(gross_value, 2) if unit_val > 0 else None,
+                "net_profit": round(net_profit, 2) if unit_val > 0 else None,
                 "isk_per_lp": isk_per_lp,
                 "updated_at": r.get("updated_at"),
             }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -66,31 +67,96 @@ def _resolve_hub_region_id(region: str) -> int:
 def list_contracts(
     contract_type: str = "item_exchange",
     region_id: int | None = None,
-    limit: int = Query(default=200, ge=1, le=500),
+    q: str = "",
+    issuer: str = "",
+    min_price: float | None = None,
+    max_price: float | None = None,
+    min_hours_left: float | None = None,
+    blueprint_only: bool = False,
+    limit: int = Query(default=500, ge=1, le=2000),
 ) -> dict[str, Any]:
-    """查询本地缓存的公共合同列表。"""
+    """查询本地缓存的公共合同列表（支持星域、关键字、发布者、价格区间、剩余时长与蓝图筛选）。"""
     db = get_db()
     exists = db.query_one("mkt", "SELECT name FROM sqlite_master WHERE type='table' AND name='public_contracts'")
     if not exists:
         return {"items": [], "counts": {"auction": 0, "item_exchange": 0, "courier": 0}}
-    where = ["type = ?"]
+    has_issuers = (
+        db.query_one("mkt", "SELECT name FROM sqlite_master WHERE type='table' AND name='contract_issuers'") is not None
+    )
+    where = ["pc.type = ?"]
     params: list[Any] = [contract_type]
-    if region_id is not None:
-        where.append("region_id = ?")
+    if region_id is not None and region_id > 0:
+        where.append("pc.region_id = ?")
         params.append(region_id)
-    sql = f"SELECT * FROM public_contracts WHERE {' AND '.join(where)} ORDER BY price DESC LIMIT ?"
+    if q.strip():
+        like = f"%{q.strip()}%"
+        where.append("(pc.title LIKE ? OR CAST(pc.contract_id AS TEXT) LIKE ?)")
+        params.extend([like, like])
+    if issuer.strip():
+        ilike = f"%{issuer.strip()}%"
+        if has_issuers:
+            where.append("(CAST(pc.issuer_id AS TEXT) LIKE ? OR COALESCE(ci.name, '') LIKE ?)")
+            params.extend([ilike, ilike])
+        else:
+            where.append("CAST(pc.issuer_id AS TEXT) LIKE ?")
+            params.append(ilike)
+    if min_price is not None:
+        where.append("pc.price >= ?")
+        params.append(float(min_price))
+    if max_price is not None and max_price > 0:
+        where.append("pc.price <= ?")
+        params.append(float(max_price))
+    if blueprint_only and db.query_one(
+        "mkt", "SELECT name FROM sqlite_master WHERE type='table' AND name='contract_items'"
+    ):
+        where.append(
+            "pc.contract_id IN (SELECT DISTINCT contract_id FROM contract_items WHERE is_blueprint_copy = 1 OR material_efficiency > 0 OR time_efficiency > 0)"
+        )
+
+    if has_issuers:
+        sql = (
+            f"SELECT pc.*, ci.name AS issuer_name FROM public_contracts pc "
+            f"LEFT JOIN contract_issuers ci ON ci.issuer_id = pc.issuer_id "
+            f"WHERE {' AND '.join(where)} ORDER BY pc.price DESC LIMIT ?"
+        )
+    else:
+        sql = f"SELECT pc.* FROM public_contracts pc WHERE {' AND '.join(where)} ORDER BY pc.price DESC LIMIT ?"
     params.append(limit)
     rows = [dict(r) for r in db.query_all("mkt", sql, tuple(params))]
+
+    if min_hours_left is not None and min_hours_left > 0:
+        now = datetime.now(UTC)
+        filtered: list[dict[str, Any]] = []
+        for r in rows:
+            exp = str(r.get("date_expired") or "")
+            if not exp:
+                continue
+            try:
+                dt = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
+                hrs = (dt - now).total_seconds() / 3600.0
+                if hrs >= min_hours_left:
+                    filtered.append(r)
+            except ValueError:
+                filtered.append(r)
+        rows = filtered
+
+    counts_where = "WHERE region_id = ?" if (region_id is not None and region_id > 0) else ""
+    counts_params = (region_id,) if (region_id is not None and region_id > 0) else ()
     counts_rows = [
-        dict(r) for r in db.query_all("mkt", "SELECT type, COUNT(*) AS cnt FROM public_contracts GROUP BY type")
+        dict(r)
+        for r in db.query_all(
+            "mkt", f"SELECT type, COUNT(*) AS cnt FROM public_contracts {counts_where} GROUP BY type", counts_params
+        )
     ]
     counts = {str(r["type"]): int(r["cnt"]) for r in counts_rows if r.get("type")}
     return {"items": rows, "counts": counts}
 
 
 @router.get("/contracts/{contract_id}/items")
-def get_contract_items(contract_id: int) -> dict[str, Any]:
-    """查询单份公共合同包含的物品明细（若表不存在返回空数组）。"""
+def get_contract_items(contract_id: int, region: str = "Jita") -> dict[str, Any]:
+    """查询单份公共合同包含的物品明细并附带参考市价。"""
     db = get_db()
     exists = db.query_one("mkt", "SELECT name FROM sqlite_master WHERE type='table' AND name='contract_items'")
     if not exists:
@@ -112,11 +178,18 @@ def get_contract_items(contract_id: int) -> dict[str, Any]:
                 tids,
             )
             meta = {int(m["type_id"]): dict(m) for m in meta_rows}
+            prices = item_valuation_service.get_price_snapshot(tids, hub=region)
             for r in rows:
-                info = meta.get(int(r.get("type_id") or 0), {})
-                r["name"] = info.get("zh_name") or info.get("en_name") or str(r.get("type_id"))
+                tid = int(r.get("type_id") or 0)
+                info = meta.get(tid, {})
+                p = prices.get(tid, {})
+                unit_price = float(p.get("sell_price") or p.get("buy_price") or 0.0)
+                qty = int(r.get("quantity") or 1)
+                r["name"] = info.get("zh_name") or info.get("en_name") or str(tid)
                 r["en_name"] = info.get("en_name") or ""
                 r["volume"] = float(info.get("volume") or 0.0)
+                r["unit_price"] = unit_price
+                r["total_value"] = round(unit_price * qty, 2)
     return {"contract_id": contract_id, "items": rows}
 
 
@@ -124,46 +197,94 @@ def get_contract_items(contract_id: int) -> dict[str, Any]:
 def trade_rank(
     src_region: str = "Jita",
     dst_region: str = "Amarr",
+    from_side: str = "sell",
+    to_side: str = "sell",
     min_profit: float = 0.0,
-    limit: int = Query(default=120, ge=1, le=300),
+    hide_unprofitable: bool = False,
+    category: str = "",
+    q: str = "",
+    limit: int = Query(default=200, ge=1, le=500),
 ) -> dict[str, Any]:
-    """基于本地 market_prices 快照计算跨贸易中心套利价差排行。"""
+    """基于本地 market_prices 快照计算跨贸易中心套利价差排行（支持买/卖单方向与分类筛选）。"""
     db = get_db()
     src_id = _resolve_hub_region_id(src_region)
     dst_id = _resolve_hub_region_id(dst_region)
-    sql = """
+    a_col = "a.buy_price" if from_side == "buy" else "a.sell_price"
+    b_col = "b.buy_price" if to_side == "buy" else "b.sell_price"
+    effective_min = max(min_profit, 0.01) if hide_unprofitable else min_profit
+
+    sql = f"""
         SELECT
             a.type_id,
             a.sell_price AS src_sell,
             a.buy_price AS src_buy,
             b.sell_price AS dst_sell,
             b.buy_price AS dst_buy,
-            (b.sell_price - a.sell_price) AS spread,
-            CASE WHEN a.sell_price > 0 THEN ((b.sell_price - a.sell_price) / a.sell_price * 100.0) ELSE 0 END AS margin_pct
+            {a_col} AS src_price,
+            {b_col} AS dst_price,
+            ({b_col} - {a_col}) AS spread,
+            CASE WHEN {a_col} > 0 THEN (({b_col} - {a_col}) / {a_col} * 100.0) ELSE 0 END AS margin_pct
         FROM market_prices a
         JOIN market_prices b ON a.type_id = b.type_id
         WHERE a.region_id = ? AND b.region_id = ?
-          AND a.sell_price > 0 AND b.sell_price > 0
-          AND (b.sell_price - a.sell_price) >= ?
+          AND {a_col} > 0 AND {b_col} > 0
+          AND ({b_col} - {a_col}) >= ?
         ORDER BY spread DESC
         LIMIT ?
     """
-    rows = [dict(r) for r in db.query_all("mkt", sql, (src_id, dst_id, min_profit, limit))]
+    fetch_limit = min(limit * 4, 2000) if (category.strip() or q.strip()) else limit
+    rows = [dict(r) for r in db.query_all("mkt", sql, (src_id, dst_id, effective_min, fetch_limit))]
     ids = [int(r["type_id"]) for r in rows]
     name_map: dict[int, dict[str, Any]] = {}
     if ids:
         info = db.query_by_ids(
             "ref",
-            "SELECT type_id, zh_name, en_name, volume FROM item WHERE type_id IN ({placeholders})",
+            "SELECT type_id, zh_name, en_name, zh_group_name, volume FROM item WHERE type_id IN ({placeholders})",
             ids,
         )
         name_map = {int(i["type_id"]): dict(i) for i in info}
+
+    kw = q.strip().lower()
+    cat = category.strip()
+    out: list[dict[str, Any]] = []
+    categories_set: set[str] = set()
     for r in rows:
         meta = name_map.get(int(r["type_id"]), {})
-        r["name"] = meta.get("zh_name") or meta.get("en_name") or str(r["type_id"])
-        r["en_name"] = meta.get("en_name") or ""
+        zh = str(meta.get("zh_name") or "")
+        en = str(meta.get("en_name") or "")
+        grp = str(meta.get("zh_group_name") or "")
+        if grp:
+            categories_set.add(grp)
+        r["name"] = zh or en or str(r["type_id"])
+        r["en_name"] = en
+        r["category"] = grp
         r["volume"] = float(meta.get("volume") or 0.0)
-    return {"src_region": src_region, "dst_region": dst_region, "items": rows}
+        if cat and grp != cat:
+            continue
+        if kw and kw not in r["name"].lower() and kw not in en.lower() and kw != str(r["type_id"]):
+            continue
+        out.append(r)
+        if len(out) >= limit:
+            break
+
+    hub_by_rid = {int(v): k for k, v in item_valuation_service.TRADE_HUB_IDS.items()}
+    ft_rows = db.query_all(
+        "mkt",
+        "SELECT region_id, MAX(fetch_time) AS ft FROM market_prices WHERE region_id IN (?, ?) GROUP BY region_id",
+        (src_id, dst_id),
+    )
+    fetch_times = {
+        hub_by_rid.get(int(r["region_id"]), str(r["region_id"])): r["ft"] for r in ft_rows if r["region_id"] is not None
+    }
+    return {
+        "src_region": src_region,
+        "dst_region": dst_region,
+        "from_side": from_side,
+        "to_side": to_side,
+        "items": out,
+        "categories": sorted(categories_set),
+        "fetch_times": fetch_times,
+    }
 
 
 @router.get("/trade/cart")

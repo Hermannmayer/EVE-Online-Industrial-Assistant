@@ -7,6 +7,7 @@ interface PyWebViewApi {
   is_desktop?: () => Promise<boolean>;
   window_minimize?: () => Promise<{ ok: boolean }>;
   window_toggle_maximize?: () => Promise<{ ok: boolean; maximized: boolean }>;
+  window_begin_move?: () => Promise<{ ok: boolean; native?: boolean }>;
   window_set_on_top?: (onTop: boolean) => Promise<{ ok: boolean; on_top: boolean }>;
   window_hide_to_tray?: () => Promise<{ ok: boolean }>;
   window_close?: () => Promise<{ ok: boolean }>;
@@ -22,6 +23,8 @@ interface PyWebViewApi {
   close_tool_window?: (key: string) => Promise<{ ok: boolean }>;
   open_external_url?: (url: string) => Promise<{ ok: boolean }>;
   open_path_in_explorer?: (path: string) => Promise<{ ok: boolean }>;
+  read_clipboard?: () => Promise<{ ok: boolean; text: string }>;
+  write_clipboard?: (text: string) => Promise<{ ok: boolean }>;
 }
 
 declare global {
@@ -67,6 +70,15 @@ export async function setToolOnTop(key: string, onTop: boolean): Promise<boolean
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
+  const api = getDesktopApi();
+  if (api?.write_clipboard) {
+    try {
+      const res = await api.write_clipboard(text);
+      if (res?.ok) return true;
+    } catch {
+      // fallback to browser clipboard
+    }
+  }
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -80,5 +92,22 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     const ok = document.execCommand("copy");
     document.body.removeChild(ta);
     return ok;
+  }
+}
+
+export async function readFromClipboard(): Promise<string> {
+  const api = getDesktopApi();
+  if (api?.read_clipboard) {
+    try {
+      const res = await api.read_clipboard();
+      if (res?.ok && typeof res.text === "string") return res.text;
+    } catch {
+      // fallback to browser clipboard
+    }
+  }
+  try {
+    return await navigator.clipboard.readText();
+  } catch {
+    return "";
   }
 }

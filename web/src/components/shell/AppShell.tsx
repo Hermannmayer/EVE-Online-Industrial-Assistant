@@ -20,6 +20,7 @@ interface AppShellProps {
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
+  const initialized = useShellStore((s) => s.initialized);
   const themeId = useShellStore((s) => s.themeId);
   const rhine = useShellStore((s) => s.rhine);
   const activeNav = useShellStore((s) => s.activeNav);
@@ -48,19 +49,52 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
 
   const [regionMenuOpen, setRegionMenuOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
+  const regionMenuRef = useRef<HTMLDivElement>(null);
+  const syncMenuRef = useRef<HTMLDivElement>(null);
   const draggingAi = useRef(false);
 
-  // 全局快捷键 Ctrl+/ 切换右侧 AI 边栏
+  // 窄窗口自适应：宽度小于 1040px 时自动折叠左侧导航栏，释放内容区宽度
+  useEffect(() => {
+    const syncNarrowLayout = () => {
+      if (window.innerWidth < 1040 && !useShellStore.getState().navCollapsed) {
+        useShellStore.setState({ navCollapsed: true });
+      }
+    };
+    syncNarrowLayout();
+    window.addEventListener("resize", syncNarrowLayout);
+    return () => window.removeEventListener("resize", syncNarrowLayout);
+  }, [initialized]);
+
+  // 全局快捷键 Ctrl+/ 切换右侧 AI 边栏 & Esc 关闭下拉菜单
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "/") {
         e.preventDefault();
         toggleAi();
+      } else if (e.key === "Escape") {
+        setRegionMenuOpen(false);
+        setSyncMenuOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleAi]);
+
+  // 点击下拉菜单外部自动关闭
+  useEffect(() => {
+    if (!regionMenuOpen && !syncMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (regionMenuOpen && regionMenuRef.current && target && !regionMenuRef.current.contains(target)) {
+        setRegionMenuOpen(false);
+      }
+      if (syncMenuOpen && syncMenuRef.current && target && !syncMenuRef.current.contains(target)) {
+        setSyncMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    return () => window.removeEventListener("mousedown", onMouseDown);
+  }, [regionMenuOpen, syncMenuOpen]);
 
   const startAiResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -91,6 +125,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     }
   };
 
+  const handleHeaderMouseDown = (e: React.MouseEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(".no-drag, button, input, select, a")) return;
+    if (e.detail >= 2) return; // 双击走最大化
+    void getDesktopApi()?.window_begin_move?.();
+  };
+
+  const handleHeaderDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(".no-drag, button, input, select, a")) return;
+    void getDesktopApi()?.window_toggle_maximize?.();
+  };
+
   const runSync = async (domain: string, force = false) => {
     setSyncMenuOpen(false);
     try {
@@ -113,8 +161,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
 
   return (
     <div className="flex flex-col w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)]">
-      {/* 1. 32px 莱茵标题栏 */}
-      <header className="relative h-8 shrink-0 flex items-center justify-between bg-[var(--bg-surface)] border-b border-[var(--border)] select-none pywebview-drag-region">
+      {/* 1. 32px 莱茵标题栏（支持双击最大化 + 原生 Aero Snap 拖动交棒） */}
+      <header
+        onMouseDown={handleHeaderMouseDown}
+        onDoubleClick={handleHeaderDoubleClick}
+        className="relative h-8 shrink-0 flex items-center justify-between bg-[var(--bg-surface)] border-b border-[var(--border)] select-none pywebview-drag-region"
+      >
         <div className="rhine-scanbar absolute top-0 left-0 right-0 pointer-events-none" />
         <div className="flex items-center gap-2 pl-3 text-[12px]">
           <span className="inline-block w-2 h-2 bg-[var(--primary)]" />
@@ -182,7 +234,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       <div className="h-9 shrink-0 flex items-center justify-between px-3 bg-[var(--bg-surface)]/95 border-b border-[var(--border)] text-[12px]">
         <div className="flex items-center gap-3">
           {/* 区域多选下拉 */}
-          <div className="relative">
+          <div ref={regionMenuRef} className="relative">
             <button
               type="button"
               onClick={() => {
@@ -253,7 +305,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
             <span>{aiOpen ? "隐藏 AI" : "AI 助手"}</span>
           </button>
 
-          <div className="relative">
+          <div ref={syncMenuRef} className="relative">
             <button
               type="button"
               onClick={() => {
@@ -267,7 +319,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
               <RhineIcon name="caret-down" size={11} className="text-[var(--text-secondary)]" />
             </button>
             {syncMenuOpen && (
-              <div className="absolute right-0 top-full mt-1 z-50 w-60 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1">
+              <div className="absolute right-0 top-full mt-1 z-50 w-64 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1">
                 <button
                   type="button"
                   onClick={() => void runSync("smart", false)}
@@ -287,19 +339,30 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
                 {syncDomains.length > 0 && (
                   <>
                     <div className="my-1 border-t border-[var(--border)]" />
-                    {syncDomains.map((d) => (
-                      <button
-                        key={d.domain}
-                        type="button"
-                        onClick={() => void runSync(d.domain, true)}
-                        className="w-full text-left px-2.5 py-1 hover:bg-[var(--bg-hover)] rounded-[2px] cursor-pointer flex items-center justify-between text-[11px]"
-                      >
-                        <span className="truncate">{d.label}</span>
-                        <span className={d.stale ? "text-[var(--accent-yellow)]" : "text-[var(--accent-green)]"}>
-                          {d.stale ? "待更新" : "新鲜"}
-                        </span>
-                      </button>
-                    ))}
+                    {syncDomains.map((d) => {
+                      const raw = d as unknown as Record<string, unknown>;
+                      const isFresh =
+                        typeof raw.isFresh === "boolean"
+                          ? raw.isFresh
+                          : typeof raw.stale === "boolean"
+                          ? !raw.stale
+                          : false;
+                      const ageText = typeof raw.ageText === "string" && raw.ageText ? raw.ageText : isFresh ? "新鲜" : "待更新";
+                      const domainKey = String(raw.domain ?? raw.key ?? d.label);
+                      return (
+                        <button
+                          key={domainKey}
+                          type="button"
+                          onClick={() => void runSync(domainKey, true)}
+                          className="w-full text-left px-2.5 py-1 hover:bg-[var(--bg-hover)] rounded-[2px] cursor-pointer flex items-center justify-between text-[11px] gap-2"
+                        >
+                          <span className="truncate">{d.label}</span>
+                          <span className={isFresh ? "text-[var(--accent-green)] shrink-0" : "text-[var(--accent-yellow)] shrink-0"}>
+                            {ageText}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </>
                 )}
               </div>
@@ -316,24 +379,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
           transition={{ duration: 0.2, ease: "easeOut" }}
           className="shrink-0 flex flex-col bg-[var(--bg-surface)] border-r border-[var(--border)] overflow-hidden"
         >
-          {/* Logo 区（点击切换 cell/plate） */}
+          {/* Logo 区（点击切换 cell/plate，对齐 QML ShellSidebar） */}
           <button
             type="button"
             onClick={() => setRhineOption("logo_style", rhine.logo_style === "cell" ? "plate" : "cell")}
             title="点击切换 Logo 样式 (Cell / Plate)"
-            className={`mx-2 my-2.5 p-1.5 flex items-center justify-center rounded-[2px] border cursor-pointer transition-all ${
+            className={`mx-2 my-2.5 p-2 flex items-center justify-center rounded-[2px] border cursor-pointer transition-all ${
               rhine.logo_style === "plate"
                 ? "border-[var(--primary)] bg-[var(--bg-surface-light)] rhine-frame"
                 : "border-[var(--border)]/60 bg-[var(--bg-dark)]/40 hover:border-[var(--primary)]/50"
             }`}
           >
-            <img src={logoSrc} alt="Logo" className={`${navCollapsed ? "w-7 h-7" : "w-10 h-10"} object-contain`} />
-            {!navCollapsed && (
-              <div className="ml-2 text-left leading-tight overflow-hidden">
-                <div className="text-[11px] font-bold tracking-wider text-[var(--text-bright)]">RHINE LAB</div>
-                <div className="text-[9px] text-[var(--text-secondary)] font-mono">INDUSTRY v2</div>
-              </div>
-            )}
+            <img src={logoSrc} alt="Logo" className={`${navCollapsed ? "w-7 h-7" : "w-11 h-11"} object-contain`} />
           </button>
 
           {/* 7 个主导航项 */}

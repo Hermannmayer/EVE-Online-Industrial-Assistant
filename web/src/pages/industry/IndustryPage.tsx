@@ -1,12 +1,13 @@
 /**
- * 工业制造主工作台 IndustryPage：数据表 / 甘特图 / 可开工 3 视图，集成完整 CRUD、状态流转、汇总弹窗与置顶小助手入口。
+ * 工业制造主工作台 IndustryPage：数据表 / 甘特图 / 库存可开工 3 视图，
+ * 支持行内快速添加、状态+类别双筛选、甘特缩放滑块、汇总弹窗、状态流转与置顶小助手入口。
  */
 
 import React, { useEffect, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard, openToolWindow } from "../../lib/desktop";
-import { RhineBadge, RhineButton, RhineCard } from "../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineCard, RhineSearchField } from "../../components/ui/RhineControls";
 import { RhineDataTable } from "../../components/table/RhineDataTable";
 import {
   AddPlanDialog,
@@ -18,6 +19,17 @@ import {
   SummaryTableDialog,
   type IndustryPlanRow,
 } from "../../components/dialogs/IndustryDialogs";
+import {
+  ParallelSplitDialog,
+  ParentDecomposeDialog,
+  ResearchCopyInventionDialog,
+  type SimplePlanRow,
+} from "../../components/dialogs/AdvancedDialogs";
+import {
+  InventionOutcomeDialog,
+  PlanMaterialsDialog,
+  StartableFillDialog,
+} from "../../components/dialogs/ExtendedDialogs";
 import { useShellStore } from "../../stores/useShellStore";
 
 const STATUS_BADGE: Record<string, { label: string; tone: "neutral" | "yellow" | "cyan" | "green" | "primary" }> = {
@@ -32,7 +44,12 @@ const STATUS_BADGE: Record<string, { label: string; tone: "neutral" | "yellow" |
 
 const isRunningStatus = (st?: string) => st === "in_progress" || st === "running";
 const isReadyStatus = (st?: string) => st === "ready" || st === "completing";
-const isDoneStatus = (st?: string) => st === "completed" || st === "done";
+
+interface SuggestHit {
+  type_id: number;
+  zh_name: string;
+  en_name: string;
+}
 
 export const IndustryPage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
@@ -40,7 +57,16 @@ export const IndustryPage: React.FC = () => {
 
   const [view, setView] = useState<"table" | "gantt" | "startable">("table");
   const [statusFilter, setStatusFilter] = useState<string>("全部");
+  const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [plans, setPlans] = useState<IndustryPlanRow[]>([]);
+
+  // 行内快速添加蓝图/产品
+  const [quickQuery, setQuickQuery] = useState("");
+  const [quickHits, setQuickHits] = useState<SuggestHit[]>([]);
+  const [quickRuns, setQuickRuns] = useState(1);
+
+  // 甘特图时间粒度（px/h，对齐 QML 4~60）
+  const [ganttPxPerHour, setGanttPxPerHour] = useState(14);
 
   const [addOpen, setAddOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<IndustryPlanRow | null>(null);
@@ -49,17 +75,43 @@ export const IndustryPage: React.FC = () => {
   const [partialTarget, setPartialTarget] = useState<IndustryPlanRow | null>(null);
   const [summaryKind, setSummaryKind] = useState<"blueprints" | "materials" | "outputs" | null>(null);
   const [charUsageOpen, setCharUsageOpen] = useState(false);
+  const [researchOpen, setResearchOpen] = useState(false);
+  const [parallelTargets, setParallelTargets] = useState<SimplePlanRow[]>([]);
+  const [decomposeTarget, setDecomposeTarget] = useState<SimplePlanRow | null>(null);
+  const [inventionOutcomeTarget, setInventionOutcomeTarget] = useState<SimplePlanRow | null>(null);
+  const [materialsTarget, setMaterialsTarget] = useState<SimplePlanRow | null>(null);
+  const [startableFillOpen, setStartableFillOpen] = useState(false);
 
   const loadPlans = () => {
-    const query = statusFilter === "全部" ? "" : `?status=${encodeURIComponent(statusFilter)}`;
-    void apiGet<{ items?: IndustryPlanRow[] }>(`/api/industry/plans${query}`)
+    const qs = new URLSearchParams();
+    if (statusFilter !== "全部") qs.set("status", statusFilter);
+    if (categoryFilter) qs.set("category", categoryFilter);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    void apiGet<{ items?: IndustryPlanRow[] }>(`/api/industry/plans${suffix}`)
       .then((res) => setPlans(res.items || (Array.isArray(res) ? res : [])))
       .catch((err) => pushToast("读取计划失败", String(err), "error"));
   };
 
   useEffect(() => {
     loadPlans();
-  }, [statusFilter]);
+  }, [statusFilter, categoryFilter]);
+
+  const handleQuickAdd = async (hit: SuggestHit) => {
+    setQuickHits([]);
+    setQuickQuery("");
+    try {
+      await apiSend("POST", "/api/industry/plans", {
+        product_type_id: hit.type_id,
+        product_name: hit.zh_name || hit.en_name,
+        runs: Math.max(1, quickRuns),
+        parallels: 1,
+      });
+      pushToast("快速添加成功", `${hit.zh_name || hit.en_name} × ${quickRuns}`, "success");
+      loadPlans();
+    } catch (err) {
+      pushToast("添加失败", String(err), "error");
+    }
+  };
 
   const handleStatusAction = async (row: IndustryPlanRow, action: "start" | "revert") => {
     try {
@@ -90,57 +142,132 @@ export const IndustryPage: React.FC = () => {
   };
 
   const readyPlans = useMemo(() => plans.filter((p) => isReadyStatus(p.status)), [plans]);
+  const runningPlans = useMemo(() => plans.filter((p) => isRunningStatus(p.status)), [plans]);
+  const startablePlans = useMemo(
+    () => plans.filter((p) => (p.status ?? "pending") === "pending"),
+    [plans]
+  );
+  const totalProfit = useMemo(
+    () => plans.reduce((acc, p) => acc + (Number(p.profit ?? 0) || 0), 0),
+    [plans]
+  );
 
   const columns = useMemo<ColumnDef<IndustryPlanRow, unknown>[]>(
     () => [
-      { header: "ID", accessorKey: "id", size: 60 },
+      { header: "ID", accessorKey: "id", size: 58 },
       {
         header: "产品 / 蓝图",
         accessorKey: "product_name",
-        size: 220,
+        size: 210,
         cell: (c) => String(c.getValue() ?? c.row.original.bp_name ?? "—"),
       },
       {
         header: "状态",
         accessorKey: "status",
-        size: 86,
+        size: 92,
         cell: (c) => {
           const st = String(c.getValue() ?? "pending");
           const meta = STATUS_BADGE[st] ?? { label: st, tone: "neutral" as const };
+          if (isReadyStatus(st)) {
+            return (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCompleteTargets([c.row.original]);
+                }}
+                className="px-1.5 py-0.5 text-[10px] rounded-[2px] bg-[var(--accent-green)]/20 text-[var(--accent-green)] border border-[var(--accent-green)]/50 hover:bg-[var(--accent-green)]/30 cursor-pointer"
+                title="点击立即下线入库"
+              >
+                待下线 ✓
+              </button>
+            );
+          }
           return <RhineBadge tone={meta.tone}>{meta.label}</RhineBadge>;
         },
       },
-      { header: "流程", accessorKey: "runs", size: 70, cell: (c) => fmtNum(c.getValue() as number) },
-      { header: "并行", accessorKey: "parallels", size: 60 },
+      {
+        header: "类别",
+        id: "activity",
+        size: 72,
+        cell: (c) => ({ manufacturing: "制造", reaction: "反应", research: "研究", research_material: "ME研究", research_time: "TE研究", copying: "拷贝", invention: "发明" }[String(c.row.original.category ?? "manufacturing")] ?? String(c.row.original.category ?? "制造")),
+      },
+      { header: "流程", accessorKey: "runs", size: 68, cell: (c) => fmtNum(c.getValue() as number) },
+      { header: "并行", accessorKey: "parallels", size: 56 },
       {
         header: "ME/TE",
         id: "mete",
-        size: 76,
+        size: 70,
         cell: (c) => `${c.row.original.me_level ?? c.row.original.me ?? 0}/${c.row.original.te_level ?? c.row.original.te ?? 0}`,
+      },
+      {
+        header: "设施",
+        accessorKey: "facility",
+        size: 110,
+        cell: (c) => String(c.getValue() ?? "—"),
       },
       {
         header: "执行人物",
         id: "char_name",
-        size: 120,
+        size: 110,
         cell: (c) => c.row.original.char_name || c.row.original.character || "—",
       },
-      { header: "预估利润", accessorKey: "profit", size: 115, cell: (c) => fmtIsk(c.getValue() as number) },
+      {
+        header: "预估成本",
+        id: "cost",
+        size: 105,
+        cell: (c) => fmtIsk(Number(c.row.original.material_cost ?? 0)),
+      },
+      { header: "预估利润", accessorKey: "profit", size: 110, cell: (c) => fmtIsk(c.getValue() as number) },
       {
         header: "利润率",
         id: "margin",
-        size: 82,
+        size: 78,
         cell: (c) => {
           const v = Number(c.row.original.margin ?? c.row.original.margin_pct ?? 0);
           return <span className={v >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>{v.toFixed(1)}%</span>;
         },
       },
-      { header: "备注", accessorKey: "notes", size: 170 },
+      { header: "备注", accessorKey: "notes", size: 150 },
     ],
     []
   );
 
+  const startableCols = useMemo<ColumnDef<IndustryPlanRow, unknown>[]>(
+    () => [
+      { header: "ID", accessorKey: "id", size: 60 },
+      { header: "产品 / 蓝图", accessorKey: "product_name", size: 220 },
+      { header: "流程", accessorKey: "runs", size: 70 },
+      { header: "并行", accessorKey: "parallels", size: 60 },
+      { header: "执行人物", id: "char", size: 110, cell: (c) => c.row.original.char_name || "—" },
+      { header: "预估利润", accessorKey: "profit", size: 115, cell: (c) => fmtIsk(c.getValue() as number) },
+      {
+        header: "操作",
+        id: "act",
+        size: 90,
+        enableSorting: false,
+        cell: (c) => (
+          <RhineButton size="compact" variant="primary" onClick={() => void handleStatusAction(c.row.original, "start")}>
+            启动
+          </RhineButton>
+        ),
+      },
+    ],
+    [statusFilter, categoryFilter]
+  );
+
+  const ganttMaxHours = useMemo(() => {
+    let maxH = 24;
+    for (const p of plans) {
+      const sec = Number(p.calculated_time ?? p.duration_sec ?? 3600) || 3600;
+      maxH = Math.max(maxH, Math.ceil(sec / 3600) + 4);
+    }
+    return Math.min(720, maxH);
+  }, [plans]);
+
   return (
-    <div className="flex flex-col w-full h-full p-3 gap-3 min-h-0">
+    <div className="flex flex-col w-full h-full p-3 gap-2.5 min-h-0">
+      {/* 顶部工具栏 */}
       <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
         <div className="flex items-center gap-1.5 flex-wrap">
           <RhineButton variant={view === "table" ? "primary" : "default"} onClick={() => setView("table")}>
@@ -150,7 +277,7 @@ export const IndustryPage: React.FC = () => {
             甘特排期
           </RhineButton>
           <RhineButton variant={view === "startable" ? "primary" : "default"} onClick={() => setView("startable")}>
-            库存可开工
+            库存可开工 ({startablePlans.length})
           </RhineButton>
           <select
             value={statusFilter}
@@ -163,9 +290,25 @@ export const IndustryPage: React.FC = () => {
             <option value="待下线">待下线</option>
             <option value="已完成">已完成</option>
           </select>
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
+          >
+            <option value="">全部类别</option>
+            <option value="manufacturing">制造</option>
+            <option value="reaction">反应</option>
+            <option value="research">研究 / 拷贝 / 发明</option>
+          </select>
 
           <RhineButton variant="primary" icon="plus" onClick={() => setAddOpen(true)}>
             新增计划
+          </RhineButton>
+          <RhineButton icon="flask" onClick={() => setResearchOpen(true)}>
+            研究 / 发明
+          </RhineButton>
+          <RhineButton onClick={() => setStartableFillOpen(true)}>
+            可开工填充
           </RhineButton>
           {readyPlans.length > 0 && (
             <RhineButton icon="check-circle" onClick={() => setCompleteTargets(readyPlans)}>
@@ -202,17 +345,105 @@ export const IndustryPage: React.FC = () => {
         </div>
       </div>
 
-      <RhineCard title={view === "table" ? "生产计划总表" : view === "gantt" ? "BOM 依赖甘特图" : "库存可开工建议"} className="flex-1 min-h-0" rhineFrame>
+      {/* 行内蓝图快速添加条（对齐 QML IndustryPage 快速输入框） */}
+      <div className="flex items-center gap-2 shrink-0 flex-wrap text-[12px] px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
+        <span className="text-[var(--text-secondary)]">快速排产：</span>
+        <div className="relative">
+          <RhineSearchField
+            value={quickQuery}
+            onChange={setQuickQuery}
+            onDebouncedChange={async (q) => {
+              if (!q.trim()) {
+                setQuickHits([]);
+                return;
+              }
+              const list = await apiGet<SuggestHit[]>(`/api/query/suggest?q=${encodeURIComponent(q)}&limit=10`);
+              setQuickHits(list || []);
+            }}
+            placeholder="输入产品名 / Type ID 快速加入..."
+            className="w-72"
+          />
+          {quickHits.length > 0 && (
+            <div className="absolute left-0 top-full mt-1 z-40 w-80 max-h-60 overflow-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl">
+              {quickHits.map((h) => (
+                <button
+                  key={h.type_id}
+                  type="button"
+                  onClick={() => void handleQuickAdd(h)}
+                  className="w-full text-left px-2.5 py-1.5 text-[12px] hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer border-b border-[var(--border)]/30 last:border-b-0"
+                >
+                  <span className="truncate">{h.zh_name || h.en_name}</span>
+                  <span className="text-[10px] text-[var(--primary)] ml-2">+ 添加</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <label className="flex items-center gap-1 text-[var(--text-secondary)]">
+          流程
+          <input
+            type="number"
+            min={1}
+            value={quickRuns}
+            onChange={(e) => setQuickRuns(Math.max(1, Number(e.target.value) || 1))}
+            className="w-16 px-1.5 py-0.5 bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] text-[var(--text-bright)]"
+          />
+        </label>
+        <span className="ml-auto text-[11px] text-[var(--text-secondary)] tabular-nums">
+          总计 {plans.length} 项 · 运行中 {runningPlans.length} · 待下线 {readyPlans.length} · 预估总利润{" "}
+          <b className={totalProfit >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>
+            {fmtIsk(totalProfit, 1)}
+          </b>
+        </span>
+      </div>
+
+      {/* 主内容区 */}
+      <RhineCard
+        title={view === "table" ? "生产计划总表" : view === "gantt" ? "BOM 依赖甘特图" : "库存可开工建议"}
+        className="flex-1 min-h-0"
+        rhineFrame
+        extra={
+          view === "gantt" ? (
+            <label className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+              时间粒度 ({ganttPxPerHour} px/h)
+              <input
+                type="range"
+                min={4}
+                max={60}
+                value={ganttPxPerHour}
+                onChange={(e) => setGanttPxPerHour(Number(e.target.value))}
+                className="w-28 accent-[var(--primary)]"
+              />
+            </label>
+          ) : view === "startable" ? (
+            <RhineButton
+              size="compact"
+              variant="primary"
+              icon="star"
+              onClick={() => askAi("请结合我的机库库存与蓝图，列出当前立即可开工且利润率最高的生产方案")}
+            >
+              AI 推荐最优开工组合
+            </RhineButton>
+          ) : undefined
+        }
+      >
         {view === "table" ? (
           <RhineDataTable
             data={plans}
             columns={columns}
             persistKey="industry_plans"
+            getRowId={(r) => String(r.id)}
+            showSearchBar
+            searchPlaceholder="按名称/人物/设施/备注筛选计划..."
             emptyText="暂无生产计划记录"
             getContextMenu={(row) => {
               const st = row.status ?? "pending";
-              const items = [
+              const items: { label: string; danger?: boolean; separator?: boolean; onClick?: () => void }[] = [
                 { label: "编辑计划参数", onClick: () => setEditingPlan(row) },
+                { label: "并行产线拆线", onClick: () => setParallelTargets([row]) },
+                { label: "BOM 父级拆解排产", onClick: () => setDecomposeTarget(row) },
+                { label: "查看单计划缺料", onClick: () => setMaterialsTarget(row) },
+                { label: "T2 发明结果结算", onClick: () => setInventionOutcomeTarget(row) },
                 { label: "查看成本核算", onClick: () => setCostPlanId(row.id) },
               ];
               if (st === "pending") {
@@ -236,44 +467,69 @@ export const IndustryPage: React.FC = () => {
                 label: "问 AI 优化此计划",
                 onClick: () => askAi(`请帮我分析生产计划 #${row.id} (${row.product_name ?? row.bp_name}) 的利润与排产优化空间`),
               });
-              if (!isDoneStatus(st) || true) {
-                items.push({ label: "删除计划（级联）", onClick: () => void handleDelete(row) });
-              }
+              items.push({ label: "删除计划（级联）", danger: true, onClick: () => void handleDelete(row) });
               return items;
             }}
           />
         ) : view === "gantt" ? (
-          <div className="p-3 overflow-auto h-full space-y-2">
+          <div className="p-3 overflow-auto h-full">
             {plans.length === 0 ? (
               <div className="py-12 text-center text-[12px] text-[var(--text-secondary)]">暂无可排期计划</div>
             ) : (
-              plans.slice(0, 40).map((p) => {
-                const sec = Number(p.calculated_time ?? p.duration_sec ?? 3600) || 3600;
-                const hours = Math.max(0.1, sec / 3600);
-                const widthPct = Math.min(100, Math.max(8, (hours / 48) * 100));
-                return (
-                  <div key={p.id} className="flex items-center gap-3 text-[12px]">
-                    <div className="w-48 truncate text-[var(--text-secondary)]">{p.product_name ?? p.bp_name ?? `#${p.id}`}</div>
-                    <div className="flex-1 h-5 bg-[var(--bg-surface-light)] border border-[var(--border)]/50 rounded-[2px] overflow-hidden">
-                      <div
-                        className="h-full flex items-center px-2 text-[10px] text-[var(--text-on-primary)] font-medium bg-[var(--primary)]/85"
-                        style={{ width: `${widthPct}%` }}
+              <div style={{ minWidth: 220 + ganttMaxHours * ganttPxPerHour }} className="space-y-1.5">
+                {/* 刻度标尺 */}
+                <div className="flex items-center border-b border-[var(--border)] pb-1 text-[10px] font-mono text-[var(--text-secondary)]">
+                  <div className="w-52 shrink-0">产品 / 蓝图</div>
+                  <div className="relative flex-1 h-4">
+                    {Array.from({ length: Math.ceil(ganttMaxHours / 12) + 1 }, (_, i) => i * 12).map((h) => (
+                      <span
+                        key={h}
+                        style={{ left: h * ganttPxPerHour }}
+                        className="absolute top-0 border-l border-[var(--border)]/60 pl-1"
                       >
-                        {hours.toFixed(1)}h
+                        +{h}h
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                {plans.map((p) => {
+                  const sec = Number(p.calculated_time ?? p.duration_sec ?? 3600) || 3600;
+                  const hours = Math.max(0.2, sec / 3600);
+                  const barW = Math.max(36, Math.round(hours * ganttPxPerHour));
+                  const st = p.status ?? "pending";
+                  const barColor = isReadyStatus(st)
+                    ? "var(--accent-green)"
+                    : isRunningStatus(st)
+                    ? "var(--accent-yellow)"
+                    : "var(--primary)";
+                  return (
+                    <div key={p.id} className="flex items-center text-[12px] h-6 hover:bg-[var(--row-hover-bg)]">
+                      <div className="w-52 shrink-0 pr-2 truncate text-[var(--text-primary)]">
+                        #{p.id} {p.product_name ?? p.bp_name}
+                      </div>
+                      <div className="relative flex-1 h-5 bg-[var(--bg-surface-light)]/60 border border-[var(--border)]/40 rounded-[2px]">
+                        <div
+                          className="h-full flex items-center px-2 text-[10px] text-[var(--text-on-primary)] font-medium rounded-[1px] truncate"
+                          style={{ width: barW, backgroundColor: barColor }}
+                          title={`${p.product_name ?? ""} · ${hours.toFixed(1)}h · 并行 ${p.parallels ?? 1}`}
+                        >
+                          {hours.toFixed(1)}h (×{p.parallels ?? 1})
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+              </div>
             )}
           </div>
         ) : (
-          <div className="p-6 text-center text-[12px] text-[var(--text-secondary)] space-y-3">
-            <div>基于当前机库库存与蓝图组合，一键筛选可立即开工的生产计划。</div>
-            <RhineButton variant="primary" icon="star" onClick={() => askAi("请结合我的机库库存与蓝图，列出当前立即可开工且利润率最高的生产方案")}>
-              调用 AI 生成可开工清单
-            </RhineButton>
-          </div>
+          <RhineDataTable
+            data={startablePlans}
+            columns={startableCols}
+            persistKey="industry_startable"
+            getRowId={(r) => String(r.id)}
+            emptyText="当前没有待启动的生产计划"
+          />
         )}
       </RhineCard>
 
@@ -309,6 +565,61 @@ export const IndustryPage: React.FC = () => {
       <CostBreakdownDialog open={costPlanId !== null} planId={costPlanId} onOpenChange={(o) => !o && setCostPlanId(null)} />
       <SummaryTableDialog open={summaryKind !== null} kind={summaryKind} onOpenChange={(o) => !o && setSummaryKind(null)} />
       <CharUsageDialog open={charUsageOpen} onOpenChange={setCharUsageOpen} />
+      <ResearchCopyInventionDialog
+        open={researchOpen}
+        onOpenChange={setResearchOpen}
+        onCreated={() => {
+          pushToast("已加入计划", "研究/拷贝/发明计划已创建", "success");
+          void loadPlans();
+        }}
+        onError={(m) => pushToast("创建计划失败", m, "error")}
+      />
+      <ParallelSplitDialog
+        open={parallelTargets.length > 0}
+        plans={parallelTargets}
+        onOpenChange={(o) => !o && setParallelTargets([])}
+        onApplied={() => {
+          pushToast("并行数已更新", "已批量更新产线并行配置", "success");
+          void loadPlans();
+        }}
+        onError={(m) => pushToast("更新并行失败", m, "error")}
+      />
+      <InventionOutcomeDialog
+        open={inventionOutcomeTarget !== null}
+        plan={inventionOutcomeTarget}
+        onOpenChange={(o) => !o && setInventionOutcomeTarget(null)}
+        onCompleted={() => {
+          pushToast("发明结算完成", "已登记 T2 蓝图产出并更新状态", "success");
+          void loadPlans();
+        }}
+        onError={(m) => pushToast("发明结算失败", m, "error")}
+      />
+      <PlanMaterialsDialog
+        open={materialsTarget !== null}
+        plan={materialsTarget}
+        onOpenChange={(o) => !o && setMaterialsTarget(null)}
+        onCopied={() => pushToast("已复制缺料清单", "可直接粘贴至游戏内批量购买", "success")}
+      />
+      <StartableFillDialog
+        open={startableFillOpen}
+        candidates={startablePlans}
+        onOpenChange={setStartableFillOpen}
+        onCreated={(n) => {
+          pushToast("已批量排产", `成功加入 ${n} 条可开工制造计划`, "success");
+          void loadPlans();
+        }}
+        onError={(m) => pushToast("批量排产失败", m, "error")}
+      />
+      <ParentDecomposeDialog
+        open={decomposeTarget !== null}
+        plan={decomposeTarget}
+        onOpenChange={(o) => !o && setDecomposeTarget(null)}
+        onCreated={() => {
+          pushToast("BOM 拆解完成", "已批量生成子制造计划", "success");
+          void loadPlans();
+        }}
+        onError={(m) => pushToast("BOM 拆解失败", m, "error")}
+      />
       <PartialStartDialog
         open={Boolean(partialTarget)}
         plan={partialTarget}

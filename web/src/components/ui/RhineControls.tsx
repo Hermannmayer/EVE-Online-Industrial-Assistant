@@ -171,6 +171,7 @@ export const RhineBadge: React.FC<RhineBadgeProps> = ({ children, tone = "neutra
 interface RhineSplitViewProps {
   direction?: "horizontal" | "vertical";
   initialRatio?: number;
+  persistKey?: string;
   minRatio?: number;
   maxRatio?: number;
   first: React.ReactNode;
@@ -181,13 +182,31 @@ interface RhineSplitViewProps {
 export const RhineSplitView: React.FC<RhineSplitViewProps> = ({
   direction = "horizontal",
   initialRatio = 0.5,
+  persistKey,
   minRatio = 0.18,
   maxRatio = 0.82,
   first,
   second,
   className = "",
 }) => {
-  const [ratio, setRatio] = useState(initialRatio);
+  const [ratio, setRatio] = useState(() => {
+    if (!persistKey) return initialRatio;
+    try {
+      const saved = Number(localStorage.getItem(`rhine_split_${persistKey}`));
+      if (!Number.isNaN(saved) && saved >= 0.12 && saved <= 0.88) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return initialRatio;
+  });
+  useEffect(() => {
+    if (!persistKey) return;
+    try {
+      localStorage.setItem(`rhine_split_${persistKey}`, String(ratio));
+    } catch {
+      // ignore storage errors
+    }
+  }, [persistKey, ratio]);
   const rootRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
 

@@ -4,6 +4,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiSend, fmtIsk, fmtNum } from "../../lib/api";
+import { readFromClipboard } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { RhineDialog } from "../ui/RhineDialog";
 import { RhineBadge, RhineButton, RhineInput } from "../ui/RhineControls";
@@ -176,7 +177,7 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = ({
           <RhineButton
             size="compact"
             onClick={async () => {
-              const clip = await navigator.clipboard.readText().catch(() => rawText);
+              const clip = (await readFromClipboard()) || rawText;
               setRawText(clip);
               await runPreview(clip);
             }}

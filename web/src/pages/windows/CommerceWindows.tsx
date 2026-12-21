@@ -1,5 +1,5 @@
 /**
- * 商贸域独立工具窗口集合：TradeCartWindow（贸易购物车）与 ManufacturableWindow（可制造清单）。
+ * 商贸域独立工具窗口集合：TradeCartWindow（贸易购物车）与 ManufacturableWindow（可制造物品浏览器）。
  */
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -48,6 +48,7 @@ export const TradeCartWindow: React.FC = () => {
   const [summary, setSummary] = useState<CartSummary>({ count: 0, amount: 0, volume: 0, profit: 0 });
   const [onTop, setOnTop] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; row: CartRow } | null>(null);
 
   const applyCart = (res: { groups?: CartGroup[]; summary?: CartSummary }) => {
     setGroups(res.groups || []);
@@ -69,6 +70,20 @@ export const TradeCartWindow: React.FC = () => {
   useEffect(() => {
     void loadCart();
   }, []);
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const onDown = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCtxMenu(null);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [ctxMenu]);
 
   const toggleTop = async () => {
     const next = !onTop;
@@ -139,7 +154,7 @@ export const TradeCartWindow: React.FC = () => {
       <div className="flex-1 min-h-0 overflow-auto flex flex-col gap-3">
         {groups.length === 0 ? (
           <div className="flex-1 flex items-center justify-center border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-secondary)]">
-            购物车为空，可在「市场贸易」页右键加入套利条目
+            购物车为空，可在「市场贸易」页右键或点击按钮加入套利条目
           </div>
         ) : (
           groups.map((grp) => (
@@ -150,11 +165,11 @@ export const TradeCartWindow: React.FC = () => {
                   <thead className="bg-[var(--bg-surface-light)] text-[var(--text-secondary)] text-[11px]">
                     <tr>
                       <th className="p-1.5 w-10 text-center">已购</th>
-                      <th className="p-1.5 text-left">物品（双击复制）</th>
+                      <th className="p-1.5 text-left">物品（双击复制 / 右键菜单）</th>
                       <th className="p-1.5 text-right w-20">数量</th>
                       <th className="p-1.5 text-right w-24">单件价差</th>
                       <th className="p-1.5 text-right w-28">预计金额</th>
-                      <th className="p-1.5 text-center w-14">操作</th>
+                      <th className="p-1.5 text-center w-28">操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -165,6 +180,10 @@ export const TradeCartWindow: React.FC = () => {
                         onDoubleClick={() => {
                           void copyToClipboard(row.name);
                           pushToast("已复制", row.name, "success");
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setCtxMenu({ x: e.clientX, y: e.clientY, row });
                         }}
                       >
                         <td className="p-1.5 text-center">
@@ -203,13 +222,22 @@ export const TradeCartWindow: React.FC = () => {
                           {fmtIsk(row.price_a * row.qty)}
                         </td>
                         <td className="p-1.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() => void deleteRow(row)}
-                            className="text-[11px] text-[var(--accent-red)] hover:underline cursor-pointer"
-                          >
-                            删除
-                          </button>
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void updateRow(row, { toggle_purchased: true })}
+                              className="text-[11px] text-[var(--primary)] hover:underline cursor-pointer"
+                            >
+                              {row.purchased ? "已购买" : "标记购买"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteRow(row)}
+                              className="text-[11px] text-[var(--accent-red)] hover:underline cursor-pointer"
+                            >
+                              删除
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -232,52 +260,115 @@ export const TradeCartWindow: React.FC = () => {
           预计总利润 <b className="text-[var(--accent-green)] ml-1">{fmtIsk(summary.profit)} ISK</b>
         </div>
       </div>
+
+      {ctxMenu && (
+        <div
+          className="fixed z-50 min-w-[140px] bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] shadow-xl py-1 text-[12px]"
+          style={{ left: Math.min(ctxMenu.x, window.innerWidth - 150), top: Math.min(ctxMenu.y, window.innerHeight - 130) }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="w-full px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
+            onClick={() => {
+              const name = ctxMenu.row.name;
+              setCtxMenu(null);
+              void copyToClipboard(name);
+              pushToast("已复制名称", name, "success");
+            }}
+          >
+            复制物品名称
+          </button>
+          <button
+            type="button"
+            className="w-full px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
+            onClick={() => {
+              const r = ctxMenu.row;
+              setCtxMenu(null);
+              void updateRow(r, { toggle_purchased: true });
+            }}
+          >
+            {ctxMenu.row.purchased ? "取消已购标记" : "标记为已购买"}
+          </button>
+          <button
+            type="button"
+            className="w-full px-3 py-1.5 text-left text-[var(--accent-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            onClick={() => {
+              const r = ctxMenu.row;
+              setCtxMenu(null);
+              void deleteRow(r);
+            }}
+          >
+            从购物车移除
+          </button>
+        </div>
+      )}
     </div>
   );
 };
 
-interface ManufacturableRow {
+interface MarketItemRow {
   type_id: number;
-  blueprint_type_id?: number;
-  name: string;
+  zh_name?: string;
+  en_name?: string;
+  name?: string;
+  category?: string;
+  sell_price?: number;
+  buy_price?: number;
+  volume?: number;
   me?: number;
   te?: number;
   runs?: number;
   is_copy?: boolean;
-  sell_price?: number;
-  buy_price?: number;
-  volume?: number;
 }
 
 export const ManufacturableWindow: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
   const [onTop, setOnTop] = useState(true);
+  const [mode, setMode] = useState<"market" | "blueprints">("market");
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [categories, setCategories] = useState<string[]>([]);
   const [bpFilter, setBpFilter] = useState<"all" | "bpo" | "bpc">("all");
-  const [rows, setRows] = useState<ManufacturableRow[]>([]);
+  const [rows, setRows] = useState<MarketItemRow[]>([]);
+  const [loading, setLoading] = useState(false);
 
   const load = async () => {
+    setLoading(true);
     try {
-      const res = await apiGet<{ items: ManufacturableRow[] }>("/api/inventory/blueprints?limit=1000");
-      setRows(res.items || []);
+      if (mode === "market") {
+        const params = new URLSearchParams({ limit: "1500" });
+        if (category) params.set("category", category);
+        if (search.trim()) params.set("q", search.trim());
+        const res = await apiGet<{ items: MarketItemRow[]; categories?: string[] }>(`/api/query/all-items?${params.toString()}`);
+        setRows(res.items || []);
+        if (res.categories && res.categories.length > 0) setCategories(res.categories);
+      } else {
+        const res = await apiGet<{ items: MarketItemRow[] }>("/api/inventory/blueprints?limit=1000");
+        setRows(res.items || []);
+      }
     } catch (err) {
-      pushToast("加载可制造清单失败", String(err), "error");
+      pushToast("加载物品清单失败", String(err), "error");
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [mode, category]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((r) => {
-      if (bpFilter === "bpo" && r.is_copy) return false;
-      if (bpFilter === "bpc" && !r.is_copy) return false;
+      if (mode === "blueprints") {
+        if (bpFilter === "bpo" && r.is_copy) return false;
+        if (bpFilter === "bpc" && !r.is_copy) return false;
+      }
       if (!q) return true;
-      return String(r.name ?? r.type_id ?? "").toLowerCase().includes(q);
+      return `${r.zh_name ?? ""} ${r.en_name ?? ""} ${r.name ?? ""} ${r.type_id ?? ""}`.toLowerCase().includes(q);
     });
-  }, [rows, search, bpFilter]);
+  }, [rows, search, bpFilter, mode]);
 
   const toggleTop = async () => {
     const next = !onTop;
@@ -285,7 +376,24 @@ export const ManufacturableWindow: React.FC = () => {
     await setToolOnTop("manufacturable", next);
   };
 
-  const columns = useMemo<ColumnDef<ManufacturableRow, unknown>[]>(
+  const marketColumns = useMemo<ColumnDef<MarketItemRow, unknown>[]>(
+    () => [
+      {
+        header: "物品名称",
+        id: "display_name",
+        accessorFn: (r) => r.zh_name || r.name || r.en_name || String(r.type_id),
+        size: 240,
+      },
+      { header: "分类", accessorKey: "category", size: 120 },
+      { header: "Type ID", accessorKey: "type_id", size: 85 },
+      { header: "卖单价", accessorKey: "sell_price", size: 115, cell: (c) => fmtIsk(c.getValue() as number, 2) },
+      { header: "买单价", accessorKey: "buy_price", size: 115, cell: (c) => fmtIsk(c.getValue() as number, 2) },
+      { header: "体积 (m³)", accessorKey: "volume", size: 85, cell: (c) => fmtNum(c.getValue() as number, 2) },
+    ],
+    []
+  );
+
+  const bpColumns = useMemo<ColumnDef<MarketItemRow, unknown>[]>(
     () => [
       { header: "蓝图名称", accessorKey: "name", size: 240 },
       { header: "Type ID", accessorKey: "type_id", size: 90 },
@@ -302,69 +410,97 @@ export const ManufacturableWindow: React.FC = () => {
       <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
         <div className="flex items-center gap-2">
           <span className="inline-block w-2 h-2 bg-[var(--accent-orange)]" />
-          <h1 className="text-[14px] font-semibold">可制造蓝图清单</h1>
+          <h1 className="text-[14px] font-semibold">可制造物品浏览器</h1>
           <RhineBadge tone="cyan">{filtered.length}</RhineBadge>
+          <div className="flex items-center gap-1 ml-1">
+            <RhineButton size="compact" variant={mode === "market" ? "primary" : "default"} onClick={() => setMode("market")}>
+              全量物品
+            </RhineButton>
+            <RhineButton size="compact" variant={mode === "blueprints" ? "primary" : "default"} onClick={() => setMode("blueprints")}>
+              我的蓝图
+            </RhineButton>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          <RhineSearchField value={search} onChange={setSearch} placeholder="搜索蓝图名..." className="w-48" />
-          <select
-            value={bpFilter}
-            onChange={(e) => setBpFilter(e.target.value as typeof bpFilter)}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
-          >
-            <option value="all">全部</option>
-            <option value="bpo">仅 BPO</option>
-            <option value="bpc">仅 BPC</option>
-          </select>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <RhineSearchField
+            value={search}
+            onChange={setSearch}
+            onSubmit={() => void load()}
+            placeholder="搜索名称或 Type ID..."
+            className="w-48"
+          />
+          {mode === "market" ? (
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] max-w-[150px]"
+            >
+              <option value="">全部分类</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select
+              value={bpFilter}
+              onChange={(e) => setBpFilter(e.target.value as typeof bpFilter)}
+              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
+            >
+              <option value="all">全部</option>
+              <option value="bpo">仅 BPO</option>
+              <option value="bpc">仅 BPC</option>
+            </select>
+          )}
           <RhineButton size="compact" variant={onTop ? "primary" : "default"} onClick={() => void toggleTop()}>
             {onTop ? "已置顶" : "窗口置顶"}
           </RhineButton>
-          <RhineButton size="compact" onClick={() => void load()}>刷新</RhineButton>
+          <RhineButton size="compact" disabled={loading} onClick={() => void load()}>
+            刷新
+          </RhineButton>
         </div>
       </div>
 
-      <RhineCard title={`蓝图资产 (${filtered.length})`} className="flex-1 min-h-0" rhineFrame>
+      <RhineCard title={mode === "market" ? `可制造 / 市场物品 (${filtered.length})` : `蓝图资产 (${filtered.length})`} className="flex-1 min-h-0" rhineFrame>
         <RhineDataTable
           data={filtered}
-          columns={columns}
-          persistKey="win_manufacturable"
-          emptyText="暂无符合条件的蓝图"
+          columns={mode === "market" ? marketColumns : bpColumns}
+          persistKey={mode === "market" ? "win_manufacturable_items" : "win_manufacturable"}
+          emptyText={loading ? "正在加载..." : "暂无符合条件的记录"}
           onRowDoubleClick={(row) => {
-            void copyToClipboard(row.name);
-            pushToast("已复制", row.name, "success");
+            const label = row.zh_name || row.name || row.en_name || String(row.type_id);
+            void copyToClipboard(label);
+            pushToast("已复制", label, "success");
           }}
-          getContextMenu={(row) => [
-            { label: "复制名称", onClick: () => void copyToClipboard(row.name) },
-            { label: "复制 Type ID", onClick: () => void copyToClipboard(String(row.type_id)) },
-            {
-              label: "查看报价（复制市场名）",
-              onClick: () => {
-                void copyToClipboard(row.name);
-                pushToast("已复制报价查询名", row.name, "info");
+          getContextMenu={(row) => {
+            const label = row.zh_name || row.name || row.en_name || String(row.type_id);
+            return [
+              { label: "复制名称", onClick: () => void copyToClipboard(label) },
+              { label: "复制 Type ID", onClick: () => void copyToClipboard(String(row.type_id)) },
+              { separator: true, label: "" },
+              {
+                label: "加入贸易购物车",
+                onClick: async () => {
+                  try {
+                    await apiSend("POST", "/api/commerce/trade/cart/items", {
+                      type_id: row.type_id,
+                      name: label,
+                      src_region: "Jita",
+                      dst_region: "Amarr",
+                      buy_price: Number(row.buy_price ?? 0),
+                      sell_price: Number(row.sell_price ?? 0),
+                      volume: Number(row.volume ?? 0),
+                      qty: 1,
+                    });
+                    pushToast("已加入购物车", label, "success");
+                  } catch (err) {
+                    pushToast("加入购物车失败", String(err), "error");
+                  }
+                },
               },
-            },
-            { separator: true, label: "" },
-            {
-              label: "加入贸易购物车",
-              onClick: async () => {
-                try {
-                  await apiSend("POST", "/api/commerce/trade/cart/items", {
-                    type_id: row.type_id,
-                    name: row.name,
-                    src_region: "Jita",
-                    dst_region: "Amarr",
-                    buy_price: Number(row.buy_price ?? 0),
-                    sell_price: Number(row.sell_price ?? 0),
-                    volume: Number(row.volume ?? 0),
-                    qty: 1,
-                  });
-                  pushToast("已加入购物车", row.name, "success");
-                } catch (err) {
-                  pushToast("加入购物车失败", String(err), "error");
-                }
-              },
-            },
-          ]}
+            ];
+          }}
         />
       </RhineCard>
     </div>

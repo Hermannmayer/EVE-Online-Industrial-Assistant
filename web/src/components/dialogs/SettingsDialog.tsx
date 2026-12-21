@@ -1,9 +1,10 @@
 /**
- * 莱茵系统设置对话框：4 分组（常规 / 主题 / AI / 备份），1:1 复刻 SettingsDialog.qml。
+ * 莱茵系统设置对话框：4 分组（常规 / 主题 / AI 配置 / 备份与还原），1:1 复刻 SettingsDialog.qml。
  */
 
 import React, { useEffect, useState } from "react";
 import { RhineDialog } from "../ui/RhineDialog";
+import { InitWizardDialog } from "./ExtendedDialogs";
 import { RhineButton, RhineInput } from "../ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
 import { ACCENT_PRESETS, type BgMode, type LogoStyle, type TransitionMode } from "../../theme/tokens";
@@ -16,6 +17,31 @@ interface BackupEntry {
   created_at?: string;
 }
 
+interface AiProviderPreset {
+  id: string;
+  name: string;
+  base_url: string;
+  default_model: string;
+}
+
+interface AiConfigResp {
+  configured: boolean;
+  provider: string;
+  base_url: string;
+  model: string;
+  models: string[];
+  api_key_masked: string;
+  has_api_key: boolean;
+  max_tokens: number;
+  temperature: number;
+  price_in: number;
+  price_out: number;
+  context_window: number;
+  supports_image: boolean;
+  allow_lan: boolean;
+  providers: AiProviderPreset[];
+}
+
 export const SettingsDialog: React.FC = () => {
   const open = useShellStore((s) => s.activeDialog === "settings");
   const initialTab = useShellStore((s) => s.settingsInitialTab);
@@ -25,6 +51,7 @@ export const SettingsDialog: React.FC = () => {
   const fontSize = useShellStore((s) => s.fontSize);
   const autoUpdateEnabled = useShellStore((s) => s.autoUpdateEnabled);
   const updateInterval = useShellStore((s) => s.updateInterval);
+  const settingsRaw = useShellStore((s) => s.settingsRaw);
   const setThemeId = useShellStore((s) => s.setThemeId);
   const setRhineOption = useShellStore((s) => s.setRhineOption);
   const setFontSize = useShellStore((s) => s.setFontSize);
@@ -32,12 +59,37 @@ export const SettingsDialog: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
 
   const [tab, setTab] = useState(initialTab);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [intervalDraft, setIntervalDraft] = useState(updateInterval);
   const [fontDraft, setFontDraft] = useState(fontSize);
   const [autoDraft, setAutoDraft] = useState(autoUpdateEnabled);
+
+  // Backup state
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [backupDir, setBackupDir] = useState("");
+  const [autoBackup, setAutoBackup] = useState(true);
+  const [backupKeep, setBackupKeep] = useState(10);
+
+  // AI config state
+  const [aiProviders, setAiProviders] = useState<AiProviderPreset[]>([]);
+  const [aiProvider, setAiProvider] = useState("custom");
+  const [aiBaseUrl, setAiBaseUrl] = useState("https://api.deepseek.com/v1");
+  const [aiModel, setAiModel] = useState("deepseek-chat");
+  const [aiModels, setAiModels] = useState<string[]>([]);
+  const [aiApiKey, setAiApiKey] = useState("");
+  const [aiKeyMasked, setAiKeyMasked] = useState("");
+  const [aiMaxTokens, setAiMaxTokens] = useState(8192);
+  const [aiTemp, setAiTemp] = useState(0.3);
+  const [aiContextWindow, setAiContextWindow] = useState(0);
+  const [aiSupportsImage, setAiSupportsImage] = useState(false);
+  const [aiAllowLan, setAiAllowLan] = useState(false);
+  const [aiPriceIn, setAiPriceIn] = useState(0);
+  const [aiPriceOut, setAiPriceOut] = useState(0);
   const [aiStatus, setAiStatus] = useState("");
+  const [aiTesting, setAiTesting] = useState(false);
+
+  const generalDirty =
+    intervalDraft !== updateInterval || fontDraft !== fontSize || autoDraft !== autoUpdateEnabled;
 
   useEffect(() => {
     if (!open) return;
@@ -45,41 +97,157 @@ export const SettingsDialog: React.FC = () => {
     setIntervalDraft(updateInterval);
     setFontDraft(fontSize);
     setAutoDraft(autoUpdateEnabled);
+    setAutoBackup(Boolean(settingsRaw.backup_enabled ?? true));
+    setBackupKeep(Number(settingsRaw.backup_keep ?? 14) || 14);
+    setAiStatus("");
+    setAiApiKey("");
+
     void apiGet<{ backup_dir: string; items: BackupEntry[] }>("/api/system/backups")
       .then((res) => {
         setBackupDir(res.backup_dir || "");
         setBackups(res.items || []);
       })
       .catch(() => {});
-  }, [open, initialTab, updateInterval, fontSize, autoUpdateEnabled]);
+
+    void apiGet<AiConfigResp>("/api/ai/config")
+      .then((cfg) => {
+        setAiProviders(cfg.providers || []);
+        setAiProvider(cfg.provider || "custom");
+        setAiBaseUrl(cfg.base_url || "");
+        setAiModel(cfg.model || "");
+        setAiModels(cfg.models || []);
+        setAiKeyMasked(cfg.api_key_masked || "");
+        setAiMaxTokens(cfg.max_tokens || 8192);
+        setAiTemp(cfg.temperature ?? 0.3);
+        setAiContextWindow(cfg.context_window || 0);
+        setAiSupportsImage(Boolean(cfg.supports_image));
+        setAiAllowLan(Boolean(cfg.allow_lan));
+        setAiPriceIn(Number(cfg.price_in ?? 0));
+        setAiPriceOut(Number(cfg.price_out ?? 0));
+      })
+      .catch(() => {});
+  }, [open, initialTab]);
 
   const applyGeneral = async () => {
-    setFontSize(fontDraft);
-    await apiSend("PATCH", "/api/system/settings", {
-      auto_update_enabled: autoDraft,
-      update_interval: intervalDraft,
-      font_size: fontDraft,
+    try {
+      setFontSize(fontDraft);
+      await apiSend("PATCH", "/api/system/settings", {
+        auto_update_enabled: autoDraft,
+        update_interval: intervalDraft,
+        font_size: fontDraft,
+      });
+      useShellStore.setState((st) => ({
+        autoUpdateEnabled: autoDraft,
+        updateInterval: intervalDraft,
+        settingsRaw: { ...st.settingsRaw, auto_update_enabled: autoDraft, update_interval: intervalDraft, font_size: fontDraft },
+      }));
+      pushToast("系统设置", "常规设置已保存", "success");
+    } catch (err) {
+      pushToast("保存失败", String(err), "error");
+    }
+  };
+
+  const applyAiConfig = async () => {
+    await apiSend("PATCH", "/api/ai/config", {
+      provider: aiProvider,
+      base_url: aiBaseUrl,
+      model: aiModel,
+      models: aiModels,
+      api_key: aiApiKey || undefined,
+      max_tokens: aiMaxTokens,
+      temperature: aiTemp,
+      context_window: aiContextWindow,
+      supports_image: aiSupportsImage,
+      allow_lan: aiAllowLan,
+      price_in: aiPriceIn,
+      price_out: aiPriceOut,
     });
-    useShellStore.setState({ autoUpdateEnabled: autoDraft, updateInterval: intervalDraft });
-    pushToast("系统设置", "常规设置已保存", "success");
+    useShellStore.setState((st) => ({ eventVersion: { ...st.eventVersion, settings_changed: (st.eventVersion.settings_changed || 0) + 1 } }));
+    setAiApiKey("");
+    setAiStatus("AI 配置已保存");
+    pushToast("AI 配置", "已保存模型与供应商配置", "success");
+  };
+
+  const detectLocal = async () => {
+    setAiStatus("正在探测本机 Ollama / LM Studio...");
+    try {
+      const res = await apiGet<{ items: { name?: string; base_url?: string; models?: string[] }[] }>(
+        "/api/ai/detect-local"
+      );
+      if (res.items && res.items.length > 0) {
+        const hit = res.items[0];
+        if (hit.base_url) setAiBaseUrl(hit.base_url);
+        if (hit.models && hit.models.length > 0) {
+          setAiModels(hit.models);
+          setAiModel(hit.models[0]);
+        }
+        setAiProvider("ollama");
+        setAiStatus(`探测到本机服务：${hit.name || hit.base_url} (${hit.models?.length ?? 0} 个模型)`);
+      } else {
+        setAiStatus("未探测到本机运行的推理服务");
+      }
+    } catch (err) {
+      setAiStatus(`探测失败: ${String(err)}`);
+    }
+  };
+
+  const testAiConnection = async () => {
+    setAiTesting(true);
+    setAiStatus("正在测试连接...");
+    try {
+      const res = await apiSend<{ ok: boolean; models: string[]; message: string }>("POST", "/api/ai/test", {
+        provider: aiProvider,
+        base_url: aiBaseUrl,
+        model: aiModel,
+        api_key: aiApiKey || undefined,
+        allow_lan: aiAllowLan,
+      });
+      if (res.models && res.models.length > 0) setAiModels(res.models);
+      setAiStatus(res.message || (res.ok ? "连接成功" : "连接失败"));
+    } catch (err) {
+      setAiStatus(`测试异常: ${String(err)}`);
+    } finally {
+      setAiTesting(false);
+    }
+  };
+
+  const saveBackupPolicy = async (nextAuto: boolean, nextKeep: number) => {
+    setAutoBackup(nextAuto);
+    setBackupKeep(nextKeep);
+    try {
+      await apiSend("PATCH", "/api/system/settings", {
+        backup_enabled: nextAuto,
+        backup_keep: nextKeep,
+      });
+      useShellStore.setState((st) => ({ settingsRaw: { ...st.settingsRaw, backup_enabled: nextAuto, backup_keep: nextKeep } }));
+      pushToast("备份策略", "已更新自动备份配置", "success");
+    } catch (err) {
+      pushToast("备份策略保存失败", String(err), "error");
+    }
   };
 
   const navTabs = ["常规", "主题", "AI 配置", "备份与还原"];
 
   return (
+    <>
     <RhineDialog
       open={open}
       onOpenChange={(v) => !v && closeDialog()}
       title="系统设置"
       subtitle="SYSTEM CONFIGURATION"
-      width={820}
-      height={580}
+      width={840}
+      height={600}
       footer={
         <>
           <RhineButton onClick={closeDialog}>关闭</RhineButton>
           {tab === 0 && (
             <RhineButton variant="primary" onClick={() => void applyGeneral()}>
-              应用并保存
+              {generalDirty ? "应用并保存 *" : "应用并保存"}
+            </RhineButton>
+          )}
+          {tab === 2 && (
+            <RhineButton variant="primary" onClick={() => void applyAiConfig()}>
+              保存 AI 配置
             </RhineButton>
           )}
         </>
@@ -135,6 +303,24 @@ export const SettingsDialog: React.FC = () => {
                   onChange={(e) => setFontDraft(Number(e.target.value))}
                   className="w-24"
                 />
+              </div>
+
+              <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2 text-[12px]">
+                <div className="font-semibold text-[var(--text-bright)]">数据初始化与关于</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  EVE 商人助手 // RHINE LAB TERMINAL v2.0（React 19 + WebView2 + FastAPI + DuckDB Parquet）
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <RhineButton
+                    size="compact"
+                    onClick={async () => {
+                      await apiSend("POST", "/api/system/data-sync/smart?force=false");
+                      pushToast("数据初始化", "已启动智能数据同步任务", "info");
+                    }}
+                  >
+                    执行数据初始化同步
+                  </RhineButton>
+                </div>
               </div>
             </div>
           )}
@@ -229,7 +415,15 @@ export const SettingsDialog: React.FC = () => {
                     </select>
                   </label>
                 </div>
-                <div className="flex items-center gap-4 pt-1">
+                <div className="flex flex-wrap items-center gap-4 pt-1">
+                  <label className="flex items-center gap-1.5 text-[12px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rhine.splash_enabled}
+                      onChange={(e) => setRhineOption("splash_enabled", e.target.checked)}
+                    />
+                    启用启动仪式动画
+                  </label>
                   <label className="flex items-center gap-1.5 text-[12px] cursor-pointer">
                     <input
                       type="checkbox"
@@ -249,17 +443,150 @@ export const SettingsDialog: React.FC = () => {
 
           {tab === 2 && (
             <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-3 text-[12px]">
-              <div className="font-semibold text-[var(--text-bright)]">AI 助手配置</div>
-              <div className="text-[var(--text-secondary)]">
-                AI 供应商、Base URL、API Key 加密存储与模型参数均沿用本地 settings.json 中的 ai 配置段（兼容现有桌面版配置）。
+              <div className="flex items-center justify-between">
+                <div className="font-semibold text-[var(--text-bright)]">AI 供应商与模型配置</div>
+                <RhineButton size="compact" onClick={() => void detectLocal()}>
+                  探测本地服务
+                </RhineButton>
               </div>
-              <div className="flex items-center gap-2">
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[var(--text-secondary)]">供应商预设</span>
+                  <select
+                    value={aiProvider}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      setAiProvider(pid);
+                      const hit = aiProviders.find((p) => p.id === pid);
+                      if (hit) {
+                        if (hit.base_url) setAiBaseUrl(hit.base_url);
+                        if (hit.default_model) setAiModel(hit.default_model);
+                      }
+                    }}
+                    className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+                  >
+                    <option value="custom">自定义 (OpenAI 兼容)</option>
+                    {aiProviders.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[var(--text-secondary)]">主模型 ID</span>
+                  <input
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value)}
+                    list="ai-model-options"
+                    className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 outline-none focus:border-[var(--primary)]"
+                  />
+                  <datalist id="ai-model-options">
+                    {aiModels.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-[var(--text-secondary)]">Base URL</span>
+                <input
+                  value={aiBaseUrl}
+                  onChange={(e) => setAiBaseUrl(e.target.value)}
+                  placeholder="https://api.deepseek.com/v1"
+                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 outline-none focus:border-[var(--primary)]"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-[var(--text-secondary)]">
+                  API Key {aiKeyMasked ? `（当前已保存：${aiKeyMasked}，留空则不修改）` : "（本机回环可留空）"}
+                </span>
+                <input
+                  type="password"
+                  value={aiApiKey}
+                  onChange={(e) => setAiApiKey(e.target.value)}
+                  placeholder={aiKeyMasked ? "留空保持现有加密密钥" : "sk-..."}
+                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 outline-none focus:border-[var(--primary)]"
+                />
+              </label>
+
+              <div className="grid grid-cols-3 gap-3">
+                <RhineInput
+                  label="Max Tokens"
+                  type="number"
+                  min={256}
+                  max={131072}
+                  value={aiMaxTokens}
+                  onChange={(e) => setAiMaxTokens(Number(e.target.value))}
+                />
+                <RhineInput
+                  label="Temperature"
+                  type="number"
+                  min={0}
+                  max={2}
+                  step={0.1}
+                  value={aiTemp}
+                  onChange={(e) => setAiTemp(Number(e.target.value))}
+                />
+                <RhineInput
+                  label="输入单价 ($/1M)"
+                  type="number"
+                  step={0.01}
+                  min={0}
+                  value={aiPriceIn}
+                  onChange={(e) => setAiPriceIn(Number(e.target.value))}
+                />
+                <RhineInput
+                  label="输出单价 ($/1M)"
+                  type="number"
+                  step={0.01}
+                  min={0}
+                  value={aiPriceOut}
+                  onChange={(e) => setAiPriceOut(Number(e.target.value))}
+                />
+                <RhineInput
+                  label="上下文窗口 (0=自动)"
+                  type="number"
+                  min={0}
+                  step={4096}
+                  value={aiContextWindow}
+                  onChange={(e) => setAiContextWindow(Number(e.target.value))}
+                />
+              </div>
+
+              <div className="flex items-center gap-4">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={aiSupportsImage}
+                    onChange={(e) => setAiSupportsImage(e.target.checked)}
+                  />
+                  模型支持图片输入（多模态）
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={aiAllowLan}
+                    onChange={(e) => setAiAllowLan(e.target.checked)}
+                  />
+                  放行局域网私网地址
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <RhineButton variant="primary" disabled={aiTesting} onClick={() => void testAiConnection()}>
+                  {aiTesting ? "测试中..." : "测试连接并拉取模型"}
+                </RhineButton>
                 <RhineButton
-                  variant="primary"
                   onClick={async () => {
                     try {
-                      const res = await apiGet<{ tools?: unknown[] }>("/api/ai/tools");
-                      setAiStatus(`AI 工具注册正常，当前可用工具数：${res.tools?.length ?? 0}`);
+                      const res = await apiGet<{ items?: unknown[]; tools?: unknown[] }>("/api/ai/tools");
+                      const count = res.items?.length ?? res.tools?.length ?? 0;
+                      setAiStatus(`AI 工具注册正常，当前可用只读工具数：${count}`);
                     } catch (err) {
                       setAiStatus(`检测失败: ${String(err)}`);
                     }
@@ -267,16 +594,40 @@ export const SettingsDialog: React.FC = () => {
                 >
                   检测 AI 工具链
                 </RhineButton>
-                {aiStatus && <span className="text-[var(--accent-green)]">{aiStatus}</span>}
               </div>
+              {aiStatus && <div className="text-[11px] text-[var(--accent-green)]">{aiStatus}</div>}
             </div>
           )}
 
           {tab === 3 && (
             <div className="space-y-3 text-[12px]">
-              <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2">
+              <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
                 <div className="font-semibold text-[var(--text-bright)]">数据库备份（user.db）</div>
                 <div className="text-[11px] text-[var(--text-secondary)] break-all">目录：{backupDir || "—"}</div>
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoBackup}
+                      onChange={(e) => void saveBackupPolicy(e.target.checked, backupKeep)}
+                    />
+                    启动/退出自动备份
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <span className="text-[var(--text-secondary)]">保留份数：</span>
+                    <select
+                      value={backupKeep}
+                      onChange={(e) => void saveBackupPolicy(autoBackup, Number(e.target.value))}
+                      className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-0.5"
+                    >
+                      {[5, 10, 20, 30, 50].map((n) => (
+                        <option key={n} value={n}>
+                          {n} 份
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <div className="flex items-center gap-2 pt-1">
                   <RhineButton
                     variant="primary"
@@ -320,5 +671,28 @@ export const SettingsDialog: React.FC = () => {
         </div>
       </div>
     </RhineDialog>
+      <InitWizardDialog
+        open={wizardOpen}
+        onOpenChange={setWizardOpen}
+        onOpenChar={() => {
+          setWizardOpen(false);
+          closeDialog();
+          useShellStore.getState().openDialog("char-settings");
+        }}
+        onOpenHangar={() => {
+          setWizardOpen(false);
+          closeDialog();
+          useShellStore.getState().openDialog("hangar-settings");
+        }}
+        onTriggerSync={async (domain) => {
+          try {
+            await apiSend("POST", `/api/system/data-sync/${domain}`);
+            pushToast("已启动同步", `后台正在同步 ${domain}`, "info");
+          } catch (e) {
+            pushToast("启动同步失败", String(e), "error");
+          }
+        }}
+      />
+    </>
   );
 };

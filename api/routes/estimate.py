@@ -1,4 +1,4 @@
-"""估价域 API：批量文本解析估价、重估价与批量入库。"""
+"""估价域 API：批量文本解析估价（含精炼估值）、重估价与批量入库。"""
 
 from __future__ import annotations
 
@@ -37,15 +37,23 @@ def _parse_lines(text: str) -> list[tuple[str, int]]:
     return items
 
 
+def _table_exists(db_key: str, table: str) -> bool:
+    row = get_db().query_one(db_key, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,))
+    return row is not None
+
+
 @router.post("/parse")
 def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
-    """解析剪贴板物品清单并按指定贸易中心与折扣返回估值明细与合计。"""
+    """解析剪贴板物品清单并按指定贸易中心、折扣与精炼效率返回估值明细与合计。"""
     text = str(payload.get("text") or "")
     region = str(payload.get("region") or "Jita")
-    discount = float(payload.get("discount", 1.0) or 1.0)
+    raw_disc = payload.get("discount")
+    discount = max(0.01, min(10.0, float(raw_disc if raw_disc is not None else 1.0)))
+    raw_ref = payload.get("refine_rate")
+    refine_rate = max(0.0, min(1.0, float(raw_ref if raw_ref is not None else 0.54)))
     parsed = _parse_lines(text)
     if not parsed:
-        return {"items": [], "unmatched": [], "totals": {"volume": 0, "sell": 0, "buy": 0, "avg": 0}}
+        return {"items": [], "unmatched": [], "totals": {"volume": 0, "sell": 0, "buy": 0, "avg": 0, "refine": 0}}
 
     db = get_db()
     resolved: list[tuple[dict[str, Any], int, str]] = []
@@ -53,7 +61,7 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
     for name, qty in parsed:
         row = db.query_one(
             "ref",
-            "SELECT type_id, zh_name, en_name, volume FROM item WHERE zh_name = ? OR en_name = ? LIMIT 1",
+            "SELECT type_id, zh_name, en_name, volume, portion_size FROM item WHERE zh_name = ? OR en_name = ? COLLATE NOCASE LIMIT 1",
             (name, name),
         )
         if not row:
@@ -70,6 +78,30 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
             log.warning("估价获取市场价格快照失败", exc_info=True)
             snap_map = {}
 
+    # 计算精炼产物价值（如果 ref 库包含 type_materials）
+    refine_unit_map: dict[int, float] = {}
+    if tids and refine_rate > 0:
+        mat_tbl = next(
+            (t for t in ("reprocessing_materials", "type_materials", "inv_type_materials") if _table_exists("ref", t)),
+            None,
+        )
+        if mat_tbl:
+            mrows = db.query_by_ids(
+                "ref",
+                f"SELECT type_id, material_type_id, quantity FROM {mat_tbl} WHERE type_id IN ({{placeholders}})",
+                tids,
+            )
+            mtids = list({int(r["material_type_id"]) for r in mrows})
+            mprices = item_valuation_service.get_price_snapshot(mtids, hub=region) if mtids else {}
+            grouped: dict[int, float] = {}
+            for r in mrows:
+                tid = int(r["type_id"])
+                mtid = int(r["material_type_id"])
+                mqty = float(r["quantity"] or 0.0)
+                mp = float(mprices.get(mtid, {}).get("sell_price") or 0.0)
+                grouped[tid] = grouped.get(tid, 0.0) + mqty * mp
+            refine_unit_map = grouped
+
     matched: list[dict[str, Any]] = []
     for row, qty, raw_name in resolved:
         tid = int(row["type_id"])
@@ -81,6 +113,9 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
         buy_unit = buy_raw * discount
         avg_unit = avg_raw * discount
         vol_unit = float(row.get("volume") or 0.0)
+        portion = max(1, int(row.get("portion_size") or 1))
+        batches = qty // portion
+        refine_val = round(batches * refine_unit_map.get(tid, 0.0) * refine_rate, 2) if batches > 0 else 0.0
         matched.append(
             {
                 "type_id": tid,
@@ -94,12 +129,14 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
                 "sell_total": sell_unit * qty,
                 "buy_total": buy_unit * qty,
                 "avg_total": avg_unit * qty,
+                "refine_value": refine_val,
             }
         )
 
     return {
         "region": region,
         "discount": discount,
+        "refine_rate": refine_rate,
         "items": matched,
         "unmatched": unmatched,
         "totals": {
@@ -107,6 +144,7 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
             "sell": sum(r["sell_total"] for r in matched),
             "buy": sum(r["buy_total"] for r in matched),
             "avg": sum(r["avg_total"] for r in matched),
+            "refine": round(sum(r["refine_value"] for r in matched), 2),
         },
     }
 

@@ -40,6 +40,8 @@ _STATUS_FILTERS: dict[str, frozenset[str]] = {
 class PlanCreateRequest(BaseModel):
     product_type_id: int = Field(gt=0)
     product_name: str = ""
+    blueprint_type_id: int | None = None
+    activity: str = "manufacturing"
     runs: int = Field(default=1, ge=1, le=100000)
     parallels: int = Field(default=1, ge=1, le=1000)
     me_level: int = Field(default=0, ge=0, le=10)
@@ -48,6 +50,7 @@ class PlanCreateRequest(BaseModel):
     mat_hub: str = "Jita"
     sell_hub: str = "Jita"
     facility: str = ""
+    hangar_id: int | None = None
     mat_hangar_id: int | None = None
     deposit_hangar_id: int | None = None
     solar_system_id: int | None = None
@@ -144,17 +147,29 @@ def list_plans(
 
 @router.post("/plans")
 def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
-    """新增一条 pending 生产计划并计算初始收益指标。"""
+    """新增一条 pending 生产计划（支持制造/拷贝/发明/效率研究）并计算初始收益指标。"""
     c = get_container()
+    resolved_pid = body.product_type_id
+    if body.blueprint_type_id and body.activity == "manufacturing":
+        try:
+            bp_prod = c.db.query_one(
+                "bp",
+                "SELECT product_type_id FROM blueprint_products WHERE blueprint_type_id = ? AND activity = 'manufacturing' LIMIT 1",
+                (body.blueprint_type_id,),
+            )
+            if bp_prod and bp_prod["product_type_id"]:
+                resolved_pid = int(bp_prod["product_type_id"])
+        except Exception:
+            log.debug("解析蓝图成品失败 bp_tid=%s", body.blueprint_type_id, exc_info=True)
     product_name = body.product_name.strip()
     if not product_name:
-        product_name = industry_dialog_queries.get_item_name(c.db, body.product_type_id) or str(body.product_type_id)
+        product_name = industry_dialog_queries.get_item_name(c.db, resolved_pid) or str(resolved_pid)
 
     metrics: dict[str, Any] = {}
     try:
         metrics = plan_service.calculate_plan_metrics(
             {
-                "product_type_id": body.product_type_id,
+                "product_type_id": resolved_pid,
                 "runs": body.runs,
                 "parallels": body.parallels,
                 "me": body.me_level,
@@ -171,7 +186,7 @@ def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
         log.warning("新增计划指标预计算失败 product_type_id=%s", body.product_type_id, exc_info=True)
 
     plan_id = plan_service.insert_plan(
-        body.product_type_id,
+        resolved_pid,
         product_name,
         {
             "runs": body.runs,

@@ -1,5 +1,6 @@
 /**
  * 应用根装配：React Router（主壳层 + 独立 OS 置顶工具窗路由）、全局 SSE 事件监听与主题初始化。
+ * 注意：SplashScreen 仅在 MainWorkspace 中渲染，绝不在独立小工具窗（/window/*）内播放！
  */
 
 import React, { useEffect } from "react";
@@ -7,6 +8,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { useShellStore, type JobSnapshot, type PriceFreshness } from "./stores/useShellStore";
 import { AppShell } from "./components/shell/AppShell";
 import { SplashScreen } from "./components/shell/SplashScreen";
+import { RhineToastOverlay } from "./components/shell/RhineOverlays";
 import { AiChatOverlay } from "./components/ai/AiChatOverlay";
 import { QueryPage } from "./pages/query/QueryPage";
 import { EstimatePage } from "./pages/estimate/EstimatePage";
@@ -22,17 +24,27 @@ const MainWorkspace: React.FC = () => {
   const activeNav = useShellStore((s) => s.activeNav);
 
   return (
-    <AppShell aiOverlay={<AiChatOverlay />}>
-      {activeNav === "query" && <QueryPage />}
-      {activeNav === "estimate" && <EstimatePage />}
-      {activeNav === "industry" && <IndustryPage />}
-      {activeNav === "trade" && <TradePage />}
-      {activeNav === "watchlist" && <MarketMonitorPage />}
-      {activeNav === "contract" && <ContractPage />}
-      {activeNav === "storage" && <StoragePage />}
-    </AppShell>
+    <>
+      <SplashScreen />
+      <AppShell aiOverlay={<AiChatOverlay />}>
+        {activeNav === "query" && <QueryPage />}
+        {activeNav === "estimate" && <EstimatePage />}
+        {activeNav === "industry" && <IndustryPage />}
+        {activeNav === "trade" && <TradePage />}
+        {activeNav === "watchlist" && <MarketMonitorPage />}
+        {activeNav === "contract" && <ContractPage />}
+        {activeNav === "storage" && <StoragePage />}
+      </AppShell>
+    </>
   );
 };
+
+const ChildWindowFrame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="relative w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)]">
+    {children}
+    <RhineToastOverlay offsetTop={44} avoidAiDock={false} />
+  </div>
+);
 
 export default function App() {
   const hydrate = useShellStore((s) => s.hydrate);
@@ -79,12 +91,39 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <SplashScreen />
       <Routes>
-        <Route path="/window/launcher" element={<LauncherWindow />} />
-        <Route path="/window/procurement" element={<ProcurementWindow />} />
-        <Route path="/window/trade-cart" element={<TradeCartWindow />} />
-        <Route path="/window/manufacturable" element={<ManufacturableWindow />} />
+        <Route
+          path="/window/launcher"
+          element={
+            <ChildWindowFrame>
+              <LauncherWindow />
+            </ChildWindowFrame>
+          }
+        />
+        <Route
+          path="/window/procurement"
+          element={
+            <ChildWindowFrame>
+              <ProcurementWindow />
+            </ChildWindowFrame>
+          }
+        />
+        <Route
+          path="/window/trade-cart"
+          element={
+            <ChildWindowFrame>
+              <TradeCartWindow />
+            </ChildWindowFrame>
+          }
+        />
+        <Route
+          path="/window/manufacturable"
+          element={
+            <ChildWindowFrame>
+              <ManufacturableWindow />
+            </ChildWindowFrame>
+          }
+        />
         <Route path="*" element={<MainWorkspace />} />
       </Routes>
     </BrowserRouter>
