@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from PySide6.QtCore import Property, QObject, Qt, QThread, Signal, Slot
 
@@ -60,7 +61,7 @@ def _next_sort_order(model: object, column: int, numeric: frozenset[int]) -> Qt.
 class _ContractInitialLoadWorker(ManagedWorker):
     """后台异步执行合同页首屏只读查库（星域名 + 三页签条数 + 当前页签行）。"""
 
-    finished_signal = Signal(int, str, str, list, list, str)  # gen, tab_key, region_label, counts, rows, error
+    finished_signal: Any = Signal(int, str, str, list, list, str)  # gen, tab_key, region_label, counts, rows, error
 
     def __init__(
         self,
@@ -128,7 +129,7 @@ class _ContractInitialLoadWorker(ManagedWorker):
             try:
                 from core.container import get_container
 
-                get_container().db_manager.close_thread_connections()
+                get_container().db.close_thread_connections()
             except Exception:
                 log.debug("关闭合同加载线程数据库连接失败", exc_info=True)
 

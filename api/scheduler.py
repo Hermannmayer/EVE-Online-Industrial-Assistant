@@ -117,7 +117,7 @@ class BackgroundScheduler:
             report(0, 1, "正在自动同步行情价格...")
             from services.data_sync_service import run_data_sync
 
-            res = run_data_sync("prices", force=False)
+            res = run_data_sync(["prices"], force=False)
             publish_event("prices_updated", {"regions": regions, "auto": True})
             publish_event("price_freshness", get_price_freshness())
             return {"ok": True, "result": res}

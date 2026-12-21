@@ -568,7 +568,7 @@ def get_lp_exchange_rates(
                 }
                 for v in corp_agg.values()
             ],
-            key=lambda x: (str(x["faction"]), str(x["corp_name"]), int(x["corp_id"])),
+            key=lambda x: (str(x["faction"]), str(x["corp_name"]), int(str(x["corp_id"]))),
         )
 
         candidates = all_valid

@@ -48,7 +48,7 @@ class PageHost(QQuickWidget):
 
             engine = get_shared_qml_engine()
 
-        super().__init__(engine, parent)
+        super().__init__(engine, parent)  # type: ignore[arg-type]
         self._qml_file = qml_file
         self._engine: QQmlEngine = engine
         self._component: QQmlComponent | None = None

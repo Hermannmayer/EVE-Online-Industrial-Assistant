@@ -309,13 +309,13 @@ def batch_compute_bom_costs(
 
         out: dict[int, dict[str, Any]] = {}
         for pid, (bp_tid, out_qty) in pid_to_bp.items():
-            mats = bp_mats.get(bp_tid)
-            if not mats:
+            bp_mat_list = bp_mats.get(bp_tid)
+            if not bp_mat_list:
                 continue
             mat_entries: list[dict[str, Any]] = []
             batch_mat_cost = 0.0
             batch_eiv = 0.0
-            for mid, base_qty in mats:
+            for mid, base_qty in bp_mat_list:
                 eff_qty = _calc_effective_qty(base_qty, runs=eff_runs, me=me)
                 buy_p, sell_p = prices.get(mid, (0.0, 0.0))
                 if use_buy_for_materials:

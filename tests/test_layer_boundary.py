@@ -111,8 +111,9 @@ def test_qmllint_zero_errors() -> None:
     qmllint = Path(sys.executable).parent / "pyside6-qmllint"
     if not qmllint.exists():
         found = shutil.which("pyside6-qmllint")
-        if not found:
+        if found is None:
             pytest.skip("pyside6-qmllint not installed in current environment")
+        assert found is not None
         qmllint = Path(found)
 
     qml_files = sorted((REPO_ROOT / "ui_qml" / "qml").rglob("*.qml"))
@@ -123,6 +124,8 @@ def test_qmllint_zero_errors() -> None:
         cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     combined = (proc.stdout + "\n" + proc.stderr).strip()

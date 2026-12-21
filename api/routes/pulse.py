@@ -24,7 +24,7 @@ _SKILL_EXTRACTOR_TYPE_ID = 40519
 
 def _table_exists(db_key: str, table_name: str) -> bool:
     row = get_db().query_one(
-        db_key,
+        db_key,  # type: ignore[arg-type]
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
         (table_name,),
     )

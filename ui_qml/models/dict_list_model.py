@@ -67,7 +67,7 @@ class DictListModel(QAbstractListModel):
     def count(self) -> int:
         return len(self._items)
 
-    @Slot(int, result="QVariant")
+    @Slot(int, result="QVariant")  # type: ignore[arg-type]
     def get(self, index: int) -> dict[str, Any] | None:
         if 0 <= index < len(self._items):
             return dict(self._items[index])

@@ -39,9 +39,9 @@ _POLLUTED_PATTERNS = ("';", "DROP TABLE", "UNION SELECT", "test_inject", "sqli")
 
 
 def _default_db_dir() -> Path:
-    from core.paths import DATABASE_DIR
+    from core.paths import database_dir
 
-    return Path(DATABASE_DIR)
+    return Path(database_dir())
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:

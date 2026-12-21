@@ -446,6 +446,7 @@ class DesktopBridge:
             with self._lock:
                 self._tool_windows.pop(key, None)
 
+        assert win is not None
         try:
             win.events.closing += _on_closing
         except Exception:
@@ -626,6 +627,7 @@ def _start_tray_icon(bridge: DesktopBridge, *, on_quit: Callable[[], None]) -> A
         log.warning("未安装 pystray 或 pillow，跳过系统托盘初始化")
         return None
 
+    image: Any
     try:
         if _ICON_PATH.exists():
             image = Image.open(str(_ICON_PATH))
@@ -734,8 +736,7 @@ def run_desktop_shell(
     tray_ref["icon"] = _start_tray_icon(bridge, on_quit=_final_quit)
 
     try:
-        gui_backend = "edgechromium" if os.name == "nt" else None
-        webview.start(debug=debug, gui=gui_backend, private_mode=False)
+        webview.start(debug=debug, gui="edgechromium" if os.name == "nt" else None, private_mode=False)
     finally:
         _final_quit()
     return True

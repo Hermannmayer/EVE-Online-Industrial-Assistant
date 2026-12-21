@@ -652,7 +652,8 @@ def _ground_brief_cards(
             horizon = "7d"
 
         try:
-            conf = int(float(card.get("confidence") if card.get("confidence") not in (None, "") else 50))
+            raw_conf = card.get("confidence")
+            conf = int(float(raw_conf if raw_conf not in (None, "") else 50))
         except (TypeError, ValueError):
             conf = 50
         conf = max(0, min(100, conf))
@@ -1133,8 +1134,6 @@ def _format_profile_for_prompt(profile: dict[str, str]) -> str:
         f"关注方向={_PROFILE_FOCUS_LABELS[foc]}，"
         f"风险偏好={_PROFILE_RISK_LABELS[rsk]}。"
     )
-
-
 
 
 def _load_ai_trading_profile() -> dict[str, str]:

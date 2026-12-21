@@ -38,7 +38,7 @@ class AiBriefController:
     def _b(self) -> AiBridge:
         bridge = self._bridge_ref()
         if bridge is None:
-            raise RuntimeError('AiBridge 已销毁')
+            raise RuntimeError("AiBridge 已销毁")
         return bridge
 
     def refresh_history(self) -> None:
@@ -88,6 +88,7 @@ class AiBriefController:
         prev_entry = b._ai_briefs_by_scope.get(sc) or {}
         prev_cards = list(prev_entry.get("cards") or [])
         from ui_qml.bridge import ai_bridge as _ab
+
         worker = _ab._AiBriefWorker(sc, b, profile=self.get_profile(), prev_cards=prev_cards)
         b._ai_brief_worker = worker
         worker.progress_stage.connect(b._on_ai_brief_stage)
@@ -171,11 +172,11 @@ class AiBriefController:
         }
         b._ai_briefs_by_scope[sc] = entry
         if sc == b._ai_brief_scope:
-            b._ai_brief_updated_at = entry["updated_at"]
+            b._ai_brief_updated_at = str(entry["updated_at"])
             b._ai_brief_summary = list(entry["summary"])
             b._ai_brief_cards = list(entry["cards"])
-            b._ai_brief_mode_label = entry["mode_label"]
-            b._ai_brief_error = entry["error"]
+            b._ai_brief_mode_label = str(entry["mode_label"])
+            b._ai_brief_error = str(entry["error"])
         if "history" in payload and isinstance(payload["history"], list):
             b._ai_brief_history = list(payload["history"])
             stats = payload.get("history_stats")
@@ -197,6 +198,7 @@ class AiBriefController:
         b.inTabQaChanged.emit()
         b._in_tab_qa_cancelled = False
         from ui_qml.bridge import ai_bridge as _ab
+
         worker = _ab._AiInTabQaWorker(clean, scope or b._ai_brief_scope, b, profile=self.get_profile())
         b._in_tab_qa_worker = worker
         worker.finished_ok.connect(b._on_in_tab_qa_ready)

@@ -132,7 +132,6 @@ def _restore_history_messages() -> list[dict[str, Any]]:
     return restored
 
 
-
 # ── 拆分后模块再导出（保持全部调用方与测试 import 兼容） ──
 from services.ai_brief_service import (  # noqa: E402, F401
     _BRIEF_SNAPSHOT_CACHE,
@@ -587,13 +586,13 @@ class AiBridge(QObject):
         """点击证据芯片跳转到对应业务页面。"""
         page = _route_for_tool(tool_name)
         if page:
-            self.navigateRequested.emit(page, {"source": "ai_evidence", "tool": str(tool_name)})
+            self.navigateRequested.emit(page, {"source": "ai_evidence", "tool": str(tool_name)})  # type: ignore[call-arg]
 
     @Slot(str)
     def navigateTo(self, page_key: str) -> None:
         key = _sanitize_text(page_key, 40, single_line=True)
         if key in _PAGE_CONTEXT_WHITELIST:
-            self.navigateRequested.emit(key, {"source": "ai_action"})
+            self.navigateRequested.emit(key, {"source": "ai_action"})  # type: ignore[call-arg]
 
     # ── 多会话管理 ──
 
@@ -961,7 +960,7 @@ class AiBridge(QObject):
     def inTabQaQuestion(self) -> str:
         return str(self._in_tab_qa_question)
 
-    @Property("QVariantList", notify=inTabQaChanged)
+    @Property("QVariantList", notify=inTabQaChanged)  # type: ignore[arg-type]
     def inTabQaItems(self) -> list[dict[str, Any]]:
         return list(self._in_tab_qa_items)
 

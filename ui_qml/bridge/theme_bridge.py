@@ -260,7 +260,7 @@ class ThemeBridge(QObject):
         """实时修改莱茵视觉或动效配置并持久化。"""
         theme.set_rhine_option(str(key), value)
 
-    @Slot(str, "QVariant", result="QVariant")
+    @Slot(str, "QVariant", result="QVariant")  # type: ignore[arg-type]
     def uiLayoutGet(self, key: str, default: object = None) -> object:
         """读取持久化 UI 布局偏好（分栏比例、侧栏折叠态等）。"""
         from services.user_settings import load_settings

@@ -122,7 +122,7 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
         merged_layout.update(payload["ui_layout"])
         payload = {**payload, "ui_layout": merged_layout}
     user_settings.save_settings(payload)
-    updated = get_settings()
+    updated: dict[str, Any] = get_settings()
     publish_event("settings_changed", {"keys": list(payload.keys())})
     return updated
 
@@ -164,7 +164,7 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
 
     def _run(_token: Any, report: Any) -> dict[str, Any]:
         report(0, 1, f"正在同步数据域: {domain}")
-        res = data_sync_service.run_data_sync(domain, force=force)
+        res = data_sync_service.run_data_sync([domain], force=force)
         if domain in ("all", "smart", "prices", "market"):
             get_event_bus().publish(EVENT_PRICES_UPDATED, {"domain": domain, "force": force})
             publish_event("price_freshness", get_price_freshness())
@@ -288,8 +288,7 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="机库名称不能为空")
     hangar_id = inventory_manager.create_hangar(
         name,
-        system_id=payload.get("system_id"),
-        facility_tax=float(payload.get("facility_tax", 0.0) or 0.0),
+        solar_system_id=payload.get("system_id"),
     )
     get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id})
     return {"ok": True, "id": hangar_id}

@@ -84,7 +84,7 @@ def _close_thread_db_connections() -> None:
     try:
         from core.container import get_container
 
-        get_container().db_manager.close_thread_connections()
+        get_container().db.close_thread_connections()
     except Exception:
         log.debug("关闭后台线程数据库连接失败", exc_info=True)
 
@@ -319,12 +319,20 @@ def load_payload(
 
     with ThreadPoolExecutor(max_workers=5, thread_name_prefix="pulse-load") as pool:
         f_dash = pool.submit(_run_with_db_cleanup, _load_dashboard)
-        f_chains = pool.submit(_run_with_db_cleanup, _opt_call, get_chain, "get_dynamic_chains", region_id=region_id, default=[])
+        f_chains = pool.submit(
+            _run_with_db_cleanup, _opt_call, get_chain, "get_dynamic_chains", region_id=region_id, default=[]
+        )
         f_baro = pool.submit(_run_with_db_cleanup, _load_barometer)
         f_lp = pool.submit(_run_with_db_cleanup, _load_lp)
-        f_macro = pool.submit(_run_with_db_cleanup, _opt_call, get_chain, "get_macro_sector_matrix", region_id=region_id, default=[])
-        f_alerts = pool.submit(_run_with_db_cleanup, _opt_call, get_chain, "get_affected_plan_alerts", region_id=region_id, default=[])
-        f_impacts = pool.submit(_run_with_db_cleanup, _opt_call, get_chain, "get_plan_cost_impacts", region_id=region_id, default=[])
+        f_macro = pool.submit(
+            _run_with_db_cleanup, _opt_call, get_chain, "get_macro_sector_matrix", region_id=region_id, default=[]
+        )
+        f_alerts = pool.submit(
+            _run_with_db_cleanup, _opt_call, get_chain, "get_affected_plan_alerts", region_id=region_id, default=[]
+        )
+        f_impacts = pool.submit(
+            _run_with_db_cleanup, _opt_call, get_chain, "get_plan_cost_impacts", region_id=region_id, default=[]
+        )
         f_fmovers = pool.submit(_run_with_db_cleanup, _load_filtered_movers)
         f_breadth = pool.submit(_run_with_db_cleanup, read, "读取市场广度", lambda: api.get_breadth(region_id), {})
         f_turn = pool.submit(_run_with_db_cleanup, read, "读取日成交额序列", lambda: get_turnover(region_id), [])
@@ -459,11 +467,7 @@ class _CatalogSearchWorker(ManagedWorker):
                 c
                 for c in self._fallback_components
                 if (self._role in ("all", "") or str(c.get("role") or "") == self._role)
-                and (
-                    not q_low
-                    or q_low in str(c.get("name") or "").lower()
-                    or q_low == str(c.get("typeId") or "")
-                )
+                and (not q_low or q_low in str(c.get("name") or "").lower() or q_low == str(c.get("typeId") or ""))
             ]
             formatted = [_format_catalog_row(item) for item in filtered]
 

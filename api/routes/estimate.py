@@ -38,7 +38,7 @@ def _parse_lines(text: str) -> list[tuple[str, int]]:
 
 
 def _table_exists(db_key: str, table: str) -> bool:
-    row = get_db().query_one(db_key, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,))
+    row = get_db().query_one(db_key, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,))  # type: ignore[arg-type]
     return row is not None
 
 
@@ -103,8 +103,8 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
             refine_unit_map = grouped
 
     matched: list[dict[str, Any]] = []
-    for row, qty, raw_name in resolved:
-        tid = int(row["type_id"])
+    for item_row, qty, raw_name in resolved:
+        tid = int(item_row["type_id"])
         snap = snap_map.get(tid, {})
         sell_raw = float(snap.get("sell_price") or 0.0)
         buy_raw = float(snap.get("buy_price") or 0.0)
@@ -112,15 +112,15 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
         sell_unit = sell_raw * discount
         buy_unit = buy_raw * discount
         avg_unit = avg_raw * discount
-        vol_unit = float(row.get("volume") or 0.0)
-        portion = max(1, int(row.get("portion_size") or 1))
+        vol_unit = float(item_row.get("volume") or 0.0)
+        portion = max(1, int(item_row.get("portion_size") or 1))
         batches = qty // portion
         refine_val = round(batches * refine_unit_map.get(tid, 0.0) * refine_rate, 2) if batches > 0 else 0.0
         matched.append(
             {
                 "type_id": tid,
-                "name": row.get("zh_name") or row.get("en_name") or raw_name,
-                "en_name": row.get("en_name") or "",
+                "name": item_row.get("zh_name") or item_row.get("en_name") or raw_name,
+                "en_name": item_row.get("en_name") or "",
                 "qty": qty,
                 "volume": round(vol_unit * qty, 2),
                 "sell_unit": sell_unit,

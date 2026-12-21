@@ -189,7 +189,7 @@ def update_ai_config(payload: dict[str, Any]) -> dict[str, Any]:
         price_out=float(payload.get("price_out", cur.price_out)),
         timeout=float(payload.get("timeout", cur.timeout)),
         provider=str(payload.get("provider") or cur.provider),
-        models=list(payload.get("models") if isinstance(payload.get("models"), list) else cur.models),
+        models=list(payload["models"]) if isinstance(payload.get("models"), list) else list(cur.models),
         supports_image=bool(payload.get("supports_image", cur.supports_image)),
         context_window=int(payload.get("context_window", cur.context_window) or 0),
         allow_lan=bool(payload.get("allow_lan", getattr(cur, "allow_lan", False))),
@@ -315,7 +315,8 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
     if not user_text:
         raise HTTPException(status_code=400, detail="message 不能为空")
     req_session_id = str(payload.get("session_id") or "").strip()
-    context = payload.get("context") if isinstance(payload.get("context"), dict) else {}
+    raw_context = payload.get("context")
+    context: dict[str, Any] = raw_context if isinstance(raw_context, dict) else {}
     page = str(context.get("page") or "watchlist")
     image_data_url = payload.get("image_data_url")
     has_image = isinstance(image_data_url, str) and image_data_url.startswith("data:image/")

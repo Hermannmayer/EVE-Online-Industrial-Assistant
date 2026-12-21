@@ -62,7 +62,6 @@ _DIVERGENCE_CHG_PCT = 0.5
 _DIVERGENCE_TURNOVER_PCT = -5.0
 
 
-
 def _contrast_color(color_or_token: str, bg_hex: str | None = None) -> str:
     """把主题 token 名或 #rrggbb 色值通过 `ensure_contrast` 校正到 WCAG 非文字 3:1。"""
     from domain.theme_contrast import MIN_NON_TEXT_RATIO, ensure_contrast
@@ -227,42 +226,31 @@ def _format_sp_cost_row(r: dict[str, Any]) -> dict[str, Any]:
         if (r.get("unit_price") or r.get("unitPrice"))
         else str(r.get("priceText") or _DASH),
         "iskPer10kSp": (
-            float(_as_float(r.get("isk_per_10k_sp")))
-            if _as_float(r.get("isk_per_10k_sp")) is not None
+            float(_v10k)
+            if (_v10k := _as_float(r.get("isk_per_10k_sp"))) is not None
             else (
-                round(float(_as_float(r.get("isk_per_100k_sp"))) / 10.0, 2)
-                if _as_float(r.get("isk_per_100k_sp")) is not None
-                else 1e18
+                round(float(_v100k) / 10.0, 2) if (_v100k := _as_float(r.get("isk_per_100k_sp"))) is not None else 1e18
             )
         ),
         "iskPer10kText": (
             _isk_compact(r.get("isk_per_10k_sp"))
             if _as_float(r.get("isk_per_10k_sp")) is not None
             else (
-                _isk_compact(float(_as_float(r.get("isk_per_100k_sp"))) / 10.0)
-                if _as_float(r.get("isk_per_100k_sp")) is not None
+                _isk_compact(float(_v100k_t) / 10.0)
+                if (_v100k_t := _as_float(r.get("isk_per_100k_sp"))) is not None
                 else _DASH
             )
         ),
-        "premiumVsOmegaPct": (
-            float(_as_float(r.get("premium_vs_omega_pct")))
-            if _as_float(r.get("premium_vs_omega_pct")) is not None
-            else 1e9
-        ),
+        "premiumVsOmegaPct": (float(_prem) if (_prem := _as_float(r.get("premium_vs_omega_pct"))) is not None else 1e9),
         "premiumVsOmegaText": (
             "基准"
-            if (
-                _as_float(r.get("premium_vs_omega_pct")) is not None
-                and abs(float(_as_float(r.get("premium_vs_omega_pct")))) < 0.05
-            )
+            if ((_prem_t := _as_float(r.get("premium_vs_omega_pct"))) is not None and abs(float(_prem_t)) < 0.05)
             else (
                 _pct(r.get("premium_vs_omega_pct")) if _as_float(r.get("premium_vs_omega_pct")) is not None else _DASH
             )
         ),
         "premiumToken": _chg_token(
-            -float(_as_float(r.get("premium_vs_omega_pct")))
-            if _as_float(r.get("premium_vs_omega_pct")) is not None
-            else None
+            -float(_prem_tok) if (_prem_tok := _as_float(r.get("premium_vs_omega_pct"))) is not None else None
         ),
         "recommended": bool(r.get("recommended", False)),
         "isUserTier": bool(r.get("is_user_tier") or r.get("isUserTier") or False),
@@ -419,7 +407,6 @@ def _format_macro_sector(raw: dict[str, Any]) -> dict[str, Any]:
         "benchmarks": benchmarks,
         "allItems": all_items,
     }
-
 
 
 # ═══════════════════════════════════════════════════════════
@@ -580,7 +567,6 @@ RANGE_LABELS: tuple[str, ...] = ("近 7 天", "近 30 天", "近 90 天", "近 1
 DEFAULT_RANGE_INDEX = 3  # 默认 180 天（与「刷新指数」的物化窗口一致）
 
 
-
 #: 抽屉里物品走势的时间粒度（与主图 RANGE_OPTIONS 分开：price_history 是逐日数据，
 #: 这里按自然日切；0 = 全部）
 ITEM_RANGE_DAYS = (30, 90, 180, 0)
@@ -657,7 +643,6 @@ def _format_data_time(fetched_at: Any) -> str:
         return time.strftime("%m-%d %H:%M", time.localtime(float(fetched_at)))
     except (TypeError, ValueError, OverflowError, OSError):
         return "—"
-
 
 
 def _series_views(raw_series: list[dict]) -> tuple[list[dict], list[dict], list[str]]:
@@ -1021,7 +1006,6 @@ def _divergence(chg_pct: float | None, series: list[dict]) -> tuple[str, str]:
             "ACCENT_YELLOW",
         )
     return "", ""
-
 
 
 _ADVICE_TITLES: dict[str, str] = {

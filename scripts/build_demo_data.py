@@ -2121,7 +2121,7 @@ def _patch_shell_for_demo() -> None:
     from ui_qml.shell_window import ShellWindow
 
     ShellWindow._init_price_check = lambda self: None  # type: ignore[method-assign]
-    ShellWindow._check_first_run = lambda self: None  # type: ignore[method-assign]
+    ShellWindow._check_first_run = lambda self: None  # type: ignore[attr-defined]
     ShellWindow._maybe_daily_backup = lambda self: None  # type: ignore[method-assign]
     ContractBridge._start_backfill = lambda self, rows: None  # type: ignore[method-assign]
 

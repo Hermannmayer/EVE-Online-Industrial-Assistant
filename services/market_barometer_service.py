@@ -736,9 +736,9 @@ def recompute_economic_barometer_in_memory(
     # 计算单号月毛利 & 单号月净利序列（按月卡 PLEX 成本）
     brain_monthly_gross_series: list[float | None] = []
     brain_monthly_net_series: list[float | None] = []
-    for pv, spread in zip(plex_series, brain_spread_series, strict=False):
-        if spread is not None:
-            mg = round(float(spread) * monthly_extractions, 2)
+    for pv, sp_diff in zip(plex_series, brain_spread_series, strict=False):
+        if sp_diff is not None:
+            mg = round(float(sp_diff) * monthly_extractions, 2)
             brain_monthly_gross_series.append(mg)
             if pv is not None:
                 brain_monthly_net_series.append(round(mg - float(pv) * m_plex, 2))
@@ -792,7 +792,6 @@ def recompute_economic_barometer_in_memory(
         }
     )
     return out
-
 
 
 def clear_accel_type_cache() -> None:

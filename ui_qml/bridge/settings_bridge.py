@@ -74,6 +74,7 @@ def _normalize_tab_index(tab: int | str) -> int:
     # 旧版 initial_tab=4 为 AI 页签
     return 2
 
+
 #: 卡片上预览的三个色块（与 Widgets 版 `_SWATCH_KEYS` 同序同源）
 _SWATCH_KEYS = ("BG_SURFACE", "PRIMARY", "TEXT_PRIMARY")
 
@@ -496,7 +497,7 @@ class SettingsBridge(DialogBridge):
         """是否正在后台测试 AI 连接。"""
         return self._ai_test_loading
 
-    @Slot(result="QVariantMap")
+    @Slot(result="QVariantMap")  # type: ignore[arg-type]
     def loadAiConfig(self) -> dict[str, Any]:
         """读已存配置。`api_key` 是**打码值**，真密钥不回显。"""
         return ai_settings.load_ai_config().as_dict()
@@ -525,7 +526,7 @@ class SettingsBridge(DialogBridge):
         """上次「获取模型」拉到的 id 列表（打开设置时用已存的候选回填下拉）。"""
         return list(self._ai_models)
 
-    @Slot(str, result="QVariantMap")
+    @Slot(str, result="QVariantMap")  # type: ignore[arg-type]
     def inferAiModelCapabilities(self, model_name: str) -> dict[str, Any]:
         """根据模型名启发式推荐多模态与上下文窗口配置。"""
         provider_id = ai_settings.load_ai_config().provider

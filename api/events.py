@@ -52,7 +52,11 @@ class EventBroadcaster:
             self._wired = True
         bus = get_event_bus()
         for evt in _FORWARDED_EVENTS:
-            bus.subscribe(evt, lambda payload, name=evt: self.publish(name, payload))
+
+            def _make_handler(name: str):
+                return lambda payload: self.publish(name, payload)
+
+            bus.subscribe(evt, _make_handler(evt))
         get_job_manager().subscribe(self.publish)
 
     def subscribe(self) -> tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]:

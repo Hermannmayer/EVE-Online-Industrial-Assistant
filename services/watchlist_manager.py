@@ -267,9 +267,8 @@ def update_watchlist_item(
     if sell_threshold is not None:
         updates["price_threshold_sell"] = sell_threshold
     if min_net_spread_pct is not _UNSET:
-        updates["min_net_spread_pct"] = (
-            float(min_net_spread_pct) if min_net_spread_pct is not None and float(min_net_spread_pct) > 0 else None
-        )
+        _spread_val = float(min_net_spread_pct) if isinstance(min_net_spread_pct, (int, float, str)) else 0.0
+        updates["min_net_spread_pct"] = _spread_val if _spread_val > 0 else None
     if not updates:
         return False
     # 用 Python 时间戳（参数化写入），不能把字符串 "datetime('now')" 当值存进去

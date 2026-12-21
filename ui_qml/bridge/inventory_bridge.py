@@ -47,6 +47,7 @@ def _spawn_load_worker(worker: QThread) -> QThread:
     worker.start()
     return worker
 
+
 _TYPE_FILTERS = ["全部", "蓝图原图", "蓝图拷贝", "反应公式"]
 _TECH_FILTERS = ["全部", "T1", "T2", "T3"]
 
@@ -217,8 +218,16 @@ class _InventoryLoadWorker(ManagedWorker):
                 product_ids = {r["product_type_id"] for r in bp_rows if r.get("product_type_id")}
 
                 repo = get_container().market_repo
-                mat_prices = dict(repo.get_prices_by_region(sorted(material_ids), mat_region, mat_price_type)) if material_ids else {}
-                prod_prices = dict(repo.get_prices_by_region(sorted(product_ids), prod_region, prod_price_type)) if product_ids else {}
+                mat_prices = (
+                    dict(repo.get_prices_by_region(sorted(material_ids), mat_region, mat_price_type))
+                    if material_ids
+                    else {}
+                )
+                prod_prices = (
+                    dict(repo.get_prices_by_region(sorted(product_ids), prod_region, prod_price_type))
+                    if product_ids
+                    else {}
+                )
 
                 for row in bp_rows:
                     materials = bp_materials.get(row["blueprint_type_id"], [])
@@ -226,7 +235,9 @@ class _InventoryLoadWorker(ManagedWorker):
                     product_id = row.get("product_type_id")
                     product_price = prod_prices.get(product_id) if product_id else None
                     row["material_cost"] = total_cost if total_cost > 0 else None
-                    row["revenue"] = (product_price * prod_mult * row.get("product_quantity", 1)) if product_price else None
+                    row["revenue"] = (
+                        (product_price * prod_mult * row.get("product_quantity", 1)) if product_price else None
+                    )
                     cost, revenue = row["material_cost"], row["revenue"]
                     row["margin"] = ((revenue - cost) / cost * 100) if (cost and revenue) else None
 
@@ -265,7 +276,7 @@ class _InventoryLoadWorker(ManagedWorker):
             )
         finally:
             try:
-                get_container().db_manager.close_thread_connections()
+                get_container().db.close_thread_connections()
             except Exception:
                 log.debug("关闭仓库加载线程数据库连接失败", exc_info=True)
 
@@ -367,7 +378,7 @@ class InventoryBridge(QObject):
 
         if isValid(self):
             self._load_gen += 1
-            workers = list(self._active_load_workers)
+            workers: list[Any] = list(self._active_load_workers)
             self._active_load_workers.clear()
             if self._load_worker is not None and self._load_worker not in workers:
                 workers.append(self._load_worker)

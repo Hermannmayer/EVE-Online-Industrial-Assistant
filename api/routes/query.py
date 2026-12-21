@@ -333,7 +333,7 @@ def list_all_items(q: str = "", category: str = "", region: str = "Jita", limit:
 
 def _table_exists(db_key: str, table: str) -> bool:
     row = get_db().query_one(
-        db_key,
+        db_key,  # type: ignore[arg-type]
         "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
         (table,),
     )

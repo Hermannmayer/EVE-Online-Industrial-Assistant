@@ -102,6 +102,7 @@ def tool_result_max_chars(context_window: int = 0) -> int:
         return 32_000
     return MAX_TOOL_RESULT_CHARS
 
+
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SINGLE_LINE_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -198,11 +199,7 @@ def _message_plain_text(message: dict[str, Any]) -> str:
     if isinstance(content, str):
         return content.strip()
     if isinstance(content, list):
-        parts = [
-            str(b.get("text") or "").strip()
-            for b in content
-            if isinstance(b, dict) and b.get("type") == "text"
-        ]
+        parts = [str(b.get("text") or "").strip() for b in content if isinstance(b, dict) and b.get("type") == "text"]
         return " ".join(p for p in parts if p)
     return ""
 
@@ -726,9 +723,12 @@ class _ChatWorker(ManagedWorker):
                                     "summary": summary,
                                 }
                             )
-                            if name in ("analytics.startable", "plan.propose_build", "purchase.propose", "watchlist.propose") and isinstance(
-                                result, dict
-                            ):
+                            if name in (
+                                "analytics.startable",
+                                "plan.propose_build",
+                                "purchase.propose",
+                                "watchlist.propose",
+                            ) and isinstance(result, dict):
                                 data = result.get("data")
                                 if isinstance(data, dict) and data.get("kind") in ("build", "purchase", "watchlist"):
                                     proposal = data
@@ -941,14 +941,12 @@ class _RefreshTask(QRunnable):
             try:
                 from core.container import get_container
 
-                get_container().db_manager.close_thread_connections()
+                get_container().db.close_thread_connections()
             except Exception:
                 log.debug("关闭刷新线程数据库连接失败", exc_info=True)
         bridge = self._bridge_ref()
         if bridge is not None:
             bridge._refreshSucceeded.emit(self._seq, payload)
-
-
 
 
 def _record_response_usage(
@@ -1225,8 +1223,7 @@ class _AiBriefWorker(ManagedWorker):
                     )
                     if not content.strip() and reasoning_txt and finish_reason == "length":
                         err_msg = (
-                            f"模型思考过程耗尽输出上限（{eff_max_tokens} tokens）未输出 JSON，"
-                            "已自动切换为本地数据研判"
+                            f"模型思考过程耗尽输出上限（{eff_max_tokens} tokens）未输出 JSON，已自动切换为本地数据研判"
                         )
                     else:
                         err_msg = "AI 返回格式非标准 JSON，已自动切换为本地数据研判"

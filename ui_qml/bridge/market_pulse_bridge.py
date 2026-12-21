@@ -614,8 +614,10 @@ class MarketPulseBridge(QObject):
     detailRefLines = Property("QVariantList", lambda self: list(self._detail_ref_lines), notify=detailRefLinesChanged)  # type: ignore[arg-type]
     lpSortBy = Property(str, lambda self: self._lp_sort_by, notify=lpChanged)
     favoriteLpCorps = Property(
-        "QVariantList", lambda self: list(self._favorite_lp_corps), notify=favoriteLpCorpsChanged
-    )  # type: ignore[arg-type]
+        "QVariantList",  # type: ignore[arg-type]
+        lambda self: list(self._favorite_lp_corps),
+        notify=favoriteLpCorpsChanged,
+    )
     lpFavOnly = Property(bool, lambda self: bool(self._lp_fav_only), notify=lpFavOnlyChanged)
     aiAlertCount = Property(int, lambda self: len(self._ai_alert_triggers), notify=aiAlertsChanged)
     aiAlertSummary = Property(str, lambda self: str(self._ai_alert_summary), notify=aiAlertsChanged)
@@ -748,7 +750,7 @@ class MarketPulseBridge(QObject):
     def _load_sp_holdings_disk(self) -> dict[str, Any]:
         return _history_mod._load_sp_holdings_disk(self)
 
-    @Property("QVariantMap", notify=barometerChanged)
+    @Property("QVariantMap", notify=barometerChanged)  # type: ignore[arg-type]
     def spHoldings(self) -> dict[str, Any]:
         return _history_mod.spHoldings(self)
 
@@ -816,9 +818,7 @@ class MarketPulseBridge(QObject):
     ) -> None:
         return _chains_mod._store_catalog_cache(self, cache_key, formatted, gen)
 
-    def _on_catalog_search_done(
-        self, seq: int, cache_key: object, formatted: list[dict[str, Any]], gen: int
-    ) -> None:
+    def _on_catalog_search_done(self, seq: int, cache_key: object, formatted: list[dict[str, Any]], gen: int) -> None:
         return _chains_mod._on_catalog_search_done(self, seq, cache_key, formatted, gen)
 
     def _run_catalog_search(
@@ -1423,7 +1423,7 @@ class MarketPulseBridge(QObject):
     def copyMultibuyText(self, text: str) -> str:
         return _chains_mod.copyMultibuyText(self, text)
 
-    @Slot(int, int, result="QVariantMap")
+    @Slot(int, int, result="QVariantMap")  # type: ignore[arg-type]
     def getLpBpcBreakdown(self, bpc_type_id: int, runs: int = 1) -> dict[str, Any]:
         return _history_mod.getLpBpcBreakdown(self, bpc_type_id, runs)
 

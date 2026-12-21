@@ -106,10 +106,10 @@ def get_affected_plan_alerts(
                     runs_f = float(runs or 1)
                     act = str(activity or "manufacturing").strip() or "manufacturing"
                     pname = str(prod_name or prod_id)
-                    bp_info = bp_lookup.get((int(prod_id), act))
-                    if not bp_info:
+                    bp_info_opt = bp_lookup.get((int(prod_id), act))
+                    if not bp_info_opt:
                         continue
-                    mats = bp_mats_map.get((bp_info[0], act), [])
+                    mats = bp_mats_map.get((bp_info_opt[0], act), [])
                     for mat_id, mqty in mats:
                         entry = tracked.setdefault(
                             mat_id,
@@ -203,7 +203,6 @@ def get_affected_plan_alerts(
         return top_alerts
 
 
-
 #: 宏观行业矩阵 6 大板块定义（每类默认展示 6-8 个核心代表，并支持展开查看全部成分）
 _MACRO_SECTOR_DEFS: tuple[dict[str, Any], ...] = (
     {"key": "minerals", "name": "基础矿物", "group_ids": (18,), "benchmark_limit": 8},
@@ -223,7 +222,6 @@ _MACRO_SECTOR_DEFS: tuple[dict[str, Any], ...] = (
 _MACRO_MATRIX_CACHE: OrderedDict[tuple[int, str], tuple[float, dict[str, Any]]] = OrderedDict()
 _MACRO_MATRIX_TTL_SEC = 600.0
 _MACRO_MATRIX_MAX_SIZE = 16
-
 
 
 def clear_market_chain_caches() -> None:
@@ -710,10 +708,10 @@ def get_plan_cost_impacts(
             me_lvl = max(0.0, min(10.0, float(me_raw or 0)))
             me_factor = 1.0 - me_lvl / 100.0
             act = str(act_raw or "manufacturing").strip() or "manufacturing"
-            bp_info = bp_lookup.get((prod_tid, act))
-            if not bp_info:
+            bp_info_opt = bp_lookup.get((prod_tid, act))
+            if not bp_info_opt:
                 continue
-            bp_tid, out_qty = bp_info
+            bp_tid, out_qty = bp_info_opt
             mats = bp_mats_map.get((bp_tid, act), [])
             if not mats:
                 continue
@@ -847,7 +845,6 @@ def get_plan_cost_impacts(
 
         results.sort(key=lambda r: (-abs(float(r["bom_delta_isk"])), int(r["plan_id"])))
         return results[: max(0, int(limit))]
-
 
 
 _LAST_SP_SIGN: dict[int, int] = {}

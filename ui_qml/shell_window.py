@@ -238,7 +238,7 @@ class ShellWindowBridge(QObject):
     def navigate(self, key: str) -> None:
         self._window.navigate_to(key)
 
-    @Property("QVariantList", notify=syncStateChanged)
+    @Property("QVariantList", notify=syncStateChanged)  # type: ignore[arg-type]
     def syncDomains(self) -> list[dict]:
         return list(self._sync_domains_cache)
 
@@ -303,7 +303,7 @@ class ShellWindowBridge(QObject):
                     if (not dom or dom == "prices")
                     else None,
                     progress_cb=lambda msg: QTimer.singleShot(
-                        0, self, lambda m=msg: self._window._closing or self._window.set_status(m)
+                        0, self, lambda m=msg: self._window.set_status(m) if not self._window._closing else None
                     ),
                 )
                 if isinstance(res.get("statuses"), list):
@@ -483,7 +483,7 @@ class ShellWindow(QQuickView):
         from ui_qml.bridge.ai_bridge import AiBridge
 
         self._ai_bridge = AiBridge(self)
-        self._ai_bridge.navigateRequested.connect(lambda key, _meta: self.navigate_to(key))
+        self._ai_bridge.navigateRequested.connect(lambda key, _meta: self.navigate_to(key))  # type: ignore[call-overload]
         self.rootContext().setContextProperty("ai", self._ai_bridge)
 
         self._icon_provider = PhosphorIconProvider()
@@ -740,7 +740,12 @@ class ShellWindow(QQuickView):
         if page is None:
             return False
         self._current_key = key
-        call_optional(self._ai_bridge, "setPageContext", key, str(self._titles.get(key, key) if hasattr(self, "_titles") else getattr(page, "title", key) or key))
+        call_optional(
+            self._ai_bridge,
+            "setPageContext",
+            key,
+            str(self._titles.get(key, key) if hasattr(self, "_titles") else getattr(page, "title", key) or key),
+        )
         for pkey, other in self._pages.items():
             other.item.setVisible(pkey == key)
             call_page_hook(other.hooks, HOOK_SET_ACTIVE, pkey == key)

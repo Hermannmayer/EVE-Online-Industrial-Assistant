@@ -282,7 +282,7 @@ def main() -> int:
     # 演示根不复制全集图标缓存（67 MB），`check_all()` 的 icons 项必然 False，状态栏会显示
     # 「⚠ 1 项未初始化 (icons)」—— 宣传图不该带这句。它只是个状态栏文案（不影响任何功能），
     # 这里直接写成已就绪态。
-    shell_window.ShellWindow._check_first_run = lambda self: self.set_status("就绪")  # type: ignore[method-assign]
+    shell_window.ShellWindow._check_first_run = lambda self: self.set_status("就绪")  # type: ignore[attr-defined]
     from ui_qml.bridge.contract_bridge import ContractBridge
 
     ContractBridge._start_backfill = lambda self, rows: None  # type: ignore[method-assign]

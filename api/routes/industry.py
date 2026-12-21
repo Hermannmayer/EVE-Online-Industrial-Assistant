@@ -484,15 +484,16 @@ def get_industry_summary(
         return {"kind": kind, "status": res.get("status", "ok"), "items": rows, "count": len(rows)}
 
     if kind == "materials":
-        res = industry_dialog_queries.get_materials_summary(c.db)
-        if not res:
+        mat_res = industry_dialog_queries.get_materials_summary(c.db)
+        if not mat_res:
             return {"kind": kind, "items": [], "count": 0}
-        materials = res.get("materials") or {}
-        inventory = res.get("inventory") or {}
-        prices = res.get("prices") or {}
+        materials = mat_res.get("materials") or {}
+        inventory = mat_res.get("inventory") or {}
+        prices = mat_res.get("prices") or {}
         rows = []
         for tid, info in materials.items():
-            qty = float(info.get("quantity") if isinstance(info, dict) else info)
+            raw_qty = info.get("quantity") if isinstance(info, dict) else info
+            qty = float(raw_qty or 0)
             in_stock = float(inventory.get(tid) or 0)
             missing = max(0.0, qty - in_stock)
             price_info = prices.get(tid)
