@@ -35,15 +35,15 @@ interface SuggestItem {
 }
 
 const DECRYPTORS = [
-  { id: "none", label: "不使用解码器", probMul: 1.0, meMod: 0, teMod: 0, runsMod: 0 },
-  { id: "accelerant", label: "加速解码器 (Accelerant)", probMul: 1.2, meMod: 2, teMod: 10, runsMod: 1 },
-  { id: "attainment", label: "成就解码器 (Attainment)", probMul: 1.8, meMod: -1, teMod: 4, runsMod: 4 },
-  { id: "augmentation", label: "增效解码器 (Augmentation)", probMul: 0.6, meMod: -2, teMod: 2, runsMod: 9 },
-  { id: "optimized_attainment", label: "优化成就 (Opt. Attainment)", probMul: 1.9, meMod: 1, teMod: -2, runsMod: 2 },
-  { id: "optimized_augmentation", label: "优化增效 (Opt. Augmentation)", probMul: 0.9, meMod: 2, teMod: 0, runsMod: 7 },
-  { id: "parity", label: "奇偶解码器 (Parity)", probMul: 1.5, meMod: 1, teMod: -2, runsMod: 3 },
-  { id: "process", label: "过程解码器 (Process)", probMul: 1.1, meMod: 3, teMod: 6, runsMod: 0 },
-  { id: "symmetry", label: "对称解码器 (Symmetry)", probMul: 1.0, meMod: 1, teMod: 8, runsMod: 2 },
+  { id: "none", typeId: null, label: "不使用解码器", probMul: 1.0, meMod: 0, teMod: 0, runsMod: 0 },
+  { id: "accelerant", typeId: 34201, label: "加速解码器 (Accelerant)", probMul: 1.2, meMod: 2, teMod: 10, runsMod: 1 },
+  { id: "attainment", typeId: 34202, label: "成就解码器 (Attainment)", probMul: 1.8, meMod: -1, teMod: 4, runsMod: 4 },
+  { id: "augmentation", typeId: 34203, label: "增效解码器 (Augmentation)", probMul: 0.6, meMod: -2, teMod: 2, runsMod: 9 },
+  { id: "parity", typeId: 34204, label: "奇偶解码器 (Parity)", probMul: 1.5, meMod: 1, teMod: -2, runsMod: 3 },
+  { id: "process", typeId: 34205, label: "过程解码器 (Process)", probMul: 1.1, meMod: 3, teMod: 6, runsMod: 0 },
+  { id: "symmetry", typeId: 34206, label: "对称解码器 (Symmetry)", probMul: 1.0, meMod: 1, teMod: 8, runsMod: 2 },
+  { id: "optimized_attainment", typeId: 34207, label: "优化成就 (Opt. Attainment)", probMul: 1.9, meMod: 1, teMod: -2, runsMod: 2 },
+  { id: "optimized_augmentation", typeId: 34208, label: "优化增效 (Opt. Augmentation)", probMul: 0.9, meMod: 2, teMod: 0, runsMod: 7 },
 ] as const;
 
 /* ============================================================================
@@ -98,12 +98,16 @@ export const ResearchCopyInventionDialog: React.FC<{
       const finalNote = note.trim() ? `${modeLabel} · ${note.trim()}` : modeLabel;
       await apiSend("POST", "/api/industry/plans", {
         product_type_id: selected.type_id,
+        blueprint_type_id: selected.type_id,
         product_name: selected.zh_name || selected.name || selected.en_name || String(selected.type_id),
         activity: mode,
         runs: Math.max(1, Math.floor(runs)),
         parallels: Math.max(1, Math.floor(parallels)),
         me_level: mode === "invention" ? t2Me : me,
         te_level: mode === "invention" ? t2Te : te,
+        decryptor_type_id: mode === "invention" ? decryptor.typeId : null,
+        success_rate: mode === "invention" ? Math.min(1, Math.max(0.01, expectedProb / 100)) : null,
+        research_target_level: mode === "research_material" ? me : mode === "research_time" ? te : 0,
         char_name: executor.trim(),
         facility: facility.trim(),
         notes: finalNote,
@@ -832,6 +836,473 @@ export const ScoreParamsDialog: React.FC<{
             onChange={(e) => setParams((p) => ({ ...p, min_lp_isk_per_lp: Number(e.target.value) || 0 }))}
           />
         </div>
+      </div>
+    </RhineDialog>
+  );
+};
+
+/* ============================================================================
+ * 6. 母项递归拆解弹窗 (DecomposeDialog — 对接 /decompose/preview|apply)
+ * ========================================================================== */
+interface DecomposePreviewItem {
+  product_type_id: number;
+  name?: string;
+  group_number?: number;
+  sub_level?: number;
+  demand?: number;
+  runs?: number;
+  parallels?: number;
+  me_level?: number;
+  te_level?: number;
+  profit?: number | null;
+  activity?: string;
+}
+
+interface DecomposePreviewResp {
+  plan_id: number;
+  group_number?: number;
+  is_empty?: boolean;
+  items?: DecomposePreviewItem[];
+  count?: number;
+}
+
+interface DecomposeApplyResp {
+  ok?: boolean;
+  plan_id?: number;
+  group_number?: number;
+  created?: number;
+  updated?: number;
+  deleted?: number;
+  removed?: number;
+}
+
+export const DecomposeDialog: React.FC<{
+  open: boolean;
+  plan: SimplePlanRow | null;
+  onOpenChange: (o: boolean) => void;
+  onApplied: (summary: string) => void;
+  onError: (msg: string) => void;
+}> = ({ open, plan, onOpenChange, onApplied, onError }) => {
+  const [loading, setLoading] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [groupNumber, setGroupNumber] = useState<number>(0);
+  const [items, setItems] = useState<DecomposePreviewItem[]>([]);
+  const [removedIds, setRemovedIds] = useState<Set<number>>(new Set());
+  const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    if (!open || !plan?.id) return;
+    setLoading(true);
+    setRemovedIds(new Set());
+    setSelectedRows(new Set());
+    void apiSend<DecomposePreviewResp>("POST", `/api/industry/plans/${plan.id}/decompose/preview`, {})
+      .then((res) => {
+        setGroupNumber(Number(res.group_number ?? 0));
+        setItems(Array.isArray(res.items) ? res.items : []);
+      })
+      .catch((err) => {
+        setItems([]);
+        onError(String(err));
+      })
+      .finally(() => setLoading(false));
+  }, [open, plan, onError]);
+
+  const visibleItems = useMemo(
+    () => items.filter((it) => !removedIds.has(it.product_type_id)),
+    [items, removedIds]
+  );
+
+  const removeTypes = (typeIds: number[]) => {
+    if (typeIds.length === 0) return;
+    setRemovedIds((prev) => {
+      const next = new Set(prev);
+      typeIds.forEach((t) => next.add(t));
+      return next;
+    });
+    setSelectedRows((prev) => {
+      const next = new Set(prev);
+      typeIds.forEach((t) => next.delete(t));
+      return next;
+    });
+  };
+
+  const handleApply = async () => {
+    if (!plan?.id) return;
+    setApplying(true);
+    try {
+      const res = await apiSend<DecomposeApplyResp>("POST", `/api/industry/plans/${plan.id}/decompose/apply`, {
+        group_number: groupNumber > 0 ? groupNumber : undefined,
+        removed_type_ids: Array.from(removedIds),
+      });
+      const summary = `拆解完成（组 #${res.group_number ?? groupNumber}）：新增 ${res.created ?? 0}，更新 ${res.updated ?? 0}，清理 ${res.deleted ?? 0}，移除改外购 ${res.removed ?? 0}`;
+      onApplied(summary);
+      onOpenChange(false);
+    } catch (err) {
+      onError(String(err));
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <RhineDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="母项拆解预览"
+      subtitle={plan ? `#${plan.id} ${plan.product_name ?? ""}（组 #${groupNumber || "自动"}）` : undefined}
+      width={780}
+      footer={
+        <div className="flex items-center justify-between w-full gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            {removedIds.size > 0 && (
+              <RhineButton size="compact" onClick={() => setRemovedIds(new Set())}>
+                恢复已移除 ({removedIds.size})
+              </RhineButton>
+            )}
+            {selectedRows.size > 0 && (
+              <RhineButton
+                size="compact"
+                variant="danger"
+                onClick={() => removeTypes(Array.from(selectedRows))}
+              >
+                移除选中项 ({selectedRows.size})
+              </RhineButton>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <RhineButton onClick={() => onOpenChange(false)}>
+              {visibleItems.length === 0 ? "关闭" : "取消"}
+            </RhineButton>
+            {items.length > 0 && (
+              <RhineButton variant="primary" disabled={applying || !plan} onClick={() => void handleApply()}>
+                {applying ? "拆解落库中..." : "确认拆解"}
+              </RhineButton>
+            )}
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-3 text-[12px]">
+        {loading ? (
+          <div className="py-10 text-center text-[var(--text-secondary)]">正在递归解析蓝图依赖并估算子项利润...</div>
+        ) : items.length === 0 ? (
+          <div className="py-10 text-center text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px]">
+            当前计划没有可内造拆解的制造/反应子组件。
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2 text-[var(--text-secondary)] flex-wrap">
+              <span>
+                保留内造 <b className="text-[var(--text-bright)]">{visibleItems.length}</b> 项
+                {removedIds.size > 0 && (
+                  <> · 本轮移除改外购 <b className="text-[var(--accent-yellow)]">{removedIds.size}</b> 项</>
+                )}
+              </span>
+              <span className="text-[11px]">点行内「移除」表示本轮不内造该组件、改外购</span>
+            </div>
+            <div className="max-h-72 overflow-auto border border-[var(--border)] rounded-[2px]">
+              <table className="w-full text-left border-collapse text-[12px]">
+                <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
+                  <tr>
+                    <th className="px-2 py-1.5 w-8">选</th>
+                    <th className="px-2 py-1.5">组件</th>
+                    <th className="px-2 py-1.5 text-right w-20">需求</th>
+                    <th className="px-2 py-1.5 text-right w-20">流程 × 并行</th>
+                    <th className="px-2 py-1.5 text-center w-16">ME/TE</th>
+                    <th className="px-2 py-1.5 text-right w-24">预估利润</th>
+                    <th className="px-2 py-1.5 text-center w-16">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]/40">
+                  {visibleItems.map((it) => {
+                    const tid = it.product_type_id;
+                    const profit = it.profit;
+                    return (
+                      <tr key={tid} className="hover:bg-[var(--bg-hover)]/40">
+                        <td className="px-2 py-1.5">
+                          <input
+                            type="checkbox"
+                            checked={selectedRows.has(tid)}
+                            onChange={(e) =>
+                              setSelectedRows((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(tid);
+                                else next.delete(tid);
+                                return next;
+                              })
+                            }
+                            className="accent-[var(--primary)]"
+                          />
+                        </td>
+                        <td className="px-2 py-1.5 text-[var(--text-bright)]">
+                          {it.name || `#${tid}`}
+                          {it.sub_level ? (
+                            <span className="ml-1.5 text-[10px] text-[var(--text-secondary)]">L{it.sub_level}</span>
+                          ) : null}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono">{fmtNum(Number(it.demand ?? 0))}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">
+                          {fmtNum(Number(it.runs ?? 1))} × {fmtNum(Number(it.parallels ?? 1))}
+                        </td>
+                        <td className="px-2 py-1.5 text-center font-mono text-[var(--text-secondary)]">
+                          {it.me_level ?? 0}/{it.te_level ?? 0}
+                        </td>
+                        <td
+                          className={`px-2 py-1.5 text-right font-mono ${
+                            profit == null
+                              ? "text-[var(--text-secondary)]"
+                              : profit >= 0
+                              ? "text-[var(--accent-green)]"
+                              : "text-[var(--accent-red)]"
+                          }`}
+                        >
+                          {profit == null ? "—" : fmtIsk(profit)}
+                        </td>
+                        <td className="px-2 py-1.5 text-center">
+                          <RhineButton size="compact" onClick={() => removeTypes([tid])}>
+                            移除
+                          </RhineButton>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+    </RhineDialog>
+  );
+};
+
+/* ============================================================================
+ * 7. 批量大规模产线并行弹窗 (MassParallelDialog — 对接 /mass-parallel/preview|apply)
+ * ========================================================================== */
+interface MassParallelRow {
+  plan_id: number;
+  product_type_id: number;
+  name: string;
+  demand: number;
+  available: number;
+  net_demand: number;
+  current_parallels: number;
+  current_runs: number;
+  current_output: number;
+  parallels: number;
+  runs: number;
+  output: number;
+  locked: boolean;
+  short: boolean;
+  check: string;
+  check_token: string;
+}
+
+interface MassParallelResp {
+  ok?: boolean;
+  mode?: "lines" | "days" | "duration";
+  param?: number;
+  any_short?: boolean;
+  locked_ids?: number[];
+  rows?: MassParallelRow[];
+  updated?: number;
+  skipped_locked?: number[];
+}
+
+export const MassParallelDialog: React.FC<{
+  open: boolean;
+  planIds: number[];
+  onOpenChange: (o: boolean) => void;
+  onApplied: (summary: string) => void;
+  onError: (msg: string) => void;
+}> = ({ open, planIds, onOpenChange, onApplied, onError }) => {
+  const [mode, setMode] = useState<"lines" | "days">("lines");
+  const [param, setParam] = useState<number>(10);
+  const [rows, setRows] = useState<MassParallelRow[]>([]);
+  const [hasPreview, setHasPreview] = useState(false);
+  const [anyShort, setAnyShort] = useState(false);
+  const [lockedIds, setLockedIds] = useState<number[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [applying, setApplying] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setRows([]);
+    setHasPreview(false);
+    setAnyShort(false);
+    setLockedIds([]);
+  }, [open, planIds]);
+
+  const handleModeChange = (next: "lines" | "days") => {
+    setMode(next);
+    setParam(10);
+    setHasPreview(false);
+  };
+
+  const computePreview = async () => {
+    setLoading(true);
+    try {
+      const res = await apiSend<MassParallelResp>("POST", "/api/industry/plans/mass-parallel/preview", {
+        plan_ids: planIds,
+        mode,
+        param: Math.max(1, Math.min(mode === "lines" ? 1000 : 3650, Math.floor(param) || 1)),
+      });
+      setRows(Array.isArray(res.rows) ? res.rows : []);
+      setAnyShort(Boolean(res.any_short));
+      setLockedIds(Array.isArray(res.locked_ids) ? res.locked_ids : []);
+      setHasPreview(true);
+    } catch (err) {
+      onError(String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApply = async () => {
+    if (!hasPreview) return;
+    setApplying(true);
+    try {
+      const res = await apiSend<MassParallelResp>("POST", "/api/industry/plans/mass-parallel/apply", {
+        plan_ids: planIds,
+        mode,
+        param: Math.max(1, Math.min(mode === "lines" ? 1000 : 3650, Math.floor(param) || 1)),
+      });
+      const skipped = Array.isArray(res.skipped_locked) ? res.skipped_locked.length : 0;
+      const msg = skipped > 0
+        ? `已更新 ${res.updated ?? 0} 条子项并行与流程（跳过 ${skipped} 条在产锁定行）`
+        : `已更新 ${res.updated ?? 0} 条子项并行与流程`;
+      onApplied(msg);
+      onOpenChange(false);
+    } catch (err) {
+      onError(String(err));
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <RhineDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="子项大规模产线并行"
+      subtitle={`关联 ${planIds.length} 条选定母计划 · 支持按产线数或工期反推`}
+      width={860}
+      footer={
+        <>
+          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton
+            variant="primary"
+            disabled={applying || !hasPreview || rows.length === 0}
+            onClick={() => void handleApply()}
+          >
+            {applying ? "应用中..." : "确认应用"}
+          </RhineButton>
+        </>
+      }
+    >
+      <div className="space-y-3 text-[12px]">
+        <div className="flex items-center gap-3 flex-wrap">
+          <label className="flex items-center gap-1.5">
+            <span className="text-[var(--text-secondary)]">模式：</span>
+            <select
+              value={mode}
+              onChange={(e) => handleModeChange(e.target.value as "lines" | "days")}
+              className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
+            >
+              <option value="lines">按可用产线数分配</option>
+              <option value="days">按目标工期天数反推</option>
+            </select>
+          </label>
+          <RhineInput
+            label="参数"
+            type="number"
+            min={1}
+            max={mode === "lines" ? 1000 : 3650}
+            value={param}
+            onChange={(e) => {
+              setParam(Math.max(1, Number(e.target.value) || 1));
+              setHasPreview(false);
+            }}
+            className="w-24"
+          />
+          <span className="text-[var(--text-secondary)]">{mode === "lines" ? "条产线" : "天"}</span>
+          <RhineButton variant="primary" disabled={loading} onClick={() => void computePreview()}>
+            {loading ? "计算中..." : "计算预览"}
+          </RhineButton>
+          {lockedIds.length > 0 && (
+            <RhineBadge tone="yellow">在产锁定 {lockedIds.length} 行</RhineBadge>
+          )}
+        </div>
+
+        {anyShort && (
+          <div className="px-2.5 py-1.5 bg-[var(--accent-yellow)]/10 border border-[var(--accent-yellow)]/40 rounded-[2px] text-[11px] text-[var(--accent-yellow)]">
+            部分子项调整后仍不满足母项需求，请在确认应用前核实。
+          </div>
+        )}
+
+        {!hasPreview ? (
+          <div className="py-12 text-center text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px]">
+            选好模式与参数后点「计算预览」查看并行与流程变更对比
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="py-10 text-center text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px]">
+            当前选定计划没有关联的可拆解子项
+          </div>
+        ) : (
+          <div className="max-h-72 overflow-auto border border-[var(--border)] rounded-[2px]">
+            <table className="w-full text-left border-collapse text-[11px]">
+              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
+                <tr>
+                  <th className="px-2 py-1.5">子项</th>
+                  <th className="px-2 py-1.5 text-right">净缺口</th>
+                  <th className="px-2 py-1.5 text-right">并行 原→新</th>
+                  <th className="px-2 py-1.5 text-right">流程 原→新</th>
+                  <th className="px-2 py-1.5 text-right">产出 原→新</th>
+                  <th className="px-2 py-1.5">校核 / 状态</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]/40">
+                {rows.map((r) => {
+                  const statusCls =
+                    r.check_token === "ACCENT_RED"
+                      ? "text-[var(--accent-red)]"
+                      : r.check_token === "ACCENT_YELLOW"
+                      ? "text-[var(--accent-yellow)]"
+                      : "text-[var(--accent-green)]";
+                  return (
+                    <tr key={r.plan_id} className={r.locked ? "bg-[var(--bg-surface)]/70" : "hover:bg-[var(--bg-hover)]/40"}>
+                      <td className="px-2 py-1.5 text-[var(--text-bright)]">
+                        {r.name}
+                        {r.locked && <RhineBadge tone="yellow" className="ml-1.5">在产只读</RhineBadge>}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono">{fmtNum(r.net_demand)}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">
+                        <span className="text-[var(--text-secondary)]">{r.current_parallels}</span>
+                        {" → "}
+                        <span className={r.locked ? "text-[var(--text-secondary)]" : "text-[var(--primary)] font-semibold"}>
+                          {r.parallels}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono">
+                        <span className="text-[var(--text-secondary)]">{r.current_runs}</span>
+                        {" → "}
+                        <span className={r.locked ? "text-[var(--text-secondary)]" : "text-[var(--text-bright)]"}>
+                          {r.runs}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono">
+                        <span className="text-[var(--text-secondary)]">{fmtNum(r.current_output)}</span>
+                        {" → "}
+                        <span>{fmtNum(r.output)}</span>
+                      </td>
+                      <td className={`px-2 py-1.5 ${statusCls}`}>{r.check}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </RhineDialog>
   );

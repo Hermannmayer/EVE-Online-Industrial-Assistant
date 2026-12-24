@@ -1,11 +1,12 @@
 /**
- * 独立工具窗口集合：LauncherWindow（产线启动小助手）与 ProcurementWindow（采购小助手）。
+ * 独立工具窗口集合：LauncherWindow（产线启动小助手，L1-L4 + FCapacityRow + 5 秒轮询）
+ * 与 ProcurementWindow（采购小助手，6 列双表 + 钱包导入 + 10 秒轮询 + Esc 关闭）。
  */
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
-import { copyToClipboard, setToolOnTop } from "../../lib/desktop";
+import { copyToClipboard, getDesktopApi, readFromClipboard, setToolOnTop } from "../../lib/desktop";
 import {
   RhineBadge,
   RhineButton,
@@ -28,6 +29,7 @@ interface OccupancyLine {
   active: number;
   max: number;
   cap: number;
+  color?: string;
 }
 
 interface OccupancyRow {
@@ -35,6 +37,35 @@ interface OccupancyRow {
   statusText: string;
   statusToken: string;
   lines: OccupancyLine[];
+  slotTotal?: number;
+}
+
+interface LauncherExecutorOption {
+  label: string;
+  value: string;
+}
+
+interface LauncherPlanRow extends IndustryPlanRow {
+  group_id?: number;
+  group_number?: number;
+  child_level?: number;
+  sub_level?: number;
+  indent?: number;
+  _pending_children?: number;
+  action_kind?: "toggle" | "complete" | "start" | "blocked" | "none";
+  action_text?: string;
+  action_tip?: string;
+  can_force_start?: boolean;
+  bp_short?: string | null;
+  blueprint_ready?: boolean;
+  block_code?: string | null;
+  block_reason?: string | null;
+  duration_text?: string;
+  duration_tip?: string;
+  mat_hangar_id_effective?: number | null;
+  executor_options?: LauncherExecutorOption[];
+  line_type?: string;
+  line_label?: string;
 }
 
 interface LauncherPayload {
@@ -43,7 +74,10 @@ interface LauncherPayload {
     slot_total?: number;
     rows?: OccupancyRow[];
   };
-  plans?: IndustryPlanRow[];
+  default_mat_hangar_id?: number | null;
+  plans?: LauncherPlanRow[];
+  total?: number;
+  shown?: number;
 }
 
 function fmtHms(seconds: number): string {
@@ -63,6 +97,79 @@ const LAUNCHER_CATEGORIES = [
   { value: "invention", label: "发明" },
 ];
 
+const LINE_COLORS: Record<string, string> = {
+  manufacturing: "var(--primary)",
+  research: "var(--accent-cyan)",
+  science: "var(--accent-cyan)",
+  reaction: "var(--accent-green)",
+};
+
+function statusTokenToColor(token: string): string {
+  if (token === "ACCENT_RED") return "var(--accent-red)";
+  if (token === "ACCENT_GREEN") return "var(--accent-green)";
+  if (token === "ACCENT_YELLOW") return "var(--accent-yellow)";
+  return "var(--primary)";
+}
+
+/** 复刻 ui_qml/qml/components/FCapacityRow.qml：按全角色槽位比例对齐渲染单角色产线方块。 */
+const CapacityRowBar: React.FC<{ row: OccupancyRow; slotTotal: number }> = ({ row, slotTotal }) => {
+  const safeTotal = Math.max(1, slotTotal || row.slotTotal || row.lines.reduce((a, l) => a + Math.max(l.cap, l.max, 0), 0) || 1);
+  return (
+    <div className="flex items-center gap-2 px-2 h-8 bg-[var(--bg-surface)] border border-[var(--border)]/70 rounded-[2px] text-[12px]">
+      <span className="w-20 shrink-0 font-semibold text-[var(--text-primary)] truncate" title={row.name}>
+        {row.name}
+      </span>
+      <div className="flex-1 min-w-0 flex items-center gap-2">
+        {row.lines.map((ln) => {
+          const cap = Math.max(ln.cap || 0, ln.max || 0, 1);
+          const color = ln.color || LINE_COLORS[ln.line] || "var(--primary)";
+          const weightPct = (cap / safeTotal) * 100;
+          return (
+            <div
+              key={ln.line}
+              className="flex items-center gap-1.5 min-w-0"
+              style={{ flex: `${weightPct} 1 0%` }}
+              title={`${ln.label}：已占 ${ln.active} / 上限 ${ln.max}`}
+            >
+              <span className="text-[11px] text-[var(--text-secondary)] shrink-0">{ln.label}</span>
+              <div className="flex-1 min-w-0 flex items-center gap-[3px]">
+                {Array.from({ length: cap }, (_, i) => {
+                  const reachable = i < ln.max;
+                  if (!reachable) {
+                    return <span key={i} className="flex-1 h-3.5 opacity-0 pointer-events-none" />;
+                  }
+                  const used = i < ln.active;
+                  return (
+                    <span
+                      key={i}
+                      className="flex-1 h-3.5 rounded-[2px] min-w-[4px]"
+                      style={
+                        used
+                          ? {
+                              background: `linear-gradient(180deg, color-mix(in srgb, ${color} 100%, #fff 25%), color-mix(in srgb, ${color} 85%, #000 15%))`,
+                              border: `1px solid color-mix(in srgb, ${color} 75%, #000 25%)`,
+                            }
+                          : { backgroundColor: "var(--bg-hover)" }
+                      }
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="relative shrink-0 h-[22px] px-2.5 pl-3 rounded-[3px] bg-[var(--bg-surface-light)] flex items-center justify-center text-[11px] text-[var(--text-primary)] whitespace-nowrap">
+        <span
+          className="absolute left-[3px] top-[5px] bottom-[5px] w-[3px] rounded-[1px]"
+          style={{ backgroundColor: statusTokenToColor(row.statusToken) }}
+        />
+        {row.statusText}
+      </div>
+    </div>
+  );
+};
+
 export const LauncherWindow: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
   const hydrate = useShellStore((s) => s.hydrate);
@@ -75,40 +182,63 @@ export const LauncherWindow: React.FC = () => {
   const settingsTick = useShellStore((s) => s.eventVersion.settings_changed || 0);
   const prevLauncherTick = useRef(launcherEventTick);
   const prevSettingsTick = useRef(settingsTick);
+  const listScrollRef = useRef<HTMLDivElement>(null);
+
   const [onTop, setOnTop] = useState(true);
   const [data, setData] = useState<LauncherPayload>({});
   const [tickOffset, setTickOffset] = useState(0);
   const [charFilter, setCharFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [showOccupancy, setShowOccupancy] = useState(true);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<number>>(new Set());
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [executorChoices, setExecutorChoices] = useState<Record<number, string>>({});
+  const [feedback, setFeedback] = useState("");
   const [partialTarget, setPartialTarget] = useState<IndustryPlanRow | null>(null);
   const [completeTargets, setCompleteTargets] = useState<IndustryPlanRow[]>([]);
-  const [noteTarget, setNoteTarget] = useState<IndustryPlanRow | null>(null);
+  const [noteTarget, setNoteTarget] = useState<LauncherPlanRow | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; plan: IndustryPlanRow } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; plan: LauncherPlanRow } | null>(null);
 
-  const loadLauncher = () => {
-    const params = new URLSearchParams();
-    if (charFilter) params.set("char_name", charFilter);
-    if (categoryFilter) params.set("category", categoryFilter);
-    const qs = params.toString() ? `?${params.toString()}` : "";
-    void apiGet<LauncherPayload>(`/api/industry/launcher${qs}`)
-      .then((res) => {
-        setData(res);
-        setTickOffset(0);
-      })
-      .catch((err) => pushToast("刷新启动台失败", String(err), "error"));
-  };
+  const loadLauncher = useCallback(
+    (silent = false) => {
+      const savedScroll = listScrollRef.current?.scrollTop ?? 0;
+      const params = new URLSearchParams();
+      if (charFilter) params.set("char_name", charFilter);
+      if (categoryFilter) params.set("category", categoryFilter);
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      void apiGet<LauncherPayload>(`/api/industry/launcher${qs}`)
+        .then((res) => {
+          setData(res);
+          setTickOffset(0);
+          window.requestAnimationFrame(() => {
+            if (listScrollRef.current && savedScroll > 0) {
+              listScrollRef.current.scrollTop = savedScroll;
+            }
+          });
+        })
+        .catch((err) => {
+          if (!silent) pushToast("刷新启动台失败", String(err), "error");
+        });
+    },
+    [charFilter, categoryFilter, pushToast]
+  );
 
   useEffect(() => {
     loadLauncher();
-  }, [charFilter, categoryFilter]);
+  }, [loadLauncher]);
+
+  // 5 秒轮询（保持滚动位置、选中态、折叠组与本地执行人选择不重置）
+  useEffect(() => {
+    const poll = window.setInterval(() => loadLauncher(true), 5000);
+    return () => window.clearInterval(poll);
+  }, [loadLauncher]);
 
   useEffect(() => {
     if (prevLauncherTick.current === launcherEventTick) return;
     prevLauncherTick.current = launcherEventTick;
-    loadLauncher();
-  }, [launcherEventTick]);
+    loadLauncher(true);
+  }, [launcherEventTick, loadLauncher]);
 
   useEffect(() => {
     if (prevSettingsTick.current === settingsTick) return;
@@ -116,6 +246,7 @@ export const LauncherWindow: React.FC = () => {
     void hydrate();
   }, [settingsTick, hydrate]);
 
+  // 每秒倒计时心跳
   useEffect(() => {
     const timer = window.setInterval(() => setTickOffset((t) => t + 1), 1000);
     return () => window.clearInterval(timer);
@@ -142,36 +273,47 @@ export const LauncherWindow: React.FC = () => {
     if (!ok) pushToast("置顶切换", "当前浏览器模式不支持 OS 级置顶", "info");
   };
 
-  const runAction = async (plan: IndustryPlanRow, action: "start" | "revert", extra?: Record<string, unknown>) => {
+  const runAction = async (
+    plan: LauncherPlanRow,
+    action: "start" | "revert",
+    extra?: Record<string, unknown>
+  ) => {
+    const pickedChar = executorChoices[plan.id] ?? plan.char_name ?? plan.character;
     try {
-      const res = await apiSend<{ ok?: boolean; message?: string }>("POST", `/api/industry/plans/${plan.id}/status`, {
-        action,
-        ...(extra ?? {}),
-      });
+      const res = await apiSend<{ ok?: boolean; message?: string; reason?: string }>(
+        "POST",
+        `/api/industry/plans/${plan.id}/status`,
+        {
+          action,
+          ...(action === "start" && pickedChar ? { char_name: pickedChar } : {}),
+          ...(extra ?? {}),
+        }
+      );
       if (res.ok) {
+        const msg = action === "start" ? `已启动 #${plan.id}` : `已撤销 #${plan.id}`;
+        setFeedback(`${msg} ${plan.product_name ?? ""}`);
         pushToast(action === "start" ? "已启动" : "已撤销", `#${plan.id} ${plan.product_name ?? ""}`, "success");
-        loadLauncher();
+        loadLauncher(true);
       } else {
-        pushToast("操作未生效", res.message || "状态流转失败", "warning");
+        const msg = res.message || res.reason || "状态流转失败";
+        setFeedback(`操作未生效：${msg}`);
+        pushToast("操作未生效", msg, "warning");
       }
     } catch (err) {
+      setFeedback(`请求失败：${String(err)}`);
       pushToast("请求失败", String(err), "error");
     }
   };
 
-  const changeExecutor = async (plan: IndustryPlanRow, charName: string) => {
-    try {
-      await apiSend("PATCH", `/api/industry/plans/${plan.id}`, { char_name: charName });
-      pushToast("执行人已更新", `#${plan.id} → ${charName || "未分配"}`, "success");
-      loadLauncher();
-    } catch (err) {
-      pushToast("更新执行人失败", String(err), "error");
+  const handleStartButton = (plan: LauncherPlanRow) => {
+    setSelectedId(plan.id);
+    if (plan.block_reason && plan.can_force_start) {
+      const ok = window.confirm(`计划 #${plan.id} 存在前置提示：\n${plan.block_reason}\n\n确定强制启动吗？`);
+      if (!ok) return;
+      void runAction(plan, "start", { allow_short: true, allow_bp_short: Boolean(plan.bp_short) });
+      return;
     }
-  };
-
-  const openNoteDialog = (plan: IndustryPlanRow) => {
-    setNoteTarget(plan);
-    setNoteDraft(plan.notes ?? "");
+    void runAction(plan, "start");
   };
 
   const saveNote = async () => {
@@ -180,218 +322,366 @@ export const LauncherWindow: React.FC = () => {
       await apiSend("PATCH", `/api/industry/plans/${noteTarget.id}`, { notes: noteDraft });
       pushToast("备注已更新", `#${noteTarget.id}`, "success");
       setNoteTarget(null);
-      loadLauncher();
+      loadLauncher(true);
     } catch (err) {
       pushToast("备注保存失败", String(err), "error");
     }
   };
 
+  const toggleGroup = (gid: number) => {
+    if (!gid) return;
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(gid)) next.delete(gid);
+      else next.add(gid);
+      return next;
+    });
+  };
+
   const occupancyRows = data.occupancy?.rows ?? [];
-  const plans = data.plans ?? [];
+  const slotTotal = Number(data.occupancy?.slot_total || 1);
+  const allPlans = data.plans ?? [];
+
+  const visiblePlans = useMemo(() => {
+    return allPlans.filter((p) => {
+      const lvl = Number(p.indent ?? p.child_level ?? p.sub_level ?? 0);
+      if (lvl === 0) return true;
+      const gid = Number(p.group_id ?? p.group_number ?? 0);
+      return !collapsedGroups.has(gid);
+    });
+  }, [allPlans, collapsedGroups]);
+
+  const selectedPlan = useMemo(
+    () => allPlans.find((p) => p.id === selectedId) ?? null,
+    [allPlans, selectedId]
+  );
+
+  const filterSummary = `显示 ${visiblePlans.length} / ${data.total ?? allPlans.length}`;
 
   return (
-    <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-2.5 gap-2.5 min-h-0">
-      <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-block w-2 h-2 bg-[var(--primary)]" />
-          <span className="text-[13px] font-semibold text-[var(--text-bright)] truncate">产线启动小助手</span>
-          <span className="text-[11px] text-[var(--text-secondary)] truncate">{data.occupancy?.summary ?? ""}</span>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-0.5 text-[11px]"
-          >
-            {LAUNCHER_CATEGORIES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-          <select
-            value={charFilter}
-            onChange={(e) => setCharFilter(e.target.value)}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-0.5 text-[11px]"
-          >
-            <option value="">全部人物</option>
-            {occupancyRows.map((r) => (
-              <option key={r.name} value={r.name}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+    <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-1.5 gap-1.5 min-h-0">
+      {/* L1 工具条 */}
+      <div className="flex items-center gap-2 px-1 h-8 border-b border-[var(--border)] shrink-0">
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          className="h-6 w-28 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
+        >
+          {LAUNCHER_CATEGORIES.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+        <select
+          value={charFilter}
+          onChange={(e) => setCharFilter(e.target.value)}
+          className="h-6 w-36 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
+        >
+          <option value="">全部人物</option>
+          {occupancyRows.map((r) => (
+            <option key={r.name} value={r.name}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+        <span className="text-[12px] text-[var(--text-secondary)] truncate flex-1">{filterSummary}</span>
+        <label className="inline-flex items-center gap-1 text-[12px] cursor-pointer shrink-0 select-none">
+          <input
+            type="checkbox"
+            checked={onTop}
+            onChange={() => void toggleOnTop()}
+            className="accent-[var(--primary)]"
+          />
+          置顶
+        </label>
+        <RhineButton size="compact" icon="arrows-clockwise" onClick={() => loadLauncher()}>
+          刷新
+        </RhineButton>
+      </div>
+
+      {/* L2 占用面板（可折叠，≤4 行不滚动） */}
+      <div className="shrink-0 space-y-1">
+        <div className="flex items-center gap-2 px-1 h-6">
           <RhineButton
             size="compact"
             onClick={() => setShowOccupancy((v) => !v)}
-            title={showOccupancy ? "折叠人物占用面板" : "展开人物占用面板"}
+            className="w-6 px-0 justify-center"
+            title="折叠/展开产线占用"
           >
-            {showOccupancy ? "− 占用" : "+ 占用"}
+            {showOccupancy ? "−" : "+"}
           </RhineButton>
-          <RhineButton size="compact" variant={onTop ? "primary" : "default"} onClick={() => void toggleOnTop()}>
-            {onTop ? "已置顶" : "置顶"}
-          </RhineButton>
-          <RhineButton size="compact" icon="arrows-clockwise" onClick={loadLauncher}>
-            刷新
-          </RhineButton>
+          <span className="text-[12px] font-medium text-[var(--text-primary)]">产线占用</span>
+          <span className="text-[11px] text-[var(--text-secondary)] truncate">{data.occupancy?.summary ?? ""}</span>
         </div>
+        {showOccupancy && occupancyRows.length > 0 && (
+          <div className="space-y-0.5 max-h-[138px] overflow-auto px-0.5">
+            {occupancyRows.map((r) => (
+              <CapacityRowBar key={r.name} row={r} slotTotal={slotTotal} />
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* 可折叠产线占用条 */}
-      {showOccupancy && occupancyRows.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 shrink-0 max-h-40 overflow-auto">
-          {occupancyRows.map((r) => (
-            <div key={r.name} className="px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-[var(--text-bright)] truncate">{r.name}</span>
-                <RhineBadge tone={r.statusToken === "ACCENT_RED" ? "red" : r.statusToken === "ACCENT_GREEN" ? "green" : "primary"}>
-                  {r.statusText}
-                </RhineBadge>
-              </div>
-              <div className="flex items-center gap-2 text-[10px] text-[var(--text-secondary)]">
-                {r.lines.map((ln) => {
-                  const pct = ln.max > 0 ? Math.min(100, (ln.active / ln.max) * 100) : 0;
-                  return (
-                    <div key={ln.line} className="flex-1 space-y-0.5">
-                      <div className="flex justify-between">
-                        <span>{ln.label}</span>
-                        <span>
-                          {ln.active}/{ln.max}
-                        </span>
-                      </div>
-                      <div className="h-1.5 bg-[var(--bg-dark)] rounded-[1px] overflow-hidden">
-                        <div
-                          className={`h-full ${ln.active > ln.max ? "bg-[var(--accent-red)]" : "bg-[var(--primary)]"}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      {/* L3 产线列表（保留滚动位置） */}
+      <div
+        ref={listScrollRef}
+        className="flex-1 min-h-0 overflow-auto space-y-1 px-0.5"
+      >
+        {visiblePlans.length === 0 ? (
+          <div className="py-12 text-center text-[13px] text-[var(--text-secondary)]">该角色无产线计划</div>
+        ) : (
+          visiblePlans.map((p) => {
+            const st = (p.status || "pending").toLowerCase();
+            const isRunning = st === "in_progress" || st === "running";
+            const isSelected = selectedId === p.id;
+            const indent = Number(p.indent ?? p.child_level ?? p.sub_level ?? 0);
+            const gid = Number(p.group_id ?? p.group_number ?? 0);
+            const actionKind = p.action_kind || "none";
+            const execOptions = p.executor_options || [];
+            const chosenChar = executorChoices[p.id] ?? p.char_name ?? execOptions[0]?.value ?? "";
 
-      {/* 5 态互斥动作槽列表 */}
-      <RhineCard title={`产线队列 (${plans.length})`} className="flex-1 min-h-0" rhineFrame>
-        <div className="h-full overflow-auto divide-y divide-[var(--border)]/50">
-          {plans.length === 0 ? (
-            <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">当前无匹配产线</div>
-          ) : (
-            plans.map((p) => {
-              const st = p.status ?? "pending";
-              const isRunning = st === "in_progress" || st === "running";
-              const isReady = st === "ready" || st === "completing";
-              const isDone = st === "completed" || st === "done";
-              const isPendingShort = st === "pending" && Number(p.shortfall_count ?? 0) > 0;
-              const liveRem = p.remaining_sec !== null && p.remaining_sec !== undefined ? Number(p.remaining_sec) - tickOffset : null;
-              const remText = liveRem !== null ? (liveRem <= 0 ? "已超时" : fmtHms(liveRem)) : p.remaining_text ?? "";
-              const curChar = p.char_name || p.character || "";
+            const liveRem =
+              isRunning && p.remaining_sec !== null && p.remaining_sec !== undefined
+                ? Number(p.remaining_sec) - tickOffset
+                : null;
+            const durationDisplay =
+              liveRem !== null ? (liveRem <= 0 ? "已超时" : `剩 ${fmtHms(liveRem)}`) : p.duration_text || "";
 
-              return (
-                <div
-                  key={p.id}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setCtxMenu({ x: e.clientX, y: e.clientY, plan: p });
-                  }}
-                  title="点击复制蓝图/产物名，右键打开菜单（添加备注 / 部分启动 / 状态操作）"
-                  className="px-2.5 py-2 flex items-center justify-between gap-2 hover:bg-[var(--bg-hover)]/35 text-[12px]"
-                >
-                  <div
-                    className="min-w-0 flex-1 cursor-pointer"
-                    onClick={() => {
-                      const copyName = p.bp_name || p.product_name || "";
-                      if (!copyName) return;
-                      void copyToClipboard(copyName);
-                      pushToast("已复制名称", copyName, "success");
-                    }}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-[var(--text-secondary)]">#{p.id}</span>
-                      <span className="truncate font-medium text-[var(--text-bright)]">{p.product_name ?? p.bp_name ?? "—"}</span>
-                      <RhineBadge tone="neutral">
-                        {p.runs ?? 1}×{p.parallels ?? 1}
+            const slotWidth = actionKind === "start" && execOptions.length > 1 ? 196 : 96;
+
+            return (
+              <div
+                key={p.id}
+                onClick={() => {
+                  setSelectedId(p.id);
+                  const copyName = p.bp_name || p.product_name || "";
+                  if (copyName) {
+                    void copyToClipboard(copyName);
+                    setFeedback(`已复制：${copyName}`);
+                  }
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setSelectedId(p.id);
+                  setCtxMenu({ x: e.clientX, y: e.clientY, plan: p });
+                }}
+                style={{ paddingLeft: 10 + indent * 14 }}
+                className={`flex items-center gap-2.5 pr-2.5 py-1.5 min-h-[64px] rounded-[2px] border transition-colors cursor-pointer ${
+                  isSelected
+                    ? "bg-[var(--bg-surface-light)] border-[var(--primary)]/70"
+                    : "bg-[var(--bg-dark)] border-[var(--border)] hover:bg-[var(--bg-surface-light)]/70"
+                }`}
+              >
+                {indent > 0 && <span className="w-0.5 self-stretch bg-[var(--border)] shrink-0" />}
+
+                {/* 图标 */}
+                <div className="w-8 h-8 shrink-0 flex items-center justify-center rounded-[2px] bg-[var(--bg-surface)]">
+                  {p.product_type_id ? (
+                    <img
+                      src={`/api/icons/${p.product_type_id}.png`}
+                      alt=""
+                      className="w-8 h-8 object-contain"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = "none";
+                      }}
+                    />
+                  ) : (
+                    <span className="text-[12px] text-[var(--text-secondary)]">
+                      {(p.line_label || p.product_name || "?").slice(0, 1)}
+                    </span>
+                  )}
+                </div>
+
+                {/* 标题、状态徽章、副标题 */}
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[13px] font-medium text-[var(--text-bright)] truncate">
+                      {p.product_name ?? p.bp_name ?? `#${p.id}`}
+                    </span>
+                    <span
+                      className="px-1.5 h-5 inline-flex items-center rounded-[2px] bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-primary)] shrink-0"
+                      title={p.block_reason || p.action_tip || ""}
+                    >
+                      {st === "ready" ? "待下线" : isRunning ? "运行中" : "待启动"}
+                    </span>
+                    {p.bp_short && (
+                      <RhineBadge tone="red" className="shrink-0" >
+                        缺图
                       </RhineBadge>
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] mt-0.5">
-                      <select
-                        value={curChar}
-                        disabled={isDone}
-                        onChange={(e) => void changeExecutor(p, e.target.value)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0 text-[10px] text-[var(--text-primary)] max-w-[120px]"
-                      >
-                        <option value="">未分配人物</option>
-                        {occupancyRows.map((r) => (
-                          <option key={r.name} value={r.name}>
-                            {r.name}
-                          </option>
-                        ))}
-                        {curChar && !occupancyRows.some((r) => r.name === curChar) && (
-                          <option value={curChar}>{curChar}</option>
-                        )}
-                      </select>
-                      {p.notes && <span className="text-[var(--accent-cyan)] truncate">· {p.notes}</span>}
-                    </div>
+                    )}
+                    {Number(p.shortfall_count || 0) > 0 && st === "pending" && (
+                      <RhineBadge tone="yellow" className="shrink-0">
+                        缺料 {p.shortfall_count}
+                      </RhineBadge>
+                    )}
                   </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] truncate flex items-center gap-2">
+                    <span>
+                      #{p.id} · {p.line_label || p.category || "制造"} · {p.parallels ?? 1}×{p.runs ?? 1}
+                    </span>
+                    {p.char_name && <span>· {p.char_name}</span>}
+                    {p.notes && <span className="text-[var(--accent-cyan)] truncate">· {p.notes}</span>}
+                  </div>
+                </div>
 
-                  {/* 5 态互斥动作槽 */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {isDone ? (
-                      <RhineBadge tone="primary">已完成</RhineBadge>
-                    ) : isReady ? (
+                {/* 右侧固定宽度动作槽（时长 + 5 态互斥操作） */}
+                <div
+                  className="flex flex-col items-end gap-1 shrink-0"
+                  style={{ width: slotWidth }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span
+                    className={`text-[11px] tabular-nums truncate w-full text-right ${
+                      liveRem !== null && liveRem <= 0 ? "text-[var(--accent-red)] font-medium" : "text-[var(--text-primary)]"
+                    }`}
+                    title={p.duration_tip || ""}
+                  >
+                    {durationDisplay}
+                  </span>
+                  <div className="flex items-center justify-end gap-1 w-full h-[26px]">
+                    {actionKind === "toggle" && (
+                      <RhineButton size="compact" className="w-full" onClick={() => toggleGroup(gid)}>
+                        {collapsedGroups.has(gid) ? `展开(${p._pending_children ?? 0})` : p.action_text || "折叠"}
+                      </RhineButton>
+                    )}
+                    {actionKind === "complete" && (
+                      <RhineButton
+                        size="compact"
+                        variant="primary"
+                        className="w-full"
+                        title={p.action_tip || "点击下线入库"}
+                        onClick={() => setCompleteTargets([p])}
+                      >
+                        {p.action_text || "可下线"}
+                      </RhineButton>
+                    )}
+                    {actionKind === "start" && (
                       <>
-                        <RhineBadge tone="green">待下线</RhineBadge>
-                        <RhineButton size="compact" variant="primary" onClick={() => setCompleteTargets([p])}>
-                          完成入库
-                        </RhineButton>
-                      </>
-                    ) : isRunning ? (
-                      <>
-                        <RhineBadge tone={liveRem !== null && liveRem <= 0 ? "red" : "yellow"}>{remText || "运行中"}</RhineBadge>
-                        <RhineButton size="compact" onClick={() => void runAction(p, "revert")}>
-                          撤销
-                        </RhineButton>
-                        <RhineButton size="compact" variant="primary" onClick={() => setCompleteTargets([p])}>
-                          下线
-                        </RhineButton>
-                      </>
-                    ) : isPendingShort ? (
-                      <>
-                        <RhineBadge tone="red">缺料 {p.shortfall_count} 种</RhineBadge>
-                        <RhineButton size="compact" onClick={() => void runAction(p, "start", { allow_short: true })}>
-                          强启
-                        </RhineButton>
-                      </>
-                    ) : (
-                      <>
-                        <RhineBadge tone="cyan">待启动</RhineBadge>
-                        {(p.parallels ?? 1) > 1 && (
-                          <RhineButton size="compact" onClick={() => setPartialTarget(p)}>
-                            拆分
-                          </RhineButton>
+                        {execOptions.length > 1 && (
+                          <select
+                            value={chosenChar}
+                            onChange={(e) =>
+                              setExecutorChoices((prev) => ({ ...prev, [p.id]: e.target.value }))
+                            }
+                            title="本条产线执行人物（各行独立，轮询不重置）"
+                            className="h-[26px] w-[104px] min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 text-[11px]"
+                          >
+                            {execOptions.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
                         )}
-                        <RhineButton size="compact" variant="primary" onClick={() => void runAction(p, "start")}>
-                          启动
+                        <RhineButton
+                          size="compact"
+                          variant="primary"
+                          className="flex-1 min-w-[60px]"
+                          title={p.action_tip || "启动产线"}
+                          onClick={() => handleStartButton(p)}
+                        >
+                          {p.action_text || "启动"}
                         </RhineButton>
                       </>
                     )}
+                    {actionKind === "blocked" && (
+                      <RhineButton
+                        size="compact"
+                        className="w-full text-[var(--accent-yellow)]"
+                        title={p.action_tip || p.block_reason || "当前不可启动"}
+                        onClick={() => {
+                          setSelectedId(p.id);
+                          setFeedback(p.block_reason || p.action_tip || "当前不可启动");
+                        }}
+                      >
+                        {p.action_text || "阻塞"}
+                      </RhineButton>
+                    )}
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
-      </RhineCard>
+              </div>
+            );
+          })
+        )}
+      </div>
 
-      {/* 右键菜单 */}
+      {/* L4 详情 / 执行面板 */}
+      <div className="shrink-0 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-2 space-y-1.5 text-[12px]">
+        {!selectedPlan ? (
+          <div className="text-[var(--text-secondary)] truncate">
+            点击任意产线查看详情与开工校验（自动复制蓝图/产品名）
+          </div>
+        ) : (
+          <>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 space-y-0.5">
+                <div className="font-medium text-[var(--text-bright)] truncate">
+                  #{selectedPlan.id} {selectedPlan.product_name ?? selectedPlan.bp_name} ·{" "}
+                  {selectedPlan.parallels ?? 1}×{selectedPlan.runs ?? 1} · ME{selectedPlan.me_level ?? selectedPlan.me ?? 0}/TE
+                  {selectedPlan.te_level ?? selectedPlan.te ?? 0}
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] flex flex-wrap gap-x-3 gap-y-0.5">
+                  <span>原料机库 #{selectedPlan.mat_hangar_id_effective ?? data.default_mat_hangar_id ?? "未设"}</span>
+                  <span>
+                    蓝图：
+                    <b className={selectedPlan.bp_short ? "text-[var(--accent-red)]" : "text-[var(--accent-green)]"}>
+                      {selectedPlan.bp_short || (selectedPlan.blueprint_ready === false ? "未就绪" : "就绪")}
+                    </b>
+                  </span>
+                  <span>
+                    缺料：
+                    <b
+                      className={
+                        Number(selectedPlan.shortfall_count || 0) > 0
+                          ? "text-[var(--accent-yellow)]"
+                          : "text-[var(--accent-green)]"
+                      }
+                    >
+                      {selectedPlan.shortfall_count ?? 0} 种
+                    </b>
+                  </span>
+                  {selectedPlan.block_reason && (
+                    <span className="text-[var(--accent-red)]">校验：{selectedPlan.block_reason}</span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(selectedPlan.status || "").toLowerCase() === "pending" && (selectedPlan.parallels ?? 1) > 1 && (
+                  <RhineButton size="compact" onClick={() => setPartialTarget(selectedPlan)}>
+                    部分启动
+                  </RhineButton>
+                )}
+                {(selectedPlan.status === "in_progress" || selectedPlan.status === "running") && (
+                  <RhineButton size="compact" onClick={() => void runAction(selectedPlan, "revert")}>
+                    撤销启动
+                  </RhineButton>
+                )}
+                {selectedPlan.action_kind === "complete" && (
+                  <RhineButton size="compact" variant="primary" onClick={() => setCompleteTargets([selectedPlan])}>
+                    完成下线
+                  </RhineButton>
+                )}
+                {selectedPlan.action_kind === "start" && (
+                  <RhineButton size="compact" variant="primary" onClick={() => handleStartButton(selectedPlan)}>
+                    {selectedPlan.action_text || "启动"}
+                  </RhineButton>
+                )}
+              </div>
+            </div>
+            {feedback && <div className="text-[11px] text-[var(--text-secondary)] truncate">{feedback}</div>}
+          </>
+        )}
+      </div>
+
+      {/* 行右键菜单 */}
       {ctxMenu && (
         <div
-          className="fixed z-50 min-w-[148px] bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] shadow-xl py-1 text-[12px]"
-          style={{ left: Math.min(ctxMenu.x, window.innerWidth - 160), top: Math.min(ctxMenu.y, window.innerHeight - 140) }}
+          className="fixed z-50 min-w-[148px] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-xl py-1 text-[12px]"
+          style={{
+            left: Math.min(ctxMenu.x, window.innerWidth - 160),
+            top: Math.min(ctxMenu.y, window.innerHeight - 140),
+          }}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <button
@@ -400,10 +690,11 @@ export const LauncherWindow: React.FC = () => {
             onClick={() => {
               const p = ctxMenu.plan;
               setCtxMenu(null);
-              openNoteDialog(p);
+              setNoteTarget(p);
+              setNoteDraft(p.notes ?? "");
             }}
           >
-            添加/编辑备注…
+            添加备注…
           </button>
           {(ctxMenu.plan.status ?? "pending") === "pending" && (ctxMenu.plan.parallels ?? 1) > 1 && (
             <button
@@ -422,7 +713,7 @@ export const LauncherWindow: React.FC = () => {
             type="button"
             className="w-full px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
             onClick={() => {
-              const name = ctxMenu.plan.product_name ?? ctxMenu.plan.bp_name ?? "";
+              const name = ctxMenu.plan.bp_name || ctxMenu.plan.product_name || "";
               setCtxMenu(null);
               void copyToClipboard(name);
               pushToast("已复制物品名", name, "success");
@@ -433,7 +724,7 @@ export const LauncherWindow: React.FC = () => {
         </div>
       )}
 
-      {/* 备注编辑对话框 */}
+      {/* 备注编辑弹窗 */}
       <RhineDialog
         open={Boolean(noteTarget)}
         onOpenChange={(o) => !o && setNoteTarget(null)}
@@ -470,7 +761,7 @@ export const LauncherWindow: React.FC = () => {
         onOpenChange={(o) => !o && setPartialTarget(null)}
         onStarted={() => {
           pushToast("部分启动成功", "已拆分产线", "success");
-          loadLauncher();
+          loadLauncher(true);
         }}
         onError={(t, d) => pushToast(t, d, "error")}
       />
@@ -480,7 +771,7 @@ export const LauncherWindow: React.FC = () => {
         onOpenChange={(o) => !o && setCompleteTargets([])}
         onCompleted={(msg) => {
           pushToast("下线完成", msg, "success");
-          loadLauncher();
+          loadLauncher(true);
         }}
         onError={(t, d) => pushToast(t, d, "error")}
       />
@@ -491,6 +782,8 @@ export const LauncherWindow: React.FC = () => {
 interface ProcurementRow {
   type_id?: number;
   name?: string;
+  zh_name?: string;
+  en_name?: string;
   type_name?: string;
   need?: number;
   owned?: number;
@@ -511,12 +804,45 @@ interface ProcurementPayload {
   need_buy?: ProcurementRow[];
   in_stock?: ProcurementRow[];
   clipboard_text?: string;
+  total_buy_qty?: number;
   ready_plan_ids?: number[];
 }
 
 interface HangarOption {
   id: number;
   name: string;
+}
+
+interface WalletImportResult {
+  ok: boolean;
+  hangar_id: number;
+  added: number;
+  unmatched_count: number;
+  sales_skipped: number;
+  unparsed_lines: number;
+  total_cost: number;
+  items?: {
+    time?: string;
+    type_id: number | null;
+    name: string;
+    qty: number;
+    unit_price: number;
+    total_price: number;
+    status: string;
+  }[];
+  changes?: unknown[];
+}
+
+function procDisplayName(row: ProcurementRow): string {
+  return row.zh_name || row.name || row.type_name || row.en_name || String(row.type_id ?? "—");
+}
+
+function fmtExact(val: number | null | undefined, digits = 2): string {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+  return Number(val).toLocaleString("zh-CN", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
 }
 
 export const ProcurementWindow: React.FC = () => {
@@ -531,11 +857,11 @@ export const ProcurementWindow: React.FC = () => {
   const settingsTick = useShellStore((s) => s.eventVersion.settings_changed || 0);
   const prevProcTick = useRef(procEventTick);
   const prevSettingsTick = useRef(settingsTick);
+
   const [onTop, setOnTop] = useState(true);
   const [hub, setHub] = useState("Jita");
   const [priceType, setPriceType] = useState<"sell" | "buy">("sell");
   const [data, setData] = useState<ProcurementPayload>({});
-  const [completingAll, setCompletingAll] = useState(false);
   const [copyHint, setCopyHint] = useState("");
   const [hiddenIds, setHiddenIds] = useState<Set<number>>(new Set());
   const [qtyOverrides, setQtyOverrides] = useState<Record<number, number>>({});
@@ -545,25 +871,49 @@ export const ProcurementWindow: React.FC = () => {
   const [targetHangarId, setTargetHangarId] = useState<number>(0);
   const [addingStock, setAddingStock] = useState(false);
 
-  const loadData = () => {
-    void apiGet<ProcurementPayload>(`/api/industry/procurement?hub=${encodeURIComponent(hub)}&price_type=${priceType}`)
-      .then((res) => {
-        setData(res);
-        setHiddenIds(new Set());
-        setQtyOverrides({});
-      })
-      .catch((err) => pushToast("读取待采购失败", String(err), "error"));
-  };
+  // 钱包采购导入弹窗
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [walletText, setWalletText] = useState("");
+  const [walletImporting, setWalletImporting] = useState(false);
+  const [walletResult, setWalletResult] = useState<WalletImportResult | null>(null);
+
+  // 批量完成结算弹窗
+  const [completePlans, setCompletePlans] = useState<IndustryPlanRow[]>([]);
+
+  const loadData = useCallback(
+    (resetLocal = false) => {
+      void apiGet<ProcurementPayload>(
+        `/api/industry/procurement?hub=${encodeURIComponent(hub)}&price_type=${priceType}`
+      )
+        .then((res) => {
+          setData(res);
+          if (resetLocal) {
+            setHiddenIds(new Set());
+            setQtyOverrides({});
+          }
+        })
+        .catch((err) => {
+          if (resetLocal) pushToast("读取待采购失败", String(err), "error");
+        });
+    },
+    [hub, priceType, pushToast]
+  );
 
   useEffect(() => {
-    loadData();
-  }, [hub, priceType]);
+    loadData(true);
+  }, [loadData]);
+
+  // 10 秒轮询：保留用户局部隐藏/修改数量/弹窗状态
+  useEffect(() => {
+    const poll = window.setInterval(() => loadData(false), 10000);
+    return () => window.clearInterval(poll);
+  }, [loadData]);
 
   useEffect(() => {
     if (prevProcTick.current === procEventTick) return;
     prevProcTick.current = procEventTick;
-    loadData();
-  }, [procEventTick]);
+    loadData(false);
+  }, [procEventTick, loadData]);
 
   useEffect(() => {
     if (prevSettingsTick.current === settingsTick) return;
@@ -576,14 +926,30 @@ export const ProcurementWindow: React.FC = () => {
       .then((res) => {
         const list = res.items || [];
         setHangars(list);
-        if (list.length > 0) setTargetHangarId(list[0].id);
+        if (list.length > 0) setTargetHangarId((cur) => cur || list[0].id);
       })
       .catch(() => {});
   }, []);
 
+  // Esc 快捷关闭工具窗（对齐 ProcurementWindow.qml）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (walletOpen || editQtyRow || completePlans.length > 0) return;
+      const api = getDesktopApi();
+      if (api?.close_tool_window) {
+        void api.close_tool_window("procurement");
+      } else {
+        window.close();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [walletOpen, editQtyRow, completePlans.length]);
+
   const flashHint = (msg: string) => {
     setCopyHint(msg);
-    window.setTimeout(() => setCopyHint((cur) => (cur === msg ? "" : cur)), 3200);
+    window.setTimeout(() => setCopyHint((cur) => (cur === msg ? "" : cur)), 5000);
   };
 
   const toggleOnTop = async () => {
@@ -610,13 +976,21 @@ export const ProcurementWindow: React.FC = () => {
     [data.in_stock, hiddenIds]
   );
 
+  const totalBuyVol = useMemo(
+    () =>
+      needBuy.reduce(
+        (acc, r) => acc + Number(r.volume ?? 0) * Math.max(0, Number(r.to_buy ?? 0)),
+        0
+      ),
+    [needBuy]
+  );
+
   const copyLine = async (row: ProcurementRow) => {
-    const name = row.name ?? row.type_name ?? String(row.type_id ?? "");
+    const name = procDisplayName(row);
     const qty = Math.ceil(Number(row.to_buy ?? row.need ?? row.needed ?? 0));
-    const text = `${name}* ${qty}`;
+    const text = `${name} ${qty}`;
     await copyToClipboard(text);
     flashHint(`已复制：${text}`);
-    pushToast("已复制条目", text, "success");
   };
 
   const copyAll = async () => {
@@ -625,10 +999,10 @@ export const ProcurementWindow: React.FC = () => {
       return;
     }
     const text = needBuy
-      .map((r) => `${r.name ?? r.type_name ?? r.type_id}* ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
+      .map((r) => `${procDisplayName(r)} ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
       .join("\n");
     await copyToClipboard(text);
-    flashHint(`已复制 ${needBuy.length} 种采购材料`);
+    flashHint(`已复制 ${needBuy.length} 种 Multibuy`);
     pushToast("已复制采购清单", `共 ${needBuy.length} 种材料`, "success");
   };
 
@@ -655,7 +1029,7 @@ export const ProcurementWindow: React.FC = () => {
       });
       const hName = hangars.find((h) => h.id === targetHangarId)?.name ?? String(targetHangarId);
       pushToast("增量入库成功", `已将 ${res.added} 种采购材料写入「${hName}」`, "success");
-      loadData();
+      loadData(true);
     } catch (err) {
       pushToast("增量入库失败", String(err), "error");
     } finally {
@@ -663,82 +1037,124 @@ export const ProcurementWindow: React.FC = () => {
     }
   };
 
-  const completeAllReady = async () => {
-    const ids = data.ready_plan_ids ?? [];
-    if (ids.length === 0) return;
-    setCompletingAll(true);
-    let okCount = 0;
-    for (const id of ids) {
-      try {
-        const res = await apiSend<{ ok?: boolean }>("POST", `/api/industry/plans/${id}/status`, { action: "complete" });
-        if (res.ok) okCount += 1;
-      } catch {
-        // 单条失败继续处理其余计划
-      }
-    }
-    setCompletingAll(false);
-    pushToast("批量下线结束", `成功完成 ${okCount}/${ids.length} 项待下线计划`, okCount > 0 ? "success" : "warning");
-    loadData();
+  const openWalletImport = async () => {
+    setWalletResult(null);
+    setWalletOpen(true);
+    const clip = await readFromClipboard();
+    if (clip && !walletText) setWalletText(clip);
   };
 
+  const submitWalletImport = async () => {
+    if (!walletText.trim()) {
+      pushToast("请输入交易记录", "请从游戏「钱包 → 交易记录」Ctrl+A/C 复制粘贴", "warning");
+      return;
+    }
+    setWalletImporting(true);
+    try {
+      const res = await apiSend<WalletImportResult>("POST", "/api/industry/procurement/import-wallet", {
+        text: walletText,
+        hangar_id: targetHangarId || undefined,
+      });
+      setWalletResult(res);
+      pushToast(
+        "钱包导入完成",
+        `已入库 ${res.added} 种，总成本 ${fmtIsk(res.total_cost, 0)} ISK`,
+        res.added > 0 ? "success" : "info"
+      );
+      loadData(false);
+    } catch (err) {
+      pushToast("钱包导入失败", String(err), "error");
+    } finally {
+      setWalletImporting(false);
+    }
+  };
+
+  const openCompleteAllDialog = async () => {
+    const ids = data.ready_plan_ids ?? [];
+    if (ids.length === 0) return;
+    try {
+      const res = await apiGet<{ items?: IndustryPlanRow[] }>("/api/industry/plans?status=待下线");
+      const targetSet = new Set(ids);
+      const rows = (res.items || []).filter((p) => targetSet.has(p.id));
+      if (rows.length > 0) {
+        setCompletePlans(rows);
+      } else {
+        setCompletePlans(ids.map((id) => ({ id, status: "ready", product_name: `计划 #${id}` })));
+      }
+    } catch {
+      setCompletePlans(ids.map((id) => ({ id, status: "ready", product_name: `计划 #${id}` })));
+    }
+  };
+
+  // 严格对齐 ui_qml/bridge/procurement_bridge.py::_HEADERS (6 列)
   const columns = useMemo<ColumnDef<ProcurementRow, unknown>[]>(
     () => [
       {
-        header: "材料",
+        header: "物品名称",
         id: "name",
-        accessorFn: (r) => r.name ?? r.type_name ?? String(r.type_id ?? "—"),
-        size: 190,
+        accessorFn: (r) => procDisplayName(r),
+        size: 180,
+        meta: {
+          stretch: true,
+          tooltip: (r) =>
+            `${procDisplayName(r)} · 库存 ${fmtNum(r.owned ?? r.in_stock ?? 0)} · 单价 ${fmtExact(r.price, 2)} · 单件体积 ${fmtNum(r.volume ?? 0, 2)} m³`,
+        },
       },
       {
-        header: "需求",
+        header: "总需求",
         id: "need",
         accessorFn: (r) => Number(r.need ?? r.needed ?? 0),
-        size: 80,
-        cell: (c) => fmtNum(c.getValue() as number),
+        size: 76,
+        meta: { align: "right", numeric: true },
+        cell: (c) => fmtNum(c.getValue() as number, 0),
       },
       {
-        header: "库存",
-        id: "owned",
-        accessorFn: (r) => Number(r.owned ?? r.in_stock ?? 0),
-        size: 80,
-        cell: (c) => fmtNum(c.getValue() as number),
-      },
-      {
-        header: "需买",
+        header: "需采购",
         accessorKey: "to_buy",
-        size: 85,
+        size: 76,
+        meta: { align: "right", numeric: true },
         cell: (c) => {
           const val = Number(c.getValue() ?? 0);
           return (
-            <span className={val > 0 ? "font-medium text-[var(--accent-yellow)]" : "text-[var(--accent-green)]"}>
-              {fmtNum(val)}
+            <span className={val > 0 ? "font-medium text-[var(--accent-red)]" : "text-[var(--accent-green)]"}>
+              {fmtNum(val, 0)}
             </span>
           );
         },
       },
-      { header: "单价", accessorKey: "price", size: 95, cell: (c) => fmtIsk(c.getValue() as number) },
       {
         header: "买卖差价",
         accessorKey: "spread",
-        size: 95,
-        cell: (c) => (c.getValue() == null ? "—" : fmtIsk(Number(c.getValue()))),
+        size: 132,
+        meta: { align: "right", numeric: true },
+        cell: (c) => (c.getValue() == null ? "—" : fmtExact(Number(c.getValue()), 2)),
       },
       {
-        header: "自制/件",
-        accessorKey: "make_cost",
-        size: 95,
-        cell: (c) => (c.getValue() == null ? "—" : fmtIsk(Number(c.getValue()))),
+        header: "总价",
+        accessorKey: "total",
+        size: 132,
+        meta: { align: "right", numeric: true },
+        cell: (c) => fmtExact(Number(c.getValue() ?? 0), 2),
       },
-      { header: "金额", accessorKey: "total", size: 105, cell: (c) => fmtIsk(c.getValue() as number) },
+      {
+        header: "自制成本/件",
+        accessorKey: "make_cost",
+        size: 132,
+        meta: { align: "right", numeric: true },
+        cell: (c) => (c.getValue() == null ? "—" : fmtExact(Number(c.getValue()), 2)),
+      },
     ],
     []
   );
 
   const buildMenu = (row: ProcurementRow, editable: boolean): TableContextItem<ProcurementRow>[] => {
-    const name = row.name ?? row.type_name ?? String(row.type_id ?? "");
+    const name = procDisplayName(row);
     const qty = Math.ceil(Number(row.to_buy ?? row.need ?? row.needed ?? 0));
     return [
-      { label: "复制整行 (Multibuy)", onClick: () => void copyLine(row) },
+      {
+        label: "复制整行",
+        onClick: () => void copyLine(row),
+      },
       {
         label: "复制数量",
         onClick: () => {
@@ -747,7 +1163,7 @@ export const ProcurementWindow: React.FC = () => {
         },
       },
       {
-        label: "复制材料名称",
+        label: "复制名称",
         onClick: () => {
           void copyToClipboard(name);
           flashHint(`已复制名称：${name}`);
@@ -757,14 +1173,14 @@ export const ProcurementWindow: React.FC = () => {
         ? [
             { separator: true, label: "" },
             {
-              label: "修改需买数量…",
+              label: "修改数量",
               onClick: () => {
                 setEditQtyRow(row);
                 setEditQtyVal(String(qty));
               },
             },
             {
-              label: "从此清单移除此行",
+              label: "删除此行",
               danger: true,
               onClick: () => {
                 if (row.type_id !== undefined) {
@@ -778,78 +1194,99 @@ export const ProcurementWindow: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-2.5 gap-2.5 min-h-0">
-      <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-block w-2 h-2 bg-[var(--accent-yellow)]" />
-          <span className="text-[13px] font-semibold text-[var(--text-bright)] truncate">{data.title || "采购小助手"}</span>
-          {copyHint && <RhineBadge tone="green">{copyHint}</RhineBadge>}
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+    <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-2 gap-2 min-h-0">
+      {/* 工具栏第一行：价格类型 + 来源 + 置顶 */}
+      <div className="flex items-center gap-2 shrink-0 text-[12px]">
+        <span className="text-[var(--text-secondary)]">价格类型:</span>
+        <select
+          value={priceType}
+          onChange={(e) => setPriceType(e.target.value as "sell" | "buy")}
+          className="h-7 w-[84px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
+        >
+          <option value="sell">卖单价</option>
+          <option value="buy">买单价</option>
+        </select>
+        <span className="text-[var(--text-secondary)]">来源:</span>
+        <select
+          value={hub}
+          onChange={(e) => setHub(e.target.value)}
+          className="h-7 w-[92px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
+        >
+          {["Jita", "Amarr", "Dodixie", "Rens", "Hek"].map((h) => (
+            <option key={h} value={h}>
+              {h}
+            </option>
+          ))}
+        </select>
+        <div className="flex-1" />
+        <label className="inline-flex items-center gap-1 text-[12px] cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={onTop}
+            onChange={() => void toggleOnTop()}
+            className="accent-[var(--primary)]"
+          />
+          置顶
+        </label>
+      </div>
+
+      {/* 工具栏第二行（Flow 自动折行） */}
+      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <RhineButton size="compact" icon="arrows-clockwise" onClick={() => loadData(true)}>
+          刷新计算
+        </RhineButton>
+        <RhineButton size="compact" icon="copy" onClick={() => void copyAll()}>
+          复制到剪贴板
+        </RhineButton>
+        {hangars.length > 0 && (
           <select
-            value={hub}
-            onChange={(e) => setHub(e.target.value)}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px]"
+            value={targetHangarId}
+            onChange={(e) => setTargetHangarId(Number(e.target.value))}
+            className="h-6 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px] max-w-[120px]"
           >
-            {["Jita", "Amarr", "Dodixie", "Rens", "Hek"].map((h) => (
-              <option key={h} value={h}>
-                {h}
+            {hangars.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.name}
               </option>
             ))}
           </select>
-          <select
-            value={priceType}
-            onChange={(e) => setPriceType(e.target.value as "sell" | "buy")}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px]"
-          >
-            <option value="sell">卖单价</option>
-            <option value="buy">买单价</option>
-          </select>
-          <RhineButton size="compact" icon="copy" onClick={() => void copyAll()}>
-            复制清单
+        )}
+        <RhineButton
+          size="compact"
+          disabled={addingStock || needBuy.length === 0}
+          onClick={() => void addIncrementalToHangar()}
+        >
+          {addingStock ? "入库中..." : "增量添加到仓库"}
+        </RhineButton>
+        <RhineButton
+          size="compact"
+          onClick={() => void openWalletImport()}
+          title="在游戏「钱包 → 交易记录」Ctrl+A/C 复制后粘贴，负 ISK 买入行将按成本价入库"
+        >
+          从钱包交易记录粘贴
+        </RhineButton>
+        {data.complete_all_text && (
+          <RhineButton size="compact" variant="primary" onClick={() => void openCompleteAllDialog()}>
+            {data.complete_all_text}
           </RhineButton>
-          {hangars.length > 0 && (
-            <>
-              <select
-                value={targetHangarId}
-                onChange={(e) => setTargetHangarId(Number(e.target.value))}
-                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px] max-w-[110px]"
-              >
-                {hangars.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.name}
-                  </option>
-                ))}
-              </select>
-              <RhineButton size="compact" disabled={addingStock || needBuy.length === 0} onClick={() => void addIncrementalToHangar()}>
-                {addingStock ? "入库中..." : "增量添加到仓库"}
-              </RhineButton>
-            </>
-          )}
-          {data.complete_all_text && (
-            <RhineButton size="compact" variant="primary" disabled={completingAll} onClick={() => void completeAllReady()}>
-              {completingAll ? "完成中..." : data.complete_all_text}
-            </RhineButton>
-          )}
-          <RhineButton size="compact" variant={onTop ? "primary" : "default"} onClick={() => void toggleOnTop()}>
-            {onTop ? "已置顶" : "置顶"}
-          </RhineButton>
-          <RhineButton size="compact" icon="arrows-clockwise" onClick={loadData}>
-            刷新
-          </RhineButton>
-        </div>
+        )}
       </div>
 
+      {/* 双分区表格 */}
       <div className="flex-1 min-h-0">
         <RhineSplitView
           direction="vertical"
-          initialRatio={0.6}
+          initialRatio={0.62}
           first={
-            <RhineCard title={`需采购 (${needBuy.length}) · 双击复制 · 右键菜单`} className="h-full" rhineFrame>
+            <RhineCard
+              title={`需采购 (${needBuy.length}) · 估重 ${fmtNum(totalBuyVol, 1)} m³`}
+              className="h-full"
+              rhineFrame
+            >
               <RhineDataTable
                 data={needBuy}
                 columns={columns}
-                persistKey="proc_need_buy"
+                persistKey="proc_need_buy_v2"
                 emptyText="所有材料均已备足"
                 getRowId={(r, i) => String(r.type_id ?? i)}
                 onRowDoubleClick={(r) => void copyLine(r)}
@@ -858,11 +1295,11 @@ export const ProcurementWindow: React.FC = () => {
             </RhineCard>
           }
           second={
-            <RhineCard title={`已备足 (${inStock.length})`} className="h-full">
+            <RhineCard title={`库存已备足 (${inStock.length})`} className="h-full">
               <RhineDataTable
                 data={inStock}
                 columns={columns}
-                persistKey="proc_in_stock"
+                persistKey="proc_in_stock_v2"
                 emptyText="暂无已备足材料"
                 getRowId={(r, i) => String(r.type_id ?? i)}
                 onRowDoubleClick={(r) => void copyLine(r)}
@@ -873,14 +1310,17 @@ export const ProcurementWindow: React.FC = () => {
         />
       </div>
 
-      <div className="px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[11px] text-[var(--text-secondary)] shrink-0 truncate">
-        {data.summary || "加载汇总中..."}
+      {/* 底部汇总 + 5s 复制提示 */}
+      <div className="flex items-center gap-2 px-2 py-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[11px] shrink-0">
+        <span className="flex-1 text-[var(--text-secondary)] truncate">{data.summary || "加载汇总中..."}</span>
+        {copyHint && <span className="text-[var(--accent-green)] shrink-0">{copyHint}</span>}
       </div>
 
+      {/* 修改数量弹窗 */}
       <RhineDialog
         open={Boolean(editQtyRow)}
         onOpenChange={(o) => !o && setEditQtyRow(null)}
-        title={`修改需买数量 · ${editQtyRow?.name ?? editQtyRow?.type_name ?? ""}`}
+        title={`修改数量 · ${editQtyRow ? procDisplayName(editQtyRow) : ""}`}
         width={360}
       >
         <div className="space-y-3">
@@ -892,7 +1332,10 @@ export const ProcurementWindow: React.FC = () => {
             onChange={(e) => setEditQtyVal(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && editQtyRow?.type_id !== undefined) {
-                setQtyOverrides((prev) => ({ ...prev, [Number(editQtyRow.type_id)]: Math.max(0, Number(editQtyVal) || 0) }));
+                setQtyOverrides((prev) => ({
+                  ...prev,
+                  [Number(editQtyRow.type_id)]: Math.max(0, Number(editQtyVal) || 0),
+                }));
                 setEditQtyRow(null);
               }
             }}
@@ -906,7 +1349,10 @@ export const ProcurementWindow: React.FC = () => {
               variant="primary"
               onClick={() => {
                 if (editQtyRow?.type_id !== undefined) {
-                  setQtyOverrides((prev) => ({ ...prev, [Number(editQtyRow.type_id)]: Math.max(0, Number(editQtyVal) || 0) }));
+                  setQtyOverrides((prev) => ({
+                    ...prev,
+                    [Number(editQtyRow.type_id)]: Math.max(0, Number(editQtyVal) || 0),
+                  }));
                 }
                 setEditQtyRow(null);
               }}
@@ -916,6 +1362,79 @@ export const ProcurementWindow: React.FC = () => {
           </div>
         </div>
       </RhineDialog>
+
+      {/* 钱包交易记录粘贴导入弹窗 */}
+      <RhineDialog
+        open={walletOpen}
+        onOpenChange={setWalletOpen}
+        title="从钱包交易记录粘贴导入"
+        subtitle="POST /api/industry/procurement/import-wallet"
+        width={620}
+      >
+        <div className="space-y-3 text-[12px]">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[var(--text-secondary)]">
+              目标原料机库：
+              <b className="text-[var(--text-bright)]">
+                {hangars.find((h) => h.id === targetHangarId)?.name || "默认材料机库"}
+              </b>
+            </span>
+            <RhineButton
+              size="compact"
+              onClick={() =>
+                void readFromClipboard().then((t) => {
+                  if (t) setWalletText(t);
+                  else pushToast("剪贴板为空", "未读取到文本", "info");
+                })
+              }
+            >
+              读取剪贴板
+            </RhineButton>
+          </div>
+          <textarea
+            value={walletText}
+            onChange={(e) => setWalletText(e.target.value)}
+            rows={7}
+            placeholder="在游戏「钱包 → 交易记录」中 Ctrl+A / Ctrl+C 复制后粘贴至此..."
+            className="w-full p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] font-mono text-[11px] outline-none focus:border-[var(--primary)]"
+          />
+          {walletResult && (
+            <div className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1 text-[11px]">
+              <div className="flex flex-wrap gap-3">
+                <RhineBadge tone="green">入库 {walletResult.added} 种</RhineBadge>
+                <RhineBadge tone={walletResult.unmatched_count > 0 ? "yellow" : "neutral"}>
+                  未匹配 {walletResult.unmatched_count}
+                </RhineBadge>
+                <RhineBadge tone="neutral">跳过卖出 {walletResult.sales_skipped}</RhineBadge>
+                <RhineBadge tone="neutral">未解析行 {walletResult.unparsed_lines}</RhineBadge>
+                <span className="text-[var(--text-primary)]">
+                  总成本 <b>{fmtIsk(walletResult.total_cost, 2)}</b> ISK
+                </span>
+              </div>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <RhineButton size="compact" onClick={() => setWalletOpen(false)}>
+              关闭
+            </RhineButton>
+            <RhineButton size="compact" variant="primary" disabled={walletImporting} onClick={() => void submitWalletImport()}>
+              {walletImporting ? "导入中..." : "解析并入库"}
+            </RhineButton>
+          </div>
+        </div>
+      </RhineDialog>
+
+      {/* 批量下线结算弹窗 */}
+      <CompletePlansDialog
+        open={completePlans.length > 0}
+        plans={completePlans}
+        onOpenChange={(o) => !o && setCompletePlans([])}
+        onCompleted={(msg) => {
+          pushToast("批量下线完成", msg, "success");
+          loadData(true);
+        }}
+        onError={(t, d) => pushToast(t, d, "error")}
+      />
     </div>
   );
 };

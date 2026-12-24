@@ -41,6 +41,8 @@ def _init_minimal_ref_db(path: Path) -> None:
             type_id INTEGER PRIMARY KEY,
             zh_name TEXT,
             en_name TEXT,
+            en_group_name TEXT,
+            zh_group_name TEXT,
             volume REAL DEFAULT 1.0,
             market_group_id INTEGER,
             group_id INTEGER,
@@ -81,19 +83,27 @@ def _init_minimal_ref_db(path: Path) -> None:
             region_id INTEGER,
             security_status REAL
         );
+        CREATE TABLE solar_system (
+            solar_system_id INTEGER PRIMARY KEY,
+            solar_system_name TEXT,
+            region_id INTEGER,
+            security REAL
+        );
         INSERT INTO systems VALUES (30000142, 'Jita', 10000002, 0.95);
         INSERT INTO systems VALUES (30002187, 'Amarr', 10000043, 1.0);
+        INSERT INTO solar_system VALUES (30000142, 'Jita', 10000002, 0.95);
+        INSERT INTO solar_system VALUES (30002187, 'Amarr', 10000043, 1.0);
         INSERT INTO market_tree VALUES (4, NULL, '舰船', 'Ships');
         INSERT INTO market_tree VALUES (19, NULL, '贸易货物', 'Trade Goods');
         INSERT INTO market_tree VALUES (100, 4, '护卫舰', 'Frigates');
-        INSERT INTO item (type_id, zh_name, en_name, volume, market_group_id, portion_size)
-            VALUES (34, '三钛合金', 'Tritanium', 0.01, 19, 1);
-        INSERT INTO item (type_id, zh_name, en_name, volume, market_group_id, portion_size)
-            VALUES (35, '类银超金属', 'Pyerite', 0.01, 19, 1);
-        INSERT INTO item (type_id, zh_name, en_name, volume, market_group_id, portion_size)
-            VALUES (587, '裂谷级', 'Rifter', 27500, 100, 1);
-        INSERT INTO item (type_id, zh_name, en_name, volume, market_group_id, portion_size)
-            VALUES (787, '裂谷级蓝图', 'Rifter Blueprint', 0.01, NULL, 1);
+        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, portion_size)
+            VALUES (34, '三钛合金', 'Tritanium', 'Mineral', '矿物', 0.01, 19, 1);
+        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, portion_size)
+            VALUES (35, '类银超金属', 'Pyerite', 'Mineral', '矿物', 0.01, 19, 1);
+        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, portion_size)
+            VALUES (587, '裂谷级', 'Rifter', 'Frigate', '护卫舰', 27500, 100, 1);
+        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, portion_size)
+            VALUES (787, '裂谷级蓝图', 'Rifter Blueprint', 'Frigate Blueprint', '护卫舰蓝图', 0.01, NULL, 1);
         INSERT INTO industry_systems VALUES (30000142, 'Jita', 10000002, 0.95);
         INSERT INTO industry_systems VALUES (30002187, 'Amarr', 10000043, 1.0);
         INSERT INTO industry_system_costs VALUES (30000142, 'manufacturing', 0.04);
@@ -158,7 +168,8 @@ def _init_minimal_bp_db(path: Path) -> None:
         CREATE TABLE blueprint_activities (
             blueprint_type_id INTEGER,
             activity TEXT,
-            time INTEGER
+            time INTEGER,
+            max_production_limit INTEGER DEFAULT 10
         );
         CREATE TABLE blueprint_products (
             blueprint_type_id INTEGER,
@@ -180,10 +191,10 @@ def _init_minimal_bp_db(path: Path) -> None:
             level INTEGER,
             PRIMARY KEY (blueprint_type_id, activity, skill_type_id)
         );
-        INSERT INTO blueprint_activities VALUES (787, 'manufacturing', 3600);
-        INSERT INTO blueprint_activities VALUES (787, 'copying', 1800);
-        INSERT INTO blueprint_activities VALUES (787, 'research_material', 2400);
-        INSERT INTO blueprint_activities VALUES (787, 'research_time', 2400);
+        INSERT INTO blueprint_activities VALUES (787, 'manufacturing', 3600, 10);
+        INSERT INTO blueprint_activities VALUES (787, 'copying', 1800, 10);
+        INSERT INTO blueprint_activities VALUES (787, 'research_material', 2400, 10);
+        INSERT INTO blueprint_activities VALUES (787, 'research_time', 2400, 10);
         INSERT INTO blueprint_products VALUES (787, 'manufacturing', 587, 1);
         INSERT INTO blueprint_materials VALUES (787, 'manufacturing', 34, 20000, 10);
         INSERT INTO blueprint_materials VALUES (787, 'manufacturing', 35, 10000, 10);
