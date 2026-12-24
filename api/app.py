@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from api import events
 from api.routes import ai, contract_trade, estimate, industry, inventory, market, pulse, query, system
 from api.scheduler import get_scheduler
+from core.paths import ICON_DIR
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_WEB_DIST = _REPO_ROOT / "web" / "dist"
@@ -60,6 +61,21 @@ def create_app(*, web_dist: str | Path | None = None) -> FastAPI:
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "service": "eve-industrial-assistant"}
+
+    icon_root = Path(ICON_DIR).resolve()
+
+    @app.get("/api/icons/{type_id}.png")
+    def get_item_icon(type_id: str) -> FileResponse:
+        if not type_id.isdigit() or int(type_id) <= 0:
+            raise HTTPException(status_code=404, detail="无效的物品 type_id")
+        icon_path = (icon_root / f"{int(type_id)}.png").resolve()
+        if icon_path.parent != icon_root or not icon_path.is_file():
+            raise HTTPException(status_code=404, detail="图标不存在")
+        return FileResponse(
+            path=str(icon_path),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     dist_dir = Path(web_dist) if web_dist is not None else _DEFAULT_WEB_DIST
     if dist_dir.exists() and (dist_dir / "index.html").exists():

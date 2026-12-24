@@ -2,7 +2,7 @@
  * 合同市场页 ContractPage：拍卖 / 物品交换 / 运输三页签，完整筛选栏、区域切换与物品估值明细。
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard } from "../../lib/desktop";
@@ -21,6 +21,8 @@ const REGION_OPTIONS = [
 
 export const ContractPage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const prevPricesTick = useRef(pricesTick);
   const [tab, setTab] = useState<"auction" | "item_exchange" | "courier">("auction");
   const [regionId, setRegionId] = useState("");
   const [search, setSearch] = useState("");
@@ -63,6 +65,12 @@ export const ContractPage: React.FC = () => {
   useEffect(() => {
     loadContracts();
   }, [tab, regionId, blueprintOnly]);
+
+  useEffect(() => {
+    if (prevPricesTick.current === pricesTick) return;
+    prevPricesTick.current = pricesTick;
+    loadContracts();
+  }, [pricesTick]);
 
   const loadDetail = async (row: Record<string, unknown>, idx: number) => {
     setSelectedIndex(idx);

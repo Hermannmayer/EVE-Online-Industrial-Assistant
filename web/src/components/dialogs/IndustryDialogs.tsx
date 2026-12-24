@@ -471,9 +471,9 @@ export const CostBreakdownDialog: React.FC<CostBreakdownDialogProps> = ({ open, 
                   {materials.map((m, i) => (
                     <tr key={i} className="hover:bg-[var(--bg-hover)]/40">
                       <td className="px-2 py-1">{String(m.name ?? m.type_name ?? m.type_id ?? "—")}</td>
-                      <td className="px-2 py-1 text-right">{fmtNum(Number(m.quantity ?? m.qty ?? 0))}</td>
-                      <td className="px-2 py-1 text-right">{fmtIsk(Number(m.price ?? m.unit_price ?? 0))}</td>
-                      <td className="px-2 py-1 text-right">{fmtIsk(Number(m.cost ?? m.total ?? 0))}</td>
+                      <td className="px-2 py-1 text-right">{fmtNum(Number(m.total_qty ?? m.quantity ?? m.qty ?? 0))}</td>
+                      <td className="px-2 py-1 text-right">{fmtIsk(Number(m.unit_price ?? m.price ?? 0))}</td>
+                      <td className="px-2 py-1 text-right">{fmtIsk(Number(m.subtotal ?? m.cost ?? m.total ?? 0))}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -548,11 +548,11 @@ export const SummaryTableDialog: React.FC<SummaryTableDialogProps> = ({ open, ki
               ) : (
                 <tr>
                   <th className="px-2.5 py-1.5 text-left border-b border-[var(--border)]">产品</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">流程×并行</th>
                   <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">总产出</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">材料成本</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">产出估值</th>
                   <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">预估利润</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">状态</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">利润率</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">溢出 / 状态</th>
                 </tr>
               )}
             </thead>
@@ -580,14 +580,14 @@ export const SummaryTableDialog: React.FC<SummaryTableDialogProps> = ({ open, ki
                   </tr>
                 ) : (
                   <tr key={i} className="hover:bg-[var(--bg-hover)]/40">
-                    <td className="px-2.5 py-1.5">{String(r.product_name ?? r.name ?? "—")}</td>
-                    <td className="px-2.5 py-1.5 text-right">
-                      {fmtNum(Number(r.runs ?? 1))}×{fmtNum(Number(r.parallels ?? 1))}
-                    </td>
-                    <td className="px-2.5 py-1.5 text-right">{fmtNum(Number(r.total_output ?? r.output_qty ?? 0))}</td>
-                    <td className="px-2.5 py-1.5 text-right">{fmtIsk(Number(r.material_cost ?? 0))}</td>
+                    <td className="px-2.5 py-1.5">{String(r.plan_name ?? r.product_name ?? r.name ?? "—")}</td>
+                    <td className="px-2.5 py-1.5 text-right">{fmtNum(Number(r.total_qty ?? r.total_output ?? r.output_qty ?? 0))}</td>
+                    <td className="px-2.5 py-1.5 text-right">{fmtIsk(Number(r.plan_value ?? r.material_cost ?? 0))}</td>
                     <td className="px-2.5 py-1.5 text-right">{fmtIsk(Number(r.profit ?? 0))}</td>
-                    <td className="px-2.5 py-1.5 text-right">{String(r.status ?? "—")}</td>
+                    <td className={`px-2.5 py-1.5 text-right ${Number(r.margin_pct ?? r.margin ?? 0) >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}`}>
+                      {Number(r.margin_pct ?? r.margin ?? 0).toFixed(1)}%
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right">{String(r.overflow_text || r.status || "—")}</td>
                   </tr>
                 )
               )}

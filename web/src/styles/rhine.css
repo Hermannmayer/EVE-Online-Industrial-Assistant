@@ -29,7 +29,7 @@ html[data-theme="rhine-lab-dark"] {
   --bg-surface: #141820;
   --bg-surface-light: #1d2330;
   --bg-hover: #252d3d;
-  --bg-elevated: #1c222d;
+  --bg-elevated: #202328;
   --primary: #ff6b2b;
   --accent-red: #ff4d5a;
   --accent-green: #34d399;
@@ -42,17 +42,24 @@ html[data-theme="rhine-lab-dark"] {
   --text-secondary: #8b95a7;
   --text-on-primary: #0d1015;
   --border: #2a3242;
-  --page-bg: rgba(13, 16, 21, 0.82);
+  --page-bg: rgba(13, 16, 21, 0.8);
   --row-selected-bg: rgba(255, 107, 43, 0.22);
   --row-hover-bg: rgba(255, 107, 43, 0.1);
+  --row-stripe-bg: rgba(255, 255, 255, 0.02);
   --header-border: rgba(255, 107, 43, 0.5);
   --font-scale: 1;
   --base-font-px: 13px;
+  --fs-xs: calc(10px * var(--font-scale, 1));
+  --fs-sm: calc(11px * var(--font-scale, 1));
+  --fs-base: calc(12px * var(--font-scale, 1));
+  --fs-md: calc(13px * var(--font-scale, 1));
+  --fs-lg: calc(16px * var(--font-scale, 1));
+  --fs-xl: calc(18px * var(--font-scale, 1));
   --spacing-xs: 4px;
   --spacing-sm: 8px;
   --spacing-md: 12px;
   --spacing-lg: 16px;
-  --duration-fast: 120ms;
+  --duration-fast: 150ms;
   --duration-normal: 200ms;
 }
 
@@ -75,10 +82,15 @@ html[data-theme="rhine-lab-light"] {
   --text-secondary: #5f6878;
   --text-on-primary: #ffffff;
   --border: #d4cec0;
-  --page-bg: rgba(243, 240, 232, 0.86);
+  --page-bg: rgba(243, 240, 232, 0.84);
   --row-selected-bg: rgba(232, 90, 28, 0.16);
   --row-hover-bg: rgba(232, 90, 28, 0.07);
+  --row-stripe-bg: rgba(0, 0, 0, 0.02);
   --header-border: rgba(232, 90, 28, 0.43);
+}
+
+html[data-bg-mode="clean"] {
+  --page-bg: var(--bg-dark);
 }
 
 /* 暗色模式 4 套强调色覆盖 */
@@ -184,26 +196,32 @@ textarea,
   .rhine-frame {
     position: relative;
   }
-  .rhine-frame::before,
-  .rhine-frame::after {
+  .rhine-frame::before {
     content: "";
     position: absolute;
-    width: 8px;
-    height: 8px;
+    inset: -1px;
     pointer-events: none;
     z-index: 2;
-  }
-  .rhine-frame::before {
-    top: -1px;
-    left: -1px;
-    border-top: 2px solid var(--primary);
-    border-left: 2px solid var(--primary);
-  }
-  .rhine-frame::after {
-    bottom: -1px;
-    right: -1px;
-    border-bottom: 2px solid var(--primary);
-    border-right: 2px solid var(--primary);
+    background-repeat: no-repeat;
+    background-image:
+      linear-gradient(var(--primary), var(--primary)),
+      linear-gradient(var(--primary), var(--primary)),
+      linear-gradient(var(--primary), var(--primary)),
+      linear-gradient(var(--primary), var(--primary)),
+      linear-gradient(var(--primary), var(--primary)),
+      linear-gradient(var(--primary), var(--primary)),
+      linear-gradient(var(--primary), var(--primary)),
+      linear-gradient(var(--primary), var(--primary));
+    background-size:
+      8px 2px, 2px 8px,
+      8px 2px, 2px 8px,
+      8px 2px, 2px 8px,
+      8px 2px, 2px 8px;
+    background-position:
+      top left, top left,
+      top right, top right,
+      bottom left, bottom left,
+      bottom right, bottom right;
   }
 
   /* 顶部扫描渐变条 */
@@ -232,6 +250,21 @@ textarea,
 @keyframes rhine-indeterminate {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(300%); }
+}
+
+@keyframes rhine-toast-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@keyframes rhine-toast-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes rhine-horizon-glow {
+  0%, 100% { opacity: 0.62; }
+  50% { opacity: 1; }
 }
 
 .rhine-indeterminate {

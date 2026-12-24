@@ -5,7 +5,7 @@
  * 3) 全物品目录（类别筛选 + 关键词搜索）
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard } from "../../lib/desktop";
@@ -88,6 +88,15 @@ const HISTORY_STORAGE_KEY = "eve_query_search_history_v1";
 export const QueryPage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
   const askAi = useShellStore((s) => s.askAi);
+  const queryEventTick = useShellStore(
+    (s) =>
+      (s.eventVersion.prices_updated || 0) +
+      (s.eventVersion.plans_changed || 0) +
+      (s.eventVersion.inventory_changed || 0)
+  );
+  const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const prevQueryTick = useRef(queryEventTick);
+  const prevPricesTick = useRef(pricesTick);
 
   const [queryText, setQueryText] = useState("");
   const [region, setRegion] = useState("Jita");
@@ -127,6 +136,21 @@ export const QueryPage: React.FC = () => {
   useEffect(() => {
     loadDashboard(rangeKey);
   }, [rangeKey, loadDashboard]);
+
+  useEffect(() => {
+    if (prevQueryTick.current === queryEventTick) return;
+    prevQueryTick.current = queryEventTick;
+    loadDashboard(rangeKey);
+  }, [queryEventTick, rangeKey, loadDashboard]);
+
+  useEffect(() => {
+    if (prevPricesTick.current === pricesTick) return;
+    prevPricesTick.current = pricesTick;
+    if (!selectedId) return;
+    void apiGet<ItemDetailResp>(`/api/query/item/${selectedId}?region=${encodeURIComponent(region)}`)
+      .then(setDetail)
+      .catch(() => {});
+  }, [pricesTick, selectedId, region]);
 
   useEffect(() => {
     if (!selectedId) return;

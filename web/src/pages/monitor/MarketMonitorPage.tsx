@@ -2,7 +2,7 @@
  * 市场监控与市场脉冲终端 MarketMonitorPage：6 页签 Keep-Alive + 右侧滑出 PulseDetailDrawer（单品 K 线 + MA5/10/20 + 成交量）。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard } from "../../lib/desktop";
@@ -120,6 +120,10 @@ function fmtPct(pct: number | null | undefined): string {
 export const MarketMonitorPage: React.FC = () => {
   const askAi = useShellStore((s) => s.askAi);
   const pushToast = useShellStore((s) => s.pushToast);
+  const watchTick = useShellStore((s) => s.eventVersion.watchlist_changed || 0);
+  const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const prevWatchTick = useRef(watchTick);
+  const prevPricesTick = useRef(pricesTick);
 
   const [tab, setTab] = useState<PulseTab>("chains");
   const [overview, setOverview] = useState<{
@@ -231,6 +235,35 @@ export const MarketMonitorPage: React.FC = () => {
       })
       .catch(() => {});
   }, [loadWatchlist]);
+
+  useEffect(() => {
+    if (prevWatchTick.current === watchTick) return;
+    prevWatchTick.current = watchTick;
+    loadWatchlist();
+  }, [watchTick, loadWatchlist]);
+
+  useEffect(() => {
+    if (prevPricesTick.current === pricesTick) return;
+    prevPricesTick.current = pricesTick;
+    void apiGet<{
+      parquet_ready: boolean;
+      latest_date: string | null;
+      indices: Record<string, unknown>[];
+      chains?: Record<string, unknown>[];
+    }>("/api/pulse/overview")
+      .then(setOverview)
+      .catch(() => {});
+    loadWatchlist();
+    loadPlex(plexDays);
+    loadLp(lpQuery, lpPriceBasis, lpOfferType, lpMinProfit);
+    void apiGet<{ updated_date?: string | null; sectors?: MacroSector[] }>("/api/pulse/macro")
+      .then((res) => {
+        const list = res.sectors || [];
+        setMacroSectors(list);
+        setMacroDate(res.updated_date ?? null);
+      })
+      .catch(() => {});
+  }, [pricesTick]);
 
   useEffect(() => {
     loadPlex(plexDays);

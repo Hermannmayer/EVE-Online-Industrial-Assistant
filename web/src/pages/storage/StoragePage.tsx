@@ -2,7 +2,7 @@
  * 仓库管理页 StoragePage：机库选择器、汇总估值条、剪贴板导入审查、批量改成本、多选批量移动、数量/蓝图参数编辑与蓝图规划弹窗。
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard } from "../../lib/desktop";
@@ -21,6 +21,15 @@ import { useShellStore } from "../../stores/useShellStore";
 export const StoragePage: React.FC = () => {
   const askAi = useShellStore((s) => s.askAi);
   const pushToast = useShellStore((s) => s.pushToast);
+  const storageEventTick = useShellStore(
+    (s) =>
+      (s.eventVersion.inventory_changed || 0) +
+      (s.eventVersion.hangar_config_changed || 0) +
+      (s.eventVersion.prices_updated || 0)
+  );
+  const hangarTick = useShellStore((s) => s.eventVersion.hangar_config_changed || 0);
+  const prevStorageTick = useRef(storageEventTick);
+  const prevHangarTick = useRef(hangarTick);
 
   const [tab, setTab] = useState<"items" | "blueprints">("items");
   const [search, setSearch] = useState("");
@@ -72,6 +81,18 @@ export const StoragePage: React.FC = () => {
   useEffect(() => {
     loadData(hangarId);
   }, [hangarId]);
+
+  useEffect(() => {
+    if (prevHangarTick.current === hangarTick) return;
+    prevHangarTick.current = hangarTick;
+    loadHangars();
+  }, [hangarTick]);
+
+  useEffect(() => {
+    if (prevStorageTick.current === storageEventTick) return;
+    prevStorageTick.current = storageEventTick;
+    loadData(hangarId);
+  }, [storageEventTick]);
 
   const hangarNameMap = useMemo(() => {
     const m = new Map<number, string>();

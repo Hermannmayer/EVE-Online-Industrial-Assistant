@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 from core.logger import log
 from services import inventory_manager, item_valuation_service
 from services.database_manager import get_db
+from services.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
 
 router = APIRouter()
 
@@ -113,6 +114,10 @@ def upsert_inventory_item(payload: dict[str, Any]) -> dict[str, Any]:
         if quantity <= 0:
             raise HTTPException(status_code=400, detail="数量必须大于 0")
         item_id = inventory_manager.add_item(hangar_id, type_id, quantity, cost_price)
+    get_event_bus().publish(
+        EVENT_INVENTORY_CHANGED,
+        {"action": "upsert_item", "hangar_id": hangar_id, "type_id": type_id},
+    )
     return {"ok": True, "id": item_id, "hangar_id": hangar_id, "type_id": type_id, "quantity": quantity}
 
 
@@ -139,6 +144,8 @@ def patch_inventory_item(item_id: int, payload: dict[str, Any]) -> dict[str, Any
             inventory_manager.move_items([item_id], target_hangar)
             updated = True
     row = db.query_one("user", "SELECT * FROM inventory_items WHERE id = ?", (item_id,))
+    if updated:
+        get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "patch_item", "item_id": item_id})
     return {"ok": True, "updated": updated, "item": dict(row) if row else None}
 
 
@@ -149,6 +156,7 @@ def delete_inventory_item(item_id: int) -> dict[str, Any]:
     ok = inventory_manager.remove_item(item_id)
     if not ok:
         raise HTTPException(status_code=404, detail="库存条目不存在")
+    get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "delete_item", "item_id": item_id})
     return {"ok": True, "deleted_id": item_id}
 
 
@@ -172,6 +180,8 @@ def batch_update_cost_price(payload: dict[str, Any]) -> dict[str, Any]:
         for raw_id in raw_ids:
             if inventory_manager.update_cost_price(int(raw_id), cost):
                 updated += 1
+    if updated > 0:
+        get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "batch_cost", "updated": updated})
     return {"ok": True, "updated": updated}
 
 
@@ -293,6 +303,11 @@ def apply_inventory_import(payload: dict[str, Any]) -> dict[str, Any]:
         elif qty > 0:
             inventory_manager.add_item(hangar_id, tid, qty, max(0.0, cost))
             applied += 1
+    if applied > 0:
+        get_event_bus().publish(
+            EVENT_INVENTORY_CHANGED,
+            {"action": "import_items", "hangar_id": hangar_id, "applied": applied},
+        )
     return {"ok": True, "hangar_id": hangar_id, "mode": mode, "applied": applied}
 
 
@@ -344,6 +359,11 @@ def batch_move_inventory_items(payload: dict[str, Any]) -> dict[str, Any]:
     if not ids:
         raise HTTPException(status_code=400, detail="item_ids 不能为空")
     moved = inventory_manager.move_items(ids, target_hangar)
+    if moved > 0:
+        get_event_bus().publish(
+            EVENT_INVENTORY_CHANGED,
+            {"action": "batch_move", "target_hangar_id": target_hangar, "moved": moved},
+        )
     return {"ok": True, "moved": moved, "target_hangar_id": target_hangar}
 
 
@@ -381,6 +401,7 @@ def patch_inventory_blueprint(bp_id: int, payload: dict[str, Any]) -> dict[str, 
     if updates:
         params.append(bp_id)
         db.execute_write("user", f"UPDATE user_blueprints SET {', '.join(updates)} WHERE id = ?", tuple(params))
+        get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "patch_blueprint", "blueprint_id": bp_id})
     row = db.query_one("user", "SELECT * FROM user_blueprints WHERE id = ?", (bp_id,))
     return {"ok": True, "blueprint": dict(row) if row else None}
 
@@ -392,6 +413,7 @@ def delete_inventory_blueprint(bp_id: int) -> dict[str, Any]:
     ok = inventory_manager.delete_blueprint(bp_id)
     if not ok:
         raise HTTPException(status_code=404, detail="蓝图记录不存在")
+    get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "delete_blueprint", "blueprint_id": bp_id})
     return {"ok": True, "deleted_id": bp_id}
 
 
@@ -446,6 +468,10 @@ def create_inventory_blueprint(payload: dict[str, Any]) -> dict[str, Any]:
         quantity=quantity,
         notes=notes,
         cost_per_run=cost_per_run,
+    )
+    get_event_bus().publish(
+        EVENT_INVENTORY_CHANGED,
+        {"action": "create_blueprint", "blueprint_id": bp_id, "hangar_id": hangar_id},
     )
     return {"ok": True, "id": bp_id}
 
@@ -609,4 +635,9 @@ def apply_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
                 notes="剪贴板导入",
             )
             applied += 1
+    if applied > 0:
+        get_event_bus().publish(
+            EVENT_INVENTORY_CHANGED,
+            {"action": "import_blueprints", "hangar_id": hangar_id, "applied": applied},
+        )
     return {"ok": True, "hangar_id": hangar_id, "mode": mode, "applied": applied}

@@ -1,8 +1,9 @@
 /**
- * 莱茵基础交互控件集：RhineButton、RhineInput、RhineSearchField、RhineCard、RhineSection、RhineBadge、RhineSplitView。
+ * 莱茵基础交互控件集：RhineButton、RhineInput、RhineSearchField、RhineCard、RhineBadge、RhineSplitView。
  */
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useShellStore } from "../../stores/useShellStore";
 import { RhineIcon } from "./RhineIcon";
 
 interface RhineButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -17,10 +18,13 @@ export const RhineButton: React.FC<RhineButtonProps> = ({
   icon,
   children,
   className = "",
+  style,
   ...rest
 }) => {
   const pad =
-    size === "compact" ? "px-2 py-0.5 text-[11px]" : size === "large" ? "px-4 py-2 text-[14px]" : "px-3 py-1 text-[12px]";
+    size === "compact" ? "px-2 py-0.5" : size === "large" ? "px-4 py-2" : "px-3 py-1";
+  const fontSize =
+    size === "compact" ? "var(--fs-sm)" : size === "large" ? "calc(14px * var(--font-scale, 1))" : "var(--fs-base)";
   const color =
     variant === "primary"
       ? "bg-[var(--primary)] text-[var(--text-on-primary)] border-[var(--primary)] hover:brightness-110 font-medium"
@@ -32,6 +36,7 @@ export const RhineButton: React.FC<RhineButtonProps> = ({
   return (
     <button
       type={rest.type ?? "button"}
+      style={{ fontSize, ...style }}
       className={`no-drag inline-flex items-center justify-center gap-1.5 border rounded-[2px] transition-all duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${pad} ${color} ${className}`}
       {...rest}
     >
@@ -45,11 +50,15 @@ interface RhineInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
 }
 
-export const RhineInput: React.FC<RhineInputProps> = ({ label, className = "", ...rest }) => (
-  <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
+export const RhineInput: React.FC<RhineInputProps> = ({ label, className = "", style, ...rest }) => (
+  <label
+    className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]"
+    style={{ fontSize: "var(--fs-base)" }}
+  >
     {label && <span className="shrink-0">{label}</span>}
     <input
-      className={`bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)] transition-colors ${className}`}
+      style={{ fontSize: "var(--fs-base)", ...style }}
+      className={`bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[var(--text-primary)] outline-none focus:border-[var(--primary)] transition-colors ${className}`}
       {...rest}
     />
   </label>
@@ -93,6 +102,7 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
         type="text"
         value={value}
         placeholder={placeholder}
+        style={{ fontSize: "var(--fs-base)" }}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && onSubmit) {
@@ -102,7 +112,7 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
             onChange("");
           }
         }}
-        className="w-full bg-transparent px-2 py-1 text-[12px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]/70"
+        className="w-full bg-transparent px-2 py-1 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]/70"
       />
       {value && (
         <button
@@ -134,7 +144,10 @@ export const RhineCard: React.FC<RhineCardProps> = ({ title, extra, children, cl
   >
     {(title || extra) && (
       <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--border)]/80 bg-[var(--bg-surface-light)]/55 shrink-0">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase text-[var(--text-secondary)]">
+        <div
+          className="flex items-center gap-1.5 font-semibold tracking-wider uppercase text-[var(--text-secondary)]"
+          style={{ fontSize: "var(--fs-sm)" }}
+        >
           <span className="inline-block w-1.5 h-1.5 bg-[var(--primary)]" />
           {title}
         </div>
@@ -162,7 +175,10 @@ export const RhineBadge: React.FC<RhineBadgeProps> = ({ children, tone = "neutra
     neutral: "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface-light)]",
   };
   return (
-    <span className={`inline-flex items-center px-1.5 py-0.5 text-[11px] border rounded-[2px] ${toneCls[tone]} ${className}`}>
+    <span
+      style={{ fontSize: "var(--fs-sm)" }}
+      className={`inline-flex items-center px-1.5 py-0.5 border rounded-[2px] ${toneCls[tone]} ${className}`}
+    >
       {children}
     </span>
   );
@@ -174,6 +190,8 @@ interface RhineSplitViewProps {
   persistKey?: string;
   minRatio?: number;
   maxRatio?: number;
+  minFirstPx?: number;
+  maxFirstPx?: number;
   first: React.ReactNode;
   second: React.ReactNode;
   className?: string;
@@ -185,46 +203,97 @@ export const RhineSplitView: React.FC<RhineSplitViewProps> = ({
   persistKey,
   minRatio = 0.18,
   maxRatio = 0.82,
+  minFirstPx,
+  maxFirstPx,
   first,
   second,
   className = "",
 }) => {
+  const getUiLayout = useShellStore((s) => s.getUiLayout);
+  const setUiLayout = useShellStore((s) => s.setUiLayout);
+  const layoutKey = persistKey ? `split.${persistKey}` : "";
+  const persistedVal = useShellStore((s) => (layoutKey ? s.uiLayout[layoutKey] : undefined));
+
+  const clampRatio = useCallback(
+    (raw: number, totalPx?: number) => {
+      let lo = minRatio;
+      let hi = maxRatio;
+      if (totalPx && totalPx > 0) {
+        if (typeof minFirstPx === "number" && minFirstPx > 0) {
+          lo = Math.max(lo, minFirstPx / totalPx);
+        }
+        if (typeof maxFirstPx === "number" && maxFirstPx > 0) {
+          hi = Math.min(hi, maxFirstPx / totalPx);
+        }
+      }
+      if (lo > hi) return Math.min(Math.max(raw, minRatio), maxRatio);
+      return Math.min(hi, Math.max(lo, raw));
+    },
+    [minRatio, maxRatio, minFirstPx, maxFirstPx]
+  );
+
   const [ratio, setRatio] = useState(() => {
     if (!persistKey) return initialRatio;
     try {
-      const saved = Number(localStorage.getItem(`rhine_split_${persistKey}`));
-      if (!Number.isNaN(saved) && saved >= 0.12 && saved <= 0.88) return saved;
+      const local = Number(localStorage.getItem(`rhine_split_${persistKey}`));
+      if (!Number.isNaN(local) && local >= 0.05 && local <= 0.95) return local;
     } catch {
       // ignore storage errors
+    }
+    const remote = getUiLayout<number | null>(layoutKey, null);
+    if (typeof remote === "number" && Number.isFinite(remote) && remote >= 0.05 && remote <= 0.95) {
+      return remote;
     }
     return initialRatio;
   });
-  useEffect(() => {
-    if (!persistKey) return;
-    try {
-      localStorage.setItem(`rhine_split_${persistKey}`, String(ratio));
-    } catch {
-      // ignore storage errors
-    }
-  }, [persistKey, ratio]);
+
   const rootRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
+
+  const persistRatio = useCallback(
+    (val: number) => {
+      if (!persistKey) return;
+      try {
+        localStorage.setItem(`rhine_split_${persistKey}`, String(val));
+      } catch {
+        // ignore storage errors
+      }
+      setUiLayout(layoutKey, val);
+    },
+    [persistKey, layoutKey, setUiLayout]
+  );
+
+  useEffect(() => {
+    if (!persistKey || dragging.current) return;
+    if (typeof persistedVal === "number" && Number.isFinite(persistedVal) && persistedVal >= 0.05 && persistedVal <= 0.95) {
+      setRatio(persistedVal);
+      try {
+        localStorage.setItem(`rhine_split_${persistKey}`, String(persistedVal));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [persistKey, persistedVal]);
 
   const isRow = direction === "horizontal";
 
   const onMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
     dragging.current = true;
+    let latest = ratio;
     const onMove = (ev: MouseEvent) => {
       if (!dragging.current || !rootRef.current) return;
       const rect = rootRef.current.getBoundingClientRect();
-      const raw = isRow ? (ev.clientX - rect.left) / rect.width : (ev.clientY - rect.top) / rect.height;
-      setRatio(Math.min(maxRatio, Math.max(minRatio, raw)));
+      const totalPx = isRow ? rect.width : rect.height;
+      const raw = totalPx > 0 ? (isRow ? (ev.clientX - rect.left) / totalPx : (ev.clientY - rect.top) / totalPx) : ratio;
+      latest = clampRatio(raw, totalPx);
+      setRatio(latest);
     };
     const onUp = () => {
       dragging.current = false;
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      persistRatio(latest);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -237,7 +306,11 @@ export const RhineSplitView: React.FC<RhineSplitViewProps> = ({
       </div>
       <div
         onMouseDown={onMouseDown}
-        onDoubleClick={() => setRatio(initialRatio)}
+        onDoubleClick={() => {
+          setRatio(initialRatio);
+          persistRatio(initialRatio);
+        }}
+        title="拖拽调整比例，双击恢复默认比例"
         className={`shrink-0 flex items-center justify-center group ${
           isRow ? "w-1.5 cursor-col-resize" : "h-1.5 cursor-row-resize"
         }`}

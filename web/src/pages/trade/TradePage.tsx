@@ -2,7 +2,7 @@
  * 市场贸易套利页 TradePage：跨贸易中心买/卖侧自由组合、分类与盈利筛选、自动刷新与一键加入购物车。
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard, openToolWindow } from "../../lib/desktop";
@@ -27,6 +27,10 @@ interface TradeRow {
 
 export const TradePage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const cartTick = useShellStore((s) => s.eventVersion.trade_cart_changed || 0);
+  const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const prevCartTick = useRef(cartTick);
+  const prevPricesTick = useRef(pricesTick);
   const [srcRegion, setSrcRegion] = useState("Jita");
   const [dstRegion, setDstRegion] = useState("Amarr");
   const [fromSide, setFromSide] = useState<"sell" | "buy">("sell");
@@ -77,6 +81,18 @@ export const TradePage: React.FC = () => {
     void loadRank();
     loadCartCount();
   }, [srcRegion, dstRegion, fromSide, toSide, hideUnprofitable]);
+
+  useEffect(() => {
+    if (prevCartTick.current === cartTick) return;
+    prevCartTick.current = cartTick;
+    loadCartCount();
+  }, [cartTick]);
+
+  useEffect(() => {
+    if (prevPricesTick.current === pricesTick) return;
+    prevPricesTick.current = pricesTick;
+    void loadRank();
+  }, [pricesTick]);
 
   const categories = useMemo(() => {
     const s = new Set<string>();

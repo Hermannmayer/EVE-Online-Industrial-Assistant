@@ -99,14 +99,14 @@ export const ResearchCopyInventionDialog: React.FC<{
       await apiSend("POST", "/api/industry/plans", {
         product_type_id: selected.type_id,
         product_name: selected.zh_name || selected.name || selected.en_name || String(selected.type_id),
-        category: mode,
+        activity: mode,
         runs: Math.max(1, Math.floor(runs)),
         parallels: Math.max(1, Math.floor(parallels)),
-        me: mode === "invention" ? t2Me : me,
-        te: mode === "invention" ? t2Te : te,
-        executor: executor.trim(),
+        me_level: mode === "invention" ? t2Me : me,
+        te_level: mode === "invention" ? t2Te : te,
+        char_name: executor.trim(),
         facility: facility.trim(),
-        note: finalNote,
+        notes: finalNote,
       });
       onCreated();
       onOpenChange(false);
@@ -447,14 +447,14 @@ export const ParentDecomposeDialog: React.FC<{
         await apiSend("POST", "/api/industry/plans", {
           product_type_id: m.type_id,
           product_name: m.zh_name || m.name || String(m.type_id),
-          category: "manufacturing",
+          activity: "manufacturing",
           runs: unitQty * parentRuns,
           parallels: 1,
-          me,
-          te,
-          executor: plan.executor ?? "",
+          me_level: me,
+          te_level: te,
+          char_name: plan.executor ?? "",
           facility: plan.facility ?? "",
-          note: `由 #${plan.id} ${plan.product_name ?? ""} 拆解`,
+          notes: `由 #${plan.id} ${plan.product_name ?? ""} 拆解`,
         });
       }
       onCreated();

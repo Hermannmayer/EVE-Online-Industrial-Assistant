@@ -70,6 +70,21 @@ export const TRADE_HUBS = [
   { name: "Hek", label: "赫克 (Hek)", color: "#ff4d5a" },
 ] as const;
 
+export const DURATION_FAST = 150;
+export const DURATION_CARD = 200;
+export const BG_ELEVATED_DARK = "#202328";
+export const PAGE_BG_DARK = "rgba(13, 16, 21, 0.8)";
+export const PAGE_BG_LIGHT = "rgba(243, 240, 232, 0.84)";
+
+export const FONT_SCALE_VARS = {
+  xs: "var(--fs-xs)",
+  sm: "var(--fs-sm)",
+  base: "var(--fs-base)",
+  md: "var(--fs-md)",
+  lg: "var(--fs-lg)",
+  xl: "var(--fs-xl)",
+} as const;
+
 export function resolveThemeId(raw: string | undefined): ThemeId {
   if (!raw) return "rhine-lab-dark";
   if (raw === "rhine-lab-light" || ["light", "fluent-light", "one-light", "eve-polar", "fluent-bright", "warm-sun"].includes(raw)) {

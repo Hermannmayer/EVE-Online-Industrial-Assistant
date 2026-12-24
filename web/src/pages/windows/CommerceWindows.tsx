@@ -2,7 +2,7 @@
  * 商贸域独立工具窗口集合：TradeCartWindow（贸易购物车）与 ManufacturableWindow（可制造物品浏览器）。
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard, setToolOnTop } from "../../lib/desktop";
@@ -44,6 +44,13 @@ interface CartSummary {
 
 export const TradeCartWindow: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const hydrate = useShellStore((s) => s.hydrate);
+  const cartEventTick = useShellStore(
+    (s) => (s.eventVersion.trade_cart_changed || 0) + (s.eventVersion.prices_updated || 0)
+  );
+  const settingsTick = useShellStore((s) => s.eventVersion.settings_changed || 0);
+  const prevCartTick = useRef(cartEventTick);
+  const prevSettingsTick = useRef(settingsTick);
   const [groups, setGroups] = useState<CartGroup[]>([]);
   const [summary, setSummary] = useState<CartSummary>({ count: 0, amount: 0, volume: 0, profit: 0 });
   const [onTop, setOnTop] = useState(true);
@@ -70,6 +77,18 @@ export const TradeCartWindow: React.FC = () => {
   useEffect(() => {
     void loadCart();
   }, []);
+
+  useEffect(() => {
+    if (prevCartTick.current === cartEventTick) return;
+    prevCartTick.current = cartEventTick;
+    void loadCart();
+  }, [cartEventTick]);
+
+  useEffect(() => {
+    if (prevSettingsTick.current === settingsTick) return;
+    prevSettingsTick.current = settingsTick;
+    void hydrate();
+  }, [settingsTick, hydrate]);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -324,6 +343,13 @@ interface MarketItemRow {
 
 export const ManufacturableWindow: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const hydrate = useShellStore((s) => s.hydrate);
+  const mfgEventTick = useShellStore(
+    (s) => (s.eventVersion.prices_updated || 0) + (s.eventVersion.inventory_changed || 0)
+  );
+  const settingsTick = useShellStore((s) => s.eventVersion.settings_changed || 0);
+  const prevMfgTick = useRef(mfgEventTick);
+  const prevSettingsTick = useRef(settingsTick);
   const [onTop, setOnTop] = useState(true);
   const [mode, setMode] = useState<"market" | "blueprints">("market");
   const [search, setSearch] = useState("");
@@ -357,6 +383,18 @@ export const ManufacturableWindow: React.FC = () => {
   useEffect(() => {
     void load();
   }, [mode, category]);
+
+  useEffect(() => {
+    if (prevMfgTick.current === mfgEventTick) return;
+    prevMfgTick.current = mfgEventTick;
+    void load();
+  }, [mfgEventTick]);
+
+  useEffect(() => {
+    if (prevSettingsTick.current === settingsTick) return;
+    prevSettingsTick.current = settingsTick;
+    void hydrate();
+  }, [settingsTick, hydrate]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

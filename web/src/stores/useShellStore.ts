@@ -127,6 +127,15 @@ function applyDomTheme(themeId: ThemeId, accent: AccentId, fontSize: number) {
 
 let toastSeq = 0;
 
+const NOISY_PROGRESS_TERMS = ["初始化数据库", "获取基准价格", "正在更新", "拉取"];
+
+export function isNoisyProgressMessage(msg: string): boolean {
+  const trimmed = msg.trim();
+  if (!trimmed || trimmed === "就绪") return true;
+  if (trimmed.endsWith("...") || trimmed.endsWith("…")) return true;
+  return NOISY_PROGRESS_TERMS.some((term) => trimmed.includes(term));
+}
+
 export const useShellStore = create<ShellState>((set, get) => ({
   initialized: false,
   themeId: "rhine-lab-dark",
@@ -275,6 +284,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
 
   pushToast: (title, message, level = "info") => {
     if (!get().rhine.toast_enabled) return;
+    if (level === "info" && isNoisyProgressMessage(message)) return;
     const now = Date.now();
     set((s) => {
       const dup = s.toasts.some((t) => t.title === title && t.message === message);

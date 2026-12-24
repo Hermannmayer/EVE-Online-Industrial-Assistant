@@ -7,7 +7,7 @@ import { motion } from "motion/react";
 import { NAV_ITEMS, TRADE_HUBS } from "../../theme/tokens";
 import { useShellStore } from "../../stores/useShellStore";
 import { getDesktopApi, isDesktopEnv } from "../../lib/desktop";
-import { apiSend } from "../../lib/api";
+import { apiGet, apiSend } from "../../lib/api";
 import { RhineIcon } from "../ui/RhineIcon";
 import { RhineBackground } from "./RhineBackground";
 import { RhineToastOverlay, RhineTransitionOverlay } from "./RhineOverlays";
@@ -44,14 +44,35 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
   const toggleAutoUpdate = useShellStore((s) => s.toggleAutoUpdate);
   const toggleRegion = useShellStore((s) => s.toggleRegion);
   const setRhineOption = useShellStore((s) => s.setRhineOption);
+  const setSyncDomains = useShellStore((s) => s.setSyncDomains);
+  const hydrate = useShellStore((s) => s.hydrate);
   const openDialog = useShellStore((s) => s.openDialog);
   const pushToast = useShellStore((s) => s.pushToast);
+  const settingsTick = useShellStore((s) => s.eventVersion.settings_changed || 0);
 
   const [regionMenuOpen, setRegionMenuOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const regionMenuRef = useRef<HTMLDivElement>(null);
   const syncMenuRef = useRef<HTMLDivElement>(null);
   const draggingAi = useRef(false);
+  const prevSettingsTick = useRef(settingsTick);
+
+  useEffect(() => {
+    if (prevSettingsTick.current === settingsTick) return;
+    prevSettingsTick.current = settingsTick;
+    void hydrate();
+  }, [settingsTick, hydrate]);
+
+  const isSyncBusy = activeJob?.kind === "data_sync";
+
+  const refreshSyncStatus = () => {
+    void apiGet<typeof syncDomains>("/api/system/data-sync/status")
+      .then((list) => {
+        if (Array.isArray(list)) setSyncDomains(list);
+      })
+      .catch(() => {});
+  };
 
   // 窄窗口自适应：宽度小于 1040px 时自动折叠左侧导航栏，释放内容区宽度
   useEffect(() => {
@@ -133,13 +154,19 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     void getDesktopApi()?.window_begin_move?.();
   };
 
+  const toggleMaximize = async () => {
+    const res = await getDesktopApi()?.window_toggle_maximize?.();
+    if (res && typeof res.maximized === "boolean") setMaximized(res.maximized);
+  };
+
   const handleHeaderDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest(".no-drag, button, input, select, a")) return;
-    void getDesktopApi()?.window_toggle_maximize?.();
+    void toggleMaximize();
   };
 
   const runSync = async (domain: string, force = false) => {
+    if (isSyncBusy) return;
     setSyncMenuOpen(false);
     try {
       await apiSend("POST", `/api/system/data-sync/${domain}?force=${force ? "true" : "false"}`);
@@ -209,11 +236,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
           </button>
           <button
             type="button"
-            title="最大化/还原"
-            onClick={() => void getDesktopApi()?.window_toggle_maximize?.()}
+            title={maximized ? "还原" : "最大化"}
+            onClick={() => void toggleMaximize()}
             className="w-10 h-full flex items-center justify-center cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
           >
-            <RhineIcon name="square" size={12} />
+            <RhineIcon name={maximized ? "copy" : "square"} size={12} />
           </button>
           <button
             type="button"
@@ -309,32 +336,38 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
             <button
               type="button"
               onClick={() => {
-                setSyncMenuOpen((v) => !v);
+                setSyncMenuOpen((v) => {
+                  const next = !v;
+                  if (next) refreshSyncStatus();
+                  return next;
+                });
                 setRegionMenuOpen(false);
               }}
               className="flex items-center gap-1.5 px-2.5 py-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] hover:border-[var(--primary)]/60 cursor-pointer"
             >
-              <RhineIcon name="arrows-clockwise" size={13} />
-              <span>数据同步</span>
+              <RhineIcon name="arrows-clockwise" size={13} className={isSyncBusy ? "animate-spin text-[var(--primary)]" : ""} />
+              <span>{isSyncBusy ? "同步中…" : "数据同步"}</span>
               <RhineIcon name="caret-down" size={11} className="text-[var(--text-secondary)]" />
             </button>
             {syncMenuOpen && (
               <div className="absolute right-0 top-full mt-1 z-50 w-64 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1">
                 <button
                   type="button"
+                  disabled={isSyncBusy}
                   onClick={() => void runSync("smart", false)}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] rounded-[2px] cursor-pointer flex items-center gap-2"
+                  className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center gap-2"
                 >
                   <RhineIcon name="lightning" size={13} className="text-[var(--accent-yellow)]" />
-                  智能增量同步
+                  {isSyncBusy ? "同步中…" : "智能增量同步"}
                 </button>
                 <button
                   type="button"
+                  disabled={isSyncBusy}
                   onClick={() => void runSync("prices", true)}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] rounded-[2px] cursor-pointer flex items-center gap-2"
+                  className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center gap-2"
                 >
                   <RhineIcon name="arrows-clockwise" size={13} className="text-[var(--primary)]" />
-                  拉取实时行情与 PLEX
+                  {isSyncBusy ? "同步中…" : "拉取实时行情与 PLEX"}
                 </button>
                 {syncDomains.length > 0 && (
                   <>
@@ -347,14 +380,21 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
                           : typeof raw.stale === "boolean"
                           ? !raw.stale
                           : false;
-                      const ageText = typeof raw.ageText === "string" && raw.ageText ? raw.ageText : isFresh ? "新鲜" : "待更新";
+                      const rawAge =
+                        typeof raw.ageText === "string" && raw.ageText
+                          ? raw.ageText
+                          : typeof raw.last_updated === "string" && raw.last_updated
+                          ? raw.last_updated
+                          : "";
+                      const ageText = rawAge || (isFresh ? "新鲜" : "待更新");
                       const domainKey = String(raw.domain ?? raw.key ?? d.label);
                       return (
                         <button
                           key={domainKey}
                           type="button"
+                          disabled={isSyncBusy}
                           onClick={() => void runSync(domainKey, true)}
-                          className="w-full text-left px-2.5 py-1 hover:bg-[var(--bg-hover)] rounded-[2px] cursor-pointer flex items-center justify-between text-[11px] gap-2"
+                          className="w-full text-left px-2.5 py-1 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center justify-between text-[11px] gap-2"
                         >
                           <span className="truncate">{d.label}</span>
                           <span className={isFresh ? "text-[var(--accent-green)] shrink-0" : "text-[var(--accent-yellow)] shrink-0"}>

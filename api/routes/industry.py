@@ -25,7 +25,9 @@ from services import (
     plan_execution,
     plan_service,
     procurement_service,
+    research_plans,
 )
+from services.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
 
 router = APIRouter()
 
@@ -34,6 +36,15 @@ _STATUS_FILTERS: dict[str, frozenset[str]] = {
     "运行中": frozenset(PLAN_RUNNING_STATUSES),
     "待下线": frozenset(PLAN_AWAITING_STATUSES),
     "已完成": frozenset(PLAN_TERMINAL_STATUSES),
+}
+
+_RESEARCH_ACTIVITY_MAP: dict[str, str] = {
+    "copying": "copying",
+    "invention": "invention",
+    "research_material": "researching_material_efficiency",
+    "research_time": "researching_time_efficiency",
+    "researching_material_efficiency": "researching_material_efficiency",
+    "researching_time_efficiency": "researching_time_efficiency",
 }
 
 
@@ -54,6 +65,10 @@ class PlanCreateRequest(BaseModel):
     mat_hangar_id: int | None = None
     deposit_hangar_id: int | None = None
     solar_system_id: int | None = None
+    decryptor_type_id: int | None = None
+    success_rate: float | None = None
+    research_target_level: int = 0
+    current_level: int = 0
     notes: str = ""
 
 
@@ -95,20 +110,199 @@ def _load_plan_or_404(plan_id: int) -> dict[str, Any]:
     return dict(plan)
 
 
-def _compute_occupancy_payload(plans: list[dict[str, Any]]) -> dict[str, Any]:
+def _compute_occupancy_payload(plans: list[dict[str, Any]], *, planned: bool = False) -> dict[str, Any]:
     from services.char_capacity import (
         CAPACITY_LINE_MANUFACTURING as CAPACITY_LINE_MFG,
     )
     from services.char_capacity import (
         CAPACITY_LINE_REACTION,
         CAPACITY_LINE_RESEARCH,
+        LINE_TYPES,
+        PLANNED_STATUSES,
+        capacity_line_for_category,
+        char_line_usage,
+        line_label,
     )
     from services.char_config_resolver import get_character_list
 
+    if planned:
+        per_char, line_caps = char_line_usage(plans, statuses=PLANNED_STATUSES)
+        ready_counts: dict[tuple[str, str], int] = {}
+        for p in plans:
+            if str(p.get("status") or "").lower() == "ready":
+                cname = str(p.get("char_name") or "").strip()
+                lkey = capacity_line_for_category(str(p.get("category") or ""))
+                ready_counts[(cname, lkey)] = ready_counts.get((cname, lkey), 0) + 1
+        max_cap = max((int(v) for v in (line_caps or {}).values()), default=0)
+        rows: list[dict[str, Any]] = []
+        usage: dict[str, dict[str, list[int]]] = {}
+        active_total = 0
+        max_total = 0
+        ready_total = 0
+        for cname, per_line in per_char:
+            lines_list: list[dict[str, Any]] = []
+            usage[cname] = {}
+            char_ready = 0
+            char_active = 0
+            char_over = 0
+            for lkey in LINE_TYPES:
+                active, maximum = per_line.get(lkey, (0, 0))
+                active_i = int(active)
+                maximum_i = int(maximum)
+                r_cnt = int(ready_counts.get((cname or "", lkey), 0))
+                active_total += active_i
+                max_total += maximum_i
+                char_active += active_i
+                char_ready += r_cnt
+                ready_total += r_cnt
+                if maximum_i > 0 and active_i > maximum_i:
+                    char_over += active_i - maximum_i
+                if maximum_i > max_cap:
+                    max_cap = maximum_i
+                usage[cname][lkey] = [active_i, maximum_i]
+                lines_list.append(
+                    {
+                        "line": lkey,
+                        "label": line_label(lkey),
+                        "active": active_i,
+                        "max": maximum_i,
+                        "free": max(maximum_i - active_i, 0),
+                        "ready": r_cnt,
+                    }
+                )
+            if char_over > 0:
+                status_text = f"超员 +{char_over}"
+                status_token = "ACCENT_RED"
+            elif char_active == 0:
+                status_text = "空闲"
+                status_token = "ACCENT_GREEN"
+            else:
+                status_text = "已规划"
+                status_token = "PRIMARY"
+            rows.append(
+                {
+                    "name": cname,
+                    "char_name": cname,
+                    "statusText": status_text,
+                    "statusToken": status_token,
+                    "ready": char_ready,
+                    "cap": max_cap,
+                    "lines": lines_list,
+                }
+            )
+        for row in rows:
+            row["cap"] = max_cap
+        summary = f"{len(per_char)} 人物 · 已规划 {active_total}/{max_total}"
+        if ready_total:
+            summary += f" · 待下线 {ready_total}"
+        return {
+            "summary": summary,
+            "slot_total": max_total,
+            "active_total": active_total,
+            "ready": ready_total,
+            "cap": max_cap,
+            "rows": rows,
+            "usage": usage,
+        }
+
     chars = get_character_list()
     line_types = (CAPACITY_LINE_MFG, CAPACITY_LINE_REACTION, CAPACITY_LINE_RESEARCH)
-    usage, rows, summary, slot_total = launcher_service.compute_occupancy_snapshot(plans, chars, line_types)
-    return {"summary": summary, "slot_total": slot_total, "rows": rows, "usage": usage}
+    usage_snap, rows_snap, summary_snap, slot_total = launcher_service.compute_occupancy_snapshot(
+        plans, chars, line_types
+    )
+    return {"summary": summary_snap, "slot_total": slot_total, "rows": rows_snap, "usage": usage_snap}
+
+
+def _material_needs_map(metrics: dict[str, Any], total_mult: int) -> dict[int, float]:
+    out: dict[int, float] = {}
+    for mat in metrics.get("materials", []) or []:
+        mid = mat.get("type_id")
+        if not mid:
+            continue
+        need = mat.get("total_qty")
+        if need is None:
+            need = (mat.get("qty", 0) or 0) * total_mult
+        out[int(mid)] = float(need)
+    return out
+
+
+def _compute_subitem_costs(
+    group_number: int,
+    deeper_than: int,
+    char_config: dict[str, Any],
+    *,
+    price_type_mat: str | None = None,
+    price_type_prod: str | None = None,
+    mat_mult: float = 1.0,
+    prod_mult: float = 1.0,
+    need_by_type: dict[int, float] | None = None,
+) -> dict[int, Any]:
+    from services.blueprint_reader import plan_output_qty
+    from services.plan_metrics import (
+        SubitemCost,
+        adjust_mother_metrics,
+        child_manufacturing_cost,
+        mother_subitem_cost_map,
+    )
+
+    c = get_container()
+    rows = industry_dialog_queries.get_subitem_plans(c.db, group_number, deeper_than)
+    if not rows:
+        return {}
+    for p in rows:
+        p["group_id"] = p.get("group_number", 0)
+        p["child_level"] = p.get("sub_level", 0)
+
+    svc = c.scoring_service()
+    base: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for p in rows:
+        base[int(p.get("id") or 0)] = (
+            p,
+            svc.calculate_plan_metrics(
+                p,
+                char_config,
+                price_type_mat=price_type_mat,
+                price_type_prod=price_type_prod,
+                mat_mult=mat_mult,
+                prod_mult=prod_mult,
+            ),
+        )
+
+    output_qty: dict[int, int] = {}
+    with c.db.connect("bp", "ref") as conn:
+        for p in rows:
+            qty = plan_output_qty(conn, p)
+            if qty > 0:
+                output_qty[int(p.get("id") or 0)] = qty
+
+    costs: dict[int, float] = {}
+    for p in sorted(rows, key=lambda r: -int(r.get("sub_level") or 0)):
+        pid = int(p.get("id") or 0)
+        metrics = base[pid][1]
+        child_map = mother_subitem_cost_map(base, p, output_qty_by_plan=output_qty)
+        if child_map:
+            total_mult = max(int(p.get("runs") or 1), 1) * max(int(p.get("parallels") or 1), 1)
+            adj_mat, _, _, _ = adjust_mother_metrics(metrics, child_map, total_mult)
+            metrics = dict(metrics)
+            metrics["material_cost"] = adj_mat
+            base[pid] = (p, metrics)
+        costs[pid] = child_manufacturing_cost(p, metrics)
+
+    out: dict[int, SubitemCost] = {}
+    for p in rows:
+        pid = int(p.get("id") or 0)
+        cost = costs.get(pid, 0.0)
+        if cost <= 0:
+            continue
+        type_id = int(p.get("product_type_id") or 0)
+        out_qty = output_qty.get(pid)
+        if out_qty:
+            out[type_id] = SubitemCost(unit_cost=cost / out_qty, covered_qty=float(out_qty))
+            continue
+        need = (need_by_type or {}).get(type_id)
+        if need and need > 0:
+            out[type_id] = SubitemCost(unit_cost=cost / need, covered_qty=None)
+    return out
 
 
 def _recalculate_plan_metrics_safe(plan: dict[str, Any]) -> dict[str, Any]:
@@ -149,6 +343,42 @@ def list_plans(
 def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
     """新增一条 pending 生产计划（支持制造/拷贝/发明/效率研究）并计算初始收益指标。"""
     c = get_container()
+    eff_mat_hangar_id = body.mat_hangar_id if body.mat_hangar_id is not None else body.hangar_id
+    eff_deposit_hangar_id = body.deposit_hangar_id
+    research_activity = _RESEARCH_ACTIVITY_MAP.get(body.activity.strip().lower())
+
+    if research_activity is not None:
+        bp_tid = int(body.blueprint_type_id or body.product_type_id)
+        bp_name = body.product_name.strip() or industry_dialog_queries.get_item_name(c.db, bp_tid) or str(bp_tid)
+        plan_id = research_plans.create_research_plan(
+            bp_tid,
+            activity=research_activity,
+            blueprint_name=bp_name,
+            runs=body.runs,
+            parallels=body.parallels,
+            mat_hangar_id=eff_mat_hangar_id,
+            deposit_hangar_id=eff_deposit_hangar_id,
+            solar_system_id=body.solar_system_id,
+            char_name=body.char_name,
+            facility=body.facility,
+            decryptor_type_id=body.decryptor_type_id,
+            success_rate=body.success_rate,
+            research_target_level=body.research_target_level,
+            current_level=body.current_level,
+            mat_hub=body.mat_hub,
+            sell_hub=body.sell_hub,
+        )
+        if plan_id <= 0:
+            raise HTTPException(status_code=500, detail="插入科研计划失败")
+        if body.notes.strip():
+            c.plan_repo.update(plan_id, notes=body.notes.strip())
+        created = _load_plan_or_404(plan_id)
+        get_event_bus().publish(
+            EVENT_PLANS_CHANGED,
+            {"action": "create", "plan_id": plan_id, "activity": research_activity},
+        )
+        return {"ok": True, "id": plan_id, "plan": created}
+
     resolved_pid = body.product_type_id
     if body.blueprint_type_id and body.activity == "manufacturing":
         try:
@@ -199,17 +429,21 @@ def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
         sell_hub=body.sell_hub,
         facility=body.facility,
         solar_system_id=body.solar_system_id,
-        mat_hangar_id=body.mat_hangar_id,
-        deposit_hangar_id=body.deposit_hangar_id,
+        mat_hangar_id=eff_mat_hangar_id,
+        deposit_hangar_id=eff_deposit_hangar_id,
         metrics=metrics,
     )
     if plan_id <= 0:
         raise HTTPException(status_code=500, detail="插入生产计划失败")
 
     if body.notes.strip():
-        c.plan_repo.update_fields(plan_id, notes=body.notes.strip())
+        c.plan_repo.update(plan_id, notes=body.notes.strip())
 
     created = _load_plan_or_404(plan_id)
+    get_event_bus().publish(
+        EVENT_PLANS_CHANGED,
+        {"action": "create", "plan_id": plan_id, "activity": body.activity},
+    )
     return {"ok": True, "id": plan_id, "plan": created}
 
 
@@ -222,7 +456,7 @@ def update_plan(plan_id: int, body: PlanPatchRequest) -> dict[str, Any]:
         return {"ok": True, "plan": existing, "updated": False}
 
     c = get_container()
-    c.plan_repo.update_fields(plan_id, **updates)
+    c.plan_repo.update(plan_id, **updates)
     merged = {**existing, **updates}
 
     recalc_keys = {"runs", "parallels", "me_level", "te_level", "char_name", "facility", "mat_hub", "sell_hub"}
@@ -234,8 +468,9 @@ def update_plan(plan_id: int, body: PlanPatchRequest) -> dict[str, Any]:
             if k in metrics
         }
         if metric_fields:
-            c.plan_repo.update_fields(plan_id, **metric_fields)
+            c.plan_repo.update(plan_id, **metric_fields)
 
+    get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": "update", "plan_id": plan_id})
     return {"ok": True, "plan": _load_plan_or_404(plan_id), "updated": True}
 
 
@@ -252,6 +487,10 @@ def delete_plan(plan_id: int) -> dict[str, Any]:
     target_ids = {plan_id, *(int(r["id"]) for r in extra_children if r.get("id"))}
     deleted_rows = [target, *extra_children]
     industry_plan_ops.delete_plans_with_cascade(deleted_rows, target_ids, container=c)
+    get_event_bus().publish(
+        EVENT_PLANS_CHANGED,
+        {"action": "delete", "deleted_ids": sorted(target_ids)},
+    )
     return {
         "ok": True,
         "deleted_ids": sorted(target_ids),
@@ -276,6 +515,9 @@ def transition_plan_status(plan_id: int, body: PlanStatusRequest) -> dict[str, A
             char_name=body.char_name,
             facility=body.facility,
         )
+        if res.get("ok"):
+            get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": action, "plan_id": plan_id})
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "plan_start", "plan_id": plan_id})
         return {**res, "plan": c.plan_repo.get_by_id(plan_id)}
 
     if action == "partial_start":
@@ -296,10 +538,16 @@ def transition_plan_status(plan_id: int, body: PlanStatusRequest) -> dict[str, A
             allow_short=body.allow_short,
             allow_bp_short=body.allow_bp_short,
         )
+        if res.get("ok"):
+            get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": action, "plan_id": plan_id})
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "plan_partial_start", "plan_id": plan_id})
         return {**res, "plan": c.plan_repo.get_by_id(plan_id)}
 
     if action == "revert":
         res = plan_execution.cancel_plan(plan)
+        if res.get("ok"):
+            get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": action, "plan_id": plan_id})
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "plan_revert", "plan_id": plan_id})
         return {**res, "plan": c.plan_repo.get_by_id(plan_id)}
 
     if action in ("complete", "finish"):
@@ -323,6 +571,9 @@ def transition_plan_status(plan_id: int, body: PlanStatusRequest) -> dict[str, A
                 container=c,
             )
             res = {"ok": int(res.get("completed") or 0) > 0, **res}
+        if res.get("ok"):
+            get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": action, "plan_id": plan_id})
+            get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "plan_complete", "plan_id": plan_id})
         return {**res, "plan": c.plan_repo.get_by_id(plan_id)}
 
     raise HTTPException(status_code=400, detail=f"不支持的状态动作: {action}")
@@ -336,25 +587,138 @@ def get_plan_cost_breakdown(
     mat_mult: float = Query(default=1.0),
     prod_mult: float = Query(default=1.0),
 ) -> dict[str, Any]:
-    """返回指定计划的统一成本明细与利润/ISK·h 指标。"""
+    """返回指定计划的统一成本明细（含子项自制折算与标准化材料列）及利润/ISK·h 指标。"""
+    from domain.formulas import material_total_for_runs
+    from services.char_config_resolver import resolve_char_config
+
     plan = _load_plan_or_404(plan_id)
     plan_input = {
         **plan,
         "me": int(plan.get("me_level") or 0),
         "te": int(plan.get("te_level") or 0),
     }
+    plan_char = str(plan.get("char_name") or "").strip()
+    char_config = resolve_char_config(char_name=plan_char) or {} if plan_char else {}
+    c = get_container()
     try:
-        dto = item_valuation_service.evaluate_plan_cost_breakdown(
+        base_dto = item_valuation_service.evaluate_plan_cost_breakdown(
             plan_input,
+            char_config=char_config,
             price_type_mat=price_type_mat,
             price_type_prod=price_type_prod,
             mat_mult=mat_mult,
             prod_mult=prod_mult,
+            container=c,
         )
+        metrics = base_dto.get("metrics") or {}
+        total_mult = int(base_dto.get("total_mult") or 1)
+        sub_cost_map: dict[int, Any] = {}
+        try:
+            gid = plan.get("group_id") or plan.get("group_number")
+            my_lvl = int(plan.get("sub_level") or plan.get("child_level") or 0)
+            if gid:
+                sub_cost_map = _compute_subitem_costs(
+                    int(gid),
+                    my_lvl,
+                    char_config,
+                    price_type_mat=price_type_mat,
+                    price_type_prod=price_type_prod,
+                    mat_mult=mat_mult,
+                    prod_mult=prod_mult,
+                    need_by_type=_material_needs_map(metrics, total_mult),
+                )
+        except Exception:
+            log.warning("计算拆解子项成本失败 plan_id=%s", plan_id, exc_info=True)
+            sub_cost_map = {}
+
+        if sub_cost_map:
+            dto = item_valuation_service.evaluate_plan_cost_breakdown(
+                plan_input,
+                char_config=char_config,
+                price_type_mat=price_type_mat,
+                price_type_prod=price_type_prod,
+                mat_mult=mat_mult,
+                prod_mult=prod_mult,
+                sub_cost_map=sub_cost_map,
+                container=c,
+            )
+            metrics = dto.get("metrics") or metrics
+        else:
+            dto = base_dto
     except Exception as exc:
         log.warning("计算计划成本明细失败 plan_id=%s", plan_id, exc_info=True)
         raise HTTPException(status_code=500, detail=f"成本核算失败: {exc}") from exc
-    return {"plan_id": plan_id, "product_name": plan.get("product_name") or "", **dto}
+
+    raw_materials = metrics.get("materials") or []
+    structure_mat_saving = float(metrics.get("structure_mat_saving", 1.0) or 1.0)
+    me_level = int(plan.get("me_level") or 0)
+    mat_ids = [int(m["type_id"]) for m in raw_materials if m.get("type_id")]
+    make_costs: dict[int, float] = {}
+    if mat_ids:
+        try:
+            make_costs = c.scoring_service().manufacturing_unit_costs(
+                mat_ids,
+                mat_hub=str(plan.get("mat_hub") or "Jita"),
+                price_type_mat=str(price_type_mat or "sell"),
+                mat_mult=float(mat_mult or 1.0),
+                char_config=char_config,
+                hangar_id=int(plan.get("mat_hangar_id") or 0) or None,
+                facility_tax_pct=float(plan.get("facility_tax") or 0.0),
+            )
+        except Exception:
+            log.warning("计算材料自制成本失败 plan_id=%s", plan_id, exc_info=True)
+            make_costs = {}
+
+    norm_materials: list[dict[str, Any]] = []
+    for mat in raw_materials:
+        mid = int(mat.get("type_id") or 0)
+        base_qty = int(mat.get("base_qty") or 0)
+        total_qty = mat.get("total_qty")
+        if total_qty is None:
+            total_qty = material_total_for_runs(
+                mat,
+                total_mult,
+                me_level=me_level,
+                structure_mat_saving=structure_mat_saving,
+            )
+        total_qty_f = float(total_qty or 0.0)
+        total_base = base_qty * total_mult
+        reduction_pct = round((1.0 - total_qty_f / total_base) * 100.0, 1) if total_base > 0 else 0.0
+        sub = sub_cost_map.get(mid) if mid else None
+        raw_name = str(mat.get("name") or "")
+        if sub is not None:
+            covered = total_qty_f if sub.covered_qty is None else min(total_qty_f, float(sub.covered_qty))
+            gap = max(0.0, total_qty_f - covered)
+            subtotal = covered * float(sub.unit_cost) + gap * float(mat.get("unit_price") or 0.0)
+            unit_price = subtotal / total_qty_f if total_qty_f > 0 else 0.0
+            display_name = (
+                f"{raw_name}（自制 {covered:,.0f}/{total_qty_f:,.0f}）"
+                if sub.covered_qty is not None
+                else f"{raw_name}（自制）"
+            )
+        else:
+            unit_price = float(mat.get("unit_price") or 0.0)
+            subtotal = unit_price * total_qty_f
+            display_name = raw_name
+        norm_materials.append(
+            {
+                "type_id": mid,
+                "name": display_name,
+                "base_qty": base_qty,
+                "reduction_pct": reduction_pct,
+                "total_qty": total_qty_f,
+                "unit_price": unit_price,
+                "make_cost": make_costs.get(mid) if mid else None,
+                "subtotal": subtotal,
+            }
+        )
+
+    return {
+        "plan_id": plan_id,
+        "product_name": plan.get("product_name") or "",
+        **dto,
+        "materials": norm_materials,
+    }
 
 
 @router.get("/occupancy")
@@ -458,7 +822,7 @@ def get_industry_summary(
 
     if kind == "char_usage":
         plans = plan_service.load_plans("全部")
-        return {"kind": kind, **_compute_occupancy_payload(plans)}
+        return {"kind": kind, **_compute_occupancy_payload(plans, planned=True)}
 
     if kind == "blueprints":
         res = industry_dialog_queries.get_blueprint_requirements(c.db)
@@ -467,18 +831,35 @@ def get_industry_summary(
         rows: list[dict[str, Any]] = []
         for bp_id, info in needed.items():
             inv = bp_inv.get(bp_id) or {}
+            owned_count = int(inv.get("count") or 0)
+            bpo_count = int(inv.get("bpo_count") or 0)
+            bpc_count = max(0, owned_count - bpo_count)
+            total_runs = int(inv.get("total_runs") or 0)
+            is_bpo = bool(inv.get("is_bpo", False))
+            avail_raw = inv.get("available_runs")
+            is_inf = is_bpo or (isinstance(avail_raw, float) and avail_raw == float("inf"))
             rows.append(
                 {
                     "blueprint_type_id": int(bp_id),
                     "name": info.get("name") or str(bp_id),
-                    "needed_runs": info.get("total_runs") or info.get("runs") or 0,
-                    "needed_count": info.get("needed_count") or info.get("lines") or 0,
-                    "owned_count": inv.get("total") or inv.get("count") or 0,
-                    "bpo_count": inv.get("bpo") or 0,
-                    "bpc_count": inv.get("bpc") or 0,
-                    "bpc_runs": inv.get("bpc_runs") or 0,
+                    "needed_runs": int(info.get("needed_runs") or 0),
+                    "source": str(info.get("source") or ""),
+                    "owned_count": owned_count,
+                    "count": owned_count,
+                    "bpo_count": bpo_count,
+                    "bpc_count": bpc_count,
+                    "total_runs": total_runs,
+                    "bpc_runs": total_runs,
+                    "is_bpo": is_bpo,
+                    "best_me": int(inv.get("best_me") or 0),
+                    "best_te": int(inv.get("best_te") or 0),
+                    "available_runs": None if is_inf else float(avail_raw or total_runs),
+                    "available_runs_text": "无限" if is_inf else str(total_runs),
                     "raw_info": info,
-                    "raw_inv": inv,
+                    "raw_inv": {
+                        **inv,
+                        "available_runs": None if is_inf else float(avail_raw or total_runs),
+                    },
                 }
             )
         return {"kind": kind, "status": res.get("status", "ok"), "items": rows, "count": len(rows)}
@@ -492,18 +873,27 @@ def get_industry_summary(
         prices = mat_res.get("prices") or {}
         rows = []
         for tid, info in materials.items():
-            raw_qty = info.get("quantity") if isinstance(info, dict) else info
+            if isinstance(info, dict):
+                raw_qty = info.get("total_qty", info.get("quantity", 0))
+                mat_name = info.get("name") or str(tid)
+                volume = float(info.get("volume") or 0.0)
+            else:
+                raw_qty = info
+                mat_name = str(tid)
+                volume = 0.0
             qty = float(raw_qty or 0)
             in_stock = float(inventory.get(tid) or 0)
             missing = max(0.0, qty - in_stock)
             price_info = prices.get(tid)
-            unit_price = (
-                float(price_info.get("sell_price") or 0) if isinstance(price_info, dict) else float(price_info or 0)
-            )
+            if isinstance(price_info, dict):
+                unit_price = float(price_info.get("sell") or price_info.get("sell_price") or price_info.get("buy") or 0)
+            else:
+                unit_price = float(price_info or 0)
             rows.append(
                 {
                     "type_id": int(tid),
-                    "name": (info.get("name") if isinstance(info, dict) else None) or str(tid),
+                    "name": mat_name,
+                    "volume": volume,
                     "needed": qty,
                     "in_stock": in_stock,
                     "missing": missing,

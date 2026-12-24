@@ -2,7 +2,7 @@
  * 独立工具窗口集合：LauncherWindow（产线启动小助手）与 ProcurementWindow（采购小助手）。
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard, setToolOnTop } from "../../lib/desktop";
@@ -65,6 +65,16 @@ const LAUNCHER_CATEGORIES = [
 
 export const LauncherWindow: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const hydrate = useShellStore((s) => s.hydrate);
+  const launcherEventTick = useShellStore(
+    (s) =>
+      (s.eventVersion.plans_changed || 0) +
+      (s.eventVersion.inventory_changed || 0) +
+      (s.eventVersion.prices_updated || 0)
+  );
+  const settingsTick = useShellStore((s) => s.eventVersion.settings_changed || 0);
+  const prevLauncherTick = useRef(launcherEventTick);
+  const prevSettingsTick = useRef(settingsTick);
   const [onTop, setOnTop] = useState(true);
   const [data, setData] = useState<LauncherPayload>({});
   const [tickOffset, setTickOffset] = useState(0);
@@ -95,6 +105,18 @@ export const LauncherWindow: React.FC = () => {
   }, [charFilter, categoryFilter]);
 
   useEffect(() => {
+    if (prevLauncherTick.current === launcherEventTick) return;
+    prevLauncherTick.current = launcherEventTick;
+    loadLauncher();
+  }, [launcherEventTick]);
+
+  useEffect(() => {
+    if (prevSettingsTick.current === settingsTick) return;
+    prevSettingsTick.current = settingsTick;
+    void hydrate();
+  }, [settingsTick, hydrate]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setTickOffset((t) => t + 1), 1000);
     return () => window.clearInterval(timer);
   }, []);
@@ -120,10 +142,11 @@ export const LauncherWindow: React.FC = () => {
     if (!ok) pushToast("置顶切换", "当前浏览器模式不支持 OS 级置顶", "info");
   };
 
-  const runAction = async (plan: IndustryPlanRow, action: "start" | "revert") => {
+  const runAction = async (plan: IndustryPlanRow, action: "start" | "revert", extra?: Record<string, unknown>) => {
     try {
       const res = await apiSend<{ ok?: boolean; message?: string }>("POST", `/api/industry/plans/${plan.id}/status`, {
         action,
+        ...(extra ?? {}),
       });
       if (res.ok) {
         pushToast(action === "start" ? "已启动" : "已撤销", `#${plan.id} ${plan.product_name ?? ""}`, "success");
@@ -339,7 +362,7 @@ export const LauncherWindow: React.FC = () => {
                     ) : isPendingShort ? (
                       <>
                         <RhineBadge tone="red">缺料 {p.shortfall_count} 种</RhineBadge>
-                        <RhineButton size="compact" onClick={() => void runAction(p, "start")}>
+                        <RhineButton size="compact" onClick={() => void runAction(p, "start", { allow_short: true })}>
                           强启
                         </RhineButton>
                       </>
@@ -469,10 +492,13 @@ interface ProcurementRow {
   type_id?: number;
   name?: string;
   type_name?: string;
+  need?: number;
+  owned?: number;
   needed?: number;
   in_stock?: number;
   to_buy?: number;
   price?: number;
+  spread?: number | null;
   make_cost?: number | null;
   total?: number;
   volume?: number;
@@ -495,6 +521,16 @@ interface HangarOption {
 
 export const ProcurementWindow: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const hydrate = useShellStore((s) => s.hydrate);
+  const procEventTick = useShellStore(
+    (s) =>
+      (s.eventVersion.plans_changed || 0) +
+      (s.eventVersion.inventory_changed || 0) +
+      (s.eventVersion.prices_updated || 0)
+  );
+  const settingsTick = useShellStore((s) => s.eventVersion.settings_changed || 0);
+  const prevProcTick = useRef(procEventTick);
+  const prevSettingsTick = useRef(settingsTick);
   const [onTop, setOnTop] = useState(true);
   const [hub, setHub] = useState("Jita");
   const [priceType, setPriceType] = useState<"sell" | "buy">("sell");
@@ -522,6 +558,18 @@ export const ProcurementWindow: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [hub, priceType]);
+
+  useEffect(() => {
+    if (prevProcTick.current === procEventTick) return;
+    prevProcTick.current = procEventTick;
+    loadData();
+  }, [procEventTick]);
+
+  useEffect(() => {
+    if (prevSettingsTick.current === settingsTick) return;
+    prevSettingsTick.current = settingsTick;
+    void hydrate();
+  }, [settingsTick, hydrate]);
 
   useEffect(() => {
     void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
@@ -564,7 +612,7 @@ export const ProcurementWindow: React.FC = () => {
 
   const copyLine = async (row: ProcurementRow) => {
     const name = row.name ?? row.type_name ?? String(row.type_id ?? "");
-    const qty = Math.ceil(Number(row.to_buy ?? row.needed ?? 0));
+    const qty = Math.ceil(Number(row.to_buy ?? row.need ?? row.needed ?? 0));
     const text = `${name}* ${qty}`;
     await copyToClipboard(text);
     flashHint(`已复制：${text}`);
@@ -577,7 +625,7 @@ export const ProcurementWindow: React.FC = () => {
       return;
     }
     const text = needBuy
-      .map((r) => `${r.name ?? r.type_name ?? r.type_id}* ${Math.ceil(Number(r.to_buy ?? r.needed ?? 0))}`)
+      .map((r) => `${r.name ?? r.type_name ?? r.type_id}* ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
       .join("\n");
     await copyToClipboard(text);
     flashHint(`已复制 ${needBuy.length} 种采购材料`);
@@ -641,8 +689,20 @@ export const ProcurementWindow: React.FC = () => {
         accessorFn: (r) => r.name ?? r.type_name ?? String(r.type_id ?? "—"),
         size: 190,
       },
-      { header: "需求", accessorKey: "needed", size: 80, cell: (c) => fmtNum(c.getValue() as number) },
-      { header: "库存", accessorKey: "in_stock", size: 80, cell: (c) => fmtNum(c.getValue() as number) },
+      {
+        header: "需求",
+        id: "need",
+        accessorFn: (r) => Number(r.need ?? r.needed ?? 0),
+        size: 80,
+        cell: (c) => fmtNum(c.getValue() as number),
+      },
+      {
+        header: "库存",
+        id: "owned",
+        accessorFn: (r) => Number(r.owned ?? r.in_stock ?? 0),
+        size: 80,
+        cell: (c) => fmtNum(c.getValue() as number),
+      },
       {
         header: "需买",
         accessorKey: "to_buy",
@@ -657,6 +717,18 @@ export const ProcurementWindow: React.FC = () => {
         },
       },
       { header: "单价", accessorKey: "price", size: 95, cell: (c) => fmtIsk(c.getValue() as number) },
+      {
+        header: "买卖差价",
+        accessorKey: "spread",
+        size: 95,
+        cell: (c) => (c.getValue() == null ? "—" : fmtIsk(Number(c.getValue()))),
+      },
+      {
+        header: "自制/件",
+        accessorKey: "make_cost",
+        size: 95,
+        cell: (c) => (c.getValue() == null ? "—" : fmtIsk(Number(c.getValue()))),
+      },
       { header: "金额", accessorKey: "total", size: 105, cell: (c) => fmtIsk(c.getValue() as number) },
     ],
     []
@@ -664,7 +736,7 @@ export const ProcurementWindow: React.FC = () => {
 
   const buildMenu = (row: ProcurementRow, editable: boolean): TableContextItem<ProcurementRow>[] => {
     const name = row.name ?? row.type_name ?? String(row.type_id ?? "");
-    const qty = Math.ceil(Number(row.to_buy ?? row.needed ?? 0));
+    const qty = Math.ceil(Number(row.to_buy ?? row.need ?? row.needed ?? 0));
     return [
       { label: "复制整行 (Multibuy)", onClick: () => void copyLine(row) },
       {

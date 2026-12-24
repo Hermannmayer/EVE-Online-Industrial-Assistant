@@ -13,9 +13,13 @@ import { apiGet, apiSend } from "../../lib/api";
 interface BackupEntry {
   filename?: string;
   path?: string;
+  mtime?: number | string;
+  size?: number;
   size_kb?: number;
   created_at?: string;
 }
+
+type BackupItem = BackupEntry | string;
 
 interface AiProviderPreset {
   id: string;
@@ -65,7 +69,7 @@ export const SettingsDialog: React.FC = () => {
   const [autoDraft, setAutoDraft] = useState(autoUpdateEnabled);
 
   // Backup state
-  const [backups, setBackups] = useState<BackupEntry[]>([]);
+  const [backups, setBackups] = useState<BackupItem[]>([]);
   const [backupDir, setBackupDir] = useState("");
   const [autoBackup, setAutoBackup] = useState(true);
   const [backupKeep, setBackupKeep] = useState(10);
@@ -98,11 +102,11 @@ export const SettingsDialog: React.FC = () => {
     setFontDraft(fontSize);
     setAutoDraft(autoUpdateEnabled);
     setAutoBackup(Boolean(settingsRaw.backup_enabled ?? true));
-    setBackupKeep(Number(settingsRaw.backup_keep ?? 14) || 14);
+    setBackupKeep(Number(settingsRaw.backup_keep ?? 10) || 10);
     setAiStatus("");
     setAiApiKey("");
 
-    void apiGet<{ backup_dir: string; items: BackupEntry[] }>("/api/system/backups")
+    void apiGet<{ backup_dir: string; items: BackupItem[] }>("/api/system/backups")
       .then((res) => {
         setBackupDir(res.backup_dir || "");
         setBackups(res.items || []);
@@ -319,6 +323,9 @@ export const SettingsDialog: React.FC = () => {
                     }}
                   >
                     执行数据初始化同步
+                  </RhineButton>
+                  <RhineButton size="compact" onClick={() => setWizardOpen(true)}>
+                    打开初始化向导
                   </RhineButton>
                 </div>
               </div>
@@ -620,7 +627,7 @@ export const SettingsDialog: React.FC = () => {
                       onChange={(e) => void saveBackupPolicy(autoBackup, Number(e.target.value))}
                       className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-0.5"
                     >
-                      {[5, 10, 20, 30, 50].map((n) => (
+                      {[3, 5, 10, 20].map((n) => (
                         <option key={n} value={n}>
                           {n} 份
                         </option>
@@ -634,7 +641,7 @@ export const SettingsDialog: React.FC = () => {
                     onClick={async () => {
                       await apiSend("POST", "/api/system/backups/create");
                       pushToast("备份成功", "已完成 user.db 即时备份", "success");
-                      const res = await apiGet<{ backup_dir: string; items: BackupEntry[] }>("/api/system/backups");
+                      const res = await apiGet<{ backup_dir: string; items: BackupItem[] }>("/api/system/backups");
                       setBackups(res.items || []);
                     }}
                   >
@@ -649,21 +656,29 @@ export const SettingsDialog: React.FC = () => {
                 {backups.length === 0 ? (
                   <div className="text-[var(--text-secondary)]">暂无历史备份</div>
                 ) : (
-                  backups.slice(0, 10).map((b, i) => (
-                    <div key={b.path ?? b.filename ?? i} className="flex items-center justify-between py-1 border-b border-[var(--border)]/40 last:border-b-0">
-                      <span className="truncate">{b.filename ?? b.path}</span>
-                      <RhineButton
-                        size="compact"
-                        onClick={async () => {
-                          if (!b.path) return;
-                          await apiSend("POST", "/api/system/backups/restore", { path: b.path });
-                          pushToast("还原成功", "请重启应用以刷新全部缓存", "warning");
-                        }}
-                      >
-                        还原
-                      </RhineButton>
-                    </div>
-                  ))
+                  backups.slice(0, 10).map((b, i) => {
+                    const entryPath = typeof b === "string" ? b : b.path ?? "";
+                    const entryName =
+                      typeof b === "string"
+                        ? b.split(/[\\/]/).pop() || b
+                        : b.filename || entryPath.split(/[\\/]/).pop() || entryPath;
+                    return (
+                      <div key={entryPath || entryName || i} className="flex items-center justify-between py-1 border-b border-[var(--border)]/40 last:border-b-0">
+                        <span className="truncate" title={entryPath}>{entryName}</span>
+                        <RhineButton
+                          size="compact"
+                          disabled={!entryPath}
+                          onClick={async () => {
+                            if (!entryPath) return;
+                            await apiSend("POST", "/api/system/backups/restore", { path: entryPath });
+                            pushToast("还原成功", "请重启应用以刷新全部缓存", "warning");
+                          }}
+                        >
+                          还原
+                        </RhineButton>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>

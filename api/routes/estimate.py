@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from core.logger import log
 from services import inventory_manager, item_valuation_service
 from services.database_manager import get_db
+from services.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
 
 router = APIRouter()
 
@@ -183,4 +184,9 @@ def add_estimate_to_hangar(payload: dict[str, Any]) -> dict[str, Any]:
         if item_id > 0:
             added += 1
 
+    if added > 0:
+        get_event_bus().publish(
+            EVENT_INVENTORY_CHANGED,
+            {"source": "estimate", "hangar_id": hangar_id, "added": added},
+        )
     return {"ok": True, "hangar_id": hangar_id, "added": added}

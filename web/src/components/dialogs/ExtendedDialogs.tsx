@@ -422,12 +422,12 @@ export const StartableFillDialog: React.FC<{
         await apiSend("POST", "/api/industry/plans", {
           product_type_id: tid,
           product_name: c.product_name || c.name || String(tid),
-          category: "manufacturing",
+          activity: "manufacturing",
           runs: Math.max(1, runsMap[idx] ?? 1),
           parallels: Math.max(1, Number(c.parallels ?? 1)),
-          me: Number(c.me ?? 10),
-          te: Number(c.te ?? 20),
-          note: "库存可开工一键填充",
+          me_level: Number(c.me ?? 10),
+          te_level: Number(c.te ?? 20),
+          notes: "库存可开工一键填充",
         });
       }
       onCreated(checkedList.length);
@@ -530,7 +530,7 @@ export const PlanMaterialsDialog: React.FC<{
     if (!open || !plan?.product_type_id) return;
     setLoading(true);
     Promise.all([
-      apiGet<{ bom_materials?: { type_id: number; name?: string; zh_name?: string; quantity?: number; qty?: number; jita_sell?: number }[] }>(
+      apiGet<{ bom_materials?: { type_id: number; name?: string; zh_name?: string; quantity?: number; qty?: number; sell_price?: number; jita_sell?: number }[] }>(
         `/api/query/item/${plan.product_type_id}`
       ),
       apiGet<{ items?: { type_id: number; quantity: number }[] }>("/api/inventory/items?limit=2000").catch(() => ({ items: [] })),
@@ -552,7 +552,7 @@ export const PlanMaterialsDialog: React.FC<{
             required: req,
             stock: stk,
             missing: Math.max(0, req - stk),
-            unit_price: Number(m.jita_sell ?? 0),
+            unit_price: Number(m.sell_price ?? m.jita_sell ?? 0),
           };
         });
         setItems(list);
@@ -644,7 +644,7 @@ export const MarketAdviceDialog: React.FC<{
 }> = ({ open, onOpenChange, onAskAi }) => {
   const [loading, setLoading] = useState(false);
   const [watchlist, setWatchlist] = useState<{ name?: string; last_buy_price?: number; last_sell_price?: number; region?: string }[]>([]);
-  const [lpOffers, setLpOffers] = useState<{ item_name?: string; corp_name?: string; isk_per_lp?: number }[]>([]);
+  const [lpOffers, setLpOffers] = useState<{ name?: string; item_name?: string; corp_name?: string; isk_per_lp?: number }[]>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -721,7 +721,7 @@ export const MarketAdviceDialog: React.FC<{
             ) : (
               lpOffers.slice(0, 6).map((l, i) => (
                 <div key={i} className="flex items-center justify-between py-1 border-b border-[var(--border)]/40 gap-2">
-                  <span className="truncate text-[var(--text-primary)]">{l.item_name || "—"}</span>
+                  <span className="truncate text-[var(--text-primary)]">{l.name ?? l.item_name ?? "—"}</span>
                   <span className="font-mono text-[var(--accent-green)] shrink-0">
                     {fmtIsk(Number(l.isk_per_lp ?? 0), 0)} ISK/LP
                   </span>

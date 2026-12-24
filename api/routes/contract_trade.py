@@ -7,6 +7,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from api.events import publish_event
+from core.constants import TRADE_HUB_IDS
 from services import item_valuation_service
 from services.database_manager import get_db
 from services.trade_cart_service import TradeCartService
@@ -55,12 +57,12 @@ def _serialize_cart() -> dict[str, Any]:
 
 
 def _resolve_hub_region_id(region: str) -> int:
-    hub_id = item_valuation_service.TRADE_HUB_IDS.get(region)
+    hub_id = TRADE_HUB_IDS.get(region)
     if hub_id:
         return int(hub_id)
     if region.isdigit():
         return int(region)
-    return int(item_valuation_service.TRADE_HUB_IDS["Jita"])
+    return int(TRADE_HUB_IDS["Jita"])
 
 
 @router.get("/contracts")
@@ -267,7 +269,7 @@ def trade_rank(
         if len(out) >= limit:
             break
 
-    hub_by_rid = {int(v): k for k, v in item_valuation_service.TRADE_HUB_IDS.items()}
+    hub_by_rid = {int(v): k for k, v in TRADE_HUB_IDS.items()}
     ft_rows = db.query_all(
         "mkt",
         "SELECT region_id, MAX(fetch_time) AS ft FROM market_prices WHERE region_id IN (?, ?) GROUP BY region_id",
@@ -321,17 +323,30 @@ def add_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
     if ok and "qty" in payload:
         req_qty = max(1, int(payload.get("qty") or 1))
         if req_qty > 1:
+            target_tid = int(row["id"])
+            target_from_hub = str(row.get("from_hub") or "")
+            target_to_hub = str(row.get("to_hub") or "")
+            target_from_mode = str(row.get("from_mode") or "sell")
+            target_to_mode = str(row.get("to_mode") or "buy")
             groups = _cart.groups()
+            matched = False
             for gi, grp in enumerate(groups):
                 for ri, r in enumerate(grp.get("rows") or []):
                     raw = r.get("item") or {}
                     if (
-                        int(raw.get("type_id") or 0) == int(row["id"])
-                        and raw.get("from_hub") == row["from_hub"]
-                        and raw.get("to_hub") == row["to_hub"]
+                        int(raw.get("type_id") or 0) == target_tid
+                        and str(raw.get("from_hub") or "") == target_from_hub
+                        and str(raw.get("to_hub") or "") == target_to_hub
+                        and str(raw.get("from_mode") or "sell") == target_from_mode
+                        and str(raw.get("to_mode") or "buy") == target_to_mode
                     ):
                         _cart.set_qty(gi, ri, max(int(raw.get("qty") or 1), req_qty))
+                        matched = True
                         break
+                if matched:
+                    break
+    if ok:
+        publish_event("trade_cart_changed", {"action": "add", "type_id": int(row.get("id") or 0)})
     return {"ok": ok, "message": msg, **_serialize_cart()}
 
 
@@ -355,6 +370,8 @@ def patch_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
             changed = _cart.toggle_purchased(gi_int, ri_int) or changed
     if not changed and _cart.locate(gi_int, ri_int) is None:
         raise HTTPException(status_code=404, detail="购物车条目不存在")
+    if changed:
+        publish_event("trade_cart_changed", {"action": "patch", "group_index": gi_int, "row_index": ri_int})
     return {"ok": True, "changed": changed, **_serialize_cart()}
 
 
@@ -368,6 +385,7 @@ def delete_trade_cart_item(
     removed_name = _cart.remove(group_index, row_index)
     if removed_name is None:
         raise HTTPException(status_code=404, detail="购物车条目不存在")
+    publish_event("trade_cart_changed", {"action": "delete", "removed": removed_name})
     return {"ok": True, "removed": removed_name, **_serialize_cart()}
 
 
@@ -376,4 +394,6 @@ def clear_purchased_cart_items() -> dict[str, Any]:
     """清理贸易购物车中已标记购买的条目。"""
     _cart.load()
     removed = _cart.clear_purchased()
+    if removed > 0:
+        publish_event("trade_cart_changed", {"action": "clear_purchased", "removed_count": removed})
     return {"ok": True, "removed_count": removed, **_serialize_cart()}

@@ -2,7 +2,7 @@
  * 估价页 EstimatePage：剪贴板批量解析、精炼估值、双击数量列内联编辑、选机库与价格基准一键入库与复制汇总。
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard, readFromClipboard } from "../../lib/desktop";
@@ -52,6 +52,12 @@ function calcTotals(rows: EstimateRow[]) {
 
 export const EstimatePage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const cfgEventTick = useShellStore(
+    (s) => (s.eventVersion.hangar_config_changed || 0) + (s.eventVersion.char_config_changed || 0)
+  );
+  const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const prevCfgTick = useRef(cfgEventTick);
+  const prevPricesTick = useRef(pricesTick);
 
   const [region, setRegion] = useState("Jita");
   const [discount, setDiscount] = useState(1.0);
@@ -68,15 +74,42 @@ export const EstimatePage: React.FC = () => {
   const [priceBasis, setPriceBasis] = useState<"sell" | "buy" | "avg">("sell");
   const [addingToHangar, setAddingToHangar] = useState(false);
 
-  useEffect(() => {
+  const loadHangars = () => {
     void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
       .then((res) => {
         const list = res.items || [];
         setHangars(list);
-        if (list.length > 0) setTargetHangarId(list[0].id);
+        setTargetHangarId((cur) => (list.some((h) => h.id === cur) ? cur : list[0]?.id ?? 0));
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadHangars();
   }, []);
+
+  useEffect(() => {
+    if (prevCfgTick.current === cfgEventTick) return;
+    prevCfgTick.current = cfgEventTick;
+    loadHangars();
+  }, [cfgEventTick]);
+
+  useEffect(() => {
+    if (prevPricesTick.current === pricesTick) return;
+    prevPricesTick.current = pricesTick;
+    if (!rawText.trim() || rows.length === 0) return;
+    void apiSend<{ items: EstimateRow[]; unmatched: string[] }>("POST", "/api/estimate/parse", {
+      text: rawText,
+      region,
+      discount,
+      refine_rate: refineRate,
+    })
+      .then((res) => {
+        setRows(res.items || []);
+        setUnmatched(res.unmatched || []);
+      })
+      .catch(() => {});
+  }, [pricesTick]);
 
   const totals = useMemo(() => calcTotals(rows), [rows]);
 

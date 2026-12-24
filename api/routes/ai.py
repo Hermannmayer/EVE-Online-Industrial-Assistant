@@ -140,23 +140,35 @@ def get_ai_config() -> dict[str, Any]:
     cfg = load_ai_config()
     presets = []
     try:
-        for p in getattr(ai_providers, "PROVIDERS", []):
+        for p in ai_providers.AI_PROVIDERS:
+            caps = ai_providers.infer_model_capabilities(p.id, p.default_model, protocol=p.protocol)
             presets.append(
                 {
-                    "id": getattr(p, "id", ""),
-                    "name": getattr(p, "name", ""),
-                    "base_url": getattr(p, "base_url", ""),
-                    "default_model": getattr(p, "default_model", ""),
+                    "id": p.id,
+                    "name": p.name,
+                    "base_url": p.base_url,
+                    "default_model": p.default_model,
+                    "fast_model": p.default_fast_model,
+                    "protocol": p.protocol,
+                    "supports_image": caps.supports_vision,
+                    "context_window": caps.context_window,
+                    "requires_key": p.requires_key,
+                    "supports_model_list": p.supports_model_list,
+                    "key_url": p.key_url,
+                    "custom": p.custom,
                 }
             )
     except Exception:
+        log.warning("构建 AI 供应商预设列表失败", exc_info=True)
         presets = []
     return {
         "configured": is_configured(),
         "provider": cfg.provider,
+        "protocol": cfg.protocol,
+        "effective_protocol": cfg.effective_protocol,
         "base_url": cfg.base_url,
         "model": cfg.model,
-        "fast_model": getattr(cfg, "fast_model", ""),
+        "fast_model": cfg.fast_model,
         "models": list(cfg.models),
         "api_key_masked": mask_key(cfg.api_key) if cfg.api_key else "",
         "has_api_key": bool(cfg.api_key),
@@ -179,6 +191,8 @@ def update_ai_config(payload: dict[str, Any]) -> dict[str, Any]:
     api_key = str(raw_key).strip() if isinstance(raw_key, str) and raw_key.strip() else cur.api_key
     if payload.get("clear_api_key") is True:
         api_key = ""
+    fast_model = str(payload["fast_model"]).strip() if "fast_model" in payload else cur.fast_model
+    protocol = str(payload["protocol"]).strip() if "protocol" in payload else cur.protocol
     next_cfg = AiConfig(
         base_url=str(payload.get("base_url") or cur.base_url).strip(),
         model=str(payload.get("model") or cur.model).strip(),
@@ -193,9 +207,18 @@ def update_ai_config(payload: dict[str, Any]) -> dict[str, Any]:
         supports_image=bool(payload.get("supports_image", cur.supports_image)),
         context_window=int(payload.get("context_window", cur.context_window) or 0),
         allow_lan=bool(payload.get("allow_lan", getattr(cur, "allow_lan", False))),
+        fast_model=fast_model,
+        protocol=protocol,
+        model_context_windows=dict(cur.model_context_windows),
     )
     save_ai_config(next_cfg)
-    return {"ok": True, "configured": is_configured(), "model": next_cfg.model}
+    return {
+        "ok": True,
+        "configured": is_configured(),
+        "model": next_cfg.model,
+        "fast_model": next_cfg.fast_model,
+        "protocol": next_cfg.protocol,
+    }
 
 
 @router.get("/detect-local")

@@ -421,6 +421,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
       const bpTypeId = Number(blueprint.blueprint_type_id ?? blueprint.type_id ?? 0);
       await apiSend("POST", "/api/industry/plans", {
         product_type_id: bpTypeId,
+        product_name: String(blueprint.name ?? ""),
         blueprint_type_id: bpTypeId,
         activity,
         runs: Math.max(1, runs),
@@ -428,6 +429,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
         me_level: activity === "research_material" ? targetMe : Number(blueprint.me_level ?? blueprint.me ?? 0),
         te_level: activity === "research_time" ? targetTe : Number(blueprint.te_level ?? blueprint.te ?? 0),
         hangar_id: Number(blueprint.hangar_id ?? 0) || undefined,
+        mat_hangar_id: Number(blueprint.hangar_id ?? 0) || undefined,
         notes: notes.trim() || `来自蓝图库：${String(blueprint.name ?? bpTypeId)}`,
       });
       pushToast("已创建规划", `${String(blueprint.name ?? bpTypeId)} (${activity})`, "success");

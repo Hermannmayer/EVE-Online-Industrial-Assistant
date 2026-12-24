@@ -11,6 +11,7 @@ from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from services import history_parquet_store
 from services.database_manager import get_db
+from services.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
 
 router = APIRouter()
 
@@ -193,22 +194,45 @@ def _watchlist_table_name() -> str | None:
     return None
 
 
+def _resolve_added_price(type_id: int, region_id: int) -> float | None:
+    jita_id = int(TRADE_HUB_IDS.get("Jita", 10000002))
+    candidates = [int(region_id)]
+    if jita_id not in candidates:
+        candidates.append(jita_id)
+    for rid in candidates:
+        prices = _latest_prices_map([int(type_id)], rid)
+        sell = prices.get(int(type_id), {}).get("sell_price")
+        if sell is not None and float(sell) > 0:
+            return float(sell)
+    return None
+
+
 @router.get("/watchlist")
 def list_watchlist() -> dict[str, Any]:
-    """查询关注物品列表及最新报价与名称。"""
+    """查询关注物品列表及最新报价与名称（按每行 region_id 查价）。"""
     table = _watchlist_table_name()
     if not table:
         return {"items": []}
     db = get_db()
     rows = [dict(r) for r in db.query_all("user", f"SELECT * FROM {table} ORDER BY id DESC")]
+    default_rid = int(TRADE_HUB_IDS.get("Jita", 10000002))
     type_ids = [int(r["type_id"]) for r in rows if r.get("type_id")]
     names = _resolve_type_names(type_ids)
-    prices = _latest_prices_map(type_ids, int(TRADE_HUB_IDS.get("Jita", 10000002)))
+    tids_by_region: dict[int, list[int]] = {}
+    for r in rows:
+        tid = int(r.get("type_id") or 0)
+        if tid <= 0:
+            continue
+        rid = int(r.get("region_id") or _resolve_region_id(r.get("region"), None) or default_rid)
+        tids_by_region.setdefault(rid, []).append(tid)
+    prices_by_region: dict[int, dict[int, dict[str, Any]]] = {
+        rid: _latest_prices_map(tids, rid) for rid, tids in tids_by_region.items()
+    }
     enriched: list[dict[str, Any]] = []
     for r in rows:
         tid = int(r.get("type_id") or 0)
-        rid = int(r.get("region_id") or TRADE_HUB_IDS.get("Jita", 10000002))
-        p = prices.get(tid, {})
+        rid = int(r.get("region_id") or _resolve_region_id(r.get("region"), None) or default_rid)
+        p = prices_by_region.get(rid, {}).get(tid, {})
         buy_th = r.get("price_threshold_buy", r.get("buy_threshold"))
         sell_th = r.get("price_threshold_sell", r.get("sell_threshold"))
         enriched.append(
@@ -230,7 +254,7 @@ def list_watchlist() -> dict[str, Any]:
 
 @router.post("/watchlist")
 def add_watchlist_item(payload: dict[str, Any]) -> dict[str, Any]:
-    """向关注列表添加或更新物品。"""
+    """向关注列表添加或更新物品（新增时记录 added_price 锚点）。"""
     db = get_db()
     tid = int(payload.get("type_id") or 0)
     if tid <= 0:
@@ -241,27 +265,31 @@ def add_watchlist_item(payload: dict[str, Any]) -> dict[str, Any]:
     sell_th = _parse_float_opt(payload.get("price_threshold_sell", payload.get("sell_threshold")))
     vol_ratio = _parse_float_opt(payload.get("volume_ratio_threshold"))
     min_spread = _parse_float_opt(payload.get("min_net_spread_pct"))
+    added_price: float | None = None
     table = _watchlist_table_name() or "watchlist_items"
     if table == "watchlist_items":
         existing = db.query_one(
             "user",
-            "SELECT id FROM watchlist_items WHERE type_id = ? AND region_id = ?",
+            "SELECT id, added_price FROM watchlist_items WHERE type_id = ? AND region_id = ?",
             (tid, rid),
         )
         if existing:
+            added_price = existing["added_price"]
             db.execute_write(
                 "user",
                 "UPDATE watchlist_items SET note = ?, price_threshold_buy = ?, price_threshold_sell = ?, "
                 "volume_ratio_threshold = ?, min_net_spread_pct = ?, "
-                "updated_at = datetime('now') WHERE type_id = ? AND region_id = ?",
-                (note, buy_th, sell_th, vol_ratio, min_spread, tid, rid),
+                "updated_at = datetime('now') WHERE id = ?",
+                (note, buy_th, sell_th, vol_ratio, min_spread, int(existing["id"])),
             )
         else:
+            added_price = _resolve_added_price(tid, rid)
             db.execute_write(
                 "user",
-                "INSERT INTO watchlist_items (type_id, region_id, note, price_threshold_buy, price_threshold_sell, volume_ratio_threshold, min_net_spread_pct) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (tid, rid, note, buy_th, sell_th, vol_ratio, min_spread),
+                "INSERT INTO watchlist_items (type_id, region_id, note, price_threshold_buy, price_threshold_sell, "
+                "volume_ratio_threshold, min_net_spread_pct, added_price) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (tid, rid, note, buy_th, sell_th, vol_ratio, min_spread, added_price),
             )
     else:
         region_name = str(payload.get("region") or _REGION_NAME_BY_ID.get(rid, "Jita"))
@@ -270,20 +298,29 @@ def add_watchlist_item(payload: dict[str, Any]) -> dict[str, Any]:
             "INSERT OR IGNORE INTO watchlist (type_id, region, note) VALUES (?, ?, ?)",
             (tid, region_name, note),
         )
-    return {"ok": True, "type_id": tid, "region_id": rid}
+    get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"action": "add", "type_id": tid, "region_id": rid})
+    return {"ok": True, "type_id": tid, "region_id": rid, "added_price": added_price}
 
 
-@router.patch("/watchlist/{type_id}")
-def update_watchlist_item(type_id: int, payload: dict[str, Any]) -> dict[str, Any]:
-    """更新关注物品的买卖价阈值与备注。"""
+def _find_watchlist_row(db: Any, table: str, item_id: int) -> dict[str, Any] | None:
+    row = db.query_one("user", f"SELECT * FROM {table} WHERE id = ? LIMIT 1", (int(item_id),))
+    if row is not None:
+        return dict(row)
+    row = db.query_one("user", f"SELECT * FROM {table} WHERE type_id = ? LIMIT 1", (int(item_id),))
+    return dict(row) if row is not None else None
+
+
+@router.patch("/watchlist/{item_id}")
+def update_watchlist_item(item_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    """更新关注物品的买卖价阈值与备注（优先按主键 id 精确操作，兼容按 type_id 兜底）。"""
     table = _watchlist_table_name()
     if not table:
         raise HTTPException(status_code=404, detail="关注列表表不存在")
     db = get_db()
-    existing = db.query_one("user", f"SELECT * FROM {table} WHERE type_id = ? LIMIT 1", (int(type_id),))
-    if not existing:
-        raise HTTPException(status_code=404, detail=f"关注列表中未找到 type_id={type_id}")
-    cur = dict(existing)
+    cur = _find_watchlist_row(db, table, item_id)
+    if cur is None:
+        raise HTTPException(status_code=404, detail=f"关注列表中未找到 id/type_id={item_id}")
+    row_id = int(cur["id"])
     if table == "watchlist_items":
         note = str(payload["note"]) if "note" in payload else str(cur.get("note") or "")
         buy_th = (
@@ -309,24 +346,43 @@ def update_watchlist_item(type_id: int, payload: dict[str, Any]) -> dict[str, An
         db.execute_write(
             "user",
             "UPDATE watchlist_items SET note = ?, price_threshold_buy = ?, price_threshold_sell = ?, "
-            "volume_ratio_threshold = ?, min_net_spread_pct = ?, updated_at = datetime('now') WHERE type_id = ?",
-            (note, buy_th, sell_th, vol_ratio, min_spread, int(type_id)),
+            "volume_ratio_threshold = ?, min_net_spread_pct = ?, updated_at = datetime('now') WHERE id = ?",
+            (note, buy_th, sell_th, vol_ratio, min_spread, row_id),
         )
-        updated = db.query_one("user", "SELECT * FROM watchlist_items WHERE type_id = ? LIMIT 1", (int(type_id),))
+        updated = db.query_one("user", "SELECT * FROM watchlist_items WHERE id = ? LIMIT 1", (row_id,))
+        get_event_bus().publish(
+            EVENT_WATCHLIST_CHANGED,
+            {"action": "update", "id": row_id, "type_id": int(cur.get("type_id") or 0)},
+        )
         return {"ok": True, "item": dict(updated) if updated else {}}
 
     note = str(payload["note"]) if "note" in payload else str(cur.get("note") or "")
-    db.execute_write("user", "UPDATE watchlist SET note = ? WHERE type_id = ?", (note, int(type_id)))
-    return {"ok": True, "type_id": int(type_id), "note": note}
+    db.execute_write("user", "UPDATE watchlist SET note = ? WHERE id = ?", (note, row_id))
+    get_event_bus().publish(
+        EVENT_WATCHLIST_CHANGED,
+        {"action": "update", "id": row_id, "type_id": int(cur.get("type_id") or 0)},
+    )
+    return {"ok": True, "id": row_id, "type_id": int(cur.get("type_id") or 0), "note": note}
 
 
-@router.delete("/watchlist/{type_id}")
-def delete_watchlist_item(type_id: int) -> dict[str, Any]:
-    """从关注列表移除物品。"""
+@router.delete("/watchlist/{item_id}")
+def delete_watchlist_item(item_id: int) -> dict[str, Any]:
+    """从关注列表移除物品（优先按主键 id 精确删除，兼容按 type_id 兜底）。"""
     table = _watchlist_table_name()
+    deleted_id: int | None = None
+    deleted_tid: int | None = None
     if table:
-        get_db().execute_write("user", f"DELETE FROM {table} WHERE type_id = ?", (int(type_id),))
-    return {"ok": True, "type_id": int(type_id)}
+        db = get_db()
+        cur = _find_watchlist_row(db, table, item_id)
+        if cur is not None:
+            deleted_id = int(cur["id"])
+            deleted_tid = int(cur.get("type_id") or 0)
+            db.execute_write("user", f"DELETE FROM {table} WHERE id = ?", (deleted_id,))
+            get_event_bus().publish(
+                EVENT_WATCHLIST_CHANGED,
+                {"action": "delete", "id": deleted_id, "type_id": deleted_tid},
+            )
+    return {"ok": True, "id": deleted_id, "type_id": deleted_tid if deleted_tid is not None else int(item_id)}
 
 
 @router.get("/overview")

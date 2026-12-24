@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 from api.events import publish_event
@@ -27,16 +27,16 @@ def get_price_freshness() -> dict[str, Any]:
         try:
             dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=_BJ_TZ)
+                dt = dt.replace(tzinfo=UTC)
             last_ts = dt.timestamp()
         except ValueError:
             last_ts = 0.0
     if last_ts <= 0:
         return {
-            "level": "stale",
-            "color": "red",
+            "level": "none",
+            "color": "gray",
             "minutes_ago": None,
-            "label": "尚无行情缓存",
+            "label": "价格: 暂无数据",
             "fetch_time": 0,
             "bj_time": "",
         }

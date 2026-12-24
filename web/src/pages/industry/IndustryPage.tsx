@@ -3,7 +3,7 @@
  * 支持行内快速添加、状态+类别双筛选、甘特缩放滑块、汇总弹窗、状态流转与置顶小助手入口。
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard, openToolWindow } from "../../lib/desktop";
@@ -54,6 +54,15 @@ interface SuggestHit {
 export const IndustryPage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
   const askAi = useShellStore((s) => s.askAi);
+  const industryEventTick = useShellStore(
+    (s) =>
+      (s.eventVersion.plans_changed || 0) +
+      (s.eventVersion.inventory_changed || 0) +
+      (s.eventVersion.prices_updated || 0) +
+      (s.eventVersion.hangar_config_changed || 0) +
+      (s.eventVersion.char_config_changed || 0)
+  );
+  const prevIndustryTick = useRef(industryEventTick);
 
   const [view, setView] = useState<"table" | "gantt" | "startable">("table");
   const [statusFilter, setStatusFilter] = useState<string>("全部");
@@ -95,6 +104,12 @@ export const IndustryPage: React.FC = () => {
   useEffect(() => {
     loadPlans();
   }, [statusFilter, categoryFilter]);
+
+  useEffect(() => {
+    if (prevIndustryTick.current === industryEventTick) return;
+    prevIndustryTick.current = industryEventTick;
+    loadPlans();
+  }, [industryEventTick]);
 
   const handleQuickAdd = async (hit: SuggestHit) => {
     setQuickHits([]);
@@ -189,14 +204,18 @@ export const IndustryPage: React.FC = () => {
       {
         header: "类别",
         id: "activity",
+        accessorFn: (r) =>
+          ({ manufacturing: "制造", reaction: "反应", research: "研究", research_material: "ME研究", research_time: "TE研究", copying: "拷贝", invention: "发明" }[
+            String(r.category ?? "manufacturing")
+          ] ?? String(r.category ?? "制造")),
         size: 72,
-        cell: (c) => ({ manufacturing: "制造", reaction: "反应", research: "研究", research_material: "ME研究", research_time: "TE研究", copying: "拷贝", invention: "发明" }[String(c.row.original.category ?? "manufacturing")] ?? String(c.row.original.category ?? "制造")),
       },
       { header: "流程", accessorKey: "runs", size: 68, cell: (c) => fmtNum(c.getValue() as number) },
       { header: "并行", accessorKey: "parallels", size: 56 },
       {
         header: "ME/TE",
         id: "mete",
+        accessorFn: (r) => (r.me_level ?? r.me ?? 0) * 100 + (r.te_level ?? r.te ?? 0),
         size: 70,
         cell: (c) => `${c.row.original.me_level ?? c.row.original.me ?? 0}/${c.row.original.te_level ?? c.row.original.te ?? 0}`,
       },
@@ -209,22 +228,25 @@ export const IndustryPage: React.FC = () => {
       {
         header: "执行人物",
         id: "char_name",
+        accessorFn: (r) => r.char_name || r.character || "",
         size: 110,
-        cell: (c) => c.row.original.char_name || c.row.original.character || "—",
+        cell: (c) => (c.getValue() as string) || "—",
       },
       {
         header: "预估成本",
         id: "cost",
+        accessorFn: (r) => Number(r.material_cost ?? 0),
         size: 105,
-        cell: (c) => fmtIsk(Number(c.row.original.material_cost ?? 0)),
+        cell: (c) => fmtIsk(Number(c.getValue() ?? 0)),
       },
       { header: "预估利润", accessorKey: "profit", size: 110, cell: (c) => fmtIsk(c.getValue() as number) },
       {
         header: "利润率",
         id: "margin",
+        accessorFn: (r) => Number(r.margin ?? r.margin_pct ?? 0),
         size: 78,
         cell: (c) => {
-          const v = Number(c.row.original.margin ?? c.row.original.margin_pct ?? 0);
+          const v = Number(c.getValue() ?? 0);
           return <span className={v >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>{v.toFixed(1)}%</span>;
         },
       },
@@ -307,11 +329,17 @@ export const IndustryPage: React.FC = () => {
           <RhineButton icon="flask" onClick={() => setResearchOpen(true)}>
             研究 / 发明
           </RhineButton>
-          <RhineButton onClick={() => setStartableFillOpen(true)}>
+          <RhineButton
+            title="按库存反查可开工蓝图功能将在阶段 3 接入 reverse_lookup，当前已禁用重复建单"
+            onClick={() => {
+              pushToast("暂未开放", "库存反查可开工将在阶段 3 接入 reverse_lookup，已阻止重复添加已有待排计划", "info");
+              setStartableFillOpen(true);
+            }}
+          >
             可开工填充
           </RhineButton>
           {readyPlans.length > 0 && (
-            <RhineButton icon="check-circle" onClick={() => setCompleteTargets(readyPlans)}>
+            <RhineButton icon="check" onClick={() => setCompleteTargets(readyPlans)}>
               批量下线 ({readyPlans.length})
             </RhineButton>
           )}
@@ -436,11 +464,16 @@ export const IndustryPage: React.FC = () => {
             showSearchBar
             searchPlaceholder="按名称/人物/设施/备注筛选计划..."
             emptyText="暂无生产计划记录"
-            getContextMenu={(row) => {
+            getContextMenu={(row, selected) => {
               const st = row.status ?? "pending";
+              const batchTargets = selected.length > 0 ? selected : [row];
+              const readyBatch = batchTargets.filter((p) => isReadyStatus(p.status) || isRunningStatus(p.status));
               const items: { label: string; danger?: boolean; separator?: boolean; onClick?: () => void }[] = [
                 { label: "编辑计划参数", onClick: () => setEditingPlan(row) },
-                { label: "并行产线拆线", onClick: () => setParallelTargets([row]) },
+                {
+                  label: batchTargets.length > 1 ? `并行产线拆线 (${batchTargets.length} 项)` : "并行产线拆线",
+                  onClick: () => setParallelTargets(batchTargets),
+                },
                 { label: "BOM 父级拆解排产", onClick: () => setDecomposeTarget(row) },
                 { label: "查看单计划缺料", onClick: () => setMaterialsTarget(row) },
                 { label: "T2 发明结果结算", onClick: () => setInventionOutcomeTarget(row) },
@@ -454,10 +487,16 @@ export const IndustryPage: React.FC = () => {
               }
               if (isRunningStatus(st)) {
                 items.push({ label: "撤销启动（返还材料）", onClick: () => void handleStatusAction(row, "revert") });
-                items.push({ label: "直接下线完成", onClick: () => setCompleteTargets([row]) });
+                items.push({
+                  label: readyBatch.length > 1 ? `批量下线完成 (${readyBatch.length} 项)` : "直接下线完成",
+                  onClick: () => setCompleteTargets(readyBatch.length > 0 ? readyBatch : [row]),
+                });
               }
               if (isReadyStatus(st)) {
-                items.push({ label: "下线入库完成", onClick: () => setCompleteTargets([row]) });
+                items.push({
+                  label: readyBatch.length > 1 ? `批量下线入库 (${readyBatch.length} 项)` : "下线入库完成",
+                  onClick: () => setCompleteTargets(readyBatch.length > 0 ? readyBatch : [row]),
+                });
               }
               items.push({
                 label: "复制蓝图/产品名",
@@ -602,7 +641,7 @@ export const IndustryPage: React.FC = () => {
       />
       <StartableFillDialog
         open={startableFillOpen}
-        candidates={startablePlans}
+        candidates={[]}
         onOpenChange={setStartableFillOpen}
         onCreated={(n) => {
           pushToast("已批量排产", `成功加入 ${n} 条可开工制造计划`, "success");
