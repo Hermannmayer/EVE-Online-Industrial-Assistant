@@ -171,6 +171,63 @@ def _get_win32_hwnd(window: Any) -> int | None:
     return None
 
 
+def _win32_set_topmost(hwnd: int, on_top: bool) -> bool:
+    """使用 Win32 SetWindowPos 无死锁切换 HWND_TOPMOST/HWND_NOTOPMOST（参照 ui_qml/pin_utils.py）。"""
+    if sys.platform != "win32" or not hwnd:
+        return False
+    try:
+        import ctypes
+        import ctypes.wintypes
+
+        SWP_NOMOVE = 0x0002
+        SWP_NOSIZE = 0x0001
+        SWP_NOACTIVATE = 0x0010
+        HWND_TOPMOST = -1
+        HWND_NOTOPMOST = -2
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        swp = user32.SetWindowPos
+        swp.argtypes = [
+            ctypes.wintypes.HWND,
+            ctypes.wintypes.HWND,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint,
+        ]
+        swp.restype = ctypes.wintypes.BOOL
+        ok = swp(
+            int(hwnd),
+            HWND_TOPMOST if on_top else HWND_NOTOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+        return bool(ok)
+    except Exception:
+        log.exception("SetWindowPos 置顶切换失败: hwnd=%s on_top=%s", hwnd, on_top)
+        return False
+
+
+def _apply_dwm_window_style(hwnd: int, *, dark: bool = True, round_corners: bool = True) -> None:
+    """为 Win32 窗口设置 DWM 暗色沉浸标题栏与圆角（失败安全忽略）。"""
+    if sys.platform != "win32" or not hwnd:
+        return
+    try:
+        import ctypes
+
+        dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+        dark_val = ctypes.c_int(1 if dark else 0)
+        dwmapi.DwmSetWindowAttribute(int(hwnd), 20, ctypes.byref(dark_val), ctypes.sizeof(dark_val))
+        if round_corners:
+            corner_val = ctypes.c_int(2)
+            dwmapi.DwmSetWindowAttribute(int(hwnd), 33, ctypes.byref(corner_val), ctypes.sizeof(corner_val))
+    except Exception:
+        log.debug("设置 DWM 窗口属性失败，已忽略: hwnd=%s", hwnd, exc_info=True)
+
+
 def _win32_border_width(user32: Any, hwnd: int) -> int:
     """按窗口所在监视器 DPI 计算 Win32 无边框缩放边框宽度。"""
     try:
@@ -178,6 +235,75 @@ def _win32_border_width(user32: Any, hwnd: int) -> int:
         return int(user32.GetSystemMetricsForDpi(32, dpi) + user32.GetSystemMetricsForDpi(92, dpi))
     except Exception:
         return int(user32.GetSystemMetrics(32) + user32.GetSystemMetrics(92))
+
+
+_WM_APP_NC_ACTION = 0x8000 + 101
+_WIN32_ICON_CACHE: dict[str, tuple[int, int]] = {}
+
+
+def _win32_set_window_icon(hwnd: int, ico_path: Path | None = None) -> bool:
+    """为 Win32 窗口设置标题栏/任务栏小图标与大图标（WM_SETICON）。"""
+    if sys.platform != "win32" or not hwnd:
+        return False
+    target = ico_path or _ICON_PATH
+    if not target.exists():
+        return False
+    try:
+        import ctypes
+        import ctypes.wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        cache_key = str(target.resolve())
+        pair = _WIN32_ICON_CACHE.get(cache_key)
+        if not pair:
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            user32.LoadImageW.argtypes = [
+                ctypes.wintypes.HINSTANCE,
+                ctypes.wintypes.LPCWSTR,
+                ctypes.c_uint,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_uint,
+            ]
+            user32.LoadImageW.restype = ctypes.wintypes.HANDLE
+            h_small = int(user32.LoadImageW(None, cache_key, IMAGE_ICON, 16, 16, LR_LOADFROMFILE) or 0)
+            h_big = int(user32.LoadImageW(None, cache_key, IMAGE_ICON, 32, 32, LR_LOADFROMFILE) or 0)
+            if not h_small and not h_big:
+                return False
+            pair = (h_small, h_big)
+            _WIN32_ICON_CACHE[cache_key] = pair
+        h_small, h_big = pair
+        WM_SETICON = 0x0080
+        ICON_SMALL = 0
+        ICON_BIG = 1
+        user32.SendMessageW.argtypes = [
+            ctypes.wintypes.HWND,
+            ctypes.c_uint,
+            ctypes.wintypes.WPARAM,
+            ctypes.wintypes.LPARAM,
+        ]
+        user32.SendMessageW.restype = ctypes.wintypes.LPARAM
+        if h_small:
+            user32.SendMessageW(int(hwnd), WM_SETICON, ICON_SMALL, h_small)
+        if h_big:
+            user32.SendMessageW(int(hwnd), WM_SETICON, ICON_BIG, h_big)
+        return True
+    except Exception:
+        log.debug("设置 Win32 窗口图标失败: hwnd=%s", hwnd, exc_info=True)
+        return False
+
+
+_RESIZE_EDGE_TO_HT = {
+    "left": 10,
+    "right": 11,
+    "top": 12,
+    "top-left": 13,
+    "top-right": 14,
+    "bottom": 15,
+    "bottom-left": 16,
+    "bottom-right": 17,
+}
 
 
 class _Win32FramelessChrome:
@@ -199,12 +325,12 @@ class _Win32FramelessChrome:
             import ctypes.wintypes
 
             user32 = ctypes.WinDLL("user32", use_last_error=True)
-            dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
             self._cached_border_width = max(0, _win32_border_width(user32, self.hwnd))
 
             GWL_STYLE = -16
             GWLP_WNDPROC = -4
             WS_CAPTION = 0x00C00000
+            WS_SYSMENU = 0x00080000
             WS_THICKFRAME = 0x00040000
             WS_MINIMIZEBOX = 0x00020000
             WS_MAXIMIZEBOX = 0x00010000
@@ -243,17 +369,11 @@ class _Win32FramelessChrome:
 
             # 1. 恢复原生可缩放/可吸附窗口样式
             style = int(get_wl(self.hwnd, GWL_STYLE))
-            style |= WS_THICKFRAME | WS_CAPTION | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+            style |= WS_SYSMENU | WS_THICKFRAME | WS_CAPTION | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
             set_wl(self.hwnd, GWL_STYLE, style)
 
             # 2. DWM 暗色沉浸与圆角
-            try:
-                dark_val = ctypes.c_int(1 if self.dark else 0)
-                dwmapi.DwmSetWindowAttribute(self.hwnd, 20, ctypes.byref(dark_val), ctypes.sizeof(dark_val))
-                corner_val = ctypes.c_int(2)  # DWMWCP_ROUND
-                dwmapi.DwmSetWindowAttribute(self.hwnd, 33, ctypes.byref(corner_val), ctypes.sizeof(corner_val))
-            except Exception:
-                log.debug("设置 DWM 窗口属性失败，已忽略", exc_info=True)
+            _apply_dwm_window_style(self.hwnd, dark=self.dark, round_corners=True)
 
             class MONITORINFO(ctypes.Structure):
                 _fields_ = [
@@ -279,6 +399,18 @@ class _Win32FramelessChrome:
 
             def _wndproc(h: int, msg: int, wparam: int, lparam: int) -> int:
                 try:
+                    if msg == _WM_APP_NC_ACTION:
+                        ht_code = int(wparam)
+                        if ht_code:
+                            WM_NCLBUTTONDOWN = 0x00A1
+                            pt = ctypes.wintypes.POINT()
+                            user32.ReleaseCapture()
+                            if user32.GetCursorPos(ctypes.byref(pt)):
+                                lparam_pt = ((int(pt.y) & 0xFFFF) << 16) | (int(pt.x) & 0xFFFF)
+                            else:
+                                lparam_pt = 0
+                            user32.PostMessageW(h, WM_NCLBUTTONDOWN, ht_code, lparam_pt)
+                        return 0
                     if msg == WM_DPICHANGED:
                         self._cached_border_width = max(0, _win32_border_width(user32, h))
                     if msg == WM_NCCALCSIZE:
@@ -304,6 +436,14 @@ class _Win32FramelessChrome:
                             info.ptMaxSize.y = work.bottom - work.top
                             info.ptMaxPosition.x = work.left
                             info.ptMaxPosition.y = work.top
+                            try:
+                                dpi = int(user32.GetDpiForWindow(h)) or 96
+                            except Exception:
+                                dpi = 96
+                            scale = dpi / 96.0
+                            min_w, min_h = _effective_min_size(_MIN_WIDTH, _MIN_HEIGHT)
+                            info.ptMinTrackSize.x = max(320, int(round(min_w * scale)))
+                            info.ptMinTrackSize.y = max(240, int(round(min_h * scale)))
                             return 0
                     if msg == WM_NCHITTEST:
                         if not user32.IsZoomed(h):
@@ -359,27 +499,41 @@ class DesktopBridge:
         self._main_chrome: _Win32FramelessChrome | None = None
         self._tool_windows: dict[str, Any] = {}
         self._tool_on_top: dict[str, bool] = {}
+        self._tool_urls: dict[str, str] = {}
+        self._tool_geom_keys: dict[str, str] = {}
         self._maximized = False
         self._is_on_top = False
         self._lock = threading.RLock()
 
     def attach_main_window(self, window: Any, *, dark: bool = True) -> None:
-        """绑定主 pywebview 窗口实例并在窗口显示后安装 Win32 原生无边框钩子。"""
+        """绑定主 pywebview 窗口实例并在窗口显示后安装 Win32 原生无边框钩子与窗口图标。"""
         with self._lock:
             self._main_window = window
+            self._main_dark = bool(dark)
 
         def _on_shown() -> None:
-            hwnd = _get_win32_hwnd(window)
-            if hwnd:
-                chrome = _Win32FramelessChrome(hwnd, dark=dark)
-                if chrome.install():
-                    with self._lock:
-                        self._main_chrome = chrome
+            self._ensure_main_chrome()
 
         try:
             window.events.shown += _on_shown
         except Exception:
             log.debug("绑定主窗口 shown 事件失败", exc_info=True)
+
+    def _ensure_main_chrome(self) -> int | None:
+        """惰性自愈安装主窗口 _Win32FramelessChrome 与图标，返回 HWND。"""
+        hwnd = _get_win32_hwnd(self._main_window)
+        if not hwnd or sys.platform != "win32":
+            return hwnd
+        _win32_set_window_icon(hwnd)
+        with self._lock:
+            if self._main_chrome is not None and self._main_chrome.hwnd == hwnd and self._main_chrome._installed:
+                return hwnd
+        dark = bool(getattr(self, "_main_dark", self._is_dark_theme()))
+        chrome = _Win32FramelessChrome(hwnd, dark=dark)
+        if chrome.install():
+            with self._lock:
+                self._main_chrome = chrome
+        return hwnd
 
     def _is_main_maximized(self) -> bool:
         """查询主窗口真实最大化状态（Windows 走 IsZoomed，其余回落本地标志）。"""
@@ -417,25 +571,67 @@ class DesktopBridge:
         return {"ok": True, "maximized": self._maximized}
 
     def window_begin_move(self) -> dict[str, Any]:
-        """把标题栏拖动交棒给 Windows 原生拖动循环，完整保留 Aero Snap 与边缘吸附。"""
-        hwnd = _get_win32_hwnd(self._main_window)
+        """将标题栏拖动派发到 UI 线程执行 ReleaseCapture + WM_NCLBUTTONDOWN(HTCAPTION)。"""
+        hwnd = self._ensure_main_chrome()
         if hwnd and sys.platform == "win32":
             try:
                 import ctypes
 
-                HTCAPTION, WM_NCLBUTTONDOWN = 2, 0x00A1
+                HTCAPTION = 2
                 user32 = ctypes.windll.user32
-                user32.ReleaseCapture()
-                user32.PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
+                with self._lock:
+                    has_chrome = self._main_chrome is not None and self._main_chrome._installed
+                if has_chrome:
+                    user32.PostMessageW(hwnd, _WM_APP_NC_ACTION, HTCAPTION, 0)
+                else:
+                    WM_SYSCOMMAND = 0x0112
+                    SC_MOVE = 0xF010
+                    user32.PostMessageW(hwnd, WM_SYSCOMMAND, SC_MOVE | 2, 0)
                 return {"ok": True, "native": True}
             except Exception:
                 log.debug("原生拖动交棒失败", exc_info=True)
         return {"ok": False, "native": False}
 
+    def window_begin_resize(self, edge: str) -> dict[str, Any]:
+        """将 8 方向边缘缩放派发到 UI 线程原生消息循环，穿透 WebView2 子窗口。"""
+        ht_code = _RESIZE_EDGE_TO_HT.get(str(edge or "").strip().lower())
+        if not ht_code:
+            return {"ok": False}
+        if self._is_main_maximized():
+            return {"ok": False}
+        hwnd = self._ensure_main_chrome()
+        if hwnd and sys.platform == "win32":
+            try:
+                import ctypes
+
+                user32 = ctypes.windll.user32
+                with self._lock:
+                    has_chrome = self._main_chrome is not None and self._main_chrome._installed
+                if has_chrome:
+                    user32.PostMessageW(hwnd, _WM_APP_NC_ACTION, ht_code, 0)
+                else:
+                    WM_SYSCOMMAND = 0x0112
+                    SC_SIZE = 0xF000
+                    sc_dir = ht_code - 9
+                    user32.PostMessageW(hwnd, WM_SYSCOMMAND, SC_SIZE | sc_dir, 0)
+                return {"ok": True}
+            except Exception:
+                log.debug("原生边缘缩放交棒失败: edge=%s", edge, exc_info=True)
+        return {"ok": False}
+
+    def window_get_state(self) -> dict[str, Any]:
+        """返回主窗口当前最大化与置顶状态，供前端 resize 节流同步图标。"""
+        return {"ok": True, "maximized": self._is_main_maximized(), "on_top": self._is_on_top}
+
     def window_set_on_top(self, on_top: bool) -> dict[str, Any]:
-        """切换主窗口 OS 级始终置顶状态。"""
+        """切换主窗口 OS 级始终置顶状态（Windows 下直调 SetWindowPos 避免 GIL 死锁）。"""
         self._is_on_top = bool(on_top)
         if self._main_window is not None:
+            if sys.platform == "win32":
+                hwnd = _get_win32_hwnd(self._main_window)
+                if hwnd and _win32_set_topmost(hwnd, self._is_on_top):
+                    return {"ok": True, "on_top": self._is_on_top}
+                return {"ok": False, "on_top": self._is_on_top}
             self._main_window.on_top = self._is_on_top
         return {"ok": True, "on_top": self._is_on_top}
 
@@ -469,9 +665,13 @@ class DesktopBridge:
         """关闭桌面应用并清理全部独立工具窗口（持久化全部窗口几何）。"""
         with self._lock:
             tools = list(self._tool_windows.items())
+            geom_keys = dict(self._tool_geom_keys)
             self._tool_windows.clear()
+            self._tool_urls.clear()
+            self._tool_geom_keys.clear()
         for key, win in tools:
-            self._persist_window_rect(f"tool:{key}", win, 760, 620)
+            gkey = geom_keys.get(key, key.split(":", 1)[0])
+            self._persist_window_rect(f"tool:{gkey}", win, 760, 620)
             try:
                 win.destroy()
             except Exception:
@@ -501,20 +701,43 @@ class DesktopBridge:
 
         safe_path = path if path.startswith("/") else f"/{path}"
         target_url = f"{self._base_url}{safe_path}"
+        geom_key = key.split(":", 1)[0] or key
+        want_top = bool(on_top)
         with self._lock:
             existing = self._tool_windows.get(key)
             if existing is not None:
                 try:
+                    prev_url = self._tool_urls.get(key)
+                    if prev_url != target_url:
+                        existing.load_url(target_url)
+                        self._tool_urls[key] = target_url
+                    try:
+                        existing.set_title(title)
+                    except Exception:
+                        log.debug("更新工具窗标题失败: key=%s", key, exc_info=True)
                     existing.show()
-                    existing.on_top = bool(on_top)
-                    self._tool_on_top[key] = bool(on_top)
-                    return {"ok": True, "reused": True, "key": key, "on_top": bool(on_top)}
+                    self._tool_on_top[key] = want_top
+                    if sys.platform == "win32":
+                        hwnd = _get_win32_hwnd(existing)
+                        if hwnd:
+                            _win32_set_topmost(hwnd, want_top)
+                    else:
+                        existing.on_top = want_top
+                    return {"ok": True, "reused": True, "key": key, "on_top": want_top}
                 except Exception:
                     log.debug("复用工具窗失败，将重新创建: key=%s", key, exc_info=True)
                     self._tool_windows.pop(key, None)
+                    self._tool_urls.pop(key, None)
+                    self._tool_geom_keys.pop(key, None)
+            same_prefix_count = sum(1 for gk in self._tool_geom_keys.values() if gk == geom_key)
 
-        geom = _load_window_geometry(f"tool:{key}", int(width), int(height))
+        geom = _load_window_geometry(f"tool:{geom_key}", int(width), int(height))
         geom = _ensure_geometry_on_screen(geom, 340, 260)
+        if same_prefix_count > 0 and "x" in geom and "y" in geom:
+            offset = 28 * min(same_prefix_count, 8)
+            geom["x"] = int(geom["x"]) + offset
+            geom["y"] = int(geom["y"]) + offset
+            geom = _ensure_geometry_on_screen(geom, 340, 260)
         win = webview.create_window(
             title=title,
             url=target_url,
@@ -524,18 +747,32 @@ class DesktopBridge:
             y=geom.get("y"),
             min_size=(340, 260),
             resizable=True,
-            on_top=bool(on_top),
+            on_top=False if sys.platform == "win32" else want_top,
             js_api=self,
         )
 
+        def _on_tool_shown() -> None:
+            hwnd = _get_win32_hwnd(win)
+            if hwnd:
+                _win32_set_window_icon(hwnd)
+                _apply_dwm_window_style(hwnd, dark=self._is_dark_theme(), round_corners=True)
+                if self._tool_on_top.get(key, want_top):
+                    _win32_set_topmost(hwnd, True)
+
         def _on_closing() -> None:
-            self._persist_window_rect(f"tool:{key}", win, int(width), int(height))
+            self._persist_window_rect(f"tool:{geom_key}", win, int(width), int(height))
 
         def _on_closed() -> None:
             with self._lock:
                 self._tool_windows.pop(key, None)
+                self._tool_urls.pop(key, None)
+                self._tool_geom_keys.pop(key, None)
 
         assert win is not None
+        try:
+            win.events.shown += _on_tool_shown
+        except Exception:
+            log.debug("绑定子窗口 shown 事件失败", exc_info=True)
         try:
             win.events.closing += _on_closing
         except Exception:
@@ -543,25 +780,47 @@ class DesktopBridge:
         win.events.closed += _on_closed
         with self._lock:
             self._tool_windows[key] = win
-            self._tool_on_top[key] = bool(on_top)
-        return {"ok": True, "reused": False, "key": key, "on_top": bool(on_top)}
+            self._tool_on_top[key] = want_top
+            self._tool_urls[key] = target_url
+            self._tool_geom_keys[key] = geom_key
+        return {"ok": True, "reused": False, "key": key, "on_top": want_top}
+
+    def _is_dark_theme(self) -> bool:
+        try:
+            settings = load_settings()
+            return "light" not in str(settings.get("theme", "rhine-lab-dark"))
+        except Exception:
+            return True
+
+    def get_tool_on_top(self, key: str) -> dict[str, Any]:
+        """查询指定独立工具窗口当前的 OS 级置顶状态。"""
+        with self._lock:
+            return {"ok": True, "key": key, "on_top": bool(self._tool_on_top.get(key, False))}
 
     def set_tool_on_top(self, key: str, on_top: bool) -> dict[str, Any]:
-        """动态切换指定独立工具窗口的 OS 级始终置顶状态。"""
+        """动态切换指定独立工具窗口的 OS 级始终置顶状态（Windows 直调 SetWindowPos）。"""
+        want_top = bool(on_top)
         with self._lock:
             win = self._tool_windows.get(key)
-            self._tool_on_top[key] = bool(on_top)
+            self._tool_on_top[key] = want_top
         if win is None:
             return {"ok": False, "error": f"工具窗未打开: {key}"}
-        win.on_top = bool(on_top)
-        return {"ok": True, "key": key, "on_top": bool(on_top)}
+        if sys.platform == "win32":
+            hwnd = _get_win32_hwnd(win)
+            if hwnd and _win32_set_topmost(hwnd, want_top):
+                return {"ok": True, "key": key, "on_top": want_top}
+            return {"ok": False, "key": key, "on_top": want_top}
+        win.on_top = want_top
+        return {"ok": True, "key": key, "on_top": want_top}
 
     def close_tool_window(self, key: str) -> dict[str, Any]:
         """关闭指定独立工具窗口并持久化几何。"""
         with self._lock:
             win = self._tool_windows.pop(key, None)
+            self._tool_urls.pop(key, None)
+            gkey = self._tool_geom_keys.pop(key, key.split(":", 1)[0])
         if win is not None:
-            self._persist_window_rect(f"tool:{key}", win, 760, 620)
+            self._persist_window_rect(f"tool:{gkey}", win, 760, 620)
             try:
                 win.destroy()
             except Exception:
@@ -739,7 +998,13 @@ def _start_tray_icon(bridge: DesktopBridge, *, on_quit: Callable[[], None]) -> A
         bridge.open_tool_window("trade-cart", "/window/trade-cart", "贸易购物车", 760, 560, True)
 
     def _open_manufacturable(_icon: Any, _item: Any) -> None:
-        bridge.open_tool_window("manufacturable", "/window/manufacturable", "可制造物品浏览", 960, 680, False)
+        bridge.open_tool_window("manufacturable", "/window/manufacturable", "可制造物品浏览", 960, 680, True)
+
+    def _open_all_items(_icon: Any, _item: Any) -> None:
+        bridge.open_tool_window("all-items", "/window/all-items", "全物品浏览器", 1180, 720, True)
+
+    def _open_init_wizard(_icon: Any, _item: Any) -> None:
+        bridge.open_tool_window("init-wizard", "/window/init-wizard", "数据初始化", 720, 580, True)
 
     def _quit(_icon: Any, _item: Any) -> None:
         try:
@@ -751,10 +1016,13 @@ def _start_tray_icon(bridge: DesktopBridge, *, on_quit: Callable[[], None]) -> A
 
     menu = pystray.Menu(
         pystray.MenuItem("打开主窗口", _show_main, default=True),
+        pystray.MenuItem("数据初始化检查", _open_init_wizard),
+        pystray.Menu.SEPARATOR,
         pystray.MenuItem("启动小助手 (置顶)", _open_launcher),
         pystray.MenuItem("采购小助手 (置顶)", _open_procurement),
         pystray.MenuItem("贸易购物车 (置顶)", _open_cart),
-        pystray.MenuItem("可制造物品浏览", _open_manufacturable),
+        pystray.MenuItem("可制造物品浏览 (置顶)", _open_manufacturable),
+        pystray.MenuItem("全物品浏览器 (置顶)", _open_all_items),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("退出应用", _quit),
     )

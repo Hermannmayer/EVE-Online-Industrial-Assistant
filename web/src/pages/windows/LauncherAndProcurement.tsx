@@ -6,15 +6,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
-import { copyToClipboard, getDesktopApi, readFromClipboard, setToolOnTop } from "../../lib/desktop";
+import { copyToClipboard, dispatchAskAiFromToolWindow, getDesktopApi, getToolOnTop, readFromClipboard, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
 import {
   RhineBadge,
   RhineButton,
   RhineCard,
   RhineInput,
   RhineSplitView,
+  WindowPinButton,
 } from "../../components/ui/RhineControls";
 import { RhineDialog } from "../../components/ui/RhineDialog";
+import { ItemIcon } from "../../components/ui/RhineIcon";
+import { RhineContextMenu, type RhineMenuItem } from "../../components/ui/RhineContextMenu";
 import { RhineDataTable, type TableContextItem } from "../../components/table/RhineDataTable";
 import {
   CompletePlansDialog,
@@ -46,6 +49,7 @@ interface LauncherExecutorOption {
 }
 
 interface LauncherPlanRow extends IndustryPlanRow {
+  icon_type_id?: number;
   group_id?: number;
   group_number?: number;
   child_level?: number;
@@ -184,7 +188,22 @@ export const LauncherWindow: React.FC = () => {
   const prevSettingsTick = useRef(settingsTick);
   const listScrollRef = useRef<HTMLDivElement>(null);
 
-  const [onTop, setOnTop] = useState(true);
+  const [onTop, setOnTop] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const syncOnTop = () => {
+      void getToolOnTop("launcher").then((val) => {
+        if (active && typeof val === "boolean") setOnTop(val);
+      });
+    };
+    syncOnTop();
+    const unsub = subscribeDesktopReady(syncOnTop);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
   const [data, setData] = useState<LauncherPayload>({});
   const [tickOffset, setTickOffset] = useState(0);
   const [charFilter, setCharFilter] = useState("");
@@ -362,6 +381,7 @@ export const LauncherWindow: React.FC = () => {
     <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-1.5 gap-1.5 min-h-0">
       {/* L1 工具条 */}
       <div className="flex items-center gap-2 px-1 h-8 border-b border-[var(--border)] shrink-0">
+        <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
         <select
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
@@ -386,15 +406,20 @@ export const LauncherWindow: React.FC = () => {
           ))}
         </select>
         <span className="text-[12px] text-[var(--text-secondary)] truncate flex-1">{filterSummary}</span>
-        <label className="inline-flex items-center gap-1 text-[12px] cursor-pointer shrink-0 select-none">
-          <input
-            type="checkbox"
-            checked={onTop}
-            onChange={() => void toggleOnTop()}
-            className="accent-[var(--primary)]"
-          />
-          置顶
-        </label>
+        <WindowPinButton pinned={onTop} onToggle={() => void toggleOnTop()} />
+        <RhineButton
+          size="compact"
+          icon="star"
+          onClick={() =>
+            dispatchAskAiFromToolWindow(
+              `请对产线启动器当前视图做启动顺序诊断（类别筛选：${categoryFilter || "全部"}，人物筛选：${
+                charFilter || "全部人物"
+              }，产线占用摘要：${data.occupancy?.summary ?? "无"}），优先列出高时薪、可立即开工且不抢槽位的启动顺序。`
+            )
+          }
+        >
+          AI 启动顺序诊断
+        </RhineButton>
         <RhineButton size="compact" icon="arrows-clockwise" onClick={() => loadLauncher()}>
           刷新
         </RhineButton>
@@ -477,20 +502,7 @@ export const LauncherWindow: React.FC = () => {
 
                 {/* 图标 */}
                 <div className="w-8 h-8 shrink-0 flex items-center justify-center rounded-[2px] bg-[var(--bg-surface)]">
-                  {p.product_type_id ? (
-                    <img
-                      src={`/api/icons/${p.product_type_id}.png`}
-                      alt=""
-                      className="w-8 h-8 object-contain"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).style.display = "none";
-                      }}
-                    />
-                  ) : (
-                    <span className="text-[12px] text-[var(--text-secondary)]">
-                      {(p.line_label || p.product_name || "?").slice(0, 1)}
-                    </span>
-                  )}
+                  <ItemIcon typeId={p.icon_type_id || p.product_type_id} size={32} />
                 </div>
 
                 {/* 标题、状态徽章、副标题 */}
@@ -675,54 +687,44 @@ export const LauncherWindow: React.FC = () => {
       </div>
 
       {/* 行右键菜单 */}
-      {ctxMenu && (
-        <div
-          className="fixed z-50 min-w-[148px] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-xl py-1 text-[12px]"
-          style={{
-            left: Math.min(ctxMenu.x, window.innerWidth - 160),
-            top: Math.min(ctxMenu.y, window.innerHeight - 140),
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            className="w-full px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              const p = ctxMenu.plan;
-              setCtxMenu(null);
-              setNoteTarget(p);
-              setNoteDraft(p.notes ?? "");
-            }}
-          >
-            添加备注…
-          </button>
-          {(ctxMenu.plan.status ?? "pending") === "pending" && (ctxMenu.plan.parallels ?? 1) > 1 && (
-            <button
-              type="button"
-              className="w-full px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
-              onClick={() => {
-                const p = ctxMenu.plan;
-                setCtxMenu(null);
-                setPartialTarget(p);
-              }}
-            >
-              部分启动…
-            </button>
-          )}
-          <button
-            type="button"
-            className="w-full px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              const name = ctxMenu.plan.bp_name || ctxMenu.plan.product_name || "";
-              setCtxMenu(null);
-              void copyToClipboard(name);
-              pushToast("已复制物品名", name, "success");
-            }}
-          >
-            复制物品名称
-          </button>
-        </div>
-      )}
+      <RhineContextMenu
+        open={Boolean(ctxMenu)}
+        x={ctxMenu?.x ?? 0}
+        y={ctxMenu?.y ?? 0}
+        items={
+          ctxMenu
+            ? ([
+                {
+                  key: "note",
+                  label: "添加备注…",
+                  onClick: () => {
+                    setNoteTarget(ctxMenu.plan);
+                    setNoteDraft(ctxMenu.plan.notes ?? "");
+                  },
+                },
+                ...((ctxMenu.plan.status ?? "pending") === "pending" && (ctxMenu.plan.parallels ?? 1) > 1
+                  ? [
+                      {
+                        key: "partial-start",
+                        label: "部分启动…",
+                        onClick: () => setPartialTarget(ctxMenu.plan),
+                      },
+                    ]
+                  : []),
+                {
+                  key: "copy-name",
+                  label: "复制物品名称",
+                  onClick: () => {
+                    const name = ctxMenu.plan.bp_name || ctxMenu.plan.product_name || "";
+                    void copyToClipboard(name);
+                    pushToast("已复制物品名", name, "success");
+                  },
+                },
+              ] as RhineMenuItem[])
+            : []
+        }
+        onClose={() => setCtxMenu(null)}
+      />
 
       {/* 备注编辑弹窗 */}
       <RhineDialog
@@ -858,7 +860,22 @@ export const ProcurementWindow: React.FC = () => {
   const prevProcTick = useRef(procEventTick);
   const prevSettingsTick = useRef(settingsTick);
 
-  const [onTop, setOnTop] = useState(true);
+  const [onTop, setOnTop] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const syncOnTop = () => {
+      void getToolOnTop("procurement").then((val) => {
+        if (active && typeof val === "boolean") setOnTop(val);
+      });
+    };
+    syncOnTop();
+    const unsub = subscribeDesktopReady(syncOnTop);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
   const [hub, setHub] = useState("Jita");
   const [priceType, setPriceType] = useState<"sell" | "buy">("sell");
   const [data, setData] = useState<ProcurementPayload>({});
@@ -1197,6 +1214,7 @@ export const ProcurementWindow: React.FC = () => {
     <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-2 gap-2 min-h-0">
       {/* 工具栏第一行：价格类型 + 来源 + 置顶 */}
       <div className="flex items-center gap-2 shrink-0 text-[12px]">
+        <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
         <span className="text-[var(--text-secondary)]">价格类型:</span>
         <select
           value={priceType}
@@ -1219,15 +1237,7 @@ export const ProcurementWindow: React.FC = () => {
           ))}
         </select>
         <div className="flex-1" />
-        <label className="inline-flex items-center gap-1 text-[12px] cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={onTop}
-            onChange={() => void toggleOnTop()}
-            className="accent-[var(--primary)]"
-          />
-          置顶
-        </label>
+        <WindowPinButton pinned={onTop} onToggle={() => void toggleOnTop()} />
       </div>
 
       {/* 工具栏第二行（Flow 自动折行） */}
@@ -1264,6 +1274,20 @@ export const ProcurementWindow: React.FC = () => {
           title="在游戏「钱包 → 交易记录」Ctrl+A/C 复制后粘贴，负 ISK 买入行将按成本价入库"
         >
           从钱包交易记录粘贴
+        </RhineButton>
+        <RhineButton
+          size="compact"
+          icon="star"
+          onClick={() =>
+            dispatchAskAiFromToolWindow(
+              `请帮我优化采购清单（采购中心 ${hub}，价格口径 ${priceType}，需采购 ${needBuy.length} 项，估重 ${fmtNum(
+                totalBuyVol,
+                1
+              )} m³），结合体积与价格波动给出分批采购、挂单与跨区拿货建议。`
+            )
+          }
+        >
+          AI 分批采购优化
         </RhineButton>
         {data.complete_all_text && (
           <RhineButton size="compact" variant="primary" onClick={() => void openCompleteAllDialog()}>

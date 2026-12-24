@@ -167,6 +167,8 @@ function EstimateIconCell({
 export const EstimatePage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
   const setNav = useShellStore((s) => s.setNav);
+  const addAiContextPill = useShellStore((s) => s.addAiContextPill);
+  const askAi = useShellStore((s) => s.askAi);
   const cfgEventTick = useShellStore(
     (s) => (s.eventVersion.hangar_config_changed || 0) + (s.eventVersion.char_config_changed || 0)
   );
@@ -680,6 +682,50 @@ export const EstimatePage: React.FC = () => {
     pushToast("已复制合计", `${mode === "sell" ? "卖价合计" : "买价合计"}：${text} ISK`, "success");
   };
 
+  const handleAskAiEstimate = () => {
+    const matchedRows = rows.filter((r) => r.matched);
+    const checkedMatched = matchedRows.filter((r) => r.selected);
+    const targetRows = checkedMatched.length > 0 ? checkedMatched : matchedRows;
+    if (targetRows.length === 0) {
+      pushToast("提示", "当前没有已匹配的估价条目", "info");
+      return;
+    }
+    const itemsSummary = targetRows.slice(0, 25).map((r) => ({
+      type_id: r.type_id,
+      name: r.name,
+      qty: r.qty,
+      sell_total: r.sell_total,
+      buy_total: r.buy_total,
+      refine_value: r.refine_value,
+      volume: r.volume,
+    }));
+    const previewNames = targetRows
+      .slice(0, 5)
+      .map((r) => `${r.name}×${r.qty}`)
+      .join("、");
+    addAiContextPill({
+      id: `estimate:${hub}:${targetRows.length}`,
+      label: `估价：${targetRows.length} 项 (${hub})`,
+      type: "estimate",
+      data: {
+        hub,
+        discount,
+        char_name: charName,
+        is_player_facility: isPlayerFacility,
+        item_count: targetRows.length,
+        sell_total: displayTotals.sell,
+        buy_total: displayTotals.buy,
+        volume: displayTotals.volume,
+        items: itemsSummary,
+      },
+    });
+    askAi(
+      `请调用 estimate.analyze 分析当前估价列表（价格中心 ${hub}，折扣 ${discount}，共 ${targetRows.length} 项${
+        previewNames ? `：${previewNames}${targetRows.length > 5 ? " 等" : ""}` : ""
+      }），按直卖/化矿/自制/跨区运卖给出分流处置建议，并在合适时生成 plan_create_custom 或 trade_cart_apply 提案。`
+    );
+  };
+
   return (
     <div className="flex flex-col w-full h-full p-2.5 gap-2 min-h-0">
       {/* ── 段 1：工具栏（两行三组，1:1 对齐 EstimatePage.qml）── */}
@@ -776,6 +822,13 @@ export const EstimatePage: React.FC = () => {
               onClick={() => void recalcRows(rowsRef.current, { refreshPrices: true })}
             >
               更新价格
+            </RhineButton>
+            <RhineButton
+              icon="star"
+              disabled={rows.length === 0}
+              onClick={handleAskAiEstimate}
+            >
+              AI 处置建议
             </RhineButton>
           </div>
         </div>

@@ -32,6 +32,75 @@ from services.ai_settings import AiConfig, validate_base_url, verify_resolved_ho
 
 __all__ = ["AiClient", "AiClientError", "AiResponse", "AiUsage", "is_reasoning_model"]
 
+_TOOL_NAME_DOT_ESC = "__"
+
+
+def _encode_tool_name(name: str) -> str:
+    """将工具名中的 `.` 转义为 `__`（兼容 OpenAI/Anthropic 仅允许 `[a-zA-Z0-9_-]` 的限制）。"""
+    return str(name or "").replace(".", _TOOL_NAME_DOT_ESC)
+
+
+def _decode_tool_name(name: str) -> str:
+    """将模型返回的工具名中的 `__` 还原为 `.`。"""
+    return str(name or "").replace(_TOOL_NAME_DOT_ESC, ".")
+
+
+def _encode_tool_schemas(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    if not tools:
+        return None
+    encoded: list[dict[str, Any]] = []
+    for t in tools:
+        if not isinstance(t, dict):
+            continue
+        fn = t.get("function")
+        if isinstance(fn, dict) and fn.get("name"):
+            new_fn = dict(fn)
+            new_fn["name"] = _encode_tool_name(str(fn["name"]))
+            new_t = dict(t)
+            new_t["function"] = new_fn
+            encoded.append(new_t)
+        else:
+            encoded.append(t)
+    return encoded or None
+
+
+def _encode_messages_tool_names(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for msg in messages:
+        tcs = msg.get("tool_calls") if isinstance(msg, dict) else None
+        if isinstance(tcs, list) and tcs:
+            new_tcs: list[dict[str, Any]] = []
+            for tc in tcs:
+                if isinstance(tc, dict) and isinstance(tc.get("function"), dict) and tc["function"].get("name"):
+                    new_fn = dict(tc["function"])
+                    new_fn["name"] = _encode_tool_name(str(new_fn["name"]))
+                    new_tc = dict(tc)
+                    new_tc["function"] = new_fn
+                    new_tcs.append(new_tc)
+                else:
+                    new_tcs.append(tc)
+            new_msg = dict(msg)
+            new_msg["tool_calls"] = new_tcs
+            out.append(new_msg)
+        else:
+            out.append(msg)
+    return out
+
+
+def _decode_tool_calls(tool_calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    decoded: list[dict[str, Any]] = []
+    for tc in tool_calls:
+        if isinstance(tc, dict) and isinstance(tc.get("function"), dict) and tc["function"].get("name"):
+            new_fn = dict(tc["function"])
+            new_fn["name"] = _decode_tool_name(str(new_fn["name"]))
+            new_tc = dict(tc)
+            new_tc["function"] = new_fn
+            decoded.append(new_tc)
+        else:
+            decoded.append(tc)
+    return decoded
+
+
 #: 重试次数（不含首次）
 MAX_RETRIES = 2
 
@@ -348,7 +417,7 @@ class AiClient:
     ) -> bytes:
         payload: dict[str, Any] = {
             "model": self._config.model,
-            "messages": messages,
+            "messages": _encode_messages_tool_names(messages),
         }
         eff_max_tokens = int(max_tokens) if max_tokens is not None else int(self._config.max_tokens)
         if _uses_max_completion_tokens(self._config.model, self._config.provider):
@@ -358,8 +427,9 @@ class AiClient:
 
         if not is_reasoning_model(self._config.model):
             payload["temperature"] = float(self._config.temperature)
-        if tools:
-            payload["tools"] = tools
+        encoded_tools = _encode_tool_schemas(tools)
+        if encoded_tools:
+            payload["tools"] = encoded_tools
         if tool_choice:
             payload["tool_choice"] = tool_choice
         if response_format:
@@ -409,7 +479,7 @@ class AiClient:
                         {
                             "type": "function_call",
                             "call_id": str(tc.get("id") or ""),
-                            "name": str(fn.get("name") or ""),
+                            "name": _encode_tool_name(str(fn.get("name") or "")),
                             "arguments": str(fn.get("arguments") or "{}"),
                         }
                     )
@@ -449,7 +519,7 @@ class AiClient:
                     mapped_tools.append(
                         {
                             "type": "function",
-                            "name": str(fn.get("name") or ""),
+                            "name": _encode_tool_name(str(fn.get("name") or "")),
                             "description": str(fn.get("description") or ""),
                             "parameters": fn.get("parameters") or {"type": "object", "properties": {}},
                         }
@@ -508,7 +578,7 @@ class AiClient:
                         {
                             "type": "tool_use",
                             "id": str(tc.get("id") or ""),
-                            "name": str(fn.get("name") or ""),
+                            "name": _encode_tool_name(str(fn.get("name") or "")),
                             "input": parsed_args if isinstance(parsed_args, dict) else {},
                         }
                     )
@@ -549,7 +619,7 @@ class AiClient:
                 if isinstance(fn, dict):
                     a_tools.append(
                         {
-                            "name": str(fn.get("name") or ""),
+                            "name": _encode_tool_name(str(fn.get("name") or "")),
                             "description": str(fn.get("description") or ""),
                             "input_schema": fn.get("parameters") or {"type": "object", "properties": {}},
                         }
@@ -559,6 +629,60 @@ class AiClient:
         if stream:
             payload["stream"] = True
         return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    # ── Ollama Native API 构造 ──
+
+    def _build_ollama_payload(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        stream: bool = False,
+        max_tokens: int | None = None,
+    ) -> bytes:
+        ollama_msgs: list[dict[str, Any]] = []
+        for msg in messages:
+            if not isinstance(msg, dict):
+                continue
+            item = dict(msg)
+            tcs = item.get("tool_calls")
+            if isinstance(tcs, list) and tcs:
+                norm_tcs: list[dict[str, Any]] = []
+                for tc in tcs:
+                    if not isinstance(tc, dict):
+                        continue
+                    fn = tc.get("function") or {}
+                    raw_args = fn.get("arguments")
+                    if isinstance(raw_args, str):
+                        try:
+                            parsed_args = json.loads(raw_args) if raw_args.strip() else {}
+                        except json.JSONDecodeError:
+                            parsed_args = {}
+                    elif isinstance(raw_args, dict):
+                        parsed_args = raw_args
+                    else:
+                        parsed_args = {}
+                    norm_tcs.append(
+                        {
+                            "function": {
+                                "name": _encode_tool_name(str(fn.get("name") or "")),
+                                "arguments": parsed_args if isinstance(parsed_args, dict) else {},
+                            }
+                        }
+                    )
+                item["tool_calls"] = norm_tcs
+            ollama_msgs.append(item)
+        ollama_payload: dict[str, Any] = {
+            "model": self._config.model,
+            "messages": ollama_msgs,
+            "stream": stream,
+        }
+        encoded_tools = _encode_tool_schemas(tools)
+        if encoded_tools:
+            ollama_payload["tools"] = encoded_tools
+        if max_tokens is not None:
+            ollama_payload["options"] = {"num_predict": int(max_tokens)}
+        return json.dumps(ollama_payload, ensure_ascii=False).encode("utf-8")
 
     # ── Headers & Endpoint ──
 
@@ -611,10 +735,7 @@ class AiClient:
         elif proto == "anthropic_messages":
             body = self._build_anthropic_payload(messages, tools=tools, stream=False, max_tokens=max_tokens)
         elif proto == "ollama_native":
-            ollama_payload: dict[str, Any] = {"model": self._config.model, "messages": messages, "stream": False}
-            if max_tokens is not None:
-                ollama_payload["options"] = {"num_predict": int(max_tokens)}
-            body = json.dumps(ollama_payload, ensure_ascii=False).encode("utf-8")
+            body = self._build_ollama_payload(messages, tools=tools, stream=False, max_tokens=max_tokens)
         else:
             body = self._build_payload(
                 messages,
@@ -706,10 +827,7 @@ class AiClient:
             elif proto == "anthropic_messages":
                 body = self._build_anthropic_payload(messages, tools=tools, stream=True, max_tokens=max_tokens)
             elif proto == "ollama_native":
-                ollama_payload = {"model": self._config.model, "messages": messages, "stream": True}
-                if max_tokens is not None:
-                    ollama_payload["options"] = {"num_predict": int(max_tokens)}
-                body = json.dumps(ollama_payload, ensure_ascii=False).encode("utf-8")
+                body = self._build_ollama_payload(messages, tools=tools, stream=True, max_tokens=max_tokens)
             else:
                 body = self._build_payload(
                     messages,
@@ -1006,7 +1124,7 @@ class AiClient:
         return AiResponse(
             content="".join(content_parts),
             reasoning="".join(reasoning_parts),
-            tool_calls=[tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx)],
+            tool_calls=_decode_tool_calls([tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx)]),
             usage=usage,
             model=model,
             finish_reason=finish_reason,
@@ -1136,7 +1254,7 @@ class AiClient:
         return AiResponse(
             content="".join(content_parts),
             reasoning="".join(reasoning_parts),
-            tool_calls=[tool_calls_by_item[k] for k in tool_order],
+            tool_calls=_decode_tool_calls([tool_calls_by_item[k] for k in tool_order]),
             usage=usage,
             model=model,
             finish_reason=finish_reason,
@@ -1261,7 +1379,7 @@ class AiClient:
         return AiResponse(
             content="".join(content_parts),
             reasoning="".join(reasoning_parts),
-            tool_calls=[tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx)],
+            tool_calls=_decode_tool_calls([tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx)]),
             usage=usage,
             model=model,
             finish_reason=finish_reason,
@@ -1282,6 +1400,7 @@ class AiClient:
         opener = _build_opener(allow_lan=bool(self._config.allow_lan))
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
+        tool_calls_acc: list[dict[str, Any]] = []
         usage = AiUsage()
         model = ""
         finish_reason = ""
@@ -1339,6 +1458,27 @@ class AiClient:
                             if on_delta is not None:
                                 emitted_any = True
                                 on_delta(k, p)
+                    raw_tcs = msg.get("tool_calls") or []
+                    for tc in raw_tcs:
+                        if not isinstance(tc, dict):
+                            continue
+                        fn = tc.get("function") or {}
+                        if not isinstance(fn, dict) or not fn.get("name"):
+                            continue
+                        raw_args = fn.get("arguments")
+                        args_str = (
+                            raw_args if isinstance(raw_args, str) else json.dumps(raw_args or {}, ensure_ascii=False)
+                        )
+                        tool_calls_acc.append(
+                            {
+                                "id": str(tc.get("id") or f"ollama_call_{len(tool_calls_acc)}"),
+                                "type": "function",
+                                "function": {
+                                    "name": str(fn.get("name") or ""),
+                                    "arguments": args_str,
+                                },
+                            }
+                        )
                 if chunk.get("done"):
                     finish_reason = str(chunk.get("done_reason") or "stop")
                     usage = AiUsage(
@@ -1363,6 +1503,7 @@ class AiClient:
         return AiResponse(
             content="".join(content_parts),
             reasoning="".join(reasoning_parts),
+            tool_calls=_decode_tool_calls(tool_calls_acc),
             usage=usage,
             model=model,
             finish_reason=finish_reason,
@@ -1436,7 +1577,7 @@ class AiClient:
         return AiResponse(
             content=raw_content,
             reasoning=reasoning,
-            tool_calls=list(message.get("tool_calls") or []),
+            tool_calls=_decode_tool_calls(list(message.get("tool_calls") or [])),
             usage=_parse_usage_openai(data.get("usage")),
             model=str(data.get("model") or ""),
             finish_reason=str(first.get("finish_reason") or ""),
@@ -1492,7 +1633,7 @@ class AiClient:
         return AiResponse(
             content="".join(content_parts),
             reasoning="".join(reasoning_parts),
-            tool_calls=tool_calls,
+            tool_calls=_decode_tool_calls(tool_calls),
             usage=usage,
             model=str(data.get("model") or ""),
             finish_reason=str(data.get("status") or ""),
@@ -1541,7 +1682,7 @@ class AiClient:
         return AiResponse(
             content="".join(content_parts),
             reasoning="".join(reasoning_parts),
-            tool_calls=tool_calls,
+            tool_calls=_decode_tool_calls(tool_calls),
             usage=usage,
             model=str(data.get("model") or ""),
             finish_reason=str(data.get("stop_reason") or ""),
@@ -1561,9 +1702,30 @@ class AiClient:
         reasoning = str(msg.get("thinking") or "")
         if not reasoning and "<think>" in raw_content:
             reasoning, raw_content = _split_inline_think(raw_content)
+        raw_tcs = msg.get("tool_calls") or []
+        ollama_tcs: list[dict[str, Any]] = []
+        for idx, tc in enumerate(raw_tcs):
+            if not isinstance(tc, dict):
+                continue
+            fn = tc.get("function") or {}
+            if not isinstance(fn, dict) or not fn.get("name"):
+                continue
+            raw_args = fn.get("arguments")
+            args_str = raw_args if isinstance(raw_args, str) else json.dumps(raw_args or {}, ensure_ascii=False)
+            ollama_tcs.append(
+                {
+                    "id": str(tc.get("id") or f"ollama_call_{idx}"),
+                    "type": "function",
+                    "function": {
+                        "name": str(fn.get("name") or ""),
+                        "arguments": args_str,
+                    },
+                }
+            )
         return AiResponse(
             content=raw_content,
             reasoning=reasoning,
+            tool_calls=_decode_tool_calls(ollama_tcs),
             usage=AiUsage(
                 prompt_tokens=_int_or_zero(data.get("prompt_eval_count")),
                 completion_tokens=_int_or_zero(data.get("eval_count")),

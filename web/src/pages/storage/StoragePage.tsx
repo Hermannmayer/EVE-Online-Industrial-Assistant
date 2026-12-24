@@ -1364,18 +1364,25 @@ export const StoragePage: React.FC = () => {
                 const moveTargets = hangars.filter((h) =>
                   targetRows.some((r) => r.hangar_id !== h.id)
                 );
-                const moveEntries: TableContextItem<InventoryItemRow>[] = moveTargets.map((h) => ({
-                  label:
-                    targetRows.length > 1
-                      ? `移动到：${getHangarDisplayLabel(h)} (${targetRows.length} 项)`
-                      : `移动到：${getHangarDisplayLabel(h)}`,
-                  onClick: () => void handleMoveItems(targetRows, h.id),
-                }));
+                const moveEntries: TableContextItem<InventoryItemRow>[] =
+                  moveTargets.length > 0
+                    ? [
+                        {
+                          label: targetRows.length > 1 ? `移动到 (${targetRows.length} 项)` : "移动到",
+                          icon: "warehouse",
+                          children: moveTargets.map((h) => ({
+                            label: getHangarDisplayLabel(h),
+                            onClick: () => void handleMoveItems(targetRows, h.id),
+                          })),
+                        },
+                      ]
+                    : [];
                 return [
                   ...(single
                     ? [
                         {
                           label: "编辑数量",
+                          icon: "wrench",
                           onClick: () => {
                             setEditQtyRow(row);
                             setEditQtyVal(Number(row.quantity ?? 0));
@@ -1385,10 +1392,12 @@ export const StoragePage: React.FC = () => {
                     : []),
                   {
                     label: targetRows.length > 1 ? `编辑成本价 (${targetRows.length} 项)` : "编辑成本价",
+                    icon: "coins",
                     onClick: () => openBatchCost(targetRows),
                   },
                   {
                     label: targetRows.length > 1 ? `删除 (${targetRows.length})` : "删除",
+                    icon: "trash",
                     danger: true,
                     onClick: () => void handleDeleteItems(targetRows),
                   },
@@ -1397,6 +1406,7 @@ export const StoragePage: React.FC = () => {
                     ? [
                         {
                           label: "从其他机库移入…",
+                          icon: "package",
                           onClick: () => setPickSourceSelectOpen(true),
                         },
                       ]
@@ -1404,10 +1414,12 @@ export const StoragePage: React.FC = () => {
                   { separator: true, label: "" },
                   {
                     label: "复制名称",
+                    icon: "copy",
                     onClick: () => void copyToClipboard(targetRows.map((r) => itemDisplayName(r)).join("\n")),
                   },
                   {
                     label: "复制 Type ID",
+                    icon: "copy",
                     onClick: () => void copyToClipboard(targetRows.map((r) => String(r.type_id)).join("\n")),
                   },
                   ...(single
@@ -1415,6 +1427,7 @@ export const StoragePage: React.FC = () => {
                         { separator: true, label: "" },
                         {
                           label: "查看物品详情",
+                          icon: "magnifying-glass",
                           onClick: () => {
                             void copyToClipboard(String(row.type_id));
                             setNav("query");
@@ -1423,10 +1436,12 @@ export const StoragePage: React.FC = () => {
                         },
                         {
                           label: "加入关注",
+                          icon: "star",
                           onClick: () => void handleAddWatchlist(row),
                         },
                         {
                           label: "问 AI 分析此物品",
+                          icon: "lightbulb",
                           onClick: () => {
                             const name = itemDisplayName(row);
                             addAiContextPill({

@@ -6,13 +6,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { NAV_ITEMS, TRADE_HUBS } from "../../theme/tokens";
 import { useShellStore } from "../../stores/useShellStore";
-import { getDesktopApi } from "../../lib/desktop";
+import { getDesktopApi, type WindowResizeEdge } from "../../lib/desktop";
 import { apiGet, apiSend } from "../../lib/api";
 import { RhineIcon } from "../ui/RhineIcon";
+import { useIsDesktop, WindowPinButton } from "../ui/RhineControls";
 import { RhineBackground } from "./RhineBackground";
 import { RhineToastOverlay, RhineTransitionOverlay } from "./RhineOverlays";
 import { SettingsDialog } from "../dialogs/SettingsDialog";
 import { CharSettingsDialog, HangarSettingsDialog } from "../dialogs/ConfigDialogs";
+import { InitWizardDialog } from "../dialogs/ExtendedDialogs";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -52,6 +54,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
   const priceFreshness = useShellStore((s) => s.priceFreshness);
   const syncDomains = useShellStore((s) => s.syncDomains);
   const statusText = useShellStore((s) => s.statusText);
+  const activeJobs = useShellStore((s) => s.activeJobs);
   const activeJob = useShellStore((s) => s.activeJob);
   const activeDialog = useShellStore((s) => s.activeDialog);
   const aiAlertBadge = useShellStore((s) => s.aiAlertBadge);
@@ -105,7 +108,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     return () => window.removeEventListener("resize", sync);
   }, []);
 
-  const isSyncBusy = activeJob?.kind === "data_sync";
+  const isSyncBusy = Object.values(activeJobs).some((j) => j.status === "running" && j.kind === "data_sync");
+  const isDesktop = useIsDesktop();
   const navWidth = navCollapsed ? 56 : 160;
   const maxAiWidth = Math.max(300, Math.min(bodyWidth * 0.48, bodyWidth - navWidth - 480));
   const effectiveAiWidth = Math.round(Math.min(Math.max(300, aiWidth), maxAiWidth));
@@ -117,6 +121,31 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       })
       .catch(() => {});
   };
+
+  useEffect(() => {
+    let timer: number | null = null;
+    const syncWinState = () => {
+      const api = getDesktopApi();
+      if (!api?.window_get_state) return;
+      void api
+        .window_get_state()
+        .then((res) => {
+          if (res && typeof res.maximized === "boolean") setMaximized(res.maximized);
+          if (res && typeof res.on_top === "boolean") setPinnedOnTop(res.on_top);
+        })
+        .catch(() => {});
+    };
+    const onResize = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(syncWinState, 120);
+    };
+    syncWinState();
+    window.addEventListener("resize", onResize);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [isDesktop, setPinnedOnTop]);
 
   useEffect(() => {
     const syncNarrowLayout = () => {
@@ -244,14 +273,37 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     ? "color-mix(in srgb, var(--primary) 95%, transparent)"
     : "color-mix(in srgb, var(--primary) 48%, transparent)";
 
+  const startEdgeResize = (edge: WindowResizeEdge) => (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void getDesktopApi()?.window_begin_resize?.(edge);
+  };
+
   return (
-    <div className="flex flex-col w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)]">
+    <div
+      className={`relative flex flex-col w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)] ${
+        isDesktop && !maximized ? "border border-[var(--border)]" : ""
+      }`}
+    >
+      {isDesktop && !maximized && (
+        <>
+          <div onMouseDown={startEdgeResize("top")} className="fixed top-0 left-[10px] right-[10px] h-[5px] z-[9999] cursor-n-resize" />
+          <div onMouseDown={startEdgeResize("bottom")} className="fixed bottom-0 left-[10px] right-[10px] h-[5px] z-[9999] cursor-s-resize" />
+          <div onMouseDown={startEdgeResize("left")} className="fixed left-0 top-[10px] bottom-[10px] w-[5px] z-[9999] cursor-w-resize" />
+          <div onMouseDown={startEdgeResize("right")} className="fixed right-0 top-[10px] bottom-[10px] w-[5px] z-[9999] cursor-e-resize" />
+          <div onMouseDown={startEdgeResize("top-left")} className="fixed top-0 left-0 w-[10px] h-[10px] z-[9999] cursor-nw-resize" />
+          <div onMouseDown={startEdgeResize("top-right")} className="fixed top-0 right-0 w-[10px] h-[10px] z-[9999] cursor-ne-resize" />
+          <div onMouseDown={startEdgeResize("bottom-left")} className="fixed bottom-0 left-0 w-[10px] h-[10px] z-[9999] cursor-sw-resize" />
+          <div onMouseDown={startEdgeResize("bottom-right")} className="fixed bottom-0 right-0 w-[10px] h-[10px] z-[9999] cursor-se-resize" />
+        </>
+      )}
       {/* 1. 莱茵标题栏（对齐 ShellTitleBar.qml） */}
       <header
         onMouseDown={handleHeaderMouseDown}
         onDoubleClick={handleHeaderDoubleClick}
         style={{ height: "max(32px, calc(var(--fs-md) + 16px))" }}
-        className="relative shrink-0 flex items-center justify-between bg-[var(--bg-surface)]/90 select-none pywebview-drag-region"
+        className="relative shrink-0 flex items-center justify-between bg-[var(--bg-surface)]/90 select-none"
       >
         <div
           className="absolute top-0 left-0 right-0 h-[2px] pointer-events-none"
@@ -261,13 +313,21 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
           }}
         />
         <div className="flex items-center gap-2 pl-3 min-w-0">
-          <span className="inline-block w-[6px] h-[6px] bg-[var(--primary)] shrink-0" />
+          <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
           <span
             className="font-bold tracking-wide text-[var(--text-bright)] truncate"
             style={{ fontSize: "var(--fs-md)" }}
           >
             EVE 商人助手
           </span>
+          {pinnedOnTop && (
+            <span
+              className="px-1 py-0.2 rounded-[2px] font-mono font-bold bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/50 shrink-0"
+              style={{ fontSize: "calc(9px * var(--font-scale, 1))" }}
+            >
+              PIN
+            </span>
+          )}
           <span
             className="font-mono tracking-[0.12em] shrink-0"
             style={{
@@ -278,24 +338,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
             // RHINE LAB TERMINAL
           </span>
         </div>
-        <div className="no-drag flex items-center gap-0.5 pr-1 shrink-0">
-          <button
-            type="button"
-            title="窗口置顶（点击切换开/关）"
-            onClick={() => void toggleOnTop()}
-            className={`w-7 h-7 rounded-[2px] flex items-center justify-center cursor-pointer transition-colors ${
-              pinnedOnTop
-                ? "bg-[var(--bg-surface-light)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-            }`}
-          >
-            <RhineIcon name="push-pin" size={14} />
-          </button>
+        <div className="no-drag flex items-center h-full shrink-0">
+          <div className="flex items-center px-1.5 h-full">
+            <WindowPinButton
+              compact
+              pinned={pinnedOnTop}
+              onToggle={() => void toggleOnTop()}
+              title={pinnedOnTop ? "取消窗口置顶" : "窗口置顶（点击切换开/关）"}
+            />
+          </div>
           <button
             type="button"
             title="最小化"
             onClick={() => void getDesktopApi()?.window_minimize?.()}
-            className="w-7 h-7 rounded-[2px] flex items-center justify-center cursor-pointer text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            className="h-full w-10 flex items-center justify-center cursor-default text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <RhineIcon name="minus" size={14} />
           </button>
@@ -303,7 +359,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
             type="button"
             title={maximized ? "还原" : "最大化"}
             onClick={() => void toggleMaximize()}
-            className="w-7 h-7 rounded-[2px] flex items-center justify-center cursor-pointer text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            className="h-full w-10 flex items-center justify-center cursor-default text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <RhineIcon name={maximized ? "copy" : "square"} size={12} />
           </button>
@@ -315,7 +371,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
               if (api?.window_close) void api.window_close();
               else window.close();
             }}
-            className="w-7 h-7 rounded-[2px] flex items-center justify-center cursor-pointer text-[var(--text-primary)] hover:bg-[var(--accent-red)] hover:text-white transition-colors"
+            className="h-full w-10 flex items-center justify-center cursor-default text-[var(--text-primary)] hover:bg-[var(--accent-red)] hover:text-white transition-colors"
           >
             <RhineIcon name="x" size={14} />
           </button>
@@ -761,6 +817,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       <SettingsDialog />
       <CharSettingsDialog />
       <HangarSettingsDialog />
+      <InitWizardDialog
+        open={activeDialog === "init-wizard"}
+        onOpenChange={(o) => {
+          if (!o) useShellStore.getState().closeDialog();
+        }}
+        onOpenChar={() => openDialog("char-settings")}
+        onOpenHangar={() => openDialog("hangar-settings")}
+        onTriggerSync={(domain) => void runSync(domain, false)}
+      />
     </div>
   );
 };

@@ -447,7 +447,7 @@ async def _download_zip(progress_cb: Callable[[int, str], None] | None = None, u
     for attempt in range(_DL_MAX_RETRIES + 1):
         offset = os.path.getsize(ZIP_PART_PATH) if os.path.exists(ZIP_PART_PATH) else 0
         headers = {"Range": f"bytes={offset}-"} if offset else {}
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with aiohttp.ClientSession(trust_env=True, timeout=timeout) as session:
             async with session.get(download_url, headers=headers) as resp:
                 if resp.status in (429, 503):
                     if attempt >= _DL_MAX_RETRIES:
@@ -679,6 +679,7 @@ async def fetch_latest_sde_build(timeout: int = 10) -> int | None:
     """官方 `latest.jsonl` 的当前 build 号（1 次小请求）。失败/离线 → None。"""
     try:
         async with aiohttp.ClientSession(
+            trust_env=True,
             timeout=aiohttp.ClientTimeout(total=timeout),
             headers={"Accept": "application/json", "User-Agent": "EveApp/1.0"},
         ) as session:

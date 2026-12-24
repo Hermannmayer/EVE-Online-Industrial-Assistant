@@ -216,7 +216,11 @@ export const PulseIndexCards: React.FC<{
   cards: any[];
   selectedKey?: string;
   onSelect?: (key: string) => void;
-}> = ({ cards, selectedKey, onSelect }) => {
+  onAskAi?: (prompt: string, pills?: Array<{ id: string; label: string; type: string }>) => void;
+}> = ({ cards, selectedKey, onSelect, onAskAi }) => {
+  const storeAskAi = useShellStore((s) => s.askAi);
+  const addAiContextPill = useShellStore((s) => s.addAiContextPill);
+
   if (!cards || cards.length === 0) {
     return (
       <div
@@ -236,27 +240,61 @@ export const PulseIndexCards: React.FC<{
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
         {cards.map((card, idx) => {
           const key = strOr(card.key, `chain_${idx}`);
+          const name = strOr(card.name || card.label, key);
           const active = selectedKey ? selectedKey === key : idx === 0;
           const accent = strOr(card.color, CHAIN_COLORS[idx % CHAIN_COLORS.length]);
           const spread7 = numOrNull(card.spread_7d);
           const prod7 = numOrNull(card.product_chg_7d);
           const cost7 = numOrNull(card.cost_chg_7d);
+          let chg1d = numOrNull(card.product_chg_1d ?? card.chg_1d);
+          if (chg1d === null && Array.isArray(card.daily_chg_series)) {
+            for (let i = card.daily_chg_series.length - 1; i >= 0; i--) {
+              const v = numOrNull(card.daily_chg_series[i]);
+              if (v !== null) {
+                chg1d = v;
+                break;
+              }
+            }
+          }
           const dailyIsk = numOrNull(card.daily_isk_turnover);
           const memberCount = numOrNull(card.member_count);
+          const badgeTone: "green" | "red" | "neutral" =
+            spread7 === null ? "neutral" : spread7 > 0 ? "green" : spread7 < 0 ? "red" : "neutral";
+          const badgeText =
+            spread7 === null ? "待同步" : spread7 > 0 ? "毛利扩张" : spread7 < 0 ? "毛利收窄" : "持平";
           const summaryText =
             spread7 === null
               ? "7日数据待同步"
               : spread7 > 0
-              ? "7日制造毛利扩张（成品强于原料）"
+              ? "7日成品强于原料"
               : spread7 < 0
-              ? "7日制造毛利收窄（原料强于成品）"
+              ? "7日原料强于成品"
               : "7日成品与原料基本同步";
 
+          const handleCardAskAi = (e: React.MouseEvent) => {
+            e.stopPropagation();
+            const prompt = `请分析产业链「${name}」近 7 日成品涨跌 ${fmtPct(prod7)}、原料涨跌 ${fmtPct(cost7)}、剪刀差 ${fmtPct(spread7)}（今日涨跌 ${fmtPct(chg1d)}），当前适合扩产还是观望？`;
+            const pills = [{ id: `chain:${key}`, label: name, type: "chain" }];
+            if (onAskAi) {
+              onAskAi(prompt, pills);
+            } else {
+              for (const p of pills) addAiContextPill(p);
+              storeAskAi(prompt);
+            }
+          };
+
           return (
-            <button
+            <div
               key={key}
-              type="button"
+              role="button"
+              tabIndex={0}
               onClick={() => onSelect?.(key)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelect?.(key);
+                }
+              }}
               className={`text-left p-2.5 rounded-[2px] border transition-colors cursor-pointer min-w-0 ${
                 active
                   ? "bg-[var(--bg-surface-light)] border-2"
@@ -264,25 +302,36 @@ export const PulseIndexCards: React.FC<{
               }`}
               style={active ? { borderColor: accent } : undefined}
             >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className="inline-block w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: accent }}
-                />
-                <span className="font-semibold text-[var(--text-bright)] truncate" style={{ fontSize: "var(--fs-base)" }}>
-                  {strOr(card.name || card.label, key)}
-                </span>
+              <div className="flex items-center justify-between gap-1.5 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="inline-block w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: accent }}
+                  />
+                  <span className="font-semibold text-[var(--text-bright)] truncate" style={{ fontSize: "var(--fs-base)" }}>
+                    {name}
+                  </span>
+                </div>
+                <RhineButton size="compact" onClick={handleCardAskAi} className="shrink-0">
+                  问 AI
+                </RhineButton>
               </div>
               {card.subtitle && (
                 <div className="mt-0.5 text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
                   {strOr(card.subtitle)}
                 </div>
               )}
-              <div className={`mt-1 font-bold tabular-nums ${pctTone(spread7)}`} style={{ fontSize: "calc(19px * var(--font-scale, 1))" }}>
-                {fmtPct(spread7)}
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <div className={`font-bold tabular-nums ${pctTone(spread7)}`} style={{ fontSize: "calc(19px * var(--font-scale, 1))" }}>
+                  {fmtPct(spread7)}
+                </div>
+                <RhineBadge tone={badgeTone}>{badgeText}</RhineBadge>
               </div>
-              <div className={`font-medium truncate ${pctTone(spread7)}`} style={{ fontSize: "var(--fs-xs)" }}>
-                {summaryText}
+              <div className="mt-0.5 flex items-center justify-between gap-2 tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
+                <span className={`font-medium truncate ${pctTone(spread7)}`}>{summaryText}</span>
+                <span className="shrink-0 text-[var(--text-secondary)]">
+                  今日 <span className={`font-semibold ${pctTone(chg1d)}`}>{fmtPct(chg1d)}</span>
+                </span>
               </div>
               <div className="mt-1 flex items-center justify-between gap-2 text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
                 <span className="truncate">
@@ -297,7 +346,7 @@ export const PulseIndexCards: React.FC<{
                   暂无历史数据，请先同步
                 </div>
               )}
-            </button>
+            </div>
           );
         })}
       </div>
@@ -965,7 +1014,7 @@ export const PulseChartPanel: React.FC<{
                 columns={catalogColumns}
                 persistKey={`pulse_catalog_${roleFilter}`}
                 emptyText={catalogLoading ? "加载目录中..." : "未找到匹配的物品"}
-                onRowClick={(row) => onSelectItem(row.type_id, row.name)}
+                onRowClick={(row) => void loadKlineForItem(row.type_id, row.name)}
                 getContextMenu={(row) => [
                   {
                     label: "查看单品 K 线",
@@ -1051,6 +1100,8 @@ export const PulseMoverTables: React.FC<{
   const storeAskAi = useShellStore((s) => s.askAi);
 
   const [signalTab, setSignalTab] = useState<"pullback" | "volume" | "spread">("pullback");
+  const [minDailyIsk, setMinDailyIsk] = useState<number>(500_000_000);
+  const [watchedIds, setWatchedIds] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(false);
   const [signals, setSignals] = useState<{
     pullback_materials: MoverRow[];
@@ -1063,6 +1114,54 @@ export const PulseMoverTables: React.FC<{
     salesTax: null,
     brokerFee: null,
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiGet<{ items?: Array<{ type_id?: number }> }>("/api/pulse/watchlist")
+      .then((res) => {
+        if (cancelled) return;
+        const ids = new Set<number>();
+        for (const it of res.items ?? []) {
+          const tid = Number(it.type_id ?? 0);
+          if (tid > 0) ids.add(tid);
+        }
+        setWatchedIds(ids);
+      })
+      .catch(() => {
+        // ignore watchlist load error
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshToken]);
+
+  const handleToggleWatch = useCallback(
+    async (typeId: number, name: string) => {
+      if (!typeId) return;
+      const exists = watchedIds.has(typeId);
+      try {
+        if (exists) {
+          await apiSend("DELETE", `/api/pulse/watchlist/${typeId}`);
+          setWatchedIds((prev) => {
+            const next = new Set(prev);
+            next.delete(typeId);
+            return next;
+          });
+          pushToast("关注列表", `已取消关注「${name}」`, "info");
+        } else {
+          await apiSend("POST", "/api/pulse/watchlist", {
+            type_id: typeId,
+            region_id: regionId,
+          });
+          setWatchedIds((prev) => new Set(prev).add(typeId));
+          pushToast("关注列表", `已加入关注「${name}」`, "success");
+        }
+      } catch (err) {
+        pushToast("关注列表", `操作失败：${String(err)}`, "error");
+      }
+    },
+    [watchedIds, regionId, pushToast]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -1080,7 +1179,7 @@ export const PulseMoverTables: React.FC<{
       affected_alerts?: AffectedAlertRow[];
       sales_tax_pct?: number;
       broker_fee_pct?: number;
-    }>(`/api/pulse/movers?region_id=${regionId}&min_daily_isk=500000000`)
+    }>(`/api/pulse/movers?region_id=${regionId}&min_daily_isk=${minDailyIsk}`)
       .then((res) => {
         if (cancelled) return;
         setSignals({
@@ -1106,7 +1205,7 @@ export const PulseMoverTables: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [regionId, refreshToken]);
+  }, [regionId, minDailyIsk, refreshToken]);
 
   const activeSignalRows = useMemo(() => {
     if (signalTab === "pullback") return signals.pullback_materials;
@@ -1183,28 +1282,38 @@ export const PulseMoverTables: React.FC<{
       {
         id: "actions",
         header: "操作",
-        size: 96,
+        size: 152,
         enableSorting: false,
-        cell: ({ row }) => (
-          <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-            <RhineButton size="compact" onClick={() => onSelectItem(row.original.type_id, row.original.name)}>
-              详情
-            </RhineButton>
-            <RhineButton
-              size="compact"
-              onClick={() =>
-                storeAskAi(
-                  `请分析交易信号物品「${row.original.name}」(type_id=${row.original.type_id})：${row.original.signal_note || ""}，当前价 ${fmtIsk(row.original.price, 2)}。`
-                )
-              }
-            >
-              AI
-            </RhineButton>
-          </div>
-        ),
+        cell: ({ row }) => {
+          const watched = watchedIds.has(row.original.type_id);
+          return (
+            <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+              <RhineButton
+                size="compact"
+                variant={watched ? "primary" : "default"}
+                onClick={() => void handleToggleWatch(row.original.type_id, row.original.name)}
+              >
+                {watched ? "✓" : "+关注"}
+              </RhineButton>
+              <RhineButton size="compact" onClick={() => onSelectItem(row.original.type_id, row.original.name)}>
+                详情
+              </RhineButton>
+              <RhineButton
+                size="compact"
+                onClick={() =>
+                  storeAskAi(
+                    `请分析交易信号物品「${row.original.name}」(type_id=${row.original.type_id})：${row.original.signal_note || ""}，当前价 ${fmtIsk(row.original.price, 2)}。`
+                  )
+                }
+              >
+                AI
+              </RhineButton>
+            </div>
+          );
+        },
       },
     ],
-    [signalTab, onSelectItem, storeAskAi]
+    [signalTab, watchedIds, handleToggleWatch, onSelectItem, storeAskAi]
   );
 
   const planColumns = useMemo<ColumnDef<PlanImpactRow, unknown>[]>(
@@ -1310,12 +1419,26 @@ export const PulseMoverTables: React.FC<{
   );
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-5 gap-2">
+    <div className="grid grid-cols-1 xl:grid-cols-5 gap-2 flex-1 min-h-[330px]">
       <RhineCard
-        title="商贸机会信号（日均额 ≥ 5 亿 ISK）"
-        className="xl:col-span-3 h-[330px]"
+        title={`商贸机会信号（日均额 ≥ ${Math.round(minDailyIsk / 100_000_000)} 亿 ISK）`}
+        className="xl:col-span-3 h-full min-h-[330px]"
         extra={
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {([
+              { value: 100_000_000, label: "1亿" },
+              { value: 500_000_000, label: "5亿" },
+              { value: 2_000_000_000, label: "20亿" },
+            ] as const).map((opt) => (
+              <RhineButton
+                key={opt.value}
+                size="compact"
+                variant={minDailyIsk === opt.value ? "primary" : "default"}
+                onClick={() => setMinDailyIsk(opt.value)}
+              >
+                {opt.label}
+              </RhineButton>
+            ))}
             {taxInfo.salesTax !== null && (
               <RhineBadge tone="neutral">
                 税 {taxInfo.salesTax.toFixed(2)}% / 经纪 {taxInfo.brokerFee?.toFixed(2) ?? "—"}%
@@ -1352,7 +1475,7 @@ export const PulseMoverTables: React.FC<{
             </span>
           </div>
 
-          <div className="flex-1 min-h-0 border border-[var(--border)]/60 rounded-[2px]">
+          <div className="flex-1 min-h-0 overflow-y-auto border border-[var(--border)]/60 rounded-[2px]">
             <RhineDataTable
               data={activeSignalRows}
               columns={moverColumns}
@@ -1393,14 +1516,14 @@ export const PulseMoverTables: React.FC<{
         </div>
       </RhineCard>
 
-      <RhineCard title="影响我的生产计划成本（近 7 日）" className="xl:col-span-2 h-[330px]">
+      <RhineCard title="影响我的生产计划成本（近 7 日）" className="xl:col-span-2 h-full min-h-[330px]">
         <div className="h-full flex flex-col gap-1.5 p-2 min-h-0">
           <div className="shrink-0 text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
             {planImpacts.length > 0
               ? "活跃排产计划近 7 日原料成本与毛利变动；点击主因材料查看详情。"
               : "机库与活跃排产中近 7 日涨跌 ≥ 3% 的物料预警。"}
           </div>
-          <div className="flex-1 min-h-0 border border-[var(--border)]/60 rounded-[2px]">
+          <div className="flex-1 min-h-0 overflow-y-auto border border-[var(--border)]/60 rounded-[2px]">
             {planImpacts.length > 0 ? (
               <RhineDataTable
                 data={planImpacts}

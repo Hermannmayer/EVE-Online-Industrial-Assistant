@@ -264,3 +264,190 @@ def _h_plan_list_unified(args: dict[str, Any]) -> list[dict[str, Any]]:
     if args.get("plan_id") is not None:
         return _h_plan_metrics(args)
     return _h_plan_list(args)
+
+
+def _h_plan_simulate(args: dict[str, Any]) -> dict[str, Any]:
+    """不落库试算一条生产计划的成本、利润、利润率、ISK/h 与耗时。"""
+    from services import plan_service
+
+    type_id = int(args["type_id"])
+    runs = max(1, min(10000, int(args.get("runs") or 1)))
+    parallels = max(1, min(50, int(args.get("parallels") or 1)))
+    me = max(0, min(10, int(args.get("me") or 0)))
+    te = max(0, min(20, int(args.get("te") or 0)))
+    mat_hub = str(args.get("mat_hub") or "Jita")
+    sell_hub = str(args.get("sell_hub") or "Jita")
+    mat_price_type = str(args.get("mat_price_type") or "buy")
+    prod_price_type = str(args.get("prod_price_type") or "sell")
+    name = _names([type_id]).get(type_id, str(type_id))
+
+    plan_input: dict[str, Any] = {
+        "type_id": type_id,
+        "product_name": name,
+        "runs": runs,
+        "parallels": parallels,
+        "me": me,
+        "te": te,
+        "mat_hub": mat_hub,
+        "sell_hub": sell_hub,
+        "char_name": str(args.get("char_name") or ""),
+    }
+    if args.get("hangar_id") is not None:
+        hid = int(args["hangar_id"])
+        plan_input["mat_hangar_id"] = hid
+        plan_input["deposit_hangar_id"] = hid
+    metrics = plan_service.calculate_plan_metrics(
+        plan_input,
+        char_name=str(args.get("char_name") or ""),
+        mat_price_type=mat_price_type,
+        prod_price_type=prod_price_type,
+    )
+    return {
+        "type_id": type_id,
+        "name": name,
+        "runs": runs,
+        "parallels": parallels,
+        "me": me,
+        "te": te,
+        "mat_hub": mat_hub,
+        "sell_hub": sell_hub,
+        "metrics": metrics,
+    }
+
+
+def _h_estimate_analyze(args: dict[str, Any]) -> dict[str, Any]:
+    """批量估价与汇总（复用 item_valuation_service.evaluate_estimate_batch）。"""
+    from services.item_valuation_service import evaluate_estimate_batch
+
+    raw_items = list(args.get("items") or [])
+    if not raw_items:
+        raise ToolArgumentError("items 不能为空")
+    hub = str(args.get("hub") or "Jita")
+    price_type = str(args.get("price_type") or "sell")
+    raw_discount = args.get("discount")
+    discount = float(raw_discount) if raw_discount is not None else 1.0
+    normalized = [
+        {"type_id": int(it.get("type_id") or 0), "quantity": float(it.get("quantity") or 1)}
+        for it in raw_items
+        if isinstance(it, dict) and int(it.get("type_id") or 0) > 0
+    ]
+    if not normalized:
+        raise ToolArgumentError("items 中没有有效的 type_id")
+    res = evaluate_estimate_batch(normalized, hub=hub, discount=discount, price_type=price_type)
+    name_map = _names([int(it["type_id"]) for it in normalized])
+    for row in res.get("items") or []:
+        row["name"] = name_map.get(int(row.get("type_id") or 0), str(row.get("type_id") or ""))
+    return res
+
+
+def _h_contract_inspect(args: dict[str, Any]) -> dict[str, Any]:
+    """查看单份公开合同的详情与包含物品估值对比。"""
+    from services import contract_service
+
+    contract_id = int(args["contract_id"])
+    region_id = int(args.get("region_id") or JITA_RID)
+    with get_db().connect("mkt") as conn:
+        header_row = conn.execute(
+            "SELECT * FROM public_contracts WHERE contract_id = ? LIMIT 1",
+            (contract_id,),
+        ).fetchone()
+    header = dict(header_row) if header_row is not None else {"contract_id": contract_id}
+    items = contract_service.load_contract_items(contract_id)
+    item_ids = [int(it.get("type_id") or 0) for it in items if int(it.get("type_id") or 0) > 0]
+    pmap = contract_service.price_map_for(item_ids, region_id, price_type="sell") if item_ids else {}
+    est_total = 0.0
+    enriched_items: list[dict[str, Any]] = []
+    for it in items[:80]:
+        tid = int(it.get("type_id") or 0)
+        qty = float(it.get("quantity") or 0)
+        unit_p = float(pmap.get(tid) or 0.0)
+        is_included = bool(it.get("is_included", True))
+        if is_included:
+            est_total += unit_p * qty
+        enriched_items.append(
+            {
+                "type_id": tid,
+                "name": str(it.get("zh_name") or it.get("en_name") or tid),
+                "quantity": qty,
+                "is_included": is_included,
+                "unit_sell_price": unit_p,
+                "line_value": round(unit_p * qty, 2),
+            }
+        )
+    ask_price = float(header.get("price") or 0.0)
+    return {
+        "contract_id": contract_id,
+        "contract": header,
+        "region_id": region_id,
+        "ask_price": ask_price,
+        "estimated_items_value": round(est_total, 2),
+        "discount_pct": round((1.0 - ask_price / est_total) * 100.0, 2) if est_total > 0 and ask_price > 0 else None,
+        "item_count": len(items),
+        "items": enriched_items,
+    }
+
+
+def _h_trade_batch_plan(args: dict[str, Any]) -> dict[str, Any]:
+    """批量评估一组物品跨商贸枢纽的搬砖方案（价差、资金占用、总体积、建议跳数）。"""
+    from services.ai_tools.common import TRADE_HUBS
+
+    raw_ids = [int(tid) for tid in (args.get("type_ids") or []) if int(tid) > 0][:30]
+    if not raw_ids:
+        raise ToolArgumentError("type_ids 不能为空")
+    from_hub = str(args.get("from_hub") or "Jita")
+    to_hub = str(args.get("to_hub") or "Amarr")
+    budget_isk = float(args.get("budget_isk") or 0.0)
+    hub_id_by_name = {v.lower(): k for k, v in TRADE_HUBS.items()}
+    from_rid = hub_id_by_name.get(from_hub.lower(), JITA_RID)
+    to_rid = hub_id_by_name.get(to_hub.lower(), 10000043)
+
+    rows = get_db().query_by_ids(
+        "mkt",
+        "SELECT type_id, region_id, buy_price, sell_price, buy_volume, sell_volume"
+        " FROM market_prices WHERE region_id IN (?, ?) AND type_id IN ({placeholders})",
+        tuple(raw_ids),
+        prefix_params=(from_rid, to_rid),
+    )
+    by_pair: dict[tuple[int, int], dict[str, float]] = {}
+    for tid, rid, bp, sp, bv, sv in rows:
+        by_pair[(int(tid), int(rid))] = {
+            "buy_price": float(bp or 0.0),
+            "sell_price": float(sp or 0.0),
+            "buy_volume": float(bv or 0.0),
+            "sell_volume": float(sv or 0.0),
+        }
+    name_map = _names(raw_ids)
+    plan_items: list[dict[str, Any]] = []
+    for tid in raw_ids:
+        src = by_pair.get((tid, from_rid)) or {}
+        dst = by_pair.get((tid, to_rid)) or {}
+        pa = src.get("sell_price", 0.0)
+        pb = dst.get("buy_price", 0.0) or dst.get("sell_price", 0.0)
+        spread = pb - pa
+        spread_pct = round((spread / pa) * 100.0, 2) if pa > 0 else None
+        suggested_qty = int(budget_isk // (pa * len(raw_ids))) if (budget_isk > 0 and pa > 0) else 1
+        suggested_qty = max(1, suggested_qty)
+        plan_items.append(
+            {
+                "type_id": tid,
+                "name": name_map.get(tid, str(tid)),
+                "from_hub": from_hub,
+                "to_hub": to_hub,
+                "price_a": pa,
+                "price_b": pb,
+                "spread": round(spread, 2),
+                "spread_pct": spread_pct,
+                "qty": suggested_qty,
+                "est_cost": round(pa * suggested_qty, 2),
+                "est_profit": round(spread * suggested_qty, 2),
+            }
+        )
+    plan_items.sort(key=lambda x: x["est_profit"], reverse=True)
+    return {
+        "from_hub": from_hub,
+        "to_hub": to_hub,
+        "budget_isk": budget_isk,
+        "total_est_cost": round(sum(x["est_cost"] for x in plan_items), 2),
+        "total_est_profit": round(sum(x["est_profit"] for x in plan_items), 2),
+        "items": plan_items,
+    }

@@ -12,7 +12,9 @@ from core.logger import log
 from services.ai_tools.common import ToolArgumentError, ToolSpec
 from services.ai_tools.industry_tools import (
     _h_analytics_startable_or_propose,
+    _h_contract_inspect,
     _h_contract_list,
+    _h_estimate_analyze,
     _h_inventory_appraise,
     _h_market_pulse,
     _h_market_snapshot,
@@ -20,11 +22,13 @@ from services.ai_tools.industry_tools import (
     _h_plan_list_unified,
     _h_plan_metrics,
     _h_plan_readiness,
+    _h_plan_simulate,
     _h_procurement_aggregate,
     _h_refining_eval,
     _h_research_cost,
     _h_research_eval,
     _h_research_roi,
+    _h_trade_batch_plan,
 )
 from services.ai_tools.inventory_tools import (
     _h_analytics_appraise,
@@ -42,6 +46,7 @@ from services.ai_tools.inventory_tools import (
     _h_orders_open,
 )
 from services.ai_tools.market_tools import (
+    _h_esi_sync_status,
     _h_market_advice,
     _h_market_analyze,
     _h_market_chain,
@@ -49,6 +54,7 @@ from services.ai_tools.market_tools import (
     _h_market_industry_chain,
     _h_market_lp_rates,
     _h_market_movers,
+    _h_market_orders_live,
     _h_market_price,
     _h_market_pulse_overview,
     _h_trade_arbitrage,
@@ -56,8 +62,12 @@ from services.ai_tools.market_tools import (
 )
 from services.ai_tools.proposal_tools import (
     _h_plan_propose_build,
+    _h_plan_propose_custom,
+    _h_plan_propose_update,
     _h_purchase_propose,
+    _h_trade_propose_cart,
     _h_watchlist_propose,
+    _h_watchlist_propose_update,
 )
 from services.database_manager import get_db
 
@@ -351,11 +361,157 @@ TOOLS: dict[str, ToolSpec] = {
                 "type_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 20},
                 "region_id": _REGION_PARAM,
                 "note": {"type": "string", "maxLength": 200},
+                "buy_threshold": {"type": "number", "minimum": 0, "description": "可选买价预警线"},
+                "sell_threshold": {"type": "number", "minimum": 0, "description": "可选卖价预警线"},
             },
             ["type_ids"],
         ),
         handler=_h_watchlist_propose,
         sources=("ref.item",),
+    ),
+    "esi.sync_status": ToolSpec(
+        name="esi.sync_status",
+        description="查询各数据领域 ESI 同步新鲜度、最近同步时间与过期领域。",
+        params=_obj({}),
+        handler=_h_esi_sync_status,
+        sources=("mkt.data_sync_meta",),
+    ),
+    "market.orders_live": ToolSpec(
+        name="market.orders_live",
+        description="查询指定物品本地盘口快照与本机挂单，fetch_live=true 时尝试拉取实时 ESI 订单簿。",
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "region_id": _REGION_PARAM,
+                "fetch_live": {"type": "boolean"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 30},
+            },
+            ["type_id"],
+        ),
+        handler=_h_market_orders_live,
+        sources=("mkt.market_prices", "user.db.open_orders"),
+    ),
+    "plan.simulate": ToolSpec(
+        name="plan.simulate",
+        description="不落库试算一条生产计划的成本、利润、利润率、ISK/h 与耗时。",
+        params=_obj(
+            {
+                "type_id": {"type": "integer", "minimum": 1},
+                "runs": {"type": "integer", "minimum": 1, "maximum": 10000},
+                "parallels": {"type": "integer", "minimum": 1, "maximum": 50},
+                "me": {"type": "integer", "minimum": 0, "maximum": 10},
+                "te": {"type": "integer", "minimum": 0, "maximum": 20},
+                "mat_hub": {"type": "string"},
+                "sell_hub": {"type": "string"},
+                "mat_price_type": {"type": "string", "enum": ["buy", "sell"]},
+                "prod_price_type": {"type": "string", "enum": ["buy", "sell"]},
+                "hangar_id": _HANGAR_PARAM,
+                "char_name": {"type": "string"},
+            },
+            ["type_id"],
+        ),
+        handler=_h_plan_simulate,
+        sources=("blueprint.db", "mkt.market_prices"),
+    ),
+    "estimate.analyze": ToolSpec(
+        name="estimate.analyze",
+        description="批量物品估价与总值汇总（支持买/卖价口径与折扣）。",
+        params=_obj(
+            {
+                "items": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {"type": "object"},
+                },
+                "hub": {"type": "string"},
+                "price_type": {"type": "string", "enum": ["buy", "sell"]},
+                "discount": {"type": "number", "minimum": 0, "maximum": 10},
+            },
+            ["items"],
+        ),
+        handler=_h_estimate_analyze,
+        sources=("mkt.market_prices", "ref.item"),
+    ),
+    "contract.inspect": ToolSpec(
+        name="contract.inspect",
+        description="查看单份公开合同的明细、包含物品清单与市价估值对比。",
+        params=_obj(
+            {
+                "contract_id": {"type": "integer", "minimum": 1},
+                "region_id": _REGION_PARAM,
+            },
+            ["contract_id"],
+        ),
+        handler=_h_contract_inspect,
+        sources=("mkt.public_contracts", "mkt.contract_items", "mkt.market_prices"),
+    ),
+    "trade.batch_plan": ToolSpec(
+        name="trade.batch_plan",
+        description="批量评估一组物品在两个商贸枢纽间的搬砖价差、资金占用与预计利润。",
+        params=_obj(
+            {
+                "type_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 30},
+                "from_hub": {"type": "string"},
+                "to_hub": {"type": "string"},
+                "budget_isk": {"type": "number", "minimum": 0},
+            },
+            ["type_ids"],
+        ),
+        handler=_h_trade_batch_plan,
+        sources=("mkt.market_prices", "ref.item"),
+    ),
+    "plan.propose_custom": ToolSpec(
+        name="plan.propose_custom",
+        description="生成自定义生产计划提案（不写库，用户确认后应用）。",
+        params=_obj(
+            {
+                "items": {"type": "array", "items": {"type": "object"}, "maxItems": 20},
+                "hangar_id": _HANGAR_PARAM,
+                "title": {"type": "string", "maxLength": 120},
+            },
+            ["items"],
+        ),
+        handler=_h_plan_propose_custom,
+        sources=("ref.item",),
+    ),
+    "plan.propose_update": ToolSpec(
+        name="plan.propose_update",
+        description="生成修改已有生产计划的提案（不写库，用户确认后应用）。",
+        params=_obj(
+            {
+                "updates": {"type": "array", "items": {"type": "object"}, "maxItems": 20},
+                "title": {"type": "string", "maxLength": 120},
+            },
+            ["updates"],
+        ),
+        handler=_h_plan_propose_update,
+        sources=("user.db.production_plans",),
+    ),
+    "watchlist.propose_update": ToolSpec(
+        name="watchlist.propose_update",
+        description="生成修改市场关注阈值/备注的提案（不写库，用户确认后应用）。",
+        params=_obj(
+            {
+                "updates": {"type": "array", "items": {"type": "object"}, "maxItems": 20},
+                "title": {"type": "string", "maxLength": 120},
+            },
+            ["updates"],
+        ),
+        handler=_h_watchlist_propose_update,
+        sources=("user.db.watchlist_items",),
+    ),
+    "trade.propose_cart": ToolSpec(
+        name="trade.propose_cart",
+        description="生成加入跨区搬砖购物车的提案（不写库，用户确认后应用）。",
+        params=_obj(
+            {
+                "items": {"type": "array", "items": {"type": "object"}, "maxItems": 20},
+                "title": {"type": "string", "maxLength": 120},
+            },
+            ["items"],
+        ),
+        handler=_h_trade_propose_cart,
+        sources=("ref.item", "mkt.market_prices"),
     ),
     "analytics.blueprints": ToolSpec(
         name="analytics.blueprints",
@@ -596,6 +752,10 @@ def _coerce(name: str, raw: Any, schema: dict[str, Any]) -> Any:
             raise ToolArgumentError(f"参数 {name} 最多允许 {schema['maxItems']} 项")
         item_schema = schema.get("items") or {}
         value = [_coerce(f"{name}[]", item, item_schema) for item in raw]
+    elif kind == "object":
+        if not isinstance(raw, dict):
+            raise ToolArgumentError(f"参数 {name} 应该是对象")
+        value = dict(raw)
     else:
         value = str(raw)
         max_len = int(schema.get("maxLength") or 4096)

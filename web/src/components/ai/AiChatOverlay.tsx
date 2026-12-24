@@ -38,23 +38,62 @@ interface EvidenceChip {
   tool?: string;
 }
 
+type ProposalKind =
+  | "build"
+  | "watchlist"
+  | "purchase"
+  | "plan_create_custom"
+  | "plan_update"
+  | "watchlist_update"
+  | "trade_cart_apply"
+  | "composite";
+
 interface ProposalItem {
   type_id?: number;
   name: string;
   blueprint_type_id?: number;
   runs?: number;
+  parallels?: number;
   material_count?: number;
   missing_count?: number;
   note?: string;
+  buy_threshold?: number | null;
+  sell_threshold?: number | null;
+  kind?: string;
+  sub_kind?: string;
+  summary?: string;
+  quantity?: number;
+  price?: number;
+  plan_id?: number | string;
+  watchlist_id?: number | string;
 }
 
 interface AiProposal {
+  pid?: string;
   proposal_id?: string;
-  kind: "build" | "watchlist" | "purchase" | string;
+  kind: ProposalKind | string;
   hangar_id?: number;
   title?: string;
   summary?: string;
+  impact_summary?: string;
+  target_nav?: string;
   items: ProposalItem[];
+  sub_proposals?: AiProposal[];
+  steps?: AiProposal[];
+}
+
+interface ProposalDraftState {
+  checked: Record<number, boolean>;
+  runOverrides: Record<number, number>;
+  buyThresholds: Record<number, string>;
+  sellThresholds: Record<number, string>;
+  busy: boolean;
+}
+
+interface AppliedUndoState {
+  undoToken?: string;
+  targetNav?: string;
+  note?: string;
 }
 
 interface ChatMsg {
@@ -86,6 +125,7 @@ interface UsageResp {
   context_tokens?: number;
   context_window?: number;
   context_usage_ratio?: number;
+  usage_ratio?: number;
   context_tokens_text?: string;
   context_compacted?: boolean;
   suggest_new_session?: boolean;
@@ -156,9 +196,57 @@ function normalizeNav(raw: unknown): NavKey {
   return "watchlist";
 }
 
+const PROPOSAL_KIND_LABELS: Record<string, string> = {
+  build: "生产排产",
+  watchlist: "新增关注",
+  purchase: "采购清单",
+  plan_create_custom: "新建自定义计划",
+  plan_update: "更新生产计划",
+  watchlist_update: "更新关注阈值",
+  trade_cart_apply: "应用贸易购物车",
+  composite: "复合提案",
+};
+
+function proposalKindLabel(kind: string): string {
+  return PROPOSAL_KIND_LABELS[kind] || "AI 提案";
+}
+
+function proposalDefaultNav(kind: string): NavKey {
+  if (kind === "watchlist" || kind === "watchlist_update") return "watchlist";
+  if (kind === "trade_cart_apply") return "trade";
+  return "industry";
+}
+
+function getProposalPid(p: AiProposal): string {
+  const raw = p.pid || p.proposal_id;
+  if (raw) return String(raw);
+  return `prop_${p.kind || "item"}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function isRunEditableKind(kind: string): boolean {
+  return kind === "build" || kind === "plan_create_custom" || kind === "plan_update";
+}
+
+function isThresholdKind(kind: string, item?: ProposalItem): boolean {
+  return (
+    kind === "watchlist" ||
+    kind === "watchlist_update" ||
+    item?.buy_threshold !== undefined ||
+    item?.sell_threshold !== undefined
+  );
+}
+
 function normalizeToolSteps(raw: unknown): ToolStep[] | undefined {
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  return raw.map((item) => {
+  let list: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!Array.isArray(list) || list.length === 0) return undefined;
+  return list.map((item) => {
     const r = item as Record<string, unknown>;
     const rawStatus = String(r.status || "done");
     const status: ToolStep["status"] =
@@ -382,13 +470,10 @@ export const AiChatOverlay: React.FC = () => {
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [compacting, setCompacting] = useState(false);
 
-  // Proposal card state
-  const [proposal, setProposal] = useState<AiProposal | null>(null);
-  const [proposalChecked, setProposalChecked] = useState<Record<number, boolean>>({});
-  const [proposalRunOverrides, setProposalRunOverrides] = useState<Record<number, number>>({});
-  const [proposalNote, setProposalNote] = useState("");
-  const [proposalUndoToken, setProposalUndoToken] = useState<string | null>(null);
-  const [proposalBusy, setProposalBusy] = useState(false);
+  // Multi-proposal card state keyed by pid
+  const [proposals, setProposals] = useState<Record<string, AiProposal>>({});
+  const [proposalDrafts, setProposalDrafts] = useState<Record<string, ProposalDraftState>>({});
+  const [appliedUndoMap, setAppliedUndoMap] = useState<Record<string, AppliedUndoState>>({});
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const autoFollowRef = useRef(true);
@@ -396,20 +481,57 @@ export const AiChatOverlay: React.FC = () => {
   const activeReqIdRef = useRef<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const applyProposal = useCallback((next: AiProposal | null) => {
-    setProposal(next);
-    setProposalNote("");
-    setProposalUndoToken(null);
-    setProposalRunOverrides({});
-    if (next && Array.isArray(next.items)) {
-      const checked: Record<number, boolean> = {};
-      next.items.forEach((_, i) => {
-        checked[i] = true;
-      });
-      setProposalChecked(checked);
-    } else {
-      setProposalChecked({});
-    }
+  const upsertProposal = useCallback((next: AiProposal) => {
+    const pid = getProposalPid(next);
+    const normalized: AiProposal = { ...next, pid, proposal_id: next.proposal_id || pid };
+    const checked: Record<number, boolean> = {};
+    const buyThresholds: Record<number, string> = {};
+    const sellThresholds: Record<number, string> = {};
+    const items = Array.isArray(normalized.items) ? normalized.items : [];
+    items.forEach((it, i) => {
+      checked[i] = true;
+      if (it.buy_threshold !== undefined && it.buy_threshold !== null) {
+        buyThresholds[i] = String(it.buy_threshold);
+      }
+      if (it.sell_threshold !== undefined && it.sell_threshold !== null) {
+        sellThresholds[i] = String(it.sell_threshold);
+      }
+    });
+    setProposals((prev) => ({ ...prev, [pid]: normalized }));
+    setProposalDrafts((prev) => ({
+      ...prev,
+      [pid]: {
+        checked,
+        runOverrides: {},
+        buyThresholds,
+        sellThresholds,
+        busy: false,
+      },
+    }));
+  }, []);
+
+  const removeProposal = useCallback((pid: string) => {
+    setProposals((prev) => {
+      const next = { ...prev };
+      delete next[pid];
+      return next;
+    });
+    setProposalDrafts((prev) => {
+      const next = { ...prev };
+      delete next[pid];
+      return next;
+    });
+    setAppliedUndoMap((prev) => {
+      const next = { ...prev };
+      delete next[pid];
+      return next;
+    });
+  }, []);
+
+  const clearAllProposals = useCallback(() => {
+    setProposals({});
+    setProposalDrafts({});
+    setAppliedUndoMap({});
   }, []);
 
   const loadUsage = useCallback(async (sid?: string) => {
@@ -484,7 +606,7 @@ export const AiChatOverlay: React.FC = () => {
     if (autoFollowRef.current && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, running, proposal]);
+  }, [messages, running, proposals]);
 
   useEffect(() => {
     return () => {
@@ -612,9 +734,12 @@ export const AiChatOverlay: React.FC = () => {
                 return next;
               });
             } else if (evType === "proposal" && ev.proposal && typeof ev.proposal === "object") {
-              applyProposal(ev.proposal as AiProposal);
-            } else if (evType === "proposal" && Array.isArray(ev.items)) {
-              applyProposal(ev as unknown as AiProposal);
+              upsertProposal(ev.proposal as AiProposal);
+            } else if (
+              evType === "proposal" &&
+              (Array.isArray(ev.items) || Array.isArray(ev.sub_proposals) || Array.isArray(ev.steps))
+            ) {
+              upsertProposal(ev as unknown as AiProposal);
             } else if (evType === "evidence" && Array.isArray(ev.items)) {
               const chips: EvidenceChip[] = (ev.items as unknown[])
                 .map((c) => {
@@ -713,7 +838,7 @@ export const AiChatOverlay: React.FC = () => {
         setRunning(false);
       }
     },
-    [activeNav, activeSessionId, applyProposal, clearContextPills, contextPills, loadSessions, loadUsage, running]
+    [activeNav, activeSessionId, clearContextPills, contextPills, loadSessions, loadUsage, running, upsertProposal]
   );
 
   useEffect(() => {
@@ -731,7 +856,7 @@ export const AiChatOverlay: React.FC = () => {
       setSessions(res.items || []);
       setActiveSessionId(res.session.id);
       setMessages([]);
-      applyProposal(null);
+      clearAllProposals();
       setBannerDismissed(false);
       setStatusText("已创建新会话");
       void loadUsage(res.session.id);
@@ -744,13 +869,13 @@ export const AiChatOverlay: React.FC = () => {
     if (running) stopStream();
     if (!activeSessionId) {
       setMessages([]);
-      applyProposal(null);
+      clearAllProposals();
       return;
     }
     try {
       await apiSend("POST", `/api/ai/sessions/${encodeURIComponent(activeSessionId)}/clear`);
       setMessages([]);
-      applyProposal(null);
+      clearAllProposals();
       setBannerDismissed(false);
       void loadSessions(false);
       void loadUsage(activeSessionId);
@@ -764,7 +889,7 @@ export const AiChatOverlay: React.FC = () => {
     if (!sid || sid === activeSessionId) return;
     if (running) stopStream();
     setActiveSessionId(sid);
-    applyProposal(null);
+    clearAllProposals();
     setBannerDismissed(false);
     try {
       const res = await apiGet<{ messages: Record<string, unknown>[] }>(
@@ -790,7 +915,7 @@ export const AiChatOverlay: React.FC = () => {
       setSessions(res.items || []);
       setActiveSessionId(res.active_session_id || "");
       setMessages(Array.isArray(res.messages) ? res.messages.map(normalizeMsg) : []);
-      applyProposal(null);
+      clearAllProposals();
       void loadUsage(res.active_session_id || undefined);
     } catch {
       // ignore
@@ -889,81 +1014,146 @@ export const AiChatOverlay: React.FC = () => {
     e.target.value = "";
   };
 
-  const handleApplyProposal = async () => {
-    if (!proposal || proposalBusy) return;
+  const updateProposalDraft = useCallback(
+    (pid: string, updater: (cur: ProposalDraftState) => ProposalDraftState) => {
+      setProposalDrafts((prev) => {
+        const cur: ProposalDraftState = prev[pid] || {
+          checked: {},
+          runOverrides: {},
+          buyThresholds: {},
+          sellThresholds: {},
+          busy: false,
+        };
+        return { ...prev, [pid]: updater(cur) };
+      });
+    },
+    []
+  );
+
+  const handleApplyProposal = async (pid: string) => {
+    const proposal = proposals[pid];
+    const draft = proposalDrafts[pid];
+    if (!proposal || draft?.busy) return;
+    const items = Array.isArray(proposal.items) ? proposal.items : [];
     const indices: number[] = [];
-    const overrides: Record<string, { runs: number }> = {};
-    proposal.items.forEach((_, idx) => {
-      if (proposalChecked[idx]) {
-        indices.push(idx);
-        if (proposalRunOverrides[idx] !== undefined) {
-          overrides[String(idx)] = { runs: proposalRunOverrides[idx] };
+    const overrides: Record<string, { runs?: number; buy_threshold?: number; sell_threshold?: number }> = {};
+
+    if (items.length > 0) {
+      items.forEach((_, idx) => {
+        if (draft?.checked[idx] ?? true) {
+          indices.push(idx);
+          const ov: { runs?: number; buy_threshold?: number; sell_threshold?: number } = {};
+          if (draft?.runOverrides[idx] !== undefined) {
+            ov.runs = draft.runOverrides[idx];
+          }
+          const rawBuy = draft?.buyThresholds[idx];
+          if (rawBuy !== undefined && rawBuy.trim() !== "") {
+            const num = Number(rawBuy);
+            if (!Number.isNaN(num)) ov.buy_threshold = num;
+          }
+          const rawSell = draft?.sellThresholds[idx];
+          if (rawSell !== undefined && rawSell.trim() !== "") {
+            const num = Number(rawSell);
+            if (!Number.isNaN(num)) ov.sell_threshold = num;
+          }
+          if (Object.keys(ov).length > 0) {
+            overrides[String(idx)] = ov;
+          }
         }
+      });
+      if (indices.length === 0) {
+        pushToast("提案应用", "请至少勾选一条项目", "warning");
+        return;
       }
-    });
-    if (indices.length === 0) {
-      pushToast("提案应用", "请至少勾选一条项目", "warning");
+    } else if (proposal.kind !== "composite") {
+      pushToast("提案应用", "该提案暂无可执行项目", "warning");
       return;
     }
-    setProposalBusy(true);
+
+    updateProposalDraft(pid, (cur) => ({ ...cur, busy: true }));
     try {
-      const res = await apiSend<{ ok?: boolean; note?: string; message?: string; undo_token?: string; can_undo?: boolean }>(
-        "POST",
-        "/api/ai/proposals/apply",
-        {
-          proposal_id: proposal.proposal_id,
-          proposal,
-          indices,
-          overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
-        }
-      );
-      const note = res.note || res.message || `已应用 ${indices.length} 条提案`;
-      setProposalNote(note);
-      if (res.undo_token || res.can_undo) {
-        setProposalUndoToken(res.undo_token || proposal.proposal_id || "latest");
+      const res = await apiSend<{
+        ok?: boolean;
+        kind?: string;
+        ids?: Array<number | string>;
+        pid?: string;
+        note?: string;
+        message?: string;
+        can_undo?: boolean;
+        undo_token?: string;
+        target_nav?: string;
+      }>("POST", "/api/ai/proposals/apply", {
+        pid,
+        proposal_id: proposal.proposal_id || pid,
+        proposal,
+        indices,
+        overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
+      });
+      if (res.ok === false) {
+        pushToast("应用提案失败", res.note || res.message || "后端拒绝执行", "error");
+        return;
       }
+      const note = res.note || res.message || (items.length > 0 ? `已应用 ${indices.length} 条提案` : "已应用复合提案");
+      const targetNav = res.target_nav || proposal.target_nav || proposalDefaultNav(res.kind || proposal.kind);
+      const undoToken = res.undo_token || (res.can_undo ? res.pid || pid : undefined);
+      setAppliedUndoMap((prev) => ({
+        ...prev,
+        [pid]: { undoToken, targetNav, note },
+      }));
       pushToast("提案已应用", note, "success");
     } catch (err) {
       pushToast("应用提案失败", String(err), "error");
     } finally {
-      setProposalBusy(false);
+      updateProposalDraft(pid, (cur) => ({ ...cur, busy: false }));
     }
   };
 
-  const handleUndoProposal = async () => {
-    if (proposalBusy) return;
-    setProposalBusy(true);
+  const handleUndoProposal = async (pid: string) => {
+    const draft = proposalDrafts[pid];
+    const undoState = appliedUndoMap[pid];
+    if (draft?.busy) return;
+    updateProposalDraft(pid, (cur) => ({ ...cur, busy: true }));
     try {
       const res = await apiSend<{ ok?: boolean; note?: string; message?: string }>("POST", "/api/ai/proposals/undo", {
-        undo_token: proposalUndoToken || undefined,
-        proposal_id: proposal?.proposal_id,
+        undo_token: undoState?.undoToken || undefined,
       });
-      setProposalUndoToken(null);
-      setProposalNote(res.note || res.message || "已撤销");
-      pushToast("已撤销", res.note || res.message || "已撤销上次提案应用", "info");
+      const msg = res.message || res.note || (res.ok === false ? "撤销失败" : "已撤销");
+      if (res.ok === false) {
+        pushToast("撤销失败", msg, "error");
+        return;
+      }
+      setAppliedUndoMap((prev) => ({
+        ...prev,
+        [pid]: { ...prev[pid], undoToken: undefined, note: msg },
+      }));
+      pushToast("已撤销", msg, "info");
     } catch (err) {
       pushToast("撤销失败", String(err), "error");
     } finally {
-      setProposalBusy(false);
+      updateProposalDraft(pid, (cur) => ({ ...cur, busy: false }));
     }
   };
 
-  const handleCopyMultibuy = async () => {
+  const handleCopyMultibuy = async (pid: string) => {
+    const proposal = proposals[pid];
+    const draft = proposalDrafts[pid];
     if (!proposal) return;
-    const indices = proposal.items.map((_, i) => i).filter((i) => proposalChecked[i]);
+    const items = Array.isArray(proposal.items) ? proposal.items : [];
+    const indices = items.map((_, i) => i).filter((i) => draft?.checked[i] ?? true);
     let text = "";
     try {
       const res = await apiSend<{ text?: string; multibuy?: string }>("POST", "/api/ai/proposals/multibuy", {
-        proposal_id: proposal.proposal_id,
+        pid,
+        proposal_id: proposal.proposal_id || pid,
         proposal,
         indices,
       });
       text = res.text || res.multibuy || "";
     } catch {
       text = indices
-        .map((i) => proposal.items[i])
+        .map((i) => items[i])
         .filter(Boolean)
-        .map((it) => `${it.name} ${it.runs || 1}`)
+        .map((it) => `${it.name} ${it.runs || it.quantity || 1}`)
         .join("\n");
     }
     if (!text) return;
@@ -976,7 +1166,7 @@ export const AiChatOverlay: React.FC = () => {
     [activeNav]
   );
 
-  const contextRatio = Math.min(1, Math.max(0, Number(usage?.context_usage_ratio ?? 0)));
+  const contextRatio = Math.min(1, Math.max(0, Number(usage?.context_usage_ratio ?? usage?.usage_ratio ?? 0)));
   const contextTokensText = usage?.context_tokens_text || (
     usage?.context_tokens && usage?.context_window
       ? `${Math.round(usage.context_tokens / 1000)}K / ${Math.round(usage.context_window / 1000)}K (${Math.round(contextRatio * 100)}%)`
@@ -992,7 +1182,14 @@ export const AiChatOverlay: React.FC = () => {
       ? "上下文已压缩，如需更清晰推理建议新开会话。"
       : `当前上下文占用已达 ${Math.round(contextRatio * 100)}%，建议压缩或新开会话。`);
   const usageText = formatUsageText(usage);
-  const hasProposal = Boolean(proposal && Array.isArray(proposal.items) && proposal.items.length > 0);
+  const proposalEntries = Object.entries(proposals).filter(
+    ([, p]) =>
+      Boolean(p) &&
+      ((Array.isArray(p.items) && p.items.length > 0) ||
+        (Array.isArray(p.sub_proposals) && p.sub_proposals.length > 0) ||
+        (Array.isArray(p.steps) && p.steps.length > 0))
+  );
+  const hasProposals = proposalEntries.length > 0;
   const isEmptySession = messages.length === 0;
 
   return (
@@ -1214,15 +1411,15 @@ export const AiChatOverlay: React.FC = () => {
                 />
               )}
 
-              {/* 工具步骤卡片（含 duration_ms、运行扫描条、点击跳转对应证据页） */}
+              {/* 工具步骤卡片（含 duration_ms、运行脉冲与扫描条、点击跳转对应证据页） */}
               {msg.toolSteps && msg.toolSteps.length > 0 && (
                 <div className="flex flex-wrap gap-1">
-                  {msg.toolSteps.map((step) => {
+                  {msg.toolSteps.map((step, stepIdx) => {
                     const targetNav = routeForTool(step.name);
                     const clickable = step.status !== "running" && Boolean(targetNav);
                     return (
                       <button
-                        key={step.name}
+                        key={`${step.name}-${stepIdx}`}
                         type="button"
                         disabled={!clickable}
                         title={step.summary || (clickable ? `点击前往 ${targetNav}` : step.name)}
@@ -1231,14 +1428,16 @@ export const AiChatOverlay: React.FC = () => {
                           step.status === "error"
                             ? "border-[var(--accent-red)] text-[var(--accent-red)] bg-[var(--bg-surface)]"
                             : step.status === "running"
-                            ? "border-[var(--accent-yellow)] text-[var(--text-secondary)] bg-[var(--bg-surface)]"
+                            ? "border-[var(--accent-yellow)] text-[var(--text-secondary)] bg-[var(--bg-surface)] animate-pulse"
                             : clickable
                             ? "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface)] hover:border-[var(--accent-cyan)] hover:text-[var(--accent-cyan)] cursor-pointer"
                             : "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface)]"
                         }`}
                         style={{ fontSize: "var(--fs-xs)" }}
                       >
-                        <span>{step.status === "running" ? "◌" : step.status === "error" ? "✕" : "✓"}</span>
+                        <span className={step.status === "running" ? "animate-pulse" : undefined}>
+                          {step.status === "running" ? "◌" : step.status === "error" ? "✕" : "✓"}
+                        </span>
                         <span className="font-mono">{step.name}</span>
                         {step.duration_ms && step.duration_ms > 0 ? (
                           <span className="opacity-75 tabular-nums">· {step.duration_ms}ms</span>
@@ -1308,104 +1507,272 @@ export const AiChatOverlay: React.FC = () => {
         </button>
       )}
 
-      {/* 提案卡片区域 */}
-      {hasProposal && proposal && (
-        <div className="shrink-0 mx-3 mb-2 p-2 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] space-y-1.5 max-h-[250px] flex flex-col">
-          <div className="flex items-center justify-between gap-2 shrink-0">
-            <div className="min-w-0">
-              <div className="font-semibold text-[var(--text-primary)] truncate" style={{ fontSize: "var(--fs-base)" }}>
-                {proposal.title || "AI 提案"}
-              </div>
-              {proposal.summary && (
-                <div className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
-                  {proposal.summary}
-                </div>
-              )}
-            </div>
-            <RhineButton size="compact" onClick={() => applyProposal(null)}>
-              关闭
-            </RhineButton>
-          </div>
+      {/* 多提案卡片区域（按 pid 并存，不互相覆盖） */}
+      {hasProposals && (
+        <div className="shrink-0 mx-3 mb-2 space-y-2 max-h-[320px] overflow-auto pr-0.5">
+          {proposalEntries.map(([pid, proposal]) => {
+            const draft = proposalDrafts[pid] || {
+              checked: {},
+              runOverrides: {},
+              buyThresholds: {},
+              sellThresholds: {},
+              busy: false,
+            };
+            const applied = appliedUndoMap[pid];
+            const items = Array.isArray(proposal.items) ? proposal.items : [];
+            const subProposals = proposal.sub_proposals || proposal.steps || [];
+            const isComposite = proposal.kind === "composite";
+            const impactText = proposal.impact_summary || proposal.summary;
+            const kindLabel = proposalKindLabel(proposal.kind);
+            const targetNav = normalizeNav(applied?.targetNav || proposal.target_nav || proposalDefaultNav(proposal.kind));
 
-          <div className="flex-1 overflow-auto space-y-1 min-h-0 pr-0.5">
-            {proposal.items.map((item, idx) => {
-              const curRuns = proposalRunOverrides[idx] ?? item.runs ?? 1;
-              return (
-                <div key={`${item.name}-${idx}`} className="flex items-center gap-1.5" style={{ fontSize: "var(--fs-sm)" }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(proposalChecked[idx])}
-                    onChange={(e) => setProposalChecked((prev) => ({ ...prev, [idx]: e.target.checked }))}
-                    className="accent-[var(--primary)]"
-                  />
-                  <span className="flex-1 truncate text-[var(--text-primary)]">
-                    {item.name}
-                    {proposal.kind !== "watchlist" ? `  ×${curRuns}` : ""}
-                  </span>
-                  {proposal.kind === "build" && !proposalNote && (
-                    <div className="inline-flex items-center gap-0.5 shrink-0">
-                      <RhineButton
-                        size="compact"
-                        disabled={curRuns <= 1}
-                        onClick={() =>
-                          setProposalRunOverrides((prev) => ({ ...prev, [idx]: Math.max(1, curRuns - 1) }))
-                        }
-                      >
-                        −
-                      </RhineButton>
-                      <RhineButton
-                        size="compact"
-                        onClick={() => setProposalRunOverrides((prev) => ({ ...prev, [idx]: curRuns + 1 }))}
-                      >
-                        +
-                      </RhineButton>
-                    </div>
-                  )}
-                  <span
-                    className={`shrink-0 tabular-nums ${
-                      (item.missing_count ?? 0) > 0 ? "text-[var(--text-secondary)]" : "text-[var(--accent-green)]"
-                    }`}
-                    style={{ fontSize: "var(--fs-xs)" }}
-                  >
-                    {item.note ? item.note : (item.missing_count ?? 0) > 0 ? `缺 ${item.missing_count}` : "齐"}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center justify-between gap-1.5 shrink-0 pt-1 border-t border-[var(--border)]/60">
-            <span className="flex-1 truncate text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-              {proposalNote}
-            </span>
-            {proposalUndoToken && (
-              <>
-                <RhineButton size="compact" disabled={proposalBusy} onClick={() => void handleUndoProposal()}>
-                  撤销
-                </RhineButton>
-                <RhineButton
-                  size="compact"
-                  onClick={() => setNav(proposal.kind === "watchlist" ? "watchlist" : "industry")}
-                >
-                  前往查看
-                </RhineButton>
-              </>
-            )}
-            {proposal.kind === "purchase" ? (
-              <RhineButton size="compact" variant="primary" onClick={() => void handleCopyMultibuy()}>
-                复制 Multibuy
-              </RhineButton>
-            ) : (
-              <RhineButton
-                size="compact"
-                variant="primary"
-                disabled={running || proposalBusy || Boolean(proposalNote)}
-                onClick={() => void handleApplyProposal()}
+            return (
+              <div
+                key={pid}
+                className="p-2 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] space-y-1.5 flex flex-col"
               >
-                应用
-              </RhineButton>
-            )}
-          </div>
+                <div className="flex items-start justify-between gap-2 shrink-0">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <RhineBadge tone={applied?.note ? "green" : isComposite ? "purple" : "cyan"}>
+                        <span style={{ fontSize: "var(--fs-xs)" }}>{kindLabel}</span>
+                      </RhineBadge>
+                      <span
+                        className="font-semibold text-[var(--text-primary)] truncate"
+                        style={{ fontSize: "var(--fs-base)" }}
+                      >
+                        {proposal.title || kindLabel}
+                      </span>
+                    </div>
+                    {impactText && (
+                      <div className="text-[var(--text-secondary)] leading-snug" style={{ fontSize: "var(--fs-xs)" }}>
+                        {impactText}
+                      </div>
+                    )}
+                  </div>
+                  <RhineButton size="compact" onClick={() => removeProposal(pid)}>
+                    关闭
+                  </RhineButton>
+                </div>
+
+                {/* composite 子提案列表 */}
+                {isComposite && subProposals.length > 0 && (
+                  <div className="space-y-1 pl-2 border-l-2 border-[var(--accent-purple)]/60">
+                    {subProposals.map((sub, sIdx) => (
+                      <div
+                        key={`${sub.pid || sub.proposal_id || sub.kind}-${sIdx}`}
+                        className="p-1.5 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)]/70 space-y-0.5"
+                        style={{ fontSize: "var(--fs-xs)" }}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <RhineBadge tone="neutral">
+                            <span>{proposalKindLabel(sub.kind)}</span>
+                          </RhineBadge>
+                          <span className="font-semibold text-[var(--text-primary)] truncate">
+                            {sub.title || proposalKindLabel(sub.kind)}
+                          </span>
+                          <span className="ml-auto text-[var(--text-secondary)] tabular-nums shrink-0">
+                            {Array.isArray(sub.items) ? `${sub.items.length} 项` : ""}
+                          </span>
+                        </div>
+                        {(sub.impact_summary || sub.summary) && (
+                          <div className="text-[var(--text-secondary)] truncate">
+                            {sub.impact_summary || sub.summary}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* 提案项列表 */}
+                {items.length > 0 && (
+                  <div className="space-y-1 pr-0.5">
+                    {items.map((item, idx) => {
+                      const curRuns = draft.runOverrides[idx] ?? item.runs ?? item.quantity ?? 1;
+                      const showRunCtrl = isRunEditableKind(proposal.kind) && !applied?.note;
+                      const showRunsText =
+                        isRunEditableKind(proposal.kind) ||
+                        proposal.kind === "purchase" ||
+                        proposal.kind === "trade_cart_apply" ||
+                        item.runs !== undefined ||
+                        item.quantity !== undefined;
+                      const showThresholds = isThresholdKind(proposal.kind, item);
+                      const subKind = item.sub_kind || item.kind;
+                      const checked = draft.checked[idx] ?? true;
+
+                      return (
+                        <div
+                          key={`${item.name}-${idx}`}
+                          className="space-y-1 py-0.5 border-b border-[var(--border)]/30 last:border-b-0"
+                          style={{ fontSize: "var(--fs-sm)" }}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={Boolean(applied?.note)}
+                              onChange={(e) =>
+                                updateProposalDraft(pid, (cur) => ({
+                                  ...cur,
+                                  checked: { ...cur.checked, [idx]: e.target.checked },
+                                }))
+                              }
+                              className="accent-[var(--primary)]"
+                            />
+                            {isComposite && subKind && (
+                              <RhineBadge tone="neutral">
+                                <span style={{ fontSize: "var(--fs-xs)" }}>{proposalKindLabel(subKind)}</span>
+                              </RhineBadge>
+                            )}
+                            <span className="flex-1 truncate text-[var(--text-primary)]">
+                              {item.name}
+                              {showRunsText ? `  ×${curRuns}` : ""}
+                            </span>
+                            {item.parallels !== undefined && item.parallels > 0 && (
+                              <span
+                                className="shrink-0 px-1 py-0.2 rounded-[2px] border border-[var(--accent-cyan)]/50 text-[var(--accent-cyan)] tabular-nums"
+                                style={{ fontSize: "var(--fs-xs)" }}
+                              >
+                                并发 ×{item.parallels}
+                              </span>
+                            )}
+                            {showRunCtrl && (
+                              <div className="inline-flex items-center gap-0.5 shrink-0">
+                                <RhineButton
+                                  size="compact"
+                                  disabled={curRuns <= 1}
+                                  onClick={() =>
+                                    updateProposalDraft(pid, (cur) => ({
+                                      ...cur,
+                                      runOverrides: { ...cur.runOverrides, [idx]: Math.max(1, curRuns - 1) },
+                                    }))
+                                  }
+                                >
+                                  −
+                                </RhineButton>
+                                <RhineButton
+                                  size="compact"
+                                  onClick={() =>
+                                    updateProposalDraft(pid, (cur) => ({
+                                      ...cur,
+                                      runOverrides: { ...cur.runOverrides, [idx]: curRuns + 1 },
+                                    }))
+                                  }
+                                >
+                                  +
+                                </RhineButton>
+                              </div>
+                            )}
+                            <span
+                              className={`shrink-0 tabular-nums ${
+                                (item.missing_count ?? 0) > 0
+                                  ? "text-[var(--text-secondary)]"
+                                  : "text-[var(--accent-green)]"
+                              }`}
+                              style={{ fontSize: "var(--fs-xs)" }}
+                            >
+                              {item.note || item.summary
+                                ? item.note || item.summary
+                                : (item.missing_count ?? 0) > 0
+                                ? `缺 ${item.missing_count}`
+                                : showThresholds
+                                ? ""
+                                : "齐"}
+                            </span>
+                          </div>
+
+                          {showThresholds && (
+                            <div
+                              className="flex items-center gap-2 pl-5 text-[var(--text-secondary)]"
+                              style={{ fontSize: "var(--fs-xs)" }}
+                            >
+                              <label className="inline-flex items-center gap-1">
+                                <span>买阈</span>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  disabled={Boolean(applied?.note)}
+                                  value={draft.buyThresholds[idx] ?? ""}
+                                  placeholder={
+                                    item.buy_threshold !== undefined && item.buy_threshold !== null
+                                      ? String(item.buy_threshold)
+                                      : "—"
+                                  }
+                                  onChange={(e) =>
+                                    updateProposalDraft(pid, (cur) => ({
+                                      ...cur,
+                                      buyThresholds: { ...cur.buyThresholds, [idx]: e.target.value },
+                                    }))
+                                  }
+                                  className="w-24 px-1 py-0.5 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--primary)] disabled:opacity-60"
+                                />
+                              </label>
+                              <label className="inline-flex items-center gap-1">
+                                <span>卖阈</span>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  disabled={Boolean(applied?.note)}
+                                  value={draft.sellThresholds[idx] ?? ""}
+                                  placeholder={
+                                    item.sell_threshold !== undefined && item.sell_threshold !== null
+                                      ? String(item.sell_threshold)
+                                      : "—"
+                                  }
+                                  onChange={(e) =>
+                                    updateProposalDraft(pid, (cur) => ({
+                                      ...cur,
+                                      sellThresholds: { ...cur.sellThresholds, [idx]: e.target.value },
+                                    }))
+                                  }
+                                  className="w-24 px-1 py-0.5 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--primary)] disabled:opacity-60"
+                                />
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-1.5 shrink-0 pt-1 border-t border-[var(--border)]/60">
+                  <span className="flex-1 truncate text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                    {applied?.note || ""}
+                  </span>
+                  {applied?.undoToken && (
+                    <RhineButton
+                      size="compact"
+                      disabled={draft.busy}
+                      onClick={() => void handleUndoProposal(pid)}
+                    >
+                      一键撤销
+                    </RhineButton>
+                  )}
+                  {applied?.note && (
+                    <RhineButton size="compact" onClick={() => setNav(targetNav)}>
+                      前往查看
+                    </RhineButton>
+                  )}
+                  {proposal.kind === "purchase" ? (
+                    <RhineButton size="compact" variant="primary" onClick={() => void handleCopyMultibuy(pid)}>
+                      复制 Multibuy
+                    </RhineButton>
+                  ) : (
+                    <RhineButton
+                      size="compact"
+                      variant="primary"
+                      disabled={running || draft.busy || Boolean(applied?.note)}
+                      onClick={() => void handleApplyProposal(pid)}
+                    >
+                      应用
+                    </RhineButton>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

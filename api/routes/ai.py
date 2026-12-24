@@ -52,13 +52,63 @@ _MAX_REPEAT_TOOL_CALLS = 2
 _MAX_CONTEXT_PILLS = 8
 _COMPACT_KEEP_RECENT = 6
 _COMPACT_SUMMARY_MAX_CHARS = 2400
-_PROPOSAL_TOOL_NAMES = frozenset({"analytics.startable", "plan.propose_build", "purchase.propose", "watchlist.propose"})
+_PROPOSAL_TOOL_NAMES = frozenset(
+    {
+        "analytics.startable",
+        "plan.propose_build",
+        "plan.propose_custom",
+        "plan.propose_update",
+        "purchase.propose",
+        "watchlist.propose",
+        "watchlist.propose_update",
+        "trade.propose_cart",
+    }
+)
+_DISPLAYABLE_PROPOSAL_KINDS = frozenset(
+    {
+        "build",
+        "purchase",
+        "watchlist",
+        "plan_create_custom",
+        "plan_update",
+        "watchlist_update",
+        "trade_cart_apply",
+        "composite",
+    }
+)
+_APPLIABLE_PROPOSAL_KINDS = frozenset(
+    {
+        "build",
+        "watchlist",
+        "plan_create_custom",
+        "plan_update",
+        "watchlist_update",
+        "trade_cart_apply",
+        "composite",
+    }
+)
+_PLAN_UPDATE_ALLOWED_FIELDS = frozenset(
+    {
+        "runs",
+        "parallels",
+        "me",
+        "te",
+        "mat_hub",
+        "sell_hub",
+        "mat_hangar_id",
+        "deposit_hangar_id",
+        "status",
+        "char_name",
+    }
+)
+_UNDO_MAX_ITEMS = 30
 
 _CANCEL_LOCK = threading.RLock()
 _ACTIVE_CANCELS: dict[str, threading.Event] = {}
 
 _PROPOSAL_LOCK = threading.RLock()
 _LAST_APPLIED_ACTION: dict[str, Any] = {}
+_UNDO_STACK: list[dict[str, Any]] = []
 
 _PAGE_NAV_LABELS: dict[str, str] = {
     "query": "市场行情查询",
@@ -306,13 +356,24 @@ def _format_context_pills_prompt(pills: list[Any]) -> str:
     for pill in pills[:_MAX_CONTEXT_PILLS]:
         if not isinstance(pill, dict):
             continue
-        kind = str(pill.get("kind") or "entity").strip()[:32]
+        kind = str(pill.get("kind") or pill.get("type") or "entity").strip()[:32]
         label = str(pill.get("label") or "").strip()[:80]
-        data_json = json.dumps(pill.get("data") or {}, ensure_ascii=False, default=str)[:240]
+        raw_data = pill.get("data") if pill.get("data") is not None else {}
+        data_json = json.dumps(raw_data, ensure_ascii=False, default=str)[:360]
         lines.append(f"- [{kind}] {label}: {data_json}")
     if not lines:
         return ""
     return "\n\n## 用户附加的实体上下文（@引用）\n" + "\n".join(lines) + "\n请优先围绕上述实体调用工具查证并回答。"
+
+
+def _args_summary(args: dict[str, Any]) -> str:
+    if not args:
+        return ""
+    try:
+        text = json.dumps(args, ensure_ascii=False, default=str)
+    except Exception:
+        text = str(args)
+    return text if len(text) <= 120 else (text[:117] + "…")
 
 
 def _register_cancel(request_id: str) -> threading.Event:
@@ -539,6 +600,7 @@ def get_ai_usage(session_id: str | None = None) -> dict[str, Any]:
         "context_tokens": ctx_tokens,
         "context_window": ctx_window,
         "usage_ratio": ratio,
+        "context_usage_ratio": ratio,
         "suggest_new_session": ratio >= 0.8,
     }
 
@@ -554,7 +616,13 @@ def get_prompt_preview(page: str = "") -> dict[str, Any]:
     tools = [
         {"name": spec.name, "description": spec.description, "sources": list(spec.sources)} for spec in TOOLS.values()
     ]
-    return {"ok": True, "system_prompt": prompt, "tools": tools, "tool_count": len(tools)}
+    return {
+        "ok": True,
+        "system_prompt": prompt,
+        "prompt": prompt,
+        "tools": tools,
+        "tool_count": len(tools),
+    }
 
 
 @router.get("/tools")
@@ -685,18 +753,341 @@ def delete_chat_session(session_id: str) -> dict[str, Any]:
     }
 
 
-@router.post("/proposals/apply")
-def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
-    """将提案卡片中选中的 build / watchlist 条目落库，并记录可撤销状态与幂等 ID。"""
+def _push_undo_entry(entry: dict[str, Any]) -> str:
+    token = uuid.uuid4().hex[:12]
+    record = {"undo_token": token, **entry}
+    with _PROPOSAL_LOCK:
+        _UNDO_STACK.append(record)
+        if len(_UNDO_STACK) > _UNDO_MAX_ITEMS:
+            del _UNDO_STACK[:-_UNDO_MAX_ITEMS]
+        _LAST_APPLIED_ACTION.clear()
+        _LAST_APPLIED_ACTION.update(record)
+    return token
+
+
+def _apply_proposal_core(
+    proposal: dict[str, Any],
+    int_indices: list[int],
+    raw_overrides: Any = None,
+) -> dict[str, Any]:
+    """执行单条提案落盘，返回 `{ok, kind, ids, note, target_nav, undo_record}`（不操作撤销栈与幂等表）。"""
     from services import plan_service, watchlist_manager
     from services.ai_proposals import plan_rows, watchlist_rows
+    from services.trade_cart_service import TradeCartService
 
+    kind = str(proposal.get("kind") or "")
+    items = proposal.get("items") or []
+
+    if kind == "watchlist":
+        rows = watchlist_rows(proposal, int_indices)
+        if not rows:
+            return {"ok": False, "note": "没有选中任何条目", "kind": kind, "error_code": "no_selection"}
+        inserted_ids: list[int] = []
+        for row in rows:
+            wid = watchlist_manager.add_to_watchlist(
+                type_id=int(row["type_id"]),
+                region_id=int(row["region_id"]),
+                note=str(row.get("note") or ""),
+                buy_threshold=row.get("buy_threshold"),
+                sell_threshold=row.get("sell_threshold"),
+            )
+            if wid:
+                inserted_ids.append(int(wid))
+        if inserted_ids:
+            get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal", "count": len(inserted_ids)})
+        return {
+            "ok": True,
+            "kind": "watchlist",
+            "ids": inserted_ids,
+            "note": f"已加入 {len(inserted_ids)} 项到市场关注",
+            "target_nav": "watchlist",
+            "undo_record": {"kind": "watchlist", "ids": list(inserted_ids)},
+        }
+
+    if kind == "watchlist_update":
+        updated_ids: list[int] = []
+        snapshots: list[dict[str, Any]] = []
+        with get_db().connect("user") as conn:
+            for idx in int_indices:
+                if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+                    continue
+                it = items[idx]
+                wid = int(it.get("id") or 0)
+                if wid <= 0 and it.get("type_id"):
+                    r = conn.execute(
+                        "SELECT id FROM watchlist_items WHERE type_id = ? LIMIT 1",
+                        (int(it["type_id"]),),
+                    ).fetchone()
+                    if r:
+                        wid = int(r[0])
+                if wid <= 0:
+                    continue
+                prev = conn.execute(
+                    "SELECT note, price_threshold_buy, price_threshold_sell FROM watchlist_items WHERE id = ?",
+                    (wid,),
+                ).fetchone()
+                if prev is None:
+                    continue
+                snapshots.append(
+                    {
+                        "id": wid,
+                        "note": prev[0],
+                        "buy_threshold": prev[1],
+                        "sell_threshold": prev[2],
+                    }
+                )
+                watchlist_manager.update_watchlist_item(
+                    wid,
+                    note=it.get("note"),
+                    buy_threshold=it.get("buy_threshold"),
+                    sell_threshold=it.get("sell_threshold"),
+                )
+                updated_ids.append(wid)
+        if not updated_ids:
+            return {"ok": False, "note": "没有匹配到可更新的关注条目", "kind": kind, "error_code": "no_selection"}
+        get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal_update", "count": len(updated_ids)})
+        return {
+            "ok": True,
+            "kind": "watchlist_update",
+            "ids": updated_ids,
+            "note": f"已更新 {len(updated_ids)} 项市场关注",
+            "target_nav": "watchlist",
+            "undo_record": {"kind": "watchlist_update", "ids": updated_ids, "snapshots": snapshots},
+        }
+
+    if kind == "plan_update":
+        updated_ids = []
+        snapshots = []
+        with get_db().connect("user") as conn:
+            for idx in int_indices:
+                if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+                    continue
+                it = items[idx]
+                plan_id = int(it.get("plan_id") or 0)
+                raw_changes = it.get("changes") if isinstance(it.get("changes"), dict) else {}
+                changes = {k: v for k, v in raw_changes.items() if k in _PLAN_UPDATE_ALLOWED_FIELDS}
+                if plan_id <= 0 or not changes:
+                    continue
+                cols = list(changes.keys())
+                sel_sql = ", ".join(cols)
+                prev = conn.execute(f"SELECT {sel_sql} FROM production_plans WHERE id = ?", (plan_id,)).fetchone()
+                if prev is None:
+                    continue
+                snapshots.append({"plan_id": plan_id, "fields": dict(zip(cols, prev, strict=False))})
+                set_sql = ", ".join(f"{c} = ?" for c in cols)
+                conn.execute(f"UPDATE production_plans SET {set_sql} WHERE id = ?", [*changes.values(), plan_id])
+                updated_ids.append(plan_id)
+        if not updated_ids:
+            return {"ok": False, "note": "没有匹配到可更新的生产计划", "kind": kind, "error_code": "no_selection"}
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_update", "count": len(updated_ids)})
+        return {
+            "ok": True,
+            "kind": "plan_update",
+            "ids": updated_ids,
+            "note": f"已更新 {len(updated_ids)} 条生产计划",
+            "target_nav": "industry",
+            "undo_record": {"kind": "plan_update", "ids": updated_ids, "snapshots": snapshots},
+        }
+
+    if kind == "trade_cart_apply":
+        cart = TradeCartService()
+        cart.load()
+        prev_items = json.loads(json.dumps(cart._items, ensure_ascii=False))
+        added_ids: list[int] = []
+        for idx in int_indices:
+            if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+                continue
+            it = items[idx]
+            tid = int(it.get("type_id") or it.get("id") or 0)
+            qty = max(1, int(it.get("qty") or it.get("runs") or 1))
+            row = {
+                "id": tid,
+                "z": str(it.get("zh") or it.get("name") or ""),
+                "e": str(it.get("en") or ""),
+                "from_hub": str(it.get("from_hub") or "Jita"),
+                "to_hub": str(it.get("to_hub") or "Amarr"),
+                "from_mode": str(it.get("from_mode") or "sell"),
+                "to_mode": str(it.get("to_mode") or "buy"),
+                "pa": float(it.get("price_a") or it.get("pa") or 0.0),
+                "pb": float(it.get("price_b") or it.get("pb") or 0.0),
+                "spread": float(it.get("spread") or 0.0),
+                "v": float(it.get("volume") or it.get("v") or 0.0),
+            }
+            ok_add, _msg = cart.add(row)
+            if ok_add:
+                if qty > 1 and cart._items:
+                    cart._items[-1]["qty"] = qty
+                    cart.rebuild()
+                    cart.save()
+                added_ids.append(tid)
+        if not added_ids:
+            return {"ok": False, "note": "没有可加入购物车的搬砖条目", "kind": kind, "error_code": "no_selection"}
+        return {
+            "ok": True,
+            "kind": "trade_cart_apply",
+            "ids": added_ids,
+            "note": f"已加入 {len(added_ids)} 项搬砖物品到购物车",
+            "target_nav": "trade",
+            "undo_record": {"kind": "trade_cart_apply", "ids": added_ids, "prev_items": prev_items},
+        }
+
+    if kind == "composite":
+        sub_undo: list[dict[str, Any]] = []
+        all_ids: list[int] = []
+        notes: list[str] = []
+        target_nav = "industry"
+        for idx in int_indices:
+            if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+                continue
+            sub_prop = items[idx].get("proposal")
+            if not isinstance(sub_prop, dict):
+                continue
+            sub_indices = list(range(len(sub_prop.get("items") or [])))
+            sub_res = _apply_proposal_core(sub_prop, sub_indices)
+            if sub_res.get("ok"):
+                all_ids.extend(int(i) for i in (sub_res.get("ids") or []))
+                notes.append(str(sub_res.get("note") or ""))
+                if sub_res.get("undo_record"):
+                    sub_undo.append(sub_res["undo_record"])
+                target_nav = str(sub_res.get("target_nav") or target_nav)
+        if not sub_undo:
+            return {"ok": False, "note": "组合提案中没有可执行的子项", "kind": kind, "error_code": "no_selection"}
+        return {
+            "ok": True,
+            "kind": "composite",
+            "ids": all_ids,
+            "note": "；".join(n for n in notes if n) or f"已执行 {len(sub_undo)} 个子提案",
+            "target_nav": target_nav,
+            "undo_record": {"kind": "composite", "ids": all_ids, "children": sub_undo},
+        }
+
+    # kind in ("build", "plan_create_custom")
+    parsed_overrides: dict[int, dict[str, Any]] = {}
+    if isinstance(raw_overrides, dict):
+        for k, v in raw_overrides.items():
+            try:
+                if isinstance(v, dict):
+                    parsed_overrides[int(k)] = v
+            except (TypeError, ValueError):
+                continue
+
+    if kind == "plan_create_custom":
+        hangar_id = int(proposal.get("hangar_id") or 0)
+        rows = []
+        for idx in int_indices:
+            if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+                continue
+            it = items[idx]
+            ov = parsed_overrides.get(idx) or {}
+            tid = int(it.get("type_id") or 0)
+            if tid <= 0:
+                continue
+            rows.append(
+                {
+                    "type_id": tid,
+                    "product_name": str(it.get("name") or str(tid)),
+                    "data": {
+                        "runs": max(1, int(ov.get("runs") or it.get("runs") or 1)),
+                        "parallels": max(1, min(50, int(ov.get("parallels") or it.get("parallels") or 1))),
+                        "me": max(0, min(10, int(it.get("me") or 0))),
+                        "te": max(0, min(20, int(it.get("te") or 0))),
+                    },
+                    "mat_hub": str(it.get("mat_hub") or "Jita"),
+                    "sell_hub": str(it.get("sell_hub") or "Jita"),
+                    "mat_hangar_id": it.get("mat_hangar_id") or hangar_id or None,
+                    "deposit_hangar_id": it.get("deposit_hangar_id") or hangar_id or None,
+                }
+            )
+    else:
+        rows = plan_rows(proposal, int_indices, overrides=parsed_overrides)
+
+    if not rows:
+        return {"ok": False, "note": "没有选中任何条目", "kind": kind, "error_code": "no_selection"}
+    ids = [int(i) for i in plan_service.insert_plans_batch(rows, auto_bind=True)]
+    if ids:
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal", "count": len(ids)})
+    note = f"已新增 {len(ids)} 条计划：" + " ".join(f"#{i}" for i in ids)
+    return {
+        "ok": True,
+        "kind": kind,
+        "ids": ids,
+        "note": note,
+        "target_nav": "industry",
+        "undo_record": {"kind": "build", "ids": list(ids)},
+    }
+
+
+def _rollback_undo_record(record: dict[str, Any]) -> int:
+    from services import watchlist_manager
+    from services.trade_cart_service import TradeCartService
+
+    kind = str(record.get("kind") or "")
+    if kind in ("build", "plan_create_custom"):
+        ids = [int(i) for i in (record.get("ids") or [])]
+        removed = int(get_container().plan_repo.delete_many(ids)) if ids else 0
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_undo", "count": removed})
+        return removed
+    if kind == "watchlist":
+        ids = [int(i) for i in (record.get("ids") or [])]
+        removed = sum(1 for wid in ids if watchlist_manager.remove_from_watchlist(wid))
+        get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal_undo", "count": removed})
+        return removed
+    if kind == "watchlist_update":
+        restored = 0
+        for snap in record.get("snapshots") or []:
+            wid = int(snap.get("id") or 0)
+            if wid <= 0:
+                continue
+            watchlist_manager.update_thresholds(wid, snap.get("buy_threshold"), snap.get("sell_threshold"))
+            if snap.get("note") is not None:
+                watchlist_manager.update_watchlist_item(wid, note=str(snap["note"]))
+            restored += 1
+        get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal_undo", "count": restored})
+        return restored
+    if kind == "plan_update":
+        restored = 0
+        with get_db().connect("user") as conn:
+            for snap in record.get("snapshots") or []:
+                plan_id = int(snap.get("plan_id") or 0)
+                fields = snap.get("fields") or {}
+                if plan_id <= 0 or not isinstance(fields, dict) or not fields:
+                    continue
+                cols = [c for c in fields if c in _PLAN_UPDATE_ALLOWED_FIELDS]
+                if not cols:
+                    continue
+                set_sql = ", ".join(f"{c} = ?" for c in cols)
+                conn.execute(
+                    f"UPDATE production_plans SET {set_sql} WHERE id = ?", [*[fields[c] for c in cols], plan_id]
+                )
+                restored += 1
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_undo", "count": restored})
+        return restored
+    if kind == "trade_cart_apply":
+        cart = TradeCartService()
+        cart.load()
+        prev_items = record.get("prev_items")
+        if isinstance(prev_items, list):
+            cart._items = prev_items
+            cart.rebuild()
+            cart.save()
+        return len(record.get("ids") or [])
+    if kind == "composite":
+        total = 0
+        for child in reversed(list(record.get("children") or [])):
+            total += _rollback_undo_record(child)
+        return total
+    return 0
+
+
+@router.post("/proposals/apply")
+def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
+    """将提案卡片中选中的条目落库，压入撤销栈（最多 30 条）并记录幂等 ID。"""
     proposal = payload.get("proposal")
     if not isinstance(proposal, dict) or not proposal.get("items"):
         return {"ok": False, "note": "没有可应用的提案", "error_code": "empty_proposal"}
 
     kind = str(proposal.get("kind") or "")
-    if kind not in ("build", "watchlist"):
+    if kind not in _APPLIABLE_PROPOSAL_KINDS:
         return {"ok": False, "note": "该提案仅支持复制，不能直接落库", "kind": kind, "error_code": "unsupported_kind"}
 
     pid = str(proposal.get("proposal_id") or "").strip()
@@ -715,110 +1106,75 @@ def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
     else:
         int_indices = list(range(len(proposal.get("items") or [])))
 
-    if kind == "watchlist":
-        rows = watchlist_rows(proposal, int_indices)
-        if not rows:
-            return {"ok": False, "note": "没有选中任何条目", "kind": kind, "pid": pid, "error_code": "no_selection"}
-        inserted_ids: list[int] = []
-        try:
-            for row in rows:
-                wid = watchlist_manager.add_to_watchlist(
-                    type_id=int(row["type_id"]),
-                    region_id=int(row["region_id"]),
-                    note=str(row.get("note") or ""),
-                    buy_threshold=row.get("buy_threshold"),
-                    sell_threshold=row.get("sell_threshold"),
-                )
-                if wid:
-                    inserted_ids.append(int(wid))
-        except Exception as exc:
-            log.exception("应用 AI 关注提案失败")
-            return {
-                "ok": False,
-                "note": f"写入失败（{type(exc).__name__}）",
-                "kind": kind,
-                "pid": pid,
-                "error_code": type(exc).__name__,
-            }
-        if pid:
-            ai_chat_store.mark_proposal_applied(pid)
-        with _PROPOSAL_LOCK:
-            _LAST_APPLIED_ACTION.clear()
-            _LAST_APPLIED_ACTION.update({"pid": pid, "kind": "watchlist", "ids": list(inserted_ids)})
-        if inserted_ids:
-            get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal", "count": len(inserted_ids)})
-        return {
-            "ok": True,
-            "kind": "watchlist",
-            "ids": inserted_ids,
-            "pid": pid,
-            "note": f"已加入 {len(inserted_ids)} 项到市场关注",
-        }
-
-    # kind == "build"
-    raw_overrides = payload.get("overrides")
-    parsed_overrides: dict[int, dict[str, Any]] = {}
-    if isinstance(raw_overrides, dict):
-        for k, v in raw_overrides.items():
-            try:
-                if isinstance(v, dict):
-                    parsed_overrides[int(k)] = v
-            except (TypeError, ValueError):
-                continue
-
-    rows = plan_rows(proposal, int_indices, overrides=parsed_overrides)
-    if not rows:
-        return {"ok": False, "note": "没有选中任何条目", "kind": "build", "pid": pid, "error_code": "no_selection"}
     try:
-        ids = [int(i) for i in plan_service.insert_plans_batch(rows, auto_bind=True)]
+        res = _apply_proposal_core(proposal, int_indices, raw_overrides=payload.get("overrides"))
     except Exception as exc:
-        log.exception("应用 AI 制造提案失败")
+        log.exception("应用 AI 提案失败 kind=%s", kind)
         return {
             "ok": False,
             "note": f"写入失败（{type(exc).__name__}）",
-            "kind": "build",
+            "kind": kind,
             "pid": pid,
             "error_code": type(exc).__name__,
         }
+
+    if not res.get("ok"):
+        return {**res, "pid": pid}
+
     if pid:
         ai_chat_store.mark_proposal_applied(pid)
-    with _PROPOSAL_LOCK:
-        _LAST_APPLIED_ACTION.clear()
-        _LAST_APPLIED_ACTION.update({"pid": pid, "kind": "build", "ids": list(ids)})
-    if ids:
-        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal", "count": len(ids)})
-    note = f"已新增 {len(ids)} 条计划：" + " ".join(f"#{i}" for i in ids)
-    return {"ok": True, "kind": "build", "ids": ids, "pid": pid, "note": note}
+    undo_record = dict(res.pop("undo_record", None) or {"kind": kind, "ids": list(res.get("ids") or [])})
+    undo_record["pid"] = pid
+    undo_token = _push_undo_entry(undo_record)
+    return {
+        "ok": True,
+        "kind": res["kind"],
+        "ids": res["ids"],
+        "pid": pid,
+        "note": res["note"],
+        "can_undo": True,
+        "undo_token": undo_token,
+        "target_nav": res.get("target_nav") or "industry",
+    }
 
 
 @router.post("/proposals/undo")
-def undo_ai_proposal() -> dict[str, Any]:
-    """撤销最近一次已应用的 AI 提案并解除幂等标记。"""
-    from services import watchlist_manager
-
+def undo_ai_proposal(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """按 undo_token（省略则撤销最近一条）精确回滚已应用的 AI 提案并解除幂等标记。"""
+    req_token = str((payload or {}).get("undo_token") or "").strip()
+    action: dict[str, Any] | None = None
     with _PROPOSAL_LOCK:
-        action = dict(_LAST_APPLIED_ACTION)
-    ids = [int(i) for i in (action.get("ids") or [])]
+        if req_token:
+            for i in range(len(_UNDO_STACK) - 1, -1, -1):
+                if _UNDO_STACK[i].get("undo_token") == req_token:
+                    action = _UNDO_STACK.pop(i)
+                    break
+        elif _UNDO_STACK:
+            action = _UNDO_STACK.pop()
+        if action is None and not req_token and _LAST_APPLIED_ACTION:
+            action = dict(_LAST_APPLIED_ACTION)
+            _LAST_APPLIED_ACTION.clear()
+
+    if not action:
+        return {
+            "ok": False,
+            "note": "没有可撤销的提案操作",
+            "message": "没有可撤销的提案操作",
+            "error_code": "nothing_to_undo",
+        }
+
     kind = str(action.get("kind") or "")
     pid = str(action.get("pid") or "")
-    if not ids:
-        return {"ok": False, "note": "没有可撤销的提案操作", "error_code": "nothing_to_undo"}
-
-    removed = 0
+    ids = [int(i) for i in (action.get("ids") or [])]
+    token = str(action.get("undo_token") or req_token)
     try:
-        if kind == "build":
-            removed = int(get_container().plan_repo.delete_many(ids))
-            get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_undo", "count": removed})
-        elif kind == "watchlist":
-            for wid in ids:
-                if watchlist_manager.remove_from_watchlist(wid):
-                    removed += 1
-            get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal_undo", "count": removed})
+        removed = _rollback_undo_record(action)
     except Exception as exc:
-        log.exception("撤销 AI 提案失败")
+        log.exception("撤销 AI 提案失败 kind=%s", kind)
         return {
             "ok": False,
             "note": f"撤销失败（{type(exc).__name__}）",
+            "message": f"撤销失败（{type(exc).__name__}）",
             "kind": kind,
             "pid": pid,
             "error_code": type(exc).__name__,
@@ -827,14 +1183,21 @@ def undo_ai_proposal() -> dict[str, Any]:
     if pid:
         ai_chat_store.unmark_proposal_applied(pid)
     with _PROPOSAL_LOCK:
-        _LAST_APPLIED_ACTION.clear()
+        if _UNDO_STACK:
+            _LAST_APPLIED_ACTION.clear()
+            _LAST_APPLIED_ACTION.update(_UNDO_STACK[-1])
+        else:
+            _LAST_APPLIED_ACTION.clear()
+    msg = f"已撤销刚刚写入的 {removed} 条记录"
     return {
         "ok": True,
         "kind": kind,
         "ids": ids,
         "removed": removed,
         "pid": pid,
-        "note": f"已撤销刚刚写入的 {removed} 条记录",
+        "undo_token": token,
+        "note": msg,
+        "message": msg,
     }
 
 
@@ -924,6 +1287,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
         accumulated_reasoning = ""
         evidence_items: list[dict[str, Any]] = []
         used_tools: list[str] = []
+        tool_steps: list[dict[str, Any]] = []
         proposal_out: dict[str, Any] | None = None
         used_llm = False
         was_cancelled = False
@@ -1084,6 +1448,18 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
 
                         executed_map: dict[int, tuple[str, dict[str, Any], int, bool, str, dict[str, Any]]] = {}
                         if executable:
+                            for _idx, t_name, t_args, _t_call_id in executable:
+                                yield _sse(
+                                    {
+                                        "event": "tool_step",
+                                        "type": "tool_step",
+                                        "tool": t_name,
+                                        "args": t_args,
+                                        "args_summary": _args_summary(t_args),
+                                        "status": "running",
+                                        "summary": f"正在调用 {t_name}…",
+                                    }
+                                )
                             max_workers = min(_MAX_ROUND_TOOL_CALLS, len(executable))
 
                             def _run_tool_with_cleanup(
@@ -1112,24 +1488,24 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                                     res_tuple = fut.result()
                                     executed_map[idx] = res_tuple
                                     t_name, t_args, elapsed_ms, ok_flag, summary, raw_res = res_tuple
-                                    yield _sse(
-                                        {
-                                            "event": "tool_step",
-                                            "type": "tool_step",
-                                            "tool": t_name,
-                                            "args": t_args,
-                                            "duration_ms": elapsed_ms,
-                                            "ok": ok_flag,
-                                            "status": "ok" if ok_flag else "error",
-                                            "summary": summary,
-                                        }
-                                    )
+                                    step_ev = {
+                                        "event": "tool_step",
+                                        "type": "tool_step",
+                                        "tool": t_name,
+                                        "args": t_args,
+                                        "args_summary": _args_summary(t_args),
+                                        "duration_ms": elapsed_ms,
+                                        "ok": ok_flag,
+                                        "status": "ok" if ok_flag else "error",
+                                        "summary": summary,
+                                    }
+                                    tool_steps.append(step_ev)
+                                    yield _sse(step_ev)
                                     if t_name in _PROPOSAL_TOOL_NAMES and isinstance(raw_res, dict):
                                         p_data = raw_res.get("data")
-                                        if isinstance(p_data, dict) and p_data.get("kind") in (
-                                            "build",
-                                            "purchase",
-                                            "watchlist",
+                                        if (
+                                            isinstance(p_data, dict)
+                                            and p_data.get("kind") in _DISPLAYABLE_PROPOSAL_KINDS
                                         ):
                                             proposal_out = p_data
                                             yield _sse({"event": "proposal", "type": "proposal", "proposal": p_data})
@@ -1227,6 +1603,17 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                     if cancel_event.is_set():
                         was_cancelled = True
                         break
+                    yield _sse(
+                        {
+                            "event": "tool_step",
+                            "type": "tool_step",
+                            "tool": tool_name,
+                            "args": args,
+                            "args_summary": _args_summary(args),
+                            "status": "running",
+                            "summary": f"正在调用 {tool_name}…",
+                        }
+                    )
                     t_name, t_args, elapsed_ms, ok_flag, summary, res = _execute_single_tool(tool_name, args)
                     used_tools.append(t_name)
                     tool_outputs.append((t_name, res))
@@ -1238,18 +1625,19 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                                 "tool": t_name,
                             }
                         )
-                    yield _sse(
-                        {
-                            "event": "tool_step",
-                            "type": "tool_step",
-                            "tool": t_name,
-                            "args": t_args,
-                            "duration_ms": elapsed_ms,
-                            "ok": ok_flag,
-                            "status": "ok" if ok_flag else "error",
-                            "summary": summary,
-                        }
-                    )
+                    step_ev = {
+                        "event": "tool_step",
+                        "type": "tool_step",
+                        "tool": t_name,
+                        "args": t_args,
+                        "args_summary": _args_summary(t_args),
+                        "duration_ms": elapsed_ms,
+                        "ok": ok_flag,
+                        "status": "ok" if ok_flag else "error",
+                        "summary": summary,
+                    }
+                    tool_steps.append(step_ev)
+                    yield _sse(step_ev)
 
                 if not was_cancelled:
                     if evidence_items:
@@ -1271,12 +1659,15 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
             }
             if used_tools:
                 assistant_record["used_tools"] = used_tools
+            if tool_steps:
+                assistant_record["tool_steps"] = tool_steps
             if proposal_out is not None:
                 assistant_record["proposal"] = proposal_out
             if was_cancelled:
                 assistant_record["meta"] = "已中止"
             ai_chat_store.append_message(assistant_record)
 
+            done_mode = "cancelled" if was_cancelled else ("llm" if used_llm else "offline_tools")
             if was_cancelled:
                 yield _sse(
                     {
@@ -1290,12 +1681,21 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                 {
                     "event": "done",
                     "type": "done",
-                    "mode": "cancelled" if was_cancelled else ("llm" if used_llm else "offline_tools"),
+                    "mode": done_mode,
                     "session_id": active_sid,
                     "request_id": request_id,
                     "proposal": proposal_out,
                     "prompt_tokens": prompt_tokens,
                     "completion_tokens": completion_tokens,
+                    "meta": {
+                        "mode": done_mode,
+                        "used_tools": used_tools,
+                        "tool_steps_count": len(tool_steps),
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "cached_tokens": cached_tokens,
+                        "reasoning_tokens": reasoning_tokens,
+                    },
                 }
             )
         finally:

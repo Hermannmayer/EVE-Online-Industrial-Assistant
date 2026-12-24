@@ -259,3 +259,74 @@ def _h_market_lp_rates(args: dict[str, Any]) -> dict[str, Any]:
     raw_min = args.get("min_daily_isk")
     min_daily_isk = float(raw_min) if raw_min is not None else 50_000_000.0
     return get_lp_exchange_rates(limit=limit, region_id=region_id, min_daily_isk=min_daily_isk)
+
+
+def _h_esi_sync_status(args: dict[str, Any]) -> dict[str, Any]:
+    """查询各数据领域 ESI 同步新鲜度状态与最近同步时间。"""
+    from services import data_sync_service
+
+    items = data_sync_service.get_sync_status(get_db())
+    stale_keys = [str(it.get("key") or "") for it in items if not it.get("isFresh")]
+    return {
+        "total": len(items),
+        "stale_count": len(stale_keys),
+        "stale_keys": stale_keys,
+        "domains": items,
+    }
+
+
+def _h_market_orders_live(args: dict[str, Any]) -> dict[str, Any]:
+    """查询指定物品的盘口快照及本机活跃挂单（可选 fetch_live=true 尝试实时拉取 ESI 订单簿）。"""
+    type_id = int(args["type_id"])
+    region_id = int(args.get("region_id") or JITA_RID)
+    fetch_live = bool(args.get("fetch_live") or False)
+    limit = max(1, min(30, int(args.get("limit") or 10)))
+    name = _names([type_id]).get(type_id, str(type_id))
+
+    out: dict[str, Any] = {
+        "type_id": type_id,
+        "name": name,
+        "region_id": region_id,
+        "hub": TRADE_HUBS.get(region_id, str(region_id)),
+        "source": "local_snapshot",
+    }
+    price_rows = _h_market_price({"type_id": type_id, "region_id": region_id})
+    out["snapshot"] = price_rows[0] if price_rows else None
+
+    try:
+        with get_db().connect("user") as conn:
+            my_rows = conn.execute(
+                "SELECT order_id, is_buy_order, price, volume_remain, volume_total, issued, char_name"
+                " FROM open_orders WHERE type_id = ? ORDER BY is_buy_order DESC, price DESC LIMIT ?",
+                (type_id, limit),
+            ).fetchall()
+        out["my_open_orders"] = [
+            {
+                "order_id": int(r[0] or 0),
+                "is_buy": bool(r[1]),
+                "price": float(r[2] or 0.0),
+                "volume_remain": int(r[3] or 0),
+                "volume_total": int(r[4] or 0),
+                "issued": str(r[5] or ""),
+                "char_name": str(r[6] or ""),
+            }
+            for r in my_rows
+        ]
+    except Exception:
+        out["my_open_orders"] = []
+
+    if fetch_live:
+        import asyncio
+
+        from api.routes.query import _fetch_live_orders_async
+
+        try:
+            buy_orders, sell_orders = asyncio.run(_fetch_live_orders_async(type_id, region_id))
+            out["source"] = "esi_live"
+            out["buy_orders"] = buy_orders[:limit]
+            out["sell_orders"] = sell_orders[:limit]
+        except Exception as exc:
+            out["live_error"] = f"实时盘口拉取失败，已回退本地快照（{type(exc).__name__}: {exc}）"
+            out["buy_orders"] = []
+            out["sell_orders"] = []
+    return out

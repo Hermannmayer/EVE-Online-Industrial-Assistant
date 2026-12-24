@@ -1041,7 +1041,7 @@ export const HangarSettingsDialog: React.FC = () => {
         nextDrafts[h.id] = {
           name: h.name,
           system_id: sysId ? Number(sysId) : null,
-          system_name: h.system_name || (sysId ? `#${sysId}` : ""),
+          system_name: h.system_name || "",
           facility_type: h.facility_type || "npc",
           tax_follow_default: taxRaw === null || taxRaw === undefined,
           tax_value: taxRaw === null || taxRaw === undefined ? 0.25 : Number(taxRaw),
@@ -1389,7 +1389,7 @@ export const HangarSettingsDialog: React.FC = () => {
                         <div className="font-semibold text-[var(--text-bright)]">所在星系（成本指数）</div>
                         <div className="flex items-center gap-2">
                           <span className="flex-1 truncate text-[var(--text-primary)]">
-                            {currentDraft.system_name || "未设置"}
+                            {currentDraft.system_name || "未指定星系"}
                           </span>
                           <RhineButton size="compact" onClick={() => setSysPickerOpen(true)}>
                             选择星系…

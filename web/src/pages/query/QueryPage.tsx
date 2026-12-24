@@ -6,9 +6,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend } from "../../lib/api";
-import { copyToClipboard, readFromClipboard } from "../../lib/desktop";
+import { copyToClipboard, getToolOnTop, isDesktopEnv, openToolWindow, readFromClipboard, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
-import { RhineBadge, RhineButton, RhineCard, RhineSearchField, RhineSplitView } from "../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineCard, RhineSearchField, RhineSplitView, WindowPinButton } from "../../components/ui/RhineControls";
+import { ItemIcon } from "../../components/ui/RhineIcon";
 import { RhineDataTable } from "../../components/table/RhineDataTable";
 import { RhineEChart } from "../../components/chart/RhineEChart";
 import { useShellStore } from "../../stores/useShellStore";
@@ -358,10 +359,334 @@ function filterVisibleTreeNodes(nodes: MarketTreeNode[], expanded: Set<number>):
   return out;
 }
 
+function formatWalletDisplay(raw: number | string | null | undefined): string {
+  if (raw === null || raw === undefined) return "";
+  const cleaned = typeof raw === "string" ? raw.replace(/,/g, "").trim() : String(raw);
+  if (!cleaned) return "";
+  const n = Number(cleaned);
+  if (!Number.isFinite(n)) return typeof raw === "string" ? raw : "";
+  return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+interface AllItemsBrowserProps {
+  standalone?: boolean;
+  region?: string;
+  onRegionChange?: (region: string) => void;
+  onSelectItem?: (item: SuggestItem) => void;
+  onStatusChange?: (text: string) => void;
+}
+
+export const AllItemsBrowser: React.FC<AllItemsBrowserProps> = ({
+  standalone = false,
+  region: regionProp,
+  onRegionChange,
+  onSelectItem,
+  onStatusChange,
+}) => {
+  const pushToast = useShellStore((s) => s.pushToast);
+  const [innerRegion, setInnerRegion] = useState(regionProp || "Jita");
+  const region = regionProp ?? innerRegion;
+  const setRegion = (r: string) => {
+    setInnerRegion(r);
+    onRegionChange?.(r);
+  };
+
+  const [onTop, setOnTop] = useState(false);
+
+  useEffect(() => {
+    if (!standalone) return;
+    let active = true;
+    const syncOnTop = () => {
+      void getToolOnTop("all-items").then((val) => {
+        if (active && typeof val === "boolean") setOnTop(val);
+      });
+    };
+    syncOnTop();
+    const unsub = subscribeDesktopReady(syncOnTop);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [standalone]);
+  const [treeNodes, setTreeNodes] = useState<MarketTreeNode[]>([]);
+  const [treeExpanded, setTreeExpanded] = useState<Set<number>>(new Set());
+  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
+  const [prodCategories, setProdCategories] = useState<CategoryOption[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [allSearch, setAllSearch] = useState("");
+  const [allSearchDebounced, setAllSearchDebounced] = useState("");
+  const [allItems, setAllItems] = useState<AllItemRow[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const visibleTree = useMemo(() => filterVisibleTreeNodes(treeNodes, treeExpanded), [treeNodes, treeExpanded]);
+
+  useEffect(() => {
+    void apiGet<{ nodes: MarketTreeNode[]; categories: CategoryOption[] }>("/api/query/market-tree?manufacturable_only=false")
+      .then((res) => {
+        setTreeNodes(res.nodes || []);
+        setProdCategories(res.categories || []);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setAllSearchDebounced(allSearch), 200);
+    return () => window.clearTimeout(t);
+  }, [allSearch]);
+
+  useEffect(() => {
+    const qs = new URLSearchParams({
+      q: allSearchDebounced,
+      category: selectedCategory,
+      region,
+      limit: "500",
+    });
+    if (selectedGroupId !== null) qs.set("group_id", String(selectedGroupId));
+    setBusy(true);
+    void apiGet<{ items: AllItemRow[]; production_categories?: CategoryOption[] }>(`/api/query/all-items?${qs.toString()}`)
+      .then((res) => {
+        const list = res.items || [];
+        setAllItems(list);
+        if (Array.isArray(res.production_categories) && res.production_categories.length > 0) {
+          setProdCategories(res.production_categories);
+        }
+        onStatusChange?.(`共 ${list.length} 条物品 · ${region}`);
+      })
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  }, [allSearchDebounced, selectedCategory, selectedGroupId, region, onStatusChange]);
+
+  const toggleTop = async () => {
+    const next = !onTop;
+    setOnTop(next);
+    const ok = await setToolOnTop("all-items", next);
+    if (!ok) pushToast("置顶切换", "当前浏览器模式不支持 OS 级置顶", "info");
+  };
+
+  const allCols = useMemo<ColumnDef<AllItemRow, unknown>[]>(
+    () => [
+      {
+        id: "icon",
+        header: "图标",
+        size: 38,
+        enableSorting: false,
+        meta: { align: "center" },
+        cell: (c) => {
+          const r = c.row.original;
+          return <ItemIcon typeId={r.type_id} url={r.icon_url} size={20} className="mx-auto" />;
+        },
+      },
+      {
+        id: "zh_name",
+        header: "中文名",
+        accessorKey: "zh_name",
+        size: 170,
+        meta: { stretch: true, tooltip: (r) => r.zh_name || r.en_name },
+        cell: (c) => <span className="truncate block">{c.row.original.zh_name || c.row.original.en_name}</span>,
+      },
+      {
+        id: "en_name",
+        header: "English",
+        accessorKey: "en_name",
+        size: 180,
+        meta: { tooltip: (r) => r.en_name },
+      },
+      {
+        id: "buy_price",
+        header: "买价",
+        accessorKey: "buy_price",
+        size: 105,
+        meta: { align: "right", numeric: true },
+        cell: (c) => {
+          const v = Number(c.getValue() || 0);
+          return <span className="tabular-nums text-[var(--accent-green)]">{v > 0 ? fmtExact(v) : "—"}</span>;
+        },
+      },
+      {
+        id: "sell_price",
+        header: "卖价",
+        accessorKey: "sell_price",
+        size: 105,
+        meta: { align: "right", numeric: true },
+        cell: (c) => {
+          const v = Number(c.getValue() || 0);
+          return <span className="tabular-nums text-[var(--accent-red)]">{v > 0 ? fmtExact(v) : "—"}</span>;
+        },
+      },
+      {
+        id: "avg_price",
+        header: "均价",
+        accessorKey: "avg_price",
+        size: 98,
+        meta: { align: "right", numeric: true },
+        cell: (c) => {
+          const v = Number(c.getValue() || 0);
+          return <span className="tabular-nums">{v > 0 ? fmtExact(v) : "—"}</span>;
+        },
+      },
+      {
+        id: "volume",
+        header: "体积",
+        accessorKey: "volume",
+        size: 80,
+        meta: { align: "right", numeric: true },
+        cell: (c) => <span className="tabular-nums">{fmtExact(c.getValue() as number)}</span>,
+      },
+    ],
+    []
+  );
+
+  return (
+    <div className={`flex flex-col h-full gap-1.5 min-h-0 ${standalone ? "p-2.5 bg-[var(--bg-dark)] text-[var(--text-primary)]" : ""}`}>
+      {standalone && (
+        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--border)] shrink-0">
+          <div className="flex items-center gap-2">
+            <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
+            <h1 className="text-[14px] font-semibold">全物品浏览器</h1>
+            {onTop && (
+              <span className="px-1 rounded-[2px] font-mono font-bold text-[10px] bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/50">
+                PIN
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
+              <span>区域:</span>
+              <select
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+                className="w-[100px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[12px]"
+              >
+                {TRADE_HUBS.map((h) => (
+                  <option key={h.name} value={h.name}>
+                    {h.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <WindowPinButton pinned={onTop} onToggle={() => void toggleTop()} />
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+        <span className="text-[11px] text-[var(--text-secondary)]">搜索:</span>
+        <RhineSearchField
+          value={allSearch}
+          onChange={setAllSearch}
+          placeholder="名称/ID..."
+          className="w-64"
+        />
+        <span className="text-[11px] text-[var(--text-secondary)] ml-1">类别:</span>
+        <select
+          value={selectedCategory}
+          onChange={(e) => setSelectedCategory(e.target.value)}
+          className="w-[190px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
+        >
+          {prodCategories.length === 0 ? (
+            <option value="all">全部</option>
+          ) : (
+            prodCategories.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label}
+              </option>
+            ))
+          )}
+        </select>
+        {selectedGroupId !== null && (
+          <RhineButton size="compact" onClick={() => setSelectedGroupId(null)}>
+            清除节点筛选
+          </RhineButton>
+        )}
+        <div className="flex-1" />
+        <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+          {busy ? "加载中..." : `共 ${allItems.length} 条`}
+        </span>
+      </div>
+
+      <div className="flex-1 min-h-0 flex gap-1">
+        <div className="w-[180px] min-w-[130px] max-w-[260px] shrink-0 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] overflow-auto">
+          <button
+            type="button"
+            onClick={() => setSelectedGroupId(null)}
+            className={`w-full text-left px-2 py-1 text-[11px] cursor-pointer hover:bg-[var(--bg-hover)] ${
+              selectedGroupId === null ? "bg-[var(--primary)]/15 text-[var(--primary)] font-medium" : "text-[var(--text-primary)]"
+            }`}
+          >
+            全部市场分类
+          </button>
+          {visibleTree.map((node) => {
+            const active = selectedGroupId === node.id;
+            return (
+              <div
+                key={node.id}
+                className={`flex items-center text-[11px] h-[22px] pr-1.5 cursor-pointer hover:bg-[var(--bg-hover)] ${
+                  active ? "bg-[var(--primary)]/15 text-[var(--primary)] font-medium" : "text-[var(--text-primary)]"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!node.hasChildren) return;
+                    setTreeExpanded((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(node.id)) next.delete(node.id);
+                      else next.add(node.id);
+                      return next;
+                    });
+                  }}
+                  className="w-4 h-full flex items-center justify-center text-[var(--text-secondary)] shrink-0 cursor-pointer"
+                >
+                  {node.hasChildren ? (node.expanded ? "▾" : "▸") : ""}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedGroupId(node.id)}
+                  style={{ paddingLeft: `${node.depth * 10}px` }}
+                  className="flex-1 min-w-0 text-left truncate cursor-pointer"
+                  title={node.name}
+                >
+                  {node.name}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <RhineCard className="flex-1 min-w-0 min-h-0" rhineFrame>
+          <RhineDataTable
+            data={allItems}
+            columns={allCols}
+            persistKey="query_all_items_v2"
+            rowHeight={28}
+            getRowId={(r) => String(r.type_id)}
+            emptyText="没有数据"
+            onRowClick={(row) => {
+              if (onSelectItem) {
+                onSelectItem({ type_id: row.type_id, zh_name: row.zh_name, en_name: row.en_name });
+              } else {
+                const name = row.zh_name || row.en_name || `#${row.type_id}`;
+                void copyToClipboard(name);
+                pushToast("已复制物品名称", name, "success");
+              }
+            }}
+          />
+        </RhineCard>
+      </div>
+    </div>
+  );
+};
+
 export const QueryPage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const askAi = useShellStore((s) => s.askAi);
   const activeNav = useShellStore((s) => s.activeNav);
+  const activeJobs = useShellStore((s) => s.activeJobs);
+  const isSyncBusy = Object.values(activeJobs).some((j) => j.status === "running" && j.kind === "data_sync");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const suppressSuggestValueRef = useRef<string | null>(null);
 
   const queryEventTick = useShellStore(
     (s) =>
@@ -369,7 +694,8 @@ export const QueryPage: React.FC = () => {
       (s.eventVersion.plans_changed || 0) +
       (s.eventVersion.inventory_changed || 0) +
       (s.eventVersion.hangar_config_changed || 0) +
-      (s.eventVersion.char_config_changed || 0)
+      (s.eventVersion.char_config_changed || 0) +
+      (s.eventVersion.query_orders_updated || 0)
   );
   const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
   const prevQueryTick = useRef(queryEventTick);
@@ -403,6 +729,7 @@ export const QueryPage: React.FC = () => {
   const [hiddenSeries, setHiddenSeries] = useState<Record<string, boolean>>({});
   const [walletInput, setWalletInput] = useState("");
   const [orderStatusMsg, setOrderStatusMsg] = useState("");
+  const [esiSyncBusy, setEsiSyncBusy] = useState(false);
 
   const [detail, setDetail] = useState<ItemDetailResp | null>(null);
   const [showHistoryChart, setShowHistoryChart] = useState(false);
@@ -420,21 +747,12 @@ export const QueryPage: React.FC = () => {
   const [matHub, setMatHub] = useState("Jita");
   const [matData, setMatData] = useState<MaterialsResp | null>(null);
 
-  const [treeNodes, setTreeNodes] = useState<MarketTreeNode[]>([]);
-  const [treeExpanded, setTreeExpanded] = useState<Set<number>>(new Set());
-  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
-  const [prodCategories, setProdCategories] = useState<CategoryOption[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState("all");
-  const [allSearch, setAllSearch] = useState("");
-  const [allSearchDebounced, setAllSearchDebounced] = useState("");
-  const [allItems, setAllItems] = useState<AllItemRow[]>([]);
-
   const loadDashboard = useCallback(
     async (rk: string = rangeKey) => {
       try {
         const res = await apiGet<DashboardResp>(`/api/query/dashboard?range_key=${encodeURIComponent(rk)}`);
         setDashboard(res);
-        setWalletInput(res.wallet_balance ? String(res.wallet_balance) : "");
+        setWalletInput(res.wallet_balance ? formatWalletDisplay(res.wallet_balance) : "");
       } catch (err) {
         setStatusText(`仪表盘加载失败：${String(err)}`);
       }
@@ -526,11 +844,13 @@ export const QueryPage: React.FC = () => {
   const selectItem = useCallback(
     (item: SuggestItem) => {
       const display = item.zh_name || item.name || item.en_name || `#${item.type_id}`;
+      suppressSuggestValueRef.current = display;
       setSelectedId(item.type_id);
       setShowAllItems(false);
       setQueryText(display);
       setSuggestions([]);
       setShowHistoryDropdown(false);
+      searchInputRef.current?.blur();
       setRefineQty(1);
       setMatQty(1);
       setMatMe(0);
@@ -605,43 +925,6 @@ export const QueryPage: React.FC = () => {
     void loadMaterials(selectedId, matHub, matQty, matMe);
   }, [selectedId, matHub, matQty, matMe, loadMaterials]);
 
-  useEffect(() => {
-    if (!showAllItems || treeNodes.length > 0) return;
-    void apiGet<{ nodes: MarketTreeNode[]; categories: CategoryOption[] }>("/api/query/market-tree?manufacturable_only=false")
-      .then((res) => {
-        setTreeNodes(res.nodes || []);
-        setProdCategories(res.categories || []);
-      })
-      .catch(() => {});
-  }, [showAllItems, treeNodes.length]);
-
-  useEffect(() => {
-    const t = window.setTimeout(() => setAllSearchDebounced(allSearch), 200);
-    return () => window.clearTimeout(t);
-  }, [allSearch]);
-
-  useEffect(() => {
-    if (!showAllItems) return;
-    const qs = new URLSearchParams({
-      q: allSearchDebounced,
-      category: selectedCategory,
-      region,
-      limit: "500",
-    });
-    if (selectedGroupId !== null) qs.set("group_id", String(selectedGroupId));
-    setBusy(true);
-    void apiGet<{ items: AllItemRow[]; production_categories?: CategoryOption[] }>(`/api/query/all-items?${qs.toString()}`)
-      .then((res) => {
-        setAllItems(res.items || []);
-        if (Array.isArray(res.production_categories) && res.production_categories.length > 0) {
-          setProdCategories(res.production_categories);
-        }
-        setStatusText(`共 ${(res.items || []).length} 条物品 · ${region}`);
-      })
-      .catch(() => {})
-      .finally(() => setBusy(false));
-  }, [showAllItems, allSearchDebounced, selectedCategory, selectedGroupId, region]);
-
   const handleToggleCorpWallet = async (checked: boolean) => {
     try {
       await apiSend("POST", `/api/query/dashboard/corp-wallet?enabled=${checked ? "true" : "false"}`);
@@ -665,6 +948,7 @@ export const QueryPage: React.FC = () => {
         return;
       }
       setOrderStatusMsg(`已记录钱包余额 ${res.wallet_text} ISK`);
+      setWalletInput(formatWalletDisplay(res.wallet_text ?? walletInput));
       pushToast("已记录钱包", `${res.wallet_text} ISK`, "success");
       await loadDashboard(rangeKey);
     } catch (err) {
@@ -709,8 +993,6 @@ export const QueryPage: React.FC = () => {
       pushToast("加入关注失败", String(err), "error");
     }
   };
-
-  const visibleTree = useMemo(() => filterVisibleTreeNodes(treeNodes, treeExpanded), [treeNodes, treeExpanded]);
 
   const assetChartOption = useMemo(() => {
     const rows = dashboard?.asset_history ?? [];
@@ -992,81 +1274,6 @@ export const QueryPage: React.FC = () => {
     []
   );
 
-  const allCols = useMemo<ColumnDef<AllItemRow, unknown>[]>(
-    () => [
-      {
-        id: "icon",
-        header: "图标",
-        size: 38,
-        enableSorting: false,
-        meta: { align: "center" },
-        cell: (c) => {
-          const r = c.row.original;
-          return r.icon_url ? (
-            <img src={r.icon_url} alt="" className="w-5 h-5 object-contain mx-auto" loading="lazy" />
-          ) : null;
-        },
-      },
-      {
-        id: "zh_name",
-        header: "中文名",
-        accessorKey: "zh_name",
-        size: 170,
-        meta: { stretch: true, tooltip: (r) => r.zh_name || r.en_name },
-        cell: (c) => <span className="truncate block">{c.row.original.zh_name || c.row.original.en_name}</span>,
-      },
-      {
-        id: "en_name",
-        header: "English",
-        accessorKey: "en_name",
-        size: 180,
-        meta: { tooltip: (r) => r.en_name },
-      },
-      {
-        id: "buy_price",
-        header: "买价",
-        accessorKey: "buy_price",
-        size: 105,
-        meta: { align: "right", numeric: true },
-        cell: (c) => {
-          const v = Number(c.getValue() || 0);
-          return <span className="tabular-nums text-[var(--accent-green)]">{v > 0 ? fmtExact(v) : "—"}</span>;
-        },
-      },
-      {
-        id: "sell_price",
-        header: "卖价",
-        accessorKey: "sell_price",
-        size: 105,
-        meta: { align: "right", numeric: true },
-        cell: (c) => {
-          const v = Number(c.getValue() || 0);
-          return <span className="tabular-nums text-[var(--accent-red)]">{v > 0 ? fmtExact(v) : "—"}</span>;
-        },
-      },
-      {
-        id: "avg_price",
-        header: "均价",
-        accessorKey: "avg_price",
-        size: 98,
-        meta: { align: "right", numeric: true },
-        cell: (c) => {
-          const v = Number(c.getValue() || 0);
-          return <span className="tabular-nums">{v > 0 ? fmtExact(v) : "—"}</span>;
-        },
-      },
-      {
-        id: "volume",
-        header: "体积",
-        accessorKey: "volume",
-        size: 80,
-        meta: { align: "right", numeric: true },
-        cell: (c) => <span className="tabular-nums">{fmtExact(c.getValue() as number)}</span>,
-      },
-    ],
-    []
-  );
-
   const dropdownList = suggestions.length > 0 ? suggestions : showHistoryDropdown && !queryText.trim() ? searchHistory : [];
   const occBlocks = dashboard?.occupancy?.by_char ?? [];
   const summaryRows = dashboard?.asset_summary ?? [];
@@ -1081,6 +1288,10 @@ export const QueryPage: React.FC = () => {
         <RhineButton
           variant={showAllItems ? "primary" : "default"}
           onClick={() => {
+            if (isDesktopEnv()) {
+              void openToolWindow("all-items", "/window/all-items", "全物品浏览器", 1180, 720, true);
+              return;
+            }
             setShowAllItems((v) => !v);
             setQueryText("");
             setSuggestions([]);
@@ -1096,10 +1307,19 @@ export const QueryPage: React.FC = () => {
               onBlur={() => window.setTimeout(() => setShowHistoryDropdown(false), 180)}
             >
               <RhineSearchField
+                inputRef={searchInputRef}
                 value={queryText}
-                onChange={setQueryText}
+                onChange={(v) => {
+                  if (suppressSuggestValueRef.current !== null && v !== suppressSuggestValueRef.current) {
+                    suppressSuggestValueRef.current = null;
+                  }
+                  setQueryText(v);
+                }}
                 debounceMs={120}
                 onDebouncedChange={async (q) => {
+                  if (suppressSuggestValueRef.current !== null && q === suppressSuggestValueRef.current) {
+                    return;
+                  }
                   if (!q.trim()) {
                     setSuggestions((prev) => (prev.length === 0 ? prev : []));
                     return;
@@ -1130,7 +1350,7 @@ export const QueryPage: React.FC = () => {
                     onClick={() => selectItem(s)}
                     className="w-full text-left px-2.5 py-1.5 text-[12px] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer border-b border-[var(--border)]/25 last:border-b-0"
                   >
-                    {s.icon_url && <img src={s.icon_url} alt="" className="w-4 h-4 object-contain shrink-0" />}
+                    <ItemIcon typeId={s.type_id} url={s.icon_url} size={16} />
                     <span className="truncate flex-1">{s.zh_name || s.name || s.en_name}</span>
                     <span className="text-[10px] text-[var(--text-secondary)] font-mono shrink-0">#{s.type_id}</span>
                   </button>
@@ -1144,8 +1364,7 @@ export const QueryPage: React.FC = () => {
           size="compact"
           onClick={() => {
             if (showAllItems) {
-              setAllSearch("");
-              setAllSearchDebounced("");
+              setShowAllItems(false);
             } else {
               setQueryText("");
               setSuggestions([]);
@@ -1166,13 +1385,46 @@ export const QueryPage: React.FC = () => {
 
         <div className="flex-1" />
 
-        <RhineButton size="compact" onClick={() => setCompareOpen(true)}>
+        <RhineButton
+          size="compact"
+          onClick={() => {
+            if (isDesktopEnv()) {
+              void openToolWindow(
+                "compare",
+                `/window/compare?items=${selectedId || ""}&mode=manufacturing&hub=${encodeURIComponent(region)}`,
+                "批量对比",
+                1000,
+                620,
+                false
+              );
+            } else {
+              setCompareOpen(true);
+            }
+          }}
+        >
           加入对比
         </RhineButton>
 
         {selectedId && !showAllItems && (
           <>
-            <RhineButton size="compact" onClick={() => setAdviceOpen(true)}>
+            <RhineButton
+              size="compact"
+              onClick={() => {
+                if (isDesktopEnv()) {
+                  const itemName = detail?.item.zh_name || detail?.item.en_name || "";
+                  void openToolWindow(
+                    `market-advice:${selectedId || "search"}`,
+                    `/window/market-advice?typeId=${selectedId || ""}&itemName=${encodeURIComponent(itemName)}&region=${encodeURIComponent(region)}`,
+                    `挂单建议 — ${itemName || "选择物品"}`,
+                    560,
+                    460,
+                    false
+                  );
+                } else {
+                  setAdviceOpen(true);
+                }
+              }}
+            >
               1-tick 市场建议
             </RhineButton>
             <RhineButton size="compact" onClick={() => void handleAddToWatchlist()}>
@@ -1181,11 +1433,24 @@ export const QueryPage: React.FC = () => {
             <RhineButton
               size="compact"
               icon="star"
-              onClick={() =>
+              onClick={() => {
+                const itemName = detail?.item.zh_name || detail?.item.en_name || String(selectedId ?? "");
+                if (selectedId) {
+                  addAiContextPill({
+                    id: `item:${selectedId}:${region}`,
+                    label: `${itemName} (${region})`,
+                    type: "item",
+                    data: {
+                      type_id: selectedId,
+                      region,
+                      name: itemName,
+                    },
+                  });
+                }
                 askAi(
-                  `请分析物品 ${detail?.item.zh_name || detail?.item.en_name || selectedId} (type_id=${selectedId}) 在 ${region} 的买卖价差、历史趋势与制造机会`
-                )
-              }
+                  `请分析物品 ${itemName} (type_id=${selectedId}) 在 ${region} 的买卖价差、历史趋势与制造机会`
+                );
+              }}
             >
               问 AI
             </RhineButton>
@@ -1225,113 +1490,18 @@ export const QueryPage: React.FC = () => {
       <div className="flex-1 min-h-0">
         {showAllItems ? (
           /* 态 3：全物品浏览器（市场树 + 7 大生产分类 + 精确 7 列表） */
-          <div className="flex flex-col h-full gap-1.5 min-h-0">
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              <span className="text-[11px] text-[var(--text-secondary)]">搜索:</span>
-              <RhineSearchField
-                value={allSearch}
-                onChange={setAllSearch}
-                placeholder="名称/ID..."
-                className="w-64"
-              />
-              <span className="text-[11px] text-[var(--text-secondary)] ml-1">类别:</span>
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-[190px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
-              >
-                {prodCategories.length === 0 ? (
-                  <option value="all">全部</option>
-                ) : (
-                  prodCategories.map((c) => (
-                    <option key={c.key} value={c.key}>
-                      {c.label}
-                    </option>
-                  ))
-                )}
-              </select>
-              {selectedGroupId !== null && (
-                <RhineButton size="compact" onClick={() => setSelectedGroupId(null)}>
-                  清除节点筛选
-                </RhineButton>
-              )}
-              <div className="flex-1" />
-              <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                共 {allItems.length} 条
-              </span>
-            </div>
-
-            <div className="flex-1 min-h-0 flex gap-1">
-              <div className="w-[180px] min-w-[130px] max-w-[260px] shrink-0 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] overflow-auto">
-                <button
-                  type="button"
-                  onClick={() => setSelectedGroupId(null)}
-                  className={`w-full text-left px-2 py-1 text-[11px] cursor-pointer hover:bg-[var(--bg-hover)] ${
-                    selectedGroupId === null ? "bg-[var(--primary)]/15 text-[var(--primary)] font-medium" : "text-[var(--text-primary)]"
-                  }`}
-                >
-                  全部市场分类
-                </button>
-                {visibleTree.map((node) => {
-                  const active = selectedGroupId === node.id;
-                  return (
-                    <div
-                      key={node.id}
-                      className={`flex items-center text-[11px] h-[22px] pr-1.5 cursor-pointer hover:bg-[var(--bg-hover)] ${
-                        active ? "bg-[var(--primary)]/15 text-[var(--primary)] font-medium" : "text-[var(--text-primary)]"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!node.hasChildren) return;
-                          setTreeExpanded((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(node.id)) next.delete(node.id);
-                            else next.add(node.id);
-                            return next;
-                          });
-                        }}
-                        className="w-4 h-full flex items-center justify-center text-[var(--text-secondary)] shrink-0 cursor-pointer"
-                      >
-                        {node.hasChildren ? (node.expanded ? "▾" : "▸") : ""}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedGroupId(node.id)}
-                        style={{ paddingLeft: `${node.depth * 10}px` }}
-                        className="flex-1 min-w-0 text-left truncate cursor-pointer"
-                        title={node.name}
-                      >
-                        {node.name}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <RhineCard className="flex-1 min-w-0 min-h-0" rhineFrame>
-                <RhineDataTable
-                  data={allItems}
-                  columns={allCols}
-                  persistKey="query_all_items_v2"
-                  rowHeight={28}
-                  getRowId={(r) => String(r.type_id)}
-                  emptyText="没有数据"
-                  onRowClick={(row) => selectItem({ type_id: row.type_id, zh_name: row.zh_name, en_name: row.en_name })}
-                />
-              </RhineCard>
-            </div>
-          </div>
+          <AllItemsBrowser
+            region={region}
+            onRegionChange={(r) => setRegion(r)}
+            onSelectItem={(item) => selectItem(item)}
+            onStatusChange={(text) => setStatusText(text)}
+          />
         ) : selectedId ? (
           /* 态 2：Detail 四象限 2×2 布局（1:1 对齐 QueryDetailPane.qml + 可展开 90 日历史行情图） */
           <div className="flex flex-col h-full gap-1.5 min-h-0">
             <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex-wrap">
               <div className="flex items-center gap-2 min-w-0">
-                {detail?.item.icon_url && (
-                  <img src={detail.item.icon_url} alt="" className="w-6 h-6 object-contain shrink-0" />
-                )}
+                <ItemIcon typeId={selectedId} url={detail?.item.icon_url} size={24} />
                 <span className="font-semibold text-[13px] text-[var(--text-bright)] truncate">
                   {detail?.item.zh_name || detail?.item.en_name || `#${selectedId}`}
                 </span>
@@ -1911,36 +2081,82 @@ export const QueryPage: React.FC = () => {
                         <RhineButton
                           size="compact"
                           variant="primary"
+                          disabled={esiSyncBusy}
                           title={
                             dashboard?.open_order_summary?.esi_orders_synced_at
                               ? `上次 ESI 同步：${dashboard.open_order_summary.esi_orders_synced_at}`
-                              : "当前未记录 ESI 同步时间，请前往角色/数据同步或使用 Marketlogs 核对"
+                              : "从 ESI 同步角色挂单与钱包余额"
                           }
-                          onClick={() => {
-                            const last = dashboard?.open_order_summary?.esi_orders_synced_at;
-                            setOrderStatusMsg(
-                              last ? `已刷新挂单视图（上次 ESI 同步 ${last}）` : "请使用「读取订单」核对 Marketlogs 导出文件"
-                            );
-                            void loadDashboard(rangeKey);
+                          onClick={async () => {
+                            if (esiSyncBusy) return;
+                            setEsiSyncBusy(true);
+                            try {
+                              await apiSend("POST", "/api/query/orders/esi-sync", {
+                                include_corp: Boolean(dashboard?.corp_wallet_setting),
+                              });
+                              setOrderStatusMsg("已启动 ESI 挂单与钱包同步任务");
+                              pushToast("ESI 同步", "已启动挂单与钱包同步任务", "info");
+                            } catch (err) {
+                              setOrderStatusMsg(`ESI 同步失败：${String(err)}`);
+                              pushToast("ESI 同步失败", String(err), "error");
+                            } finally {
+                              setEsiSyncBusy(false);
+                            }
                           }}
                         >
-                          从 ESI 同步
+                          {esiSyncBusy ? "同步中…" : "从 ESI 同步"}
                         </RhineButton>
                         <RhineButton
                           size="compact"
+                          disabled={isSyncBusy}
                           onClick={async () => {
-                            await apiSend("POST", "/api/system/data-sync/prices?force=true");
-                            setOrderStatusMsg("已启动全市场行情刷新任务");
-                            pushToast("刷新行情", "已启动行情刷新任务", "info");
+                            if (isSyncBusy) return;
+                            try {
+                              await apiSend("POST", "/api/system/data-sync/prices?force=true");
+                              setOrderStatusMsg("已启动全市场行情刷新任务");
+                              pushToast("刷新行情", "已启动行情刷新任务", "info");
+                            } catch (err) {
+                              setOrderStatusMsg(`刷新行情失败：${String(err)}`);
+                              pushToast("刷新行情失败", String(err), "error");
+                            }
                           }}
                         >
-                          刷新行情
+                          {isSyncBusy ? "刷新中…" : "刷新行情"}
                         </RhineButton>
                         <RhineButton size="compact" onClick={() => setOrderChangeOpen(true)}>
                           读取订单
                         </RhineButton>
                         <RhineButton size="compact" onClick={() => void handlePasteWalletJournal()}>
                           剪贴板余额
+                        </RhineButton>
+                        <RhineButton
+                          size="compact"
+                          icon="star"
+                          onClick={() => {
+                            const orderSummary = dashboard?.open_order_summary;
+                            addAiContextPill({
+                              id: "orders:overview",
+                              label: `挂单：${orderSummary?.total_count ?? sellOrders.length + buyOrders.length} 笔`,
+                              type: "open_orders",
+                              data: {
+                                total_count: orderSummary?.total_count ?? sellOrders.length + buyOrders.length,
+                                sell_count: orderSummary?.sell_count ?? sellOrders.length,
+                                buy_count: orderSummary?.buy_count ?? buyOrders.length,
+                                total_value: orderSummary?.total_value ?? 0,
+                                esi_orders_synced_at: orderSummary?.esi_orders_synced_at ?? "",
+                                wallet_balance: dashboard?.wallet_balance ?? 0,
+                                sell_sample: sellOrders.slice(0, 15),
+                                buy_sample: buyOrders.slice(0, 15),
+                              },
+                            });
+                            askAi(
+                              `请诊断我当前的挂单列表（总计 ${orderSummary?.total_count ?? sellOrders.length + buyOrders.length} 笔：卖单 ${
+                                orderSummary?.sell_count ?? sellOrders.length
+                              } 笔、买单 ${orderSummary?.buy_count ?? buyOrders.length} 笔），重点排查被压单风险、资金占用效率，并给出改价与预警设置建议。`
+                            );
+                          }}
+                        >
+                          AI 诊断挂单
                         </RhineButton>
                       </div>
 
@@ -1956,6 +2172,7 @@ export const QueryPage: React.FC = () => {
                           type="text"
                           value={walletInput}
                           onChange={(e) => setWalletInput(e.target.value)}
+                          onBlur={() => setWalletInput((v) => formatWalletDisplay(v))}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") void handleRecordWallet();
                           }}

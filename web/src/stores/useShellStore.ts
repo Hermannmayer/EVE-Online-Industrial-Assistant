@@ -88,6 +88,7 @@ interface ShellState {
   priceFreshness: PriceFreshness;
   syncDomains: SyncDomain[];
   statusText: string;
+  activeJobs: Record<string, JobSnapshot>;
   activeJob: JobSnapshot | null;
   toasts: ToastItem[];
   uiLayout: Record<string, unknown>;
@@ -119,6 +120,9 @@ interface ShellState {
   toggleRegion: (region: string) => void;
   setStatusText: (text: string) => void;
   setActiveJob: (job: JobSnapshot | null) => void;
+  upsertActiveJob: (job: JobSnapshot) => void;
+  removeActiveJob: (id: string) => void;
+  reconcileActiveJobs: (jobs: JobSnapshot[]) => void;
   pushToast: (title: string, message: string, level?: ToastItem["level"]) => void;
   dismissToast: (id: string) => void;
   triggerTransitionPreview: () => void;
@@ -150,6 +154,13 @@ export function isNoisyProgressMessage(msg: string): boolean {
   if (!trimmed || trimmed === "就绪") return true;
   if (trimmed.endsWith("...") || trimmed.endsWith("…")) return true;
   return NOISY_PROGRESS_TERMS.some((term) => trimmed.includes(term));
+}
+
+function pickPrimaryActiveJob(jobs: Record<string, JobSnapshot>): JobSnapshot | null {
+  const running = Object.values(jobs).filter((j) => j.status === "running");
+  if (running.length > 0) return running[running.length - 1];
+  const all = Object.values(jobs);
+  return all.length > 0 ? all[all.length - 1] : null;
 }
 
 function normalizeIntervalMinutes(raw: unknown, fallback = 30): number {
@@ -185,6 +196,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   },
   syncDomains: [],
   statusText: "就绪",
+  activeJobs: {},
   activeJob: null,
   toasts: [],
   uiLayout: {},
@@ -358,7 +370,34 @@ export const useShellStore = create<ShellState>((set, get) => ({
   },
 
   setStatusText: (text) => set({ statusText: text }),
-  setActiveJob: (job) => set({ activeJob: job }),
+  setActiveJob: (job) => {
+    if (!job) {
+      set({ activeJobs: {}, activeJob: null });
+      return;
+    }
+    const next = { ...get().activeJobs, [job.id]: job };
+    set({ activeJobs: next, activeJob: pickPrimaryActiveJob(next) });
+  },
+  upsertActiveJob: (job) => {
+    const next = { ...get().activeJobs, [job.id]: job };
+    set({ activeJobs: next, activeJob: pickPrimaryActiveJob(next) });
+  },
+  removeActiveJob: (id) => {
+    const current = get().activeJobs;
+    if (!(id in current)) return;
+    const next = { ...current };
+    delete next[id];
+    set({ activeJobs: next, activeJob: pickPrimaryActiveJob(next) });
+  },
+  reconcileActiveJobs: (jobs) => {
+    const next: Record<string, JobSnapshot> = {};
+    for (const job of jobs) {
+      if (job.status === "running" && job.id) {
+        next[job.id] = job;
+      }
+    }
+    set({ activeJobs: next, activeJob: pickPrimaryActiveJob(next) });
+  },
 
   pushToast: (title, message, level = "info") => {
     if (!get().rhine.toast_enabled) return;

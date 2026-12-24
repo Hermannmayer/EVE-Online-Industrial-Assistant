@@ -61,7 +61,97 @@ def _h_watchlist_propose(args: dict[str, Any]) -> dict[str, Any]:
     raw_ids = [int(tid) for tid in (args.get("type_ids") or [])][:20]
     names = _names(raw_ids)
     note = str(args.get("note") or "").strip()
+    buy_th = args.get("buy_threshold")
+    sell_th = args.get("sell_threshold")
     entries = [
-        {"type_id": tid, "name": names.get(tid, str(tid)), "region_id": region_id, "note": note} for tid in raw_ids
+        {
+            "type_id": tid,
+            "name": names.get(tid, str(tid)),
+            "region_id": region_id,
+            "note": note,
+            "buy_threshold": float(buy_th) if buy_th is not None else None,
+            "sell_threshold": float(sell_th) if sell_th is not None else None,
+        }
+        for tid in raw_ids
     ]
     return build_watchlist_proposal(entries, region_id=region_id)
+
+
+def _h_plan_propose_custom(args: dict[str, Any]) -> dict[str, Any]:
+    """生成自定义生产计划提案（不写库，用户点应用后才落盘）。"""
+    from services.ai_proposals import build_custom_plan_proposal
+
+    hangar_id = int(args.get("hangar_id") or 0)
+    raw_items = list(args.get("items") or [])[:20]
+    tids = [int(it.get("type_id") or 0) for it in raw_items if isinstance(it, dict) and int(it.get("type_id") or 0) > 0]
+    names = _names(tids)
+    entries = []
+    for it in raw_items:
+        if not isinstance(it, dict):
+            continue
+        tid = int(it.get("type_id") or 0)
+        if tid <= 0:
+            continue
+        entry = dict(it)
+        entry.setdefault("name", names.get(tid, str(tid)))
+        entries.append(entry)
+    return build_custom_plan_proposal(
+        entries,
+        hangar_id=hangar_id,
+        title=str(args.get("title") or "新建自定义生产计划"),
+    )
+
+
+def _h_plan_propose_update(args: dict[str, Any]) -> dict[str, Any]:
+    """生成修改已有生产计划的提案（不写库，用户点应用后才落盘）。"""
+    from services.ai_proposals import build_plan_update_proposal
+
+    raw_updates = list(args.get("updates") or [])[:20]
+    return build_plan_update_proposal(
+        [dict(u) for u in raw_updates if isinstance(u, dict)],
+        title=str(args.get("title") or "修改生产计划"),
+    )
+
+
+def _h_watchlist_propose_update(args: dict[str, Any]) -> dict[str, Any]:
+    """生成修改市场关注阈值/备注的提案（不写库，用户点应用后才落盘）。"""
+    from services.ai_proposals import build_watchlist_update_proposal
+
+    raw_updates = list(args.get("updates") or [])[:20]
+    tids = [int(u.get("type_id") or 0) for u in raw_updates if isinstance(u, dict) and int(u.get("type_id") or 0) > 0]
+    names = _names(tids) if tids else {}
+    entries = []
+    for u in raw_updates:
+        if not isinstance(u, dict):
+            continue
+        entry = dict(u)
+        tid = int(entry.get("type_id") or 0)
+        if tid > 0 and not entry.get("name"):
+            entry["name"] = names.get(tid, str(tid))
+        entries.append(entry)
+    return build_watchlist_update_proposal(
+        entries,
+        title=str(args.get("title") or "更新市场关注阈值"),
+    )
+
+
+def _h_trade_propose_cart(args: dict[str, Any]) -> dict[str, Any]:
+    """生成加入跨区搬砖购物车的提案（不写库，用户点应用后才落盘）。"""
+    from services.ai_proposals import build_trade_cart_proposal
+
+    raw_items = list(args.get("items") or [])[:20]
+    tids = [int(it.get("type_id") or it.get("id") or 0) for it in raw_items if isinstance(it, dict)]
+    names = _names([t for t in tids if t > 0]) if tids else {}
+    entries = []
+    for it in raw_items:
+        if not isinstance(it, dict):
+            continue
+        entry = dict(it)
+        tid = int(entry.get("type_id") or entry.get("id") or 0)
+        if tid > 0 and not entry.get("name"):
+            entry["name"] = names.get(tid, str(tid))
+        entries.append(entry)
+    return build_trade_cart_proposal(
+        entries,
+        title=str(args.get("title") or "加入跨区搬砖购物车"),
+    )

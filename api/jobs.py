@@ -45,6 +45,7 @@ class JobRecord:
     error: str = ""
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
+    dedup_key: str | None = None
     token: CancelToken = field(default_factory=CancelToken, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
@@ -76,6 +77,7 @@ class JobManager:
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="eve-api-job")
         self._lock = threading.RLock()
         self._jobs: dict[str, JobRecord] = {}
+        self._dedup: dict[str, str] = {}
         self._listeners: list[Callable[[str, dict[str, Any]], None]] = []
 
     def subscribe(self, listener: Callable[[str, dict[str, Any]], None]) -> Callable[[], None]:
@@ -99,12 +101,29 @@ class JobManager:
             except Exception:
                 log.debug("任务事件监听执行失败: %s", event_name, exc_info=True)
 
-    def submit(self, kind: str, title: str, fn: JobFunc) -> JobRecord:
-        """提交后台任务并立即返回任务记录。"""
-        job_id = uuid.uuid4().hex[:12]
-        rec = JobRecord(id=job_id, kind=kind, title=title, status="running")
+    def submit(
+        self,
+        kind: str,
+        title: str,
+        fn: JobFunc,
+        *,
+        dedup_key: str | None = None,
+    ) -> JobRecord:
+        """提交后台任务并立即返回任务记录；同 `dedup_key` 已有运行中任务时直接复用。"""
         with self._lock:
+            if dedup_key:
+                existing_id = self._dedup.get(dedup_key)
+                if existing_id is not None:
+                    existing = self._jobs.get(existing_id)
+                    if existing is not None and existing.status == "running":
+                        return existing
+                    self._dedup.pop(dedup_key, None)
+
+            job_id = uuid.uuid4().hex[:12]
+            rec = JobRecord(id=job_id, kind=kind, title=title, status="running", dedup_key=dedup_key)
             self._jobs[job_id] = rec
+            if dedup_key:
+                self._dedup[dedup_key] = job_id
             if len(self._jobs) > 200:
                 oldest = sorted(self._jobs.values(), key=lambda j: j.created_at)[:50]
                 for item in oldest:
@@ -130,6 +149,8 @@ class JobManager:
                     rec.result = res
                     rec.status = "cancelled" if rec.token.cancelled else "completed"
                     rec.updated_at = time.time()
+                    if dedup_key and self._dedup.get(dedup_key) == job_id:
+                        self._dedup.pop(dedup_key, None)
                     snap = rec.to_dict()
                 self._emit("job_done", snap)
             except Exception as exc:
@@ -139,6 +160,8 @@ class JobManager:
                     rec.error = str(exc)
                     rec.message = str(exc)
                     rec.updated_at = time.time()
+                    if dedup_key and self._dedup.get(dedup_key) == job_id:
+                        self._dedup.pop(dedup_key, None)
                     snap = rec.to_dict()
                 self._emit("job_done", snap)
             finally:

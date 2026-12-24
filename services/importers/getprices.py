@@ -754,7 +754,7 @@ async def fetch_history_from_everef(
                 return day, None
 
     try:
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(trust_env=True) as session:
             tasks = [asyncio.create_task(_download_one(session, d)) for d in missing_dates]
             for fut in asyncio.as_completed(tasks):
                 day, blob = await fut
@@ -1075,13 +1075,31 @@ async def save_global_price_snapshot(baseline: dict[int, dict], day: str | None 
     return len(rows)
 
 
-async def main(regions: list[tuple[str, int]] | None = None, progress_cb: Callable[[int, str], None] | None = None):
+async def main(
+    regions: list[tuple[str, int]] | None = None,
+    progress_cb: Callable[[int, str], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+) -> dict:
+    def _stopped() -> bool:
+        return bool(should_stop and should_stop())
+
     t0 = datetime.now()
     regions = regions or TRADE_REGIONS
     region_names = [n for n, _ in regions]
     log.info(f"=== 价格拉取: {', '.join(region_names)} ===")
     log.debug("初始化数据库...")
     await init_db()
+
+    if _stopped():
+        log.info("价格更新已取消（初始化后）")
+        return {
+            "ok": False,
+            "cancelled": True,
+            "regions": region_names,
+            "complete_regions": [],
+            "failed_regions": list(region_names),
+            "written": 0,
+        }
 
     write_progress(1, 5, pm := "获取基准价格(/markets/prices/)...")
     if progress_cb:
@@ -1114,10 +1132,37 @@ async def main(regions: list[tuple[str, int]] | None = None, progress_cb: Callab
         # 吞的是「写全服快照的任何异常」（磁盘/SQLite）—— 它只是大盘 PLEX 锚的附加数据源
         log.exception("全服统一价快照写入失败（不影响本次价格更新）")
 
+    if _stopped():
+        log.info("价格更新已取消（订单簿拉取前）")
+        return {
+            "ok": False,
+            "cancelled": True,
+            "regions": region_names,
+            "complete_regions": [],
+            "failed_regions": list(region_names),
+            "written": 0,
+        }
+
     write_progress(2, 5, pm := "拉取实时订单簿...")
     if progress_cb:
         progress_cb(30, pm)
     order_prices, complete_regions = await fetch_orders_detailed(regions)
+    failed_regions = [name for name, rid in regions if rid not in complete_regions]
+
+    if regions and not complete_regions:
+        write_progress(5, 5, "失败")
+        raise RuntimeError(f"所有目标区域订单簿均拉取失败：{', '.join(failed_regions)}")
+
+    if _stopped():
+        log.info("价格更新已取消（写库前）")
+        return {
+            "ok": False,
+            "cancelled": True,
+            "regions": region_names,
+            "complete_regions": sorted(complete_regions),
+            "failed_regions": failed_regions,
+            "written": 0,
+        }
 
     write_progress(3, 5, pm := "写入数据库...")
     if progress_cb:
@@ -1135,13 +1180,14 @@ async def main(regions: list[tuple[str, int]] | None = None, progress_cb: Callab
 
     # 市场历史（日订单量/日成交量）—— 独立一步，**失败绝不能让整次价格更新失败**：
     # 它只是个可有可无的附加数据源，而订单簿价格已经写完了。
-    write_progress(4, 5, "拉取市场历史...")
-    try:
-        await fetch_and_save_histories(regions, progress_cb)
-    except Exception:
-        # 吞的是「历史这一步的任何异常」——蓝图库缺失、TTL 查询失败、磁盘错误都算：
-        # 订单簿价格已经写完了，历史只是附加数据源（日订单量/日成交量），不能连累整次更新
-        log.exception("市场历史拉取失败（不影响本次价格更新）")
+    if not _stopped():
+        write_progress(4, 5, "拉取市场历史...")
+        try:
+            await fetch_and_save_histories(regions, progress_cb)
+        except Exception:
+            # 吞的是「历史这一步的任何异常」——蓝图库缺失、TTL 查询失败、磁盘错误都算：
+            # 订单簿价格已经写完了，历史只是附加数据源（日订单量/日成交量），不能连累整次更新
+            log.exception("市场历史拉取失败（不影响本次价格更新）")
 
     elapsed = (datetime.now() - t0).total_seconds()
     write_progress(5, 5, "完成")
@@ -1149,6 +1195,15 @@ async def main(regions: list[tuple[str, int]] | None = None, progress_cb: Callab
     for rid, items in sorted(order_prices.items()):
         name = {v: k for k, v in TRADE_REGIONS}.get(rid, str(rid))
         log.info(f"  {name} (id={rid}): {len(items)} items")
+    return {
+        "ok": True,
+        "cancelled": _stopped(),
+        "regions": region_names,
+        "complete_regions": sorted(complete_regions),
+        "failed_regions": failed_regions,
+        "written": cnt,
+        "elapsed_s": round(elapsed, 2),
+    }
 
 
 async def fetch_baseline_only(progress_cb: Callable[[int, str], None] | None = None):
@@ -1176,6 +1231,7 @@ async def fetch_baseline_only(progress_cb: Callable[[int, str], None] | None = N
 def run_price_update(
     regions: list[str] | None = None,
     progress_cb: Callable[[int, str], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ):
     """
     运行价格更新。
@@ -1185,12 +1241,21 @@ def run_price_update(
                  None 或空列表则更新全部四大贸易中心
         progress_cb: 可选进度回调 `(pct, 文案)`，pct 为 0-100 的整数。
                      默认 None —— 既有调用方（初始化向导、CLI）不受影响
+        should_stop: 可选取消谓词，返回 True 时在下一阶段前中止。
     """
     try:
         target_regions = [(name, rid) for name, rid in TRADE_REGIONS if not regions or name in regions]
-        asyncio.run(main(target_regions, progress_cb))
+        return asyncio.run(main(target_regions, progress_cb, should_stop=should_stop))
     except KeyboardInterrupt:
         log.warning("用户中断")
+        return {
+            "ok": False,
+            "cancelled": True,
+            "regions": [],
+            "complete_regions": [],
+            "failed_regions": [],
+            "written": 0,
+        }
 
 
 if __name__ == "__main__":

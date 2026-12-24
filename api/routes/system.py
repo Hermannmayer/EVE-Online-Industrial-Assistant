@@ -33,7 +33,6 @@ from core.char_settings_common import (
 from core.char_settings_common import (
     TRADE_HUBS as CHAR_TRADE_HUBS,
 )
-from core.constants import TRADE_HUBS
 from core.container import get_container
 from core.logger import log
 from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
@@ -272,60 +271,186 @@ def get_startup_checks() -> dict[str, Any]:
     return {"ok": all_ok, "ready": all_ok, "progress": 100, "steps": steps}
 
 
+_INIT_STATE_LOCK = threading.RLock()
+_INIT_STATE: dict[str, Any] = {
+    "running": False,
+    "job_id": None,
+    "started_at": None,
+    "step_states": {},
+    "skipped_keys": set(),
+    "eta_sec": None,
+}
+_INIT_LAST_PUSH_TS = 0.0
+_ESI_PROBE_CACHE: dict[str, Any] = {"ts": 0.0, "ok": False, "detail": "未探测"}
+
+
+def _emit_init_snapshot(*, force: bool = False) -> None:
+    """将当前初始化状态通过 SSE init_progress 事件推送给前端（默认 120ms 节流）。"""
+    global _INIT_LAST_PUSH_TS
+    now = time.monotonic()
+    if not force and (now - _INIT_LAST_PUSH_TS) < 0.12:
+        return
+    _INIT_LAST_PUSH_TS = now
+    try:
+        publish_event("init_progress", get_init_status(probe_esi=False))
+    except Exception:
+        log.debug("推送 init_progress SSE 事件失败", exc_info=True)
+
+
+def _cached_probe_esi(timeout_s: float = 3.0) -> tuple[bool, str]:
+    """对 ESI 连通探测做 15s 内存缓存，避免初始化向导轮询频繁阻塞外网。"""
+    now = time.monotonic()
+    if now - float(_ESI_PROBE_CACHE.get("ts", 0.0)) < 15.0:
+        return bool(_ESI_PROBE_CACHE["ok"]), str(_ESI_PROBE_CACHE["detail"])
+    ok, detail = _probe_esi_status(timeout_s)
+    _ESI_PROBE_CACHE["ts"] = now
+    _ESI_PROBE_CACHE["ok"] = bool(ok)
+    _ESI_PROBE_CACHE["detail"] = str(detail)
+    return bool(ok), str(detail)
+
+
 @router.get("/init/status")
 def get_init_status(probe_esi: bool = True) -> dict[str, Any]:
-    """返回 10 步数据初始化就绪状态与 ESI 连通探测结果。"""
+    """返回 10 步数据初始化就绪状态、实时运行态与 ESI 连通探测结果。"""
     status_map = init_check.check_all()
+    with _INIT_STATE_LOCK:
+        running = bool(_INIT_STATE["running"])
+        job_id = _INIT_STATE["job_id"]
+        started_at = _INIT_STATE["started_at"]
+        eta_sec = _INIT_STATE["eta_sec"]
+        step_states = dict(_INIT_STATE["step_states"])
+        skipped_keys = set(_INIT_STATE["skipped_keys"])
+
     steps: list[dict[str, Any]] = []
     for step in init_service.STEPS:
         done = bool(status_map.get(step.key, False))
+        st_info = dict(step_states.get(step.key) or {})
+        raw_status = str(st_info.get("status") or "").lower()
+        if done and raw_status != "running":
+            step_status = "completed"
+        elif step.key in skipped_keys and not done:
+            step_status = "skipped"
+        elif raw_status in ("running", "failed", "error", "cancelled", "completed", "skipped"):
+            step_status = "failed" if raw_status == "error" else raw_status
+        else:
+            step_status = "completed" if done else "pending"
+        detail = str(st_info.get("detail") or "") or _format_init_step_detail(step.key, done)
+        pct = int(st_info.get("progress", 100 if done else 0) or 0)
         steps.append(
             {
                 "key": step.key,
+                "name": step.name,
                 "label": step.name,
                 "critical": bool(step.critical),
                 "needs_network": bool(step.needs_network),
                 "depends_on": list(step.depends_on),
                 "done": done,
-                "detail": _format_init_step_detail(step.key, done),
+                "ready": done,
+                "status": step_status,
+                "progress": max(0, min(100, pct)),
+                "percent": max(0, min(100, pct)),
+                "detail": detail,
             }
         )
-    esi_ok, esi_detail = _probe_esi_status(3.0) if probe_esi else (False, "已跳过探测")
+    esi_ok, esi_detail = _cached_probe_esi(3.0) if probe_esi else (False, "已跳过探测")
     all_done = all(s["done"] for s in steps)
     critical_done = all(s["done"] for s in steps if s["critical"])
+    elapsed_sec = int(max(0.0, time.monotonic() - started_at)) if running and started_at else 0
     return {
         "steps": steps,
+        "running": running,
+        "job_id": job_id,
+        "elapsed_sec": elapsed_sec,
+        "eta_sec": eta_sec if running else None,
         "all_done": all_done,
         "critical_done": critical_done,
         "missing_count": sum(1 for s in steps if not s["done"]),
         "esi": {"ok": esi_ok, "detail": esi_detail},
+        "esi_ok": esi_ok,
+        "network_ok": esi_ok,
+        "net_text": esi_detail,
     }
 
 
 @router.post("/init/run")
 def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    """通过后台任务池异步运行真实 10 步数据初始化向导并广播进度与 ETA。"""
+    """通过后台任务池异步运行/控制真实 10 步数据初始化向导（支持 start/continue/retry/cancel/skip）。"""
     body = payload or {}
-    raw_keys = body.get("step_keys")
+    action = str(body.get("action") or "").strip().lower()
+    single_step = str(body.get("step") or "").strip()
+    raw_keys = body.get("step_keys") or body.get("steps")
     force = bool(body.get("force", False))
     valid_keys = {s.key for s in init_service.STEPS}
 
+    if action == "recheck":
+        _ESI_PROBE_CACHE["ts"] = 0.0
+        snap = get_init_status(probe_esi=True)
+        publish_event("init_progress", snap)
+        return {"ok": True, "action": "recheck", **snap}
+
+    if action == "cancel":
+        with _INIT_STATE_LOCK:
+            cur_job_id = _INIT_STATE["job_id"]
+            _INIT_STATE["running"] = False
+            _INIT_STATE["eta_sec"] = None
+            for k, v in list(_INIT_STATE["step_states"].items()):
+                if v.get("status") == "running":
+                    _INIT_STATE["step_states"][k] = {**v, "status": "cancelled", "detail": "已取消"}
+        if cur_job_id:
+            get_job_manager().cancel(str(cur_job_id))
+        _emit_init_snapshot(force=True)
+        return {"ok": True, "action": "cancel", "job_id": cur_job_id}
+
+    if action == "skip":
+        if single_step and single_step in valid_keys:
+            with _INIT_STATE_LOCK:
+                _INIT_STATE["skipped_keys"].add(single_step)
+                _INIT_STATE["step_states"][single_step] = {
+                    "status": "skipped",
+                    "progress": 0,
+                    "detail": "用户已跳过",
+                }
+        _emit_init_snapshot(force=True)
+        return {"ok": True, "action": "skip", "step": single_step}
+
     selected_keys: list[str] | None = None
-    if isinstance(raw_keys, list) and raw_keys:
+    if action == "retry_failed":
+        with _INIT_STATE_LOCK:
+            failed_keys = [
+                k
+                for k, v in _INIT_STATE["step_states"].items()
+                if k in valid_keys and str(v.get("status") or "").lower() in ("failed", "error", "cancelled")
+            ]
+        if not failed_keys:
+            return {"ok": True, "action": "retry_failed", "targets": [], "summary": "没有需要重试的步骤"}
+        selected_keys = failed_keys
+    elif action == "retry" and single_step:
+        if single_step not in valid_keys:
+            raise HTTPException(status_code=400, detail=f"无效的初始化步骤 key: {single_step}")
+        selected_keys = [single_step]
+    elif isinstance(raw_keys, list) and raw_keys:
         selected_keys = [str(k).strip() for k in raw_keys if str(k).strip() in valid_keys]
         if not selected_keys:
             raise HTTPException(status_code=400, detail="没有有效的初始化步骤 key")
 
     def _run(token: Any, report: Any) -> dict[str, Any]:
         status_map = init_check.check_all()
+        with _INIT_STATE_LOCK:
+            skipped = set(_INIT_STATE["skipped_keys"])
         if selected_keys is not None:
             targets = list(selected_keys)
+            with _INIT_STATE_LOCK:
+                for k in targets:
+                    _INIT_STATE["skipped_keys"].discard(k)
         elif force:
             targets = [s.key for s in init_service.STEPS]
         else:
-            targets = [s.key for s in init_service.STEPS if not status_map.get(s.key, False)]
+            targets = [s.key for s in init_service.STEPS if not status_map.get(s.key, False) and s.key not in skipped]
 
         if not targets:
+            with _INIT_STATE_LOCK:
+                _INIT_STATE["running"] = False
+                _INIT_STATE["eta_sec"] = None
             report(1, 1, "所有初始化步骤均已就绪")
             return {"ok": True, "targets": [], "results": {}, "summary": "所有步骤已就绪"}
 
@@ -334,26 +459,47 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         lock = threading.Lock()
         results: dict[str, dict[str, Any]] = {}
         start_ts = time.monotonic()
+        with _INIT_STATE_LOCK:
+            _INIT_STATE["running"] = True
+            _INIT_STATE["started_at"] = start_ts
+            _INIT_STATE["eta_sec"] = None
+            for k in targets:
+                _INIT_STATE["step_states"][k] = {"status": "pending", "progress": 0, "detail": "等待执行"}
+
         svc = init_service.InitService()
 
-        def _eta_suffix(completed: int) -> str:
+        def _update_eta(completed: int) -> str:
             if completed <= 0 or completed >= total:
+                with _INIT_STATE_LOCK:
+                    _INIT_STATE["eta_sec"] = None
                 return ""
             elapsed = time.monotonic() - start_ts
             eta = int((elapsed / completed) * (total - completed))
+            with _INIT_STATE_LOCK:
+                _INIT_STATE["eta_sec"] = eta
             return f"（预计剩余 {eta}s）"
 
         def _on_started(key: str, name: str) -> None:
             with lock:
                 cur_done = done_count
-            report(cur_done, total, f"正在执行：{name}{_eta_suffix(cur_done)}")
+            with _INIT_STATE_LOCK:
+                _INIT_STATE["step_states"][key] = {"status": "running", "progress": 0, "detail": "正在执行..."}
+            report(cur_done, total, f"正在执行：{name}{_update_eta(cur_done)}")
+            _emit_init_snapshot(force=True)
 
         def _on_progress(_key: str, pct: int, msg: str) -> None:
             with lock:
                 cur_done = done_count
+            with _INIT_STATE_LOCK:
+                _INIT_STATE["step_states"][_key] = {
+                    "status": "running",
+                    "progress": max(0, min(100, int(pct))),
+                    "detail": str(msg or ""),
+                }
             step_label = init_service.STEP_MAP.get(_key)
             prefix = step_label.name if step_label else _key
-            report(cur_done, total, f"{prefix} {pct}% {msg}{_eta_suffix(cur_done)}".strip())
+            report(cur_done, total, f"{prefix} {pct}% {msg}{_update_eta(cur_done)}".strip())
+            _emit_init_snapshot(force=False)
 
         def _on_completed(key: str, ok: bool, msg: str) -> None:
             nonlocal done_count
@@ -361,10 +507,17 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
                 done_count += 1
                 cur_done = done_count
                 results[key] = {"ok": bool(ok), "message": str(msg)}
+            with _INIT_STATE_LOCK:
+                _INIT_STATE["step_states"][key] = {
+                    "status": "completed" if ok else "failed",
+                    "progress": 100 if ok else 0,
+                    "detail": str(msg or ("完成" if ok else "失败")),
+                }
             step_label = init_service.STEP_MAP.get(key)
             prefix = step_label.name if step_label else key
             state_txt = "完成" if ok else f"失败：{msg}"
-            report(cur_done, total, f"{prefix} {state_txt}{_eta_suffix(cur_done)}")
+            report(cur_done, total, f"{prefix} {state_txt}{_update_eta(cur_done)}")
+            _emit_init_snapshot(force=True)
 
         svc.step_started.connect(_on_started)
         svc.step_progress.connect(_on_progress)
@@ -385,6 +538,10 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         finally:
             stop_watch.set()
             watcher.join(timeout=1.0)
+            with _INIT_STATE_LOCK:
+                _INIT_STATE["running"] = False
+                _INIT_STATE["eta_sec"] = None
+            _emit_init_snapshot(force=True)
 
         if "price_baseline" in targets and results.get("price_baseline", {}).get("ok"):
             _invalidate_scoring_caches()
@@ -400,7 +557,12 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             "summary": "初始化完成" if all_ok else "部分步骤未完成",
         }
 
-    job = get_job_manager().submit("init", "数据初始化向导", _run)
+    job = get_job_manager().submit("init", "数据初始化向导", _run, dedup_key="init_wizard")
+    with _INIT_STATE_LOCK:
+        _INIT_STATE["job_id"] = job.id
+        _INIT_STATE["running"] = True
+        if _INIT_STATE["started_at"] is None:
+            _INIT_STATE["started_at"] = time.monotonic()
     return job.to_dict()
 
 
@@ -506,60 +668,46 @@ def sync_status() -> list[dict[str, Any]]:
 
 @router.post("/data-sync/{domain}")
 def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
-    """提交指定数据域的后台同步任务并返回任务 ID。"""
+    """提交指定数据域的后台同步任务并返回任务 ID（同域单飞去重）。"""
+    norm = domain.strip()
+    dedup_domain = "smart" if norm in ("smart", "all", "init", "") else norm
+    dedup_key = f"data_sync:{dedup_domain}"
 
-    def _run(_token: Any, report: Any) -> dict[str, Any]:
+    def _run(token: Any, report: Any) -> dict[str, Any]:
         report(0, 1, f"正在同步数据域: {domain}")
-        norm = domain.strip()
-        if norm in ("smart", "all", "init", ""):
-            res = data_sync_service.run_data_sync(None, force=force)
-        elif norm == "prices":
-            raw_regions = user_settings.load_settings().get("update_regions")
-            valid_regions = (
-                [str(r) for r in raw_regions if str(r) in TRADE_HUBS] if isinstance(raw_regions, list) else []
+
+        def should_stop() -> bool:
+            return bool(token.cancelled)
+
+        def _msg_cb(msg: str) -> None:
+            if msg:
+                report(0, 1, str(msg))
+
+        if dedup_domain == "smart":
+            res = data_sync_service.run_data_sync(
+                None,
+                force=force,
+                progress_cb=_msg_cb,
+                should_stop=should_stop,
             )
-            if valid_regions and set(valid_regions) != set(TRADE_HUBS):
-                st_map = {row["key"]: row for row in data_sync_service.get_sync_status()}
-                st = st_map.get("prices", {})
-                if not force and st.get("isFresh"):
-                    res = {
-                        "updated": False,
-                        "cache_generation": data_sync_service.get_cache_generation(),
-                        "outcomes": {
-                            "prices": {"status": "skipped", "summary": f"仍在有效期内（{st.get('ageText', '')}）"}
-                        },
-                        "statuses": data_sync_service.get_sync_status(),
-                    }
-                else:
-                    from services.importers import getprices
-
-                    def _pct_cb(_pct: int, msg: str) -> None:
-                        if msg:
-                            report(0, 1, str(msg))
-
-                    getprices.run_price_update(regions=valid_regions, progress_cb=_pct_cb)
-                    summary = f"实时市场价格已更新（{', '.join(valid_regions)}）"
-                    data_sync_service._record_sync_meta("prices", "ok", summary)
-                    gen = data_sync_service.bump_cache_generation(_emit=False)
-                    try:
-                        from services.market_chain_service import clear_market_chain_caches
-
-                        clear_market_chain_caches()
-                    except Exception:
-                        log.debug("清理 market_chain 缓存失败", exc_info=True)
-                    data_sync_service._emit_sync_event(["prices"], gen)
-                    res = {
-                        "updated": True,
-                        "cache_generation": gen,
-                        "outcomes": {"prices": {"status": "ok", "summary": summary}},
-                        "statuses": data_sync_service.get_sync_status(),
-                    }
-            else:
-                res = data_sync_service.run_data_sync(["prices"], force=force)
         else:
-            res = data_sync_service.run_data_sync([norm], force=force)
+            res = data_sync_service.run_data_sync(
+                [dedup_domain],
+                force=force,
+                progress_cb=_msg_cb,
+                should_stop=should_stop,
+            )
 
         outcomes = res.get("outcomes") if isinstance(res, dict) else None
+        if isinstance(outcomes, dict):
+            err_items = [
+                f"{k}: {v.get('error') or v.get('summary') or '同步失败'}"
+                for k, v in outcomes.items()
+                if isinstance(v, dict) and v.get("status") == "error"
+            ]
+            if err_items:
+                raise RuntimeError("；".join(err_items))
+
         prices_outcome = outcomes.get("prices") if isinstance(outcomes, dict) else None
         prices_ok = isinstance(prices_outcome, dict) and prices_outcome.get("status") == "ok"
         if prices_ok:
@@ -569,7 +717,7 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
         report(1, 1, f"数据同步完成: {domain}")
         return {"ok": True, "domain": domain, "result": res}
 
-    job = get_job_manager().submit("data_sync", f"同步数据: {domain}", _run)
+    job = get_job_manager().submit("data_sync", f"同步数据: {domain}", _run, dedup_key=dedup_key)
     return job.to_dict()
 
 
@@ -916,8 +1064,18 @@ def get_hangar_rig_catalog(facility_type: str = "raitaru") -> dict[str, Any]:
 
 @router.get("/hangars")
 def list_hangars() -> dict[str, Any]:
-    """返回全部机库列表及四类默认机库 ID。"""
-    hangars = inventory_manager.get_hangars() if hasattr(inventory_manager, "get_hangars") else []
+    """返回全部机库列表（附带 `system_name`）及四类默认机库 ID。"""
+    from services.name_resolver import resolve_system_display_names_batch
+
+    raw_hangars = inventory_manager.get_hangars() if hasattr(inventory_manager, "get_hangars") else []
+    sids = [int(h["solar_system_id"]) for h in raw_hangars if h.get("solar_system_id")]
+    sys_names = resolve_system_display_names_batch(sids) if sids else {}
+    hangars: list[dict[str, Any]] = []
+    for h in raw_hangars:
+        item = dict(h)
+        sid = item.get("solar_system_id")
+        item["system_name"] = sys_names.get(int(sid), "") if sid else ""
+        hangars.append(item)
     settings = user_settings.load_settings()
     defaults = {
         "research": settings.get("default_research_hangar_id"),

@@ -156,6 +156,16 @@ def load_token_row_by_id(character_id: int) -> dict[str, Any] | None:
     return _decrypt_row(row)
 
 
+def list_token_rows() -> list[dict[str, Any]]:
+    """列出全部已绑定角色（按角色名排序）。"""
+    _ensure_tokens_table()
+    rows = get_db().query_all(
+        "user",
+        f"SELECT {_TOKEN_COLUMNS} FROM esi_tokens ORDER BY character_name",
+    )
+    return [d for r in rows if (d := _decrypt_row(r)) is not None]
+
+
 def save_token_row(
     character_id: int,
     character_name: str,
@@ -290,20 +300,33 @@ async def _post_token(client: Any, data: dict[str, Any]) -> dict[str, Any]:
 
 async def _get_json(client: Any, url: str, token: str, *, scope_hint: str = "技能/增效体") -> Any:
     headers = {"Authorization": f"Bearer {token}"}
-    for attempt in range(2):
-        await client.limiter.acquire()
-        async with client.session.get(url, headers=headers, timeout=_TIMEOUT) as resp:
-            if resp.status == 401:
-                raise EsiAuthRevoked("授权已失效，请重新授权")
-            if resp.status == 403:
-                raise EsiScopeMissing(f"授权缺少{scope_hint}权限，请在开发者应用勾选对应 scope 后重新授权")
-            if resp.status == 429 and attempt == 0:
-                retry_after = resp.headers.get("Retry-After", "5")
-                await asyncio.sleep(min(int(retry_after) if retry_after.isdigit() else 5, 60))
-                continue
-            resp.raise_for_status()
-            text = await resp.text()
-            return json.loads(text) if text.strip() else None
+    max_attempts = 3
+    for attempt in range(max_attempts):
+        wait_s = 0.0
+        try:
+            await client.limiter.acquire()
+            async with client.session.get(url, headers=headers, timeout=_TIMEOUT) as resp:
+                if resp.status == 401:
+                    raise EsiAuthRevoked("授权已失效，请重新授权")
+                if resp.status == 403:
+                    raise EsiScopeMissing(f"授权缺少{scope_hint}权限，请在开发者应用勾选对应 scope 后重新授权")
+                if resp.status == 429 and attempt + 1 < max_attempts:
+                    retry_after = resp.headers.get("Retry-After", "5")
+                    wait_s = float(min(int(retry_after) if str(retry_after).isdigit() else 5 * (2**attempt), 60))
+                elif resp.status >= 500 and attempt + 1 < max_attempts:
+                    wait_s = float(min(2**attempt, 8))
+                else:
+                    resp.raise_for_status()
+                    text = await resp.text()
+                    return json.loads(text) if text.strip() else None
+        except (EsiAuthRevoked, EsiScopeMissing):
+            raise
+        except (TimeoutError, aiohttp.ClientError):
+            if attempt + 1 >= max_attempts:
+                raise
+            wait_s = float(min(2**attempt, 8))
+        if wait_s > 0:
+            await asyncio.sleep(wait_s)
     return None
 
 
@@ -388,6 +411,7 @@ async def _obtain_token(
     character_name: str | None,
     *,
     force_browser: bool,
+    allow_browser: bool = True,
 ) -> tuple[str, int, str]:
     if character_name and not force_browser:
         row = load_token_row(character_name)
@@ -429,6 +453,8 @@ async def _obtain_token(
                                 delete_token_row(char_id)
             finally:
                 lock.release()
+    if not allow_browser:
+        raise EsiAuthRevoked("授权已失效或未绑定，请在角色设置中重新授权")
     return await _browser_authorize(client)
 
 
@@ -492,3 +518,224 @@ def import_character_esi_payload(
             get_db().close_thread_connections()
         except Exception:
             log.debug("ESI 导入回收线程 DB 连接失败", exc_info=True)
+
+
+def _map_order(raw: dict[str, Any], char_id: int) -> dict[str, Any]:
+    """ESI 订单对象映射为 `open_orders` 记录；`is_buy_order` 缺失代表卖单（0）。"""
+    return {
+        "order_id": int(raw.get("order_id") or 0),
+        "is_buy": 1 if raw.get("is_buy_order") else 0,
+        "price": float(raw.get("price") or 0.0),
+        "volume_total": int(raw.get("volume_total") or 0),
+        "volume_remain": int(raw.get("volume_remain") or 0),
+        "location_id": int(raw.get("location_id") or 0),
+        "location_name": "",
+        "type_id": int(raw.get("type_id") or 0),
+        "type_name": "",
+        "issued": str(raw.get("issued") or ""),
+        "duration": int(raw.get("duration") or 0),
+        "char_id": int(char_id),
+        "is_corp": 1 if raw.get("is_corporation") else 0,
+    }
+
+
+def _fill_order_names(records: list[dict[str, Any]]) -> None:
+    """用本地 reference.db 批量补齐挂单的 `type_name` 与 NPC 空间站 `location_name`。"""
+    if not records:
+        return
+    from services.name_resolver import resolve_item_names_batch, resolve_stations_by_ids
+
+    type_ids = sorted({int(r["type_id"]) for r in records if int(r.get("type_id") or 0) > 0})
+    loc_ids = {int(r["location_id"]) for r in records if 0 < int(r.get("location_id") or 0) < 1_000_000_000_000}
+
+    type_names: dict[int, str] = {}
+    if type_ids:
+        try:
+            conn = get_db().direct_connect("ref")
+            try:
+                type_names = resolve_item_names_batch(conn, type_ids)
+            finally:
+                conn.close()
+        except Exception:
+            log.debug("ESI 挂单补齐物品名失败", exc_info=True)
+
+    station_names: dict[int, tuple[str, str]] = {}
+    if loc_ids:
+        try:
+            station_names = resolve_stations_by_ids(loc_ids)
+        except Exception:
+            log.debug("ESI 挂单补齐空间站名失败", exc_info=True)
+
+    for rec in records:
+        tid = int(rec.get("type_id") or 0)
+        lid = int(rec.get("location_id") or 0)
+        if tid in type_names and not str(type_names[tid]).isdigit():
+            rec["type_name"] = str(type_names[tid])
+        if lid in station_names:
+            rec["location_name"] = str(station_names[lid][0] or "")
+
+
+async def _sync_wallets_and_orders_async(
+    include_corp: bool,
+    progress_cb: Any = None,
+    should_stop: Any = None,
+) -> dict[str, Any]:
+    from services.client import APIClient
+
+    def _stopped() -> bool:
+        return bool(should_stop and should_stop())
+
+    rows = list_token_rows()
+    if not rows:
+        raise RuntimeError("还没有绑定任何角色 —— 请先在人物设置里「从 ESI 添加角色」")
+
+    corp_seen: set[int] = set()
+    corp_total = 0.0
+    orders: list[dict[str, Any]] = []
+    groups: set[tuple[int, int]] = set()
+    errors: list[str] = []
+    wallet_total = 0.0
+    ok_chars = 0
+    total = len(rows)
+
+    async with APIClient(timeout=30) as client:
+        for idx, row in enumerate(rows, start=1):
+            if _stopped():
+                break
+            name = str(row.get("character_name") or "")
+            if callable(progress_cb):
+                progress_cb(idx - 1, total, f"正在同步角色 ({idx}/{total}): {name}")
+            try:
+                access, char_id, _char_name = await _obtain_token(
+                    client,
+                    name,
+                    force_browser=False,
+                    allow_browser=False,
+                )
+                wallet = await _get_json(
+                    client,
+                    f"{ESI_BASE}/characters/{int(char_id)}/wallet/",
+                    access,
+                    scope_hint="钱包",
+                )
+                char_orders = await _get_json(
+                    client,
+                    f"{ESI_BASE}/characters/{int(char_id)}/orders/",
+                    access,
+                    scope_hint="挂单",
+                )
+            except (EsiAuthRevoked, EsiScopeMissing) as exc:
+                errors.append(f"{name}：{exc}")
+                continue
+            except Exception as exc:
+                log.exception("ESI 同步角色失败 name=%s", name)
+                errors.append(f"{name}：{exc}")
+                continue
+
+            ok_chars += 1
+            wallet_total += float(wallet or 0.0)
+            orders.extend(_map_order(o, int(char_id)) for o in (char_orders or []) if isinstance(o, dict))
+            groups.add((int(char_id), 0))
+            groups.add((int(char_id), 1))
+
+            if not include_corp or _stopped():
+                continue
+            try:
+                detail = await _get_json(client, f"{ESI_BASE}/characters/{int(char_id)}/", access)
+                corp_id = int((detail or {}).get("corporation_id") or 0)
+                if corp_id and corp_id not in corp_seen:
+                    corp_rows = await _get_json(
+                        client,
+                        f"{ESI_BASE}/corporations/{corp_id}/wallets/",
+                        access,
+                        scope_hint="军团钱包",
+                    )
+                    corp_total += float(sum(float(d.get("balance") or 0.0) for d in (corp_rows or [])))
+                    corp_seen.add(corp_id)
+            except EsiScopeMissing:
+                errors.append(
+                    f"{name} 的军团钱包：读不到（缺授权，或该角色没有军团会计权限）——"
+                    f"先在人物设置里重新授权一次；仍失败就是角色权限不够"
+                )
+            except EsiAuthRevoked as exc:
+                errors.append(f"{name} 的军团钱包：{exc}")
+            except Exception as exc:
+                log.exception("ESI 军团钱包拉取失败 name=%s", name)
+                errors.append(f"{name} 的军团钱包：{exc}")
+
+    if _stopped():
+        return {
+            "ok": False,
+            "cancelled": True,
+            "chars": ok_chars,
+            "orders_count": 0,
+            "wallet_total": None,
+            "corp_total": None,
+            "include_corp": include_corp,
+            "errors": errors,
+        }
+
+    if not ok_chars:
+        raise RuntimeError("；".join(errors) or "没有可同步的角色")
+
+    return {
+        "orders": orders,
+        "groups": groups,
+        "wallet_total": wallet_total + corp_total if not errors else None,
+        "corp_total": corp_total if (include_corp and not errors) else None,
+        "include_corp": include_corp,
+        "chars": ok_chars,
+        "errors": errors,
+    }
+
+
+def sync_all_characters_wallet_and_orders(
+    include_corp: bool = True,
+    progress_cb: Any = None,
+    should_stop: Any = None,
+) -> dict[str, Any]:
+    """同步全部已绑定 ESI 角色的钱包余额（可选含军团钱包）与未结挂单并覆盖落库。
+
+    返回 ``{ok, chars, orders_count, wallet_total, corp_total, include_corp, errors}``。
+    当任一角色或军团钱包失败时，`wallet_total` 置为 None 且不覆写本地钱包余额，避免局部残缺值污染总数。
+    """
+    from services import asset_snapshot_service, query_dashboard_service, user_settings
+
+    loop = asyncio.new_event_loop()
+    try:
+        payload = loop.run_until_complete(_sync_wallets_and_orders_async(include_corp, progress_cb, should_stop))
+    finally:
+        loop.close()
+
+    if payload.get("cancelled"):
+        return payload
+
+    records = [r for r in (payload.get("orders") or []) if int(r.get("order_id") or 0) > 0]
+    _fill_order_names(records)
+    groups: set[tuple[int, int]] = set(payload.get("groups") or set())
+    if groups:
+        # 含 (0, 0) 以清理旧版无归属历史行
+        query_dashboard_service.replace_order_groups(groups | {(0, 0)}, records)
+
+    wallet_total = payload.get("wallet_total")
+    if wallet_total is not None:
+        asset_snapshot_service.set_wallet_balance(float(wallet_total))
+        try:
+            asset_snapshot_service.record_snapshot(wallet=float(wallet_total))
+        except Exception:
+            log.warning("ESI 钱包同步后记录资产快照失败", exc_info=True)
+
+    user_settings.set_esi_orders_synced_at(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+    if callable(progress_cb):
+        total = int(payload.get("chars") or 0)
+        progress_cb(total, total, f"已同步 {total} 个角色 / {len(records)} 条挂单")
+    return {
+        "ok": True,
+        "cancelled": False,
+        "chars": int(payload.get("chars") or 0),
+        "orders_count": len(records),
+        "wallet_total": wallet_total,
+        "corp_total": payload.get("corp_total"),
+        "include_corp": bool(include_corp),
+        "errors": list(payload.get("errors") or []),
+    }

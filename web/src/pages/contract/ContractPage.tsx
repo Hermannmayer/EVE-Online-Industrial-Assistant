@@ -151,6 +151,8 @@ const ContractItemCell: React.FC<{ row: Record<string, unknown> }> = ({ row }) =
 
 export const ContractPage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const addAiContextPill = useShellStore((s) => s.addAiContextPill);
+  const askAi = useShellStore((s) => s.askAi);
   const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
   const contractsUpdatedTick = useShellStore((s) => s.eventVersion.contracts_updated || 0);
   const taskProgressTick = useShellStore((s) => s.eventVersion.contracts_task_progress || 0);
@@ -806,6 +808,32 @@ export const ContractPage: React.FC = () => {
     pushToast("已复制发布者", name, "success");
   };
 
+  const handleAskAiContract = (row: Record<string, unknown>) => {
+    const cid = Number(row.contract_id ?? 0);
+    const title = String(row.title ?? "");
+    const price = Number(row.price ?? row.buyout ?? row.start_bid ?? 0);
+    addAiContextPill({
+      id: `contract:${cid}`,
+      label: `合同 #${cid}`,
+      type: "contract",
+      data: {
+        contract_id: cid,
+        title,
+        contract_type: tab,
+        price,
+        region_id: regionId,
+        region_label: regionLabel,
+        issuer_name: row.issuer_name,
+        volume: row.volume,
+        collateral: row.collateral,
+        reward: row.reward,
+      },
+    });
+    askAi(
+      `请调用 contract.inspect 核验合同 #${cid}${title ? `「${title}」` : ""}（类型 ${tab}，星域 ${regionLabel}，报价 ${fmtIskInt(price)} ISK）的物品明细、市场估值偏差与常见骗局风险，并给出是否值得接单/竞拍的审计结论。`
+    );
+  };
+
   const resetFilters = () => {
     setSearch("");
     setIssuer("");
@@ -1107,6 +1135,8 @@ export const ContractPage: React.FC = () => {
               getContextMenu={(row) => [
                 { label: "复制发布者", onClick: () => copySelectedIssuer(row) },
                 { label: "复制合同 ID", onClick: () => void copyToClipboard(String(row.contract_id ?? "")) },
+                { separator: true, label: "" },
+                { label: "AI 防骗与利润审计", onClick: () => handleAskAiContract(row) },
               ]}
             />
           </div>
@@ -1147,6 +1177,7 @@ export const ContractPage: React.FC = () => {
                     },
                     { separator: true, label: "" },
                     { label: "整单物品加入关注列表", onClick: () => void addContractWholeToWatchlist(row) },
+                    { label: "AI 防骗与利润审计", onClick: () => handleAskAiContract(row) },
                   ]}
                 />
               </div>

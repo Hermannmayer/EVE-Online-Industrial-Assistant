@@ -212,6 +212,12 @@ class WalletPasteRequest(BaseModel):
     apply: bool = Field(default=True, description="是否写入 settings.json 并记当日资产快照")
 
 
+class EsiOrdersSyncRequest(BaseModel):
+    """ESI 挂单与钱包同步请求。"""
+
+    include_corp: bool = True
+
+
 class ScoreParams(BaseModel):
     """可制造清单评分参数。"""
 
@@ -276,9 +282,44 @@ def _table_exists(db_key: str, table: str) -> bool:
     return row is not None
 
 
+_ICON_CACHE_LOCK = threading.Lock()
+_ICON_PRESENT_IDS: set[int] = set()
+_ICON_CACHE_LOADED_AT = 0.0
+_ICON_CACHE_TTL_S = 60.0
+
+
+def _get_present_icon_ids() -> set[int]:
+    """扫描本地图标缓存目录并返回已有 PNG 的 `type_id` 集合（带 60s 内存缓存）。"""
+    global _ICON_CACHE_LOADED_AT, _ICON_PRESENT_IDS
+    now = time.monotonic()
+    if _ICON_CACHE_LOADED_AT > 0 and (now - _ICON_CACHE_LOADED_AT) < _ICON_CACHE_TTL_S:
+        return _ICON_PRESENT_IDS
+    with _ICON_CACHE_LOCK:
+        now = time.monotonic()
+        if _ICON_CACHE_LOADED_AT > 0 and (now - _ICON_CACHE_LOADED_AT) < _ICON_CACHE_TTL_S:
+            return _ICON_PRESENT_IDS
+        from core.paths import icon_cache_dir
+
+        ids: set[int] = set()
+        try:
+            icon_dir = Path(icon_cache_dir())
+            if icon_dir.is_dir():
+                for entry in icon_dir.iterdir():
+                    if entry.suffix.lower() == ".png" and entry.stem.isdigit():
+                        ids.add(int(entry.stem))
+        except OSError:
+            log.debug("扫描本地图标目录失败", exc_info=True)
+        _ICON_PRESENT_IDS = ids
+        _ICON_CACHE_LOADED_AT = now
+        return _ICON_PRESENT_IDS
+
+
 def _icon_url(type_id: int) -> str:
-    """返回本地静态图标接口路径。"""
-    return f"/api/icons/{int(type_id)}.png" if int(type_id) > 0 else ""
+    """仅当本地图标文件存在时返回静态图标接口路径，否则返回空串。"""
+    tid = int(type_id)
+    if tid <= 0:
+        return ""
+    return f"/api/icons/{tid}.png" if tid in _get_present_icon_ids() else ""
 
 
 def _parse_iso_date(value: Any) -> date | None:
@@ -824,7 +865,7 @@ async def _resolve_order_station_names(client: Any, location_ids: list[int]) -> 
     except Exception:
         log.warning("本地空间站名解析失败 count=%s", len(need), exc_info=True)
 
-    missing = [lid for lid in need if _station_name_cache.get(str(lid)) is None]
+    missing = [lid for lid in need if _station_name_cache.get(str(lid)) is None and lid < 1_000_000_000_000]
     if not missing:
         return
     url = f"{_ESI_BASE_URL}/universe/names/"
@@ -1608,6 +1649,35 @@ def wallet_paste(req: WalletPasteRequest) -> dict[str, Any]:
         "latest_time": latest_time,
         "snapshot": snapshot,
     }
+
+
+@router.post("/orders/esi-sync")
+def sync_orders_from_esi(req: EsiOrdersSyncRequest | None = None) -> dict[str, Any]:
+    """提交 ESI 全部角色钱包与挂单同步后台任务（单飞去重）。"""
+    from api.events import publish_event
+    from api.jobs import get_job_manager
+    from services.esi_oauth_service import sync_all_characters_wallet_and_orders
+
+    body = req or EsiOrdersSyncRequest()
+
+    def _job(token: Any, report: Any) -> dict[str, Any]:
+        report(0, 1, "正在从 ESI 同步角色钱包与挂单…")
+        res = sync_all_characters_wallet_and_orders(
+            include_corp=body.include_corp,
+            progress_cb=report,
+            should_stop=lambda: token.cancelled,
+        )
+        if res.get("ok"):
+            publish_event("query_orders_updated", res)
+        return res
+
+    job = get_job_manager().submit(
+        "esi_orders_sync",
+        "ESI 同步钱包与挂单",
+        _job,
+        dedup_key="esi_orders_sync",
+    )
+    return {"ok": True, "job_id": job.id, "status": job.status}
 
 
 @router.get("/item/{type_id}")

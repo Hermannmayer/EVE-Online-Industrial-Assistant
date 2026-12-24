@@ -228,13 +228,18 @@ def _probe_db_timestamps(conn, conn_mgr=None) -> dict[str, float]:
                 out["lp_store"] = _parse_ts(row[0])
     except Exception:
         log.debug("探测 lp_store_offers 更新时间失败", exc_info=True)
-    try:
-        if _table_exists(conn, "industry_cost_indices"):
-            row = conn.execute("SELECT MAX(updated_at) FROM industry_cost_indices").fetchone()
-            if row and row[0]:
-                out["industry"] = _parse_ts(row[0])
-    except Exception:
-        log.debug("探测 industry_cost_indices 更新时间失败", exc_info=True)
+    if conn_mgr is not None:
+        try:
+            with conn_mgr.connect("ref") as rconn:
+                if _table_exists(rconn, "industry_system_costs"):
+                    cols = {str(r[1]) for r in rconn.execute("PRAGMA table_info(industry_system_costs)").fetchall()}
+                    time_col = "fetch_time" if "fetch_time" in cols else ("updated_at" if "updated_at" in cols else "")
+                    if time_col:
+                        row = rconn.execute(f"SELECT MAX({time_col}) FROM industry_system_costs").fetchone()
+                        if row and row[0]:
+                            out["industry"] = _parse_ts(row[0])
+        except Exception:
+            log.debug("探测 reference.db industry_system_costs 更新时间失败", exc_info=True)
     if conn_mgr is not None:
         try:
             with conn_mgr.connect("user") as uconn:
@@ -355,12 +360,14 @@ def run_data_sync(
     region_id: int = 10000002,
     progress_cb: Callable[[str], None] | None = None,
     price_trigger: Callable[[], Any] | None = None,
+    should_stop: Callable[[], bool] | None = None,
     _db=None,
 ) -> dict[str, Any]:
     """统一执行指定领域的数据同步。
 
     - `domains=None` 时遍历全部 5 个领域（prices / history / industry / lp_store / assets）；
     - `force=False`（智能增量模式）自动跳过仍在 TTL 内的新鲜领域；
+    - `should_stop` 返回 True 时停止后续领域同步；
     - 完成后统一递增缓存版本号并清空 `services.market_chain_service` 进程级只读缓存。
     """
     selected = [str(d) for d in (domains or [m.key for m in SYNC_DOMAINS]) if str(d) in _DOMAIN_MAP]
@@ -368,6 +375,9 @@ def run_data_sync(
 
     outcomes: dict[str, dict[str, Any]] = {}
     any_updated = False
+
+    def _stopped() -> bool:
+        return bool(should_stop and should_stop())
 
     def _emit(msg: str) -> None:
         if callable(progress_cb):
@@ -381,6 +391,9 @@ def run_data_sync(
             _emit(str(msg))
 
     for key in selected:
+        if _stopped():
+            outcomes[key] = {"status": "cancelled", "summary": "任务已取消"}
+            continue
         meta = _DOMAIN_MAP[key]
         st = status_map.get(key, {})
         if not force and st.get("isFresh"):
@@ -396,13 +409,28 @@ def run_data_sync(
                     _record_sync_meta(key, "triggered", summary, _db=_db)
                     outcomes[key] = {"status": "triggered", "summary": summary, "async": True}
                 else:
+                    from core.constants import TRADE_HUBS
+                    from services import user_settings
                     from services.importers import getprices
 
-                    getprices.run_price_update(progress_cb=_pct_cb if callable(progress_cb) else None)
-                    summary = "实时市场价格已更新"
-                    _record_sync_meta(key, "ok", summary, _db=_db)
-                    outcomes[key] = {"status": "ok", "summary": summary}
-                    any_updated = True
+                    raw_regions = user_settings.load_settings().get("update_regions")
+                    target_regions = (
+                        [str(r) for r in raw_regions if str(r) in TRADE_HUBS] if isinstance(raw_regions, list) else []
+                    )
+                    res_price = getprices.run_price_update(
+                        regions=target_regions or None,
+                        progress_cb=_pct_cb if callable(progress_cb) else None,
+                        should_stop=should_stop,
+                    )
+                    if isinstance(res_price, dict) and res_price.get("cancelled"):
+                        summary = "实时市场价格同步已取消"
+                        outcomes[key] = {"status": "cancelled", "summary": summary}
+                    else:
+                        label_regions = f"（{', '.join(target_regions)}）" if target_regions else ""
+                        summary = f"实时市场价格已更新{label_regions}"
+                        _record_sync_meta(key, "ok", summary, _db=_db)
+                        outcomes[key] = {"status": "ok", "summary": summary}
+                        any_updated = True
 
             elif key == "history":
                 from services.importers.everef_history import sync_everef_history

@@ -110,8 +110,11 @@ export const MacroMatrixPane: React.FC<{
   regionId: number;
   refreshToken?: number;
   onSelectItem?: (typeId: number, name: string) => void;
-}> = ({ regionId, refreshToken = 0, onSelectItem }) => {
+  onJumpToChain?: (chainKey: string) => void;
+}> = ({ regionId, refreshToken = 0, onSelectItem, onJumpToChain }) => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const askAi = useShellStore((s) => s.askAi);
+  const addAiContextPill = useShellStore((s) => s.addAiContextPill);
 
   const [includeComponents, setIncludeComponents] = useState(false);
   const [sortBy, setSortBy] = useState<SectorSortKey>("chg_7d");
@@ -234,6 +237,38 @@ export const MacroMatrixPane: React.FC<{
     [pushToast]
   );
 
+  const addToPlan = useCallback(
+    async (tid: number, name: string) => {
+      if (tid <= 0) return;
+      try {
+        await apiSend("POST", "/api/industry/plans", {
+          product_type_id: tid,
+          product_name: name,
+          runs: 1,
+          parallels: 1,
+        });
+        pushToast("已加入制造列表", name, "success");
+      } catch (err) {
+        pushToast("加入制造列表失败", String(err), "error");
+      }
+    },
+    [pushToast]
+  );
+
+  const askAiForItem = useCallback(
+    (row: MacroBenchmarkItem) => {
+      const tid = itemTypeId(row);
+      const nm = String(row.name || tid);
+      if (tid > 0) {
+        addAiContextPill({ id: `item:${tid}`, label: nm, type: "item" });
+      }
+      askAi(
+        `请分析宏观板块成分物品「${nm}」(type_id=${tid}) 当前价 ${fmtIsk(row.price, 2)}，1日 ${fmtPct(row.chg_1d)}、7日 ${fmtPct(row.chg_7d)}、30日 ${fmtPct(row.chg_30d)}。`
+      );
+    },
+    [addAiContextPill, askAi]
+  );
+
   const itemColumns = useMemo<ColumnDef<MacroBenchmarkItem, unknown>[]>(
     () => [
       {
@@ -317,7 +352,7 @@ export const MacroMatrixPane: React.FC<{
       {
         id: "actions",
         header: "操作",
-        size: 185,
+        size: 285,
         enableSorting: false,
         meta: { align: "right" },
         cell: (c) => {
@@ -342,6 +377,12 @@ export const MacroMatrixPane: React.FC<{
               >
                 {watched ? "✓" : "+关注"}
               </RhineButton>
+              <RhineButton size="compact" onClick={() => void addToPlan(tid, nm)}>
+                +计划
+              </RhineButton>
+              <RhineButton size="compact" onClick={() => askAiForItem(row)}>
+                问 AI
+              </RhineButton>
               <RhineButton size="compact" onClick={() => copyMultibuy(nm)}>
                 Multibuy
               </RhineButton>
@@ -350,7 +391,7 @@ export const MacroMatrixPane: React.FC<{
         },
       },
     ],
-    [watchedIds, onSelectItem, toggleWatch, copyMultibuy]
+    [watchedIds, onSelectItem, toggleWatch, addToPlan, askAiForItem, copyMultibuy]
   );
 
   const getItemContextMenu = useCallback(
@@ -370,12 +411,21 @@ export const MacroMatrixPane: React.FC<{
           onClick: () => void toggleWatch(tid, nm),
         },
         {
+          label: "加入制造列表",
+          disabled: tid <= 0,
+          onClick: () => void addToPlan(tid, nm),
+        },
+        {
+          label: "问 AI",
+          onClick: () => askAiForItem(row),
+        },
+        {
           label: "复制 Multibuy",
           onClick: () => copyMultibuy(nm),
         },
       ];
     },
-    [watchedIds, onSelectItem, toggleWatch, copyMultibuy]
+    [watchedIds, onSelectItem, toggleWatch, addToPlan, askAiForItem, copyMultibuy]
   );
 
   return (
@@ -387,7 +437,7 @@ export const MacroMatrixPane: React.FC<{
       >
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[var(--text-secondary)]">
-            按 6 大经济板块查看多周期涨跌幅；点击行可查看下方基准物品。
+            宏观矩阵看 6 大板块轮动（中短线板块强弱）；经典 MER 看 MPI/PPPI/SPPI/CPI/PLEX 宏观物价周期。
           </span>
           {updatedDate && <RhineBadge tone="neutral">快照 {updatedDate}</RhineBadge>}
           <RhineBadge tone="cyan">{sectors.length} 板块</RhineBadge>
@@ -574,9 +624,16 @@ export const MacroMatrixPane: React.FC<{
               全部成分展开 ({activeSector?.all_items?.length ?? 0})
             </RhineButton>
             {activeSector && (
-              <span className="text-[var(--text-secondary)] ml-1" style={{ fontSize: "var(--fs-xs)" }}>
-                板块总计 {activeSector.item_count} 种有成交物品
-              </span>
+              <>
+                {onJumpToChain && (
+                  <RhineButton size="compact" onClick={() => onJumpToChain(activeSector.key)}>
+                    查看产业链
+                  </RhineButton>
+                )}
+                <span className="text-[var(--text-secondary)] ml-1" style={{ fontSize: "var(--fs-xs)" }}>
+                  板块总计 {activeSector.item_count} 种有成交物品
+                </span>
+              </>
             )}
           </div>
         }

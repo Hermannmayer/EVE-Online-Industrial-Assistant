@@ -319,6 +319,7 @@ async def main(progress_cb=None):
     log.info(f"候选物品数: {len(type_ids)}（已缓存的组在 download_all 里筛掉，不重复处理）")
 
     async with aiohttp.ClientSession(
+        trust_env=True,
         headers={"Accept": "image/png", "User-Agent": "EveDataCrawler/1.0"},
         timeout=aiohttp.ClientTimeout(total=30),
         connector=aiohttp.TCPConnector(limit=CONCURRENCY, limit_per_host=CONCURRENCY),

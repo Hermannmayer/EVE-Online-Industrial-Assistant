@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useShellStore } from "../../stores/useShellStore";
+import { isDesktopEnv, openToolWindow } from "../../lib/desktop";
 import { RhineIcon } from "../ui/RhineIcon";
 
 interface RawStartupStep {
@@ -65,10 +66,11 @@ export const SplashScreen: React.FC = () => {
   const initialized = useShellStore((s) => s.initialized);
   const splashEnabled = useShellStore((s) => s.rhine.splash_enabled);
   const setSplashVisible = useShellStore((s) => s.setSplashVisible);
+  const openDialog = useShellStore((s) => s.openDialog);
 
   const [dismissed, setDismissed] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [stageText, setStageText] = useState("正在检查数据就绪状态...");
+  const [stageText, setStageText] = useState("正在初始化终端内核...");
   const [messageText, setMessageText] = useState("");
   const [steps, setSteps] = useState<StartupStep[]>([]);
   const [typeLen, setTypeLen] = useState(0);
@@ -77,7 +79,7 @@ export const SplashScreen: React.FC = () => {
   const exitTimerRef = useRef<number | null>(null);
   const pollTimerRef = useRef<number | null>(null);
 
-  const visible = initialized && splashEnabled && !dismissed;
+  const visible = !dismissed && (!initialized || splashEnabled);
   const fullTelemetry =
     progress >= 100 ? "SYSTEM ONLINE // ACCESS GRANTED" : "INITIALIZING INDUSTRIAL KERNEL...";
 
@@ -124,12 +126,32 @@ export const SplashScreen: React.FC = () => {
     let activeController: AbortController | null = null;
     let attempts = 0;
 
-    const scheduleExit = () => {
+    const scheduleExit = (needsWizard = false) => {
       if (closedRef.current || exitTimerRef.current !== null) return;
       exitTimerRef.current = window.setTimeout(() => {
         if (!closedRef.current) {
           closedRef.current = true;
           setDismissed(true);
+          let skippedThisSession = false;
+          try {
+            skippedThisSession = window.sessionStorage.getItem("eve_init_auto_skipped") === "1";
+          } catch {
+            skippedThisSession = false;
+          }
+          if (needsWizard && !skippedThisSession) {
+            if (isDesktopEnv()) {
+              void openToolWindow(
+                "init-wizard",
+                "/window/init-wizard?auto=1",
+                "数据初始化",
+                720,
+                580,
+                true
+              );
+            } else {
+              openDialog("init-wizard");
+            }
+          }
         }
       }, EXIT_HOLD_MS);
     };
@@ -142,13 +164,37 @@ export const SplashScreen: React.FC = () => {
       const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
       try {
-        const resp = await fetch("/api/system/startup-checks", {
-          headers: { Accept: "application/json" },
-          signal: controller.signal,
-        });
+        const [resp, initResp] = await Promise.all([
+          fetch("/api/system/startup-checks", {
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          }),
+          fetch("/api/system/init/status?probe_esi=false", {
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          }).catch(() => null),
+        ]);
         window.clearTimeout(timeoutId);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = (await resp.json()) as StartupChecksPayload;
+        let missingCount = 0;
+        if (initResp && initResp.ok) {
+          try {
+            const initData = (await initResp.json()) as {
+              missing_count?: number;
+              critical_done?: boolean;
+            };
+            missingCount =
+              typeof initData.missing_count === "number"
+                ? initData.missing_count
+                : initData.critical_done === false
+                ? 1
+                : 0;
+          } catch {
+            missingCount = 0;
+          }
+        }
+        const needsWizard = missingCount > 0;
         if (closedRef.current) return;
 
         const nextSteps = Array.isArray(data.steps)
@@ -162,16 +208,22 @@ export const SplashScreen: React.FC = () => {
         if (typeof data.stage === "string" && data.stage.trim()) {
           setStageText(data.stage.trim());
         } else {
-          setStageText(hasPending ? "正在检查核心数据模块..." : "启动检查完成");
+          setStageText(
+            hasPending
+              ? "正在检查核心数据模块..."
+              : needsWizard
+              ? `检测到 ${missingCount} 项数据待初始化，正在打开向导...`
+              : "启动检查完成"
+          );
         }
         if (typeof data.message === "string") {
           setMessageText(data.message);
         } else if (nextSteps.length > 0 && !hasPending) {
           const readyCount = nextSteps.filter((s) => s.state === "ready").length;
-          const missingCount = nextSteps.filter((s) => s.state === "missing").length;
+          const missingStepCount = nextSteps.filter((s) => s.state === "missing").length;
           setMessageText(
-            missingCount > 0
-              ? `已就绪 ${readyCount} 项，待初始化 ${missingCount} 项`
+            missingStepCount > 0
+              ? `已就绪 ${readyCount} 项，待初始化 ${missingStepCount} 项`
               : `全部 ${readyCount} 项启动检查已就绪`
           );
         }
@@ -180,7 +232,7 @@ export const SplashScreen: React.FC = () => {
           pollTimerRef.current = window.setTimeout(() => void runCheck(), POLL_INTERVAL_MS);
         } else {
           setProgress(100);
-          scheduleExit();
+          scheduleExit(needsWizard);
         }
       } catch {
         window.clearTimeout(timeoutId);
@@ -188,7 +240,7 @@ export const SplashScreen: React.FC = () => {
         setProgress(100);
         setStageText("启动检查暂不可用，正在进入主界面...");
         setMessageText("可稍后在系统设置中查看数据状态");
-        scheduleExit();
+        scheduleExit(false);
       } finally {
         if (activeController === controller) activeController = null;
       }

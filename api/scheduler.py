@@ -114,7 +114,7 @@ class BackgroundScheduler:
         regions_raw = settings.get("update_regions")
         regions = [str(r) for r in regions_raw if r] if isinstance(regions_raw, list) and regions_raw else ["Jita"]
 
-        def _job(_token: Any, report: Any) -> dict[str, Any]:
+        def _job(token: Any, report: Any) -> dict[str, Any]:
             report(0, 1, f"正在自动同步行情价格（{', '.join(regions)}）...")
             from services.data_sync_service import (
                 _emit_sync_event,
@@ -127,7 +127,13 @@ class BackgroundScheduler:
                 if msg:
                     report(0, 1, str(msg))
 
-            getprices.run_price_update(regions=regions, progress_cb=_pct_cb)
+            res = getprices.run_price_update(
+                regions=regions,
+                progress_cb=_pct_cb,
+                should_stop=lambda: token.cancelled,
+            )
+            if isinstance(res, dict) and res.get("cancelled"):
+                return {"ok": False, "cancelled": True, "regions": regions}
             summary = f"实时市场价格已更新（{', '.join(regions)}）"
             _record_sync_meta("prices", "ok", summary)
             gen = bump_cache_generation(_emit=False)
@@ -142,7 +148,7 @@ class BackgroundScheduler:
             publish_event("price_freshness", get_price_freshness())
             return {"ok": True, "regions": regions, "summary": summary}
 
-        get_job_manager().submit("price_sync", "自动更新市场行情", _job)
+        get_job_manager().submit("data_sync", "自动更新市场行情", _job, dedup_key="data_sync:prices")
 
     def _loop(self) -> None:
         started_at = time.monotonic()

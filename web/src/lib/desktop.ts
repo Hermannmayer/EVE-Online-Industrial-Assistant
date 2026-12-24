@@ -3,11 +3,23 @@
  * 浏览器模式下自动平滑降级为 window.open 与应用内提示。
  */
 
+export type WindowResizeEdge =
+  | "left"
+  | "right"
+  | "top"
+  | "bottom"
+  | "top-left"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-right";
+
 interface PyWebViewApi {
   is_desktop?: () => Promise<boolean>;
   window_minimize?: () => Promise<{ ok: boolean }>;
   window_toggle_maximize?: () => Promise<{ ok: boolean; maximized: boolean }>;
   window_begin_move?: () => Promise<{ ok: boolean; native?: boolean }>;
+  window_begin_resize?: (edge: WindowResizeEdge) => Promise<{ ok: boolean }>;
+  window_get_state?: () => Promise<{ ok: boolean; maximized: boolean; on_top: boolean }>;
   window_set_on_top?: (onTop: boolean) => Promise<{ ok: boolean; on_top: boolean }>;
   window_hide_to_tray?: () => Promise<{ ok: boolean }>;
   window_close?: () => Promise<{ ok: boolean }>;
@@ -20,6 +32,7 @@ interface PyWebViewApi {
     onTop?: boolean
   ) => Promise<{ ok: boolean; reused?: boolean; on_top?: boolean }>;
   set_tool_on_top?: (key: string, onTop: boolean) => Promise<{ ok: boolean; on_top?: boolean }>;
+  get_tool_on_top?: (key: string) => Promise<{ ok: boolean; key?: string; on_top: boolean }>;
   close_tool_window?: (key: string) => Promise<{ ok: boolean }>;
   open_external_url?: (url: string) => Promise<{ ok: boolean }>;
   open_path_in_explorer?: (path: string) => Promise<{ ok: boolean }>;
@@ -41,6 +54,30 @@ export function getDesktopApi(): PyWebViewApi | null {
 
 export function isDesktopEnv(): boolean {
   return Boolean(window.pywebview?.api);
+}
+
+export function subscribeDesktopReady(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  if (isDesktopEnv()) {
+    cb();
+    return () => {};
+  }
+  const handler = () => cb();
+  window.addEventListener("pywebviewready", handler);
+  return () => window.removeEventListener("pywebviewready", handler);
+}
+
+export async function getToolOnTop(key: string): Promise<boolean | null> {
+  const api = getDesktopApi();
+  if (api?.get_tool_on_top) {
+    try {
+      const res = await api.get_tool_on_top(key);
+      if (res?.ok && typeof res.on_top === "boolean") return res.on_top;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export async function openToolWindow(
@@ -67,6 +104,28 @@ export async function setToolOnTop(key: string, onTop: boolean): Promise<boolean
     return Boolean(res?.ok);
   }
   return false;
+}
+
+export async function closeToolWindow(key: string): Promise<void> {
+  const api = getDesktopApi();
+  if (api?.close_tool_window) {
+    await api.close_tool_window(key);
+    return;
+  }
+  window.close();
+}
+
+export function dispatchAskAiFromToolWindow(prompt: string): void {
+  const text = (prompt || "").trim();
+  if (!text) return;
+  try {
+    window.localStorage.setItem(
+      "eve_ask_ai_bridge",
+      JSON.stringify({ prompt: text, ts: Date.now() })
+    );
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {

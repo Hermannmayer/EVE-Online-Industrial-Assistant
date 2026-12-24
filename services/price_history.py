@@ -103,10 +103,11 @@ async def fetch_history(
     headers = {"If-None-Match": etag} if etag else None
 
     async def _do(s: aiohttp.ClientSession) -> list[dict] | None | object:
+        req_timeout = aiohttp.ClientTimeout(total=20, sock_connect=10, sock_read=15)
         max_attempts = 3
         for attempt in range(max_attempts):
             try:
-                async with s.get(url, params=params, headers=headers) as resp:
+                async with s.get(url, params=params, headers=headers, timeout=req_timeout) as resp:
                     if resp.status == 304:
                         return NOT_MODIFIED
                     if resp.status == 404:

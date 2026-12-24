@@ -3,12 +3,13 @@
  * 钱包交易记录粘贴、批量市价/手动设成本价与科研/制造蓝图规划录入。
  */
 
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { readFromClipboard } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { RhineDialog } from "../ui/RhineDialog";
 import { RhineBadge, RhineButton, RhineInput } from "../ui/RhineControls";
+import { RhineContextMenu, type RhineMenuItem } from "../ui/RhineContextMenu";
 import { useShellStore } from "../../stores/useShellStore";
 
 export interface HangarOption {
@@ -492,8 +493,6 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const lastSelIdxRef = useRef<number | null>(null);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const [clampedPos, setClampedPos] = useState<{ left: number; top: number } | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   const [pickSourceHangar, setPickSourceHangar] = useState<HangarOption | null>(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -520,34 +519,6 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = ({
       })
       .catch(() => {});
   }, [open, defaultHangarId, hangars, initialMode]);
-
-  useEffect(() => {
-    if (!menuPos) return;
-    const close = () => setMenuPos(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [menuPos]);
-
-  useLayoutEffect(() => {
-    if (!menuPos) {
-      setClampedPos(null);
-      return;
-    }
-    const el = menuRef.current;
-    const w = el ? el.getBoundingClientRect().width : 210;
-    const h = el ? el.getBoundingClientRect().height : 320;
-    setClampedPos({
-      left: Math.min(Math.max(8, menuPos.x), Math.max(8, window.innerWidth - w - 8)),
-      top: Math.min(Math.max(8, menuPos.y), Math.max(8, window.innerHeight - h - 8)),
-    });
-  }, [menuPos]);
 
   const runPreview = useCallback(
     async (textOverride?: string, modeOverride?: "full" | "incremental", hubOverride?: string) => {
@@ -1210,116 +1181,74 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = ({
       </RhineDialog>
 
       {/* 导入审阅表右键菜单 */}
-      {menuPos && (
-        <div
-          ref={menuRef}
-          style={{
-            left: clampedPos?.left ?? menuPos.x,
-            top: clampedPos?.top ?? menuPos.y,
-            fontSize: "var(--fs-base)",
-          }}
-          className="fixed z-[120] min-w-[200px] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl py-1 rhine-frame"
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              setMenuPos(null);
-              void applyMarketPricesToSelected("sell", 1);
-            }}
-          >
-            设置为卖单价
-          </button>
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              setMenuPos(null);
-              void applyMarketPricesToSelected("buy", 1);
-            }}
-          >
-            设置为买单价
-          </button>
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              setMenuPos(null);
-              void applyMarketPricesToSelected("avg", 1);
-            }}
-          >
-            设置为均价
-          </button>
-          <div className="my-1 border-t border-[var(--border)]" />
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 text-[var(--accent-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              setMenuPos(null);
-              deleteSelectedRows();
-            }}
-          >
-            {selectedIds.size > 1 ? `删除选中行 (${selectedIds.size})` : "删除该行"}
-          </button>
-          <div className="my-1 border-t border-[var(--border)]" />
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              setMenuPos(null);
-              void applyMarketPricesToSelected("sell", discount);
-            }}
-          >
-            卖价 × {discount.toFixed(2)}
-          </button>
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              setMenuPos(null);
-              void applyMarketPricesToSelected("buy", discount);
-            }}
-          >
-            买价 × {discount.toFixed(2)}
-          </button>
-          {otherHangars.length > 0 && (
-            <>
-              <div className="my-1 border-t border-[var(--border)]" />
-              <div
-                className="px-3 py-1 text-[var(--text-secondary)] font-medium"
-                style={{ fontSize: "var(--fs-xs)" }}
-              >
-                来自其他机库
-              </div>
-              {otherHangars.map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  className="w-full text-left pl-5 pr-3 py-1 hover:bg-[var(--bg-hover)] cursor-pointer truncate"
-                  onClick={() => {
-                    setMenuPos(null);
-                    setPickSourceHangar(h);
-                  }}
-                >
-                  {getHangarDisplayLabel(h)}
-                </button>
-              ))}
-            </>
-          )}
-          <div className="my-1 border-t border-[var(--border)]" />
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              setMenuPos(null);
-              filterNoChangeRows();
-            }}
-          >
-            过滤无变化项
-          </button>
-        </div>
-      )}
+      <RhineContextMenu
+        open={Boolean(menuPos)}
+        x={menuPos?.x ?? 0}
+        y={menuPos?.y ?? 0}
+        onClose={() => setMenuPos(null)}
+        items={
+          [
+            {
+              key: "set-sell",
+              label: "设置为卖单价",
+              icon: "coins",
+              onClick: () => void applyMarketPricesToSelected("sell", 1),
+            },
+            {
+              key: "set-buy",
+              label: "设置为买单价",
+              icon: "coins",
+              onClick: () => void applyMarketPricesToSelected("buy", 1),
+            },
+            {
+              key: "set-avg",
+              label: "设置为均价",
+              icon: "coins",
+              onClick: () => void applyMarketPricesToSelected("avg", 1),
+            },
+            { key: "div-1", divider: true },
+            {
+              key: "delete",
+              label: selectedIds.size > 1 ? `删除选中行 (${selectedIds.size})` : "删除该行",
+              icon: "trash",
+              danger: true,
+              onClick: deleteSelectedRows,
+            },
+            { key: "div-2", divider: true },
+            {
+              key: "sell-mult",
+              label: `卖价 × ${discount.toFixed(2)}`,
+              onClick: () => void applyMarketPricesToSelected("sell", discount),
+            },
+            {
+              key: "buy-mult",
+              label: `买价 × ${discount.toFixed(2)}`,
+              onClick: () => void applyMarketPricesToSelected("buy", discount),
+            },
+            ...(otherHangars.length > 0
+              ? [
+                  { key: "div-3", divider: true },
+                  {
+                    key: "from-hangar",
+                    label: "来自其他机库",
+                    icon: "warehouse",
+                    children: otherHangars.map((h) => ({
+                      key: `hangar-${h.id}`,
+                      label: getHangarDisplayLabel(h),
+                      onClick: () => setPickSourceHangar(h),
+                    })),
+                  },
+                ]
+              : []),
+            { key: "div-4", divider: true },
+            {
+              key: "filter-unchanged",
+              label: "过滤无变化项",
+              onClick: filterNoChangeRows,
+            },
+          ] satisfies RhineMenuItem[]
+        }
+      />
 
       {/* 跨机库选物弹窗 */}
       <HangarPickDialog

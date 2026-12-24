@@ -19,6 +19,7 @@ import { RhineDialog } from "../../components/ui/RhineDialog";
 import { RhineDataTable } from "../../components/table/RhineDataTable";
 import { RhineChartStage, RhineEChart } from "../../components/chart/RhineEChart";
 import { RhineIcon } from "../../components/ui/RhineIcon";
+import { RhineContextMenu, type RhineMenuItem } from "../../components/ui/RhineContextMenu";
 import { useShellStore } from "../../stores/useShellStore";
 
 export interface WatchlistPaneProps {
@@ -1254,72 +1255,55 @@ export const WatchlistPane: React.FC<WatchlistPaneProps> = ({
       </div>
 
       {/* 右键菜单 */}
-      {ctxMenu && (
-        <div
-          className="fixed z-[110] min-w-[172px] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl py-1 rhine-frame"
-          style={{ left: ctxMenu.x, top: ctxMenu.y, fontSize: "var(--fs-base)" }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              const target = ctxMenu.item;
-              setCtxMenu(null);
-              openThreshold(target, "buy");
-            }}
-          >
-            设置买价阈值
-          </button>
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              const target = ctxMenu.item;
-              setCtxMenu(null);
-              openThreshold(target, "sell");
-            }}
-          >
-            设置卖价阈值
-          </button>
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              const target = ctxMenu.item;
-              setCtxMenu(null);
-              void copyMultibuy(target, 1);
-            }}
-          >
-            复制 Multibuy
-          </button>
-          {onOpenItemDetail && (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
-              onClick={() => {
-                const target = ctxMenu.item;
-                setCtxMenu(null);
-                onOpenItemDetail(target.type_id, target.name, target.region_id);
-              }}
-            >
-              打开详情抽屉
-            </button>
-          )}
-          <div className="my-1 border-t border-[var(--border)]" />
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 text-[var(--accent-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              const target = ctxMenu.item;
-              setCtxMenu(null);
-              setDeleteTarget(target);
-            }}
-          >
-            删除
-          </button>
-        </div>
-      )}
+      <RhineContextMenu
+        open={Boolean(ctxMenu)}
+        x={ctxMenu?.x ?? 0}
+        y={ctxMenu?.y ?? 0}
+        onClose={() => setCtxMenu(null)}
+        items={
+          ctxMenu
+            ? ([
+                {
+                  key: "buy-th",
+                  label: "设置买价阈值",
+                  icon: "bell",
+                  onClick: () => openThreshold(ctxMenu.item, "buy"),
+                },
+                {
+                  key: "sell-th",
+                  label: "设置卖价阈值",
+                  icon: "bell",
+                  onClick: () => openThreshold(ctxMenu.item, "sell"),
+                },
+                {
+                  key: "copy-mb",
+                  label: "复制 Multibuy",
+                  icon: "copy",
+                  onClick: () => void copyMultibuy(ctxMenu.item, 1),
+                },
+                ...(onOpenItemDetail
+                  ? [
+                      {
+                        key: "detail",
+                        label: "打开详情抽屉",
+                        icon: "chart-line",
+                        onClick: () =>
+                          onOpenItemDetail(ctxMenu.item.type_id, ctxMenu.item.name, ctxMenu.item.region_id),
+                      },
+                    ]
+                  : []),
+                { key: "div-1", divider: true },
+                {
+                  key: "delete",
+                  label: "删除",
+                  icon: "trash",
+                  danger: true,
+                  onClick: () => setDeleteTarget(ctxMenu.item),
+                },
+              ] satisfies RhineMenuItem[])
+            : []
+        }
+      />
 
       {/* 全屏放大覆层 */}
       {fullscreenChart && activeItem && (

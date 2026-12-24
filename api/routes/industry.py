@@ -1786,32 +1786,57 @@ def patch_price_settings_route(body: PriceSettingsPatchRequest) -> dict[str, Any
 
 @router.post("/refresh-prices")
 def refresh_prices(body: RefreshPricesRequest | None = None) -> dict[str, Any]:
-    """收集活跃计划关联物品并重算价格与利润（可选触发远程 ESI 行情更新）。"""
+    """收集活跃计划关联物品并重算价格与利润（`fetch_remote=True` 时异步提交单飞任务）。"""
     req = body or RefreshPricesRequest()
     all_ids, is_cached = plan_service.collect_refresh_type_ids()
-    remote_updated = False
     if req.fetch_remote and all_ids:
+        from api.jobs import get_job_manager
         from services.importers.getprices import run_price_update
 
-        try:
-            run_price_update(regions=req.regions)
-            remote_updated = True
-        except Exception as exc:
-            log.warning("远程拉取市场价格失败", exc_info=True)
-            raise HTTPException(status_code=502, detail=f"远程拉取价格失败: {exc}") from exc
+        regions = list(req.regions) if req.regions else None
+
+        def _job(token: Any, report: Any) -> dict[str, Any]:
+            report(0, 1, "正在远程拉取市场行情…")
+            res = run_price_update(
+                regions=regions,
+                progress_cb=lambda _pct, msg: report(0, 1, str(msg)) if msg else None,
+                should_stop=lambda: token.cancelled,
+            )
+            if isinstance(res, dict) and res.get("cancelled"):
+                return {"ok": False, "cancelled": True}
+            updated, failed = _recalculate_active_plans(get_container().db)
+            bus = get_event_bus()
+            bus.publish(
+                EVENT_PRICES_UPDATED,
+                {"action": "industry_refresh", "type_count": len(all_ids), "remote_updated": True},
+            )
+            bus.publish(EVENT_PLANS_CHANGED, {"action": "refresh_prices", "updated": updated})
+            report(1, 1, "行情更新并重算完成")
+            return {"ok": True, "updated": updated, "failed": failed, "type_count": len(all_ids)}
+
+        job = get_job_manager().submit("data_sync", "刷新市场行情（工业）", _job, dedup_key="data_sync:prices")
+        return {
+            "ok": True,
+            "async": True,
+            "job_id": job.id,
+            "status": job.status,
+            "type_count": len(all_ids),
+            "cached_count": is_cached,
+        }
 
     updated, failed = _recalculate_active_plans(get_container().db)
     bus = get_event_bus()
     bus.publish(
         EVENT_PRICES_UPDATED,
-        {"action": "industry_refresh", "type_count": len(all_ids), "remote_updated": remote_updated},
+        {"action": "industry_refresh", "type_count": len(all_ids), "remote_updated": False},
     )
     bus.publish(EVENT_PLANS_CHANGED, {"action": "refresh_prices", "updated": updated})
     return {
         "ok": True,
+        "async": False,
         "type_count": len(all_ids),
         "cached_count": is_cached,
-        "remote_updated": remote_updated,
+        "remote_updated": False,
         "updated": updated,
         "failed": failed,
     }

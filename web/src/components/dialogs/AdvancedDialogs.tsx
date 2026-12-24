@@ -12,6 +12,7 @@ import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { RhineBadge, RhineButton, RhineInput, RhineSearchField } from "../ui/RhineControls";
+import { RhineContextMenu, type RhineMenuItem } from "../ui/RhineContextMenu";
 import { RhineDialog } from "../ui/RhineDialog";
 
 export interface SimplePlanRow {
@@ -628,6 +629,7 @@ export const CompareItemsDialog: React.FC<{
   const [error, setError] = useState("");
   const [statusText, setStatusText] = useState("");
   const [result, setResult] = useState<CompareResponse | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; row: CompareResultRow } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -1008,7 +1010,11 @@ export const CompareItemsDialog: React.FC<{
                   return (
                     <tr
                       key={row.type_id}
-                      className={`border-b border-[var(--border)]/40 ${
+                      onContextMenu={(ev) => {
+                        ev.preventDefault();
+                        setRowMenu({ x: ev.clientX, y: ev.clientY, row });
+                      }}
+                      className={`border-b border-[var(--border)]/40 hover:bg-[var(--row-hover-bg)] ${
                         isBest
                           ? "bg-[var(--accent-green)]/12"
                           : idx % 2 === 1
@@ -1064,6 +1070,66 @@ export const CompareItemsDialog: React.FC<{
           )}
         </div>
       </div>
+
+      <RhineContextMenu
+        open={Boolean(rowMenu)}
+        x={rowMenu?.x ?? 0}
+        y={rowMenu?.y ?? 0}
+        onClose={() => setRowMenu(null)}
+        items={
+          rowMenu
+            ? ([
+                {
+                  key: "copy-name",
+                  label: `复制名称「${rowMenu.row.name.length > 14 ? `${rowMenu.row.name.slice(0, 14)}…` : rowMenu.row.name}」`,
+                  icon: "copy",
+                  onClick: () => {
+                    void copyToClipboard(rowMenu.row.name);
+                    setStatusText(`已复制名称：${rowMenu.row.name}`);
+                  },
+                },
+                {
+                  key: "copy-id",
+                  label: `复制 Type ID (${rowMenu.row.type_id})`,
+                  icon: "copy",
+                  onClick: () => {
+                    void copyToClipboard(String(rowMenu.row.type_id));
+                    setStatusText(`已复制 Type ID：${rowMenu.row.type_id}`);
+                  },
+                },
+                {
+                  key: "copy-row",
+                  label: "复制本行数据 (TSV)",
+                  icon: "file-text",
+                  disabled: !result,
+                  onClick: () => {
+                    if (!result) return;
+                    const line = result.columns
+                      .map((c) => formatCompareCell(c.key, rowMenu.row[c.key]))
+                      .join("\t");
+                    void copyToClipboard(line);
+                    setStatusText(`已复制行数据：${rowMenu.row.name}`);
+                  },
+                },
+                { key: "div-1", divider: true },
+                {
+                  key: "remove",
+                  label: "从对比列表移除",
+                  icon: "trash",
+                  danger: true,
+                  onClick: () => {
+                    const tid = rowMenu.row.type_id;
+                    setItems((prev) => prev.filter((x) => x.type_id !== tid));
+                    setResult((prev) =>
+                      prev ? { ...prev, rows: prev.rows.filter((r) => r.type_id !== tid) } : null
+                    );
+                    setStatusText(`已移除：${rowMenu.row.name}`);
+                  },
+                },
+              ] satisfies RhineMenuItem[])
+            : []
+        }
+      />
     </RhineDialog>
   );
 };

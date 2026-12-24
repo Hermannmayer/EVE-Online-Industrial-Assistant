@@ -1,7 +1,7 @@
 /**
  * 市场监测页（MarketMonitorPage）：统一整合关注列表（WatchlistPane）与市场脉搏全部 9 个子面板。
  */
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet } from "../../lib/api";
 import { useShellStore } from "../../stores/useShellStore";
 import { RhineButton } from "../../components/ui/RhineControls";
@@ -27,7 +27,7 @@ const HUB_OPTIONS = [
   { value: 10000043, label: "Amarr · 艾玛 (Domain)" },
   { value: 10000032, label: "Dodixie · 多迪谢 (Sinq Laison)" },
   { value: 10000030, label: "Rens · 伦斯 (Heimatar)" },
-  { value: 10000028, label: "Hek · 赫克" },
+  { value: 10000042, label: "Hek · 赫克" },
 ];
 
 const MONITOR_TABS: Array<{ key: MonitorTab; label: string }> = [
@@ -43,6 +43,7 @@ export const MarketMonitorPage: React.FC = () => {
   const askAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const eventVersion = useShellStore((s) => s.eventVersion);
+  const aiAlertBadge = useShellStore((s) => s.aiAlertBadge);
 
   const [activeTab, setActiveTab] = useState<MonitorTab>("chains");
   const [macroSubTab, setMacroSubTab] = useState<MacroSubTab>("matrix");
@@ -79,25 +80,47 @@ export const MarketMonitorPage: React.FC = () => {
   const [drawerTypeId, setDrawerTypeId] = useState<number | null>(null);
   const [drawerName, setDrawerName] = useState<string>("");
   const [refreshTick, setRefreshTick] = useState<number>(0);
+  const chainKeyRef = useRef<string>("");
+  const chainReqSeqRef = useRef<number>(0);
+  const chainCacheRef = useRef<
+    Map<string, { chain: Record<string, unknown>; catalog: Array<Record<string, unknown>> }>
+  >(new Map());
+
+  useEffect(() => {
+    chainKeyRef.current = chainKey;
+  }, [chainKey]);
 
   const sseVersion =
     (eventVersion.watchlist_changed ?? 0) +
     (eventVersion.prices_updated ?? 0) +
     (eventVersion.plans_changed ?? 0);
 
+  useEffect(() => {
+    chainCacheRef.current.clear();
+  }, [refreshTick, sseVersion]);
+
   const loadOverview = useCallback(
     async (opts?: { chain?: string; query?: string }) => {
       setOverviewLoading(true);
       try {
+        const targetChain = opts?.chain ?? chainKeyRef.current;
         const qs = new URLSearchParams({
           region_id: String(regionId),
           days: String(days),
-          chain_key: opts?.chain ?? chainKey,
+          chain_key: targetChain,
           catalog_query: opts?.query ?? catalogQuery,
         });
         const data = await apiGet<PulseOverviewData>(`/api/pulse/overview?${qs.toString()}`);
         setOverview(data);
-        if (!chainKey && data.selected_chain_key) {
+        const selKey = String(data.selected_chain_key || targetChain || "");
+        if (selKey && data.active_chain && !opts?.query && !catalogQuery.trim()) {
+          chainCacheRef.current.set(`${regionId}:${days}:${selKey}`, {
+            chain: data.active_chain,
+            catalog: Array.isArray(data.catalog) ? data.catalog : [],
+          });
+        }
+        if (!chainKeyRef.current && data.selected_chain_key) {
+          chainKeyRef.current = data.selected_chain_key;
           setChainKey(data.selected_chain_key);
         }
       } catch {
@@ -106,7 +129,80 @@ export const MarketMonitorPage: React.FC = () => {
         setOverviewLoading(false);
       }
     },
-    [regionId, days, chainKey, catalogQuery],
+    [regionId, days, catalogQuery],
+  );
+
+  const handleSelectChain = useCallback(
+    (k: string) => {
+      const nextKey = String(k || "").trim();
+      if (!nextKey) return;
+      chainKeyRef.current = nextKey;
+      setChainKey(nextKey);
+
+      const cacheKey = `${regionId}:${days}:${nextKey}`;
+      const cached = chainCacheRef.current.get(cacheKey);
+
+      setOverview((prev) => {
+        if (!prev) return prev;
+        if (cached) {
+          return {
+            ...prev,
+            selected_chain_key: nextKey,
+            active_chain: cached.chain,
+            catalog: cached.catalog,
+          };
+        }
+        const summary = Array.isArray(prev.chains)
+          ? prev.chains.find((c) => String(c.key || "") === nextKey) ?? null
+          : null;
+        if (!summary) {
+          return { ...prev, selected_chain_key: nextKey };
+        }
+        return {
+          ...prev,
+          selected_chain_key: nextKey,
+          active_chain: summary,
+          catalog: Array.isArray(summary.components)
+            ? (summary.components as Array<Record<string, unknown>>)
+            : prev.catalog,
+        };
+      });
+
+      if (cached && Array.isArray(cached.chain.dates) && cached.chain.dates.length > 0) {
+        return;
+      }
+
+      const seq = ++chainReqSeqRef.current;
+      const qs = new URLSearchParams({
+        region_id: String(regionId),
+        days: String(days),
+      });
+      void apiGet<{
+        ok?: boolean;
+        chain?: Record<string, unknown>;
+        catalog?: Array<Record<string, unknown>>;
+      }>(`/api/pulse/chain/${encodeURIComponent(nextKey)}?${qs.toString()}`)
+        .then((res) => {
+          const chainData = res?.chain;
+          if (!chainData) return;
+          const catData = Array.isArray(res.catalog) ? res.catalog : [];
+          chainCacheRef.current.set(cacheKey, { chain: chainData, catalog: catData });
+          if (chainReqSeqRef.current !== seq || chainKeyRef.current !== nextKey) return;
+          setOverview((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              selected_chain_key: nextKey,
+              active_chain: chainData,
+              catalog: catData,
+            };
+          });
+        })
+        .catch(() => {
+          // 轻量接口失败时保留已即时切换的本地摘要，不清空大盘
+        });
+    },
+    [regionId, days],
   );
 
   useEffect(() => {
@@ -178,7 +274,15 @@ export const MarketMonitorPage: React.FC = () => {
               variant={activeTab === t.key ? "primary" : "ghost"}
               onClick={() => setActiveTab(t.key)}
             >
-              {t.label}
+              <span>{t.label}</span>
+              {t.key === "ai" && aiAlertBadge > 0 && (
+                <span
+                  className="ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--accent-red)] text-white font-bold tabular-nums"
+                  style={{ fontSize: "calc(10px * var(--font-scale, 1))", lineHeight: 1 }}
+                >
+                  {aiAlertBadge > 99 ? "99+" : aiAlertBadge}
+                </span>
+              )}
             </RhineButton>
           ))}
         </div>
@@ -247,7 +351,7 @@ export const MarketMonitorPage: React.FC = () => {
             sseVersion={sseVersion}
           />
         ) : activeTab === "chains" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 12 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 12, minHeight: "100%" }}>
             {guideVisible ? (
               <div
                 style={{
@@ -280,22 +384,17 @@ export const MarketMonitorPage: React.FC = () => {
               </div>
             )}
             <PulseIndexCards
-              cards={overview?.index_cards ?? overview?.indices ?? []}
+              cards={overview?.chains ?? []}
               selectedKey={chainKey}
-              onSelect={(k) => {
-                setChainKey(k);
-                void loadOverview({ chain: k });
-              }}
+              onSelect={handleSelectChain}
+              onAskAi={handleAskAi}
             />
             <PulseChartPanel
               regionId={regionId}
               days={days}
               overview={overview}
               onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
-              onSelectChain={(k) => {
-                setChainKey(k);
-                void loadOverview({ chain: k });
-              }}
+              onSelectChain={handleSelectChain}
               onSearchCatalog={handleSearchCatalog}
               onAskAi={handleAskAi}
             />
@@ -345,6 +444,10 @@ export const MarketMonitorPage: React.FC = () => {
                 regionId={regionId}
                 refreshToken={refreshTick + sseVersion}
                 onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
+                onJumpToChain={(ck) => {
+                  setActiveTab("chains");
+                  handleSelectChain(ck);
+                }}
               />
             ) : (
               <LegacyMerPane

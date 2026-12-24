@@ -109,7 +109,7 @@ class APIClient:
         limiter: RateLimiter | None = None,
     ):
         self._concurrency = concurrency
-        self._timeout = aiohttp.ClientTimeout(total=timeout)
+        self._timeout = aiohttp.ClientTimeout(total=timeout, sock_connect=10, sock_read=20)
         self._user_agent = user_agent
         self._retries = retries
         self.session: aiohttp.ClientSession | None = None
@@ -133,11 +133,15 @@ class APIClient:
 
     async def __aenter__(self):
         self.semaphore = asyncio.Semaphore(self._concurrency)
+        connector = aiohttp.TCPConnector(limit=max(self._concurrency * 2, 32), ttl_dns_cache=300)
         self.session = aiohttp.ClientSession(
+            trust_env=True,
+            timeout=self._timeout,
+            connector=connector,
             headers={
                 "Accept": "application/json",
                 "User-Agent": self._user_agent,
-            }
+            },
         )
         return self
 

@@ -156,7 +156,28 @@ body,
   font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: var(--base-font-px);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+  cursor: default;
   user-select: none;
+}
+
+img,
+a,
+svg {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+
+select,
+option {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: 1px;
 }
 
 input,
@@ -176,11 +197,18 @@ textarea,
 }
 
 /* 细长莱茵工业滚动条 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
@@ -265,6 +293,11 @@ textarea,
 @keyframes rhine-horizon-glow {
   0%, 100% { opacity: 0.62; }
   50% { opacity: 1; }
+}
+
+@keyframes rhine-menu-enter {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .rhine-indeterminate {

@@ -27,7 +27,7 @@ _MFG_EXISTS = (
 #: 截断后只能显示 792 个（丢 473 个）。制造窗口改走 `manufacturable_only=True` 下推后，
 #: 全树「可制造物品最多」的节点就是 1265（舰船装备），没有节点触顶；「全物品查询」
 #: 窗口仍按原样截断展示。
-_LIMIT = " ORDER BY i.zh_name LIMIT 2000"
+_LIMIT = " ORDER BY TRIM(COALESCE(i.zh_name, i.en_name)) LIMIT 2000"
 
 
 def _rows_to_dicts(rows) -> list[dict]:
@@ -72,6 +72,8 @@ def fetch_items(ids: list[int] | None, rid: int, manufacturable_only: bool = Fal
         placeholders = ",".join("?" * len(ids))
         where.append(f"i.market_group_id IN ({placeholders})")
         params = (rid, *ids)
+    else:
+        where.append("i.market_group_id IS NOT NULL")
     if manufacturable_only:
         where.append(_MFG_EXISTS)
     sql = _SQL + ("WHERE " + " AND ".join(where) if where else "") + _LIMIT

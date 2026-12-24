@@ -24,6 +24,7 @@ from services.bom_cost_engine import (
     _resolve_system_cost_index,
     batch_load_blueprint_materials,
 )
+from services.client import GLOBAL_ESI_LIMITER
 from services.database_manager import get_db
 from services.name_resolver import resolve_item_names_batch
 
@@ -144,21 +145,45 @@ async def _fetch_corp_offers(
     if cached_etag:
         headers["If-None-Match"] = cached_etag
 
-    try:
-        async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=timeout_s)) as resp:
-            if resp.status == 304:
-                return int(corp_id), None, cached_etag, True
-            if resp.status != 200:
-                log.warning("LP store fetch failed corp_id=%s status=%s", corp_id, resp.status)
+    max_attempts = 3
+    for attempt in range(max_attempts):
+        wait_s = 0.0
+        try:
+            await GLOBAL_ESI_LIMITER.acquire()
+            async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=timeout_s)) as resp:
+                if resp.status == 304:
+                    return int(corp_id), None, cached_etag, True
+                if resp.status in (420, 429):
+                    retry_after = resp.headers.get("Retry-After") or resp.headers.get("X-ESI-Error-Limit-Reset") or ""
+                    wait_s = float(min(int(retry_after) if str(retry_after).isdigit() else 5 * (2**attempt), 60))
+                    if attempt + 1 >= max_attempts:
+                        log.warning("LP store fetch rate-limited corp_id=%s status=%s", corp_id, resp.status)
+                        return int(corp_id), None, None, False
+                elif resp.status >= 500:
+                    wait_s = float(min(2**attempt, 8))
+                    if attempt + 1 >= max_attempts:
+                        log.warning("LP store fetch failed corp_id=%s status=%s", corp_id, resp.status)
+                        return int(corp_id), None, None, False
+                elif resp.status != 200:
+                    log.warning("LP store fetch failed corp_id=%s status=%s", corp_id, resp.status)
+                    return int(corp_id), None, None, False
+                else:
+                    data = await resp.json()
+                    etag = resp.headers.get("ETag")
+                    if isinstance(data, list):
+                        return int(corp_id), data, etag, False
+                    return int(corp_id), None, etag, False
+        except (TimeoutError, aiohttp.ClientError) as exc:
+            if attempt + 1 >= max_attempts:
+                log.warning("LP store fetch error corp_id=%s: %s", corp_id, exc)
                 return int(corp_id), None, None, False
-            data = await resp.json()
-            etag = resp.headers.get("ETag")
-            if isinstance(data, list):
-                return int(corp_id), data, etag, False
-            return int(corp_id), None, etag, False
-    except Exception as exc:
-        log.warning("LP store fetch error corp_id=%s: %s", corp_id, exc)
-        return int(corp_id), None, None, False
+            wait_s = float(min(2**attempt, 8))
+        except Exception as exc:
+            log.warning("LP store fetch error corp_id=%s: %s", corp_id, exc)
+            return int(corp_id), None, None, False
+        if wait_s > 0:
+            await asyncio.sleep(wait_s)
+    return int(corp_id), None, None, False
 
 
 async def sync_lp_store_offers_async(
@@ -185,7 +210,7 @@ async def sync_lp_store_offers_async(
         async with sem:
             return await _fetch_corp_offers(session, cid)
 
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True) as session:
         results = await asyncio.gather(*(_bounded_fetch(session, cid) for cid in corp_ids))
 
     conn_mgr = _db or get_db()

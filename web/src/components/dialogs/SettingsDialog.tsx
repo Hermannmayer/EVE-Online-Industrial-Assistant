@@ -9,6 +9,7 @@ import { RhineButton, RhineInput } from "../ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
 import { ACCENT_PRESETS, type BgMode, type LogoStyle, type TransitionMode } from "../../theme/tokens";
 import { apiGet, apiSend } from "../../lib/api";
+import { isDesktopEnv, openToolWindow } from "../../lib/desktop";
 
 interface BackupEntry {
   filename?: string;
@@ -50,6 +51,7 @@ interface AiConfigResp {
   price_in: number;
   price_out: number;
   context_window: number;
+  timeout?: number;
   supports_image: boolean;
   allow_lan: boolean;
   providers: AiProviderPreset[];
@@ -165,6 +167,7 @@ export const SettingsDialog: React.FC = () => {
   const [aiMaxTokens, setAiMaxTokens] = useState(8192);
   const [aiTemp, setAiTemp] = useState(0.3);
   const [aiContextWindow, setAiContextWindow] = useState(0);
+  const [aiTimeout, setAiTimeout] = useState(60);
   const [aiSupportsImage, setAiSupportsImage] = useState(false);
   const [aiAllowLan, setAiAllowLan] = useState(false);
   const [aiPriceIn, setAiPriceIn] = useState(1.0);
@@ -218,6 +221,7 @@ export const SettingsDialog: React.FC = () => {
         setAiMaxTokens(cfg.max_tokens || 8192);
         setAiTemp(cfg.temperature ?? 0.3);
         setAiContextWindow(cfg.context_window || 0);
+        setAiTimeout(Number(cfg.timeout) > 0 ? Math.min(300, Math.max(10, Number(cfg.timeout))) : 60);
         setAiSupportsImage(Boolean(cfg.supports_image));
         setAiAllowLan(Boolean(cfg.allow_lan));
         setAiPriceIn(cfg.price_in !== undefined ? Number(cfg.price_in) : 1.0);
@@ -265,6 +269,7 @@ export const SettingsDialog: React.FC = () => {
       max_tokens: aiMaxTokens,
       temperature: aiTemp,
       context_window: aiContextWindow,
+      timeout: Math.min(300, Math.max(10, Number(aiTimeout) || 60)),
       supports_image: aiSupportsImage,
       allow_lan: aiAllowLan,
       price_in: aiPriceIn,
@@ -406,8 +411,10 @@ export const SettingsDialog: React.FC = () => {
     setPromptPreviewVisible(next);
     if (next && !promptPreviewText) {
       try {
-        const res = await apiGet<{ prompt?: string; content?: string; text?: string }>("/api/ai/prompt-preview");
-        setPromptPreviewText(res.prompt || res.content || res.text || "");
+        const res = await apiGet<{ system_prompt?: string; prompt?: string; content?: string; text?: string }>(
+          "/api/ai/prompt-preview"
+        );
+        setPromptPreviewText(res.system_prompt || res.prompt || res.content || res.text || "");
       } catch (err) {
         setPromptPreviewText(`加载 Prompt 预览失败：${String(err)}`);
       }
@@ -563,7 +570,16 @@ export const SettingsDialog: React.FC = () => {
                     工具
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <RhineButton size="compact" onClick={() => setWizardOpen(true)}>
+                    <RhineButton
+                      size="compact"
+                      onClick={() => {
+                        if (isDesktopEnv()) {
+                          void openToolWindow("init-wizard", "/window/init-wizard", "数据初始化", 720, 580, true);
+                        } else {
+                          setWizardOpen(true);
+                        }
+                      }}
+                    >
                       打开初始化向导
                     </RhineButton>
                     <RhineButton
@@ -1021,6 +1037,19 @@ export const SettingsDialog: React.FC = () => {
                       value={aiContextWindow}
                       onChange={(e) => {
                         setAiContextWindow(Number(e.target.value));
+                        setAiDirty(true);
+                      }}
+                      className="w-full"
+                    />
+                    <RhineInput
+                      label="请求超时 (秒)"
+                      type="number"
+                      min={10}
+                      max={300}
+                      step={5}
+                      value={aiTimeout}
+                      onChange={(e) => {
+                        setAiTimeout(Number(e.target.value));
                         setAiDirty(true);
                       }}
                       className="w-full"

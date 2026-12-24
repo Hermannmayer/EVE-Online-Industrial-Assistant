@@ -5,7 +5,7 @@
  * Ctrl+C 批量复制 TSV、行与表头右键菜单（视口边界 clamp）、双击透传列 ID 与虚拟滚动。
  */
 
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type ColumnDef,
   type ColumnFiltersState,
@@ -23,6 +23,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { copyToClipboard } from "../../lib/desktop";
 import { useShellStore } from "../../stores/useShellStore";
+import { RhineContextMenu, type RhineMenuItem } from "../ui/RhineContextMenu";
 
 export interface RhineColumnMeta<TData = unknown> {
   align?: "left" | "center" | "right";
@@ -40,9 +41,13 @@ declare module "@tanstack/react-table" {
 
 export interface TableContextItem<T> {
   label: string;
+  icon?: string;
+  shortcut?: string;
+  checked?: boolean;
   danger?: boolean;
   disabled?: boolean;
   separator?: boolean;
+  children?: TableContextItem<T>[];
   onClick?: (row: T, selected: T[]) => void;
 }
 
@@ -178,8 +183,6 @@ export function RhineDataTable<T>({
   const lastClickedIdxRef = useRef<number | null>(null);
   const [menuState, setMenuState] = useState<{ x: number; y: number; row: T } | null>(null);
   const [headerMenuPos, setHeaderMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const [clampedMenuPos, setClampedMenuPos] = useState<{ left: number; top: number } | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const activeGlobalFilter = controlledFilter !== undefined ? controlledFilter : internalFilter;
@@ -187,45 +190,6 @@ export function RhineDataTable<T>({
     if (onGlobalFilterChange) onGlobalFilterChange(val);
     else setInternalFilter(val);
   };
-
-  useEffect(() => {
-    if (!menuState && !headerMenuPos) return;
-    const close = () => {
-      setMenuState(null);
-      setHeaderMenuPos(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [menuState, headerMenuPos]);
-
-  const rawMenuAnchor = menuState
-    ? { x: menuState.x, y: menuState.y }
-    : headerMenuPos
-    ? { x: headerMenuPos.x, y: headerMenuPos.y }
-    : null;
-
-  useLayoutEffect(() => {
-    if (!rawMenuAnchor) {
-      setClampedMenuPos(null);
-      return;
-    }
-    const el = menuRef.current;
-    const w = el ? el.getBoundingClientRect().width : 200;
-    const h = el ? el.getBoundingClientRect().height : 240;
-    const maxLeft = Math.max(8, window.innerWidth - w - 8);
-    const maxTop = Math.max(8, window.innerHeight - h - 8);
-    setClampedMenuPos({
-      left: Math.min(Math.max(8, rawMenuAnchor.x), maxLeft),
-      top: Math.min(Math.max(8, rawMenuAnchor.y), maxTop),
-    });
-  }, [rawMenuAnchor?.x, rawMenuAnchor?.y, Boolean(menuState), Boolean(headerMenuPos)]);
 
   const table = useReactTable({
     data,
@@ -437,6 +401,58 @@ export function RhineDataTable<T>({
   const visibleLeafCount = table.getVisibleLeafColumns().length;
   const virtualItems = virtualizer.getVirtualItems();
   const totalSize = virtualizer.getTotalSize();
+
+  const rowRhineItems = useMemo<RhineMenuItem[]>(() => {
+    if (!menuState) return [];
+    const target = menuState.row;
+    const activeItems = selectedRows.length > 0 ? selectedRows : [target];
+    const mapItems = (list: TableContextItem<T>[], prefix: string): RhineMenuItem[] =>
+      list.map((item, idx) =>
+        item.separator
+          ? { key: `${prefix}-sep-${idx}`, divider: true }
+          : {
+              key: `${prefix}-${item.label}-${idx}`,
+              label: item.label,
+              icon: item.icon,
+              shortcut: item.shortcut,
+              checked: item.checked,
+              danger: item.danger,
+              disabled: item.disabled,
+              children: item.children ? mapItems(item.children, `${prefix}-${idx}`) : undefined,
+              onClick: item.onClick ? () => item.onClick?.(target, activeItems) : undefined,
+            }
+      );
+    return mapItems(resolvedMenuItems, "row");
+  }, [menuState, selectedRows, resolvedMenuItems]);
+
+  const headerRhineItems = useMemo<RhineMenuItem[]>(() => {
+    if (!headerMenuPos) return [];
+    const cols = allLeafColumns.filter((col) => col.getCanHide());
+    const colItems: RhineMenuItem[] = cols.map((col) => {
+      const visible = col.getIsVisible();
+      const disableHide = visible && visibleLeafCount <= 1;
+      const label = typeof col.columnDef.header === "string" ? col.columnDef.header : col.id;
+      return {
+        key: `col-${col.id}`,
+        label,
+        checked: visible,
+        disabled: disableHide,
+        onClick: () => col.toggleVisibility(!visible),
+      };
+    });
+    return [
+      { key: "hdr-title", label: "显示列配置", disabled: true },
+      { key: "hdr-div-1", divider: true },
+      ...colItems,
+      { key: "hdr-div-2", divider: true },
+      {
+        key: "hdr-reset",
+        label: "重置列显示与列宽",
+        icon: "arrows-clockwise",
+        onClick: resetColumnVisibilityAndWidths,
+      },
+    ];
+  }, [headerMenuPos, allLeafColumns, visibleLeafCount, resetColumnVisibilityAndWidths]);
 
   return (
     <div
@@ -677,98 +693,22 @@ export function RhineDataTable<T>({
       </div>
 
       {/* Floating Row Context Menu */}
-      {menuState && resolvedMenuItems.length > 0 && (
-        <div
-          ref={menuRef}
-          className="fixed z-[100] min-w-[180px] max-w-[320px] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl py-1 rhine-frame"
-          style={{
-            left: clampedMenuPos?.left ?? Math.min(menuState.x, window.innerWidth - 200),
-            top: clampedMenuPos?.top ?? Math.min(menuState.y, window.innerHeight - 280),
-            fontSize: "var(--fs-base)",
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {resolvedMenuItems.map((item, idx) =>
-            item.separator ? (
-              <div key={`sep-${idx}`} className="my-1 border-t border-[var(--border)]" />
-            ) : (
-              <button
-                key={`${item.label}-${idx}`}
-                type="button"
-                disabled={item.disabled}
-                onClick={() => {
-                  const target = menuState.row;
-                  setMenuState(null);
-                  item.onClick?.(target, selectedRows.length > 0 ? selectedRows : [target]);
-                }}
-                className={`w-full text-left px-3 py-1.5 cursor-pointer disabled:opacity-40 hover:bg-[var(--bg-hover)] ${
-                  item.danger ? "text-[var(--accent-red)]" : "text-[var(--text-primary)]"
-                }`}
-              >
-                {item.label}
-              </button>
-            )
-          )}
-        </div>
-      )}
+      <RhineContextMenu
+        open={Boolean(menuState) && rowRhineItems.length > 0}
+        x={menuState?.x ?? 0}
+        y={menuState?.y ?? 0}
+        items={rowRhineItems}
+        onClose={() => setMenuState(null)}
+      />
 
       {/* Floating Header Column Visibility Menu */}
-      {headerMenuPos && (
-        <div
-          ref={menuRef}
-          className="fixed z-[100] min-w-[180px] max-w-[280px] max-h-[65vh] overflow-y-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl py-1 rhine-frame"
-          style={{
-            left: clampedMenuPos?.left ?? Math.min(headerMenuPos.x, window.innerWidth - 200),
-            top: clampedMenuPos?.top ?? Math.min(headerMenuPos.y, window.innerHeight - 280),
-            fontSize: "var(--fs-base)",
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div
-            className="px-3 py-1 font-semibold text-[var(--text-secondary)] border-b border-[var(--border)]/60 mb-1"
-            style={{ fontSize: "var(--fs-sm)" }}
-          >
-            显示列配置
-          </div>
-          {allLeafColumns
-            .filter((col) => col.getCanHide())
-            .map((col) => {
-              const visible = col.getIsVisible();
-              const disableHide = visible && visibleLeafCount <= 1;
-              const label = typeof col.columnDef.header === "string" ? col.columnDef.header : col.id;
-              return (
-                <label
-                  key={col.id}
-                  className={`flex items-center gap-2 px-3 py-1 hover:bg-[var(--bg-hover)] ${
-                    disableHide ? "opacity-45 cursor-not-allowed" : "cursor-pointer"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={visible}
-                    disabled={disableHide}
-                    onChange={(e) => col.toggleVisibility(e.target.checked)}
-                    className="accent-[var(--primary)]"
-                  />
-                  <span className="truncate text-[var(--text-primary)]">{label}</span>
-                </label>
-              );
-            })}
-          <div className="my-1 border-t border-[var(--border)]" />
-          <button
-            type="button"
-            onClick={() => {
-              setHeaderMenuPos(null);
-              resetColumnVisibilityAndWidths();
-            }}
-            className="w-full text-left px-3 py-1.5 text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            重置列显示与列宽
-          </button>
-        </div>
-      )}
+      <RhineContextMenu
+        open={Boolean(headerMenuPos) && headerRhineItems.length > 0}
+        x={headerMenuPos?.x ?? 0}
+        y={headerMenuPos?.y ?? 0}
+        items={headerRhineItems}
+        onClose={() => setHeaderMenuPos(null)}
+      />
     </div>
   );
 }

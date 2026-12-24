@@ -10,10 +10,12 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
-import { copyToClipboard, readFromClipboard } from "../../lib/desktop";
+import { closeToolWindow, copyToClipboard, readFromClipboard } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { RhineBadge, RhineButton, RhineInput, RhineSearchField } from "../ui/RhineControls";
 import { RhineDialog } from "../ui/RhineDialog";
+import { StandaloneToolWindowShell } from "../../pages/windows/StandaloneToolWindowShell";
+import { useShellStore } from "../../stores/useShellStore";
 import type { SimplePlanRow } from "./AdvancedDialogs";
 import {
   BlueprintImportChangeDialog,
@@ -1728,17 +1730,21 @@ export const MarketAdviceDialog: React.FC<{
  * ========================================================================== */
 interface InitStepStatus {
   key: string;
-  name: string;
+  name?: string;
+  label?: string;
   status: "pending" | "running" | "completed" | "failed" | "skipped" | "cancelled" | string;
   critical?: boolean;
   percent?: number;
+  progress?: number;
   message?: string;
   detail?: string;
   ready?: boolean;
+  done?: boolean;
 }
 
 interface InitStatusResp {
   running?: boolean;
+  esi?: { ok?: boolean; detail?: string };
   esi_ok?: boolean;
   network_ok?: boolean;
   net_text?: string;
@@ -1780,96 +1786,300 @@ function stepMeta(status: string): { icon: string; color: string } {
   return { icon: "⏸️", color: "var(--text-secondary)" };
 }
 
+function normalizeInitSteps(raw?: InitStepStatus[]): InitStepStatus[] {
+  if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_INIT_STEPS;
+  return raw.map((s) => {
+    const isReady = Boolean(s.ready ?? s.done);
+    const rawStatus = String(s.status || "").toLowerCase();
+    const pct =
+      typeof s.percent === "number"
+        ? s.percent
+        : typeof s.progress === "number"
+        ? s.progress
+        : isReady
+        ? 100
+        : 0;
+    return {
+      ...s,
+      name: s.name || s.label || s.key,
+      ready: isReady,
+      percent: pct,
+      status: isReady && rawStatus !== "running" ? "completed" : rawStatus || "pending",
+    };
+  });
+}
+
+function useInitWizardController(opts: {
+  enabled: boolean;
+  autoStart?: boolean;
+  onAutoDone?: () => void;
+}) {
+  const { enabled, autoStart = false, onAutoDone } = opts;
+  const [steps, setSteps] = useState<InitStepStatus[]>(DEFAULT_INIT_STEPS);
+  const [esiStatus, setEsiStatus] = useState<{ ok: boolean | null; text: string }>({
+    ok: null,
+    text: "检测中...",
+  });
+  const [isRunning, setIsRunning] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [etaSec, setEtaSec] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const autoStartedRef = React.useRef(false);
+  const autoClosedRef = React.useRef(false);
+
+  const applySnapshot = React.useCallback((res: InitStatusResp) => {
+    if (Array.isArray(res.steps) && res.steps.length > 0) {
+      setSteps(normalizeInitSteps(res.steps));
+    }
+    setIsRunning(Boolean(res.running));
+    if (typeof res.elapsed_sec === "number") setElapsedSec(res.elapsed_sec);
+    setEtaSec(res.eta_sec ?? null);
+    const netOk = res.esi_ok ?? res.network_ok ?? res.esi?.ok;
+    const netDetail = res.net_text || res.esi?.detail;
+    if (typeof netOk === "boolean" && netDetail !== "已跳过探测") {
+      setEsiStatus({ ok: netOk, text: netDetail || (netOk ? "ESI 网络正常" : "ESI 连接异常") });
+    } else if (netDetail && netDetail !== "已跳过探测") {
+      setEsiStatus({ ok: null, text: netDetail });
+    }
+  }, []);
+
+  const fetchStatus = React.useCallback(
+    async (probeEsi = true) => {
+      try {
+        const res = await apiGet<InitStatusResp>(
+          probeEsi ? "/api/system/init/status" : "/api/system/init/status?probe_esi=false"
+        );
+        applySnapshot(res);
+        setError("");
+        return res;
+      } catch (err) {
+        setError(`读取初始化状态失败：${String(err)}`);
+        return null;
+      }
+    },
+    [applySnapshot]
+  );
+
+  const runAction = React.useCallback(
+    async (payload: { action?: string; step?: string; steps?: string[] }) => {
+      setError("");
+      try {
+        const res = await apiSend<InitStatusResp>("POST", "/api/system/init/run", payload);
+        if (payload.action === "recheck" && res) {
+          applySnapshot(res);
+          return;
+        }
+        if (payload.action === "cancel") setIsRunning(false);
+        else if (payload.action !== "skip") setIsRunning(true);
+        await fetchStatus(false);
+      } catch (err) {
+        setError(`操作失败：${String(err)}`);
+      }
+    },
+    [applySnapshot, fetchStatus]
+  );
+
+  useEffect(() => {
+    if (!enabled) {
+      autoStartedRef.current = false;
+      autoClosedRef.current = false;
+      return;
+    }
+    let alive = true;
+    void fetchStatus(true).then((res) => {
+      if (!alive || !res || !autoStart || autoStartedRef.current) return;
+      const missing = (res.steps || []).some((s) => !(s.ready ?? s.done));
+      if (missing && !res.running) {
+        autoStartedRef.current = true;
+        void runAction({ action: "start" });
+      }
+    });
+
+    const es = new EventSource("/api/events/stream");
+    const onProgress = (ev: MessageEvent) => {
+      try {
+        const payload = JSON.parse(ev.data) as InitStatusResp;
+        if (alive) applySnapshot(payload);
+      } catch {
+        // ignore malformed sse frame
+      }
+    };
+    es.addEventListener("init_progress", onProgress as EventListener);
+
+    const fallbackTimer = window.setInterval(() => {
+      void fetchStatus(false);
+    }, 5000);
+
+    return () => {
+      alive = false;
+      es.removeEventListener("init_progress", onProgress as EventListener);
+      es.close();
+      window.clearInterval(fallbackTimer);
+    };
+  }, [enabled, autoStart, applySnapshot, fetchStatus, runAction]);
+
+  useEffect(() => {
+    if (!enabled || !isRunning) return;
+    const tick = window.setInterval(() => setElapsedSec((t) => t + 1), 1000);
+    return () => window.clearInterval(tick);
+  }, [enabled, isRunning]);
+
+  const totalCount = steps.length || 10;
+  const doneCount = steps.filter((s) => ["completed", "done", "ok", "skipped"].includes(s.status)).length;
+  const failedCount = steps.filter((s) => ["failed", "error", "cancelled"].includes(s.status)).length;
+  const criticalDone = steps
+    .filter((s) => s.critical !== false)
+    .every((s) => ["completed", "done", "ok"].includes(s.status));
+  const allDone = doneCount >= totalCount;
+  const totalPct = Math.round((doneCount / totalCount) * 100);
+  const etaText = allDone
+    ? "全部步骤已就绪"
+    : etaSec !== null && etaSec > 0
+    ? `已用 ${formatElapsed(elapsedSec)} · 预计剩余 ${formatElapsed(etaSec)}`
+    : elapsedSec > 0
+    ? `已用 ${formatElapsed(elapsedSec)}`
+    : `已完成 ${doneCount} / ${totalCount} 步`;
+
+  useEffect(() => {
+    if (!enabled || !autoStart || !allDone || isRunning || !onAutoDone || autoClosedRef.current) return;
+    autoClosedRef.current = true;
+    const timer = window.setTimeout(() => onAutoDone(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [enabled, autoStart, allDone, isRunning, onAutoDone]);
+
+  return {
+    steps,
+    esiStatus,
+    isRunning,
+    error,
+    totalCount,
+    doneCount,
+    failedCount,
+    criticalDone,
+    allDone,
+    totalPct,
+    etaText,
+    fetchStatus,
+    runAction,
+  };
+}
+
+const InitWizardBody: React.FC<{
+  ctrl: ReturnType<typeof useInitWizardController>;
+}> = ({ ctrl }) => (
+  <div className="flex flex-col h-full gap-3" style={{ fontSize: "var(--fs-base)" }}>
+    <div className="flex items-center justify-between gap-2 shrink-0">
+      <span className="text-[var(--text-secondary)]">
+        实时 SSE 并发检查与下载游戏数据（SDE 单飞复用，已就绪步骤自动跳过）。
+      </span>
+      <span
+        className="shrink-0"
+        style={{
+          fontSize: "var(--fs-sm)",
+          color:
+            ctrl.esiStatus.ok === true
+              ? "var(--accent-green)"
+              : ctrl.esiStatus.ok === false
+              ? "var(--accent-red)"
+              : "var(--text-secondary)",
+        }}
+      >
+        ● {ctrl.esiStatus.text}
+      </span>
+    </div>
+
+    <div className="flex-1 min-h-0 overflow-auto space-y-1.5 pr-1">
+      {ctrl.steps.map((step) => {
+        const meta = stepMeta(step.status);
+        const runningStep = step.status === "running";
+        const failedStep = step.status === "failed" || step.status === "error";
+        const canSkip = !step.critical && (step.status === "pending" || failedStep);
+        const pct = Math.min(100, Math.max(0, Number(step.percent ?? 0)));
+        return (
+          <div
+            key={step.key}
+            className="flex items-center gap-2.5 px-3 py-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)]"
+          >
+            <span className="w-6 text-center shrink-0" style={{ color: meta.color, fontSize: "var(--fs-md)" }}>
+              {meta.icon}
+            </span>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)] truncate">
+                <span className="truncate">{step.name || step.label || step.key}</span>
+                <RhineBadge tone={step.critical ? "primary" : "neutral"}>
+                  {step.critical ? "关键" : "可选"}
+                </RhineBadge>
+              </div>
+              <div className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
+                {step.detail || step.message || (step.status === "completed" ? "已就绪" : step.critical ? "等待中" : "可选")}
+              </div>
+            </div>
+
+            {runningStep && (
+              <div className="relative w-[132px] h-4 shrink-0 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] overflow-hidden">
+                <div className="h-full bg-[var(--primary)] transition-all duration-150" style={{ width: `${pct}%` }} />
+                <span
+                  className="absolute inset-0 flex items-center justify-center text-[var(--text-primary)] tabular-nums"
+                  style={{ fontSize: "var(--fs-xs)" }}
+                >
+                  {pct}%
+                </span>
+              </div>
+            )}
+
+            {failedStep && (
+              <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "retry", step: step.key })}>
+                重试
+              </RhineButton>
+            )}
+
+            {canSkip && (
+              <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "skip", step: step.key })}>
+                跳过
+              </RhineButton>
+            )}
+          </div>
+        );
+      })}
+    </div>
+
+    <div className="shrink-0 space-y-1">
+      <div className="relative h-[22px] w-full rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
+        <div className="h-full bg-[var(--primary)] transition-all duration-150" style={{ width: `${ctrl.totalPct}%` }} />
+        <div
+          className="absolute inset-0 flex items-center justify-center text-[var(--text-primary)] tabular-nums"
+          style={{ fontSize: "var(--fs-sm)" }}
+        >
+          {ctrl.doneCount} / {ctrl.totalCount} ({ctrl.totalPct}%)
+        </div>
+      </div>
+      <div className="flex items-center justify-between text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
+        <span>{ctrl.etaText}</span>
+        {ctrl.criticalDone && !ctrl.allDone && (
+          <span className="text-[var(--accent-green)]">关键数据已就绪，可先后台继续进入主界面</span>
+        )}
+      </div>
+    </div>
+  </div>
+);
+
 export const InitWizardDialog: React.FC<{
   open: boolean;
   onOpenChange: (o: boolean) => void;
   onOpenChar: () => void;
   onOpenHangar: () => void;
   onTriggerSync: (domain: string) => void;
-}> = ({ open, onOpenChange, onOpenChar, onOpenHangar, onTriggerSync }) => {
-  const [steps, setSteps] = useState<InitStepStatus[]>(DEFAULT_INIT_STEPS);
-  const [esiStatus, setEsiStatus] = useState<{ ok: boolean | null; text: string }>({ ok: null, text: "检测中..." });
-  const [isRunning, setIsRunning] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [etaSec, setEtaSec] = useState<number | null>(null);
-  const [error, setError] = useState("");
-  const [skippedKeys, setSkippedKeys] = useState<Set<string>>(new Set());
+}> = ({ open, onOpenChange, onOpenChar, onOpenHangar }) => {
+  const ctrl = useInitWizardController({ enabled: open });
 
-  const fetchStatus = async () => {
+  const markSkipSession = () => {
     try {
-      const res = await apiGet<InitStatusResp>("/api/system/init/status");
-      if (Array.isArray(res.steps) && res.steps.length > 0) {
-        setSteps(
-          res.steps.map((s) => ({
-            ...s,
-            status: s.ready ? "completed" : String(s.status || "pending").toLowerCase(),
-          }))
-        );
-      }
-      setIsRunning(Boolean(res.running));
-      if (typeof res.elapsed_sec === "number") setElapsedSec(res.elapsed_sec);
-      setEtaSec(res.eta_sec ?? null);
-      const netOk = res.esi_ok ?? res.network_ok;
-      if (typeof netOk === "boolean") {
-        setEsiStatus({ ok: netOk, text: res.net_text || (netOk ? "ESI 网络正常" : "ESI 连接异常") });
-      } else if (res.net_text) {
-        setEsiStatus({ ok: null, text: res.net_text });
-      }
-      setError("");
-    } catch (err) {
-      setError(`读取初始化状态失败：${String(err)}`);
+      window.sessionStorage.setItem("eve_init_auto_skipped", "1");
+    } catch {
+      // ignore
     }
+    onOpenChange(false);
   };
-
-  useEffect(() => {
-    if (!open) return;
-    setSkippedKeys(new Set());
-    void fetchStatus();
-    const timer = window.setInterval(() => {
-      void fetchStatus();
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [open]);
-
-  // 运行时前端每秒累加已用时间
-  useEffect(() => {
-    if (!open || !isRunning) return;
-    const tick = window.setInterval(() => setElapsedSec((t) => t + 1), 1000);
-    return () => window.clearInterval(tick);
-  }, [open, isRunning]);
-
-  const runInit = async (payload: { action?: string; step?: string; steps?: string[] }) => {
-    setError("");
-    try {
-      await apiSend("POST", "/api/system/init/run", payload);
-      setIsRunning(payload.action !== "cancel");
-      await fetchStatus();
-    } catch (err) {
-      if (!payload.step && (!payload.action || payload.action === "continue")) {
-        onTriggerSync("init");
-      } else {
-        setError(`操作失败：${String(err)}`);
-      }
-    }
-  };
-
-  const mergedSteps = useMemo(
-    () =>
-      steps.map((s) =>
-        skippedKeys.has(s.key) && s.status !== "completed" ? { ...s, status: "skipped", detail: "用户已跳过" } : s
-      ),
-    [steps, skippedKeys]
-  );
-
-  const totalCount = mergedSteps.length || 10;
-  const doneCount = mergedSteps.filter((s) => ["completed", "done", "ok", "skipped"].includes(s.status)).length;
-  const totalPct = Math.round((doneCount / totalCount) * 100);
-  const etaText =
-    etaSec !== null && etaSec > 0
-      ? `已用 ${formatElapsed(elapsedSec)} · 预计剩余 ${formatElapsed(etaSec)}`
-      : elapsedSec > 0
-      ? `已用 ${formatElapsed(elapsedSec)}`
-      : `已完成 ${doneCount} / ${totalCount} 步`;
 
   return (
     <RhineDialog
@@ -1879,24 +2089,32 @@ export const InitWizardDialog: React.FC<{
       subtitle="DATA INITIALIZATION WIZARD"
       width={720}
       height={580}
-      error={error}
+      error={ctrl.error}
       footer={
         <div className="flex items-center justify-between w-full gap-2 flex-wrap">
           <div className="flex items-center gap-2">
-            {doneCount >= totalCount ? (
+            {ctrl.allDone ? (
               <RhineButton size="compact" variant="primary" onClick={() => onOpenChange(false)}>
-                关闭
+                完成并关闭
               </RhineButton>
             ) : (
               <RhineButton
                 size="compact"
                 variant="primary"
-                disabled={isRunning}
-                onClick={() => void runInit({ action: doneCount > 0 ? "continue" : "start" })}
+                disabled={ctrl.isRunning}
+                onClick={() => void ctrl.runAction({ action: ctrl.doneCount > 0 ? "continue" : "start" })}
               >
-                {doneCount > 0 ? "继续（重试未完成）" : "开始初始化"}
+                {ctrl.doneCount > 0 ? "继续未完成" : "开始初始化"}
               </RhineButton>
             )}
+            {ctrl.failedCount > 0 && !ctrl.isRunning && (
+              <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "retry_failed" })}>
+                重试全部失败 ({ctrl.failedCount})
+              </RhineButton>
+            )}
+            <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "recheck" })}>
+              重新检测
+            </RhineButton>
             <RhineButton size="compact" onClick={onOpenChar}>
               人物配置
             </RhineButton>
@@ -1905,142 +2123,101 @@ export const InitWizardDialog: React.FC<{
             </RhineButton>
           </div>
           <div className="flex items-center gap-2">
-            {isRunning && (
-              <RhineButton size="compact" variant="danger" onClick={() => void runInit({ action: "cancel" })}>
+            {ctrl.isRunning && (
+              <RhineButton size="compact" variant="danger" onClick={() => void ctrl.runAction({ action: "cancel" })}>
                 取消
               </RhineButton>
             )}
-            <RhineButton size="compact" onClick={() => onOpenChange(false)}>
-              后台运行
-            </RhineButton>
             <RhineButton
               size="compact"
-              onClick={() => {
-                try {
-                  localStorage.setItem("eve_init_wizard_done", "1");
-                } catch {
-                  // ignore
-                }
-                onOpenChange(false);
-              }}
+              variant={ctrl.criticalDone && !ctrl.allDone ? "primary" : "default"}
+              onClick={markSkipSession}
             >
-              跳过进入主界面
+              {ctrl.criticalDone && !ctrl.allDone ? "后台继续并进入" : "后台运行"}
             </RhineButton>
           </div>
         </div>
       }
     >
-      <div className="flex flex-col h-full gap-3" style={{ fontSize: "var(--fs-base)" }}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[var(--text-secondary)]">
-            正在检查与下载游戏数据以启用全部功能，已就绪的步骤将自动跳过。
-          </span>
-          <span
-            className="shrink-0"
-            style={{
-              fontSize: "var(--fs-sm)",
-              color:
-                esiStatus.ok === true
-                  ? "var(--accent-green)"
-                  : esiStatus.ok === false
-                  ? "var(--accent-red)"
-                  : "var(--text-secondary)",
-            }}
-          >
-            🌐 {esiStatus.text}
-          </span>
-        </div>
-
-        {/* 10 步列表 */}
-        <div className="flex-1 min-h-0 overflow-auto space-y-1.5 pr-1">
-          {mergedSteps.map((step) => {
-            const meta = stepMeta(step.status);
-            const runningStep = step.status === "running";
-            const failedStep = step.status === "failed" || step.status === "error";
-            const canSkip = !step.critical && (step.status === "pending" || failedStep);
-            const pct = Math.min(100, Math.max(0, Number(step.percent ?? 0)));
-            return (
-              <div
-                key={step.key}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)]"
-              >
-                <span className="w-6 text-center shrink-0" style={{ color: meta.color, fontSize: "var(--fs-md)" }}>
-                  {meta.icon}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="font-semibold text-[var(--text-primary)] truncate" style={{ fontSize: "var(--fs-base)" }}>
-                    {step.name}
-                    {!step.critical && (
-                      <span className="ml-1.5 font-normal text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                        可选
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
-                    {step.detail || step.message || (step.status === "completed" ? "已就绪" : step.critical ? "等待中" : "可选")}
-                  </div>
-                </div>
-
-                {runningStep && (
-                  <div className="relative w-[130px] h-4 shrink-0 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] overflow-hidden">
-                    <div
-                      className="h-full bg-[var(--primary)] transition-all duration-200"
-                      style={{ width: `${pct}%` }}
-                    />
-                    <span
-                      className="absolute inset-0 flex items-center justify-center text-[var(--text-primary)] tabular-nums"
-                      style={{ fontSize: "var(--fs-xs)" }}
-                    >
-                      {pct}%
-                    </span>
-                  </div>
-                )}
-
-                {failedStep && (
-                  <RhineButton size="compact" onClick={() => void runInit({ action: "retry", step: step.key })}>
-                    重试
-                  </RhineButton>
-                )}
-
-                {canSkip && (
-                  <RhineButton
-                    size="compact"
-                    onClick={() => {
-                      setSkippedKeys((prev) => {
-                        const next = new Set(prev);
-                        next.add(step.key);
-                        return next;
-                      });
-                      void apiSend("POST", "/api/system/init/run", { action: "skip", step: step.key }).catch(() => {});
-                    }}
-                  >
-                    跳过
-                  </RhineButton>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* 总进度条与已用时间/ETA */}
-        <div className="shrink-0 space-y-1">
-          <div className="relative h-[22px] w-full rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
-            <div
-              className="h-full bg-[var(--primary)] transition-all duration-200"
-              style={{ width: `${totalPct}%` }}
-            />
-            <div
-              className="absolute inset-0 flex items-center justify-center text-[var(--text-primary)] tabular-nums"
-              style={{ fontSize: "var(--fs-sm)" }}
-            >
-              {doneCount} / {totalCount} ({totalPct}%)
-            </div>
-          </div>
-          <div className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
-            {etaText}
-          </div>
-        </div>
-      </div>
+      <InitWizardBody ctrl={ctrl} />
     </RhineDialog>
+  );
+};
+
+export const InitWizardWindow: React.FC = () => {
+  const openDialog = useShellStore((s) => s.openDialog);
+  const autoStart = React.useMemo(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("auto") === "1";
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const ctrl = useInitWizardController({
+    enabled: true,
+    autoStart,
+    onAutoDone: () => void closeToolWindow("init-wizard"),
+  });
+
+  const markSkipSession = () => {
+    try {
+      window.sessionStorage.setItem("eve_init_auto_skipped", "1");
+    } catch {
+      // ignore
+    }
+    void closeToolWindow("init-wizard");
+  };
+
+  return (
+    <StandaloneToolWindowShell
+      toolKey="init-wizard"
+      title="数据初始化"
+      subtitle="DATA INITIALIZATION WIZARD"
+      defaultOnTop
+      onRefresh={() => void ctrl.runAction({ action: "recheck" })}
+      statusText={ctrl.error || ctrl.etaText}
+      footerActions={
+        <div className="flex items-center gap-2">
+          {!ctrl.allDone && (
+            <RhineButton
+              size="compact"
+              variant="primary"
+              disabled={ctrl.isRunning}
+              onClick={() => void ctrl.runAction({ action: ctrl.doneCount > 0 ? "continue" : "start" })}
+            >
+              {ctrl.doneCount > 0 ? "继续未完成" : "开始初始化"}
+            </RhineButton>
+          )}
+          {ctrl.failedCount > 0 && !ctrl.isRunning && (
+            <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "retry_failed" })}>
+              重试全部失败 ({ctrl.failedCount})
+            </RhineButton>
+          )}
+          {ctrl.isRunning && (
+            <RhineButton size="compact" variant="danger" onClick={() => void ctrl.runAction({ action: "cancel" })}>
+              取消
+            </RhineButton>
+          )}
+          <RhineButton size="compact" onClick={() => openDialog("char-settings")}>
+            人物配置
+          </RhineButton>
+          <RhineButton size="compact" onClick={() => openDialog("hangar-settings")}>
+            机库配置
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            variant={ctrl.criticalDone && !ctrl.allDone ? "primary" : "default"}
+            onClick={markSkipSession}
+          >
+            {ctrl.criticalDone && !ctrl.allDone ? "后台继续并进入" : "后台运行"}
+          </RhineButton>
+        </div>
+      }
+    >
+      <div className="flex flex-col h-full p-3 overflow-hidden">
+        <InitWizardBody ctrl={ctrl} />
+      </div>
+    </StandaloneToolWindowShell>
   );
 };

@@ -5,9 +5,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtNum } from "../../lib/api";
-import { copyToClipboard, setToolOnTop } from "../../lib/desktop";
+import { copyToClipboard, dispatchAskAiFromToolWindow, getToolOnTop, isDesktopEnv, openToolWindow, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
-import { RhineBadge, RhineButton, RhineCard, RhineSearchField, RhineSplitView } from "../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineCard, RhineSearchField, RhineSplitView, WindowPinButton } from "../../components/ui/RhineControls";
+import { ItemIcon } from "../../components/ui/RhineIcon";
+import { RhineContextMenu, type RhineMenuItem } from "../../components/ui/RhineContextMenu";
 import { RhineDataTable } from "../../components/table/RhineDataTable";
 import { RhineDialog } from "../../components/ui/RhineDialog";
 import { useShellStore } from "../../stores/useShellStore";
@@ -66,7 +68,22 @@ export const TradeCartWindow: React.FC = () => {
 
   const [groups, setGroups] = useState<CartGroup[]>([]);
   const [summary, setSummary] = useState<CartSummary>({ count: 0, amount: 0, volume: 0, profit: 0 });
-  const [onTop, setOnTop] = useState(true);
+  const [onTop, setOnTop] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const syncOnTop = () => {
+      void getToolOnTop("trade-cart").then((val) => {
+        if (active && typeof val === "boolean") setOnTop(val);
+      });
+    };
+    syncOnTop();
+    const unsub = subscribeDesktopReady(syncOnTop);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
   const [loading, setLoading] = useState(false);
   const [hintText, setHintText] = useState("");
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; row: CartRow } | null>(null);
@@ -186,11 +203,26 @@ export const TradeCartWindow: React.FC = () => {
       {/* 顶栏 */}
       <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
         <div className="flex items-center gap-2">
-          <span className="inline-block w-2 h-2 bg-[var(--primary)]" />
+          <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
           <h1 className="text-[14px] font-semibold">贸易购物车</h1>
           <RhineBadge tone="cyan">{summary.count} 项</RhineBadge>
         </div>
         <div className="flex items-center gap-2">
+          <RhineButton
+            size="compact"
+            icon="star"
+            disabled={groups.length === 0}
+            onClick={() =>
+              dispatchAskAiFromToolWindow(
+                `请复检当前贸易购物车（共 ${summary.count} 项，总金额 ${fmtNum(summary.amount, 0)} ISK，总体积 ${fmtNum(
+                  summary.volume,
+                  2
+                )} m³，预计利润 ${fmtNum(summary.profit, 0)} ISK），排查装船体积、深度滑点与流动性风险。`
+              )
+            }
+          >
+            AI 装船与滑点复检
+          </RhineButton>
           <RhineButton size="compact" onClick={copyMultibuy} disabled={groups.length === 0}>
             复制 Multibuy
           </RhineButton>
@@ -200,15 +232,7 @@ export const TradeCartWindow: React.FC = () => {
           <RhineButton size="compact" variant="danger" disabled={groups.length === 0} onClick={() => void clearPurchased()}>
             清理已购买
           </RhineButton>
-          <label className="inline-flex items-center gap-1.5 text-[12px] cursor-pointer select-none ml-1">
-            <input
-              type="checkbox"
-              checked={onTop}
-              onChange={(e) => void toggleTop(e.target.checked)}
-              className="accent-[var(--primary)]"
-            />
-            <span>置顶</span>
-          </label>
+          <WindowPinButton pinned={onTop} onToggle={() => void toggleTop(!onTop)} className="ml-1" />
         </div>
       </div>
 
@@ -260,19 +284,7 @@ export const TradeCartWindow: React.FC = () => {
                           }}
                         >
                           <td className="p-1 text-center">
-                            {iconSrc && (
-                              <img
-                                src={iconSrc}
-                                alt=""
-                                width={24}
-                                height={24}
-                                loading="lazy"
-                                className="w-6 h-6 object-contain mx-auto"
-                                onError={(e) => {
-                                  (e.currentTarget as HTMLImageElement).style.visibility = "hidden";
-                                }}
-                              />
-                            )}
+                            <ItemIcon typeId={row.type_id} url={iconSrc} size={24} className="mx-auto" />
                           </td>
                           <td
                             className={`p-1.5 truncate max-w-[260px] ${row.purchased ? "line-through" : ""}`}
@@ -355,64 +367,48 @@ export const TradeCartWindow: React.FC = () => {
         {hintText && <div className="text-[11px] text-[var(--text-secondary)] truncate px-1">{hintText}</div>}
       </div>
 
-      {ctxMenu && (
-        <div
-          className="fixed z-50 min-w-[160px] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-xl py-1 text-[12px]"
-          style={{
-            left: Math.min(ctxMenu.x, window.innerWidth - 170),
-            top: Math.min(ctxMenu.y, window.innerHeight - 160),
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            className="w-full px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer truncate"
-            onClick={() => {
-              const name = ctxMenu.row.name;
-              setCtxMenu(null);
-              void copyToClipboard(name);
-              pushToast("已复制名称", name, "success");
-            }}
-          >
-            复制名称: {ctxMenu.row.name}
-          </button>
-          <button
-            type="button"
-            className="w-full px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              const line = `${ctxMenu.row.name}\t${ctxMenu.row.qty}`;
-              setCtxMenu(null);
-              void copyToClipboard(line);
-              pushToast("已复制 Multibuy", line, "success");
-            }}
-          >
-            复制 Multibuy 行
-          </button>
-          <button
-            type="button"
-            className="w-full px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              const r = ctxMenu.row;
-              setCtxMenu(null);
-              void updateRow(r, { toggle_purchased: true });
-            }}
-          >
-            {ctxMenu.row.purchased ? "取消已购标记" : "标记为已购买"}
-          </button>
-          <div className="my-1 border-t border-[var(--border)]" />
-          <button
-            type="button"
-            className="w-full px-3 py-1.5 text-left text-[var(--accent-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            onClick={() => {
-              const r = ctxMenu.row;
-              setCtxMenu(null);
-              void deleteRow(r);
-            }}
-          >
-            从购物车移除
-          </button>
-        </div>
-      )}
+      <RhineContextMenu
+        open={Boolean(ctxMenu)}
+        x={ctxMenu?.x ?? 0}
+        y={ctxMenu?.y ?? 0}
+        items={
+          ctxMenu
+            ? ([
+                {
+                  key: "copy-name",
+                  label: `复制名称: ${ctxMenu.row.name}`,
+                  onClick: () => {
+                    const name = ctxMenu.row.name;
+                    void copyToClipboard(name);
+                    pushToast("已复制名称", name, "success");
+                  },
+                },
+                {
+                  key: "copy-multibuy",
+                  label: "复制 Multibuy 行",
+                  onClick: () => {
+                    const line = `${ctxMenu.row.name}\t${ctxMenu.row.qty}`;
+                    void copyToClipboard(line);
+                    pushToast("已复制 Multibuy", line, "success");
+                  },
+                },
+                {
+                  key: "toggle-purchased",
+                  label: ctxMenu.row.purchased ? "取消已购标记" : "标记为已购买",
+                  onClick: () => void updateRow(ctxMenu.row, { toggle_purchased: true }),
+                },
+                { key: "sep-del", divider: true },
+                {
+                  key: "delete-row",
+                  label: "从购物车移除",
+                  danger: true,
+                  onClick: () => void deleteRow(ctxMenu.row),
+                },
+              ] as RhineMenuItem[])
+            : []
+        }
+        onClose={() => setCtxMenu(null)}
+      />
     </div>
   );
 };
@@ -551,7 +547,6 @@ function loadMfgPrefs() {
 
 export const ManufacturableWindow: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
-  const askAi = useShellStore((s) => s.askAi);
   const hydrate = useShellStore((s) => s.hydrate);
   const mfgEventTick = useShellStore(
     (s) => (s.eventVersion.prices_updated || 0) + (s.eventVersion.inventory_changed || 0)
@@ -563,7 +558,22 @@ export const ManufacturableWindow: React.FC = () => {
 
   const initPrefs = useMemo(() => loadMfgPrefs(), []);
 
-  const [onTop, setOnTop] = useState(true);
+  const [onTop, setOnTop] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const syncOnTop = () => {
+      void getToolOnTop("manufacturable").then((val) => {
+        if (active && typeof val === "boolean") setOnTop(val);
+      });
+    };
+    syncOnTop();
+    const unsub = subscribeDesktopReady(syncOnTop);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [category, setCategory] = useState(String(initPrefs.category ?? "all"));
@@ -971,7 +981,7 @@ export const ManufacturableWindow: React.FC = () => {
     onOpenChange: (o: boolean) => {
       if (!o) setAdviceTarget(null);
     },
-    onAskAi: (prompt: string) => askAi(prompt),
+    onAskAi: (prompt: string) => dispatchAskAiFromToolWindow(prompt),
     typeId: adviceTarget?.typeId ?? 0,
     itemName: adviceTarget?.name ?? "",
     region: hub,
@@ -981,6 +991,7 @@ export const ManufacturableWindow: React.FC = () => {
     <div className="flex flex-col w-full h-screen p-1.5 gap-1 bg-[var(--bg-dark)] text-[var(--text-primary)]">
       {/* 1. 单行自适应折行工具栏 + 右侧固定置顶复选框 */}
       <div className="flex items-start gap-2 shrink-0 px-1 py-1">
+        <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0 mt-1" draggable={false} />
         <RhineButton variant="primary" size="compact" disabled={loading} onClick={() => void loadManufacturable()}>
           刷新计算
         </RhineButton>
@@ -1097,17 +1108,22 @@ export const ManufacturableWindow: React.FC = () => {
           <RhineButton size="compact" onClick={() => setScoreParamsOpen(true)}>
             评分参数
           </RhineButton>
+          <RhineButton
+            size="compact"
+            icon="star"
+            onClick={() =>
+              dispatchAskAiFromToolWindow(
+                `请结合可制造物品浏览器当前筛选结果（中心 ${hub}，设施税 ${tax}%，匹配 ${totalMatched} 项，当前展示 ${rows.length} 项${
+                  selectedTreeName ? `，分类「${selectedTreeName}」` : ""
+                }），帮我做组合选品并输出建单提案。`
+              )
+            }
+          >
+            AI 组合选品建单
+          </RhineButton>
         </div>
 
-        <label className="inline-flex items-center gap-1 text-[12px] cursor-pointer select-none shrink-0 pt-0.5">
-          <input
-            type="checkbox"
-            checked={onTop}
-            onChange={(e) => void toggleTop(e.target.checked)}
-            className="accent-[var(--primary)]"
-          />
-          <span>置顶</span>
-        </label>
+        <WindowPinButton pinned={onTop} onToggle={() => void toggleTop(!onTop)} />
       </div>
 
       {/* 2. 3px 进度条 */}
@@ -1229,7 +1245,21 @@ export const ManufacturableWindow: React.FC = () => {
                     // 5. 挂单建议
                     {
                       label: "挂单建议",
-                      onClick: () => setAdviceTarget({ typeId: row.type_id, name: label }),
+                      onClick: () => {
+                        const tid = row.type_id;
+                        if (isDesktopEnv()) {
+                          void openToolWindow(
+                            `market-advice:${tid || "search"}`,
+                            `/window/market-advice?typeId=${tid || ""}&itemName=${encodeURIComponent(label)}&region=${encodeURIComponent(hub)}`,
+                            `挂单建议 — ${label || "选择物品"}`,
+                            560,
+                            460,
+                            false
+                          );
+                        } else {
+                          setAdviceTarget({ typeId: tid, name: label });
+                        }
+                      },
                     },
                     { separator: true, label: "" },
                     // 6. 加入制造列表
@@ -1245,7 +1275,23 @@ export const ManufacturableWindow: React.FC = () => {
                     // 9. 加入效率研究规划
                     { label: "加入效率研究规划", onClick: () => void addResearchPlan(row, "research_material") },
                     { separator: true, label: "" },
-                    { label: "多物品对比", onClick: () => setCompareOpen(true) },
+                    {
+                      label: "多物品对比",
+                      onClick: () => {
+                        if (isDesktopEnv()) {
+                          void openToolWindow(
+                            "compare",
+                            `/window/compare?items=${row.type_id}&mode=manufacturing&hub=${encodeURIComponent(hub)}`,
+                            "批量对比",
+                            1000,
+                            620,
+                            false
+                          );
+                        } else {
+                          setCompareOpen(true);
+                        }
+                      },
+                    },
                   ];
                 }}
               />

@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtNum } from "../../lib/api";
-import { copyToClipboard, openToolWindow } from "../../lib/desktop";
+import { copyToClipboard, isDesktopEnv, openToolWindow } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { RhineButton, RhineInput, RhineSearchField } from "../../components/ui/RhineControls";
 import { RhineDataTable } from "../../components/table/RhineDataTable";
@@ -142,6 +142,7 @@ function buildTreeIndex(nodes: MarketTreeNode[]) {
 
 export const TradePage: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const askAi = useShellStore((s) => s.askAi);
   const cartTick = useShellStore((s) => s.eventVersion.trade_cart_changed || 0);
   const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
@@ -757,9 +758,39 @@ export const TradePage: React.FC = () => {
           </RhineButton>
         </div>
 
-        <RhineButton variant="primary" disabled={loading} onClick={() => void runRank()}>
-          {loading ? "计算中…" : "开始计算"}
-        </RhineButton>
+        <div className="flex items-center gap-2 shrink-0">
+          <RhineButton
+            icon="star"
+            onClick={() => {
+              addAiContextPill({
+                id: `trade:route:${srcRegion}:${dstRegion}`,
+                label: `航线：${srcRegion}→${dstRegion}`,
+                type: "trade_route",
+                data: {
+                  src_region: srcRegion,
+                  from_side: fromSide,
+                  dst_region: dstRegion,
+                  to_side: toSide,
+                  hide_unprofitable: hideUnprofitable,
+                  min_liquidity: minLiquidity,
+                  min_profit: minProfit,
+                  min_margin: minMargin,
+                  keyword,
+                },
+              });
+              askAi(
+                `请调用 trade.batch_plan 为航线 ${srcRegion}（${fromSide}）→ ${dstRegion}（${toSide}）做智能配载选品（筛选条件：最低流动性 ${minLiquidity}，${
+                  minProfit ? `最低利润 ${minProfit}，` : ""
+                }${minMargin ? `最低利润率 ${minMargin}%，` : ""}隐藏亏损=${hideUnprofitable}），兼顾资金周转与货舱体积并输出 trade_cart_apply 提案。`
+              );
+            }}
+          >
+            AI 智能配载选品
+          </RhineButton>
+          <RhineButton variant="primary" disabled={loading} onClick={() => void runRank()}>
+            {loading ? "计算中…" : "开始计算"}
+          </RhineButton>
+        </div>
       </div>
 
       {/* 2. 筛选项行 */}
@@ -937,7 +968,22 @@ export const TradePage: React.FC = () => {
               { label: "加入关注列表", onClick: () => void addToWatchlist(row) },
               {
                 label: "挂单建议 (1-tick)",
-                onClick: () => setAdviceTarget({ typeId: row.type_id ?? row.id, name: row.z || row.name }),
+                onClick: () => {
+                  const tid = row.type_id ?? row.id;
+                  const name = row.z || row.name || "";
+                  if (isDesktopEnv()) {
+                    void openToolWindow(
+                      `market-advice:${tid || "search"}`,
+                      `/window/market-advice?typeId=${tid || ""}&itemName=${encodeURIComponent(name)}&region=${encodeURIComponent(dstRegion)}`,
+                      `挂单建议 — ${name || "选择物品"}`,
+                      560,
+                      460,
+                      false
+                    );
+                  } else {
+                    setAdviceTarget({ typeId: tid, name });
+                  }
+                },
               },
               { separator: true, label: "" },
               { label: "复制物品名称", onClick: () => void copyToClipboard(row.z || row.name) },

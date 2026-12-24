@@ -4,7 +4,58 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useShellStore } from "../../stores/useShellStore";
+import { isDesktopEnv, subscribeDesktopReady } from "../../lib/desktop";
 import { RhineIcon } from "./RhineIcon";
+
+/** 响应式检测当前是否运行在 pywebview 桌面壳环境中。 */
+export function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState<boolean>(() => isDesktopEnv());
+  useEffect(() => {
+    if (isDesktopEnv()) {
+      setDesktop(true);
+      return;
+    }
+    return subscribeDesktopReady(() => setDesktop(true));
+  }, []);
+  return desktop;
+}
+
+export interface WindowPinButtonProps {
+  pinned: boolean;
+  onToggle: () => void;
+  compact?: boolean;
+  title?: string;
+  className?: string;
+}
+
+/** 统一莱茵风格窗口置顶按钮，主窗标题栏与各独立工具窗共用。 */
+export const WindowPinButton: React.FC<WindowPinButtonProps> = ({
+  pinned,
+  onToggle,
+  compact = false,
+  title,
+  className = "",
+}) => {
+  const resolvedTitle = title ?? (pinned ? "取消窗口置顶" : "窗口置顶");
+  const stateCls = pinned
+    ? "bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/60 font-semibold"
+    : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border border-[var(--border)] hover:text-[var(--text-bright)] hover:border-[var(--primary)]/40";
+  const sizeCls = compact ? "h-6 px-1.5 gap-1 text-[10px]" : "h-6 px-2 gap-1 text-[11px]";
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      title={resolvedTitle}
+      aria-pressed={pinned}
+      className={`no-drag shrink-0 inline-flex items-center justify-center rounded-[2px] cursor-default transition-colors whitespace-nowrap ${sizeCls} ${stateCls} ${className}`}
+    >
+      <RhineIcon name="push-pin" size={compact ? 11 : 12} />
+      <span className={compact ? "font-mono tracking-wide" : ""}>
+        {compact ? "PIN" : pinned ? "已置顶" : "置顶"}
+      </span>
+    </button>
+  );
+};
 
 interface RhineButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "default" | "primary" | "danger" | "ghost";
@@ -72,6 +123,7 @@ interface RhineSearchFieldProps {
   placeholder?: string;
   debounceMs?: number;
   className?: string;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
@@ -82,6 +134,7 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
   placeholder = "搜索...",
   debounceMs = 200,
   className = "",
+  inputRef,
 }) => {
   const timerRef = useRef<number | null>(null);
   const onDebouncedRef = useRef(onDebouncedChange);
@@ -116,6 +169,7 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
     >
       <RhineIcon name="magnifying-glass" size={14} className="ml-2 text-[var(--text-secondary)]" />
       <input
+        ref={inputRef}
         type="text"
         value={value}
         placeholder={placeholder}

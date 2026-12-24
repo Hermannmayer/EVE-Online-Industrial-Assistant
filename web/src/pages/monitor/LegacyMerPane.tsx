@@ -492,7 +492,7 @@ export const LegacyMerPane: React.FC<{
         style={{ fontSize: "var(--fs-sm)" }}
       >
         <span className="text-[var(--text-secondary)]">
-          五大宏观指数（CCP 月报口径），用于观察全服通胀与矿价周期。
+          经典 MER（MPI/PPPI/SPPI/CPI/PLEX 宏观物价）看全服通胀与矿价周期；看板块轮动请切回「宏观矩阵」。
         </span>
         <div className="flex items-center gap-1.5 flex-wrap shrink-0">
           {DAY_OPTIONS.map((opt) => (

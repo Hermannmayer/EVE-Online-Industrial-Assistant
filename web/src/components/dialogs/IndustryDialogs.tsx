@@ -5,8 +5,10 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
+import { copyToClipboard } from "../../lib/desktop";
 import { RhineDialog } from "../ui/RhineDialog";
 import { RhineBadge, RhineButton, RhineInput } from "../ui/RhineControls";
+import { RhineContextMenu, type RhineMenuItem } from "../ui/RhineContextMenu";
 import { getHangarDisplayLabel, type HangarOption } from "./StorageDialogs";
 import {
   InventionOutcomeDialog,
@@ -1633,6 +1635,7 @@ export const BlueprintPickerDialog: React.FC<{
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [optMenu, setOptMenu] = useState<{ x: number; y: number; opt: BlueprintPickerOption } | null>(null);
 
   useEffect(() => {
     if (!open || !planId) return;
@@ -1759,6 +1762,10 @@ export const BlueprintPickerDialog: React.FC<{
                       return (
                         <tr
                           key={opt.id}
+                          onContextMenu={(ev) => {
+                            ev.preventDefault();
+                            setOptMenu({ x: ev.clientX, y: ev.clientY, opt });
+                          }}
                           className={
                             opt.disabled
                               ? "opacity-55 bg-[var(--bg-surface)]/50"
@@ -1801,6 +1808,54 @@ export const BlueprintPickerDialog: React.FC<{
           </>
         )}
       </div>
+
+      <RhineContextMenu
+        open={Boolean(optMenu)}
+        x={optMenu?.x ?? 0}
+        y={optMenu?.y ?? 0}
+        onClose={() => setOptMenu(null)}
+        items={
+          optMenu
+            ? (() => {
+                const o = optMenu.opt;
+                const checked = selectedIds.has(o.id);
+                return [
+                  {
+                    key: "toggle",
+                    label: checked ? "取消绑定选中" : "选中此蓝图",
+                    icon: "check",
+                    checked,
+                    disabled: o.disabled,
+                    onClick: () => toggleOption(o, !checked),
+                  },
+                  { key: "div-1", divider: true },
+                  {
+                    key: "copy-summary",
+                    label: "复制类型与等级摘要",
+                    icon: "copy",
+                    onClick: () =>
+                      void copyToClipboard(
+                        `${o.type_label} ME${o.me_level}/TE${o.te_level} 可用:${o.available_runs_text} (${o.hangar_name || "—"})`
+                      ),
+                  },
+                  {
+                    key: "copy-id",
+                    label: `复制蓝图 ID (${o.id})`,
+                    icon: "copy",
+                    onClick: () => void copyToClipboard(String(o.id)),
+                  },
+                  {
+                    key: "copy-hangar",
+                    label: "复制机库名称",
+                    icon: "warehouse",
+                    disabled: !o.hangar_name,
+                    onClick: () => void copyToClipboard(o.hangar_name),
+                  },
+                ] satisfies RhineMenuItem[];
+              })()
+            : []
+        }
+      />
     </RhineDialog>
   );
 };

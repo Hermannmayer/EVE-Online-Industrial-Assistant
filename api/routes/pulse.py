@@ -1127,6 +1127,52 @@ def pulse_overview(
     return result
 
 
+@router.get("/chain/{chain_key}")
+def pulse_single_chain(
+    chain_key: str,
+    region_id: int = Query(default=_DEFAULT_REGION_ID),
+    days: int = Query(default=90, ge=7, le=365),
+    catalog_query: str = Query(default=""),
+    catalog_role: str = Query(default="product"),
+) -> dict[str, Any]:
+    """轻量单链查询：仅读取/计算指定产业链与目录，不重算 MER 与其他链。"""
+    rid = int(region_id)
+    req_key = (chain_key or "").strip()
+    if not req_key:
+        raise HTTPException(status_code=400, detail="chain_key 不能为空")
+
+    active_chain = None
+    try:
+        from services.market_chain_service import get_dynamic_chains
+
+        chains = list(get_dynamic_chains(region_id=rid, days=int(days)) or [])
+        active_chain = next((c for c in chains if str(c.get("key") or "") == req_key), None)
+    except Exception:
+        log.warning("查询单链失败 chain_key=%s", req_key, exc_info=True)
+
+    if active_chain is None:
+        raise HTTPException(status_code=404, detail=f"未找到产业链：{req_key}")
+
+    catalog: list[dict[str, Any]] = []
+    try:
+        from services.market_chain_service import search_chain_catalog
+
+        catalog = list(
+            search_chain_catalog(
+                req_key,
+                region_id=rid,
+                query=(catalog_query or "").strip(),
+                role=(catalog_role or "product").strip() or "product",
+            )
+            or []
+        )
+    except Exception:
+        log.debug("查询单链 catalog 失败 chain_key=%s", req_key, exc_info=True)
+        catalog = list(active_chain.get("components") or [])
+
+    return {"ok": True, "chain": active_chain, "catalog": catalog}
+
+
 @router.get("/movers")
 def pulse_movers(
     region_id: int = Query(default=_DEFAULT_REGION_ID),
@@ -2069,20 +2115,43 @@ def generate_ai_brief(payload: dict[str, Any] | None = None) -> dict[str, Any]:
 
         config = ai_settings.load_ai_config()
         if _is_ai_brief_ready(config):
+            from services import ai_chat_store
             from services.ai_client import AiClient
+            from services.ai_tools import build_system_prompt
 
-            prompt_text = (
-                "请基于以下本地 EVE 市场 JSON 快照与用户画像，输出严格 JSON 对象：\n"
-                '{"summary": ["..."], "cards": [{"category":"","direction":"long|short|arb|neutral",'
-                '"title":"","reason":"","evidence":"","typeId":0,"itemName":"",'
-                '"actionHint":"","buyLine":null,"sellLine":null,"stopLoss":null,'
-                '"expectedRoiPct":null,"horizon":"7d","confidence":70,"riskLevel":"med"}]}\n'
-                f"画像：{json.dumps(profile, ensure_ascii=False)}\n"
-                f"快照：{json.dumps(snap, ensure_ascii=False)[:6000]}"
+            compact_snap: dict[str, Any] = {}
+            for k, v in (snap or {}).items():
+                if isinstance(v, list):
+                    compact_snap[k] = v[:20]
+                else:
+                    compact_snap[k] = v
+            system_prompt = build_system_prompt("brief")
+            user_prompt = (
+                f"用户画像：{json.dumps(profile, ensure_ascii=False)}\n"
+                f"本地市场快照：{json.dumps(compact_snap, ensure_ascii=False)}"
             )
-            resp = AiClient(config).chat([{"role": "user", "content": prompt_text}], timeout=60.0)
+            resp = AiClient(config).chat(
+                [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                response_format={"type": "json_object"},
+                timeout=60.0,
+            )
+            if resp.usage.total > 0:
+                try:
+                    cost = resp.usage.cost_cny(config.price_in, config.price_out)
+                    ai_chat_store.record_usage(
+                        prompt_tokens=resp.usage.prompt_tokens,
+                        completion_tokens=resp.usage.completion_tokens,
+                        cost_cny=cost,
+                        cached_tokens=resp.usage.cached_tokens,
+                        reasoning_tokens=resp.usage.reasoning_tokens,
+                    )
+                except Exception:
+                    log.debug("AI 简报记账失败", exc_info=True)
             raw_reply = str(resp.content or "")
-            parsed = _parse_llm_brief_json(raw_reply) if raw_reply else None
+            parsed = _parse_llm_brief_json(raw_reply, snapshot=snap, prev_cards=prev_cards) if raw_reply else None
             if parsed is not None:
                 summary, cards = parsed
                 degraded = False
