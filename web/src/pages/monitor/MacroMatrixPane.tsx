@@ -1,0 +1,603 @@
+/**
+ * 宏观经济板块矩阵子面板（1:1 复刻 QML MacroMatrixPane.qml）：
+ * 对接 GET /api/pulse/macro，展示 6 大 EVE 经济板块 8 列可排序收益矩阵与代表/全部成分物品明细表。
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import type { ColumnDef } from "@tanstack/react-table";
+import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
+import { copyToClipboard } from "../../lib/desktop";
+import { RhineDataTable, type TableContextItem } from "../../components/table/RhineDataTable";
+import { RhineBadge, RhineButton, RhineCard } from "../../components/ui/RhineControls";
+import { useShellStore } from "../../stores/useShellStore";
+
+export interface MacroBenchmarkItem {
+  type_id?: number;
+  typeId?: number;
+  name?: string;
+  price?: number | null;
+  chg_1d?: number | null;
+  chg_7d?: number | null;
+  chg_30d?: number | null;
+  daily_isk?: number | null;
+  weight_pct?: number | null;
+}
+
+export interface MacroSectorRow {
+  key: string;
+  name: string;
+  item_count: number;
+  daily_isk_30d: number | null;
+  chg_1d: number | null;
+  chg_7d: number | null;
+  chg_30d: number | null;
+  chg_90d: number | null;
+  benchmarks?: MacroBenchmarkItem[];
+  all_items?: MacroBenchmarkItem[];
+}
+
+interface MacroResponse {
+  region_id: number;
+  updated_date: string | null;
+  include_components: boolean;
+  sectors: MacroSectorRow[];
+}
+
+type SectorSortKey = "name" | "item_count" | "chg_1d" | "chg_7d" | "chg_30d" | "chg_90d" | "daily_isk_30d";
+
+function cleanItemName(name: string): string {
+  return name.replace(/\*+$/g, "").trim();
+}
+
+function fmtPct(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return "—";
+  const n = Number(val);
+  return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+}
+
+function chgToneClass(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return "text-[var(--text-secondary)]";
+  if (val > 0.05) return "text-[var(--accent-green)]";
+  if (val < -0.05) return "text-[var(--accent-red)]";
+  return "text-[var(--text-secondary)]";
+}
+
+function heatBgStyle(val: number | null | undefined): React.CSSProperties {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) {
+    return { backgroundColor: "transparent", borderColor: "var(--border)" };
+  }
+  const v = Number(val);
+  const alpha = Math.min(0.32, Math.max(0.08, Math.abs(v) / 25));
+  if (v > 0.05) {
+    return {
+      backgroundColor: `rgba(52, 211, 153, ${alpha.toFixed(2)})`,
+      borderColor: "rgba(52, 211, 153, 0.45)",
+    };
+  }
+  if (v < -0.05) {
+    return {
+      backgroundColor: `rgba(255, 77, 90, ${alpha.toFixed(2)})`,
+      borderColor: "rgba(255, 77, 90, 0.45)",
+    };
+  }
+  return {
+    backgroundColor: "rgba(139, 149, 167, 0.12)",
+    borderColor: "var(--border)",
+  };
+}
+
+function sectorSignal(row: MacroSectorRow): { label: string; tone: "green" | "red" | "yellow" | "neutral" } {
+  const c7 = row.chg_7d;
+  const c30 = row.chg_30d;
+  if (c7 === null || c7 === undefined || !Number.isFinite(c7)) {
+    return { label: "待采样", tone: "neutral" };
+  }
+  if (c7 >= 5) return { label: "强势走高", tone: "green" };
+  if (c7 <= -5) return { label: "显著回调", tone: "red" };
+  if (c30 !== null && c30 !== undefined && Number.isFinite(c30)) {
+    if (c7 > 1 && c30 > 0) return { label: "温和上涨", tone: "green" };
+    if (c7 < -1 && c30 < 0) return { label: "震荡走弱", tone: "red" };
+    if (c7 * c30 < -2) return { label: "周期拐点", tone: "yellow" };
+  }
+  return { label: "横盘整理", tone: "neutral" };
+}
+
+function itemTypeId(item: MacroBenchmarkItem): number {
+  return Number(item.type_id ?? item.typeId ?? 0) || 0;
+}
+
+export const MacroMatrixPane: React.FC<{
+  regionId: number;
+  refreshToken?: number;
+  onSelectItem?: (typeId: number, name: string) => void;
+}> = ({ regionId, refreshToken = 0, onSelectItem }) => {
+  const pushToast = useShellStore((s) => s.pushToast);
+
+  const [includeComponents, setIncludeComponents] = useState(false);
+  const [sortBy, setSortBy] = useState<SectorSortKey>("chg_7d");
+  const [sortDesc, setSortDesc] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [updatedDate, setUpdatedDate] = useState<string | null>(null);
+  const [sectors, setSectors] = useState<MacroSectorRow[]>([]);
+  const [selectedSectorKey, setSelectedSectorKey] = useState<string>("");
+  const [watchedIds, setWatchedIds] = useState<Set<number>>(new Set());
+
+  const loadWatchlist = useCallback(async () => {
+    try {
+      const res = await apiGet<{ items?: Array<{ type_id?: number }> }>("/api/pulse/watchlist");
+      const ids = new Set<number>();
+      for (const it of res.items ?? []) {
+        const tid = Number(it.type_id ?? 0);
+        if (tid > 0) ids.add(tid);
+      }
+      setWatchedIds(ids);
+    } catch {
+      // ignore watchlist fetch error
+    }
+  }, []);
+
+  const loadMacro = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        region_id: String(regionId || 10000002),
+        include_components: String(includeComponents),
+        sort_by: sortBy,
+        sort_desc: String(sortDesc),
+      });
+      const res = await apiGet<MacroResponse>(`/api/pulse/macro?${qs.toString()}`);
+      setSectors(res.sectors ?? []);
+      setUpdatedDate(res.updated_date ?? null);
+      setSelectedSectorKey((prev) => {
+        if (prev && (res.sectors ?? []).some((s) => s.key === prev)) return prev;
+        return res.sectors?.[0]?.key ?? "";
+      });
+    } catch (err) {
+      pushToast("宏观风向", `加载失败：${String(err)}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [regionId, includeComponents, sortBy, sortDesc, pushToast]);
+
+  useEffect(() => {
+    void loadMacro();
+  }, [loadMacro, refreshToken]);
+
+  useEffect(() => {
+    void loadWatchlist();
+  }, [loadWatchlist, refreshToken]);
+
+  const toggleSort = (key: SectorSortKey) => {
+    if (sortBy === key) {
+      setSortDesc((d) => !d);
+    } else {
+      setSortBy(key);
+      setSortDesc(key !== "name");
+    }
+  };
+
+  const sortArrow = (key: SectorSortKey) => (sortBy === key ? (sortDesc ? " ▼" : " ▲") : "");
+
+  const activeSector = useMemo(() => {
+    if (!sectors.length) return null;
+    return sectors.find((s) => s.key === selectedSectorKey) ?? sectors[0];
+  }, [sectors, selectedSectorKey]);
+
+  const displayedItems = useMemo<MacroBenchmarkItem[]>(() => {
+    if (!activeSector) return [];
+    if (includeComponents && activeSector.all_items && activeSector.all_items.length > 0) {
+      return activeSector.all_items;
+    }
+    return activeSector.benchmarks ?? [];
+  }, [activeSector, includeComponents]);
+
+  const totalTurnover = useMemo(
+    () => sectors.reduce((acc, s) => acc + Number(s.daily_isk_30d || 0), 0),
+    [sectors]
+  );
+
+  const toggleWatch = useCallback(
+    async (tid: number, name: string) => {
+      if (tid <= 0) return;
+      const exists = watchedIds.has(tid);
+      try {
+        if (exists) {
+          await apiSend("DELETE", `/api/pulse/watchlist/${tid}`);
+          setWatchedIds((prev) => {
+            const next = new Set(prev);
+            next.delete(tid);
+            return next;
+          });
+          pushToast("关注列表", `已取消关注「${name}」`, "info");
+        } else {
+          await apiSend("POST", "/api/pulse/watchlist", {
+            type_id: tid,
+            region_id: regionId || 10000002,
+          });
+          setWatchedIds((prev) => new Set(prev).add(tid));
+          pushToast("关注列表", `已加入关注「${name}」`, "success");
+        }
+      } catch (err) {
+        pushToast("关注列表", `操作失败：${String(err)}`, "error");
+      }
+    },
+    [watchedIds, regionId, pushToast]
+  );
+
+  const copyMultibuy = useCallback(
+    (name: string) => {
+      const clean = cleanItemName(name);
+      if (!clean) return;
+      void copyToClipboard(clean);
+      pushToast("已复制 Multibuy", clean, "success");
+    },
+    [pushToast]
+  );
+
+  const itemColumns = useMemo<ColumnDef<MacroBenchmarkItem, unknown>[]>(
+    () => [
+      {
+        header: "物品名称",
+        accessorKey: "name",
+        size: 240,
+        meta: { stretch: true },
+        cell: (c) => {
+          const row = c.row.original;
+          const tid = itemTypeId(row);
+          const nm = String(row.name || tid);
+          return (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (tid > 0) onSelectItem?.(tid, nm);
+              }}
+              className="text-left truncate text-[var(--text-bright)] hover:text-[var(--primary)] cursor-pointer max-w-full"
+              title={nm}
+            >
+              {nm}
+            </button>
+          );
+        },
+      },
+      {
+        header: "现价",
+        accessorKey: "price",
+        size: 110,
+        meta: { numeric: true, align: "right" },
+        cell: (c) => fmtIsk(c.getValue() as number | null, 2),
+      },
+      {
+        header: "1日%",
+        accessorKey: "chg_1d",
+        size: 86,
+        meta: { numeric: true, align: "right" },
+        cell: (c) => {
+          const v = c.getValue() as number | null;
+          return <span className={chgToneClass(v)}>{fmtPct(v)}</span>;
+        },
+      },
+      {
+        header: "7日%",
+        accessorKey: "chg_7d",
+        size: 86,
+        meta: { numeric: true, align: "right" },
+        cell: (c) => {
+          const v = c.getValue() as number | null;
+          return <span className={`font-semibold ${chgToneClass(v)}`}>{fmtPct(v)}</span>;
+        },
+      },
+      {
+        header: "30日%",
+        accessorKey: "chg_30d",
+        size: 86,
+        meta: { numeric: true, align: "right" },
+        cell: (c) => {
+          const v = c.getValue() as number | null;
+          return <span className={chgToneClass(v)}>{fmtPct(v)}</span>;
+        },
+      },
+      {
+        header: "日均成交额",
+        accessorKey: "daily_isk",
+        size: 115,
+        meta: { numeric: true, align: "right" },
+        cell: (c) => <span className="text-[var(--text-secondary)]">{fmtIsk(c.getValue() as number | null, 1)}</span>,
+      },
+      {
+        header: "权重",
+        accessorKey: "weight_pct",
+        size: 76,
+        meta: { numeric: true, align: "right" },
+        cell: (c) => {
+          const v = c.getValue() as number | null;
+          return v !== null && v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—";
+        },
+      },
+      {
+        id: "actions",
+        header: "操作",
+        size: 185,
+        enableSorting: false,
+        meta: { align: "right" },
+        cell: (c) => {
+          const row = c.row.original;
+          const tid = itemTypeId(row);
+          const nm = String(row.name || tid);
+          const watched = tid > 0 && watchedIds.has(tid);
+          return (
+            <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+              <RhineButton
+                size="compact"
+                onClick={() => {
+                  if (tid > 0) onSelectItem?.(tid, nm);
+                }}
+              >
+                K线
+              </RhineButton>
+              <RhineButton
+                size="compact"
+                variant={watched ? "primary" : "default"}
+                onClick={() => void toggleWatch(tid, nm)}
+              >
+                {watched ? "✓" : "+关注"}
+              </RhineButton>
+              <RhineButton size="compact" onClick={() => copyMultibuy(nm)}>
+                Multibuy
+              </RhineButton>
+            </div>
+          );
+        },
+      },
+    ],
+    [watchedIds, onSelectItem, toggleWatch, copyMultibuy]
+  );
+
+  const getItemContextMenu = useCallback(
+    (row: MacroBenchmarkItem): TableContextItem<MacroBenchmarkItem>[] => {
+      const tid = itemTypeId(row);
+      const nm = String(row.name || tid);
+      const watched = tid > 0 && watchedIds.has(tid);
+      return [
+        {
+          label: "看 K 线 / 详情",
+          disabled: tid <= 0,
+          onClick: () => onSelectItem?.(tid, nm),
+        },
+        {
+          label: watched ? "取消关注" : "加入关注",
+          disabled: tid <= 0,
+          onClick: () => void toggleWatch(tid, nm),
+        },
+        {
+          label: "复制 Multibuy",
+          onClick: () => copyMultibuy(nm),
+        },
+      ];
+    },
+    [watchedIds, onSelectItem, toggleWatch, copyMultibuy]
+  );
+
+  return (
+    <div className="flex flex-col gap-2.5 h-full min-h-0 overflow-hidden">
+      {/* 顶部引导与统计栏 */}
+      <div
+        className="shrink-0 flex items-center justify-between flex-wrap gap-2 px-2.5 py-1.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
+        style={{ fontSize: "var(--fs-sm)" }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[var(--text-secondary)]">
+            按 6 大经济板块查看多周期涨跌幅；点击行可查看下方基准物品。
+          </span>
+          {updatedDate && <RhineBadge tone="neutral">快照 {updatedDate}</RhineBadge>}
+          <RhineBadge tone="cyan">{sectors.length} 板块</RhineBadge>
+          {totalTurnover > 0 && (
+            <RhineBadge tone="primary">合计日均 {fmtIsk(totalTurnover, 1)} ISK</RhineBadge>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              checked={includeComponents}
+              onChange={(e) => setIncludeComponents(e.target.checked)}
+              className="accent-[var(--primary)]"
+            />
+            <span>显示全部成分股</span>
+          </label>
+          <RhineButton size="compact" disabled={loading} onClick={() => void loadMacro()}>
+            {loading ? "加载中..." : "刷新"}
+          </RhineButton>
+        </div>
+      </div>
+
+      {/* 上半部：8 列可排序宏观板块收益矩阵 */}
+      <RhineCard
+        title="经济板块收益矩阵"
+        extra={
+          <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+            点击表头排序 · 点击板块切换下方明细
+          </span>
+        }
+        className="shrink-0"
+      >
+        <div className="w-full overflow-x-auto">
+          <table className="w-full border-collapse tabular-nums" style={{ fontSize: "var(--fs-base)" }}>
+            <thead>
+              <tr
+                className="bg-[var(--bg-surface-light)] border-b border-[var(--header-border)] text-[var(--text-secondary)]"
+                style={{ fontSize: "var(--fs-sm)" }}
+              >
+                <th
+                  className={`text-left px-3 py-1.5 cursor-pointer select-none hover:text-[var(--text-bright)] ${
+                    sortBy === "name" ? "text-[var(--primary)] font-semibold" : ""
+                  }`}
+                  onClick={() => toggleSort("name")}
+                >
+                  经济大类{sortArrow("name")}
+                </th>
+                <th
+                  className={`text-right px-2 py-1.5 w-[76px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
+                    sortBy === "item_count" ? "text-[var(--primary)] font-semibold" : ""
+                  }`}
+                  onClick={() => toggleSort("item_count")}
+                >
+                  成员数{sortArrow("item_count")}
+                </th>
+                <th
+                  className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
+                    sortBy === "chg_1d" ? "text-[var(--primary)] font-semibold" : ""
+                  }`}
+                  onClick={() => toggleSort("chg_1d")}
+                >
+                  1日%{sortArrow("chg_1d")}
+                </th>
+                <th
+                  className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
+                    sortBy === "chg_7d" ? "text-[var(--primary)] font-semibold" : ""
+                  }`}
+                  onClick={() => toggleSort("chg_7d")}
+                >
+                  7日%{sortArrow("chg_7d")}
+                </th>
+                <th
+                  className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
+                    sortBy === "chg_30d" ? "text-[var(--primary)] font-semibold" : ""
+                  }`}
+                  onClick={() => toggleSort("chg_30d")}
+                >
+                  30日%{sortArrow("chg_30d")}
+                </th>
+                <th
+                  className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
+                    sortBy === "chg_90d" ? "text-[var(--primary)] font-semibold" : ""
+                  }`}
+                  onClick={() => toggleSort("chg_90d")}
+                >
+                  90日%{sortArrow("chg_90d")}
+                </th>
+                <th
+                  className={`text-right px-3 py-1.5 w-[138px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
+                    sortBy === "daily_isk_30d" ? "text-[var(--primary)] font-semibold" : ""
+                  }`}
+                  onClick={() => toggleSort("daily_isk_30d")}
+                >
+                  30日日均成交额{sortArrow("daily_isk_30d")}
+                </th>
+                <th className="text-center px-2 py-1.5 w-[96px]">状态 / 信号</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sectors.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-[var(--text-secondary)]">
+                    暂无宏观板块数据，请先通过「数据同步」更新。
+                  </td>
+                </tr>
+              ) : (
+                sectors.map((sec, idx) => {
+                  const isSelected = activeSector?.key === sec.key;
+                  const sig = sectorSignal(sec);
+                  return (
+                    <tr
+                      key={sec.key}
+                      onClick={() => setSelectedSectorKey(sec.key)}
+                      className={`border-b border-[var(--border)]/35 cursor-pointer transition-colors ${
+                        isSelected
+                          ? "bg-[var(--bg-surface-light)] ring-1 ring-inset ring-[var(--primary)]"
+                          : idx % 2 === 1
+                          ? "bg-[var(--row-stripe-bg)] hover:bg-[var(--row-hover-bg)]"
+                          : "hover:bg-[var(--row-hover-bg)]"
+                      }`}
+                    >
+                      <td className="px-3 py-1.5 font-semibold text-[var(--text-bright)]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`inline-block w-1.5 h-3 rounded-[1px] ${
+                              isSelected ? "bg-[var(--primary)]" : "bg-transparent"
+                            }`}
+                          />
+                          {sec.name}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">
+                        {fmtNum(sec.item_count)}
+                      </td>
+                      {(["chg_1d", "chg_7d", "chg_30d", "chg_90d"] as const).map((field) => {
+                        const val = sec[field];
+                        return (
+                          <td key={field} className="px-1.5 py-1 text-center">
+                            <span
+                              style={{ ...heatBgStyle(val), fontSize: "var(--fs-sm)" }}
+                              className={`inline-flex items-center justify-center w-[76px] h-[22px] rounded-[3px] border font-semibold ${chgToneClass(
+                                val
+                              )}`}
+                            >
+                              {fmtPct(val)}
+                            </span>
+                          </td>
+                        );
+                      })}
+                      <td className="px-3 py-1.5 text-right text-[var(--text-primary)]">
+                        {fmtIsk(sec.daily_isk_30d, 1)}
+                      </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <RhineBadge tone={sig.tone}>{sig.label}</RhineBadge>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </RhineCard>
+
+      {/* 下半部：选中板块代表物品 / 全部成分展开 */}
+      <RhineCard
+        title={activeSector ? `板块代表物品 · ${activeSector.name}` : "板块代表物品"}
+        extra={
+          <div className="flex items-center gap-1.5">
+            <RhineButton
+              size="compact"
+              variant={!includeComponents ? "primary" : "default"}
+              onClick={() => setIncludeComponents(false)}
+            >
+              核心代表篮子 ({activeSector?.benchmarks?.length ?? 0})
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              variant={includeComponents ? "primary" : "default"}
+              onClick={() => setIncludeComponents(true)}
+            >
+              全部成分展开 ({activeSector?.all_items?.length ?? 0})
+            </RhineButton>
+            {activeSector && (
+              <span className="text-[var(--text-secondary)] ml-1" style={{ fontSize: "var(--fs-xs)" }}>
+                板块总计 {activeSector.item_count} 种有成交物品
+              </span>
+            )}
+          </div>
+        }
+        className="flex-1 min-h-[240px]"
+      >
+        <RhineDataTable
+          data={displayedItems}
+          columns={itemColumns}
+          persistKey="pulse.macro.benchmarks"
+          showSearchBar
+          searchPlaceholder="筛选当前板块物品..."
+          initialSorting={[{ id: "daily_isk", desc: true }]}
+          getRowId={(r, i) => String(itemTypeId(r) || i)}
+          emptyText="该板块暂无基准物品数据"
+          onRowDoubleClick={(row) => {
+            const tid = itemTypeId(row);
+            if (tid > 0) onSelectItem?.(tid, String(row.name || tid));
+          }}
+          getContextMenu={getItemContextMenu}
+        />
+      </RhineCard>
+    </div>
+  );
+};
