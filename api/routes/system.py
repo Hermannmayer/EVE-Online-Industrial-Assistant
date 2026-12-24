@@ -1,4 +1,4 @@
-"""系统状态、设置、主题、同步中心、备份、角色、机库与通用搜索路由。"""
+"""系统状态、启动自检、初始化向导、设置、同步中心、备份、角色、机库与通用搜索路由。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +20,16 @@ from starlette.background import BackgroundTask
 from api.events import publish_event
 from api.jobs import get_job_manager
 from api.scheduler import get_price_freshness
+from core.char_settings_common import (
+    SKILL_CATEGORIES,
+    calc_broker_fee,
+    calc_max_orders,
+    calc_relist_discount,
+    calc_sales_tax,
+)
+from core.char_settings_common import (
+    TRADE_HUBS as CHAR_TRADE_HUBS,
+)
 from core.constants import TRADE_HUBS
 from core.container import get_container
 from core.logger import log
@@ -25,6 +39,8 @@ from services import (
     data_sync_service,
     db_backup,
     history_parquet_store,
+    init_check,
+    init_service,
     inventory_manager,
     user_settings,
 )
@@ -35,6 +51,15 @@ from services.event_bus import (
     EVENT_PRICES_UPDATED,
     get_event_bus,
 )
+from services.hangar_industry_config import (
+    FACILITY_TYPE_LABELS,
+    STRUCTURE_BASE,
+    get_rig_catalog,
+    parse_rigs,
+    resolve_hangar_industry_config,
+    validate_rig_set,
+)
+from services.implant_loader import load_implants
 
 router = APIRouter()
 
@@ -54,6 +79,21 @@ _TRADE_HUBS = [
     {"name": "Rens", "label": "伦斯 (Rens)", "region_id": 10000030},
     {"name": "Hek", "label": "赫克 (Hek)", "region_id": 10000042},
 ]
+
+_IMPLANT_SLOT_TITLES: dict[str, str] = {
+    "A": "插槽 A — 生产与研究",
+    "B": "插槽 B — 精炼与采矿",
+    "C": "插槽 C — 通用",
+}
+
+_DEFAULT_HANGAR_KEY_MAP = {
+    "research": "default_research_hangar_id",
+    "mat": "default_mat_hangar_id",
+    "output": "default_deposit_hangar_id",
+    "trade": "default_trade_hangar_id",
+}
+
+_REFINING_BASE_SKILLS = frozenset({"提炼学概论", "提炼效率理论"})
 
 
 def _size_mb(path_str: str) -> float:
@@ -95,6 +135,230 @@ def _invalidate_scoring_caches() -> None:
         get_container().scoring_service().invalidate_cache()
     except Exception:
         log.warning("价格更新后清理 scoring_service 缓存失败", exc_info=True)
+
+
+def _probe_esi_status(timeout_s: float = 3.0) -> tuple[bool, str]:
+    req = urllib.request.Request(
+        "https://esi.evetech.net/status/",
+        headers={"User-Agent": "EVE-Industrial-Assistant/init-probe"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            if resp.status == 200:
+                return True, "ESI 连接正常"
+            return False, f"ESI 返回 HTTP {resp.status}"
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        log.debug("ESI 连通探测失败", exc_info=True)
+        return False, f"ESI 不可达：{exc}"
+
+
+def _format_init_step_detail(step_key: str, done: bool) -> str:
+    if done:
+        return "已就绪"
+    hints = {
+        "schema": "待建表或迁移",
+        "items": "物品表或市场树未就绪",
+        "price_baseline": "market_prices 为空",
+        "blueprints": "蓝图数据未就绪",
+        "implants": "植入体 dogma 数据未就绪",
+        "icons": "图标缓存未达 80%",
+        "industry": "工业系统成本指数未就绪",
+        "rigs": "结构改装件数据未就绪",
+        "sde_core": "SDE 星系/空间站/精炼数据未就绪",
+        "sde_data": "SDE 分类或蓝图名未就绪",
+    }
+    return hints.get(step_key, "待初始化")
+
+
+@router.get("/startup-checks")
+def get_startup_checks() -> dict[str, Any]:
+    """执行启动自检：四库存在性、SDE 物品表、行情缓存、Parquet 历史引擎与用户配置。"""
+    ref_ok = Path(REF_DB_PATH).exists()
+    mkt_ok = Path(MKT_DB_PATH).exists()
+    bp_ok = Path(BP_DB_PATH).exists()
+    usr_ok = Path(USR_DB_PATH).exists()
+    item_count = init_check.check_items() if ref_ok else 0
+    price_count = init_check.check_prices() if mkt_ok else 0
+    pq_ready = history_parquet_store.has_parquet_history()
+    cfg_ok = True
+    cfg_detail = "已加载"
+    try:
+        user_settings.load_settings()
+    except Exception as exc:
+        log.warning("启动自检读取用户配置失败", exc_info=True)
+        cfg_ok = False
+        cfg_detail = f"读取失败：{exc}"
+
+    steps = [
+        {
+            "key": "db_ref",
+            "label": "reference.db",
+            "ok": ref_ok,
+            "detail": f"{_size_mb(REF_DB_PATH)} MB" if ref_ok else "文件缺失",
+        },
+        {
+            "key": "db_mkt",
+            "label": "market.db",
+            "ok": mkt_ok,
+            "detail": f"{_size_mb(MKT_DB_PATH)} MB" if mkt_ok else "文件缺失",
+        },
+        {
+            "key": "db_bp",
+            "label": "blueprint.db",
+            "ok": bp_ok,
+            "detail": f"{_size_mb(BP_DB_PATH)} MB" if bp_ok else "文件缺失",
+        },
+        {
+            "key": "db_user",
+            "label": "user.db",
+            "ok": usr_ok,
+            "detail": f"{_size_mb(USR_DB_PATH)} MB" if usr_ok else "文件缺失",
+        },
+        {"key": "sde_items", "label": "SDE 物品表", "ok": item_count > 0, "detail": f"{item_count} 条记录"},
+        {"key": "market_prices", "label": "行情缓存", "ok": price_count > 0, "detail": f"{price_count} 条价格"},
+        {
+            "key": "parquet",
+            "label": "Parquet 历史引擎",
+            "ok": pq_ready,
+            "detail": "已就绪" if pq_ready else "未生成（可选）",
+        },
+        {"key": "user_settings", "label": "用户配置", "ok": cfg_ok, "detail": cfg_detail},
+    ]
+    all_ok = all(bool(s["ok"]) for s in steps if s["key"] != "parquet")
+    return {"ok": all_ok, "progress": 100, "steps": steps}
+
+
+@router.get("/init/status")
+def get_init_status(probe_esi: bool = True) -> dict[str, Any]:
+    """返回 10 步数据初始化就绪状态与 ESI 连通探测结果。"""
+    status_map = init_check.check_all()
+    steps: list[dict[str, Any]] = []
+    for step in init_service.STEPS:
+        done = bool(status_map.get(step.key, False))
+        steps.append(
+            {
+                "key": step.key,
+                "label": step.name,
+                "critical": bool(step.critical),
+                "needs_network": bool(step.needs_network),
+                "depends_on": list(step.depends_on),
+                "done": done,
+                "detail": _format_init_step_detail(step.key, done),
+            }
+        )
+    esi_ok, esi_detail = _probe_esi_status(3.0) if probe_esi else (False, "已跳过探测")
+    all_done = all(s["done"] for s in steps)
+    critical_done = all(s["done"] for s in steps if s["critical"])
+    return {
+        "steps": steps,
+        "all_done": all_done,
+        "critical_done": critical_done,
+        "missing_count": sum(1 for s in steps if not s["done"]),
+        "esi": {"ok": esi_ok, "detail": esi_detail},
+    }
+
+
+@router.post("/init/run")
+def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """通过后台任务池异步运行真实 10 步数据初始化向导并广播进度与 ETA。"""
+    body = payload or {}
+    raw_keys = body.get("step_keys")
+    force = bool(body.get("force", False))
+    valid_keys = {s.key for s in init_service.STEPS}
+
+    selected_keys: list[str] | None = None
+    if isinstance(raw_keys, list) and raw_keys:
+        selected_keys = [str(k).strip() for k in raw_keys if str(k).strip() in valid_keys]
+        if not selected_keys:
+            raise HTTPException(status_code=400, detail="没有有效的初始化步骤 key")
+
+    def _run(token: Any, report: Any) -> dict[str, Any]:
+        status_map = init_check.check_all()
+        if selected_keys is not None:
+            targets = list(selected_keys)
+        elif force:
+            targets = [s.key for s in init_service.STEPS]
+        else:
+            targets = [s.key for s in init_service.STEPS if not status_map.get(s.key, False)]
+
+        if not targets:
+            report(1, 1, "所有初始化步骤均已就绪")
+            return {"ok": True, "targets": [], "results": {}, "summary": "所有步骤已就绪"}
+
+        total = len(targets)
+        done_count = 0
+        lock = threading.Lock()
+        results: dict[str, dict[str, Any]] = {}
+        start_ts = time.monotonic()
+        svc = init_service.InitService()
+
+        def _eta_suffix(completed: int) -> str:
+            if completed <= 0 or completed >= total:
+                return ""
+            elapsed = time.monotonic() - start_ts
+            eta = int((elapsed / completed) * (total - completed))
+            return f"（预计剩余 {eta}s）"
+
+        def _on_started(key: str, name: str) -> None:
+            with lock:
+                cur_done = done_count
+            report(cur_done, total, f"正在执行：{name}{_eta_suffix(cur_done)}")
+
+        def _on_progress(_key: str, pct: int, msg: str) -> None:
+            with lock:
+                cur_done = done_count
+            step_label = init_service.STEP_MAP.get(_key)
+            prefix = step_label.name if step_label else _key
+            report(cur_done, total, f"{prefix} {pct}% {msg}{_eta_suffix(cur_done)}".strip())
+
+        def _on_completed(key: str, ok: bool, msg: str) -> None:
+            nonlocal done_count
+            with lock:
+                done_count += 1
+                cur_done = done_count
+                results[key] = {"ok": bool(ok), "message": str(msg)}
+            step_label = init_service.STEP_MAP.get(key)
+            prefix = step_label.name if step_label else key
+            state_txt = "完成" if ok else f"失败：{msg}"
+            report(cur_done, total, f"{prefix} {state_txt}{_eta_suffix(cur_done)}")
+
+        svc.step_started.connect(_on_started)
+        svc.step_progress.connect(_on_progress)
+        svc.step_completed.connect(_on_completed)
+
+        stop_watch = threading.Event()
+
+        def _watch_cancel() -> None:
+            while not stop_watch.wait(0.25):
+                if token.cancelled:
+                    svc.cancel()
+                    return
+
+        watcher = threading.Thread(target=_watch_cancel, daemon=True, name="init-cancel-watch")
+        watcher.start()
+        try:
+            svc.start(targets)
+        finally:
+            stop_watch.set()
+            watcher.join(timeout=1.0)
+
+        if "price_baseline" in targets and results.get("price_baseline", {}).get("ok"):
+            _invalidate_scoring_caches()
+            get_event_bus().publish(EVENT_PRICES_UPDATED, {"domain": "init"})
+            publish_event("price_freshness", get_price_freshness())
+
+        all_ok = all(r.get("ok") for r in results.values()) and not token.cancelled
+        return {
+            "ok": all_ok,
+            "targets": targets,
+            "results": results,
+            "errors": svc.get_errors(),
+            "summary": "初始化完成" if all_ok else "部分步骤未完成",
+        }
+
+    job = get_job_manager().submit("init", "数据初始化向导", _run)
+    return job.to_dict()
 
 
 @router.get("/status")
@@ -365,6 +629,99 @@ def open_backup_dir() -> dict[str, Any]:
     return {"ok": True, "path": str(target)}
 
 
+@router.get("/characters/schema")
+def get_characters_schema() -> dict[str, Any]:
+    """导出人物设置完整 Schema：技能分类、中文技能名、25 矿石专精、A/B/C 增效体目录与 4 大交易中心。"""
+    categories = [
+        {"name": cat_name, "icon": icon_key, "skills": list(skills)} for cat_name, icon_key, skills in SKILL_CATEGORIES
+    ]
+    all_skills = list(dict.fromkeys(s for _c, _i, skills in SKILL_CATEGORIES for s in skills))
+    ore_specs: list[str] = []
+    for cat_name, _icon_key, skills in SKILL_CATEGORIES:
+        if cat_name == "精炼":
+            ore_specs = [s for s in skills if s not in _REFINING_BASE_SKILLS]
+            break
+
+    implants = load_implants()
+    slots: list[dict[str, Any]] = []
+    for slot_key in ("A", "B", "C"):
+        slot_items = [
+            {
+                "type_id": int(imp["type_id"]),
+                "zh_name": str(imp["zh_name"]),
+                "en_name": str(imp["en_name"]),
+                "bonus_desc": str(imp.get("bonus_desc") or ""),
+                "slot": str(imp.get("slot") or "C"),
+            }
+            for imp in implants
+            if str(imp.get("slot") or "C") == slot_key
+        ]
+        slots.append(
+            {
+                "key": slot_key,
+                "title": _IMPLANT_SLOT_TITLES[slot_key],
+                "items": slot_items,
+            }
+        )
+
+    hubs = [
+        {
+            "key": hub_key,
+            "name": hub_name,
+            "faction": faction_name,
+            "corp": corp_name,
+        }
+        for hub_key, hub_name, faction_name, corp_name in CHAR_TRADE_HUBS
+    ]
+    return {
+        "skill_categories": categories,
+        "all_skills": all_skills,
+        "ore_specializations": ore_specs,
+        "implant_slots": slots,
+        "trade_hubs": hubs,
+    }
+
+
+@router.post("/characters/calc-market")
+def calc_character_market(payload: dict[str, Any]) -> dict[str, Any]:
+    """根据传入技能字典与各中心声望，复用 core.char_settings_common 实时计算交易费率。"""
+    raw_skills = payload.get("skills")
+    skills: dict[str, int] = raw_skills if isinstance(raw_skills, dict) else {}
+    raw_standings = payload.get("standings")
+    standings: dict[str, Any] = raw_standings if isinstance(raw_standings, dict) else {}
+
+    sales_tax = calc_sales_tax(skills)
+    relist_discount = calc_relist_discount(skills)
+    max_orders = calc_max_orders(skills)
+    hub_results: list[dict[str, Any]] = []
+    for hub_key, hub_name, faction_name, corp_name in CHAR_TRADE_HUBS:
+        raw_entry = standings.get(hub_key)
+        entry: dict[str, Any] = raw_entry if isinstance(raw_entry, dict) else {}
+        faction_s = float(entry.get("faction_standing", 5.0))
+        corp_s = float(entry.get("corp_standing", 5.0))
+        broker_fee = calc_broker_fee(skills, faction_s, corp_s)
+        hub_results.append(
+            {
+                "key": hub_key,
+                "name": hub_name,
+                "faction": faction_name,
+                "corp": corp_name,
+                "faction_standing": faction_s,
+                "corp_standing": corp_s,
+                "broker_fee": broker_fee,
+                "sales_tax": sales_tax,
+                "relist_discount": relist_discount,
+                "max_orders": max_orders,
+            }
+        )
+    return {
+        "sales_tax": sales_tax,
+        "relist_discount": relist_discount,
+        "max_orders": max_orders,
+        "hubs": hub_results,
+    }
+
+
 @router.get("/characters")
 def get_characters() -> dict[str, Any]:
     """返回全部角色配置字典与角色名称列表。"""
@@ -376,13 +733,58 @@ def get_characters() -> dict[str, Any]:
 
 @router.put("/characters")
 def save_characters(payload: dict[str, Any]) -> dict[str, Any]:
-    """保存全量角色配置并发布角色配置变更事件。"""
+    """保存全量角色配置（禁止删空最后一个角色，完整保留中文技能字典/增效体/市场声望）。"""
     data = payload.get("data")
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="data 必须为角色配置对象")
+    characters = data.get("characters")
+    if isinstance(characters, dict) and len(characters) == 0:
+        raise HTTPException(status_code=400, detail="至少需要保留 1 个角色")
+    if characters is not None and not isinstance(characters, dict):
+        raise HTTPException(status_code=400, detail="data.characters 必须为对象")
     char_config_resolver.save_all_data(data)
     get_event_bus().publish(EVENT_CHAR_CONFIG_CHANGED, {"source": "api"})
     return {"ok": True, "names": char_config_resolver.get_character_list()}
+
+
+@router.get("/hangars/rig-catalog")
+def get_hangar_rig_catalog(facility_type: str = "raitaru") -> dict[str, Any]:
+    """返回设施本体加成说明及指定设施类型可装配的结构改装件分类目录。"""
+    ft = (facility_type or "npc").strip()
+    if ft not in STRUCTURE_BASE:
+        raise HTTPException(status_code=400, detail=f"未知设施类型: {ft}")
+    facilities = [
+        {
+            "key": k,
+            "label": FACILITY_TYPE_LABELS.get(k, k),
+            "mat": float(v["mat"]),
+            "cost": float(v["cost"]),
+            "time": float(v["time"]),
+            "reaction_time": float(v.get("reaction_time", v["time"])),
+            "rig_size": v["rig_size"],
+        }
+        for k, v in STRUCTURE_BASE.items()
+    ]
+    items = get_rig_catalog(ft)
+    grouped: dict[str, dict[str, Any]] = {}
+    for item in items:
+        cat_key = str(item["category_key"])
+        bucket = grouped.setdefault(
+            cat_key,
+            {
+                "category_key": cat_key,
+                "category_label": str(item["category_label"]),
+                "items": [],
+            },
+        )
+        bucket["items"].append(item)
+    return {
+        "facility_type": ft,
+        "rig_size": STRUCTURE_BASE[ft]["rig_size"],
+        "facilities": facilities,
+        "categories": list(grouped.values()),
+        "items": items,
+    }
 
 
 @router.get("/hangars")
@@ -407,7 +809,7 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="机库名称不能为空")
     hangar_id = inventory_manager.create_hangar(
         name,
-        solar_system_id=payload.get("system_id"),
+        solar_system_id=payload.get("system_id") if "system_id" in payload else payload.get("solar_system_id"),
     )
     if hangar_id <= 0:
         raise HTTPException(status_code=400, detail="创建机库失败（名称可能已存在）")
@@ -423,29 +825,154 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
         facility_type = str(payload["facility_type"]).strip() if payload.get("facility_type") else "npc"
         raw_rigs = payload.get("rigs")
         rigs = [int(r) for r in raw_rigs] if isinstance(raw_rigs, list) else []
+        problems = validate_rig_set(rigs, facility_type)
+        if problems:
+            raise HTTPException(status_code=400, detail="；".join(problems))
         inventory_manager.update_hangar_config(hangar_id, facility_type, tax_val, rigs)
     get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id})
     return {"ok": True, "id": hangar_id}
 
 
+@router.patch("/hangars/{hangar_id}")
+def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    """修改机库名称、星系、设施类型、设施税及改装件（经 validate_rig_set 校验）并返回加成汇总。"""
+    hangars = inventory_manager.get_hangars()
+    current = next((h for h in hangars if int(h["id"]) == hangar_id), None)
+    if current is None:
+        raise HTTPException(status_code=404, detail=f"机库不存在: {hangar_id}")
+
+    if "name" in payload:
+        new_name = str(payload.get("name") or "").strip()
+        if not new_name:
+            raise HTTPException(status_code=400, detail="机库名称不能为空")
+        try:
+            inventory_manager.rename_hangar(hangar_id, new_name)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"重命名失败（名称可能已存在）: {exc}") from exc
+
+    next_system_id = current.get("solar_system_id")
+    if "solar_system_id" in payload or "system_id" in payload:
+        raw_sys = payload["solar_system_id"] if "solar_system_id" in payload else payload["system_id"]
+        if raw_sys is None or raw_sys == "":
+            next_system_id = None
+        else:
+            try:
+                next_system_id = int(raw_sys)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail="solar_system_id 必须为整数或 null") from exc
+        inventory_manager.update_hangar_system(hangar_id, next_system_id)
+
+    next_ft = str(current.get("facility_type") or "npc")
+    if "facility_type" in payload:
+        raw_ft = payload.get("facility_type")
+        next_ft = str(raw_ft).strip() if raw_ft else "npc"
+        if next_ft not in STRUCTURE_BASE:
+            raise HTTPException(status_code=400, detail=f"未知设施类型: {next_ft}")
+
+    next_tax = current.get("facility_tax")
+    if "facility_tax" in payload:
+        raw_tax = payload.get("facility_tax")
+        if raw_tax is None or raw_tax == "":
+            next_tax = None
+        else:
+            try:
+                next_tax = float(raw_tax)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail="facility_tax 必须为数值或 null") from exc
+
+    next_rigs = parse_rigs(current.get("rigs"))
+    if "rigs" in payload:
+        raw_rigs = payload.get("rigs")
+        if raw_rigs is None:
+            next_rigs = []
+        elif isinstance(raw_rigs, list):
+            try:
+                next_rigs = [int(r) for r in raw_rigs]
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail="rigs 必须为整数数组") from exc
+        else:
+            raise HTTPException(status_code=400, detail="rigs 必须为整数数组")
+
+    if any(k in payload for k in ("facility_type", "facility_tax", "rigs")):
+        problems = validate_rig_set(next_rigs, next_ft)
+        if problems:
+            raise HTTPException(status_code=400, detail="；".join(problems))
+        inventory_manager.update_hangar_config(hangar_id, next_ft, next_tax, next_rigs)
+
+    updated = next((h for h in inventory_manager.get_hangars() if int(h["id"]) == hangar_id), None)
+    resolved = resolve_hangar_industry_config(hangar_id, system_id=next_system_id)
+    get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id})
+    return {
+        "ok": True,
+        "id": hangar_id,
+        "hangar": updated,
+        "bonuses": resolved,
+    }
+
+
+@router.get("/hangars/{hangar_id}/references")
+def get_hangar_references(hangar_id: int) -> dict[str, Any]:
+    """查询指定机库被哪些默认配置、生产计划、库存与蓝图引用。"""
+    hangars = inventory_manager.get_hangars()
+    if not any(int(h["id"]) == hangar_id for h in hangars):
+        raise HTTPException(status_code=404, detail=f"机库不存在: {hangar_id}")
+
+    refs = inventory_manager.hangar_references(hangar_id)
+    settings = user_settings.load_settings()
+    default_keys = [
+        alias
+        for alias, setting_key in _DEFAULT_HANGAR_KEY_MAP.items()
+        if settings.get(setting_key) is not None and int(settings[setting_key]) == hangar_id
+    ]
+    with get_db().connect("user") as conn:
+        mat_plans = int(
+            conn.execute("SELECT COUNT(*) FROM production_plans WHERE mat_hangar_id = ?", (hangar_id,)).fetchone()[0]
+        )
+        dep_plans = int(
+            conn.execute("SELECT COUNT(*) FROM production_plans WHERE deposit_hangar_id = ?", (hangar_id,)).fetchone()[
+                0
+            ]
+        )
+        inv_count = int(
+            conn.execute("SELECT COUNT(*) FROM inventory_items WHERE hangar_id = ?", (hangar_id,)).fetchone()[0]
+        )
+        bp_count = int(
+            conn.execute("SELECT COUNT(*) FROM user_blueprints WHERE hangar_id = ?", (hangar_id,)).fetchone()[0]
+        )
+    return {
+        "ok": True,
+        "hangar_id": hangar_id,
+        "references": refs,
+        "detail": {
+            "default_keys": default_keys,
+            "mat_plan_count": mat_plans,
+            "deposit_plan_count": dep_plans,
+            "inventory_count": inv_count,
+            "blueprint_count": bp_count,
+        },
+    }
+
+
 @router.delete("/hangars/{hangar_id}")
-def delete_hangar(hangar_id: int) -> dict[str, Any]:
-    """删除指定机库并发布机库变更事件。"""
-    inventory_manager.delete_hangar(hangar_id)
-    get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id, "deleted": True})
-    return {"ok": True, "id": hangar_id}
+def delete_hangar(hangar_id: int, repoint_to: int | None = None) -> dict[str, Any]:
+    """删除指定机库；传 repoint_to 时先将引用改指到目标机库再删除并发布变更事件。"""
+    if repoint_to is not None:
+        if repoint_to == hangar_id:
+            raise HTTPException(status_code=400, detail="repoint_to 不能指向待删除机库自身")
+        hangars = inventory_manager.get_hangars()
+        if not any(int(h["id"]) == repoint_to for h in hangars):
+            raise HTTPException(status_code=400, detail=f"目标机库不存在: {repoint_to}")
+    inventory_manager.delete_hangar(hangar_id, repoint_to=repoint_to)
+    get_event_bus().publish(
+        EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id, "deleted": True, "repoint_to": repoint_to}
+    )
+    return {"ok": True, "id": hangar_id, "repoint_to": repoint_to}
 
 
 @router.put("/hangars/defaults")
 def set_default_hangars(payload: dict[str, Any]) -> dict[str, Any]:
     """更新四类默认机库配置。"""
-    key_map = {
-        "research": "default_research_hangar_id",
-        "mat": "default_mat_hangar_id",
-        "output": "default_deposit_hangar_id",
-        "trade": "default_trade_hangar_id",
-    }
-    for k, setting_key in key_map.items():
+    for k, setting_key in _DEFAULT_HANGAR_KEY_MAP.items():
         if k in payload:
             val = payload[k]
             user_settings.set_default_hangar_id(setting_key, int(val) if val is not None else None)

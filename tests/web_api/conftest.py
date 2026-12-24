@@ -71,6 +71,18 @@ def _init_minimal_ref_db(path: Path) -> None:
             region_id INTEGER,
             type_id INTEGER
         );
+        CREATE TABLE item_dogma (
+            type_id INTEGER PRIMARY KEY,
+            dogma_attrs TEXT
+        );
+        CREATE TABLE systems (
+            system_id INTEGER PRIMARY KEY,
+            system_name TEXT,
+            region_id INTEGER,
+            security_status REAL
+        );
+        INSERT INTO systems VALUES (30000142, 'Jita', 10000002, 0.95);
+        INSERT INTO systems VALUES (30002187, 'Amarr', 10000043, 1.0);
         INSERT INTO market_tree VALUES (4, NULL, '舰船', 'Ships');
         INSERT INTO market_tree VALUES (19, NULL, '贸易货物', 'Trade Goods');
         INSERT INTO market_tree VALUES (100, 4, '护卫舰', 'Frigates');

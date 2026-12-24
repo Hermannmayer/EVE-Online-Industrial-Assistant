@@ -1,5 +1,5 @@
 /**
- * 全局壳层状态（Zustand）：主题、莱茵选项、导航、侧栏折叠、AI 边栏、价格时效、Toast、UI 布局持久化与 SSE 同步。
+ * 全局壳层状态（Zustand）：主题、莱茵选项、导航、侧栏折叠、AI 边栏与上下文胶囊、价格时效、Toast、UI 布局持久化与 SSE 同步。
  */
 
 import { create } from "zustand";
@@ -25,8 +25,8 @@ export interface ToastItem {
 }
 
 export interface PriceFreshness {
-  level: "fresh" | "warn" | "stale";
-  color: "green" | "yellow" | "red";
+  level: "fresh" | "warn" | "stale" | "none";
+  color: "green" | "yellow" | "red" | "gray";
   minutes_ago: number | null;
   label: string;
   fetch_time: number;
@@ -52,12 +52,21 @@ export interface JobSnapshot {
   error?: string;
 }
 
+export interface AiContextPill {
+  id: string;
+  label: string;
+  type: string;
+  data?: Record<string, unknown>;
+}
+
 export type ActiveGlobalDialog =
   | null
   | "settings"
   | "init-wizard"
   | "char-settings"
   | "hangar-settings";
+
+const MAX_AI_CONTEXT_PILLS = 8;
 
 interface ShellState {
   initialized: boolean;
@@ -69,9 +78,12 @@ interface ShellState {
   navCollapsed: boolean;
   aiOpen: boolean;
   aiWidth: number;
+  aiConfigured: boolean;
+  aiContextPills: AiContextPill[];
   pinnedOnTop: boolean;
   autoUpdateEnabled: boolean;
   updateInterval: number;
+  autoUpdateInterval: number;
   updateRegions: string[];
   priceFreshness: PriceFreshness;
   syncDomains: SyncDomain[];
@@ -93,6 +105,10 @@ interface ShellState {
   toggleAi: () => void;
   setAiOpen: (open: boolean) => void;
   setAiWidth: (w: number) => void;
+  setAiConfigured: (configured: boolean) => void;
+  addAiContextPill: (pill: AiContextPill) => void;
+  removeAiContextPill: (id: string) => void;
+  clearAiContextPills: () => void;
   askAi: (prompt: string) => void;
   consumePendingAiPrompt: () => string | null;
   setThemeId: (id: ThemeId) => void;
@@ -136,6 +152,12 @@ export function isNoisyProgressMessage(msg: string): boolean {
   return NOISY_PROGRESS_TERMS.some((term) => trimmed.includes(term));
 }
 
+function normalizeIntervalMinutes(raw: unknown, fallback = 30): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(1440, Math.round(n)));
+}
+
 export const useShellStore = create<ShellState>((set, get) => ({
   initialized: false,
   themeId: "rhine-lab-dark",
@@ -146,9 +168,12 @@ export const useShellStore = create<ShellState>((set, get) => ({
   navCollapsed: false,
   aiOpen: false,
   aiWidth: 380,
+  aiConfigured: false,
+  aiContextPills: [],
   pinnedOnTop: false,
   autoUpdateEnabled: true,
   updateInterval: 30,
+  autoUpdateInterval: 30,
   updateRegions: ["Jita"],
   priceFreshness: {
     level: "stale",
@@ -171,11 +196,19 @@ export const useShellStore = create<ShellState>((set, get) => ({
   aiAlertBadge: 0,
   pendingAiPrompt: null,
 
+  /** 拉取设置、系统状态与 AI 配置并同步主题与壳层属性。 */
   hydrate: async () => {
     try {
-      const [settings, status] = await Promise.all([
+      const [settings, status, aiCfg] = await Promise.all([
         apiGet<Record<string, unknown>>("/api/system/settings"),
-        apiGet<{ price_freshness: PriceFreshness; sync_domains: SyncDomain[] }>("/api/system/status"),
+        apiGet<{
+          price_freshness: PriceFreshness;
+          sync_domains: SyncDomain[];
+          auto_update_interval?: number;
+          update_interval?: number;
+          ai_configured?: boolean;
+        }>("/api/system/status"),
+        apiGet<{ configured?: boolean }>("/api/ai/config").catch(() => null),
       ]);
       const themeId = resolveThemeId(String(settings.theme ?? "rhine-lab-dark"));
       const rawRhine = (settings.rhine as Partial<RhineOptions>) || {};
@@ -191,6 +224,15 @@ export const useShellStore = create<ShellState>((set, get) => ({
       const uiLayout = (settings.ui_layout as Record<string, unknown>) || {};
       const navCollapsed = Boolean(uiLayout["shell.nav_collapsed"]);
       const aiWidth = Math.min(640, Math.max(300, Number(uiLayout["shell.ai_width"] ?? 380) || 380));
+      const interval = normalizeIntervalMinutes(
+        status.auto_update_interval ?? status.update_interval ?? settings.update_interval ?? 30
+      );
+      const aiConfigured =
+        typeof aiCfg?.configured === "boolean"
+          ? aiCfg.configured
+          : typeof status.ai_configured === "boolean"
+          ? status.ai_configured
+          : get().aiConfigured;
       applyDomTheme(themeId, rhine.accent, fontSize);
       set({
         initialized: true,
@@ -200,9 +242,13 @@ export const useShellStore = create<ShellState>((set, get) => ({
         uiLayout,
         navCollapsed,
         aiWidth,
+        aiConfigured,
         autoUpdateEnabled: Boolean(settings.auto_update_enabled ?? true),
-        updateInterval: Number(settings.update_interval ?? 30),
-        updateRegions: Array.isArray(settings.update_regions) ? (settings.update_regions as string[]) : ["Jita"],
+        updateInterval: interval,
+        autoUpdateInterval: interval,
+        updateRegions: Array.isArray(settings.update_regions)
+          ? settings.update_regions.map((r) => String(r))
+          : ["Jita"],
         priceFreshness: status.price_freshness,
         syncDomains: status.sync_domains ?? [],
         settingsRaw: settings,
@@ -232,6 +278,33 @@ export const useShellStore = create<ShellState>((set, get) => ({
     set({ aiWidth: clamped });
     get().setUiLayout("shell.ai_width", clamped);
   },
+  setAiConfigured: (configured) => set({ aiConfigured: configured }),
+
+  /** 添加 `@` 实体上下文胶囊：按 id 去重，容量上限 8 个（超出时淘汰最早条目）。 */
+  addAiContextPill: (pill) => {
+    if (!pill.id) return;
+    set((s) => {
+      const idx = s.aiContextPills.findIndex((p) => p.id === pill.id);
+      if (idx >= 0) {
+        const next = [...s.aiContextPills];
+        next[idx] = pill;
+        return { aiContextPills: next };
+      }
+      const next = [...s.aiContextPills, pill];
+      return {
+        aiContextPills:
+          next.length > MAX_AI_CONTEXT_PILLS
+            ? next.slice(next.length - MAX_AI_CONTEXT_PILLS)
+            : next,
+      };
+    });
+  },
+
+  removeAiContextPill: (id) =>
+    set((s) => ({ aiContextPills: s.aiContextPills.filter((p) => p.id !== id) })),
+
+  clearAiContextPills: () => set({ aiContextPills: [] }),
+
   askAi: (prompt) => set({ aiOpen: true, pendingAiPrompt: prompt }),
   consumePendingAiPrompt: () => {
     const p = get().pendingAiPrompt;
@@ -266,15 +339,20 @@ export const useShellStore = create<ShellState>((set, get) => ({
 
   toggleAutoUpdate: () => {
     const next = !get().autoUpdateEnabled;
+    const interval = get().autoUpdateInterval;
     set({ autoUpdateEnabled: next });
     void apiSend("PATCH", "/api/system/settings", { auto_update_enabled: next });
-    get().pushToast("自动更新", next ? "已开启行情自动更新" : "已暂停行情自动更新", "info");
+    get().pushToast(
+      "自动更新",
+      next && interval > 0 ? `已开启自动更新（每 ${interval} 分钟）` : "已关闭自动更新",
+      "info"
+    );
   },
 
+  /** 切换指定行情更新区域，允许取消全部区域形成空数组。 */
   toggleRegion: (region) => {
     const current = get().updateRegions;
-    let next = current.includes(region) ? current.filter((r) => r !== region) : [...current, region];
-    if (next.length === 0) next = ["Jita"];
+    const next = current.includes(region) ? current.filter((r) => r !== region) : [...current, region];
     set({ updateRegions: next });
     void apiSend("PATCH", "/api/system/settings", { update_regions: next });
   },

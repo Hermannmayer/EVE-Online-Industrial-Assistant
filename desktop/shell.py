@@ -21,9 +21,92 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 _ICON_PATH = _REPO_ROOT / "ui_qml" / "assets" / "app.ico"
 _DEFAULT_WIDTH = 1400
 _DEFAULT_HEIGHT = 800
-_MIN_WIDTH = 760
-_MIN_HEIGHT = 540
+_MIN_WIDTH = 1024
+_MIN_HEIGHT = 640
 _APP_TITLE = "EVE 商人助手 // RHINE LAB TERMINAL"
+
+
+def _get_primary_work_area() -> tuple[int, int, int, int] | None:
+    """获取主屏可用工作区 (left, top, right, bottom)，非 Windows 或查询失败返回 None。"""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        import ctypes.wintypes
+
+        user32 = ctypes.windll.user32
+        rect = ctypes.wintypes.RECT()
+        SPI_GETWORKAREA = 0x0030
+        if user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
+            return int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)
+        w = int(user32.GetSystemMetrics(0))
+        h = int(user32.GetSystemMetrics(1))
+        if w > 0 and h > 0:
+            return 0, 0, w, h
+    except Exception:
+        log.debug("获取主屏工作区尺寸失败", exc_info=True)
+    return None
+
+
+def _effective_min_size(base_w: int = _MIN_WIDTH, base_h: int = _MIN_HEIGHT) -> tuple[int, int]:
+    """计算主窗最小尺寸：基准不低于 1024x640，若主屏工作区更小则与工作区取 min。"""
+    area = _get_primary_work_area()
+    if area is None:
+        return base_w, base_h
+    left, top, right, bottom = area
+    work_w = max(320, right - left)
+    work_h = max(240, bottom - top)
+    return min(base_w, work_w), min(base_h, work_h)
+
+
+def _is_point_on_any_monitor(x: int, y: int) -> bool:
+    """通过 Win32 MonitorFromPoint 检查坐标是否落在有效显示器内（非 Windows 默认 True）。"""
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+        import ctypes.wintypes
+
+        MONITOR_DEFAULTTONULL = 0
+        pt = ctypes.wintypes.POINT(int(x), int(y))
+        mon = ctypes.windll.user32.MonitorFromPoint(pt, MONITOR_DEFAULTTONULL)
+        return bool(mon)
+    except Exception:
+        log.debug("校验窗口中心点所在显示器失败", exc_info=True)
+        return True
+
+
+def _ensure_geometry_on_screen(geom: dict[str, int], min_w: int, min_h: int) -> dict[str, int]:
+    """校验保存的窗口几何：越界（如拔副屏）则回主屏居中，并钳制宽高不超过主屏工作区。"""
+    out = dict(geom)
+    width = max(min_w, int(out.get("width", _DEFAULT_WIDTH)))
+    height = max(min_h, int(out.get("height", _DEFAULT_HEIGHT)))
+    area = _get_primary_work_area()
+    if area is not None:
+        left, top, right, bottom = area
+        work_w = max(min_w, right - left)
+        work_h = max(min_h, bottom - top)
+        width = min(width, work_w)
+        height = min(height, work_h)
+    out["width"] = width
+    out["height"] = height
+
+    if "x" in out and "y" in out:
+        cx = int(out["x"]) + width // 2
+        cy = int(out["y"]) + height // 2
+        if not _is_point_on_any_monitor(cx, cy):
+            if area is not None:
+                left, top, right, bottom = area
+                out["x"] = left + max(0, (right - left - width) // 2)
+                out["y"] = top + max(0, (bottom - top - height) // 2)
+            else:
+                out.pop("x", None)
+                out.pop("y", None)
+    elif area is not None:
+        left, top, right, bottom = area
+        out["x"] = left + max(0, (right - left - width) // 2)
+        out["y"] = top + max(0, (bottom - top - height) // 2)
+    return out
 
 
 def _load_window_geometry(key: str, default_w: int, default_h: int) -> dict[str, int]:
@@ -426,6 +509,7 @@ class DesktopBridge:
                     self._tool_windows.pop(key, None)
 
         geom = _load_window_geometry(f"tool:{key}", int(width), int(height))
+        geom = _ensure_geometry_on_screen(geom, 340, 260)
         win = webview.create_window(
             title=title,
             url=target_url,
@@ -712,7 +796,9 @@ def run_desktop_shell(
         quit_cb()
 
     bridge = DesktopBridge(url, on_quit=_final_quit)
+    min_w, min_h = _effective_min_size(_MIN_WIDTH, _MIN_HEIGHT)
     geom = _load_window_geometry("main", _DEFAULT_WIDTH, _DEFAULT_HEIGHT)
+    geom = _ensure_geometry_on_screen(geom, min_w, min_h)
     settings = load_settings()
     theme_id = str(settings.get("theme", "rhine-lab-dark"))
     is_dark = "light" not in theme_id
@@ -725,7 +811,7 @@ def run_desktop_shell(
         height=geom["height"],
         x=geom.get("x"),
         y=geom.get("y"),
-        min_size=(_MIN_WIDTH, _MIN_HEIGHT),
+        min_size=(min_w, min_h),
         resizable=True,
         frameless=frameless,
         easy_drag=False,

@@ -736,8 +736,62 @@ export const MarketAdviceDialog: React.FC<{
 };
 
 /* ============================================================================
- * 6. 首次启动初始化向导弹窗 (InitWizardDialog)
+ * 6. 首次启动初始化向导弹窗 (InitWizardDialog) — 对接 /api/system/init/status & /run
  * ========================================================================== */
+interface InitStepStatus {
+  key: string;
+  name: string;
+  status: "pending" | "running" | "completed" | "failed" | "skipped" | "cancelled" | string;
+  critical?: boolean;
+  percent?: number;
+  message?: string;
+  detail?: string;
+  ready?: boolean;
+}
+
+interface InitStatusResp {
+  running?: boolean;
+  esi_ok?: boolean;
+  network_ok?: boolean;
+  net_text?: string;
+  steps?: InitStepStatus[];
+  completed?: number;
+  total?: number;
+  percent?: number;
+  elapsed_sec?: number;
+  eta_sec?: number | null;
+}
+
+const DEFAULT_INIT_STEPS: InitStepStatus[] = [
+  { key: "schema", name: "数据库结构", status: "pending", critical: true },
+  { key: "items", name: "物品数据", status: "pending", critical: true },
+  { key: "price_baseline", name: "价格基础数据", status: "pending", critical: false },
+  { key: "industry", name: "工业数据", status: "pending", critical: true },
+  { key: "implants", name: "植入体数据", status: "pending", critical: false },
+  { key: "rigs", name: "结构改装件数据", status: "pending", critical: false },
+  { key: "blueprints", name: "蓝图数据", status: "pending", critical: true },
+  { key: "sde_core", name: "SDE扩展数据(星系/设施)", status: "pending", critical: true },
+  { key: "icons", name: "物品图标", status: "pending", critical: false },
+  { key: "sde_data", name: "SDE扩展数据(分类)", status: "pending", critical: true },
+];
+
+function formatElapsed(seconds: number): string {
+  const sAll = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(sAll / 60);
+  const s = sAll % 60;
+  return m > 0 ? `${m}m${s}s` : `${s}s`;
+}
+
+function stepMeta(status: string): { icon: string; color: string } {
+  const norm = status.toLowerCase();
+  if (norm === "running") return { icon: "⏳", color: "var(--primary)" };
+  if (norm === "completed" || norm === "done" || norm === "ok") return { icon: "✅", color: "var(--accent-green)" };
+  if (norm === "failed" || norm === "error") return { icon: "❌", color: "var(--accent-red)" };
+  if (norm === "skipped") return { icon: "⏭️", color: "var(--text-secondary)" };
+  if (norm === "cancelled") return { icon: "🚫", color: "var(--text-secondary)" };
+  return { icon: "⏸️", color: "var(--text-secondary)" };
+}
+
 export const InitWizardDialog: React.FC<{
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -745,25 +799,128 @@ export const InitWizardDialog: React.FC<{
   onOpenHangar: () => void;
   onTriggerSync: (domain: string) => void;
 }> = ({ open, onOpenChange, onOpenChar, onOpenHangar, onTriggerSync }) => {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [steps, setSteps] = useState<InitStepStatus[]>(DEFAULT_INIT_STEPS);
+  const [esiStatus, setEsiStatus] = useState<{ ok: boolean | null; text: string }>({ ok: null, text: "检测中..." });
+  const [isRunning, setIsRunning] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [etaSec, setEtaSec] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [skippedKeys, setSkippedKeys] = useState<Set<string>>(new Set());
+
+  const fetchStatus = async () => {
+    try {
+      const res = await apiGet<InitStatusResp>("/api/system/init/status");
+      if (Array.isArray(res.steps) && res.steps.length > 0) {
+        setSteps(
+          res.steps.map((s) => ({
+            ...s,
+            status: s.ready ? "completed" : String(s.status || "pending").toLowerCase(),
+          }))
+        );
+      }
+      setIsRunning(Boolean(res.running));
+      if (typeof res.elapsed_sec === "number") setElapsedSec(res.elapsed_sec);
+      setEtaSec(res.eta_sec ?? null);
+      const netOk = res.esi_ok ?? res.network_ok;
+      if (typeof netOk === "boolean") {
+        setEsiStatus({ ok: netOk, text: res.net_text || (netOk ? "ESI 网络正常" : "ESI 连接异常") });
+      } else if (res.net_text) {
+        setEsiStatus({ ok: null, text: res.net_text });
+      }
+      setError("");
+    } catch (err) {
+      setError(`读取初始化状态失败：${String(err)}`);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    setSkippedKeys(new Set());
+    void fetchStatus();
+    const timer = window.setInterval(() => {
+      void fetchStatus();
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [open]);
+
+  // 运行时前端每秒累加已用时间
+  useEffect(() => {
+    if (!open || !isRunning) return;
+    const tick = window.setInterval(() => setElapsedSec((t) => t + 1), 1000);
+    return () => window.clearInterval(tick);
+  }, [open, isRunning]);
+
+  const runInit = async (payload: { action?: string; step?: string; steps?: string[] }) => {
+    setError("");
+    try {
+      await apiSend("POST", "/api/system/init/run", payload);
+      setIsRunning(payload.action !== "cancel");
+      await fetchStatus();
+    } catch (err) {
+      if (!payload.step && (!payload.action || payload.action === "continue")) {
+        onTriggerSync("init");
+      } else {
+        setError(`操作失败：${String(err)}`);
+      }
+    }
+  };
+
+  const mergedSteps = useMemo(
+    () =>
+      steps.map((s) =>
+        skippedKeys.has(s.key) && s.status !== "completed" ? { ...s, status: "skipped", detail: "用户已跳过" } : s
+      ),
+    [steps, skippedKeys]
+  );
+
+  const totalCount = mergedSteps.length || 10;
+  const doneCount = mergedSteps.filter((s) => ["completed", "done", "ok", "skipped"].includes(s.status)).length;
+  const totalPct = Math.round((doneCount / totalCount) * 100);
+  const etaText =
+    etaSec !== null && etaSec > 0
+      ? `已用 ${formatElapsed(elapsedSec)} · 预计剩余 ${formatElapsed(etaSec)}`
+      : elapsedSec > 0
+      ? `已用 ${formatElapsed(elapsedSec)}`
+      : `已完成 ${doneCount} / ${totalCount} 步`;
 
   return (
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="EVE 商人助手 · 首次初始化引导"
-      subtitle={`步骤 ${step} / 3`}
-      width={620}
+      title="数据初始化"
+      subtitle="DATA INITIALIZATION WIZARD"
+      width={720}
+      height={580}
+      error={error}
       footer={
-        <>
-          {step > 1 && <RhineButton onClick={() => setStep((s) => (s - 1) as 1 | 2 | 3)}>上一步</RhineButton>}
-          {step < 3 ? (
-            <RhineButton variant="primary" onClick={() => setStep((s) => (s + 1) as 1 | 2 | 3)}>
-              下一步
-            </RhineButton>
-          ) : (
+        <div className="flex items-center justify-between w-full gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
             <RhineButton
+              size="compact"
               variant="primary"
+              disabled={isRunning}
+              onClick={() => void runInit({ action: "continue" })}
+            >
+              继续（重试未完成）
+            </RhineButton>
+            <RhineButton size="compact" onClick={onOpenChar}>
+              人物配置
+            </RhineButton>
+            <RhineButton size="compact" onClick={onOpenHangar}>
+              机库配置
+            </RhineButton>
+          </div>
+          <div className="flex items-center gap-2">
+            {isRunning && (
+              <RhineButton size="compact" variant="danger" onClick={() => void runInit({ action: "cancel" })}>
+                取消
+              </RhineButton>
+            )}
+            <RhineButton size="compact" onClick={() => onOpenChange(false)}>
+              后台运行
+            </RhineButton>
+            <RhineButton
+              size="compact"
               onClick={() => {
                 try {
                   localStorage.setItem("eve_init_wizard_done", "1");
@@ -773,62 +930,122 @@ export const InitWizardDialog: React.FC<{
                 onOpenChange(false);
               }}
             >
-              完成并进入终端
+              跳过进入主界面
             </RhineButton>
-          )}
-        </>
+          </div>
+        </div>
       }
     >
-      <div className="space-y-4 text-[12px]">
-        <div className="flex items-center gap-2">
-          {[
-            [1, "1. 角色与机库"],
-            [2, "2. 数据同步"],
-            [3, "3. 就绪确认"],
-          ].map(([n, label]) => (
-            <RhineBadge key={String(n)} tone={step === n ? "primary" : step > Number(n) ? "green" : "neutral"}>
-              {label}
-            </RhineBadge>
-          ))}
+      <div className="flex flex-col h-full gap-3" style={{ fontSize: "var(--fs-base)" }}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[var(--text-secondary)]">
+            正在检查与下载游戏数据以启用全部功能，已就绪的步骤将自动跳过。
+          </span>
+          <span
+            className="shrink-0"
+            style={{
+              fontSize: "var(--fs-sm)",
+              color:
+                esiStatus.ok === true
+                  ? "var(--accent-green)"
+                  : esiStatus.ok === false
+                  ? "var(--accent-red)"
+                  : "var(--text-secondary)",
+            }}
+          >
+            🌐 {esiStatus.text}
+          </span>
         </div>
 
-        {step === 1 && (
-          <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-3">
-            <div className="text-[var(--text-bright)] font-semibold">配置你的工业人物槽位与默认机库</div>
-            <div className="text-[var(--text-secondary)]">
-              设置人物的制造/反应/科研槽位上限、税率技能以及默认原料/成品机库，后续排产、成本核算与库存扣减将自动套用。
-            </div>
-            <div className="flex items-center gap-2">
-              <RhineButton onClick={onOpenChar}>打开人物配置</RhineButton>
-              <RhineButton onClick={onOpenHangar}>打开机库配置</RhineButton>
-            </div>
-          </div>
-        )}
+        {/* 10 步列表 */}
+        <div className="flex-1 min-h-0 overflow-auto space-y-1.5 pr-1">
+          {mergedSteps.map((step) => {
+            const meta = stepMeta(step.status);
+            const runningStep = step.status === "running";
+            const failedStep = step.status === "failed" || step.status === "error";
+            const canSkip = !step.critical && (step.status === "pending" || failedStep);
+            const pct = Math.min(100, Math.max(0, Number(step.percent ?? 0)));
+            return (
+              <div
+                key={step.key}
+                className="flex items-center gap-2.5 px-3 py-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)]"
+              >
+                <span className="w-6 text-center shrink-0" style={{ color: meta.color, fontSize: "var(--fs-md)" }}>
+                  {meta.icon}
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold text-[var(--text-primary)] truncate" style={{ fontSize: "var(--fs-base)" }}>
+                    {step.name}
+                    {!step.critical && (
+                      <span className="ml-1.5 font-normal text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                        可选
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
+                    {step.detail || step.message || (step.status === "completed" ? "已就绪" : step.critical ? "等待中" : "可选")}
+                  </div>
+                </div>
 
-        {step === 2 && (
-          <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-3">
-            <div className="text-[var(--text-bright)] font-semibold">同步本地行情快照与静态参考数据</div>
-            <div className="text-[var(--text-secondary)]">
-              点击下方按钮可在后台触发市场价格、历史 K 线或全量初始化同步，同步进度将在左下角状态栏实时显示。
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <RhineButton variant="primary" onClick={() => onTriggerSync("prices")}>
-                同步最新市场行情
-              </RhineButton>
-              <RhineButton onClick={() => onTriggerSync("history")}>同步历史 K 线数据</RhineButton>
-              <RhineButton onClick={() => onTriggerSync("init")}>全量初始化同步</RhineButton>
-            </div>
-          </div>
-        )}
+                {runningStep && (
+                  <div className="relative w-[130px] h-4 shrink-0 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--primary)] transition-all duration-200"
+                      style={{ width: `${pct}%` }}
+                    />
+                    <span
+                      className="absolute inset-0 flex items-center justify-center text-[var(--text-primary)] tabular-nums"
+                      style={{ fontSize: "var(--fs-xs)" }}
+                    >
+                      {pct}%
+                    </span>
+                  </div>
+                )}
 
-        {step === 3 && (
-          <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2">
-            <div className="text-[var(--accent-green)] font-semibold">终端基础配置已就绪</div>
-            <div className="text-[var(--text-secondary)]">
-              你随时可以在左下角「系统设置 → 常规」中重新打开本向导，或按 <code className="px-1 bg-[var(--bg-elevated)]">Ctrl + /</code> 唤出莱茵 AI 助手。
+                {failedStep && (
+                  <RhineButton size="compact" onClick={() => void runInit({ action: "retry", step: step.key })}>
+                    重试
+                  </RhineButton>
+                )}
+
+                {canSkip && (
+                  <RhineButton
+                    size="compact"
+                    onClick={() => {
+                      setSkippedKeys((prev) => {
+                        const next = new Set(prev);
+                        next.add(step.key);
+                        return next;
+                      });
+                      void apiSend("POST", "/api/system/init/run", { action: "skip", step: step.key }).catch(() => {});
+                    }}
+                  >
+                    跳过
+                  </RhineButton>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 总进度条与已用时间/ETA */}
+        <div className="shrink-0 space-y-1">
+          <div className="relative h-[22px] w-full rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
+            <div
+              className="h-full bg-[var(--primary)] transition-all duration-200"
+              style={{ width: `${totalPct}%` }}
+            />
+            <div
+              className="absolute inset-0 flex items-center justify-center text-[var(--text-primary)] tabular-nums"
+              style={{ fontSize: "var(--fs-sm)" }}
+            >
+              {doneCount} / {totalCount} ({totalPct}%)
             </div>
           </div>
-        )}
+          <div className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
+            {etaText}
+          </div>
+        </div>
       </div>
     </RhineDialog>
   );

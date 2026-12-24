@@ -1,20 +1,25 @@
-"""AI 只读工具、配置读写/探测/测试、多会话管理与 SSE 流式对话路由。"""
+"""AI 只读工具、配置读写/探测/测试/模型采集、多会话管理、提案 CRUD 与 SSE 流式对话路由。"""
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import queue
 import threading
 import time
+import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
+from core.container import get_container
 from core.logger import log
-from services import ai_chat_store, ai_providers
-from services.ai_client import AiClient, AiClientError
+from services import ai_chat_store, ai_image, ai_providers
+from services.ai_client import AiClient, AiClientError, AiResponse, AiUsage
 from services.ai_settings import (
     AiConfig,
     detect_local_providers,
@@ -23,9 +28,36 @@ from services.ai_settings import (
     mask_key,
     save_ai_config,
 )
-from services.ai_tools import TOOLS, call
+from services.ai_tools import (
+    TOOLS,
+    build_system_prompt,
+    call,
+    tool_schemas,
+    truncate_tool_result,
+)
+from services.event_bus import (
+    EVENT_PLANS_CHANGED,
+    EVENT_WATCHLIST_CHANGED,
+    get_event_bus,
+)
+from services.json_store import read_json_strict
 
 router = APIRouter()
+
+_MAX_TOOL_ROUNDS = 16
+_MAX_TOTAL_TOOL_CALLS = 24
+_MAX_ROUND_TOOL_CALLS = 8
+_MAX_REPEAT_TOOL_CALLS = 2
+_MAX_CONTEXT_PILLS = 8
+_COMPACT_KEEP_RECENT = 6
+_COMPACT_SUMMARY_MAX_CHARS = 2400
+_PROPOSAL_TOOL_NAMES = frozenset({"analytics.startable", "plan.propose_build", "purchase.propose", "watchlist.propose"})
+
+_CANCEL_LOCK = threading.RLock()
+_ACTIVE_CANCELS: dict[str, threading.Event] = {}
+
+_PROPOSAL_LOCK = threading.RLock()
+_LAST_APPLIED_ACTION: dict[str, Any] = {}
 
 _PAGE_NAV_LABELS: dict[str, str] = {
     "query": "市场行情查询",
@@ -60,6 +92,137 @@ def _chunk_text(text: str, size: int = 28) -> Iterator[str]:
         yield text[i : i + size]
 
 
+def _tool_result_max_chars(context_window: int = 0) -> int:
+    ctx = int(context_window or 0)
+    if ctx >= 200_000:
+        return 64_000
+    if ctx >= 64_000:
+        return 32_000
+    return 8_000
+
+
+def _estimate_text_tokens(text: str) -> int:
+    if not text:
+        return 0
+    total = 0.0
+    for ch in text:
+        total += 1.5 if ord(ch) > 127 else 0.35
+    return max(1, int(total))
+
+
+def _estimate_message_tokens(message: dict[str, Any]) -> int:
+    text = str(message.get("text") or message.get("content") or "")
+    reasoning = str(message.get("reasoning") or "")
+    return 4 + _estimate_text_tokens(text) + _estimate_text_tokens(reasoning)
+
+
+def _extractive_compact_summary(
+    messages: list[dict[str, Any]],
+    max_chars: int = _COMPACT_SUMMARY_MAX_CHARS,
+) -> str:
+    """零额外 token 的提取式压缩：提炼早期消息要点，保留物品/数字/决策。"""
+    if not messages:
+        return ""
+    lines: list[str] = []
+    per_msg = max(60, min(120, max_chars // max(1, len(messages))))
+    for msg in messages:
+        role = "用户" if msg.get("role") == "user" else "助手"
+        text = " ".join(str(msg.get("text") or msg.get("content") or "").split())
+        if not text:
+            continue
+        snippet = text if len(text) <= per_msg else (text[: per_msg - 1].rstrip() + "…")
+        lines.append(f"- {role}：{snippet}")
+    joined = "\n".join(lines)
+    if len(joined) > max_chars:
+        joined = joined[-max_chars:]
+        nl = joined.find("\n")
+        if 0 <= nl < 120:
+            joined = joined[nl + 1 :]
+    return joined.strip()
+
+
+def _parse_tool_call(tool_call: Any) -> tuple[str, dict[str, Any], str]:
+    if not isinstance(tool_call, dict):
+        return "", {}, ""
+    call_id = str(tool_call.get("id") or "")
+    function = tool_call.get("function") or {}
+    if not isinstance(function, dict):
+        return "", {}, call_id
+    name = str(function.get("name") or "")
+    raw_args = function.get("arguments")
+    if isinstance(raw_args, dict):
+        return name, dict(raw_args), call_id
+    try:
+        parsed = json.loads(raw_args) if raw_args else {}
+    except (TypeError, ValueError):
+        log.warning("AI 工具参数不是合法 JSON：%s", raw_args)
+        return name, {}, call_id
+    return name, dict(parsed) if isinstance(parsed, dict) else {}, call_id
+
+
+def _build_config_from_payload(cur: AiConfig, body: dict[str, Any]) -> AiConfig:
+    raw_key = body.get("api_key")
+    api_key = str(raw_key).strip() if isinstance(raw_key, str) and raw_key.strip() else cur.api_key
+    if body.get("clear_api_key") is True:
+        api_key = ""
+    fast_model = str(body["fast_model"]).strip() if "fast_model" in body else cur.fast_model
+    protocol = str(body["protocol"]).strip() if "protocol" in body else cur.protocol
+    return AiConfig(
+        base_url=str(body.get("base_url") or cur.base_url).strip(),
+        model=str(body.get("model") or cur.model).strip(),
+        api_key=api_key,
+        max_tokens=int(body.get("max_tokens", cur.max_tokens) or cur.max_tokens),
+        temperature=float(body.get("temperature", cur.temperature)),
+        price_in=float(body.get("price_in", cur.price_in)),
+        price_out=float(body.get("price_out", cur.price_out)),
+        timeout=float(body.get("timeout", cur.timeout)),
+        provider=str(body.get("provider") or cur.provider),
+        models=list(body["models"]) if isinstance(body.get("models"), list) else list(cur.models),
+        supports_image=bool(body.get("supports_image", cur.supports_image)),
+        context_window=int(body.get("context_window", cur.context_window) or 0),
+        allow_lan=bool(body.get("allow_lan", getattr(cur, "allow_lan", False))),
+        fast_model=fast_model,
+        protocol=protocol,
+        model_context_windows=dict(cur.model_context_windows),
+    )
+
+
+def _validate_image_data_url(data_url: str, cfg: AiConfig | None) -> None:
+    """校验多模态图片 data URL 的格式、体积（≤10MB）及当前模型视觉能力。"""
+    if not data_url.startswith("data:image/") or ";base64," not in data_url:
+        raise HTTPException(status_code=400, detail="图片附件格式无效，仅支持 base64 data:image/* URL")
+    _head, b64_part = data_url.split(";base64,", 1)
+    # 先用长度估算避免对超大字符串做全量解码
+    est_bytes = (len(b64_part) * 3) // 4
+    if est_bytes > ai_image.MAX_RAW_BYTES + 1024:
+        raise HTTPException(status_code=400, detail="图片附件超过 10MB 体积上限")
+    try:
+        raw = base64.b64decode(b64_part, validate=False)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="图片附件 base64 数据损坏") from exc
+    if len(raw) > ai_image.MAX_RAW_BYTES:
+        raise HTTPException(status_code=400, detail="图片附件超过 10MB 体积上限")
+    if cfg is not None and not cfg.supports_image:
+        raise HTTPException(
+            status_code=400,
+            detail="当前模型不支持图片附件，请在 AI 配置中切换支持视觉的模型或开启图片支持",
+        )
+
+
+def _read_session_messages_readonly(session_id: str) -> list[dict[str, Any]]:
+    """无副作用读取指定会话消息列表（不改变当前活跃会话指针）。"""
+    raw, failed = read_json_strict(ai_chat_store.history_path())
+    if failed or not isinstance(raw, dict):
+        return ai_chat_store.load_messages()
+    sessions = raw.get("sessions")
+    if isinstance(sessions, list):
+        for sess in sessions:
+            if isinstance(sess, dict) and str(sess.get("id") or "") == session_id:
+                msgs = sess.get("messages")
+                return list(msgs) if isinstance(msgs, list) else []
+    return ai_chat_store.load_messages()
+
+
 def _pick_offline_tools(text: str) -> list[tuple[str, str, dict[str, Any]]]:
     low = (text or "").lower()
     exact = [name for name in TOOLS if name.lower() in low]
@@ -82,6 +245,9 @@ def _summarize_tool_result(tool_name: str, result: Any) -> str:
     if isinstance(result, dict):
         if result.get("error"):
             return f"{tool_name} 返回错误: {result['error']}"
+        meta = result.get("meta")
+        if isinstance(meta, dict) and meta.get("rows") is not None:
+            return f"已查询 {tool_name}，共 {meta['rows']} 条记录。"
         data = result.get("data")
         if isinstance(data, list):
             return f"已查询 {tool_name}，共 {len(data)} 条记录。"
@@ -134,6 +300,86 @@ def _format_offline_reply(
     return "\n".join(lines)
 
 
+def _format_context_pills_prompt(pills: list[Any]) -> str:
+    lines: list[str] = []
+    for pill in pills[:_MAX_CONTEXT_PILLS]:
+        if not isinstance(pill, dict):
+            continue
+        kind = str(pill.get("kind") or "entity").strip()[:32]
+        label = str(pill.get("label") or "").strip()[:80]
+        data_json = json.dumps(pill.get("data") or {}, ensure_ascii=False, default=str)[:240]
+        lines.append(f"- [{kind}] {label}: {data_json}")
+    if not lines:
+        return ""
+    return "\n\n## 用户附加的实体上下文（@引用）\n" + "\n".join(lines) + "\n请优先围绕上述实体调用工具查证并回答。"
+
+
+def _register_cancel(request_id: str) -> threading.Event:
+    ev = threading.Event()
+    with _CANCEL_LOCK:
+        _ACTIVE_CANCELS[request_id] = ev
+    return ev
+
+
+def _unregister_cancel(request_id: str) -> None:
+    with _CANCEL_LOCK:
+        _ACTIVE_CANCELS.pop(request_id, None)
+
+
+def _execute_single_tool(name: str, args: dict[str, Any]) -> tuple[str, dict[str, Any], int, bool, str, dict[str, Any]]:
+    t0 = time.monotonic()
+    try:
+        res = dict(call(name, args))
+    except Exception as exc:
+        log.warning("调用 AI 工具失败 tool=%s", name, exc_info=True)
+        res = {"ok": False, "data": None, "error": str(exc), "meta": {"tool": name}}
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    ok_flag = bool(res.get("ok"))
+    summary = _summarize_tool_result(name, res)
+    return name, args, elapsed_ms, ok_flag, summary, res
+
+
+def _run_chat_stream_round(
+    client: AiClient,
+    messages: list[dict[str, Any]],
+    *,
+    tools: list[dict[str, Any]] | None,
+    cancel_event: threading.Event,
+) -> Iterator[dict[str, Any]]:
+    """在子线程运行一次 `client.chat_stream`，边读边产出 delta 事件，最后产出 `_round_done` 事件。"""
+    ev_queue: queue.Queue[dict[str, Any] | None] = queue.Queue()
+    result_box: dict[str, Any] = {"resp": None, "error": None}
+
+    def on_delta(channel: str, chunk: str) -> None:
+        if not chunk:
+            return
+        if channel == "reasoning":
+            ev_queue.put({"type": "delta", "reasoning": chunk, "content": ""})
+        else:
+            ev_queue.put({"type": "delta", "content": chunk})
+
+    def _worker() -> None:
+        try:
+            kwargs: dict[str, Any] = {"on_delta": on_delta, "cancel_event": cancel_event}
+            if tools is not None:
+                kwargs["tools"] = tools
+            result_box["resp"] = client.chat_stream(messages, **kwargs)
+        except Exception as err:
+            result_box["error"] = err
+        finally:
+            ev_queue.put(None)
+
+    worker = threading.Thread(target=_worker, daemon=True, name="ai-chat-stream-round")
+    worker.start()
+    while True:
+        ev = ev_queue.get()
+        if ev is None:
+            break
+        yield ev
+    worker.join(timeout=5.0)
+    yield {"_round_done": True, "resp": result_box["resp"], "error": result_box["error"]}
+
+
 @router.get("/config")
 def get_ai_config() -> dict[str, Any]:
     """返回当前 AI 配置（API Key 脱敏）与可用供应商预设。"""
@@ -177,6 +423,8 @@ def get_ai_config() -> dict[str, Any]:
         "price_in": cfg.price_in,
         "price_out": cfg.price_out,
         "context_window": cfg.context_window,
+        "effective_context_window": cfg.effective_context_window,
+        "model_context_windows": dict(cfg.model_context_windows),
         "supports_image": cfg.supports_image,
         "allow_lan": getattr(cfg, "allow_lan", False),
         "providers": presets,
@@ -187,30 +435,7 @@ def get_ai_config() -> dict[str, Any]:
 def update_ai_config(payload: dict[str, Any]) -> dict[str, Any]:
     """更新并持久化 AI 模型配置（空 api_key 表示保留已有密钥）。"""
     cur = load_ai_config()
-    raw_key = payload.get("api_key")
-    api_key = str(raw_key).strip() if isinstance(raw_key, str) and raw_key.strip() else cur.api_key
-    if payload.get("clear_api_key") is True:
-        api_key = ""
-    fast_model = str(payload["fast_model"]).strip() if "fast_model" in payload else cur.fast_model
-    protocol = str(payload["protocol"]).strip() if "protocol" in payload else cur.protocol
-    next_cfg = AiConfig(
-        base_url=str(payload.get("base_url") or cur.base_url).strip(),
-        model=str(payload.get("model") or cur.model).strip(),
-        api_key=api_key,
-        max_tokens=int(payload.get("max_tokens", cur.max_tokens) or cur.max_tokens),
-        temperature=float(payload.get("temperature", cur.temperature)),
-        price_in=float(payload.get("price_in", cur.price_in)),
-        price_out=float(payload.get("price_out", cur.price_out)),
-        timeout=float(payload.get("timeout", cur.timeout)),
-        provider=str(payload.get("provider") or cur.provider),
-        models=list(payload["models"]) if isinstance(payload.get("models"), list) else list(cur.models),
-        supports_image=bool(payload.get("supports_image", cur.supports_image)),
-        context_window=int(payload.get("context_window", cur.context_window) or 0),
-        allow_lan=bool(payload.get("allow_lan", getattr(cur, "allow_lan", False))),
-        fast_model=fast_model,
-        protocol=protocol,
-        model_context_windows=dict(cur.model_context_windows),
-    )
+    next_cfg = _build_config_from_payload(cur, payload)
     save_ai_config(next_cfg)
     return {
         "ok": True,
@@ -234,27 +459,97 @@ def detect_local_ai() -> dict[str, Any]:
 
 @router.post("/test")
 def test_ai_connection(payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    """测试当前或传入的 AI 配置连通性并拉取可用模型列表。"""
+    """真发一次轻量对话请求测试当前或传入 AI 配置的连通性。"""
     cur = load_ai_config()
-    body = payload or {}
-    raw_key = body.get("api_key")
-    api_key = str(raw_key).strip() if isinstance(raw_key, str) and raw_key.strip() else cur.api_key
-    cfg = AiConfig(
-        base_url=str(body.get("base_url") or cur.base_url).strip(),
-        model=str(body.get("model") or cur.model).strip(),
-        api_key=api_key,
-        max_tokens=int(body.get("max_tokens", cur.max_tokens) or cur.max_tokens),
-        temperature=float(body.get("temperature", cur.temperature)),
-        provider=str(body.get("provider") or cur.provider),
-        supports_image=bool(body.get("supports_image", cur.supports_image)),
-        allow_lan=bool(body.get("allow_lan", getattr(cur, "allow_lan", False))),
-    )
+    cfg = _build_config_from_payload(cur, payload or {})
     try:
         client = AiClient(cfg)
-        models = client.list_models() if hasattr(client, "list_models") else []
-        return {"ok": True, "models": models, "message": f"连接成功，发现 {len(models)} 个可用模型"}
+        ok, message = client.test_connection()
+        return {"ok": bool(ok), "message": str(message)}
     except Exception as exc:
-        return {"ok": False, "models": [], "message": f"连接失败：{exc}"}
+        log.warning("测试 AI 连通性异常", exc_info=True)
+        return {"ok": False, "message": f"连接失败：{exc}"}
+
+
+@router.post("/models")
+def fetch_ai_models(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """拉取服务商可用模型列表与上下文窗口元数据，并持久化到 AI 配置。"""
+    cur = load_ai_config()
+    cfg = _build_config_from_payload(cur, payload or {})
+    try:
+        client = AiClient(cfg)
+        models, ctx_map = client.list_models_with_meta()
+    except AiClientError as exc:
+        return {"ok": False, "models": [], "context_windows": {}, "message": str(exc)}
+    except Exception as exc:
+        log.warning("采集 AI 模型列表异常", exc_info=True)
+        return {"ok": False, "models": [], "context_windows": {}, "message": f"拉取模型失败：{exc}"}
+
+    merged_ctx = dict(cur.model_context_windows)
+    merged_ctx.update(ctx_map)
+    persisted = AiConfig(
+        base_url=cur.base_url,
+        model=cur.model,
+        api_key=cur.api_key,
+        max_tokens=cur.max_tokens,
+        temperature=cur.temperature,
+        price_in=cur.price_in,
+        price_out=cur.price_out,
+        timeout=cur.timeout,
+        provider=cur.provider,
+        models=list(models),
+        supports_image=cur.supports_image,
+        context_window=cur.context_window,
+        allow_lan=cur.allow_lan,
+        fast_model=cur.fast_model,
+        protocol=cur.protocol,
+        model_context_windows=merged_ctx,
+    )
+    save_ai_config(persisted)
+    return {
+        "ok": True,
+        "models": models,
+        "context_windows": ctx_map,
+        "message": f"已采集 {len(models)} 个可用模型",
+    }
+
+
+@router.get("/usage")
+def get_ai_usage(session_id: str | None = None) -> dict[str, Any]:
+    """返回当日 token/费用统计以及指定（或当前活跃）会话上下文占用率。"""
+    cfg = load_ai_config()
+    usage = ai_chat_store.usage_today()
+    text = ai_chat_store.usage_text()
+    target_sid = (session_id or "").strip()
+    if target_sid:
+        messages = _read_session_messages_readonly(target_sid)
+    else:
+        messages = ai_chat_store.load_messages()
+    ctx_tokens = sum(_estimate_message_tokens(m) for m in messages)
+    ctx_window = max(1, int(cfg.effective_context_window))
+    ratio = round(ctx_tokens / ctx_window, 4)
+    return {
+        "usage_today": usage,
+        "usage_text": text,
+        "context_tokens": ctx_tokens,
+        "context_window": ctx_window,
+        "usage_ratio": ratio,
+        "suggest_new_session": ratio >= 0.8,
+    }
+
+
+@router.get("/prompt-preview")
+def get_prompt_preview(page: str = "") -> dict[str, Any]:
+    """返回当前系统提示词预览与已注册工具摘要列表。"""
+    extra = ""
+    if page.strip():
+        label = _PAGE_NAV_LABELS.get(page.strip(), page.strip())
+        extra = f"## 用户当前所在页面\n{label}"
+    prompt = build_system_prompt("chat", extra=extra)
+    tools = [
+        {"name": spec.name, "description": spec.description, "sources": list(spec.sources)} for spec in TOOLS.values()
+    ]
+    return {"ok": True, "system_prompt": prompt, "tools": tools, "tool_count": len(tools)}
 
 
 @router.get("/tools")
@@ -311,6 +606,60 @@ def get_session_messages(session_id: str) -> dict[str, Any]:
     }
 
 
+@router.post("/sessions/{session_id}/compact")
+def compact_chat_session(session_id: str) -> dict[str, Any]:
+    """对指定会话执行提取式零费历史压缩并写回会话。"""
+    messages = ai_chat_store.switch_session(session_id)
+    before_tokens = sum(_estimate_message_tokens(m) for m in messages)
+    if len(messages) <= _COMPACT_KEEP_RECENT:
+        return {
+            "ok": True,
+            "before_tokens": before_tokens,
+            "after_tokens": before_tokens,
+            "summary": "",
+            "messages": messages,
+        }
+    older = messages[:-_COMPACT_KEEP_RECENT]
+    recent = messages[-_COMPACT_KEEP_RECENT:]
+    summary = _extractive_compact_summary(older, max_chars=_COMPACT_SUMMARY_MAX_CHARS)
+    new_messages: list[dict[str, Any]] = []
+    if summary:
+        summary_text = f"【早期对话摘要（已压缩 {len(older)} 条消息）】\n{summary}"
+        new_messages.append(
+            {
+                "role": "assistant",
+                "text": summary_text,
+                "content": summary_text,
+                "meta": "已压缩",
+            }
+        )
+    new_messages.extend(recent)
+    ai_chat_store.truncate_from(0)
+    for msg in new_messages:
+        ai_chat_store.append_message(msg)
+    persisted = ai_chat_store.load_messages()
+    after_tokens = sum(_estimate_message_tokens(m) for m in persisted)
+    return {
+        "ok": True,
+        "before_tokens": before_tokens,
+        "after_tokens": after_tokens,
+        "summary": summary,
+        "messages": persisted,
+    }
+
+
+@router.get("/sessions/{session_id}/export")
+def export_chat_session(session_id: str) -> dict[str, Any]:
+    """将指定会话导出为 Markdown 文本与建议文件名。"""
+    markdown = ai_chat_store.export_session_markdown(session_id)
+    safe_sid = "".join(ch for ch in session_id if ch.isalnum() or ch in ("-", "_")) or "session"
+    return {
+        "ok": True,
+        "markdown": markdown,
+        "filename": f"ai-session-{safe_sid}.md",
+    }
+
+
 @router.post("/sessions/{session_id}/clear")
 def clear_chat_session(session_id: str) -> dict[str, Any]:
     """清空指定会话的消息历史。"""
@@ -331,200 +680,604 @@ def delete_chat_session(session_id: str) -> dict[str, Any]:
     }
 
 
+@router.post("/proposals/apply")
+def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
+    """将提案卡片中选中的 build / watchlist 条目落库，并记录可撤销状态与幂等 ID。"""
+    from services import plan_service, watchlist_manager
+    from services.ai_proposals import plan_rows, watchlist_rows
+
+    proposal = payload.get("proposal")
+    if not isinstance(proposal, dict) or not proposal.get("items"):
+        return {"ok": False, "note": "没有可应用的提案", "error_code": "empty_proposal"}
+
+    kind = str(proposal.get("kind") or "")
+    if kind not in ("build", "watchlist"):
+        return {"ok": False, "note": "该提案仅支持复制，不能直接落库", "kind": kind, "error_code": "unsupported_kind"}
+
+    pid = str(proposal.get("proposal_id") or "").strip()
+    if pid and ai_chat_store.is_proposal_applied(pid):
+        return {
+            "ok": False,
+            "note": "该提案已应用，勿重复提交",
+            "kind": kind,
+            "pid": pid,
+            "error_code": "already_applied",
+        }
+
+    raw_indices = payload.get("indices")
+    if isinstance(raw_indices, list):
+        int_indices = [int(i) for i in raw_indices if isinstance(i, (int, str)) and str(i).isdigit()]
+    else:
+        int_indices = list(range(len(proposal.get("items") or [])))
+
+    if kind == "watchlist":
+        rows = watchlist_rows(proposal, int_indices)
+        if not rows:
+            return {"ok": False, "note": "没有选中任何条目", "kind": kind, "pid": pid, "error_code": "no_selection"}
+        inserted_ids: list[int] = []
+        try:
+            for row in rows:
+                wid = watchlist_manager.add_to_watchlist(
+                    type_id=int(row["type_id"]),
+                    region_id=int(row["region_id"]),
+                    note=str(row.get("note") or ""),
+                    buy_threshold=row.get("buy_threshold"),
+                    sell_threshold=row.get("sell_threshold"),
+                )
+                if wid:
+                    inserted_ids.append(int(wid))
+        except Exception as exc:
+            log.exception("应用 AI 关注提案失败")
+            return {
+                "ok": False,
+                "note": f"写入失败（{type(exc).__name__}）",
+                "kind": kind,
+                "pid": pid,
+                "error_code": type(exc).__name__,
+            }
+        if pid:
+            ai_chat_store.mark_proposal_applied(pid)
+        with _PROPOSAL_LOCK:
+            _LAST_APPLIED_ACTION.clear()
+            _LAST_APPLIED_ACTION.update({"pid": pid, "kind": "watchlist", "ids": list(inserted_ids)})
+        if inserted_ids:
+            get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal", "count": len(inserted_ids)})
+        return {
+            "ok": True,
+            "kind": "watchlist",
+            "ids": inserted_ids,
+            "pid": pid,
+            "note": f"已加入 {len(inserted_ids)} 项到市场关注",
+        }
+
+    # kind == "build"
+    raw_overrides = payload.get("overrides")
+    parsed_overrides: dict[int, dict[str, Any]] = {}
+    if isinstance(raw_overrides, dict):
+        for k, v in raw_overrides.items():
+            try:
+                if isinstance(v, dict):
+                    parsed_overrides[int(k)] = v
+            except (TypeError, ValueError):
+                continue
+
+    rows = plan_rows(proposal, int_indices, overrides=parsed_overrides)
+    if not rows:
+        return {"ok": False, "note": "没有选中任何条目", "kind": "build", "pid": pid, "error_code": "no_selection"}
+    try:
+        ids = [int(i) for i in plan_service.insert_plans_batch(rows, auto_bind=True)]
+    except Exception as exc:
+        log.exception("应用 AI 制造提案失败")
+        return {
+            "ok": False,
+            "note": f"写入失败（{type(exc).__name__}）",
+            "kind": "build",
+            "pid": pid,
+            "error_code": type(exc).__name__,
+        }
+    if pid:
+        ai_chat_store.mark_proposal_applied(pid)
+    with _PROPOSAL_LOCK:
+        _LAST_APPLIED_ACTION.clear()
+        _LAST_APPLIED_ACTION.update({"pid": pid, "kind": "build", "ids": list(ids)})
+    if ids:
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal", "count": len(ids)})
+    note = f"已新增 {len(ids)} 条计划：" + " ".join(f"#{i}" for i in ids)
+    return {"ok": True, "kind": "build", "ids": ids, "pid": pid, "note": note}
+
+
+@router.post("/proposals/undo")
+def undo_ai_proposal() -> dict[str, Any]:
+    """撤销最近一次已应用的 AI 提案并解除幂等标记。"""
+    from services import watchlist_manager
+
+    with _PROPOSAL_LOCK:
+        action = dict(_LAST_APPLIED_ACTION)
+    ids = [int(i) for i in (action.get("ids") or [])]
+    kind = str(action.get("kind") or "")
+    pid = str(action.get("pid") or "")
+    if not ids:
+        return {"ok": False, "note": "没有可撤销的提案操作", "error_code": "nothing_to_undo"}
+
+    removed = 0
+    try:
+        if kind == "build":
+            removed = int(get_container().plan_repo.delete_many(ids))
+            get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_undo", "count": removed})
+        elif kind == "watchlist":
+            for wid in ids:
+                if watchlist_manager.remove_from_watchlist(wid):
+                    removed += 1
+            get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal_undo", "count": removed})
+    except Exception as exc:
+        log.exception("撤销 AI 提案失败")
+        return {
+            "ok": False,
+            "note": f"撤销失败（{type(exc).__name__}）",
+            "kind": kind,
+            "pid": pid,
+            "error_code": type(exc).__name__,
+        }
+
+    if pid:
+        ai_chat_store.unmark_proposal_applied(pid)
+    with _PROPOSAL_LOCK:
+        _LAST_APPLIED_ACTION.clear()
+    return {
+        "ok": True,
+        "kind": kind,
+        "ids": ids,
+        "removed": removed,
+        "pid": pid,
+        "note": f"已撤销刚刚写入的 {removed} 条记录",
+    }
+
+
+@router.post("/proposals/multibuy")
+def proposal_multibuy(payload: dict[str, Any]) -> dict[str, Any]:
+    """将采购提案条目格式化为 EVE Multibuy 剪贴板文本。"""
+    from services.ai_proposals import format_purchase_multibuy
+
+    source = payload.get("proposal") or payload.get("items") or payload
+    text = format_purchase_multibuy(source)
+    return {"ok": True, "text": text}
+
+
+@router.post("/chat/cancel")
+def cancel_chat_stream(payload: dict[str, Any]) -> dict[str, Any]:
+    """中止指定 request_id 对应的流式对话任务。"""
+    request_id = str(payload.get("request_id") or "").strip()
+    if not request_id:
+        raise HTTPException(status_code=400, detail="request_id 不能为空")
+    with _CANCEL_LOCK:
+        ev = _ACTIVE_CANCELS.get(request_id)
+    if ev is None:
+        return {"ok": True, "found": False, "request_id": request_id}
+    ev.set()
+    return {"ok": True, "found": True, "request_id": request_id}
+
+
+@router.post("/chat")
 @router.post("/chat/stream")
 def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
-    """流式 SSE 对话：优先调用已配置 LLM；未配置或离线时自动回退本地只读工具并流式输出。"""
-    user_text = str(payload.get("message") or "").strip()
-    if not user_text:
-        raise HTTPException(status_code=400, detail="message 不能为空")
+    """流式 SSE 对话：在线模式支持 Function Calling 多轮工具循环与服务端取消；离线自动回退只读工具。"""
     req_session_id = str(payload.get("session_id") or "").strip()
+    regenerate = bool(payload.get("regenerate"))
+    request_id = str(payload.get("request_id") or "").strip() or uuid.uuid4().hex[:12]
     raw_context = payload.get("context")
     context: dict[str, Any] = raw_context if isinstance(raw_context, dict) else {}
     page = str(context.get("page") or "watchlist")
-    image_data_url = payload.get("image_data_url")
-    has_image = isinstance(image_data_url, str) and image_data_url.startswith("data:image/")
+    raw_pills = payload.get("context_pills")
+    context_pills = raw_pills[:_MAX_CONTEXT_PILLS] if isinstance(raw_pills, list) else []
+
+    raw_image = payload.get("image_data_url")
+    has_image = isinstance(raw_image, str) and bool(raw_image.strip())
+    image_data_url = raw_image.strip() if has_image and isinstance(raw_image, str) else ""
+
+    online = is_configured()
+    cfg = load_ai_config() if online else None
+    if has_image:
+        _validate_image_data_url(image_data_url, cfg)
 
     if req_session_id:
         ai_chat_store.switch_session(req_session_id)
     active_sid = ai_chat_store.active_session_id()
 
-    ai_chat_store.append_message(
-        {
-            "role": "user",
-            "text": user_text,
-            "content": user_text,
-            "image": image_data_url if has_image else None,
-        }
-    )
+    user_text = str(payload.get("message") or "").strip()
+    if regenerate:
+        existing_msgs = ai_chat_store.load_messages()
+        last_user_idx = -1
+        for idx in range(len(existing_msgs) - 1, -1, -1):
+            if existing_msgs[idx].get("role") == "user":
+                last_user_idx = idx
+                break
+        if last_user_idx >= 0:
+            if not user_text:
+                user_text = str(
+                    existing_msgs[last_user_idx].get("text") or existing_msgs[last_user_idx].get("content") or ""
+                ).strip()
+            ai_chat_store.truncate_from(last_user_idx)
+
+    if not user_text:
+        raise HTTPException(status_code=400, detail="message 不能为空")
+
+    user_record: dict[str, Any] = {
+        "role": "user",
+        "text": user_text,
+        "content": user_text,
+    }
+    if has_image:
+        user_record["has_image"] = True
+    if context_pills:
+        user_record["context_pills"] = context_pills
+    ai_chat_store.append_message(user_record)
+
+    cancel_event = _register_cancel(request_id)
 
     def event_gen() -> Iterator[str]:
-        yield _sse({"type": "session", "session_id": active_sid})
-
-        used_llm = False
         accumulated = ""
         accumulated_reasoning = ""
         evidence_items: list[dict[str, Any]] = []
+        used_tools: list[str] = []
+        proposal_out: dict[str, Any] | None = None
+        used_llm = False
+        was_cancelled = False
+        prompt_tokens = 0
+        completion_tokens = 0
+        cached_tokens = 0
+        reasoning_tokens = 0
 
-        if is_configured():
-            try:
-                cfg = load_ai_config()
-                client = AiClient(cfg)
-                history = ai_chat_store.load_messages()[-12:]
-                llm_messages: list[dict[str, Any]] = [
-                    {
-                        "role": "system",
-                        "content": (
-                            f"你是 EVE Online 莱茵工业终端 AI 助手。当前用户所在页面：{_PAGE_NAV_LABELS.get(page, page)}。"
-                            "请用简洁专业中文回答。"
-                        ),
-                    }
-                ]
-                for m in history[:-1]:
-                    role = str(m.get("role") or "user")
-                    if role not in ("user", "assistant", "system"):
-                        continue
-                    llm_messages.append({"role": role, "content": str(m.get("text") or m.get("content") or "")})
+        try:
+            yield _sse({"type": "session", "event": "session", "session_id": active_sid, "request_id": request_id})
 
-                if has_image and cfg.supports_image:
-                    llm_messages.append(
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": user_text},
-                                {"type": "image_url", "image_url": {"url": image_data_url}},
-                            ],
-                        }
-                    )
-                else:
-                    llm_messages.append({"role": "user", "content": user_text})
-
-                ev_queue: queue.Queue[dict[str, Any] | None] = queue.Queue()
-                stream_result: dict[str, Any] = {"resp": None, "error": None}
-
-                def on_delta(channel: str, chunk: str) -> None:
-                    if not chunk:
-                        return
-                    if channel == "reasoning":
-                        ev_queue.put({"type": "delta", "reasoning": chunk, "content": ""})
-                    else:
-                        ev_queue.put({"type": "delta", "content": chunk})
-
-                def _worker() -> None:
-                    try:
-                        stream_result["resp"] = client.chat_stream(llm_messages, on_delta=on_delta)
-                    except Exception as err:
-                        stream_result["error"] = err
-                    finally:
-                        ev_queue.put(None)
-
-                yield _sse(
-                    {
-                        "type": "tool_step",
-                        "tool": "llm.chat_stream",
-                        "status": "running",
-                        "summary": f"正在连接 {cfg.model}...",
-                    }
-                )
-                worker = threading.Thread(target=_worker, daemon=True)
-                worker.start()
-                while True:
-                    ev = ev_queue.get()
-                    if ev is None:
-                        break
-                    if ev.get("content"):
-                        accumulated += str(ev["content"])
-                    if ev.get("reasoning"):
-                        accumulated_reasoning += str(ev["reasoning"])
-                    yield _sse(ev)
-                worker.join(timeout=5.0)
-                if stream_result["error"] is not None:
-                    raise stream_result["error"]
-                resp = stream_result["resp"]
-                if not accumulated and resp is not None and resp.content:
-                    accumulated = resp.content
-                    for part in _chunk_text(accumulated):
-                        yield _sse({"type": "delta", "content": part})
-                yield _sse(
-                    {
-                        "type": "tool_step",
-                        "tool": "llm.chat_stream",
-                        "status": "done",
-                        "summary": f"{cfg.model} 响应完成",
-                    }
-                )
-                used_llm = True
-            except (AiClientError, OSError, ValueError) as exc:
-                log.warning("LLM 流式调用失败，回退至本地只读工具模式: %s", exc, exc_info=True)
-                yield _sse(
-                    {
-                        "type": "tool_step",
-                        "tool": "llm.chat_stream",
-                        "status": "error",
-                        "summary": f"在线模型不可用，已切换至本地只读工具模式（{str(exc)[:60]}）",
-                    }
-                )
-
-        if not used_llm:
-            picked = _pick_offline_tools(user_text)
-            tool_outputs: list[tuple[str, Any]] = []
-            for tool_name, nav, args in picked:
-                yield _sse(
-                    {
-                        "type": "tool_step",
-                        "tool": tool_name,
-                        "status": "running",
-                        "summary": f"正在查询本地数据库：{tool_name}...",
-                    }
-                )
+            if online and cfg is not None:
                 try:
-                    res = dict(call(tool_name, args))
-                    summary = _summarize_tool_result(tool_name, res)
-                    tool_outputs.append((tool_name, res))
-                    evidence_items.append(
-                        {
-                            "label": f"{tool_name} → {_PAGE_NAV_LABELS.get(nav, nav)}",
-                            "nav": nav,
-                            "tool": tool_name,
+                    client = AiClient(cfg)
+                    ctx_win = cfg.effective_context_window
+                    eff_tool_max_chars = _tool_result_max_chars(ctx_win)
+                    history = ai_chat_store.load_messages()[-12:]
+                    page_label = _PAGE_NAV_LABELS.get(page, page)
+                    extra_prompt = f"## 用户当前所在页面\n{page_label}" + _format_context_pills_prompt(context_pills)
+                    sys_prompt = build_system_prompt("chat", extra=extra_prompt)
+                    llm_messages: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
+                    for m in history[:-1]:
+                        role = str(m.get("role") or "user")
+                        if role not in ("user", "assistant", "system"):
+                            continue
+                        llm_messages.append({"role": role, "content": str(m.get("text") or m.get("content") or "")})
+
+                    if has_image and cfg.supports_image:
+                        llm_messages.append(
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": user_text},
+                                    {"type": "image_url", "image_url": {"url": image_data_url}},
+                                ],
+                            }
+                        )
+                    else:
+                        llm_messages.append({"role": "user", "content": user_text})
+
+                    schemas = tool_schemas(include_mcp=True)
+                    call_counts: dict[tuple[str, str], int] = {}
+
+                    for _round in range(_MAX_TOOL_ROUNDS):
+                        if cancel_event.is_set():
+                            was_cancelled = True
+                            break
+
+                        round_resp: AiResponse | None = None
+                        round_err: Exception | None = None
+                        for ev in _run_chat_stream_round(
+                            client,
+                            llm_messages,
+                            tools=schemas,
+                            cancel_event=cancel_event,
+                        ):
+                            if ev.get("_round_done"):
+                                round_resp = ev.get("resp")
+                                round_err = ev.get("error")
+                                break
+                            if ev.get("content"):
+                                accumulated += str(ev["content"])
+                            if ev.get("reasoning"):
+                                accumulated_reasoning += str(ev["reasoning"])
+                            yield _sse(ev)
+
+                        if round_err is not None:
+                            if cancel_event.is_set():
+                                was_cancelled = True
+                                break
+                            raise round_err
+
+                        if round_resp is not None:
+                            u = getattr(round_resp, "usage", None)
+                            if u is not None:
+                                prompt_tokens += int(getattr(u, "prompt_tokens", 0) or 0)
+                                completion_tokens += int(getattr(u, "completion_tokens", 0) or 0)
+                                cached_tokens += int(getattr(u, "cached_tokens", 0) or 0)
+                                reasoning_tokens += int(getattr(u, "reasoning_tokens", 0) or 0)
+
+                        if cancel_event.is_set():
+                            was_cancelled = True
+                            break
+
+                        tool_calls = list(getattr(round_resp, "tool_calls", None) or [])
+                        if not tool_calls:
+                            if not accumulated and round_resp is not None and round_resp.content:
+                                accumulated = round_resp.content
+                                for part in _chunk_text(accumulated):
+                                    yield _sse({"type": "delta", "content": part})
+                            used_llm = True
+                            break
+
+                        assistant_msg: dict[str, Any] = {
+                            "role": "assistant",
+                            "content": (round_resp.content if round_resp is not None else "") or "",
+                            "tool_calls": tool_calls,
                         }
-                    )
+                        if round_resp is not None and round_resp.reasoning:
+                            assistant_msg["reasoning_content"] = round_resp.reasoning
+                        llm_messages.append(assistant_msg)
+
+                        # 规划本轮可并发执行的工具与被熔断/跳过的条目
+                        executable: list[tuple[int, str, dict[str, Any], str]] = []
+                        skipped_results: dict[int, tuple[str, dict[str, Any], str, dict[str, Any]]] = {}
+                        force_converge = False
+
+                        for idx, tc in enumerate(tool_calls):
+                            t_name, t_args, t_call_id = _parse_tool_call(tc)
+                            if not t_name:
+                                skipped_results[idx] = (
+                                    "",
+                                    t_args,
+                                    t_call_id,
+                                    {"ok": False, "error": "工具调用缺少名称"},
+                                )
+                                continue
+                            if idx >= _MAX_ROUND_TOOL_CALLS:
+                                skipped_results[idx] = (
+                                    t_name,
+                                    t_args,
+                                    t_call_id,
+                                    {
+                                        "ok": False,
+                                        "error": f"单轮工具调用超过上限（{_MAX_ROUND_TOOL_CALLS} 个），已跳过",
+                                    },
+                                )
+                                continue
+                            if len(used_tools) + len(executable) >= _MAX_TOTAL_TOOL_CALLS:
+                                skipped_results[idx] = (
+                                    t_name,
+                                    t_args,
+                                    t_call_id,
+                                    {
+                                        "ok": False,
+                                        "error": f"单次对话工具调用已达上限（{_MAX_TOTAL_TOOL_CALLS} 个），请直接总结回答",
+                                    },
+                                )
+                                force_converge = True
+                                continue
+                            canon = json.dumps(t_args, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+                            ckey = (t_name, canon)
+                            call_counts[ckey] = call_counts.get(ckey, 0) + 1
+                            if call_counts[ckey] >= _MAX_REPEAT_TOOL_CALLS:
+                                skipped_results[idx] = (
+                                    t_name,
+                                    t_args,
+                                    t_call_id,
+                                    {
+                                        "ok": False,
+                                        "error": f"工具 {t_name} 相同参数重复调用已熔断，请直接使用已有结果回答",
+                                    },
+                                )
+                                force_converge = True
+                                continue
+                            used_tools.append(t_name)
+                            executable.append((idx, t_name, t_args, t_call_id))
+
+                        executed_map: dict[int, tuple[str, dict[str, Any], int, bool, str, dict[str, Any]]] = {}
+                        if executable:
+                            max_workers = min(_MAX_ROUND_TOOL_CALLS, len(executable))
+                            with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="ai-tool") as pool:
+                                fut_map = {
+                                    pool.submit(_execute_single_tool, t_name, t_args): (idx, t_name, t_args, t_call_id)
+                                    for idx, t_name, t_args, t_call_id in executable
+                                }
+                                for fut in as_completed(fut_map):
+                                    idx, _tn, _ta, _tcid = fut_map[fut]
+                                    res_tuple = fut.result()
+                                    executed_map[idx] = res_tuple
+                                    t_name, t_args, elapsed_ms, ok_flag, summary, raw_res = res_tuple
+                                    yield _sse(
+                                        {
+                                            "event": "tool_step",
+                                            "type": "tool_step",
+                                            "tool": t_name,
+                                            "args": t_args,
+                                            "duration_ms": elapsed_ms,
+                                            "ok": ok_flag,
+                                            "status": "ok" if ok_flag else "error",
+                                            "summary": summary,
+                                        }
+                                    )
+                                    if t_name in _PROPOSAL_TOOL_NAMES and isinstance(raw_res, dict):
+                                        p_data = raw_res.get("data")
+                                        if isinstance(p_data, dict) and p_data.get("kind") in (
+                                            "build",
+                                            "purchase",
+                                            "watchlist",
+                                        ):
+                                            proposal_out = p_data
+                                            yield _sse({"event": "proposal", "type": "proposal", "proposal": p_data})
+
+                        for idx in range(len(tool_calls)):
+                            if idx in executed_map:
+                                _tn, _ta, _ms, _ok, _sum, raw_res = executed_map[idx]
+                                _t_name, _t_args, t_call_id = _parse_tool_call(tool_calls[idx])
+                                content_str = truncate_tool_result(raw_res, max_chars=eff_tool_max_chars)
+                            else:
+                                _t_name, _t_args, t_call_id, raw_res = skipped_results[idx]
+                                content_str = truncate_tool_result(raw_res, max_chars=eff_tool_max_chars)
+                            llm_messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": t_call_id,
+                                    "content": content_str,
+                                }
+                            )
+
+                        if force_converge:
+                            if cancel_event.is_set():
+                                was_cancelled = True
+                                break
+                            final_resp: AiResponse | None = None
+                            final_err: Exception | None = None
+                            for ev in _run_chat_stream_round(
+                                client,
+                                llm_messages,
+                                tools=None,
+                                cancel_event=cancel_event,
+                            ):
+                                if ev.get("_round_done"):
+                                    final_resp = ev.get("resp")
+                                    final_err = ev.get("error")
+                                    break
+                                if ev.get("content"):
+                                    accumulated += str(ev["content"])
+                                if ev.get("reasoning"):
+                                    accumulated_reasoning += str(ev["reasoning"])
+                                yield _sse(ev)
+                            if final_err is not None and not cancel_event.is_set():
+                                raise final_err
+                            if final_resp is not None and getattr(final_resp, "usage", None) is not None:
+                                u = final_resp.usage
+                                prompt_tokens += int(getattr(u, "prompt_tokens", 0) or 0)
+                                completion_tokens += int(getattr(u, "completion_tokens", 0) or 0)
+                                cached_tokens += int(getattr(u, "cached_tokens", 0) or 0)
+                                reasoning_tokens += int(getattr(u, "reasoning_tokens", 0) or 0)
+                            used_llm = not cancel_event.is_set()
+                            was_cancelled = cancel_event.is_set()
+                            break
+                    else:
+                        used_llm = True
+                        if not accumulated:
+                            accumulated = f"（工具调用达到 {_MAX_TOOL_ROUNDS} 轮上限，已收敛。）"
+                            yield _sse({"type": "delta", "content": accumulated})
+
+                    if prompt_tokens + completion_tokens > 0:
+                        cost = AiUsage(
+                            prompt_tokens=prompt_tokens,
+                            completion_tokens=completion_tokens,
+                            cached_tokens=cached_tokens,
+                            reasoning_tokens=reasoning_tokens,
+                        ).cost_cny(cfg.price_in, cfg.price_out)
+                        ai_chat_store.record_usage(
+                            prompt_tokens=prompt_tokens,
+                            completion_tokens=completion_tokens,
+                            cost_cny=cost,
+                            cached_tokens=cached_tokens,
+                            reasoning_tokens=reasoning_tokens,
+                        )
+                except (AiClientError, OSError, ValueError) as exc:
+                    if cancel_event.is_set():
+                        was_cancelled = True
+                    else:
+                        log.warning("LLM 流式调用失败，回退至本地只读工具模式: %s", exc, exc_info=True)
+                        yield _sse(
+                            {
+                                "event": "tool_step",
+                                "type": "tool_step",
+                                "tool": "llm.chat_stream",
+                                "args": {},
+                                "duration_ms": 0,
+                                "ok": False,
+                                "status": "error",
+                                "summary": f"在线模型不可用，已切换至本地只读工具模式（{str(exc)[:60]}）",
+                            }
+                        )
+
+            if not used_llm and not was_cancelled:
+                picked = _pick_offline_tools(user_text)
+                tool_outputs: list[tuple[str, Any]] = []
+                for tool_name, nav, args in picked:
+                    if cancel_event.is_set():
+                        was_cancelled = True
+                        break
+                    t_name, t_args, elapsed_ms, ok_flag, summary, res = _execute_single_tool(tool_name, args)
+                    used_tools.append(t_name)
+                    tool_outputs.append((t_name, res))
+                    if ok_flag:
+                        evidence_items.append(
+                            {
+                                "label": f"{t_name} → {_PAGE_NAV_LABELS.get(nav, nav)}",
+                                "nav": nav,
+                                "tool": t_name,
+                            }
+                        )
                     yield _sse(
                         {
+                            "event": "tool_step",
                             "type": "tool_step",
-                            "tool": tool_name,
-                            "status": "done",
+                            "tool": t_name,
+                            "args": t_args,
+                            "duration_ms": elapsed_ms,
+                            "ok": ok_flag,
+                            "status": "ok" if ok_flag else "error",
                             "summary": summary,
                         }
                     )
-                except Exception as exc:
-                    log.warning("调用本地 AI 工具失败 tool=%s", tool_name, exc_info=True)
-                    tool_outputs.append((tool_name, {"error": str(exc)}))
-                    yield _sse(
-                        {
-                            "type": "tool_step",
-                            "tool": tool_name,
-                            "status": "error",
-                            "summary": f"{tool_name} 调用失败：{exc}",
-                        }
-                    )
 
-            if evidence_items:
-                yield _sse({"type": "evidence", "items": evidence_items})
+                if not was_cancelled:
+                    if evidence_items:
+                        yield _sse({"type": "evidence", "event": "evidence", "items": evidence_items})
+                    accumulated = _format_offline_reply(user_text, page, tool_outputs)
+                    for part in _chunk_text(accumulated, 32):
+                        if cancel_event.is_set():
+                            was_cancelled = True
+                            break
+                        yield _sse({"type": "delta", "content": part})
+                        time.sleep(0.015)
 
-            accumulated = _format_offline_reply(user_text, page, tool_outputs)
-            for part in _chunk_text(accumulated, 32):
-                yield _sse({"type": "delta", "content": part})
-                time.sleep(0.015)
-
-        ai_chat_store.append_message(
-            {
+            assistant_record: dict[str, Any] = {
                 "role": "assistant",
                 "text": accumulated,
                 "content": accumulated,
                 "reasoning": accumulated_reasoning,
                 "evidence": evidence_items,
             }
-        )
-        yield _sse({"type": "done", "mode": "llm" if used_llm else "offline_tools", "session_id": active_sid})
+            if used_tools:
+                assistant_record["used_tools"] = used_tools
+            if proposal_out is not None:
+                assistant_record["proposal"] = proposal_out
+            if was_cancelled:
+                assistant_record["meta"] = "已中止"
+            ai_chat_store.append_message(assistant_record)
+
+            if was_cancelled:
+                yield _sse(
+                    {
+                        "event": "cancelled",
+                        "type": "cancelled",
+                        "session_id": active_sid,
+                        "request_id": request_id,
+                    }
+                )
+            yield _sse(
+                {
+                    "event": "done",
+                    "type": "done",
+                    "mode": "cancelled" if was_cancelled else ("llm" if used_llm else "offline_tools"),
+                    "session_id": active_sid,
+                    "request_id": request_id,
+                    "proposal": proposal_out,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                }
+            )
+        finally:
+            _unregister_cancel(request_id)
 
     return StreamingResponse(
         event_gen(),

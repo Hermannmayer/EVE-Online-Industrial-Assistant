@@ -1,12 +1,12 @@
 /**
- * 主壳层 AppShell：1:1 复刻 ui_qml/qml/shell/Main.qml（标题栏 / 工具行 / 折叠侧栏 / 内容区 / AI 停靠栏 / 状态栏）。
+ * 主壳层 AppShell：像素级对齐 ui_qml/qml/shell/Main.qml（标题栏 / 工具行 / 折叠侧栏 / 内容区 / AI 停靠栏 / 状态栏）。
  */
 
 import React, { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { NAV_ITEMS, TRADE_HUBS } from "../../theme/tokens";
 import { useShellStore } from "../../stores/useShellStore";
-import { getDesktopApi, isDesktopEnv } from "../../lib/desktop";
+import { getDesktopApi } from "../../lib/desktop";
 import { apiGet, apiSend } from "../../lib/api";
 import { RhineIcon } from "../ui/RhineIcon";
 import { RhineBackground } from "./RhineBackground";
@@ -19,6 +19,23 @@ interface AppShellProps {
   aiOverlay?: React.ReactNode;
 }
 
+const HUB_NAMES = new Set<string>(TRADE_HUBS.map((h) => h.name));
+
+function formatRegionLabel(regions: string[]): string {
+  const valid = regions.filter((r) => HUB_NAMES.has(r));
+  if (valid.length === HUB_NAMES.size && HUB_NAMES.size > 0) return "区域: 全部";
+  if (valid.length === 0) return "区域: 无";
+  if (valid.length <= 2) return `区域: ${valid.join(", ")}`;
+  return `区域: ${valid.slice(0, 2).join(", ")} +${valid.length - 2}`;
+}
+
+function formatPriceAgeLabel(label: string): string {
+  const trimmed = (label || "").trim();
+  if (!trimmed) return "价格: 暂无数据";
+  if (trimmed.startsWith("价格:") || trimmed.startsWith("价格：")) return trimmed;
+  return `价格: ${trimmed}`;
+}
+
 export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
   const initialized = useShellStore((s) => s.initialized);
   const themeId = useShellStore((s) => s.themeId);
@@ -27,18 +44,22 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
   const navCollapsed = useShellStore((s) => s.navCollapsed);
   const aiOpen = useShellStore((s) => s.aiOpen);
   const aiWidth = useShellStore((s) => s.aiWidth);
+  const aiConfigured = useShellStore((s) => s.aiConfigured);
   const pinnedOnTop = useShellStore((s) => s.pinnedOnTop);
   const autoUpdateEnabled = useShellStore((s) => s.autoUpdateEnabled);
+  const autoUpdateInterval = useShellStore((s) => s.autoUpdateInterval);
   const updateRegions = useShellStore((s) => s.updateRegions);
   const priceFreshness = useShellStore((s) => s.priceFreshness);
   const syncDomains = useShellStore((s) => s.syncDomains);
   const statusText = useShellStore((s) => s.statusText);
   const activeJob = useShellStore((s) => s.activeJob);
+  const activeDialog = useShellStore((s) => s.activeDialog);
   const aiAlertBadge = useShellStore((s) => s.aiAlertBadge);
 
   const setNav = useShellStore((s) => s.setNav);
   const toggleNavCollapsed = useShellStore((s) => s.toggleNavCollapsed);
   const toggleAi = useShellStore((s) => s.toggleAi);
+  const setAiOpen = useShellStore((s) => s.setAiOpen);
   const setAiWidth = useShellStore((s) => s.setAiWidth);
   const setPinnedOnTop = useShellStore((s) => s.setPinnedOnTop);
   const toggleAutoUpdate = useShellStore((s) => s.toggleAutoUpdate);
@@ -53,6 +74,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
   const [regionMenuOpen, setRegionMenuOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
+  const [bodyWidth, setBodyWidth] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1280
+  );
+  const [logoHovered, setLogoHovered] = useState(false);
+
+  const bodyRef = useRef<HTMLDivElement>(null);
   const regionMenuRef = useRef<HTMLDivElement>(null);
   const syncMenuRef = useRef<HTMLDivElement>(null);
   const draggingAi = useRef(false);
@@ -64,7 +91,24 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     void hydrate();
   }, [settingsTick, hydrate]);
 
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const sync = () => setBodyWidth(el.clientWidth || window.innerWidth);
+    sync();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(sync);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+
   const isSyncBusy = activeJob?.kind === "data_sync";
+  const navWidth = navCollapsed ? 56 : 160;
+  const maxAiWidth = Math.max(300, Math.min(bodyWidth * 0.48, bodyWidth - navWidth - 480));
+  const effectiveAiWidth = Math.round(Math.min(Math.max(300, aiWidth), maxAiWidth));
 
   const refreshSyncStatus = () => {
     void apiGet<typeof syncDomains>("/api/system/data-sync/status")
@@ -74,7 +118,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       .catch(() => {});
   };
 
-  // 窄窗口自适应：宽度小于 1040px 时自动折叠左侧导航栏，释放内容区宽度
   useEffect(() => {
     const syncNarrowLayout = () => {
       if (window.innerWidth < 1040 && !useShellStore.getState().navCollapsed) {
@@ -86,22 +129,29 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     return () => window.removeEventListener("resize", syncNarrowLayout);
   }, [initialized]);
 
-  // 全局快捷键 Ctrl+/ 切换右侧 AI 边栏 & Esc 关闭下拉菜单
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "/") {
         e.preventDefault();
         toggleAi();
-      } else if (e.key === "Escape") {
-        setRegionMenuOpen(false);
-        setSyncMenuOpen(false);
+        return;
+      }
+      if (e.key === "Escape") {
+        if (e.defaultPrevented) return;
+        if (regionMenuOpen || syncMenuOpen) {
+          setRegionMenuOpen(false);
+          setSyncMenuOpen(false);
+          return;
+        }
+        if (activeDialog !== null) return;
+        if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+        if (aiOpen) setAiOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleAi]);
+  }, [toggleAi, setAiOpen, aiOpen, activeDialog, regionMenuOpen, syncMenuOpen]);
 
-  // 点击下拉菜单外部自动关闭
   useEffect(() => {
     if (!regionMenuOpen && !syncMenuOpen) return;
     const onMouseDown = (e: MouseEvent) => {
@@ -121,11 +171,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     e.preventDefault();
     draggingAi.current = true;
     const startX = e.clientX;
-    const startW = aiWidth;
+    const startW = effectiveAiWidth;
     const onMove = (ev: MouseEvent) => {
       if (!draggingAi.current) return;
       const delta = startX - ev.clientX;
-      setAiWidth(startW + delta);
+      setAiWidth(Math.min(640, Math.min(maxAiWidth, Math.max(300, startW + delta))));
     };
     const onUp = () => {
       draggingAi.current = false;
@@ -150,7 +200,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest(".no-drag, button, input, select, a")) return;
-    if (e.detail >= 2) return; // 双击走最大化
+    if (e.detail >= 2) return;
     void getDesktopApi()?.window_begin_move?.();
   };
 
@@ -181,56 +231,71 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       ? "var(--accent-green)"
       : priceFreshness.color === "yellow"
       ? "var(--accent-yellow)"
+      : priceFreshness.color === "gray"
+      ? "var(--text-secondary)"
       : "var(--accent-red)";
 
+  const autoUpdateText =
+    autoUpdateEnabled && autoUpdateInterval > 0 ? `每 ${autoUpdateInterval} 分钟` : "自动更新: 关";
+
   const logoSrc = themeId === "rhine-lab-light" ? "/assets/logo_light.png" : "/assets/logo_dark.png";
-  const desktop = isDesktopEnv();
+  const isPlate = rhine.logo_style === "plate";
+  const reticleColor = logoHovered
+    ? "color-mix(in srgb, var(--primary) 95%, transparent)"
+    : "color-mix(in srgb, var(--primary) 48%, transparent)";
 
   return (
     <div className="flex flex-col w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)]">
-      {/* 1. 32px 莱茵标题栏（支持双击最大化 + 原生 Aero Snap 拖动交棒） */}
+      {/* 1. 莱茵标题栏（对齐 ShellTitleBar.qml） */}
       <header
         onMouseDown={handleHeaderMouseDown}
         onDoubleClick={handleHeaderDoubleClick}
-        className="relative h-8 shrink-0 flex items-center justify-between bg-[var(--bg-surface)] border-b border-[var(--border)] select-none pywebview-drag-region"
+        style={{ height: "max(32px, calc(var(--fs-md) + 16px))" }}
+        className="relative shrink-0 flex items-center justify-between bg-[var(--bg-surface)]/90 select-none pywebview-drag-region"
       >
-        <div className="rhine-scanbar absolute top-0 left-0 right-0 pointer-events-none" />
-        <div className="flex items-center gap-2 pl-3 text-[12px]">
-          <span className="inline-block w-2 h-2 bg-[var(--primary)]" />
-          <span className="font-semibold tracking-wide text-[var(--text-bright)]">EVE 商人助手</span>
-          <span className="text-[10px] tracking-widest text-[var(--text-secondary)] font-mono">
+        <div
+          className="absolute top-0 left-0 right-0 h-[2px] pointer-events-none"
+          style={{
+            background:
+              "linear-gradient(90deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 35%, transparent) 38%, transparent 100%)",
+          }}
+        />
+        <div className="flex items-center gap-2 pl-3 min-w-0">
+          <span className="inline-block w-[6px] h-[6px] bg-[var(--primary)] shrink-0" />
+          <span
+            className="font-bold tracking-wide text-[var(--text-bright)] truncate"
+            style={{ fontSize: "var(--fs-md)" }}
+          >
+            EVE 商人助手
+          </span>
+          <span
+            className="font-mono tracking-[0.12em] shrink-0"
+            style={{
+              fontSize: "calc(9px * var(--font-scale, 1))",
+              color: "color-mix(in srgb, var(--primary) 72%, transparent)",
+            }}
+          >
             // RHINE LAB TERMINAL
           </span>
-          {desktop && (
-            <span className="text-[10px] px-1.5 py-0.2 bg-[var(--primary)]/15 text-[var(--primary)] border border-[var(--primary)]/40 rounded-[2px]">
-              WEBVIEW2
-            </span>
-          )}
         </div>
-        <div className="no-drag flex items-center h-full">
+        <div className="no-drag flex items-center gap-0.5 pr-1 shrink-0">
           <button
             type="button"
-            title={pinnedOnTop ? "取消始终置顶" : "OS 级始终置顶"}
+            title="窗口置顶（点击切换开/关）"
             onClick={() => void toggleOnTop()}
-            className={`w-10 h-full flex items-center justify-center cursor-pointer hover:bg-[var(--bg-hover)] ${
-              pinnedOnTop ? "text-[var(--primary)]" : "text-[var(--text-secondary)]"
+            className={`w-7 h-7 rounded-[2px] flex items-center justify-center cursor-pointer transition-colors ${
+              pinnedOnTop
+                ? "bg-[var(--bg-surface-light)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             }`}
           >
             <RhineIcon name="push-pin" size={14} />
           </button>
           <button
             type="button"
-            title="最小化到托盘"
-            onClick={() => void getDesktopApi()?.window_hide_to_tray?.()}
-            className="w-10 h-full flex items-center justify-center cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-          >
-            <RhineIcon name="bell" size={13} />
-          </button>
-          <button
-            type="button"
             title="最小化"
             onClick={() => void getDesktopApi()?.window_minimize?.()}
-            className="w-10 h-full flex items-center justify-center cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            className="w-7 h-7 rounded-[2px] flex items-center justify-center cursor-pointer text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <RhineIcon name="minus" size={14} />
           </button>
@@ -238,7 +303,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
             type="button"
             title={maximized ? "还原" : "最大化"}
             onClick={() => void toggleMaximize()}
-            className="w-10 h-full flex items-center justify-center cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            className="w-7 h-7 rounded-[2px] flex items-center justify-center cursor-pointer text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <RhineIcon name={maximized ? "copy" : "square"} size={12} />
           </button>
@@ -250,32 +315,38 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
               if (api?.window_close) void api.window_close();
               else window.close();
             }}
-            className="w-10 h-full flex items-center justify-center cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--accent-red)] hover:text-white"
+            className="w-7 h-7 rounded-[2px] flex items-center justify-center cursor-pointer text-[var(--text-primary)] hover:bg-[var(--accent-red)] hover:text-white transition-colors"
           >
             <RhineIcon name="x" size={14} />
           </button>
         </div>
       </header>
 
-      {/* 2. 36px 工具行 */}
-      <div className="h-9 shrink-0 flex items-center justify-between px-3 bg-[var(--bg-surface)]/95 border-b border-[var(--border)] text-[12px]">
-        <div className="flex items-center gap-3">
-          {/* 区域多选下拉 */}
-          <div ref={regionMenuRef} className="relative">
+      {/* 2. 工具行（对齐 Main.qml:60-185） */}
+      <div
+        style={{ height: "max(36px, calc(var(--fs-base) + 24px))", fontSize: "var(--fs-base)" }}
+        className="shrink-0 flex items-center justify-between px-3 bg-[var(--bg-surface)]/90 border-b border-[var(--border)]"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <div ref={regionMenuRef} className="relative shrink-0">
             <button
               type="button"
+              title="选择价格更新区域"
               onClick={() => {
                 setRegionMenuOpen((v) => !v);
                 setSyncMenuOpen(false);
               }}
-              className="flex items-center gap-1.5 px-2 py-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] hover:border-[var(--primary)]/60 cursor-pointer"
+              style={{ fontSize: "var(--fs-base)" }}
+              className="flex items-center gap-1 px-2 py-1 rounded-[2px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
             >
-              <RhineIcon name="globe" size={13} className="text-[var(--primary)]" />
-              <span>更新区域：{updateRegions.length} 个</span>
-              <RhineIcon name="caret-down" size={11} className="text-[var(--text-secondary)]" />
+              <RhineIcon name="caret-down" size={12} />
+              <span className="whitespace-nowrap">{formatRegionLabel(updateRegions)}</span>
             </button>
             {regionMenuOpen && (
-              <div className="absolute left-0 top-full mt-1 z-50 w-44 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1">
+              <div
+                style={{ fontSize: "var(--fs-base)" }}
+                className="absolute left-0 top-full mt-1 z-50 w-44 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1"
+              >
                 {TRADE_HUBS.map((hub) => (
                   <label
                     key={hub.name}
@@ -286,7 +357,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
                       checked={updateRegions.includes(hub.name)}
                       onChange={() => toggleRegion(hub.name)}
                     />
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: hub.color }} />
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: hub.color }} />
                     <span>{hub.label}</span>
                   </label>
                 ))}
@@ -294,47 +365,52 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
             )}
           </div>
 
-          <div className="h-4 w-[1px] bg-[var(--border)]" />
+          <div className="h-4 w-[1px] bg-[var(--border)] shrink-0" />
 
-          {/* 价格时效 */}
-          <div className="flex items-center gap-1.5 text-[var(--text-secondary)]">
-            <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: freshnessColor }} />
-            <span className="tabular-nums">行情：{priceFreshness.label}</span>
+          <div className="flex items-center gap-1 text-[var(--text-secondary)] shrink-0">
+            <span
+              className="inline-block w-3 h-3 rounded-full shrink-0"
+              style={{ backgroundColor: freshnessColor }}
+            />
+            <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
+              {formatPriceAgeLabel(priceFreshness.label)}
+            </span>
           </div>
 
-          {/* 自动更新开关 */}
           <button
             type="button"
+            title="自动更新价格（点击切换开/关）"
             onClick={toggleAutoUpdate}
-            className={`flex items-center gap-1 px-2 py-0.5 border rounded-[2px] cursor-pointer transition-colors ${
-              autoUpdateEnabled
-                ? "border-[var(--accent-green)]/50 text-[var(--accent-green)] bg-[var(--accent-green)]/10"
-                : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-            }`}
+            style={{
+              fontSize: "var(--fs-base)",
+              color: autoUpdateEnabled ? "var(--accent-green)" : "var(--text-secondary)",
+            }}
+            className="flex items-center gap-1 px-2 py-1 rounded-[2px] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors shrink-0"
           >
-            <RhineIcon name="clock" size={12} />
-            <span>{autoUpdateEnabled ? "自动更新: 开" : "自动更新: 关"}</span>
+            <RhineIcon name="clock" size={13} />
+            <span className="whitespace-nowrap">{autoUpdateText}</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={toggleAi}
-            className={`flex items-center gap-1.5 px-2.5 py-1 border rounded-[2px] cursor-pointer transition-colors ${
-              aiOpen
-                ? "bg-[var(--primary)] text-[var(--text-on-primary)] border-[var(--primary)] font-medium"
-                : "bg-[var(--bg-surface-light)] border-[var(--border)] hover:border-[var(--primary)]/60"
-            }`}
-            title="Ctrl+/ 快速切换 AI 助手"
+            title={aiConfigured ? "AI 助手 (Ctrl+/)" : "尚未配置 AI，点击前往设置"}
+            style={{
+              fontSize: "var(--fs-base)",
+              color: aiOpen ? "var(--primary)" : "var(--text-primary)",
+            }}
+            className="flex items-center gap-1 px-2 py-1 rounded-[2px] bg-transparent border-0 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
           >
             <RhineIcon name="star" size={13} />
-            <span>{aiOpen ? "隐藏 AI" : "AI 助手"}</span>
+            <span className="whitespace-nowrap">{aiOpen ? "隐藏 AI" : "AI 助手"}</span>
           </button>
 
           <div ref={syncMenuRef} className="relative">
             <button
               type="button"
+              title="数据同步（行情 / 历史 / 工业指数 / LP）"
               onClick={() => {
                 setSyncMenuOpen((v) => {
                   const next = !v;
@@ -343,14 +419,25 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
                 });
                 setRegionMenuOpen(false);
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] hover:border-[var(--primary)]/60 cursor-pointer"
+              style={{
+                fontSize: "var(--fs-base)",
+                color: isSyncBusy ? "var(--accent-cyan)" : "var(--text-primary)",
+              }}
+              className="flex items-center gap-1 px-2 py-1 rounded-[2px] bg-transparent border-0 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
             >
-              <RhineIcon name="arrows-clockwise" size={13} className={isSyncBusy ? "animate-spin text-[var(--primary)]" : ""} />
-              <span>{isSyncBusy ? "同步中…" : "数据同步"}</span>
-              <RhineIcon name="caret-down" size={11} className="text-[var(--text-secondary)]" />
+              <RhineIcon
+                name="arrows-clockwise"
+                size={13}
+                className={isSyncBusy ? "animate-spin" : ""}
+              />
+              <span className="whitespace-nowrap">{isSyncBusy ? "同步中…" : "数据同步"}</span>
+              <RhineIcon name="caret-down" size={11} />
             </button>
             {syncMenuOpen && (
-              <div className="absolute right-0 top-full mt-1 z-50 w-64 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1">
+              <div
+                style={{ fontSize: "var(--fs-base)" }}
+                className="absolute right-0 top-full mt-1 z-50 w-64 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1"
+              >
                 <button
                   type="button"
                   disabled={isSyncBusy}
@@ -358,7 +445,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
                   className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center gap-2"
                 >
                   <RhineIcon name="lightning" size={13} className="text-[var(--accent-yellow)]" />
-                  {isSyncBusy ? "同步中…" : "智能增量同步"}
+                  <span>{isSyncBusy ? "同步中…" : "智能增量同步"}</span>
                 </button>
                 <button
                   type="button"
@@ -367,7 +454,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
                   className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center gap-2"
                 >
                   <RhineIcon name="arrows-clockwise" size={13} className="text-[var(--primary)]" />
-                  {isSyncBusy ? "同步中…" : "拉取实时行情与 PLEX"}
+                  <span>{isSyncBusy ? "同步中…" : "拉取实时行情与 PLEX"}</span>
                 </button>
                 {syncDomains.length > 0 && (
                   <>
@@ -394,10 +481,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
                           type="button"
                           disabled={isSyncBusy}
                           onClick={() => void runSync(domainKey, true)}
-                          className="w-full text-left px-2.5 py-1 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center justify-between text-[11px] gap-2"
+                          style={{ fontSize: "var(--fs-sm)" }}
+                          className="w-full text-left px-2.5 py-1 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center justify-between gap-2"
                         >
-                          <span className="truncate">{d.label}</span>
-                          <span className={isFresh ? "text-[var(--accent-green)] shrink-0" : "text-[var(--accent-yellow)] shrink-0"}>
+                          <span className="truncate">
+                            {isFresh ? "✓ " : "• "}
+                            {d.label}
+                          </span>
+                          <span
+                            className={
+                              isFresh
+                                ? "text-[var(--accent-green)] shrink-0"
+                                : "text-[var(--accent-yellow)] shrink-0"
+                            }
+                          >
                             {ageText}
                           </span>
                         </button>
@@ -412,29 +509,105 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       </div>
 
       {/* 3. 主体区：左侧导航 + 中间内容区 + 右侧 AI 停靠栏 */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* 左侧导航栏 */}
+      <div ref={bodyRef} className="flex-1 flex min-h-0 overflow-hidden">
+        {/* 左侧导航栏（对齐 ShellNavPanel.qml） */}
         <motion.aside
-          animate={{ width: navCollapsed ? 56 : 160 }}
-          transition={{ duration: 0.2, ease: "easeOut" }}
-          className="shrink-0 flex flex-col bg-[var(--bg-surface)] border-r border-[var(--border)] overflow-hidden"
+          animate={{ width: navWidth }}
+          transition={{ duration: 0.15, ease: "easeOut" }}
+          className="shrink-0 flex flex-col bg-[var(--bg-surface)]/90 overflow-hidden"
         >
-          {/* Logo 区（点击切换 cell/plate，对齐 QML ShellSidebar） */}
+          {/* Logo 区（cell 呼吸径向光晕 + 四角 7px L 准星 / plate 切角铭牌 + 左侧 3×22 主色竖条） */}
           <button
             type="button"
-            onClick={() => setRhineOption("logo_style", rhine.logo_style === "cell" ? "plate" : "cell")}
+            onClick={() => setRhineOption("logo_style", isPlate ? "cell" : "plate")}
+            onMouseEnter={() => setLogoHovered(true)}
+            onMouseLeave={() => setLogoHovered(false)}
             title="点击切换 Logo 样式 (Cell / Plate)"
-            className={`mx-2 my-2.5 p-2 flex items-center justify-center rounded-[2px] border cursor-pointer transition-all ${
-              rhine.logo_style === "plate"
-                ? "border-[var(--primary)] bg-[var(--bg-surface-light)] rhine-frame"
-                : "border-[var(--border)]/60 bg-[var(--bg-dark)]/40 hover:border-[var(--primary)]/50"
-            }`}
+            style={{ width: navCollapsed ? 44 : 132, height: navCollapsed ? 38 : 44 }}
+            className="relative mx-auto mt-3 mb-3 flex items-center justify-center shrink-0 cursor-pointer bg-transparent border-0 p-0"
           >
-            <img src={logoSrc} alt="Logo" className={`${navCollapsed ? "w-7 h-7" : "w-11 h-11"} object-contain`} />
+            {isPlate ? (
+              <>
+                <svg
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                  viewBox={navCollapsed ? "0 0 44 38" : "0 0 132 44"}
+                  preserveAspectRatio="none"
+                >
+                  <path
+                    d={
+                      navCollapsed
+                        ? "M6 1 L43 1 L43 31 L37 37 L1 37 L1 6 Z"
+                        : "M8 1 L131 1 L131 35 L123 43 L1 43 L1 8 Z"
+                    }
+                    fill="color-mix(in srgb, var(--bg-surface-light) 76%, transparent)"
+                    stroke="color-mix(in srgb, var(--primary) 52%, transparent)"
+                    strokeWidth="1"
+                  />
+                </svg>
+                <span
+                  className="absolute left-[3px] top-1/2 -translate-y-1/2 w-[3px] bg-[var(--primary)] pointer-events-none"
+                  style={{ height: navCollapsed ? 18 : 22 }}
+                />
+              </>
+            ) : (
+              <span className="absolute inset-0 pointer-events-none">
+                <span
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full"
+                  style={{
+                    width: navCollapsed ? 36 : 86,
+                    height: navCollapsed ? 28 : 40,
+                    background:
+                      "radial-gradient(ellipse at center, color-mix(in srgb, var(--primary) 22%, transparent) 0%, transparent 72%)",
+                    animation: "rhine-pulse-slow 4.4s ease-in-out infinite",
+                  }}
+                />
+                <span
+                  className="absolute top-0 w-[7px] h-[1px] transition-colors"
+                  style={{ left: navCollapsed ? 2 : 12, backgroundColor: reticleColor }}
+                />
+                <span
+                  className="absolute top-0 w-[1px] h-[7px] transition-colors"
+                  style={{ left: navCollapsed ? 2 : 12, backgroundColor: reticleColor }}
+                />
+                <span
+                  className="absolute top-0 w-[7px] h-[1px] transition-colors"
+                  style={{ right: navCollapsed ? 2 : 12, backgroundColor: reticleColor }}
+                />
+                <span
+                  className="absolute top-0 w-[1px] h-[7px] transition-colors"
+                  style={{ right: navCollapsed ? 2 : 12, backgroundColor: reticleColor }}
+                />
+                <span
+                  className="absolute bottom-0 w-[7px] h-[1px] transition-colors"
+                  style={{ left: navCollapsed ? 2 : 12, backgroundColor: reticleColor }}
+                />
+                <span
+                  className="absolute bottom-0 w-[1px] h-[7px] transition-colors"
+                  style={{ left: navCollapsed ? 2 : 12, backgroundColor: reticleColor }}
+                />
+                <span
+                  className="absolute bottom-0 w-[7px] h-[1px] transition-colors"
+                  style={{ right: navCollapsed ? 2 : 12, backgroundColor: reticleColor }}
+                />
+                <span
+                  className="absolute bottom-0 w-[1px] h-[7px] transition-colors"
+                  style={{ right: navCollapsed ? 2 : 12, backgroundColor: reticleColor }}
+                />
+              </span>
+            )}
+            <img
+              src={logoSrc}
+              alt="Logo"
+              className="relative z-10 object-contain"
+              style={{
+                maxHeight: navCollapsed ? 24 : 36,
+                maxWidth: navCollapsed ? 32 : 114,
+              }}
+            />
           </button>
 
-          {/* 7 个主导航项 */}
-          <nav className="flex-1 flex flex-col gap-0.5 px-1.5 overflow-y-auto">
+          {/* 7 个主导航项（图标常驻各自强调色 + 选中指示条恒为主色） */}
+          <nav className="flex-1 flex flex-col gap-0 px-1 overflow-y-auto">
             {NAV_ITEMS.map((item) => {
               const active = activeNav === item.key;
               return (
@@ -443,30 +616,35 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
                   type="button"
                   onClick={() => setNav(item.key)}
                   title={navCollapsed ? item.label : undefined}
-                  className={`relative flex items-center gap-2.5 px-2.5 py-2 rounded-[2px] text-[12px] cursor-pointer transition-colors ${
+                  style={{
+                    height: "max(28px, calc(var(--fs-base) + 16px))",
+                    fontSize: "var(--fs-base)",
+                    paddingLeft: navCollapsed ? 16 : 8,
+                    paddingRight: navCollapsed ? 8 : 6,
+                    borderColor: active
+                      ? "color-mix(in srgb, var(--primary) 42%, transparent)"
+                      : "transparent",
+                  }}
+                  className={`relative flex items-center gap-2 rounded-[2px] border cursor-pointer transition-colors ${
                     active
-                      ? "bg-[var(--row-selected-bg)] text-[var(--text-bright)] font-medium"
-                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--row-selected-bg)] text-[var(--text-bright)] font-semibold"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--row-hover-bg)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="nav-active-bar"
-                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                      className="absolute left-0 top-1 bottom-1 w-[3px] rounded-r-[2px]"
-                      style={{ backgroundColor: item.accentVar }}
+                      transition={{ type: "spring", stiffness: 420, damping: 28 }}
+                      className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-[1px] bg-[var(--primary)]"
                     />
                   )}
-                  <RhineIcon
-                    name={item.icon}
-                    size={16}
-                    color={active ? item.accentVar : undefined}
-                  />
-                  {!navCollapsed && (
-                    <span className="truncate flex-1 text-left">{item.label}</span>
-                  )}
+                  <RhineIcon name={item.icon} size={16} color={item.accentVar} />
+                  {!navCollapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
                   {!navCollapsed && item.key === "watchlist" && aiAlertBadge > 0 && (
-                    <span className="px-1 text-[10px] rounded-full bg-[var(--accent-red)] text-white">
+                    <span
+                      style={{ fontSize: "var(--fs-xs)" }}
+                      className="px-1 rounded-full bg-[var(--accent-red)] text-white"
+                    >
                       {aiAlertBadge}
                     </span>
                   )}
@@ -475,40 +653,48 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
             })}
           </nav>
 
-          {/* 底部折叠与 3 个快捷入口 */}
-          <div className="border-t border-[var(--border)] p-1.5 space-y-1 shrink-0">
+          {/* 折叠按钮与底部 3 个快捷入口（移除上方多余分割线，18px 图标 + 详细 tooltip） */}
+          <div className="px-1.5 pb-1 shrink-0">
             <button
               type="button"
               onClick={toggleNavCollapsed}
-              className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-bright)] rounded-[2px] cursor-pointer"
+              title={navCollapsed ? "展开导航栏" : "收起导航栏以扩大工作区"}
+              style={{ fontSize: "var(--fs-sm)", height: "max(24px, calc(var(--fs-sm) + 13px))" }}
+              className="w-full mb-1 flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--row-hover-bg)] hover:text-[var(--text-bright)] rounded-[2px] cursor-pointer transition-colors"
             >
               <span>{navCollapsed ? "»" : "« 收起侧栏"}</span>
             </button>
             {!navCollapsed && (
-              <div className="grid grid-cols-3 gap-1">
+              <div className="flex items-center justify-center gap-0.5 h-[50px]">
                 <button
                   type="button"
+                  title="机库设置：所在星系 / 设施类型 / 改装件 / 设施税 / 默认机库"
                   onClick={() => openDialog("hangar-settings")}
-                  className="flex flex-col items-center py-1.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-bright)] rounded-[2px] border border-transparent hover:border-[var(--border)] cursor-pointer"
+                  style={{ fontSize: "var(--fs-xs)" }}
+                  className="w-[46px] h-[46px] flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
                 >
-                  <RhineIcon name="warehouse" size={14} className="mb-0.5" />
-                  机库
+                  <RhineIcon name="warehouse" size={18} />
+                  <span>机库</span>
                 </button>
                 <button
                   type="button"
+                  title="人物设置"
                   onClick={() => openDialog("char-settings")}
-                  className="flex flex-col items-center py-1.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-bright)] rounded-[2px] border border-transparent hover:border-[var(--border)] cursor-pointer"
+                  style={{ fontSize: "var(--fs-xs)" }}
+                  className="w-[46px] h-[46px] flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
                 >
-                  <RhineIcon name="user" size={14} className="mb-0.5" />
-                  人物
+                  <RhineIcon name="user" size={18} />
+                  <span>人物</span>
                 </button>
                 <button
                   type="button"
+                  title="系统设置"
                   onClick={() => openDialog("settings", 0)}
-                  className="flex flex-col items-center py-1.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-bright)] rounded-[2px] border border-transparent hover:border-[var(--border)] cursor-pointer"
+                  style={{ fontSize: "var(--fs-xs)" }}
+                  className="w-[46px] h-[46px] flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
                 >
-                  <RhineIcon name="gear-six" size={14} className="mb-0.5" />
-                  系统
+                  <RhineIcon name="gear-six" size={18} />
+                  <span>系统</span>
                 </button>
               </div>
             )}
@@ -523,15 +709,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
           <RhineToastOverlay />
         </main>
 
-        {/* 右侧停靠 AI 助手边栏 */}
+        {/* 右侧停靠 AI 助手边栏（保底内容区 480px） */}
         {aiOpen && (
           <>
             <div
               onMouseDown={startAiResize}
-              className="w-1.5 shrink-0 cursor-col-resize bg-transparent hover:bg-[var(--primary)]/50 transition-colors"
+              className="w-[5px] -ml-[2px] z-20 shrink-0 cursor-col-resize bg-transparent hover:bg-[var(--primary)]/50 transition-colors"
             />
             <aside
-              style={{ width: aiWidth }}
+              style={{ width: effectiveAiWidth }}
               className="shrink-0 h-full border-l border-[var(--border)] bg-[var(--bg-surface)] flex flex-col min-h-0"
             >
               {aiOverlay}
@@ -540,27 +726,35 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
         )}
       </div>
 
-      {/* 4. 24px 状态栏 */}
-      <footer className="h-6 shrink-0 flex items-center justify-between px-3 bg-[var(--bg-surface)] border-t border-[var(--border)] text-[11px] text-[var(--text-secondary)]">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-block w-1.5 h-1.5 bg-[var(--primary)] shrink-0" />
-          <span className="truncate">{activeJob ? `${activeJob.title}：${activeJob.message || activeJob.status}` : statusText}</span>
+      {/* 4. 状态栏（对齐 ShellStatusBar.qml） */}
+      <footer
+        style={{
+          height: "max(24px, calc(var(--fs-sm) + 13px))",
+          fontSize: "var(--fs-sm)",
+          borderTopColor: "color-mix(in srgb, var(--header-border) 65%, transparent)",
+        }}
+        className="shrink-0 flex items-center justify-between px-2.5 bg-[var(--bg-surface)] border-t text-[var(--text-secondary)]"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="inline-block w-[5px] h-[5px] bg-[var(--primary)] shrink-0" />
+          <span className="truncate">
+            {activeJob ? `${activeJob.title}：${activeJob.message || activeJob.status}` : statusText}
+          </span>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
-          {activeJob && (
-            <div className="relative w-40 h-3.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] overflow-hidden">
-              {activeJob.total > 0 ? (
-                <div
-                  className="h-full bg-[var(--primary)] transition-all duration-150"
-                  style={{ width: `${Math.min(100, Math.round((activeJob.current / activeJob.total) * 100))}%` }}
-                />
-              ) : (
-                <div className="h-full w-1/3 bg-[var(--primary)] rhine-indeterminate" />
-              )}
-            </div>
-          )}
-          <span className="font-mono text-[10px] opacity-65">RHINE // 2.0</span>
-        </div>
+        {activeJob && (
+          <div className="relative w-[160px] h-[16px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] overflow-hidden shrink-0 ml-2">
+            {activeJob.total > 0 ? (
+              <div
+                className="h-full bg-[var(--primary)] transition-all duration-150"
+                style={{
+                  width: `${Math.max(0, Math.min(100, Math.round((activeJob.current / activeJob.total) * 100)))}%`,
+                }}
+              />
+            ) : (
+              <div className="h-full w-[35%] bg-[var(--primary)] rhine-indeterminate" />
+            )}
+          </div>
+        )}
       </footer>
 
       {/* 全局弹窗 */}

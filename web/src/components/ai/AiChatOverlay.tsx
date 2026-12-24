@@ -1,6 +1,6 @@
 /**
- * 全局 AI 助手右侧停靠栏：多会话新建/切换/清空/删除、SSE 真流式问答（支持中止与重试）、安全 Markdown 渲染、
- * 工具进度卡片、证据芯片跨页跳转、智能自动滚动 + 回到底部悬浮钮、图片选择/粘贴与按页快捷提问。
+ * 全局 AI 助手右侧停靠栏：多会话标签栏、@实体上下文胶囊、SSE 真流式问答（tool_step/proposal/取消/重试）、
+ * 可微调提案卡片、Token 上下文进度条与一键压缩、安全 Markdown 渲染与图片校验上传。
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,10 +11,25 @@ import { RhineIcon } from "../ui/RhineIcon";
 import { useShellStore } from "../../stores/useShellStore";
 import type { NavKey } from "../../theme/tokens";
 
+export interface AiContextPill {
+  id: string;
+  label: string;
+  type: string;
+  data?: Record<string, unknown>;
+}
+
+type ShellStoreWithPills = ReturnType<typeof useShellStore.getState> & {
+  aiContextPills?: AiContextPill[];
+  addAiContextPill?: (pill: AiContextPill) => void;
+  removeAiContextPill?: (id: string) => void;
+  clearAiContextPills?: () => void;
+};
+
 interface ToolStep {
-  tool: string;
-  status: "running" | "done" | "error";
-  summary: string;
+  name: string;
+  status: "running" | "done" | "ok" | "error";
+  summary?: string;
+  duration_ms?: number;
 }
 
 interface EvidenceChip {
@@ -23,10 +38,31 @@ interface EvidenceChip {
   tool?: string;
 }
 
+interface ProposalItem {
+  type_id?: number;
+  name: string;
+  blueprint_type_id?: number;
+  runs?: number;
+  material_count?: number;
+  missing_count?: number;
+  note?: string;
+}
+
+interface AiProposal {
+  proposal_id?: string;
+  kind: "build" | "watchlist" | "purchase" | string;
+  hangar_id?: number;
+  title?: string;
+  summary?: string;
+  items: ProposalItem[];
+}
+
 interface ChatMsg {
   role: "user" | "assistant" | "system";
   content: string;
   reasoning?: string;
+  meta?: string;
+  failed?: boolean;
   image?: string | null;
   toolSteps?: ToolStep[];
   evidence?: EvidenceChip[];
@@ -36,73 +72,184 @@ interface SessionSummary {
   id: string;
   title: string;
   count: number;
-  updated_at: string;
-  active: boolean;
+  updated_at?: string;
+  active?: boolean;
 }
 
-interface ToolMeta {
-  name: string;
-  description: string;
+interface UsageResp {
+  today_tokens?: number;
+  today_cost?: number;
+  today_calls?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  usage_text?: string;
+  context_tokens?: number;
+  context_window?: number;
+  context_usage_ratio?: number;
+  context_tokens_text?: string;
+  context_compacted?: boolean;
+  suggest_new_session?: boolean;
+  context_banner_text?: string;
 }
 
-const QUICK_PROMPTS_BY_NAV: Record<string, string[]> = {
-  watchlist: ["总结今日市场大盘走势", "检查我的关注物品预警", "查看 LP 商店高汇率排行"],
-  industry: ["列出我的生产计划进度", "汇总当前采购缺料", "查看我拥有的蓝图"],
-  storage: ["盘点各机库资产库存", "哪些库存材料值得补充"],
-  trade: ["检查 PLEX 跨区套利价差", "近期有哪些异动商品"],
-  contract: ["查看当前合同列表", "分析高风险合同"],
-  query: ["查询当前市场热点脉冲", "对比各大贸易枢纽行情"],
-  estimate: ["给我今日工业投资机会简报", "查看近期价格异动榜"],
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+const QUICK_PROMPTS_BY_PAGE: Record<string, string[]> = {
+  storage: ["当前机库总价值多少？", "哪些物料值得保留或出售？", "当前库存能造什么？"],
+  industry: ["检查所有计划的开工就绪状态", "汇总当前计划的待采购清单", "当前机库能造什么？"],
+  watchlist: [
+    "现在哪条热门船产业链毛利剪刀差在扩大？",
+    "当前脑浆利差和主流 LP 汇率怎么样？",
+    "我待开工产线里哪些原料近期涨太猛？",
+  ],
+  trade: [
+    "现在哪条热门船产业链毛利剪刀差在扩大？",
+    "当前脑浆利差和主流 LP 汇率怎么样？",
+    "检查 PLEX 跨区套利价差",
+  ],
+  contract: ["查看吉他近期公开交换合同", "检查快递合同有没有高收益路线", "对比当前挂单与市场行情"],
+  query: ["分析当前活跃挂单状态", "当前角色产线槽位还剩多少？", "盘点当前机库资产"],
+  estimate: ["给我今日工业投资机会简报", "查看近期价格异动榜", "盘点当前机库资产"],
 };
+
+const DEFAULT_QUICK_PROMPTS = ["当前机库能造什么？", "盘点当前机库资产", "检查生产计划开工状态"];
+
+const TOOL_PAGE_MAP: Record<string, NavKey> = {
+  "inventory.": "storage",
+  "blueprint.": "industry",
+  "bom.": "industry",
+  "plan.": "industry",
+  "procurement.": "industry",
+  "purchase.": "industry",
+  "research.": "industry",
+  "refining.": "query",
+  "contract.": "contract",
+  "watchlist.": "watchlist",
+  "orders.": "query",
+  "character.": "industry",
+  "market.": "watchlist",
+  "trade.": "trade",
+  "analytics.appraise": "storage",
+  "analytics.investment": "storage",
+  "analytics.startable": "industry",
+  "analytics.blueprints": "industry",
+};
+
+function routeForTool(toolName: string): NavKey | null {
+  const name = String(toolName || "").trim();
+  if (!name) return null;
+  if (TOOL_PAGE_MAP[name]) return TOOL_PAGE_MAP[name];
+  for (const [prefix, page] of Object.entries(TOOL_PAGE_MAP)) {
+    if (prefix.endsWith(".") && name.startsWith(prefix)) return page;
+  }
+  return null;
+}
 
 function normalizeNav(raw: unknown): NavKey {
   const s = String(raw || "watchlist");
   if (s === "monitor") return "watchlist";
+  if (s === "market") return "trade";
+  if (s === "contracts") return "contract";
   if (["query", "estimate", "trade", "industry", "watchlist", "contract", "storage"].includes(s)) {
     return s as NavKey;
   }
   return "watchlist";
 }
 
+function normalizeToolSteps(raw: unknown): ToolStep[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  return raw.map((item) => {
+    const r = item as Record<string, unknown>;
+    const rawStatus = String(r.status || "done");
+    const status: ToolStep["status"] =
+      rawStatus === "running" ? "running" : rawStatus === "error" ? "error" : "done";
+    return {
+      name: String(r.name || r.tool || ""),
+      status,
+      summary: r.summary ? String(r.summary) : undefined,
+      duration_ms: Number(r.duration_ms ?? 0) || 0,
+    };
+  });
+}
+
 function normalizeMsg(raw: Record<string, unknown>): ChatMsg {
   const role = raw.role === "user" || raw.role === "system" ? raw.role : "assistant";
   const evidenceRaw = Array.isArray(raw.evidence)
-    ? (raw.evidence as Record<string, unknown>[]).map((c) => ({
-        label: String(c.label || ""),
-        nav: normalizeNav(c.nav),
-        tool: c.tool ? String(c.tool) : undefined,
-      }))
+    ? (raw.evidence as unknown[])
+        .map((c) => {
+          if (typeof c === "string") {
+            return { label: c, nav: routeForTool(c) || "watchlist", tool: c };
+          }
+          const obj = c as Record<string, unknown>;
+          const tool = obj.tool ? String(obj.tool) : undefined;
+          return {
+            label: String(obj.label || tool || ""),
+            nav: obj.nav ? normalizeNav(obj.nav) : routeForTool(tool || "") || "watchlist",
+            tool,
+          };
+        })
+        .filter((x) => x.label)
     : undefined;
   return {
     role,
     content: String(raw.content ?? raw.text ?? ""),
     reasoning: raw.reasoning ? String(raw.reasoning) : undefined,
+    meta: raw.meta ? String(raw.meta) : undefined,
+    failed: Boolean(raw.failed),
     image: typeof raw.image === "string" ? raw.image : null,
+    toolSteps: normalizeToolSteps(raw.tool_steps ?? raw.toolSteps),
     evidence: evidenceRaw,
   };
 }
 
+function formatUsageText(u: UsageResp | null): string {
+  if (!u) return "";
+  if (u.usage_text) return u.usage_text;
+  const calls = Number(u.today_calls ?? 0);
+  const tokens = Number(u.today_tokens ?? (Number(u.input_tokens ?? 0) + Number(u.output_tokens ?? 0)));
+  const cost = Number(u.today_cost ?? 0);
+  if (!calls && !tokens && !cost) return "今日暂无用量";
+  const tokStr = tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}K` : String(tokens);
+  return `今日 ${calls} 次 · ${tokStr} tok · ¥${cost.toFixed(3)}`;
+}
+
+function downloadTextFile(filename: string, content: string): void {
+  const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 /** 轻量安全 Markdown 渲染（零 dangerouslySetInnerHTML，杜绝 XSS 与布局递归） */
 const SafeMarkdown: React.FC<{ text: string }> = ({ text }) => {
-  const lines = text.split("\n");
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: React.ReactNode[] = [];
   let inCode = false;
   let codeLines: string[] = [];
 
   const renderInline = (line: string, keyPrefix: string) => {
-    const parts = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+    const parts = line.split(/(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__)/g);
     return parts.map((part, idx) => {
       if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
         return (
           <code
             key={`${keyPrefix}-c-${idx}`}
-            className="px-1 py-0.2 rounded-[2px] bg-[var(--bg-surface-light)] text-[var(--accent-cyan)] font-mono text-[11px]"
+            className="px-1 py-0.2 rounded-[2px] bg-[var(--bg-surface-light)] text-[var(--accent-cyan)] font-mono"
+            style={{ fontSize: "var(--fs-sm)" }}
           >
             {part.slice(1, -1)}
           </code>
         );
       }
-      if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
+      if (
+        ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) &&
+        part.length >= 4
+      ) {
         return (
           <strong key={`${keyPrefix}-b-${idx}`} className="font-semibold text-[var(--text-bright)]">
             {part.slice(2, -2)}
@@ -123,7 +270,8 @@ const SafeMarkdown: React.FC<{ text: string }> = ({ text }) => {
         blocks.push(
           <pre
             key={`code-${i}`}
-            className="my-1 p-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] overflow-x-auto text-[11px] font-mono text-[var(--text-primary)] selectable"
+            className="my-1 p-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] overflow-x-auto font-mono text-[var(--text-primary)] selectable"
+            style={{ fontSize: "var(--fs-sm)" }}
           >
             {codeLines.join("\n")}
           </pre>
@@ -135,16 +283,27 @@ const SafeMarkdown: React.FC<{ text: string }> = ({ text }) => {
       codeLines.push(line);
       return;
     }
-    if (line.startsWith("### ")) {
+    if (/^[-*_]{3,}$/.test(line.trim())) {
+      blocks.push(<hr key={`hr-${i}`} className="my-1.5 border-[var(--border)]" />);
+    } else if (line.startsWith("### ")) {
       blocks.push(
-        <div key={`h3-${i}`} className="font-semibold text-[12px] text-[var(--primary)] mt-1.5 mb-0.5">
+        <div
+          key={`h3-${i}`}
+          className="font-semibold text-[var(--primary)] mt-1.5 mb-0.5"
+          style={{ fontSize: "var(--fs-base)" }}
+        >
           {renderInline(line.slice(4), `h3-${i}`)}
         </div>
       );
-    } else if (line.startsWith("## ")) {
+    } else if (line.startsWith("## ") || line.startsWith("# ")) {
+      const content = line.startsWith("## ") ? line.slice(3) : line.slice(2);
       blocks.push(
-        <div key={`h2-${i}`} className="font-semibold text-[13px] text-[var(--text-bright)] mt-2 mb-0.5">
-          {renderInline(line.slice(3), `h2-${i}`)}
+        <div
+          key={`h2-${i}`}
+          className="font-semibold text-[var(--text-bright)] mt-2 mb-0.5"
+          style={{ fontSize: "var(--fs-md)" }}
+        >
+          {renderInline(content, `h2-${i}`)}
         </div>
       );
     } else if (line.startsWith("> ")) {
@@ -156,11 +315,13 @@ const SafeMarkdown: React.FC<{ text: string }> = ({ text }) => {
           {renderInline(line.slice(2), `bq-${i}`)}
         </div>
       );
-    } else if (line.startsWith("- ") || line.startsWith("* ")) {
+    } else if (/^\s*[-*+]\s+/.test(line)) {
+      const indent = line.match(/^\s*/)?.[0].length ?? 0;
+      const body = line.replace(/^\s*[-*+]\s+/, "");
       blocks.push(
-        <div key={`li-${i}`} className="flex gap-1.5 pl-1">
+        <div key={`li-${i}`} className="flex gap-1.5" style={{ paddingLeft: indent >= 2 ? 16 : 4 }}>
           <span className="text-[var(--primary)] shrink-0">•</span>
-          <span className="break-words">{renderInline(line.slice(2), `li-${i}`)}</span>
+          <span className="break-words">{renderInline(body, `li-${i}`)}</span>
         </div>
       );
     } else if (line.trim() === "") {
@@ -174,11 +335,24 @@ const SafeMarkdown: React.FC<{ text: string }> = ({ text }) => {
     }
   });
 
+  if (inCode && codeLines.length > 0) {
+    blocks.push(
+      <pre
+        key="code-tail"
+        className="my-1 p-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] overflow-x-auto font-mono text-[var(--text-primary)] selectable"
+        style={{ fontSize: "var(--fs-sm)" }}
+      >
+        {codeLines.join("\n")}
+      </pre>
+    );
+  }
+
   return <div className="space-y-0.5 selectable">{blocks}</div>;
 };
 
 export const AiChatOverlay: React.FC = () => {
   const activeNav = useShellStore((s) => s.activeNav);
+  const aiOpen = useShellStore((s) => s.aiOpen);
   const setNav = useShellStore((s) => s.setNav);
   const setAiOpen = useShellStore((s) => s.setAiOpen);
   const openDialog = useShellStore((s) => s.openDialog);
@@ -186,60 +360,108 @@ export const AiChatOverlay: React.FC = () => {
   const settingsChangedVer = useShellStore((s) => s.eventVersion.settings_changed || 0);
   const pendingPrompt = useShellStore((s) => s.pendingAiPrompt);
   const consumePendingAiPrompt = useShellStore((s) => s.consumePendingAiPrompt);
+  const contextPills = useShellStore((s) => (s as ShellStoreWithPills).aiContextPills ?? []);
+  const removeContextPill = useShellStore((s) => (s as ShellStoreWithPills).removeAiContextPill);
+  const clearContextPills = useShellStore((s) => (s as ShellStoreWithPills).clearAiContextPills);
 
-  const [tools, setTools] = useState<ToolMeta[]>([]);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [aiModelName, setAiModelName] = useState<string>("");
+  const [supportsImage, setSupportsImage] = useState<boolean>(false);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>("");
-  const [messages, setMessages] = useState<ChatMsg[]>([
-    {
-      role: "assistant",
-      content: "你好，我是莱茵工业终端 AI 助手。支持流式推理与本地只读数据库工具联动，点击下方快捷提问即可开始。",
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
   const [pastedImage, setPastedImage] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [statusText, setStatusText] = useState("");
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [scanTick, setScanTick] = useState(0);
+
+  // Usage / Context window / Compact banner
+  const [usage, setUsage] = useState<UsageResp | null>(null);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+
+  // Proposal card state
+  const [proposal, setProposal] = useState<AiProposal | null>(null);
+  const [proposalChecked, setProposalChecked] = useState<Record<number, boolean>>({});
+  const [proposalRunOverrides, setProposalRunOverrides] = useState<Record<number, number>>({});
+  const [proposalNote, setProposalNote] = useState("");
+  const [proposalUndoToken, setProposalUndoToken] = useState<string | null>(null);
+  const [proposalBusy, setProposalBusy] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const autoFollowRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
+  const activeReqIdRef = useRef<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const loadSessions = useCallback(async (syncMessages = false) => {
-    try {
-      const res = await apiGet<{ items: SessionSummary[]; active_session_id?: string }>("/api/ai/sessions");
-      const items = res.items || [];
-      setSessions(items);
-      const aid = res.active_session_id || items.find((s) => s.active)?.id || items[0]?.id || "";
-      setActiveSessionId(aid);
-      if (syncMessages && aid) {
-        const mres = await apiGet<{ messages: Record<string, unknown>[] }>(
-          `/api/ai/sessions/${encodeURIComponent(aid)}/messages`
-        );
-        if (mres.messages && mres.messages.length > 0) {
-          setMessages(mres.messages.map(normalizeMsg));
-        }
-      }
-    } catch {
-      // ignore
+  const applyProposal = useCallback((next: AiProposal | null) => {
+    setProposal(next);
+    setProposalNote("");
+    setProposalUndoToken(null);
+    setProposalRunOverrides({});
+    if (next && Array.isArray(next.items)) {
+      const checked: Record<number, boolean> = {};
+      next.items.forEach((_, i) => {
+        checked[i] = true;
+      });
+      setProposalChecked(checked);
+    } else {
+      setProposalChecked({});
     }
   }, []);
 
+  const loadUsage = useCallback(async (sid?: string) => {
+    const query = sid ? `?session_id=${encodeURIComponent(sid)}` : "";
+    try {
+      const res = await apiGet<UsageResp>(`/api/ai/usage${query}`);
+      setUsage(res);
+    } catch {
+      // ignore if endpoint not ready
+    }
+  }, []);
+
+  const loadSessions = useCallback(
+    async (syncMessages = false) => {
+      try {
+        const res = await apiGet<{ items: SessionSummary[]; active_session_id?: string }>("/api/ai/sessions");
+        const items = res.items || [];
+        setSessions(items);
+        const aid = res.active_session_id || items.find((s) => s.active)?.id || items[0]?.id || "";
+        setActiveSessionId(aid);
+        if (syncMessages && aid) {
+          const mres = await apiGet<{ messages: Record<string, unknown>[] }>(
+            `/api/ai/sessions/${encodeURIComponent(aid)}/messages`
+          );
+          setMessages(Array.isArray(mres.messages) ? mres.messages.map(normalizeMsg) : []);
+          void loadUsage(aid);
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [loadUsage]
+  );
+
   useEffect(() => {
-    void apiGet<{ items: ToolMeta[] }>("/api/ai/tools")
-      .then((res) => setTools(res.items || []))
-      .catch(() => {});
-    void apiGet<{ configured: boolean; model: string }>("/api/ai/config")
+    void apiGet<{ configured: boolean; model: string; supports_image?: boolean }>("/api/ai/config")
       .then((res) => {
         setAiConfigured(Boolean(res.configured));
         setAiModelName(res.model || "");
+        setSupportsImage(Boolean(res.supports_image));
       })
       .catch(() => {});
     void loadSessions(true);
-  }, [loadSessions, settingsChangedVer]);
+    void loadUsage(activeSessionId || undefined);
+  }, [loadSessions, loadUsage, settingsChangedVer]);
+
+  // 展开时触发 420ms 激光扫描线动画
+  useEffect(() => {
+    if (aiOpen) {
+      setScanTick((t) => t + 1);
+    }
+  }, [aiOpen]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -262,35 +484,63 @@ export const AiChatOverlay: React.FC = () => {
     if (autoFollowRef.current && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, running]);
+  }, [messages, running, proposal]);
 
   useEffect(() => {
-    return () => abortRef.current?.abort();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, []);
 
   const stopStream = () => {
+    const reqId = activeReqIdRef.current;
     abortRef.current?.abort();
     abortRef.current = null;
+    activeReqIdRef.current = "";
     setRunning(false);
+    setStatusText("已中止生成");
+    if (reqId) {
+      void apiSend("POST", "/api/ai/chat/cancel", { request_id: reqId }).catch(() => {});
+    }
   };
 
   const sendPrompt = useCallback(
-    async (rawText: string, imgDataUrl: string | null = null) => {
+    async (rawText: string, imgDataUrl: string | null = null, options?: { regenerate?: boolean }) => {
       const text = rawText.trim();
-      if (!text || running) return;
-      setInput("");
-      setPastedImage(null);
+      const regenerate = Boolean(options?.regenerate);
+      if ((!text && !regenerate) || running) return;
+
+      const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      activeReqIdRef.current = reqId;
+      if (!regenerate) {
+        setInput("");
+        setPastedImage(null);
+      }
       setRunning(true);
+      setStatusText(regenerate ? "正在重新生成…" : "正在思考与检索…");
       autoFollowRef.current = true;
 
       const controller = new AbortController();
       abortRef.current = controller;
 
-      setMessages((prev) => [
-        ...prev,
-        { role: "user", content: text, image: imgDataUrl },
-        { role: "assistant", content: "", toolSteps: [], evidence: [] },
-      ]);
+      const pillsSnapshot = [...contextPills];
+      if (!regenerate) {
+        setMessages((prev) => [
+          ...prev,
+          { role: "user", content: text, image: imgDataUrl },
+          { role: "assistant", content: "", toolSteps: [], evidence: [] },
+        ]);
+      } else {
+        setMessages((prev) => {
+          const next = [...prev];
+          if (next.length > 0 && next[next.length - 1].role === "assistant") {
+            next[next.length - 1] = { role: "assistant", content: "", toolSteps: [], evidence: [] };
+          } else {
+            next.push({ role: "assistant", content: "", toolSteps: [], evidence: [] });
+          }
+          return next;
+        });
+      }
 
       try {
         const resp = await fetch("/api/ai/chat/stream", {
@@ -298,19 +548,26 @@ export const AiChatOverlay: React.FC = () => {
           headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
           signal: controller.signal,
           body: JSON.stringify({
+            request_id: reqId,
             session_id: activeSessionId || undefined,
             message: text,
+            regenerate,
             context: { page: activeNav },
+            context_pills: pillsSnapshot.length > 0 ? pillsSnapshot : undefined,
             image_data_url: imgDataUrl || undefined,
           }),
         });
         if (!resp.ok || !resp.body) {
           throw new Error(`HTTP ${resp.status}`);
         }
+        if (!regenerate && pillsSnapshot.length > 0) {
+          clearContextPills?.();
+        }
 
         const reader = resp.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
+        let latestSid = activeSessionId;
 
         while (true) {
           const { done, value } = await reader.read();
@@ -332,30 +589,47 @@ export const AiChatOverlay: React.FC = () => {
             }
             const evType = String(ev.type || "");
             if (evType === "session" && ev.session_id) {
-              setActiveSessionId(String(ev.session_id));
+              latestSid = String(ev.session_id);
+              setActiveSessionId(latestSid);
             } else if (evType === "tool_step") {
+              const stepName = String(ev.name || ev.tool || "");
+              const rawStatus = String(ev.status || "running");
               const step: ToolStep = {
-                tool: String(ev.tool || ""),
-                status: (ev.status as ToolStep["status"]) || "running",
-                summary: String(ev.summary || ""),
+                name: stepName,
+                status: rawStatus === "running" ? "running" : rawStatus === "error" ? "error" : "done",
+                summary: ev.summary ? String(ev.summary) : undefined,
+                duration_ms: Number(ev.duration_ms ?? 0) || 0,
               };
               setMessages((prev) => {
                 const next = [...prev];
                 const last = next[next.length - 1];
                 if (!last || last.role !== "assistant") return prev;
                 const steps = [...(last.toolSteps || [])];
-                const idx = steps.findIndex((s) => s.tool === step.tool);
+                const idx = steps.findIndex((s) => s.name === step.name);
                 if (idx >= 0) steps[idx] = step;
                 else steps.push(step);
                 next[next.length - 1] = { ...last, toolSteps: steps };
                 return next;
               });
+            } else if (evType === "proposal" && ev.proposal && typeof ev.proposal === "object") {
+              applyProposal(ev.proposal as AiProposal);
+            } else if (evType === "proposal" && Array.isArray(ev.items)) {
+              applyProposal(ev as unknown as AiProposal);
             } else if (evType === "evidence" && Array.isArray(ev.items)) {
-              const chips = (ev.items as Record<string, unknown>[]).map((c) => ({
-                label: String(c.label || ""),
-                nav: normalizeNav(c.nav),
-                tool: c.tool ? String(c.tool) : undefined,
-              }));
+              const chips: EvidenceChip[] = (ev.items as unknown[])
+                .map((c) => {
+                  if (typeof c === "string") {
+                    return { label: c, nav: routeForTool(c) || "watchlist", tool: c };
+                  }
+                  const obj = c as Record<string, unknown>;
+                  const tool = obj.tool ? String(obj.tool) : undefined;
+                  return {
+                    label: String(obj.label || tool || ""),
+                    nav: obj.nav ? normalizeNav(obj.nav) : routeForTool(tool || "") || "watchlist",
+                    tool,
+                  };
+                })
+                .filter((x) => x.label);
               setMessages((prev) => {
                 const next = [...prev];
                 const last = next[next.length - 1];
@@ -377,10 +651,37 @@ export const AiChatOverlay: React.FC = () => {
                 };
                 return next;
               });
+            } else if (evType === "usage") {
+              setUsage((prev) => ({ ...(prev || {}), ...(ev as UsageResp) }));
+            } else if (evType === "error") {
+              const errMsg = String(ev.message || ev.error || "请求异常");
+              setMessages((prev) => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (!last || last.role !== "assistant") return prev;
+                next[next.length - 1] = {
+                  ...last,
+                  failed: true,
+                  content: last.content || `调用失败：${errMsg}`,
+                };
+                return next;
+              });
+            } else if (evType === "done") {
+              if (ev.meta) {
+                setMessages((prev) => {
+                  const next = [...prev];
+                  const last = next[next.length - 1];
+                  if (!last || last.role !== "assistant") return prev;
+                  next[next.length - 1] = { ...last, meta: String(ev.meta) };
+                  return next;
+                });
+              }
             }
           }
         }
+        setStatusText("");
         void loadSessions(false);
+        void loadUsage(latestSid || undefined);
       } catch (err) {
         if ((err as Error)?.name === "AbortError") {
           setMessages((prev) => {
@@ -392,21 +693,27 @@ export const AiChatOverlay: React.FC = () => {
             return next;
           });
         } else {
+          setStatusText("请求失败");
           setMessages((prev) => {
             const next = [...prev];
             const last = next[next.length - 1];
             if (last && last.role === "assistant") {
-              next[next.length - 1] = { ...last, content: last.content || `流式请求失败：${String(err)}` };
+              next[next.length - 1] = {
+                ...last,
+                failed: true,
+                content: last.content || `流式请求失败：${String(err)}`,
+              };
             }
             return next;
           });
         }
       } finally {
         abortRef.current = null;
+        activeReqIdRef.current = "";
         setRunning(false);
       }
     },
-    [activeNav, activeSessionId, loadSessions, running]
+    [activeNav, activeSessionId, applyProposal, clearContextPills, contextPills, loadSessions, loadUsage, running]
   );
 
   useEffect(() => {
@@ -416,78 +723,150 @@ export const AiChatOverlay: React.FC = () => {
   }, [pendingPrompt, consumePendingAiPrompt, sendPrompt]);
 
   const handleNewSession = async () => {
-    abortRef.current?.abort();
+    if (running) stopStream();
     try {
       const res = await apiSend<{ session: SessionSummary; items: SessionSummary[] }>("POST", "/api/ai/sessions", {
         title: "新对话",
       });
       setSessions(res.items || []);
       setActiveSessionId(res.session.id);
-      setMessages([{ role: "assistant", content: "已创建新会话。你可以继续提问或使用下方快捷指令。" }]);
+      setMessages([]);
+      applyProposal(null);
+      setBannerDismissed(false);
+      setStatusText("已创建新会话");
+      void loadUsage(res.session.id);
     } catch {
       // ignore
     }
   };
 
   const handleClearSession = async () => {
-    abortRef.current?.abort();
+    if (running) stopStream();
     if (!activeSessionId) {
-      setMessages([{ role: "assistant", content: "当前会话已清空。" }]);
+      setMessages([]);
+      applyProposal(null);
       return;
     }
     try {
       await apiSend("POST", `/api/ai/sessions/${encodeURIComponent(activeSessionId)}/clear`);
-      setMessages([{ role: "assistant", content: "当前会话历史已清空。" }]);
+      setMessages([]);
+      applyProposal(null);
+      setBannerDismissed(false);
       void loadSessions(false);
+      void loadUsage(activeSessionId);
       pushToast("AI 助手", "已清空当前会话", "info");
     } catch {
       // ignore
     }
   };
 
-  const handleExportMarkdown = async () => {
-    const md = messages
-      .map((m) => `### ${m.role === "user" ? "用户" : "AI 助手"}\n\n${m.content}\n`)
-      .join("\n");
-    await copyToClipboard(md);
-    pushToast("导出对话", "已将当前会话 Markdown 复制到剪贴板", "success");
-  };
-
   const handleSwitchSession = async (sid: string) => {
     if (!sid || sid === activeSessionId) return;
+    if (running) stopStream();
     setActiveSessionId(sid);
+    applyProposal(null);
+    setBannerDismissed(false);
     try {
       const res = await apiGet<{ messages: Record<string, unknown>[] }>(
         `/api/ai/sessions/${encodeURIComponent(sid)}/messages`
       );
-      setMessages(
-        res.messages && res.messages.length > 0
-          ? res.messages.map(normalizeMsg)
-          : [{ role: "assistant", content: "当前会话暂无历史消息。" }]
-      );
+      setMessages(Array.isArray(res.messages) ? res.messages.map(normalizeMsg) : []);
       void loadSessions(false);
+      void loadUsage(sid);
     } catch {
       // ignore
     }
   };
 
-  const handleDeleteSession = async () => {
-    if (!activeSessionId) return;
+  const handleDeleteSessionById = async (sid: string) => {
+    if (!sid) return;
+    if (running && sid === activeSessionId) stopStream();
     try {
-      const res = await apiSend<{ active_session_id: string; items: SessionSummary[]; messages: Record<string, unknown>[] }>(
-        "DELETE",
-        `/api/ai/sessions/${encodeURIComponent(activeSessionId)}`
-      );
+      const res = await apiSend<{
+        active_session_id: string;
+        items: SessionSummary[];
+        messages: Record<string, unknown>[];
+      }>("DELETE", `/api/ai/sessions/${encodeURIComponent(sid)}`);
       setSessions(res.items || []);
-      setActiveSessionId(res.active_session_id);
-      setMessages(
-        res.messages && res.messages.length > 0
-          ? res.messages.map(normalizeMsg)
-          : [{ role: "assistant", content: "会话已删除，已切换至新会话。" }]
-      );
+      setActiveSessionId(res.active_session_id || "");
+      setMessages(Array.isArray(res.messages) ? res.messages.map(normalizeMsg) : []);
+      applyProposal(null);
+      void loadUsage(res.active_session_id || undefined);
     } catch {
       // ignore
     }
+  };
+
+  const handleExportMarkdown = async () => {
+    let md = "";
+    if (activeSessionId) {
+      try {
+        const resp = await fetch(`/api/ai/sessions/${encodeURIComponent(activeSessionId)}/export`);
+        if (resp.ok) {
+          const ct = resp.headers.get("content-type") || "";
+          if (ct.includes("application/json")) {
+            const j = (await resp.json()) as { markdown?: string; content?: string };
+            md = j.markdown || j.content || "";
+          } else {
+            md = await resp.text();
+          }
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (!md) {
+      md = messages
+        .map((m) => `### ${m.role === "user" ? "用户" : "AI 助手"}\n\n${m.content}\n`)
+        .join("\n");
+    }
+    if (!md.trim()) {
+      pushToast("导出对话", "当前会话暂无内容可导出", "info");
+      return;
+    }
+    downloadTextFile(`ai-chat-${activeSessionId || "session"}.md`, md);
+    await copyToClipboard(md).catch(() => {});
+    pushToast("导出对话", "已下载 Markdown 文件并复制到剪贴板", "success");
+  };
+
+  const handleCompactSession = async () => {
+    if (!activeSessionId || compacting || running) return;
+    setCompacting(true);
+    setStatusText("正在压缩上下文…");
+    try {
+      const res = await apiSend<{ ok?: boolean; summary?: string; messages?: Record<string, unknown>[] }>(
+        "POST",
+        `/api/ai/sessions/${encodeURIComponent(activeSessionId)}/compact`
+      );
+      if (Array.isArray(res.messages)) {
+        setMessages(res.messages.map(normalizeMsg));
+      }
+      setBannerDismissed(false);
+      setStatusText(res.summary || "上下文已压缩");
+      pushToast("上下文压缩", res.summary || "已完成会话上下文摘要压缩", "success");
+      void loadUsage(activeSessionId);
+    } catch (err) {
+      setStatusText(`压缩失败: ${String(err)}`);
+      pushToast("上下文压缩失败", String(err), "error");
+    } finally {
+      setCompacting(false);
+    }
+  };
+
+  const validateAndReadImage = (file: File) => {
+    if (!supportsImage) {
+      pushToast("暂不支持图片", "当前模型未开启多模态图片输入，请在设置 → AI 中勾选或更换模型", "warning");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      pushToast("图片过大", "图片大小不能超过 10 MB", "warning");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setPastedImage(reader.result);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -497,11 +876,8 @@ export const AiChatOverlay: React.FC = () => {
       if (item.type.startsWith("image/")) {
         const file = item.getAsFile();
         if (!file) continue;
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === "string") setPastedImage(reader.result);
-        };
-        reader.readAsDataURL(file);
+        e.preventDefault();
+        validateAndReadImage(file);
         break;
       }
     }
@@ -509,38 +885,170 @@ export const AiChatOverlay: React.FC = () => {
 
   const handlePickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") setPastedImage(reader.result);
-    };
-    reader.readAsDataURL(file);
+    if (file) validateAndReadImage(file);
     e.target.value = "";
   };
 
+  const handleApplyProposal = async () => {
+    if (!proposal || proposalBusy) return;
+    const indices: number[] = [];
+    const overrides: Record<string, { runs: number }> = {};
+    proposal.items.forEach((_, idx) => {
+      if (proposalChecked[idx]) {
+        indices.push(idx);
+        if (proposalRunOverrides[idx] !== undefined) {
+          overrides[String(idx)] = { runs: proposalRunOverrides[idx] };
+        }
+      }
+    });
+    if (indices.length === 0) {
+      pushToast("提案应用", "请至少勾选一条项目", "warning");
+      return;
+    }
+    setProposalBusy(true);
+    try {
+      const res = await apiSend<{ ok?: boolean; note?: string; message?: string; undo_token?: string; can_undo?: boolean }>(
+        "POST",
+        "/api/ai/proposals/apply",
+        {
+          proposal_id: proposal.proposal_id,
+          proposal,
+          indices,
+          overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
+        }
+      );
+      const note = res.note || res.message || `已应用 ${indices.length} 条提案`;
+      setProposalNote(note);
+      if (res.undo_token || res.can_undo) {
+        setProposalUndoToken(res.undo_token || proposal.proposal_id || "latest");
+      }
+      pushToast("提案已应用", note, "success");
+    } catch (err) {
+      pushToast("应用提案失败", String(err), "error");
+    } finally {
+      setProposalBusy(false);
+    }
+  };
+
+  const handleUndoProposal = async () => {
+    if (proposalBusy) return;
+    setProposalBusy(true);
+    try {
+      const res = await apiSend<{ ok?: boolean; note?: string; message?: string }>("POST", "/api/ai/proposals/undo", {
+        undo_token: proposalUndoToken || undefined,
+        proposal_id: proposal?.proposal_id,
+      });
+      setProposalUndoToken(null);
+      setProposalNote(res.note || res.message || "已撤销");
+      pushToast("已撤销", res.note || res.message || "已撤销上次提案应用", "info");
+    } catch (err) {
+      pushToast("撤销失败", String(err), "error");
+    } finally {
+      setProposalBusy(false);
+    }
+  };
+
+  const handleCopyMultibuy = async () => {
+    if (!proposal) return;
+    const indices = proposal.items.map((_, i) => i).filter((i) => proposalChecked[i]);
+    let text = "";
+    try {
+      const res = await apiSend<{ text?: string; multibuy?: string }>("POST", "/api/ai/proposals/multibuy", {
+        proposal_id: proposal.proposal_id,
+        proposal,
+        indices,
+      });
+      text = res.text || res.multibuy || "";
+    } catch {
+      text = indices
+        .map((i) => proposal.items[i])
+        .filter(Boolean)
+        .map((it) => `${it.name} ${it.runs || 1}`)
+        .join("\n");
+    }
+    if (!text) return;
+    await copyToClipboard(text);
+    pushToast("复制 Multibuy", `已复制 ${indices.length} 条采购清单`, "success");
+  };
+
   const quickPrompts = useMemo(
-    () => QUICK_PROMPTS_BY_NAV[activeNav] || ["总结今日市场大盘", "检查我的关注物品", "盘点当前资产库存"],
+    () => QUICK_PROMPTS_BY_PAGE[activeNav] || DEFAULT_QUICK_PROMPTS,
     [activeNav]
   );
 
+  const contextRatio = Math.min(1, Math.max(0, Number(usage?.context_usage_ratio ?? 0)));
+  const contextTokensText = usage?.context_tokens_text || (
+    usage?.context_tokens && usage?.context_window
+      ? `${Math.round(usage.context_tokens / 1000)}K / ${Math.round(usage.context_window / 1000)}K (${Math.round(contextRatio * 100)}%)`
+      : ""
+  );
+  const contextCompacted = Boolean(usage?.context_compacted);
+  const showContextBanner =
+    !bannerDismissed &&
+    (Boolean(usage?.suggest_new_session && usage?.context_banner_text) || contextRatio >= 0.75 || contextCompacted);
+  const contextBannerText =
+    usage?.context_banner_text ||
+    (contextCompacted
+      ? "上下文已压缩，如需更清晰推理建议新开会话。"
+      : `当前上下文占用已达 ${Math.round(contextRatio * 100)}%，建议压缩或新开会话。`);
+  const usageText = formatUsageText(usage);
+  const hasProposal = Boolean(proposal && Array.isArray(proposal.items) && proposal.items.length > 0);
+  const isEmptySession = messages.length === 0;
+
   return (
-    <div className="flex flex-col h-full min-h-0 relative">
+    <div
+      className="flex flex-col h-full min-h-0 relative overflow-hidden"
+      style={{ fontSize: "var(--fs-base)" }}
+    >
+      {/* 展开时 420ms 顶部主色激光扫描线 */}
+      {scanTick > 0 && (
+        <div
+          key={scanTick}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 right-0 z-50 h-6"
+          style={{
+            top: "-24px",
+            background:
+              "linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--primary) 24%, transparent) 78%, var(--primary) 100%)",
+            animation: "rhine-ai-scan 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards",
+          }}
+        />
+      )}
+      <style>{`
+        @keyframes rhine-ai-scan {
+          0% { transform: translateY(0); opacity: 0; }
+          19% { opacity: 0.85; }
+          100% { transform: translateY(calc(100vh + 24px)); opacity: 0; }
+        }
+      `}</style>
+
       {/* 顶栏 */}
-      <div className="h-10 shrink-0 px-2.5 flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-surface-light)]/50">
-        <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-bright)] min-w-0">
-          <RhineIcon name="star" size={14} className="text-[var(--primary)] shrink-0" />
+      <div className="h-10 shrink-0 px-2.5 flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-surface)]">
+        <div className="flex items-center gap-1.5 font-semibold text-[var(--text-bright)] min-w-0" style={{ fontSize: "var(--fs-base)" }}>
+          <span className="inline-flex items-center justify-center w-[22px] h-[22px] rounded-[2px] bg-[var(--bg-surface-light)] shrink-0">
+            <RhineIcon name="spiral" size={14} className="text-[var(--accent-cyan)]" />
+          </span>
           <span className="truncate">AI 助手</span>
-          <RhineBadge tone="primary">{tools.length} 工具</RhineBadge>
-          <RhineBadge tone="neutral">只读</RhineBadge>
+          <RhineBadge tone="neutral" className="hidden sm:inline-flex">
+            <span style={{ fontSize: "var(--fs-xs)" }}>本地只读 · 写入需确认</span>
+          </RhineBadge>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
-            title="导出 Markdown 到剪贴板"
+            title="新建会话"
+            onClick={() => void handleNewSession()}
+            className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
+          >
+            <RhineIcon name="plus" size={13} />
+          </button>
+          <button
+            type="button"
+            title="导出 Markdown"
             onClick={() => void handleExportMarkdown()}
             className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
           >
-            <RhineIcon name="copy" size={13} />
+            <RhineIcon name="clipboard-text" size={13} />
           </button>
           <button
             type="button"
@@ -552,7 +1060,7 @@ export const AiChatOverlay: React.FC = () => {
           </button>
           <button
             type="button"
-            title="AI 模型配置"
+            title="AI 设置"
             onClick={() => openDialog("settings", 2)}
             className="p-1 text-[var(--text-secondary)] hover:text-[var(--primary)] cursor-pointer"
           >
@@ -560,9 +1068,9 @@ export const AiChatOverlay: React.FC = () => {
           </button>
           <button
             type="button"
-            title="关闭"
+            title="关闭（Esc）"
             onClick={() => setAiOpen(false)}
-            className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
+            className="p-1 text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer"
           >
             <RhineIcon name="x" size={14} />
           </button>
@@ -571,127 +1079,216 @@ export const AiChatOverlay: React.FC = () => {
 
       {/* 未配置提示条 */}
       {aiConfigured === false && (
-        <div className="shrink-0 px-2.5 py-1.5 bg-[var(--accent-yellow)]/10 border-b border-[var(--accent-yellow)]/30 flex items-center justify-between gap-2 text-[11px]">
-          <span className="text-[var(--accent-yellow)] truncate">未配置在线模型（当前仅本地工具模式）</span>
+        <div
+          className="shrink-0 px-2.5 py-1.5 bg-[var(--accent-yellow)]/10 border-b border-[var(--accent-yellow)]/30 flex items-center justify-between gap-2"
+          style={{ fontSize: "var(--fs-sm)" }}
+        >
+          <span className="text-[var(--accent-yellow)] truncate">未配置在线模型（当前仅本地只读工具模式）</span>
           <button
             type="button"
             onClick={() => openDialog("settings", 2)}
-            className="shrink-0 px-2 py-0.5 bg-[var(--primary)] text-[var(--text-on-primary)] rounded-[2px] text-[10px] cursor-pointer"
+            className="shrink-0 px-2 py-0.5 bg-[var(--primary)] text-[var(--text-on-primary)] rounded-[2px] cursor-pointer"
+            style={{ fontSize: "var(--fs-xs)" }}
           >
             去配置
           </button>
         </div>
       )}
 
-      {/* 会话管理条 */}
-      <div className="shrink-0 px-2.5 py-1.5 flex items-center gap-1.5 border-b border-[var(--border)] bg-[var(--bg-surface)]">
-        <select
-          value={activeSessionId}
-          onChange={(e) => void handleSwitchSession(e.target.value)}
-          className="flex-1 min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)] outline-none"
-        >
-          {sessions.length === 0 ? (
-            <option value="">默认对话</option>
-          ) : (
-            sessions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title} ({s.count})
-              </option>
-            ))
-          )}
-        </select>
-        <RhineButton size="compact" onClick={() => void handleNewSession()}>
-          新建
-        </RhineButton>
-        <RhineButton size="compact" variant="ghost" onClick={() => void handleDeleteSession()} disabled={sessions.length === 0}>
-          删除
-        </RhineButton>
-      </div>
+      {/* 多会话横向可关闭标签栏（≥2 个会话显示） */}
+      {sessions.length >= 2 && (
+        <div className="shrink-0 h-[30px] px-2 flex items-center gap-1 border-b border-[var(--border)] bg-[var(--bg-surface)] overflow-x-auto">
+          {sessions.map((s) => {
+            const isActive = s.id === activeSessionId;
+            return (
+              <div
+                key={s.id}
+                onClick={() => void handleSwitchSession(s.id)}
+                className={`inline-flex items-center gap-1 max-w-[148px] h-[22px] pl-2 pr-1 rounded-[2px] border shrink-0 cursor-pointer transition-colors ${
+                  isActive
+                    ? "bg-[var(--bg-surface-light)] border-[var(--accent-cyan)] text-[var(--text-bright)]"
+                    : "bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                }`}
+                style={{ fontSize: "var(--fs-xs)" }}
+              >
+                <span className="truncate">{s.title || "新对话"}</span>
+                <button
+                  type="button"
+                  title="关闭并删除此会话"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleDeleteSessionById(s.id);
+                  }}
+                  className="w-3.5 h-3.5 inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer shrink-0"
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => void handleNewSession()}
+            className="px-1.5 h-[22px] rounded-[2px] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)] cursor-pointer shrink-0"
+            style={{ fontSize: "var(--fs-xs)" }}
+          >
+            + 新建
+          </button>
+        </div>
+      )}
 
       {/* 消息流 */}
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-auto p-3 space-y-2.5 text-[12px]">
+      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-auto p-3 space-y-2.5">
+        {isEmptySession && (
+          <div className="h-full flex flex-col items-center justify-center text-center px-4 text-[var(--text-secondary)] space-y-2">
+            <RhineIcon name="spiral" size={26} className="text-[var(--accent-cyan)]/70" />
+            <div style={{ fontSize: "var(--fs-base)" }}>
+              查询库存、蓝图、排产、化矿或行情；写入操作需手动确认。
+            </div>
+            <div style={{ fontSize: "var(--fs-xs)" }} className="opacity-75">
+              Ctrl+/ 开关 · Esc 关闭
+            </div>
+          </div>
+        )}
+
         {messages.map((msg, i) => {
-          const prevUser = msg.role === "assistant" && i > 0 && messages[i - 1]?.role === "user" ? messages[i - 1] : null;
+          const isUser = msg.role === "user";
+          const isLast = i === messages.length - 1;
+          const isPending = running && isLast && !isUser;
+          const prevUser = !isUser && i > 0 && messages[i - 1]?.role === "user" ? messages[i - 1] : null;
           return (
             <div
               key={i}
-              className={`group p-2.5 rounded-[2px] border space-y-2 ${
-                msg.role === "user"
-                  ? "ml-6 bg-[var(--row-selected-bg)] border-[var(--primary)]/40 text-[var(--text-bright)]"
-                  : "mr-2 bg-[var(--bg-dark)]/60 border-[var(--border)] text-[var(--text-primary)]"
+              className={`group relative rounded-[2px] border p-2.5 space-y-1.5 ${
+                isUser
+                  ? "ml-8 bg-[var(--bg-surface-light)] border-[var(--border)] text-[var(--text-bright)]"
+                  : `mr-3 bg-[var(--bg-surface)] ${msg.failed ? "border-[var(--accent-red)]" : "border-[var(--border)]"} text-[var(--text-primary)]`
               }`}
+              style={{
+                borderLeftWidth: isUser ? 1 : 3,
+                borderLeftColor: isUser
+                  ? "var(--border)"
+                  : msg.failed
+                  ? "var(--accent-red)"
+                  : isPending
+                  ? "var(--accent-yellow)"
+                  : "var(--accent-purple)",
+              }}
             >
+              {/* 消息头 */}
+              <div className="flex items-center justify-between gap-2" style={{ fontSize: "var(--fs-xs)" }}>
+                <div className="flex items-center gap-2 min-w-0 text-[var(--text-secondary)]">
+                  <span>{isUser ? "你" : "AI"}</span>
+                  {msg.meta && <span className="truncate opacity-80">{msg.meta}</span>}
+                </div>
+                {!isUser && !isPending && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isLast && !running && prevUser && (
+                      <RhineButton
+                        size="compact"
+                        onClick={() => void sendPrompt(prevUser.content, prevUser.image || null, { regenerate: true })}
+                      >
+                        重试
+                      </RhineButton>
+                    )}
+                    {msg.content && (
+                      <RhineButton
+                        size="compact"
+                        onClick={async () => {
+                          await copyToClipboard(msg.content);
+                          pushToast("已复制", "消息内容已复制到剪贴板", "info");
+                        }}
+                      >
+                        复制
+                      </RhineButton>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {msg.image && (
-                <img src={msg.image} alt="粘贴预览" className="max-h-36 rounded-[2px] border border-[var(--border)] object-contain" />
+                <img
+                  src={msg.image}
+                  alt="附件预览"
+                  className="max-h-36 rounded-[2px] border border-[var(--border)] object-contain"
+                />
               )}
 
+              {/* 工具步骤卡片（含 duration_ms、运行扫描条、点击跳转对应证据页） */}
               {msg.toolSteps && msg.toolSteps.length > 0 && (
-                <div className="space-y-1">
-                  {msg.toolSteps.map((step) => (
-                    <div
-                      key={step.tool}
-                      className="flex items-center justify-between gap-2 px-2 py-1 rounded-[2px] text-[10px] bg-[var(--bg-surface)] border border-[var(--border)]"
-                    >
-                      <span className="truncate font-mono text-[var(--text-secondary)]">{step.tool}</span>
-                      <RhineBadge tone={step.status === "done" ? "green" : step.status === "error" ? "red" : "yellow"}>
-                        {step.status === "done" ? "完成" : step.status === "error" ? "异常" : "执行中"}
-                      </RhineBadge>
-                    </div>
-                  ))}
+                <div className="flex flex-wrap gap-1">
+                  {msg.toolSteps.map((step) => {
+                    const targetNav = routeForTool(step.name);
+                    const clickable = step.status !== "running" && Boolean(targetNav);
+                    return (
+                      <button
+                        key={step.name}
+                        type="button"
+                        disabled={!clickable}
+                        title={step.summary || (clickable ? `点击前往 ${targetNav}` : step.name)}
+                        onClick={() => clickable && targetNav && setNav(targetNav)}
+                        className={`relative overflow-hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border text-left transition-colors ${
+                          step.status === "error"
+                            ? "border-[var(--accent-red)] text-[var(--accent-red)] bg-[var(--bg-surface)]"
+                            : step.status === "running"
+                            ? "border-[var(--accent-yellow)] text-[var(--text-secondary)] bg-[var(--bg-surface)]"
+                            : clickable
+                            ? "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface)] hover:border-[var(--accent-cyan)] hover:text-[var(--accent-cyan)] cursor-pointer"
+                            : "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface)]"
+                        }`}
+                        style={{ fontSize: "var(--fs-xs)" }}
+                      >
+                        <span>{step.status === "running" ? "◌" : step.status === "error" ? "✕" : "✓"}</span>
+                        <span className="font-mono">{step.name}</span>
+                        {step.duration_ms && step.duration_ms > 0 ? (
+                          <span className="opacity-75 tabular-nums">· {step.duration_ms}ms</span>
+                        ) : null}
+                        {step.status === "running" && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute bottom-0 left-0 h-[2px] w-1/2 bg-[var(--primary)] rhine-indeterminate"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
+              {/* 思考过程 */}
               {msg.reasoning && (
-                <details className="text-[10px] text-[var(--text-secondary)] border border-[var(--border)]/60 rounded-[2px] px-2 py-1">
-                  <summary className="cursor-pointer select-none">思考过程</summary>
-                  <div className="mt-1 whitespace-pre-wrap break-words selectable">{msg.reasoning}</div>
+                <details
+                  className="text-[var(--text-secondary)] border border-[var(--border)]/60 rounded-[2px] px-2 py-1"
+                  style={{ fontSize: "var(--fs-sm)" }}
+                >
+                  <summary className="cursor-pointer select-none">思考过程（{msg.reasoning.length} 字）</summary>
+                  <div className="mt-1 whitespace-pre-wrap break-words selectable leading-relaxed">
+                    {msg.reasoning}
+                  </div>
                 </details>
               )}
 
+              {/* 正文 */}
               {msg.content ? (
                 <SafeMarkdown text={msg.content} />
               ) : (
-                <div className="text-[var(--text-secondary)]">
-                  {running && i === messages.length - 1 ? "思考与检索中..." : ""}
-                </div>
+                <div className="text-[var(--text-secondary)]">{isPending ? "思考与检索中…" : ""}</div>
               )}
 
-              {msg.evidence && msg.evidence.length > 0 && (
+              {/* 证据芯片（无 toolSteps 时展示） */}
+              {(!msg.toolSteps || msg.toolSteps.length === 0) && msg.evidence && msg.evidence.length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-1 border-t border-[var(--border)]/50">
                   {msg.evidence.map((chip, idx) => (
                     <button
                       key={`${chip.label}-${idx}`}
                       type="button"
                       onClick={() => setNav(chip.nav)}
-                      className="px-1.5 py-0.5 text-[10px] rounded-[2px] bg-[var(--primary)]/15 text-[var(--primary)] border border-[var(--primary)]/40 hover:bg-[var(--primary)]/25 cursor-pointer"
+                      className="px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-surface-light)] text-[var(--accent-cyan)] border border-[var(--accent-cyan)] hover:bg-[var(--bg-surface)] cursor-pointer"
+                      style={{ fontSize: "var(--fs-xs)" }}
                     >
                       {chip.label} ↗
                     </button>
                   ))}
-                </div>
-              )}
-
-              {msg.content && (
-                <div className="flex items-center justify-end gap-2 pt-0.5 opacity-60 group-hover:opacity-100 transition-opacity text-[10px] text-[var(--text-secondary)]">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await copyToClipboard(msg.content);
-                      pushToast("已复制", "消息内容已复制到剪贴板", "info");
-                    }}
-                    className="hover:text-[var(--text-bright)] cursor-pointer"
-                  >
-                    复制
-                  </button>
-                  {prevUser && !running && (
-                    <button
-                      type="button"
-                      onClick={() => void sendPrompt(prevUser.content, prevUser.image || null)}
-                      className="hover:text-[var(--primary)] cursor-pointer"
-                    >
-                      重试
-                    </button>
-                  )}
                 </div>
               )}
             </div>
@@ -704,35 +1301,187 @@ export const AiChatOverlay: React.FC = () => {
         <button
           type="button"
           onClick={scrollToBottom}
-          className="absolute right-4 bottom-32 z-20 px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--primary)]/60 text-[11px] text-[var(--text-bright)] shadow-lg cursor-pointer hover:bg-[var(--bg-hover)]"
+          className="absolute right-4 bottom-36 z-20 px-2.5 py-1 rounded-full bg-[var(--bg-surface-light)] border border-[var(--accent-cyan)] text-[var(--accent-cyan)] shadow-lg cursor-pointer hover:brightness-110"
+          style={{ fontSize: "var(--fs-xs)" }}
         >
           ↓ 回到底部
         </button>
       )}
 
-      {/* 底部输入与动态快捷提问 */}
-      <div className="shrink-0 p-2.5 border-t border-[var(--border)] bg-[var(--bg-surface)] space-y-2">
-        <div className="flex flex-wrap gap-1">
+      {/* 提案卡片区域 */}
+      {hasProposal && proposal && (
+        <div className="shrink-0 mx-3 mb-2 p-2 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] space-y-1.5 max-h-[250px] flex flex-col">
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0">
+              <div className="font-semibold text-[var(--text-primary)] truncate" style={{ fontSize: "var(--fs-base)" }}>
+                {proposal.title || "AI 提案"}
+              </div>
+              {proposal.summary && (
+                <div className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
+                  {proposal.summary}
+                </div>
+              )}
+            </div>
+            <RhineButton size="compact" onClick={() => applyProposal(null)}>
+              关闭
+            </RhineButton>
+          </div>
+
+          <div className="flex-1 overflow-auto space-y-1 min-h-0 pr-0.5">
+            {proposal.items.map((item, idx) => {
+              const curRuns = proposalRunOverrides[idx] ?? item.runs ?? 1;
+              return (
+                <div key={`${item.name}-${idx}`} className="flex items-center gap-1.5" style={{ fontSize: "var(--fs-sm)" }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(proposalChecked[idx])}
+                    onChange={(e) => setProposalChecked((prev) => ({ ...prev, [idx]: e.target.checked }))}
+                    className="accent-[var(--primary)]"
+                  />
+                  <span className="flex-1 truncate text-[var(--text-primary)]">
+                    {item.name}
+                    {proposal.kind !== "watchlist" ? `  ×${curRuns}` : ""}
+                  </span>
+                  {proposal.kind === "build" && !proposalNote && (
+                    <div className="inline-flex items-center gap-0.5 shrink-0">
+                      <RhineButton
+                        size="compact"
+                        disabled={curRuns <= 1}
+                        onClick={() =>
+                          setProposalRunOverrides((prev) => ({ ...prev, [idx]: Math.max(1, curRuns - 1) }))
+                        }
+                      >
+                        −
+                      </RhineButton>
+                      <RhineButton
+                        size="compact"
+                        onClick={() => setProposalRunOverrides((prev) => ({ ...prev, [idx]: curRuns + 1 }))}
+                      >
+                        +
+                      </RhineButton>
+                    </div>
+                  )}
+                  <span
+                    className={`shrink-0 tabular-nums ${
+                      (item.missing_count ?? 0) > 0 ? "text-[var(--text-secondary)]" : "text-[var(--accent-green)]"
+                    }`}
+                    style={{ fontSize: "var(--fs-xs)" }}
+                  >
+                    {item.note ? item.note : (item.missing_count ?? 0) > 0 ? `缺 ${item.missing_count}` : "齐"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-1.5 shrink-0 pt-1 border-t border-[var(--border)]/60">
+            <span className="flex-1 truncate text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+              {proposalNote}
+            </span>
+            {proposalUndoToken && (
+              <>
+                <RhineButton size="compact" disabled={proposalBusy} onClick={() => void handleUndoProposal()}>
+                  撤销
+                </RhineButton>
+                <RhineButton
+                  size="compact"
+                  onClick={() => setNav(proposal.kind === "watchlist" ? "watchlist" : "industry")}
+                >
+                  前往查看
+                </RhineButton>
+              </>
+            )}
+            {proposal.kind === "purchase" ? (
+              <RhineButton size="compact" variant="primary" onClick={() => void handleCopyMultibuy()}>
+                复制 Multibuy
+              </RhineButton>
+            ) : (
+              <RhineButton
+                size="compact"
+                variant="primary"
+                disabled={running || proposalBusy || Boolean(proposalNote)}
+                onClick={() => void handleApplyProposal()}
+              >
+                应用
+              </RhineButton>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* @ 实体上下文胶囊栏 */}
+      {contextPills.length > 0 && (
+        <div className="shrink-0 px-3 pb-1.5 flex flex-wrap gap-1">
+          {contextPills.map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => removeContextPill?.(pill.id)}
+              title="点击移除上下文"
+              className="px-2 py-0.5 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--accent-purple)] text-[var(--text-primary)] hover:border-[var(--accent-red)] cursor-pointer"
+              style={{ fontSize: "var(--fs-xs)" }}
+            >
+              @{pill.label} ✕
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* 上下文过长 / 已压缩横幅 */}
+      {showContextBanner && (
+        <div
+          className={`shrink-0 mx-3 mb-1.5 px-2 py-1.5 rounded-[2px] bg-[var(--bg-surface-light)] border flex items-center gap-1.5 ${
+            contextCompacted ? "border-[var(--accent-cyan)]" : "border-[var(--accent-orange)]"
+          }`}
+          style={{ fontSize: "var(--fs-xs)" }}
+        >
+          <span className="flex-1 text-[var(--text-primary)] leading-snug">{contextBannerText}</span>
+          {!contextCompacted && !running && messages.length > 6 && (
+            <RhineButton size="compact" disabled={compacting} onClick={() => void handleCompactSession()}>
+              {compacting ? "压缩中…" : "压缩"}
+            </RhineButton>
+          )}
+          <RhineButton size="compact" variant="primary" onClick={() => void handleNewSession()}>
+            新开会话
+          </RhineButton>
+          <button
+            type="button"
+            onClick={() => setBannerDismissed(true)}
+            className="px-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
+            aria-label="关闭提示"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* 仅空会话展示快捷提问栏 */}
+      {isEmptySession && !running && quickPrompts.length > 0 && (
+        <div className="shrink-0 px-3 pb-1.5 flex flex-wrap gap-1">
           {quickPrompts.map((p) => (
             <button
               key={p}
               type="button"
               onClick={() => void sendPrompt(p)}
-              disabled={running}
-              className="px-1.5 py-0.5 text-[10px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)]/50 cursor-pointer disabled:opacity-50"
+              className="px-2 py-0.5 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-primary)] hover:border-[var(--primary)]/60 cursor-pointer"
+              style={{ fontSize: "var(--fs-xs)" }}
             >
               {p}
             </button>
           ))}
         </div>
+      )}
 
+      {/* 底部输入区 */}
+      <div className="shrink-0 px-3 py-2 border-t border-[var(--border)] bg-[var(--bg-surface)] space-y-1.5">
         {pastedImage && (
           <div className="relative inline-block border border-[var(--border)] rounded-[2px] p-1 bg-[var(--bg-dark)]">
             <img src={pastedImage} alt="待发送图片" className="max-h-20 rounded-[2px]" />
             <button
               type="button"
               onClick={() => setPastedImage(null)}
-              className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[var(--accent-red)] text-white text-[10px] flex items-center justify-center cursor-pointer"
+              className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[var(--accent-red)] text-white flex items-center justify-center cursor-pointer"
+              style={{ fontSize: "var(--fs-xs)" }}
               aria-label="移除图片"
             >
               ×
@@ -744,11 +1493,15 @@ export const AiChatOverlay: React.FC = () => {
           <input ref={fileInputRef} type="file" accept="image/*" onChange={handlePickImage} className="hidden" />
           <RhineButton
             size="compact"
-            title="附带截图或图片"
+            title={
+              supportsImage
+                ? "附带截图或图片（≤10 MB）"
+                : "当前模型未开启图片输入：请在系统设置 → AI 中勾选「支持图片输入」"
+            }
             onClick={() => fileInputRef.current?.click()}
-            disabled={running}
+            disabled={running || !supportsImage}
           >
-            图
+            {pastedImage ? "换图" : "附图"}
           </RhineButton>
           <textarea
             rows={2}
@@ -761,26 +1514,67 @@ export const AiChatOverlay: React.FC = () => {
                 void sendPrompt(input, pastedImage);
               }
             }}
-            placeholder="输入问题或 Ctrl+V 粘贴截图... (Enter 发送)"
-            className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[12px] outline-none focus:border-[var(--primary)] resize-none selectable"
+            placeholder={running ? "正在查询…" : "问点什么…（Enter 发送，Ctrl+V 贴图）"}
+            style={{ fontSize: "var(--fs-base)" }}
+            className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 outline-none focus:border-[var(--primary)] resize-none selectable"
           />
           {running ? (
-            <RhineButton variant="danger" onClick={stopStream}>
+            <RhineButton variant="danger" size="compact" onClick={stopStream}>
               停止
             </RhineButton>
           ) : (
-            <RhineButton variant="primary" onClick={() => void sendPrompt(input, pastedImage)}>
+            <RhineButton
+              variant="primary"
+              size="compact"
+              disabled={!input.trim() && !pastedImage}
+              onClick={() => void sendPrompt(input, pastedImage)}
+            >
               发送
             </RhineButton>
           )}
         </div>
 
-        <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
-          <span className="truncate">
-            模型：{aiConfigured ? aiModelName || "已配置" : "本地只读工具模式"}
+        {/* Token 上下文进度条 */}
+        {contextRatio > 0 && (
+          <div className="h-[3px] w-full rounded-[1px] bg-[var(--bg-surface-light)] overflow-hidden">
+            <div
+              className="h-full transition-all duration-200"
+              style={{
+                width: `${Math.round(contextRatio * 100)}%`,
+                backgroundColor:
+                  contextRatio >= 0.75
+                    ? "var(--accent-orange)"
+                    : contextCompacted
+                    ? "var(--accent-cyan)"
+                    : "var(--primary)",
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* 底栏：状态 · 上下文 Tokens · 今日真实用量 */}
+      <div
+        className="shrink-0 h-[24px] px-3 border-t border-[var(--border)] bg-[var(--bg-surface)] flex items-center justify-between gap-2 text-[var(--text-secondary)]"
+        style={{ fontSize: "var(--fs-xs)" }}
+      >
+        <span className="truncate flex-1">
+          {statusText || `模型：${aiConfigured ? aiModelName || "已配置" : "本地只读工具模式"}`}
+        </span>
+        {contextTokensText && (
+          <span
+            className={`shrink-0 tabular-nums ${
+              contextRatio >= 0.75
+                ? "text-[var(--accent-orange)]"
+                : contextCompacted
+                ? "text-[var(--accent-cyan)]"
+                : "text-[var(--text-secondary)]"
+            }`}
+          >
+            {contextTokensText}
           </span>
-          <span className="tabular-nums">{messages.length} 条消息</span>
-        </div>
+        )}
+        <span className="shrink-0 tabular-nums">{usageText || `${messages.length} 条`}</span>
       </div>
     </div>
   );
