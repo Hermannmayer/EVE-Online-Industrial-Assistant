@@ -9,6 +9,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
+import { copyToClipboard } from "../../lib/desktop";
+import { TRADE_HUBS } from "../../theme/tokens";
 import { RhineBadge, RhineButton, RhineInput, RhineSearchField } from "../ui/RhineControls";
 import { RhineDialog } from "../ui/RhineDialog";
 
@@ -541,217 +543,622 @@ export const ParentDecomposeDialog: React.FC<{
 };
 
 /* ============================================================================
- * 4. 多物品横向对比弹窗 (CompareItemsDialog)
+ * 4. 多物品 3 模式横向对比弹窗 (CompareItemsDialog) — 对接 POST /api/query/compare
  * ========================================================================== */
-interface CompareItemDetail {
+export type CompareMode = "manufacturing" | "trade" | "reaction";
+
+export interface CompareInputItem {
+  type_id: number;
+  name?: string;
+}
+
+interface CompareColumn {
+  title: string;
+  width: number;
+  key: string;
+}
+
+interface CompareResultRow {
   type_id: number;
   name: string;
-  volume: number;
-  sell: number;
-  buy: number;
-  sellVol: number;
-  buyVol: number;
-  avg90: number;
+  icon_url?: string;
+  status?: string;
+  [key: string]: unknown;
+}
+
+interface CompareResponse {
+  mode: CompareMode;
+  hub: string;
+  columns: CompareColumn[];
+  rows: CompareResultRow[];
+  valid_count: number;
+  best: CompareResultRow | null;
+  csv_headers?: string[];
+  csv_rows?: string[][];
+  csv_text?: string;
+}
+
+const COMPARE_MODE_LABELS: { key: CompareMode; label: string }[] = [
+  { key: "manufacturing", label: "制造" },
+  { key: "trade", label: "贸易" },
+  { key: "reaction", label: "反应" },
+];
+
+const COMPARE_STATUS_TEXT: Record<string, string> = {
+  no_blueprint: "无蓝图",
+  no_price: "无价格",
+  no_materials: "无材料",
+  no_depth: "市场无买单",
+};
+
+function formatCompareCell(key: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") return key === "status" ? "正常" : "—";
+  if (key === "status") return COMPARE_STATUS_TEXT[String(value)] ?? String(value);
+  if (key === "name") return String(value);
+  if (typeof value === "number") {
+    if (key === "margin") return `${value.toFixed(2)}%`;
+    if (key === "score" || key === "runs_per_day") return value.toFixed(2);
+    return fmtIsk(value, 2);
+  }
+  return String(value);
 }
 
 export const CompareItemsDialog: React.FC<{
   open: boolean;
   onOpenChange: (o: boolean) => void;
-}> = ({ open, onOpenChange }) => {
+  initialItems?: CompareInputItem[];
+  initialMode?: CompareMode;
+  defaultHub?: string;
+}> = ({ open, onOpenChange, initialItems, initialMode = "manufacturing", defaultHub = "Jita" }) => {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SuggestItem[]>([]);
-  const [items, setItems] = useState<CompareItemDetail[]>([]);
-  const [loadingId, setLoadingId] = useState<number | null>(null);
+  const [items, setItems] = useState<CompareInputItem[]>([]);
+  const [mode, setMode] = useState<CompareMode>(initialMode);
+  const [hub, setHub] = useState<string>(defaultHub);
+  const [buyHub, setBuyHub] = useState<string>(defaultHub);
+  const [sellHub, setSellHub] = useState<string>(defaultHub);
+  const [buySide, setBuySide] = useState<"buy" | "sell">("sell");
+  const [sellSide, setSellSide] = useState<"buy" | "sell">("sell");
+  const [characters, setCharacters] = useState<string[]>([]);
+  const [charName, setCharName] = useState<string>("");
+  const [me, setMe] = useState<number>(0);
+  const [te, setTe] = useState<number>(0);
+  const [tax, setTax] = useState<number>(0);
+  const [comparing, setComparing] = useState(false);
+  const [error, setError] = useState("");
+  const [statusText, setStatusText] = useState("");
+  const [result, setResult] = useState<CompareResponse | null>(null);
 
-  const addItem = async (hit: SuggestItem) => {
-    if (items.some((x) => x.type_id === hit.type_id) || items.length >= 4) return;
-    setLoadingId(hit.type_id);
-    try {
-      const res = await apiGet<{
-        item?: { zh_name?: string; en_name?: string; volume?: number };
-        price_snapshot?: { sell_price?: number; buy_price?: number; sell_volume?: number; buy_volume?: number };
-        history?: { average?: number }[];
-      }>(`/api/query/item/${hit.type_id}`);
-      const hist = Array.isArray(res.history) ? res.history : [];
-      const avg90 = hist.length
-        ? hist.reduce((s, r) => s + Number(r.average ?? 0), 0) / hist.length
-        : 0;
-      setItems((prev) => [
-        ...prev,
-        {
-          type_id: hit.type_id,
-          name: res.item?.zh_name || hit.zh_name || res.item?.en_name || String(hit.type_id),
-          volume: Number(res.item?.volume ?? 0),
-          sell: Number(res.price_snapshot?.sell_price ?? 0),
-          buy: Number(res.price_snapshot?.buy_price ?? 0),
-          sellVol: Number(res.price_snapshot?.sell_volume ?? 0),
-          buyVol: Number(res.price_snapshot?.buy_volume ?? 0),
-          avg90,
-        },
-      ]);
+  useEffect(() => {
+    if (!open) return;
+    setMode(initialMode);
+    setHub(defaultHub || "Jita");
+    setBuyHub(defaultHub || "Jita");
+    setSellHub(defaultHub || "Jita");
+    setError("");
+    setStatusText("");
+    if (initialItems && initialItems.length > 0) {
+      setItems(initialItems);
+    }
+    void apiGet<{ names?: string[] }>("/api/system/characters")
+      .then((res) => {
+        const names = Array.isArray(res.names) ? res.names : [];
+        setCharacters(names);
+        setCharName((prev) => (prev && names.includes(prev) ? prev : names[0] ?? ""));
+      })
+      .catch(() => {
+        setCharacters([]);
+      });
+  }, [open, initialItems, initialMode, defaultHub]);
+
+  const addItem = (hit: SuggestItem) => {
+    if (items.some((x) => x.type_id === hit.type_id)) {
       setQuery("");
       setHits([]);
+      return;
+    }
+    const name = hit.zh_name || hit.name || hit.en_name || `#${hit.type_id}`;
+    setItems((prev) => [...prev, { type_id: hit.type_id, name }]);
+    setQuery("");
+    setHits([]);
+  };
+
+  const runCompare = async () => {
+    if (items.length === 0) return;
+    setComparing(true);
+    setError("");
+    setStatusText("正在计算对比结果...");
+    try {
+      const res = await apiSend<CompareResponse>("POST", "/api/query/compare", {
+        items,
+        mode,
+        hub,
+        buy_hub: mode === "trade" ? buyHub : hub,
+        sell_hub: mode === "trade" ? sellHub : hub,
+        buy_side: buySide,
+        sell_side: sellSide,
+        char_name: charName,
+        me,
+        te,
+        tax,
+      });
+      setResult(res);
+      const bestText = res.best ? ` · 最优项：${res.best.name}` : "";
+      setStatusText(`对比完成：共 ${res.rows.length} 项（有效 ${res.valid_count} 项）${bestText}`);
+    } catch (err) {
+      setResult(null);
+      setError(`对比计算失败：${String(err)}`);
+      setStatusText("");
     } finally {
-      setLoadingId(null);
+      setComparing(false);
     }
   };
+
+  const handleDownloadCsv = () => {
+    const csvText = result?.csv_text;
+    if (!csvText) return;
+    const blob = new Blob([`\uFEFF${csvText}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `compare_${mode}_${hub}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setStatusText("已导出 CSV 文件");
+  };
+
+  const handleCopyCsv = async () => {
+    const csvText = result?.csv_text;
+    if (!csvText) return;
+    await copyToClipboard(csvText);
+    setStatusText("已复制全部 CSV 数据到剪贴板");
+  };
+
+  const bestId = result?.best?.type_id ?? null;
 
   return (
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="多物品横向对比"
-      subtitle="最多同时对比 4 项物品的 Jita 买卖价、价差、体积与 90 日均价"
-      width={780}
+      title="多物品批量对比"
+      subtitle="支持制造 / 贸易 / 反应 3 模式横向对比并高亮最优项"
+      width={900}
+      height={640}
+      error={error}
       footer={
-        <>
-          <RhineButton onClick={() => setItems([])} disabled={items.length === 0}>
-            清空
-          </RhineButton>
-          <RhineButton variant="primary" onClick={() => onOpenChange(false)}>
-            关闭
-          </RhineButton>
-        </>
+        <div className="flex items-center justify-between w-full gap-2 flex-wrap">
+          <span className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-sm)" }}>
+            {statusText || `已添加 ${items.length} 项物品`}
+          </span>
+          <div className="flex items-center gap-2">
+            <RhineButton
+              size="compact"
+              disabled={!result?.csv_text}
+              onClick={() => void handleCopyCsv()}
+            >
+              复制 CSV
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              disabled={!result?.csv_text}
+              onClick={handleDownloadCsv}
+            >
+              导出 CSV
+            </RhineButton>
+            <RhineButton onClick={() => onOpenChange(false)}>关闭</RhineButton>
+          </div>
+        </div>
       }
     >
-      <div className="space-y-3 text-[12px]">
-        <div className="relative">
-          <RhineSearchField
-            value={query}
-            onChange={setQuery}
-            onDebouncedChange={async (q) => {
-              if (!q.trim()) {
-                setHits([]);
-                return;
-              }
-              try {
-                const res = await apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(q.trim())}&limit=8`);
-                setHits(Array.isArray(res) ? res : []);
-              } catch {
-                setHits([]);
-              }
+      <div className="flex flex-col h-full gap-3" style={{ fontSize: "var(--fs-base)" }}>
+        {/* 1. 搜索添加 */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <RhineSearchField
+              value={query}
+              onChange={setQuery}
+              onDebouncedChange={async (q) => {
+                if (!q.trim()) {
+                  setHits([]);
+                  return;
+                }
+                try {
+                  const res = await apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(q.trim())}&limit=12`);
+                  setHits(Array.isArray(res) ? res : []);
+                } catch {
+                  setHits([]);
+                }
+              }}
+              onSubmit={() => {
+                if (hits.length > 0) addItem(hits[0]);
+              }}
+              placeholder="搜索物品名称或 Type ID 加入对比..."
+              className="w-full"
+            />
+            {hits.length > 0 && (
+              <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-48 overflow-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-xl">
+                {hits.map((h) => (
+                  <button
+                    key={h.type_id}
+                    type="button"
+                    onClick={() => addItem(h)}
+                    className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="truncate text-[var(--text-bright)]">{h.zh_name || h.name || h.en_name}</span>
+                    <span className="font-mono text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-xs)" }}>
+                      #{h.type_id}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <RhineButton
+            variant="primary"
+            disabled={hits.length === 0}
+            onClick={() => {
+              if (hits.length > 0) addItem(hits[0]);
             }}
-            placeholder={items.length >= 4 ? "已达上限 (4 项)" : "搜索物品名称或 Type ID 加入对比..."}
-            className="w-full"
-          />
-          {hits.length > 0 && (
-            <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-48 overflow-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-xl">
-              {hits.map((h) => (
-                <button
-                  key={h.type_id}
-                  type="button"
-                  disabled={loadingId === h.type_id}
-                  onClick={() => void addItem(h)}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer"
-                >
-                  <span className="text-[var(--text-bright)]">{h.zh_name || h.name || h.en_name}</span>
-                  <span className="font-mono text-[11px] text-[var(--text-secondary)]">#{h.type_id}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          >
+            添加
+          </RhineButton>
+          <RhineButton
+            disabled={items.length === 0}
+            onClick={() => {
+              setItems([]);
+              setResult(null);
+              setStatusText("");
+            }}
+          >
+            清空
+          </RhineButton>
         </div>
 
-        {items.length === 0 ? (
-          <div className="py-12 text-center text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px]">
-            在上方搜索栏选择 2~4 个物品即可生成横向对比表
+        {/* 2. 已添加列表 */}
+        {items.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] max-h-24 overflow-auto">
+            {items.map((it, idx) => (
+              <span
+                key={it.type_id}
+                className="inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
+                style={{ fontSize: "var(--fs-sm)" }}
+              >
+                <span className="text-[var(--text-secondary)]">{idx + 1}.</span>
+                <span className="truncate max-w-[160px]">{it.name || `#${it.type_id}`}</span>
+                <button
+                  type="button"
+                  onClick={() => setItems((prev) => prev.filter((x) => x.type_id !== it.type_id))}
+                  className="ml-0.5 text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer"
+                  aria-label="移除"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
           </div>
-        ) : (
-          <div className="overflow-auto border border-[var(--border)] rounded-[2px]">
+        )}
+
+        {/* 3. 参数行 */}
+        <div className="flex items-center gap-2 flex-wrap p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
+          <div className="inline-flex border border-[var(--border)] rounded-[2px] overflow-hidden">
+            {COMPARE_MODE_LABELS.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => {
+                  setMode(m.key);
+                  setResult(null);
+                }}
+                className={`px-2.5 py-1 cursor-pointer transition-colors ${
+                  mode === m.key
+                    ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-medium"
+                    : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-bright)]"
+                }`}
+                style={{ fontSize: "var(--fs-sm)" }}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {mode === "trade" ? (
+            <>
+              <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+                <span>买入</span>
+                <select
+                  value={buyHub}
+                  onChange={(e) => setBuyHub(e.target.value)}
+                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
+                >
+                  {TRADE_HUBS.map((h) => (
+                    <option key={h.name} value={h.name}>{h.name}</option>
+                  ))}
+                </select>
+                <select
+                  value={buySide}
+                  onChange={(e) => setBuySide(e.target.value === "buy" ? "buy" : "sell")}
+                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
+                >
+                  <option value="sell">卖单价</option>
+                  <option value="buy">买单价</option>
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+                <span>卖出</span>
+                <select
+                  value={sellHub}
+                  onChange={(e) => setSellHub(e.target.value)}
+                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
+                >
+                  {TRADE_HUBS.map((h) => (
+                    <option key={h.name} value={h.name}>{h.name}</option>
+                  ))}
+                </select>
+                <select
+                  value={sellSide}
+                  onChange={(e) => setSellSide(e.target.value === "buy" ? "buy" : "sell")}
+                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
+                >
+                  <option value="sell">卖单价</option>
+                  <option value="buy">买单价</option>
+                </select>
+              </label>
+            </>
+          ) : (
+            <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+              <span>区域</span>
+              <select
+                value={hub}
+                onChange={(e) => setHub(e.target.value)}
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
+              >
+                {TRADE_HUBS.map((h) => (
+                  <option key={h.name} value={h.name}>{h.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+            <span>角色</span>
+            <select
+              value={charName}
+              onChange={(e) => setCharName(e.target.value)}
+              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)] max-w-[140px]"
+            >
+              <option value="">（默认/无）</option>
+              {characters.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+
+          {mode === "manufacturing" && (
+            <>
+              <RhineInput
+                label="ME"
+                type="number"
+                min={0}
+                max={10}
+                value={me}
+                onChange={(e) => setMe(Math.min(10, Math.max(0, Number(e.target.value) || 0)))}
+                className="w-14"
+              />
+              <RhineInput
+                label="TE"
+                type="number"
+                min={0}
+                max={20}
+                value={te}
+                onChange={(e) => setTe(Math.min(20, Math.max(0, Number(e.target.value) || 0)))}
+                className="w-14"
+              />
+            </>
+          )}
+
+          <RhineInput
+            label="税%"
+            type="number"
+            step="0.1"
+            min={0}
+            max={100}
+            value={tax}
+            onChange={(e) => setTax(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+            className="w-16"
+          />
+
+          <div className="ml-auto">
+            <RhineButton
+              variant="primary"
+              disabled={items.length === 0 || comparing}
+              onClick={() => void runCompare()}
+            >
+              {comparing ? "计算中..." : "开始对比"}
+            </RhineButton>
+          </div>
+        </div>
+
+        {/* 4. 对比结果表 */}
+        <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
+          {!result ? (
+            <div className="h-full flex items-center justify-center text-[var(--text-secondary)] p-8">
+              {items.length === 0 ? "在上方搜索栏添加物品后点击「开始对比」" : "点击「开始对比」生成横向对比矩阵"}
+            </div>
+          ) : (
             <table className="w-full text-left border-collapse">
-              <thead className="bg-[var(--bg-surface)] border-b border-[var(--border)]">
+              <thead className="sticky top-0 bg-[var(--bg-surface-light)] border-b border-[var(--border)]" style={{ fontSize: "var(--fs-sm)" }}>
                 <tr>
-                  <th className="px-3 py-2 text-[var(--text-secondary)] w-32">对比指标</th>
-                  {items.map((it) => (
-                    <th key={it.type_id} className="px-3 py-2 text-[var(--text-bright)]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate">{it.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => setItems((prev) => prev.filter((x) => x.type_id !== it.type_id))}
-                          className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer"
-                        >
-                          ×
-                        </button>
-                      </div>
+                  {result.columns.map((col) => (
+                    <th
+                      key={col.key}
+                      className={`px-2.5 py-2 text-[var(--text-secondary)] font-semibold whitespace-nowrap ${
+                        col.key === "name" ? "text-left min-w-[180px]" : "text-right"
+                      }`}
+                    >
+                      {col.title}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="font-mono">
-                {(
-                  [
-                    ["Type ID", (it: CompareItemDetail) => `#${it.type_id}`],
-                    ["Jita 卖价", (it: CompareItemDetail) => `${fmtIsk(it.sell, 2)} ISK`],
-                    ["Jita 买价", (it: CompareItemDetail) => `${fmtIsk(it.buy, 2)} ISK`],
-                    [
-                      "买卖价差 %",
-                      (it: CompareItemDetail) =>
-                        it.sell > 0 && it.buy > 0 ? `${(((it.sell - it.buy) / it.sell) * 100).toFixed(2)}%` : "—",
-                    ],
-                    ["单件体积", (it: CompareItemDetail) => `${fmtNum(it.volume)} m³`],
-                    [
-                      "卖价 ISK/m³",
-                      (it: CompareItemDetail) => (it.volume > 0 ? `${fmtIsk(it.sell / it.volume, 2)}` : "—"),
-                    ],
-                    ["90 日均价", (it: CompareItemDetail) => (it.avg90 > 0 ? `${fmtIsk(it.avg90, 2)} ISK` : "—")],
-                    ["卖单/买单量", (it: CompareItemDetail) => `${fmtNum(it.sellVol)} / ${fmtNum(it.buyVol)}`],
-                  ] as const
-                ).map(([label, fn]) => (
-                  <tr key={label} className="border-b border-[var(--border)]/40">
-                    <td className="px-3 py-1.5 font-sans text-[var(--text-secondary)]">{label}</td>
-                    {items.map((it) => (
-                      <td key={it.type_id} className="px-3 py-1.5 text-[var(--text-primary)]">
-                        {fn(it)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+              <tbody>
+                {result.rows.map((row, idx) => {
+                  const isBest = bestId !== null && row.type_id === bestId && !row.status;
+                  return (
+                    <tr
+                      key={row.type_id}
+                      className={`border-b border-[var(--border)]/40 ${
+                        isBest
+                          ? "bg-[var(--accent-green)]/12"
+                          : idx % 2 === 1
+                          ? "bg-[var(--row-stripe-bg)]"
+                          : ""
+                      }`}
+                    >
+                      {result.columns.map((col) => {
+                        const rawVal = row[col.key];
+                        if (col.key === "name") {
+                          return (
+                            <td key={col.key} className="px-2.5 py-1.5">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <img
+                                  src={row.icon_url || `/api/icons/${row.type_id}.png`}
+                                  alt=""
+                                  className="w-5 h-5 shrink-0 object-contain"
+                                  onError={(e) => {
+                                    (e.currentTarget as HTMLImageElement).style.visibility = "hidden";
+                                  }}
+                                />
+                                <span className="truncate text-[var(--text-bright)] font-medium">{row.name}</span>
+                                {isBest && <RhineBadge tone="green">最优</RhineBadge>}
+                              </div>
+                            </td>
+                          );
+                        }
+                        const isProfitCol = col.key === "profit" || col.key === "gross_profit" || col.key === "margin";
+                        const numVal = typeof rawVal === "number" ? rawVal : null;
+                        const colorCls = isProfitCol && numVal !== null
+                          ? numVal > 0
+                            ? "text-[var(--accent-green)]"
+                            : numVal < 0
+                            ? "text-[var(--accent-red)]"
+                            : "text-[var(--text-primary)]"
+                          : col.key === "status" && rawVal
+                          ? "text-[var(--accent-yellow)]"
+                          : "text-[var(--text-primary)]";
+                        return (
+                          <td
+                            key={col.key}
+                            className={`px-2.5 py-1.5 text-right font-mono tabular-nums whitespace-nowrap ${colorCls}`}
+                          >
+                            {formatCompareCell(col.key, rawVal)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </RhineDialog>
   );
 };
 
 /* ============================================================================
- * 5. 市场评分权重与监控参数弹窗 (ScoreParamsDialog)
+ * 5. 可制造清单评分参数弹窗 (ScoreParamsDialog) — 对接 query.py ScoreParams
  * ========================================================================== */
-const DEFAULT_SCORE_PARAMS = {
-  spread_weight: 0.4,
-  volume_weight: 0.35,
-  volatility_weight: 0.25,
-  min_daily_isk_m: 10,
-  min_net_spread_pct: 5,
-  min_lp_isk_per_lp: 1500,
+export interface MfgScoreParams {
+  hub: string;
+  char_name: string;
+  tax: number;
+  bp_me: number;
+  bp_te: number;
+  price_type_mat: "sell" | "buy" | string;
+  price_type_prod: "sell" | "buy" | string;
+  system_id: number | null;
+}
+
+interface SystemHit {
+  solar_system_id: number;
+  name: string;
+  security?: number;
+}
+
+const DEFAULT_MFG_SCORE_PARAMS: MfgScoreParams = {
+  hub: "Jita",
+  char_name: "",
+  tax: 0,
+  bp_me: 0,
+  bp_te: 0,
+  price_type_mat: "sell",
+  price_type_prod: "sell",
+  system_id: null,
 };
 
 export const ScoreParamsDialog: React.FC<{
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  onSaved: () => void;
-}> = ({ open, onOpenChange, onSaved }) => {
-  const [params, setParams] = useState(DEFAULT_SCORE_PARAMS);
+  onSaved: (params?: MfgScoreParams) => void;
+  initialParams?: Partial<MfgScoreParams>;
+  title?: string;
+}> = ({ open, onOpenChange, onSaved, initialParams, title = "评分参数设置" }) => {
+  const [params, setParams] = useState<MfgScoreParams>(DEFAULT_MFG_SCORE_PARAMS);
+  const [characters, setCharacters] = useState<string[]>([]);
+  const [sysQuery, setSysQuery] = useState("");
+  const [sysHits, setSysHits] = useState<SystemHit[]>([]);
+  const [sysLabel, setSysLabel] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    void apiGet<Record<string, unknown>>("/api/system/settings").then((s) => {
-      const saved = (s.monitor_score_params ?? {}) as Partial<typeof DEFAULT_SCORE_PARAMS>;
-      setParams({ ...DEFAULT_SCORE_PARAMS, ...saved });
+    setError("");
+    setSysQuery("");
+    setSysHits([]);
+    void Promise.all([
+      apiGet<{ names?: string[] }>("/api/system/characters").catch(() => ({ names: [] })),
+      apiGet<Record<string, unknown>>("/api/system/settings").catch(() => ({} as Record<string, unknown>)),
+    ]).then(([charsRes, settings]) => {
+      const names = Array.isArray(charsRes.names) ? charsRes.names : [];
+      setCharacters(names);
+      const saved = (settings.mfg_score_params ?? {}) as Partial<MfgScoreParams>;
+      const merged: MfgScoreParams = {
+        ...DEFAULT_MFG_SCORE_PARAMS,
+        ...saved,
+        ...(initialParams ?? {}),
+      };
+      setParams(merged);
+      setSysLabel(merged.system_id ? `星系 ID #${merged.system_id}` : "默认（按机库星系）");
     });
-  }, [open]);
+  }, [open, initialParams]);
 
-  const weightSum = params.spread_weight + params.volume_weight + params.volatility_weight;
+  const handleSystemSearch = async (q: string) => {
+    const kw = q.trim();
+    if (!kw) {
+      setSysHits([]);
+      return;
+    }
+    try {
+      const res = await apiGet<SystemHit[]>(`/api/system/search/systems?q=${encodeURIComponent(kw)}&limit=20`);
+      setSysHits(Array.isArray(res) ? res : []);
+    } catch {
+      setSysHits([]);
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
+    setError("");
     try {
-      await apiSend("PATCH", "/api/system/settings", { monitor_score_params: params });
-      onSaved();
+      await apiSend("PATCH", "/api/system/settings", { mfg_score_params: params });
+      onSaved(params);
       onOpenChange(false);
+    } catch (err) {
+      setError(`保存评分参数失败：${String(err)}`);
     } finally {
       setSaving(false);
     }
@@ -761,80 +1168,163 @@ export const ScoreParamsDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="市场评分权重与筛选阈值"
-      subtitle="控制关注异动与 LP / 市场脉动综合评分参数"
-      width={620}
+      title={title}
+      subtitle="配置枢纽、人物、税率、蓝图 ME/TE、价格源与制造星系"
+      width={600}
+      error={error}
       footer={
         <>
-          <RhineButton onClick={() => setParams(DEFAULT_SCORE_PARAMS)}>恢复默认</RhineButton>
+          <RhineButton
+            onClick={() => {
+              setParams(DEFAULT_MFG_SCORE_PARAMS);
+              setSysLabel("默认（按机库星系）");
+            }}
+          >
+            恢复默认
+          </RhineButton>
           <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
           <RhineButton variant="primary" disabled={saving} onClick={() => void handleSave()}>
-            {saving ? "保存中..." : "保存参数"}
+            {saving ? "保存中..." : "确定"}
           </RhineButton>
         </>
       }
     >
-      <div className="space-y-3 text-[12px]">
-        <div className="grid grid-cols-3 gap-2.5">
+      <div className="space-y-3" style={{ fontSize: "var(--fs-base)" }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+            <span>贸易中心（枢纽）</span>
+            <select
+              value={params.hub}
+              onChange={(e) => setParams((p) => ({ ...p, hub: e.target.value }))}
+              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+              style={{ fontSize: "var(--fs-base)" }}
+            >
+              {TRADE_HUBS.map((h) => (
+                <option key={h.name} value={h.name}>{h.label}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+            <span>人物配置</span>
+            <select
+              value={params.char_name}
+              onChange={(e) => setParams((p) => ({ ...p, char_name: e.target.value }))}
+              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+              style={{ fontSize: "var(--fs-base)" }}
+            >
+              <option value="">（默认/无技能加成）</option>
+              {characters.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
           <RhineInput
-            label="价差权重"
+            label="设施税(%)"
             type="number"
-            step="0.05"
+            step="0.1"
             min={0}
-            max={1}
-            value={params.spread_weight}
-            onChange={(e) => setParams((p) => ({ ...p, spread_weight: Number(e.target.value) || 0 }))}
+            max={100}
+            value={params.tax}
+            onChange={(e) => setParams((p) => ({ ...p, tax: Math.min(100, Math.max(0, Number(e.target.value) || 0)) }))}
+            className="w-full"
           />
           <RhineInput
-            label="成交量权重"
+            label="蓝图 ME"
             type="number"
-            step="0.05"
             min={0}
-            max={1}
-            value={params.volume_weight}
-            onChange={(e) => setParams((p) => ({ ...p, volume_weight: Number(e.target.value) || 0 }))}
+            max={10}
+            value={params.bp_me}
+            onChange={(e) => setParams((p) => ({ ...p, bp_me: Math.min(10, Math.max(0, Number(e.target.value) || 0)) }))}
+            className="w-full"
           />
           <RhineInput
-            label="波动率权重"
+            label="蓝图 TE"
             type="number"
-            step="0.05"
             min={0}
-            max={1}
-            value={params.volatility_weight}
-            onChange={(e) => setParams((p) => ({ ...p, volatility_weight: Number(e.target.value) || 0 }))}
+            max={20}
+            value={params.bp_te}
+            onChange={(e) => setParams((p) => ({ ...p, bp_te: Math.min(20, Math.max(0, Number(e.target.value) || 0)) }))}
+            className="w-full"
           />
         </div>
-        <div className="text-[11px] text-[var(--text-secondary)]">
-          当前权重合计：
-          <b className={Math.abs(weightSum - 1) < 0.01 ? "text-[var(--accent-green)]" : "text-[var(--accent-yellow)]"}>
-            {weightSum.toFixed(2)}
-          </b>{" "}
-          （建议总和为 1.00）
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-[var(--border)]/60">
+          <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+            <span>材料价格源</span>
+            <select
+              value={params.price_type_mat}
+              onChange={(e) => setParams((p) => ({ ...p, price_type_mat: e.target.value }))}
+              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+              style={{ fontSize: "var(--fs-base)" }}
+            >
+              <option value="sell">最低卖价 (sell)</option>
+              <option value="buy">最高买价 (buy)</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+            <span>成品价格源</span>
+            <select
+              value={params.price_type_prod}
+              onChange={(e) => setParams((p) => ({ ...p, price_type_prod: e.target.value }))}
+              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+              style={{ fontSize: "var(--fs-base)" }}
+            >
+              <option value="sell">最低卖价 (sell)</option>
+              <option value="buy">最高买价 (buy)</option>
+            </select>
+          </label>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-[var(--border)]/60">
-          <RhineInput
-            label="最低日成交(M)"
-            type="number"
-            min={0}
-            value={params.min_daily_isk_m}
-            onChange={(e) => setParams((p) => ({ ...p, min_daily_isk_m: Number(e.target.value) || 0 }))}
-          />
-          <RhineInput
-            label="最低净价差(%)"
-            type="number"
-            step="0.5"
-            min={0}
-            value={params.min_net_spread_pct}
-            onChange={(e) => setParams((p) => ({ ...p, min_net_spread_pct: Number(e.target.value) || 0 }))}
-          />
-          <RhineInput
-            label="LP 门槛(ISK)"
-            type="number"
-            step="100"
-            min={0}
-            value={params.min_lp_isk_per_lp}
-            onChange={(e) => setParams((p) => ({ ...p, min_lp_isk_per_lp: Number(e.target.value) || 0 }))}
-          />
+
+        <div className="space-y-1.5 pt-1 border-t border-[var(--border)]/60">
+          <div className="flex items-center justify-between text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+            <span>制造星系：{sysLabel}</span>
+            {params.system_id !== null && (
+              <RhineButton
+                size="compact"
+                onClick={() => {
+                  setParams((p) => ({ ...p, system_id: null }));
+                  setSysLabel("默认（按机库星系）");
+                }}
+              >
+                清除
+              </RhineButton>
+            )}
+          </div>
+          <div className="relative">
+            <RhineSearchField
+              value={sysQuery}
+              onChange={setSysQuery}
+              onDebouncedChange={(q) => void handleSystemSearch(q)}
+              placeholder="搜索星系名称覆盖制造系统成本指数..."
+              className="w-full"
+            />
+            {sysHits.length > 0 && (
+              <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-40 overflow-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-xl">
+                {sysHits.map((s) => (
+                  <button
+                    key={s.solar_system_id}
+                    type="button"
+                    onClick={() => {
+                      setParams((p) => ({ ...p, system_id: s.solar_system_id }));
+                      setSysLabel(`${s.name} (#${s.solar_system_id})`);
+                      setSysQuery("");
+                      setSysHits([]);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="text-[var(--text-bright)]">{s.name}</span>
+                    <span className="font-mono text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                      {typeof s.security === "number" ? s.security.toFixed(1) : ""} · #{s.solar_system_id}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </RhineDialog>

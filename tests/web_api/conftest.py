@@ -43,7 +43,11 @@ def _init_minimal_ref_db(path: Path) -> None:
             en_name TEXT,
             en_group_name TEXT,
             zh_group_name TEXT,
+            en_market_group_name TEXT,
+            zh_market_group_name TEXT,
             volume REAL DEFAULT 1.0,
+            iconID INTEGER,
+            meta_group_id INTEGER DEFAULT 1,
             market_group_id INTEGER,
             group_id INTEGER,
             category_id INTEGER,
@@ -89,6 +93,12 @@ def _init_minimal_ref_db(path: Path) -> None:
             region_id INTEGER,
             security REAL
         );
+        CREATE TABLE reprocessing_materials (
+            type_id INTEGER,
+            material_type_id INTEGER,
+            quantity INTEGER
+        );
+        INSERT INTO reprocessing_materials VALUES (587, 34, 1000);
         INSERT INTO systems VALUES (30000142, 'Jita', 10000002, 0.95);
         INSERT INTO systems VALUES (30002187, 'Amarr', 10000043, 1.0);
         INSERT INTO solar_system VALUES (30000142, 'Jita', 10000002, 0.95);
@@ -96,14 +106,14 @@ def _init_minimal_ref_db(path: Path) -> None:
         INSERT INTO market_tree VALUES (4, NULL, '舰船', 'Ships');
         INSERT INTO market_tree VALUES (19, NULL, '贸易货物', 'Trade Goods');
         INSERT INTO market_tree VALUES (100, 4, '护卫舰', 'Frigates');
-        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, portion_size)
-            VALUES (34, '三钛合金', 'Tritanium', 'Mineral', '矿物', 0.01, 19, 1);
-        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, portion_size)
-            VALUES (35, '类银超金属', 'Pyerite', 'Mineral', '矿物', 0.01, 19, 1);
-        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, portion_size)
-            VALUES (587, '裂谷级', 'Rifter', 'Frigate', '护卫舰', 27500, 100, 1);
-        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, portion_size)
-            VALUES (787, '裂谷级蓝图', 'Rifter Blueprint', 'Frigate Blueprint', '护卫舰蓝图', 0.01, NULL, 1);
+        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, category_id, portion_size)
+            VALUES (34, '三钛合金', 'Tritanium', 'Mineral', '矿物', 0.01, 19, 4, 1);
+        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, category_id, portion_size)
+            VALUES (35, '类银超金属', 'Pyerite', 'Mineral', '矿物', 0.01, 19, 4, 1);
+        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, category_id, portion_size)
+            VALUES (587, '裂谷级', 'Rifter', 'Frigate', '护卫舰', 27500, 100, 6, 1);
+        INSERT INTO item (type_id, zh_name, en_name, en_group_name, zh_group_name, volume, market_group_id, category_id, portion_size)
+            VALUES (787, '裂谷级蓝图', 'Rifter Blueprint', 'Frigate Blueprint', '护卫舰蓝图', 0.01, NULL, 9, 1);
         INSERT INTO industry_systems VALUES (30000142, 'Jita', 10000002, 0.95);
         INSERT INTO industry_systems VALUES (30002187, 'Amarr', 10000043, 1.0);
         INSERT INTO industry_system_costs VALUES (30000142, 'manufacturing', 0.04);
@@ -147,6 +157,8 @@ def _init_minimal_mkt_db(path: Path) -> None:
             lowest REAL DEFAULT 0,
             volume INTEGER DEFAULT 0,
             order_count INTEGER DEFAULT 0,
+            fetched_at TEXT,
+            etag TEXT,
             PRIMARY KEY (type_id, region_id, date)
         );
         INSERT INTO market_prices VALUES (34, 10000002, 4.0, 5.0, 4.5, 100000, 100000, '2026-12-24 04:50:00');
@@ -254,6 +266,7 @@ def isolated_web_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generat
     import api.routes.contract_trade as ct_route
 
     monkeypatch.setattr(ct_route._cart, "_path", str(data_dir / "trade_cart.json"))
+    ct_route._cart._items = []
     ct_route._cart._groups = []
     if hasattr(ct_route._cart, "_loaded"):
         ct_route._cart._loaded = False
