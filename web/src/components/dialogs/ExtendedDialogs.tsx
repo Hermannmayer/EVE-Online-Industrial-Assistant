@@ -672,7 +672,7 @@ export const BlueprintImportReviewDialog: React.FC<{
                   setHangarId(nextId);
                   if (text.trim() && rows.length > 0) void handlePreview(text, mode, nextId);
                 }}
-                className="h-7 px-2 bg-[var(--bg-input)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
+                className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
               >
                 {hangars.map((h) => (
                   <option key={h.id} value={h.id}>
@@ -690,7 +690,7 @@ export const BlueprintImportReviewDialog: React.FC<{
                   setMode(nextMode);
                   if (text.trim() && rows.length > 0) void handlePreview(text, nextMode, hangarId);
                 }}
-                className="h-7 px-2 bg-[var(--bg-input)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
+                className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
               >
                 <option value="full">全量对齐（以剪贴板为准，可删多余）</option>
                 <option value="incremental">增量追加（仅叠加，不删现有）</option>
@@ -727,7 +727,7 @@ export const BlueprintImportReviewDialog: React.FC<{
             onChange={(e) => setText(e.target.value)}
             rows={4}
             placeholder={"粘贴 EVE 蓝图清单（支持 5 列 Tab 资产导出），例如：\n狩猎级蓝图\t1\t蓝图原本\t10\t20\n三钛合金蓝图\t3\t蓝图拷贝\t2\t4"}
-            className="w-full p-2 bg-[var(--bg-input)] border border-[var(--border)] rounded-[2px] font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+            className="w-full p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
           />
 
           {(filteredMaterials > 0 || unresolvedCount > 0 || blockedCount > 0) && (
@@ -1883,14 +1883,20 @@ export const InitWizardDialog: React.FC<{
       footer={
         <div className="flex items-center justify-between w-full gap-2 flex-wrap">
           <div className="flex items-center gap-2">
-            <RhineButton
-              size="compact"
-              variant="primary"
-              disabled={isRunning}
-              onClick={() => void runInit({ action: "continue" })}
-            >
-              继续（重试未完成）
-            </RhineButton>
+            {doneCount >= totalCount ? (
+              <RhineButton size="compact" variant="primary" onClick={() => onOpenChange(false)}>
+                关闭
+              </RhineButton>
+            ) : (
+              <RhineButton
+                size="compact"
+                variant="primary"
+                disabled={isRunning}
+                onClick={() => void runInit({ action: doneCount > 0 ? "continue" : "start" })}
+              >
+                {doneCount > 0 ? "继续（重试未完成）" : "开始初始化"}
+              </RhineButton>
+            )}
             <RhineButton size="compact" onClick={onOpenChar}>
               人物配置
             </RhineButton>

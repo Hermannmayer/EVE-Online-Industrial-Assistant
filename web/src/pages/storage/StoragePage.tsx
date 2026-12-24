@@ -1570,7 +1570,7 @@ export const StoragePage: React.FC = () => {
               onClick={() => void handleAutoFillCost(filteredBlueprints)}
               title="对当前筛选列表中的 T2/T3 蓝图拷贝按发明期望成本批量填写「蓝图成本」列（多选后右键也可仅填充选中项）"
             >
-              自动填充 T2/T3 成本
+              批量填充 T2/T3 蓝图成本
             </RhineButton>
           </div>
 

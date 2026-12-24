@@ -1113,7 +1113,14 @@ export const SettingsDialog: React.FC = () => {
                   </div>
 
                   {aiStatus && (
-                    <div className="text-[var(--accent-green)]" style={{ fontSize: "var(--fs-sm)" }}>
+                    <div
+                      className={
+                        /失败|异常|错误/.test(aiStatus)
+                          ? "text-[var(--accent-red)]"
+                          : "text-[var(--accent-green)]"
+                      }
+                      style={{ fontSize: "var(--fs-sm)" }}
+                    >
                       {aiStatus}
                     </div>
                   )}
@@ -1236,6 +1243,10 @@ export const SettingsDialog: React.FC = () => {
                             disabled={!entry.path}
                             onClick={async () => {
                               if (!entry.path) return;
+                              const ok = window.confirm(
+                                `确定要将备份「${entry.name}」还原并覆盖当前 user.db 吗？此操作不可撤销。`
+                              );
+                              if (!ok) return;
                               await apiSend("POST", "/api/system/backups/restore", { path: entry.path });
                               pushToast("还原成功", "请重启应用以刷新全部缓存", "warning");
                             }}

@@ -45,7 +45,7 @@ html[data-theme="rhine-lab-dark"] {
   --page-bg: rgba(13, 16, 21, 0.8);
   --row-selected-bg: rgba(255, 107, 43, 0.22);
   --row-hover-bg: rgba(255, 107, 43, 0.1);
-  --row-stripe-bg: rgba(255, 255, 255, 0.02);
+  --row-stripe-bg: rgba(29, 35, 48, 0.35);
   --header-border: rgba(255, 107, 43, 0.5);
   --font-scale: 1;
   --base-font-px: 13px;
@@ -85,7 +85,7 @@ html[data-theme="rhine-lab-light"] {
   --page-bg: rgba(243, 240, 232, 0.84);
   --row-selected-bg: rgba(232, 90, 28, 0.16);
   --row-hover-bg: rgba(232, 90, 28, 0.07);
-  --row-stripe-bg: rgba(0, 0, 0, 0.02);
+  --row-stripe-bg: rgba(231, 226, 214, 0.35);
   --header-border: rgba(232, 90, 28, 0.43);
 }
 

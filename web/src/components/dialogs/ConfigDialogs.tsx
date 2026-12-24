@@ -303,6 +303,8 @@ export const CharSettingsDialog: React.FC = () => {
   const [catIndex, setCatIndex] = useState(0);
   const [marketResults, setMarketResults] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [esiBusy, setEsiBusy] = useState(false);
+  const [esiStatus, setEsiStatus] = useState("");
   const [error, setError] = useState("");
 
   const calcTimerRef = useRef<number | null>(null);
@@ -326,6 +328,7 @@ export const CharSettingsDialog: React.FC = () => {
     setNewCharName("");
     setError("");
     setSchemaError("");
+    setEsiStatus("");
 
     void apiGet<Record<string, unknown>>("/api/system/characters/schema")
       .then((res) => setSchema(normalizeSchema(res)))
@@ -534,6 +537,39 @@ export const CharSettingsDialog: React.FC = () => {
     setConfirmDelete(false);
   };
 
+  const runEsiImport = async (forceBrowser: boolean) => {
+    if (esiBusy) return;
+    setEsiBusy(true);
+    setError("");
+    setEsiStatus(forceBrowser ? "正在等待浏览器授权…" : "正在从 ESI 刷新技能…");
+    try {
+      const res = await apiSend<{
+        ok: boolean;
+        character_name: string;
+        note: string;
+        current: string;
+        names: string[];
+        data: Record<string, unknown>;
+      }>("POST", "/api/system/characters/esi-import", {
+        character_name: forceBrowser ? undefined : selected || undefined,
+        force_browser: forceBrowser,
+      });
+      if (res.data) setRootData(res.data);
+      if (Array.isArray(res.names)) setNames(res.names);
+      if (res.current) {
+        setSelected(res.current);
+        setNameDraft(res.current);
+      }
+      setEsiStatus(res.note || "已从 ESI 导入");
+      pushToast("从 ESI 导入完成", res.note || res.character_name, "success");
+    } catch (err) {
+      setEsiStatus("");
+      setError(`从 ESI 导入失败：${String(err)}`);
+    } finally {
+      setEsiBusy(false);
+    }
+  };
+
   const saveAll = async () => {
     setSaving(true);
     setError("");
@@ -607,6 +643,14 @@ export const CharSettingsDialog: React.FC = () => {
             />
             <RhineButton size="compact" onClick={() => setAddingChar((v) => !v)}>
               + 添加
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              disabled={esiBusy}
+              title="打开浏览器完成 EVE SSO 授权，支持一账号多角色逐个导入"
+              onClick={() => void runEsiImport(true)}
+            >
+              {esiBusy ? "授权中…" : "+ 从 ESI"}
             </RhineButton>
             <RhineButton
               size="compact"
@@ -728,8 +772,25 @@ export const CharSettingsDialog: React.FC = () => {
               </div>
 
               <div className="flex-1 p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] flex flex-col gap-2 min-h-0">
-                <div className="font-bold text-[var(--primary)]" style={{ fontSize: "var(--fs-md)" }}>
-                  {activeCategory?.name || "选择左侧分类"}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="font-bold text-[var(--primary)]" style={{ fontSize: "var(--fs-md)" }}>
+                    {activeCategory?.name || "选择左侧分类"}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {esiStatus && (
+                      <span className="text-[var(--text-secondary)] truncate max-w-[260px]" style={{ fontSize: "var(--fs-xs)" }} title={esiStatus}>
+                        {esiStatus}
+                      </span>
+                    )}
+                    <RhineButton
+                      size="compact"
+                      disabled={esiBusy}
+                      title="已有绑定则静默刷新当前角色技能与增效体，否则弹出浏览器授权"
+                      onClick={() => void runEsiImport(false)}
+                    >
+                      {esiBusy ? "同步中…" : "从 ESI 刷新技能"}
+                    </RhineButton>
+                  </div>
                 </div>
                 <div className="flex-1 overflow-auto space-y-2 pr-1 min-h-0">
                   {(activeCategory?.skills || []).map((skillName) => {

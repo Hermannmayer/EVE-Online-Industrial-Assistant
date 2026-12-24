@@ -19,24 +19,24 @@ import { MacroMatrixPane } from "./MacroMatrixPane";
 import { LegacyMerPane } from "./LegacyMerPane";
 import { AiInvestmentPane } from "./AiInvestmentPane";
 
-type MainTab = "watchlist" | "pulse";
-type PulseSubTab = "overview" | "plex" | "lp" | "macro" | "mer" | "ai";
+type MonitorTab = "chains" | "watchlist" | "plex" | "lp" | "macro" | "ai";
+type MacroSubTab = "matrix" | "mer";
 
 const HUB_OPTIONS = [
   { value: 10000002, label: "Jita · 吉他 (The Forge)" },
   { value: 10000043, label: "Amarr · 艾玛 (Domain)" },
-  { value: 10000032, label: "Dodixie · 杜迪克西 (Sinq Laison)" },
+  { value: 10000032, label: "Dodixie · 多迪谢 (Sinq Laison)" },
   { value: 10000030, label: "Rens · 伦斯 (Heimatar)" },
   { value: 10000028, label: "Hek · 赫克" },
 ];
 
-const PULSE_TABS: Array<{ key: PulseSubTab; label: string }> = [
-  { key: "overview", label: "产业链总览与异动" },
-  { key: "plex", label: "PLEX / SP 农场" },
-  { key: "lp", label: "LP 商店兑换率" },
-  { key: "macro", label: "宏观矩阵" },
-  { key: "mer", label: "经典 MER 指标" },
-  { key: "ai", label: "AI 投资简报" },
+const MONITOR_TABS: Array<{ key: MonitorTab; label: string }> = [
+  { key: "chains", label: "产业链大盘" },
+  { key: "watchlist", label: "关注物品" },
+  { key: "plex", label: "PLEX 与 SP" },
+  { key: "lp", label: "LP 商店" },
+  { key: "macro", label: "宏观风向" },
+  { key: "ai", label: "AI 投资建议" },
 ];
 
 export const MarketMonitorPage: React.FC = () => {
@@ -44,8 +44,31 @@ export const MarketMonitorPage: React.FC = () => {
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const eventVersion = useShellStore((s) => s.eventVersion);
 
-  const [mainTab, setMainTab] = useState<MainTab>("pulse");
-  const [pulseTab, setPulseTab] = useState<PulseSubTab>("overview");
+  const [activeTab, setActiveTab] = useState<MonitorTab>("chains");
+  const [macroSubTab, setMacroSubTab] = useState<MacroSubTab>("matrix");
+  const [guideVisible, setGuideVisible] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("eve_pulse_guide_dismissed") !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const dismissGuide = useCallback(() => {
+    setGuideVisible(false);
+    try {
+      window.localStorage.setItem("eve_pulse_guide_dismissed", "1");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  const reopenGuide = useCallback(() => {
+    setGuideVisible(true);
+    try {
+      window.localStorage.removeItem("eve_pulse_guide_dismissed");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [regionId, setRegionId] = useState<number>(10000002);
   const [days, setDays] = useState<number>(90);
   const [chainKey, setChainKey] = useState<string>("");
@@ -87,10 +110,10 @@ export const MarketMonitorPage: React.FC = () => {
   );
 
   useEffect(() => {
-    if (mainTab === "pulse" && pulseTab === "overview") {
+    if (activeTab === "chains") {
       void loadOverview();
     }
-  }, [mainTab, pulseTab, regionId, days, refreshTick, sseVersion, loadOverview]);
+  }, [activeTab, regionId, days, refreshTick, sseVersion, loadOverview]);
 
   const handleSearchCatalog = useCallback(
     (q: string) => {
@@ -129,68 +152,39 @@ export const MarketMonitorPage: React.FC = () => {
         height: "100%",
         width: "100%",
         overflow: "hidden",
-        background: "var(--bg-page)",
+        background: "var(--page-bg)",
         color: "var(--text-primary)",
       }}
     >
-      {/* 顶栏主切换 */}
+      {/* 顶栏主切换（对齐 QML 扁平 6 一级 Tab） */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
           padding: "8px 14px",
-          borderBottom: "1px solid var(--border-subtle)",
+          borderBottom: "1px solid var(--border)",
           background: "var(--bg-surface)",
           gap: 12,
           flexShrink: 0,
           flexWrap: "wrap",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+          {MONITOR_TABS.map((t) => (
             <RhineButton
+              key={t.key}
               size="compact"
-              variant={mainTab === "pulse" ? "primary" : "ghost"}
-              onClick={() => setMainTab("pulse")}
+              variant={activeTab === t.key ? "primary" : "ghost"}
+              onClick={() => setActiveTab(t.key)}
             >
-              市场脉搏
+              {t.label}
             </RhineButton>
-            <RhineButton
-              size="compact"
-              variant={mainTab === "watchlist" ? "primary" : "ghost"}
-              onClick={() => setMainTab("watchlist")}
-            >
-              关注列表
-            </RhineButton>
-          </div>
-          {mainTab === "pulse" && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
-                paddingLeft: 10,
-                borderLeft: "1px solid var(--border-subtle)",
-                flexWrap: "wrap",
-              }}
-            >
-              {PULSE_TABS.map((t) => (
-                <RhineButton
-                  key={t.key}
-                  size="compact"
-                  variant={pulseTab === t.key ? "primary" : "ghost"}
-                  onClick={() => setPulseTab(t.key)}
-                >
-                  {t.label}
-                </RhineButton>
-              ))}
-            </div>
-          )}
+          ))}
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {mainTab === "pulse" && (
+          {activeTab !== "watchlist" && (
             <>
               <select
                 value={regionId}
@@ -199,9 +193,9 @@ export const MarketMonitorPage: React.FC = () => {
                   height: 28,
                   minWidth: 185,
                   padding: "0 8px",
-                  borderRadius: 4,
-                  border: "1px solid var(--border-default)",
-                  background: "var(--bg-input)",
+                  borderRadius: 2,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-surface-light)",
                   color: "var(--text-primary)",
                   fontSize: "var(--fs-sm)",
                 }}
@@ -212,16 +206,16 @@ export const MarketMonitorPage: React.FC = () => {
                   </option>
                 ))}
               </select>
-              {pulseTab === "overview" && (
+              {activeTab === "chains" && (
                 <select
                   value={days}
                   onChange={(e) => setDays(Number(e.target.value) || 90)}
                   style={{
                     height: 28,
                     padding: "0 8px",
-                    borderRadius: 4,
-                    border: "1px solid var(--border-default)",
-                    background: "var(--bg-input)",
+                    borderRadius: 2,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-surface-light)",
                     color: "var(--text-primary)",
                     fontSize: "var(--fs-sm)",
                   }}
@@ -245,15 +239,46 @@ export const MarketMonitorPage: React.FC = () => {
       </div>
 
       {/* 主体内容 */}
-      <div style={{ flex: 1, minHeight: 0, overflow: mainTab === "watchlist" ? "hidden" : "auto" }}>
-        {mainTab === "watchlist" ? (
+      <div style={{ flex: 1, minHeight: 0, overflow: activeTab === "watchlist" ? "hidden" : "auto" }}>
+        {activeTab === "watchlist" ? (
           <WatchlistPane
             onOpenItemDetail={handleOpenDetail}
             onAskAi={handleAskAi}
             sseVersion={sseVersion}
           />
-        ) : pulseTab === "overview" ? (
+        ) : activeTab === "chains" ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 12 }}>
+            {guideVisible ? (
+              <div
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: 2,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-surface-light)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ fontWeight: 700, fontSize: "var(--fs-base)", color: "var(--text-bright)" }}>
+                    这一页怎么用
+                  </span>
+                  <RhineButton size="compact" onClick={dismissGuide}>
+                    知道了
+                  </RhineButton>
+                </div>
+                <div style={{ fontSize: "var(--fs-sm)", color: "var(--text-secondary)", lineHeight: 1.4 }}>
+                  上方卡片展示各动态产业链近期的利润与成交额脉搏，点击切换板块；中间左侧支持查看板块走势与单品 K 线（Shift+拖拽框选可直接问 AI），右侧可筛选成品或上游原料；下方异动表右键支持「加入制造列表」与复制 Multibuy。行情与历史由顶部「数据同步」统一更新。
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <RhineButton size="compact" variant="ghost" onClick={reopenGuide}>
+                  这一页怎么用
+                </RhineButton>
+              </div>
+            )}
             <PulseIndexCards
               cards={overview?.index_cards ?? overview?.indices ?? []}
               selectedKey={chainKey}
@@ -280,7 +305,7 @@ export const MarketMonitorPage: React.FC = () => {
               onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
             />
           </div>
-        ) : pulseTab === "plex" ? (
+        ) : activeTab === "plex" ? (
           <div style={{ padding: 12 }}>
             <PlexSpPane
               regionId={regionId}
@@ -288,7 +313,7 @@ export const MarketMonitorPage: React.FC = () => {
               onAskAi={handleAskAi}
             />
           </div>
-        ) : pulseTab === "lp" ? (
+        ) : activeTab === "lp" ? (
           <div style={{ padding: 12 }}>
             <LpStorePane
               regionId={regionId}
@@ -297,21 +322,37 @@ export const MarketMonitorPage: React.FC = () => {
               onAskAi={handleAskAi}
             />
           </div>
-        ) : pulseTab === "macro" ? (
-          <div style={{ padding: 12 }}>
-            <MacroMatrixPane
-              regionId={regionId}
-              refreshToken={refreshTick + sseVersion}
-              onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
-            />
-          </div>
-        ) : pulseTab === "mer" ? (
-          <div style={{ padding: 12 }}>
-            <LegacyMerPane
-              regionId={regionId}
-              refreshToken={refreshTick + sseVersion}
-              onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
-            />
+        ) : activeTab === "macro" ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <RhineButton
+                size="compact"
+                variant={macroSubTab === "matrix" ? "primary" : "ghost"}
+                onClick={() => setMacroSubTab("matrix")}
+              >
+                宏观矩阵
+              </RhineButton>
+              <RhineButton
+                size="compact"
+                variant={macroSubTab === "mer" ? "primary" : "ghost"}
+                onClick={() => setMacroSubTab("mer")}
+              >
+                经典 MER 指标
+              </RhineButton>
+            </div>
+            {macroSubTab === "matrix" ? (
+              <MacroMatrixPane
+                regionId={regionId}
+                refreshToken={refreshTick + sseVersion}
+                onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
+              />
+            ) : (
+              <LegacyMerPane
+                regionId={regionId}
+                refreshToken={refreshTick + sseVersion}
+                onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
+              />
+            )}
           </div>
         ) : (
           <div style={{ padding: 12 }}>

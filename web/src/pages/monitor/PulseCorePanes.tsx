@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import type * as echarts from "echarts";
-import { apiGet, fmtIsk, fmtNum } from "../../lib/api";
+import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard } from "../../lib/desktop";
 import {
   RhineBadge,
@@ -976,6 +976,19 @@ export const PulseChartPanel: React.FC<{
                     onClick: () => onSelectItem(row.type_id, row.name),
                   },
                   {
+                    label: "加入制造列表",
+                    onClick: () => {
+                      void apiSend("POST", "/api/industry/plans", {
+                        product_type_id: row.type_id,
+                        product_name: row.name,
+                        runs: 1,
+                        parallels: 1,
+                      })
+                        .then(() => pushToast("已加入制造列表", row.name, "success"))
+                        .catch((err) => pushToast("加入制造列表失败", String(err), "error"));
+                    },
+                  },
+                  {
                     label: "复制 Multibuy",
                     onClick: () => {
                       const line = formatMultibuyClean(row.name, 1);
@@ -1350,6 +1363,19 @@ export const PulseMoverTables: React.FC<{
                 {
                   label: "打开详情抽屉",
                   onClick: () => onSelectItem(row.type_id, row.name),
+                },
+                {
+                  label: "加入制造列表",
+                  onClick: () => {
+                    void apiSend("POST", "/api/industry/plans", {
+                      product_type_id: row.type_id,
+                      product_name: row.name,
+                      runs: 1,
+                      parallels: 1,
+                    })
+                      .then(() => pushToast("已加入制造列表", row.name, "success"))
+                      .catch((err) => pushToast("加入制造列表失败", String(err), "error"));
+                  },
                 },
                 {
                   label: "复制 Multibuy",

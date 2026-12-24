@@ -2607,3 +2607,60 @@ def get_blueprint_research_cost(
         "research": cost,
         "activities": activities,
     }
+
+
+@router.get("/blueprints/suggest")
+def suggest_blueprints(
+    q: str = Query(default=""),
+    limit: int = Query(default=15, ge=1, le=50),
+) -> list[dict[str, Any]]:
+    """联想可制造/反应蓝图对应的产品与蓝图名称，仅返回 `blueprint.db` 中有产出的条目。"""
+    keyword = (q or "").strip()
+    if not keyword:
+        return []
+    like = f"%{keyword}%"
+    c = get_container()
+    with c.db.connect("bp", "ref") as conn:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT
+                p.product_type_id AS type_id,
+                COALESCE(i.zh_name, i.en_name, '') AS zh_name,
+                COALESCE(i.en_name, '') AS en_name,
+                p.blueprint_type_id AS blueprint_type_id,
+                COALESCE(bi.zh_name, bi.en_name, '') AS bp_zh_name,
+                COALESCE(bi.en_name, '') AS bp_en_name
+            FROM blueprint_products p
+            LEFT JOIN ref.item i ON i.type_id = p.product_type_id
+            LEFT JOIN ref.item bi ON bi.type_id = p.blueprint_type_id
+            WHERE p.activity IN ('manufacturing', 'reaction')
+              AND (
+                i.zh_name LIKE ?
+                OR i.en_name LIKE ?
+                OR bi.zh_name LIKE ?
+                OR bi.en_name LIKE ?
+                OR CAST(p.product_type_id AS TEXT) = ?
+                OR CAST(p.blueprint_type_id AS TEXT) = ?
+              )
+            ORDER BY
+                CASE
+                    WHEN i.zh_name = ? OR bi.zh_name = ? THEN 0
+                    WHEN i.zh_name LIKE ? OR bi.zh_name LIKE ? THEN 1
+                    ELSE 2
+                END,
+                LENGTH(COALESCE(i.zh_name, i.en_name, '')) ASC
+            LIMIT ?
+            """,
+            (like, like, like, like, keyword, keyword, keyword, keyword, f"{keyword}%", f"{keyword}%", int(limit)),
+        ).fetchall()
+    return [
+        {
+            "type_id": int(r[0]),
+            "zh_name": str(r[1] or ""),
+            "en_name": str(r[2] or ""),
+            "blueprint_type_id": int(r[3]),
+            "bp_zh_name": str(r[4] or ""),
+            "bp_en_name": str(r[5] or ""),
+        }
+        for r in rows
+    ]

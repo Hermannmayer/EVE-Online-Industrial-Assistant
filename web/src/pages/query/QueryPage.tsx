@@ -2047,7 +2047,21 @@ export const QueryPage: React.FC = () => {
         region={region}
         onAskAi={(prompt) => askAi(prompt)}
       />
-      <CompareItemsDialog open={compareOpen} onOpenChange={setCompareOpen} />
+      <CompareItemsDialog
+        open={compareOpen}
+        onOpenChange={setCompareOpen}
+        defaultHub={region}
+        initialItems={
+          selectedId && detail
+            ? [
+                {
+                  type_id: selectedId,
+                  name: detail.item.zh_name || detail.item.en_name || `#${selectedId}`,
+                },
+              ]
+            : undefined
+        }
+      />
     </div>
   );
 };

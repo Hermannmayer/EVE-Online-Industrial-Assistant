@@ -1166,7 +1166,56 @@ export const IndustryPage: React.FC = () => {
           </RhineButton>
           <span className="w-px h-4 bg-[var(--border)] mx-0.5" />
           <span className="text-[var(--text-secondary)]">蓝图</span>
-          <div className="relative">
+          <div
+            className="relative"
+            onPaste={async (e) => {
+              const raw = e.clipboardData?.getData("text") || "";
+              if (!raw.includes("\n")) return;
+              e.preventDefault();
+              const lines = raw
+                .split(/\r?\n/)
+                .map((l) => l.trim())
+                .filter(Boolean);
+              if (lines.length === 0) return;
+              let added = 0;
+              let skipped = 0;
+              for (const line of lines) {
+                const parts = line.split(/\t|\s{2,}/).map((p) => p.trim()).filter(Boolean);
+                const name = parts[0] || "";
+                const runsParsed = parts.length > 1 ? Number(parts[1].replace(/,/g, "")) : 1;
+                const runs = Number.isFinite(runsParsed) && runsParsed > 0 ? Math.round(runsParsed) : 1;
+                if (!name) continue;
+                try {
+                  const hits = await apiGet<SuggestHit[]>(
+                    `/api/industry/blueprints/suggest?q=${encodeURIComponent(name)}&limit=3`
+                  );
+                  const best =
+                    hits.find((h) => h.zh_name === name || h.en_name === name) || hits[0];
+                  if (!best) {
+                    skipped += 1;
+                    continue;
+                  }
+                  await apiSend("POST", "/api/industry/plans", {
+                    product_type_id: best.type_id,
+                    product_name: best.zh_name || best.en_name,
+                    runs,
+                    parallels: 1,
+                  });
+                  added += 1;
+                } catch {
+                  skipped += 1;
+                }
+              }
+              setQuickQuery("");
+              setQuickHits([]);
+              pushToast(
+                "剪贴板批量添加完成",
+                `成功添加 ${added} 项${skipped > 0 ? `，未匹配/跳过 ${skipped} 行` : ""}`,
+                added > 0 ? "success" : "warning"
+              );
+              if (added > 0) loadPlans();
+            }}
+          >
             <RhineSearchField
               value={quickQuery}
               onChange={setQuickQuery}
@@ -1176,13 +1225,13 @@ export const IndustryPage: React.FC = () => {
                   setQuickHits((prev) => (prev.length === 0 ? prev : []));
                   return;
                 }
-                const list = await apiGet<SuggestHit[]>(`/api/query/suggest?q=${encodeURIComponent(q)}&limit=10`).catch(
-                  () => []
-                );
+                const list = await apiGet<SuggestHit[]>(
+                  `/api/industry/blueprints/suggest?q=${encodeURIComponent(q)}&limit=10`
+                ).catch(() => []);
                 setQuickHits(list || []);
               }}
               onSubmit={(q) => void handleQuickAdd(q)}
-              placeholder="输入蓝图/产品名回车添加"
+              placeholder="粘贴蓝图名或剪贴板内容"
               className="w-56"
             />
             {quickHits.length > 0 && (

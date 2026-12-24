@@ -264,7 +264,7 @@ export const ResearchCopyInventionDialog: React.FC<{
               <select
                 value={decryptorId}
                 onChange={(e) => setDecryptorId(e.target.value)}
-                className="h-7 px-2 bg-[var(--bg-input)] border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-primary)]"
+                className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-primary)]"
               >
                 {DECRYPTORS.map((d) => (
                   <option key={d.id} value={d.id}>

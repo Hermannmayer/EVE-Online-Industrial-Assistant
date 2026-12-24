@@ -1,0 +1,494 @@
+"""纯 Python ESI OAuth PKCE 与角色技能/增效体导入服务（零 Qt 依赖）。
+
+协议参数、scope、`esi_tokens` 加密存储与 `ui_qml/workers/esi_skill_worker.py` 保持 1:1 一致，
+供 FastAPI 路由直接调用而无需引入 PySide6。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import json
+import secrets
+import threading
+import time
+import webbrowser
+from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Any
+from urllib.parse import parse_qs, urlencode, urlparse
+
+import aiohttp
+
+from core.char_settings_common import apply_skill_queue_finished
+from core.logger import log
+from services.database_manager import get_db
+
+CLIENT_ID = "248d379a8723486bbc2a7d6d0c1718a1"
+CALLBACK_PORT = 8721
+CALLBACK_URL = f"http://localhost:{CALLBACK_PORT}/callback"
+AUTHORIZE_URL = "https://login.eveonline.com/v2/oauth/authorize"
+TOKEN_URL = "https://login.eveonline.com/v2/oauth/token"
+ESI_BASE = "https://esi.evetech.net/latest"
+
+SCOPES = (
+    "esi-skills.read_skills.v1",
+    "esi-skills.read_skillqueue.v1",
+    "esi-clones.read_implants.v1",
+    "esi-wallet.read_character_wallet.v1",
+    "esi-markets.read_character_orders.v1",
+)
+CORP_WALLET_SCOPE = "esi-wallet.read_corporation_wallets.v1"
+
+_EXPIRY_MARGIN_S = 60
+_DEFAULT_EXPIRES_IN = 1200
+_AUTH_TIMEOUT_S = 600
+_TIMEOUT = aiohttp.ClientTimeout(total=30)
+_TOKEN_RETRIES = 3
+_TOKEN_RETRY_BASE_S = 1.0
+_TOKEN_COLUMNS = "character_id, character_name, refresh_token, access_token, access_expires_at"
+
+_ENSURED_GUARD = threading.Lock()
+_ENSURED_PATHS: set[str] = set()
+_REFRESH_LOCKS_GUARD = threading.Lock()
+_REFRESH_LOCKS: dict[int, threading.Lock] = {}
+
+
+class _TokenError(RuntimeError):
+    """token 端点返回非 200 时抛出，区分 4xx invalid_grant 与 5xx 瞬时故障。"""
+
+    def __init__(self, code: str, desc: str, status: int) -> None:
+        super().__init__(desc or code or f"token 端点返回 {status}")
+        self.code = code
+        self.status = status
+
+
+class EsiAuthRevoked(RuntimeError):
+    """401：令牌失效或授权已被撤销，需要重新授权。"""
+
+
+class EsiScopeMissing(RuntimeError):
+    """403：令牌有效但缺少所需 scope。"""
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _utc_after(seconds: int) -> str:
+    return (datetime.now(UTC) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _still_valid(expires_at: str | None) -> bool:
+    if not expires_at:
+        return False
+    deadline = datetime.now(UTC) + timedelta(seconds=_EXPIRY_MARGIN_S)
+    return expires_at > deadline.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _get_refresh_lock(character_id: int) -> threading.Lock:
+    with _REFRESH_LOCKS_GUARD:
+        lock = _REFRESH_LOCKS.get(character_id)
+        if lock is None:
+            lock = threading.Lock()
+            _REFRESH_LOCKS[character_id] = lock
+        return lock
+
+
+def _ensure_tokens_table() -> None:
+    from services.database_manager import DB_PATH_MAP
+    from services.schema_migrations import ESI_TOKENS_SQL
+
+    db_key = str(DB_PATH_MAP.get("user", "user"))
+    if db_key in _ENSURED_PATHS:
+        return
+    with _ENSURED_GUARD:
+        if db_key in _ENSURED_PATHS:
+            return
+        with get_db().connect("user") as conn:
+            for stmt in ESI_TOKENS_SQL.split(";"):
+                s = stmt.strip()
+                if s:
+                    conn.execute(s)
+        _ENSURED_PATHS.add(db_key)
+
+
+def _decode_token_field(value: str | None) -> str:
+    from services.ai_settings import decrypt_secret
+
+    text = str(value or "")
+    if not text:
+        return ""
+    if text.startswith(("dpapi:", "b64:")):
+        return decrypt_secret(text)
+    return text
+
+
+def _decrypt_row(row: Any) -> dict[str, Any] | None:
+    if not row:
+        return None
+    data = dict(row)
+    data["refresh_token"] = _decode_token_field(data.get("refresh_token"))
+    data["access_token"] = _decode_token_field(data.get("access_token"))
+    return data
+
+
+def load_token_row(character_name: str) -> dict[str, Any] | None:
+    """按角色名读取 `esi_tokens` 绑定行。"""
+    _ensure_tokens_table()
+    row = get_db().query_one(
+        "user",
+        f"SELECT {_TOKEN_COLUMNS} FROM esi_tokens WHERE character_name = ?",
+        (character_name,),
+    )
+    return _decrypt_row(row)
+
+
+def load_token_row_by_id(character_id: int) -> dict[str, Any] | None:
+    """按 character_id 读取 `esi_tokens` 绑定行。"""
+    _ensure_tokens_table()
+    row = get_db().query_one(
+        "user",
+        f"SELECT {_TOKEN_COLUMNS} FROM esi_tokens WHERE character_id = ?",
+        (int(character_id),),
+    )
+    return _decrypt_row(row)
+
+
+def save_token_row(
+    character_id: int,
+    character_name: str,
+    refresh_token: str,
+    access_token: str,
+    access_expires_at: str,
+) -> None:
+    """加密写入或更新 `esi_tokens` 绑定行。"""
+    from services.ai_settings import encrypt_secret
+
+    _ensure_tokens_table()
+    enc_refresh = encrypt_secret(refresh_token)
+    enc_access = encrypt_secret(access_token)
+    get_db().execute_write(
+        "user",
+        "INSERT INTO esi_tokens"
+        " (character_id, character_name, refresh_token, access_token, access_expires_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, datetime('now','localtime'))"
+        " ON CONFLICT(character_id) DO UPDATE SET"
+        "   character_name = excluded.character_name,"
+        "   refresh_token = excluded.refresh_token,"
+        "   access_token = excluded.access_token,"
+        "   access_expires_at = excluded.access_expires_at,"
+        "   updated_at = excluded.updated_at",
+        (int(character_id), character_name, enc_refresh, enc_access, access_expires_at),
+    )
+
+
+def delete_token_row(character_id: int) -> None:
+    """删除指定 character_id 的 ESI 令牌绑定。"""
+    _ensure_tokens_table()
+    get_db().execute_write("user", "DELETE FROM esi_tokens WHERE character_id = ?", (int(character_id),))
+
+
+def _pkce_pair() -> tuple[str, str]:
+    verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    return verifier, challenge
+
+
+def _jwt_claims(access_token: str) -> dict[str, Any]:
+    seg = access_token.split(".")[1]
+    seg += "=" * (-len(seg) % 4)
+    claims = json.loads(base64.urlsafe_b64decode(seg))
+    return claims if isinstance(claims, dict) else {}
+
+
+def _character_from_claims(
+    claims: dict[str, Any],
+    fallback_id: int | None,
+    fallback_name: str | None,
+) -> tuple[int, str]:
+    sub = str(claims.get("sub") or "")
+    char_id = int(sub.rsplit(":", 1)[-1]) if sub.startswith("CHARACTER:EVE:") else fallback_id
+    char_name = str(claims.get("name") or fallback_name or "")
+    if char_id is None or not char_name:
+        raise RuntimeError("无法从令牌里确定角色身份，请重新授权")
+    return int(char_id), char_name
+
+
+class _CallbackServer(HTTPServer):
+    timeout = 0.5
+    allow_reuse_address = True
+    pending: dict[str, str] | None = None
+
+
+class _CallbackHandler(BaseHTTPRequestHandler):
+    server: _CallbackServer
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        params = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+        if parsed.path != "/callback" or not (params.get("code") or params.get("error")):
+            self.send_error(404)
+            return
+        self.server.pending = params
+        body = (
+            "<!doctype html><html><head><meta charset='utf-8'><title>授权完成</title></head>"
+            "<body style='font-family:sans-serif;padding:2rem'>授权完成，可以关闭此窗口并回到助手。</body></html>"
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        return
+
+
+def _extra_scopes() -> tuple[str, ...]:
+    from services.user_settings import get_include_corp_wallet
+
+    return (CORP_WALLET_SCOPE,) if get_include_corp_wallet() else ()
+
+
+def _authorize_url(code_challenge: str, state: str, extra_scopes: tuple[str, ...] = ()) -> str:
+    params = {
+        "response_type": "code",
+        "client_id": CLIENT_ID,
+        "redirect_uri": CALLBACK_URL,
+        "scope": " ".join((*SCOPES, *extra_scopes)),
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+        "state": state,
+    }
+    return f"{AUTHORIZE_URL}?{urlencode(params)}"
+
+
+async def _post_token(client: Any, data: dict[str, Any]) -> dict[str, Any]:
+    last_status = 0
+    for attempt in range(_TOKEN_RETRIES):
+        await client.limiter.acquire()
+        async with client.session.post(TOKEN_URL, data=data, timeout=_TIMEOUT) as resp:
+            text = await resp.text()
+            try:
+                payload = json.loads(text) if text.strip() else {}
+            except json.JSONDecodeError:
+                payload = {}
+            if resp.status == 200:
+                return payload if isinstance(payload, dict) else {}
+            last_status = resp.status
+            if resp.status < 500 or attempt + 1 >= _TOKEN_RETRIES:
+                raise _TokenError(
+                    str(payload.get("error") or ""),
+                    str(payload.get("error_description") or ""),
+                    resp.status,
+                )
+        await asyncio.sleep(_TOKEN_RETRY_BASE_S * (attempt + 1))
+    raise _TokenError("", "", last_status)
+
+
+async def _get_json(client: Any, url: str, token: str, *, scope_hint: str = "技能/增效体") -> Any:
+    headers = {"Authorization": f"Bearer {token}"}
+    for attempt in range(2):
+        await client.limiter.acquire()
+        async with client.session.get(url, headers=headers, timeout=_TIMEOUT) as resp:
+            if resp.status == 401:
+                raise EsiAuthRevoked("授权已失效，请重新授权")
+            if resp.status == 403:
+                raise EsiScopeMissing(f"授权缺少{scope_hint}权限，请在开发者应用勾选对应 scope 后重新授权")
+            if resp.status == 429 and attempt == 0:
+                retry_after = resp.headers.get("Retry-After", "5")
+                await asyncio.sleep(min(int(retry_after) if retry_after.isdigit() else 5, 60))
+                continue
+            resp.raise_for_status()
+            text = await resp.text()
+            return json.loads(text) if text.strip() else None
+    return None
+
+
+def _persist_token_payload(
+    payload: dict[str, Any],
+    *,
+    previous_refresh: str | None = None,
+    fallback_id: int | None = None,
+    fallback_name: str | None = None,
+) -> tuple[str, int, str]:
+    access = str(payload.get("access_token") or "")
+    if not access:
+        raise RuntimeError("token 端点没有返回 access_token")
+    refresh = str(payload.get("refresh_token") or previous_refresh or "")
+    if not refresh:
+        raise RuntimeError("token 端点没有返回 refresh_token，无法保存授权")
+    expires_at = _utc_after(int(payload.get("expires_in") or _DEFAULT_EXPIRES_IN))
+    char_id, char_name = _character_from_claims(_jwt_claims(access), fallback_id, fallback_name)
+    save_token_row(char_id, char_name, refresh, access, expires_at)
+    return access, char_id, char_name
+
+
+async def _refresh_token(client: Any, row: dict[str, Any]) -> tuple[str, int, str]:
+    payload = await _post_token(
+        client,
+        {
+            "grant_type": "refresh_token",
+            "refresh_token": str(row["refresh_token"]),
+            "client_id": CLIENT_ID,
+        },
+    )
+    return _persist_token_payload(
+        payload,
+        previous_refresh=str(row["refresh_token"]),
+        fallback_id=int(row["character_id"]),
+        fallback_name=str(row["character_name"]),
+    )
+
+
+async def _browser_authorize(client: Any) -> tuple[str, int, str]:
+    verifier, challenge = _pkce_pair()
+    state = secrets.token_urlsafe(16)
+    try:
+        server = _CallbackServer(("127.0.0.1", CALLBACK_PORT), _CallbackHandler)
+    except OSError as exc:
+        raise RuntimeError(f"回调端口 {CALLBACK_PORT} 被占用，请关掉占用它的程序后重试") from exc
+    try:
+        webbrowser.open(_authorize_url(challenge, state, _extra_scopes()))
+        deadline = time.monotonic() + _AUTH_TIMEOUT_S
+        while server.pending is None:
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"授权超时（{_AUTH_TIMEOUT_S} 秒内没收到回调），请重试")
+            server.handle_request()
+        got = server.pending
+        if got.get("error"):
+            raise RuntimeError(f"授权被拒绝：{got.get('error_description') or got['error']}")
+        if got.get("state") != state:
+            raise RuntimeError("回调 state 不匹配，已中止（防止 CSRF）")
+        code = got.get("code")
+        if not code:
+            raise RuntimeError("回调里没有授权码")
+    finally:
+        server.server_close()
+
+    try:
+        payload = await _post_token(
+            client,
+            {
+                "grant_type": "authorization_code",
+                "code": str(code),
+                "client_id": CLIENT_ID,
+                "code_verifier": verifier,
+            },
+        )
+    except _TokenError as exc:
+        raise RuntimeError(f"换取令牌失败：{exc}") from exc
+    return _persist_token_payload(payload)
+
+
+async def _obtain_token(
+    client: Any,
+    character_name: str | None,
+    *,
+    force_browser: bool,
+) -> tuple[str, int, str]:
+    if character_name and not force_browser:
+        row = load_token_row(character_name)
+        if row:
+            if _still_valid(row.get("access_expires_at")) and row.get("access_token"):
+                return str(row["access_token"]), int(row["character_id"]), str(row["character_name"])
+            char_id = int(row["character_id"])
+            lock = _get_refresh_lock(char_id)
+            await asyncio.to_thread(lock.acquire)
+            try:
+                latest = load_token_row_by_id(char_id) or load_token_row(character_name)
+                if latest:
+                    if _still_valid(latest.get("access_expires_at")) and latest.get("access_token"):
+                        return (
+                            str(latest["access_token"]),
+                            int(latest["character_id"]),
+                            str(latest["character_name"]),
+                        )
+                    used_refresh = str(latest.get("refresh_token") or "")
+                    try:
+                        return await _refresh_token(client, latest)
+                    except _TokenError as exc:
+                        if exc.status >= 500:
+                            raise RuntimeError(
+                                f"ESI 登录服务暂时不可用（HTTP {exc.status}），你的授权没有失效，请稍后重试"
+                            ) from exc
+                        if exc.code != "invalid_grant":
+                            raise RuntimeError(f"刷新授权失败：{exc}") from exc
+                        current = load_token_row_by_id(char_id)
+                        if current is not None:
+                            if _still_valid(current.get("access_expires_at")) and current.get("access_token"):
+                                return (
+                                    str(current["access_token"]),
+                                    int(current["character_id"]),
+                                    str(current["character_name"]),
+                                )
+                            if str(current.get("refresh_token") or "") == used_refresh:
+                                log.info("ESI 授权已撤销，转入重新授权: %s", latest.get("character_name"))
+                                delete_token_row(char_id)
+            finally:
+                lock.release()
+    return await _browser_authorize(client)
+
+
+def _resolve_skill_names(skill_ids: list[int]) -> dict[int, str]:
+    if not skill_ids:
+        return {}
+    from services.name_resolver import resolve_item_names_batch
+
+    conn = get_db().direct_connect("ref")
+    try:
+        return resolve_item_names_batch(conn, skill_ids)
+    finally:
+        conn.close()
+
+
+async def _import_async(character_name: str | None, *, force_browser: bool) -> dict[str, Any]:
+    from services.client import APIClient
+
+    async with APIClient(timeout=30) as client:
+        access, char_id, resolved_name = await _obtain_token(client, character_name, force_browser=force_browser)
+        base = f"{ESI_BASE}/characters/{char_id}"
+        skills_raw = await _get_json(client, f"{base}/skills/", access) or {}
+        queue_raw = await _get_json(client, f"{base}/skillqueue/", access) or []
+        implants_raw = await _get_json(client, f"{base}/implants/", access) or []
+
+    levels: dict[int, int] = {}
+    for entry in skills_raw.get("skills", []) if isinstance(skills_raw, dict) else []:
+        skill_id = int(entry.get("skill_id") or 0)
+        if skill_id:
+            levels[skill_id] = int(entry.get("active_skill_level") or entry.get("trained_skill_level") or 0)
+
+    if isinstance(queue_raw, list):
+        levels = apply_skill_queue_finished(levels, queue_raw, _utc_now())
+
+    names = _resolve_skill_names(list(levels))
+    esi_skills = {name: levels[sid] for sid, name in names.items() if not name.isdigit()}
+    implants = [int(t) for t in implants_raw if isinstance(t, int)] if isinstance(implants_raw, list) else []
+    return {
+        "character_id": char_id,
+        "character_name": resolved_name,
+        "skills": esi_skills,
+        "implants": implants,
+    }
+
+
+def import_character_esi_payload(
+    character_name: str | None = None,
+    *,
+    force_browser: bool = False,
+) -> dict[str, Any]:
+    """同步入口：从 ESI 获取单个角色的技能与增效体（有绑定且非强制浏览器则静默刷新）。
+
+    返回 ``{character_id, character_name, skills: {中文技能名: 等级}, implants: [type_id]}``。
+    """
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(_import_async(character_name, force_browser=force_browser))
+    finally:
+        loop.close()
+        try:
+            get_db().close_thread_connections()
+        except Exception:
+            log.debug("ESI 导入回收线程 DB 连接失败", exc_info=True)
