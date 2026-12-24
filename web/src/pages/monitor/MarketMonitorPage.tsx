@@ -92,6 +92,14 @@ export const MarketMonitorPage: React.FC = () => {
     }
   }, [mainTab, pulseTab, regionId, days, refreshTick, sseVersion, loadOverview]);
 
+  const handleSearchCatalog = useCallback(
+    (q: string) => {
+      setCatalogQuery(q);
+      void loadOverview({ query: q });
+    },
+    [loadOverview],
+  );
+
   const handleOpenDetail = useCallback((typeId: number, name: string, targetRegionId?: number) => {
     if (targetRegionId && targetRegionId > 0) {
       setRegionId(targetRegionId);
@@ -263,10 +271,7 @@ export const MarketMonitorPage: React.FC = () => {
                 setChainKey(k);
                 void loadOverview({ chain: k });
               }}
-              onSearchCatalog={(q) => {
-                setCatalogQuery(q);
-                void loadOverview({ query: q });
-              }}
+              onSearchCatalog={handleSearchCatalog}
               onAskAi={handleAskAi}
             />
             <PulseMoverTables

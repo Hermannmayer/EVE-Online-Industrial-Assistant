@@ -185,8 +185,8 @@ _COMPARE_COLS_TRADE: list[tuple[str, int, str]] = [
 ]
 
 _order_cache_lock = threading.Lock()
-_order_book_cache: dict[tuple[int, int], tuple[list[dict[str, Any]], list[dict[str, Any]], float]] = {}
-_station_name_cache: dict[int, str] = {}
+_order_book_cache = TtlLRUCache(max_size=256, ttl_seconds=int(_ORDER_CACHE_TTL_S))
+_station_name_cache = TtlLRUCache(max_size=4096, ttl_seconds=3600)
 _score_cache = TtlLRUCache(max_size=2000, ttl_seconds=1800)
 
 
@@ -812,7 +812,7 @@ async def _fetch_esi_order_side(
 
 
 async def _resolve_order_station_names(client: Any, location_ids: list[int]) -> None:
-    need = [int(lid) for lid in location_ids if lid and int(lid) not in _station_name_cache]
+    need = [int(lid) for lid in location_ids if lid and _station_name_cache.get(str(int(lid))) is None]
     if not need:
         return
     try:
@@ -820,11 +820,11 @@ async def _resolve_order_station_names(client: Any, location_ids: list[int]) -> 
         for lid in need:
             name = (local.get(lid) or ("", ""))[0]
             if name:
-                _station_name_cache[lid] = str(name)
+                _station_name_cache.set(str(lid), str(name))
     except Exception:
         log.warning("本地空间站名解析失败 count=%s", len(need), exc_info=True)
 
-    missing = [lid for lid in need if lid not in _station_name_cache]
+    missing = [lid for lid in need if _station_name_cache.get(str(lid)) is None]
     if not missing:
         return
     url = f"{_ESI_BASE_URL}/universe/names/"
@@ -836,7 +836,7 @@ async def _resolve_order_station_names(client: Any, location_ids: list[int]) -> 
                 for entry in data:
                     name = str(entry.get("name") or "")
                     if name and entry.get("id"):
-                        _station_name_cache[int(entry["id"])] = name
+                        _station_name_cache.set(str(int(entry["id"])), name)
         except Exception:
             log.debug("ESI /universe/names/ 批量解析空间站名失败", exc_info=True)
 
@@ -869,7 +869,7 @@ async def _fetch_live_orders_async(type_id: int, region_id: int) -> tuple[list[d
                     "volume_remain": int(o.get("volume_remain") or 0),
                     "volume_total": int(o.get("volume_total") or 0),
                     "location_id": lid,
-                    "location_name": _station_name_cache.get(lid) or str(lid),
+                    "location_name": _station_name_cache.get(str(lid)) or str(lid),
                     "issued": str(o.get("issued") or ""),
                     "duration": int(o.get("duration") or 0),
                 }
@@ -1750,7 +1750,7 @@ def get_item_detail(type_id: int, region: str = "Jita") -> dict[str, Any]:
 async def get_item_live_orders(type_id: int, region: str = "Jita", force: bool = False) -> dict[str, Any]:
     """实时 10 档买卖 ESI 挂单（5 分钟内存缓存；离线或失败时优雅降级返回 ``ok: false``，不抛 500）。"""
     region_id = int(TRADE_HUB_IDS.get(region, _JITA_RID))
-    cache_key = (int(type_id), region_id)
+    cache_key = f"{int(type_id)}:{region_id}"
     now = time.time()
 
     if not force:
@@ -1797,7 +1797,7 @@ async def get_item_live_orders(type_id: int, region: str = "Jita", force: bool =
         }
 
     with _order_cache_lock:
-        _order_book_cache[cache_key] = (buy_orders, sell_orders, now)
+        _order_book_cache.set(cache_key, (buy_orders, sell_orders, now))
 
     best_buy = max((float(o["price"]) for o in buy_orders), default=0.0)
     best_sell = min((float(o["price"]) for o in sell_orders if float(o["price"]) > 0), default=0.0)

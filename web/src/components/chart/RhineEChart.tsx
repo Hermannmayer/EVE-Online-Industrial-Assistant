@@ -197,6 +197,15 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
     if (pinnedIdxRef.current !== null) updatePinPosition(pinnedIdxRef.current);
   }, [option, themeId, accentId, fontSize, updatePinPosition]);
 
+  const onPointClickRef = useRef(onPointClick);
+  const onRangeSelectRef = useRef(onRangeSelect);
+  useEffect(() => {
+    onPointClickRef.current = onPointClick;
+  }, [onPointClick]);
+  useEffect(() => {
+    onRangeSelectRef.current = onRangeSelect;
+  }, [onRangeSelect]);
+
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -204,19 +213,22 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
     chart.on("click", (params: unknown) => {
       const p = params as { dataIndex?: number };
       if (typeof p?.dataIndex === "number") {
-        const next = pinnedIdx === p.dataIndex ? null : p.dataIndex;
-        setPinnedIdx(next);
-        updatePinPosition(next);
+        setPinnedIdx((prev) => {
+          const next = prev === p.dataIndex ? null : p.dataIndex!;
+          updatePinPosition(next);
+          return next;
+        });
       }
-      onPointClick?.(params);
+      onPointClickRef.current?.(params);
     });
-  }, [onPointClick, pinnedIdx, updatePinPosition]);
+  }, [updatePinPosition]);
 
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || !onRangeSelect) return;
+    if (!chart) return;
     chart.off("brushEnd");
     chart.on("brushEnd", (params: unknown) => {
+      if (!onRangeSelectRef.current) return;
       const p = params as { areas?: Array<{ coordRange?: [number, number] }> };
       const range = p?.areas?.[0]?.coordRange;
       if (!Array.isArray(range) || range.length < 2) return;
@@ -224,14 +236,14 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
       if (labels.length === 0) return;
       const fromIdx = Math.min(labels.length - 1, Math.max(0, Math.round(Math.min(range[0], range[1]))));
       const toIdx = Math.min(labels.length - 1, Math.max(0, Math.round(Math.max(range[0], range[1]))));
-      onRangeSelect({
+      onRangeSelectRef.current({
         fromIdx,
         toIdx,
         fromLabel: labels[fromIdx] ?? String(fromIdx),
         toLabel: labels[toIdx] ?? String(toIdx),
       });
     });
-  }, [onRangeSelect]);
+  }, []);
 
   useEffect(() => {
     if (pinnedIdx === null) return;

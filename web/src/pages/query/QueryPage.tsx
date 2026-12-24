@@ -1101,7 +1101,7 @@ export const QueryPage: React.FC = () => {
                 debounceMs={120}
                 onDebouncedChange={async (q) => {
                   if (!q.trim()) {
-                    setSuggestions([]);
+                    setSuggestions((prev) => (prev.length === 0 ? prev : []));
                     return;
                   }
                   const list = await apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(q)}&limit=30`);

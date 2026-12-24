@@ -194,39 +194,78 @@ def get_startup_checks() -> dict[str, Any]:
         {
             "key": "db_ref",
             "label": "reference.db",
+            "name": "reference.db",
             "ok": ref_ok,
+            "ready": ref_ok,
+            "state": "ready" if ref_ok else "missing",
             "detail": f"{_size_mb(REF_DB_PATH)} MB" if ref_ok else "文件缺失",
         },
         {
             "key": "db_mkt",
             "label": "market.db",
+            "name": "market.db",
             "ok": mkt_ok,
+            "ready": mkt_ok,
+            "state": "ready" if mkt_ok else "missing",
             "detail": f"{_size_mb(MKT_DB_PATH)} MB" if mkt_ok else "文件缺失",
         },
         {
             "key": "db_bp",
             "label": "blueprint.db",
+            "name": "blueprint.db",
             "ok": bp_ok,
+            "ready": bp_ok,
+            "state": "ready" if bp_ok else "missing",
             "detail": f"{_size_mb(BP_DB_PATH)} MB" if bp_ok else "文件缺失",
         },
         {
             "key": "db_user",
             "label": "user.db",
+            "name": "user.db",
             "ok": usr_ok,
+            "ready": usr_ok,
+            "state": "ready" if usr_ok else "missing",
             "detail": f"{_size_mb(USR_DB_PATH)} MB" if usr_ok else "文件缺失",
         },
-        {"key": "sde_items", "label": "SDE 物品表", "ok": item_count > 0, "detail": f"{item_count} 条记录"},
-        {"key": "market_prices", "label": "行情缓存", "ok": price_count > 0, "detail": f"{price_count} 条价格"},
+        {
+            "key": "sde_items",
+            "label": "SDE 物品表",
+            "name": "SDE 物品表",
+            "ok": item_count > 0,
+            "ready": item_count > 0,
+            "state": "ready" if item_count > 0 else "missing",
+            "detail": f"{item_count} 条记录",
+        },
+        {
+            "key": "market_prices",
+            "label": "行情缓存",
+            "name": "行情缓存",
+            "ok": price_count > 0,
+            "ready": price_count > 0,
+            "state": "ready" if price_count > 0 else "missing",
+            "detail": f"{price_count} 条价格",
+        },
         {
             "key": "parquet",
             "label": "Parquet 历史引擎",
+            "name": "Parquet 历史引擎",
             "ok": pq_ready,
+            "ready": pq_ready,
+            "state": "ready" if pq_ready else "missing",
             "detail": "已就绪" if pq_ready else "未生成（可选）",
         },
-        {"key": "user_settings", "label": "用户配置", "ok": cfg_ok, "detail": cfg_detail},
+        {
+            "key": "user_settings",
+            "label": "用户配置",
+            "name": "用户配置",
+            "ok": cfg_ok,
+            "ready": cfg_ok,
+            "state": "ready" if cfg_ok else "missing",
+            "detail": cfg_detail,
+        },
     ]
     all_ok = all(bool(s["ok"]) for s in steps if s["key"] != "parquet")
-    return {"ok": all_ok, "progress": 100, "steps": steps}
+    return {"ok": all_ok, "ready": all_ok, "progress": 100, "steps": steps}
 
 
 @router.get("/init/status")

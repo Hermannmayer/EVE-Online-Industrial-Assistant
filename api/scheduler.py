@@ -111,26 +111,49 @@ class BackgroundScheduler:
         if mins_ago is not None and mins_ago < interval_min:
             return
         self._last_sync_at = time.time()
-        regions = settings.get("update_regions") or ["Jita"]
+        regions_raw = settings.get("update_regions")
+        regions = [str(r) for r in regions_raw if r] if isinstance(regions_raw, list) and regions_raw else ["Jita"]
 
         def _job(_token: Any, report: Any) -> dict[str, Any]:
-            report(0, 1, "正在自动同步行情价格...")
-            from services.data_sync_service import run_data_sync
+            report(0, 1, f"正在自动同步行情价格（{', '.join(regions)}）...")
+            from services.data_sync_service import (
+                _emit_sync_event,
+                _record_sync_meta,
+                bump_cache_generation,
+            )
+            from services.importers import getprices
 
-            res = run_data_sync(["prices"], force=False)
+            def _pct_cb(_pct: int, msg: str) -> None:
+                if msg:
+                    report(0, 1, str(msg))
+
+            getprices.run_price_update(regions=regions, progress_cb=_pct_cb)
+            summary = f"实时市场价格已更新（{', '.join(regions)}）"
+            _record_sync_meta("prices", "ok", summary)
+            gen = bump_cache_generation(_emit=False)
+            try:
+                from services.market_chain_service import clear_market_chain_caches
+
+                clear_market_chain_caches()
+            except Exception:
+                log.debug("清理 market_chain 缓存失败", exc_info=True)
+            _emit_sync_event(["prices"], gen)
             publish_event("prices_updated", {"regions": regions, "auto": True})
             publish_event("price_freshness", get_price_freshness())
-            return {"ok": True, "result": res}
+            return {"ok": True, "regions": regions, "summary": summary}
 
         get_job_manager().submit("price_sync", "自动更新市场行情", _job)
 
     def _loop(self) -> None:
+        started_at = time.monotonic()
         if not self._stop.wait(2.5):
             self._run_daily_maintenance()
         while not self._stop.is_set():
             try:
                 publish_event("price_freshness", get_price_freshness())
-                self._check_auto_price_update()
+                # 启动后至少等待 30s 再做首次自动行情检查，避免与前端冷启动争抢 I/O
+                if time.monotonic() - started_at >= 30.0:
+                    self._check_auto_price_update()
             except Exception:
                 log.debug("后台调度循环执行异常", exc_info=True)
             finally:

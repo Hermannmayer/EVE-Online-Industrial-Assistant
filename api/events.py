@@ -9,7 +9,7 @@ import time
 from collections.abc import AsyncGenerator
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
 from api.jobs import get_job_manager
@@ -43,6 +43,20 @@ class EventBroadcaster:
         self._lock = threading.RLock()
         self._subscribers: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]] = []
         self._wired = False
+        self._shutdown = threading.Event()
+
+    def shutdown(self) -> None:
+        """通知所有活跃 SSE 流尽快退出，避免应用关闭时等待超时。"""
+        self._shutdown.set()
+        self.publish("__shutdown__", {})
+
+    def reset_shutdown(self) -> None:
+        """重置停止标志（测试或重启场景使用）。"""
+        self._shutdown.clear()
+
+    def is_shutting_down(self) -> bool:
+        """返回广播器是否已收到停止信号。"""
+        return self._shutdown.is_set()
 
     def ensure_wired(self) -> None:
         """幂等挂载全局领域事件总线与任务管理器监听器。"""
@@ -113,7 +127,7 @@ def publish_event(event_name: str, payload: dict[str, Any] | None = None) -> Non
 
 
 @router.get("/stream")
-async def event_stream() -> StreamingResponse:
+async def event_stream(request: Request) -> StreamingResponse:
     """SSE 事件流端点：实时下发业务变更、任务进度、Toast 与价格预警。"""
     entry = _broadcaster.subscribe()
     _loop, queue = entry
@@ -121,9 +135,13 @@ async def event_stream() -> StreamingResponse:
     async def _gen() -> AsyncGenerator[str]:
         try:
             yield f"data: {json.dumps({'event': 'connected', 'data': {}, 'ts': time.time()}, ensure_ascii=False)}\n\n"
-            while True:
+            while not _broadcaster.is_shutting_down():
+                if await request.is_disconnected():
+                    break
                 try:
-                    msg = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    msg = await asyncio.wait_for(queue.get(), timeout=5.0)
+                    if msg.get("event") == "__shutdown__":
+                        break
                     yield f"data: {json.dumps(msg, ensure_ascii=False, default=str)}\n\n"
                 except TimeoutError:
                     yield ": keep-alive\n\n"

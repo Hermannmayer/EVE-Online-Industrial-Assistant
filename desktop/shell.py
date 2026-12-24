@@ -189,6 +189,7 @@ class _Win32FramelessChrome:
         self._orig_wndproc: int | None = None
         self._wndproc_ref: Any = None
         self._installed = False
+        self._cached_border_width: int = 8
 
     def install(self) -> bool:
         if sys.platform != "win32" or not self.hwnd or self._installed:
@@ -197,8 +198,9 @@ class _Win32FramelessChrome:
             import ctypes
             import ctypes.wintypes
 
-            user32 = ctypes.windll.user32
-            dwmapi = ctypes.windll.dwmapi
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+            self._cached_border_width = max(0, _win32_border_width(user32, self.hwnd))
 
             GWL_STYLE = -16
             GWLP_WNDPROC = -4
@@ -215,6 +217,7 @@ class _Win32FramelessChrome:
             WM_NCCALCSIZE = 0x0083
             WM_NCHITTEST = 0x0084
             WM_NCACTIVATE = 0x0086
+            WM_DPICHANGED = 0x02E0
 
             HTCLIENT = 1
             HTLEFT, HTRIGHT, HTTOP = 10, 11, 12
@@ -276,11 +279,13 @@ class _Win32FramelessChrome:
 
             def _wndproc(h: int, msg: int, wparam: int, lparam: int) -> int:
                 try:
+                    if msg == WM_DPICHANGED:
+                        self._cached_border_width = max(0, _win32_border_width(user32, h))
                     if msg == WM_NCCALCSIZE:
                         if wparam and user32.IsZoomed(h):
                             # 最大化时收缩隐藏边框像素，防止边缘内容被裁切
                             params = NCCALCSIZE_PARAMS.from_address(int(lparam))
-                            border = max(0, _win32_border_width(user32, h))
+                            border = self._cached_border_width
                             params.rgrc[0].left += border
                             params.rgrc[0].top += border
                             params.rgrc[0].right -= border
@@ -306,7 +311,7 @@ class _Win32FramelessChrome:
                             if user32.GetWindowRect(h, ctypes.byref(rect)):
                                 x = ctypes.c_short(int(lparam) & 0xFFFF).value
                                 y = ctypes.c_short((int(lparam) >> 16) & 0xFFFF).value
-                                margin = max(6, _win32_border_width(user32, h))
+                                margin = max(6, self._cached_border_width)
                                 left = x <= rect.left + margin
                                 right = x >= rect.right - margin
                                 top = y <= rect.top + margin
@@ -575,8 +580,8 @@ class DesktopBridge:
                 import ctypes
 
                 CF_UNICODETEXT = 13
-                user32 = ctypes.windll.user32
-                kernel32 = ctypes.windll.kernel32
+                user32 = ctypes.WinDLL("user32", use_last_error=True)
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
                 kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
                 kernel32.GlobalLock.restype = ctypes.c_void_p
                 kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
@@ -621,8 +626,8 @@ class DesktopBridge:
 
                 CF_UNICODETEXT = 13
                 GMEM_MOVEABLE = 0x0002
-                user32 = ctypes.windll.user32
-                kernel32 = ctypes.windll.kernel32
+                user32 = ctypes.WinDLL("user32", use_last_error=True)
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
                 kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
                 kernel32.GlobalAlloc.restype = ctypes.c_void_p
                 kernel32.GlobalLock.argtypes = [ctypes.c_void_p]

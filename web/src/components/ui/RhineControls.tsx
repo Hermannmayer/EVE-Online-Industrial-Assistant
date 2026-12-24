@@ -84,14 +84,31 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
   className = "",
 }) => {
   const timerRef = useRef<number | null>(null);
+  const onDebouncedRef = useRef(onDebouncedChange);
+  const mountedRef = useRef(false);
+  const lastEmittedRef = useRef(value);
+
   useEffect(() => {
-    if (!onDebouncedChange) return;
+    onDebouncedRef.current = onDebouncedChange;
+  }, [onDebouncedChange]);
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      lastEmittedRef.current = value;
+      return;
+    }
+    if (!onDebouncedRef.current) return;
+    if (value === lastEmittedRef.current) return;
     if (timerRef.current) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => onDebouncedChange(value), debounceMs);
+    timerRef.current = window.setTimeout(() => {
+      lastEmittedRef.current = value;
+      onDebouncedRef.current?.(value);
+    }, debounceMs);
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
     };
-  }, [value, debounceMs, onDebouncedChange]);
+  }, [value, debounceMs]);
 
   return (
     <div

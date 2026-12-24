@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from core.cache import TtlLRUCache
 from core.constants import TRADE_HUB_IDS
 from core.eve_formulas import calc_broker_rate, calc_sales_tax_rate
 from core.logger import log
@@ -1025,6 +1026,9 @@ def delete_watchlist_item(item_id: int) -> dict[str, Any]:
 # ════════════════════════════════════════════════════════════════
 
 
+_overview_cache = TtlLRUCache(max_size=32, ttl_seconds=30)
+
+
 @router.get("/overview")
 def pulse_overview(
     region_id: int = Query(default=_DEFAULT_REGION_ID),
@@ -1033,8 +1037,23 @@ def pulse_overview(
     catalog_query: str = Query(default=""),
     catalog_role: str = Query(default="product"),
 ) -> dict[str, Any]:
-    """市场脉冲概览：指数卡片、动态产业链剪刀差曲线与产业链目录表。"""
+    """市场脉冲概览：指数卡片、动态产业链剪刀差曲线与产业链目录表（带 30 秒 TTL 缓存）。"""
     rid = int(region_id)
+    req_key = (chain_key or "").strip()
+    cat_q = (catalog_query or "").strip()
+    cat_role = (catalog_role or "product").strip() or "product"
+    cache_gen = 0
+    try:
+        from services.data_sync_service import get_cache_generation
+
+        cache_gen = int(get_cache_generation())
+    except Exception:
+        log.debug("读取缓存代际失败，退回 0", exc_info=True)
+    cache_key = f"{rid}|{int(days)}|{req_key}|{cat_q}|{cat_role}|{cache_gen}"
+    cached = _overview_cache.get(cache_key)
+    if isinstance(cached, dict):
+        return cached
+
     pq_ready = history_parquet_store.has_parquet_history()
     latest = history_parquet_store.query_latest_history_date() if pq_ready else None
 
@@ -1092,7 +1111,7 @@ def pulse_overview(
         except Exception:
             log.debug("读取 market_index_daily 失败", exc_info=True)
 
-    return {
+    result: dict[str, Any] = {
         "region_id": rid,
         "days": int(days),
         "parquet_ready": pq_ready,
@@ -1104,6 +1123,8 @@ def pulse_overview(
         "active_chain": active_chain,
         "catalog": catalog,
     }
+    _overview_cache.set(cache_key, result)
+    return result
 
 
 @router.get("/movers")

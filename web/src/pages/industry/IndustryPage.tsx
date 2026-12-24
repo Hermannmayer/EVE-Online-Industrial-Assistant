@@ -581,15 +581,19 @@ export const IndustryPage: React.FC = () => {
     if (view === "startable") loadStartable();
   }, [industryEventTick, view, loadPlans, loadGantt, loadStartable]);
 
-  // 运行中计划倒计时心跳：每秒本地递减 + 每 30 秒静默同步服务端到期状态
+  // 运行中计划倒计时心跳：仅在有运行中计划时每秒本地递减 + 每 30 秒静默同步服务端到期状态
+  const hasRunningPlan = useMemo(() => plans.some((p) => isRunningStatus(p.status)), [plans]);
   useEffect(() => {
-    const secTimer = window.setInterval(() => setTickOffset((t) => t + 1), 1000);
     const syncTimer = window.setInterval(() => loadPlans(true), 30000);
+    if (!hasRunningPlan) {
+      return () => window.clearInterval(syncTimer);
+    }
+    const secTimer = window.setInterval(() => setTickOffset((t) => t + 1), 1000);
     return () => {
       window.clearInterval(secTimer);
       window.clearInterval(syncTimer);
     };
-  }, [loadPlans]);
+  }, [hasRunningPlan, loadPlans]);
 
   // 持久化列宽与显隐
   useEffect(() => {
@@ -1169,7 +1173,7 @@ export const IndustryPage: React.FC = () => {
               debounceMs={120}
               onDebouncedChange={async (q) => {
                 if (!q.trim()) {
-                  setQuickHits([]);
+                  setQuickHits((prev) => (prev.length === 0 ? prev : []));
                   return;
                 }
                 const list = await apiGet<SuggestHit[]>(`/api/query/suggest?q=${encodeURIComponent(q)}&limit=10`).catch(

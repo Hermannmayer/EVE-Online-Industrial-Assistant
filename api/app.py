@@ -23,12 +23,16 @@ _DEFAULT_WEB_DIST = _REPO_ROOT / "web" / "dist"
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    import anyio
+
+    anyio.to_thread.current_default_thread_limiter().total_tokens = 12
     events.get_broadcaster().ensure_wired()
     get_scheduler().start()
     try:
         yield
     finally:
         get_scheduler().stop()
+        events.get_broadcaster().shutdown()
 
 
 def create_app(*, web_dist: str | Path | None = None) -> FastAPI:

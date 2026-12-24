@@ -9,9 +9,11 @@ from __future__ import annotations
 import os
 import shutil
 import sqlite3
+import threading
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,56 @@ __all__ = [
     "query_latest_history_date",
     "query_rolling_item_metrics",
 ]
+
+_DUCKDB_THREADS = 2
+_DUCKDB_MEMORY_LIMIT = "512MB"
+_DUCKDB_LOCK = threading.RLock()
+_SHARED_READ_CON: duckdb.DuckDBPyConnection | None = None
+_LATEST_DATE_TTL_SEC = 30.0
+_LATEST_DATE_CACHE: dict[tuple[str, int | None], tuple[float, int, str | None]] = {}
+_LATEST_DATE_LOCK = threading.Lock()
+
+
+def _configure_duckdb(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
+    """限制 DuckDB 单实例线程数与内存上限，防止高并发扫描打爆主机资源。"""
+    con.execute(f"SET threads = {_DUCKDB_THREADS}")
+    con.execute(f"SET memory_limit = '{_DUCKDB_MEMORY_LIMIT}'")
+    return con
+
+
+def _new_limited_duckdb() -> duckdb.DuckDBPyConnection:
+    """创建受线程数与内存上限约束的 DuckDB 内存连接（用于写入/导出）。"""
+    return _configure_duckdb(duckdb.connect(database=":memory:"))
+
+
+def _get_cache_generation() -> int:
+    """读取全局数据缓存代际；查询失败时退回 0。"""
+    try:
+        from services.data_sync_service import get_cache_generation
+
+        return int(get_cache_generation())
+    except Exception:
+        log.debug("读取缓存代际失败，退回 0", exc_info=True)
+        return 0
+
+
+@contextmanager
+def _shared_read_duckdb() -> Generator[duckdb.DuckDBPyConnection]:
+    """借用进程级受控只读 DuckDB 连接（RLock 串行化，异常后安全重建）。"""
+    global _SHARED_READ_CON
+    with _DUCKDB_LOCK:
+        if _SHARED_READ_CON is None:
+            _SHARED_READ_CON = _new_limited_duckdb()
+        try:
+            yield _SHARED_READ_CON
+        except duckdb.Error:
+            try:
+                _SHARED_READ_CON.close()
+            except Exception:
+                log.debug("关闭异常 DuckDB 连接失败", exc_info=True)
+            _SHARED_READ_CON = None
+            raise
+
 
 _EXPORT_BATCH_SIZE = 50_000
 _CREATE_HISTORY_TABLE_SQL = """
@@ -209,7 +261,7 @@ def export_sqlite_history_to_parquet(
     tmp_dir = parent / f".{target_dir.name}.tmp-{uuid.uuid4().hex[:8]}"
     backup_dir = parent / f".{target_dir.name}.bak-{uuid.uuid4().hex[:8]}"
 
-    con = duckdb.connect(database=":memory:")
+    con = _new_limited_duckdb()
     try:
         fast = _export_via_duckdb_sqlite(src_path, con, tmp_dir)
         if fast is not None:
@@ -297,7 +349,7 @@ def append_history_rows(
         existing_files = sorted(part_dir.glob("*.parquet"))
         tmp_file = part_dir / f".merge-{uuid.uuid4().hex[:8]}.parquet"
         out_file = part_dir / "data_0.parquet"
-        con = duckdb.connect(database=":memory:")
+        con = _new_limited_duckdb()
         try:
             con.execute(
                 """
@@ -405,9 +457,9 @@ def query_item_history(
         params.append(cutoff)
     sql += " ORDER BY date ASC"
 
-    con = duckdb.connect(database=":memory:")
     try:
-        rows = con.execute(sql, params).fetchall()
+        with _shared_read_duckdb() as con:
+            rows = con.execute(sql, params).fetchall()
         return [
             {
                 "date": str(r[0]),
@@ -422,8 +474,6 @@ def query_item_history(
     except Exception:
         log.debug("DuckDB query_item_history 失败 type_id=%s region_id=%s", type_id, region_id, exc_info=True)
         return []
-    finally:
-        con.close()
 
 
 def query_daily_weighted_index(
@@ -478,22 +528,19 @@ def query_daily_weighted_index(
     FROM daily
     ORDER BY date ASC
     """
-    con = duckdb.connect(database=":memory:")
-    try:
+    with _shared_read_duckdb() as con:
         rows = con.execute(sql, params).fetchall()
-        return [
-            {
-                "date": str(r[0]),
-                "weighted_avg": float(r[1] or 0.0),
-                "turnover": float(r[2] or 0.0),
-                "total_volume": int(r[3] or 0),
-                "item_count": int(r[4] or 0),
-                "ma": float(r[5] or 0.0),
-            }
-            for r in rows
-        ]
-    finally:
-        con.close()
+    return [
+        {
+            "date": str(r[0]),
+            "weighted_avg": float(r[1] or 0.0),
+            "turnover": float(r[2] or 0.0),
+            "total_volume": int(r[3] or 0),
+            "item_count": int(r[4] or 0),
+            "ma": float(r[5] or 0.0),
+        }
+        for r in rows
+    ]
 
 
 def query_rolling_item_metrics(
@@ -540,29 +587,26 @@ def query_rolling_item_metrics(
     FROM scoped
     GROUP BY type_id
     """
-    con = duckdb.connect(database=":memory:")
-    try:
+    with _shared_read_duckdb() as con:
         rows = con.execute(sql, [int(region_id), *clean_ids]).fetchall()
-        out: dict[int, dict[str, Any]] = {}
-        for r in rows:
-            tid = int(r[0])
-            latest_price = float(r[2] or 0.0)
-            price_7d_ago = float(r[6]) if r[6] is not None else None
-            chg_7d_pct: float | None = None
-            if price_7d_ago is not None and price_7d_ago > 0:
-                chg_7d_pct = (latest_price - price_7d_ago) / price_7d_ago * 100.0
-            out[tid] = {
-                "type_id": tid,
-                "latest_date": str(r[1] or ""),
-                "latest_price": latest_price,
-                "avg_7d": float(r[3] or 0.0),
-                "avg_window": float(r[4] or 0.0),
-                "avg_daily_turnover": float(r[5] or 0.0),
-                "change_7d_pct": chg_7d_pct,
-            }
-        return out
-    finally:
-        con.close()
+    out: dict[int, dict[str, Any]] = {}
+    for r in rows:
+        tid = int(r[0])
+        latest_price = float(r[2] or 0.0)
+        price_7d_ago = float(r[6]) if r[6] is not None else None
+        chg_7d_pct: float | None = None
+        if price_7d_ago is not None and price_7d_ago > 0:
+            chg_7d_pct = (latest_price - price_7d_ago) / price_7d_ago * 100.0
+        out[tid] = {
+            "type_id": tid,
+            "latest_date": str(r[1] or ""),
+            "latest_price": latest_price,
+            "avg_7d": float(r[3] or 0.0),
+            "avg_window": float(r[4] or 0.0),
+            "avg_daily_turnover": float(r[5] or 0.0),
+            "change_7d_pct": chg_7d_pct,
+        }
+    return out
 
 
 def query_latest_history_date(
@@ -570,19 +614,26 @@ def query_latest_history_date(
     *,
     parquet_dir: str | Path | None = None,
 ) -> str | None:
-    """查询 Parquet 历史行情中的最新日期。"""
+    """查询 Parquet 历史行情中的最新日期（带 30 秒 TTL 与缓存代际失效）。"""
     root = _resolve_dir(parquet_dir)
     if not has_parquet_history(root):
         return None
+    cache_key = (str(root), int(region_id) if region_id is not None else None)
+    gen = _get_cache_generation()
+    now = time.monotonic()
+    with _LATEST_DATE_LOCK:
+        cached = _LATEST_DATE_CACHE.get(cache_key)
+        if cached is not None and cached[1] == gen and now - cached[0] < _LATEST_DATE_TTL_SEC:
+            return cached[2]
     glob_path = _parquet_glob(root)
     sql = f"SELECT MAX(date) FROM read_parquet('{glob_path}', hive_partitioning=true)"
     params: list[Any] = []
     if region_id is not None:
         sql += " WHERE region_id = ?"
         params.append(int(region_id))
-    con = duckdb.connect(database=":memory:")
-    try:
+    with _shared_read_duckdb() as con:
         row = con.execute(sql, params).fetchone()
-        return str(row[0]) if row and row[0] else None
-    finally:
-        con.close()
+    result = str(row[0]) if row and row[0] else None
+    with _LATEST_DATE_LOCK:
+        _LATEST_DATE_CACHE[cache_key] = (now, gen, result)
+    return result

@@ -35,6 +35,7 @@ from services.ai_tools import (
     tool_schemas,
     truncate_tool_result,
 )
+from services.database_manager import get_db
 from services.event_bus import (
     EVENT_PLANS_CHANGED,
     EVENT_WATCHLIST_CHANGED,
@@ -367,6 +368,10 @@ def _run_chat_stream_round(
         except Exception as err:
             result_box["error"] = err
         finally:
+            try:
+                get_db().close_thread_connections()
+            except Exception:
+                log.debug("AI 流式线程回收 DB 连接失败", exc_info=True)
             ev_queue.put(None)
 
     worker = threading.Thread(target=_worker, daemon=True, name="ai-chat-stream-round")
@@ -1080,9 +1085,26 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                         executed_map: dict[int, tuple[str, dict[str, Any], int, bool, str, dict[str, Any]]] = {}
                         if executable:
                             max_workers = min(_MAX_ROUND_TOOL_CALLS, len(executable))
+
+                            def _run_tool_with_cleanup(
+                                name: str, args: dict[str, Any]
+                            ) -> tuple[str, dict[str, Any], int, bool, str, dict[str, Any]]:
+                                try:
+                                    return _execute_single_tool(name, args)
+                                finally:
+                                    try:
+                                        get_db().close_thread_connections()
+                                    except Exception:
+                                        log.debug("AI 工具线程回收 DB 连接失败", exc_info=True)
+
                             with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="ai-tool") as pool:
                                 fut_map = {
-                                    pool.submit(_execute_single_tool, t_name, t_args): (idx, t_name, t_args, t_call_id)
+                                    pool.submit(_run_tool_with_cleanup, t_name, t_args): (
+                                        idx,
+                                        t_name,
+                                        t_args,
+                                        t_call_id,
+                                    )
                                     for idx, t_name, t_args, t_call_id in executable
                                 }
                                 for fut in as_completed(fut_map):

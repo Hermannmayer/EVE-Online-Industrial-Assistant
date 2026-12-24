@@ -101,8 +101,32 @@ class DatabaseManager:
         self._active_checkouts: int = 0
         self._closing: bool = False
         self._all_connections: list[sqlite3.Connection] = []
-        self._thread_caches: list[dict[str, sqlite3.Connection]] = []
-        self._thread_depths: list[dict[str, int]] = []
+        self._thread_caches: list[tuple[int, dict[str, sqlite3.Connection]]] = []
+        self._thread_depths: list[tuple[int, dict[str, int]]] = []
+
+    def _reap_dead_threads_locked(self) -> None:
+        """清理已退出线程遗留的连接缓存与深度表，避免短命线程导致连接与内存泄漏。"""
+        alive = {t.ident for t in threading.enumerate() if t.ident is not None}
+        if not alive:
+            return
+        surviving_caches: list[tuple[int, dict[str, sqlite3.Connection]]] = []
+        dead_conns: list[sqlite3.Connection] = []
+        for tid, cache in self._thread_caches:
+            if tid in alive:
+                surviving_caches.append((tid, cache))
+            else:
+                dead_conns.extend(cache.values())
+                cache.clear()
+        self._thread_caches = surviving_caches
+        self._thread_depths = [(tid, depths) for tid, depths in self._thread_depths if tid in alive]
+        if dead_conns:
+            dead_ids = {id(c) for c in dead_conns}
+            self._all_connections = [c for c in self._all_connections if id(c) not in dead_ids]
+            for conn in dead_conns:
+                try:
+                    conn.close()
+                except Exception:
+                    log.debug("回收已退出线程 SQLite 连接失败", exc_info=True)
 
     # ---- 内部：按线程缓存连接 ----
 
@@ -111,8 +135,10 @@ class DatabaseManager:
         if not hasattr(self._local, "connections"):
             cache: dict[str, sqlite3.Connection] = {}
             self._local.connections = cache
+            tid = threading.get_ident()
             with self._registry_lock:
-                self._thread_caches.append(cache)
+                self._reap_dead_threads_locked()
+                self._thread_caches.append((tid, cache))
         caches: dict[str, sqlite3.Connection] = self._local.connections
         return caches
 
@@ -121,8 +147,9 @@ class DatabaseManager:
         if not hasattr(self._local, "depths"):
             depths: dict[str, int] = {}
             self._local.depths = depths
+            tid = threading.get_ident()
             with self._registry_lock:
-                self._thread_depths.append(depths)
+                self._thread_depths.append((tid, depths))
         depths_map: dict[str, int] = self._local.depths
         return depths_map
 
@@ -380,10 +407,11 @@ class DatabaseManager:
                 self._barrier_cond.wait(timeout=remaining)
             conns = list(self._all_connections)
             self._all_connections.clear()
-            for cache in self._thread_caches:
+            for _tid, cache in self._thread_caches:
                 cache.clear()
-            for depths in self._thread_depths:
+            for _tid, depths in self._thread_depths:
                 depths.clear()
+            self._reap_dead_threads_locked()
         for conn in conns:
             try:
                 conn.close()
