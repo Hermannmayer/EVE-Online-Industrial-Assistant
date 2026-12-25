@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
-import { copyToClipboard } from "../../lib/desktop";
+import { copyToClipboard, formatBlueprintGameName } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
 import {
   RhineBadge,
@@ -98,7 +98,7 @@ interface BlueprintRow {
 
 interface PriceSettings {
   mat_hub: string;
-  mat_price_type: "sell" | "buy" | "avg";
+  mat_price_type: "sell" | "buy" | "avg" | "tiered";
   mat_mult: number;
   prod_hub: string;
   prod_price_type: "sell" | "buy" | "avg";
@@ -171,7 +171,10 @@ function formatMfgTime(secs: number): string {
 function normalizePriceSettings(raw?: Partial<PriceSettings> | null): PriceSettings {
   const matMult = Number(raw?.mat_mult);
   const prodMult = Number(raw?.prod_mult);
-  const matType = raw?.mat_price_type === "buy" || raw?.mat_price_type === "avg" ? raw.mat_price_type : "sell";
+  const matType =
+    raw?.mat_price_type === "buy" || raw?.mat_price_type === "avg" || raw?.mat_price_type === "tiered"
+      ? raw.mat_price_type
+      : "sell";
   const prodType = raw?.prod_price_type === "buy" || raw?.prod_price_type === "avg" ? raw.prod_price_type : "sell";
   return {
     mat_hub: raw?.mat_hub || "Jita",
@@ -216,7 +219,7 @@ const EveIconCell: React.FC<{ typeId: number | null | undefined; size: number }>
 interface PriceSourceRowProps {
   label: string;
   hub: string;
-  priceType: "sell" | "buy" | "avg";
+  priceType: "sell" | "buy" | "avg" | "tiered";
   mult: number;
   onChange: (patch: Partial<PriceSettings>) => void;
   hubKey: "mat_hub" | "prod_hub";
@@ -274,13 +277,14 @@ const PriceSourceRow: React.FC<PriceSourceRowProps> = ({
       </select>
       <select
         value={priceType}
-        onChange={(e) => onChange({ [typeKey]: e.target.value as "sell" | "buy" | "avg" })}
+        onChange={(e) => onChange({ [typeKey]: e.target.value as "sell" | "buy" | "avg" | "tiered" })}
         style={{ fontSize: "var(--fs-base)" }}
         className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
       >
+        {typeKey === "mat_price_type" && <option value="tiered">智能分级</option>}
         {PRICE_TYPE_OPTIONS.map((pt) => (
           <option key={pt.value} value={pt.value}>
-            {pt.label}
+            {typeKey === "mat_price_type" && pt.value === "sell" ? "卖价(扫货)" : pt.label}
           </option>
         ))}
         {priceType === "avg" && <option value="avg">均价</option>}
@@ -363,6 +367,8 @@ export const StoragePage: React.FC = () => {
   const [walletImportOpen, setWalletImportOpen] = useState(false);
   const [coverageOpen, setCoverageOpen] = useState(false);
   const [bpImportOpen, setBpImportOpen] = useState(false);
+  const [clearBpOpen, setClearBpOpen] = useState(false);
+  const [clearingBps, setClearingBps] = useState(false);
 
   const [batchCostItems, setBatchCostItems] = useState<
     { id: number; type_id?: number; name: string; cost_price: number }[]
@@ -400,8 +406,7 @@ export const StoragePage: React.FC = () => {
       const list = Array.isArray(res.items) ? res.items : [];
       setHangars(list);
       setHangarId((prev) => {
-        if (prev === null) return null;
-        if (list.some((h) => h.id === prev)) return prev;
+        if (prev !== null && list.some((h) => h.id === prev)) return prev;
         return list[0]?.id ?? null;
       });
     } catch (err) {
@@ -413,9 +418,19 @@ export const StoragePage: React.FC = () => {
 
   const loadItems = useCallback(
     async (activeHangar: number | null = hangarId) => {
+      if (activeHangar === null) {
+        setItems([]);
+        setItemTotals({
+          item_count: 0,
+          sell_total_value: 0,
+          unreliable_count: 0,
+          unreliable_value: 0,
+          book_total_cost: 0,
+        });
+        return;
+      }
       setItemsLoading(true);
       try {
-        const qs = activeHangar !== null ? `?hangar_id=${activeHangar}` : "";
         const res = await apiGet<{
           items?: InventoryItemRow[];
           item_count?: number;
@@ -423,7 +438,7 @@ export const StoragePage: React.FC = () => {
           unreliable_count?: number;
           unreliable_value?: number;
           book_total_cost?: number;
-        }>(`/api/inventory/items${qs}`);
+        }>(`/api/inventory/items?hangar_id=${activeHangar}`);
         const rows = Array.isArray(res.items) ? res.items : [];
         setItems(rows);
         setItemTotals({
@@ -444,10 +459,15 @@ export const StoragePage: React.FC = () => {
 
   const loadBlueprints = useCallback(
     async (activeHangar: number | null = hangarId) => {
+      if (activeHangar === null) {
+        setBlueprints([]);
+        setBpSummary({ total: 0, bpo: 0, bpc: 0, unused: 0 });
+        return;
+      }
       setBpsLoading(true);
       try {
         const params = new URLSearchParams();
-        if (activeHangar !== null) params.set("hangar_id", String(activeHangar));
+        params.set("hangar_id", String(activeHangar));
         if (bpTypeFilter && bpTypeFilter !== "all") params.set("type_filter", bpTypeFilter);
         if (bpTechFilter && bpTechFilter !== "all" && bpTechFilter !== "faction") {
           params.set("tech_level", bpTechFilter);
@@ -513,7 +533,7 @@ export const StoragePage: React.FC = () => {
     [hangars, hangarId]
   );
 
-  const currentHangarLabel = currentHangar ? getHangarDisplayLabel(currentHangar) : "全部机库";
+  const currentHangarLabel = currentHangar ? getHangarDisplayLabel(currentHangar) : "未配置机库";
 
   const filteredBlueprints = useMemo(() => {
     return blueprints.filter((bp) => {
@@ -665,6 +685,30 @@ export const StoragePage: React.FC = () => {
       await loadBlueprints(hangarId);
     } catch (err) {
       pushToast("删除蓝图失败", String(err), "error");
+    }
+  };
+
+  const handleClearHangarBlueprints = async () => {
+    if (hangarId === null) return;
+    setClearingBps(true);
+    try {
+      const res = await apiGet<{ items?: BlueprintRow[] }>(`/api/inventory/blueprints?hangar_id=${hangarId}`);
+      const ids = (Array.isArray(res.items) ? res.items : []).map((r) => r.id).filter((id) => id > 0);
+      if (ids.length === 0) {
+        pushToast("当前机库无蓝图", `${currentHangarLabel} 已经是空的`, "info");
+        setClearBpOpen(false);
+        return;
+      }
+      const delRes = await apiSend<{ deleted?: number }>("POST", "/api/inventory/blueprints/batch-delete", {
+        blueprint_ids: ids,
+      });
+      pushToast("已清空机库蓝图", `共删除 ${Number(delRes.deleted ?? ids.length)} 张蓝图`, "success");
+      setClearBpOpen(false);
+      await loadBlueprints(hangarId);
+    } catch (err) {
+      pushToast("清空机库蓝图失败", String(err), "error");
+    } finally {
+      setClearingBps(false);
     }
   };
 
@@ -1226,7 +1270,7 @@ export const StoragePage: React.FC = () => {
   }, [activeTab, bpSummary, itemTotals, shortageItems.length]);
 
   const otherHangarsForPick = useMemo(
-    () => hangars.filter((h) => hangarId === null || h.id !== hangarId),
+    () => hangars.filter((h) => h.id !== hangarId),
     [hangars, hangarId]
   );
 
@@ -1240,11 +1284,13 @@ export const StoragePage: React.FC = () => {
           </span>
           <select
             value={hangarId ?? ""}
-            onChange={(e) => setHangarId(e.target.value ? Number(e.target.value) : null)}
+            onChange={(e) => {
+              if (e.target.value) setHangarId(Number(e.target.value));
+            }}
             style={{ fontSize: "var(--fs-base)" }}
             className="h-7 min-w-[240px] max-w-[360px] px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
           >
-            <option value="">全部机库</option>
+            {hangars.length === 0 && <option value="">暂无机库</option>}
             {hangars.map((h) => (
               <option key={h.id} value={h.id}>
                 {getHangarDisplayLabel(h)}
@@ -1477,6 +1523,13 @@ export const StoragePage: React.FC = () => {
             <RhineButton onClick={() => void loadBlueprints(hangarId)} disabled={bpsLoading}>
               {bpsLoading ? "计算中..." : "刷新计算"}
             </RhineButton>
+            <RhineButton
+              variant="danger"
+              disabled={hangarId === null || bpSummary.total === 0}
+              onClick={() => setClearBpOpen(true)}
+            >
+              清空当前机库蓝图
+            </RhineButton>
             <div className="flex-1" />
             <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
               <RhineBadge tone="neutral">总计 {bpSummary.total}</RhineBadge>
@@ -1606,7 +1659,15 @@ export const StoragePage: React.FC = () => {
                   },
                   {
                     label: "复制蓝图名称",
-                    onClick: () => void copyToClipboard(targetRows.map((r) => bpDisplayName(r)).join("\n")),
+                    onClick: () => {
+                      const text = targetRows.map((r) => formatBlueprintGameName(bpDisplayName(r))).join("\n");
+                      void copyToClipboard(text);
+                      pushToast(
+                        "已复制蓝图名称",
+                        targetRows.length === 1 ? text : `已复制 ${targetRows.length} 个蓝图名称`,
+                        "success"
+                      );
+                    },
                   },
                   {
                     label: "复制 Type ID",
@@ -1741,11 +1802,38 @@ export const StoragePage: React.FC = () => {
         defaultHangarId={hangarId ?? hangars[0]?.id}
         onOpenChange={setBpImportOpen}
         onApplied={(cnt) => {
-          pushToast("蓝图导入完成", `已入库/更新 ${cnt} 条蓝图`, "success");
+          pushToast("蓝图导入完成", `已变动 ${cnt} 张蓝图`, "success");
           void loadBlueprints(hangarId);
         }}
         onError={(m) => pushToast("蓝图导入失败", m, "error")}
       />
+
+      {/* 清空当前机库蓝图二次确认 */}
+      <RhineDialog
+        open={clearBpOpen}
+        onOpenChange={setClearBpOpen}
+        title="清空当前机库蓝图"
+        subtitle={`目标机库：${currentHangarLabel}（共 ${bpSummary.total} 张）`}
+        width={420}
+        footer={
+          <div className="flex items-center justify-end gap-2 w-full">
+            <RhineButton onClick={() => setClearBpOpen(false)} disabled={clearingBps}>
+              取消
+            </RhineButton>
+            <RhineButton
+              variant="danger"
+              disabled={clearingBps}
+              onClick={() => void handleClearHangarBlueprints()}
+            >
+              {clearingBps ? "清空中..." : "确认清空"}
+            </RhineButton>
+          </div>
+        }
+      >
+        <p className="text-[12px] text-[var(--text-primary)] leading-relaxed">
+          将删除「{currentHangarLabel}」下的全部 <b>{bpSummary.total}</b> 张蓝图（不受当前筛选条件影响），并自动解除相关计划对这些蓝图的绑定。此操作不可撤销。
+        </p>
+      </RhineDialog>
 
       {/* 蓝图规划录入弹窗 */}
       <BlueprintPlanDialog

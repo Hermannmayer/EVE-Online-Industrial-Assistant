@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core.constants import PLAN_TERMINAL_STATUSES
+from core.constants import PLAN_LOCKED_STATUSES, PLAN_TERMINAL_STATUSES
 from core.logger import log
 
 
@@ -131,13 +131,18 @@ def bind_blueprint(plan_id: int, blueprint_id: int) -> bool:
     return bind_blueprints(plan_id, [blueprint_id])
 
 
-def bind_blueprints(plan_id: int, blueprint_ids: list[int]) -> bool:
+def bind_blueprints(
+    plan_id: int,
+    blueprint_ids: list[int],
+    *,
+    runs_by_bp: dict[int, int] | None = None,
+) -> bool:
     """全量替换绑定：一条产线一张蓝图。
 
     勾选集即最终绑定集（先清空 plan_id 全部关联行再写入），避免换绑残留旧行：
     任一张仍是 UBP 的被其他活跃计划占用 → 拒绝整批（原绑定不动）。
-    runs_used = 该计划 runs（每条产线串行轮数）；绑定成功后把首个蓝图镜像到单列
-    assigned_blueprint_id（兼容旧单列口径消费方）。
+    runs_used 默认取该计划 runs；传入 runs_by_bp 时允许每张蓝图记录独立分配流程数。
+    绑定成功后把首个蓝图镜像到单列 assigned_blueprint_id（兼容旧单列口径消费方）。
     """
     if not plan_id:
         return False
@@ -175,9 +180,10 @@ def bind_blueprints(plan_id: int, blueprint_ids: list[int]) -> bool:
             log.debug("旧库无 plan_blueprint_bindings 表，跳过清空", exc_info=True)
         for bp_id in blueprint_ids:
             try:
+                per_bp_runs = max(1, int(runs_by_bp.get(int(bp_id), runs))) if runs_by_bp else runs
                 conn.execute(
                     "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
-                    (plan_id, bp_id, runs),
+                    (plan_id, bp_id, per_bp_runs),
                 )
             except Exception:
                 log.debug("写入关联表失败，跳过该张", exc_info=True)
@@ -261,19 +267,57 @@ def get_plan_binding_state(plan_id: int) -> dict:
         runs = max(int(prow[0]), 1) if prow else 1
         parallels = max(int(prow[1]), 1) if prow else 1
         activity = _plan_activity(conn, plan_id)
+        runs_map: dict[int, int] = {}
         try:
             rows = conn.execute(
-                "SELECT blueprint_id FROM plan_blueprint_bindings WHERE plan_id=? ORDER BY blueprint_id",
-                (plan_id,),
+                "SELECT blueprint_id, COALESCE(runs_used, ?) FROM plan_blueprint_bindings WHERE plan_id=? ORDER BY blueprint_id",
+                (runs, plan_id),
             ).fetchall()
-            bound = [r[0] for r in rows]
+            bound = [int(r[0]) for r in rows]
+            runs_map = {int(r[0]): max(1, int(r[1] or runs)) for r in rows}
         except Exception:
             log.debug("旧库无关联表，回退单值列", exc_info=True)
             row = conn.execute("SELECT assigned_blueprint_id FROM production_plans WHERE id=?", (plan_id,)).fetchone()
-            bound = [row[0]] if row and row[0] else []
+            bound = [int(row[0])] if row and row[0] else []
+            if bound:
+                runs_map[bound[0]] = runs
         need = binding_line_need(activity, parallels)
+        total_runs_needed = max(1, runs * parallels)
         capacity = sum(min(_binding_line_capacity(conn, bid), need) for bid in bound)
-    return {"bound": bound, "need": need, "runs": runs, "capacity": capacity, "activity": activity}
+        has_bpo = False
+        bound_avail_runs = 0
+        for bid in bound:
+            row_bp = conn.execute(
+                "SELECT is_bpo, COALESCE(runs, 0), COALESCE(quantity, 1) FROM user_blueprints WHERE id=?",
+                (bid,),
+            ).fetchone()
+            if not row_bp:
+                continue
+            if bool(row_bp[0]):
+                has_bpo = True
+            else:
+                avail_i = max(0, int(row_bp[1] or 0) * max(1, int(row_bp[2] or 1)))
+                bound_avail_runs += min(avail_i, max(1, int(runs_map.get(bid, runs))))
+        if has_bpo:
+            total_bound_runs = total_runs_needed
+            missing_runs = 0
+        else:
+            total_bound_runs = min(sum(runs_map.values()), bound_avail_runs) if bound else 0
+            missing_runs = max(0, total_runs_needed - total_bound_runs)
+        ready = capacity >= need and missing_runs == 0
+    return {
+        "bound": bound,
+        "runs_map": runs_map,
+        "total_bound_runs": total_bound_runs,
+        "total_runs_needed": total_runs_needed,
+        "missing_runs": missing_runs,
+        "has_bpo": has_bpo,
+        "ready": ready,
+        "need": need,
+        "runs": runs,
+        "capacity": capacity,
+        "activity": activity,
+    }
 
 
 def binding_line_need(activity: str | None, parallels: int) -> int:
@@ -368,7 +412,14 @@ def _binding_hangar_mismatch(conn, bound_ids: list[int], mat_hangar_id: int | No
 
 
 def _binding_shortfall(
-    conn, bound_ids: list[int], parallels: int, runs: int, *, mat_hangar_id: int | None = None, activity: str = ""
+    conn,
+    bound_ids: list[int],
+    parallels: int,
+    runs: int,
+    *,
+    mat_hangar_id: int | None = None,
+    activity: str = "",
+    runs_map: dict[int, int] | None = None,
 ) -> str | None:
     """校验绑定能否覆盖所需蓝图张数、且每张流程数 ≥ runs；不足返回原因，满足 None。
 
@@ -392,9 +443,22 @@ def _binding_shortfall(
         capacity += min(_binding_line_capacity(conn, bid), need)
     if capacity < need:
         return f"绑定蓝图可覆盖 {capacity} 条产线，不足 {need} 条（还差 {need - capacity} 张）"
-    for i, bid in enumerate(bound_ids, 1):
-        if _bp_per_copy_runs(conn, bid) < runs:
-            return f"第 {i} 张绑定蓝图流程不足（每份需 ≥ {runs} 流程，当前产线每条要跑 {runs} 轮）"
+    total_runs_needed = max(1, parallels * runs)
+    total_avail = 0
+    has_bpo = False
+    for bid in bound_ids:
+        avail_r = _bp_available_runs(conn, bid)
+        if avail_r >= 10**14:
+            has_bpo = True
+            break
+        total_avail += min(int(avail_r), total_runs_needed)
+    if not has_bpo and total_avail < total_runs_needed:
+        return f"绑定蓝图总流程不足（已凑 {total_avail}/{total_runs_needed} 流程，还缺 {total_runs_needed - total_avail} 流程）"
+    if not has_bpo:
+        for i, bid in enumerate(bound_ids, 1):
+            need_r = max(1, int(runs_map[bid])) if (runs_map and bid in runs_map) else runs
+            if _bp_per_copy_runs(conn, bid) < need_r:
+                return f"第 {i} 张绑定蓝图流程不足（每份需 ≥ {need_r} 流程，当前产线分配了 {need_r} 轮）"
     return None
 
 
@@ -460,7 +524,24 @@ def binding_shortfall(plan_id: int, *, mat_hangar_id: int | None = None) -> str 
             int(state["runs"]),
             mat_hangar_id=mat_hangar_id,
             activity=str(state.get("activity") or ""),
+            runs_map=state.get("runs_map"),
         )
+
+
+def get_plan_runs_map(conn, plan_id: int, default_runs: int = 1) -> dict[int, int]:
+    """返回计划绑定的每张蓝图独立分配流程数 `{blueprint_id: runs_used}`；表缺失时返回空字典。"""
+    if not plan_id:
+        return {}
+    fallback = max(1, int(default_runs or 1))
+    try:
+        rows = conn.execute(
+            "SELECT blueprint_id, COALESCE(runs_used, ?) FROM plan_blueprint_bindings WHERE plan_id=?",
+            (fallback, int(plan_id)),
+        ).fetchall()
+        return {int(r[0]): max(1, int(r[1] or fallback)) for r in rows}
+    except Exception:
+        log.debug("读取计划 %s 蓝图 runs_used 失败，返回空字典", plan_id, exc_info=True)
+        return {}
 
 
 def get_plan_blueprints(plan_id: int, *, conn=None) -> list[int]:
@@ -533,6 +614,34 @@ def get_occupied_blueprint_ids(db=None, *, exclude_plan_id: int | None = None) -
                 f"WHERE assigned_blueprint_id IS NOT NULL AND status NOT IN ({_placeholders(PLAN_TERMINAL_STATUSES)})"
                 + (" AND id<>?" if exclude_plan_id is not None else ""),
                 (*(PLAN_TERMINAL_STATUSES), *((exclude_plan_id,) if exclude_plan_id is not None else ())),
+            ).fetchall()
+            occupied.update(r[0] for r in rows if r[0] is not None)
+        except Exception:
+            log.debug("旧库无 production_plans 表，跳过单值列占用", exc_info=True)
+    return occupied
+
+
+def get_running_occupied_blueprint_ids(db=None) -> set[int]:
+    """返回被已运行或待下线产线（in_progress/running/ready）占用的 user_blueprints.id 集合。"""
+    db_mgr = db or _container().db
+    occupied: set[int] = set()
+    ph = _placeholders(PLAN_LOCKED_STATUSES)
+    with db_mgr.connect("user") as conn:
+        try:
+            rows = conn.execute(
+                "SELECT DISTINCT b.blueprint_id FROM plan_blueprint_bindings b "
+                "JOIN production_plans pp ON pp.id=b.plan_id "
+                f"WHERE pp.status IN ({ph})",
+                PLAN_LOCKED_STATUSES,
+            ).fetchall()
+            occupied = {r[0] for r in rows}
+        except Exception:
+            log.debug("旧库无 plan_blueprint_bindings 表，回退单值列", exc_info=True)
+        try:
+            rows = conn.execute(
+                "SELECT DISTINCT assigned_blueprint_id FROM production_plans "
+                f"WHERE assigned_blueprint_id IS NOT NULL AND status IN ({ph})",
+                PLAN_LOCKED_STATUSES,
             ).fetchall()
             occupied.update(r[0] for r in rows if r[0] is not None)
         except Exception:

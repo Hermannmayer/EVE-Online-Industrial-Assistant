@@ -21,7 +21,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { copyToClipboard } from "../../lib/desktop";
+import { copyToClipboard, formatBlueprintGameName } from "../../lib/desktop";
 import { useShellStore } from "../../stores/useShellStore";
 import { RhineContextMenu, type RhineMenuItem } from "../ui/RhineContextMenu";
 
@@ -89,7 +89,7 @@ function extractPrimaryName(item: unknown): string {
   const rec = item as Record<string, unknown>;
   for (const key of PRIMARY_NAME_KEYS) {
     const v = rec[key];
-    if (typeof v === "string" && v.trim()) return v.trim();
+    if (typeof v === "string" && v.trim()) return formatBlueprintGameName(v.trim());
   }
   return "";
 }
@@ -133,6 +133,38 @@ function isEditableTarget(el: Element | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el as HTMLElement).isContentEditable;
 }
 
+const TABLE_SORT_STORAGE_KEY = "rhine_table_sort_v1";
+
+function sanitizeSortingState(raw: unknown): SortingState {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((it): it is { id: string; desc?: boolean } => Boolean(it && typeof it === "object" && typeof (it as { id?: unknown }).id === "string"))
+    .map((it) => ({ id: it.id, desc: Boolean(it.desc) }));
+}
+
+function readPersistedSorting(persistKey: string): SortingState | null {
+  try {
+    const raw = window.localStorage.getItem(TABLE_SORT_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, unknown>;
+    if (!(persistKey in map)) return null;
+    return sanitizeSortingState(map[persistKey]);
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedSorting(persistKey: string, sorting: SortingState): void {
+  try {
+    const raw = window.localStorage.getItem(TABLE_SORT_STORAGE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    map[persistKey] = sorting;
+    window.localStorage.setItem(TABLE_SORT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function RhineDataTable<T>({
   data,
   columns,
@@ -170,7 +202,18 @@ export function RhineDataTable<T>({
     [columns]
   );
 
-  const [sorting, setSorting] = useState<SortingState>(initialSorting);
+  const resolveInitialSorting = useCallback(
+    (key: string | undefined): SortingState => {
+      if (!key) return initialSorting;
+      const local = readPersistedSorting(key);
+      if (local !== null) return local;
+      const fromLayout = sanitizeSortingState(getUiLayout<SortingState>(`${key}.sort`, []));
+      return fromLayout.length > 0 ? fromLayout : initialSorting;
+    },
+    [getUiLayout, initialSorting]
+  );
+
+  const [sorting, setSorting] = useState<SortingState>(() => resolveInitialSorting(persistKey));
   const [internalFilter, setInternalFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(() =>
@@ -179,6 +222,15 @@ export function RhineDataTable<T>({
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() =>
     persistKey ? getUiLayout<VisibilityState>(`${persistKey}.vis`, {}) : {}
   );
+  const prevPersistKeyRef = useRef<string | undefined>(persistKey);
+
+  useEffect(() => {
+    if (prevPersistKeyRef.current === persistKey) return;
+    prevPersistKeyRef.current = persistKey;
+    setSorting(resolveInitialSorting(persistKey));
+    setColumnSizing(persistKey ? getUiLayout<ColumnSizingState>(`${persistKey}.cols`, {}) : {});
+    setColumnVisibility(persistKey ? getUiLayout<VisibilityState>(`${persistKey}.vis`, {}) : {});
+  }, [persistKey, resolveInitialSorting, getUiLayout]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const lastClickedIdxRef = useRef<number | null>(null);
   const [menuState, setMenuState] = useState<{ x: number; y: number; row: T } | null>(null);
@@ -202,7 +254,16 @@ export function RhineDataTable<T>({
       globalFilter: activeGlobalFilter,
       columnFilters,
     },
-    onSortingChange: setSorting,
+    onSortingChange: (updater) => {
+      setSorting((prev) => {
+        const next = typeof updater === "function" ? updater(prev) : updater;
+        if (persistKey) {
+          writePersistedSorting(persistKey, next);
+          setUiLayout(`${persistKey}.sort`, next);
+        }
+        return next;
+      });
+    },
     onGlobalFilterChange: setActiveGlobalFilter,
     onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: (updater) => {
@@ -322,6 +383,13 @@ export function RhineDataTable<T>({
       setSelectedIds(new Set([nextRow.id]));
       lastClickedIdxRef.current = nextIdx;
       virtualizer.scrollToIndex(nextIdx, { align: "auto" });
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      if (rows.length === 0) return;
+      e.preventDefault();
+      setSelectedIds(new Set(rows.map((r) => r.id)));
       return;
     }
 

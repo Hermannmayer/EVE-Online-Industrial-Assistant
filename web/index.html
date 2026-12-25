@@ -6,6 +6,48 @@
     <link rel="icon" type="image/x-icon" href="/assets/app.ico" />
     <link rel="icon" type="image/png" href="/assets/app.png" />
     <title>EVE 商人助手 // RHINE LAB TERMINAL</title>
+    <script>
+      (function () {
+        try {
+          var validAccents = { orange: 1, green: 1, blue: 1, crimson: 1 };
+          var root = document.documentElement;
+          var params = new URLSearchParams(window.location.search);
+          var urlTheme = params.get("_theme");
+          var urlAccent = params.get("_accent");
+          var cached = null;
+          try {
+            var raw = localStorage.getItem("rhine_theme_cache");
+            if (raw) cached = JSON.parse(raw);
+          } catch (e) {}
+          var domTheme = root.getAttribute("data-theme") || "rhine-lab-dark";
+          var domAccent = root.getAttribute("data-accent") || "orange";
+          var rawTheme = urlTheme || (cached && cached.themeId) || domTheme;
+          var themeId = String(rawTheme).indexOf("light") >= 0 ? "rhine-lab-light" : "rhine-lab-dark";
+          var rawAccent = urlAccent || (cached && cached.accent) || domAccent;
+          var accent = validAccents[rawAccent] ? rawAccent : "orange";
+          var bg = themeId === "rhine-lab-light" ? "#f3f0e8" : "#0d1015";
+          root.setAttribute("data-theme", themeId);
+          root.setAttribute("data-accent", accent);
+          root.style.backgroundColor = bg;
+          var styleEl = document.getElementById("rhine-boot-bg");
+          var cssText = "html,body,#root{background-color:" + bg + ";}";
+          if (styleEl) {
+            styleEl.textContent = cssText;
+          } else {
+            styleEl = document.createElement("style");
+            styleEl.id = "rhine-boot-bg";
+            styleEl.textContent = cssText;
+            document.head.appendChild(styleEl);
+          }
+          try {
+            var nextCache = cached && typeof cached === "object" ? cached : {};
+            nextCache.themeId = themeId;
+            nextCache.accent = accent;
+            localStorage.setItem("rhine_theme_cache", JSON.stringify(nextCache));
+          } catch (e) {}
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

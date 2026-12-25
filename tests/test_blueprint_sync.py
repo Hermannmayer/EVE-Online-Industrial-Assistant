@@ -126,3 +126,262 @@ class TestTargetUnits:
 
     def test_negative_target_clamped(self):
         assert target_units([1004], -5) == []
+
+
+def test_parse_blueprint_clipboard_industrial_window_format():
+    """工业窗口 8 列 Tab 格式（后缀「蓝图*」、第 5 列为正整数数量）应正确反查并累加。"""
+    import sqlite3
+
+    from services.ui_data_service import parse_blueprint_clipboard
+
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(
+        """
+        CREATE TABLE item (
+            type_id INTEGER PRIMARY KEY,
+            zh_name TEXT,
+            en_name TEXT,
+            zh_group_name TEXT,
+            en_group_name TEXT
+        );
+        CREATE TABLE blueprint_products (
+            blueprint_type_id INTEGER,
+            product_type_id INTEGER,
+            activity TEXT
+        );
+        INSERT INTO item VALUES
+            (41516, '旗舰级弯曲护盾增强器 I', 'Capital Flex Shield Hardener I', '弯曲护盾增强器', 'Flex Shield Hardener'),
+            (41662, '旗舰级弯曲护盾增强器蓝图 I', 'Capital Flex Shield Hardener I Blueprint', '弯曲护盾增强器蓝图', 'Flex Shield Hardener Blueprint'),
+            (31366, '中型辅助电源路由器 II', 'Medium Ancillary Current Router II', '改装件核心', 'Rig Core'),
+            (31367, '中型辅助电源路由器蓝图 II', 'Medium Ancillary Current Router II Blueprint', '改装件蓝图', 'Rig Blueprint');
+        INSERT INTO blueprint_products VALUES
+            (41662, 41516, 'manufacturing'),
+            (31367, 31366, 'manufacturing');
+        """
+    )
+    raw = "\n".join(
+        [
+            "旗舰级弯曲护盾增强器 I 蓝图*\t0\t0\t4\t1\t新加达里 II\tT1蓝图copy\t弯曲护盾增强器*",
+            "中型辅助电源路由器 II 蓝图*\t0\t0\t2\t1\t新加达里 II\tT2蓝图copy\t改装件核心*",
+            "旗舰级弯曲护盾增强器 I 蓝图*\t10\t20\t-1\t2\t新加达里 II\tT1蓝图orig\t弯曲护盾增强器*",
+        ]
+    )
+    rows, filtered, unresolved = parse_blueprint_clipboard(raw, conn.cursor())
+    assert filtered == 0
+    assert unresolved == 0
+    by_key = {(r["blueprint_type_id"], r["is_bpo"], r["me"], r["te"], r["runs"]): r["qty"] for r in rows}
+    assert by_key == {
+        (41662, False, 0, 0, 4): 1,
+        (31367, False, 0, 0, 2): 1,
+        (41662, True, 10, 20, 0): 2,
+    }
+
+
+def test_apply_blueprint_diff_protects_running_only_and_clears_pending():
+    """全量覆盖仅拦截运行中/待下线产线绑定的蓝图，未运行(pending)绑定的蓝图正常删除并解绑。"""
+    import sqlite3
+    from contextlib import contextmanager
+
+    from services.ui_data_service import apply_blueprint_diff
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(
+        """
+        CREATE TABLE user_blueprints (
+            id INTEGER PRIMARY KEY,
+            hangar_id INTEGER,
+            blueprint_type_id INTEGER,
+            is_bpo INTEGER,
+            me_level INTEGER,
+            te_level INTEGER,
+            runs INTEGER,
+            quantity INTEGER,
+            notes TEXT DEFAULT '',
+            cost_per_run REAL DEFAULT 0
+        );
+        CREATE TABLE production_plans (
+            id INTEGER PRIMARY KEY,
+            status TEXT,
+            assigned_blueprint_id INTEGER
+        );
+        CREATE TABLE plan_blueprint_bindings (
+            plan_id INTEGER,
+            blueprint_id INTEGER
+        );
+        INSERT INTO user_blueprints (id, hangar_id, blueprint_type_id, is_bpo, me_level, te_level, runs, quantity)
+        VALUES
+            (1, 1, 787, 0, 10, 20, 5, 1),
+            (2, 1, 787, 0, 10, 20, 5, 1),
+            (3, 1, 787, 0, 10, 20, 5, 1);
+        INSERT INTO production_plans (id, status, assigned_blueprint_id)
+        VALUES
+            (101, 'in_progress', 1),
+            (102, 'pending', 2);
+        INSERT INTO plan_blueprint_bindings (plan_id, blueprint_id)
+        VALUES
+            (101, 1),
+            (102, 2);
+        """
+    )
+
+    class _StubDb:
+        @contextmanager
+        def connect(self, *_args):
+            yield conn
+
+    diff_rows = [
+        {
+            "blueprint_type_id": 787,
+            "is_bpo": False,
+            "me": 10,
+            "te": 20,
+            "clip_runs": [],
+            "existing_rows": [
+                {"id": 1, "runs": 5, "quantity": 1, "notes": ""},
+                {"id": 2, "runs": 5, "quantity": 1, "notes": ""},
+                {"id": 3, "runs": 5, "quantity": 1, "notes": ""},
+            ],
+            "target_qty": 0,
+        }
+    ]
+    added, removed, blocked = apply_blueprint_diff(diff_rows, hangar_id=1, mode="full", db=_StubDb())
+    assert (added, removed, blocked) == (0, 2, 1)
+
+    remaining_ids = [r[0] for r in conn.execute("SELECT id FROM user_blueprints ORDER BY id").fetchall()]
+    assert remaining_ids == [1]
+
+    bindings = [tuple(r) for r in conn.execute("SELECT plan_id, blueprint_id FROM plan_blueprint_bindings").fetchall()]
+    assert bindings == [(101, 1)]
+
+    plan_rows = {r[0]: r[1] for r in conn.execute("SELECT id, assigned_blueprint_id FROM production_plans").fetchall()}
+    assert plan_rows == {101: 1, 102: None}
+
+
+def test_decryptor_bpc_runs_exceeding_max_production_limit_not_truncated(monkeypatch):
+    """已有解密器 BPC 流程数大于 max_production_limit 时（如 19 > 10），不得截断为 10 而误报缺流程。"""
+    import sqlite3
+    from contextlib import contextmanager
+
+    from services import bp_flow_planner, industry_dialog_queries, plan_execution
+
+    bp_ids = list(range(1, 8))
+    user_conn = sqlite3.connect(":memory:")
+    user_conn.execute(
+        "CREATE TABLE user_blueprints (id INTEGER PRIMARY KEY, is_bpo INTEGER, quantity INTEGER, runs INTEGER)"
+    )
+    user_conn.executemany("INSERT INTO user_blueprints VALUES (?, 0, 1, 19)", [(i,) for i in bp_ids])
+
+    bp_conn = sqlite3.connect(":memory:")
+    bp_conn.execute(
+        "CREATE TABLE blueprint_activities (blueprint_type_id INTEGER, activity TEXT, max_production_limit INTEGER)"
+    )
+    bp_conn.execute("INSERT INTO blueprint_activities VALUES (12566, 'manufacturing', 10)")
+
+    class _StubDb:
+        @contextmanager
+        def connect(self, name, *_args):
+            yield bp_conn if name == "bp" else user_conn
+
+    monkeypatch.setattr(
+        industry_dialog_queries,
+        "get_blueprint_picker_data",
+        lambda _db, _plan: {
+            "type_id": 12566,
+            "is_blueprint": True,
+            "options": [{"id": i, "is_bpo": False, "me_level": 0, "te_level": 6, "available_runs": 19} for i in bp_ids],
+        },
+    )
+    monkeypatch.setattr(plan_execution, "get_occupied_blueprint_ids", lambda _db, exclude_plan_id=None: set())
+
+    plan = {"id": 613, "product_type_id": 12565, "activity": "manufacturing"}
+    alloc = bp_flow_planner.plan_blueprint_flow_allocation(
+        _StubDb(),
+        plan,
+        total_runs=133,
+        unit_sec=2800.0,
+        target_hours=24.0,
+        strategy="slot_saver",
+        ignore_tiny_scraps=True,
+    )
+    assert alloc["bound_runs"] == 133
+    assert alloc["missing_runs"] == 0
+    assert alloc["parallels"] == 7
+    assert alloc["runs"] == 19
+
+    new_p, max_line_runs, runs_by_bp = bp_flow_planner.allocate_runs_across_selected_blueprints(
+        _StubDb(), plan, bp_ids, total_runs=133
+    )
+    assert new_p == 7
+    assert max_line_runs == 19
+    assert runs_by_bp == dict.fromkeys(bp_ids, 19)
+
+
+def test_normalize_blueprint_zh_name_game_searchable():
+    """旧顺序蓝图中文名转为游戏内可搜索格式，不误改非蓝图或普通蓝图。"""
+    from services.name_resolver import normalize_blueprint_zh_name
+
+    assert normalize_blueprint_zh_name("跃迁扰频器蓝图 I") == "跃迁扰频器 I 蓝图"
+    assert normalize_blueprint_zh_name("双联650mm频射加农炮蓝图 I") == "双联650mm频射加农炮 I 蓝图"
+    assert normalize_blueprint_zh_name("爆燃蓝图 S") == "爆燃 S 蓝图"
+    assert normalize_blueprint_zh_name("屹立中型蓝图拷贝优化蓝图 II") == "屹立中型蓝图拷贝优化 II 蓝图"
+    assert normalize_blueprint_zh_name("屹立大型蓝图拷贝优化 I") == "屹立大型蓝图拷贝优化 I"
+    assert normalize_blueprint_zh_name("量子微处理器蓝图") == "量子微处理器蓝图"
+
+
+def test_procurement_buy_order_net_save_threshold(monkeypatch):
+    """智能分级下扣中介费净省不足率或金额的买单自动转拖卖单，达标的保留为挂买单。"""
+    from api.routes import industry as industry_route
+    from services import industry_dialog_queries, procurement_service, user_settings
+
+    monkeypatch.setattr(user_settings, "get_buy_order_broker_pct", lambda hub="Jita": 2.0)
+    monkeypatch.setattr(user_settings, "get_min_buy_net_save_pct", lambda: 2.0)
+    monkeypatch.setattr(user_settings, "get_min_buy_net_save_isk", lambda: 5_000_000.0)
+    monkeypatch.setattr(procurement_service, "load_procurement_context", lambda: ([], 1, "test"))
+    monkeypatch.setattr(
+        procurement_service,
+        "compute_procurement_state",
+        lambda *_args, **_kwargs: (
+            [
+                {
+                    "type_id": 1,
+                    "name": "低差价矿物",
+                    "order_type": "buy",
+                    "is_override": False,
+                    "to_buy": 1000,
+                    "buy_price": 99_000.0,
+                    "sell_price": 100_000.0,
+                    "price": 99_000.0,
+                    "total": 99_000_000.0,
+                },
+                {
+                    "type_id": 2,
+                    "name": "小金额高差价料",
+                    "order_type": "buy",
+                    "is_override": False,
+                    "to_buy": 100,
+                    "buy_price": 9_000.0,
+                    "sell_price": 10_000.0,
+                    "price": 9_000.0,
+                    "total": 900_000.0,
+                },
+                {
+                    "type_id": 3,
+                    "name": "高差价大宗料",
+                    "order_type": "buy",
+                    "is_override": False,
+                    "to_buy": 1000,
+                    "buy_price": 90_000.0,
+                    "sell_price": 100_000.0,
+                    "price": 90_000.0,
+                    "total": 90_000_000.0,
+                },
+            ],
+            "",
+        ),
+    )
+    monkeypatch.setattr(industry_dialog_queries, "get_blueprint_requirements", lambda _db: {"needed": {}, "bp_inv": {}})
+
+    res = industry_route.get_procurement(hub="Jita", price_type="tiered")
+    assert [r["type_id"] for r in res["buy_order_items"]] == [3]
+    assert {r["type_id"] for r in res["sell_order_items"]} == {1, 2}

@@ -3,51 +3,66 @@
  * 注意：SplashScreen 仅在 MainWorkspace 中渲染，绝不在独立小工具窗（/window/*）内播放！
  */
 
-import React, { useEffect } from "react";
+import React, { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { apiGet } from "./lib/api";
 import { useShellStore, type JobSnapshot, type PriceFreshness } from "./stores/useShellStore";
 import { AppShell } from "./components/shell/AppShell";
-import { SplashScreen } from "./components/shell/SplashScreen";
 import { RhineToastOverlay } from "./components/shell/RhineOverlays";
-import { AiChatOverlay } from "./components/ai/AiChatOverlay";
-import { AllItemsBrowser, QueryPage } from "./pages/query/QueryPage";
-import { InitWizardWindow } from "./components/dialogs/ExtendedDialogs";
-import { EstimatePage } from "./pages/estimate/EstimatePage";
-import { IndustryPage } from "./pages/industry/IndustryPage";
-import { TradePage } from "./pages/trade/TradePage";
-import { ContractPage } from "./pages/contract/ContractPage";
-import { MarketMonitorPage } from "./pages/monitor/MarketMonitorPage";
-import { StoragePage } from "./pages/storage/StoragePage";
-import { LauncherWindow, ProcurementWindow } from "./pages/windows/LauncherAndProcurement";
-import { ManufacturableWindow, TradeCartWindow } from "./pages/windows/CommerceWindows";
-import {
-  BlueprintsSummaryWindow,
-  CharUsageWindow,
-  CompareItemsWindow,
-  CostBreakdownWindow,
-  MarketAdviceWindow,
-  MaterialCoverageWindow,
-  MaterialsSummaryWindow,
-  OutputsSummaryWindow,
-  PlanMaterialsWindow,
-  ResearchCostWindow,
-} from "./pages/windows/ViewerWindows";
+import { RhineConfirmHost } from "./components/ui/RhineConfirmHost";
+
+const SplashScreen = lazy(() => import("./components/shell/SplashScreen").then((m) => ({ default: m.SplashScreen })));
+const AiChatOverlay = lazy(() => import("./components/ai/AiChatOverlay").then((m) => ({ default: m.AiChatOverlay })));
+const QueryPage = lazy(() => import("./pages/query/QueryPage").then((m) => ({ default: m.QueryPage })));
+const AllItemsBrowser = lazy(() => import("./pages/query/QueryPage").then((m) => ({ default: m.AllItemsBrowser })));
+const InitWizardWindow = lazy(() => import("./components/dialogs/ExtendedDialogs").then((m) => ({ default: m.InitWizardWindow })));
+const EstimatePage = lazy(() => import("./pages/estimate/EstimatePage").then((m) => ({ default: m.EstimatePage })));
+const IndustryPage = lazy(() => import("./pages/industry/IndustryPage").then((m) => ({ default: m.IndustryPage })));
+const TradePage = lazy(() => import("./pages/trade/TradePage").then((m) => ({ default: m.TradePage })));
+const ContractPage = lazy(() => import("./pages/contract/ContractPage").then((m) => ({ default: m.ContractPage })));
+const MarketMonitorPage = lazy(() => import("./pages/monitor/MarketMonitorPage").then((m) => ({ default: m.MarketMonitorPage })));
+const StoragePage = lazy(() => import("./pages/storage/StoragePage").then((m) => ({ default: m.StoragePage })));
+const LauncherWindow = lazy(() => import("./pages/windows/LauncherAndProcurement").then((m) => ({ default: m.LauncherWindow })));
+const ProcurementWindow = lazy(() => import("./pages/windows/LauncherAndProcurement").then((m) => ({ default: m.ProcurementWindow })));
+const ManufacturableWindow = lazy(() => import("./pages/windows/CommerceWindows").then((m) => ({ default: m.ManufacturableWindow })));
+const TradeCartWindow = lazy(() => import("./pages/windows/CommerceWindows").then((m) => ({ default: m.TradeCartWindow })));
+const BlueprintsSummaryWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.BlueprintsSummaryWindow })));
+const CharUsageWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.CharUsageWindow })));
+const CompareItemsWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.CompareItemsWindow })));
+const CostBreakdownWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.CostBreakdownWindow })));
+const MarketAdviceWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.MarketAdviceWindow })));
+const MaterialCoverageWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.MaterialCoverageWindow })));
+const MaterialsSummaryWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.MaterialsSummaryWindow })));
+const OutputsSummaryWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.OutputsSummaryWindow })));
+const PlanMaterialsWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.PlanMaterialsWindow })));
+const ResearchCostWindow = lazy(() => import("./pages/windows/ViewerWindows").then((m) => ({ default: m.ResearchCostWindow })));
+
+const RouteFallback: React.FC = () => <div className="w-full h-full bg-[var(--bg-dark)]" />;
 
 const MainWorkspace: React.FC = () => {
   const activeNav = useShellStore((s) => s.activeNav);
 
   return (
     <>
-      <SplashScreen />
-      <AppShell aiOverlay={<AiChatOverlay />}>
-        {activeNav === "query" && <QueryPage />}
-        {activeNav === "estimate" && <EstimatePage />}
-        {activeNav === "industry" && <IndustryPage />}
-        {activeNav === "trade" && <TradePage />}
-        {activeNav === "watchlist" && <MarketMonitorPage />}
-        {activeNav === "contract" && <ContractPage />}
-        {activeNav === "storage" && <StoragePage />}
+      <Suspense fallback={null}>
+        <SplashScreen />
+      </Suspense>
+      <AppShell
+        aiOverlay={
+          <Suspense fallback={null}>
+            <AiChatOverlay />
+          </Suspense>
+        }
+      >
+        <Suspense fallback={<RouteFallback />}>
+          {activeNav === "query" && <QueryPage />}
+          {activeNav === "estimate" && <EstimatePage />}
+          {activeNav === "industry" && <IndustryPage />}
+          {activeNav === "trade" && <TradePage />}
+          {activeNav === "watchlist" && <MarketMonitorPage />}
+          {activeNav === "contract" && <ContractPage />}
+          {activeNav === "storage" && <StoragePage />}
+        </Suspense>
       </AppShell>
     </>
   );
@@ -55,8 +70,9 @@ const MainWorkspace: React.FC = () => {
 
 const ChildWindowFrame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="relative w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)]">
-    {children}
+    <Suspense fallback={<RouteFallback />}>{children}</Suspense>
     <RhineToastOverlay offsetTop={44} avoidAiDock={false} />
+    <RhineConfirmHost />
   </div>
 );
 

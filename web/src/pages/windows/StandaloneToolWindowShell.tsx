@@ -3,7 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { closeToolWindow, copyToClipboard, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
+import { closeToolWindow, copyToClipboard, formatBlueprintGameName, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
 import { RhineIcon } from "../../components/ui/RhineIcon";
 import { RhineButton, WindowPinButton } from "../../components/ui/RhineControls";
 
@@ -46,8 +46,9 @@ export function useCopyFeedback(): CopyFeedback {
 
   const copyText = useCallback(
     async (text: string, label?: string) => {
-      const normalized = String(text ?? "").trim();
-      if (!normalized || normalized === "—") return;
+      const raw = String(text ?? "").trim();
+      if (!raw || raw === "—") return;
+      const normalized = raw.includes("\n") || raw.includes("\t") ? raw : formatBlueprintGameName(raw);
       const ok = await copyToClipboard(normalized);
       if (!ok) {
         setNotice("复制失败");

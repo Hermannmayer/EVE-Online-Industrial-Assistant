@@ -47,12 +47,13 @@ DB_PATH_MAP = {
 _BUSY_TIMEOUT_MS = 30000
 _JOURNAL_SIZE_LIMIT_BYTES = 67108864  # 64 MB
 _MMAP_DB_ALIASES = frozenset({"ref", "mkt", "bp"})
-_MMAP_SIZE_BYTES = 67108864  # 64 MB
+_MMAP_SIZE_BYTES = 16 * 1024 * 1024  # 16 MB
+_MAX_CONNS_PER_THREAD = 4
 _CACHE_SIZE_MAP = {
-    "ref": -32000,
-    "mkt": -32000,
-    "user": -8000,
-    "bp": -32000,
+    "ref": -8000,
+    "mkt": -8000,
+    "user": -4000,
+    "bp": -8000,
 }
 
 
@@ -172,7 +173,22 @@ class DatabaseManager:
         key = self._cache_key(primary, attach)
 
         if key in cache:
-            return cache[key]
+            conn = cache.pop(key)
+            cache[key] = conn
+            return conn
+
+        depths = self._get_depths()
+        while len(cache) >= _MAX_CONNS_PER_THREAD:
+            evict_key = next((k for k in cache if depths.get(k, 0) == 0), None)
+            if evict_key is None:
+                break
+            old_conn = cache.pop(evict_key)
+            with self._registry_lock:
+                self._all_connections = [c for c in self._all_connections if c is not old_conn]
+            try:
+                old_conn.close()
+            except Exception:
+                log.debug("LRU 淘汰关闭 SQLite 连接失败 key=%s", evict_key, exc_info=True)
 
         db_path = DB_PATH_MAP[primary]
         parent = os.path.dirname(db_path)
@@ -199,6 +215,18 @@ class DatabaseManager:
         with self._registry_lock:
             self._all_connections.append(conn)
         return conn
+
+    def shrink_memory(self) -> None:
+        """对当前线程缓存的空闲 SQLite 连接执行 shrink_memory，释放页缓存。"""
+        cache = self._get_cache()
+        depths = self._get_depths()
+        for k, conn in list(cache.items()):
+            if depths.get(k, 0) != 0:
+                continue
+            try:
+                conn.execute("PRAGMA shrink_memory")
+            except Exception:
+                log.debug("SQLite shrink_memory 失败 key=%s", k, exc_info=True)
 
     # ---- 公开 API ----
 

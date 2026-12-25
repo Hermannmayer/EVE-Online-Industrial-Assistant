@@ -12,6 +12,8 @@ import asyncio
 import json
 import math
 import sqlite3
+import threading
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -323,6 +325,48 @@ def _load_daily_isk_30d(conn: sqlite3.Connection, region_id: int) -> dict[int, f
     return {tid: stats[0] for tid, stats in _load_daily_stats_30d(conn, region_id).items()}
 
 
+_LP_CACHE_LOCK = threading.Lock()
+_LP_CACHE_TTL_SEC = 300.0
+_LP_CACHE_MAX_SIZE = 16
+_LP_CACHE: dict[tuple, tuple[float, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]] = {}
+
+
+def _lp_cache_generation() -> int:
+    try:
+        from services.data_sync_service import get_cache_generation
+
+        return int(get_cache_generation())
+    except Exception:
+        return 0
+
+
+def _lp_cache_get(key: tuple) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]] | None:
+    now = time.monotonic()
+    with _LP_CACHE_LOCK:
+        entry = _LP_CACHE.get(key)
+        if not entry:
+            return None
+        ts, all_rows, factions, corps = entry
+        if (now - ts) >= _LP_CACHE_TTL_SEC:
+            _LP_CACHE.pop(key, None)
+            return None
+        return all_rows, factions, corps
+
+
+def _lp_cache_set(
+    key: tuple,
+    all_rows: list[dict[str, Any]],
+    factions: list[dict[str, Any]],
+    corps: list[dict[str, Any]],
+) -> None:
+    now = time.monotonic()
+    with _LP_CACHE_LOCK:
+        if len(_LP_CACHE) >= _LP_CACHE_MAX_SIZE:
+            oldest_key = min(_LP_CACHE, key=lambda k: _LP_CACHE[k][0])
+            _LP_CACHE.pop(oldest_key, None)
+        _LP_CACHE[key] = (now, all_rows, factions, corps)
+
+
 def get_lp_exchange_rates(
     region_id: int = JITA_RID,
     limit: int = 200,
@@ -367,6 +411,44 @@ def get_lp_exchange_rates(
         if not meta or int(meta[0] or 0) == 0:
             return {"synced": False, "updated_at": None, "rows": [], "factions": []}
         updated_at = str(meta[1]) if meta[1] else None
+
+        cache_gen = _lp_cache_generation()
+        base_cache_key = (
+            int(region_id),
+            mode,
+            round(tax_rate, 6),
+            round(broker_rate, 6),
+            int(solar_system_id) if solar_system_id else 0,
+            updated_at,
+            cache_gen,
+        )
+        cached_base = _lp_cache_get(base_cache_key)
+        if cached_base is not None:
+            all_rows_cached, factions_summary, corps_summary = cached_base
+            candidates = [
+                r
+                for r in all_rows_cached
+                if (type_filter == "all" or r.get("offer_type") == type_filter)
+                and float(r.get("daily_isk_30d") or 0.0) >= float(min_daily_isk or 0.0)
+                and (corp_filter <= 0 or int(r.get("corp_id") or 0) == corp_filter)
+                and (not faction_filter or str(r.get("faction") or "") == faction_filter)
+                and (
+                    not query_lower
+                    or query_lower in str(r.get("name") or "").lower()
+                    or query_lower in str(r.get("en_name") or "").lower()
+                    or query_lower in str(r.get("corp_name") or "").lower()
+                    or query_lower in str(r.get("faction") or "").lower()
+                    or query_lower in str(r.get("product_name") or "").lower()
+                )
+            ]
+            cap_top = None if (limit is not None and int(limit) <= 0) else top
+            return {
+                "synced": True,
+                "updated_at": updated_at,
+                "rows": candidates if cap_top is None else candidates[:cap_top],
+                "factions": factions_summary,
+                "corps": corps_summary,
+            }
 
         prices = _load_latest_prices(conn, region_id)
         daily_stats_map = _load_daily_stats_30d(conn, region_id)
@@ -596,13 +678,24 @@ def get_lp_exchange_rates(
             key=lambda x: (str(x["faction"]), str(x["corp_name"]), int(str(x["corp_id"]))),
         )
 
+        # 缓存全量排序后的列表（仅当无外部过滤时写入缓存，确保跨军团/阵营/排序全命中）
+        is_unfiltered_base = (
+            type_filter == "all"
+            and float(min_daily_isk or 0.0) <= 0.0
+            and corp_filter <= 0
+            and not faction_filter
+            and not query_lower
+        )
+        all_valid.sort(key=lambda r: (-r["isk_per_lp"], -r["daily_isk_30d"], r["type_id"]))
+        if is_unfiltered_base:
+            _attach_lp_names_inplace(conn_mgr, all_valid)
+            _lp_cache_set(base_cache_key, list(all_valid), factions_summary, corps_summary)
+
         candidates = all_valid
         if corp_filter > 0:
             candidates = [r for r in candidates if r["corp_id"] == corp_filter]
         if faction_filter:
             candidates = [r for r in candidates if r["faction"] == faction_filter]
-
-        candidates.sort(key=lambda r: (-r["isk_per_lp"], -r["daily_isk_30d"], r["type_id"]))
 
         if not candidates:
             return {
@@ -616,7 +709,8 @@ def get_lp_exchange_rates(
         # 如果有关键词过滤或 limit<=0（全量缓存模式），先解析名称再按需截断
         cap_top = None if (limit is not None and int(limit) <= 0) else top
         target_rows = candidates if (query_lower or cap_top is None) else candidates[:cap_top]
-        _attach_lp_names_inplace(conn_mgr, target_rows)
+        if not is_unfiltered_base:
+            _attach_lp_names_inplace(conn_mgr, target_rows)
         if query_lower:
             filtered_rows = [
                 r

@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtNum } from "../../lib/api";
-import { copyToClipboard } from "../../lib/desktop";
+import { copyToClipboard, formatBlueprintGameName } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { RhineButton, RhineInput, RhineSearchField, RhineSplitView } from "../../components/ui/RhineControls";
 import { RhineDataTable } from "../../components/table/RhineDataTable";
@@ -1227,7 +1227,7 @@ export const ContractPage: React.FC = () => {
                       const tid = Number(row.type_id ?? 0);
                       const batchIds = checkedDetailIds.size > 0 ? Array.from(checkedDetailIds) : tid ? [tid] : [];
                       return [
-                        { label: "复制物品名", onClick: () => void copyToClipboard(String(row.zh_name || row.name || tid)) },
+                        { label: "复制物品名", onClick: () => void copyToClipboard(formatBlueprintGameName(String(row.zh_name || row.name || tid))) },
                         { label: "复制 Type ID", onClick: () => void copyToClipboard(String(tid)) },
                         { separator: true, label: "" },
                         {

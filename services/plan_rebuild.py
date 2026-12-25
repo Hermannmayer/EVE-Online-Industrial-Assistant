@@ -325,6 +325,8 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
         gnum = _group_of(first_mother) or 0
         mat_hangar = first_mother.get("mat_hangar_id")
         solar_system_id = _inherited_solar_system(first_mother)
+        mother_facility = str(first_mother.get("facility") or "").strip()
+        mother_char = str(first_mother.get("char_name") or "").strip()
         name = _resolve_name(tid)
 
         if row is None:
@@ -351,6 +353,8 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
                 source_mother_ids=sources_str,
                 component_parent_type_id=parent_tid,
                 demand=node["demand"],
+                facility=mother_facility,
+                char_name=mother_char,
             )
             created += 1
             try:
@@ -390,6 +394,10 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
             # 跳过锁定行（开工中产线输出机库不静默改向）；非空已设置值（手动/下线）不覆盖。
             if mat_hangar and not row.get("deposit_hangar_id"):
                 fields["deposit_hangar_id"] = mat_hangar
+            if mother_facility and not str(row.get("facility") or "").strip():
+                fields["facility"] = mother_facility
+            if mother_char and not str(row.get("char_name") or "").strip():
+                fields["char_name"] = mother_char
         changed_fields = _field_diff(row, fields)
         if changed_fields:
             repo.update(int(row["id"]), **changed_fields)

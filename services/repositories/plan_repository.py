@@ -285,16 +285,18 @@ class PlanRepository:
         source_mother_ids: str = "",
         component_parent_type_id: int | None = None,
         demand: int = 0,
+        facility: str = "",
+        char_name: str = "",
     ) -> int:
-        """插入一条拆解子计划（含分组/层级/机库/引用式需求字段）。"""
+        """插入一条拆解子计划（含分组/层级/机库/引用式需求字段与继承的设施/角色）。"""
         with self._db.connect("user") as conn:
             cur = conn.execute(
                 """
                 INSERT INTO production_plans
                 (product_type_id, product_name, blueprint_type_id, runs, parallels, me_level, te_level,
                  status, group_number, sub_level, mat_hangar_id, solar_system_id, deposit_hangar_id,
-                 materials_ready, source_mother_ids, component_parent_type_id, demand)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 1, ?, ?, ?)
+                 materials_ready, source_mother_ids, component_parent_type_id, demand, facility, char_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
                 """,
                 (
                     product_type_id,
@@ -312,6 +314,8 @@ class PlanRepository:
                     source_mother_ids,
                     component_parent_type_id,
                     demand,
+                    facility,
+                    char_name,
                 ),
             )
             return int(cur.lastrowid or 0)

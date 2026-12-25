@@ -9,13 +9,43 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from api import events
 from api.routes import ai, contract_trade, estimate, industry, inventory, market, pulse, query, system
 from api.scheduler import get_scheduler
 from core.paths import ICON_DIR
+from services.user_settings import load_settings
+
+_VALID_ACCENTS = {"orange", "green", "blue", "crimson"}
+
+
+def _render_themed_index_html(index_path: Path) -> str:
+    """读取 SPA index.html 并按当前持久化主题注入首帧属性与背景样式，异常时回退暗色。"""
+    html = index_path.read_text(encoding="utf-8")
+    theme_id = "rhine-lab-dark"
+    accent = "orange"
+    try:
+        settings = load_settings()
+        raw_theme = str(settings.get("theme", "rhine-lab-dark"))
+        theme_id = "rhine-lab-light" if "light" in raw_theme else "rhine-lab-dark"
+        raw_rhine = settings.get("rhine")
+        if isinstance(raw_rhine, dict):
+            raw_accent = str(raw_rhine.get("accent", "orange"))
+            if raw_accent in _VALID_ACCENTS:
+                accent = raw_accent
+    except Exception:
+        theme_id = "rhine-lab-dark"
+        accent = "orange"
+    bg = "#f3f0e8" if theme_id == "rhine-lab-light" else "#0d1015"
+    html = html.replace('data-theme="rhine-lab-dark"', f'data-theme="{theme_id}"', 1)
+    html = html.replace('data-accent="orange"', f'data-accent="{accent}"', 1)
+    boot_style = f'<style id="rhine-boot-bg">html,body,#root{{background-color:{bg};}}</style>'
+    if "</head>" in html:
+        html = html.replace("</head>", f"{boot_style}</head>", 1)
+    return html
+
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_WEB_DIST = _REPO_ROOT / "web" / "dist"
@@ -92,9 +122,12 @@ def create_app(*, web_dist: str | Path | None = None) -> FastAPI:
             if full_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail=f"API 路径不存在: /{full_path}")
             target = dist_dir / full_path
-            if full_path and target.is_file():
+            if full_path and target.is_file() and target.resolve() != (dist_dir / "index.html").resolve():
                 return FileResponse(str(target))
-            return FileResponse(str(dist_dir / "index.html"))
+            return HTMLResponse(
+                content=_render_themed_index_html(dist_dir / "index.html"),
+                headers={"Cache-Control": "no-store"},
+            )
 
     return app
 

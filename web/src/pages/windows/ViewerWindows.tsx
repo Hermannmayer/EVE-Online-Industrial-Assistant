@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
-import { dispatchAskAiFromToolWindow } from "../../lib/desktop";
+import { dispatchAskAiFromToolWindow, formatBlueprintGameName } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { ItemIcon, RhineIcon } from "../../components/ui/RhineIcon";
 import { RhineButton } from "../../components/ui/RhineControls";
@@ -49,6 +49,133 @@ function parseIntParam(raw: string | null, fallback = 0): number {
 const INPUT_CLS =
   "h-7 px-2 text-[12px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]";
 
+type SortDir = "asc" | "desc";
+
+/** 通用表格排序状态与指示器 hook，空值排在末尾，字符串按中文 localeCompare 比较。 */
+function useTableSort<K extends string>(defaultKey: K, defaultDir: SortDir = "desc") {
+  const [sortKey, setSortKey] = useState<K>(defaultKey);
+  const [sortDir, setSortDir] = useState<SortDir>(defaultDir);
+
+  const toggleSort = useCallback(
+    (key: K, preferDir: SortDir = "desc") => {
+      if (sortKey === key) {
+        setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+      } else {
+        setSortKey(key);
+        setSortDir(preferDir);
+      }
+    },
+    [sortKey]
+  );
+
+  const indicator = useCallback(
+    (key: K) =>
+      sortKey === key ? (
+        <span className="ml-0.5 text-[10px] text-[var(--primary)]">{sortDir === "asc" ? "▲" : "▼"}</span>
+      ) : null,
+    [sortKey, sortDir]
+  );
+
+  return { sortKey, sortDir, toggleSort, indicator };
+}
+
+function compareSortValues(
+  a: number | string | null | undefined,
+  b: number | string | null | undefined,
+  dir: SortDir
+): number {
+  const aNil = a === null || a === undefined || (typeof a === "number" && Number.isNaN(a));
+  const bNil = b === null || b === undefined || (typeof b === "number" && Number.isNaN(b));
+  if (aNil && bNil) return 0;
+  if (aNil) return 1;
+  if (bNil) return -1;
+  const factor = dir === "asc" ? 1 : -1;
+  if (typeof a === "string" || typeof b === "string") {
+    return String(a).localeCompare(String(b), "zh-CN") * factor;
+  }
+  return (a - b) * factor;
+}
+
+/** 将表头与二维行数据序列化为 RFC 4180 CSV 文本。 */
+function toCsvText(headers: string[], rows: (string | number | null | undefined)[][]): string {
+  const esc = (v: string | number | null | undefined) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
+}
+
+interface QuickPlanOption {
+  id: number;
+  product_type_id?: number;
+  blueprint_type_id?: number;
+  product_name?: string;
+  bp_name?: string;
+  runs?: number;
+  me_level?: number;
+  activity?: string;
+  _synthetic?: boolean;
+}
+
+/** 独立查看窗顶栏紧凑计划切换器：切换后直接替换 URL 参数，无需重开新窗。 */
+const PlanQuickSwitcher: React.FC<{
+  value: string;
+  mode: "plan" | "product" | "blueprint";
+  onSelect: (plan: QuickPlanOption) => void;
+}> = ({ value, mode, onSelect }) => {
+  const [plans, setPlans] = useState<QuickPlanOption[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    void apiGet<{ items?: QuickPlanOption[] }>("/api/industry/plans")
+      .then((res) => {
+        if (!alive) return;
+        const list = (Array.isArray(res.items) ? res.items : []).filter((p) => !p._synthetic && p.id > 0);
+        const filtered =
+          mode === "blueprint"
+            ? list.filter((p) => Number(p.blueprint_type_id ?? 0) > 0)
+            : mode === "product"
+            ? list.filter((p) => Number(p.product_type_id ?? 0) > 0)
+            : list;
+        setPlans(filtered);
+      })
+      .catch(() => {
+        if (alive) setPlans([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [mode]);
+
+  if (plans.length <= 1) return null;
+
+  return (
+    <select
+      aria-label="切换计划"
+      title="快速切换其他生产计划"
+      value={value}
+      onChange={(e) => {
+        const picked = plans.find((p) => String(p.id) === e.target.value);
+        if (picked) onSelect(picked);
+      }}
+      className="h-6 max-w-[190px] px-1.5 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+    >
+      <option value="">切换计划...</option>
+      {plans.map((p) => {
+        const label =
+          mode === "blueprint"
+            ? p.bp_name || p.product_name || `#${p.blueprint_type_id}`
+            : p.product_name || p.bp_name || `#${p.id}`;
+        return (
+          <option key={p.id} value={String(p.id)}>
+            #{p.id} {label}
+          </option>
+        );
+      })}
+    </select>
+  );
+};
+
 /* ============================================================================
  * 1. PlanMaterialsWindow (/window/plan-materials?typeId=&runs=&me=&name=)
  * ========================================================================== */
@@ -62,7 +189,7 @@ interface PlanMatItem {
 }
 
 export const PlanMaterialsWindow: React.FC = () => {
-  const [sp] = useSearchParams();
+  const [sp, setSearchParams] = useSearchParams();
   const typeId = parseIntParam(sp.get("typeId"), 0);
   const runs = Math.max(1, parseIntParam(sp.get("runs"), 1));
   const me = Math.min(10, Math.max(0, parseIntParam(sp.get("me"), 0)));
@@ -73,6 +200,9 @@ export const PlanMaterialsWindow: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [items, setItems] = useState<PlanMatItem[]>([]);
+  const { sortKey, sortDir, toggleSort, indicator } = useTableSort<
+    "name" | "required" | "stock" | "missing" | "unit_price"
+  >("missing", "desc");
 
   const load = useCallback(async () => {
     if (!typeId) {
@@ -135,26 +265,63 @@ export const PlanMaterialsWindow: React.FC = () => {
     [missingItems]
   );
 
+  const sortedItems = useMemo(
+    () => [...items].sort((a, b) => compareSortValues(a[sortKey], b[sortKey], sortDir)),
+    [items, sortKey, sortDir]
+  );
+
   return (
     <StandaloneToolWindowShell
       toolKey={toolKey}
       title="制造材料"
       subtitle={`${itemName} × ${runs} 流程 (ME ${me})`}
+      headerActions={
+        <PlanQuickSwitcher
+          value=""
+          mode="product"
+          onSelect={(p) =>
+            setSearchParams(
+              {
+                typeId: String(p.product_type_id ?? 0),
+                runs: String(p.runs ?? 1),
+                me: String(p.me_level ?? 0),
+                name: p.product_name || "",
+              },
+              { replace: true }
+            )
+          }
+        />
+      }
       onRefresh={() => void load()}
       copyNotice={copyNotice}
       statusText={`共 ${items.length} 种 · 缺料 ${missingItems.length} 种 · 补购估值 ${fmtIsk(missingCost, 2)} ISK`}
       footerActions={
-        <RhineButton
-          size="compact"
-          variant="primary"
-          disabled={missingItems.length === 0}
-          onClick={() => {
-            const txt = missingItems.map((m) => `${m.name}\t${m.missing}`).join("\n");
-            void copyText(txt, `缺料清单 (${missingItems.length} 种)`);
-          }}
-        >
-          复制缺料清单
-        </RhineButton>
+        <>
+          <RhineButton
+            size="compact"
+            disabled={sortedItems.length === 0}
+            onClick={() => {
+              const csv = toCsvText(
+                ["原料名称", "需求量", "机库库存", "缺口量", "单价"],
+                sortedItems.map((m) => [m.name, m.required, m.stock, m.missing, m.unit_price])
+              );
+              void copyText(csv, `制造材料 CSV (${sortedItems.length} 行)`);
+            }}
+          >
+            复制 CSV
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            variant="primary"
+            disabled={missingItems.length === 0}
+            onClick={() => {
+              const txt = missingItems.map((m) => `${m.name}\t${m.missing}`).join("\n");
+              void copyText(txt, `缺料清单 (${missingItems.length} 种)`);
+            }}
+          >
+            复制缺料清单
+          </RhineButton>
+        </>
       }
     >
       <div className="flex-1 min-h-0 flex flex-col p-3 gap-2 text-[12px]">
@@ -182,17 +349,27 @@ export const PlanMaterialsWindow: React.FC = () => {
             </div>
           ) : (
             <table className="w-full text-left border-collapse">
-              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
+              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
-                  <th className="px-2.5 py-1.5">原料名称</th>
-                  <th className="px-2.5 py-1.5 text-right w-28">需求量</th>
-                  <th className="px-2.5 py-1.5 text-right w-28">机库库存</th>
-                  <th className="px-2.5 py-1.5 text-right w-28">缺口量</th>
-                  <th className="px-2.5 py-1.5 text-right w-28">单价</th>
+                  <th className="px-2.5 py-1.5 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
+                    原料名称{indicator("name")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right w-28 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("required")}>
+                    需求量{indicator("required")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right w-28 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("stock")}>
+                    机库库存{indicator("stock")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right w-28 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("missing")}>
+                    缺口量{indicator("missing")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right w-28 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("unit_price")}>
+                    单价{indicator("unit_price")}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]/40">
-                {items.map((m) => (
+                {sortedItems.map((m) => (
                   <tr key={m.type_id} className="hover:bg-[var(--row-hover-bg)]">
                     <td
                       className="px-2.5 py-1.5 text-[var(--text-bright)] cursor-pointer"
@@ -1231,6 +1408,30 @@ interface CostMaterialRow {
   subtotal?: number;
 }
 
+interface RawPenetrationMaterial {
+  type_id: number;
+  name: string;
+  qty: number;
+  buy_price: number;
+  sell_price: number;
+  buy_subtotal: number;
+  sell_subtotal: number;
+}
+
+interface RawPenetrationDto {
+  total_out_qty: number;
+  mat_hub: string;
+  raw_buy_cost: number;
+  raw_sell_cost: number;
+  total_cost_buy: number;
+  profit_buy: number;
+  margin_buy_pct: number;
+  total_cost_sell: number;
+  profit_sell: number;
+  margin_sell_pct: number;
+  materials: RawPenetrationMaterial[];
+}
+
 interface CostBreakdownDto {
   plan_id: number;
   product_name?: string;
@@ -1238,8 +1439,10 @@ interface CostBreakdownDto {
   parallels?: number;
   total_mult?: number;
   material_cost?: number;
+  total_cost?: number;
   job_cost?: number;
   install_cost?: number;
+  research_cost?: number;
   market_fee?: number;
   broker_fee?: number;
   sales_tax?: number;
@@ -1251,12 +1454,20 @@ interface CostBreakdownDto {
   hours?: number;
   score?: number;
   daily_output?: number;
+  price_context?: {
+    mat_hub?: string;
+    price_type_mat?: string;
+    price_type_prod?: string;
+    mat_mult?: number;
+    prod_mult?: number;
+  };
+  raw_penetration?: RawPenetrationDto | null;
   materials?: CostMaterialRow[];
   metrics?: Record<string, unknown>;
 }
 
 export const CostBreakdownWindow: React.FC = () => {
-  const [sp] = useSearchParams();
+  const [sp, setSearchParams] = useSearchParams();
   const planId = parseIntParam(sp.get("planId"), 0);
   const nameParam = sp.get("name") || "";
   const toolKey = `cost-breakdown:${planId}`;
@@ -1265,13 +1476,21 @@ export const CostBreakdownWindow: React.FC = () => {
   const [data, setData] = useState<CostBreakdownDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [matPriceOverride, setMatPriceOverride] = useState<"" | "tiered" | "buy" | "sell">("");
+  const [viewTab, setViewTab] = useState<"direct" | "raw">("direct");
+  const { sortKey: rawSortKey, sortDir: rawSortDir, toggleSort: toggleRawSort, indicator: rawIndicator } =
+    useTableSort<"name" | "qty" | "buy_price" | "sell_price" | "buy_subtotal" | "sell_subtotal">(
+      "buy_subtotal",
+      "desc"
+    );
 
   const load = useCallback(async () => {
     if (!planId) return;
     setLoading(true);
     setError("");
     try {
-      const res = await apiGet<CostBreakdownDto>(`/api/industry/plans/${planId}/cost-breakdown`);
+      const qs = matPriceOverride ? `?price_type_mat=${matPriceOverride}` : "";
+      const res = await apiGet<CostBreakdownDto>(`/api/industry/plans/${planId}/cost-breakdown${qs}`);
       setData(res);
     } catch (err) {
       setError(String(err));
@@ -1279,7 +1498,7 @@ export const CostBreakdownWindow: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [planId]);
+  }, [planId, matPriceOverride]);
 
   useEffect(() => {
     void load();
@@ -1291,18 +1510,79 @@ export const CostBreakdownWindow: React.FC = () => {
   const brokerFee = Number(data?.broker_fee ?? metrics.broker_fee ?? 0);
   const salesTax = Number(data?.sales_tax ?? metrics.sales_tax ?? 0);
   const marketFee = Number(data?.market_fee ?? metrics.market_fee ?? brokerFee + salesTax);
+  const researchCost = Number(data?.research_cost ?? 0);
   const revenue = Number(data?.revenue ?? metrics.revenue ?? metrics.sell_value ?? 0);
   const matCost = Number(data?.material_cost ?? metrics.material_cost ?? 0);
-  const totalCost = matCost + jobCost + marketFee;
+  const totalCost = Number(data?.total_cost ?? matCost + jobCost + marketFee + researchCost);
+  const rawPen = data?.raw_penetration ?? null;
+  const activePriceType = data?.price_context?.price_type_mat ?? (matPriceOverride || "sell");
+
+  const sortedRawMaterials = useMemo(() => {
+    const list = rawPen?.materials ?? [];
+    return [...list].sort((a, b) => compareSortValues(a[rawSortKey], b[rawSortKey], rawSortDir));
+  }, [rawPen, rawSortKey, rawSortDir]);
+
+  const rawSaveVsDirect = rawPen ? matCost - rawPen.raw_buy_cost : 0;
 
   return (
     <StandaloneToolWindowShell
       toolKey={toolKey}
       title={`核算 — ${data?.product_name || nameParam || `#${planId}`}`}
-      subtitle={`计划 #${planId} · 双栏成本明细`}
+      subtitle={`计划 #${planId} · 材料${activePriceType === "tiered" ? "智能分级" : activePriceType === "buy" ? "买单" : "卖单"}口径`}
+      headerActions={
+        <div className="flex items-center gap-1.5">
+          <select
+            aria-label="材料定价口径"
+            title="切换材料定价口径（默认跟随顶栏设置）"
+            value={matPriceOverride}
+            onChange={(e) => setMatPriceOverride(e.target.value as "" | "tiered" | "buy" | "sell")}
+            className="h-6 px-1.5 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+          >
+            <option value="">跟随顶栏({activePriceType === "tiered" ? "分级" : activePriceType === "buy" ? "买" : "卖"})</option>
+            <option value="tiered">智能分级</option>
+            <option value="buy">材料按买单</option>
+            <option value="sell">材料按卖单(扫货)</option>
+          </select>
+          <PlanQuickSwitcher
+            value={planId ? String(planId) : ""}
+            mode="plan"
+            onSelect={(p) =>
+              setSearchParams({ planId: String(p.id), name: p.product_name || "" }, { replace: true })
+            }
+          />
+        </div>
+      }
       onRefresh={() => void load()}
       copyNotice={copyNotice}
       statusText={data ? `流程 ${fmtNum(data.runs)} · 并行 ${fmtNum(data.parallels)} · 总倍率 ${fmtNum(data.total_mult)} · 工时 ${Number(data.hours ?? 0).toFixed(2)}h` : undefined}
+      footerActions={
+        viewTab === "raw" && rawPen && sortedRawMaterials.length > 0 ? (
+          <>
+            <RhineButton
+              size="compact"
+              onClick={() => {
+                const csv = toCsvText(
+                  ["底层原料", "需求总量", "买单价", "卖单价", "买单小计", "卖单小计"],
+                  sortedRawMaterials.map((m) => [m.name, m.qty, m.buy_price, m.sell_price, m.buy_subtotal, m.sell_subtotal])
+                );
+                void copyText(csv, `底料穿透 CSV (${sortedRawMaterials.length} 行)`);
+              }}
+            >
+              复制 CSV
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              variant="primary"
+              onClick={() => {
+                const txt = sortedRawMaterials.map((m) => `${m.name}\t${Math.ceil(m.qty)}`).join("\n");
+                void copyText(txt, `底料 Multibuy (${sortedRawMaterials.length} 种)`);
+              }}
+            >
+              一键复制底料 Multibuy
+            </RhineButton>
+          </>
+        ) : undefined
+      }
     >
       <div className="flex-1 min-h-0 flex p-3 gap-3 text-[12px]">
         {loading ? (
@@ -1313,82 +1593,161 @@ export const CostBreakdownWindow: React.FC = () => {
           <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)]">暂无核算数据</div>
         ) : (
           <>
-            {/* 左栏：材料明细表 */}
+            {/* 左栏：直接材料明细表 / 递归底料穿透表 */}
             <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-hidden">
-              <div className="px-2.5 py-1.5 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[11px] font-semibold text-[var(--text-secondary)] flex justify-between">
-                <span>材料明细（双击单元格复制）</span>
-                <span className="font-mono">{materials.length} 项</span>
+              <div className="px-2.5 py-1.5 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[11px] font-semibold text-[var(--text-secondary)] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewTab("direct")}
+                    className={`px-2 py-0.5 rounded-[2px] cursor-pointer ${
+                      viewTab === "direct"
+                        ? "bg-[var(--primary)] text-[var(--text-on-primary)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-bright)]"
+                    }`}
+                  >
+                    直接材料 ({materials.length})
+                  </button>
+                  {rawPen && (
+                    <button
+                      type="button"
+                      onClick={() => setViewTab("raw")}
+                      className={`px-2 py-0.5 rounded-[2px] cursor-pointer ${
+                        viewTab === "raw"
+                          ? "bg-[var(--primary)] text-[var(--text-on-primary)]"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-bright)]"
+                      }`}
+                    >
+                      递归底料穿透 · 买单 ({rawPen.materials.length})
+                    </button>
+                  )}
+                </div>
+                <span className="font-mono text-[10px]">双击单元格复制</span>
               </div>
               <div className="flex-1 min-h-0 overflow-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
-                    <tr>
-                      <th className="px-2 py-1.5">材料</th>
-                      <th className="px-2 py-1.5 text-right">基准</th>
-                      <th className="px-2 py-1.5 text-right">降幅</th>
-                      <th className="px-2 py-1.5 text-right">需求总量</th>
-                      <th className="px-2 py-1.5 text-right">单价</th>
-                      <th className="px-2 py-1.5 text-right">自制/件</th>
-                      <th className="px-2 py-1.5 text-right">小计</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]/40">
-                    {materials.map((m, i) => {
-                      const nm = String(m.name ?? m.type_id ?? "—");
-                      const tq = Number(m.total_qty ?? 0);
-                      const up = Number(m.unit_price ?? 0);
-                      const sub = Number(m.subtotal ?? 0);
-                      return (
-                        <tr key={m.type_id ?? i} className="hover:bg-[var(--row-hover-bg)]">
-                          <td className="px-2 py-1.5 cursor-pointer" onDoubleClick={() => void copyText(nm)}>
+                {viewTab === "raw" && rawPen ? (
+                  <table className="w-full text-left border-collapse">
+                    <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
+                      <tr>
+                        <th className="px-2 py-1.5 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleRawSort("name", "asc")}>
+                          底层原料{rawIndicator("name")}
+                        </th>
+                        <th className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleRawSort("qty")}>
+                          需求总量{rawIndicator("qty")}
+                        </th>
+                        <th className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleRawSort("buy_price")}>
+                          买单价{rawIndicator("buy_price")}
+                        </th>
+                        <th className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleRawSort("sell_price")}>
+                          卖单价{rawIndicator("sell_price")}
+                        </th>
+                        <th className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleRawSort("buy_subtotal")}>
+                          买单小计{rawIndicator("buy_subtotal")}
+                        </th>
+                        <th className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleRawSort("sell_subtotal")}>
+                          卖单小计{rawIndicator("sell_subtotal")}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]/40">
+                      {sortedRawMaterials.map((m) => (
+                        <tr key={m.type_id} className="hover:bg-[var(--row-hover-bg)]">
+                          <td className="px-2 py-1.5 cursor-pointer" onDoubleClick={() => void copyText(m.name)}>
                             <div className="flex items-center gap-1.5 min-w-0">
-                              {m.type_id ? <ItemIcon typeId={m.type_id} size={16} /> : null}
-                              <span className="truncate text-[var(--text-bright)]">{nm}</span>
+                              <ItemIcon typeId={m.type_id} size={16} />
+                              <span className="truncate text-[var(--text-bright)]">{m.name}</span>
                             </div>
                           </td>
-                          <td
-                            className="px-2 py-1.5 text-right font-mono text-[var(--text-secondary)] cursor-pointer"
-                            onDoubleClick={() => void copyText(m.base_qty != null ? String(m.base_qty) : "")}
-                          >
-                            {m.base_qty != null ? fmtNum(m.base_qty) : "—"}
+                          <td className="px-2 py-1.5 text-right font-mono cursor-pointer" onDoubleClick={() => void copyText(String(m.qty))}>
+                            {fmtNum(m.qty)}
                           </td>
-                          <td className="px-2 py-1.5 text-right font-mono text-[var(--accent-cyan)]">
-                            {m.reduction_pct != null ? `-${Number(m.reduction_pct).toFixed(1)}%` : "—"}
+                          <td className="px-2 py-1.5 text-right font-mono text-[var(--accent-green)] cursor-pointer" onDoubleClick={() => void copyText(String(m.buy_price))}>
+                            {fmtIsk(m.buy_price, 2)}
                           </td>
-                          <td
-                            className="px-2 py-1.5 text-right font-mono cursor-pointer"
-                            onDoubleClick={() => void copyText(String(tq))}
-                          >
-                            {fmtNum(tq)}
+                          <td className="px-2 py-1.5 text-right font-mono text-[var(--text-secondary)] cursor-pointer" onDoubleClick={() => void copyText(String(m.sell_price))}>
+                            {fmtIsk(m.sell_price, 2)}
                           </td>
-                          <td
-                            className="px-2 py-1.5 text-right font-mono cursor-pointer"
-                            onDoubleClick={() => void copyText(String(up))}
-                          >
-                            {fmtIsk(up, 2)}
+                          <td className="px-2 py-1.5 text-right font-mono cursor-pointer" onDoubleClick={() => void copyText(String(m.buy_subtotal))}>
+                            {fmtIsk(m.buy_subtotal, 2)}
                           </td>
-                          <td
-                            className="px-2 py-1.5 text-right font-mono text-[var(--text-secondary)] cursor-pointer"
-                            onDoubleClick={() => void copyText(m.make_cost != null ? String(m.make_cost) : "")}
-                          >
-                            {m.make_cost != null ? fmtIsk(Number(m.make_cost), 2) : "—"}
-                          </td>
-                          <td
-                            className="px-2 py-1.5 text-right font-mono cursor-pointer"
-                            onDoubleClick={() => void copyText(String(sub))}
-                          >
-                            {fmtIsk(sub, 2)}
+                          <td className="px-2 py-1.5 text-right font-mono text-[var(--text-secondary)] cursor-pointer" onDoubleClick={() => void copyText(String(m.sell_subtotal))}>
+                            {fmtIsk(m.sell_subtotal, 2)}
                           </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="w-full text-left border-collapse">
+                    <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
+                      <tr>
+                        <th className="px-2 py-1.5">材料</th>
+                        <th className="px-2 py-1.5 text-right">基准</th>
+                        <th className="px-2 py-1.5 text-right">降幅</th>
+                        <th className="px-2 py-1.5 text-right">需求总量</th>
+                        <th className="px-2 py-1.5 text-right">单价</th>
+                        <th className="px-2 py-1.5 text-right">自制/件</th>
+                        <th className="px-2 py-1.5 text-right">小计</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]/40">
+                      {materials.map((m, i) => {
+                        const nm = String(m.name ?? m.type_id ?? "—");
+                        const tq = Number(m.total_qty ?? 0);
+                        const up = Number(m.unit_price ?? 0);
+                        const sub = Number(m.subtotal ?? 0);
+                        return (
+                          <tr key={m.type_id ?? i} className="hover:bg-[var(--row-hover-bg)]">
+                            <td className="px-2 py-1.5 cursor-pointer" onDoubleClick={() => void copyText(nm)}>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {m.type_id ? <ItemIcon typeId={m.type_id} size={16} /> : null}
+                                <span className="truncate text-[var(--text-bright)]">{nm}</span>
+                              </div>
+                            </td>
+                            <td
+                              className="px-2 py-1.5 text-right font-mono text-[var(--text-secondary)] cursor-pointer"
+                              onDoubleClick={() => void copyText(m.base_qty != null ? String(m.base_qty) : "")}
+                            >
+                              {m.base_qty != null ? fmtNum(m.base_qty) : "—"}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono text-[var(--accent-cyan)]">
+                              {m.reduction_pct != null ? `-${Number(m.reduction_pct).toFixed(1)}%` : "—"}
+                            </td>
+                            <td
+                              className="px-2 py-1.5 text-right font-mono cursor-pointer"
+                              onDoubleClick={() => void copyText(String(tq))}
+                            >
+                              {fmtNum(tq)}
+                            </td>
+                            <td
+                              className="px-2 py-1.5 text-right font-mono cursor-pointer"
+                              onDoubleClick={() => void copyText(String(up))}
+                            >
+                              {fmtIsk(up, 2)}
+                            </td>
+                            <td
+                              className="px-2 py-1.5 text-right font-mono text-[var(--text-secondary)] cursor-pointer"
+                              onDoubleClick={() => void copyText(m.make_cost != null ? String(m.make_cost) : "")}
+                            >
+                              {m.make_cost != null ? fmtIsk(Number(m.make_cost), 2) : "—"}
+                            </td>
+                            <td
+                              className="px-2 py-1.5 text-right font-mono cursor-pointer"
+                              onDoubleClick={() => void copyText(String(sub))}
+                            >
+                              {fmtIsk(sub, 2)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
               </div>
             </div>
 
-            {/* 右栏：作业费 / 市场费 / 汇总 三块卡片 */}
-            <div className="w-64 shrink-0 flex flex-col gap-2.5 overflow-auto">
+            {/* 右栏：作业费 / 市场费 / 汇总 / 底料穿透 四块卡片 */}
+            <div className="w-68 shrink-0 flex flex-col gap-2.5 overflow-auto">
               <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1.5">
                 <div className="text-[11px] font-semibold text-[var(--primary)]">作业费</div>
                 <div className="flex justify-between text-[11px]">
@@ -1397,6 +1756,12 @@ export const CostBreakdownWindow: React.FC = () => {
                     {fmtIsk(jobCost, 2)}
                   </span>
                 </div>
+                {researchCost > 0 && (
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-[var(--text-secondary)]">蓝图/科研费</span>
+                    <span className="font-mono">{fmtIsk(researchCost, 2)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-[11px]">
                   <span className="text-[var(--text-secondary)]">工时</span>
                   <span className="font-mono">{Number(data.hours ?? 0).toFixed(2)} h</span>
@@ -1463,6 +1828,53 @@ export const CostBreakdownWindow: React.FC = () => {
                   <span className="font-mono text-[var(--accent-yellow)]">{fmtIsk(data.isk_per_hour, 2)}</span>
                 </div>
               </div>
+
+              {rawPen && (
+                <div className="p-3 bg-[var(--bg-surface)] border border-[var(--primary)]/50 rounded-[2px] space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-[var(--primary)]">底料买单穿透</span>
+                    <button
+                      type="button"
+                      onClick={() => setViewTab("raw")}
+                      className="text-[10px] text-[var(--accent-cyan)] hover:underline cursor-pointer"
+                    >
+                      查看明细
+                    </button>
+                  </div>
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-[var(--text-secondary)]">底料买单成本</span>
+                    <span className="font-mono">{fmtIsk(rawPen.raw_buy_cost, 2)}</span>
+                  </div>
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-[var(--text-secondary)]">穿透总成本</span>
+                    <span className="font-mono">{fmtIsk(rawPen.total_cost_buy, 2)}</span>
+                  </div>
+                  <div className="flex justify-between text-[12px] font-semibold border-t border-[var(--border)]/50 pt-1">
+                    <span className="text-[var(--text-secondary)]">穿透净利润</span>
+                    <span
+                      className={`font-mono ${
+                        rawPen.profit_buy >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
+                      }`}
+                    >
+                      {fmtIsk(rawPen.profit_buy, 2)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-[var(--text-secondary)]">穿透利润率</span>
+                    <span className="font-mono text-[var(--accent-cyan)]">{rawPen.margin_buy_pct.toFixed(1)}%</span>
+                  </div>
+                  <div className="flex justify-between text-[10px] text-[var(--text-secondary)]">
+                    <span>较直接材料</span>
+                    <span
+                      className={`font-mono ${
+                        rawSaveVsDirect >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
+                      }`}
+                    >
+                      {rawSaveVsDirect >= 0 ? `省 ${fmtIsk(rawSaveVsDirect, 2)}` : `贵 ${fmtIsk(-rawSaveVsDirect, 2)}`}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </>
         )}
@@ -1503,7 +1915,7 @@ interface ResearchCostResp {
 }
 
 export const ResearchCostWindow: React.FC = () => {
-  const [sp] = useSearchParams();
+  const [sp, setSearchParams] = useSearchParams();
   const bpId = parseIntParam(sp.get("blueprintTypeId"), 0);
   const bpName = sp.get("blueprintName") || (bpId ? `#${bpId}` : "未知蓝图");
   const toolKey = `research-cost:${bpId}`;
@@ -1547,6 +1959,21 @@ export const ResearchCostWindow: React.FC = () => {
       toolKey={toolKey}
       title={`研究分析 — ${bpName}`}
       subtitle={`蓝图 #${bpId}`}
+      headerActions={
+        <PlanQuickSwitcher
+          value=""
+          mode="blueprint"
+          onSelect={(p) =>
+            setSearchParams(
+              {
+                blueprintTypeId: String(p.blueprint_type_id ?? 0),
+                blueprintName: p.bp_name || p.product_name || "",
+              },
+              { replace: true }
+            )
+          }
+        />
+      }
       onRefresh={() => void loadCost(charName, currentLevel, targetLevel)}
       copyNotice={copyNotice}
       statusText={data?.solar_system_id ? `星系 #${data.solar_system_id}` : "蓝图研究/拷贝费用估算"}
@@ -1708,6 +2135,11 @@ export const MaterialsSummaryWindow: React.FC = () => {
   const { copyNotice, copyText } = useCopyFeedback();
   const [items, setItems] = useState<MaterialSummaryRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const { sortKey, sortDir, toggleSort, indicator } = useTableSort<
+    "name" | "needed" | "in_stock" | "missing" | "unit_price" | "missing_cost"
+  >("missing_cost", "desc");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1731,6 +2163,16 @@ export const MaterialsSummaryWindow: React.FC = () => {
     [gapItems]
   );
 
+  const displayItems = useMemo(() => {
+    const kw = search.trim().toLowerCase();
+    const filtered = items.filter((r) => {
+      if (onlyMissing && Number(r.missing ?? 0) <= 0) return false;
+      if (kw && !String(r.name ?? "").toLowerCase().includes(kw)) return false;
+      return true;
+    });
+    return [...filtered].sort((a, b) => compareSortValues(a[sortKey], b[sortKey], sortDir));
+  }, [items, search, onlyMissing, sortKey, sortDir]);
+
   return (
     <StandaloneToolWindowShell
       toolKey="summary-materials"
@@ -1740,44 +2182,91 @@ export const MaterialsSummaryWindow: React.FC = () => {
       copyNotice={copyNotice}
       statusText={`缺料 ${gapItems.length} 种 · 缺口估值 ${fmtIsk(totalGapCost, 2)} ISK`}
       footerActions={
-        <RhineButton
-          size="compact"
-          variant="primary"
-          disabled={gapItems.length === 0}
-          onClick={() => {
-            const text = gapItems.map((r) => `${r.name}* ${Math.ceil(r.missing)}`).join("\n");
-            void copyText(text, `Multibuy (${gapItems.length} 种)`);
-          }}
-        >
-          一键复制全部 ({gapItems.length})
-        </RhineButton>
+        <>
+          <RhineButton
+            size="compact"
+            disabled={displayItems.length === 0}
+            onClick={() => {
+              const csv = toCsvText(
+                ["材料", "需求", "库存", "缺口", "单价", "缺口估值"],
+                displayItems.map((r) => [r.name, r.needed, r.in_stock, r.missing, r.unit_price, r.missing_cost])
+              );
+              void copyText(csv, `填料总表 CSV (${displayItems.length} 行)`);
+            }}
+          >
+            复制 CSV
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            variant="primary"
+            disabled={gapItems.length === 0}
+            onClick={() => {
+              const text = gapItems.map((r) => `${r.name}* ${Math.ceil(r.missing)}`).join("\n");
+              void copyText(text, `Multibuy (${gapItems.length} 种)`);
+            }}
+          >
+            一键复制全部 ({gapItems.length})
+          </RhineButton>
+        </>
       }
     >
-      <div className="flex-1 min-h-0 overflow-auto p-3">
+      <div className="flex-1 min-h-0 flex flex-col p-3 gap-2">
+        {items.length > 0 && (
+          <div className="flex items-center justify-between gap-2 shrink-0 text-[12px]">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="搜索材料名..."
+              className={`${INPUT_CLS} w-52`}
+            />
+            <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyMissing}
+                onChange={(e) => setOnlyMissing(e.target.checked)}
+                className="accent-[var(--primary)]"
+              />
+              仅看缺料 ({gapItems.length})
+            </label>
+          </div>
+        )}
         {loading ? (
-          <div className="h-full flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+          <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
             加载填料汇总中...
           </div>
         ) : items.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+          <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
             暂无汇总记录
           </div>
         ) : (
-          <div className="border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto h-full">
+          <div className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
             <table className="w-full text-[12px] border-collapse">
-              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
+              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left">材料</th>
-                  <th className="px-2.5 py-1.5 text-right">需求</th>
-                  <th className="px-2.5 py-1.5 text-right">库存</th>
-                  <th className="px-2.5 py-1.5 text-right">缺口</th>
-                  <th className="px-2.5 py-1.5 text-right">单价</th>
-                  <th className="px-2.5 py-1.5 text-right">缺口估值</th>
+                  <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
+                    材料{indicator("name")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("needed")}>
+                    需求{indicator("needed")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("in_stock")}>
+                    库存{indicator("in_stock")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("missing")}>
+                    缺口{indicator("missing")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("unit_price")}>
+                    单价{indicator("unit_price")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("missing_cost")}>
+                    缺口估值{indicator("missing_cost")}
+                  </th>
                   <th className="px-2.5 py-1.5 text-center w-16">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]/40">
-                {items.map((r) => {
+                {displayItems.map((r) => {
                   const gap = Number(r.missing ?? 0);
                   return (
                     <tr key={r.type_id} className="hover:bg-[var(--row-hover-bg)]">
@@ -1848,6 +2337,11 @@ export const OutputsSummaryWindow: React.FC = () => {
   const { copyNotice, copyText } = useCopyFeedback();
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [includeSubAndScience, setIncludeSubAndScience] = useState(false);
+  const { sortKey, sortDir, toggleSort, indicator } = useTableSort<
+    "name" | "qty" | "val" | "profit" | "margin" | "status"
+  >("profit", "desc");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1865,58 +2359,155 @@ export const OutputsSummaryWindow: React.FC = () => {
     void load();
   }, [load]);
 
-  const totalValue = useMemo(
-    () => items.reduce((s, r) => s + Number(r.plan_value ?? r.material_cost ?? 0), 0),
+  const normalized = useMemo(
+    () =>
+      items.map((r, i) => {
+        const activity = String(r.activity ?? "manufacturing");
+        const isScience =
+          Boolean(r.is_science) ||
+          ["copying", "invention", "research_material", "research_time"].includes(activity);
+        return {
+          key: i,
+          tid: Number(r.product_type_id ?? r.type_id ?? 0),
+          name: String(r.plan_name ?? r.product_name ?? r.name ?? "—"),
+          qty: Number(r.total_qty ?? r.total_output ?? r.output_qty ?? 0),
+          val: Number(r.plan_value ?? r.material_cost ?? 0),
+          profit: Number(r.profit ?? 0),
+          margin: Number(r.margin_pct ?? r.margin ?? 0),
+          status: String(r.overflow_text || r.status || "—"),
+          subLevel: Number(r.sub_level ?? 0),
+          activity,
+          isScience,
+        };
+      }),
     [items]
   );
-  const totalProfit = useMemo(() => items.reduce((s, r) => s + Number(r.profit ?? 0), 0), [items]);
+
+  const finalItems = useMemo(
+    () => normalized.filter((r) => r.subLevel === 0 && !r.isScience),
+    [normalized]
+  );
+  const hiddenCount = normalized.length - finalItems.length;
+
+  const displayItems = useMemo(() => {
+    const base = includeSubAndScience ? normalized : finalItems;
+    const kw = search.trim().toLowerCase();
+    const filtered = kw ? base.filter((r) => r.name.toLowerCase().includes(kw)) : base;
+    return [...filtered].sort((a, b) => compareSortValues(a[sortKey], b[sortKey], sortDir));
+  }, [includeSubAndScience, normalized, finalItems, search, sortKey, sortDir]);
+
+  const totalValue = useMemo(() => finalItems.reduce((s, r) => s + r.val, 0), [finalItems]);
+  const totalProfit = useMemo(() => finalItems.reduce((s, r) => s + r.profit, 0), [finalItems]);
 
   return (
     <StandaloneToolWindowShell
       toolKey="summary-outputs"
       title="产出总表"
-      subtitle={`共 ${items.length} 条`}
+      subtitle={`最终成品 ${finalItems.length} 条${hiddenCount > 0 ? ` · 另有子项/科研 ${hiddenCount} 条` : ""}`}
       onRefresh={() => void load()}
       copyNotice={copyNotice}
-      statusText={`总估值 ${fmtIsk(totalValue, 2)} ISK · 总预估利润 ${fmtIsk(totalProfit, 2)} ISK`}
+      statusText={`最终成品总估值 ${fmtIsk(totalValue, 2)} ISK · 总预估利润 ${fmtIsk(totalProfit, 2)} ISK${
+        hiddenCount > 0 && !includeSubAndScience ? `（已排除 ${hiddenCount} 条中间子项/科研）` : ""
+      }`}
+      footerActions={
+        <RhineButton
+          size="compact"
+          disabled={displayItems.length === 0}
+          onClick={() => {
+            const csv = toCsvText(
+              ["产品", "类型", "总产出", "产出估值", "预估利润", "利润率%", "状态"],
+              displayItems.map((r) => [
+                r.name,
+                r.isScience ? "科研" : r.subLevel > 0 ? `子项L${r.subLevel}` : "成品",
+                r.qty,
+                r.val,
+                r.profit,
+                r.margin.toFixed(1),
+                r.status,
+              ])
+            );
+            void copyText(csv, `产出总表 CSV (${displayItems.length} 行)`);
+          }}
+        >
+          复制 CSV
+        </RhineButton>
+      }
     >
-      <div className="flex-1 min-h-0 overflow-auto p-3">
+      <div className="flex-1 min-h-0 flex flex-col p-3 gap-2">
+        {items.length > 0 && (
+          <div className="flex items-center justify-between gap-2 shrink-0 text-[12px]">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="搜索产品名..."
+              className={`${INPUT_CLS} w-52`}
+            />
+            {hiddenCount > 0 && (
+              <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeSubAndScience}
+                  onChange={(e) => setIncludeSubAndScience(e.target.checked)}
+                  className="accent-[var(--primary)]"
+                />
+                包含中间子项与科研计划 ({hiddenCount})
+              </label>
+            )}
+          </div>
+        )}
         {loading ? (
-          <div className="h-full flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+          <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
             加载产出汇总中...
           </div>
         ) : items.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+          <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
             暂无汇总记录
           </div>
         ) : (
-          <div className="border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto h-full">
+          <div className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
             <table className="w-full text-[12px] border-collapse">
-              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
+              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left">产品</th>
-                  <th className="px-2.5 py-1.5 text-right">总产出</th>
-                  <th className="px-2.5 py-1.5 text-right">产出估值</th>
-                  <th className="px-2.5 py-1.5 text-right">预估利润</th>
-                  <th className="px-2.5 py-1.5 text-right">利润率</th>
-                  <th className="px-2.5 py-1.5 text-right">溢出 / 状态</th>
+                  <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
+                    产品{indicator("name")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("qty")}>
+                    总产出{indicator("qty")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("val")}>
+                    产出估值{indicator("val")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("profit")}>
+                    预估利润{indicator("profit")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("margin")}>
+                    利润率{indicator("margin")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("status", "asc")}>
+                    溢出 / 状态{indicator("status")}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]/40">
-                {items.map((r, i) => {
-                  const name = String(r.plan_name ?? r.product_name ?? r.name ?? "—");
-                  const qty = Number(r.total_qty ?? r.total_output ?? r.output_qty ?? 0);
-                  const val = Number(r.plan_value ?? r.material_cost ?? 0);
-                  const profit = Number(r.profit ?? 0);
-                  const margin = Number(r.margin_pct ?? r.margin ?? 0);
-                  const status = String(r.overflow_text || r.status || "—");
-                  const tid = Number(r.product_type_id ?? r.type_id ?? 0);
+                {displayItems.map((r) => {
+                  const { name, qty, val, profit, margin, status, tid, key, subLevel, isScience } = r;
                   return (
-                    <tr key={i} className="hover:bg-[var(--row-hover-bg)]">
+                    <tr key={key} className="hover:bg-[var(--row-hover-bg)]">
                       <td className="px-2.5 py-1.5 cursor-pointer" onDoubleClick={() => void copyText(name)}>
                         <div className="flex items-center gap-2 min-w-0">
                           {tid > 0 && <ItemIcon typeId={tid} size={18} />}
                           <span className="truncate text-[var(--text-bright)]">{name}</span>
+                          {isScience && (
+                            <span className="shrink-0 px-1 py-0.5 text-[10px] rounded-[2px] bg-[var(--accent-cyan)]/15 text-[var(--accent-cyan)]">
+                              科研
+                            </span>
+                          )}
+                          {!isScience && subLevel > 0 && (
+                            <span className="shrink-0 px-1 py-0.5 text-[10px] rounded-[2px] bg-[var(--accent-orange)]/15 text-[var(--accent-orange)]">
+                              子项 L{subLevel}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td
@@ -1987,6 +2578,11 @@ export const BlueprintsSummaryWindow: React.FC = () => {
   const { copyNotice, copyText } = useCopyFeedback();
   const [items, setItems] = useState<BlueprintSummaryRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [onlyShort, setOnlyShort] = useState(false);
+  const { sortKey, sortDir, toggleSort, indicator } = useTableSort<
+    "name" | "needed_runs" | "total_runs" | "available_runs" | "best_me" | "status_rank" | "source"
+  >("status_rank", "desc");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -2016,6 +2612,36 @@ export const BlueprintsSummaryWindow: React.FC = () => {
     return { ok, short, missing };
   }, [items]);
 
+  const displayItems = useMemo(() => {
+    const kw = search.trim().toLowerCase();
+    const withRank = items
+      .map((r) => {
+        const enough = r.is_bpo || (r.available_runs != null && r.available_runs >= r.needed_runs);
+        const absent = r.bpo_count + r.bpc_count === 0 || (!r.is_bpo && (r.available_runs ?? 0) <= 0);
+        const statusRank = enough ? 0 : absent ? 2 : 1;
+        return { ...r, enough, absent, statusRank };
+      })
+      .filter((r) => {
+        if (onlyShort && r.enough) return false;
+        if (kw && !String(r.name ?? "").toLowerCase().includes(kw)) return false;
+        return true;
+      });
+    return withRank.sort((a, b) => {
+      if (sortKey === "status_rank") {
+        const cmp = compareSortValues(a.statusRank, b.statusRank, sortDir);
+        return cmp !== 0 ? cmp : compareSortValues(a.needed_runs, b.needed_runs, "desc");
+      }
+      if (sortKey === "available_runs") {
+        return compareSortValues(
+          a.is_bpo ? Number.POSITIVE_INFINITY : a.available_runs,
+          b.is_bpo ? Number.POSITIVE_INFINITY : b.available_runs,
+          sortDir
+        );
+      }
+      return compareSortValues(a[sortKey], b[sortKey], sortDir);
+    });
+  }, [items, search, onlyShort, sortKey, sortDir]);
+
   return (
     <StandaloneToolWindowShell
       toolKey="summary-blueprints"
@@ -2024,34 +2650,93 @@ export const BlueprintsSummaryWindow: React.FC = () => {
       onRefresh={() => void load()}
       copyNotice={copyNotice}
       statusText={`足够 ${counts.ok} · 不足 ${counts.short} · 缺少 ${counts.missing}`}
+      footerActions={
+        <RhineButton
+          size="compact"
+          disabled={displayItems.length === 0}
+          onClick={() => {
+            const csv = toCsvText(
+              ["蓝图", "需求流程", "BPO", "BPC", "可用流程", "最高ME", "最高TE", "状态", "来源"],
+              displayItems.map((r) => [
+                formatBlueprintGameName(r.name),
+                r.needed_runs,
+                r.bpo_count,
+                r.bpc_count,
+                r.available_runs_text,
+                r.best_me,
+                r.best_te,
+                r.enough ? "足够" : r.absent ? "缺少" : "不足",
+                r.source || "",
+              ])
+            );
+            void copyText(csv, `蓝图清单 CSV (${displayItems.length} 行)`);
+          }}
+        >
+          复制 CSV
+        </RhineButton>
+      }
     >
-      <div className="flex-1 min-h-0 overflow-auto p-3">
+      <div className="flex-1 min-h-0 flex flex-col p-3 gap-2">
+        {items.length > 0 && (
+          <div className="flex items-center justify-between gap-2 shrink-0 text-[12px]">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="搜索蓝图名..."
+              className={`${INPUT_CLS} w-52`}
+            />
+            <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyShort}
+                onChange={(e) => setOnlyShort(e.target.checked)}
+                className="accent-[var(--primary)]"
+              />
+              仅看不足 / 缺少 ({counts.short + counts.missing})
+            </label>
+          </div>
+        )}
         {loading ? (
-          <div className="h-full flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+          <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
             加载所需蓝图清单...
           </div>
         ) : items.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+          <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
             暂无汇总记录
           </div>
         ) : (
-          <div className="border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto h-full">
+          <div className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
             <table className="w-full text-[12px] border-collapse">
-              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
+              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left">蓝图</th>
-                  <th className="px-2.5 py-1.5 text-right">需求流程</th>
-                  <th className="px-2.5 py-1.5 text-right">BPO / BPC</th>
-                  <th className="px-2.5 py-1.5 text-right">可用流程</th>
-                  <th className="px-2.5 py-1.5 text-right">最高 ME/TE</th>
-                  <th className="px-2.5 py-1.5 text-center w-20">状态</th>
-                  <th className="px-2.5 py-1.5 text-left">来源</th>
+                  <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
+                    蓝图{indicator("name")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("needed_runs")}>
+                    需求流程{indicator("needed_runs")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("total_runs")}>
+                    BPO / BPC{indicator("total_runs")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("available_runs")}>
+                    可用流程{indicator("available_runs")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("best_me")}>
+                    最高 ME/TE{indicator("best_me")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-center w-20 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("status_rank")}>
+                    状态{indicator("status_rank")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("source", "asc")}>
+                    来源{indicator("source")}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]/40">
-                {items.map((r) => {
-                  const enough = r.is_bpo || (r.available_runs != null && r.available_runs >= r.needed_runs);
-                  const absent = r.bpo_count + r.bpc_count === 0 || (!r.is_bpo && (r.available_runs ?? 0) <= 0);
+                {displayItems.map((r) => {
+                  const enough = r.enough;
+                  const absent = r.absent;
                   const statusLabel = enough ? "足够" : absent ? "缺少" : "不足";
                   const statusCls = enough
                     ? "text-[var(--accent-green)]"
@@ -2063,7 +2748,7 @@ export const BlueprintsSummaryWindow: React.FC = () => {
                       <td className="px-2.5 py-1.5 cursor-pointer" onDoubleClick={() => void copyText(r.name)}>
                         <div className="flex items-center gap-2 min-w-0">
                           <ItemIcon typeId={r.blueprint_type_id} size={18} />
-                          <span className="truncate text-[var(--text-bright)]">{r.name}</span>
+                          <span className="truncate text-[var(--text-bright)]">{formatBlueprintGameName(r.name)}</span>
                         </div>
                       </td>
                       <td

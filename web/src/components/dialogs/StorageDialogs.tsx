@@ -466,6 +466,7 @@ interface ImportReviewDialogProps {
   hangars: HangarOption[];
   defaultHangarId: number | null;
   initialMode?: "full" | "incremental";
+  autoReadClipboard?: boolean;
   onApplied: () => void;
 }
 
@@ -475,6 +476,7 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = ({
   hangars,
   defaultHangarId,
   initialMode = "incremental",
+  autoReadClipboard = false,
   onApplied,
 }) => {
   const pushToast = useShellStore((s) => s.pushToast);
@@ -505,12 +507,21 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setHangarId(defaultHangarId ?? hangars[0]?.id ?? 0);
+    const initHid = defaultHangarId ?? hangars[0]?.id ?? 0;
+    setHangarId(initHid);
     setMode(initialMode);
     setError("");
     setMenuPos(null);
     setSelectedIds(new Set());
     lastSelIdxRef.current = null;
+    if (autoReadClipboard) {
+      void readFromClipboard().then((clip) => {
+        if (clip && clip.trim()) {
+          setRawText(clip);
+          void runPreview(clip, initialMode, undefined, initHid);
+        }
+      });
+    }
     void apiGet<{ price_settings?: { mat_mult?: number; mat_hub?: string } }>("/api/system/settings")
       .then((res) => {
         const ps = res.price_settings;
@@ -518,13 +529,19 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = ({
         if (ps?.mat_hub) setHub(ps.mat_hub);
       })
       .catch(() => {});
-  }, [open, defaultHangarId, hangars, initialMode]);
+  }, [open, defaultHangarId, hangars, initialMode, autoReadClipboard]);
 
   const runPreview = useCallback(
-    async (textOverride?: string, modeOverride?: "full" | "incremental", hubOverride?: string) => {
+    async (
+      textOverride?: string,
+      modeOverride?: "full" | "incremental",
+      hubOverride?: string,
+      hangarIdOverride?: number
+    ) => {
       const text = textOverride ?? rawText;
       const activeMode = modeOverride ?? mode;
       const activeHub = hubOverride ?? hub;
+      const activeHangarId = hangarIdOverride ?? hangarId;
       if (!text.trim()) {
         setRows([]);
         setUnmatched([]);
@@ -542,15 +559,15 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = ({
             missing_rows?: Array<Record<string, unknown>>;
             unmatched?: string[];
           }>("POST", "/api/inventory/items/import-preview", {
-            hangar_id: hangarId,
+            hangar_id: activeHangarId,
             text,
             mode: apiMode,
             region: activeHub,
             hub: activeHub,
           }),
-          activeMode === "full" && hangarId
+          activeMode === "full" && activeHangarId
             ? apiGet<{ items?: Array<Record<string, unknown>> }>(
-                `/api/inventory/items?hangar_id=${hangarId}&limit=5000`
+                `/api/inventory/items?hangar_id=${activeHangarId}&limit=5000`
               ).catch(() => ({ items: [] }))
             : Promise.resolve({ items: [] }),
         ]);

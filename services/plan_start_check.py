@@ -33,13 +33,38 @@ def is_parent(plan: dict) -> bool:
     return _plan_level(plan) == 0 and bool(_plan_group_id(plan))
 
 
-def children_running(plan: dict, all_plans: list[dict]) -> bool:
-    """母项同组内有 in_progress/running 子项 → True。子项自身永远 False。"""
-    if not is_parent(plan):
+def _source_mother_tokens(plan: dict) -> set[str]:
+    raw = str(plan.get("source_mother_ids") or "")
+    return {t.strip() for t in raw.split(",") if t.strip()}
+
+
+def _child_belongs_to_parent(child: dict, parent: dict) -> bool:
+    """判断 `child` 是否为 `parent` 的下级依赖（母项看组内/共享子项，子项看更深层级孙项）。"""
+    parent_lvl = _plan_level(parent)
+    if parent_lvl == 0:
+        if not is_parent(parent):
+            return False
+        return _child_belongs_to_mother(child, _plan_group_id(parent), str(parent.get("id") or ""))
+    if _plan_level(child) <= parent_lvl:
         return False
-    gid = _plan_group_id(plan)
+    parent_tid = int(parent.get("product_type_id") or 0)
+    if parent_tid <= 0 or int(child.get("component_parent_type_id") or 0) != parent_tid:
+        return False
+    parent_gid = _plan_group_id(parent)
+    child_gid = _plan_group_id(child)
+    if parent_gid and child_gid == parent_gid:
+        return True
+    if child_gid == -1:
+        return True
+    parent_sources = _source_mother_tokens(parent)
+    child_sources = _source_mother_tokens(child)
+    return bool(parent_sources and child_sources and (parent_sources & child_sources))
+
+
+def children_running(plan: dict, all_plans: list[dict]) -> bool:
+    """计划存在 in_progress/running 的直接下级子项或孙项 → True。"""
     return any(
-        _plan_group_id(p) == gid and _plan_level(p) > 0 and (p.get("status") or "").lower() in PLAN_RUNNING_STATUSES
+        _child_belongs_to_parent(p, plan) and (p.get("status") or "").lower() in PLAN_RUNNING_STATUSES
         for p in all_plans
     )
 
@@ -57,15 +82,11 @@ def _child_belongs_to_mother(child: dict, mother_gid: int, mother_pid: str) -> b
 
 
 def pending_children_count(plan: dict, all_plans: list[dict]) -> int:
-    """母项未完成（pending/in_progress/ready）子项数（含跨组共享子项），供「等待 N 条子项」展示。"""
-    if not is_parent(plan):
-        return 0
-    gid = _plan_group_id(plan)
-    pid_str = str(plan.get("id") or "")
+    """计划未完成（pending/in_progress/ready）的下级子项/孙项数，供「等待 N 条子项」展示。"""
     return sum(
         1
         for p in all_plans
-        if _child_belongs_to_mother(p, gid, pid_str) and (p.get("status") or "").lower() in PLAN_UNFINISHED_STATUSES
+        if _child_belongs_to_parent(p, plan) and (p.get("status") or "").lower() in PLAN_UNFINISHED_STATUSES
     )
 
 
@@ -107,12 +128,11 @@ def plan_start_block(
         return "blueprint_missing", input_blueprint_hint(plan.get("activity"))
     if bp_short and not allow_short:
         return "blueprint_short", bp_short
-    if is_parent(plan):
-        if children_running(plan, all_plans):
-            return "children_running", "子项产线运行中"
-        pending = pending_children_count(plan, all_plans)
-        if pending:
-            return "waiting_children", f"等待 {pending} 条子项完成"
+    if children_running(plan, all_plans):
+        return "children_running", "子项产线运行中"
+    pending = pending_children_count(plan, all_plans)
+    if pending:
+        return "waiting_children", f"等待 {pending} 条子项完成"
     return None
 
 

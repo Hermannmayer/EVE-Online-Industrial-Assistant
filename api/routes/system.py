@@ -536,6 +536,15 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         try:
             svc.start(targets)
         finally:
+            for sig, slot in (
+                (svc.step_started, _on_started),
+                (svc.step_progress, _on_progress),
+                (svc.step_completed, _on_completed),
+            ):
+                try:
+                    sig.disconnect(slot)
+                except Exception:
+                    log.debug("断开初始化信号失败", exc_info=True)
             stop_watch.set()
             watcher.join(timeout=1.0)
             with _INIT_STATE_LOCK:

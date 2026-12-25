@@ -973,93 +973,95 @@ export const PulseChartPanel: React.FC<{
         </div>
 
         {/* 右侧 596px 产业链目录表 */}
-        <RhineCard
-          title="板块全量行情表"
-          className="w-full xl:w-[596px] shrink-0 h-[380px]"
-          extra={
-            <span className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
-              {catalogRows.length} 条
-            </span>
-          }
-        >
-          <div className="h-full flex flex-col gap-1.5 p-2 min-h-0">
-            <div className="shrink-0 flex items-center gap-1.5">
-              <RhineButton
-                size="compact"
-                variant={roleFilter === "product" ? "primary" : "default"}
-                onClick={() => handleRoleSwitch("product")}
-              >
-                成品
-              </RhineButton>
-              <RhineButton
-                size="compact"
-                variant={roleFilter === "material" ? "primary" : "default"}
-                onClick={() => handleRoleSwitch("material")}
-              >
-                上游原料
-              </RhineButton>
-              <RhineSearchField
-                value={catalogQuery}
-                onChange={setCatalogQuery}
-                onDebouncedChange={handleDebouncedSearch}
-                placeholder="搜舰船/装备/原料名称…"
-                debounceMs={180}
-                className="flex-1 min-w-0"
-              />
-            </div>
+        <div className="w-full xl:w-[596px] shrink-0 h-[380px] xl:h-auto xl:relative min-h-0">
+          <RhineCard
+            title="板块全量行情表"
+            className="h-full xl:absolute xl:inset-0"
+            extra={
+              <span className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
+                {catalogRows.length} 条
+              </span>
+            }
+          >
+            <div className="h-full flex flex-col gap-1.5 p-2 min-h-0">
+              <div className="shrink-0 flex items-center gap-1.5">
+                <RhineButton
+                  size="compact"
+                  variant={roleFilter === "product" ? "primary" : "default"}
+                  onClick={() => handleRoleSwitch("product")}
+                >
+                  成品
+                </RhineButton>
+                <RhineButton
+                  size="compact"
+                  variant={roleFilter === "material" ? "primary" : "default"}
+                  onClick={() => handleRoleSwitch("material")}
+                >
+                  上游原料
+                </RhineButton>
+                <RhineSearchField
+                  value={catalogQuery}
+                  onChange={setCatalogQuery}
+                  onDebouncedChange={handleDebouncedSearch}
+                  placeholder="搜舰船/装备/原料名称…"
+                  debounceMs={180}
+                  className="flex-1 min-w-0"
+                />
+              </div>
 
-            <div className="flex-1 min-h-0 border border-[var(--border)]/60 rounded-[2px]">
-              <RhineDataTable
-                data={catalogRows}
-                columns={catalogColumns}
-                persistKey={`pulse_catalog_${roleFilter}`}
-                emptyText={catalogLoading ? "加载目录中..." : "未找到匹配的物品"}
-                onRowClick={(row) => void loadKlineForItem(row.type_id, row.name)}
-                getContextMenu={(row) => [
-                  {
-                    label: "查看单品 K 线",
-                    onClick: () => void loadKlineForItem(row.type_id, row.name),
-                  },
-                  {
-                    label: "打开详情抽屉",
-                    onClick: () => onSelectItem(row.type_id, row.name),
-                  },
-                  {
-                    label: "加入制造列表",
-                    onClick: () => {
-                      void apiSend("POST", "/api/industry/plans", {
-                        product_type_id: row.type_id,
-                        product_name: row.name,
-                        runs: 1,
-                        parallels: 1,
-                      })
-                        .then(() => pushToast("已加入制造列表", row.name, "success"))
-                        .catch((err) => pushToast("加入制造列表失败", String(err), "error"));
+              <div className="flex-1 min-h-0 border border-[var(--border)]/60 rounded-[2px]">
+                <RhineDataTable
+                  data={catalogRows}
+                  columns={catalogColumns}
+                  persistKey={`pulse_catalog_${roleFilter}`}
+                  emptyText={catalogLoading ? "加载目录中..." : "未找到匹配的物品"}
+                  onRowClick={(row) => void loadKlineForItem(row.type_id, row.name)}
+                  getContextMenu={(row) => [
+                    {
+                      label: "查看单品 K 线",
+                      onClick: () => void loadKlineForItem(row.type_id, row.name),
                     },
-                  },
-                  {
-                    label: "复制 Multibuy",
-                    onClick: () => {
-                      const line = formatMultibuyClean(row.name, 1);
-                      if (line) {
-                        void copyToClipboard(line);
-                        pushToast("已复制 Multibuy", line, "success");
-                      }
+                    {
+                      label: "打开详情抽屉",
+                      onClick: () => onSelectItem(row.type_id, row.name),
                     },
-                  },
-                  {
-                    label: "问 AI",
-                    onClick: () =>
-                      dispatchAi(
-                        `请分析物品「${row.name}」(type_id=${row.type_id}) 当前价格 ${fmtIsk(row.price, 2)} 与 7日涨跌 ${fmtPct(row.chg_7d)}。`,
-                        [{ id: `item:${row.type_id}`, label: row.name, type: "item" }]
-                      ),
-                  },
-                ]}
-              />
+                    {
+                      label: "加入制造列表",
+                      onClick: () => {
+                        void apiSend("POST", "/api/industry/plans", {
+                          product_type_id: row.type_id,
+                          product_name: row.name,
+                          runs: 1,
+                          parallels: 1,
+                        })
+                          .then(() => pushToast("已加入制造列表", row.name, "success"))
+                          .catch((err) => pushToast("加入制造列表失败", String(err), "error"));
+                      },
+                    },
+                    {
+                      label: "复制 Multibuy",
+                      onClick: () => {
+                        const line = formatMultibuyClean(row.name, 1);
+                        if (line) {
+                          void copyToClipboard(line);
+                          pushToast("已复制 Multibuy", line, "success");
+                        }
+                      },
+                    },
+                    {
+                      label: "问 AI",
+                      onClick: () =>
+                        dispatchAi(
+                          `请分析物品「${row.name}」(type_id=${row.type_id}) 当前价格 ${fmtIsk(row.price, 2)} 与 7日涨跌 ${fmtPct(row.chg_7d)}。`,
+                          [{ id: `item:${row.type_id}`, label: row.name, type: "item" }]
+                        ),
+                    },
+                  ]}
+                />
+              </div>
             </div>
-          </div>
-        </RhineCard>
+          </RhineCard>
+        </div>
       </div>
 
       {fullscreen && (

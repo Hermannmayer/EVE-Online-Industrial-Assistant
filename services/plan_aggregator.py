@@ -548,6 +548,9 @@ def calculate_output_with_overflow(
                 "material_cost": mat_cost,
                 "profit": profit,
                 "margin_pct": plan.get("margin", 0) or 0,
+                "sub_level": int(plan.get("sub_level") or plan.get("child_level") or 0),
+                "activity": activity,
+                "is_science": bool(is_science(activity)),
                 "sell_price": plan_price,
                 "status": status,
                 "overflow_details": overflow_details,
@@ -820,8 +823,82 @@ def aggregate_procurement(
             owned_map[tid] = owned_map.get(tid, 0.0) + owned
             to_buy_map[tid] = to_buy_map.get(tid, 0.0) + to_buy
 
-    # 4. 批量市场价
+    # 4. 批量市场价与分级采购方向
+    from services import tiered_pricing, user_settings
+
     prices = get_market_prices(conn, set(to_buy_map), region_id=region_id)
+    tiers: dict[int, dict] = {}
+    if to_buy_map:
+        ids = sorted({int(t) for t in to_buy_map if t})
+        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(item)").fetchall()}
+        has_cat = "category_id" in cols
+        has_grp = "group_id" in cols
+        has_gname = "zh_group_name" in cols
+        has_vol = "volume" in cols
+        has_en = "en_name" in cols
+        select_expr = (
+            f"type_id, zh_name, "
+            f"{'en_name' if has_en else 'NULL'}, "
+            f"{'category_id' if has_cat else '0'}, "
+            f"{'group_id' if has_grp else '0'}, "
+            f"{'zh_group_name' if has_gname else 'NULL'}, "
+            f"{'volume' if has_vol else '0'}"
+        )
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            ph = ",".join("?" for _ in chunk)
+            for tid, zh_n, en_n, cid, gid, gname, vol_v in conn.execute(
+                f"SELECT {select_expr} FROM item WHERE type_id IN ({ph})",
+                chunk,
+            ).fetchall():
+                dft_dir, tier_lbl = tiered_pricing.classify_default_order_type(cid, gid)
+                tiers[int(tid)] = {
+                    "type_id": int(tid),
+                    "name": str(zh_n or en_n or tid),
+                    "category_id": int(cid or 0),
+                    "group_id": int(gid or 0),
+                    "group_name": str(gname or ""),
+                    "volume": float(vol_v or 0.0),
+                    "default_order_type": dft_dir,
+                    "tier_label": tier_lbl,
+                }
+    overrides = user_settings.get_material_price_overrides()
+    liq_map: dict[int, dict] = {}
+    if to_buy_map and price_type == "tiered":
+        ids = sorted({int(t) for t in to_buy_map if t})
+        try:
+            tables = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            if "market_prices" in tables:
+                mp_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(market_prices)").fetchall()}
+                if "sell_volume" in mp_cols:
+                    for i in range(0, len(ids), 500):
+                        chunk = ids[i : i + 500]
+                        ph = ",".join("?" for _ in chunk)
+                        for tid_r, svol in conn.execute(
+                            f"SELECT type_id, sell_volume FROM market_prices WHERE region_id = ? AND type_id IN ({ph})",
+                            (region_id, *chunk),
+                        ).fetchall():
+                            liq_map.setdefault(int(tid_r), {})["sell_volume"] = float(svol or 0.0)
+            if "price_history" in tables:
+                ph_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(price_history)").fetchall()}
+                if {"type_id", "region_id", "date", "average", "highest", "lowest", "volume"} <= ph_cols:
+                    for i in range(0, len(ids), 500):
+                        chunk = ids[i : i + 500]
+                        ph = ",".join("?" for _ in chunk)
+                        for tid_r, avg_p, daily_v, sell_dom in conn.execute(
+                            f"SELECT type_id, AVG(average), AVG(volume), "
+                            f"AVG(CASE WHEN highest > lowest THEN (average - lowest) * 1.0 / (highest - lowest) ELSE NULL END) "
+                            f"FROM price_history "
+                            f"WHERE region_id = ? AND date >= date('now', '-10 days') AND type_id IN ({ph}) "
+                            f"GROUP BY type_id",
+                            (region_id, *chunk),
+                        ).fetchall():
+                            entry = liq_map.setdefault(int(tid_r), {})
+                            entry["avg_price"] = float(avg_p) if avg_p is not None else None
+                            entry["daily_volume"] = float(daily_v or 0.0)
+                            entry["sell_dominance"] = float(sell_dom) if sell_dom is not None else None
+        except Exception:
+            liq_map = {}
 
     # 5. 组装 rows + 汇总
     rows_out: list[dict] = []
@@ -830,7 +907,34 @@ def aggregate_procurement(
     for tid in sorted(to_buy_map):
         to_buy = to_buy_map[tid]
         pm = prices.get(tid, {})
-        price = _pick_price(pm, price_type) * mult
+        meta = tiers.get(tid, {})
+        liq = liq_map.get(tid, {})
+        buy_p = float(pm.get("buy") or 0.0)
+        sell_p = float(pm.get("sell") or 0.0)
+        sell_vol = float(liq.get("sell_volume") or 0.0)
+        dft_dir = str(meta.get("default_order_type") or "sell")
+        order_type, is_override = tiered_pricing.resolve_order_type(tid, dft_dir, overrides, global_mode=price_type)
+        auto_promoted_sell = False
+        liquidity_reason = ""
+        if price_type == "tiered" and not is_override and order_type == "buy":
+            promoted, reason = tiered_pricing.evaluate_sell_dominant(
+                buy_p,
+                sell_p,
+                avg_price=liq.get("avg_price"),
+                sell_dominance=liq.get("sell_dominance"),
+            )
+            if promoted:
+                order_type = "sell"
+                auto_promoted_sell = True
+                liquidity_reason = reason
+        sell_short = bool((sell_vol > 0 and to_buy > sell_vol) or (sell_vol == 0 and sell_p <= 0))
+        if price_type == "tiered":
+            raw_p = buy_p if order_type == "buy" else sell_p
+            if raw_p <= 0:
+                raw_p = sell_p if order_type == "buy" else buy_p
+            price = raw_p * mult
+        else:
+            price = _pick_price(pm, price_type) * mult
         subtotal = to_buy * price
         vol = to_buy * volumes.get(tid, 0.0)
         rows_out.append(
@@ -843,6 +947,16 @@ def aggregate_procurement(
                 "owned": owned_map[tid],
                 "to_buy": to_buy,
                 "price": price,
+                "buy_price": buy_p,
+                "sell_price": sell_p,
+                "order_type": order_type,
+                "default_order_type": dft_dir,
+                "is_override": is_override,
+                "auto_promoted_sell": auto_promoted_sell,
+                "liquidity_reason": liquidity_reason,
+                "sell_volume": sell_vol,
+                "sell_short": sell_short,
+                "tier_label": str(meta.get("tier_label") or "非标/组件"),
                 "total": subtotal,
                 "volume": vol,
                 "spread": _spread(pm, to_buy),

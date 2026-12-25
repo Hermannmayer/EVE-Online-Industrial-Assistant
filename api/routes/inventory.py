@@ -211,7 +211,7 @@ def _build_blueprint_changes(
                 "is_bpo": bool(key[1]),
                 "me_level": int(key[2]),
                 "te_level": int(key[3]),
-                "name": names.get(int(key[0]), f"ID:{key[0]}"),
+                "name": name_resolver.normalize_blueprint_zh_name(names.get(int(key[0]), f"ID:{key[0]}")),
                 "attr": attr,
                 "qty_before": b_cnt,
                 "qty_after": a_cnt,
@@ -241,6 +241,14 @@ def _get_occupied_bp_ids() -> set[int]:
         return plan_execution.get_occupied_blueprint_ids(get_container().db)
     except Exception:
         log.warning("读取已占用蓝图集合失败，按空集合降级", exc_info=True)
+        return set()
+
+
+def _get_running_occupied_bp_ids() -> set[int]:
+    try:
+        return plan_execution.get_running_occupied_blueprint_ids(get_container().db)
+    except Exception:
+        log.warning("读取运行中产线占用蓝图集合失败，按空集合降级", exc_info=True)
         return set()
 
 
@@ -290,11 +298,13 @@ def _enrich_blueprints(
         prod_qty = int(info.get("product_quantity") or 1) if info else 1
         base_time = int(info.get("base_time") or 0) if info else 0
 
-        zh_name = str(bp.get("zh_name") or "")
+        zh_name = name_resolver.normalize_blueprint_zh_name(str(bp.get("zh_name") or ""))
         en_name = str(bp.get("en_name") or "")
         display_name = zh_name or en_name
         if not display_name and prod_name and prod_name != "-":
-            display_name = prod_name.replace(" II", "蓝图 II").replace(" I", "蓝图 I")
+            display_name = name_resolver.normalize_blueprint_zh_name(
+                prod_name.replace(" II", "蓝图 II").replace(" I", "蓝图 I")
+            )
         if not display_name:
             display_name = f"ID:{bpid}"
 
@@ -355,8 +365,25 @@ def _enrich_blueprints(
 
     bp_materials = inventory_manager.get_blueprint_materials_batch(bp_type_ids)
     material_ids = sorted({int(mid) for mats in bp_materials.values() for mid, _qty in mats})
-    repo = get_container().market_repo
-    mat_prices = dict(repo.get_prices_by_region(material_ids, mat_region, mat_price_type)) if material_ids else {}
+    c = get_container()
+    repo = c.market_repo
+    if mat_price_type == "tiered" and material_ids:
+        from services import tiered_pricing
+
+        tmap = tiered_pricing.get_tiered_prices(
+            c.db,
+            c.pricing_service,
+            material_ids,
+            hub=str(settings.get("mat_hub") or "Jita"),
+            global_mode="tiered",
+            overrides=user_settings.get_material_price_overrides(),
+            mat_mult=mat_mult,
+        )
+        mat_prices = {tid: float(info["unit_price"]) for tid, info in tmap.items()}
+        eff_mat_mult = 1.0
+    else:
+        mat_prices = dict(repo.get_prices_by_region(material_ids, mat_region, mat_price_type)) if material_ids else {}
+        eff_mat_mult = mat_mult
     prod_prices = dict(repo.get_prices_by_region(product_ids, prod_region, prod_price_type)) if product_ids else {}
 
     for row in rows:
@@ -365,7 +392,7 @@ def _enrich_blueprints(
         row["status"] = status_text
 
         materials = bp_materials.get(row["blueprint_type_id"], [])
-        total_cost = sum(qty * mat_prices[mid] * mat_mult for mid, qty in materials if mat_prices.get(mid))
+        total_cost = sum(qty * mat_prices[mid] * eff_mat_mult for mid, qty in materials if mat_prices.get(mid))
         pid = row["product_type_id"]
         prod_price = prod_prices.get(pid) if pid is not None else None
 
@@ -1362,9 +1389,26 @@ def auto_fill_blueprint_cost(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "updated": updated, "skipped": skipped, "details": details}
 
 
+def _normalize_bpc_runs_and_copies(bp: dict[str, Any], max_limit: int) -> tuple[int, int]:
+    """将蓝图库存行归一化为 (单张流程数, 份数)。
+
+    契约语义：
+    - 原图 (is_bpo=True) 无单张流程概念，返回 (0, max(1, quantity))；
+    - 拷贝 (is_bpo=False) 若 copies>1 且 raw_runs 远超单张上限 (max_limit + 9) 并能被 copies 整除，
+      视为历史把总流程写入 runs 的堆叠数据，按 raw_runs // copies 还原单张流程。
+    """
+    copies = max(1, int(bp.get("quantity") or 1))
+    if bool(bp.get("is_bpo")):
+        return 0, copies
+    raw_runs = max(1, int(bp.get("runs") or 1))
+    if copies > 1 and max_limit > 0 and raw_runs > max_limit + 9 and raw_runs % copies == 0:
+        return raw_runs // copies, copies
+    return raw_runs, copies
+
+
 @router.post("/blueprints/add-to-plan")
 def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
-    """多选蓝图按 (blueprint_type_id, is_bpo, me_level, te_level, runs) 分组合并并行数批量入制造规划。"""
+    """多选蓝图按 (blueprint_type_id, is_bpo, me_level, te_level, per_runs) 分组合并并行数批量入制造规划。"""
     _ensure_tables()
     ids = _extract_ids(payload, "blueprint_ids", "ids")
     if not ids:
@@ -1375,7 +1419,7 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
         dict(r)
         for r in db.query_by_ids(
             "user",
-            "SELECT id, hangar_id, blueprint_type_id, is_bpo, me_level, te_level, runs "
+            "SELECT id, hangar_id, blueprint_type_id, is_bpo, me_level, te_level, runs, COALESCE(quantity, 1) AS quantity "
             "FROM user_blueprints WHERE id IN ({placeholders})",
             ids,
         )
@@ -1383,9 +1427,19 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
     if not rows:
         raise HTTPException(status_code=404, detail="未找到指定蓝图记录")
 
-    product_info = inventory_manager.get_blueprint_product_info_batch(
-        list(dict.fromkeys(int(r["blueprint_type_id"]) for r in rows))
-    )
+    unique_bp_ids = list(dict.fromkeys(int(r["blueprint_type_id"]) for r in rows))
+    product_info = inventory_manager.get_blueprint_product_info_batch(unique_bp_ids)
+    max_limit_map: dict[int, int] = {}
+    if unique_bp_ids:
+        ph = ",".join("?" for _ in unique_bp_ids)
+        with db.connect("bp") as bp_conn:
+            for bpid_r, limit_r in bp_conn.execute(
+                f"SELECT blueprint_type_id, max_production_limit FROM blueprint_activities "
+                f"WHERE activity = 'manufacturing' AND blueprint_type_id IN ({ph})",
+                unique_bp_ids,
+            ).fetchall():
+                max_limit_map[int(bpid_r)] = int(limit_r or 0)
+
     valid: list[dict[str, Any]] = []
     skipped = 0
     for r in rows:
@@ -1394,7 +1448,16 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
         if not info or not info.get("product_type_id"):
             skipped += 1
             continue
-        valid.append({**r, "product_type_id": int(info["product_type_id"]), "product_name": str(info["product_name"])})
+        per_runs, copies = _normalize_bpc_runs_and_copies(r, max_limit_map.get(bpid, 0))
+        valid.append(
+            {
+                **r,
+                "product_type_id": int(info["product_type_id"]),
+                "product_name": str(info["product_name"]),
+                "_per_runs": per_runs,
+                "_copies": copies,
+            }
+        )
 
     if not valid:
         raise HTTPException(status_code=400, detail="所选蓝图无产物信息，无法加入制造规划")
@@ -1407,7 +1470,7 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
             is_bpo,
             int(bp.get("me_level") or 0),
             int(bp.get("te_level") or 0),
-            0 if is_bpo else int(bp.get("runs") or 0),
+            0 if is_bpo else int(bp["_per_runs"]),
         )
         groups.setdefault(key, []).append(bp)
 
@@ -1435,10 +1498,11 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
 
     plan_rows: list[dict[str, Any]] = []
     for bps in groups.values():
-        parallels = len(bps)
+        is_bpo = bool(bps[0].get("is_bpo"))
+        parallels = sum(int(item["_copies"]) for item in bps)
         prod_type_id = int(bps[0]["product_type_id"])
         product_name = str(bps[0]["product_name"])
-        runs = max(1, int(bps[0].get("runs") or 1))
+        runs = 1 if is_bpo else max(1, int(bps[0]["_per_runs"]))
         me = int(bps[0].get("me_level") or 0)
         te = int(bps[0].get("te_level") or 0)
         d = {
@@ -1529,7 +1593,9 @@ def preview_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
     parsed, filtered_materials, unresolved_count = ui_data_service.parse_blueprint_clipboard_text(
         text, db=get_container().db
     )
-    occupied = _get_occupied_bp_ids()
+    running_locked = _get_running_occupied_bp_ids()
+    all_occupied = _get_occupied_bp_ids()
+    pending_only = all_occupied - running_locked
 
     existing_groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
     names: dict[int, str] = {}
@@ -1542,7 +1608,8 @@ def preview_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
                 "runs": int(bp.get("runs") or 0),
                 "quantity": int(bp.get("quantity") or 1),
                 "notes": str(bp.get("notes") or ""),
-                "occupied": int(bp["id"]) in occupied,
+                "occupied": int(bp["id"]) in running_locked,
+                "pending_occupied": int(bp["id"]) in pending_only,
             }
         )
         if bp.get("zh_name") or bp.get("en_name"):
@@ -1568,7 +1635,8 @@ def preview_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
         else:
             target_qty = existing_qty + clip_qty
             delta = clip_qty
-        occupied_count = sum(1 for r in ex_rows if r.get("occupied"))
+        occupied_count = sum(max(int(r.get("quantity") or 1), 0) for r in ex_rows if r.get("occupied"))
+        pending_occupied_count = sum(max(int(r.get("quantity") or 1), 0) for r in ex_rows if r.get("pending_occupied"))
         diff_status = (
             "new"
             if existing_qty == 0
@@ -1579,7 +1647,7 @@ def preview_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
             {
                 "blueprint_type_id": int(key[0]),
                 "type_id": int(key[0]),
-                "name": names.get(int(key[0]), f"ID:{key[0]}"),
+                "name": name_resolver.normalize_blueprint_zh_name(names.get(int(key[0]), f"ID:{key[0]}")),
                 "is_bpo": bool(key[1]),
                 "me": int(key[2]),
                 "te": int(key[3]),
@@ -1595,7 +1663,8 @@ def preview_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
                 "delta": delta,
                 "diff_status": diff_status,
                 "occupied_count": occupied_count,
-                "blocked": bool(occupied_count > 0 and delta < 0),
+                "pending_occupied_count": pending_occupied_count,
+                "blocked": bool(occupied_count >= existing_qty and existing_qty > 0 and delta < 0),
                 "selected": selected,
                 "checked": selected,
             }

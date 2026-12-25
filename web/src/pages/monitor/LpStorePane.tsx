@@ -253,15 +253,19 @@ export const LpStorePane: React.FC<{
       const res = await apiGet<LpResponse>(`/api/pulse/lp?${params.toString()}`);
       setData(res);
     } catch (err) {
-      setData({
-        synced: false,
-        updated_at: null,
-        items: [],
-        total: 0,
-        factions: [],
-        corps: [],
-        hint: `加载 LP 商店数据失败：${String(err)}`,
-      });
+      setData((prev) =>
+        prev && prev.items.length > 0
+          ? prev
+          : {
+              synced: false,
+              updated_at: null,
+              items: [],
+              total: 0,
+              factions: [],
+              corps: [],
+              hint: `加载 LP 商店数据失败：${String(err)}`,
+            }
+      );
     } finally {
       setLoading(false);
     }

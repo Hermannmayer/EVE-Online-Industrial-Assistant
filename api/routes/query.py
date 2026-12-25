@@ -1165,7 +1165,9 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
     output_items: list[dict[str, Any]] = []
     for r in target_rows:
         tid = int(r["id"])
-        cache_key = f"{tid}|mfg|{hub}|{sp.char_name}|{sp.tax}|{sp.bp_me}|{sp.bp_te}|{sp.price_type_mat}|{sp.price_type_prod}|{system_id or ''}"
+        use_tiered = sp.price_type_mat == "tiered"
+        svc_mat_type = "sell" if use_tiered else sp.price_type_mat
+        cache_key = f"{tid}|mfg|{hub}|{sp.char_name}|{sp.tax}|{sp.bp_me}|{sp.bp_te}|{svc_mat_type}|{sp.price_type_prod}|{system_id or ''}"
         score_res = _score_cache.get(cache_key)
         if not score_res:
             try:
@@ -1175,7 +1177,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
                     hub,
                     hub,
                     sp.tax,
-                    price_type_mat=sp.price_type_mat,
+                    price_type_mat=svc_mat_type,
                     price_type_prod=sp.price_type_prod,
                     bp_me=sp.bp_me,
                     bp_te=sp.bp_te,
@@ -1186,6 +1188,40 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
             except Exception as exc:
                 log.debug("计算制造评分失败 type_id=%s", tid, exc_info=True)
                 score_res = {"status": f"错误: {exc}"}
+
+        if use_tiered and isinstance(score_res, dict) and score_res.get("materials"):
+            from services import tiered_pricing, user_settings
+
+            raw_mats = score_res.get("materials") or []
+            mids = [int(m["type_id"]) for m in raw_mats if m.get("type_id")]
+            c_inst = get_container()
+            tmap = tiered_pricing.get_tiered_prices(
+                c_inst.db,
+                c_inst.pricing_service,
+                mids,
+                hub=hub,
+                global_mode="tiered",
+                overrides=user_settings.get_material_price_overrides(),
+            )
+            if tmap:
+                eff_mat_cost = 0.0
+                for m in raw_mats:
+                    mid = int(m.get("type_id") or 0)
+                    q = float(m.get("qty_per_run") or m.get("base_qty") or m.get("quantity") or 0.0)
+                    u = float(tmap[mid]["unit_price"]) if mid in tmap else float(m.get("unit_price") or 0.0)
+                    eff_mat_cost += q * u
+                bd = dict(score_res.get("breakdown") or {})
+                fees = float(score_res.get("fees_per_run") or bd.get("job_cost") or 0.0)
+                rev = float(score_res.get("revenue_per_run") or 0.0)
+                out_qty = max(float(score_res.get("output_qty") or 1.0), 1.0)
+                total_cost = eff_mat_cost + fees
+                profit_r = rev - total_cost
+                score_res = dict(score_res)
+                score_res["material_cost_per_run"] = eff_mat_cost
+                score_res["cost_per_run"] = total_cost
+                score_res["cost_per_unit"] = total_cost / out_qty
+                score_res["profit_per_run"] = profit_r
+                score_res["margin_pct"] = (profit_r / total_cost * 100.0) if total_cost > 0 else 0.0
 
         margin_pct = score_res.get("margin_pct")
         if min_margin is not None:

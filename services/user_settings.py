@@ -176,6 +176,259 @@ def set_material_price_mult(value: float) -> None:
         save_settings({"price_settings": price_settings})
 
 
+_MATERIAL_PRICE_OVERRIDES_KEY = "material_price_overrides"
+
+
+def get_material_price_overrides() -> dict[int, str]:
+    """读取单品采购定价方向覆写 `{type_id: 'buy'|'sell'}`。"""
+    raw = load_settings().get(_MATERIAL_PRICE_OVERRIDES_KEY) or {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[int, str] = {}
+    for k, v in raw.items():
+        try:
+            tid = int(k)
+        except (TypeError, ValueError):
+            continue
+        direction = str(v or "").strip().lower()
+        if tid > 0 and direction in ("buy", "sell"):
+            out[tid] = direction
+    return out
+
+
+def set_material_price_override(type_id: int, order_type: str | None) -> dict[int, str]:
+    """写入或清除单品采购定价方向覆写；传入 None/''/'auto' 时恢复分级默认。"""
+    tid = int(type_id)
+    direction = str(order_type or "").strip().lower()
+    with _SETTINGS_LOCK:
+        raw = dict(load_settings().get(_MATERIAL_PRICE_OVERRIDES_KEY) or {})
+        if direction in ("buy", "sell"):
+            raw[str(tid)] = direction
+        else:
+            raw.pop(str(tid), None)
+        save_settings({_MATERIAL_PRICE_OVERRIDES_KEY: raw})
+    return get_material_price_overrides()
+
+
+_MIN_MAKE_SAVE_PCT_KEY = "min_make_save_pct"
+
+
+def get_min_make_save_pct() -> float:
+    """读取自制推荐的最小省钱率门槛（百分比，默认 5.0，范围 0.0~50.0）。"""
+    raw = load_settings().get(_MIN_MAKE_SAVE_PCT_KEY)
+    try:
+        val = float(raw) if raw is not None else 5.0
+    except (TypeError, ValueError):
+        return 5.0
+    return max(0.0, min(50.0, val))
+
+
+def set_min_make_save_pct(value: float) -> float:
+    """写入自制推荐的最小省钱率门槛（百分比，自动钳制在 0.0~50.0）。"""
+    clamped = max(0.0, min(50.0, float(value)))
+    with _SETTINGS_LOCK:
+        save_settings({_MIN_MAKE_SAVE_PCT_KEY: round(clamped, 2)})
+    return clamped
+
+
+_MIN_MAKE_SAVE_ISK_KEY = "min_make_save_isk"
+_BUY_ORDER_BROKER_PCT_KEY = "buy_order_broker_pct"
+_MIN_BUY_NET_SAVE_PCT_KEY = "min_buy_net_save_pct"
+_MIN_BUY_NET_SAVE_ISK_KEY = "min_buy_net_save_isk"
+
+
+def get_min_make_save_isk() -> float:
+    """读取自制推荐的最小绝对省钱额门槛（ISK，默认 5,000,000）。"""
+    raw = load_settings().get(_MIN_MAKE_SAVE_ISK_KEY)
+    try:
+        val = float(raw) if raw is not None else 5_000_000.0
+    except (TypeError, ValueError):
+        return 5_000_000.0
+    return max(0.0, min(1_000_000_000.0, val))
+
+
+def set_min_make_save_isk(value: float) -> float:
+    """写入自制推荐的最小绝对省钱额门槛（ISK，范围 0~1e9）。"""
+    clamped = max(0.0, min(1_000_000_000.0, float(value)))
+    with _SETTINGS_LOCK:
+        save_settings({_MIN_MAKE_SAVE_ISK_KEY: round(clamped, 2)})
+    return clamped
+
+
+def resolve_char_buy_broker_pct(hub: str = "Jita") -> tuple[float, str]:
+    """按首个角色的技能与市场声望计算买单中介费率(%)，返回 (费率, 来源名)。"""
+    try:
+        from core.eve_formulas import calc_broker_rate
+        from services.char_config_resolver import get_character_list, resolve_char_config
+
+        chars = get_character_list()
+        if not chars:
+            return 3.0, "默认基础"
+        ch = chars[0]
+        cfg = resolve_char_config(char_name=ch) or {}
+        skills = cfg.get("skills") or {}
+        market_data = (cfg.get("market") or {}).get(str(hub or "Jita").lower(), {})
+        rate = calc_broker_rate(skills, market_data)
+        return round(max(0.0, float(rate)), 2), ch
+    except Exception:
+        return 3.0, "默认基础"
+
+
+def get_buy_order_broker_info(hub: str = "Jita") -> tuple[float, str, bool]:
+    """返回挂买单中介费率详情：(生效费率%, 来源角色名或'手动设定', 是否手动覆盖)。"""
+    raw = load_settings().get(_BUY_ORDER_BROKER_PCT_KEY)
+    if raw is not None:
+        try:
+            return max(0.0, min(10.0, float(raw))), "手动设定", True
+        except (TypeError, ValueError):
+            pass
+    rate, source = resolve_char_buy_broker_pct(hub)
+    return rate, source, False
+
+
+def get_buy_order_broker_pct(hub: str = "Jita") -> float:
+    """读取挂买单评估时计入的中介费率（未手动设定时自动按角色技能与声望计算）。"""
+    return get_buy_order_broker_info(hub)[0]
+
+
+def set_buy_order_broker_pct(value: float | None) -> float | None:
+    """写入或清除挂买单中介费率（传入 None 恢复自动读取角色技能）。"""
+    if value is None:
+        with _SETTINGS_LOCK:
+            save_settings({_BUY_ORDER_BROKER_PCT_KEY: None})
+        return None
+    clamped = max(0.0, min(10.0, float(value)))
+    with _SETTINGS_LOCK:
+        save_settings({_BUY_ORDER_BROKER_PCT_KEY: round(clamped, 2)})
+    return clamped
+
+
+def get_min_buy_net_save_pct() -> float:
+    """读取挂买单的最低净省钱率门槛（百分比，默认 2.0，范围 0.0~50.0）。"""
+    raw = load_settings().get(_MIN_BUY_NET_SAVE_PCT_KEY)
+    try:
+        val = float(raw) if raw is not None else 2.0
+    except (TypeError, ValueError):
+        return 2.0
+    return max(0.0, min(50.0, val))
+
+
+def set_min_buy_net_save_pct(value: float) -> float:
+    """写入挂买单最低净省钱率门槛（百分比，自动钳制在 0.0~50.0）。"""
+    clamped = max(0.0, min(50.0, float(value)))
+    with _SETTINGS_LOCK:
+        save_settings({_MIN_BUY_NET_SAVE_PCT_KEY: round(clamped, 2)})
+    return clamped
+
+
+def get_min_buy_net_save_isk() -> float:
+    """读取挂买单的单品最低净省钱额门槛（ISK，默认 5,000,000）。"""
+    raw = load_settings().get(_MIN_BUY_NET_SAVE_ISK_KEY)
+    try:
+        val = float(raw) if raw is not None else 5_000_000.0
+    except (TypeError, ValueError):
+        return 5_000_000.0
+    return max(0.0, min(1_000_000_000.0, val))
+
+
+def set_min_buy_net_save_isk(value: float) -> float:
+    """写入挂买单单品最低净省钱额门槛（ISK，范围 0~1e9）。"""
+    clamped = max(0.0, min(1_000_000_000.0, float(value)))
+    with _SETTINGS_LOCK:
+        save_settings({_MIN_BUY_NET_SAVE_ISK_KEY: round(clamped, 2)})
+    return clamped
+
+
+_MANUAL_DECISION_PLAN_IDS_KEY = "manual_decision_plan_ids"
+
+
+def get_manual_decision_plan_ids() -> set[int]:
+    """读取用户已手动配置过拆解方案的母项计划 ID 集合（全表一键最优时跳过）。"""
+    raw = load_settings().get(_MANUAL_DECISION_PLAN_IDS_KEY) or []
+    if not isinstance(raw, list):
+        return set()
+    out: set[int] = set()
+    for item in raw:
+        try:
+            pid = int(item)
+        except (TypeError, ValueError):
+            continue
+        if pid > 0:
+            out.add(pid)
+    return out
+
+
+def set_plan_manual_decision(plan_id: int, is_manual: bool) -> set[int]:
+    """标记或解除某条母项计划的手动拆解锁定。"""
+    pid = int(plan_id)
+    if pid <= 0:
+        return get_manual_decision_plan_ids()
+    with _SETTINGS_LOCK:
+        cur = get_manual_decision_plan_ids()
+        if is_manual:
+            cur.add(pid)
+        else:
+            cur.discard(pid)
+        save_settings({_MANUAL_DECISION_PLAN_IDS_KEY: sorted(cur)})
+    return cur
+
+
+_TARGET_CHILD_HOURS_KEY = "target_child_hours"
+
+
+def get_target_child_hours() -> float:
+    """读取拆解子项自动拆分并行的目标单线工期（小时，默认 24.0，0 表示不自动拆）。"""
+    raw = load_settings().get(_TARGET_CHILD_HOURS_KEY)
+    try:
+        val = float(raw) if raw is not None else 24.0
+    except (TypeError, ValueError):
+        return 24.0
+    return max(0.0, min(720.0, val))
+
+
+def set_target_child_hours(value: float) -> float:
+    """写入拆解子项自动拆分并行的目标单线工期（小时，0~720）。"""
+    clamped = max(0.0, min(720.0, float(value)))
+    with _SETTINGS_LOCK:
+        save_settings({_TARGET_CHILD_HOURS_KEY: round(clamped, 1)})
+    return clamped
+
+
+_BP_REUSE_STRATEGY_KEY = "bp_reuse_strategy"
+_VALID_BP_REUSE_STRATEGIES = frozenset({"slot_saver", "speed", "clear_scraps"})
+_IGNORE_TINY_SCRAPS_KEY = "ignore_tiny_scraps"
+
+
+def get_bp_reuse_strategy() -> str:
+    """读取蓝图复用与排线策略（slot_saver / speed / clear_scraps，默认 slot_saver）。"""
+    raw = str(load_settings().get(_BP_REUSE_STRATEGY_KEY) or "slot_saver")
+    return raw if raw in _VALID_BP_REUSE_STRATEGIES else "slot_saver"
+
+
+def set_bp_reuse_strategy(value: str) -> str:
+    """持久化蓝图复用与排线策略。"""
+    norm = str(value or "slot_saver")
+    if norm not in _VALID_BP_REUSE_STRATEGIES:
+        norm = "slot_saver"
+    with _SETTINGS_LOCK:
+        save_settings({_BP_REUSE_STRATEGY_KEY: norm})
+    return norm
+
+
+def get_ignore_tiny_scraps() -> bool:
+    """读取是否默认跳过极小残图避免白占角色槽位（默认 True）。"""
+    raw = load_settings().get(_IGNORE_TINY_SCRAPS_KEY)
+    return True if raw is None else bool(raw)
+
+
+def set_ignore_tiny_scraps(value: bool) -> bool:
+    """持久化是否默认跳过极小残图开关。"""
+    flag = bool(value)
+    with _SETTINGS_LOCK:
+        save_settings({_IGNORE_TINY_SCRAPS_KEY: flag})
+    return flag
+
+
 #: ESI 同步是否把军团钱包计入总资产。**默认关**：军团钱包是共享账户，不是个人净资产；
 #: 而且读它需要 `esi-wallet.read_corporation_wallets.v1`，角色还得有军团会计类角色。
 _INCLUDE_CORP_WALLET_KEY = "esi_include_corp_wallet"

@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
-import { copyToClipboard, dispatchAskAiFromToolWindow, getDesktopApi, getToolOnTop, readFromClipboard, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
+import { copyToClipboard, dispatchAskAiFromToolWindow, formatBlueprintGameName, getDesktopApi, getToolOnTop, readFromClipboard, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
 import {
   RhineBadge,
   RhineButton,
@@ -24,6 +24,7 @@ import {
   PartialStartDialog,
   type IndustryPlanRow,
 } from "../../components/dialogs/IndustryDialogs";
+import { ImportReviewDialog } from "../../components/dialogs/StorageDialogs";
 import { useShellStore } from "../../stores/useShellStore";
 
 interface OccupancyLine {
@@ -324,10 +325,15 @@ export const LauncherWindow: React.FC = () => {
     }
   };
 
-  const handleStartButton = (plan: LauncherPlanRow) => {
+  const handleStartButton = async (plan: LauncherPlanRow) => {
     setSelectedId(plan.id);
     if (plan.block_reason && plan.can_force_start) {
-      const ok = window.confirm(`计划 #${plan.id} 存在前置提示：\n${plan.block_reason}\n\n确定强制启动吗？`);
+      const ok = await useShellStore.getState().openConfirm({
+        title: "强制启动确认",
+        message: `计划 #${plan.id} 存在前置提示：\n${plan.block_reason}\n\n确定强制启动吗？`,
+        confirmText: "强制启动",
+        danger: true,
+      });
       if (!ok) return;
       void runAction(plan, "start", { allow_short: true, allow_bp_short: Boolean(plan.bp_short) });
       return;
@@ -480,7 +486,7 @@ export const LauncherWindow: React.FC = () => {
                 key={p.id}
                 onClick={() => {
                   setSelectedId(p.id);
-                  const copyName = p.bp_name || p.product_name || "";
+                  const copyName = formatBlueprintGameName(p.bp_name || p.product_name || "");
                   if (copyName) {
                     void copyToClipboard(copyName);
                     setFeedback(`已复制：${copyName}`);
@@ -715,7 +721,7 @@ export const LauncherWindow: React.FC = () => {
                   key: "copy-name",
                   label: "复制物品名称",
                   onClick: () => {
-                    const name = ctxMenu.plan.bp_name || ctxMenu.plan.product_name || "";
+                    const name = formatBlueprintGameName(ctxMenu.plan.bp_name || ctxMenu.plan.product_name || "");
                     void copyToClipboard(name);
                     pushToast("已复制物品名", name, "success");
                   },
@@ -793,10 +799,31 @@ interface ProcurementRow {
   in_stock?: number;
   to_buy?: number;
   price?: number;
+  buy_price?: number;
+  sell_price?: number;
+  order_type?: "buy" | "sell";
+  default_order_type?: "buy" | "sell";
+  is_override?: boolean;
+  auto_promoted_sell?: boolean;
+  liquidity_reason?: string;
+  sell_volume?: number;
+  sell_short?: boolean;
+  tier_label?: string;
   spread?: number | null;
   make_cost?: number | null;
   total?: number;
   volume?: number;
+}
+
+interface MissingBlueprintRow {
+  type_id?: number;
+  blueprint_type_id?: number;
+  blueprint_name?: string;
+  product_name?: string;
+  name?: string;
+  need?: number;
+  owned?: number;
+  missing?: number;
 }
 
 interface ProcurementPayload {
@@ -804,9 +831,15 @@ interface ProcurementPayload {
   summary?: string;
   complete_all_text?: string;
   need_buy?: ProcurementRow[];
+  buy_order_items?: ProcurementRow[];
+  sell_order_items?: ProcurementRow[];
+  buy_clipboard_text?: string;
+  sell_clipboard_text?: string;
+  missing_blueprints?: MissingBlueprintRow[];
   in_stock?: ProcurementRow[];
   clipboard_text?: string;
   total_buy_qty?: number;
+  default_mat_hangar_id?: number | null;
   ready_plan_ids?: number[];
 }
 
@@ -877,7 +910,8 @@ export const ProcurementWindow: React.FC = () => {
     };
   }, []);
   const [hub, setHub] = useState("Jita");
-  const [priceType, setPriceType] = useState<"sell" | "buy">("sell");
+  const [priceType, setPriceType] = useState<"tiered" | "sell" | "buy">("tiered");
+  const [procTab, setProcTab] = useState<"buy" | "sell" | "blueprints">("buy");
   const [data, setData] = useState<ProcurementPayload>({});
   const [copyHint, setCopyHint] = useState("");
   const [hiddenIds, setHiddenIds] = useState<Set<number>>(new Set());
@@ -886,7 +920,7 @@ export const ProcurementWindow: React.FC = () => {
   const [editQtyVal, setEditQtyVal] = useState("");
   const [hangars, setHangars] = useState<HangarOption[]>([]);
   const [targetHangarId, setTargetHangarId] = useState<number>(0);
-  const [addingStock, setAddingStock] = useState(false);
+  const [incImportOpen, setIncImportOpen] = useState(false);
 
   // 钱包采购导入弹窗
   const [walletOpen, setWalletOpen] = useState(false);
@@ -952,7 +986,7 @@ export const ProcurementWindow: React.FC = () => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (walletOpen || editQtyRow || completePlans.length > 0) return;
+      if (walletOpen || incImportOpen || editQtyRow || completePlans.length > 0) return;
       const api = getDesktopApi();
       if (api?.close_tool_window) {
         void api.close_tool_window("procurement");
@@ -962,7 +996,7 @@ export const ProcurementWindow: React.FC = () => {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [walletOpen, editQtyRow, completePlans.length]);
+  }, [walletOpen, incImportOpen, editQtyRow, completePlans.length]);
 
   const flashHint = (msg: string) => {
     setCopyHint(msg);
@@ -988,26 +1022,101 @@ export const ProcurementWindow: React.FC = () => {
       });
   }, [data.need_buy, hiddenIds, qtyOverrides]);
 
+  const buyOrderRows = useMemo(
+    () => needBuy.filter((r) => r.order_type === "buy"),
+    [needBuy]
+  );
+  const sellOrderRows = useMemo(
+    () => needBuy.filter((r) => r.order_type !== "buy"),
+    [needBuy]
+  );
+  const missingBlueprints = useMemo(
+    () => data.missing_blueprints ?? [],
+    [data.missing_blueprints]
+  );
+
+  const clearItemOrderOverride = async (row: ProcurementRow) => {
+    const tid = Number(row.type_id ?? 0);
+    if (!tid) return;
+    try {
+      await apiSend("PATCH", "/api/industry/pricing/override", {
+        type_id: tid,
+        order_type: null,
+      });
+      pushToast("已恢复智能分级", procDisplayName(row), "info");
+      loadData(false);
+    } catch (err) {
+      pushToast("恢复智能分级失败", String(err), "error");
+    }
+  };
+
+  const toggleItemOrderType = async (row: ProcurementRow) => {
+    const tid = Number(row.type_id ?? 0);
+    if (!tid) return;
+    const next = row.order_type === "buy" ? "sell" : "buy";
+    try {
+      await apiSend("PATCH", "/api/industry/pricing/override", {
+        type_id: tid,
+        order_type: next,
+      });
+      pushToast(`已切换为${next === "buy" ? "买单" : "卖单"}`, procDisplayName(row), "info");
+      loadData(false);
+    } catch (err) {
+      pushToast("切换买/卖单失败", String(err), "error");
+    }
+  };
+
+  const copyGroup = async (rows: ProcurementRow[], label: string) => {
+    if (rows.length === 0) {
+      pushToast("无需复制", `${label}当前为空`, "info");
+      return;
+    }
+    const text = rows
+      .map((r) => `${procDisplayName(r)} ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
+      .join("\n");
+    await copyToClipboard(text);
+    flashHint(`已复制${label} ${rows.length} 种`);
+    pushToast(`已复制${label}`, `共 ${rows.length} 种材料`, "success");
+  };
+
   const inStock = useMemo(
     () => (data.in_stock ?? []).filter((r) => !hiddenIds.has(Number(r.type_id ?? -1))),
     [data.in_stock, hiddenIds]
   );
 
-  const totalBuyVol = useMemo(
-    () =>
-      needBuy.reduce(
-        (acc, r) => acc + Number(r.volume ?? 0) * Math.max(0, Number(r.to_buy ?? 0)),
-        0
-      ),
-    [needBuy]
+  const buyOrderTotal = useMemo(
+    () => buyOrderRows.reduce((acc, r) => acc + Math.max(0, Number(r.total ?? 0)), 0),
+    [buyOrderRows]
   );
+  const sellOrderTotal = useMemo(
+    () => sellOrderRows.reduce((acc, r) => acc + Math.max(0, Number(r.total ?? 0)), 0),
+    [sellOrderRows]
+  );
+  const allNeedBuyTotal = buyOrderTotal + sellOrderTotal;
+  const buyOrderVol = useMemo(
+    () => buyOrderRows.reduce((acc, r) => acc + Math.max(0, Number(r.volume ?? 0)), 0),
+    [buyOrderRows]
+  );
+  const sellOrderVol = useMemo(
+    () => sellOrderRows.reduce((acc, r) => acc + Math.max(0, Number(r.volume ?? 0)), 0),
+    [sellOrderRows]
+  );
+  const totalBuyVol = buyOrderVol + sellOrderVol;
 
-  const copyLine = async (row: ProcurementRow) => {
-    const name = procDisplayName(row);
-    const qty = Math.ceil(Number(row.to_buy ?? row.need ?? row.needed ?? 0));
-    const text = `${name} ${qty}`;
-    await copyToClipboard(text);
-    flashHint(`已复制：${text}`);
+  const handleDoubleClickCell = async (row: ProcurementRow, colId: string) => {
+    if (colId === "to_buy" || colId === "need") {
+      const qty = Math.ceil(
+        colId === "need"
+          ? Number(row.need ?? row.needed ?? 0)
+          : Number(row.to_buy ?? row.need ?? row.needed ?? 0)
+      );
+      await copyToClipboard(String(qty));
+      flashHint(`已复制数量：${qty}`);
+      return;
+    }
+    const name = formatBlueprintGameName(procDisplayName(row));
+    await copyToClipboard(name);
+    flashHint(`已复制名称：${name}`);
   };
 
   const copyAll = async () => {
@@ -1021,37 +1130,6 @@ export const ProcurementWindow: React.FC = () => {
     await copyToClipboard(text);
     flashHint(`已复制 ${needBuy.length} 种 Multibuy`);
     pushToast("已复制采购清单", `共 ${needBuy.length} 种材料`, "success");
-  };
-
-  const addIncrementalToHangar = async () => {
-    if (!targetHangarId || needBuy.length === 0) {
-      pushToast("无法入库", needBuy.length === 0 ? "当前没有待采购材料" : "请先选择目标机库", "warning");
-      return;
-    }
-    setAddingStock(true);
-    try {
-      const items = needBuy
-        .filter((r) => Number(r.type_id ?? 0) > 0 && Number(r.to_buy ?? 0) > 0)
-        .map((r) => ({
-          type_id: Number(r.type_id),
-          qty: Math.ceil(Number(r.to_buy ?? 0)),
-          sell_unit: Number(r.price ?? 0),
-          buy_unit: Number(r.price ?? 0),
-          avg_unit: Number(r.price ?? 0),
-        }));
-      const res = await apiSend<{ added: number }>("POST", "/api/estimate/add-to-hangar", {
-        hangar_id: targetHangarId,
-        price_basis: priceType,
-        items,
-      });
-      const hName = hangars.find((h) => h.id === targetHangarId)?.name ?? String(targetHangarId);
-      pushToast("增量入库成功", `已将 ${res.added} 种采购材料写入「${hName}」`, "success");
-      loadData(true);
-    } catch (err) {
-      pushToast("增量入库失败", String(err), "error");
-    } finally {
-      setAddingStock(false);
-    }
   };
 
   const openWalletImport = async () => {
@@ -1114,7 +1192,41 @@ export const ProcurementWindow: React.FC = () => {
         meta: {
           stretch: true,
           tooltip: (r) =>
-            `${procDisplayName(r)} · 库存 ${fmtNum(r.owned ?? r.in_stock ?? 0)} · 单价 ${fmtExact(r.price, 2)} · 单件体积 ${fmtNum(r.volume ?? 0, 2)} m³`,
+            `${procDisplayName(r)} · 库存 ${fmtNum(r.owned ?? r.in_stock ?? 0)} · 单价 ${fmtExact(r.price, 2)} · 单件体积 ${fmtNum(r.volume ?? 0, 2)} m³${
+              r.auto_promoted_sell ? ` · ${r.liquidity_reason || "卖单主导"}` : ""
+            }${r.sell_short ? ` · 市场卖单仅 ${fmtNum(r.sell_volume || 0)}` : ""}`,
+        },
+        cell: (c) => {
+          const r = c.row.original;
+          return (
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="truncate">{procDisplayName(r)}</span>
+              {r.is_override && (
+                <span
+                  className="px-1 py-px rounded-[2px] text-[9px] bg-[var(--primary)]/15 text-[var(--primary)] border border-[var(--primary)]/40 shrink-0"
+                  title="已手动锁定采购方向，不受智能分级门槛影响，右键可恢复智能分级"
+                >
+                  手动锁定
+                </span>
+              )}
+              {r.auto_promoted_sell && (
+                <span
+                  className="px-1 py-px rounded-[2px] text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/40 shrink-0"
+                  title={`${r.liquidity_reason || "卖单主导"}，已自动改按卖单计价`}
+                >
+                  卖单主导
+                </span>
+              )}
+              {r.sell_short && (
+                <span
+                  className="px-1 py-px rounded-[2px] text-[9px] bg-red-500/15 text-red-400 border border-red-500/40 shrink-0"
+                  title={`当前市场卖单挂量仅 ${fmtNum(r.sell_volume || 0)}`}
+                >
+                  盘口不足
+                </span>
+              )}
+            </div>
+          );
         },
       },
       {
@@ -1170,7 +1282,11 @@ export const ProcurementWindow: React.FC = () => {
     return [
       {
         label: "复制整行",
-        onClick: () => void copyLine(row),
+        onClick: () => {
+          const text = `${formatBlueprintGameName(name)} ${qty}`;
+          void copyToClipboard(text);
+          flashHint(`已复制：${text}`);
+        },
       },
       {
         label: "复制数量",
@@ -1182,8 +1298,9 @@ export const ProcurementWindow: React.FC = () => {
       {
         label: "复制名称",
         onClick: () => {
-          void copyToClipboard(name);
-          flashHint(`已复制名称：${name}`);
+          const gameName = formatBlueprintGameName(name);
+          void copyToClipboard(gameName);
+          flashHint(`已复制名称：${gameName}`);
         },
       },
       ...(editable
@@ -1218,11 +1335,12 @@ export const ProcurementWindow: React.FC = () => {
         <span className="text-[var(--text-secondary)]">价格类型:</span>
         <select
           value={priceType}
-          onChange={(e) => setPriceType(e.target.value as "sell" | "buy")}
-          className="h-7 w-[84px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
+          onChange={(e) => setPriceType(e.target.value as "tiered" | "sell" | "buy")}
+          className="h-7 w-[92px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
         >
-          <option value="sell">卖单价</option>
-          <option value="buy">买单价</option>
+          <option value="tiered">智能分级</option>
+          <option value="sell">全卖单</option>
+          <option value="buy">全买单</option>
         </select>
         <span className="text-[var(--text-secondary)]">来源:</span>
         <select
@@ -1263,10 +1381,10 @@ export const ProcurementWindow: React.FC = () => {
         )}
         <RhineButton
           size="compact"
-          disabled={addingStock || needBuy.length === 0}
-          onClick={() => void addIncrementalToHangar()}
+          onClick={() => setIncImportOpen(true)}
+          title="复制游戏内仓库物品后点击，弹出明细确认再增量入库"
         >
-          {addingStock ? "入库中..." : "增量添加到仓库"}
+          增量添加到仓库
         </RhineButton>
         <RhineButton
           size="compact"
@@ -1296,27 +1414,148 @@ export const ProcurementWindow: React.FC = () => {
         )}
       </div>
 
-      {/* 双分区表格 */}
+      {/* 3 栏采购视图（挂买单 / 拖卖单 / 缺蓝图） + 已备足折叠区 */}
+      <div className="flex items-center gap-1.5 shrink-0 px-0.5 text-[11px]">
+        <RhineButton
+          size="compact"
+          variant={procTab === "buy" ? "primary" : "default"}
+          onClick={() => setProcTab("buy")}
+        >
+          挂买单 ({buyOrderRows.length} · {fmtIsk(buyOrderTotal, 2)})
+        </RhineButton>
+        <RhineButton
+          size="compact"
+          variant={procTab === "sell" ? "primary" : "default"}
+          onClick={() => setProcTab("sell")}
+        >
+          拖卖单 ({sellOrderRows.length} · {fmtIsk(sellOrderTotal, 2)})
+        </RhineButton>
+        <RhineButton
+          size="compact"
+          variant={procTab === "blueprints" ? "primary" : "default"}
+          onClick={() => setProcTab("blueprints")}
+        >
+          缺蓝图 ({missingBlueprints.length})
+        </RhineButton>
+        <div className="flex-1" />
+        {procTab === "buy" && (
+          <RhineButton size="compact" icon="copy" onClick={() => void copyGroup(buyOrderRows, "买单清单")}>
+            复制买单清单
+          </RhineButton>
+        )}
+        {procTab === "sell" && (
+          <RhineButton size="compact" icon="copy" onClick={() => void copyGroup(sellOrderRows, "卖单 Multibuy")}>
+            复制 Multibuy
+          </RhineButton>
+        )}
+      </div>
+
       <div className="flex-1 min-h-0">
         <RhineSplitView
           direction="vertical"
-          initialRatio={0.62}
+          initialRatio={0.68}
           first={
-            <RhineCard
-              title={`需采购 (${needBuy.length}) · 估重 ${fmtNum(totalBuyVol, 1)} m³`}
-              className="h-full"
-              rhineFrame
-            >
-              <RhineDataTable
-                data={needBuy}
-                columns={columns}
-                persistKey="proc_need_buy_v2"
-                emptyText="所有材料均已备足"
-                getRowId={(r, i) => String(r.type_id ?? i)}
-                onRowDoubleClick={(r) => void copyLine(r)}
-                getContextMenu={(r) => buildMenu(r, true)}
-              />
-            </RhineCard>
+            procTab === "blueprints" ? (
+              <RhineCard title={`缺失蓝图 (${missingBlueprints.length})`} className="h-full" rhineFrame>
+                {missingBlueprints.length === 0 ? (
+                  <div className="py-12 text-center text-[12px] text-[var(--text-secondary)]">当前无缺失蓝图</div>
+                ) : (
+                  <div className="h-full overflow-auto">
+                    <table className="w-full text-left border-collapse text-[12px]">
+                      <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
+                        <tr>
+                          <th className="px-2.5 py-1.5 font-medium">蓝图名称</th>
+                          <th className="px-2 py-1.5 font-medium text-right w-16">需流程</th>
+                          <th className="px-2 py-1.5 font-medium text-right w-16">有流程</th>
+                          <th className="px-2 py-1.5 font-medium text-right w-16">缺流程</th>
+                          <th className="px-2 py-1.5 font-medium text-center w-16">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]/60">
+                        {missingBlueprints.map((bp, i) => {
+                          const rawName = bp.blueprint_name || bp.name || bp.product_name || `#${bp.blueprint_type_id ?? i}`;
+                          const gameName = formatBlueprintGameName(rawName);
+                          return (
+                            <tr
+                              key={bp.blueprint_type_id ?? i}
+                              onDoubleClick={() => {
+                                void copyToClipboard(gameName);
+                                flashHint(`已复制蓝图：${gameName}`);
+                              }}
+                              title="双击复制游戏内蓝图名称"
+                              className="hover:bg-[var(--bg-hover)]/50 cursor-pointer"
+                            >
+                              <td className="px-2.5 py-1.5 max-w-0">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <ItemIcon typeId={bp.blueprint_type_id ?? bp.type_id ?? 0} size={18} />
+                                  <span className="truncate text-[var(--text-bright)]">{gameName}</span>
+                                </div>
+                              </td>
+                              <td className="px-2 py-1.5 text-right tabular-nums text-[var(--text-secondary)]">
+                                {fmtNum(bp.need ?? 0)}
+                              </td>
+                              <td className="px-2 py-1.5 text-right tabular-nums text-[var(--text-secondary)]">
+                                {fmtNum(bp.owned ?? 0)}
+                              </td>
+                              <td className="px-2 py-1.5 text-right tabular-nums text-[var(--accent-red)] font-semibold">
+                                {fmtNum(bp.missing ?? 0)}
+                              </td>
+                              <td className="px-2 py-1.5 text-center">
+                                <RhineButton
+                                  size="compact"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void copyToClipboard(gameName);
+                                    flashHint(`已复制蓝图：${gameName}`);
+                                  }}
+                                >
+                                  复制
+                                </RhineButton>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </RhineCard>
+            ) : (
+              <RhineCard
+                title={`${procTab === "buy" ? "挂买单（大宗原料）" : "拖卖单（非标/组件）"} (${
+                  (procTab === "buy" ? buyOrderRows : sellOrderRows).length
+                }) · 合计 ${fmtExact(procTab === "buy" ? buyOrderTotal : sellOrderTotal, 2)} ISK · 估重 ${fmtNum(
+                  procTab === "buy" ? buyOrderVol : sellOrderVol,
+                  1
+                )} m³`}
+                className="h-full"
+                rhineFrame
+              >
+                <RhineDataTable
+                  data={procTab === "buy" ? buyOrderRows : sellOrderRows}
+                  columns={columns}
+                  persistKey={procTab === "buy" ? "proc_buy_orders_v3" : "proc_sell_orders_v3"}
+                  emptyText={procTab === "buy" ? "暂无挂买单材料" : "暂无拖卖单材料"}
+                  getRowId={(r, i) => String(r.type_id ?? i)}
+                  onRowDoubleClick={(r, _i, colId) => void handleDoubleClickCell(r, colId)}
+                  getContextMenu={(r) => [
+                    ...(r.is_override
+                      ? [
+                          {
+                            label: "恢复智能分级（取消手动锁定）",
+                            onClick: () => void clearItemOrderOverride(r),
+                          },
+                        ]
+                      : []),
+                    {
+                      label: r.order_type === "buy" ? "改走卖单价（覆写）" : "改走买单价（覆写）",
+                      onClick: () => void toggleItemOrderType(r),
+                    },
+                    ...buildMenu(r, true),
+                  ]}
+                />
+              </RhineCard>
+            )
           }
           second={
             <RhineCard title={`库存已备足 (${inStock.length})`} className="h-full">
@@ -1326,7 +1565,7 @@ export const ProcurementWindow: React.FC = () => {
                 persistKey="proc_in_stock_v2"
                 emptyText="暂无已备足材料"
                 getRowId={(r, i) => String(r.type_id ?? i)}
-                onRowDoubleClick={(r) => void copyLine(r)}
+                onRowDoubleClick={(r, _i, colId) => void handleDoubleClickCell(r, colId)}
                 getContextMenu={(r) => buildMenu(r, false)}
               />
             </RhineCard>
@@ -1336,6 +1575,10 @@ export const ProcurementWindow: React.FC = () => {
 
       {/* 底部汇总 + 5s 复制提示 */}
       <div className="flex items-center gap-2 px-2 py-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[11px] shrink-0">
+        <span className="text-[var(--text-primary)] tabular-nums shrink-0">
+          买单 <b>{fmtIsk(buyOrderTotal, 2)}</b> · 卖单 <b>{fmtIsk(sellOrderTotal, 2)}</b> · 合计{" "}
+          <b className="text-[var(--primary)]">{fmtExact(allNeedBuyTotal, 2)}</b> ISK
+        </span>
         <span className="flex-1 text-[var(--text-secondary)] truncate">{data.summary || "加载汇总中..."}</span>
         {copyHint && <span className="text-[var(--accent-green)] shrink-0">{copyHint}</span>}
       </div>
@@ -1447,6 +1690,17 @@ export const ProcurementWindow: React.FC = () => {
           </div>
         </div>
       </RhineDialog>
+
+      {/* 增量添加到仓库（复用剪贴板预览审阅弹窗） */}
+      <ImportReviewDialog
+        open={incImportOpen}
+        onOpenChange={setIncImportOpen}
+        hangars={hangars}
+        defaultHangarId={targetHangarId || data.default_mat_hangar_id || null}
+        initialMode="incremental"
+        autoReadClipboard
+        onApplied={() => loadData(true)}
+      />
 
       {/* 批量下线结算弹窗 */}
       <CompletePlansDialog

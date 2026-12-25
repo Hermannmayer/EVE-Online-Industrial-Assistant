@@ -520,29 +520,8 @@ export const SettingsDialog: React.FC = () => {
                   常规
                 </div>
 
-                <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-3">
-                  <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                    价格自动更新
-                  </div>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoDraft}
-                      onChange={(e) => setAutoDraft(e.target.checked)}
-                      className="accent-[var(--primary)]"
-                    />
-                    启用自动更新
-                  </label>
-                  <RhineInput
-                    label="更新间隔（分钟，0=关闭）"
-                    type="number"
-                    min={0}
-                    max={1440}
-                    step={5}
-                    value={intervalDraft}
-                    onChange={(e) => setIntervalDraft(Number(e.target.value))}
-                    className="w-24"
-                  />
+                <div className="px-3 py-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-secondary)]">
+                  行情拉取区域、自动更新开关与分域数据同步已统一收口至顶栏右侧「数据同步中心」面板。
                 </div>
 
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-3">
@@ -581,15 +560,6 @@ export const SettingsDialog: React.FC = () => {
                       }}
                     >
                       打开初始化向导
-                    </RhineButton>
-                    <RhineButton
-                      size="compact"
-                      onClick={async () => {
-                        await apiSend("POST", "/api/system/data-sync/smart?force=false");
-                        pushToast("数据初始化", "已启动智能数据同步任务", "info");
-                      }}
-                    >
-                      执行数据初始化同步
                     </RhineButton>
                     <RhineButton size="compact" onClick={() => setAboutVisible((v) => !v)}>
                       {aboutVisible ? "收起关于" : "关于"}
@@ -1272,9 +1242,12 @@ export const SettingsDialog: React.FC = () => {
                             disabled={!entry.path}
                             onClick={async () => {
                               if (!entry.path) return;
-                              const ok = window.confirm(
-                                `确定要将备份「${entry.name}」还原并覆盖当前 user.db 吗？此操作不可撤销。`
-                              );
+                              const ok = await useShellStore.getState().openConfirm({
+                                title: "还原数据库备份",
+                                message: `确定要将备份「${entry.name}」还原并覆盖当前 user.db 吗？此操作不可撤销。`,
+                                confirmText: "确认还原",
+                                danger: true,
+                              });
                               if (!ok) return;
                               await apiSend("POST", "/api/system/backups/restore", { path: entry.path });
                               pushToast("还原成功", "请重启应用以刷新全部缓存", "warning");

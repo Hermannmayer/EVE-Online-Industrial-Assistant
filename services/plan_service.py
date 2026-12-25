@@ -68,38 +68,76 @@ def insert_plan(
     """INSERT 一条 pending 制造计划（24 列，含派生指标），返回 plan_id。"""
     metrics = metrics or {}
     with get_container().db.connect("user") as conn:
-        cur = conn.execute(
-            "INSERT INTO production_plans "
-            "(product_type_id, product_name, runs, parallels, me_level, te_level, "
-            "mat_hub, sell_hub, facility, char_name, status, "
-            "profit, margin, score, iskph, material_cost, "
-            "calculated_time, daily_output, created_at, deposit_hangar_id, mat_hangar_id, solar_system_id, "
-            "materials_ready) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,1)",
-            (
-                type_id,
-                product_name,
-                data.get("runs", 1),
-                data.get("parallels", 1),
-                data.get("me", 0),
-                data.get("te", 0),
-                mat_hub,
-                sell_hub,
-                facility,
-                data.get("char", ""),
-                metrics.get("profit", 0),
-                metrics.get("margin", 0),
-                metrics.get("score", 0),
-                metrics.get("iskph", 0),
-                metrics.get("material_cost", 0),
-                metrics.get("calculated_time", 0),
-                metrics.get("daily_output", 0),
-                datetime_now_str(),
-                deposit_hangar_id,
-                mat_hangar_id,
-                solar_system_id,
-            ),
-        )
+        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(production_plans)").fetchall()}
+        has_mkt_cols = "market_margin" in cols and "personal_margin" in cols
+        if has_mkt_cols:
+            cur = conn.execute(
+                "INSERT INTO production_plans "
+                "(product_type_id, product_name, runs, parallels, me_level, te_level, "
+                "mat_hub, sell_hub, facility, char_name, status, "
+                "profit, margin, market_margin, personal_margin, score, iskph, material_cost, "
+                "calculated_time, daily_output, created_at, deposit_hangar_id, mat_hangar_id, solar_system_id, "
+                "materials_ready) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+                (
+                    type_id,
+                    product_name,
+                    data.get("runs", 1),
+                    data.get("parallels", 1),
+                    data.get("me", 0),
+                    data.get("te", 0),
+                    mat_hub,
+                    sell_hub,
+                    facility,
+                    data.get("char", ""),
+                    metrics.get("profit", 0),
+                    metrics.get("margin", 0),
+                    metrics.get("market_margin", metrics.get("margin", 0)),
+                    metrics.get("personal_margin", metrics.get("margin", 0)),
+                    metrics.get("score", 0),
+                    metrics.get("iskph", 0),
+                    metrics.get("material_cost", 0),
+                    metrics.get("calculated_time", 0),
+                    metrics.get("daily_output", 0),
+                    datetime_now_str(),
+                    deposit_hangar_id,
+                    mat_hangar_id,
+                    solar_system_id,
+                ),
+            )
+        else:
+            cur = conn.execute(
+                "INSERT INTO production_plans "
+                "(product_type_id, product_name, runs, parallels, me_level, te_level, "
+                "mat_hub, sell_hub, facility, char_name, status, "
+                "profit, margin, score, iskph, material_cost, "
+                "calculated_time, daily_output, created_at, deposit_hangar_id, mat_hangar_id, solar_system_id, "
+                "materials_ready) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,1)",
+                (
+                    type_id,
+                    product_name,
+                    data.get("runs", 1),
+                    data.get("parallels", 1),
+                    data.get("me", 0),
+                    data.get("te", 0),
+                    mat_hub,
+                    sell_hub,
+                    facility,
+                    data.get("char", ""),
+                    metrics.get("profit", 0),
+                    metrics.get("margin", 0),
+                    metrics.get("score", 0),
+                    metrics.get("iskph", 0),
+                    metrics.get("material_cost", 0),
+                    metrics.get("calculated_time", 0),
+                    metrics.get("daily_output", 0),
+                    datetime_now_str(),
+                    deposit_hangar_id,
+                    mat_hangar_id,
+                    solar_system_id,
+                ),
+            )
         rowid = cur.lastrowid
         plan_id = int(rowid) if rowid is not None else -1
     if plan_id > 0:
@@ -123,41 +161,79 @@ def insert_plans_batch(rows: list[dict], *, auto_bind: bool = True) -> list[int]
         return []
     ids: list[int] = []
     with get_container().db.connect("user") as conn:
+        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(production_plans)").fetchall()}
+        has_mkt_cols = "market_margin" in cols and "personal_margin" in cols
         for r in rows:
             metrics = r.get("metrics") or {}
             data = r.get("data", {})
-            cur = conn.execute(
-                "INSERT INTO production_plans "
-                "(product_type_id, product_name, runs, parallels, me_level, te_level, "
-                "mat_hub, sell_hub, facility, char_name, status, "
-                "profit, margin, score, iskph, material_cost, "
-                "calculated_time, daily_output, created_at, deposit_hangar_id, mat_hangar_id, solar_system_id, "
-                "materials_ready) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,1)",
-                (
-                    r["type_id"],
-                    r.get("product_name", ""),
-                    data.get("runs", 1),
-                    data.get("parallels", 1),
-                    data.get("me", 0),
-                    data.get("te", 0),
-                    r.get("mat_hub", "Jita"),
-                    r.get("sell_hub", "Jita"),
-                    r.get("facility", ""),
-                    data.get("char", ""),
-                    metrics.get("profit", 0),
-                    metrics.get("margin", 0),
-                    metrics.get("score", 0),
-                    metrics.get("iskph", 0),
-                    metrics.get("material_cost", 0),
-                    metrics.get("calculated_time", 0),
-                    metrics.get("daily_output", 0),
-                    datetime_now_str(),
-                    r.get("deposit_hangar_id"),
-                    r.get("mat_hangar_id"),
-                    r.get("solar_system_id"),
-                ),
-            )
+            if has_mkt_cols:
+                cur = conn.execute(
+                    "INSERT INTO production_plans "
+                    "(product_type_id, product_name, runs, parallels, me_level, te_level, "
+                    "mat_hub, sell_hub, facility, char_name, status, "
+                    "profit, margin, market_margin, personal_margin, score, iskph, material_cost, "
+                    "calculated_time, daily_output, created_at, deposit_hangar_id, mat_hangar_id, solar_system_id, "
+                    "materials_ready) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+                    (
+                        r["type_id"],
+                        r.get("product_name", ""),
+                        data.get("runs", 1),
+                        data.get("parallels", 1),
+                        data.get("me", 0),
+                        data.get("te", 0),
+                        r.get("mat_hub", "Jita"),
+                        r.get("sell_hub", "Jita"),
+                        r.get("facility", ""),
+                        data.get("char", ""),
+                        metrics.get("profit", 0),
+                        metrics.get("margin", 0),
+                        metrics.get("market_margin", metrics.get("margin", 0)),
+                        metrics.get("personal_margin", metrics.get("margin", 0)),
+                        metrics.get("score", 0),
+                        metrics.get("iskph", 0),
+                        metrics.get("material_cost", 0),
+                        metrics.get("calculated_time", 0),
+                        metrics.get("daily_output", 0),
+                        datetime_now_str(),
+                        r.get("deposit_hangar_id"),
+                        r.get("mat_hangar_id"),
+                        r.get("solar_system_id"),
+                    ),
+                )
+            else:
+                cur = conn.execute(
+                    "INSERT INTO production_plans "
+                    "(product_type_id, product_name, runs, parallels, me_level, te_level, "
+                    "mat_hub, sell_hub, facility, char_name, status, "
+                    "profit, margin, score, iskph, material_cost, "
+                    "calculated_time, daily_output, created_at, deposit_hangar_id, mat_hangar_id, solar_system_id, "
+                    "materials_ready) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,1)",
+                    (
+                        r["type_id"],
+                        r.get("product_name", ""),
+                        data.get("runs", 1),
+                        data.get("parallels", 1),
+                        data.get("me", 0),
+                        data.get("te", 0),
+                        r.get("mat_hub", "Jita"),
+                        r.get("sell_hub", "Jita"),
+                        r.get("facility", ""),
+                        data.get("char", ""),
+                        metrics.get("profit", 0),
+                        metrics.get("margin", 0),
+                        metrics.get("score", 0),
+                        metrics.get("iskph", 0),
+                        metrics.get("material_cost", 0),
+                        metrics.get("calculated_time", 0),
+                        metrics.get("daily_output", 0),
+                        datetime_now_str(),
+                        r.get("deposit_hangar_id"),
+                        r.get("mat_hangar_id"),
+                        r.get("solar_system_id"),
+                    ),
+                )
             rowid = cur.lastrowid
             ids.append(int(rowid) if rowid is not None else -1)
     if auto_bind:

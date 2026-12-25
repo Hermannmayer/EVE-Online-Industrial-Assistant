@@ -217,6 +217,8 @@ def parse_blueprint_clipboard(raw: str, conn) -> tuple[list[dict], int, int]:
     纯函数（依赖传入的 ref/bp 连接做名称→蓝图 ID 解析）。
     行格式（Tab 分隔，与游戏全选复制一致）:
         <蓝图名或产物名>\t<ME>\t<TE>\t<流程数>\t<原图/拷贝>
+    亦兼容工业窗口 8 列格式：第 5 列为正整数数量（此时按该数量累加，原图由
+    ``流程数 < 0`` 识别）。
 
     蓝图仓库只导入蓝图：可解析出 ME/TE/流程且精确命中非蓝图物品的行（如「碳纤维」
     「渡鸦级」）按材料过滤并计数，见 ``services.item_kind.is_material_name``。
@@ -249,13 +251,16 @@ def parse_blueprint_clipboard(raw: str, conn) -> tuple[list[dict], int, int]:
         if is_material_name(conn, name_part):
             filtered += 1
             continue
-        is_bpo, runs = normalize_clipboard_attr(cols[4], runs_raw)
+        col4_text = cols[4].strip()
+        col4_num = col4_text.replace(",", "")
+        qty = int(col4_num) if col4_num.isdigit() and int(col4_num) > 0 else 1
+        is_bpo, runs = normalize_clipboard_attr(col4_text, runs_raw)
         bpid = _lookup_bpid(conn, name_part)
         if not bpid:
             unresolved += 1
             continue
         key = (bpid, is_bpo, me, te, runs)
-        seen[key] += 1
+        seen[key] += qty
         if bpid not in names:
             names[bpid] = _lookup_name(conn, bpid, name_part)
     rows = [
@@ -279,10 +284,22 @@ def parse_blueprint_clipboard_text(raw: str, db=None) -> tuple[list[dict], int, 
         return parse_blueprint_clipboard(raw, conn.cursor())
 
 
+def _lookup_bpid_by_product(c, prod_name: str, acts: tuple[str, ...]) -> int | None:
+    """按产物中英文名反查对应的制造/反应蓝图 type_id。"""
+    c.execute("SELECT type_id FROM item WHERE zh_name = ? OR en_name = ? LIMIT 1", (prod_name, prod_name))
+    r = c.fetchone()
+    if not r:
+        return None
+    c.execute(
+        "SELECT blueprint_type_id FROM blueprint_products WHERE product_type_id = ? AND activity IN (?, ?) LIMIT 1",
+        (r[0], *acts),
+    )
+    r2 = c.fetchone()
+    return r2[0] if r2 else None
+
+
 def _lookup_bpid(c, name_part):
-    """蓝图名 → blueprint_type_id（精确匹配蓝图；T2 名称去「蓝图」后缀后按产物反查）"""
-    # 反应公式也是蓝图仓库里的正式成员（蓝图页有独立筛选），只认 manufacturing
-    # 会让剪贴板里的反应公式行解析不出 bpid → 被静默丢弃 → 全量同步判定「库中多余」而删除。
+    """蓝图名 → blueprint_type_id（精确匹配蓝图，未命中时按产物反查）。"""
     acts = (ACTIVITY_MANUFACTURING, ACTIVITY_REACTION)
     c.execute("SELECT type_id FROM item WHERE zh_name = ? OR en_name = ? LIMIT 1", (name_part, name_part))
     r = c.fetchone()
@@ -294,25 +311,22 @@ def _lookup_bpid(c, name_part):
         )
         if c.fetchone():
             return tid
-        # 命中的是材料/产品行：不做「产物→蓝图」反查，否则材料行会被当成蓝图导入
-        # （材料过滤见 parse_blueprint_clipboard 的 is_material_name）
-    # 2. 产物反查：蓝图名替换 "蓝图 X" → " X" → 产物名 → 制造蓝图
+        return None
+    if name_part.endswith("蓝图"):
+        bpid = _lookup_bpid_by_product(c, name_part[:-2].strip(), acts)
+        if bpid:
+            return bpid
+    if name_part.lower().endswith(" blueprint"):
+        bpid = _lookup_bpid_by_product(c, name_part[:-10].strip(), acts)
+        if bpid:
+            return bpid
     for suffix in ("蓝图 II", "蓝图 I", "蓝图 III"):
         if suffix in name_part:
             prod_name = name_part.replace(suffix, suffix.replace("蓝图", ""))
-            c.execute("SELECT type_id FROM item WHERE zh_name = ? LIMIT 1", (prod_name,))
-            r = c.fetchone()
-            if r:
-                c.execute(
-                    "SELECT blueprint_type_id FROM blueprint_products"
-                    " WHERE product_type_id = ?"
-                    " AND activity IN (?, ?) LIMIT 1",
-                    (r[0], *acts),
-                )
-                r2 = c.fetchone()
-                if r2:
-                    return r2[0]
-            break  # 只尝试第一个匹配的后缀
+            bpid = _lookup_bpid_by_product(c, prod_name, acts)
+            if bpid:
+                return bpid
+            break
     return None
 
 
@@ -321,6 +335,45 @@ def _lookup_name(c, bpid: int, fallback: str) -> str:
     c.execute("SELECT zh_name FROM item WHERE type_id = ?", (bpid,))
     r = c.fetchone()
     return (r[0] or fallback) if r else fallback
+
+
+def _apply_group_ops(
+    uc,
+    ops: list[dict],
+    hangar_id: int,
+    bpid: int,
+    is_bpo: bool,
+    me: int,
+    te: int,
+    running_locked: set[int],
+) -> tuple[int, int, int]:
+    """执行单个规格组计划出的 update/delete/insert 操作，返回 (added, removed, blocked)。"""
+    added = 0
+    removed = 0
+    blocked = 0
+    for op in ops:
+        kind = op["op"]
+        if kind == "update":
+            inventory_manager.update_blueprint(op["id"], runs=op["runs"], quantity=op["quantity"], conn=uc)
+        elif kind == "delete":
+            if op["id"] in running_locked:
+                blocked += 1
+                continue
+            if inventory_manager.delete_blueprint(op["id"], conn=uc):
+                removed += 1
+        else:
+            inventory_manager.add_blueprint(
+                hangar_id,
+                bpid,
+                is_bpo=is_bpo,
+                me_level=me,
+                te_level=te,
+                runs=op["runs"],
+                quantity=1,
+                conn=uc,
+            )
+            added += 1
+    return added, removed, blocked
 
 
 def apply_blueprint_diff(
@@ -332,10 +385,9 @@ def apply_blueprint_diff(
 ) -> tuple[int, int, int]:
     """按勾选组应用增删，返回 (added, removed, blocked)。
 
-    匹配键是 `(类型, is_bpo, ME, TE)`，流程数只做**原地更新**——旧实现把 `runs`
-    也放进键里，任何流程数变化（BPC 被消耗、原图由 -1 归一）都退化成
-    「删旧行 + 插新行」，连带丢掉行 id、notes，并经 `delete_blueprint`
-    静默解除活跃计划的绑定。配对逻辑见 `domain.blueprint_sync.plan_group_sync`。
+    仅拦截被已运行或待下线产线（in_progress/running/ready）占用的蓝图；
+    未运行（pending）产线绑定的蓝图可正常覆盖删除并自动清理绑定。
+    同一规格组内同时存在运行中与未运行时，优先保留运行中行、对其余行执行同步。
 
     Args:
         diff_rows: [{
@@ -346,16 +398,14 @@ def apply_blueprint_diff(
         }]
         mode: "full" 全量同步（target_qty 为最终目标，增删按差额）
               "incremental" 增量累加（目标 = 现有张数 + 剪贴板张数，只增不减）
-        blocked: 因被活跃计划占用而**拒绝删除**的行数（删占用行会静默解除计划绑定）
+        blocked: 因被运行中产线占用而跳过删除的张数
     """
     from services import plan_execution
 
     added = 0
     removed = 0
     blocked = 0
-    # 占用集合必须在写事务之前取：DatabaseManager.connect 复用同线程连接，
-    # 事务内再开一个 user 连接会复用到同一连接、在退出时提前 commit。
-    occupied = plan_execution.get_occupied_blueprint_ids(db)
+    running_locked = plan_execution.get_running_occupied_blueprint_ids(db)
     with _resolve_db(db).connect("user") as uc:
         for row in diff_rows:
             bpid = int(row["blueprint_type_id"])
@@ -365,34 +415,52 @@ def apply_blueprint_diff(
             existing = list(row.get("existing_rows") or [])
             clip = [int(u) for u in row.get("clip_runs") or []]
             if mode == "incremental":
-                # 增量只加不减：目标 = 现有张数 + 剪贴板张数（每行至少留 1 张）
                 units = [
                     int(r.get("runs") or 0) for r in existing for _ in range(max(int(r.get("quantity") or 1), 1))
                 ] + clip
             else:
                 units = target_units(clip, int(row.get("target_qty", len(clip))))
-            for op in plan_group_sync(existing, units):
-                kind = op["op"]
-                if kind == "update":
-                    inventory_manager.update_blueprint(op["id"], runs=op["runs"], quantity=op["quantity"], conn=uc)
-                elif kind == "delete":
-                    if op["id"] in occupied:
-                        blocked += 1
-                        continue
-                    if inventory_manager.delete_blueprint(op["id"], conn=uc):
-                        removed += 1
-                else:
-                    inventory_manager.add_blueprint(
-                        hangar_id,
-                        bpid,
-                        is_bpo=is_bpo,
-                        me_level=me,
-                        te_level=te,
-                        runs=op["runs"],
-                        quantity=1,
-                        conn=uc,
-                    )
-                    added += 1
+
+            locked_rows = [r for r in existing if int(r["id"]) in running_locked]
+            free_rows = [r for r in existing if int(r["id"]) not in running_locked]
+            if not locked_rows:
+                a, rem, b = _apply_group_ops(
+                    uc, plan_group_sync(existing, units), hangar_id, bpid, is_bpo, me, te, running_locked
+                )
+                added += a
+                removed += rem
+                blocked += b
+                continue
+
+            locked_qty = sum(max(int(r.get("quantity") or 1), 0) for r in locked_rows)
+            if len(units) <= locked_qty:
+                a, rem, b = _apply_group_ops(
+                    uc, plan_group_sync(free_rows, []), hangar_id, bpid, is_bpo, me, te, running_locked
+                )
+                added += a
+                removed += rem
+                blocked += b + (locked_qty - len(units))
+            else:
+                pool = list(units)
+                locked_units: list[int] = []
+                for lr in locked_rows:
+                    want = int(lr.get("runs") or 0)
+                    cap = max(int(lr.get("quantity") or 1), 0)
+                    for _ in range(cap):
+                        if want in pool:
+                            pool.remove(want)
+                            locked_units.append(want)
+                while len(locked_units) < locked_qty and pool:
+                    locked_units.append(pool.pop(0))
+                a1, r1, b1 = _apply_group_ops(
+                    uc, plan_group_sync(locked_rows, locked_units), hangar_id, bpid, is_bpo, me, te, running_locked
+                )
+                a2, r2, b2 = _apply_group_ops(
+                    uc, plan_group_sync(free_rows, pool), hangar_id, bpid, is_bpo, me, te, running_locked
+                )
+                added += a1 + a2
+                removed += r1 + r2
+                blocked += b1 + b2
         uc.commit()
     return added, removed, blocked
 

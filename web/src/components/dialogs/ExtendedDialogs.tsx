@@ -8,7 +8,7 @@
  * 6) InitWizardDialog（首次启动分步初始化引导向导）
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { closeToolWindow, copyToClipboard, readFromClipboard } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
@@ -50,10 +50,14 @@ export const InventionOutcomeDialog: React.FC<{
   const [hangarId, setHangarId] = useState<number>(1);
   const [successes, setSuccesses] = useState<number>(1);
   const [runsPerBpc, setRunsPerBpc] = useState<number>(1);
+  const [expectedRate, setExpectedRate] = useState<number>(0.34);
   const [me, setMe] = useState<number>(2);
   const [te, setTe] = useState<number>(4);
   const [costPerRun, setCostPerRun] = useState<number>(0);
   const [markComplete, setMarkComplete] = useState<boolean>(true);
+  const [createMfgPlan, setCreateMfgPlan] = useState<boolean>(false);
+  const [downstreamProdId, setDownstreamProdId] = useState<number>(0);
+  const [downstreamProdName, setDownstreamProdName] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
   const attempts = Math.max(1, Number(plan?.runs ?? 1) * Math.max(1, Number(plan?.parallels ?? 1)));
@@ -68,22 +72,51 @@ export const InventionOutcomeDialog: React.FC<{
       });
     }
     if (plan) {
-      const rate = 0.34;
-      setSuccesses(Math.min(attempts, Math.max(1, Math.round(attempts * rate))));
+      setExpectedRate(0.34);
+      setSuccesses(Math.min(attempts, Math.max(1, Math.round(attempts * 0.34))));
       setRunsPerBpc(1);
       setMe(Number(plan.me ?? 2));
       setTe(Number(plan.te ?? 4));
+      setCostPerRun(0);
+      setCreateMfgPlan(false);
+      setDownstreamProdId(0);
+      setDownstreamProdName("");
+      if (!deferSubmit) {
+        void apiGet<{
+          unit_research_cost?: number;
+          breakdown?: Record<string, unknown>;
+        }>(`/api/industry/plans/${plan.id}/cost-breakdown`)
+          .then((res) => {
+            const bd = (res.breakdown ?? {}) as Record<string, unknown>;
+            const realRate = Number(bd.success_rate ?? 0);
+            const realRunsPer = Number(bd.runs_per_bpc ?? 0);
+            const realMe = bd.output_me !== undefined ? Number(bd.output_me) : Number(plan.me ?? 2);
+            const realTe = bd.output_te !== undefined ? Number(bd.output_te) : Number(plan.te ?? 4);
+            const realCost = Number(res.unit_research_cost ?? bd.bpc_unit_cost ?? 0);
+            if (realRate > 0) {
+              setExpectedRate(realRate);
+              setSuccesses(Math.min(attempts, Math.max(0, Math.round(attempts * realRate))));
+            }
+            if (realRunsPer > 0) setRunsPerBpc(realRunsPer);
+            setMe(Math.min(10, Math.max(0, realMe)));
+            setTe(Math.min(20, Math.max(0, realTe)));
+            if (realCost > 0) setCostPerRun(Math.round(realCost));
+            setDownstreamProdId(Number(bd.downstream_product_type_id ?? 0));
+            setDownstreamProdName(String(bd.downstream_product_name ?? ""));
+          })
+          .catch(() => undefined);
+      }
     }
   }, [open, plan, deferSubmit, attempts]);
 
   const actualRuns = successes * runsPerBpc;
-  const expected = attempts * 0.34;
+  const expected = attempts * expectedRate;
   const hintText =
     successes === 0
       ? "成功 0 条：材料与输入蓝图流程已被消耗，本次不入库 BPC 产物。"
       : Math.abs(successes - expected) > Math.max(2, attempts * 0.3)
-      ? `实际成功 ${successes} 条与参考期望 (${expected.toFixed(1)} 条) 差距较大，请核对游戏内结果。`
-      : "按游戏里实际成功的产线条数填写（上限 = 总尝试次数 runs × 并行）。";
+      ? `实际成功 ${successes} 条与参考期望 (${expected.toFixed(1)} 条，成功率 ${(expectedRate * 100).toFixed(1)}%) 差距较大，请核对游戏内结果。`
+      : `参考期望 ${(expectedRate * 100).toFixed(1)}% ≈ ${expected.toFixed(1)} 条；按游戏里实际成功的产线条数填写。`;
 
   const handleSubmit = async () => {
     if (!plan) return;
@@ -119,6 +152,19 @@ export const InventionOutcomeDialog: React.FC<{
           action: "complete",
           actual_output_runs: actualRuns,
           actual_bpc_count: successes,
+        });
+      }
+      if (createMfgPlan && successes > 0 && downstreamProdId > 0) {
+        await apiSend("POST", "/api/industry/plans", {
+          product_type_id: downstreamProdId,
+          product_name: downstreamProdName || String(downstreamProdId),
+          blueprint_type_id: plan.product_type_id,
+          activity: "manufacturing",
+          runs: Math.max(1, runsPerBpc),
+          parallels: Math.max(1, successes),
+          me_level: me,
+          te_level: te,
+          notes: `由发明计划 #${plan.id} 产出创建`,
         });
       }
       onCompleted(resObj);
@@ -224,15 +270,30 @@ export const InventionOutcomeDialog: React.FC<{
         <div className="text-[11px] text-[var(--accent-yellow)]">{hintText}</div>
 
         {!deferSubmit && (
-          <label className="flex items-center gap-2 text-[12px] cursor-pointer pt-1">
-            <input
-              type="checkbox"
-              checked={markComplete}
-              onChange={(e) => setMarkComplete(e.target.checked)}
-              className="accent-[var(--primary)]"
-            />
-            <span className="text-[var(--text-primary)]">同时将该发明计划标记为「已完成」</span>
-          </label>
+          <div className="space-y-1.5 pt-1">
+            <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={markComplete}
+                onChange={(e) => setMarkComplete(e.target.checked)}
+                className="accent-[var(--primary)]"
+              />
+              <span className="text-[var(--text-primary)]">同时将该发明计划标记为「已完成」</span>
+            </label>
+            {successes > 0 && downstreamProdId > 0 && (
+              <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={createMfgPlan}
+                  onChange={(e) => setCreateMfgPlan(e.target.checked)}
+                  className="accent-[var(--accent-green)]"
+                />
+                <span className="text-[var(--accent-green)]">
+                  结算后立即新建「{downstreamProdName}」T2 制造计划（{successes}X{runsPerBpc}，ME{me}/TE{te}）
+                </span>
+              </label>
+            )}
+          </div>
         )}
       </div>
     </RhineDialog>
@@ -423,6 +484,7 @@ interface BpPreviewRow {
   target_qty: number;
   delta: number;
   occupied_count: number;
+  pending_occupied_count?: number;
   blocked: boolean;
   selected: boolean;
   checked: boolean;
@@ -474,10 +536,40 @@ export const BlueprintImportReviewDialog: React.FC<{
   const [changes, setChanges] = useState<BlueprintImportChangeItem[]>([]);
   const [changeStatus, setChangeStatus] = useState("");
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (open && defaultHangarId) setHangarId(defaultHangarId);
-    else if (open && hangars.length > 0 && !hangarId) setHangarId(hangars[0].id);
-  }, [open, defaultHangarId, hangars, hangarId]);
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
+    const targetHangarId = defaultHangarId ?? hangars[0]?.id ?? 1;
+    setHangarId(targetHangarId);
+    setRows([]);
+    setFilteredMaterials(0);
+    setUnresolvedCount(0);
+    setUnmatched([]);
+
+    let cancelled = false;
+    void (async () => {
+      const clip = await readFromClipboard();
+      if (cancelled) return;
+      if (clip.trim()) {
+        setText(clip);
+        await handlePreview(clip, mode, targetHangarId);
+      } else {
+        setText("");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, defaultHangarId, hangars]);
 
   const effectiveMode = normalizeBpMode(mode);
 
@@ -505,6 +597,7 @@ export const BlueprintImportReviewDialog: React.FC<{
           const targetQty = Number(r.target_qty ?? (reqMode === "incremental" ? exQty + clipQty : clipQty));
           const deltaVal = Number(r.delta ?? targetQty - exQty);
           const occ = Number(r.occupied_count ?? 0);
+          const pendingOcc = Number(r.pending_occupied_count ?? 0);
           return {
             ...r,
             blueprint_type_id: bpid,
@@ -519,7 +612,8 @@ export const BlueprintImportReviewDialog: React.FC<{
             target_qty: targetQty,
             delta: deltaVal,
             occupied_count: occ,
-            blocked: Boolean(r.blocked ?? (occ > 0 && deltaVal < 0)),
+            pending_occupied_count: pendingOcc,
+            blocked: Boolean(r.blocked ?? (occ >= exQty && exQty > 0 && deltaVal < 0)),
             selected: Boolean(isChecked),
             checked: Boolean(isChecked),
           };
@@ -551,7 +645,7 @@ export const BlueprintImportReviewDialog: React.FC<{
       prev.map((r, i) => {
         if (i !== idx) return r;
         const delta = parsed - r.existing_qty;
-        const blocked = r.occupied_count > 0 && delta < 0;
+        const blocked = r.occupied_count >= r.existing_qty && r.existing_qty > 0 && delta < 0;
         const diff_status: BpPreviewRow["diff_status"] =
           r.existing_qty === 0
             ? "new"
@@ -584,6 +678,9 @@ export const BlueprintImportReviewDialog: React.FC<{
   };
 
   const selectedRows = useMemo(() => rows.filter((r) => r.selected), [rows]);
+  const totalClipQty = useMemo(() => rows.reduce((s, r) => s + r.quantity, 0), [rows]);
+  const totalExistingQty = useMemo(() => rows.reduce((s, r) => s + r.existing_qty, 0), [rows]);
+  const selectedDeltaQty = useMemo(() => selectedRows.reduce((s, r) => s + r.delta, 0), [selectedRows]);
   const blockedCount = useMemo(() => rows.filter((r) => r.blocked).length, [rows]);
   const deleteCount = useMemo(() => rows.filter((r) => r.diff_status === "delete").length, [rows]);
   const newCount = useMemo(() => rows.filter((r) => r.diff_status === "new").length, [rows]);
@@ -607,10 +704,10 @@ export const BlueprintImportReviewDialog: React.FC<{
       onApplied(appliedCount);
       setChanges(Array.isArray(res.changes) ? res.changes : []);
       const statusParts = [
-        `新增 ${Number(res.added ?? 0)} 条`,
-        `删除 ${Number(res.removed ?? 0)} 条`,
+        `新增 ${Number(res.added ?? 0)} 张`,
+        `删除 ${Number(res.removed ?? 0)} 张`,
       ];
-      if (blockedApplied > 0) statusParts.push(`被占用拦截 ${blockedApplied} 条`);
+      if (blockedApplied > 0) statusParts.push(`运行中跳过 ${blockedApplied} 张`);
       setChangeStatus(statusParts.join(" · "));
       setChangeOpen(true);
       setText("");
@@ -637,12 +734,13 @@ export const BlueprintImportReviewDialog: React.FC<{
         footer={
           <div className="flex items-center justify-between w-full gap-2 flex-wrap">
             <span className="text-[11px] text-[var(--text-secondary)]">
-              已选 <b className="text-[var(--text-bright)]">{selectedRows.length}</b> / {rows.length} 条
+              已选 <b className="text-[var(--text-bright)]">{selectedRows.length}</b> / {rows.length} 组
               {rows.length > 0 && (
                 <>
+                  （剪贴板 <b className="text-[var(--text-bright)]">{totalClipQty}</b> 张 · 库中 {totalExistingQty} 张 · 净变动 {selectedDeltaQty >= 0 ? "+" : ""}{selectedDeltaQty} 张）
                   {" "}· 新增 {newCount} · 变更 {updateCount} · 待删 {deleteCount}
                   {blockedCount > 0 && (
-                    <span className="text-[var(--accent-red)]"> · 占用禁删 {blockedCount}</span>
+                    <span className="text-[var(--accent-red)]"> · 运行中跳过 {blockedCount}</span>
                   )}
                 </>
               )}
@@ -657,7 +755,7 @@ export const BlueprintImportReviewDialog: React.FC<{
                 disabled={applying || selectedRows.length === 0}
                 onClick={() => void handleApply()}
               >
-                {applying ? "入库中..." : `确定导入 (${selectedRows.length} 条)`}
+                {applying ? "入库中..." : `确定导入 (${selectedRows.length} 组)`}
               </RhineButton>
             </div>
           </div>
@@ -710,7 +808,7 @@ export const BlueprintImportReviewDialog: React.FC<{
                 await handlePreview(clip, mode, hangarId);
               }}
             >
-              从剪贴板粘贴并解析
+              重新读取剪贴板
             </RhineButton>
             {rows.length > 0 && (
               <div className="ml-auto flex items-center gap-1.5">
@@ -728,7 +826,7 @@ export const BlueprintImportReviewDialog: React.FC<{
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={4}
-            placeholder={"粘贴 EVE 蓝图清单（支持 5 列 Tab 资产导出），例如：\n狩猎级蓝图\t1\t蓝图原本\t10\t20\n三钛合金蓝图\t3\t蓝图拷贝\t2\t4"}
+            placeholder={"粘贴 EVE 蓝图清单（支持 5 列或 8 列 Tab 复制），格式：\n<蓝图名>\\t<ME>\\t<TE>\\t<流程数>\\t<原图/拷贝或数量>"}
             className="w-full p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
           />
 
@@ -742,14 +840,14 @@ export const BlueprintImportReviewDialog: React.FC<{
               )}
               {blockedCount > 0 && (
                 <span className="text-[var(--accent-red)] font-medium">
-                  发现 {blockedCount} 项蓝图正被活跃计划占用，已锁定禁止删除/缩减
+                  发现 {blockedCount} 项蓝图全部正被运行中产线占用，将自动拦截跳过（未运行产线绑定的蓝图可正常覆盖）
                 </span>
               )}
             </div>
           )}
 
           {rows.length > 0 && (
-            <div className="max-h-72 overflow-auto border border-[var(--border)] rounded-[2px]">
+            <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
               <table className="w-full text-left border-collapse text-[11px]">
                 <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                   <tr>
@@ -791,7 +889,7 @@ export const BlueprintImportReviewDialog: React.FC<{
                             type="checkbox"
                             checked={r.selected}
                             disabled={r.blocked}
-                            title={r.blocked ? `正被 ${r.occupied_count} 条计划占用，禁止删除` : undefined}
+                            title={r.blocked ? `全部 ${r.occupied_count} 张正被运行中产线占用，自动跳过` : undefined}
                             onChange={(e) => toggleRow(i, e.target.checked)}
                             className="accent-[var(--primary)] disabled:opacity-40"
                           />
@@ -825,9 +923,13 @@ export const BlueprintImportReviewDialog: React.FC<{
                         </td>
                         <td className="px-2 py-1.5">
                           {r.blocked ? (
-                            <RhineBadge tone="red">占用 {r.occupied_count} · 禁删</RhineBadge>
+                            <RhineBadge tone="red">运行中 {r.occupied_count} · 跳过</RhineBadge>
+                          ) : r.occupied_count > 0 && r.delta < 0 ? (
+                            <RhineBadge tone="yellow">运行中 {r.occupied_count} · 其余可覆盖</RhineBadge>
                           ) : r.occupied_count > 0 ? (
-                            <RhineBadge tone="yellow">占用 {r.occupied_count}</RhineBadge>
+                            <RhineBadge tone="yellow">运行中 {r.occupied_count}</RhineBadge>
+                          ) : (r.pending_occupied_count ?? 0) > 0 ? (
+                            <RhineBadge tone="neutral">待产 {r.pending_occupied_count} · 可覆盖</RhineBadge>
                           ) : (
                             <span className="text-[var(--text-secondary)]">可操作</span>
                           )}
@@ -921,6 +1023,12 @@ export const StartableFillDialog: React.FC<{
     setRunsMap(rm);
   };
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const candidatesRef = useRef(candidates);
+  candidatesRef.current = candidates;
+  const candidatesKey = candidates.map((c) => `${c.product_type_id ?? c.type_id ?? ""}:${c.max_runs ?? c.runs ?? ""}`).join(",");
+
   useEffect(() => {
     if (!open) return;
     setHangarId(propHangarId ?? "");
@@ -930,8 +1038,9 @@ export const StartableFillDialog: React.FC<{
       .then((r) => setHangars(Array.isArray(r.items) ? r.items : []))
       .catch(() => setHangars([]));
 
-    if (candidates.length > 0) {
-      initSelection(candidates);
+    const currentCandidates = candidatesRef.current;
+    if (currentCandidates.length > 0) {
+      initSelection(currentCandidates);
     } else {
       setLoading(true);
       const q = propHangarId ? `?hangar_id=${propHangarId}` : "";
@@ -942,10 +1051,10 @@ export const StartableFillDialog: React.FC<{
           if (res.hangar_id && !propHangarId) setHangarId(res.hangar_id);
           initSelection(list);
         })
-        .catch((err) => onError(String(err)))
+        .catch((err) => onErrorRef.current(String(err)))
         .finally(() => setLoading(false));
     }
-  }, [open, candidates, propHangarId, propDepositHangarId, propCharName, onError]);
+  }, [open, candidatesKey, propHangarId, propDepositHangarId, propCharName]);
 
   const reloadByHangar = async (nextHid: number | "") => {
     setHangarId(nextHid);
@@ -1074,7 +1183,7 @@ export const StartableFillDialog: React.FC<{
             当前材料机库里没有能立刻开工的蓝图。先去「仓库管理」看看缺什么料。
           </div>
         ) : (
-          <div className="max-h-72 overflow-auto border border-[var(--border)] rounded-[2px]">
+          <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
             <table className="w-full text-left border-collapse text-[12px]">
               <thead className="sticky top-0 bg-[var(--bg-surface)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                 <tr>
@@ -1219,7 +1328,7 @@ export const PlanMaterialsDialog: React.FC<{
         ) : items.length === 0 ? (
           <div className="py-10 text-center text-[var(--text-secondary)]">无底层制造原料记录</div>
         ) : (
-          <div className="max-h-72 overflow-auto border border-[var(--border)] rounded-[2px]">
+          <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
             <table className="w-full text-left border-collapse text-[12px]">
               <thead className="bg-[var(--bg-surface)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                 <tr>

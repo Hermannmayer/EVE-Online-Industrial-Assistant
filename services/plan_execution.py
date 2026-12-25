@@ -48,6 +48,8 @@ from services.plan_bp_binding import (
     get_occupied_blueprint_ids,  # noqa: F401
     get_plan_binding_state,
     get_plan_blueprints,
+    get_plan_runs_map,
+    get_running_occupied_blueprint_ids,  # noqa: F401
     misplaced_bound_blueprints,  # noqa: F401
     move_bindings,
     plan_blueprint_ready,  # noqa: F401
@@ -215,13 +217,13 @@ def start_plan(
             "plan_id": plan_id,
         }
 
-    if int(plan.get("sub_level") or plan.get("child_level") or 0) == 0 and not allow_short:
+    if not allow_short:
         with _container().db.connect("user") as gate_conn:
             if _has_pending_children(gate_conn, plan):
                 return {
                     "ok": False,
                     "code": "children_pending",
-                    "message": "仍有未完成的子项计划，请先完成子项",
+                    "message": "该计划还有未完成的下级子项产线，请先完成下级子项后再启动",
                     "shortfalls": [],
                     "plan_id": plan_id,
                 }
@@ -284,8 +286,15 @@ def start_plan(
         with _container().db.connect("user") as conn:
             activity = _plan_activity(conn, plan_id, str(plan.get("activity") or ""))
             kind_violation = _blueprint_kind_violation(conn, activity, bound_ids)
+            runs_map = get_plan_runs_map(conn, plan_id, plan_runs)
             short = _binding_shortfall(
-                conn, bound_ids, plan_parallels, plan_runs, mat_hangar_id=mat_hangar_id, activity=activity
+                conn,
+                bound_ids,
+                plan_parallels,
+                plan_runs,
+                mat_hangar_id=mat_hangar_id,
+                activity=activity,
+                runs_map=runs_map,
             )
         if kind_violation:
             return {
@@ -639,11 +648,11 @@ def start_plan_partial(
 
     gate = _container().db.direct_connect("user")
     try:
-        if int(src.get("sub_level") or 0) == 0 and _has_pending_children(gate, src):
+        if _has_pending_children(gate, src):
             return {
                 "ok": False,
                 "code": "children_pending",
-                "message": "母项还有未完成子项，暂不能启动",
+                "message": "该计划还有未完成的下级子项产线，请先完成下级子项后再启动",
                 "started_lines": 0,
             }
     finally:
@@ -1028,10 +1037,11 @@ def complete_plan(
         plan_parallels = max(int(parallels or 1), 1)
         plan_runs = max(int(runs or 1), 1)
         bound_ids = get_plan_blueprints(plan_id, conn=conn)
+        runs_map = get_plan_runs_map(conn, plan_id, plan_runs)
         if not bound_ids and assigned_bp:
             bound_ids = [assigned_bp]
         if bound_ids:
-            short = _binding_shortfall(conn, bound_ids, plan_parallels, plan_runs, activity=activity)
+            short = _binding_shortfall(conn, bound_ids, plan_parallels, plan_runs, activity=activity, runs_map=runs_map)
             if short and not allow_bp_short and not is_science(activity):
                 return _reject(
                     {
@@ -1190,7 +1200,11 @@ def complete_plan(
                 if cover <= 0:
                     continue
                 lines_left -= cover
-                res = consume_bpc_runs(conn, bid, plan_runs * cover)
+                has_hetero_runs = any(v != plan_runs for v in runs_map.values())
+                use_runs = (
+                    int(runs_map[bid]) if (bid in runs_map and (cover == 1 or has_hetero_runs)) else (plan_runs * cover)
+                )
+                res = consume_bpc_runs(conn, bid, use_runs)
                 if res.get("skipped"):
                     continue
                 if res.get("deleted"):

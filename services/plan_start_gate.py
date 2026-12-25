@@ -6,7 +6,7 @@ import math
 
 from core.constants import PLAN_TERMINAL_STATUSES, PLAN_UNFINISHED_STATUSES
 from core.logger import log
-from services.plan_bp_binding import _binding_shortfall, _placeholders, existing_blueprint_ids
+from services.plan_bp_binding import _binding_shortfall, _placeholders, existing_blueprint_ids, get_plan_runs_map
 
 
 def _container():
@@ -280,9 +280,29 @@ def _plan_status(plan_id: int) -> str:
 
 
 def _has_pending_children(conn, plan: dict) -> bool:
-    """母项是否还有未完成子项（含同组与跨组共享 source_mother_ids 子项）。**只对母项调用**。"""
-    gid = int(plan.get("group_number") or 0)
+    """计划是否还有未完成下级子项或孙项（母项查组内/共享子项，子项按 component_parent_type_id 查孙项）。"""
+    level = int(plan.get("sub_level") or plan.get("child_level") or 0)
+    gid = int(plan.get("group_number") or plan.get("group_id") or 0)
     pid = int(plan.get("id") or 0)
+    if level > 0:
+        ptid = int(plan.get("product_type_id") or 0)
+        if ptid <= 0:
+            return False
+        ph = _placeholders(PLAN_UNFINISHED_STATUSES)
+        if gid:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM production_plans "
+                f"WHERE sub_level>? AND component_parent_type_id=? AND status IN ({ph}) "
+                "AND (group_number=? OR group_number=-1)",
+                (level, ptid, *PLAN_UNFINISHED_STATUSES, gid),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM production_plans "
+                f"WHERE sub_level>? AND component_parent_type_id=? AND status IN ({ph})",
+                (level, ptid, *PLAN_UNFINISHED_STATUSES),
+            ).fetchone()
+        return bool(row and row[0])
     if not gid and not pid:
         return False
     if gid:
@@ -344,14 +364,17 @@ def preview_partial_start(plan_id: int, lines: int, mat_hangar_id: int | None) -
         bound = list(fresh.get("bound_blueprint_ids") or [])
         existing = existing_blueprint_ids(conn, bound)
         keep = [b for b in bound if b in existing][:lines]
+        plan_runs_val = max(int(fresh.get("runs") or 1), 1)
+        runs_map = get_plan_runs_map(conn, plan_id, plan_runs_val)
         bp_short = (
             _binding_shortfall(
                 conn,
                 keep,
                 lines,
-                max(int(fresh.get("runs") or 1), 1),
+                plan_runs_val,
                 mat_hangar_id=mat_hangar_id,
                 activity=str(fresh.get("activity") or ""),
+                runs_map=runs_map,
             )
             if lines
             else None

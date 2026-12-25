@@ -57,6 +57,20 @@ _HUB_MIN_DAYS = 20
 _MER_MEMBER_CAP = 20
 _MOVER_CAP = 20
 
+_PULSE_CHAIN_CACHE = TtlLRUCache(max_size=48, ttl_seconds=180)
+_PULSE_MOVERS_CACHE = TtlLRUCache(max_size=24, ttl_seconds=60)
+_PULSE_PLEX_CACHE = TtlLRUCache(max_size=24, ttl_seconds=180)
+_PULSE_MER_CACHE = TtlLRUCache(max_size=24, ttl_seconds=300)
+
+
+def _pulse_cache_gen() -> int:
+    try:
+        from services.data_sync_service import get_cache_generation
+
+        return int(get_cache_generation())
+    except Exception:
+        return 0
+
 
 # ════════════════════════════════════════════════════════════════
 #  通用纯函数与本地查询工具
@@ -1140,6 +1154,12 @@ def pulse_single_chain(
     req_key = (chain_key or "").strip()
     if not req_key:
         raise HTTPException(status_code=400, detail="chain_key 不能为空")
+    cat_q = (catalog_query or "").strip()
+    cat_role = (catalog_role or "product").strip() or "product"
+    cache_key = f"{rid}|{int(days)}|{req_key}|{cat_q}|{cat_role}|{_pulse_cache_gen()}"
+    cached = _PULSE_CHAIN_CACHE.get(cache_key)
+    if isinstance(cached, dict):
+        return cached
 
     active_chain = None
     try:
@@ -1170,7 +1190,9 @@ def pulse_single_chain(
         log.debug("查询单链 catalog 失败 chain_key=%s", req_key, exc_info=True)
         catalog = list(active_chain.get("components") or [])
 
-    return {"ok": True, "chain": active_chain, "catalog": catalog}
+    payload = {"ok": True, "chain": active_chain, "catalog": catalog}
+    _PULSE_CHAIN_CACHE.set(cache_key, payload)
+    return payload
 
 
 @router.get("/movers")
@@ -1184,6 +1206,18 @@ def pulse_movers(
     """市场异动：3 类核心交易信号表 + 涨跌/价差桶 + 影响我的生产计划成本异动表。"""
     rid = int(region_id)
     sales_tax_pct, broker_fee_pct = _calc_tax_rates(accounting_level, broker_level)
+    plan_sig = ""
+    try:
+        with get_db().connect("user") as uconn:
+            r = uconn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM production_plans").fetchone()
+            if r:
+                plan_sig = f"{r[0]}:{r[1]}"
+    except Exception:
+        log.debug("读取市场异动计划签名失败", exc_info=True)
+    movers_key = f"{rid}|{float(min_daily_isk):.0f}|{int(accounting_level)}|{int(broker_level)}|{int(limit)}|{plan_sig}|{_pulse_cache_gen()}"
+    cached_movers = _PULSE_MOVERS_CACHE.get(movers_key)
+    if isinstance(cached_movers, dict):
+        return cached_movers
     filtered: dict[str, Any] = {
         "gainers": [],
         "losers": [],
@@ -1231,7 +1265,7 @@ def pulse_movers(
     except Exception:
         log.debug("调用 get_affected_plan_alerts 失败", exc_info=True)
 
-    return {
+    movers_payload = {
         "region_id": rid,
         "min_daily_isk": float(min_daily_isk),
         "sales_tax_pct": sales_tax_pct,
@@ -1250,6 +1284,8 @@ def pulse_movers(
         "plan_cost_impacts": plan_cost_impacts,
         "affected_alerts": affected_alerts,
     }
+    _PULSE_MOVERS_CACHE.set(movers_key, movers_payload)
+    return movers_payload
 
 
 @router.get("/item/{type_id}/detail")
@@ -1447,6 +1483,13 @@ def pulse_plex(
     rid = int(region_id)
     eff_acc = int(accounting_level) if use_accounting_tax else 0
     sales_tax_pct, broker_fee_pct = _calc_tax_rates(eff_acc, broker_level)
+    plex_key = (
+        f"{rid}|{int(days)}|{remap_mode}|{int(implant_bonus)}|{int(biology_level)}|"
+        f"{sp_tier}|{eff_acc}|{int(broker_level)}|{float(monthly_plex):.0f}|{_pulse_cache_gen()}"
+    )
+    cached_plex = _PULSE_PLEX_CACHE.get(plex_key)
+    if isinstance(cached_plex, dict):
+        return cached_plex
 
     baro: dict[str, Any] = {}
     try:
@@ -1512,7 +1555,7 @@ def pulse_plex(
         for n in (1, 3, 5, 10)
     }
 
-    return {
+    plex_payload = {
         "type_id": _PLEX_TYPE_ID,
         "name": "伊甸币 (PLEX)",
         "source": source,
@@ -1556,6 +1599,8 @@ def pulse_plex(
             "extractor_history": extractor_rows,
         },
     }
+    _PULSE_PLEX_CACHE.set(plex_key, plex_payload)
+    return plex_payload
 
 
 @router.post("/plex/holdings")
@@ -1852,6 +1897,10 @@ def pulse_mer(
 ) -> dict[str, Any]:
     """经典 MER 5 指数视图：指数卡、归一化曲线含区间统计、市场宽度/背离、3 张异动/篮子表、5 枢纽状态。"""
     rid = int(region_id)
+    mer_key = f"{rid}|{int(days)}|{(key or 'cpi').strip()}|{bool(show_ma7)}|{_pulse_cache_gen()}"
+    cached_mer = _PULSE_MER_CACHE.get(mer_key)
+    if isinstance(cached_mer, dict):
+        return cached_mer
     dashboard: dict[str, Any] = {"cards": [], "series": []}
     try:
         from services.market_index_service import get_dashboard
@@ -1943,7 +1992,7 @@ def pulse_mer(
     except Exception:
         log.debug("调用 get_movers 失败", exc_info=True)
 
-    return {
+    mer_payload = {
         "region_id": rid,
         "days": int(days),
         "selected_key": target_key,
@@ -1965,6 +2014,8 @@ def pulse_mer(
         },
         "hubs": hub_status,
     }
+    _PULSE_MER_CACHE.set(mer_key, mer_payload)
+    return mer_payload
 
 
 # ════════════════════════════════════════════════════════════════

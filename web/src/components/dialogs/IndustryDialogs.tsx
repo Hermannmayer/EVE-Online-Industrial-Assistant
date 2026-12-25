@@ -3,7 +3,7 @@
  * 以及蓝图选择器、子项并行配置、机库原料覆盖率与蓝图研究费用估算弹窗。
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard } from "../../lib/desktop";
 import { RhineDialog } from "../ui/RhineDialog";
@@ -549,9 +549,19 @@ interface PlanEditDialogProps {
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   onError?: (title: string, detail: string) => void;
+  batchPlans?: IndustryPlanRow[];
 }
 
-export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({ open, plan, onOpenChange, onSaved, onError }) => {
+export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
+  open,
+  plan,
+  batchPlans,
+  onOpenChange,
+  onSaved,
+  onError,
+}) => {
+  const isBatch = Boolean(batchPlans && batchPlans.length > 1);
+  const [batchFields, setBatchFields] = useState<Set<string>>(new Set());
   const [runs, setRuns] = useState("1");
   const [parallels, setParallels] = useState("1");
   const [meLevel, setMeLevel] = useState("0");
@@ -567,11 +577,21 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({ open, plan, onOp
   const [hangars, setHangars] = useState<HangarOption[]>([]);
   const [saving, setSaving] = useState(false);
 
-  const isRunning = RUNNING_STATUSES.has(String(plan?.status ?? "").toLowerCase());
-  const isInvention = String(plan?.activity ?? "").toLowerCase() === "invention";
+  const isRunning = !isBatch && RUNNING_STATUSES.has(String(plan?.status ?? "").toLowerCase());
+  const isInvention = !isBatch && String(plan?.activity ?? "").toLowerCase() === "invention";
+
+  const toggleBatchField = (k: string) => {
+    setBatchFields((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!open) return;
+    setBatchFields(new Set());
     void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
       .then((r) => setHangars(Array.isArray(r.items) ? r.items : []))
       .catch(() => setHangars([]));
@@ -601,6 +621,28 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({ open, plan, onOp
     if (!plan) return;
     setSaving(true);
     try {
+      if (isBatch && batchPlans) {
+        const patch: Record<string, unknown> = {};
+        if (batchFields.has("runs")) patch.runs = Math.max(1, Number(runs) || 1);
+        if (batchFields.has("parallels")) patch.parallels = Math.max(1, Number(parallels) || 1);
+        if (batchFields.has("me_level")) patch.me_level = Math.min(10, Math.max(0, Number(meLevel) || 0));
+        if (batchFields.has("te_level")) patch.te_level = Math.min(20, Math.max(0, Number(teLevel) || 0));
+        if (batchFields.has("char_name")) patch.char_name = charName.trim();
+        if (batchFields.has("facility")) patch.facility = facility.trim();
+        if (batchFields.has("mat_hangar_id")) patch.mat_hangar_id = matHangarId.trim() ? Number(matHangarId) : null;
+        if (batchFields.has("deposit_hangar_id")) patch.deposit_hangar_id = depositHangarId.trim() ? Number(depositHangarId) : null;
+        if (batchFields.has("notes")) patch.notes = notes.trim();
+        if (Object.keys(patch).length === 0) {
+          onOpenChange(false);
+          return;
+        }
+        await Promise.all(
+          batchPlans.map((bp) => apiSend("PATCH", `/api/industry/plans/${bp.id}`, patch))
+        );
+        onSaved();
+        onOpenChange(false);
+        return;
+      }
       const payload: Record<string, unknown> = {
         deposit_hangar_id: depositHangarId.trim() ? Number(depositHangarId) : null,
         materials_ready: materialsReady,
@@ -638,19 +680,54 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({ open, plan, onOp
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={plan ? `编辑计划 #${plan.id}` : "编辑计划"}
-      subtitle={plan?.product_name ?? plan?.bp_name}
+      title={isBatch ? `批量编辑计划（共 ${batchPlans?.length ?? 0} 项）` : plan ? `编辑计划 #${plan.id}` : "编辑计划"}
+      subtitle={
+        isBatch
+          ? "仅勾选的字段会被统一覆盖，未勾选字段保持各计划原值"
+          : plan?.product_name ?? plan?.bp_name
+      }
       width={560}
       footer={
         <>
           <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
-          <RhineButton variant="primary" disabled={saving || !plan} onClick={() => void handleSave()}>
-            {saving ? "保存中..." : isRunning ? "保存允许字段" : "保存并重算"}
+          <RhineButton
+            variant="primary"
+            disabled={saving || !plan || (isBatch && batchFields.size === 0)}
+            onClick={() => void handleSave()}
+          >
+            {saving ? "保存中..." : isBatch ? `覆盖已勾选字段 (${batchFields.size})` : isRunning ? "保存允许字段" : "保存并重算"}
           </RhineButton>
         </>
       }
     >
       <div className="space-y-3 text-[12px]">
+        {isBatch && (
+          <div className="px-2.5 py-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex flex-wrap gap-x-3 gap-y-1.5 text-[11px]">
+            {(
+              [
+                ["runs", "流程"],
+                ["parallels", "并行"],
+                ["me_level", "ME"],
+                ["te_level", "TE"],
+                ["char_name", "人物"],
+                ["facility", "设施"],
+                ["mat_hangar_id", "材料机库"],
+                ["deposit_hangar_id", "产出机库"],
+                ["notes", "备注"],
+              ] as const
+            ).map(([k, lbl]) => (
+              <label key={k} className="flex items-center gap-1 cursor-pointer text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={batchFields.has(k)}
+                  onChange={() => toggleBatchField(k)}
+                  className="accent-[var(--primary)]"
+                />
+                <span>{lbl}</span>
+              </label>
+            ))}
+          </div>
+        )}
         {isRunning && (
           <div className="px-2.5 py-2 bg-[var(--accent-yellow)]/10 border border-[var(--accent-yellow)]/40 rounded-[2px] text-[11px] text-[var(--accent-yellow)]">
             该计划正在生产中，已锁定快照字段（流程/并行/ME/TE/人物/设施/材料库/解码器/成功率）。当前仅允许修改<b>产出入库机库</b>、<b>备料完成</b>与<b>备注</b>。
@@ -807,14 +884,18 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
   const [pendingSubmitAfterOutcome, setPendingSubmitAfterOutcome] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const planIdsKey = plans.map((p) => p.id).join(",");
+
   useEffect(() => {
-    if (!open || plans.length === 0) return;
+    if (!open || !planIdsKey) return;
     setLoading(true);
     setAllowBpShort(false);
     setOutcomes({});
     setPendingSubmitAfterOutcome(false);
     void apiSend<PreflightResp>("POST", "/api/industry/plans/complete-preflight", {
-      plan_ids: plans.map((p) => p.id),
+      plan_ids: planIdsKey.split(",").map(Number),
     })
       .then((res) => {
         setPreflight(res);
@@ -826,11 +907,11 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
         setRowHangars(map);
       })
       .catch((err) => {
-        onError?.("下线预检失败", String(err));
+        onErrorRef.current?.("下线预检失败", String(err));
         setPreflight(null);
       })
       .finally(() => setLoading(false));
-  }, [open, plans, onError]);
+  }, [open, planIdsKey]);
 
   const preflightItems = preflight?.plans ?? [];
   const hangars = preflight?.hangars ?? [];
@@ -1154,6 +1235,12 @@ interface CostMaterialRow {
 interface CostBreakdownDto {
   plan_id: number;
   product_name?: string;
+  activity?: string;
+  is_science?: boolean;
+  is_cost_only?: boolean;
+  total_cost?: number;
+  unit_research_cost?: number;
+  breakdown?: Record<string, unknown>;
   runs?: number;
   parallels?: number;
   total_mult?: number;
@@ -1196,6 +1283,25 @@ export const CostBreakdownDialog: React.FC<CostBreakdownDialogProps> = ({ open, 
     ? (data.metrics.materials as CostMaterialRow[])
     : [];
 
+  const isSci = Boolean(data?.is_science);
+  const isInvention = data?.activity === "invention";
+  const bd = (data?.breakdown ?? {}) as Record<string, unknown>;
+  const sciMatCost = Number(bd.material_cost ?? data?.material_cost ?? 0);
+  const sciFee = Number(bd.installation_fee ?? 0);
+  const sciTotal = Number(data?.total_cost ?? bd.total_cost ?? sciMatCost + sciFee);
+  const sciUnit = Number(data?.unit_research_cost ?? bd.unit_research_cost ?? 0);
+  const sciRate = Number(bd.success_rate ?? 0);
+  const sciExpRuns = Number(bd.expected_runs ?? 0);
+  const sciTimePerJob = Number(bd.time_per_job ?? 0);
+  const sciTotalTime = Number(bd.total_time ?? 0);
+  const sciDownstreamAvail = Boolean(bd.downstream_available);
+  const sciDownstreamMargin = Number(bd.expected_margin_pct ?? data?.margin ?? 0);
+  const sciDownstreamName = String(bd.downstream_product_name ?? "");
+  const sciOutMe = Number(bd.output_me ?? 2);
+  const sciOutTe = Number(bd.output_te ?? 4);
+  const sciDecryptor = String(bd.decryptor ?? "");
+  const sciSkills = String(bd.skills ?? "");
+
   return (
     <RhineDialog open={open} onOpenChange={onOpenChange} title={`成本核算详情 #${planId ?? ""}`} subtitle={data?.product_name} width={760}>
       {loading ? (
@@ -1204,28 +1310,105 @@ export const CostBreakdownDialog: React.FC<CostBreakdownDialogProps> = ({ open, 
         <div className="py-6 text-[12px] text-[var(--accent-red)]">{error}</div>
       ) : data ? (
         <div className="space-y-3 text-[12px]">
-          <div className="grid grid-cols-4 gap-2">
-            <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-              <div className="text-[11px] text-[var(--text-secondary)]">材料成本</div>
-              <div className="text-[14px] font-semibold text-[var(--text-bright)]">{fmtIsk(data.material_cost)}</div>
-            </div>
-            <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-              <div className="text-[11px] text-[var(--text-secondary)]">预估利润</div>
-              <div className={`text-[14px] font-semibold ${(data.profit ?? 0) >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}`}>
-                {fmtIsk(data.profit)}
+          {isSci && isInvention ? (
+            <>
+              <div className="grid grid-cols-4 gap-2">
+                <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">总投入成本</div>
+                  <div className="text-[14px] font-semibold text-[var(--text-bright)]">{fmtIsk(sciTotal)}</div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">材料 {fmtIsk(sciMatCost)} + 费 {fmtIsk(sciFee)}</div>
+                </div>
+                <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">单流程发明费</div>
+                  <div className="text-[14px] font-semibold text-[var(--primary)]">{fmtIsk(sciUnit)}</div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">期望产出 {sciExpRuns.toFixed(1)} 流程</div>
+                </div>
+                <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">成功率 & 产物 ME/TE</div>
+                  <div className="text-[14px] font-semibold text-[var(--accent-cyan)]">
+                    {(sciRate * 100).toFixed(1)}% · {sciOutMe}/{sciOutTe}
+                  </div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">{sciDecryptor || "不使用解码器"}</div>
+                </div>
+                <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">下游 T2 预期利润率</div>
+                  <div
+                    className={`text-[14px] font-semibold ${
+                      !sciDownstreamAvail
+                        ? "text-[var(--text-secondary)]"
+                        : sciDownstreamMargin >= 0
+                        ? "text-[var(--accent-green)]"
+                        : "text-[var(--accent-red)]"
+                    }`}
+                  >
+                    {sciDownstreamAvail ? `${sciDownstreamMargin.toFixed(1)}%` : "—"}
+                  </div>
+                  <div className="text-[10px] text-[var(--text-secondary)] truncate">{sciDownstreamName || "含发明分摊"}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)] flex-wrap px-2 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
+                <span>基础概率: {((Number(bd.base_probability ?? 0)) * 100).toFixed(1)}%</span>
+                {sciSkills && <span>技能: {sciSkills}</span>}
+                <span>单次时长: {fmtDurationSec(sciTimePerJob)}</span>
+                <span>总工期: {fmtDurationSec(sciTotalTime)}</span>
+                <span>单张流程: {fmtNum(Number(bd.runs_per_bpc ?? 1))}</span>
+                <span>尝试次数: {fmtNum(Number(bd.attempts ?? 0))}</span>
+              </div>
+            </>
+          ) : isSci ? (
+            <>
+              <div className="grid grid-cols-4 gap-2">
+                <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">材料成本</div>
+                  <div className="text-[14px] font-semibold text-[var(--text-bright)]">{fmtIsk(sciMatCost)}</div>
+                </div>
+                <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">系统安装费</div>
+                  <div className="text-[14px] font-semibold text-[var(--text-bright)]">{fmtIsk(sciFee)}</div>
+                </div>
+                <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">总投入成本</div>
+                  <div className="text-[14px] font-semibold text-[var(--primary)]">{fmtIsk(sciTotal)}</div>
+                </div>
+                <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {data.activity === "copying" ? "单流程拷贝费" : "单级研究费"}
+                  </div>
+                  <div className="text-[14px] font-semibold text-[var(--accent-cyan)]">{fmtIsk(sciUnit)}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)] flex-wrap px-2 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
+                <span>活动: {ACTIVITY_LABELS[data.activity ?? ""] ?? data.activity}</span>
+                <span>单次时长: {fmtDurationSec(sciTimePerJob)}</span>
+                <span>总工期: {fmtDurationSec(sciTotalTime)}</span>
+                <span>SCI: {(Number(bd.sci ?? 0) * 100).toFixed(2)}%</span>
+                <span className="text-[var(--accent-yellow)]">前置/升值成本作业，不直接产生市场销售收入</span>
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-4 gap-2">
+              <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                <div className="text-[11px] text-[var(--text-secondary)]">材料成本</div>
+                <div className="text-[14px] font-semibold text-[var(--text-bright)]">{fmtIsk(data.material_cost)}</div>
+              </div>
+              <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                <div className="text-[11px] text-[var(--text-secondary)]">预估利润</div>
+                <div className={`text-[14px] font-semibold ${(data.profit ?? 0) >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}`}>
+                  {fmtIsk(data.profit)}
+                </div>
+              </div>
+              <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                <div className="text-[11px] text-[var(--text-secondary)]">利润率 / 市价</div>
+                <div className="text-[14px] font-semibold text-[var(--accent-cyan)]">
+                  {Number(data.margin ?? 0).toFixed(1)}% / {Number(data.market_margin ?? 0).toFixed(1)}%
+                </div>
+              </div>
+              <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
+                <div className="text-[11px] text-[var(--text-secondary)]">ISK / 小时</div>
+                <div className="text-[14px] font-semibold text-[var(--accent-yellow)]">{fmtIsk(data.isk_per_hour)}</div>
               </div>
             </div>
-            <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-              <div className="text-[11px] text-[var(--text-secondary)]">利润率 / 市价</div>
-              <div className="text-[14px] font-semibold text-[var(--accent-cyan)]">
-                {Number(data.margin ?? 0).toFixed(1)}% / {Number(data.market_margin ?? 0).toFixed(1)}%
-              </div>
-            </div>
-            <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-              <div className="text-[11px] text-[var(--text-secondary)]">ISK / 小时</div>
-              <div className="text-[14px] font-semibold text-[var(--accent-yellow)]">{fmtIsk(data.isk_per_hour)}</div>
-            </div>
-          </div>
+          )}
 
           <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)] flex-wrap">
             <span>流程: {fmtNum(data.runs)}</span>
@@ -1610,6 +1793,7 @@ interface BlueprintPickerOption {
 
 interface BlueprintPickerData {
   plan_id: number;
+  activity?: string;
   blueprint_type_id?: number | null;
   name?: string;
   is_blueprint?: boolean;
@@ -1619,6 +1803,9 @@ interface BlueprintPickerData {
   bound_ids: number[];
   capacity: number;
   empty_hint?: string;
+  can_invent?: boolean;
+  t1_blueprint_type_id?: number | null;
+  t1_blueprint_name?: string;
   options: BlueprintPickerOption[];
 }
 
@@ -1629,13 +1816,23 @@ export const BlueprintPickerDialog: React.FC<{
   onOpenChange: (o: boolean) => void;
   onSaved: () => void;
   onError: (msg: string) => void;
-}> = ({ open, planId, planName, onOpenChange, onSaved, onError }) => {
+  onCreatePrereq?: (req: {
+    mode: "invention" | "copying";
+    typeId: number;
+    name: string;
+    runs: number;
+    parallels: number;
+  }) => void;
+}> = ({ open, planId, planName, onOpenChange, onSaved, onError, onCreatePrereq }) => {
   const [data, setData] = useState<BlueprintPickerData | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [optMenu, setOptMenu] = useState<{ x: number; y: number; opt: BlueprintPickerOption } | null>(null);
+
+  const onBpErrorRef = useRef(onError);
+  onBpErrorRef.current = onError;
 
   useEffect(() => {
     if (!open || !planId) return;
@@ -1649,10 +1846,10 @@ export const BlueprintPickerDialog: React.FC<{
       .catch((err) => {
         setData(null);
         setError(String(err));
-        onError(String(err));
+        onBpErrorRef.current(String(err));
       })
       .finally(() => setLoading(false));
-  }, [open, planId, onError]);
+  }, [open, planId]);
 
   const need = data?.need ?? 1;
   const options = data?.options ?? [];
@@ -1731,11 +1928,54 @@ export const BlueprintPickerDialog: React.FC<{
               <span>
                 需要绑定 <b className="text-[var(--text-bright)]">{data.need}</b> 张「{data.name || "—"}」{data.kind_label ?? "蓝图"}（单线 {fmtNum(data.runs)} 流程）
               </span>
-              {selectedIds.size > 0 && (
-                <RhineButton size="compact" onClick={() => setSelectedIds(new Set())}>
-                  清空选择
-                </RhineButton>
-              )}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {onCreatePrereq && data.can_invent && data.blueprint_type_id && (
+                  <RhineButton
+                    size="compact"
+                    variant="primary"
+                    onClick={() => {
+                      const needTotal = Math.max(1, Number(data.need ?? 1) * Number(data.runs ?? 1));
+                      onOpenChange(false);
+                      onCreatePrereq({
+                        mode: "invention",
+                        typeId: Number(data.blueprint_type_id),
+                        name: data.name || planName || "",
+                        runs: needTotal,
+                        parallels: 1,
+                      });
+                    }}
+                  >
+                    一键生成前置发明
+                  </RhineButton>
+                )}
+                {onCreatePrereq &&
+                  data.is_blueprint !== false &&
+                  (data.activity === "invention" || (data.activity === "manufacturing" && !data.can_invent)) &&
+                  (data.t1_blueprint_type_id || data.blueprint_type_id) && (
+                    <RhineButton
+                      size="compact"
+                      onClick={() => {
+                        const targetBp = Number(data.t1_blueprint_type_id || data.blueprint_type_id);
+                        const targetName = data.t1_blueprint_name || data.name || planName || "";
+                        onOpenChange(false);
+                        onCreatePrereq({
+                          mode: "copying",
+                          typeId: targetBp,
+                          name: targetName,
+                          runs: Math.max(1, Number(data.runs ?? 1)),
+                          parallels: Math.max(1, Number(data.need ?? 1)),
+                        });
+                      }}
+                    >
+                      一键生成前置拷贝
+                    </RhineButton>
+                  )}
+                {selectedIds.size > 0 && (
+                  <RhineButton size="compact" onClick={() => setSelectedIds(new Set())}>
+                    清空选择
+                  </RhineButton>
+                )}
+              </div>
             </div>
 
             {data.empty_hint ? (
@@ -1743,7 +1983,7 @@ export const BlueprintPickerDialog: React.FC<{
                 {data.empty_hint}
               </div>
             ) : (
-              <div className="max-h-72 overflow-auto border border-[var(--border)] rounded-[2px]">
+              <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
                 <table className="w-full text-left border-collapse text-[12px]">
                   <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                     <tr>
@@ -1893,11 +2133,12 @@ interface ChildParallelResp {
 export const ChildParallelDialog: React.FC<{
   open: boolean;
   planId: number | null;
+  planIds?: number[];
   planName?: string;
   onOpenChange: (o: boolean) => void;
   onSaved: () => void;
   onError: (msg: string) => void;
-}> = ({ open, planId, planName, onOpenChange, onSaved, onError }) => {
+}> = ({ open, planId, planIds, planName, onOpenChange, onSaved, onError }) => {
   const [rows, setRows] = useState<ChildParallelRow[]>([]);
   const [canAccept, setCanAccept] = useState(true);
   const [overrides, setOverrides] = useState<Record<number, number>>({});
@@ -1908,6 +2149,7 @@ export const ChildParallelDialog: React.FC<{
     setLoading(true);
     try {
       const res = await apiSend<ChildParallelResp>("POST", `/api/industry/plans/${pid}/child-parallel/preview`, {
+        plan_ids: planIds && planIds.length > 0 ? planIds : [pid],
         overrides: Object.entries(ov).map(([k, v]) => ({ plan_id: Number(k), parallels: v })),
       });
       setRows(Array.isArray(res.rows) ? res.rows : []);
@@ -1939,6 +2181,7 @@ export const ChildParallelDialog: React.FC<{
     setSaving(true);
     try {
       await apiSend<ChildParallelResp>("POST", `/api/industry/plans/${planId}/child-parallel/apply`, {
+        plan_ids: planIds && planIds.length > 0 ? planIds : [planId],
         updates: rows
           .filter((r) => !r.locked)
           .map((r) => ({ plan_id: r.plan_id, parallels: overrides[r.plan_id] ?? r.parallels })),
@@ -1981,7 +2224,7 @@ export const ChildParallelDialog: React.FC<{
             当前计划没有关联的子项产线
           </div>
         ) : (
-          <div className="max-h-72 overflow-auto border border-[var(--border)] rounded-[2px]">
+          <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
             <table className="w-full text-left border-collapse text-[12px]">
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                 <tr>
@@ -2063,6 +2306,9 @@ export const MaterialCoverageDialog: React.FC<{
   const [data, setData] = useState<MaterialCoverageResp | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const onCovErrorRef = useRef(onError);
+  onCovErrorRef.current = onError;
+
   useEffect(() => {
     if (!open || !hangarId) return;
     setLoading(true);
@@ -2070,10 +2316,10 @@ export const MaterialCoverageDialog: React.FC<{
       .then((res) => setData(res))
       .catch((err) => {
         setData(null);
-        onError?.(String(err));
+        onCovErrorRef.current?.(String(err));
       })
       .finally(() => setLoading(false));
-  }, [open, hangarId, onError]);
+  }, [open, hangarId]);
 
   const pct = Math.min(100, Math.max(0, Number(data?.coverage_pct ?? 100)));
   const items = data?.items ?? [];
@@ -2121,7 +2367,7 @@ export const MaterialCoverageDialog: React.FC<{
               当前机库没有关联活跃生产计划所需的原料条目
             </div>
           ) : (
-            <div className="max-h-72 overflow-auto border border-[var(--border)] rounded-[2px]">
+            <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
               <table className="w-full text-left border-collapse text-[12px]">
                 <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                   <tr>

@@ -198,3 +198,25 @@ class TestCanForceStartWithBlueprint:
     def test_bp_short_without_blueprint_not_forceable(self):
         plan = _plan(has_image=False, assigned_blueprint_id=None)
         assert can_force_start(plan, 1, [], shortfall_count=0, bp_short="流程不足") is False
+
+
+def test_child_waits_for_pending_or_running_grandchild():
+    """中间层级子项必须核验自身未完成的下级孙项，不误伤无孙项的兄弟子项。"""
+    mother = _plan(id=619, group_id=3, child_level=0, product_type_id=26892)
+    child_a = _plan(id=631, group_id=3, child_level=1, product_type_id=12198, component_parent_type_id=26892)
+    child_b = _plan(id=632, group_id=3, child_level=1, product_type_id=11693, component_parent_type_id=26892)
+    grandchild_pending = _plan(
+        id=637, group_id=3, child_level=2, product_type_id=447, component_parent_type_id=12198, status="pending"
+    )
+    all_pending = [mother, child_a, child_b, grandchild_pending]
+    assert plan_start_block(child_a, 1, all_pending) == ("waiting_children", "等待 1 条子项完成")
+    assert plan_start_block(child_b, 1, all_pending) is None
+
+    grandchild_running = {**grandchild_pending, "status": "in_progress"}
+    all_running = [mother, child_a, child_b, grandchild_running]
+    assert plan_start_block(child_a, 1, all_running) == ("children_running", "子项产线运行中")
+    assert plan_start_block(child_b, 1, all_running) is None
+
+    grandchild_done = {**grandchild_pending, "status": "completed"}
+    all_done = [mother, child_a, child_b, grandchild_done]
+    assert plan_start_block(child_a, 1, all_done) is None

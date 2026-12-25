@@ -16,11 +16,8 @@ import {
 import { PlexSpPane } from "./PlexSpPane";
 import { LpStorePane } from "./LpStorePane";
 import { MacroMatrixPane } from "./MacroMatrixPane";
-import { LegacyMerPane } from "./LegacyMerPane";
-import { AiInvestmentPane } from "./AiInvestmentPane";
 
-type MonitorTab = "chains" | "watchlist" | "plex" | "lp" | "macro" | "ai";
-type MacroSubTab = "matrix" | "mer";
+type MonitorTab = "chains" | "watchlist" | "plex" | "lp" | "macro";
 
 const HUB_OPTIONS = [
   { value: 10000002, label: "Jita · 吉他 (The Forge)" },
@@ -36,7 +33,6 @@ const MONITOR_TABS: Array<{ key: MonitorTab; label: string }> = [
   { key: "plex", label: "PLEX 与 SP" },
   { key: "lp", label: "LP 商店" },
   { key: "macro", label: "宏观风向" },
-  { key: "ai", label: "AI 投资建议" },
 ];
 
 export const MarketMonitorPage: React.FC = () => {
@@ -46,7 +42,7 @@ export const MarketMonitorPage: React.FC = () => {
   const aiAlertBadge = useShellStore((s) => s.aiAlertBadge);
 
   const [activeTab, setActiveTab] = useState<MonitorTab>("chains");
-  const [macroSubTab, setMacroSubTab] = useState<MacroSubTab>("matrix");
+  const [alertSummary, setAlertSummary] = useState<{ count: number; summary: string }>({ count: 0, summary: "" });
   const [guideVisible, setGuideVisible] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("eve_pulse_guide_dismissed") !== "1";
@@ -98,6 +94,23 @@ export const MarketMonitorPage: React.FC = () => {
   useEffect(() => {
     chainCacheRef.current.clear();
   }, [refreshTick, sseVersion]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiGet<{ count?: number; summary?: string }>(`/api/pulse/ai-brief/alerts?region_id=${regionId || 10000002}`)
+      .then((res) => {
+        if (!cancelled) {
+          setAlertSummary({
+            count: Number(res?.count ?? 0),
+            summary: String(res?.summary ?? ""),
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [regionId, refreshTick, sseVersion]);
 
   const loadOverview = useCallback(
     async (opts?: { chain?: string; query?: string }) => {
@@ -275,7 +288,7 @@ export const MarketMonitorPage: React.FC = () => {
               onClick={() => setActiveTab(t.key)}
             >
               <span>{t.label}</span>
-              {t.key === "ai" && aiAlertBadge > 0 && (
+              {t.key === "chains" && aiAlertBadge > 0 && (
                 <span
                   className="ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--accent-red)] text-white font-bold tabular-nums"
                   style={{ fontSize: "calc(10px * var(--font-scale, 1))", lineHeight: 1 }}
@@ -373,11 +386,55 @@ export const MarketMonitorPage: React.FC = () => {
                   </RhineButton>
                 </div>
                 <div style={{ fontSize: "var(--fs-sm)", color: "var(--text-secondary)", lineHeight: 1.4 }}>
-                  上方卡片展示各动态产业链近期的利润与成交额脉搏，点击切换板块；中间左侧支持查看板块走势与单品 K 线（Shift+拖拽框选可直接问 AI），右侧可筛选成品或上游原料；下方异动表右键支持「加入制造列表」与复制 Multibuy。行情与历史由顶部「数据同步」统一更新。
+                  上方卡片展示各动态产业链近期的利润与成交额脉搏，点击切换板块；中间左侧支持查看板块走势与单品 K 线（Shift+拖拽框选可直接问 AI），右侧可筛选成品或上游原料；下方异动表右键支持「加入制造列表」与复制 Multibuy。行情与历史由顶部「数据同步中心」统一更新。
                 </div>
               </div>
             ) : (
-              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <div
+                  style={{
+                    flex: 1,
+                    minWidth: 260,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "5px 10px",
+                    borderRadius: 2,
+                    border: "1px solid var(--border)",
+                    background: alertSummary.count > 0 ? "color-mix(in srgb, var(--accent-yellow) 10%, var(--bg-surface))" : "var(--bg-surface)",
+                    fontSize: "var(--fs-sm)",
+                  }}
+                >
+                  <span style={{ color: alertSummary.count > 0 ? "var(--accent-yellow)" : "var(--accent-green)", fontWeight: 600 }}>
+                    {alertSummary.count > 0 ? `异动雷达 · ${alertSummary.count} 条` : "异动雷达 · 平稳"}
+                  </span>
+                  <span style={{ color: "var(--text-secondary)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {alertSummary.summary || "点击右侧按钮可携带当前星域上下文直接唤起 AI 助手深度诊断"}
+                  </span>
+                  <RhineButton
+                    size="compact"
+                    variant="primary"
+                    onClick={() =>
+                      handleAskAi(
+                        `请分析当前星域（region_id=${regionId}）的大盘产业链毛利扩张机会、异动原料与风险提示，并给出可执行建议。`,
+                        [{ id: `region:${regionId}`, label: `星域 #${regionId}`, type: "region" }]
+                      )
+                    }
+                  >
+                    AI 诊断大盘
+                  </RhineButton>
+                  <RhineButton
+                    size="compact"
+                    onClick={() =>
+                      handleAskAi(
+                        `请结合我的机库库存、活跃生产计划与当前星域（region_id=${regionId}）行情，诊断哪些物料需要补料或哪些成品建议优先出货。`,
+                        [{ id: `region:${regionId}`, label: `星域 #${regionId}`, type: "region" }]
+                      )
+                    }
+                  >
+                    AI 诊断机库与产线
+                  </RhineButton>
+                </div>
                 <RhineButton size="compact" variant="ghost" onClick={reopenGuide}>
                   这一页怎么用
                 </RhineButton>
@@ -421,49 +478,16 @@ export const MarketMonitorPage: React.FC = () => {
               onAskAi={handleAskAi}
             />
           </div>
-        ) : activeTab === "macro" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <RhineButton
-                size="compact"
-                variant={macroSubTab === "matrix" ? "primary" : "ghost"}
-                onClick={() => setMacroSubTab("matrix")}
-              >
-                宏观矩阵
-              </RhineButton>
-              <RhineButton
-                size="compact"
-                variant={macroSubTab === "mer" ? "primary" : "ghost"}
-                onClick={() => setMacroSubTab("mer")}
-              >
-                经典 MER 指标
-              </RhineButton>
-            </div>
-            {macroSubTab === "matrix" ? (
-              <MacroMatrixPane
-                regionId={regionId}
-                refreshToken={refreshTick + sseVersion}
-                onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
-                onJumpToChain={(ck) => {
-                  setActiveTab("chains");
-                  handleSelectChain(ck);
-                }}
-              />
-            ) : (
-              <LegacyMerPane
-                regionId={regionId}
-                refreshToken={refreshTick + sseVersion}
-                onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
-              />
-            )}
-          </div>
         ) : (
-          <div style={{ padding: 12 }}>
-            <AiInvestmentPane
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12 }}>
+            <MacroMatrixPane
               regionId={regionId}
               refreshToken={refreshTick + sseVersion}
               onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
-              onAskAi={handleAskAi}
+              onJumpToChain={(ck) => {
+                setActiveTab("chains");
+                handleSelectChain(ck);
+              }}
             />
           </div>
         )}

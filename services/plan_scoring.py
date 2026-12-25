@@ -244,6 +244,8 @@ def calculate_plan_metrics(
     resolved_mat_hub = mat_hub or plan_data.get("mat_hub") or "Jita"
     resolved_sell_hub = sell_hub or plan_data.get("sell_hub") or "Jita"
     resolved_price_type_mat = price_type_mat or "sell"
+    use_tiered_mat = resolved_price_type_mat == "tiered"
+    svc_price_type_mat = "sell" if use_tiered_mat else resolved_price_type_mat
     resolved_price_type_prod = price_type_prod or "sell"
     resolved_system_id = system_id if system_id is not None else plan_data.get("solar_system_id")
 
@@ -291,7 +293,7 @@ def calculate_plan_metrics(
                 activity=activity,
                 mat_hub=resolved_mat_hub,
                 sell_hub=resolved_sell_hub,
-                price_type_mat=resolved_price_type_mat,
+                price_type_mat=svc_price_type_mat,
                 price_type_prod=resolved_price_type_prod,
                 system_id=effective_system_id,
                 effective_system_id=effective_system_id,
@@ -310,7 +312,7 @@ def calculate_plan_metrics(
                 mat_source_hub=resolved_mat_hub,
                 sell_hub=resolved_sell_hub,
                 facility_tax_pct=fac_tax,
-                price_type_mat=resolved_price_type_mat,
+                price_type_mat=svc_price_type_mat,
                 price_type_prod=resolved_price_type_prod,
                 structure_cost_mult=structure_cost_mult,
                 structure_mat_saving=structure_mat_saving,
@@ -364,7 +366,7 @@ def calculate_plan_metrics(
                     mat_source_hub=resolved_mat_hub,
                     sell_hub=resolved_sell_hub,
                     facility_tax_pct=fac_tax,
-                    price_type_mat=resolved_price_type_mat,
+                    price_type_mat=svc_price_type_mat,
                     price_type_prod=resolved_price_type_prod,
                     structure_bonus=structure_bonus,
                     structure_time_mod=structure_time_mod,
@@ -388,18 +390,69 @@ def calculate_plan_metrics(
     total_mult = runs * parallels
     total_revenue = total.get("total_revenue")
     total_fees = total.get("total_fees")
+    eff_revenue = float(total_revenue if total_revenue is not None else revenue_per_run * total_mult)
+    eff_fees = float(total_fees if total_fees is not None else fees_per_run * total_mult)
+    eff_mat_cost = float(total.get("total_material_cost", 0) or 0.0)
+    eff_profit = float(total.get("total_profit", 0) or 0.0)
+    eff_margin = float(total.get("total_margin_pct", 0) or 0.0)
+    eff_iskph = float(total.get("total_isk_per_hour", 0) or 0.0)
+    eff_materials = total.get("materials") or per_run.get("materials", [])
+    eff_time_hours = float(total.get("total_time_hours", 0) or 0.0)
+    eff_time_sec = round(total.get("total_time_seconds", eff_time_hours * 3600))
+
+    if use_tiered_mat and eff_materials:
+        from core.container import get_container
+        from services import tiered_pricing, user_settings
+
+        mat_ids = [int(m["type_id"]) for m in eff_materials if m.get("type_id")]
+        tiered_map = tiered_pricing.get_tiered_prices(
+            svc._db,
+            get_container().pricing_service,
+            mat_ids,
+            hub=resolved_mat_hub,
+            global_mode="tiered",
+            overrides=user_settings.get_material_price_overrides(),
+            mat_mult=mat_mult,
+        )
+        if tiered_map:
+            new_mats: list[dict] = []
+            new_cost = 0.0
+            for m in eff_materials:
+                mid = int(m.get("type_id") or 0)
+                tinfo = tiered_map.get(mid)
+                mc = dict(m)
+                if tinfo is not None:
+                    mc["unit_price"] = float(tinfo["unit_price"])
+                    mc["order_type"] = str(tinfo["order_type"])
+                tqty = mc.get("total_qty")
+                if tqty is None:
+                    tqty = material_total_for_runs(
+                        mc,
+                        total_mult,
+                        me_level=me,
+                        structure_mat_saving=structure_mat_saving,
+                    )
+                new_cost += float(tqty or 0.0) * float(mc.get("unit_price") or 0.0)
+                new_mats.append(mc)
+            eff_materials = new_mats
+            eff_mat_cost = new_cost
+            eff_profit = eff_revenue - eff_mat_cost - eff_fees
+            total_cost = eff_mat_cost + eff_fees
+            eff_margin = (eff_profit / total_cost * 100.0) if total_cost > 0 else 0.0
+            if eff_time_hours > 0:
+                eff_iskph = eff_profit / eff_time_hours
 
     return {
-        "material_cost": round(total.get("total_material_cost", 0), 2),
-        "profit": round(total.get("total_profit", 0), 2),
-        "margin": round(total.get("total_margin_pct", 0), 2),
+        "material_cost": round(eff_mat_cost, 2),
+        "profit": round(eff_profit, 2),
+        "margin": round(eff_margin, 2),
         "score": per_run.get("score", 0),
-        "iskph": round(total.get("total_isk_per_hour", 0), 2),
-        "calculated_time": round(total.get("total_time_seconds", total.get("total_time_hours", 0) * 3600)),
+        "iskph": round(eff_iskph, 2),
+        "calculated_time": eff_time_sec,
         "daily_output": round(total.get("total_daily_output", 0), 1),
-        "revenue": round(total_revenue if total_revenue is not None else revenue_per_run * total_mult, 2),
-        "fees": round(total_fees if total_fees is not None else fees_per_run * total_mult, 2),
-        "materials": total.get("materials") or per_run.get("materials", []),
+        "revenue": round(eff_revenue, 2),
+        "fees": round(eff_fees, 2),
+        "materials": eff_materials,
         "materials_all_lines": per_run.get("materials_all_lines"),
         "revenue_per_run": revenue_per_run,
         "fees_per_run": fees_per_run,
@@ -489,6 +542,8 @@ def manufacturing_unit_costs(
     ids = sorted({int(t) for t in type_ids if t})
     if not ids:
         return {}
+    use_tiered_mat = price_type_mat == "tiered"
+    svc_price_type_mat = "sell" if use_tiered_mat else price_type_mat
 
     structure_cost_mult, structure_bonus, structure_time_mod, structure_mat_saving = 1.0, 0.0, 1.0, 1.0
     if hangar_id:
@@ -517,8 +572,8 @@ def manufacturing_unit_costs(
                     char_config or {},
                     mat_source_hub=mat_hub,
                     sell_hub=mat_hub,
-                    price_type_mat=price_type_mat,
-                    price_type_prod=price_type_mat,
+                    price_type_mat=svc_price_type_mat,
+                    price_type_prod=svc_price_type_mat,
                     system_id=system_id,
                     facility_tax_pct=facility_tax_pct,
                     structure_cost_mult=structure_cost_mult,
@@ -530,8 +585,8 @@ def manufacturing_unit_costs(
                     char_config or {},
                     mat_source_hub=mat_hub,
                     sell_hub=mat_hub,
-                    price_type_mat=price_type_mat,
-                    price_type_prod=price_type_mat,
+                    price_type_mat=svc_price_type_mat,
+                    price_type_prod=svc_price_type_mat,
                     bp_me=me,
                     bp_te=te,
                     system_id=system_id,
@@ -541,6 +596,33 @@ def manufacturing_unit_costs(
                     structure_mat_saving=structure_mat_saving,
                     mat_price_mult=mat_mult,
                 )
+            if use_tiered_mat and isinstance(result, dict) and result.get("materials"):
+                from core.container import get_container
+                from services import tiered_pricing, user_settings
+
+                raw_mats = result.get("materials") or []
+                mids = [int(m["type_id"]) for m in raw_mats if m.get("type_id")]
+                tmap = tiered_pricing.get_tiered_prices(
+                    svc._db,
+                    get_container().pricing_service,
+                    mids,
+                    hub=mat_hub,
+                    global_mode="tiered",
+                    overrides=user_settings.get_material_price_overrides(),
+                    mat_mult=mat_mult,
+                )
+                if tmap:
+                    eff_mat_cost = 0.0
+                    for m in raw_mats:
+                        mid = int(m.get("type_id") or 0)
+                        q = float(m.get("qty_per_run") or m.get("base_qty") or m.get("quantity") or 0.0)
+                        u = float(tmap[mid]["unit_price"]) if mid in tmap else float(m.get("unit_price") or 0.0)
+                        eff_mat_cost += q * u
+                    bd = dict(result.get("breakdown") or {})
+                    job_cost = float(bd.get("job_cost") or 0.0)
+                    result = dict(result)
+                    result["cost_per_run"] = eff_mat_cost + job_cost
+                    result["material_cost"] = eff_mat_cost
         except Exception:
             log.exception("自制成本计算失败 type_id=%s", tid)
             continue

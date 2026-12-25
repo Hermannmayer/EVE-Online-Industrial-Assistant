@@ -44,7 +44,7 @@ def get_output_summary(db) -> list[dict[str, Any]] | None:
     with db.connect("user", "ref", "bp", "mkt") as conn:
         plan_rows = conn.execute(
             "SELECT id, product_type_id, product_name, runs, parallels, "
-            "material_cost, profit, margin, market_margin, status, me_level, sub_level "
+            "material_cost, profit, margin, market_margin, status, me_level, sub_level, activity "
             "FROM production_plans ORDER BY created_at DESC, id ASC"
         ).fetchall()
 
@@ -66,6 +66,7 @@ def get_output_summary(db) -> list[dict[str, Any]] | None:
                 "me_level": r[10] or 0,
                 # 溢出判定要看「这件有没有子项产线真的去造」（见 calculate_output_with_overflow）
                 "sub_level": r[11] or 0,
+                "activity": r[12] or "manufacturing",
             }
             for r in plan_rows
         ]

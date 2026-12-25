@@ -61,10 +61,24 @@ def get_cache_generation() -> int:
 
 
 def bump_cache_generation(*, _emit: bool = True) -> int:
-    """递增并返回进程内市场数据缓存版本号，默认自动触发同步事件广播。"""
+    """递增并返回进程内市场数据缓存版本号，默认自动触发同步事件广播与空闲内存回收。"""
     global _CACHE_GENERATION
     _CACHE_GENERATION += 1
     gen = _CACHE_GENERATION
+    try:
+        from services.history_parquet_store import release_idle_duckdb
+
+        release_idle_duckdb(force=True)
+    except Exception:
+        log.debug("同步后释放 DuckDB 空闲连接失败", exc_info=True)
+    try:
+        from core.container import get_container
+
+        db = get_container().db
+        if hasattr(db, "shrink_memory"):
+            db.shrink_memory()
+    except Exception:
+        log.debug("同步后回收 SQLite 缓存失败", exc_info=True)
     if _emit:
         _emit_sync_event([], gen)
     return gen

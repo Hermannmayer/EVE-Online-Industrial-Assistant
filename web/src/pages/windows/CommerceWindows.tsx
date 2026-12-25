@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtNum } from "../../lib/api";
-import { copyToClipboard, dispatchAskAiFromToolWindow, getToolOnTop, isDesktopEnv, openToolWindow, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
+import { copyToClipboard, dispatchAskAiFromToolWindow, formatBlueprintGameName, getToolOnTop, isDesktopEnv, openToolWindow, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { RhineBadge, RhineButton, RhineCard, RhineSearchField, RhineSplitView, WindowPinButton } from "../../components/ui/RhineControls";
 import { ItemIcon } from "../../components/ui/RhineIcon";
@@ -586,6 +586,7 @@ export const ManufacturableWindow: React.FC = () => {
   const [tax, setTax] = useState(Number(initPrefs.tax ?? 0) || 0);
   const [bpMe, setBpMe] = useState(Number(initPrefs.bpMe ?? 0) || 0);
   const [bpTe, setBpTe] = useState(Number(initPrefs.bpTe ?? 0) || 0);
+  const [priceTypeMat, setPriceTypeMat] = useState<"tiered" | "sell" | "buy">("tiered");
   const [charNames, setCharNames] = useState<string[]>([]);
 
   const [treeNodes, setTreeNodes] = useState<MfgTreeNode[]>([]);
@@ -670,7 +671,7 @@ export const ManufacturableWindow: React.FC = () => {
           tax,
           bp_me: bpMe,
           bp_te: bpTe,
-          price_type_mat: "sell",
+          price_type_mat: priceTypeMat,
           price_type_prod: "sell",
         },
       });
@@ -688,7 +689,7 @@ export const ManufacturableWindow: React.FC = () => {
     } finally {
       if (gen === reqGenRef.current) setLoading(false);
     }
-  }, [debouncedSearch, selectedTreeId, category, stockFilter, salesFilter, minMarginText, hub, charName, tax, bpMe, bpTe, pushToast]);
+  }, [debouncedSearch, selectedTreeId, category, stockFilter, salesFilter, minMarginText, hub, charName, tax, bpMe, bpTe, priceTypeMat, pushToast]);
 
   useEffect(() => {
     void loadManufacturable();
@@ -1123,6 +1124,17 @@ export const ManufacturableWindow: React.FC = () => {
           </RhineButton>
         </div>
 
+        <select
+          aria-label="材料定价口径"
+          title="切换材料定价口径（智能分级 / 直接扫货卖单 / 全买单）"
+          value={priceTypeMat}
+          onChange={(e) => setPriceTypeMat(e.target.value as "tiered" | "sell" | "buy")}
+          className="h-6 px-1.5 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+        >
+          <option value="tiered">智能分级</option>
+          <option value="sell">卖单(扫货)</option>
+          <option value="buy">全买单</option>
+        </select>
         <WindowPinButton pinned={onTop} onToggle={() => void toggleTop(!onTop)} />
       </div>
 
@@ -1229,8 +1241,9 @@ export const ManufacturableWindow: React.FC = () => {
                           pushToast("无蓝图", "该物品没有制造蓝图", "info");
                           return;
                         }
-                        void copyToClipboard(resolved);
-                        pushToast("已复制蓝图名称", resolved, "success");
+                        const gameName = formatBlueprintGameName(resolved);
+                        void copyToClipboard(gameName);
+                        pushToast("已复制蓝图名称", gameName, "success");
                       },
                     },
                     // 3. 复制整行

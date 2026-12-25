@@ -501,3 +501,15 @@ def test_deposit_backfill_skips_locked_and_keeps_manual(temp_db, monkeypatch):
     c.plan_repo.update(kid["id"], deposit_hangar_id=99)
     plan_rebuild.rebuild_children(create=True, prune=True)
     assert _child_rows(temp_db)[0]["deposit_hangar_id"] == 99
+
+
+def test_new_child_inherits_mother_facility_and_char(temp_db, monkeypatch):
+    """新拆解子项继承母项的 facility 与 char_name，避免工期按 0 技能基础时间计算。"""
+    c = _test_setup(temp_db, monkeypatch)
+    m1 = _insert_mother(c.plan_repo, 2001, runs=2, group=1, mat_hangar_id=7)
+    c.plan_repo.update(m1, facility="通用仓库", char_name="Meyer Hermann")
+    plan_rebuild.rebuild_children(create=True, prune=True)
+    with temp_db.connect("user") as conn:
+        row = conn.execute("SELECT facility, char_name FROM production_plans WHERE sub_level > 0").fetchone()
+    assert row["facility"] == "通用仓库"
+    assert row["char_name"] == "Meyer Hermann"

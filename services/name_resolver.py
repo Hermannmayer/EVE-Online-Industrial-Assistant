@@ -16,6 +16,17 @@ from core.sql_utils import SQLITE_IN_CHUNK, chunked, in_placeholders
 from services.item_kind import ensure_item_name_indexes
 from services.terminology import term
 
+_BP_OLD_SUFFIX_RE = re.compile(r"^(.+)蓝图\s+(I{1,3}|S|M|L|XL)$")
+
+
+def normalize_blueprint_zh_name(name: str) -> str:
+    """将旧顺序蓝图中文名（如「跃迁扰频器蓝图 I」「爆燃蓝图 S」）转为游戏内可搜索的名称。"""
+    raw = (name or "").strip()
+    m = _BP_OLD_SUFFIX_RE.match(raw)
+    if m:
+        return f"{m.group(1).rstrip()} {m.group(2)} 蓝图"
+    return raw
+
 
 def _ensure_name_indexes(conn: sqlite3.Connection | sqlite3.Cursor) -> None:
     """模糊匹配前按需给 item 表补 zh_name / en_name 索引。

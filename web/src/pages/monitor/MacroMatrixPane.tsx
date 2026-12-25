@@ -124,6 +124,12 @@ export const MacroMatrixPane: React.FC<{
   const [sectors, setSectors] = useState<MacroSectorRow[]>([]);
   const [selectedSectorKey, setSelectedSectorKey] = useState<string>("");
   const [watchedIds, setWatchedIds] = useState<Set<number>>(new Set());
+  const [merSummary, setMerSummary] = useState<{
+    cards: Array<{ key?: string; label?: string; value?: number | null; chg_7d?: number | null; chg_30d?: number | null }>;
+    advancers?: number | null;
+    decliners?: number | null;
+    verdict?: string;
+  } | null>(null);
 
   const loadWatchlist = useCallback(async () => {
     try {
@@ -169,6 +175,33 @@ export const MacroMatrixPane: React.FC<{
   useEffect(() => {
     void loadWatchlist();
   }, [loadWatchlist, refreshToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiGet<{
+      cards?: Array<{ key?: string; label?: string; value?: number | null; chg_7d?: number | null; chg_30d?: number | null }>;
+      breadth?: { advancers?: number | null; decliners?: number | null };
+      diagnosis?: Array<{ title?: string; text?: string }>;
+    }>(`/api/pulse/mer?region_id=${regionId || 10000002}&days=90`)
+      .then((res) => {
+        if (cancelled) return;
+        const diag = Array.isArray(res.diagnosis) && res.diagnosis[0]
+          ? `${res.diagnosis[0].title ?? ""}：${res.diagnosis[0].text ?? ""}`.replace(/^：/, "")
+          : "";
+        setMerSummary({
+          cards: Array.isArray(res.cards) ? res.cards : [],
+          advancers: res.breadth?.advancers ?? null,
+          decliners: res.breadth?.decliners ?? null,
+          verdict: diag,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setMerSummary(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [regionId, refreshToken]);
 
   const toggleSort = (key: SectorSortKey) => {
     if (sortBy === key) {
@@ -430,6 +463,59 @@ export const MacroMatrixPane: React.FC<{
 
   return (
     <div className="flex flex-col gap-2.5 h-full min-h-0 overflow-hidden">
+      {/* 4 张大白话风向卡（合并自原经典 MER 指数） */}
+      {merSummary && merSummary.cards.length > 0 && (
+        <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2">
+          {([
+            ["mpi", "矿产原料 (MPI)", "反映基础造船/装备原料成本"],
+            ["sppi", "制造与舰船 (SPPI)", "反映下游成品价格景气度"],
+            ["plex", "伊甸币 (PLEX)", "反映全服通胀与月卡成本"],
+          ] as const).map(([key, label, desc]) => {
+            const c = merSummary.cards.find((x) => String(x.key || "").toLowerCase() === key);
+            const chg7 = c?.chg_7d;
+            const chg30 = c?.chg_30d;
+            return (
+              <div
+                key={key}
+                className="p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]"
+                title={desc}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-semibold text-[var(--text-bright)]">{label}</span>
+                  <span className="text-[10px] text-[var(--text-secondary)]">7日</span>
+                </div>
+                <div className="mt-1 flex items-baseline gap-2 font-mono">
+                  <span
+                    className={`text-[15px] font-semibold ${
+                      chg7 == null ? "text-[var(--text-secondary)]" : chg7 >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
+                    }`}
+                  >
+                    {chg7 == null ? "—" : `${chg7 >= 0 ? "+" : ""}${chg7.toFixed(1)}%`}
+                  </span>
+                  {chg30 != null && (
+                    <span className="text-[10px] text-[var(--text-secondary)]">
+                      30日 {chg30 >= 0 ? "+" : ""}{chg30.toFixed(1)}%
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)] mt-0.5 truncate">{desc}</div>
+              </div>
+            );
+          })}
+          <div className="p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
+            <div className="text-[11px] font-semibold text-[var(--text-bright)]">市场宽度（涨 / 跌）</div>
+            <div className="mt-1 flex items-baseline gap-2 font-mono text-[15px] font-semibold">
+              <span className="text-[var(--accent-green)]">{merSummary.advancers ?? "—"}</span>
+              <span className="text-[var(--text-secondary)] text-[11px]">/</span>
+              <span className="text-[var(--accent-red)]">{merSummary.decliners ?? "—"}</span>
+            </div>
+            <div className="text-[10px] text-[var(--text-secondary)] mt-0.5 truncate" title={merSummary.verdict}>
+              {merSummary.verdict || "观察涨跌家数判断情绪冷暖"}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 顶部引导与统计栏 */}
       <div
         className="shrink-0 flex items-center justify-between flex-wrap gap-2 px-2.5 py-1.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
@@ -437,7 +523,7 @@ export const MacroMatrixPane: React.FC<{
       >
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[var(--text-secondary)]">
-            宏观矩阵看 6 大板块轮动（中短线板块强弱）；经典 MER 看 MPI/PPPI/SPPI/CPI/PLEX 宏观物价周期。
+            已合并大盘物价与 6 大经济板块轮动：上方看原料/成品/PLEX 大势，下表点击板块联动查看代表物品。
           </span>
           {updatedDate && <RhineBadge tone="neutral">快照 {updatedDate}</RhineBadge>}
           <RhineBadge tone="cyan">{sectors.length} 板块</RhineBadge>

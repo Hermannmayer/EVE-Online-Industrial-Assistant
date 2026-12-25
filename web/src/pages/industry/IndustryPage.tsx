@@ -6,12 +6,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
-import { copyToClipboard, isDesktopEnv, openToolWindow } from "../../lib/desktop";
-import { RhineBadge, RhineButton, RhineCard, RhineInput, RhineSearchField } from "../../components/ui/RhineControls";
+import { copyToClipboard, formatBlueprintGameName, isDesktopEnv, openToolWindow } from "../../lib/desktop";
+import { RhineBadge, RhineButton, RhineCard, RhineInput, RhineSearchField, RhineSplitView } from "../../components/ui/RhineControls";
 import { RhineDialog } from "../../components/ui/RhineDialog";
 import { RhineIcon, ItemIcon } from "../../components/ui/RhineIcon";
 import { RhineContextMenu, type RhineMenuItem } from "../../components/ui/RhineContextMenu";
 import { RhineDataTable } from "../../components/table/RhineDataTable";
+import { BlueprintAuditDialog, type BlueprintAuditResp } from "./BlueprintAuditDialog";
+import { PlanWorkbenchDrawer } from "./PlanWorkbenchDrawer";
 import {
   AddPlanDialog,
   BlueprintPickerDialog,
@@ -71,6 +73,29 @@ interface ExtendedPlanRow extends IndustryPlanRow {
   category_symbol?: string;
   decryptor_type_id?: number | null;
   success_rate?: number | null;
+  is_cost_only?: boolean;
+  total_cost?: number;
+  unit_research_cost?: number;
+  expected_runs?: number;
+  runs_per_bpc?: number;
+  time_per_job?: number;
+  downstream_available?: boolean;
+  downstream_product_type_id?: number;
+  downstream_product_name?: string;
+  downstream_margin?: number;
+  output_me?: number;
+  output_te?: number;
+  sub_savings?: number | null;
+  sub_outsource_total?: number | null;
+  sub_sell_short?: boolean;
+  sub_reason?: string;
+  children_bp_short_count?: number;
+  children_bp_missing_runs?: number;
+  children_bp_short_details?: string[];
+  bp_total_runs_needed?: number;
+  bp_bound_runs?: number;
+  bp_missing_runs?: number;
+  max_production_limit?: number;
 }
 
 interface PlanStats {
@@ -92,7 +117,7 @@ interface PlansResponse {
 
 interface PriceSettings {
   mat_hub: string;
-  mat_price_type: "sell" | "buy";
+  mat_price_type: "sell" | "buy" | "tiered";
   mat_mult: number;
   prod_hub: string;
   prod_price_type: "sell" | "buy";
@@ -243,7 +268,7 @@ const PLAN_COLUMNS: PlanColumnDef[] = [
   { index: 0, title: "☐", defaultWidth: 34, minWidth: 30, align: "center", sortable: true, numeric: true, sortKey: "materials_ready" },
   { index: 1, title: "类别", defaultWidth: 46, minWidth: 40, align: "center", sortable: true, sortKey: "category" },
   { index: 2, title: "图标", defaultWidth: 44, minWidth: 40, align: "center", sortable: false },
-  { index: 3, title: "产品", defaultWidth: 230, minWidth: 140, align: "left", stretch: true, sortable: true, sortKey: "product_name" },
+  { index: 3, title: "产品", defaultWidth: 230, minWidth: 180, align: "left", sortable: true, sortKey: "product_name" },
   { index: 4, title: "备注", defaultWidth: 110, minWidth: 56, align: "left", sortable: true, sortKey: "notes" },
   { index: 5, title: "组号", defaultWidth: 54, minWidth: 44, align: "center", sortable: true, numeric: true, sortKey: "group_id" },
   { index: 6, title: "子级", defaultWidth: 48, minWidth: 40, align: "center", sortable: true, numeric: true, sortKey: "child_level" },
@@ -262,6 +287,33 @@ const PLAN_COLUMNS: PlanColumnDef[] = [
   { index: 19, title: "个人利润率%", defaultWidth: 90, minWidth: 74, align: "right", sortable: true, numeric: true, sortKey: "personal_margin" },
 ];
 
+const COMPACT_COL_INDICES = new Set<number>([0, 3, 9, 11, 7, 15, 17]);
+const COMPACT_COL_WIDTHS: Record<number, number> = {
+  0: 30,
+  3: 220,
+  9: 84,
+  11: 68,
+  7: 96,
+  15: 76,
+  17: 136,
+};
+
+function getMarginTierMeta(mv: number): { cls: string; prefix: string } {
+  if (mv >= 45) {
+    return { cls: "bg-fuchsia-500/20 text-fuchsia-500 border-fuchsia-500/60 font-bold", prefix: "★ " };
+  }
+  if (mv >= 25) {
+    return { cls: "bg-sky-500/20 text-sky-500 border-sky-500/60 font-bold", prefix: "" };
+  }
+  if (mv >= 10) {
+    return { cls: "bg-emerald-500/20 text-emerald-500 border-emerald-500/60 font-semibold", prefix: "" };
+  }
+  if (mv >= 0) {
+    return { cls: "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-[var(--border)]", prefix: "" };
+  }
+  return { cls: "bg-red-500/20 text-red-500 border-red-500/60 font-semibold", prefix: "" };
+}
+const TABLE_MODE_KEY = "eve_ind_table_mode";
 const TABLE_PREF_KEY = "eve_ind_plan_table_v1";
 
 function fmtDhms(seconds: number): string {
@@ -273,6 +325,21 @@ function fmtDhms(seconds: number): string {
   if (h > 0) return `${h}h${m}m`;
   return `${m}m`;
 }
+
+const RunningCountdownCell: React.FC<{ initialSec: number }> = ({ initialSec }) => {
+  const [rem, setRem] = useState(initialSec);
+  useEffect(() => {
+    setRem(initialSec);
+    if (initialSec <= 0) return;
+    const t = window.setInterval(() => {
+      if (document.hidden) return;
+      setRem((prev) => prev - 1);
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [initialSec]);
+  if (rem <= 0) return <span className="text-[var(--accent-red)] font-medium">已超时</span>;
+  return <span className="text-[var(--accent-cyan)] tabular-nums">剩余 {fmtDhms(rem)}</span>;
+};
 
 function fmtMmDd(ms: number): string {
   const d = new Date(ms);
@@ -402,7 +469,6 @@ export const IndustryPage: React.FC = () => {
     prep_buy_isk: 0,
     prep_buy_vol: 0,
   });
-  const [tickOffset, setTickOffset] = useState(0);
 
   // 价格源设置
   const [priceSettings, setPriceSettings] = useState<PriceSettings>({
@@ -418,6 +484,45 @@ export const IndustryPage: React.FC = () => {
   const [matMultDraft, setMatMultDraft] = useState("1.00");
   const [prodMultDraft, setProdMultDraft] = useState("1.00");
   const [refreshing, setRefreshing] = useState(false);
+  const [optimizingAll, setOptimizingAll] = useState(false);
+  const [bpAuditOpen, setBpAuditOpen] = useState(false);
+  const [bpAuditMother, setBpAuditMother] = useState<{ id: number; name: string } | null>(null);
+  const [bpAuditSummary, setBpAuditSummary] = useState<{ short_count: number; auto_fixable_count: number }>({
+    short_count: 0,
+    auto_fixable_count: 0,
+  });
+  const [slotSummary, setSlotSummary] = useState<{ total: number; running: number; planned: number; overloaded: number }>({
+    total: 11,
+    running: 0,
+    planned: 0,
+    overloaded: 0,
+  });
+  const [bpReuseStrategy, setBpReuseStrategy] = useState<"slot_saver" | "speed" | "clear_scraps">("slot_saver");
+  const [targetChildHours, setTargetChildHours] = useState<number>(24);
+  const [buyBrokerPct, setBuyBrokerPct] = useState<number>(2.0);
+  const [buyBrokerSource, setBuyBrokerSource] = useState<string>("");
+  const [buyBrokerIsManual, setBuyBrokerIsManual] = useState<boolean>(false);
+  const [minBuyNetPct, setMinBuyNetPct] = useState<number>(2.0);
+  const [minBuyNetIsk, setMinBuyNetIsk] = useState<number>(5_000_000);
+  const [minMakeSavePct, setMinMakeSavePct] = useState<number>(5.0);
+  const [minMakeSaveIsk, setMinMakeSaveIsk] = useState<number>(5_000_000);
+  const [strategyDialogOpen, setStrategyDialogOpen] = useState(false);
+  const [strategySaving, setStrategySaving] = useState(false);
+  const [strategyDraft, setStrategyDraft] = useState({
+    mat_hub: "Jita",
+    mat_price_type: "tiered" as "sell" | "buy" | "tiered",
+    mat_mult: "1.00",
+    prod_hub: "Jita",
+    prod_price_type: "sell" as "sell" | "buy",
+    prod_mult: "1.00",
+    buy_order_broker_pct: "2.0",
+    min_buy_net_save_pct: "2.0",
+    min_buy_net_save_m: "5",
+    min_make_save_pct: "5.0",
+    min_make_save_m: "5",
+    target_child_hours: "72",
+    bp_reuse_strategy: "slot_saver" as "slot_saver" | "speed" | "clear_scraps",
+  });
 
   // 蓝图快速添加
   const [quickQuery, setQuickQuery] = useState("");
@@ -441,8 +546,8 @@ export const IndustryPage: React.FC = () => {
   const [startableItems, setStartableItems] = useState<StartableItem[]>([]);
   const [startableLoading, setStartableLoading] = useState(false);
 
-  // 20 列树形表交互状态
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<number>>(new Set());
+  // 20 列树形表交互状态（默认折叠所有附属子项与共享分组，仅展示最终成品与独立 T1）
+  const [expandedGroups, setExpandedGroups] = useState<Set<number>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [anchorRowId, setAnchorRowId] = useState<number | null>(null);
   const [sortCol, setSortCol] = useState<number>(-1);
@@ -457,7 +562,9 @@ export const IndustryPage: React.FC = () => {
   // 弹窗状态
   const [addOpen, setAddOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<IndustryPlanRow | null>(null);
+  const [batchEditingPlans, setBatchEditingPlans] = useState<IndustryPlanRow[]>([]);
   const [noteTarget, setNoteTarget] = useState<ExtendedPlanRow | null>(null);
+  const [noteTargets, setNoteTargets] = useState<ExtendedPlanRow[]>([]);
   const [noteDraft, setNoteDraft] = useState("");
   const [costPlanId, setCostPlanId] = useState<number | null>(null);
   const [completeTargets, setCompleteTargets] = useState<IndustryPlanRow[]>([]);
@@ -465,15 +572,40 @@ export const IndustryPage: React.FC = () => {
   const [summaryKind, setSummaryKind] = useState<"blueprints" | "materials" | "outputs" | null>(null);
   const [charUsageOpen, setCharUsageOpen] = useState(false);
   const [researchOpen, setResearchOpen] = useState(false);
+  const [researchPrefill, setResearchPrefill] = useState<{
+    mode?: "research_material" | "research_time" | "copying" | "invention";
+    typeId?: number | null;
+    name?: string;
+    runs?: number;
+    parallels?: number;
+  } | null>(null);
   const [parallelTargets, setParallelTargets] = useState<SimplePlanRow[]>([]);
-  const [decomposeTarget, setDecomposeTarget] = useState<SimplePlanRow | null>(null);
+  const [decomposeTargets, setDecomposeTargets] = useState<SimplePlanRow[]>([]);
   const [inventionOutcomeTarget, setInventionOutcomeTarget] = useState<SimplePlanRow | null>(null);
   const [materialsTarget, setMaterialsTarget] = useState<SimplePlanRow | null>(null);
   const [startableFillOpen, setStartableFillOpen] = useState(false);
   const [blueprintTarget, setBlueprintTarget] = useState<ExtendedPlanRow | null>(null);
   const [childParallelTarget, setChildParallelTarget] = useState<ExtendedPlanRow | null>(null);
+  const [childParallelIds, setChildParallelIds] = useState<number[]>([]);
   const [coverageOpen, setCoverageOpen] = useState(false);
   const [researchCostTarget, setResearchCostTarget] = useState<ExtendedPlanRow | null>(null);
+  const [workbenchPlanId, setWorkbenchPlanId] = useState<number | null>(null);
+  const [workbenchOpen, setWorkbenchOpen] = useState<boolean>(true);
+  const [autoExpandBpSeq, setAutoExpandBpSeq] = useState(0);
+  const openPlanBlueprintInline = (planId: number) => {
+    setWorkbenchPlanId(planId);
+    setWorkbenchOpen(true);
+    setAutoExpandBpSeq((n) => n + 1);
+  };
+  const [tableMode, setTableMode] = useState<"compact" | "full">(() => {
+    try {
+      return window.localStorage.getItem(TABLE_MODE_KEY) === "full" ? "full" : "compact";
+    } catch {
+      return "compact";
+    }
+  });
+  const [moreAddOpen, setMoreAddOpen] = useState(false);
+  const [batchMenuOpen, setBatchMenuOpen] = useState(false);
 
   const loadPlans = useCallback(
     (silent = false) => {
@@ -487,7 +619,6 @@ export const IndustryPage: React.FC = () => {
           setPlans(items);
           setTotalPlans(Number(res.total ?? items.length));
           if (res.stats) setStats(res.stats);
-          setTickOffset(0);
         })
         .catch((err) => {
           if (!silent) pushToast("读取计划失败", String(err), "error");
@@ -496,12 +627,52 @@ export const IndustryPage: React.FC = () => {
     [statusFilter, categoryFilter, pushToast]
   );
 
-  const loadPriceSettings = useCallback(() => {
-    void apiGet<PriceSettings>("/api/industry/price-settings")
+  const loadBlueprintAuditSummary = useCallback(() => {
+    void apiGet<BlueprintAuditResp>("/api/industry/plans/blueprint-audit")
       .then((res) => {
+        setBpAuditSummary({
+          short_count: Number(res.short_count ?? 0),
+          auto_fixable_count: Number(res.auto_fixable_count ?? 0),
+        });
+      })
+      .catch(() => {});
+    void apiGet<{ lines?: { manufacturing?: { total: number; running: number; planned: number; overloaded: number } } }>(
+      "/api/industry/plans/slot-summary"
+    )
+      .then((res) => {
+        const m = res.lines?.manufacturing;
+        if (m) {
+          setSlotSummary({
+            total: Number(m.total ?? 11),
+            running: Number(m.running ?? 0),
+            planned: Number(m.planned ?? 0),
+            overloaded: Number(m.overloaded ?? 0),
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const loadPriceSettings = useCallback(() => {
+    void apiGet<
+      PriceSettings & {
+        target_child_hours?: number;
+        bp_reuse_strategy?: "slot_saver" | "speed" | "clear_scraps";
+        buy_order_broker_pct?: number;
+        buy_order_broker_source?: string;
+        buy_order_broker_is_manual?: boolean;
+        min_buy_net_save_pct?: number;
+        min_buy_net_save_isk?: number;
+        min_make_save_pct?: number;
+        min_make_save_isk?: number;
+      }
+    >("/api/industry/price-settings")
+      .then((res) => {
+        const matType =
+          res.mat_price_type === "tiered" ? "tiered" : res.mat_price_type === "buy" ? "buy" : "sell";
         setPriceSettings({
           mat_hub: res.mat_hub || "Jita",
-          mat_price_type: res.mat_price_type === "buy" ? "buy" : "sell",
+          mat_price_type: matType,
           mat_mult: Number(res.mat_mult ?? 1.0),
           prod_hub: res.prod_hub || "Jita",
           prod_price_type: res.prod_price_type === "buy" ? "buy" : "sell",
@@ -509,6 +680,19 @@ export const IndustryPage: React.FC = () => {
           hubs: res.hubs?.length ? res.hubs : DEFAULT_HUBS,
           price_types: res.price_types?.length ? res.price_types : DEFAULT_PRICE_TYPES,
         });
+        if (typeof res.target_child_hours === "number") {
+          setTargetChildHours(res.target_child_hours);
+        }
+        if (res.bp_reuse_strategy === "slot_saver" || res.bp_reuse_strategy === "speed" || res.bp_reuse_strategy === "clear_scraps") {
+          setBpReuseStrategy(res.bp_reuse_strategy);
+        }
+        if (typeof res.buy_order_broker_pct === "number") setBuyBrokerPct(res.buy_order_broker_pct);
+        if (typeof res.buy_order_broker_source === "string") setBuyBrokerSource(res.buy_order_broker_source);
+        if (typeof res.buy_order_broker_is_manual === "boolean") setBuyBrokerIsManual(res.buy_order_broker_is_manual);
+        if (typeof res.min_buy_net_save_pct === "number") setMinBuyNetPct(res.min_buy_net_save_pct);
+        if (typeof res.min_buy_net_save_isk === "number") setMinBuyNetIsk(res.min_buy_net_save_isk);
+        if (typeof res.min_make_save_pct === "number") setMinMakeSavePct(res.min_make_save_pct);
+        if (typeof res.min_make_save_isk === "number") setMinMakeSaveIsk(res.min_make_save_isk);
         setMatMultDraft(Number(res.mat_mult ?? 1.0).toFixed(2));
         setProdMultDraft(Number(res.prod_mult ?? 1.0).toFixed(2));
       })
@@ -550,6 +734,7 @@ export const IndustryPage: React.FC = () => {
 
   useEffect(() => {
     loadPriceSettings();
+    loadBlueprintAuditSummary();
     void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
       .then((res) => {
         const list = res.items || [];
@@ -576,19 +761,13 @@ export const IndustryPage: React.FC = () => {
     if (view === "startable") loadStartable();
   }, [industryEventTick, view, loadPlans, loadGantt, loadStartable]);
 
-  // 运行中计划倒计时心跳：仅在有运行中计划时每秒本地递减 + 每 30 秒静默同步服务端到期状态
-  const hasRunningPlan = useMemo(() => plans.some((p) => isRunningStatus(p.status)), [plans]);
+  // 仅在页面可见时每 30 秒静默同步服务端到期状态（倒计时已下沉到独立子组件，不再每秒重绘整表）
   useEffect(() => {
-    const syncTimer = window.setInterval(() => loadPlans(true), 30000);
-    if (!hasRunningPlan) {
-      return () => window.clearInterval(syncTimer);
-    }
-    const secTimer = window.setInterval(() => setTickOffset((t) => t + 1), 1000);
-    return () => {
-      window.clearInterval(secTimer);
-      window.clearInterval(syncTimer);
-    };
-  }, [hasRunningPlan, loadPlans]);
+    const syncTimer = window.setInterval(() => {
+      if (!document.hidden) loadPlans(true);
+    }, 30000);
+    return () => window.clearInterval(syncTimer);
+  }, [loadPlans]);
 
   // 持久化列宽与显隐
   useEffect(() => {
@@ -779,7 +958,13 @@ export const IndustryPage: React.FC = () => {
       valid.length === 1
         ? `#${valid[0].id} (${valid[0].product_name ?? valid[0].bp_name ?? ""})`
         : `${valid.length} 条选中的生产计划`;
-    if (!window.confirm(`确定删除 ${desc} 及其连带子项吗？（不会返还已扣库存材料）`)) return;
+    const ok = await useShellStore.getState().openConfirm({
+      title: "删除生产计划",
+      message: `确定删除 ${desc} 及其连带子项吗？（不会返还已扣库存材料）`,
+      confirmText: "确认删除",
+      danger: true,
+    });
+    if (!ok) return;
     let removed = 0;
     for (const r of valid) {
       try {
@@ -795,7 +980,7 @@ export const IndustryPage: React.FC = () => {
   };
 
   const toggleGroupCollapse = (gid: number) => {
-    setCollapsedGroups((prev) => {
+    setExpandedGroups((prev) => {
       const next = new Set(prev);
       if (next.has(gid)) next.delete(gid);
       else next.add(gid);
@@ -803,24 +988,150 @@ export const IndustryPage: React.FC = () => {
     });
   };
 
-  // 折叠过滤 + 排序后的可见行
+  const childCounts = useMemo(() => {
+    const byGroup: Record<number, number> = {};
+    let shared = 0;
+    for (const p of plans) {
+      if (p._synthetic) continue;
+      const gid = Number(p.group_id ?? p.group_number ?? 0);
+      const lvl = Number(p.indent ?? p.child_level ?? p.sub_level ?? 0);
+      if (gid === -1) {
+        shared += 1;
+      } else if (gid > 0 && lvl > 0) {
+        byGroup[gid] = (byGroup[gid] || 0) + 1;
+      }
+    }
+    return { byGroup, shared };
+  }, [plans]);
+
+  const allExpandableGroupIds = useMemo(() => {
+    const ids = Object.keys(childCounts.byGroup).map(Number);
+    if (childCounts.shared > 0) ids.push(-1);
+    return ids;
+  }, [childCounts]);
+
+  const hasExpandedAny = allExpandableGroupIds.some((gid) => expandedGroups.has(gid));
+
+  const toggleExpandAllGroups = () => {
+    if (hasExpandedAny) {
+      setExpandedGroups(new Set());
+    } else {
+      setExpandedGroups(new Set(allExpandableGroupIds));
+    }
+  };
+
+  // 折叠过滤 + 树形 DFS + 排序后的可见行
   const visibleRows = useMemo(() => {
     const filtered = plans.filter((p) => {
       if (p._synthetic) return true;
       const gid = Number(p.group_id ?? p.group_number ?? 0);
-      if (gid === -1) return !collapsedGroups.has(-1);
+      if (gid === -1) return expandedGroups.has(-1);
       const lvl = Number(p.indent ?? p.child_level ?? p.sub_level ?? 0);
       if (lvl === 0) return true;
-      return !collapsedGroups.has(gid);
+      return expandedGroups.has(gid);
     });
-    if (sortCol < 0) return filtered;
+
+    const sortDfsChildren = (
+      mothers: ExtendedPlanRow[],
+      children: ExtendedPlanRow[],
+      cmp?: (a: ExtendedPlanRow, b: ExtendedPlanRow) => number
+    ): ExtendedPlanRow[] => {
+      if (children.length === 0) return mothers;
+      const motherIds = new Set(mothers.map((m) => m.id));
+      const childIds = new Set(children.map((c) => c.id));
+      const byParent = new Map<number, ExtendedPlanRow[]>();
+      const roots: ExtendedPlanRow[] = [];
+      for (const ch of children) {
+        const pid = Number(ch.parent_id ?? 0);
+        if (pid && childIds.has(pid) && pid !== ch.id) {
+          const list = byParent.get(pid) ?? [];
+          list.push(ch);
+          byParent.set(pid, list);
+        } else if (pid && motherIds.has(pid)) {
+          const list = byParent.get(pid) ?? [];
+          list.push(ch);
+          byParent.set(pid, list);
+        } else {
+          roots.push(ch);
+        }
+      }
+      if (cmp) {
+        roots.sort(cmp);
+        for (const list of byParent.values()) list.sort(cmp);
+      }
+      const out: ExtendedPlanRow[] = [];
+      const visited = new Set<number>();
+      const emit = (node: ExtendedPlanRow) => {
+        if (visited.has(node.id)) return;
+        visited.add(node.id);
+        out.push(node);
+        for (const sub of byParent.get(node.id) ?? []) emit(sub);
+      };
+      for (const m of mothers) emit(m);
+      for (const r of roots) emit(r);
+      for (const ch of children) {
+        if (!visited.has(ch.id)) out.push(ch);
+      }
+      return out;
+    };
+
+    const sharedHeader: ExtendedPlanRow[] = [];
+    const sharedChildren: ExtendedPlanRow[] = [];
+    const groupMap = new Map<number, { mothers: ExtendedPlanRow[]; children: ExtendedPlanRow[] }>();
+    const groupOrder: number[] = [];
+    const standalone: { idx: number; row: ExtendedPlanRow }[] = [];
+
+    for (let i = 0; i < filtered.length; i += 1) {
+      const row = filtered[i];
+      const gid = Number(row.group_id ?? row.group_number ?? 0);
+      const lvl = Number(row.child_level ?? row.sub_level ?? row.indent ?? 0);
+      if (row._synthetic) {
+        sharedHeader.push(row);
+      } else if (gid === -1) {
+        sharedChildren.push(row);
+      } else if (gid > 0) {
+        let bucket = groupMap.get(gid);
+        if (!bucket) {
+          bucket = { mothers: [], children: [] };
+          groupMap.set(gid, bucket);
+          groupOrder.push(gid);
+        }
+        if (lvl === 0) bucket.mothers.push(row);
+        else bucket.children.push(row);
+      } else {
+        standalone.push({ idx: i, row });
+      }
+    }
+
+    if (sortCol < 0) {
+      const groupFirstIdx = new Map<number, number>();
+      for (let i = 0; i < filtered.length; i += 1) {
+        const row = filtered[i];
+        const gid = Number(row.group_id ?? row.group_number ?? 0);
+        if (!row._synthetic && gid > 0 && !groupFirstIdx.has(gid)) {
+          groupFirstIdx.set(gid, i);
+        }
+      }
+      const blocks: { idx: number; rows: ExtendedPlanRow[] }[] = [];
+      for (const gid of groupOrder) {
+        const bucket = groupMap.get(gid)!;
+        blocks.push({
+          idx: groupFirstIdx.get(gid) ?? 0,
+          rows: sortDfsChildren(bucket.mothers, bucket.children),
+        });
+      }
+      for (const s of standalone) {
+        blocks.push({ idx: s.idx, rows: [s.row] });
+      }
+      blocks.sort((a, b) => a.idx - b.idx);
+      return [...blocks.flatMap((b) => b.rows), ...sharedHeader, ...sharedChildren];
+    }
+
     const colDef = PLAN_COLUMNS[sortCol];
     if (!colDef || !colDef.sortKey) return filtered;
     const key = colDef.sortKey;
     const dir = sortAsc ? 1 : -1;
-    const sorted = [...filtered].sort((a, b) => {
-      if (a._synthetic && !b._synthetic) return -1;
-      if (!a._synthetic && b._synthetic) return 1;
+    const compareRows = (a: ExtendedPlanRow, b: ExtendedPlanRow) => {
       const va = (a as unknown as Record<string, unknown>)[key];
       const vb = (b as unknown as Record<string, unknown>)[key];
       if (colDef.numeric) {
@@ -829,9 +1140,30 @@ export const IndustryPage: React.FC = () => {
         return (na - nb) * dir;
       }
       return String(va ?? "").localeCompare(String(vb ?? ""), "zh-CN") * dir;
+    };
+
+    const blocks: { rep: ExtendedPlanRow; rows: ExtendedPlanRow[] }[] = [];
+    for (const gid of groupOrder) {
+      const bucket = groupMap.get(gid)!;
+      bucket.mothers.sort(compareRows);
+      const rep = bucket.mothers[0] ?? bucket.children[0];
+      if (rep) {
+        blocks.push({ rep, rows: sortDfsChildren(bucket.mothers, bucket.children, compareRows) });
+      }
+    }
+    for (const s of standalone) {
+      blocks.push({ rep: s.row, rows: [s.row] });
+    }
+
+    blocks.sort((a, b) => compareRows(a.rep, b.rep));
+    sharedChildren.sort((a, b) => {
+      const la = Number(a.child_level ?? a.sub_level ?? 1);
+      const lb = Number(b.child_level ?? b.sub_level ?? 1);
+      return la !== lb ? la - lb : compareRows(a, b);
     });
-    return sorted;
-  }, [plans, collapsedGroups, sortCol, sortAsc]);
+
+    return [...blocks.flatMap((b) => b.rows), ...sharedHeader, ...sharedChildren];
+  }, [plans, expandedGroups, sortCol, sortAsc]);
 
   const readyPlans = useMemo(() => plans.filter((p) => !p._synthetic && isReadyStatus(p.status)), [plans]);
 
@@ -855,6 +1187,7 @@ export const IndustryPage: React.FC = () => {
   const handleRowSelect = (e: React.MouseEvent, row: ExtendedPlanRow) => {
     if (row._synthetic) return;
     const id = row.id;
+    setWorkbenchPlanId(id);
     if (e.shiftKey && anchorRowId !== null) {
       const idxA = visibleRows.findIndex((r) => !r._synthetic && r.id === anchorRowId);
       const idxB = visibleRows.findIndex((r) => !r._synthetic && r.id === id);
@@ -894,34 +1227,10 @@ export const IndustryPage: React.FC = () => {
       return [{ key: "toggle-group", label: "展开/折叠共享组件", onClick: () => toggleGroupCollapse(gid) }];
     }
     const st = (row.status || "pending").toLowerCase();
-    const isChild = Number(row.indent ?? row.child_level ?? 0) > 0;
     const simpleTargets = targets.map(toSimplePlan);
+    const motherTargets = targets.filter((t) => !t._synthetic && Number(t.indent ?? t.child_level ?? 0) === 0);
     const items: RhineMenuItem[] = [];
 
-    // 1. 计划编辑
-    if (isChild) {
-      items.push({ key: "child-hint", label: "子项数量请在「智能调整」里改", disabled: true });
-    } else {
-      items.push({ key: "edit-plan", label: "编辑生产计划", onClick: () => setEditingPlan(row) });
-    }
-    items.push({ key: "bind-bp", label: "绑定库存蓝图...", onClick: () => setBlueprintTarget(row) });
-    items.push({
-      key: "add-note",
-      label: "添加备注",
-      onClick: () => {
-        setNoteTarget(row);
-        setNoteDraft(row.notes ?? "");
-      },
-    });
-    items.push({ key: "sep-1", divider: true });
-
-    // 2. 备料与状态
-    const isReadyFlag = Boolean(row.materials_ready);
-    items.push({
-      key: "toggle-ready",
-      label: isReadyFlag ? "取消勾选备料" : "勾选备料",
-      onClick: () => void handleBatchMaterialsReady(targets, isReadyFlag ? 0 : 1),
-    });
     if (st === "pending") {
       items.push({
         key: "start-plan",
@@ -931,165 +1240,78 @@ export const IndustryPage: React.FC = () => {
       if ((row.parallels ?? 1) > 1) {
         items.push({ key: "partial-start", label: "部分启动...", onClick: () => setPartialTarget(row) });
       }
-    }
-    if (isRunningStatus(st)) {
-      items.push({
-        key: "revert-plan",
-        label: "撤销启动（返还材料）",
-        onClick: () => void handleStatusAction(targets, "revert"),
-      });
+    } else if (isRunningStatus(st)) {
       items.push({
         key: "complete-now",
         label: targets.length > 1 ? `立即完成 (${targets.length} 项)` : "立即完成（不等倒计时）",
         onClick: () => setCompleteTargets(targets),
       });
-    }
-    if (isReadyStatus(st)) {
+      items.push({
+        key: "revert-plan",
+        label: "撤销启动（返还材料）",
+        onClick: () => void handleStatusAction(targets, "revert"),
+      });
+    } else if (isReadyStatus(st)) {
       items.push({
         key: "complete-ready",
         label: targets.length > 1 ? `批量下线 (${targets.length} 项)` : "下线",
         onClick: () => setCompleteTargets(targets),
       });
-    }
-    if (isDoneStatus(st)) {
+    } else if (isDoneStatus(st)) {
       items.push({
         key: "reuse-plan",
         label: "设为待生产（复用）",
         onClick: () => void handleStatusAction(targets, "reset_for_reuse"),
       });
     }
-    items.push({ key: "sep-2", divider: true });
 
-    // 3. 智能调整（二级子菜单）
+    const isReadyFlag = Boolean(row.materials_ready);
+    items.push({
+      key: "toggle-ready",
+      label: isReadyFlag ? "取消勾选备料" : "勾选备料",
+      onClick: () => void handleBatchMaterialsReady(targets, isReadyFlag ? 0 : 1),
+    });
+
+    items.push({
+      key: "open-workbench",
+      label: "打开决策工作台",
+      onClick: () => setWorkbenchPlanId(row.id),
+    });
+
     items.push({
       key: "smart-adjust",
-      label: "智能调整",
+      label: "批量拆解 / 并行调整",
       children: [
-        { key: "decompose", label: "母项调整（BOM 递归拆解）", onClick: () => setDecomposeTarget(toSimplePlan(row)) },
-        { key: "child-parallel", label: "子项调整（并行配置）", onClick: () => setChildParallelTarget(row) },
+        {
+          key: "decompose",
+          label: motherTargets.length > 1 ? `母项拆解（${motherTargets.length} 项）` : "母项拆解（BOM 递归）",
+          onClick: () => {
+            const list = motherTargets.length > 0 ? motherTargets : [row];
+            setDecomposeTargets(list.map(toSimplePlan));
+          },
+        },
         {
           key: "mass-parallel",
-          label: targets.length > 1 ? `子项大规模产线并行 (${targets.length} 项)` : "子项大规模产线并行",
+          label: targets.length > 1 ? `大规模产线排程 (${targets.length} 项)` : "大规模产线排程",
           onClick: () => setParallelTargets(simpleTargets),
         },
+        ...(row.category === "invention" || row.activity === "invention"
+          ? [{ key: "invention-outcome", label: "T2 发明结果结算", onClick: () => setInventionOutcomeTarget(toSimplePlan(row)) }]
+          : []),
       ],
     });
-    items.push({ key: "sep-3", divider: true });
 
-    // 4. 查看与核算
-    items.push({
-      key: "cost-breakdown",
-      label: "查看核算（成本拆解）",
-      onClick: () => {
-        if (isDesktopEnv()) {
-          void openToolWindow(
-            `cost-breakdown:${row.id}`,
-            `/window/cost-breakdown?planId=${row.id}&name=${encodeURIComponent(row.product_name || "")}`,
-            `核算 — ${row.product_name || "#" + row.id}`,
-            1120,
-            720,
-            false
-          );
-        } else {
-          setCostPlanId(row.id);
-        }
-      },
-    });
-    items.push({
-      key: "plan-materials",
-      label: "查看单计划物料缺口",
-      onClick: () => {
-        if (isDesktopEnv()) {
-          const me = row.me_level ?? row.me ?? 0;
-          const typeId = row.product_type_id ?? 0;
-          const runs = row.runs ?? 1;
-          void openToolWindow(
-            `plan-materials:${typeId}:${runs}:${me}`,
-            `/window/plan-materials?typeId=${typeId}&runs=${runs}&me=${me}&name=${encodeURIComponent(row.product_name || "")}`,
-            "制造材料",
-            560,
-            400,
-            false
-          );
-        } else {
-          setMaterialsTarget(toSimplePlan(row));
-        }
-      },
-    });
-    items.push({
-      key: "material-coverage",
-      label: "物料覆盖分析",
-      onClick: () => {
-        if (isDesktopEnv()) {
-          void openToolWindow(
-            `material-coverage:${defaultCoverageHangarId}`,
-            `/window/material-coverage?hangarId=${defaultCoverageHangarId}&hangarName=${encodeURIComponent(defaultCoverageHangarName || "")}`,
-            `材料覆盖 — ${defaultCoverageHangarName || "#" + defaultCoverageHangarId}`,
-            640,
-            500,
-            false
-          );
-        } else {
-          setCoverageOpen(true);
-        }
-      },
-    });
-    items.push({
-      key: "research-cost",
-      label: "研究费用测算",
-      onClick: () => {
-        if (isDesktopEnv()) {
-          const bpId = row.blueprint_type_id ?? row.product_type_id ?? 0;
-          const bpName = row.bp_name || row.product_name || "";
-          void openToolWindow(
-            `research-cost:${bpId}`,
-            `/window/research-cost?blueprintTypeId=${bpId}&blueprintName=${encodeURIComponent(bpName)}`,
-            `研究分析 — ${bpName}`,
-            680,
-            560,
-            false
-          );
-        } else {
-          setResearchCostTarget(row);
-        }
-      },
-    });
-    if (row.category === "invention" || row.activity === "invention") {
-      items.push({ key: "invention-outcome", label: "T2 发明结果结算", onClick: () => setInventionOutcomeTarget(toSimplePlan(row)) });
-    }
     items.push({
       key: "copy-bp",
       label: "复制蓝图名称",
       onClick: () => {
-        const name = String(row.bp_name ?? row.product_name ?? "");
+        const name = formatBlueprintGameName(String(row.bp_name ?? row.product_name ?? ""));
         void copyToClipboard(name);
         pushToast("已复制蓝图名", name, "success");
       },
     });
-    items.push({
-      key: "ask-ai",
-      label: "问 AI 优化此计划",
-      onClick: () => {
-        const planName = String(row.product_name ?? row.bp_name ?? `#${row.id}`);
-        addAiContextPill({
-          id: `plan:${row.id}`,
-          label: `计划 #${row.id} ${planName}`,
-          type: "plan",
-          data: {
-            plan_id: row.id,
-            product_type_id: row.product_type_id,
-            name: planName,
-            activity: row.activity ?? row.category,
-          },
-        });
-        askAi(
-          `请调用 plan.simulate 分析生产计划 #${row.id}（${planName}，product_type_id=${row.product_type_id}）的利润、原料成本与排产优化空间，并输出 plan_update 提案。`
-        );
-      },
-    });
-    items.push({ key: "sep-4", divider: true });
 
-    // 5. 删除
+    items.push({ key: "sep-del", divider: true });
     items.push({
       key: "delete-plan",
       label: targets.length > 1 ? `删除产线 (${targets.length} 项，级联)` : "删除产线（级联）",
@@ -1099,10 +1321,43 @@ export const IndustryPage: React.FC = () => {
     return items;
   };
 
-  const visibleColumns = useMemo(
-    () => PLAN_COLUMNS.filter((c) => !hiddenCols.has(c.index)),
-    [hiddenCols]
+  const visibleColumns = useMemo(() => {
+    if (tableMode === "compact") {
+      return PLAN_COLUMNS.filter((c) => COMPACT_COL_INDICES.has(c.index));
+    }
+    return PLAN_COLUMNS.filter((c) => !hiddenCols.has(c.index));
+  }, [tableMode, hiddenCols]);
+
+  const effectiveTableMinWidth = useMemo(
+    () =>
+      visibleColumns.reduce((sum, col) => {
+        const w =
+          tableMode === "compact"
+            ? (COMPACT_COL_WIDTHS[col.index] ?? col.defaultWidth)
+            : (colWidths[col.index] ?? col.defaultWidth);
+        return sum + w;
+      }, 0),
+    [visibleColumns, tableMode, colWidths]
   );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TABLE_MODE_KEY, tableMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [tableMode]);
+
+  useEffect(() => {
+    if (plans.length === 0) return;
+    const valid = workbenchPlanId !== null && plans.some((p) => !p._synthetic && p.id === workbenchPlanId);
+    if (!valid) {
+      const firstMother =
+        plans.find((p) => !p._synthetic && Number(p.indent ?? p.child_level ?? p.sub_level ?? 0) === 0) ||
+        plans.find((p) => !p._synthetic);
+      if (firstMother) setWorkbenchPlanId(firstMother.id);
+    }
+  }, [plans, workbenchPlanId]);
 
   // 可开工反查表列
   const startableCols = useMemo<ColumnDef<StartableItem, unknown>[]>(
@@ -1224,42 +1479,280 @@ export const IndustryPage: React.FC = () => {
   const defaultCoverageHangarId = startableHangarId || (hangars[0]?.id ?? null);
   const defaultCoverageHangarName = hangars.find((h) => h.id === defaultCoverageHangarId)?.name;
 
+  const openStrategyDialog = () => {
+    setStrategyDraft({
+      mat_hub: priceSettings.mat_hub,
+      mat_price_type: priceSettings.mat_price_type,
+      mat_mult: priceSettings.mat_mult.toFixed(2),
+      prod_hub: priceSettings.prod_hub,
+      prod_price_type: priceSettings.prod_price_type,
+      prod_mult: priceSettings.prod_mult.toFixed(2),
+      buy_order_broker_pct: buyBrokerIsManual ? String(buyBrokerPct) : "",
+      min_buy_net_save_pct: String(minBuyNetPct),
+      min_buy_net_save_m: String(Math.round((minBuyNetIsk / 1_000_000) * 100) / 100),
+      min_make_save_pct: String(minMakeSavePct),
+      min_make_save_m: String(Math.round((minMakeSaveIsk / 1_000_000) * 100) / 100),
+      target_child_hours: String(targetChildHours),
+      bp_reuse_strategy: bpReuseStrategy,
+    });
+    setStrategyDialogOpen(true);
+  };
+
+  const handleSaveStrategyDialog = async () => {
+    setStrategySaving(true);
+    try {
+      const payload = {
+        mat_hub: strategyDraft.mat_hub,
+        mat_price_type: strategyDraft.mat_price_type,
+        mat_mult: Math.max(0.01, Number(strategyDraft.mat_mult) || 1.0),
+        prod_hub: strategyDraft.prod_hub,
+        prod_price_type: strategyDraft.prod_price_type,
+        prod_mult: Math.max(0.01, Number(strategyDraft.prod_mult) || 1.0),
+        buy_order_broker_pct:
+          strategyDraft.buy_order_broker_pct.trim() === ""
+            ? null
+            : Math.max(0, Math.min(10, Number(strategyDraft.buy_order_broker_pct) || 0)),
+        min_buy_net_save_pct: Math.max(0, Math.min(50, Number(strategyDraft.min_buy_net_save_pct) || 0)),
+        min_buy_net_save_isk: Math.max(0, (Number(strategyDraft.min_buy_net_save_m) || 0) * 1_000_000),
+        min_make_save_pct: Math.max(0, Math.min(50, Number(strategyDraft.min_make_save_pct) || 0)),
+        min_make_save_isk: Math.max(0, (Number(strategyDraft.min_make_save_m) || 0) * 1_000_000),
+        target_child_hours: Math.max(0, Math.min(720, Number(strategyDraft.target_child_hours) || 0)),
+        bp_reuse_strategy: strategyDraft.bp_reuse_strategy,
+        recalculate: true,
+      };
+      await apiSend("PATCH", "/api/industry/price-settings", payload);
+      if (payload.buy_order_broker_pct !== null) setBuyBrokerPct(payload.buy_order_broker_pct);
+      setBuyBrokerIsManual(payload.buy_order_broker_pct !== null);
+      setMinBuyNetPct(payload.min_buy_net_save_pct);
+      setMinBuyNetIsk(payload.min_buy_net_save_isk);
+      setMinMakeSavePct(payload.min_make_save_pct);
+      setMinMakeSaveIsk(payload.min_make_save_isk);
+      setTargetChildHours(payload.target_child_hours);
+      setBpReuseStrategy(payload.bp_reuse_strategy);
+      loadPriceSettings();
+      loadPlans(true);
+      setStrategyDialogOpen(false);
+      pushToast("策略配置已保存", "已更新定价口径、挂买单与自制最优门槛", "success");
+    } catch (err) {
+      pushToast("保存策略配置失败", String(err), "error");
+    } finally {
+      setStrategySaving(false);
+    }
+  };
+
   return (
     <div className="flex flex-col w-full h-full bg-[var(--bg-dark)] text-[var(--text-primary)] min-h-0">
-      {/* 1. 页面标题栏 */}
-      <div className="flex items-center justify-between px-3 h-10 shrink-0 gap-3 border-b border-[var(--border)]/50">
+      {/* L1 标题与核心动作带（只留 3 个醒目主动作） */}
+      <div className="flex items-center justify-between px-3 h-11 shrink-0 gap-3 border-b border-[var(--border)]/60">
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-[16px] font-bold text-[var(--text-bright)] shrink-0">工业制造</h1>
-          <span className="text-[12px] text-[var(--text-secondary)] shrink-0 tabular-nums">
-            {plans.length === totalPlans ? `共 ${totalPlans} 条计划` : `显示 ${plans.length} / ${totalPlans} 条`}
+          <span className="text-[11px] text-[var(--text-secondary)] shrink-0 tabular-nums">
+            {plans.length === totalPlans ? `${totalPlans} 条` : `${plans.length}/${totalPlans}`}
           </span>
+          <div className="flex items-center gap-1 ml-1">
+            <RhineButton size="compact" variant={view === "data" ? "primary" : "default"} onClick={() => setView("data")}>
+              计划工作台
+            </RhineButton>
+            <RhineButton size="compact" variant={view === "gantt" ? "primary" : "default"} onClick={() => setView("gantt")}>
+              甘特排期
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              variant={view === "startable" ? "primary" : "default"}
+              onClick={() => setView("startable")}
+            >
+              可开工反查
+            </RhineButton>
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] flex-wrap justify-end tabular-nums">
-          <RhineBadge tone="yellow">运行中 {stats.running}</RhineBadge>
-          <RhineBadge tone="neutral">待排 {stats.pending}</RhineBadge>
-          <RhineBadge tone={stats.ready > 0 ? "green" : "neutral"}>待下线 {stats.ready}</RhineBadge>
-          <RhineBadge tone="cyan">备料产线 {stats.prepared_lines}</RhineBadge>
-          <span className="hidden lg:inline">
-            待购 <b className="text-[var(--text-primary)]">{fmtIsk(stats.prep_buy_isk, 0)}</b> ·{" "}
-            {fmtNum(stats.prep_buy_vol, 0)} m³
-          </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <RhineButton onClick={openStrategyDialog} title="配置定价口径、挂买单净差价门槛与一键最优策略">
+            ⚙ 策略配置
+          </RhineButton>
+          <RhineButton
+            icon="clipboard-text"
+            onClick={() =>
+              void openToolWindow("procurement", "/window/procurement", "采购小助手 (置顶)", 720, 820, true)
+            }
+          >
+            采购小助手
+          </RhineButton>
+          <RhineButton
+            variant="primary"
+            icon="play"
+            onClick={() =>
+              void openToolWindow("launcher", "/window/launcher", "产线启动小助手 (置顶)", 680, 760, true)
+            }
+          >
+            产线启动助手
+          </RhineButton>
         </div>
       </div>
 
-      {/* 2. 顶部工具栏（可换行 Flow，对齐 QML IndustryPage.qml） */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 shrink-0 text-[12px]">
-        {/* 组 1：添加与研究 */}
+      {/* L2 盘点核对 & 一键排程带（左盘点 / 右排程） */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-1.5 shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border)]/70">
         <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="inline-flex items-center">
+            <RhineButton
+              size="compact"
+              onClick={() => {
+                if (isDesktopEnv()) {
+                  void openToolWindow("summary-blueprints", "/window/summary/blueprints", "所需蓝图清单", 900, 520, false);
+                } else {
+                  setSummaryKind("blueprints");
+                }
+              }}
+              title="打开所需蓝图清单"
+              className={
+                bpAuditSummary.short_count > 0 ? "rounded-r-none border-r-0" : ""
+              }
+            >
+              蓝图清单
+            </RhineButton>
+            {bpAuditSummary.short_count > 0 && (
+              <RhineButton
+                size="compact"
+                onClick={() => {
+                  setBpAuditMother(null);
+                  setBpAuditOpen(true);
+                }}
+                title="点击打开蓝图齐套审计补图"
+                className="rounded-l-none border-[var(--accent-red)]/60 text-[var(--accent-red)] bg-[var(--accent-red)]/10 hover:bg-[var(--accent-red)]/20"
+              >
+                缺 {bpAuditSummary.short_count} 项
+              </RhineButton>
+            )}
+          </div>
           <RhineButton
             size="compact"
-            onClick={() =>
-              void openToolWindow("manufacturable", "/window/manufacturable", "可制造物品浏览器", 1040, 680, true)
+            onClick={() => {
+              if (isDesktopEnv()) {
+                void openToolWindow("summary-materials", "/window/summary/materials", "填料总表", 1100, 600, false);
+              } else {
+                setSummaryKind("materials");
+              }
+            }}
+          >
+            填料总表
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            onClick={() => {
+              if (isDesktopEnv()) {
+                void openToolWindow(
+                  `material-coverage:${defaultCoverageHangarId}`,
+                  `/window/material-coverage?hangarId=${defaultCoverageHangarId}&hangarName=${encodeURIComponent(defaultCoverageHangarName || "")}`,
+                  `材料覆盖 — ${defaultCoverageHangarName || "#" + defaultCoverageHangarId}`,
+                  640,
+                  500,
+                  false
+                );
+              } else {
+                setCoverageOpen(true);
+              }
+            }}
+          >
+            物料覆盖
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            onClick={() => {
+              if (isDesktopEnv()) {
+                void openToolWindow("summary-outputs", "/window/summary/outputs", "产出总表", 1000, 560, false);
+              } else {
+                setSummaryKind("outputs");
+              }
+            }}
+          >
+            产出总表
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            onClick={() => {
+              if (isDesktopEnv()) {
+                void openToolWindow("char-usage", "/window/char-usage", "人物占用情况", 820, 480, false);
+              } else {
+                setCharUsageOpen(true);
+              }
+            }}
+            title="查看多角色制造/反应/科研产线槽位占用情况"
+            className={
+              slotSummary.overloaded > 0
+                ? "border-[var(--accent-red)]/60 text-[var(--accent-red)] bg-[var(--accent-red)]/10"
+                : ""
             }
           >
-            从全物品添加
+            {slotSummary.overloaded > 0
+              ? `人物槽位 · ${slotSummary.planned}/${slotSummary.total} 超+${slotSummary.overloaded}`
+              : `人物槽位 · ${slotSummary.planned}/${slotSummary.total}`}
           </RhineButton>
-          <span className="w-px h-4 bg-[var(--border)] mx-0.5" />
-          <span className="text-[var(--text-secondary)]">蓝图</span>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={openStrategyDialog}
+            title="点击打开策略配置弹窗修改门槛与排线偏好"
+            className="h-7 px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)]/60 text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)] cursor-pointer tabular-nums"
+          >
+            买单≥{minBuyNetPct}%/{Math.round((minBuyNetIsk / 1_000_000) * 10) / 10}M · 自制≥{minMakeSavePct}%/{Math.round((minMakeSaveIsk / 1_000_000) * 10) / 10}M · {targetChildHours > 0 ? `≤${targetChildHours >= 24 ? `${targetChildHours / 24}天` : `${targetChildHours}h`}` : "不拆"} · {bpReuseStrategy === "slot_saver" ? "省槽位" : bpReuseStrategy === "speed" ? "工期优先" : "清零碎"}
+          </button>
+          <RhineButton
+            size="compact"
+            title="按总产线槽位（最短工期最优）或目标天数对旗舰/大批量产线做统一排程"
+            onClick={() => {
+              const picked = visibleRows.filter((r) => !r._synthetic && selectedIds.has(r.id));
+              const fallback = plans.filter((r) => !r._synthetic && (r.status || "pending").toLowerCase() === "pending");
+              const targets = picked.length > 0 ? picked : fallback;
+              if (targets.length === 0) {
+                pushToast("提示", "当前没有可排程的待产计划", "info");
+                return;
+              }
+              setParallelTargets(targets.map(toSimplePlan));
+            }}
+          >
+            大规模排程
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            variant="primary"
+            disabled={optimizingAll}
+            title="将所有未手动配置的待产母项按当前分级口径与省钱门槛一键拆解到最优，并自动跳过已手调计划"
+            onClick={() => {
+              setOptimizingAll(true);
+              void apiSend<{
+                ok: boolean;
+                applied: number;
+                unchanged: number;
+                skipped_manual: number;
+                split_children?: number;
+              }>("POST", "/api/industry/plans/apply-optimal-all")
+                .then((res) => {
+                  pushToast(
+                    "一键全部最优完成",
+                    `已优化 ${res.applied} 项 · 已最优 ${res.unchanged} 项 · 跳过手调 ${res.skipped_manual} 项${
+                      res.split_children ? ` · 并行拆线 ${res.split_children} 条` : ""
+                    }`,
+                    "success"
+                  );
+                  loadPlans(true);
+                  loadBlueprintAuditSummary();
+                })
+                .catch((err) => {
+                  pushToast("一键最优失败", String(err), "error");
+                })
+                .finally(() => setOptimizingAll(false));
+            }}
+          >
+            {optimizingAll ? "优化中..." : "一键全部最优"}
+          </RhineButton>
+        </div>
+      </div>
+
+      {/* L3 计划表操作条（紧贴列表，只管增删改查与视图） */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-1.5 shrink-0 text-[12px]">
+        {/* 组 1：新增计划 */}
+        <div className="flex items-center gap-1.5 flex-wrap">
           <div
             className="relative"
             onPaste={async (e) => {
@@ -1325,8 +1818,8 @@ export const IndustryPage: React.FC = () => {
                 setQuickHits(list || []);
               }}
               onSubmit={(q) => void handleQuickAdd(q)}
-              placeholder="粘贴蓝图名或剪贴板内容"
-              className="w-56"
+              placeholder="搜蓝图名或粘贴剪贴板..."
+              className="w-52"
             />
             {quickHits.length > 0 && (
               <div className="absolute left-0 top-full mt-1 z-40 w-80 max-h-64 overflow-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl">
@@ -1352,130 +1845,70 @@ export const IndustryPage: React.FC = () => {
           <RhineButton size="compact" variant="primary" onClick={() => void handleQuickAdd(quickQuery)}>
             添加
           </RhineButton>
-          <RhineButton size="compact" icon="plus" onClick={() => setAddOpen(true)}>
-            详细新增
-          </RhineButton>
-          <RhineButton size="compact" icon="flask" onClick={() => setResearchOpen(true)}>
-            研究/发明
-          </RhineButton>
+          <div className="relative">
+            <RhineButton size="compact" icon="plus" onClick={() => setMoreAddOpen((v) => !v)}>
+              更多新增 ▾
+            </RhineButton>
+            {moreAddOpen && (
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => setMoreAddOpen(false)}
+              />
+            )}
+            {moreAddOpen && (
+              <div className="absolute left-0 top-full mt-1 z-40 w-40 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl py-1 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreAddOpen(false);
+                    setAddOpen(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
+                >
+                  详细新增计划...
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreAddOpen(false);
+                    setResearchOpen(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
+                >
+                  研发 / 发明计划...
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreAddOpen(false);
+                    void openToolWindow("manufacturable", "/window/manufacturable", "可制造物品浏览器", 1040, 680, true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
+                >
+                  从全物品添加...
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreAddOpen(false);
+                    if (startableItems.length === 0) loadStartable();
+                    setStartableFillOpen(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
+                >
+                  从库存填充...
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* 组 2：双行价格源工具条 */}
+        {/* 组 2：筛选与双栏密度 */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="w-px h-4 bg-[var(--border)] mx-0.5" />
-          <span className="text-[var(--text-secondary)]">材料</span>
-          <select
-            value={priceSettings.mat_hub}
-            onChange={(e) => void updatePriceSetting({ mat_hub: e.target.value })}
-            className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-          >
-            {hubs.map((h) => (
-              <option key={h} value={h}>
-                {h}
-              </option>
-            ))}
-          </select>
-          <select
-            value={priceSettings.mat_price_type}
-            onChange={(e) => void updatePriceSetting({ mat_price_type: e.target.value as "sell" | "buy" })}
-            className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-          >
-            {priceTypes.map((pt) => (
-              <option key={pt.value} value={pt.value}>
-                {pt.label}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            max="100"
-            value={matMultDraft}
-            onChange={(e) => setMatMultDraft(e.target.value)}
-            onBlur={() => {
-              const v = Number(matMultDraft);
-              if (Number.isFinite(v) && v > 0 && Math.abs(v - priceSettings.mat_mult) > 0.0001) {
-                void updatePriceSetting({ mat_mult: v });
-              } else {
-                setMatMultDraft(priceSettings.mat_mult.toFixed(2));
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-            }}
-            className="w-14 h-7 px-1.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[11px] tabular-nums"
-            title="材料价格系数"
-          />
-
-          <span className="w-px h-4 bg-[var(--border)] mx-0.5" />
-          <span className="text-[var(--text-secondary)]">成品</span>
-          <select
-            value={priceSettings.prod_hub}
-            onChange={(e) => void updatePriceSetting({ prod_hub: e.target.value })}
-            className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-          >
-            {hubs.map((h) => (
-              <option key={h} value={h}>
-                {h}
-              </option>
-            ))}
-          </select>
-          <select
-            value={priceSettings.prod_price_type}
-            onChange={(e) => void updatePriceSetting({ prod_price_type: e.target.value as "sell" | "buy" })}
-            className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-          >
-            {priceTypes.map((pt) => (
-              <option key={pt.value} value={pt.value}>
-                {pt.label}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            max="100"
-            value={prodMultDraft}
-            onChange={(e) => setProdMultDraft(e.target.value)}
-            onBlur={() => {
-              const v = Number(prodMultDraft);
-              if (Number.isFinite(v) && v > 0 && Math.abs(v - priceSettings.prod_mult) > 0.0001) {
-                void updatePriceSetting({ prod_mult: v });
-              } else {
-                setProdMultDraft(priceSettings.prod_mult.toFixed(2));
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-            }}
-            className="w-14 h-7 px-1.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[11px] tabular-nums"
-            title="成品价格系数"
-          />
-        </div>
-
-        {/* 组 3：视图切换 + 正交筛选 + 操作 */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="w-px h-4 bg-[var(--border)] mx-0.5" />
-          <span className="text-[var(--text-secondary)]">视图:</span>
-          <RhineButton size="compact" variant={view === "data" ? "primary" : "default"} onClick={() => setView("data")}>
-            数据视图
-          </RhineButton>
-          <RhineButton size="compact" variant={view === "gantt" ? "primary" : "default"} onClick={() => setView("gantt")}>
-            甘特图
-          </RhineButton>
-          <RhineButton
-            size="compact"
-            variant={view === "startable" ? "primary" : "default"}
-            onClick={() => setView("startable")}
-          >
-            可开工
-          </RhineButton>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-7 w-24 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
+            className="h-7 w-22 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
           >
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
@@ -1486,7 +1919,7 @@ export const IndustryPage: React.FC = () => {
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="h-7 w-24 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
+            className="h-7 w-22 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
           >
             {CATEGORY_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -1496,87 +1929,193 @@ export const IndustryPage: React.FC = () => {
           </select>
           <RhineButton
             size="compact"
-            onClick={() => {
-              if (startableItems.length === 0) loadStartable();
-              setStartableFillOpen(true);
-            }}
+            onClick={() => setTableMode((m) => (m === "compact" ? "full" : "compact"))}
+            title="切换极简 5 列 / 完整 20 列"
           >
-            从库存填充
+            {tableMode === "compact" ? "标准7列" : "完整20列"}
           </RhineButton>
+          {allExpandableGroupIds.length > 0 && (
+            <RhineButton
+              size="compact"
+              onClick={toggleExpandAllGroups}
+              title="一键展开或收起所有母项子工序与共享组件"
+            >
+              {hasExpandedAny ? "收起工序" : "展开工序"}
+            </RhineButton>
+          )}
           <RhineButton
             size="compact"
-            onClick={() => {
-              const picked = visibleRows.filter((r) => !r._synthetic && selectedIds.has(r.id));
-              setParallelTargets((picked.length > 0 ? picked : plans.filter((r) => !r._synthetic)).map(toSimplePlan));
-            }}
+            variant={workbenchOpen ? "primary" : "default"}
+            onClick={() => setWorkbenchOpen((v) => !v)}
           >
-            批量并行
+            {workbenchOpen ? "收起工作台" : "显示工作台"}
           </RhineButton>
+        </div>
+
+        {/* 组 3：刷新 + 批量工具 */}
+        <div className="flex items-center gap-1.5 flex-wrap">
           <RhineButton size="compact" icon="arrows-clockwise" disabled={refreshing} onClick={() => void handleRefreshPrices()}>
             {refreshing ? "刷新中..." : "刷新"}
           </RhineButton>
+          <div className="relative">
+            <RhineButton size="compact" onClick={() => setBatchMenuOpen((v) => !v)}>
+              批量工具 ▾
+            </RhineButton>
+            {batchMenuOpen && (
+              <div className="fixed inset-0 z-30" onClick={() => setBatchMenuOpen(false)} />
+            )}
+            {batchMenuOpen && (
+              <div className="absolute right-0 top-full mt-1 z-40 w-44 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl py-1 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBatchMenuOpen(false);
+                    void apiSend<{ ok: boolean; bound_plans: number; total_checked: number }>(
+                      "POST",
+                      "/api/industry/plans/auto-bind-all"
+                    )
+                      .then((res) => {
+                        pushToast(
+                          "一键自动绑定完成",
+                          `已为 ${res.bound_plans} 条计划绑定最佳库存蓝图（共检查 ${res.total_checked} 条）`,
+                          "success"
+                        );
+                        loadPlans(true);
+                      })
+                      .catch((err) => pushToast("自动绑图失败", String(err), "error"));
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] text-[var(--primary)] font-medium"
+                >
+                  一键自动绑定蓝图
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBatchMenuOpen(false);
+                    void apiSend<{ ok: boolean; assigned: number; overflow: number }>(
+                      "POST",
+                      "/api/industry/plans/auto-assign-chars",
+                      { only_unassigned: true }
+                    )
+                      .then((res) => {
+                        pushToast(
+                          "自动分配角色完成",
+                          `已分配 ${res.assigned} 条待产计划${res.overflow > 0 ? `（${res.overflow} 条超出总槽位待排队）` : ""}`,
+                          res.overflow > 0 ? "info" : "success"
+                        );
+                        loadPlans(true);
+                        loadBlueprintAuditSummary();
+                      })
+                      .catch((err) => pushToast("自动分配角色失败", String(err), "error"));
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
+                >
+                  一键自动分配空闲角色
+                </button>
+                <div className="my-1 border-t border-[var(--border)]/50" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBatchMenuOpen(false);
+                    const mothers = visibleRows.filter(
+                      (r) =>
+                        !r._synthetic &&
+                        (selectedIds.size === 0 || selectedIds.has(r.id)) &&
+                        Number(r.indent ?? r.child_level ?? r.sub_level ?? 0) === 0
+                    );
+                    if (mothers.length === 0) {
+                      pushToast("提示", "请先选择母项计划", "info");
+                      return;
+                    }
+                    setDecomposeTargets(mothers.map(toSimplePlan));
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
+                >
+                  批量母项拆解...
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBatchMenuOpen(false);
+                    const picked = visibleRows.filter((r) => !r._synthetic && selectedIds.has(r.id));
+                    setParallelTargets((picked.length > 0 ? picked : plans.filter((r) => !r._synthetic)).map(toSimplePlan));
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
+                >
+                  批量产线并行...
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* 3. 主工作区 */}
+      {/* 3. 主工作区（原生可拖拽双栏：左侧精简/20列计划表 + 右侧 5 合 1 单计划工作台） */}
       <div className="flex-1 min-h-0 mx-2 mb-1.5 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] flex flex-col overflow-hidden">
         {view === "data" ? (
-          <div className="flex-1 min-h-0 overflow-auto relative">
-            <table className="w-full border-collapse table-fixed text-[12px]" style={{ minWidth: 1320 }}>
-              <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] shadow-[0_1px_0_var(--border)]">
-                <tr>
-                  {visibleColumns.map((col) => {
-                    const width = colWidths[col.index] ?? col.defaultWidth;
-                    const isSorted = sortCol === col.index;
-                    return (
-                      <th
-                        key={col.index}
-                        style={{
-                          width: col.stretch ? undefined : width,
-                          minWidth: col.minWidth,
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          setRowMenu(null);
-                          setHeaderMenu({ x: e.clientX, y: e.clientY });
-                        }}
-                        onClick={() => {
-                          if (!col.sortable) return;
-                          if (sortCol === col.index) {
-                            setSortAsc((v) => !v);
-                          } else {
-                            setSortCol(col.index);
-                            setSortAsc(!col.numeric);
-                          }
-                        }}
-                        className={`relative h-7 px-1.5 font-normal text-[11px] text-[var(--text-primary)] border-r border-b border-[var(--border)] select-none ${
-                          col.sortable ? "cursor-pointer hover:bg-[var(--bg-hover)]" : ""
-                        } ${isSorted ? "border-b-2 border-b-[var(--primary)]" : ""}`}
-                        title="点击排序，右键切换列显隐，拖动右缘调整列宽"
-                      >
-                        <div className="flex items-center justify-center gap-1 truncate">
-                          <span className="truncate">{col.title}</span>
-                          {isSorted && (
-                            <span className="text-[var(--primary)] text-[9px] shrink-0">{sortAsc ? "▲" : "▼"}</span>
-                          )}
-                        </div>
-                        {!col.stretch && (
-                          <span
-                            onMouseDown={(e) => {
-                              e.stopPropagation();
-                              e.preventDefault();
-                              resizeStateRef.current = { col: col.index, startX: e.clientX, startW: width };
+          (() => {
+            const tablePane = (
+              <div className="flex-1 w-full h-full min-h-0 overflow-auto relative bg-[var(--bg-surface)]">
+                <table className="w-full border-collapse table-fixed text-[12px]" style={{ minWidth: effectiveTableMinWidth }}>
+                  <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] shadow-[0_1px_0_var(--border)]">
+                    <tr>
+                      {visibleColumns.map((col) => {
+                        const width =
+                          tableMode === "compact"
+                            ? (COMPACT_COL_WIDTHS[col.index] ?? col.defaultWidth)
+                            : (colWidths[col.index] ?? col.defaultWidth);
+                        const isSorted = sortCol === col.index;
+                        const headerTitle =
+                          tableMode === "compact" && col.index === 17 ? "利润 / 利润率" : col.title;
+                        return (
+                          <th
+                            key={col.index}
+                            style={{
+                              width,
+                              minWidth: col.minWidth,
                             }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-[var(--primary)]/50"
-                          />
-                        )}
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              setRowMenu(null);
+                              setHeaderMenu({ x: e.clientX, y: e.clientY });
+                            }}
+                            onClick={() => {
+                              if (!col.sortable) return;
+                              if (sortCol === col.index) {
+                                setSortAsc((v) => !v);
+                              } else {
+                                setSortCol(col.index);
+                                setSortAsc(!col.numeric);
+                              }
+                            }}
+                            className={`relative h-7 px-1.5 font-normal text-[11px] text-[var(--text-primary)] border-r border-b border-[var(--border)] select-none ${
+                              col.sortable ? "cursor-pointer hover:bg-[var(--bg-hover)]" : ""
+                            } ${isSorted ? "border-b-2 border-b-[var(--primary)]" : ""}`}
+                            title="点击排序，右键切换列显隐，拖动右缘调整列宽"
+                          >
+                            <div className="flex items-center justify-center gap-1 truncate">
+                              <span className="truncate">{headerTitle}</span>
+                              {isSorted && (
+                                <span className="text-[var(--primary)] text-[9px] shrink-0">{sortAsc ? "▲" : "▼"}</span>
+                              )}
+                            </div>
+                            {tableMode === "full" && (
+                              <span
+                                onMouseDown={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  resizeStateRef.current = { col: col.index, startX: e.clientX, startW: width };
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-[var(--primary)]/50"
+                              />
+                            )}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
                 {visibleRows.length === 0 ? (
                   <tr>
                     <td colSpan={visibleColumns.length} className="py-16 text-center text-[var(--text-secondary)]">
@@ -1593,7 +2132,7 @@ export const IndustryPage: React.FC = () => {
                     const gid = Number(p.group_id ?? p.group_number ?? 0);
                     const indent = Number(p.indent ?? p.child_level ?? p.sub_level ?? 0);
                     const canFold = Boolean(p.has_children) || isSyn;
-                    const isCollapsed = gid !== 0 && collapsedGroups.has(gid);
+                    const isCollapsed = gid !== 0 && !expandedGroups.has(gid);
                     const bpInfo = getBlueprintCellInfo(p);
                     const stInfo = getStatusDisplay(p);
                     const rowBg = isSelected
@@ -1615,11 +2154,8 @@ export const IndustryPage: React.FC = () => {
                             toggleGroupCollapse(gid);
                             return;
                           }
-                          if (indent > 0) {
-                            pushToast("子项提示", "子项数量请在右键「智能调整」里修改", "info");
-                            return;
-                          }
-                          setEditingPlan(p);
+                          setWorkbenchPlanId(p.id);
+                          setWorkbenchOpen(true);
                         }}
                         className="hover:brightness-110 transition-[filter] border-b border-[var(--border)]/70"
                       >
@@ -1670,16 +2206,20 @@ export const IndustryPage: React.FC = () => {
                                 );
                               break;
                             }
-                            case 3: { // 产品（含折叠与缩进）
-                              const displayName = p.product_name || `ID:${p.product_type_id ?? ""}`;
-                              cellTitle = displayName;
+                            case 3: { // 产品（含折叠、类别色点、图标、流程、工序徽章与缩进）
+                              const displayName = isSyn
+                                ? `共享组件 · ${childCounts.shared} 项`
+                                : p.product_name || `ID:${p.product_type_id ?? ""}`;
+                              const iconTid = p.icon_type_id || p.product_type_id;
+                              const childCnt = !isSyn && gid > 0 && indent === 0 ? (childCounts.byGroup[gid] || 0) : 0;
+                              cellTitle = p.notes ? `${displayName}\n备注: ${p.notes}` : displayName;
                               content = (
                                 <div
-                                  className="flex items-center gap-1 min-w-0"
+                                  className="flex items-center gap-1.5 min-w-0"
                                   style={{ paddingLeft: indent * 14 }}
                                 >
                                   {isSelected && (
-                                    <span className="w-0.5 h-5 bg-[var(--primary)] -ml-1.5 mr-1 shrink-0" />
+                                    <span className="w-0.5 h-5 bg-[var(--primary)] -ml-1.5 shrink-0" />
                                   )}
                                   {canFold ? (
                                     <button
@@ -1694,10 +2234,40 @@ export const IndustryPage: React.FC = () => {
                                     </button>
                                   ) : indent > 0 ? (
                                     <span className="text-[var(--text-secondary)] text-[10px] shrink-0">└</span>
+                                  ) : (
+                                    <span className="w-[17px] shrink-0" aria-hidden="true" />
+                                  )}
+                                  {tableMode === "compact" && !isSyn && iconTid ? (
+                                    <ItemIcon typeId={iconTid} size={20} className="shrink-0" />
                                   ) : null}
-                                  <span className={`truncate ${isSyn ? "font-semibold text-[var(--accent-cyan)]" : ""}`}>
+                                  {tableMode === "compact" && !isSyn && (
+                                    <span
+                                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: catMeta.color }}
+                                      title={p.activity_label || catKey}
+                                    />
+                                  )}
+                                  <span className={`truncate ${isSyn ? "font-semibold text-[var(--accent-cyan)]" : indent === 0 ? "font-medium text-[var(--text-primary)]" : ""}`}>
                                     {displayName}
                                   </span>
+                                  {tableMode === "compact" && !isSyn && (
+                                    <span className="text-[10px] text-[var(--text-secondary)] shrink-0 tabular-nums">
+                                      {p.parallels ?? 1}×{p.runs ?? 0}
+                                    </span>
+                                  )}
+                                  {tableMode === "compact" && childCnt > 0 && (
+                                    <span className="px-1 py-px rounded-[2px] text-[9px] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-secondary)] shrink-0">
+                                      {childCnt}工序
+                                    </span>
+                                  )}
+                                  {tableMode === "compact" && p.notes ? (
+                                    <span
+                                      className="text-[9px] text-[var(--accent-yellow)] shrink-0"
+                                      title={`备注：${p.notes}`}
+                                    >
+                                      ●
+                                    </span>
+                                  ) : null}
                                 </div>
                               );
                               break;
@@ -1753,6 +2323,52 @@ export const IndustryPage: React.FC = () => {
                                     待下线
                                   </button>
                                 );
+                              } else if (
+                                tableMode === "compact" &&
+                                st === "pending" &&
+                                (bpInfo.text.includes("差") || Number(p.bp_missing_runs ?? 0) > 0)
+                              ) {
+                                const missingMatch = bpInfo.text.match(/差\s*\d+\s*张?/);
+                                const missRuns = Number(p.bp_missing_runs ?? 0);
+                                const chShort = Number(p.children_bp_short_count ?? 0);
+                                cellTitle = `${stInfo.text} · ${
+                                  missRuns > 0 ? `蓝图总流程缺 ${missRuns}` : bpInfo.tip || bpInfo.text
+                                }（点击在工作台绑定蓝图）`;
+                                content = (
+                                  <div className="flex items-center justify-center gap-1 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openPlanBlueprintInline(p.id);
+                                      }}
+                                      className="truncate text-[var(--accent-red)] font-medium hover:underline cursor-pointer"
+                                    >
+                                      缺图
+                                      {missingMatch && missRuns > 0
+                                        ? ` · ${missingMatch[0]}(${missRuns}流)`
+                                        : missingMatch
+                                        ? ` · ${missingMatch[0]}`
+                                        : missRuns > 0
+                                        ? ` · 差${missRuns}流`
+                                        : ""}
+                                    </button>
+                                    {chShort > 0 && (
+                                      <button
+                                        type="button"
+                                        title={(p.children_bp_short_details ?? []).join("\n") || "点击查看缺图子项"}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setBpAuditMother({ id: p.id, name: String(p.product_name ?? `#${p.id}`) });
+                                          setBpAuditOpen(true);
+                                        }}
+                                        className="px-1 py-px text-[10px] rounded-[2px] bg-[var(--accent-red)]/15 text-[var(--accent-red)] border border-[var(--accent-red)]/40 hover:bg-[var(--accent-red)]/25 cursor-pointer shrink-0"
+                                      >
+                                        子缺{chShort}
+                                      </button>
+                                    )}
+                                  </div>
+                                );
                               } else {
                                 const tone = stInfo.isShort
                                   ? "text-[var(--accent-red)] font-medium"
@@ -1763,7 +2379,27 @@ export const IndustryPage: React.FC = () => {
                                   : isDoneStatus(st)
                                   ? "text-[var(--text-secondary)]"
                                   : "text-[var(--text-primary)]";
-                                content = <span className={`truncate block ${tone}`}>{stInfo.text}</span>;
+                                const chShort = Number(p.children_bp_short_count ?? 0);
+                                content =
+                                  chShort > 0 ? (
+                                    <div className="flex items-center justify-center gap-1 min-w-0">
+                                      <span className={`truncate ${tone}`}>{stInfo.text}</span>
+                                      <button
+                                        type="button"
+                                        title={(p.children_bp_short_details ?? []).join("\n") || "点击查看缺图子项"}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setBpAuditMother({ id: p.id, name: String(p.product_name ?? `#${p.id}`) });
+                                          setBpAuditOpen(true);
+                                        }}
+                                        className="px-1 py-px text-[10px] leading-tight rounded-[2px] bg-[var(--accent-red)]/15 text-[var(--accent-red)] border border-[var(--accent-red)]/40 hover:bg-[var(--accent-red)]/25 cursor-pointer shrink-0"
+                                      >
+                                        子项缺图{chShort}
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className={`truncate block ${tone}`}>{stInfo.text}</span>
+                                  );
                               }
                               break;
                             case 8: // 人物（可双击编辑）
@@ -1793,45 +2429,75 @@ export const IndustryPage: React.FC = () => {
                                 </span>
                               );
                               break;
-                            case 9: // 流程
-                              content = isSyn ? "" : `${p.parallels ?? 1}X${p.runs ?? 0}`;
+                            case 9: // 流程 / 排布（点击打开工作台调整并行线数与单线流程）
+                              content = isSyn ? (
+                                ""
+                              ) : (
+                                <button
+                                  type="button"
+                                  title="点击在工作台调整并行线数与单线流程"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setWorkbenchPlanId(p.id);
+                                    setWorkbenchOpen(true);
+                                  }}
+                                  className="tabular-nums whitespace-nowrap hover:text-[var(--primary)] hover:underline cursor-pointer"
+                                >
+                                  {p.parallels ?? 1}线×{p.runs ?? 0}
+                                </button>
+                              );
                               break;
-                            case 10: // 蓝图（点击绑定）
+                            case 10: // 蓝图（点击展开内联蓝图托盘）
                               if (!isSyn) {
-                                cellTitle = bpInfo.tip;
+                                const missRuns = Number(p.bp_missing_runs ?? 0);
+                                const isShortBp = bpInfo.text.includes("差") || missRuns > 0;
+                                const label =
+                                  missRuns > 0 && !bpInfo.text.includes("流程")
+                                    ? `${bpInfo.text} 缺${missRuns}流程`
+                                    : bpInfo.text;
+                                cellTitle = missRuns > 0 ? `${bpInfo.tip || ""} · 总流程缺 ${missRuns}` : bpInfo.tip;
                                 content = (
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setBlueprintTarget(p);
+                                      openPlanBlueprintInline(p.id);
                                     }}
                                     className={`block w-full text-left truncate hover:underline cursor-pointer ${
-                                      bpInfo.text.includes("差")
+                                      isShortBp
                                         ? "text-[var(--accent-red)]"
                                         : bpInfo.text.includes("✔")
                                         ? "text-[var(--accent-green)]"
                                         : "text-[var(--text-primary)]"
                                     }`}
                                   >
-                                    {bpInfo.text}
+                                    {label}
                                   </button>
                                 );
                               }
                               break;
                             case 11: { // 时长（运行中动态倒计时）
                               if (isSyn) break;
+                              const actKey = String(p.activity ?? "");
+                              const isSciRow =
+                                actKey === "invention" ||
+                                actKey === "copying" ||
+                                actKey === "researching_material_efficiency" ||
+                                actKey === "researching_time_efficiency";
+                              if (isSciRow) {
+                                const tipParts: string[] = [];
+                                if (p.time_per_job) tipParts.push(`单次 ${fmtDhms(Number(p.time_per_job))}`);
+                                tipParts.push(`并行 ${p.parallels ?? 1} 线`);
+                                tipParts.push(`预计总工期 ${fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0))}`);
+                                if (actKey === "invention" && p.success_rate != null) {
+                                  tipParts.push(`成功率 ${(Number(p.success_rate) * 100).toFixed(1)}%`);
+                                  if (p.expected_runs != null) tipParts.push(`期望产出 ${Number(p.expected_runs).toFixed(1)} 流程`);
+                                }
+                                cellTitle = tipParts.join(" · ");
+                              }
                               if (isRunningStatus(st)) {
                                 if (p.remaining_sec !== null && p.remaining_sec !== undefined) {
-                                  const liveRem = Number(p.remaining_sec) - tickOffset;
-                                  content =
-                                    liveRem <= 0 ? (
-                                      <span className="text-[var(--accent-red)] font-medium">已超时</span>
-                                    ) : (
-                                      <span className="text-[var(--accent-cyan)] tabular-nums">
-                                        剩余 {fmtDhms(liveRem)}
-                                      </span>
-                                    );
+                                  content = <RunningCountdownCell initialSec={Number(p.remaining_sec)} />;
                                 } else {
                                   content = fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0));
                                 }
@@ -1878,42 +2544,192 @@ export const IndustryPage: React.FC = () => {
                             case 14: // 输出
                               content = isSyn ? "" : p.output_hangar || "-";
                               break;
-                            case 15: // 成本
-                              content = isSyn ? "" : Number(p.material_cost ?? 0).toLocaleString("zh-CN", { maximumFractionDigits: 0 });
-                              break;
-                            case 16: // 自制成本/件
+                            case 15: { // 成本（科研行显示总投入）
+                              if (isSyn) break;
+                              const actKey = String(p.activity ?? "");
+                              const isSciRow =
+                                actKey === "invention" ||
+                                actKey === "copying" ||
+                                actKey === "researching_material_efficiency" ||
+                                actKey === "researching_time_efficiency";
+                              const costVal = isSciRow
+                                ? Number(p.total_cost ?? p.material_cost ?? 0)
+                                : Number(p.material_cost ?? 0);
+                              cellTitle = isSciRow
+                                ? `投入总成本（含材料/解码器与系统安装费）: ${costVal.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} ISK`
+                                : `${costVal.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} ISK`;
                               content =
-                                isSyn
-                                  ? ""
-                                  : p.make_cost === null || p.make_cost === undefined
-                                  ? "—"
-                                  : Number(p.make_cost).toLocaleString("zh-CN", {
-                                      minimumFractionDigits: 2,
-                                      maximumFractionDigits: 2,
-                                    });
+                                tableMode === "compact"
+                                  ? fmtIsk(costVal, 1)
+                                  : costVal.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
                               break;
+                            }
+                            case 16: { // 自制成本/件（科研行显示单流程/单级成本）
+                              if (isSyn) break;
+                              const actKey = String(p.activity ?? "");
+                              const isSciRow =
+                                actKey === "invention" ||
+                                actKey === "copying" ||
+                                actKey === "researching_material_efficiency" ||
+                                actKey === "researching_time_efficiency";
+                              if (isSciRow) {
+                                const unitVal = p.unit_research_cost ?? p.make_cost;
+                                const suffix =
+                                  actKey === "researching_material_efficiency" ||
+                                  actKey === "researching_time_efficiency"
+                                    ? "/级"
+                                    : "/流";
+                                if (unitVal === null || unitVal === undefined || Number(unitVal) <= 0) {
+                                  content = <span className="text-[var(--text-secondary)]">—</span>;
+                                } else {
+                                  const tip =
+                                    actKey === "invention"
+                                      ? `单流程发明费（期望产出 ${Number(p.expected_runs ?? 0).toFixed(1)} 流程，成功率 ${(Number(p.success_rate ?? 0) * 100).toFixed(1)}%）`
+                                      : actKey === "copying"
+                                      ? "单流程拷贝费"
+                                      : "单级研究费";
+                                  cellTitle = tip;
+                                  content = (
+                                    <span className="text-[var(--accent-cyan)]">
+                                      {Number(unitVal).toLocaleString("zh-CN", { maximumFractionDigits: 0 })}
+                                      <span className="text-[10px] text-[var(--text-secondary)] ml-0.5">{suffix}</span>
+                                    </span>
+                                  );
+                                }
+                              } else {
+                                content =
+                                  p.make_cost === null || p.make_cost === undefined
+                                    ? "—"
+                                    : Number(p.make_cost).toLocaleString("zh-CN", {
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2,
+                                      });
+                              }
+                              break;
+                            }
                             case 17: { // 利润
                               if (isSyn) break;
+                              const actKey = String(p.activity ?? "");
+                              const isCostOnly =
+                                Boolean(p.is_cost_only) ||
+                                actKey === "copying" ||
+                                actKey === "researching_material_efficiency" ||
+                                actKey === "researching_time_efficiency";
+                              if (isCostOnly) {
+                                cellTitle = "前置/升值成本作业，不直接产生市场销售收入";
+                                content = <span className="text-[var(--text-secondary)]">—</span>;
+                                break;
+                              }
+                              if (actKey === "invention" && !p.downstream_available) {
+                                cellTitle = "未能获取下游 T2 成品市价";
+                                content = <span className="text-[var(--text-secondary)]">—</span>;
+                                break;
+                              }
+                              if (actKey === "invention") {
+                                cellTitle = `含本次发明分摊费的 T2 下游预期总毛利（${p.downstream_product_name || "T2 产物"}，ME${p.output_me ?? 2}/TE${p.output_te ?? 4}）`;
+                              }
+                              if (indent > 0 && (p.sub_sell_short || (p.sub_savings !== undefined && p.sub_savings !== null))) {
+                                if (p.sub_sell_short) {
+                                  cellTitle =
+                                    p.sub_savings !== null && p.sub_savings !== undefined
+                                      ? `市场卖单挂量不足以全额购买，需自制（与卖单差价: ${Math.round(Number(p.sub_savings)).toLocaleString("zh-CN")} ISK）`
+                                      : "市场卖单挂量不足或无挂单，需自制保证供应";
+                                  content = (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] border text-[10px] leading-none bg-[var(--accent-yellow)]/15 text-[var(--accent-yellow)] border-[var(--accent-yellow)]/50">
+                                      盘口缺货·自制
+                                    </span>
+                                  );
+                                  break;
+                                }
+                                const sv = Number(p.sub_savings);
+                                const outStr =
+                                  p.sub_outsource_total != null
+                                    ? `不扣税外购价 ${fmtIsk(Number(p.sub_outsource_total), 1)} vs 自制成本 ${fmtIsk(Number(p.material_cost ?? 0), 1)}`
+                                    : "自制省钱口径（不扣销售税）";
+                                cellTitle = `${p.sub_reason || (sv >= 0 ? "比外购省" : "比外购贵")}：${outStr}`;
+                                content = (
+                                  <span className={sv >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>
+                                    {tableMode === "compact"
+                                      ? sv >= 0
+                                        ? `省 ${fmtIsk(sv, 1)}`
+                                        : `贵 ${fmtIsk(Math.abs(sv), 1)}`
+                                      : sv >= 0
+                                      ? `省 ${Math.round(sv).toLocaleString("zh-CN")}`
+                                      : `贵 ${Math.round(sv).toLocaleString("zh-CN")}`}
+                                  </span>
+                                );
+                                break;
+                              }
                               const pv = Number(p.profit ?? 0);
-                              content = (
-                                <span className={pv > 0 ? "text-[var(--accent-green)]" : pv < 0 ? "text-[var(--accent-red)]" : ""}>
-                                  {pv.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}
-                                </span>
-                              );
+                              const rawMkt = Number(p.market_margin ?? 0);
+                              const rawMar = Number(p.margin ?? 0);
+                              const mv = rawMkt !== 0 ? rawMkt : rawMar;
+                              const tier = getMarginTierMeta(mv);
+                              cellTitle = `${pv.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} ISK (${mv.toFixed(1)}%)`;
+                              content =
+                                tableMode === "compact" ? (
+                                  <span className="inline-flex items-center gap-1.5 justify-end tabular-nums">
+                                    <span className={pv > 0 ? "text-[var(--accent-green)]" : pv < 0 ? "text-[var(--accent-red)]" : ""}>
+                                      {pv > 0 ? `+${fmtIsk(pv, 1)}` : pv < 0 ? `-${fmtIsk(Math.abs(pv), 1)}` : "0"}
+                                    </span>
+                                    <span className={`px-1.5 py-0.5 rounded-[2px] border text-[11px] leading-none min-w-[54px] text-center ${tier.cls}`}>
+                                      {tier.prefix}{mv.toFixed(1)}%
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className={pv > 0 ? "text-[var(--accent-green)]" : pv < 0 ? "text-[var(--accent-red)]" : ""}>
+                                    {pv.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}
+                                  </span>
+                                );
                               break;
                             }
                             case 18: { // 市场利润率%
                               if (isSyn) break;
-                              const mv = Number(p.market_margin ?? p.margin ?? 0);
+                              const actKey = String(p.activity ?? "");
+                              const isCostOnly =
+                                Boolean(p.is_cost_only) ||
+                                actKey === "copying" ||
+                                actKey === "researching_material_efficiency" ||
+                                actKey === "researching_time_efficiency";
+                              if (isCostOnly || (actKey === "invention" && !p.downstream_available)) {
+                                cellTitle = isCostOnly
+                                  ? "前置/升值成本作业，不直接产生市场销售收入"
+                                  : "未能获取下游 T2 成品市价";
+                                content = <span className="text-[var(--text-secondary)]">—</span>;
+                                break;
+                              }
+                              if (actKey === "invention") {
+                                cellTitle = "含本次发明分摊费的下游 T2 预期每流程利润率%";
+                              }
+                              const rawMkt = Number(p.market_margin ?? 0);
+                              const rawMar = Number(p.margin ?? 0);
+                              const mv = rawMkt !== 0 ? rawMkt : rawMar;
+                              const tier = getMarginTierMeta(mv);
                               content = (
-                                <span className={mv > 0 ? "text-[var(--accent-green)]" : mv < 0 ? "text-[var(--accent-red)]" : ""}>
-                                  {mv.toFixed(1)}%
+                                <span className={`inline-block px-1.5 py-0.5 rounded-[2px] border text-[11px] leading-none min-w-[54px] text-center ${tier.cls}`}>
+                                  {tier.prefix}{mv.toFixed(1)}%
                                 </span>
                               );
                               break;
                             }
                             case 19: { // 个人利润率%
                               if (isSyn) break;
+                              const actKey = String(p.activity ?? "");
+                              const isCostOnly =
+                                Boolean(p.is_cost_only) ||
+                                actKey === "copying" ||
+                                actKey === "researching_material_efficiency" ||
+                                actKey === "researching_time_efficiency";
+                              if (isCostOnly || (actKey === "invention" && !p.downstream_available)) {
+                                cellTitle = isCostOnly
+                                  ? "前置/升值成本作业，不直接产生市场销售收入"
+                                  : "未能获取下游 T2 成品市价";
+                                content = <span className="text-[var(--text-secondary)]">—</span>;
+                                break;
+                              }
+                              if (actKey === "invention") {
+                                cellTitle = `下游预期利润率%（成功率 ${(Number(p.success_rate ?? 0) * 100).toFixed(1)}%，期望 ${Number(p.expected_runs ?? 0).toFixed(1)} 流程）`;
+                              }
                               const pv = Number(p.personal_margin ?? p.market_margin ?? p.margin ?? 0);
                               content = (
                                 <span className={pv > 0 ? "text-[var(--accent-green)]" : pv < 0 ? "text-[var(--accent-red)]" : ""}>
@@ -1943,6 +2759,86 @@ export const IndustryPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+            );
+            if (!workbenchOpen) return tablePane;
+            return (
+              <RhineSplitView
+                direction="horizontal"
+                initialRatio={0.60}
+                minRatio={0.38}
+                maxRatio={0.78}
+                persistKey="industry_workbench_split_v1"
+                className="flex-1 min-h-0"
+                first={tablePane}
+                second={
+                  <PlanWorkbenchDrawer
+                    plan={plans.find((x) => !x._synthetic && x.id === workbenchPlanId) ?? null}
+                    matPriceType={priceSettings.mat_price_type}
+                    onChangeMatPriceType={(mode) => void updatePriceSetting({ mat_price_type: mode })}
+                    onClose={() => setWorkbenchOpen(false)}
+                    onRefreshPlans={() => loadPlans(true)}
+                    onPatchPlan={handlePatchPlan}
+                    onStartPlan={async (pid) => {
+                      const target = plans.find((x) => !x._synthetic && x.id === pid);
+                      if (target) {
+                        await handleStatusAction([target], "start");
+                      } else {
+                        await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "start" });
+                        loadPlans(true);
+                      }
+                    }}
+                    onRevertPlan={async (pid) => {
+                      const target = plans.find((x) => !x._synthetic && x.id === pid);
+                      if (target) {
+                        await handleStatusAction([target], "revert");
+                      } else {
+                        await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "revert" });
+                        loadPlans(true);
+                      }
+                    }}
+                    onCompletePlan={(pid) => {
+                      const target = plans.find((x) => !x._synthetic && x.id === pid);
+                      if (target) setCompleteTargets([target]);
+                    }}
+                    autoExpandBpSeq={autoExpandBpSeq}
+                    onCreatePrereq={(req) => {
+                      setResearchPrefill(req);
+                      setResearchOpen(true);
+                    }}
+                    onOpenCostWindow={(pid, name) => {
+                      if (isDesktopEnv()) {
+                        void openToolWindow(
+                          `cost-breakdown:${pid}`,
+                          `/window/cost-breakdown?planId=${pid}&name=${encodeURIComponent(name)}`,
+                          `核算 — ${name}`,
+                          1120,
+                          720,
+                          false
+                        );
+                      } else {
+                        setCostPlanId(pid);
+                      }
+                    }}
+                    onOpenResearchWindow={(bpId, bpName) => {
+                      if (isDesktopEnv()) {
+                        void openToolWindow(
+                          `research-cost:${bpId}`,
+                          `/window/research-cost?blueprintTypeId=${bpId}&blueprintName=${encodeURIComponent(bpName)}`,
+                          `研究分析 — ${bpName}`,
+                          680,
+                          560,
+                          false
+                        );
+                      } else {
+                        const target = plans.find((x) => !x._synthetic && x.id === workbenchPlanId);
+                        if (target) setResearchCostTarget(target);
+                      }
+                    }}
+                  />
+                }
+              />
+            );
+          })()
         ) : view === "gantt" ? (
           /* 真 BOM 依赖甘特图（对齐 FGanttChart.qml） */
           <div className="flex flex-col flex-1 min-h-0">
@@ -2151,119 +3047,25 @@ export const IndustryPage: React.FC = () => {
         )}
       </div>
 
-      {/* 4. 状态栏（甘特图模式下隐藏） */}
+      {/* 4. 纯信息底部状态栏（所有按钮已统一收拢至顶部 2 行指挥条） */}
       {view !== "gantt" && (
-        <div className="flex items-center justify-between px-3 h-8 shrink-0 text-[12px] text-[var(--text-secondary)] gap-3">
-          <div className="flex items-center gap-3 min-w-0 truncate tabular-nums">
-            <span className="truncate">
-              总计 {stats.total} · 运行中 {stats.running} · 待生产 {stats.pending} · 待下线 {stats.ready} · 备料产线{" "}
-              {stats.prepared_lines}
-            </span>
+        <div className="flex items-center justify-between px-3 h-8 shrink-0 text-[11px] text-[var(--text-secondary)] gap-3 border-t border-[var(--border)]/60 bg-[var(--bg-dark)] tabular-nums">
+          <div className="flex items-center gap-2 min-w-0 truncate">
+            <RhineBadge tone="yellow">运行中 {stats.running}</RhineBadge>
+            <RhineBadge tone="neutral">待排 {stats.pending}</RhineBadge>
+            <RhineBadge tone={stats.ready > 0 ? "green" : "neutral"}>待下线 {stats.ready}</RhineBadge>
+            <span className="truncate">备料产线 {stats.prepared_lines}</span>
             {readyPlans.length > 0 && (
               <RhineButton size="compact" variant="primary" onClick={() => setCompleteTargets(readyPlans)}>
                 全部下线 ({readyPlans.length})
               </RhineButton>
             )}
           </div>
-          <div className="flex items-center gap-3 shrink-0 tabular-nums">
+          <div className="flex items-center gap-3 shrink-0">
             <span>
-              备料待购：{fmtIsk(stats.prep_buy_isk, 0)} ISK · {fmtNum(stats.prep_buy_vol, 0)} m³
+              待购 <b className="text-[var(--text-primary)]">{fmtIsk(stats.prep_buy_isk, 0)}</b> ISK · {fmtNum(stats.prep_buy_vol, 0)} m³
             </span>
-            <RhineButton size="compact" onClick={() => void handleSavePrices()}>
-              保存价格
-            </RhineButton>
           </div>
-        </div>
-      )}
-
-      {/* 5. 底部功能按钮栏（甘特图模式下隐藏） */}
-      {view !== "gantt" && (
-        <div className="flex items-center gap-2 px-3 py-1.5 border-t border-[var(--border)]/60 bg-[var(--bg-dark)] shrink-0 flex-wrap">
-          <RhineButton
-            size="compact"
-            icon="play"
-            onClick={() =>
-              void openToolWindow("launcher", "/window/launcher", "产线启动小助手 (置顶)", 680, 760, true)
-            }
-          >
-            产线启动小助手
-          </RhineButton>
-          <RhineButton
-            size="compact"
-            icon="clipboard-text"
-            onClick={() =>
-              void openToolWindow("procurement", "/window/procurement", "采购小助手 (置顶)", 720, 820, true)
-            }
-          >
-            采购小助手
-          </RhineButton>
-          <RhineButton
-            size="compact"
-            onClick={() => {
-              if (isDesktopEnv()) {
-                void openToolWindow("summary-blueprints", "/window/summary/blueprints", "所需蓝图清单", 900, 520, false);
-              } else {
-                setSummaryKind("blueprints");
-              }
-            }}
-          >
-            所需蓝图表
-          </RhineButton>
-          <RhineButton
-            size="compact"
-            onClick={() => {
-              if (isDesktopEnv()) {
-                void openToolWindow("summary-materials", "/window/summary/materials", "填料总表", 1100, 600, false);
-              } else {
-                setSummaryKind("materials");
-              }
-            }}
-          >
-            填料总表
-          </RhineButton>
-          <RhineButton
-            size="compact"
-            onClick={() => {
-              if (isDesktopEnv()) {
-                void openToolWindow("summary-outputs", "/window/summary/outputs", "产出总表", 1000, 560, false);
-              } else {
-                setSummaryKind("outputs");
-              }
-            }}
-          >
-            产出总表
-          </RhineButton>
-          <RhineButton
-            size="compact"
-            onClick={() => {
-              if (isDesktopEnv()) {
-                void openToolWindow("char-usage", "/window/char-usage", "人物占用情况", 820, 480, false);
-              } else {
-                setCharUsageOpen(true);
-              }
-            }}
-          >
-            人物占用
-          </RhineButton>
-          <RhineButton
-            size="compact"
-            onClick={() => {
-              if (isDesktopEnv()) {
-                void openToolWindow(
-                  `material-coverage:${defaultCoverageHangarId}`,
-                  `/window/material-coverage?hangarId=${defaultCoverageHangarId}&hangarName=${encodeURIComponent(defaultCoverageHangarName || "")}`,
-                  `材料覆盖 — ${defaultCoverageHangarName || "#" + defaultCoverageHangarId}`,
-                  640,
-                  500,
-                  false
-                );
-              } else {
-                setCoverageOpen(true);
-              }
-            }}
-          >
-            物料覆盖
-          </RhineButton>
         </div>
       )}
 
@@ -2320,13 +3122,26 @@ export const IndustryPage: React.FC = () => {
       {/* 备注编辑弹窗 */}
       <RhineDialog
         open={Boolean(noteTarget)}
-        onOpenChange={(o) => !o && setNoteTarget(null)}
-        title={noteTarget ? `编辑备注 · #${noteTarget.id}` : "编辑备注"}
+        onOpenChange={(o) => {
+          if (!o) {
+            setNoteTarget(null);
+            setNoteTargets([]);
+          }
+        }}
+        title={
+          noteTargets.length > 1
+            ? `批量编辑备注（共 ${noteTargets.length} 项）`
+            : noteTarget
+            ? `编辑备注 · #${noteTarget.id}`
+            : "编辑备注"
+        }
         width={420}
       >
         <div className="space-y-3">
           <div className="text-[12px] text-[var(--text-secondary)]">
-            {noteTarget?.product_name ?? noteTarget?.bp_name ?? ""}
+            {noteTargets.length > 1
+              ? `将为选中的 ${noteTargets.length} 条计划统一写入备注`
+              : noteTarget?.product_name ?? noteTarget?.bp_name ?? ""}
           </div>
           <RhineInput
             label="备注内容"
@@ -2335,13 +3150,23 @@ export const IndustryPage: React.FC = () => {
             placeholder="输入计划备注..."
             onKeyDown={(e) => {
               if (e.key === "Enter" && noteTarget) {
-                void handlePatchPlan(noteTarget.id, { notes: noteDraft }, "备注已保存");
-                setNoteTarget(null);
+                const list = noteTargets.length > 1 ? noteTargets : [noteTarget];
+                void Promise.all(list.map((it) => handlePatchPlan(it.id, { notes: noteDraft }))).then(() => {
+                  pushToast("备注已保存", `已更新 ${list.length} 项`, "success");
+                  setNoteTarget(null);
+                  setNoteTargets([]);
+                });
               }
             }}
           />
           <div className="flex justify-end gap-2">
-            <RhineButton size="compact" onClick={() => setNoteTarget(null)}>
+            <RhineButton
+              size="compact"
+              onClick={() => {
+                setNoteTarget(null);
+                setNoteTargets([]);
+              }}
+            >
               取消
             </RhineButton>
             <RhineButton
@@ -2349,13 +3174,235 @@ export const IndustryPage: React.FC = () => {
               variant="primary"
               onClick={() => {
                 if (noteTarget) {
-                  void handlePatchPlan(noteTarget.id, { notes: noteDraft }, "备注已保存");
+                  const list = noteTargets.length > 1 ? noteTargets : [noteTarget];
+                  void Promise.all(list.map((it) => handlePatchPlan(it.id, { notes: noteDraft }))).then(() => {
+                    pushToast("备注已保存", `已更新 ${list.length} 项`, "success");
+                    setNoteTarget(null);
+                    setNoteTargets([]);
+                  });
                 }
-                setNoteTarget(null);
               }}
             >
               保存
             </RhineButton>
+          </div>
+        </div>
+      </RhineDialog>
+
+      {/* 统一策略配置弹窗（定价口径 + 挂买单净差价门槛 + 一键最优与排线） */}
+      <RhineDialog
+        open={strategyDialogOpen}
+        onOpenChange={setStrategyDialogOpen}
+        title="工业策略配置"
+        subtitle="持久化到 settings.json，采购小助手、BOM 决策与「一键全部最优」共用"
+        width={520}
+        footer={
+          <div className="flex items-center justify-between w-full">
+            <RhineButton size="compact" onClick={() => void handleSavePrices()}>
+              保存价格快照
+            </RhineButton>
+            <div className="flex items-center gap-2">
+              <RhineButton onClick={() => setStrategyDialogOpen(false)}>取消</RhineButton>
+              <RhineButton
+                variant="primary"
+                disabled={strategySaving}
+                onClick={() => void handleSaveStrategyDialog()}
+              >
+                {strategySaving ? "保存中..." : "保存并应用"}
+              </RhineButton>
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-[12px]">
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold text-[var(--text-secondary)]">定价口径</div>
+            <div className="flex items-center gap-2">
+              <span className="w-10 text-[var(--text-secondary)]">材料</span>
+              <select
+                value={strategyDraft.mat_hub}
+                onChange={(e) => setStrategyDraft((d) => ({ ...d, mat_hub: e.target.value }))}
+                className="h-7 flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
+              >
+                {hubs.map((h) => (
+                  <option key={h} value={h}>{h}</option>
+                ))}
+              </select>
+              <select
+                value={strategyDraft.mat_price_type}
+                onChange={(e) => setStrategyDraft((d) => ({ ...d, mat_price_type: e.target.value as "sell" | "buy" | "tiered" }))}
+                className="h-7 w-28 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
+              >
+                <option value="tiered">智能分级</option>
+                {priceTypes.map((pt) => (
+                  <option key={pt.value} value={pt.value}>{pt.label}</option>
+                ))}
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max="100"
+                value={strategyDraft.mat_mult}
+                onChange={(e) => setStrategyDraft((d) => ({ ...d, mat_mult: e.target.value }))}
+                className="w-16 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
+                title="材料价格系数"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-10 text-[var(--text-secondary)]">成品</span>
+              <select
+                value={strategyDraft.prod_hub}
+                onChange={(e) => setStrategyDraft((d) => ({ ...d, prod_hub: e.target.value }))}
+                className="h-7 flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
+              >
+                {hubs.map((h) => (
+                  <option key={h} value={h}>{h}</option>
+                ))}
+              </select>
+              <select
+                value={strategyDraft.prod_price_type}
+                onChange={(e) => setStrategyDraft((d) => ({ ...d, prod_price_type: e.target.value as "sell" | "buy" }))}
+                className="h-7 w-28 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
+              >
+                {priceTypes.map((pt) => (
+                  <option key={pt.value} value={pt.value}>{pt.label}</option>
+                ))}
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max="100"
+                value={strategyDraft.prod_mult}
+                onChange={(e) => setStrategyDraft((d) => ({ ...d, prod_mult: e.target.value }))}
+                className="w-16 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
+                title="成品价格系数"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-3 border-t border-[var(--border)]/60">
+            <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+              挂买单净差价门槛（智能分级下生效，未达标自动归入拖卖单）
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    买单中介费 (%)
+                    {!buyBrokerIsManual && buyBrokerSource ? (
+                      <span className="ml-1 text-[10px] text-[var(--accent-green)]">自动·{buyBrokerSource}</span>
+                    ) : null}
+                  </span>
+                  {strategyDraft.buy_order_broker_pct.trim() !== "" && (
+                    <button
+                      type="button"
+                      onClick={() => setStrategyDraft((d) => ({ ...d, buy_order_broker_pct: "" }))}
+                      className="text-[10px] text-[var(--primary)] hover:underline cursor-pointer"
+                    >
+                      恢复读角色
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0"
+                  max="10"
+                  placeholder={`自动 ${buyBrokerPct}%`}
+                  value={strategyDraft.buy_order_broker_pct}
+                  onChange={(e) => setStrategyDraft((d) => ({ ...d, buy_order_broker_pct: e.target.value }))}
+                  className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">最低净省钱率 (%)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="50"
+                  value={strategyDraft.min_buy_net_save_pct}
+                  onChange={(e) => setStrategyDraft((d) => ({ ...d, min_buy_net_save_pct: e.target.value }))}
+                  className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">最低净省钱额 (M)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={strategyDraft.min_buy_net_save_m}
+                  onChange={(e) => setStrategyDraft((d) => ({ ...d, min_buy_net_save_m: e.target.value }))}
+                  className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-3 border-t border-[var(--border)]/60">
+            <div className="text-[11px] font-semibold text-[var(--text-secondary)]">一键最优与排线策略</div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">自制最低省钱比例 (%)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="50"
+                  value={strategyDraft.min_make_save_pct}
+                  onChange={(e) => setStrategyDraft((d) => ({ ...d, min_make_save_pct: e.target.value }))}
+                  className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">自制最低省钱额 (M)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={strategyDraft.min_make_save_m}
+                  onChange={(e) => setStrategyDraft((d) => ({ ...d, min_make_save_m: e.target.value }))}
+                  className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">子项目标工期上限</span>
+                <select
+                  value={strategyDraft.target_child_hours}
+                  onChange={(e) => setStrategyDraft((d) => ({ ...d, target_child_hours: e.target.value }))}
+                  className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
+                >
+                  <option value="0">不自动拆并行</option>
+                  <option value="12">≤ 12 小时</option>
+                  <option value="24">≤ 1 天</option>
+                  <option value="48">≤ 2 天</option>
+                  <option value="72">≤ 3 天</option>
+                  <option value="168">≤ 7 天</option>
+                  <option value="336">≤ 14 天</option>
+                  <option value="720">≤ 30 天</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">蓝图复用策略</span>
+                <select
+                  value={strategyDraft.bp_reuse_strategy}
+                  onChange={(e) =>
+                    setStrategyDraft((d) => ({
+                      ...d,
+                      bp_reuse_strategy: e.target.value as "slot_saver" | "speed" | "clear_scraps",
+                    }))
+                  }
+                  className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
+                >
+                  <option value="slot_saver">省槽位优先</option>
+                  <option value="speed">工期优先</option>
+                  <option value="clear_scraps">清仓零碎</option>
+                </select>
+              </label>
+            </div>
           </div>
         </div>
       </RhineDialog>
@@ -2373,7 +3420,13 @@ export const IndustryPage: React.FC = () => {
       <PlanEditDialog
         open={Boolean(editingPlan)}
         plan={editingPlan}
-        onOpenChange={(o) => !o && setEditingPlan(null)}
+        batchPlans={batchEditingPlans}
+        onOpenChange={(o) => {
+          if (!o) {
+            setEditingPlan(null);
+            setBatchEditingPlans([]);
+          }
+        }}
         onSaved={() => {
           pushToast("计划已更新", "参数已保存并重算指标", "success");
           loadPlans();
@@ -2403,12 +3456,22 @@ export const IndustryPage: React.FC = () => {
           loadPlans();
         }}
         onError={(m) => pushToast("绑定蓝图失败", m, "error")}
+        onCreatePrereq={(req) => {
+          setResearchPrefill(req);
+          setResearchOpen(true);
+        }}
       />
       <ChildParallelDialog
         open={childParallelTarget !== null}
         planId={childParallelTarget?.id ?? null}
+        planIds={childParallelIds}
         planName={childParallelTarget?.product_name ?? childParallelTarget?.bp_name}
-        onOpenChange={(o) => !o && setChildParallelTarget(null)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setChildParallelTarget(null);
+            setChildParallelIds([]);
+          }
+        }}
         onSaved={() => {
           pushToast("子计划并行已更新", "已重算产线配置", "success");
           loadPlans();
@@ -2431,12 +3494,39 @@ export const IndustryPage: React.FC = () => {
       />
       <ResearchCopyInventionDialog
         open={researchOpen}
-        onOpenChange={setResearchOpen}
+        onOpenChange={(o) => {
+          setResearchOpen(o);
+          if (!o) setResearchPrefill(null);
+        }}
+        initialMode={researchPrefill?.mode}
+        initialTypeId={researchPrefill?.typeId}
+        initialName={researchPrefill?.name}
+        initialRuns={researchPrefill?.runs}
+        initialParallels={researchPrefill?.parallels}
         onCreated={() => {
           pushToast("已加入计划", "研究/拷贝/发明计划已创建", "success");
           loadPlans();
         }}
         onError={(m) => pushToast("创建计划失败", m, "error")}
+      />
+      <BlueprintAuditDialog
+        open={bpAuditOpen}
+        motherPlanId={bpAuditMother?.id ?? null}
+        motherPlanName={bpAuditMother?.name}
+        onClearMotherFilter={() => setBpAuditMother(null)}
+        onOpenChange={(o) => {
+          setBpAuditOpen(o);
+          if (!o) setBpAuditMother(null);
+        }}
+        onJumpToPlan={(pid) => {
+          openPlanBlueprintInline(pid);
+        }}
+        onChanged={(msg) => {
+          if (msg) pushToast("蓝图齐套", msg, "success");
+          loadPlans(true);
+          loadBlueprintAuditSummary();
+        }}
+        onError={(m) => pushToast("蓝图齐套检查失败", m, "error")}
       />
       <MassParallelDialog
         open={parallelTargets.length > 0}
@@ -2449,9 +3539,9 @@ export const IndustryPage: React.FC = () => {
         onError={(m) => pushToast("更新并行失败", m, "error")}
       />
       <DecomposeDialog
-        open={decomposeTarget !== null}
-        plan={decomposeTarget}
-        onOpenChange={(o) => !o && setDecomposeTarget(null)}
+        open={decomposeTargets.length > 0}
+        plans={decomposeTargets}
+        onOpenChange={(o) => !o && setDecomposeTargets([])}
         onApplied={(summary) => {
           pushToast("BOM 拆解完成", summary || "已批量生成子制造计划", "success");
           loadPlans();

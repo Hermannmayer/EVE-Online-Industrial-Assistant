@@ -34,12 +34,31 @@ __all__ = [
 ]
 
 _DUCKDB_THREADS = 2
-_DUCKDB_MEMORY_LIMIT = "512MB"
+_DUCKDB_MEMORY_LIMIT = "256MB"
 _DUCKDB_LOCK = threading.RLock()
 _SHARED_READ_CON: duckdb.DuckDBPyConnection | None = None
+_SHARED_READ_LAST_USED: float = 0.0
+_SHARED_READ_IDLE_SEC: float = 120.0
 _LATEST_DATE_TTL_SEC = 30.0
 _LATEST_DATE_CACHE: dict[tuple[str, int | None], tuple[float, int, str | None]] = {}
 _LATEST_DATE_LOCK = threading.Lock()
+
+
+def release_idle_duckdb(*, force: bool = False) -> None:
+    """释放空闲超时（或强制）的共享只读 DuckDB 连接以归还 OS 内存。"""
+    global _SHARED_READ_CON, _SHARED_READ_LAST_USED
+    with _DUCKDB_LOCK:
+        if _SHARED_READ_CON is None:
+            return
+        idle = time.monotonic() - _SHARED_READ_LAST_USED
+        if not force and idle < _SHARED_READ_IDLE_SEC:
+            return
+        try:
+            _SHARED_READ_CON.close()
+        except Exception:
+            log.debug("释放空闲 DuckDB 连接失败", exc_info=True)
+        _SHARED_READ_CON = None
+        _SHARED_READ_LAST_USED = 0.0
 
 
 def _configure_duckdb(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
@@ -67,11 +86,15 @@ def _get_cache_generation() -> int:
 
 @contextmanager
 def _shared_read_duckdb() -> Generator[duckdb.DuckDBPyConnection]:
-    """借用进程级受控只读 DuckDB 连接（RLock 串行化，异常后安全重建）。"""
-    global _SHARED_READ_CON
+    """借用进程级受控只读 DuckDB 连接（RLock 串行化，空闲超时或异常后安全重建）。"""
+    global _SHARED_READ_CON, _SHARED_READ_LAST_USED
     with _DUCKDB_LOCK:
+        now = time.monotonic()
+        if _SHARED_READ_CON is not None and (now - _SHARED_READ_LAST_USED) >= _SHARED_READ_IDLE_SEC:
+            release_idle_duckdb(force=True)
         if _SHARED_READ_CON is None:
             _SHARED_READ_CON = _new_limited_duckdb()
+        _SHARED_READ_LAST_USED = now
         try:
             yield _SHARED_READ_CON
         except duckdb.Error:
@@ -80,7 +103,10 @@ def _shared_read_duckdb() -> Generator[duckdb.DuckDBPyConnection]:
             except Exception:
                 log.debug("关闭异常 DuckDB 连接失败", exc_info=True)
             _SHARED_READ_CON = None
+            _SHARED_READ_LAST_USED = 0.0
             raise
+        finally:
+            _SHARED_READ_LAST_USED = time.monotonic()
 
 
 _EXPORT_BATCH_SIZE = 50_000

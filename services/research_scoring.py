@@ -123,6 +123,112 @@ def research_skill_levels(conn, blueprint_type_id: int, activity: str, skills: d
     return s1, s2, enc, " / ".join(parts)
 
 
+def _estimate_downstream_t2_metrics(
+    db,
+    t2_blueprint_type_id: int,
+    *,
+    output_me: int,
+    output_te: int,
+    mat_hub: str,
+    sell_hub: str,
+    price_type_mat: str,
+    price_type_prod: str,
+    system_id: int | None,
+    char_config: dict,
+    bpc_unit_cost: float,
+    expected_runs: float,
+    fac_tax: float,
+) -> dict:
+    """估算发明产出 T2 蓝图对应的下游单流程制造收益（已扣减本次发明分摊费）。"""
+    import services.scoring_service as _ss
+
+    empty = {
+        "downstream_available": False,
+        "downstream_product_type_id": 0,
+        "downstream_product_name": "",
+        "downstream_revenue_per_run": 0.0,
+        "downstream_mfg_cost_per_run": 0.0,
+        "expected_net_profit_per_run": 0.0,
+        "expected_total_profit": 0.0,
+        "expected_margin_pct": 0.0,
+        "output_me": int(output_me),
+        "output_te": int(output_te),
+    }
+    if not t2_blueprint_type_id:
+        return empty
+    try:
+        with db.connect("bp", "ref") as conn:
+            row = conn.execute(
+                "SELECT bp.product_type_id, COALESCE(i.zh_name, i.en_name, '') "
+                "FROM blueprint_products bp "
+                "LEFT JOIN ref.item i ON i.type_id = bp.product_type_id "
+                "WHERE bp.activity = 'manufacturing' AND bp.blueprint_type_id = ? LIMIT 1",
+                (int(t2_blueprint_type_id),),
+            ).fetchone()
+    except Exception:
+        log.debug("反查发明下游制造产物失败 t2_bp=%s", t2_blueprint_type_id, exc_info=True)
+        return empty
+    if not row or not row[0]:
+        return empty
+    prod_id = int(row[0])
+    prod_name = str(row[1] or prod_id)
+    try:
+        mfg = _ss.ScoringService.calculate_plan_metrics(
+            {
+                "product_type_id": prod_id,
+                "blueprint_type_id": int(t2_blueprint_type_id),
+                "activity": "manufacturing",
+                "me_level": int(output_me),
+                "te_level": int(output_te),
+                "runs": 1,
+                "parallels": 1,
+                "solar_system_id": system_id,
+                "facility_tax": fac_tax,
+            },
+            char_config or {},
+            mat_hub=mat_hub,
+            sell_hub=sell_hub,
+            price_type_mat=price_type_mat,
+            price_type_prod=price_type_prod,
+            system_id=system_id,
+        )
+    except Exception:
+        log.debug("估算发明下游 T2 制造收益失败 prod=%s", prod_id, exc_info=True)
+        return {
+            **empty,
+            "downstream_product_type_id": prod_id,
+            "downstream_product_name": prod_name,
+        }
+    rev = float(mfg.get("revenue_per_run") or mfg.get("revenue") or 0.0)
+    mat_c = float(mfg.get("material_cost") or 0.0)
+    fees_c = float(mfg.get("fees_per_run") or mfg.get("fees") or 0.0)
+    mfg_cost = mat_c + fees_c
+    if rev <= 0 or mfg_cost <= 0:
+        return {
+            **empty,
+            "downstream_product_type_id": prod_id,
+            "downstream_product_name": prod_name,
+            "downstream_revenue_per_run": round(rev, 2),
+            "downstream_mfg_cost_per_run": round(mfg_cost, 2),
+        }
+    net_per_run = rev - mfg_cost - float(bpc_unit_cost)
+    denom = mfg_cost + float(bpc_unit_cost)
+    margin_pct = round(net_per_run / denom * 100.0, 2) if denom > 0 else 0.0
+    total_profit = round(net_per_run * max(0.0, float(expected_runs)), 2)
+    return {
+        "downstream_available": True,
+        "downstream_product_type_id": prod_id,
+        "downstream_product_name": prod_name,
+        "downstream_revenue_per_run": round(rev, 2),
+        "downstream_mfg_cost_per_run": round(mfg_cost, 2),
+        "expected_net_profit_per_run": round(net_per_run, 2),
+        "expected_total_profit": total_profit,
+        "expected_margin_pct": margin_pct,
+        "output_me": int(output_me),
+        "output_te": int(output_te),
+    }
+
+
 def calculate_research_metrics(
     plan_data: dict,
     char_config: dict,
@@ -399,38 +505,79 @@ def calculate_research_metrics(
         )
         total_seconds = time_per_job * job_k
 
-    product_id = int(plan_data.get("product_type_id") or 0)
-    product_price = 0.0
-    if product_id:
-        with db.connect("mkt") as conn:
-            row = conn.execute(
-                "SELECT sell_price, buy_price FROM market_prices WHERE type_id = ? LIMIT 1",
-                (product_id,),
-            ).fetchone()
-            if row:
-                product_price = float(row[0] or 0) or float(row[1] or 0)
-    revenue = product_price * output_runs
-
     material_cost = float(cost.get("material_cost", cost.get("total_material_cost", 0.0)))
     fee = float(cost.get("fee", cost.get("total_fee", 0.0)))
     input_bpc_cost = float(cost.get("input_bpc_cost", 0.0))
-    total_cost = material_cost + fee + input_bpc_cost
-    profit = revenue - total_cost
-    margin = (profit / total_cost * 100) if total_cost > 0 else 0.0
+    total_cost = round(material_cost + fee + input_bpc_cost, 2)
+
+    is_cost_only = activity != ACTIVITY_INVENTION
+    downstream: dict = {}
+    if activity == ACTIVITY_INVENTION:
+        from domain.research import invention_output_me_te
+
+        out_me, out_te = invention_output_me_te(decryptor)
+        exp_runs_f = (
+            float(plan_data["actual_output_runs"])
+            if plan_data.get("actual_output_runs") is not None
+            else float(cost.get("expected_runs") or 0.0)
+        )
+        unit_research_cost = round(total_cost / exp_runs_f, 2) if exp_runs_f > 0 else 0.0
+        extra["bpc_unit_cost"] = unit_research_cost
+        downstream = _estimate_downstream_t2_metrics(
+            db,
+            blueprint_type_id,
+            output_me=out_me,
+            output_te=out_te,
+            mat_hub=mat_hub,
+            sell_hub=sell_hub,
+            price_type_mat=price_type_mat,
+            price_type_prod=price_type_prod,
+            system_id=system_id,
+            char_config=char_config,
+            bpc_unit_cost=unit_research_cost,
+            expected_runs=exp_runs_f,
+            fac_tax=fac_tax,
+        )
+        if downstream.get("downstream_available"):
+            revenue = round(float(downstream["downstream_revenue_per_run"]) * max(0.0, exp_runs_f), 2)
+            profit = float(downstream["expected_total_profit"])
+            margin = float(downstream["expected_margin_pct"])
+            iskph = round(profit / (total_seconds / 3600), 2) if total_seconds > 0 else 0.0
+        else:
+            revenue = 0.0
+            profit = 0.0
+            margin = 0.0
+            iskph = 0.0
+    elif activity == ACTIVITY_COPYING:
+        unit_research_cost = round(total_cost / max(1, output_runs), 2)
+        revenue = 0.0
+        profit = 0.0
+        margin = 0.0
+        iskph = 0.0
+    else:
+        unit_research_cost = round(total_cost / max(1, job_k), 2)
+        revenue = 0.0
+        profit = 0.0
+        margin = 0.0
+        iskph = 0.0
+
     hours_per_job = (time_per_job / 3600) if time_per_job else 0.0
 
     return {
         "material_cost": round(material_cost, 2),
+        "total_cost": total_cost,
+        "unit_research_cost": unit_research_cost,
+        "is_cost_only": is_cost_only,
         "profit": round(profit, 2),
         "margin": round(margin, 2),
         "score": 0.0,
-        "iskph": round(profit / (total_seconds / 3600), 2) if total_seconds > 0 else 0.0,
+        "iskph": iskph,
         "calculated_time": round(total_seconds),
         "daily_output": round((24.0 / hours_per_job) if hours_per_job > 0 else 0.0, 1),
-        "revenue": round(revenue, 2),
+        "revenue": revenue,
         "fees": round(fee, 2),
         "materials": materials_with_names(db, cost.get("materials", []), prices),
-        "revenue_per_run": round(revenue, 2),
+        "revenue_per_run": revenue,
         "fees_per_run": fee,
         "structure_mat_saving": 1.0,
         "structure_time_mod": round(structure_time_mod, 4),
@@ -442,9 +589,12 @@ def calculate_research_metrics(
         "input_blueprint_type_id": input_bp_type_id,
         "breakdown": {
             "activity": activity,
+            "is_cost_only": is_cost_only,
             "material_cost": round(material_cost, 2),
             "installation_fee": round(fee, 2),
             "input_bpc_cost": round(input_bpc_cost, 2),
+            "total_cost": total_cost,
+            "unit_research_cost": unit_research_cost,
             "sci": round(sci, 6),
             "structure_cost_mult": round(structure_mult, 4),
             "structure_time_mod": round(structure_time_mod, 4),
@@ -452,7 +602,7 @@ def calculate_research_metrics(
             "job_count": job_k,
             "time_per_job": round(time_per_job),
             "total_time": round(total_seconds),
-            "prod_price": round(product_price, 2),
             **extra,
+            **downstream,
         },
     }

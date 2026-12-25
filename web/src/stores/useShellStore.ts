@@ -135,14 +135,62 @@ interface ShellState {
   setPriceFreshness: (f: PriceFreshness) => void;
   setSyncDomains: (domains: SyncDomain[]) => void;
   setAiAlertBadge: (n: number) => void;
+  confirmDialog: ConfirmDialogState;
+  openConfirm: (opts: ConfirmDialogOptions) => Promise<boolean>;
+  resolveConfirm: (ok: boolean) => void;
+}
+
+export interface ConfirmDialogOptions {
+  title?: string;
+  message: string;
+  confirmText?: string;
+  cancelText?: string;
+  danger?: boolean;
+}
+
+interface ConfirmDialogState extends ConfirmDialogOptions {
+  open: boolean;
+  resolve: ((ok: boolean) => void) | null;
+}
+
+const THEME_CACHE_KEY = "rhine_theme_cache";
+
+const _VALID_ACCENTS = new Set<AccentId>(["orange", "green", "blue", "crimson"]);
+
+function readCachedTheme(): { themeId: ThemeId; accent: AccentId; fontSize: number } {
+  let cached: { themeId?: string; accent?: string; fontSize?: number } | null = null;
+  try {
+    const raw = window.localStorage.getItem(THEME_CACHE_KEY);
+    if (raw) cached = JSON.parse(raw) as { themeId?: string; accent?: string; fontSize?: number };
+  } catch {
+    cached = null;
+  }
+  const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const urlTheme = params?.get("_theme") || null;
+  const urlAccent = params?.get("_accent") || null;
+  const domTheme = typeof document !== "undefined" ? document.documentElement.getAttribute("data-theme") : null;
+  const domAccent = typeof document !== "undefined" ? document.documentElement.getAttribute("data-accent") : null;
+  const themeId = resolveThemeId(String(urlTheme || domTheme || cached?.themeId || "rhine-lab-dark"));
+  const candidateAccent = String(urlAccent || domAccent || cached?.accent || RHINE_DEFAULTS.accent) as AccentId;
+  const accent = _VALID_ACCENTS.has(candidateAccent) ? candidateAccent : RHINE_DEFAULTS.accent;
+  const fontSize = Math.max(10, Math.min(20, Number(cached?.fontSize ?? 13) || 13));
+  return { themeId, accent, fontSize };
 }
 
 function applyDomTheme(themeId: ThemeId, accent: AccentId, fontSize: number) {
   const root = document.documentElement;
   root.setAttribute("data-theme", themeId);
   root.setAttribute("data-accent", accent);
+  root.style.backgroundColor = themeId.includes("light") ? "#f3f0e8" : "#0d1015";
   root.style.setProperty("--base-font-px", `${fontSize}px`);
   root.style.setProperty("--font-scale", String((fontSize / 13).toFixed(3)));
+  const bootStyle = document.getElementById("rhine-boot-bg");
+  if (bootStyle) bootStyle.remove();
+  try {
+    window.localStorage.setItem(THEME_CACHE_KEY, JSON.stringify({ themeId, accent, fontSize }));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 let toastSeq = 0;
@@ -169,11 +217,38 @@ function normalizeIntervalMinutes(raw: unknown, fallback = 30): number {
   return Math.max(0, Math.min(1440, Math.round(n)));
 }
 
+const _initTheme = typeof window !== "undefined" ? readCachedTheme() : { themeId: "rhine-lab-dark" as ThemeId, accent: RHINE_DEFAULTS.accent, fontSize: 13 };
+if (typeof document !== "undefined") {
+  applyDomTheme(_initTheme.themeId, _initTheme.accent, _initTheme.fontSize);
+}
+
 export const useShellStore = create<ShellState>((set, get) => ({
   initialized: false,
-  themeId: "rhine-lab-dark",
-  rhine: { ...RHINE_DEFAULTS },
-  fontSize: 13,
+  themeId: _initTheme.themeId,
+  rhine: { ...RHINE_DEFAULTS, accent: _initTheme.accent },
+  fontSize: _initTheme.fontSize,
+  confirmDialog: { open: false, message: "", resolve: null },
+  openConfirm: (opts) =>
+    new Promise<boolean>((resolve) => {
+      const prev = get().confirmDialog.resolve;
+      if (prev) prev(false);
+      set({
+        confirmDialog: {
+          open: true,
+          title: opts.title ?? "请确认",
+          message: opts.message,
+          confirmText: opts.confirmText ?? "确定",
+          cancelText: opts.cancelText ?? "取消",
+          danger: Boolean(opts.danger),
+          resolve,
+        },
+      });
+    }),
+  resolveConfirm: (ok) => {
+    const r = get().confirmDialog.resolve;
+    set({ confirmDialog: { open: false, message: "", resolve: null } });
+    if (r) r(ok);
+  },
   activeNav: "query",
   transitionTick: 0,
   navCollapsed: false,
@@ -211,6 +286,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   /** 拉取设置、系统状态与 AI 配置并同步主题与壳层属性。 */
   hydrate: async () => {
     try {
+      const isToolWindow = typeof window !== "undefined" && window.location.pathname.startsWith("/window/");
       const [settings, status, aiCfg] = await Promise.all([
         apiGet<Record<string, unknown>>("/api/system/settings"),
         apiGet<{
@@ -220,7 +296,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
           update_interval?: number;
           ai_configured?: boolean;
         }>("/api/system/status"),
-        apiGet<{ configured?: boolean }>("/api/ai/config").catch(() => null),
+        isToolWindow ? Promise.resolve(null) : apiGet<{ configured?: boolean }>("/api/ai/config").catch(() => null),
       ]);
       const themeId = resolveThemeId(String(settings.theme ?? "rhine-lab-dark"));
       const rawRhine = (settings.rhine as Partial<RhineOptions>) || {};
@@ -266,7 +342,6 @@ export const useShellStore = create<ShellState>((set, get) => ({
         settingsRaw: settings,
       });
     } catch (err) {
-      applyDomTheme("rhine-lab-dark", "orange", 13);
       set({ initialized: true, statusText: `初始化读取设置失败: ${String(err)}` });
     }
   },

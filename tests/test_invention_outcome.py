@@ -372,3 +372,51 @@ class TestT3InventionBpcCost:
         assert row is not None, "T3 发明应产出 BPC"
         assert row[0] == 20
         assert row[1] > 0, "T3 发明产出必须写入期望单流程成本（与 T2 同口径）"
+
+
+class TestResearchMetricsNonNegativeHundred:
+    def test_copying_is_cost_only_and_invention_has_unit_cost(self, t3_research_env):
+        """科研指标回归：拷贝标记 is_cost_only 且不返回 -100%，发明给出单流程发明费与时长。"""
+        from services.research_scoring import calculate_research_metrics
+
+        copy_m = calculate_research_metrics(
+            {"product_type_id": T1_BP, "blueprint_type_id": T1_BP, "activity": "copying"},
+            {},
+            activity="copying",
+            mat_hub="Jita",
+            sell_hub="Jita",
+            price_type_mat="sell",
+            price_type_prod="sell",
+            system_id=30000142,
+            effective_system_id=30000142,
+            structure_cost_mult=1.0,
+            structure_time_mod=1.0,
+            fac_tax=0.25,
+            runs=10,
+            parallels=2,
+        )
+        assert copy_m["is_cost_only"] is True
+        assert copy_m["margin"] == 0.0
+        assert copy_m["profit"] == 0.0
+        assert "unit_research_cost" in copy_m
+
+        inv_m = calculate_research_metrics(
+            {"product_type_id": T3_BP, "blueprint_type_id": T3_BP, "activity": "invention"},
+            {},
+            activity="invention",
+            mat_hub="Jita",
+            sell_hub="Jita",
+            price_type_mat="sell",
+            price_type_prod="sell",
+            system_id=30000142,
+            effective_system_id=30000142,
+            structure_cost_mult=1.0,
+            structure_time_mod=1.0,
+            fac_tax=0.25,
+            runs=5,
+            parallels=1,
+        )
+        assert inv_m["is_cost_only"] is False
+        assert inv_m["unit_research_cost"] > 0
+        assert inv_m["breakdown"]["expected_runs"] > 0
+        assert inv_m["breakdown"]["time_per_job"] > 0

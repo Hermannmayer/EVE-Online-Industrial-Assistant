@@ -172,6 +172,11 @@ def calculate_personal_margin(
     完整说明见 docs/dev/module-notes.md 的 services/plan_metrics.py :: calculate_personal_margin 一节。
     """
     try:
+        from domain.research import SCIENCE_ACTIVITIES
+
+        if result.get("is_cost_only") or result.get("activity") in SCIENCE_ACTIVITIES:
+            return float(result.get("margin", 0.0) or 0.0)
+
         total_mult = max(runs, 1) * max(parallels, 1)
         fallback = result.get("margin", 0) or 0
         revenue_per_run = result.get("revenue_per_run", 0) or 0

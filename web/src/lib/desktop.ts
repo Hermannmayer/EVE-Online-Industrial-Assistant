@@ -94,7 +94,12 @@ export async function openToolWindow(
     return;
   }
   const features = `popup=yes,width=${width},height=${height},resizable=yes,scrollbars=yes`;
-  window.open(path, `eve_tool_${key}`, features);
+  const url = new URL(path, window.location.origin);
+  const themeId = document.documentElement.getAttribute("data-theme");
+  const accent = document.documentElement.getAttribute("data-accent");
+  if (themeId) url.searchParams.set("_theme", themeId);
+  if (accent) url.searchParams.set("_accent", accent);
+  window.open(`${url.pathname}${url.search}${url.hash}`, `eve_tool_${key}`, features);
 }
 
 export async function setToolOnTop(key: string, onTop: boolean): Promise<boolean> {
@@ -169,4 +174,12 @@ export async function readFromClipboard(): Promise<string> {
   } catch {
     return "";
   }
+}
+
+/** 将本地库旧顺序蓝图名（如「...蓝图 II」「...蓝图 S」）转为游戏内可搜索的名称（「... II 蓝图」「... S 蓝图」）。 */
+export function formatBlueprintGameName(name: string): string {
+  const raw = (name || "").trim();
+  const m = raw.match(/^(.+)蓝图\s+(I{1,3}|S|M|L|XL)$/);
+  if (m) return `${m[1].trimEnd()} ${m[2]} 蓝图`;
+  return raw;
 }

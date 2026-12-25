@@ -12,6 +12,7 @@ import { RhineIcon } from "../ui/RhineIcon";
 import { useIsDesktop, WindowPinButton } from "../ui/RhineControls";
 import { RhineBackground } from "./RhineBackground";
 import { RhineToastOverlay, RhineTransitionOverlay } from "./RhineOverlays";
+import { RhineConfirmHost } from "../ui/RhineConfirmHost";
 import { SettingsDialog } from "../dialogs/SettingsDialog";
 import { CharSettingsDialog, HangarSettingsDialog } from "../dialogs/ConfigDialogs";
 import { InitWizardDialog } from "../dialogs/ExtendedDialogs";
@@ -108,7 +109,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     return () => window.removeEventListener("resize", sync);
   }, []);
 
-  const isSyncBusy = Object.values(activeJobs).some((j) => j.status === "running" && j.kind === "data_sync");
+  const activeSyncJob = Object.values(activeJobs).find((j) => j.status === "running" && j.kind === "data_sync") ?? null;
+  const isSyncBusy = activeSyncJob !== null;
+  const cancelActiveSync = async () => {
+    if (!activeSyncJob?.id) return;
+    try {
+      await apiSend("POST", `/api/system/jobs/${activeSyncJob.id}/cancel`);
+      pushToast("数据同步", "已发送停止请求", "info");
+    } catch (err) {
+      pushToast("停止失败", String(err), "error");
+    }
+  };
   const isDesktop = useIsDesktop();
   const navWidth = navCollapsed ? 56 : 160;
   const maxAiWidth = Math.max(300, Math.min(bodyWidth * 0.48, bodyWidth - navWidth - 480));
@@ -378,189 +389,187 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
         </div>
       </header>
 
-      {/* 2. 工具行（对齐 Main.qml:60-185） */}
+      {/* 2. 工具行（已合并为单一「数据同步中心」胶囊） */}
       <div
         style={{ height: "max(36px, calc(var(--fs-base) + 24px))", fontSize: "var(--fs-base)" }}
-        className="shrink-0 flex items-center justify-between px-3 bg-[var(--bg-surface)]/90 border-b border-[var(--border)]"
+        className="shrink-0 flex items-center justify-end gap-2 px-3 bg-[var(--bg-surface)]/90 border-b border-[var(--border)]"
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <div ref={regionMenuRef} className="relative shrink-0">
-            <button
-              type="button"
-              title="选择价格更新区域"
-              onClick={() => {
-                setRegionMenuOpen((v) => !v);
-                setSyncMenuOpen(false);
-              }}
-              style={{ fontSize: "var(--fs-base)" }}
-              className="flex items-center gap-1 px-2 py-1 rounded-[2px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-            >
-              <RhineIcon name="caret-down" size={12} />
-              <span className="whitespace-nowrap">{formatRegionLabel(updateRegions)}</span>
-            </button>
-            {regionMenuOpen && (
-              <div
-                style={{ fontSize: "var(--fs-base)" }}
-                className="absolute left-0 top-full mt-1 z-50 w-44 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1"
-              >
-                {TRADE_HUBS.map((hub) => (
-                  <label
-                    key={hub.name}
-                    className="flex items-center gap-2 px-2 py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer rounded-[2px]"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={updateRegions.includes(hub.name)}
-                      onChange={() => toggleRegion(hub.name)}
-                    />
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: hub.color }} />
-                    <span>{hub.label}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
+        <button
+          type="button"
+          onClick={toggleAi}
+          title={aiConfigured ? "AI 助手 (Ctrl+/)" : "尚未配置 AI，点击前往设置"}
+          style={{
+            fontSize: "var(--fs-base)",
+            color: aiOpen ? "var(--primary)" : "var(--text-primary)",
+          }}
+          className="flex items-center gap-1 px-2 py-1 rounded-[2px] bg-transparent border-0 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+        >
+          <RhineIcon name="star" size={13} />
+          <span className="whitespace-nowrap">{aiOpen ? "隐藏 AI" : "AI 助手"}</span>
+        </button>
 
-          <div className="h-4 w-[1px] bg-[var(--border)] shrink-0" />
-
-          <div className="flex items-center gap-1 text-[var(--text-secondary)] shrink-0">
-            <span
-              className="inline-block w-3 h-3 rounded-full shrink-0"
-              style={{ backgroundColor: freshnessColor }}
-            />
-            <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
-              {formatPriceAgeLabel(priceFreshness.label)}
-            </span>
-          </div>
-
+        <div ref={syncMenuRef} className="relative">
           <button
             type="button"
-            title="自动更新价格（点击切换开/关）"
-            onClick={toggleAutoUpdate}
+            title="数据同步中心（行情 / 历史 / 工业指数 / LP / 区域与自动拉取）"
+            onClick={() => {
+              setSyncMenuOpen((v) => {
+                const next = !v;
+                if (next) refreshSyncStatus();
+                return next;
+              });
+              setRegionMenuOpen(false);
+            }}
             style={{
               fontSize: "var(--fs-base)",
-              color: autoUpdateEnabled ? "var(--accent-green)" : "var(--text-secondary)",
+              color: isSyncBusy ? "var(--accent-cyan)" : "var(--text-primary)",
             }}
-            className="flex items-center gap-1 px-2 py-1 rounded-[2px] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors shrink-0"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[var(--bg-surface-light)]/70 border border-[var(--border)]/80 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
           >
-            <RhineIcon name="clock" size={13} />
-            <span className="whitespace-nowrap">{autoUpdateText}</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={toggleAi}
-            title={aiConfigured ? "AI 助手 (Ctrl+/)" : "尚未配置 AI，点击前往设置"}
-            style={{
-              fontSize: "var(--fs-base)",
-              color: aiOpen ? "var(--primary)" : "var(--text-primary)",
-            }}
-            className="flex items-center gap-1 px-2 py-1 rounded-[2px] bg-transparent border-0 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-          >
-            <RhineIcon name="star" size={13} />
-            <span className="whitespace-nowrap">{aiOpen ? "隐藏 AI" : "AI 助手"}</span>
-          </button>
-
-          <div ref={syncMenuRef} className="relative">
-            <button
-              type="button"
-              title="数据同步（行情 / 历史 / 工业指数 / LP）"
-              onClick={() => {
-                setSyncMenuOpen((v) => {
-                  const next = !v;
-                  if (next) refreshSyncStatus();
-                  return next;
-                });
-                setRegionMenuOpen(false);
-              }}
-              style={{
-                fontSize: "var(--fs-base)",
-                color: isSyncBusy ? "var(--accent-cyan)" : "var(--text-primary)",
-              }}
-              className="flex items-center gap-1 px-2 py-1 rounded-[2px] bg-transparent border-0 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-            >
-              <RhineIcon
-                name="arrows-clockwise"
-                size={13}
-                className={isSyncBusy ? "animate-spin" : ""}
+            {isSyncBusy ? (
+              <RhineIcon name="arrows-clockwise" size={13} className="animate-spin text-[var(--accent-cyan)]" />
+            ) : (
+              <span
+                className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: freshnessColor }}
               />
-              <span className="whitespace-nowrap">{isSyncBusy ? "同步中…" : "数据同步"}</span>
-              <RhineIcon name="caret-down" size={11} />
-            </button>
-            {syncMenuOpen && (
-              <div
-                style={{ fontSize: "var(--fs-base)" }}
-                className="absolute right-0 top-full mt-1 z-50 w-64 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1"
-              >
+            )}
+            <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
+              {isSyncBusy
+                ? `同步中 · ${activeSyncJob?.message || activeSyncJob?.title || "处理中"}`
+                : `${formatPriceAgeLabel(priceFreshness.label)} · ${formatRegionLabel(updateRegions).replace(/^区域:\s*/, "")}`}
+            </span>
+            <RhineIcon name="caret-down" size={11} />
+          </button>
+
+          {syncMenuOpen && (
+            <div
+              style={{ fontSize: "var(--fs-base)" }}
+              className="absolute right-0 top-full mt-1 z-50 w-80 bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-2 space-y-2"
+            >
+              {/* 段 1：主控按钮（运行中替换为进度 + 停止按钮） */}
+              {isSyncBusy ? (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[2px] bg-[var(--accent-cyan)]/10 border border-[var(--accent-cyan)]/40">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <RhineIcon name="arrows-clockwise" size={13} className="animate-spin text-[var(--accent-cyan)] shrink-0" />
+                    <span className="text-[12px] text-[var(--text-bright)] truncate">
+                      {activeSyncJob?.message || activeSyncJob?.title || "正在同步…"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void cancelActiveSync()}
+                    className="shrink-0 px-2 py-0.5 rounded-[2px] text-[11px] bg-[var(--accent-red)]/15 text-[var(--accent-red)] border border-[var(--accent-red)]/50 hover:bg-[var(--accent-red)]/25 cursor-pointer"
+                  >
+                    停止
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
-                  disabled={isSyncBusy}
                   onClick={() => void runSync("smart", false)}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center gap-2"
+                  className="w-full px-2.5 py-2 rounded-[2px] bg-[var(--primary)]/15 hover:bg-[var(--primary)]/25 border border-[var(--primary)]/50 cursor-pointer flex items-center justify-between gap-2 transition-colors"
                 >
-                  <RhineIcon name="lightning" size={13} className="text-[var(--accent-yellow)]" />
-                  <span>{isSyncBusy ? "同步中…" : "智能增量同步"}</span>
+                  <span className="flex items-center gap-2 font-semibold text-[var(--text-bright)]">
+                    <RhineIcon name="lightning" size={13} className="text-[var(--primary)]" />
+                    智能增量同步
+                  </span>
+                  <span className="text-[11px] text-[var(--text-secondary)]">按过期项自动补齐</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={isSyncBusy}
-                  onClick={() => void runSync("prices", true)}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center gap-2"
-                >
-                  <RhineIcon name="arrows-clockwise" size={13} className="text-[var(--primary)]" />
-                  <span>{isSyncBusy ? "同步中…" : "拉取实时行情与 PLEX"}</span>
-                </button>
-                {syncDomains.length > 0 && (
-                  <>
-                    <div className="my-1 border-t border-[var(--border)]" />
-                    {syncDomains.map((d) => {
-                      const raw = d as unknown as Record<string, unknown>;
-                      const isFresh =
-                        typeof raw.isFresh === "boolean"
-                          ? raw.isFresh
-                          : typeof raw.stale === "boolean"
-                          ? !raw.stale
-                          : false;
-                      const rawAge =
-                        typeof raw.ageText === "string" && raw.ageText
-                          ? raw.ageText
-                          : typeof raw.last_updated === "string" && raw.last_updated
-                          ? raw.last_updated
-                          : "";
-                      const ageText = rawAge || (isFresh ? "新鲜" : "待更新");
-                      const domainKey = String(raw.domain ?? raw.key ?? d.label);
-                      return (
-                        <button
-                          key={domainKey}
-                          type="button"
-                          disabled={isSyncBusy}
-                          onClick={() => void runSync(domainKey, true)}
-                          style={{ fontSize: "var(--fs-sm)" }}
-                          className="w-full text-left px-2.5 py-1 hover:bg-[var(--bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px] cursor-pointer flex items-center justify-between gap-2"
-                        >
-                          <span className="truncate">
-                            {isFresh ? "✓ " : "• "}
-                            {d.label}
+              )}
+
+              {/* 段 2：5 个数据域（每域独立刷新，不再重复主按钮） */}
+              {syncDomains.length > 0 && (
+                <div className="space-y-0.5 border-t border-[var(--border)]/70 pt-1.5">
+                  {syncDomains.map((d) => {
+                    const raw = d as unknown as Record<string, unknown>;
+                    const isFresh =
+                      typeof raw.isFresh === "boolean"
+                        ? raw.isFresh
+                        : typeof raw.stale === "boolean"
+                        ? !raw.stale
+                        : false;
+                    const rawAge =
+                      typeof raw.ageText === "string" && raw.ageText
+                        ? raw.ageText
+                        : typeof raw.last_updated === "string" && raw.last_updated
+                        ? raw.last_updated
+                        : "";
+                    const ageText = rawAge || (isFresh ? "新鲜" : "待更新");
+                    const domainKey = String(raw.domain ?? raw.key ?? d.label);
+                    return (
+                      <div
+                        key={domainKey}
+                        style={{ fontSize: "var(--fs-sm)" }}
+                        className="flex items-center justify-between gap-2 px-2 py-1 rounded-[2px] hover:bg-[var(--bg-hover)]/60"
+                      >
+                        <span className="truncate text-[var(--text-primary)]">
+                          <span className={isFresh ? "text-[var(--accent-green)] mr-1" : "text-[var(--accent-yellow)] mr-1"}>
+                            {isFresh ? "✓" : "•"}
                           </span>
-                          <span
-                            className={
-                              isFresh
-                                ? "text-[var(--accent-green)] shrink-0"
-                                : "text-[var(--accent-yellow)] shrink-0"
-                            }
-                          >
+                          {d.label}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className={isFresh ? "text-[var(--accent-green)] tabular-nums" : "text-[var(--accent-yellow)] tabular-nums"}>
                             {ageText}
                           </span>
+                          <button
+                            type="button"
+                            disabled={isSyncBusy}
+                            onClick={() => void runSync(domainKey, true)}
+                            className="px-1.5 py-0.5 rounded-[2px] text-[10px] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            刷新
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* 段 3：内嵌行情拉取区域 & 自动更新配置 */}
+              <div className="border-t border-[var(--border)]/70 pt-2 space-y-2">
+                <div className="space-y-1">
+                  <div className="text-[11px] text-[var(--text-secondary)] px-1">行情拉取区域（勾选要同步的星域）</div>
+                  <div className="flex flex-wrap gap-1 px-1">
+                    {TRADE_HUBS.map((hub) => {
+                      const active = updateRegions.includes(hub.name);
+                      return (
+                        <button
+                          key={hub.name}
+                          type="button"
+                          onClick={() => toggleRegion(hub.name)}
+                          className={`px-2 py-0.5 rounded-[2px] text-[11px] border cursor-pointer flex items-center gap-1 transition-colors ${
+                            active
+                              ? "border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--text-bright)]"
+                              : "border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: hub.color }} />
+                          {hub.name}
                         </button>
                       );
                     })}
-                  </>
-                )}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between px-1 pt-0.5">
+                  <span className="text-[11px] text-[var(--text-secondary)]">定时自动拉取实时行情</span>
+                  <button
+                    type="button"
+                    onClick={toggleAutoUpdate}
+                    style={{
+                      color: autoUpdateEnabled ? "var(--accent-green)" : "var(--text-secondary)",
+                    }}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded-[2px] text-[11px] border border-[var(--border)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <RhineIcon name="clock" size={11} />
+                    <span>{autoUpdateText}</span>
+                  </button>
+                </div>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -817,6 +826,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       <SettingsDialog />
       <CharSettingsDialog />
       <HangarSettingsDialog />
+      <RhineConfirmHost />
       <InitWizardDialog
         open={activeDialog === "init-wizard"}
         onOpenChange={(o) => {

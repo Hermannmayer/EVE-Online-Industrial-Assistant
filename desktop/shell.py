@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 from collections.abc import Callable
@@ -18,7 +19,42 @@ from core.logger import log
 from services.user_settings import load_settings, save_settings
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_ICON_PATH = _REPO_ROOT / "ui_qml" / "assets" / "app.ico"
+_WEB_ICON_PATH = _REPO_ROOT / "web" / "public" / "assets" / "app.ico"
+_ICON_PATH = _WEB_ICON_PATH if _WEB_ICON_PATH.exists() else (_REPO_ROOT / "ui_qml" / "assets" / "app.ico")
+_VALID_ACCENTS = {"orange", "green", "blue", "crimson"}
+
+
+def _read_theme_and_accent() -> tuple[str, str, bool]:
+    """读取持久化主题与强调色，返回 (theme_id, accent, is_dark)，异常时回退暗色。"""
+    try:
+        settings = load_settings()
+        raw_theme = str(settings.get("theme", "rhine-lab-dark"))
+        is_dark = "light" not in raw_theme
+        theme_id = "rhine-lab-dark" if is_dark else "rhine-lab-light"
+        raw_rhine = settings.get("rhine")
+        accent = "orange"
+        if isinstance(raw_rhine, dict):
+            raw_accent = str(raw_rhine.get("accent", "orange"))
+            if raw_accent in _VALID_ACCENTS:
+                accent = raw_accent
+        return theme_id, accent, is_dark
+    except Exception:
+        return "rhine-lab-dark", "orange", True
+
+
+def _append_theme_query(raw_url: str) -> tuple[str, bool]:
+    """为窗口 URL 追加或更新 _theme / _accent 查询参数，保留原有参数，返回 (url, is_dark)。"""
+    theme_id, accent, is_dark = _read_theme_and_accent()
+    parts = urllib.parse.urlsplit(raw_url)
+    items = [
+        (k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True) if k not in ("_theme", "_accent")
+    ]
+    items.append(("_theme", theme_id))
+    items.append(("_accent", accent))
+    query = urllib.parse.urlencode(items)
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment)), is_dark
+
+
 _DEFAULT_WIDTH = 1400
 _DEFAULT_HEIGHT = 800
 _MIN_WIDTH = 1024
@@ -700,7 +736,7 @@ class DesktopBridge:
         import webview
 
         safe_path = path if path.startswith("/") else f"/{path}"
-        target_url = f"{self._base_url}{safe_path}"
+        target_url, is_dark = _append_theme_query(f"{self._base_url}{safe_path}")
         geom_key = key.split(":", 1)[0] or key
         want_top = bool(on_top)
         with self._lock:
@@ -720,6 +756,7 @@ class DesktopBridge:
                     if sys.platform == "win32":
                         hwnd = _get_win32_hwnd(existing)
                         if hwnd:
+                            _apply_dwm_window_style(hwnd, dark=is_dark, round_corners=True)
                             _win32_set_topmost(hwnd, want_top)
                     else:
                         existing.on_top = want_top
@@ -738,6 +775,7 @@ class DesktopBridge:
             geom["x"] = int(geom["x"]) + offset
             geom["y"] = int(geom["y"]) + offset
             geom = _ensure_geometry_on_screen(geom, 340, 260)
+        is_dark = self._is_dark_theme()
         win = webview.create_window(
             title=title,
             url=target_url,
@@ -748,6 +786,7 @@ class DesktopBridge:
             min_size=(340, 260),
             resizable=True,
             on_top=False if sys.platform == "win32" else want_top,
+            background_color="#0d1015" if is_dark else "#f3f0e8",
             js_api=self,
         )
 
@@ -1072,14 +1111,12 @@ def run_desktop_shell(
     min_w, min_h = _effective_min_size(_MIN_WIDTH, _MIN_HEIGHT)
     geom = _load_window_geometry("main", _DEFAULT_WIDTH, _DEFAULT_HEIGHT)
     geom = _ensure_geometry_on_screen(geom, min_w, min_h)
-    settings = load_settings()
-    theme_id = str(settings.get("theme", "rhine-lab-dark"))
-    is_dark = "light" not in theme_id
+    themed_url, is_dark = _append_theme_query(url)
     bg_color = "#0d1015" if is_dark else "#f3f0e8"
 
     window = webview.create_window(
         title=_APP_TITLE,
-        url=url,
+        url=themed_url,
         width=geom["width"],
         height=geom["height"],
         x=geom.get("x"),

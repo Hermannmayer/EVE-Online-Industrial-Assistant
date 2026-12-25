@@ -74,11 +74,12 @@ def apply_make_costs(
     if not ids:
         return
     c = container if container is not None else get_container()
+    eff_price_type = "sell" if price_type == "tiered" else price_type
     try:
         costs = c.scoring_service().manufacturing_unit_costs(
             ids,
             mat_hub=hub_text,
-            price_type_mat=price_type,
+            price_type_mat=eff_price_type,
             mat_mult=1.0,
             hangar_id=default_mat_hangar_id,
         )
