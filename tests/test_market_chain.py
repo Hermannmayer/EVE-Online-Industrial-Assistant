@@ -1,4 +1,4 @@
-"""传导链测试 — `services.market_chain_service.get_transmission_chain`。
+"""传导链测试 — `services.market.market_chain_service.get_transmission_chain`。
 
 蓝图结构（900 是产物，其余是材料）：
 
@@ -16,8 +16,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from services.market_chain_service import get_transmission_chain
-from services.price_history import PRICE_HISTORY_DDL
+from services.market.market_chain_service import get_transmission_chain
+from services.market.price_history import PRICE_HISTORY_DDL
 
 REGION = 10000002
 ROOT = 900

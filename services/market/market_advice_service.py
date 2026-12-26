@@ -14,7 +14,7 @@ from domain.eve_tick import next_undercut_price
 from services.database_manager import get_db
 from services.name_resolver import resolve_item_name
 
-#: 吉他（The Forge）—— 与 `services.price_history.REGION_ID` 同值
+#: 吉他（The Forge）—— 与 `services.market.price_history.REGION_ID` 同值
 JITA_RID = 10000002
 
 #: 成交量窗口（**日历**天）：近 7 天 = [今天 - 6, 今天]

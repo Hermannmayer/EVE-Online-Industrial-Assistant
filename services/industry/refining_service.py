@@ -9,7 +9,7 @@ market.db 价格（经 PricingService）。产率公式 calc_refining_yield 在 
 import math
 
 from core.eve_formulas import calc_refining_yield
-from services.pricing_service import PricingService
+from services.market.pricing_service import PricingService
 
 #: 矿石类目（SDE `category_id`）。**只有矿石吃「矿石专精」** —— 模块/弹药/船体虽然也有回收
 #: 配方，但技能表里没有对应的处理技术，拿组名去拼必然拼出个不存在的技能。

@@ -280,7 +280,7 @@ def watchlist_rows(
 
 def format_purchase_multibuy(items: Iterable[Mapping[str, Any]] | Mapping[str, Any]) -> str:
     """将采购提案条目格式化为 EVE 客户端可粘贴的 Multibuy 文本（`物品名 数量`）。"""
-    from services.multibuy_helper import format_multibuy
+    from services.market.multibuy_helper import format_multibuy
 
     if isinstance(items, Mapping):
         items = items.get("items") or []

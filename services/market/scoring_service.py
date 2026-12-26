@@ -295,8 +295,8 @@ class ScoringService:
         prod_price_mult: float = 1.0,
         research_costs: dict[int, float | None] | None = None,
     ) -> dict:
-        """计算制造评分（薄委托至 services.scoring_facade）。"""
-        from services.scoring_facade import calc_manufacturing_score as _facade
+        """计算制造评分（薄委托至 services.market.scoring_facade）。"""
+        from services.market.scoring_facade import calc_manufacturing_score as _facade
 
         return _facade(
             self._db,
@@ -371,8 +371,8 @@ class ScoringService:
         char_config: dict | None = None,
         quantity: int = 1,
     ) -> dict:
-        """计算贸易评分（薄委托至 services.scoring_facade）。"""
-        from services.scoring_facade import calc_trade_score as _facade
+        """计算贸易评分（薄委托至 services.market.scoring_facade）。"""
+        from services.market.scoring_facade import calc_trade_score as _facade
 
         return _facade(
             self._db,
@@ -400,8 +400,8 @@ class ScoringService:
         structure_cost_mult: float | None = None,
         mat_price_mult: float = 1.0,
     ) -> dict:
-        """计算反应利润评分（薄委托至 services.scoring_facade）。"""
-        from services.scoring_facade import calc_reaction_score as _facade
+        """计算反应利润评分（薄委托至 services.market.scoring_facade）。"""
+        from services.market.scoring_facade import calc_reaction_score as _facade
 
         return _facade(
             self._db,

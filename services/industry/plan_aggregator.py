@@ -824,7 +824,8 @@ def aggregate_procurement(
             to_buy_map[tid] = to_buy_map.get(tid, 0.0) + to_buy
 
     # 4. 批量市场价与分级采购方向
-    from services import tiered_pricing, user_settings
+    from services import user_settings
+    from services.market import tiered_pricing
 
     prices = get_market_prices(conn, set(to_buy_map), region_id=region_id)
     tiers: dict[int, dict] = {}

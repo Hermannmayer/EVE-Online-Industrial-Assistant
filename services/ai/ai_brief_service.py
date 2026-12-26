@@ -55,7 +55,7 @@ def _collect_market_brief_snapshot(scope: str = "all") -> dict[str, Any]:
         snap["barometer"] = {}
         snap["lp_top"] = []
         try:
-            from services import market_chain_service
+            from services.market import market_chain_service
 
             if hasattr(market_chain_service, "get_dynamic_chains"):
                 raw_chains = list(market_chain_service.get_dynamic_chains(region_id=region_id) or [])
@@ -177,7 +177,7 @@ def _collect_market_brief_snapshot(scope: str = "all") -> dict[str, Any]:
     if include_watchlist:
         snap["watchlist"] = []
         try:
-            from services import watchlist_manager
+            from services.market import watchlist_manager
 
             if hasattr(watchlist_manager, "get_watchlist"):
                 raw_wl = list(watchlist_manager.get_watchlist() or [])
@@ -282,7 +282,7 @@ def _collect_market_brief_snapshot(scope: str = "all") -> dict[str, Any]:
             log.debug("收集蓝图摘要快照失败", exc_info=True)
 
         try:
-            from services import market_chain_service
+            from services.market import market_chain_service
 
             if hasattr(market_chain_service, "get_plan_cost_impacts"):
                 raw_impacts = list(market_chain_service.get_plan_cost_impacts(region_id=region_id) or [])
@@ -309,7 +309,7 @@ def _collect_market_brief_snapshot(scope: str = "all") -> dict[str, Any]:
     if include_inventory or include_watchlist:
         snap["alerts"] = []
         try:
-            from services import market_chain_service
+            from services.market import market_chain_service
 
             if hasattr(market_chain_service, "get_affected_plan_alerts"):
                 raw_alerts = list(market_chain_service.get_affected_plan_alerts(region_id=region_id) or [])

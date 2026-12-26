@@ -107,7 +107,7 @@ def evaluate_plan_cost_breakdown(
     resolved_sub_costs = sub_cost_map or {}
     market_margin = metrics.get("margin", 0) or 0
     if resolved_sub_costs:
-        from services.scoring_service import ScoringService
+        from services.market.scoring_service import ScoringService
 
         adj_mat, profit, margin, _ = ScoringService.adjust_mother_metrics(metrics, resolved_sub_costs, total_mult)
         material_cost = adj_mat

@@ -22,7 +22,7 @@ from services.industry.plan_aggregator import (
 from services.industry.plan_execution import cancel_plan
 from services.industry.plan_rebuild import compute_child_forest
 from services.industry.research_calculator import research_costs_batch
-from services.multibuy_helper import estimate_hauling, format_multibuy
+from services.market.multibuy_helper import estimate_hauling, format_multibuy
 from services.repositories.plan_repository import PlanRepository
 
 
@@ -398,7 +398,7 @@ def test_attach_make_costs_folds_group_subitem_make_cost(temp_db, monkeypatch):
     直接从 user.db 按 `group_number` 查。
     """
     from core.cache import TtlLRUCache
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     with temp_db.connect("user") as conn:
         conn.execute(
@@ -441,7 +441,7 @@ def test_attach_make_costs_uses_snapshot_after_child_removed(temp_db, monkeypatc
     import json
 
     from core.cache import TtlLRUCache
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     with temp_db.connect("bp") as conn:
         # 渡鸦级(2001) 多要 2 个无人机(2002)

@@ -253,7 +253,7 @@ def pick_demo_items(conn: sqlite3.Connection) -> dict:
     # 「生产投入品」：与 market_index_service **同一口径** —— 官方 MER 篮子的 PPPI ∪ SPPI
     # （官方逐 type 成员清单经 SDE `market_group_id` 映射；这里只取演示数据样本，
     #  但必须复用同一分类函数，否则演示库的指数篮子会和真实库/官方清单分叉）
-    from services.market_index_service import classify_official_basket
+    from services.market.market_index_service import classify_official_basket
 
     index_members = sorted(
         int(type_id)
@@ -1690,7 +1690,7 @@ def run_self_check(market: dict, stats_meta: dict) -> int:
     """逐项验证「每个页面所需的数据都在」。"""
     import sqlite3 as _sq
 
-    from services import asset_snapshot_service, inventory_manager, watchlist_manager
+    from services import asset_snapshot_service, inventory_manager
     from services.industry import plan_service
     from services.industry.plan_execution import check_materials
     from services.init_check import (
@@ -1710,9 +1710,10 @@ def run_self_check(market: dict, stats_meta: dict) -> int:
         check_type_materials,
         check_universe,
     )
-    from services.market_browser_service import fetch_cross_region_spread
-    from services.market_index_service import INDEX_KEYS, get_index_cards
-    from services.market_movers_service import get_movers
+    from services.market import watchlist_manager
+    from services.market.market_browser_service import fetch_cross_region_spread
+    from services.market.market_index_service import INDEX_KEYS, get_index_cards
+    from services.market.market_movers_service import get_movers
     from services.schema_migrations import DB_SCHEMA_VERSIONS, get_db_version
 
     c = Checker()

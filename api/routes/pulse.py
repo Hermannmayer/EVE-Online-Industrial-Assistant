@@ -20,7 +20,7 @@ from core.skill_keys import ACCOUNTING, BROKER_RELATIONS
 from services import history_parquet_store
 from services.database_manager import get_db
 from services.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
-from services.multibuy_helper import format_multibuy
+from services.market.multibuy_helper import format_multibuy
 
 router = APIRouter()
 
@@ -717,7 +717,7 @@ def watchlist_alerts(
     sales_tax_pct, broker_fee_pct = _calc_tax_rates(accounting_level, broker_level)
     alerts: list[dict[str, Any]] = []
     try:
-        from services import watchlist_manager
+        from services.market import watchlist_manager
 
         raw_alerts = watchlist_manager.check_price_changes(
             cooldown_minutes=float(cooldown_minutes),
@@ -1073,7 +1073,7 @@ def pulse_overview(
 
     index_cards: list[dict[str, Any]] = []
     try:
-        from services.market_index_service import get_index_cards
+        from services.market.market_index_service import get_index_cards
 
         index_cards = list(get_index_cards(region_id=rid) or [])
     except Exception:
@@ -1081,7 +1081,7 @@ def pulse_overview(
 
     chains: list[dict[str, Any]] = []
     try:
-        from services.market_chain_service import get_dynamic_chains
+        from services.market.market_chain_service import get_dynamic_chains
 
         chains = list(get_dynamic_chains(region_id=rid, days=int(days)) or [])
     except Exception:
@@ -1096,7 +1096,7 @@ def pulse_overview(
     selected_key = str(active_chain.get("key") or "") if isinstance(active_chain, dict) else ""
     if selected_key:
         try:
-            from services.market_chain_service import search_chain_catalog
+            from services.market.market_chain_service import search_chain_catalog
 
             catalog = list(
                 search_chain_catalog(
@@ -1163,7 +1163,7 @@ def pulse_single_chain(
 
     active_chain = None
     try:
-        from services.market_chain_service import get_dynamic_chains
+        from services.market.market_chain_service import get_dynamic_chains
 
         chains = list(get_dynamic_chains(region_id=rid, days=int(days)) or [])
         active_chain = next((c for c in chains if str(c.get("key") or "") == req_key), None)
@@ -1175,7 +1175,7 @@ def pulse_single_chain(
 
     catalog: list[dict[str, Any]] = []
     try:
-        from services.market_chain_service import search_chain_catalog
+        from services.market.market_chain_service import search_chain_catalog
 
         catalog = list(
             search_chain_catalog(
@@ -1230,7 +1230,7 @@ def pulse_movers(
         "broker_fee_pct": broker_fee_pct,
     }
     try:
-        from services.market_chain_service import get_filtered_movers
+        from services.market.market_chain_service import get_filtered_movers
 
         res = get_filtered_movers(
             region_id=rid,
@@ -1246,7 +1246,7 @@ def pulse_movers(
 
     plan_cost_impacts: list[dict[str, Any]] = []
     try:
-        from services.market_chain_service import get_plan_cost_impacts
+        from services.market.market_chain_service import get_plan_cost_impacts
 
         plan_cost_impacts = list(get_plan_cost_impacts(region_id=rid, limit=int(limit)) or [])
     except Exception:
@@ -1254,7 +1254,7 @@ def pulse_movers(
 
     affected_alerts: list[dict[str, Any]] = []
     try:
-        from services.market_chain_service import get_affected_plan_alerts
+        from services.market.market_chain_service import get_affected_plan_alerts
 
         raw_alerts = list(get_affected_plan_alerts(region_id=rid, days=7, limit=int(limit)) or [])
         for a in raw_alerts:
@@ -1304,7 +1304,7 @@ def pulse_item_detail(
 
     kline_raw: dict[str, Any] = {}
     try:
-        from services.market_chain_service import get_item_kline
+        from services.market.market_chain_service import get_item_kline
 
         kline_raw = dict(get_item_kline(tid, region_id=rid, days=int(days)) or {})
     except Exception:
@@ -1329,7 +1329,7 @@ def pulse_item_detail(
 
     anchors: list[dict[str, Any]] = []
     try:
-        from services.market_chain_service import get_item_industrial_anchors
+        from services.market.market_chain_service import get_item_industrial_anchors
 
         anchors = list(get_item_industrial_anchors(tid, region_id=rid, hangar_id=hangar_id) or [])
     except Exception:
@@ -1337,7 +1337,7 @@ def pulse_item_detail(
 
     advice: dict[str, Any] = {}
     try:
-        from services.market_advice_service import get_trade_advice
+        from services.market.market_advice_service import get_trade_advice
 
         advice = dict(
             get_trade_advice(
@@ -1353,7 +1353,7 @@ def pulse_item_detail(
 
     transmission_chain: list[dict[str, Any]] = []
     try:
-        from services.market_chain_service import get_transmission_chain
+        from services.market.market_chain_service import get_transmission_chain
 
         transmission_chain = list(get_transmission_chain(tid, depth=_BOM_MAX_DEPTH, region_id=rid) or [])
     except Exception:
@@ -1493,7 +1493,7 @@ def pulse_plex(
 
     baro: dict[str, Any] = {}
     try:
-        from services.market_chain_service import get_economic_barometer, recompute_economic_barometer_in_memory
+        from services.market.market_chain_service import get_economic_barometer, recompute_economic_barometer_in_memory
 
         raw_baro = get_economic_barometer(
             region_id=rid,
@@ -1804,7 +1804,7 @@ def pulse_macro(
     rid = int(region_id)
     matrix: dict[str, Any] | None = None
     try:
-        from services.market_chain_service import get_macro_sector_matrix
+        from services.market.market_chain_service import get_macro_sector_matrix
 
         raw = get_macro_sector_matrix(region_id=rid)
         if isinstance(raw, dict) and raw.get("sectors"):
@@ -1903,7 +1903,7 @@ def pulse_mer(
         return cached_mer
     dashboard: dict[str, Any] = {"cards": [], "series": []}
     try:
-        from services.market_index_service import get_dashboard
+        from services.market.market_index_service import get_dashboard
 
         res = get_dashboard(region_id=rid)
         if isinstance(res, dict):
@@ -1913,7 +1913,7 @@ def pulse_mer(
 
     breadth: dict[str, Any] = {"date": None, "advancers": None, "decliners": None, "unchanged": None, "turnover": None}
     try:
-        from services.market_index_service import get_breadth
+        from services.market.market_index_service import get_breadth
 
         res_b = get_breadth(region_id=rid)
         if isinstance(res_b, dict):
@@ -1924,7 +1924,7 @@ def pulse_mer(
     turnover_series: list[dict[str, Any]] = []
     hub_status: list[dict[str, Any]] = []
     try:
-        from services.market_pulse_service import get_hub_snapshot_rows, get_turnover_series
+        from services.market.market_pulse_service import get_hub_snapshot_rows, get_turnover_series
 
         turnover_series = list(get_turnover_series(rid, days=30) or [])
         hub_status = list(get_hub_snapshot_rows(hub_min_days=_HUB_MIN_DAYS) or [])
@@ -1985,7 +1985,7 @@ def pulse_mer(
     qualified_movers: list[dict[str, Any]] = []
     market_movers: list[dict[str, Any]] = []
     try:
-        from services.market_movers_service import get_movers
+        from services.market.market_movers_service import get_movers
 
         qualified_movers = list(get_movers(days=3, limit=_MOVER_CAP, region_id=rid, qualified_only=True) or [])
         market_movers = list(get_movers(days=3, limit=_MOVER_CAP, region_id=rid, qualified_only=False) or [])
@@ -2030,7 +2030,7 @@ def ai_brief_alerts(
 ) -> dict[str, Any]:
     """0-token 事件驱动告警检测（复用 `market_chain_service.compute_ai_alert_triggers`）。"""
     try:
-        from services.market_chain_service import compute_ai_alert_triggers
+        from services.market.market_chain_service import compute_ai_alert_triggers
 
         res = compute_ai_alert_triggers(region_id=int(region_id), hangar_id=hangar_id)
         if isinstance(res, dict):

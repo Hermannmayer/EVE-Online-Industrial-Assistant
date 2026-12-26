@@ -11,9 +11,9 @@ from datetime import date, timedelta
 
 import pytest
 
-from services import market_index_service as mis
 from services.importers.getprices import GLOBAL_PRICE_DDL
-from services.price_history import PRICE_HISTORY_DDL
+from services.market import market_index_service as mis
+from services.market.price_history import PRICE_HISTORY_DDL
 
 _RID = mis.JITA_RID
 

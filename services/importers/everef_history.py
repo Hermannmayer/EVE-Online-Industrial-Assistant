@@ -34,7 +34,7 @@ HISTORY_ARCHIVE_META_DDL = """
 
 
 def _ensure_tables(conn) -> None:
-    from services.price_history import PRICE_HISTORY_DDL, PRICE_HISTORY_INDEX_DDL
+    from services.market.price_history import PRICE_HISTORY_DDL, PRICE_HISTORY_INDEX_DDL
 
     conn.execute(PRICE_HISTORY_DDL)
     conn.execute(PRICE_HISTORY_INDEX_DDL)

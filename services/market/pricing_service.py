@@ -51,6 +51,4 @@ class PricingService:
         reliable_only: bool = False,
     ) -> dict[int, float]:
         """批量获取指定区域价格；reliable_only=True 时卖单价按 sell_price_reliable 过滤。"""
-        return self._market_repo.get_prices_by_region(
-            type_ids, region_id, price_type, reliable_only=reliable_only
-        )
+        return self._market_repo.get_prices_by_region(type_ids, region_id, price_type, reliable_only=reliable_only)

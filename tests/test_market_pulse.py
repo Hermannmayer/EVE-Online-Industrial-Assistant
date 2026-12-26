@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from services import market_advice_service, market_chain_service, market_movers_service
 from services.ai import ai_brief_service, ai_market
 from services.ai import tools as ai_tools
+from services.market import market_advice_service, market_chain_service, market_movers_service
 from services.schema_migrations import _migrate_mkt_v5_to_v6
 
 # ── Shared DB fixture helpers ──────────────────────────────────────────────
@@ -181,7 +181,7 @@ def _make_main_mkt_db(tmp_path: Path):
 
 def test_barometer_in_memory_recompute_zero_sqlite() -> None:
     """切换属性分配 / 脑插 / 生物学 / 角色 SP / 月卡数量走纯内存重算，不触发 SQLite 且耗时极低。"""
-    from services.market_chain_service import recompute_economic_barometer_in_memory
+    from services.market.market_chain_service import recompute_economic_barometer_in_memory
 
     base = {
         "region_id": 10000002,
@@ -254,7 +254,7 @@ def test_barometer_in_memory_recompute_zero_sqlite() -> None:
 
 
 def test_barometer_v8_sp_table_and_monthly_series() -> None:
-    from services.market_chain_service import recompute_economic_barometer_in_memory
+    from services.market.market_chain_service import recompute_economic_barometer_in_memory
 
     dates = [f"2026-01-{i:02d}" for i in range(1, 31)]
     raw_series = {
@@ -307,7 +307,7 @@ def test_bom_cost_engine_me_formula() -> None:
 
 def test_macro_sector_defs_expanded_benchmarks() -> None:
     """宏观 6 大板块默认展示 6-8 个核心基准（不再硬截断为 4 个）。"""
-    from services.market_chain_service import _MACRO_SECTOR_DEFS
+    from services.market.market_chain_service import _MACRO_SECTOR_DEFS
 
     assert len(_MACRO_SECTOR_DEFS) == 6
     for sec in _MACRO_SECTOR_DEFS:
@@ -352,7 +352,7 @@ def test_data_sync_cache_generation_and_skipped_not_fresh(tmp_path: Path) -> Non
 
 def test_persistent_trigger_cooldown_dedup() -> None:
     """_should_fire_persistent_trigger 在 30 分钟冷却期内抑制无显著变化的重复告警。"""
-    from services.market_chain_service import _TRIGGER_LAST_FIRED, _should_fire_persistent_trigger
+    from services.market.market_chain_service import _TRIGGER_LAST_FIRED, _should_fire_persistent_trigger
 
     key = (10000002, "test_cooldown_unit", 0, "up")
     _TRIGGER_LAST_FIRED.pop(key, None)
@@ -508,7 +508,7 @@ def test_market_chain_service_dynamic_baskets_and_alerts(tmp_path: Path) -> None
     )
     missing = [name for name in required if not hasattr(market_chain_service, name)]
     if missing:
-        pytest.skip(f"Batch 1/2 symbols not yet present in services.market_chain_service: {', '.join(missing)}")
+        pytest.skip(f"Batch 1/2 symbols not yet present in services.market.market_chain_service: {', '.join(missing)}")
 
     db = _make_main_mkt_db(tmp_path)
     try:
@@ -580,7 +580,7 @@ def test_getlpstore_lp_exchange_rates_fallback_and_calculation(tmp_path: Path) -
 @pytest.mark.fast
 def test_get_item_kline_and_everef_parser_when_present() -> None:
     if not hasattr(market_chain_service, "get_item_kline"):
-        pytest.skip("get_item_kline not yet present in services.market_chain_service")
+        pytest.skip("get_item_kline not yet present in services.market.market_chain_service")
     assert callable(market_chain_service.get_item_kline)
 
 

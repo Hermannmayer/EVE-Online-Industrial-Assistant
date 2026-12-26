@@ -20,13 +20,7 @@ from core.constants import (
 )
 from core.container import get_container
 from core.logger import log
-from services import (
-    inventory_clipboard_service,
-    inventory_manager,
-    item_valuation_service,
-    name_resolver,
-    user_settings,
-)
+from services import inventory_clipboard_service, inventory_manager, name_resolver, user_settings
 from services.event_bus import (
     EVENT_INVENTORY_CHANGED,
     EVENT_PLANS_CHANGED,
@@ -51,6 +45,7 @@ from services.industry import (
     procurement_service,
     research_plans,
 )
+from services.market import item_valuation_service
 
 router = APIRouter()
 
@@ -1872,7 +1867,7 @@ def _enrich_plan_list_rows(ordered: list[dict[str, Any]], db: Any) -> list[dict[
 
 def _attach_children_sub_savings(rows: list[dict[str, Any]], db: Any) -> None:
     """按不扣销售税的市场外购价 - 自制总成本计算子项真实省钱额与自制原因。"""
-    from services import tiered_pricing
+    from services.market import tiered_pricing
 
     children = [
         r
@@ -3087,7 +3082,7 @@ def _estimate_decompose_line_summary(
     mother: dict[str, Any], line: dict[str, Any], ps: dict[str, Any]
 ) -> tuple[float | None, float | None]:
     from services.char_config_resolver import resolve_char_config
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     try:
         char_name = str(mother.get("char_name") or "").strip()
@@ -3155,7 +3150,7 @@ def preview_decompose_plan(plan_id: int, body: DecomposePreviewRequest | None = 
             log.debug("拆解子项批量自制成本计算失败", exc_info=True)
         try:
             if price_type_mat == "tiered":
-                from services import tiered_pricing
+                from services.market import tiered_pricing
 
                 tmap = tiered_pricing.get_tiered_prices(
                     c.db,
@@ -3387,7 +3382,7 @@ def preview_decompose_plans_batch(body: DecomposeBatchPreviewRequest) -> dict[st
             log.debug("批量拆解自制成本计算失败", exc_info=True)
         try:
             if price_type_mat == "tiered":
-                from services import tiered_pricing
+                from services.market import tiered_pricing
 
                 tmap = tiered_pricing.get_tiered_prices(
                     c.db,

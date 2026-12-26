@@ -14,7 +14,7 @@ import aiohttp
 import pytest
 
 from services.database_manager import DB_PATH_MAP, get_db
-from services.price_history import (
+from services.market.price_history import (
     CACHE_TTL_SECONDS,
     _ensure_table,
     fetch_history,

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from services import contract_service as cs
+from services.market import contract_service as cs
 
 pytestmark = pytest.mark.fast
 
@@ -125,9 +125,9 @@ def service(tmp_path, monkeypatch):
     _seed(paths)
     monkeypatch.setattr(cs, "get_container", lambda: _FakeContainer(paths))
 
-    # `compute_jumps` 走 `services.logistics` 自己的容器入口与**进程级星门图缓存** ——
+    # `compute_jumps` 走 `services.market.logistics` 自己的容器入口与**进程级星门图缓存** ——
     # 不接管的话它会拿真实 reference.db 的 13,776 条星门去算，假图完全被无视。
-    import services.logistics as lg
+    import services.market.logistics as lg
 
     monkeypatch.setattr(lg, "_default_db", lambda: _FakeDb(paths))
     monkeypatch.setattr(lg, "_GATE_GRAPH", None)

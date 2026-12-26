@@ -382,7 +382,7 @@ def run_data_sync(
     - `domains=None` 时遍历全部 5 个领域（prices / history / industry / lp_store / assets）；
     - `force=False`（智能增量模式）自动跳过仍在 TTL 内的新鲜领域；
     - `should_stop` 返回 True 时停止后续领域同步；
-    - 完成后统一递增缓存版本号并清空 `services.market_chain_service` 进程级只读缓存。
+    - 完成后统一递增缓存版本号并清空 `services.market.market_chain_service` 进程级只读缓存。
     """
     selected = [str(d) for d in (domains or [m.key for m in SYNC_DOMAINS]) if str(d) in _DOMAIN_MAP]
     status_map = {row["key"]: row for row in get_sync_status(_db=_db)}
@@ -457,7 +457,7 @@ def run_data_sync(
                 else:
                     summary = "历史日线补齐完成"
                 try:
-                    from services.market_index_service import rebuild_market_index_daily
+                    from services.market.market_index_service import rebuild_market_index_daily
 
                     rebuild_market_index_daily(region_id=region_id)
                 except Exception:
@@ -516,7 +516,7 @@ def run_data_sync(
     if any_updated:
         gen = bump_cache_generation(_emit=False)
         try:
-            from services.market_chain_service import clear_market_chain_caches
+            from services.market.market_chain_service import clear_market_chain_caches
 
             clear_market_chain_caches()
         except Exception:

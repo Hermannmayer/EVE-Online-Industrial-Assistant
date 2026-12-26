@@ -3,16 +3,16 @@
 完整说明见 docs/dev/module-notes.md 的 services/market_chain_service.py 一节。
 
 已拆分为三个内聚子模块：
-- `services.market_chain_core`: 链定义、资格筛选、篮子计算、K 线与动态产业链
-- `services.market_barometer_service`: 脑部加速器、训练画像与经济晴雨表
-- `services.market_macro_alerts`: 宏观板块矩阵、异动筛选、计划影响与 AI 预警触发
+- `services.market.market_chain_core`: 链定义、资格筛选、篮子计算、K 线与动态产业链
+- `services.market.market_barometer_service`: 脑部加速器、训练画像与经济晴雨表
+- `services.market.market_macro_alerts`: 宏观板块矩阵、异动筛选、计划影响与 AI 预警触发
 """
 
 # ruff: noqa: F401
 
 from __future__ import annotations
 
-from services.market_barometer_service import (
+from services.market.market_barometer_service import (
     _ACCEL_TYPE_CACHE,
     _ACCELERATOR_SPECS,
     _estimate_accelerator_specs,
@@ -21,7 +21,7 @@ from services.market_barometer_service import (
     get_economic_barometer,
     recompute_economic_barometer_in_memory,
 )
-from services.market_chain_core import (
+from services.market.market_chain_core import (
     _CAPITAL_SHIP_GROUP_IDS,
     _CHAIN_DEFS,
     _ELIGIBLE_CACHE,
@@ -72,7 +72,7 @@ from services.market_chain_core import (
     refresh_chain_daily,
     search_chain_catalog,
 )
-from services.market_macro_alerts import (
+from services.market.market_macro_alerts import (
     _LAST_SP_SIGN,
     _MACRO_MATRIX_CACHE,
     _MACRO_MATRIX_MAX_SIZE,

@@ -11,7 +11,7 @@ from typing import Any, get_type_hints
 
 from core.logger import log
 
-#: 吉他（The Forge）—— 与 `services.price_history.REGION_ID` 同值
+#: 吉他（The Forge）—— 与 `services.market.price_history.REGION_ID` 同值
 JITA_RID = 10000002
 _NAME_CHUNK_SIZE = 500
 

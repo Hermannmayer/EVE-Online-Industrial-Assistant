@@ -14,7 +14,7 @@ import pytest
 
 from core.cache import TtlLRUCache
 from services.industry.plan_metrics import SubitemCost, mother_subitem_cost_map
-from services.scoring_service import ScoringService
+from services.market.scoring_service import ScoringService
 
 # ════════════════════════════════════════════════════════════════
 #  辅助 fixture / 构造器
@@ -228,7 +228,7 @@ def test_blueprint_activities_has_no_quantity_column(temp_db):
 
 def test_personal_margin_uses_cost_override():
     """子项自制件按其**自制单件价**计：覆盖到的按自制价，**缺口仍按市价**（不再当 0 成本）。"""
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     result = {
         "margin": 12.5,
@@ -246,7 +246,7 @@ def test_personal_margin_uses_cost_override():
 
 def test_child_manufacturing_cost_includes_job_fee():
     """子项制造价 = 材料成本 + 作业费 × runs × parallels。"""
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     plan = {"runs": 2, "parallels": 3}
     metrics = {"material_cost": 1000.0, "breakdown": {"installation_fee": 50.0}}
@@ -262,7 +262,7 @@ def test_child_manufacturing_cost_zero_runs_is_free_and_excluded_from_map():
     会被 adjust_mother_metrics 当成真实成本写进母项，母项材料成本被凭空调低。
     runs 缺失仍保留 1 轮兜底。
     """
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     metrics = {"material_cost": 1000.0, "breakdown": {"installation_fee": 50.0}}
     assert ScoringService.child_manufacturing_cost({"runs": 0, "parallels": 3}, metrics) == pytest.approx(0.0, abs=0.01)
@@ -280,7 +280,7 @@ def test_child_manufacturing_cost_zero_runs_is_free_and_excluded_from_map():
 
 def test_adjust_mother_metrics_does_not_mutate_input():
     """adjust_mother_metrics：自制子项按制造价计，返回 overrides，不改入参。"""
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     metrics = {
         "materials": [

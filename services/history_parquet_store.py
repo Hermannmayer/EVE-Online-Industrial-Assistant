@@ -466,7 +466,7 @@ def query_item_history(
     *,
     parquet_dir: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    """查询单物品历史行情（字段与 `services.price_history.get_cached_history` 等价）。"""
+    """查询单物品历史行情（字段与 `services.market.price_history.get_cached_history` 等价）。"""
     root = _resolve_dir(parquet_dir)
     if not has_parquet_history(root):
         return []

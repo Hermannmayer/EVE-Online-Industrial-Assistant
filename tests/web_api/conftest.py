@@ -13,16 +13,10 @@ from fastapi.testclient import TestClient
 
 from api import app as api_app
 from api import events as api_events
-from services import (
-    char_config_resolver,
-    database_manager,
-    db_backup,
-    schema_migrations,
-    trade_cart_service,
-    user_settings,
-)
+from services import char_config_resolver, database_manager, db_backup, schema_migrations, user_settings
 from services.ai import ai_settings
 from services.event_bus import get_event_bus
+from services.market import trade_cart_service
 from services.schema_migrations import DB_SCHEMA_VERSIONS, ensure_schema
 
 # 最小 1x1 合法 PNG 字节

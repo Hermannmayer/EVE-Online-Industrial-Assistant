@@ -169,7 +169,7 @@ def _h_refining_eval(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_contract_list(args: dict[str, Any]) -> list[dict[str, Any]]:
     """查询本机缓存的公开合同（交换 / 拍卖 / 快递）。"""
-    from services import contract_service
+    from services.market import contract_service
 
     region_id = int(args.get("region_id") or JITA_RID)
     ctype = str(args.get("contract_type") or "item_exchange")
@@ -317,7 +317,7 @@ def _h_plan_simulate(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_estimate_analyze(args: dict[str, Any]) -> dict[str, Any]:
     """批量估价与汇总（复用 item_valuation_service.evaluate_estimate_batch）。"""
-    from services.item_valuation_service import evaluate_estimate_batch
+    from services.market.item_valuation_service import evaluate_estimate_batch
 
     raw_items = list(args.get("items") or [])
     if not raw_items:
@@ -342,7 +342,7 @@ def _h_estimate_analyze(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_contract_inspect(args: dict[str, Any]) -> dict[str, Any]:
     """查看单份公开合同的详情与包含物品估值对比。"""
-    from services import contract_service
+    from services.market import contract_service
 
     contract_id = int(args["contract_id"])
     region_id = int(args.get("region_id") or JITA_RID)

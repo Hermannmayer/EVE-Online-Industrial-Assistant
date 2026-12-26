@@ -140,7 +140,7 @@ def _estimate_downstream_t2_metrics(
     fac_tax: float,
 ) -> dict:
     """估算发明产出 T2 蓝图对应的下游单流程制造收益（已扣减本次发明分摊费）。"""
-    import services.scoring_service as _ss
+    import services.market.scoring_service as _ss
 
     empty = {
         "downstream_available": False,
@@ -255,7 +255,7 @@ def calculate_research_metrics(
         - parallels: 发明=并行作业数，拷贝=产出份数，其余按 1 计。
         - decryptor_type_id / success_rate / actual_output_runs 仅发明使用。
     """
-    import services.scoring_service as _ss
+    import services.market.scoring_service as _ss
     from core.container import get_container
 
     empty = _empty_plan_metrics()

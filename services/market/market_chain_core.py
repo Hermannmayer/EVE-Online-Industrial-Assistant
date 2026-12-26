@@ -15,7 +15,7 @@ from services.database_manager import get_db
 from services.industry.bom_expander import expand_bom
 from services.name_resolver import resolve_item_names_batch
 
-#: 吉他（The Forge）—— 与 `services.price_history.REGION_ID` 同值
+#: 吉他（The Forge）—— 与 `services.market.price_history.REGION_ID` 同值
 JITA_RID = 10000002
 
 #: 每行给出的涨幅窗口（天）

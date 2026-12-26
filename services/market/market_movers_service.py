@@ -24,11 +24,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import date, timedelta
 
-from services import market_index_service
 from services.database_manager import get_db
+from services.market import market_index_service
 from services.name_resolver import resolve_item_names_batch
 
-#: 吉他（The Forge）—— 与 `services.price_history.REGION_ID` 同值
+#: 吉他（The Forge）—— 与 `services.market.price_history.REGION_ID` 同值
 JITA_RID = 10000002
 
 #: 五条指数线（计划 §2.1），**顺序即 `index_keys` 的输出顺序**。
@@ -365,9 +365,9 @@ def get_filtered_movers(
             key=lambda r: (-r["spread_pct"], -r["daily_isk"], r["type_id"]),
         )[:top]
 
-        all_ids = {r["type_id"] for r in gainers} | {r["type_id"] for r in losers} | {
-            r["type_id"] for r in spread_expanders
-        }
+        all_ids = (
+            {r["type_id"] for r in gainers} | {r["type_id"] for r in losers} | {r["type_id"] for r in spread_expanders}
+        )
         names = resolve_item_names_batch(conn, list(all_ids)) if all_ids else {}
         for bucket in (gainers, losers, spread_expanders):
             for row in bucket:
@@ -379,4 +379,3 @@ def get_filtered_movers(
             "spread_expanders": spread_expanders,
             "min_daily_isk": min_daily_isk,
         }
-

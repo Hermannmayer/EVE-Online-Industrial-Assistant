@@ -1,4 +1,4 @@
-"""异动榜口径测试 — `services.market_movers_service.get_movers`。
+"""异动榜口径测试 — `services.market.market_movers_service.get_movers`。
 
 数据全用 `conftest.temp_db`（临时 ref/mkt/bp 三库，已建好表；篮子口径取官方 MER 清单）+ 相对 `date.today()` 的日期，
 所以用例不会随时间腐烂。窗口：近 3 天 = [今天-2, 今天]，前窗口 = [今天-5, 今天-3]。
@@ -8,8 +8,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from services.market_movers_service import get_movers
-from services.price_history import PRICE_HISTORY_DDL
+from services.market.market_movers_service import get_movers
+from services.market.price_history import PRICE_HISTORY_DDL
 
 REGION = 10000002
 

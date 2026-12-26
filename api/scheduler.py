@@ -138,7 +138,7 @@ class BackgroundScheduler:
             _record_sync_meta("prices", "ok", summary)
             gen = bump_cache_generation(_emit=False)
             try:
-                from services.market_chain_service import clear_market_chain_caches
+                from services.market.market_chain_service import clear_market_chain_caches
 
                 clear_market_chain_caches()
             except Exception:

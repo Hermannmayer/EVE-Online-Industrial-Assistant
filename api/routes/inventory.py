@@ -366,7 +366,7 @@ def _enrich_blueprints(
     c = get_container()
     repo = c.market_repo
     if mat_price_type == "tiered" and material_ids:
-        from services import tiered_pricing
+        from services.market import tiered_pricing
 
         tmap = tiered_pricing.get_tiered_prices(
             c.db,

@@ -442,7 +442,7 @@ def test_cost_breakdown_uses_price_settings_and_returns_raw_penetration(isolated
 
 
 def test_tiered_pricing_override_decision_tree_and_procurement_split(isolated_web_env: dict[str, Any]) -> None:
-    from services import tiered_pricing
+    from services.market import tiered_pricing
 
     client = isolated_web_env["client"]
     assert tiered_pricing.classify_default_order_type(4, 18) == ("buy", "大宗原料")

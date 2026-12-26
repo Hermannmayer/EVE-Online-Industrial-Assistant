@@ -11,7 +11,7 @@ import sqlite3
 import pytest
 
 from core.cache import TtlLRUCache
-from services.scoring_service import ScoringService
+from services.market.scoring_service import ScoringService
 
 JITA = 30000142
 MECH_DATACORE = 20424

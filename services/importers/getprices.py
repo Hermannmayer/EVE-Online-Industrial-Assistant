@@ -25,7 +25,7 @@ from core.logger import log
 from core.paths import market_db_path, progress_file
 from domain.market_depth import BUY, SELL, depth_price
 from services.client import APIClient
-from services.price_history import (
+from services.market.price_history import (
     HISTORY_TTL_SECONDS,
     NOT_MODIFIED,
     PRICE_HISTORY_DDL,
@@ -46,7 +46,7 @@ ESI_BASE_URL = "https://esi.evetech.net/latest"
 
 TRADE_REGIONS = list(TRADE_HUB_IDS.items())
 
-#: 市场历史增量 TTL 的**单一来源**是 `services.price_history`（按 ESI 每日 11:05 UTC
+#: 市场历史增量 TTL 的**单一来源**是 `services.market.price_history`（按 ESI 每日 11:05 UTC
 #: 的日更点对齐；见 02-07）。这里不再自己定义 12h —— 两套 TTL 是缺陷，不是特性。
 
 #: 市场历史候选里**不属于蓝图产物/材料**的额外 type：PLEX（44992）。
@@ -70,7 +70,7 @@ PLEX_REGION_ID = 19000001
 #: （`PLEX_REGION_ID`）的成交历史，但那个 region 的历史**按天出、且用户可能还没跑过一轮
 #: 「更新价格」**；`/markets/prices/`（`fetch_baseline_prices`，1 次请求拿全部 type 的
 #: `average_price` / `adjusted_price`，**全服口径**）按天存下来，给 PLEX 序列当**兜底**
-#: （读端优先级见 `services.market_index_service._load_observations`）。
+#: （读端优先级见 `services.market.market_index_service._load_observations`）。
 #: market.db 是可重建缓存，直接建表、不走 `schema_migrations`（与 `price_history` 同先例）。
 GLOBAL_PRICE_DDL = """
     CREATE TABLE IF NOT EXISTS global_price_daily (
@@ -156,7 +156,7 @@ async def init_db():
                 PRIMARY KEY (type_id, region_id, date)
             )
         """)
-        # price_history 也在这里确保存在（DDL 单一来源在 services.price_history）；
+        # price_history 也在这里确保存在（DDL 单一来源在 services.market.price_history）；
         # etag 列给条件请求用（02-07）。market.db 是可重建缓存，按克制条款第 3 条
         # 允许就地 ALTER；失败只可能是「列已存在」，忽略即可。
         await db.execute(PRICE_HISTORY_DDL)
@@ -1041,7 +1041,7 @@ async def save_global_price_snapshot(baseline: dict[int, dict], day: str | None 
 
     PLEX 的权威日线在 Global PLEX Market region（`PLEX_REGION_ID`）的成交历史里，
     这张表只是**兜底**：那个 region 的历史还没拉过时，PLEX 的序列仍有当日一个点
-    （读端优先级见 `services.market_index_service._load_observations`）。
+    （读端优先级见 `services.market.market_index_service._load_observations`）。
 
     Returns:
         实际写入的行数（`baseline` 里没有锚定 type 时返回 0）。

@@ -15,16 +15,16 @@ from unittest.mock import patch
 
 import pytest
 
-import services.scoring_service as ss
+import services.market.scoring_service as ss
 from core.cache import TtlLRUCache
 from core.eve_formulas import calc_broker_rate, calc_relist_discount, calc_relist_fee, calc_sales_tax_rate
 from core.skill_keys import BROKER_RELATIONS
 from domain.formulas import calc_job_cost_fees
 from domain.research import ACTIVITY_RESEARCH_TE, research_level_time_seconds
 from domain.scoring import BlueprintRecipe, Material, calc_manufacturing_score, calc_reaction_score, calc_trade_score
-from services import market_index_service as mis
-from services.scoring_facade import _research_costs_fingerprint
-from services.scoring_service import ScoringService
+from services.market import market_index_service as mis
+from services.market.scoring_facade import _research_costs_fingerprint
+from services.market.scoring_service import ScoringService
 
 DEFAULT_SKILLS = {"工业理论": 5, "高级工业理论": 5, "经纪人关系学": 5, "高级经纪人关系学": 5, "会计学": 5}
 DEFAULT_CHAR = {"skills": DEFAULT_SKILLS}
@@ -403,7 +403,7 @@ class TestPlanMetricsSystemCostIndex:
 
     def test_research_cost_cache_keyed_by_system(self, temp_db):
         """研究成本缓存 key 必须含 solar_system_id：不同星系研究成本不串缓存"""
-        from services import scoring_service as ss
+        from services.market import scoring_service as ss
 
         ss._research_cost_cache.invalidate()
         try:
@@ -598,7 +598,7 @@ class TestCalcManufacturingScore:
         """成品无市场价格时返回 status=no_price"""
         svc = ScoringService(temp_db, TtlLRUCache(max_size=10))
         # Mock get_price 以模拟无价格场景（避免连接缓存导致的可见性问题）
-        with patch("services.scoring_service.get_price", return_value=None):
+        with patch("services.market.scoring_service.get_price", return_value=None):
             result = svc.calc_manufacturing_score(type_id=2001, char_config=DEFAULT_CHAR)
         assert result["status"] == "no_price"
         assert result["score"] == 0.0
@@ -628,7 +628,7 @@ class TestManufacturingScore:
             conn.execute("UPDATE market_prices SET adjusted_price = 6.0 WHERE type_id = 1001")
 
         preloaded = self._score(temp_db)
-        with patch("services.scoring_facade._preload_material_prices", return_value={}):
+        with patch("services.market.scoring_facade._preload_material_prices", return_value={}):
             per_material = self._score(temp_db)
 
         assert per_material == preloaded
@@ -1574,8 +1574,8 @@ def test_3_p0_2_te_research_converts_pct_to_0_10_levels():
                 "facility_tax": 0.0,
             },
         ),
-        patch("services.scoring_service.get_system_cost_index", return_value=0.05),
-        patch("services.scoring_service.get_price", return_value=0.0),
+        patch("services.market.scoring_service.get_system_cost_index", return_value=0.05),
+        patch("services.market.scoring_service.get_price", return_value=0.0),
     ):
         metrics = ScoringService.calculate_plan_metrics(
             {

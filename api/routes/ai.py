@@ -771,10 +771,10 @@ def _apply_proposal_core(
     raw_overrides: Any = None,
 ) -> dict[str, Any]:
     """执行单条提案落盘，返回 `{ok, kind, ids, note, target_nav, undo_record}`（不操作撤销栈与幂等表）。"""
-    from services import watchlist_manager
     from services.ai.ai_proposals import plan_rows, watchlist_rows
     from services.industry import plan_service
-    from services.trade_cart_service import TradeCartService
+    from services.market import watchlist_manager
+    from services.market.trade_cart_service import TradeCartService
 
     kind = str(proposal.get("kind") or "")
     items = proposal.get("items") or []
@@ -1019,8 +1019,8 @@ def _apply_proposal_core(
 
 
 def _rollback_undo_record(record: dict[str, Any]) -> int:
-    from services import watchlist_manager
-    from services.trade_cart_service import TradeCartService
+    from services.market import watchlist_manager
+    from services.market.trade_cart_service import TradeCartService
 
     kind = str(record.get("kind") or "")
     if kind in ("build", "plan_create_custom"):

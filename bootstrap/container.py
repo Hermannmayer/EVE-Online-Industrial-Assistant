@@ -99,7 +99,7 @@ class AppContainer:
         if self._pricing_service is None:
             with self._lock:
                 if self._pricing_service is None:
-                    from services.pricing_service import PricingService
+                    from services.market.pricing_service import PricingService
 
                     self._pricing_service = PricingService(self.db)
         return self._pricing_service
@@ -108,7 +108,7 @@ class AppContainer:
         if self._scoring_service is None:
             with self._lock:
                 if self._scoring_service is None:
-                    from services.scoring_service import ScoringService
+                    from services.market.scoring_service import ScoringService
 
                     self._scoring_service = ScoringService(self.db, self.scoring_cache)
         return self._scoring_service

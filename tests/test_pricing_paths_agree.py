@@ -27,9 +27,10 @@ from domain import contract_analysis as ca
 from domain import formulas, scoring
 from domain.ports import PriceProvider
 from domain.scoring import BlueprintRecipe, Material, calc_manufacturing_score
-from services import asset_snapshot_service, contract_service, name_resolver
-from services.market_movers_service import get_movers
-from services.price_history import PRICE_HISTORY_DDL
+from services import asset_snapshot_service, name_resolver
+from services.market import contract_service
+from services.market.market_movers_service import get_movers
+from services.market.price_history import PRICE_HISTORY_DDL
 from services.repositories.market_repository import MarketRepository
 
 pytestmark = pytest.mark.fast
@@ -97,9 +98,9 @@ def _create_temp_reference_db(db_path) -> None:
 @pytest.fixture
 def paths(tmp_path, monkeypatch):
     """构造临时 market.db + reference.db 并绑定临时 DatabaseManager。"""
-    import services.scoring_service as ss
+    import services.market.scoring_service as ss
     from services.database_manager import DB_PATH_MAP, DatabaseManager
-    from services.pricing_service import PricingService
+    from services.market.pricing_service import PricingService
 
     mkt_db = tmp_path / "market.db"
     ref_db = tmp_path / "reference.db"
@@ -187,6 +188,7 @@ def test_system_cost_index_paths_agree(paths):
 
 
 # ── Merged from test_phase1_data_formulas.py ──
+
 
 class _SqliteDb:
     """最小真实 SQLite 连接管理器（用于 tmp_path 库测试）。"""
@@ -450,7 +452,7 @@ def test_new_character_template_skills_are_zero():
 
 def test_total_metrics_uses_raw_seconds_not_rounded_hours():
     """01-9：单轮 204 s、2040 轮 → 416,160 s，而不是 round(204/3600,2)=0.06h → 440,640 s。"""
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     per_run = {
         "hours_per_run": 0.06,  # domain 展示值（已 round）
@@ -469,7 +471,7 @@ def test_total_metrics_uses_raw_seconds_not_rounded_hours():
 
 def test_combine_per_line_uses_raw_seconds():
     """01-9：逐线汇总同样优先取 actual_time_seconds（取最慢线 × runs）。"""
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     per_line = [
         {"hours_per_run": 0.06, "actual_time_seconds": 204.0, "profit_per_run": 10.0},
@@ -617,6 +619,7 @@ def test_eiv_uses_adjusted_when_all_available():
 
 
 # ── Merged from test_adversarial_audit_fixes.py (refining scrap & NPC implant) ──
+
 
 def test_f5_refining_scrap_and_npc_implant_uncapped_at_70():
     from core.eve_formulas import calc_refining_yield

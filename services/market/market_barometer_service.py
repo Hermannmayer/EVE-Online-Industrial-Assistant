@@ -1,6 +1,6 @@
 """市场经济晴雨表模块：脑部加速器规格、训练画像与经济晴雨表计算/重算。
 
-由 `services/market_chain_service.py` 拆分而来，依赖 `services.market_chain_core`。
+由 `services/market_chain_service.py` 拆分而来，依赖 `services.market.market_chain_core`。
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import Any
 
 from core.logger import log
 from services.database_manager import get_db
-from services.market_chain_core import (
+from services.market.market_chain_core import (
     JITA_RID,
     PLEX_REGION_ID,
     PLEX_TYPE_ID,

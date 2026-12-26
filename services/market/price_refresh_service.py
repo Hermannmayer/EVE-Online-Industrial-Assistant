@@ -81,7 +81,7 @@ async def save_refreshed_prices(type_orders: dict[int, dict], region_id: int = 1
             await db.commit()
     if count > 0:
         from core.container import get_container
-        from services.scoring_service import invalidate_cache
+        from services.market.scoring_service import invalidate_cache
 
         invalidate_cache()
         get_container().scoring_service().invalidate_cache()

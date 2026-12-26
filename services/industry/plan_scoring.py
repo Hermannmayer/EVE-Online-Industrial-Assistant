@@ -402,7 +402,8 @@ def calculate_plan_metrics(
 
     if use_tiered_mat and eff_materials:
         from core.container import get_container
-        from services import tiered_pricing, user_settings
+        from services import user_settings
+        from services.market import tiered_pricing
 
         mat_ids = [int(m["type_id"]) for m in eff_materials if m.get("type_id")]
         tiered_map = tiered_pricing.get_tiered_prices(
@@ -598,7 +599,8 @@ def manufacturing_unit_costs(
                 )
             if use_tiered_mat and isinstance(result, dict) and result.get("materials"):
                 from core.container import get_container
-                from services import tiered_pricing, user_settings
+                from services import user_settings
+                from services.market import tiered_pricing
 
                 raw_mats = result.get("materials") or []
                 mids = [int(m["type_id"]) for m in raw_mats if m.get("type_id")]

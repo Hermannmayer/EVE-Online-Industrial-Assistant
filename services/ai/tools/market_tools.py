@@ -59,13 +59,13 @@ def _h_market_history(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_market_advice(args: dict[str, Any]) -> dict[str, Any]:
-    from services.market_advice_service import get_trade_advice
+    from services.market.market_advice_service import get_trade_advice
 
     return dict(get_trade_advice(int(args["type_id"]), int(args.get("region_id") or JITA_RID)))
 
 
 def _h_market_chain(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services.market_chain_service import get_transmission_chain
+    from services.market.market_chain_service import get_transmission_chain
 
     rows = get_transmission_chain(int(args["type_id"]))
     return [dict(row) for row in (rows or [])][: int(args.get("max_depth_rows") or 60)]
@@ -160,13 +160,13 @@ def _h_market_analyze(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_watchlist_list(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import watchlist_manager
+    from services.market import watchlist_manager
 
     return [dict(item) for item in watchlist_manager.get_watchlist()]
 
 
 def _h_market_movers(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import market_movers_service
+    from services.market import market_movers_service
 
     days = max(1, min(30, int(args.get("days") or 3)))
     limit = max(1, min(100, int(args.get("limit") or 20)))
@@ -182,7 +182,7 @@ def _h_market_movers(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _h_market_pulse_overview(args: dict[str, Any]) -> dict[str, Any]:
     """市场脉搏总览：三条动态产业链摘要 + 宏观晴雨表 + 受影响生产计划告警（不含长序列）。"""
-    from services import market_chain_service
+    from services.market import market_chain_service
 
     region_id = int(args.get("region_id") or JITA_RID)
     days = max(7, min(180, int(args.get("days") or 90)))
@@ -226,7 +226,7 @@ def _h_market_pulse_overview(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_market_industry_chain(args: dict[str, Any]) -> dict[str, Any]:
     """查询单条动态产业链的摘要与贡献前 15 的产品/材料。"""
-    from services import market_chain_service
+    from services.market import market_chain_service
 
     chain_key = str(args["chain_key"])
     days = max(7, min(180, int(args.get("days") or 90)))

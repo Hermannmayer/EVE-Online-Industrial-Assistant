@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from domain.eve_tick import next_undercut_price, round_eve_price, undercut_net_margin
-from services import market_browser_service as mbs
-from services import price_refresh_service as prs
+from services.market import market_browser_service as mbs
+from services.market import price_refresh_service as prs
 from services.ui_data_service import query_suggest_items
 
 JITA = 10000002

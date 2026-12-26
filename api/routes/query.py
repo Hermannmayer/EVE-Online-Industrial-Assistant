@@ -26,10 +26,6 @@ from services import (
     char_config_resolver,
     history_parquet_store,
     inventory_manager,
-    item_valuation_service,
-    market_advice_service,
-    market_browser_service,
-    order_export,
     query_dashboard_service,
     user_settings,
     wallet_import,
@@ -55,8 +51,9 @@ from services.inventory_manager import (
     get_production_state_flags,
     get_stock_and_order_flags,
 )
+from services.market import item_valuation_service, market_advice_service, market_browser_service, order_export
+from services.market.price_history import get_history_summary
 from services.name_resolver import resolve_stations_by_ids
-from services.price_history import get_history_summary
 from services.terminology import term
 from services.ui_data_service import _JUNK_CATEGORY_IDS, _NOT_JUNK, query_suggest_items
 
@@ -1189,7 +1186,8 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
                 score_res = {"status": f"错误: {exc}"}
 
         if use_tiered and isinstance(score_res, dict) and score_res.get("materials"):
-            from services import tiered_pricing, user_settings
+            from services import user_settings
+            from services.market import tiered_pricing
 
             raw_mats = score_res.get("materials") or []
             mids = [int(m["type_id"]) for m in raw_mats if m.get("type_id")]

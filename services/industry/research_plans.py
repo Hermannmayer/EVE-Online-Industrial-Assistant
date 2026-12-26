@@ -106,7 +106,7 @@ def research_cost_per_run(
     无拷贝/发明路径 → None。
     """
     from services.industry.plan_metrics import copying_plan_cost, invention_plan_cost
-    from services.scoring_service import get_system_cost_index
+    from services.market.scoring_service import get_system_cost_index
 
     skills = (char_config or {}).get("skills", {}) or {}
 

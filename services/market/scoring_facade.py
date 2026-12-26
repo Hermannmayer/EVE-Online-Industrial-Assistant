@@ -2,8 +2,8 @@
 
 职责：开连接 → 取蓝图/材料/名称/价格 → 组装输入 → 调 domain 纯函数 → 写缓存。
 
-数据访问经 `services.scoring_service` 模块级函数（`_ss.get_price` 等）在调用时解析，
-以保留测试对这些符号的 patch 语义（`@patch("services.scoring_service.get_price")`）。
+数据访问经 `services.market.scoring_service` 模块级函数（`_ss.get_price` 等）在调用时解析，
+以保留测试对这些符号的 patch 语义（`@patch("services.market.scoring_service.get_price")`）。
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import hashlib
 import json
 from typing import Any
 
-import services.scoring_service as _ss
+import services.market.scoring_service as _ss
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from domain.formulas import BP_TIME_SKILL_TYPE_IDS

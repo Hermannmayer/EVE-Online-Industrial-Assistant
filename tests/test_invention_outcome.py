@@ -20,7 +20,7 @@ DATACORE = 20424
 def research_env(db_manager, monkeypatch):
     """最小科研环境：蓝图 + 库存（1 张 T1 BPC）+ 计划行，容器指向临时库。"""
     from core.cache import TtlLRUCache
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     with db_manager.connect("user") as conn:
         conn.executescript(PlanRepository.SCHEMA)

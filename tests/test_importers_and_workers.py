@@ -17,7 +17,6 @@ import aiosqlite
 import pytest
 import yaml
 
-from services import price_refresh_service as prs
 from services.importers import getblueprints, getcontracts, getitems, getprices, getrigdata, sde_cache, sde_loader
 from services.importers.getblueprints import parse_activities
 from services.importers.getcontracts import (
@@ -55,7 +54,8 @@ from services.importers.sde_loader import (
     write_meta_groups,
     write_universe,
 )
-from services.price_history import NOT_MODIFIED
+from services.market import price_refresh_service as prs
+from services.market.price_history import NOT_MODIFIED
 
 # ════════════════════════════════════════════════════════════════
 #  3. SDE 缓存与加载器（sde_cache / sde_loader / region）

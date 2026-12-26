@@ -1,6 +1,6 @@
 """市场宏观板块与计划预警模块：板块矩阵、异动筛选、计划影响与 AI 触发器。
 
-由 `services/market_chain_service.py` 拆分而来，依赖 `services.market_chain_core` 与 `services.market_barometer_service`。
+由 `services/market_chain_service.py` 拆分而来，依赖 `services.market.market_chain_core` 与 `services.market.market_barometer_service`。
 """
 
 from __future__ import annotations
@@ -14,12 +14,12 @@ from typing import Any
 
 from core.logger import log
 from services.database_manager import get_db
-from services.market_barometer_service import (
+from services.market.market_barometer_service import (
     _get_cached_accelerator_types,
     clear_accel_type_cache,
     get_economic_barometer,
 )
-from services.market_chain_core import (
+from services.market.market_chain_core import (
     JITA_RID,
     PLEX_REGION_ID,
     PLEX_TYPE_ID,

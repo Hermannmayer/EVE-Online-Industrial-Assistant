@@ -132,7 +132,7 @@ def _remove_temp_file(path_str: str) -> None:
 
 def _invalidate_scoring_caches() -> None:
     try:
-        from services.scoring_service import invalidate_cache
+        from services.market.scoring_service import invalidate_cache
 
         invalidate_cache()
         get_container().scoring_service().invalidate_cache()

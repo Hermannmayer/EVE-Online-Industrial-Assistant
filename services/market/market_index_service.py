@@ -1147,7 +1147,7 @@ def production_input_classes(db=None) -> tuple[set[int], set[int]]:
     映射见 :func:`official_index_members`）。`db` 传 `services.database_manager` 的 manager
     （含临时库 fixture），不传则用 `get_db()`。
 
-    异动榜（`services.market_movers_service`）复用本函数、不自己抄一份：
+    异动榜（`services.market.market_movers_service`）复用本函数、不自己抄一份：
     两份口径一旦分叉，用户就会看到「同一件东西在指数篮子里、却在异动榜里标成另一个指数」。
     """
     return _official_classes(db or get_db())
