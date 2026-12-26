@@ -1,0 +1,476 @@
+/**
+ * ProcurementWindow：采购小助手，6 列双表、钱包导入、10 秒轮询与 Esc 关闭。
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { apiGet, apiSend, fmtIsk, fmtNum } from "../../../../lib/api";
+import {
+  copyToClipboard,
+  formatBlueprintGameName,
+  getDesktopApi,
+  getToolOnTop,
+  readFromClipboard,
+  setToolOnTop,
+  subscribeDesktopReady,
+} from "../../../../lib/desktop";
+import type { IndustryPlanRow } from "../../../../components/dialogs/IndustryDialogs";
+import type { TableContextItem } from "../../../../components/table/RhineDataTable";
+import { useShellStore } from "../../../../stores/useShellStore";
+import type {
+  HangarOption,
+  ProcurementPayload,
+  ProcurementRow,
+  WalletImportResult,
+} from "../types";
+import { fmtExact, procDisplayName } from "./helpers";
+import { buildProcurementColumns } from "./columns";
+import { ProcurementToolbar } from "./ProcurementToolbar";
+import { ProcurementTabs } from "./ProcurementTabs";
+import { ProcurementTablesPane } from "./ProcurementTablesPane";
+import { ProcurementFooter } from "./ProcurementFooter";
+import { ProcurementDialogs } from "./ProcurementDialogs";
+
+export const ProcurementWindow: React.FC = () => {
+  const pushToast = useShellStore((s) => s.pushToast);
+  const hydrate = useShellStore((s) => s.hydrate);
+  const procEventTick = useShellStore(
+    (s) =>
+      (s.eventVersion.plans_changed || 0) +
+      (s.eventVersion.inventory_changed || 0) +
+      (s.eventVersion.prices_updated || 0)
+  );
+  const settingsTick = useShellStore((s) => s.eventVersion.settings_changed || 0);
+  const prevProcTick = useRef(procEventTick);
+  const prevSettingsTick = useRef(settingsTick);
+
+  const [onTop, setOnTop] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const syncOnTop = () => {
+      void getToolOnTop("procurement").then((val) => {
+        if (active && typeof val === "boolean") setOnTop(val);
+      });
+    };
+    syncOnTop();
+    const unsub = subscribeDesktopReady(syncOnTop);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+  const [hub, setHub] = useState("Jita");
+  const [priceType, setPriceType] = useState<"tiered" | "sell" | "buy">("tiered");
+  const [procTab, setProcTab] = useState<"buy" | "sell" | "blueprints">("buy");
+  const [data, setData] = useState<ProcurementPayload>({});
+  const [copyHint, setCopyHint] = useState("");
+  const [hiddenIds, setHiddenIds] = useState<Set<number>>(new Set());
+  const [qtyOverrides, setQtyOverrides] = useState<Record<number, number>>({});
+  const [editQtyRow, setEditQtyRow] = useState<ProcurementRow | null>(null);
+  const [editQtyVal, setEditQtyVal] = useState("");
+  const [hangars, setHangars] = useState<HangarOption[]>([]);
+  const [targetHangarId, setTargetHangarId] = useState<number>(0);
+  const [incImportOpen, setIncImportOpen] = useState(false);
+
+  // 钱包采购导入弹窗
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [walletText, setWalletText] = useState("");
+  const [walletImporting, setWalletImporting] = useState(false);
+  const [walletResult, setWalletResult] = useState<WalletImportResult | null>(null);
+
+  // 批量完成结算弹窗
+  const [completePlans, setCompletePlans] = useState<IndustryPlanRow[]>([]);
+
+  const loadData = useCallback(
+    (resetLocal = false) => {
+      void apiGet<ProcurementPayload>(
+        `/api/industry/procurement?hub=${encodeURIComponent(hub)}&price_type=${priceType}`
+      )
+        .then((res) => {
+          setData(res);
+          if (resetLocal) {
+            setHiddenIds(new Set());
+            setQtyOverrides({});
+          }
+        })
+        .catch((err) => {
+          if (resetLocal) pushToast("读取待采购失败", String(err), "error");
+        });
+    },
+    [hub, priceType, pushToast]
+  );
+
+  useEffect(() => {
+    loadData(true);
+  }, [loadData]);
+
+  // 10 秒轮询：保留用户局部隐藏/修改数量/弹窗状态
+  useEffect(() => {
+    const poll = window.setInterval(() => loadData(false), 10000);
+    return () => window.clearInterval(poll);
+  }, [loadData]);
+
+  useEffect(() => {
+    if (prevProcTick.current === procEventTick) return;
+    prevProcTick.current = procEventTick;
+    loadData(false);
+  }, [procEventTick, loadData]);
+
+  useEffect(() => {
+    if (prevSettingsTick.current === settingsTick) return;
+    prevSettingsTick.current = settingsTick;
+    void hydrate();
+  }, [settingsTick, hydrate]);
+
+  useEffect(() => {
+    void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
+      .then((res) => {
+        const list = res.items || [];
+        setHangars(list);
+        if (list.length > 0) setTargetHangarId((cur) => cur || list[0].id);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Esc 快捷关闭工具窗（对齐 ProcurementWindow.qml）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (walletOpen || incImportOpen || editQtyRow || completePlans.length > 0) return;
+      const api = getDesktopApi();
+      if (api?.close_tool_window) {
+        void api.close_tool_window("procurement");
+      } else {
+        window.close();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [walletOpen, incImportOpen, editQtyRow, completePlans.length]);
+
+  const flashHint = (msg: string) => {
+    setCopyHint(msg);
+    window.setTimeout(() => setCopyHint((cur) => (cur === msg ? "" : cur)), 5000);
+  };
+
+  const toggleOnTop = async () => {
+    const next = !onTop;
+    setOnTop(next);
+    const ok = await setToolOnTop("procurement", next);
+    if (!ok) pushToast("置顶切换", "当前浏览器模式不支持 OS 级置顶", "info");
+  };
+
+  const needBuy = useMemo(() => {
+    return (data.need_buy ?? [])
+      .filter((r) => !hiddenIds.has(Number(r.type_id ?? -1)))
+      .map((r) => {
+        const tid = Number(r.type_id ?? 0);
+        const override = qtyOverrides[tid];
+        if (override === undefined) return r;
+        const unitPrice = Number(r.price ?? 0);
+        return { ...r, to_buy: override, total: override * unitPrice };
+      });
+  }, [data.need_buy, hiddenIds, qtyOverrides]);
+
+  const buyOrderRows = useMemo(
+    () => needBuy.filter((r) => r.order_type === "buy"),
+    [needBuy]
+  );
+  const sellOrderRows = useMemo(
+    () => needBuy.filter((r) => r.order_type !== "buy"),
+    [needBuy]
+  );
+  const missingBlueprints = useMemo(
+    () => data.missing_blueprints ?? [],
+    [data.missing_blueprints]
+  );
+
+  const clearItemOrderOverride = async (row: ProcurementRow) => {
+    const tid = Number(row.type_id ?? 0);
+    if (!tid) return;
+    try {
+      await apiSend("PATCH", "/api/industry/pricing/override", {
+        type_id: tid,
+        order_type: null,
+      });
+      pushToast("已恢复智能分级", procDisplayName(row), "info");
+      loadData(false);
+    } catch (err) {
+      pushToast("恢复智能分级失败", String(err), "error");
+    }
+  };
+
+  const toggleItemOrderType = async (row: ProcurementRow) => {
+    const tid = Number(row.type_id ?? 0);
+    if (!tid) return;
+    const next = row.order_type === "buy" ? "sell" : "buy";
+    try {
+      await apiSend("PATCH", "/api/industry/pricing/override", {
+        type_id: tid,
+        order_type: next,
+      });
+      pushToast(`已切换为${next === "buy" ? "买单" : "卖单"}`, procDisplayName(row), "info");
+      loadData(false);
+    } catch (err) {
+      pushToast("切换买/卖单失败", String(err), "error");
+    }
+  };
+
+  const copyGroup = async (rows: ProcurementRow[], label: string) => {
+    if (rows.length === 0) {
+      pushToast("无需复制", `${label}当前为空`, "info");
+      return;
+    }
+    const text = rows
+      .map((r) => `${procDisplayName(r)} ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
+      .join("\n");
+    await copyToClipboard(text);
+    flashHint(`已复制${label} ${rows.length} 种`);
+    pushToast(`已复制${label}`, `共 ${rows.length} 种材料`, "success");
+  };
+
+  const inStock = useMemo(
+    () => (data.in_stock ?? []).filter((r) => !hiddenIds.has(Number(r.type_id ?? -1))),
+    [data.in_stock, hiddenIds]
+  );
+
+  const buyOrderTotal = useMemo(
+    () => buyOrderRows.reduce((acc, r) => acc + Math.max(0, Number(r.total ?? 0)), 0),
+    [buyOrderRows]
+  );
+  const sellOrderTotal = useMemo(
+    () => sellOrderRows.reduce((acc, r) => acc + Math.max(0, Number(r.total ?? 0)), 0),
+    [sellOrderRows]
+  );
+  const allNeedBuyTotal = buyOrderTotal + sellOrderTotal;
+  const buyOrderVol = useMemo(
+    () => buyOrderRows.reduce((acc, r) => acc + Math.max(0, Number(r.volume ?? 0)), 0),
+    [buyOrderRows]
+  );
+  const sellOrderVol = useMemo(
+    () => sellOrderRows.reduce((acc, r) => acc + Math.max(0, Number(r.volume ?? 0)), 0),
+    [sellOrderRows]
+  );
+  const totalBuyVol = buyOrderVol + sellOrderVol;
+
+  const handleDoubleClickCell = async (row: ProcurementRow, colId: string) => {
+    if (colId === "to_buy" || colId === "need") {
+      const qty = Math.ceil(
+        colId === "need"
+          ? Number(row.need ?? row.needed ?? 0)
+          : Number(row.to_buy ?? row.need ?? row.needed ?? 0)
+      );
+      await copyToClipboard(String(qty));
+      flashHint(`已复制数量：${qty}`);
+      return;
+    }
+    const name = formatBlueprintGameName(procDisplayName(row));
+    await copyToClipboard(name);
+    flashHint(`已复制名称：${name}`);
+  };
+
+  const copyAll = async () => {
+    if (needBuy.length === 0) {
+      pushToast("无需复制", "当前没有待采购材料", "info");
+      return;
+    }
+    const text = needBuy
+      .map((r) => `${procDisplayName(r)} ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
+      .join("\n");
+    await copyToClipboard(text);
+    flashHint(`已复制 ${needBuy.length} 种 Multibuy`);
+    pushToast("已复制采购清单", `共 ${needBuy.length} 种材料`, "success");
+  };
+
+  const openWalletImport = async () => {
+    setWalletResult(null);
+    setWalletOpen(true);
+    const clip = await readFromClipboard();
+    if (clip && !walletText) setWalletText(clip);
+  };
+
+  const submitWalletImport = async () => {
+    if (!walletText.trim()) {
+      pushToast("请输入交易记录", "请从游戏「钱包 → 交易记录」Ctrl+A/C 复制粘贴", "warning");
+      return;
+    }
+    setWalletImporting(true);
+    try {
+      const res = await apiSend<WalletImportResult>("POST", "/api/industry/procurement/import-wallet", {
+        text: walletText,
+        hangar_id: targetHangarId || undefined,
+      });
+      setWalletResult(res);
+      pushToast(
+        "钱包导入完成",
+        `已入库 ${res.added} 种，总成本 ${fmtIsk(res.total_cost, 0)} ISK`,
+        res.added > 0 ? "success" : "info"
+      );
+      loadData(false);
+    } catch (err) {
+      pushToast("钱包导入失败", String(err), "error");
+    } finally {
+      setWalletImporting(false);
+    }
+  };
+
+  const openCompleteAllDialog = async () => {
+    const ids = data.ready_plan_ids ?? [];
+    if (ids.length === 0) return;
+    try {
+      const res = await apiGet<{ items?: IndustryPlanRow[] }>("/api/industry/plans?status=待下线");
+      const targetSet = new Set(ids);
+      const rows = (res.items || []).filter((p) => targetSet.has(p.id));
+      if (rows.length > 0) {
+        setCompletePlans(rows);
+      } else {
+        setCompletePlans(ids.map((id) => ({ id, status: "ready", product_name: `计划 #${id}` })));
+      }
+    } catch {
+      setCompletePlans(ids.map((id) => ({ id, status: "ready", product_name: `计划 #${id}` })));
+    }
+  };
+
+  // 严格对齐 ui_qml/bridge/procurement_bridge.py::_HEADERS (6 列)
+  const columns = useMemo(() => buildProcurementColumns(), []);
+
+  const buildMenu = (row: ProcurementRow, editable: boolean): TableContextItem<ProcurementRow>[] => {
+    const name = procDisplayName(row);
+    const qty = Math.ceil(Number(row.to_buy ?? row.need ?? row.needed ?? 0));
+    return [
+      {
+        label: "复制整行",
+        onClick: () => {
+          const text = `${formatBlueprintGameName(name)} ${qty}`;
+          void copyToClipboard(text);
+          flashHint(`已复制：${text}`);
+        },
+      },
+      {
+        label: "复制数量",
+        onClick: () => {
+          void copyToClipboard(String(qty));
+          flashHint(`已复制数量：${qty}`);
+        },
+      },
+      {
+        label: "复制名称",
+        onClick: () => {
+          const gameName = formatBlueprintGameName(name);
+          void copyToClipboard(gameName);
+          flashHint(`已复制名称：${gameName}`);
+        },
+      },
+      ...(editable
+        ? [
+            { separator: true, label: "" },
+            {
+              label: "修改数量",
+              onClick: () => {
+                setEditQtyRow(row);
+                setEditQtyVal(String(qty));
+              },
+            },
+            {
+              label: "删除此行",
+              danger: true,
+              onClick: () => {
+                if (row.type_id !== undefined) {
+                  setHiddenIds((prev) => new Set(prev).add(Number(row.type_id)));
+                }
+              },
+            },
+          ]
+        : []),
+    ];
+  };
+
+  return (
+    <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-2 gap-2 min-h-0">
+      <ProcurementToolbar
+        priceType={priceType}
+        setPriceType={setPriceType}
+        hub={hub}
+        setHub={setHub}
+        onTop={onTop}
+        toggleOnTop={toggleOnTop}
+        loadData={loadData}
+        copyAll={copyAll}
+        hangars={hangars}
+        targetHangarId={targetHangarId}
+        setTargetHangarId={setTargetHangarId}
+        setIncImportOpen={setIncImportOpen}
+        openWalletImport={openWalletImport}
+        needBuyCount={needBuy.length}
+        totalBuyVol={totalBuyVol}
+        openCompleteAllDialog={openCompleteAllDialog}
+        completeAllText={data.complete_all_text}
+      />
+      <ProcurementTabs
+        procTab={procTab}
+        setProcTab={setProcTab}
+        buyOrderRows={buyOrderRows}
+        sellOrderRows={sellOrderRows}
+        missingBlueprints={missingBlueprints}
+        buyOrderTotal={buyOrderTotal}
+        sellOrderTotal={sellOrderTotal}
+        copyGroup={copyGroup}
+      />
+      <ProcurementTablesPane
+        procTab={procTab}
+        buyOrderRows={buyOrderRows}
+        sellOrderRows={sellOrderRows}
+        missingBlueprints={missingBlueprints}
+        buyOrderTotal={buyOrderTotal}
+        sellOrderTotal={sellOrderTotal}
+        buyOrderVol={buyOrderVol}
+        sellOrderVol={sellOrderVol}
+        inStock={inStock}
+        columns={columns}
+        flashHint={flashHint}
+        handleDoubleClickCell={handleDoubleClickCell}
+        clearItemOrderOverride={clearItemOrderOverride}
+        toggleItemOrderType={toggleItemOrderType}
+        buildMenu={buildMenu}
+      />
+      <ProcurementFooter
+        buyOrderTotal={buyOrderTotal}
+        sellOrderTotal={sellOrderTotal}
+        allNeedBuyTotal={allNeedBuyTotal}
+        summary={data.summary}
+        copyHint={copyHint}
+      />
+      <ProcurementDialogs
+        editQtyRow={editQtyRow}
+        setEditQtyRow={setEditQtyRow}
+        editQtyVal={editQtyVal}
+        setEditQtyVal={setEditQtyVal}
+        onCommitQty={() => {
+          if (editQtyRow?.type_id !== undefined) {
+            setQtyOverrides((prev) => ({
+              ...prev,
+              [Number(editQtyRow.type_id)]: Math.max(0, Number(editQtyVal) || 0),
+            }));
+          }
+          setEditQtyRow(null);
+        }}
+        walletOpen={walletOpen}
+        setWalletOpen={setWalletOpen}
+        walletText={walletText}
+        setWalletText={setWalletText}
+        walletImporting={walletImporting}
+        walletResult={walletResult}
+        submitWalletImport={submitWalletImport}
+        hangars={hangars}
+        targetHangarId={targetHangarId}
+        incImportOpen={incImportOpen}
+        setIncImportOpen={setIncImportOpen}
+        defaultMatHangarId={data.default_mat_hangar_id}
+        completePlans={completePlans}
+        setCompletePlans={setCompletePlans}
+        pushToast={pushToast}
+        loadData={loadData}
+      />
+    </div>
+  );
+};

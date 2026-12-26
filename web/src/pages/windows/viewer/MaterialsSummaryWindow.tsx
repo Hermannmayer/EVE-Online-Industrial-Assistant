@@ -1,0 +1,224 @@
+/**
+ * 填料总表查看窗口（/window/summary/materials）。
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
+import { ItemIcon, RhineIcon } from "../../../components/ui/RhineIcon";
+import { RhineButton } from "../../../components/ui/RhineControls";
+import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
+import { compareSortValues, INPUT_CLS, toCsvText } from "./helpers";
+import { useTableSort } from "./useTableSort";
+
+/* ============================================================================
+ * 6. MaterialsSummaryWindow (/window/summary/materials)
+ * ========================================================================== */
+interface MaterialSummaryRow {
+  type_id: number;
+  name: string;
+  volume?: number;
+  needed: number;
+  in_stock: number;
+  missing: number;
+  unit_price: number;
+  missing_cost: number;
+}
+
+export const MaterialsSummaryWindow: React.FC = () => {
+  const { copyNotice, copyText } = useCopyFeedback();
+  const [items, setItems] = useState<MaterialSummaryRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const { sortKey, sortDir, toggleSort, indicator } = useTableSort<
+    "name" | "needed" | "in_stock" | "missing" | "unit_price" | "missing_cost"
+  >("missing_cost", "desc");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiGet<{ items?: MaterialSummaryRow[] }>("/api/industry/summary/materials");
+      setItems(Array.isArray(res.items) ? res.items : []);
+    } catch {
+      setItems([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const gapItems = useMemo(() => items.filter((r) => Number(r.missing) > 0), [items]);
+  const totalGapCost = useMemo(
+    () => gapItems.reduce((s, r) => s + Number(r.missing_cost ?? 0), 0),
+    [gapItems]
+  );
+
+  const displayItems = useMemo(() => {
+    const kw = search.trim().toLowerCase();
+    const filtered = items.filter((r) => {
+      if (onlyMissing && Number(r.missing ?? 0) <= 0) return false;
+      if (kw && !String(r.name ?? "").toLowerCase().includes(kw)) return false;
+      return true;
+    });
+    return [...filtered].sort((a, b) => compareSortValues(a[sortKey], b[sortKey], sortDir));
+  }, [items, search, onlyMissing, sortKey, sortDir]);
+
+  return (
+    <StandaloneToolWindowShell
+      toolKey="summary-materials"
+      title="填料总表"
+      subtitle={`共 ${items.length} 种材料`}
+      onRefresh={() => void load()}
+      copyNotice={copyNotice}
+      statusText={`缺料 ${gapItems.length} 种 · 缺口估值 ${fmtIsk(totalGapCost, 2)} ISK`}
+      footerActions={
+        <>
+          <RhineButton
+            size="compact"
+            disabled={displayItems.length === 0}
+            onClick={() => {
+              const csv = toCsvText(
+                ["材料", "需求", "库存", "缺口", "单价", "缺口估值"],
+                displayItems.map((r) => [r.name, r.needed, r.in_stock, r.missing, r.unit_price, r.missing_cost])
+              );
+              void copyText(csv, `填料总表 CSV (${displayItems.length} 行)`);
+            }}
+          >
+            复制 CSV
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            variant="primary"
+            disabled={gapItems.length === 0}
+            onClick={() => {
+              const text = gapItems.map((r) => `${r.name}* ${Math.ceil(r.missing)}`).join("\n");
+              void copyText(text, `Multibuy (${gapItems.length} 种)`);
+            }}
+          >
+            一键复制全部 ({gapItems.length})
+          </RhineButton>
+        </>
+      }
+    >
+      <div className="flex-1 min-h-0 flex flex-col p-3 gap-2">
+        {items.length > 0 && (
+          <div className="flex items-center justify-between gap-2 shrink-0 text-[12px]">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="搜索材料名..."
+              className={`${INPUT_CLS} w-52`}
+            />
+            <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyMissing}
+                onChange={(e) => setOnlyMissing(e.target.checked)}
+                className="accent-[var(--primary)]"
+              />
+              仅看缺料 ({gapItems.length})
+            </label>
+          </div>
+        )}
+        {loading ? (
+          <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+            加载填料汇总中...
+          </div>
+        ) : items.length === 0 ? (
+          <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
+            暂无汇总记录
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
+            <table className="w-full text-[12px] border-collapse">
+              <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
+                <tr>
+                  <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
+                    材料{indicator("name")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("needed")}>
+                    需求{indicator("needed")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("in_stock")}>
+                    库存{indicator("in_stock")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("missing")}>
+                    缺口{indicator("missing")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("unit_price")}>
+                    单价{indicator("unit_price")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("missing_cost")}>
+                    缺口估值{indicator("missing_cost")}
+                  </th>
+                  <th className="px-2.5 py-1.5 text-center w-16">操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]/40">
+                {displayItems.map((r) => {
+                  const gap = Number(r.missing ?? 0);
+                  return (
+                    <tr key={r.type_id} className="hover:bg-[var(--row-hover-bg)]">
+                      <td className="px-2.5 py-1.5 cursor-pointer" onDoubleClick={() => void copyText(r.name)}>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ItemIcon typeId={r.type_id} size={18} />
+                          <span className="truncate text-[var(--text-bright)]">{r.name}</span>
+                        </div>
+                      </td>
+                      <td
+                        className="px-2.5 py-1.5 text-right font-mono cursor-pointer"
+                        onDoubleClick={() => void copyText(String(r.needed))}
+                      >
+                        {fmtNum(r.needed)}
+                      </td>
+                      <td
+                        className="px-2.5 py-1.5 text-right font-mono cursor-pointer"
+                        onDoubleClick={() => void copyText(String(r.in_stock))}
+                      >
+                        {fmtNum(r.in_stock)}
+                      </td>
+                      <td
+                        className={`px-2.5 py-1.5 text-right font-mono cursor-pointer ${
+                          gap > 0 ? "text-[var(--accent-red)] font-semibold" : "text-[var(--accent-green)]"
+                        }`}
+                        onDoubleClick={() => void copyText(String(gap))}
+                      >
+                        {fmtNum(gap)}
+                      </td>
+                      <td
+                        className="px-2.5 py-1.5 text-right font-mono cursor-pointer"
+                        onDoubleClick={() => void copyText(String(r.unit_price))}
+                      >
+                        {fmtIsk(r.unit_price, 2)}
+                      </td>
+                      <td
+                        className="px-2.5 py-1.5 text-right font-mono cursor-pointer"
+                        onDoubleClick={() => void copyText(String(r.missing_cost))}
+                      >
+                        {fmtIsk(r.missing_cost, 2)}
+                      </td>
+                      <td className="px-2 py-1 text-center">
+                        <button
+                          type="button"
+                          onClick={() => void copyText(`${r.name}\t${Math.ceil(gap)}`, `${r.name} 缺口`)}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:border-[var(--primary)]/60 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
+                        >
+                          <RhineIcon name="copy" size={11} />
+                          <span>复制</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </StandaloneToolWindowShell>
+  );
+};

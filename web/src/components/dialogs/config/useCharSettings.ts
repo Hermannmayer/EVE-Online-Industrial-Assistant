@@ -1,0 +1,371 @@
+/**
+ * 人物设置对话框的状态、数据加载、费率计算请求与保存逻辑。
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useShellStore } from "../../../stores/useShellStore";
+import { apiGet, apiSend } from "../../../lib/api";
+import {
+  DEFAULT_SLOT_TITLES,
+  FALLBACK_HUBS,
+  makeDefaultChar,
+  normalizeSchema,
+  type CharSchema,
+} from "./charSchema";
+
+export function useCharSettings() {
+
+  const open = useShellStore((s) => s.activeDialog === "char-settings");
+  const closeDialog = useShellStore((s) => s.closeDialog);
+  const pushToast = useShellStore((s) => s.pushToast);
+
+  const [schema, setSchema] = useState<CharSchema>({
+    categories: [],
+    implants: [],
+    slot_titles: DEFAULT_SLOT_TITLES,
+    trade_hubs: FALLBACK_HUBS,
+  });
+  const [schemaError, setSchemaError] = useState("");
+  const [rootData, setRootData] = useState<Record<string, unknown>>({ characters: {} });
+  const [names, setNames] = useState<string[]>([]);
+  const [selected, setSelected] = useState("");
+  const [nameDraft, setNameDraft] = useState("");
+  const [addingChar, setAddingChar] = useState(false);
+  const [newCharName, setNewCharName] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [tab, setTab] = useState<0 | 1 | 2>(0);
+  const [catIndex, setCatIndex] = useState(0);
+  const [marketResults, setMarketResults] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [esiBusy, setEsiBusy] = useState(false);
+  const [esiStatus, setEsiStatus] = useState("");
+  const [error, setError] = useState("");
+
+  const calcTimerRef = useRef<number | null>(null);
+
+  const charMap = useMemo(
+    () =>
+      rootData.characters && typeof rootData.characters === "object"
+        ? (rootData.characters as Record<string, Record<string, unknown>>)
+        : {},
+    [rootData]
+  );
+
+  const currentChar = selected ? charMap[selected] || null : null;
+
+  useEffect(() => {
+    if (!open) return;
+    setTab(0);
+    setCatIndex(0);
+    setConfirmDelete(false);
+    setAddingChar(false);
+    setNewCharName("");
+    setError("");
+    setSchemaError("");
+    setEsiStatus("");
+
+    void apiGet<Record<string, unknown>>("/api/system/characters/schema")
+      .then((res) => setSchema(normalizeSchema(res)))
+      .catch((err) => setSchemaError(`动态 Schema 接口暂未就绪：${String(err)}`));
+
+    void apiGet<{ names: string[]; data: Record<string, unknown> }>("/api/system/characters")
+      .then((res) => {
+        const raw = res.data && typeof res.data === "object" ? res.data : {};
+        const wrapped = raw.characters && typeof raw.characters === "object" ? raw : { characters: raw };
+        const cmap = wrapped.characters as Record<string, Record<string, unknown>>;
+        const list = res.names?.length ? res.names : Object.keys(cmap);
+        setRootData(wrapped);
+        setNames(list);
+        if (list[0]) {
+          setSelected(list[0]);
+          setNameDraft(list[0]);
+        } else {
+          setSelected("");
+          setNameDraft("");
+        }
+      })
+      .catch((err) => setError(`读取角色配置失败：${String(err)}`));
+  }, [open]);
+
+  // 实时计算市场费率（防抖）
+  const currentSkills = useMemo(() => {
+    const raw = currentChar?.skills;
+    return raw && typeof raw === "object" ? (raw as Record<string, number>) : {};
+  }, [currentChar]);
+
+  const currentMarket = useMemo(() => {
+    const raw = currentChar?.market;
+    return raw && typeof raw === "object"
+      ? (raw as Record<string, { faction_standing?: number; corp_standing?: number }>)
+      : {};
+  }, [currentChar]);
+
+  const currentImplants = useMemo(() => {
+    const raw = currentChar?.implants;
+    const arr = Array.isArray(raw) ? raw : [null, null, null];
+    return [arr[0] ?? null, arr[1] ?? null, arr[2] ?? null] as (number | null)[];
+  }, [currentChar]);
+
+  useEffect(() => {
+    if (!open || !currentChar) return;
+    if (calcTimerRef.current) window.clearTimeout(calcTimerRef.current);
+    calcTimerRef.current = window.setTimeout(() => {
+      void apiSend<Record<string, unknown>>("POST", "/api/system/characters/calc-market", {
+        skills: currentSkills,
+        market: currentMarket,
+      })
+        .then((res) => {
+          const next: Record<string, string> = {};
+          const items = (res.results ?? res.hubs ?? res) as Record<string, unknown>;
+          if (Array.isArray(items)) {
+            schema.trade_hubs.forEach((h, idx) => {
+              const row = items[idx] as Record<string, unknown> | string | undefined;
+              if (typeof row === "string") next[h.key] = row;
+              else if (row && typeof row === "object") {
+                const broker = Number(row.broker_fee ?? row.broker ?? 0);
+                const tax = Number(row.sales_tax ?? row.tax ?? 0);
+                const relist = Number(row.relist_discount ?? row.relist ?? 0);
+                const maxOrders = Number(row.max_orders ?? 15);
+                next[h.key] = `经纪人费率: ${broker.toFixed(2)}% | 销售税率: ${tax.toFixed(2)}% | 改单折扣: ${relist.toFixed(0)}% | 最大订单: ${maxOrders}`;
+              }
+            });
+          } else if (items && typeof items === "object") {
+            for (const h of schema.trade_hubs) {
+              const row = items[h.key] as Record<string, unknown> | string | undefined;
+              if (typeof row === "string") next[h.key] = row;
+              else if (row && typeof row === "object") {
+                const broker = Number(row.broker_fee ?? row.broker ?? 0);
+                const tax = Number(row.sales_tax ?? row.tax ?? 0);
+                const relist = Number(row.relist_discount ?? row.relist ?? 0);
+                const maxOrders = Number(row.max_orders ?? 15);
+                next[h.key] = `经纪人费率: ${broker.toFixed(2)}% | 销售税率: ${tax.toFixed(2)}% | 改单折扣: ${relist.toFixed(0)}% | 最大订单: ${maxOrders}`;
+              }
+            }
+          }
+          setMarketResults(next);
+        })
+        .catch(() => {
+          // calc-market 未就绪时保持空或上次结果，不中断编辑
+        });
+    }, 150);
+    return () => {
+      if (calcTimerRef.current) window.clearTimeout(calcTimerRef.current);
+    };
+  }, [open, currentChar, currentSkills, currentMarket, schema.trade_hubs]);
+
+  const updateCurrentChar = (updater: (cur: Record<string, unknown>) => Record<string, unknown>) => {
+    if (!selected) return;
+    setRootData((prev) => {
+      const prevChars =
+        prev.characters && typeof prev.characters === "object"
+          ? (prev.characters as Record<string, Record<string, unknown>>)
+          : {};
+      const cur = prevChars[selected] || makeDefaultChar(schema.trade_hubs);
+      return {
+        ...prev,
+        characters: { ...prevChars, [selected]: updater(cur) },
+      };
+    });
+  };
+
+  const setSkillLevel = (skillName: string, level: number) => {
+    const lv = Math.max(0, Math.min(5, Math.round(level)));
+    updateCurrentChar((cur) => {
+      const skills = cur.skills && typeof cur.skills === "object" ? (cur.skills as Record<string, number>) : {};
+      return { ...cur, skills: { ...skills, [skillName]: lv } };
+    });
+  };
+
+  const setImplantSlot = (slotIdx: number, typeId: number | null) => {
+    updateCurrentChar((cur) => {
+      const arr = Array.isArray(cur.implants) ? [...cur.implants] : [null, null, null];
+      while (arr.length < 3) arr.push(null);
+      arr[slotIdx] = typeId;
+      return { ...cur, implants: arr.slice(0, 3) };
+    });
+  };
+
+  const setHubStanding = (hubKey: string, field: "faction_standing" | "corp_standing", val: number) => {
+    const clamped = Math.max(-10, Math.min(10, Number.isFinite(val) ? val : 0));
+    updateCurrentChar((cur) => {
+      const m =
+        cur.market && typeof cur.market === "object"
+          ? (cur.market as Record<string, { faction_standing?: number; corp_standing?: number }>)
+          : {};
+      const prevHub = m[hubKey] || { faction_standing: 5.0, corp_standing: 5.0 };
+      return {
+        ...cur,
+        market: { ...m, [hubKey]: { ...prevHub, [field]: clamped } },
+      };
+    });
+  };
+
+  const commitRename = () => {
+    const trimmed = nameDraft.trim();
+    if (!selected || !trimmed || trimmed === selected) {
+      setNameDraft(selected);
+      return;
+    }
+    if (charMap[trimmed]) {
+      setError(`角色名「${trimmed}」已存在`);
+      setNameDraft(selected);
+      return;
+    }
+    setError("");
+    setRootData((prev) => {
+      const prevChars =
+        prev.characters && typeof prev.characters === "object"
+          ? (prev.characters as Record<string, Record<string, unknown>>)
+          : {};
+      const nextChars: Record<string, Record<string, unknown>> = {};
+      for (const [k, v] of Object.entries(prevChars)) {
+        nextChars[k === selected ? trimmed : k] = v;
+      }
+      return { ...prev, characters: nextChars };
+    });
+    setNames((prev) => prev.map((n) => (n === selected ? trimmed : n)));
+    setSelected(trimmed);
+  };
+
+  const confirmAddCharacter = () => {
+    const trimmed = newCharName.trim();
+    if (!trimmed) return;
+    if (charMap[trimmed]) {
+      setError(`角色名「${trimmed}」已存在`);
+      return;
+    }
+    setError("");
+    setRootData((prev) => {
+      const prevChars =
+        prev.characters && typeof prev.characters === "object"
+          ? (prev.characters as Record<string, Record<string, unknown>>)
+          : {};
+      return {
+        ...prev,
+        characters: { ...prevChars, [trimmed]: makeDefaultChar(schema.trade_hubs) },
+      };
+    });
+    setNames((prev) => [...prev, trimmed]);
+    setSelected(trimmed);
+    setNameDraft(trimmed);
+    setNewCharName("");
+    setAddingChar(false);
+    setCatIndex(0);
+  };
+
+  const executeDeleteCharacter = () => {
+    if (!selected || names.length <= 1) return;
+    const delName = selected;
+    setRootData((prev) => {
+      const prevChars =
+        prev.characters && typeof prev.characters === "object"
+          ? { ...(prev.characters as Record<string, Record<string, unknown>>) }
+          : {};
+      delete prevChars[delName];
+      return { ...prev, characters: prevChars };
+    });
+    const nextNames = names.filter((n) => n !== delName);
+    setNames(nextNames);
+    setSelected(nextNames[0] || "");
+    setNameDraft(nextNames[0] || "");
+    setConfirmDelete(false);
+  };
+
+  const runEsiImport = async (forceBrowser: boolean) => {
+    if (esiBusy) return;
+    setEsiBusy(true);
+    setError("");
+    setEsiStatus(forceBrowser ? "正在等待浏览器授权…" : "正在从 ESI 刷新技能…");
+    try {
+      const res = await apiSend<{
+        ok: boolean;
+        character_name: string;
+        note: string;
+        current: string;
+        names: string[];
+        data: Record<string, unknown>;
+      }>("POST", "/api/system/characters/esi-import", {
+        character_name: forceBrowser ? undefined : selected || undefined,
+        force_browser: forceBrowser,
+      });
+      if (res.data) setRootData(res.data);
+      if (Array.isArray(res.names)) setNames(res.names);
+      if (res.current) {
+        setSelected(res.current);
+        setNameDraft(res.current);
+      }
+      setEsiStatus(res.note || "已从 ESI 导入");
+      pushToast("从 ESI 导入完成", res.note || res.character_name, "success");
+    } catch (err) {
+      setEsiStatus("");
+      setError(`从 ESI 导入失败：${String(err)}`);
+    } finally {
+      setEsiBusy(false);
+    }
+  };
+
+  const saveAll = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await apiSend("PUT", "/api/system/characters", { data: rootData });
+      pushToast("人物设置", "角色配置已保存并广播刷新", "success");
+      closeDialog();
+    } catch (err) {
+      setError(`保存失败：${String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const allSkillsZero = useMemo(() => {
+    const allNames = schema.categories.flatMap((c) => c.skills);
+    if (allNames.length === 0) return false;
+    return allNames.every((name) => Number(currentSkills[name] ?? 0) <= 0);
+  }, [schema.categories, currentSkills]);
+
+  const activeCategory = schema.categories[catIndex] || null;
+  const canDelete = names.length > 1;
+
+  return {
+    open,
+    closeDialog,
+    schema,
+    schemaError,
+    names,
+    selected,
+    setSelected,
+    nameDraft,
+    setNameDraft,
+    addingChar,
+    setAddingChar,
+    newCharName,
+    setNewCharName,
+    confirmDelete,
+    setConfirmDelete,
+    tab,
+    setTab,
+    catIndex,
+    setCatIndex,
+    marketResults,
+    saving,
+    esiBusy,
+    esiStatus,
+    error,
+    currentChar,
+    currentSkills,
+    currentMarket,
+    currentImplants,
+    allSkillsZero,
+    activeCategory,
+    canDelete,
+    commitRename,
+    confirmAddCharacter,
+    executeDeleteCharacter,
+    runEsiImport,
+    setSkillLevel,
+    setImplantSlot,
+    setHubStanding,
+    saveAll,
+  };
+}
