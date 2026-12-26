@@ -1,107 +1,90 @@
 # 开发环境
 
-## 环境搭建
-
-### 前置条件
+## 前置条件
 
 | 工具 | 版本 | 说明 |
-|------|------|------|
-| Python | 3.12+ | 运行时 |
-| uv | 0.11+ | 依赖管理器 |
-| Node.js | 18+ | 文档站构建（VitePress） |
+| --- | --- | --- |
+| Python | 3.12+（CI 覆盖 3.12–3.14） | FastAPI、Sidecar 与领域服务 |
+| uv | 最新稳定版 | Python 依赖/锁文件管理 |
+| Node.js / npm | 22+ | React 前端、Electron 壳与文档站 |
 | Git | 2.30+ | 版本控制 |
 
-### 安装步骤
+Windows 是桌面发行目标；Python 后端、前端构建与测试可在 Linux/macOS 进行。
+
+## 三步启动
 
 ```bash
-# 1. 克隆仓库
-git clone https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant.git
-cd EVE-Online-Industrial-Assistant
-
-# 2. 安装 uv（如果还没有）
-# Windows:  powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-# macOS/Linux: curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# 3. 安装 Python 依赖（含 dev 工具）
+# 1. Python 依赖
 uv sync --dev
 
-# 4. 安装文档站依赖
-cd docs && npm install && cd ..
+# 2. 前端依赖与构建
+cd web && npm ci && npm run build && cd ..
 
-# 5. 启动开发
-python dev.py   # 热重载开发模式
+# 3. Electron 壳依赖与编译
+cd desktop-electron && npm ci && npm run build && cd ..
 ```
 
-## 开发工具
-
-### dev.py — 热重载
+### 桌面联调
 
 ```bash
-python dev.py
+cd desktop-electron
+npm run dev
 ```
 
-监听 `.py` 文件变更，自动重启应用。无需手动 stop/restart。
+`scripts/dev.cjs` 会启动 Vite Dev Server、等待 `127.0.0.1:5173` 就绪后启动 `electron . --dev`。Electron 主进程会拉起仓库 `.venv` 中的 Python 后端 `api/server.py`，解析动态端口 JSON 并将本地 API 地址与一次性 token 注入 preload。
 
-dev.py 会自动为子进程传入 `--hot-reload`：文件变更时旧进程保存 UI 状态后优雅退出，再启动新进程恢复状态。dev.py 自身带单实例锁（`~/.eve-assistant/dev.lock`），同时开两个会提示并以退出码 1 结束。
+如需指定 Python，可设置环境变量 `EVE_PYTHON` 指向解释器可执行文件。
 
-### build_release.py — 打包
+### 仅后端 / 仅前端
 
 ```bash
-python build_release.py            # 完整打包（exe + zip）
-python build_release.py --skip-zip # 仅打包 exe
+# 后端：默认端口 0 动态分配，stdout 打印 {"ready": true, "port": N}
+uv run python api/server.py --token dev-token
+
+# 固定端口调试
+uv run python api/server.py --port 8765
+
+# 前端开发服务器（另一个终端）
+cd web
+npm run dev
 ```
 
-版本号自动从 `core/version.py` 读取（由 python-semantic-release 自动维护）。
+启用 token 后，除 `/api/health`、`/api/icons/` 与静态资源外，`/api/*` 需要请求头 `X-App-Token`。SSE `/api/events/stream` 使用前端 `apiEventSourceUrl` 附加的 `token` 查询参数。
 
-### pre-commit hooks
+## Sidecar 打包
 
 ```bash
-# 安装 pre-commit 钩子（首次）
-pre-commit install
-
-# 手动运行全部检查
-pre-commit run --all-files
+# 需要先构建 web/dist
+cd web && npm ci && npm run build && cd ..
+uv run python scripts/bundle_python_sidecar.py
 ```
 
-钩子列表：
-- **ruff** — lint + format
-- **mypy** — 类型检查
-- **trailing-whitespace** — 去尾空
-- **end-of-file-fixer** — 文件末尾换行
-- **check-yaml** — YAML 格式
-- **check-added-large-files** — 大文件检测（>1MB）
+脚本从 Astral `python-build-standalone` 下载对应平台解释器，用 `uv pip install --target` 安装 `pyproject.toml` 生产依赖，并复制后端与前端产物到 `desktop-electron/resources/backend`。可用 `--python-dir` 或 `--archive` 复用离线资产，用 `--skip-deps` 仅验证复制流程。
 
-## 日常开发流程
+Electron 安装包配置见 `desktop-electron/electron-builder.yml`，发布流程见 `.github/workflows/release.yml`。
+
+## 质量门禁
 
 ```bash
-# 1. 创建功能分支
-git checkout -b feat/my-feature
+uv run ruff check .
+uv run mypy . --ignore-missing-imports
+uv run pytest tests/ -q -n auto --maxfail=5
 
-# 2. 开发（热重载模式）
-.venv/Scripts/python.exe dev.py
-
-# 3. 运行测试（耗时随负载波动大，别按固定秒数做计划）
-scripts/run_tests.sh            # validate：业务/DB/计算，跳过 Qt
-scripts/run_tests.sh ui-retest  # 只跑 Qt 界面 + 真 QThread（改 UI 或带 ui 标记的测试文件时）
-
-# 4. 代码质量检查
-uv run ruff check . --fix
-uv run mypy .
-
-# 5. 提交前
-uv run ruff check . && uv run ruff format --check . && uv run mypy . && scripts/run_tests.sh target
-# `full`（5~8 分钟）时机由用户定，不是每次提交都要跑
-
-# 6. 提交（中文信息）
-git add .
-git commit -m "feat: 新功能描述"
+cd web && npx tsc --noEmit && npm run build
+cd desktop-electron && npx tsc --noEmit && npm run build
+uv run python scripts/check_docs_links.py
 ```
 
-## 项目约束
+提交前还建议运行 `pre-commit run --all-files`，检查导入排序、格式、YAML、尾随空白、大文件与文档链接。`scripts/run_tests.sh [fast|validate|target|full]` 提供项目内测试入口。
 
-详见 [CLAUDE.md](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/blob/main/CLAUDE.md) 中的完整代码规则，关键要点：
+## 代码约束
 
-- 所有 SQL 参数化查询
-- 颜色从 `ui_qml.theme.registry` 导入
-- 数据库 Schema 变更通过 `services/schema_migrations.py` 注册
-- 新 UI 组件必须 `add_theme_listener` + `_on_theme_changed`
+- `domain/` 纯业务公式；`services/` 顶层只保留 `__init__.py`，新服务进入业务域子包。
+- 数据库 schema 变更集中在 `services/infra/schema_migrations.py`，只对 `user.db` 做版本化迁移。
+- 单文件硬上限 800 行；`desktop-electron/src/` 总行数 ≤1,000，且不得包含 EVE 业务计算或数据库直连。
+- 颜色 token、领域公式和数据库访问遵循 [architecture.md](architecture.md) 中的分层方向。
+- 禁止提交真实 ESI token、API key、用户数据库、角色隐私或本机绝对路径。
+- 默认不新增测试；修 bug 时补一条最小复现回归。不得改断言/跳过测试来掩盖失败。
+- 提交信息使用中文 Conventional Commits；推送、打 tag、触发 Release 或上线须当次明确授权。
+
+更多规范见 [testing.md](testing.md)、[contribution.md](contribution.md) 与 [decisions.md](decisions.md)。
