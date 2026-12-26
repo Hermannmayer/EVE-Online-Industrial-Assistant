@@ -1,0 +1,35 @@
+appId: com.eveindustrialassistant.desktop
+productName: EVE Industrial Assistant
+asar: true
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: resources/backend
+    to: backend
+  - from: ../web/public/assets/app.ico
+    to: icon.ico
+win:
+  icon: ../web/public/assets/app.ico
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: appx
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+appx:
+  applicationId: EveIndustrialAssistant
+  publisherDisplayName: EveIndustrialAssistant
+artifactName: "${productName}-${version}-${arch}.${ext}"
+publish:
+  provider: github
+  owner: Hermannmayer
+  repo: EVE-Online-Industrial-Assistant
+  releaseType: release

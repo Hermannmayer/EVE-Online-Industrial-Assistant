@@ -1,4 +1,4 @@
-"""集中式路径管理 —— 兼容开发环境和 PyInstaller 打包环境
+"""集中式路径管理 —— 兼容开发环境与冻结打包环境
 
 完整说明见 docs/dev/module-notes.md 的 core/paths.py 一节。
 """
@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def is_frozen() -> bool:
-    """判断是否运行在 PyInstaller 打包后的环境中"""
+    """判断是否运行在冻结打包环境中。"""
     return getattr(sys, "frozen", False)
 
 
@@ -18,14 +18,14 @@ def app_root() -> str:
 
     开发环境：项目根目录（eve/）
     打包环境：exe 所在目录（dist/EVE商人助手/）
-    环境变量 EVE_ASSISTANT_APP_ROOT：dev.py --fresh 用隔离目录模拟发行版开箱，
+    环境变量 EVE_ASSISTANT_APP_ROOT：用隔离目录模拟发行版开箱，
     所有派生路径（database/data 等）随之隔离，不污染开发仓库。
     """
     override = os.environ.get("EVE_ASSISTANT_APP_ROOT")
     if override:
         return override
     if is_frozen():
-        # PyInstaller 打包后，exe 就在我们要的目录下
+        # 冻结打包后，可执行文件所在目录即应用根。
         return os.path.dirname(sys.executable)
     else:
         # 开发环境：取项目根目录（core/paths.py 的父目录的父目录）

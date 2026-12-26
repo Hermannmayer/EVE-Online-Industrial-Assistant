@@ -1,10 +1,9 @@
-"""基础工具与构建测试：日志、路径、格式化、热重载、崩溃转储、环境守卫与发布打包。"""
+"""基础工具测试：日志、路径、格式化、热重载、崩溃转储与环境守卫。"""
 
 from __future__ import annotations
 
 import logging
 import os
-import sqlite3
 import sys
 import tempfile
 import threading
@@ -13,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-import build_release as br
 from core import hot_reload, paths
 from core.diagnostics import _thread_excepthook, install_background_hooks, write_crash_dump
 from core.formatting import fmt_isk_exact, fmt_tag
@@ -332,86 +330,3 @@ def test_install_background_hooks_registers_thread_excepthook(tmp_path, monkeypa
     install_background_hooks()
     assert threading.excepthook is _thread_excepthook
     install_background_hooks()
-
-
-# ── build_release ────────────────────────────────────────────────
-
-
-def _make_release_src(tmp_path: Path) -> Path:
-    (tmp_path / "database").mkdir()
-    for name in ("reference.db", "blueprint.db", "user.db"):
-        sqlite3.connect(str(tmp_path / "database" / name)).close()
-    (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "terminology.json").write_text("{}", encoding="utf-8")
-    (tmp_path / "data" / "mfg_browser_settings.json").write_text("{}", encoding="utf-8")
-    (tmp_path / "data" / "sde.zip").write_bytes(b"x" * 10)
-    (tmp_path / "data" / "universe_data.json").write_text("{}", encoding="utf-8")
-    (tmp_path / "data" / "caches").mkdir()
-    (tmp_path / "README.md").write_text("readme", encoding="utf-8")
-    (tmp_path / "dist").mkdir()
-    (tmp_path / "dist" / "EVE商人助手.exe").write_bytes(b"exe")
-    return tmp_path
-
-
-def _patch_release_paths(monkeypatch, src: Path, tmp_path: Path) -> Path:
-    release = tmp_path / "release"
-    monkeypatch.setattr(br, "PROJECT_ROOT", str(src))
-    monkeypatch.setattr(br, "DIST_DIR", str(src / "dist"))
-    monkeypatch.setattr(br, "BUILD_EXE_DIR", str(src / "build_exe"))
-    monkeypatch.setattr(br, "RELEASE_DIR", str(release))
-    return release
-
-
-def test_organize_release_copies_whitelist_only(tmp_path, monkeypatch):
-    src = _make_release_src(tmp_path)
-    release = _patch_release_paths(monkeypatch, src, tmp_path)
-
-    br.organize_release()
-
-    assert sorted(p.name for p in (release / "database").iterdir()) == ["blueprint.db", "reference.db"]
-    assert sorted(p.name for p in (release / "data").iterdir()) == [
-        "mfg_browser_settings.json",
-        "terminology.json",
-    ]
-    assert (release / "EVE商人助手.exe").exists()
-    assert (release / "README.md").exists()
-
-
-def test_organize_release_fails_without_template_db(tmp_path, monkeypatch):
-    src = _make_release_src(tmp_path)
-    (src / "database" / "reference.db").unlink()
-    _patch_release_paths(monkeypatch, src, tmp_path)
-
-    with pytest.raises(SystemExit):
-        br.organize_release()
-
-
-def test_organize_release_fails_without_whitelisted_data_file(tmp_path, monkeypatch):
-    src = _make_release_src(tmp_path)
-    (src / "data" / "terminology.json").unlink()
-    _patch_release_paths(monkeypatch, src, tmp_path)
-
-    with pytest.raises(SystemExit):
-        br.organize_release()
-
-
-def test_organize_release_checkpoints_wal_before_copy(tmp_path, monkeypatch):
-    src = _make_release_src(tmp_path)
-    db = src / "database" / "reference.db"
-    db.unlink()
-    conn = sqlite3.connect(str(db))
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("CREATE TABLE t (v INTEGER)")
-    conn.execute("INSERT INTO t VALUES (1)")
-    conn.commit()
-    try:
-        release = _patch_release_paths(monkeypatch, src, tmp_path)
-        br.organize_release()
-
-        copied = sqlite3.connect(str(release / "database" / "reference.db"))
-        try:
-            assert copied.execute("SELECT count(*) FROM t").fetchone()[0] == 1
-        finally:
-            copied.close()
-    finally:
-        conn.close()
