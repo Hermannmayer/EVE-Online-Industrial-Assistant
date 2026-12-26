@@ -74,7 +74,7 @@
     "toolbar": {
       "regionLabel": "Region:",
       "commonRegions": "Common regions",
-      "regionPlaceholder": "Or enter a region name (e.g. The Forge / Domain)",
+      "regionPlaceholder": "Or enter a region name (e.g. Vale of the Silent / Domain)",
       "currentRegion": "Current: {{region}}",
       "issuer": "Issuer:",
       "issuerPlaceholder": "Issuer name, press Enter to search",
@@ -111,7 +111,7 @@
       "selectPrompt": "Select a contract to view its item details",
       "copyItemName": "Copy item name",
       "copyTypeId": "Copy Type ID",
-      "batchAddToWatchlist": "Add to watchlist ({{count}} items)",
+      "batchAddToWatchlist": "Add to watchlist ({{count}} item(s))",
       "addToWatchlist": "Add to watchlist"
     },
     "main": {
@@ -128,7 +128,7 @@
       "notFetched": "Contracts not fetched yet",
       "count": "{{tab}}: {{count}}",
       "dbQueryFailed": "Database query failed: {{error}}",
-      "issuerNotResolved": "Issuer name is not resolved yet; try again later (you can click \"Fill all item details\")",
+      "issuerNotResolved": "Issuer name is not resolved yet; try again later (you can click “Fill all item details”)",
       "fetching": "Fetching contract list...",
       "filling": "Filling item details...",
       "courierNoItems": "Courier contracts have no item details; nothing to fill",
@@ -139,7 +139,7 @@
       "noWatchItemsTitle": "No items to watch",
       "noWatchItemsMessage": "Select a contract or check items first",
       "watchAddedTitle": "Added to watchlist",
-      "watchAddedMessage": "Added {{count}} items to the watchlist",
+      "watchAddedMessage": "Added {{count}} item(s) to the watchlist",
       "watchAddFailed": "Failed to add items to watchlist",
       "loadContractItemsFailed": "Failed to load contract items",
       "issuerCopied": "Issuer copied",
@@ -151,11 +151,11 @@
       "cancelFailed": "Failed to cancel task",
       "selectForItems": "Select a contract to load its item details first",
       "itemListCopied": "Item list copied",
-      "itemListCopiedMessage": "{{count}} items"
+      "itemListCopiedMessage": "{{count}} item(s)"
     },
     "ai": {
       "pillLabel": "Contract #{{id}}",
-      "titleSuffix": " \"{{title}}\"",
+      "titleSuffix": " “{{title}}”",
       "auditPrompt": "Call contract.inspect to verify contract #{{id}}{{title}} (type {{type}}, region {{region}}, quoted at {{price}} ISK): inspect its item details, deviations from market valuation, and common scam risks, then conclude whether it is worth accepting or bidding on."
     }
   }

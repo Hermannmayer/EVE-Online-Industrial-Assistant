@@ -65,7 +65,7 @@
       "tooltipOrigin": "Origin ({{region}}, {{side}}) order book qty: {{qty}}",
       "tooltipDestination": "Destination ({{region}}, {{side}}) order book qty: {{qty}}",
       "tooltipSpread": "Spread: {{spread}} ISK · Margin: {{margin}}%",
-      "tooltipOrderChange": "Based on order book snapshots over the last {{days}} days",
+      "tooltipOrderChange": "Based on order book snapshots over the last {{days}} day(s)",
       "tooltipNoOrderHistory": "No historical order book changes"
     },
     "table": {
@@ -78,7 +78,7 @@
     },
     "cart": {
       "empty": "Cart is empty",
-      "summary": "Cart: {{items}} items · Amount {{amount}} · Volume {{volume}} m³"
+      "summary": "Cart: {{items}} item(s) · Amount {{amount}} · Volume {{volume}} m³"
     },
     "footer": {
       "cart": "Cart"
@@ -86,8 +86,8 @@
     "status": {
       "calculating": "Calculating ranking...",
       "ready": "Select two trade hubs, then click “Calculate”",
-      "rowsFiltered": "{{rows}} / {{total}} rows (filtered)",
-      "rows": "{{rows}} rows",
+      "rowsFiltered": "{{rows}} / {{total}} row(s) (filtered)",
+      "rows": "{{rows}} row(s)",
       "rankFailed": "Ranking failed: {{error}}"
     },
     "hint": {
