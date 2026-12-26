@@ -10,9 +10,9 @@ from typing import Any
 import pytest
 
 from api import scheduler
-from services import user_settings
 from services.ai import ai_providers
 from services.esi import data_sync_service
+from services.infra import user_settings
 
 pytestmark = pytest.mark.web_api
 

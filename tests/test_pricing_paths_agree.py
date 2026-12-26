@@ -27,7 +27,7 @@ from domain import contract_analysis as ca
 from domain import formulas, scoring
 from domain.ports import PriceProvider
 from domain.scoring import BlueprintRecipe, Material, calc_manufacturing_score
-from services import name_resolver
+from services.infra import name_resolver
 from services.market import contract_service
 from services.market.market_movers_service import get_movers
 from services.market.price_history import PRICE_HISTORY_DDL
@@ -100,7 +100,7 @@ def _create_temp_reference_db(db_path) -> None:
 def paths(tmp_path, monkeypatch):
     """构造临时 market.db + reference.db 并绑定临时 DatabaseManager。"""
     import services.market.scoring_service as ss
-    from services.database_manager import DB_PATH_MAP, DatabaseManager
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager
     from services.market.pricing_service import PricingService
 
     mkt_db = tmp_path / "market.db"

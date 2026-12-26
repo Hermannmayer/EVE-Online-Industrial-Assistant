@@ -28,7 +28,6 @@ import aiosqlite
 
 from core.logger import log
 from core.paths import reference_db_path
-from services.db_locks import get_db_write_lock
 from services.importers.sde_cache import (
     SDE_ZIP_PATH,
     ensure_sde_cache,
@@ -37,6 +36,7 @@ from services.importers.sde_cache import (
     load_universe_geo,
     load_yaml_async,
 )
+from services.infra.db_locks import get_db_write_lock
 
 DATABASE_PATH = reference_db_path()
 BATCH_SIZE = 500
@@ -106,7 +106,7 @@ async def initialize_database():
                     log.info("item.%s 补列跳过：%s", col, e)
         # 名称索引（剪贴板导入的名称解析此前只能全表扫 5 万行）——item 表由 items 步骤创建，
         # 尚未建表时跳过（本步骤与 items 可并行，谁先跑都可能）
-        from services.item_kind import item_name_index_sql
+        from services.infra.item_kind import item_name_index_sql
 
         cur = await db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='item'")
         if await cur.fetchone():

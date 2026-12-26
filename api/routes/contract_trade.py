@@ -23,10 +23,10 @@ from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain import contract_analysis as ca
-from services import item_kind
-from services.database_manager import get_db
-from services.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
 from services.importers import getcontracts
+from services.infra import item_kind
+from services.infra.database_manager import get_db
+from services.infra.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
 from services.market import contract_service, market_browser_service, watchlist_manager
 from services.market.logistics import compute_jumps
 from services.market.price_history import get_history_summary

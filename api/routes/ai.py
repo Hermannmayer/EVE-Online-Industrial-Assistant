@@ -35,13 +35,13 @@ from services.ai.tools import (
     tool_schemas,
     truncate_tool_result,
 )
-from services.database_manager import get_db
-from services.event_bus import (
+from services.infra.database_manager import get_db
+from services.infra.event_bus import (
     EVENT_PLANS_CHANGED,
     EVENT_WATCHLIST_CHANGED,
     get_event_bus,
 )
-from services.json_store import read_json_strict
+from services.infra.json_store import read_json_strict
 
 router = APIRouter()
 

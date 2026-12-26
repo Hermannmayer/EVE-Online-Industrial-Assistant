@@ -8,7 +8,7 @@ import aiosqlite
 
 from core.paths import market_db_path
 from core.sql_utils import SQLITE_IN_CHUNK, chunked, in_placeholders
-from services.db_locks import get_db_write_lock
+from services.infra.db_locks import get_db_write_lock
 
 MKT_DB = market_db_path()
 CACHE_TTL_SECONDS = 300

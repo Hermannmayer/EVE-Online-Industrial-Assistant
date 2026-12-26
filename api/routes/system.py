@@ -36,16 +36,8 @@ from core.char_settings_common import (
 from core.container import get_container
 from core.logger import log
 from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
-from services import db_backup, init_check, init_service, user_settings
-from services.database_manager import get_db
 from services.esi import char_config_resolver, data_sync_service, esi_oauth_service
 from services.esi.implant_loader import load_implants
-from services.event_bus import (
-    EVENT_CHAR_CONFIG_CHANGED,
-    EVENT_HANGAR_CONFIG_CHANGED,
-    EVENT_PRICES_UPDATED,
-    get_event_bus,
-)
 from services.industry.hangar_industry_config import (
     FACILITY_TYPE_LABELS,
     STRUCTURE_BASE,
@@ -53,6 +45,14 @@ from services.industry.hangar_industry_config import (
     parse_rigs,
     resolve_hangar_industry_config,
     validate_rig_set,
+)
+from services.infra import db_backup, init_check, init_service, user_settings
+from services.infra.database_manager import get_db
+from services.infra.event_bus import (
+    EVENT_CHAR_CONFIG_CHANGED,
+    EVENT_HANGAR_CONFIG_CHANGED,
+    EVENT_PRICES_UPDATED,
+    get_event_bus,
 )
 from services.storage import history_parquet_store, inventory_manager
 
@@ -1066,7 +1066,7 @@ def get_hangar_rig_catalog(facility_type: str = "raitaru") -> dict[str, Any]:
 @router.get("/hangars")
 def list_hangars() -> dict[str, Any]:
     """返回全部机库列表（附带 `system_name`）及四类默认机库 ID。"""
-    from services.name_resolver import resolve_system_display_names_batch
+    from services.infra.name_resolver import resolve_system_display_names_batch
 
     raw_hangars = inventory_manager.get_hangars() if hasattr(inventory_manager, "get_hangars") else []
     sids = [int(h["solar_system_id"]) for h in raw_hangars if h.get("solar_system_id")]

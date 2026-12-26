@@ -11,9 +11,9 @@ from core.constants import HUB_NAMES, TRADE_HUB_IDS
 from core.container import get_container
 from core.logger import log
 from services.esi.char_config_resolver import load_all_data, resolve_char_config
-from services.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
+from services.infra.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
+from services.infra.ui_data_service import search_item_by_name
 from services.storage import inventory_manager
-from services.ui_data_service import search_item_by_name
 
 router = APIRouter()
 

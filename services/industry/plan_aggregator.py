@@ -39,10 +39,10 @@ from services.industry.plan_job_kinds import (
     is_science,
     normalize,
 )
-from services.item_kind import blueprint_type_ids
-from services.name_resolver import resolve_item_name
+from services.infra.item_kind import blueprint_type_ids
+from services.infra.name_resolver import resolve_item_name
+from services.infra.terminology import term
 from services.storage.blueprint_reader import SqliteBlueprintReader, get_blueprint_products
-from services.terminology import term
 
 # ════════════════════════════════════════════════════════════════
 #  内部辅助
@@ -824,7 +824,7 @@ def aggregate_procurement(
             to_buy_map[tid] = to_buy_map.get(tid, 0.0) + to_buy
 
     # 4. 批量市场价与分级采购方向
-    from services import user_settings
+    from services.infra import user_settings
     from services.market import tiered_pricing
 
     prices = get_market_prices(conn, set(to_buy_map), region_id=region_id)

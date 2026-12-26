@@ -20,10 +20,10 @@ from unittest.mock import patch
 import pytest
 
 from domain.ai_metrics import VERDICT_BUILD, VERDICT_HOLD, AppraisalRow, appraise, score_investment
-from services import user_settings
 from services.ai import ai_image, ai_proposals, ai_settings
 from services.ai import tools as ai_tools
 from services.ai.ai_client import AiClient, AiClientError, _http_message, is_reasoning_model
+from services.infra import user_settings
 
 pytestmark = pytest.mark.fast
 

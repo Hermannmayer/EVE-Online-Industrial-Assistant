@@ -19,8 +19,8 @@ from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain.rigs import rig_category_applies, rig_category_for_product
-from services.database_manager import DatabaseManager
-from services.terminology import term
+from services.infra.database_manager import DatabaseManager
+from services.infra.terminology import term
 
 
 def _default_db() -> DatabaseManager:

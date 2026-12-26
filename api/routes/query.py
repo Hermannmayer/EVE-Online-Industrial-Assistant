@@ -21,8 +21,6 @@ from core.constants import TRADE_HUB_IDS, TRADE_HUBS
 from core.container import get_container
 from core.formatting import fmt_tag
 from core.logger import log
-from services import query_dashboard_service, user_settings
-from services.database_manager import get_db
 from services.esi import char_config_resolver
 from services.esi.char_capacity import (
     CAPACITY_LINE_MANUFACTURING,
@@ -36,9 +34,13 @@ from services.esi.char_capacity import (
 from services.industry import launcher_service, plan_service
 from services.industry.bom_expander import get_flat_materials
 from services.industry.research_calculator import research_costs_batch
+from services.infra import query_dashboard_service, user_settings
+from services.infra.database_manager import get_db
+from services.infra.name_resolver import resolve_stations_by_ids
+from services.infra.terminology import term
+from services.infra.ui_data_service import _JUNK_CATEGORY_IDS, _NOT_JUNK, query_suggest_items
 from services.market import item_valuation_service, market_advice_service, market_browser_service, order_export
 from services.market.price_history import get_history_summary
-from services.name_resolver import resolve_stations_by_ids
 from services.storage import asset_snapshot_service, history_parquet_store, inventory_manager, wallet_import
 from services.storage.inventory_manager import (
     STATE_BPC_INVENTABLE,
@@ -48,8 +50,6 @@ from services.storage.inventory_manager import (
     get_production_state_flags,
     get_stock_and_order_flags,
 )
-from services.terminology import term
-from services.ui_data_service import _JUNK_CATEGORY_IDS, _NOT_JUNK, query_suggest_items
 
 router = APIRouter()
 
@@ -1180,7 +1180,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
                 score_res = {"status": f"错误: {exc}"}
 
         if use_tiered and isinstance(score_res, dict) and score_res.get("materials"):
-            from services import user_settings
+            from services.infra import user_settings
             from services.market import tiered_pricing
 
             raw_mats = score_res.get("materials") or []

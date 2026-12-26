@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from services.event_bus import (
+from services.infra.event_bus import (
     EVENT_PRICES_UPDATED,
     AppEventBus,
     get_event_bus,

@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-import services.user_settings as us
+import services.infra.user_settings as us
 
 pytestmark = pytest.mark.fast
 

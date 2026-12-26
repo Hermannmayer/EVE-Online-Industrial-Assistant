@@ -62,7 +62,7 @@ def _module_user_db():
     import shutil
     import tempfile
 
-    from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager, get_db
     from tests.conftest import _create_temp_databases
 
     tmpdir = tempfile.mkdtemp(prefix="eve_planexec_")

@@ -576,7 +576,7 @@ def _attach_make_costs(rows: list[dict]) -> list[dict]:
     """
     if not rows:
         return rows
-    from services.user_settings import get_price_settings
+    from services.infra.user_settings import get_price_settings
 
     ps = get_price_settings()
     price_type = str(ps.get("mat_price_type") or "sell")

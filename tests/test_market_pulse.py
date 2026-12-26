@@ -20,8 +20,8 @@ import pytest
 
 from services.ai import ai_brief_service, ai_market
 from services.ai import tools as ai_tools
+from services.infra.schema_migrations import _migrate_mkt_v5_to_v6
 from services.market import market_advice_service, market_chain_service, market_movers_service
-from services.schema_migrations import _migrate_mkt_v5_to_v6
 
 # ── Shared DB fixture helpers ──────────────────────────────────────────────
 
@@ -376,7 +376,7 @@ def test_ai_brief_sqlite_persistence(tmp_path: Path, monkeypatch) -> None:
         def get_connection(self, name: str):
             return conn
 
-    monkeypatch.setattr("services.database_manager.get_db", lambda: _FakeDb())
+    monkeypatch.setattr("services.infra.database_manager.get_db", lambda: _FakeDb())
     entry = {
         "scope": "market",
         "updated_at": "2026-12-20 12:00",
@@ -403,7 +403,7 @@ def test_ai_brief_persistence_uses_connect_mkt(tmp_path: Path, monkeypatch) -> N
             assert alias == "mkt"
             yield conn
 
-    monkeypatch.setattr("services.database_manager.get_db", lambda: _RealLikeDb())
+    monkeypatch.setattr("services.infra.database_manager.get_db", lambda: _RealLikeDb())
     entry = {
         "scope": "inventory",
         "updated_at": "2026-12-20 12:30",

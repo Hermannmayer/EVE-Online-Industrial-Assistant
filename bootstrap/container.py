@@ -11,7 +11,7 @@ from core.cache import TtlLRUCache
 from core.logger import log
 
 if TYPE_CHECKING:
-    from services.database_manager import DatabaseManager
+    from services.infra.database_manager import DatabaseManager
 
 
 class AppContainer:
@@ -32,7 +32,7 @@ class AppContainer:
 
     @property
     def event_bus(self):
-        from services.event_bus import get_event_bus
+        from services.infra.event_bus import get_event_bus
 
         return get_event_bus()
 
@@ -41,7 +41,7 @@ class AppContainer:
         if self._db is None:
             with self._lock:
                 if self._db is None:
-                    from services.database_manager import get_db
+                    from services.infra.database_manager import get_db
 
                     self._db = get_db()
         return self._db

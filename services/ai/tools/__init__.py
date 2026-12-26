@@ -20,7 +20,7 @@ from services.ai.tools.registry import (
     tool_schemas,
     truncate_tool_result,
 )
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 __all__ = [
     "JITA_RID",

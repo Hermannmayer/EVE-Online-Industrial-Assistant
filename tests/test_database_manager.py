@@ -12,10 +12,10 @@ import pytest
 
 from core import paths, single_instance
 from scripts import migrate_split_db as legacy_migrations
-from services import database_manager as dm
-from services import db_backup, db_locks, init_check, user_settings
-from services import schema_migrations as sm
-from services.database_manager import DB_PATH_MAP, DatabaseManager
+from services.infra import database_manager as dm
+from services.infra import db_backup, db_locks, init_check, user_settings
+from services.infra import schema_migrations as sm
+from services.infra.database_manager import DB_PATH_MAP, DatabaseManager
 from services.repositories.blueprint_repository import BlueprintRepository
 from services.repositories.plan_repository import PlanRepository
 
@@ -770,7 +770,7 @@ def test_blueprint_repository_materials_region_filter(tmp_path, monkeypatch):
 
 
 def test_a2_database_manager_maintenance_barrier():
-    from services.database_manager import DatabaseManager
+    from services.infra.database_manager import DatabaseManager
 
     mgr = DatabaseManager()
     entered = threading.Event()
@@ -805,7 +805,7 @@ def test_wave3a_db_locks_cross_thread_exclusion():
     import asyncio
     import threading
 
-    from services.db_locks import get_db_write_lock, get_sync_db_write_lock
+    from services.infra.db_locks import get_db_write_lock, get_sync_db_write_lock
 
     events: list[str] = []
     sync_lock = get_sync_db_write_lock("audit_test_alias")

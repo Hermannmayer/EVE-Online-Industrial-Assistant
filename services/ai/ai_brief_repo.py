@@ -21,7 +21,7 @@ __all__ = [
 
 
 def _get_db() -> Any:
-    from services.database_manager import get_db
+    from services.infra.database_manager import get_db
 
     return get_db()
 

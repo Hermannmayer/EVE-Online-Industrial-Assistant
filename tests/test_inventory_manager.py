@@ -27,7 +27,7 @@ from services.storage.inventory_manager import (
 def inv_db():
     """创建临时 user.db，注入到 inventory_manager 模块"""
     import services.storage.inventory_manager as im
-    from services.database_manager import DB_PATH_MAP, DatabaseManager
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager
 
     tmpdir = Path(tempfile.mkdtemp(prefix="inv_test_"))
     user_db = tmpdir / "user.db"
@@ -385,7 +385,7 @@ def import_db():
     import tempfile
 
     import services.storage.inventory_manager as im
-    from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager, get_db
     from tests.conftest import _create_temp_databases
 
     tmpdir = Path(tempfile.mkdtemp(prefix="inv_import_"))
@@ -557,8 +557,8 @@ class TestHangarReferences:
         assert im.hangar_references(hid) == []
 
     def test_settings_and_plan_references(self, full_db, monkeypatch):
+        import services.infra.user_settings as us
         import services.storage.inventory_manager as im
-        import services.user_settings as us
 
         im.init_db()
         hid = im.create_hangar("吉他仓库")
@@ -576,8 +576,8 @@ class TestHangarReferences:
         assert "1 条计划的产出机库" in refs
 
     def test_repoint_updates_settings_plans_and_solar_system(self, full_db, monkeypatch):
+        import services.infra.user_settings as us
         import services.storage.inventory_manager as im
-        import services.user_settings as us
 
         im.init_db()
         old = im.create_hangar("旧仓")
@@ -601,8 +601,8 @@ class TestHangarReferences:
         assert changed == 3  # 1 个设置键 + 2 条计划
 
     def test_delete_hangar_with_repoint(self, full_db, monkeypatch):
+        import services.infra.user_settings as us
         import services.storage.inventory_manager as im
-        import services.user_settings as us
 
         im.init_db()
         old = im.create_hangar("旧仓")

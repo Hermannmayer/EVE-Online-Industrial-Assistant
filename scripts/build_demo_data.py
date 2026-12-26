@@ -738,7 +738,7 @@ def build_market_db(
 
 def _expected_version(alias: str) -> int:
     """取代码里声明的 schema 版本（不硬编码，避免与 schema_migrations 漂移）。"""
-    from services.schema_migrations import DB_SCHEMA_VERSIONS
+    from services.infra.schema_migrations import DB_SCHEMA_VERSIONS
 
     return int(DB_SCHEMA_VERSIONS[alias])
 
@@ -1692,7 +1692,7 @@ def run_self_check(market: dict, stats_meta: dict) -> int:
 
     from services.industry import plan_service
     from services.industry.plan_execution import check_materials
-    from services.init_check import (
+    from services.infra.init_check import (
         check_blueprint_names,
         check_blueprints,
         check_dogma_attrs,
@@ -1709,11 +1709,11 @@ def run_self_check(market: dict, stats_meta: dict) -> int:
         check_type_materials,
         check_universe,
     )
+    from services.infra.schema_migrations import DB_SCHEMA_VERSIONS, get_db_version
     from services.market import watchlist_manager
     from services.market.market_browser_service import fetch_cross_region_spread
     from services.market.market_index_service import INDEX_KEYS, get_index_cards
     from services.market.market_movers_service import get_movers
-    from services.schema_migrations import DB_SCHEMA_VERSIONS, get_db_version
     from services.storage import asset_snapshot_service, inventory_manager
 
     c = Checker()
@@ -1955,7 +1955,7 @@ def run_self_check(market: dict, stats_meta: dict) -> int:
 
     # 估价页：物品搜索 + 买/卖价 + 体积 + 精炼价值
     from core.container import get_container
-    from services.name_resolver import resolve_item_name
+    from services.infra.name_resolver import resolve_item_name
 
     pricing = get_container().pricing_service
     refining = get_container().refining_service

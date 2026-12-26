@@ -22,7 +22,7 @@ import aiohttp
 
 from core.char_settings_common import apply_skill_queue_finished
 from core.logger import log
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 CLIENT_ID = "248d379a8723486bbc2a7d6d0c1718a1"
 CALLBACK_PORT = 8721
@@ -96,8 +96,8 @@ def _get_refresh_lock(character_id: int) -> threading.Lock:
 
 
 def _ensure_tokens_table() -> None:
-    from services.database_manager import DB_PATH_MAP
-    from services.schema_migrations import ESI_TOKENS_SQL
+    from services.infra.database_manager import DB_PATH_MAP
+    from services.infra.schema_migrations import ESI_TOKENS_SQL
 
     db_key = str(DB_PATH_MAP.get("user", "user"))
     if db_key in _ENSURED_PATHS:
@@ -256,7 +256,7 @@ class _CallbackHandler(BaseHTTPRequestHandler):
 
 
 def _extra_scopes() -> tuple[str, ...]:
-    from services.user_settings import get_include_corp_wallet
+    from services.infra.user_settings import get_include_corp_wallet
 
     return (CORP_WALLET_SCOPE,) if get_include_corp_wallet() else ()
 
@@ -460,7 +460,7 @@ async def _obtain_token(
 def _resolve_skill_names(skill_ids: list[int]) -> dict[int, str]:
     if not skill_ids:
         return {}
-    from services.name_resolver import resolve_item_names_batch
+    from services.infra.name_resolver import resolve_item_names_batch
 
     conn = get_db().direct_connect("ref")
     try:
@@ -542,7 +542,7 @@ def _fill_order_names(records: list[dict[str, Any]]) -> None:
     """用本地 reference.db 批量补齐挂单的 `type_name` 与 NPC 空间站 `location_name`。"""
     if not records:
         return
-    from services.name_resolver import resolve_item_names_batch, resolve_stations_by_ids
+    from services.infra.name_resolver import resolve_item_names_batch, resolve_stations_by_ids
 
     type_ids = sorted({int(r["type_id"]) for r in records if int(r.get("type_id") or 0) > 0})
     loc_ids = {int(r["location_id"]) for r in records if 0 < int(r.get("location_id") or 0) < 1_000_000_000_000}
@@ -698,7 +698,7 @@ def sync_all_characters_wallet_and_orders(
     返回 ``{ok, chars, orders_count, wallet_total, corp_total, include_corp, errors}``。
     当任一角色或军团钱包失败时，`wallet_total` 置为 None 且不覆写本地钱包余额，避免局部残缺值污染总数。
     """
-    from services import query_dashboard_service, user_settings
+    from services.infra import query_dashboard_service, user_settings
     from services.storage import asset_snapshot_service
 
     loop = asyncio.new_event_loop()

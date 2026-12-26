@@ -69,7 +69,7 @@ from services.ai.tools.proposal_tools import (
     _h_watchlist_propose,
     _h_watchlist_propose_update,
 )
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 _HANGAR_PARAM = {"type": "integer", "description": "机库 id，缺省=全部", "minimum": 1}
 _REGION_PARAM = {"type": "integer", "description": f"星域 id，缺省={10000002}", "minimum": 1}

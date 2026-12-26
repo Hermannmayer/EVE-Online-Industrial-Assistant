@@ -11,8 +11,8 @@ import aiosqlite
 
 from core.logger import log
 from core.paths import reference_db_path, user_db_path
-from services.db_locks import get_db_write_lock
 from services.esi.client import APIClient
+from services.infra.db_locks import get_db_write_lock
 
 REF_DB_PATH = reference_db_path()
 USR_DB_PATH = user_db_path()

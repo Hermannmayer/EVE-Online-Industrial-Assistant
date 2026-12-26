@@ -16,10 +16,10 @@ from core.logger import log
 from domain.blueprint_sync import normalize_clipboard_attr, plan_group_sync, target_units
 from services.industry.plan_aggregator import aggregate_procurement
 from services.industry.plan_job_kinds import ACTIVITY_MANUFACTURING, ACTIVITY_REACTION
-from services.item_kind import is_material_name
-from services.name_resolver import resolve_item_name, resolve_system_name
+from services.infra.item_kind import is_material_name
+from services.infra.name_resolver import resolve_item_name, resolve_system_name
+from services.infra.terminology import term
 from services.storage import inventory_manager
-from services.terminology import term
 
 
 def _resolve_db(db):
@@ -221,7 +221,7 @@ def parse_blueprint_clipboard(raw: str, conn) -> tuple[list[dict], int, int]:
     ``流程数 < 0`` 识别）。
 
     蓝图仓库只导入蓝图：可解析出 ME/TE/流程且精确命中非蓝图物品的行（如「碳纤维」
-    「渡鸦级」）按材料过滤并计数，见 ``services.item_kind.is_material_name``。
+    「渡鸦级」）按材料过滤并计数，见 ``services.infra.item_kind.is_material_name``。
     第三项 ``unresolved`` 是「结构完整、不是材料，但名字对不上任何蓝图」的行数
     （如未收录的反应公式、异体译名）——它们既没进结果也没被过滤，全量同步下
     对应的库中蓝图会被判成「不在剪贴板里」而默认待删，故必须让用户看得见。

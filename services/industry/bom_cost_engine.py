@@ -16,7 +16,7 @@ from typing import Any
 
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 JITA_RID: int = int(TRADE_HUB_IDS["Jita"])
 _SQL_PARAM_CHUNK = 900

@@ -321,7 +321,7 @@ def test_hangars_patch_rig_catalog_references_and_repoint_delete(isolated_web_en
     # 改指到 h2 后安全删除 h1（默认机库与计划引用均改指到 h2）
     del_resp = client.delete(f"/api/system/hangars/{h1}?repoint_to={h2}")
     assert del_resp.status_code == 200, del_resp.text
-    from services import user_settings
+    from services.infra import user_settings
 
     assert user_settings.load_settings().get("default_mat_hangar_id") == h2
     plan_row = db.query_one(

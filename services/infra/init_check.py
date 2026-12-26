@@ -321,7 +321,7 @@ def check_schema() -> bool:
     库文件存在但版本读取失败（损坏/不可读）→ 判为未就绪，触发修复，
     避免「有文件但读不出版本」被静默跳过、误判 schema 就绪。
     """
-    from services.schema_migrations import DB_SCHEMA_VERSIONS, get_db_version
+    from services.infra.schema_migrations import DB_SCHEMA_VERSIONS, get_db_version
 
     path_map = {"ref": REF_DB_PATH, "mkt": MKT_DB_PATH, "user": USR_DB_PATH, "bp": BP_DB_PATH}
     try:

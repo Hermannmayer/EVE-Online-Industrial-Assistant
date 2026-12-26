@@ -11,7 +11,7 @@ from datetime import datetime
 
 from core.logger import log
 from core.paths import data_dir
-from services.json_store import read_json_strict, write_json
+from services.infra.json_store import read_json_strict, write_json
 
 SETTINGS_PATH = os.path.join(data_dir(), "settings.json")
 _SETTINGS_LOCK = threading.RLock()

@@ -266,7 +266,7 @@ def load_char_config(path: str) -> dict:
     如果 JSON 损坏，返回默认配置并在日志中记录。
     如果格式有问题，尝试迁移修复。
     """
-    from services.json_store import read_json_strict
+    from services.infra.json_store import read_json_strict
 
     data, failed = read_json_strict(path)
     if failed:

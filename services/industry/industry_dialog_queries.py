@@ -129,7 +129,7 @@ def get_blueprint_picker_data(db, plan: dict) -> dict[str, Any]:
          "options": list[dict]}   # 库存可选蓝图，结构见 `plan_execution.find_available_blueprints`
     """
     from services.industry.plan_aggregator import _resolve_bp_name, plan_input_blueprint_type_id
-    from services.item_kind import blueprint_type_ids
+    from services.infra.item_kind import blueprint_type_ids
 
     with db.connect("user", "bp", "ref") as conn:
         bp_tid = plan_input_blueprint_type_id(conn, plan)
@@ -312,7 +312,7 @@ def get_item_name(db, type_id: int) -> str:
 
 def get_system_name(db, solar_system_id: int) -> str:
     """查询星系显示名（中文 (英文)）。"""
-    from services.name_resolver import resolve_system_name
+    from services.infra.name_resolver import resolve_system_name
 
     with db.connect("ref") as conn:
         return resolve_system_name(conn, solar_system_id)

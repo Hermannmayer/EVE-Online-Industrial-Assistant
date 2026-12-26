@@ -1309,7 +1309,7 @@ def cancel_plan(plan: dict) -> dict:
                     snapshot = {}
             if has_valid_snapshot:
                 try:
-                    from services.name_resolver import resolve_item_names_batch
+                    from services.infra.name_resolver import resolve_item_names_batch
 
                     with _container().db.connect("ref") as ref_conn:
                         names = resolve_item_names_batch(ref_conn, list(snapshot.keys()))

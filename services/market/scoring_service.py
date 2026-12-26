@@ -14,7 +14,6 @@ from core.eve_formulas import (
     calc_sales_tax_rate,
 )
 from domain.scoring import REACTION_INSTALL_FEE_RATE  # noqa: F401
-from services.database_manager import DatabaseManager
 from services.esi.char_config_resolver import DEFAULT_SKILLS, resolve_char_config  # noqa: F401
 from services.industry.plan_scoring import (  # noqa: F401
     _batch_materials,
@@ -27,7 +26,8 @@ from services.industry.research_scoring import (  # noqa: F401
     _resolve_blueprint_for_product,
     materials_with_names,
 )
-from services.name_resolver import resolve_item_name  # noqa: F401
+from services.infra.database_manager import DatabaseManager
+from services.infra.name_resolver import resolve_item_name  # noqa: F401
 from services.repositories.market_repository import MarketRepository
 from services.storage.blueprint_reader import (
     get_blueprint_materials,  # noqa: F401

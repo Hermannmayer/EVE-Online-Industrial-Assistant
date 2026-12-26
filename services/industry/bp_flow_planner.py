@@ -7,9 +7,9 @@ from typing import Any
 
 from core.constants import PLAN_STATUS_PENDING
 from core.logger import log
-from services import user_settings
 from services.esi import char_capacity
 from services.industry import industry_dialog_queries, plan_execution, plan_job_kinds
+from services.infra import user_settings
 
 
 def get_blueprint_max_limit(

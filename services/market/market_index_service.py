@@ -13,7 +13,7 @@ from collections.abc import Hashable, Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any, NamedTuple, cast
 
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 log = logging.getLogger(__name__)
 
@@ -1144,7 +1144,7 @@ def production_input_classes(db=None) -> tuple[set[int], set[int]]:
     """**生产投入品**的 PPPI / SPPI 划分 —— 指数篮子与异动榜共用的唯一口径。
 
     成员 = 官方 MER 的 Primary / Secondary Producer Price Index 篮子（官方逐 type 清单，
-    映射见 :func:`official_index_members`）。`db` 传 `services.database_manager` 的 manager
+    映射见 :func:`official_index_members`）。`db` 传 `services.infra.database_manager` 的 manager
     （含临时库 fixture），不传则用 `get_db()`。
 
     异动榜（`services.market.market_movers_service`）复用本函数、不自己抄一份：

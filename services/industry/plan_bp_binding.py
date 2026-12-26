@@ -472,7 +472,7 @@ def misplaced_bound_blueprints(plan_ids: list[int], mat_hangar_id: int | None) -
     """
     if not plan_ids or not mat_hangar_id:
         return []
-    from services.name_resolver import resolve_item_names_batch
+    from services.infra.name_resolver import resolve_item_names_batch
 
     with _container().db.connect("user", "bp", "ref") as conn:
         placeholders = ",".join("?" for _ in plan_ids)

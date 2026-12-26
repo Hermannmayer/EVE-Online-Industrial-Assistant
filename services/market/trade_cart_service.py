@@ -8,7 +8,7 @@ from typing import Any
 
 from core.logger import log
 from core.paths import trade_cart_file
-from services.json_store import read_json, write_json
+from services.infra.json_store import read_json, write_json
 
 __all__ = [
     "CART_VERSION",

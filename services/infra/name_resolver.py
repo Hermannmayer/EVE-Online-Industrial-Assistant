@@ -13,8 +13,8 @@ import sqlite3
 
 from core.logger import log
 from core.sql_utils import SQLITE_IN_CHUNK, chunked, in_placeholders
-from services.item_kind import ensure_item_name_indexes
-from services.terminology import term
+from services.infra.item_kind import ensure_item_name_indexes
+from services.infra.terminology import term
 
 _BP_OLD_SUFFIX_RE = re.compile(r"^(.+)蓝图\s+(I{1,3}|S|M|L|XL)$")
 

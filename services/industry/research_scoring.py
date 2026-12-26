@@ -28,7 +28,7 @@ from services.industry.plan_metrics import (
     research_plan_cost,
 )
 from services.industry.research_plans import invention_base_runs
-from services.name_resolver import resolve_item_names_batch
+from services.infra.name_resolver import resolve_item_names_batch
 from services.storage.blueprint_reader import get_blueprint_type_for_product
 
 

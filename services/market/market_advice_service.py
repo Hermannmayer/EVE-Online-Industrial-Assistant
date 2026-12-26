@@ -11,8 +11,8 @@ from datetime import date, timedelta
 from core.eve_formulas import BROKER_FEE_BASE, SALES_TAX_BASE
 from core.logger import log
 from domain.eve_tick import next_undercut_price
-from services.database_manager import get_db
-from services.name_resolver import resolve_item_name
+from services.infra.database_manager import get_db
+from services.infra.name_resolver import resolve_item_name
 
 #: 吉他（The Forge）—— 与 `services.market.price_history.REGION_ID` 同值
 JITA_RID = 10000002

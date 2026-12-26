@@ -59,6 +59,12 @@ def test_api_routes_must_not_depend_on_desktop_or_test_assets() -> None:
     assert violations == [], "api/routes/ 出现跨层依赖：\n" + "\n".join(violations)
 
 
+def test_services_top_level_must_stay_package_only() -> None:
+    """services/ 顶层禁止直接新增 .py，服务必须归入既有域子包。"""
+    offenders = sorted(path.name for path in (REPO_ROOT / "services").glob("*.py") if path.name != "__init__.py")
+    assert offenders == [], "services/ 顶层出现未分组模块：\n" + "\n".join(offenders)
+
+
 def test_web_source_must_not_import_python_backend() -> None:
     """web/src 只能依赖浏览器侧模块，禁止直接引用任何 Python 后端包。"""
     web_src = REPO_ROOT / "web" / "src"

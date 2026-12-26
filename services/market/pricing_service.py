@@ -12,7 +12,7 @@ reference.db（industry_system_costs 系统成本指数）。
 """
 
 from core.constants import TRADE_HUB_SYSTEM_IDS
-from services.database_manager import DatabaseManager
+from services.infra.database_manager import DatabaseManager
 from services.repositories.market_repository import MarketRepository
 
 

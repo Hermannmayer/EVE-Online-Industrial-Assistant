@@ -13,7 +13,7 @@ from domain.ai_metrics import (
     score_investment,
 )
 from services.ai.tools.common import JITA_RID, _names
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 
 def _h_inventory_summary(args: dict[str, Any]) -> list[dict[str, Any]]:
@@ -380,7 +380,7 @@ def _h_character_capacity(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_orders_open(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services.query_dashboard_service import load_open_orders
+    from services.infra.query_dashboard_service import load_open_orders
 
     rows = load_open_orders() or []
     is_buy = args.get("is_buy")

@@ -8,7 +8,6 @@ from core.constants import PLAN_RUNNING_STATUSES
 from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
-from services.database_manager import DatabaseManager
 from services.industry.plan_category import (
     CATEGORY_COPYING,
     CATEGORY_INVENTION,
@@ -16,6 +15,7 @@ from services.industry.plan_category import (
     category_for_activity,
 )
 from services.industry.plan_job_kinds import is_science
+from services.infra.database_manager import DatabaseManager
 
 
 def _default_db() -> DatabaseManager:
@@ -215,7 +215,7 @@ def update_blueprints_batch(ids: list[int], *, _db: DatabaseManager | None = Non
 
 def get_blueprint_product_info(blueprint_type_id: int, *, _db: DatabaseManager | None = None) -> dict | None:
     """获取蓝图的产物信息（名称、产量、制造时间）。"""
-    from services.name_resolver import resolve_item_name
+    from services.infra.name_resolver import resolve_item_name
 
     with (_db or _default_db()).connect("bp", "ref") as conn:
         c = conn.cursor()
@@ -245,7 +245,7 @@ def get_blueprint_product_info(blueprint_type_id: int, *, _db: DatabaseManager |
 
 def get_blueprint_product_info_batch(bp_ids: list[int], *, _db: DatabaseManager | None = None) -> dict[int, dict]:
     """批量获取蓝图产物信息，返回 {blueprint_type_id: {product_type_id, product_name, product_quantity, base_time}}。"""
-    from services.name_resolver import resolve_item_name
+    from services.infra.name_resolver import resolve_item_name
 
     if not bp_ids:
         return {}

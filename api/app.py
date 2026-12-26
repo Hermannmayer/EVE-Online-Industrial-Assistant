@@ -16,7 +16,7 @@ from api import events
 from api.routes import ai, contract_trade, estimate, industry, inventory, market, pulse, query, system
 from api.scheduler import get_scheduler
 from core.paths import ICON_DIR
-from services.user_settings import load_settings
+from services.infra.user_settings import load_settings
 
 _VALID_ACCENTS = {"orange", "green", "blue", "crimson"}
 

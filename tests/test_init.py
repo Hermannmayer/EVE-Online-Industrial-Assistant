@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from services.init_check import (
+from services.infra.init_check import (
     ITEMS_NAMED_READY,
     check_all,
     check_blueprints,
@@ -21,7 +21,7 @@ from services.init_check import (
     check_prices,
     missing_count,
 )
-from services.init_service import STEPS, InitService, StepStatus
+from services.infra.init_service import STEPS, InitService, StepStatus
 
 # ═══════════════════════════════════════════
 #  Fixture: 临时数据库
@@ -42,9 +42,9 @@ def db_paths():
 
 
 def _patch_init_check(paths):
-    """返回一个 patcher 上下文，覆盖 services.init_check 中引用的路径常量"""
+    """返回一个 patcher 上下文，覆盖 services.infra.init_check 中引用的路径常量"""
     return patch.multiple(
-        "services.init_check",
+        "services.infra.init_check",
         REF_DB_PATH=paths["ref"],
         MKT_DB_PATH=paths["mkt"],
         BP_DB_PATH=paths["bp"],
@@ -277,7 +277,7 @@ def test_missing_count_zero(full_dbs, tmp_path):
     with (
         _patch_init_check(full_dbs),
         patch("core.paths.icon_cache_dir", return_value=str(icons_dir)),
-        patch("services.init_check.check_schema", return_value=True),
+        patch("services.infra.init_check.check_schema", return_value=True),
     ):
         assert missing_count() == 0
 
@@ -305,7 +305,7 @@ def test_missing_count_partial(db_paths):
     with (
         _patch_init_check(db_paths),
         patch("core.paths.icon_cache_dir", return_value="/nonexistent_icons"),
-        patch("services.init_check.check_schema", return_value=True),
+        patch("services.infra.init_check.check_schema", return_value=True),
     ):
         cnt = missing_count()
         # items=False, price_baseline=False, blueprints=False, implants=False,

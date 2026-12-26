@@ -2,7 +2,7 @@
 初始化流程控制器 — 状态管理 + 进度信号 + 重试/跳过
 
 用法(CLI):
-    from services.init_service import InitService
+    from services.infra.init_service import InitService
     service = InitService()
     asyncio.run(service.run_all())
 
@@ -116,7 +116,7 @@ def _noop(*args, **kwargs):
 
 def is_step_satisfied(step_key: str) -> bool:
     """检查某步骤是否已就绪（数据是否存在）"""
-    from services.init_check import check_all
+    from services.infra.init_check import check_all
 
     status = check_all()
     return bool(status.get(step_key, False))
@@ -124,7 +124,7 @@ def is_step_satisfied(step_key: str) -> bool:
 
 def get_missing_steps() -> list[InitStep]:
     """返回所有未就绪的步骤（check_all 只跑一次，避免 8 次重复查询）"""
-    from services.init_check import check_all
+    from services.infra.init_check import check_all
 
     status = check_all()
     return [s for s in STEPS if not status.get(s.key, False)]
@@ -188,8 +188,8 @@ class InitService:
             step_keys: 要执行的步骤 key 列表。None = 自动选择未就绪步骤。
         """
         # 重置跨事件循环的异步锁（重试会新建 asyncio.run，旧锁绑定上一循环会报错）
-        from services.db_locks import reset_db_locks
         from services.importers.sde_cache import reset_async_locks
+        from services.infra.db_locks import reset_db_locks
 
         reset_db_locks()
         reset_async_locks()
@@ -489,7 +489,7 @@ class InitService:
         # 映射 key → (module_path, entry_func_name, param_name)
         # param_name: 入口函数的 progress_cb 参数名（None=不支持）
         entry_map = {
-            "schema": ("services.schema_migrations", "ensure_all_schemas", False),
+            "schema": ("services.infra.schema_migrations", "ensure_all_schemas", False),
             "items": ("services.importers.getitems", "main", True),
             "price_baseline": ("services.importers.getprices", "fetch_baseline_only", True),
             "blueprints": ("services.importers.getblueprints", "run_blueprint_update", True),

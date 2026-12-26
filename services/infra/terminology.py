@@ -8,7 +8,7 @@
   4. 技能/属性别名
 
 用法:
-  from services.terminology import term
+  from services.infra.terminology import term
 
   term.activity("manufacturing")        # → "制造"
   term.translate("材料", "ui_labels")    # → "材料" (自身)

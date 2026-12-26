@@ -14,7 +14,7 @@ from typing import Any
 
 from core.logger import log
 from core.paths import data_dir
-from services.json_store import read_json_strict, write_json
+from services.infra.json_store import read_json_strict, write_json
 
 __all__ = [
     "MAX_MESSAGES",

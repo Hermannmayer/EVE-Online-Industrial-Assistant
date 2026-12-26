@@ -114,7 +114,7 @@ class RefiningService:
         NPC 站路径忽略；``yield_override`` 仍可覆盖整个产率。
         """
         from core.eve_formulas import REPROCESSING_MAX_YIELD_FACILITY, REPROCESSING_MAX_YIELD_NPC
-        from services.name_resolver import resolve_item_name
+        from services.infra.name_resolver import resolve_item_name
 
         is_ore, _ = self.ore_skill_info(type_id)
         portion_size = 1

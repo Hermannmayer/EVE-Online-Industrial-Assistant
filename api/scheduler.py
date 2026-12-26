@@ -10,8 +10,8 @@ from typing import Any
 from api.events import publish_event
 from api.jobs import get_job_manager
 from core.logger import log
-from services.database_manager import get_db
-from services.user_settings import load_settings
+from services.infra.database_manager import get_db
+from services.infra.user_settings import load_settings
 
 _BJ_TZ = timezone(timedelta(hours=8))
 
@@ -85,13 +85,13 @@ class BackgroundScheduler:
         try:
             settings = load_settings()
             if settings.get("backup_enabled", True):
-                from services.db_backup import maybe_daily_backup
+                from services.infra.db_backup import maybe_daily_backup
 
                 maybe_daily_backup()
         except Exception:
             log.debug("后台每日自动备份执行失败", exc_info=True)
         try:
-            from services.db_maintenance import maybe_run_daily_maintenance
+            from services.infra.db_maintenance import maybe_run_daily_maintenance
 
             maybe_run_daily_maintenance()
         except Exception:

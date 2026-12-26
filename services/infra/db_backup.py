@@ -23,7 +23,7 @@ from datetime import date, datetime
 from urllib.parse import quote
 
 from core.logger import log
-from services.user_settings import BACKUP_KEEP_DEFAULT
+from services.infra.user_settings import BACKUP_KEEP_DEFAULT
 
 __all__ = [
     "backup_dir",
@@ -40,11 +40,11 @@ def user_db_path() -> str:
     """user.db 路径 —— **调用时**读，不 import 模块常量。
 
     ⚠️ `tests/conftest.py` 的 `temp_db` / `db_manager` 只替换
-    `services.database_manager.DB_PATH_MAP`，**不替换** `core.paths.USR_DB_PATH`。
+    `services.infra.database_manager.DB_PATH_MAP`，**不替换** `core.paths.USR_DB_PATH`。
     直接 `from core.paths import USR_DB_PATH` 会让测试把备份写进用户**真实**的
     `database/backups/`（改一次测试就多几份垃圾，还可能碰到正在运行的应用实例）。
     """
-    from services.database_manager import DB_PATH_MAP
+    from services.infra.database_manager import DB_PATH_MAP
 
     return str(DB_PATH_MAP["user"])
 
@@ -130,7 +130,7 @@ def maybe_daily_backup(*, keep: int = BACKUP_KEEP_DEFAULT, today: str | None = N
 
     `today` 只为测试注入，正常运行走系统日期。
     """
-    from services import user_settings
+    from services.infra import user_settings
 
     day = today or date.today().isoformat()
     if user_settings.get_last_backup_date() == day:
@@ -261,7 +261,7 @@ def restore_user_db(backup_path: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> boo
             log.warning("还原失败：前置备份失败，已中止还原")
             return False
 
-        from services.database_manager import get_db
+        from services.infra.database_manager import get_db
 
         with get_db().suspend_for_maintenance():
             if os.path.exists(tmp_restore):

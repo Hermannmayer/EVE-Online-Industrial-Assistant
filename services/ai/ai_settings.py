@@ -21,8 +21,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from core.logger import log
-from services import user_settings
 from services.ai import ai_providers
+from services.infra import user_settings
 
 __all__ = [
     "DEFAULT_BASE_URL",

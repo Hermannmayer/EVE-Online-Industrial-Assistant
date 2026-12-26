@@ -29,7 +29,7 @@ def research_db(db_manager, monkeypatch):
     注意 ATTACH 语义：`db.connect("bp", "ref")` 时主库是 **bp**，`ref` 是附随库。
     因此蓝图四表必须建在 bp 库里、item/SCI 建在 ref 库里，查询才用 `bp.` / `ref.` 前缀。
     """
-    from services.database_manager import DB_PATH_MAP
+    from services.infra.database_manager import DB_PATH_MAP
 
     ref_path, bp_path, mkt_path = DB_PATH_MAP["ref"], DB_PATH_MAP["bp"], DB_PATH_MAP["mkt"]
     with sqlite3.connect(bp_path) as conn:

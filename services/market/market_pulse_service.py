@@ -22,7 +22,7 @@ def has_table(conn: Any, name: str) -> bool:
 def get_hub_snapshot_rows(hub_min_days: int = 20) -> list[dict[str, Any]]:
     """查询各贸易中心快照天数与最后日期，返回 `[{hub, days, last, short}]`。"""
     try:
-        from services.database_manager import get_db
+        from services.infra.database_manager import get_db
 
         with get_db().connect("mkt") as conn:
             if not has_table(conn, "market_volume_snapshots"):
@@ -47,7 +47,7 @@ def get_hub_snapshot_rows(hub_min_days: int = 20) -> list[dict[str, Any]]:
 def get_turnover_series(region_id: int, days: int = 30) -> list[dict[str, Any]]:
     """查询近 `days` 天的日成交额序列 `[{date, isk}]`（升序，过滤尾部残缺日）。"""
     try:
-        from services.database_manager import get_db
+        from services.infra.database_manager import get_db
 
         with get_db().connect("mkt") as conn:
             if not has_table(conn, "price_history"):

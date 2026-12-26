@@ -20,13 +20,6 @@ from core.constants import (
 )
 from core.container import get_container
 from core.logger import log
-from services import name_resolver, user_settings
-from services.event_bus import (
-    EVENT_INVENTORY_CHANGED,
-    EVENT_PLANS_CHANGED,
-    EVENT_PRICES_UPDATED,
-    get_event_bus,
-)
 from services.industry import (
     bom_decision_service,
     bp_flow_planner,
@@ -44,6 +37,13 @@ from services.industry import (
     plan_service,
     procurement_service,
     research_plans,
+)
+from services.infra import name_resolver, user_settings
+from services.infra.event_bus import (
+    EVENT_INVENTORY_CHANGED,
+    EVENT_PLANS_CHANGED,
+    EVENT_PRICES_UPDATED,
+    get_event_bus,
 )
 from services.market import item_valuation_service
 from services.storage import inventory_clipboard_service, inventory_manager
@@ -3216,7 +3216,7 @@ def preview_decompose_plan(plan_id: int, body: DecomposePreviewRequest | None = 
 @router.post("/plans/{plan_id}/decompose/apply")
 def apply_decompose_plan(plan_id: int, body: DecomposeApplyRequest | None = None) -> dict[str, Any]:
     """确认母项拆解并按引用式全局需求重建子项（可选移除不内造组件）。"""
-    from services.bridge_queries import get_child_and_active_mother_plans
+    from services.infra.bridge_queries import get_child_and_active_mother_plans
 
     plan = _load_plan_or_404(plan_id)
     if int(plan.get("sub_level") or plan.get("child_level") or 0) != 0:
@@ -3445,7 +3445,7 @@ def preview_decompose_plans_batch(body: DecomposeBatchPreviewRequest) -> dict[st
 @router.post("/plans/decompose-batch/apply")
 def apply_decompose_plans_batch(body: DecomposeBatchApplyRequest) -> dict[str, Any]:
     """批量确认多个母项递归拆解，统一调用 rebuild_children 并移除本轮改外购子项。"""
-    from services.bridge_queries import get_child_and_active_mother_plans
+    from services.infra.bridge_queries import get_child_and_active_mother_plans
 
     c = get_container()
     ids = list(dict.fromkeys(int(x) for x in body.plan_ids if int(x) > 0))

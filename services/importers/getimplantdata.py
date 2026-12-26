@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from core.logger import log
 from core.paths import reference_db_path
-from services.db_locks import get_db_write_lock
+from services.infra.db_locks import get_db_write_lock
 
 DB_PATH = reference_db_path()
 

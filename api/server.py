@@ -126,8 +126,8 @@ def main() -> None:
     args = parser.parse_args()
 
     from api.app import create_app
-    from services.database_manager import get_db
-    from services.schema_migrations import ensure_all_schemas
+    from services.infra.database_manager import get_db
+    from services.infra.schema_migrations import ensure_all_schemas
 
     _ensure_web_dist(rebuild=bool(args.rebuild))
     ensure_all_schemas()

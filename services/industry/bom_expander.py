@@ -62,7 +62,7 @@ class BomNode:
 
 def _resolve_name(c, type_id: int) -> str:
     """解析物品名称 — 委托给 name_resolver"""
-    from services.name_resolver import resolve_item_name
+    from services.infra.name_resolver import resolve_item_name
 
     return resolve_item_name(c, type_id)
 

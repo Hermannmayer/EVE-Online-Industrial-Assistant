@@ -24,7 +24,7 @@ from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain import contract_analysis as ca
-from services import item_kind
+from services.infra import item_kind
 from services.market.logistics import compute_jumps
 
 #: 本星域查不到市价时回落到这里（用户可手动输入任意星域，那些星域未必有市场数据）。

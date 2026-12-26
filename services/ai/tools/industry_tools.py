@@ -20,7 +20,7 @@ from services.ai.tools.market_tools import (
     _h_market_pulse_overview,
 )
 from services.ai.tools.proposal_tools import _h_plan_propose_build
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 
 def _h_plan_list(args: dict[str, Any]) -> list[dict[str, Any]]:

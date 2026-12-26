@@ -494,7 +494,7 @@ def test_attach_make_costs_uses_snapshot_after_child_removed(temp_db, monkeypatc
 
 
 def _clear_singleton_cache() -> None:
-    from services.database_manager import get_db
+    from services.infra.database_manager import get_db
 
     sdb = get_db()
     if hasattr(sdb._local, "connections"):

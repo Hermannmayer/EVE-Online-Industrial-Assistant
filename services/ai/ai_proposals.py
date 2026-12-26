@@ -70,7 +70,7 @@ def build_proposal(rows: list[dict[str, Any]], *, hangar_id: int, limit: int = 5
 def _resolve_hubs(mat_hub: str | None, sell_hub: str | None) -> tuple[str, str]:
     if mat_hub is not None and sell_hub is not None:
         return mat_hub, sell_hub
-    from services import user_settings
+    from services.infra import user_settings
 
     try:
         ps = user_settings.get_price_settings()

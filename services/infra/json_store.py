@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from core.logger import log
 
 if TYPE_CHECKING:
-    from services.database_manager import DatabaseManager
+    from services.infra.database_manager import DatabaseManager
 
 _PATH_LOCKS: dict[str, threading.RLock] = {}
 _PATH_LOCKS_GUARD = threading.Lock()
@@ -41,7 +41,7 @@ def _get_path_lock(path: str | Path) -> threading.RLock:
 def _resolve_db(db: DatabaseManager | None) -> DatabaseManager:
     if db is not None:
         return db
-    from services.database_manager import get_db
+    from services.infra.database_manager import get_db
 
     return get_db()
 

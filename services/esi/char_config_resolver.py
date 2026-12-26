@@ -38,7 +38,7 @@ def save_all_data(data: dict) -> None:
     JSON、把用户所有角色配置读废。先写 `.tmp` 再 `os.replace` 保证要么全
     新要么全旧。
     """
-    from services.json_store import write_json
+    from services.infra.json_store import write_json
 
     write_json(char_config_path(), data, indent=2)
 

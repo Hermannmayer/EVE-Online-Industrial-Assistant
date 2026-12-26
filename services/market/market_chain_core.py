@@ -11,9 +11,9 @@ from datetime import date, timedelta
 from typing import Any
 
 from core.logger import log
-from services.database_manager import get_db
 from services.industry.bom_expander import expand_bom
-from services.name_resolver import resolve_item_names_batch
+from services.infra.database_manager import get_db
+from services.infra.name_resolver import resolve_item_names_batch
 
 #: 吉他（The Forge）—— 与 `services.market.price_history.REGION_ID` 同值
 JITA_RID = 10000002

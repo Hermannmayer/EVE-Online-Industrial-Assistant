@@ -24,7 +24,7 @@ def snapshot_env(monkeypatch):
     照抄 tests/test_plan_execution.py 的 user_env 做法：建临时库、patch DB_PATH_MAP、
     造一个 DatabaseManager 再替换模块级 ``_default_db``。
     """
-    from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager, get_db
     from tests.conftest import _create_temp_databases
 
     tmpdir = tempfile.mkdtemp(prefix="eve_snap_")
@@ -184,7 +184,7 @@ def test_adjust_wallet_balance_delta(delta, expected):
 
 def test_service_bootstraps_missing_tables(monkeypatch, tmp_path):
     """未经迁移的裸 user.db：入口函数自动补建基线表，load_series 返回 []。"""
-    from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager, get_db
 
     user_path = tmp_path / "user.db"
     sqlite3.connect(str(user_path)).close()  # 空库，无任何表

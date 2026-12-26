@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import aiohttp
 
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 ESI_BASE_URL = "https://esi.evetech.net/latest"
 REGION_ID = 10000002  # The Forge

@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from core.logger import log
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 from services.market.market_barometer_service import (
     _get_cached_accelerator_types,
     clear_accel_type_cache,

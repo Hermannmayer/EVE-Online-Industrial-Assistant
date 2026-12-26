@@ -17,8 +17,8 @@ from core.eve_formulas import calc_broker_rate, calc_sales_tax_rate
 from core.logger import log
 from core.paths import data_dir
 from core.skill_keys import ACCOUNTING, BROKER_RELATIONS
-from services.database_manager import get_db
-from services.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
+from services.infra.database_manager import get_db
+from services.infra.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
 from services.market.multibuy_helper import format_multibuy
 from services.storage import history_parquet_store
 

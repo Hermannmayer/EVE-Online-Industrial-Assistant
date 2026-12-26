@@ -13,7 +13,7 @@ def _clear_singleton_cache():
     get_container().db 是全局单例，其 _local.connections 缓存连接指向
     fixture 之前的临时库/真实库；不清理则 _installation_fee 内部查 SCI 会落空。
     """
-    from services.database_manager import get_db
+    from services.infra.database_manager import get_db
 
     sdb = get_db()
     if hasattr(sdb._local, "connections"):

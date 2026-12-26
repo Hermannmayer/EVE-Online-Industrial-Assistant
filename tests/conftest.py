@@ -215,12 +215,12 @@ def pytest_sessionfinish(session, exitstatus) -> None:
 def reset_db_locks_each_test():
     """每次测试后重置 per-DB 写锁。
 
-    services.db_locks 的 asyncio.Lock 是模块级持久，会绑定首次使用的事件循环；
+    services.infra.db_locks 的 asyncio.Lock 是模块级持久，会绑定首次使用的事件循环；
     pytest-asyncio 每个测试独立循环，跨测试复用同一把锁会抛
     "bound to a different event loop"，故每个测试结束清空。
     """
     yield
-    from services.db_locks import reset_db_locks
+    from services.infra.db_locks import reset_db_locks
 
     reset_db_locks()
 
@@ -242,7 +242,7 @@ def no_auto_price_download(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_auto_daily_backup(monkeypatch):
     """禁用每日自动备份，避免测试写入真实备份目录与 settings.json。"""
-    monkeypatch.setattr("services.user_settings.get_backup_enabled", lambda: False)
+    monkeypatch.setattr("services.infra.user_settings.get_backup_enabled", lambda: False)
 
 
 @pytest.fixture(autouse=True)
@@ -257,7 +257,7 @@ def isolate_char_config(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def isolate_user_settings(tmp_path, monkeypatch):
     """把 settings.json 与聊天历史指向临时文件，测试不写用户真实数据。"""
-    monkeypatch.setattr("services.user_settings.SETTINGS_PATH", str(tmp_path / "settings.json"))
+    monkeypatch.setattr("services.infra.user_settings.SETTINGS_PATH", str(tmp_path / "settings.json"))
     monkeypatch.setattr("services.ai.ai_chat_store.history_path", lambda: str(tmp_path / "ai_chat_history.json"))
     yield
 
@@ -556,7 +556,7 @@ def mock_db():
     mock_mgr = _mock_db_manager()
 
     # 清除数据库管理器的线程局部连接缓存，防止旧连接指向已清理的 tempdir
-    from services.database_manager import get_db as _get_db
+    from services.infra.database_manager import get_db as _get_db
 
     _scoring_db = _get_db()
     _scoring_db._local.connections.clear() if hasattr(_scoring_db._local, "connections") else None
@@ -581,7 +581,7 @@ def mock_db():
     saved_state = dict(vars(real)) if real is not None else None
 
     with (
-        patch("services.database_manager.get_db", return_value=mock_mgr),
+        patch("services.infra.database_manager.get_db", return_value=mock_mgr),
         patch("core.container.get_container") as mock_cont,
         patch("services.industry.plan_service.get_container") as mock_plan_cont,
     ):
@@ -623,7 +623,7 @@ def temp_db(_temp_db_template):
       - market_prices: Jita 区域买卖价格
       - blueprint: 渡鸦级蓝图(3001) + 无人机蓝图(3002)
     """
-    from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager, get_db
 
     tmpdir = tempfile.mkdtemp(prefix="eve_test_")
     db_paths = {}
@@ -652,7 +652,7 @@ def db_manager():
 
     区别：此 fixture 不预填充测试数据，适用于需要纯净数据库的测试。
     """
-    from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager, get_db
 
     tmpdir = tempfile.mkdtemp(prefix="eve_dbmgr_")
     ref_path = Path(tmpdir) / "reference.db"

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from services import database_manager as db_mod
-from services.database_manager import DatabaseManager
+from services.infra import database_manager as db_mod
+from services.infra.database_manager import DatabaseManager
 
 
 @pytest.fixture()

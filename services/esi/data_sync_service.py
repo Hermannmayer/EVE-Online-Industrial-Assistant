@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 log = logging.getLogger(__name__)
 
@@ -424,8 +424,8 @@ def run_data_sync(
                     outcomes[key] = {"status": "triggered", "summary": summary, "async": True}
                 else:
                     from core.constants import TRADE_HUBS
-                    from services import user_settings
                     from services.importers import getprices
+                    from services.infra import user_settings
 
                     raw_regions = user_settings.load_settings().get("update_regions")
                     target_regions = (

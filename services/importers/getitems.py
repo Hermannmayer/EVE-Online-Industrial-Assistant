@@ -19,9 +19,9 @@ from tqdm import tqdm
 from core.logger import log
 from core.paths import reference_db_path
 from core.sql_utils import chunked, in_placeholders
-from services.db_locks import get_db_write_lock
 from services.importers.sde_cache import ensure_sde_cache, load_yaml_async, warn_if_sde_stale
-from services.init_check import ITEMS_NAMED_READY
+from services.infra.db_locks import get_db_write_lock
+from services.infra.init_check import ITEMS_NAMED_READY
 
 DATABASE_PATH = reference_db_path()
 _INITIAL_DATABASE_PATH = DATABASE_PATH
@@ -75,7 +75,7 @@ async def initialize_database():
         """)
         # 名称索引：item 表此前只有主键，剪贴板导入的名称解析只能全表扫 5 万行。
         # 老库由下次初始化补齐（这里先到先建，sde_loader 侧同样会建，IF NOT EXISTS 幂等）。
-        from services.item_kind import item_name_index_sql
+        from services.infra.item_kind import item_name_index_sql
 
         for idx_sql in item_name_index_sql():
             await db.execute(idx_sql)

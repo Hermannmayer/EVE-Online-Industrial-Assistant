@@ -13,7 +13,7 @@ import sqlite3
 
 import pytest
 
-from services import schema_migrations as sm
+from services.infra import schema_migrations as sm
 
 
 @pytest.fixture
@@ -983,7 +983,7 @@ def test_user_v19_to_v20_adds_order_owner_columns(tmp_user_db):
     进而**错误增减钱包**（会算错钱，所以这条必须有测试钉住）。
     存量行补 0（归属未知）而不是编造一个角色。
     """
-    from services.schema_migrations import _USER_V17_TABLES_SQL
+    from services.infra.schema_migrations import _USER_V17_TABLES_SQL
 
     # 用真 DDL 剥掉这两行 —— 不手抄一份 v19 全量列，否则将来加列时这里要同步第二次
     legacy = "".join(

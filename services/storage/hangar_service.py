@@ -4,7 +4,7 @@ import json
 
 from core.container import get_container
 from core.logger import log
-from services.database_manager import DatabaseManager
+from services.infra.database_manager import DatabaseManager
 
 DEFAULT_HANGARS = ["矿仓", "组件仓", "产品仓", "通用仓库"]
 
@@ -99,7 +99,7 @@ def get_default_mat_hangar_and_system(*, _db: DatabaseManager | None = None) -> 
     供新建计划/加单写路径同时写 mat_hangar_id + solar_system_id 使用。
     星系查询失败（如 hangars 表未就绪）时降级返回 (机库 id, None)，不抛异常。
     """
-    from services import user_settings
+    from services.infra import user_settings
 
     try:
         settings = user_settings.load_settings()
@@ -165,7 +165,7 @@ def hangar_references(hangar_id: int, *, _db: DatabaseManager | None = None) -> 
     用于删除机库前提示用户——删除会留下悬空引用（物品/蓝图由
     ON DELETE CASCADE 连带删除，但 settings 与计划的机库列不会）。
     """
-    from services import user_settings
+    from services.infra import user_settings
 
     refs: list[str] = []
     settings = user_settings.load_settings()
@@ -194,7 +194,7 @@ def repoint_hangar_references(old_id: int, new_id: int, *, _db: DatabaseManager 
     材料机库改指时同步 `production_plans.solar_system_id`：评分链路优先用计划的
     星系快照算系统成本指数，只改机库会让 SCI 与设施加成错配。
     """
-    from services import user_settings
+    from services.infra import user_settings
 
     changed = 0
     settings = user_settings.load_settings()

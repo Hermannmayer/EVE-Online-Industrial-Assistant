@@ -4,7 +4,7 @@
 
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
-from services.database_manager import DatabaseManager
+from services.infra.database_manager import DatabaseManager
 
 
 def _db() -> DatabaseManager:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from services.ai.tools.common import JITA_RID, TRADE_HUBS, _names
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 
 def _h_market_price(args: dict[str, Any]) -> list[dict[str, Any]]:

@@ -13,12 +13,12 @@ from fastapi.testclient import TestClient
 
 from api import app as api_app
 from api import events as api_events
-from services import database_manager, db_backup, schema_migrations, user_settings
 from services.ai import ai_settings
 from services.esi import char_config_resolver
-from services.event_bus import get_event_bus
+from services.infra import database_manager, db_backup, schema_migrations, user_settings
+from services.infra.event_bus import get_event_bus
+from services.infra.schema_migrations import DB_SCHEMA_VERSIONS, ensure_schema
 from services.market import trade_cart_service
-from services.schema_migrations import DB_SCHEMA_VERSIONS, ensure_schema
 
 # 最小 1x1 合法 PNG 字节
 TINY_PNG = (
@@ -302,7 +302,7 @@ def isolated_web_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generat
             monkeypatch.setattr(mod, "publish_event", _capture_sse)
 
     bus = get_event_bus()
-    from services.event_bus import (
+    from services.infra.event_bus import (
         EVENT_CHAR_CONFIG_CHANGED,
         EVENT_HANGAR_CONFIG_CHANGED,
         EVENT_INVENTORY_CHANGED,

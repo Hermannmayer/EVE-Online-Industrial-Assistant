@@ -113,11 +113,7 @@ def export_diagnostic_bundle(
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     resolved_log_dir = Path(log_dir) if log_dir is not None else paths.log_dir()
-    resolved_settings = (
-        Path(settings_path)
-        if settings_path is not None
-        else Path(paths.data_dir()) / "settings.json"
-    )
+    resolved_settings = Path(settings_path) if settings_path is not None else Path(paths.data_dir()) / "settings.json"
 
     env_payload = json.dumps(diagnostics.collect_env_info(), ensure_ascii=False, indent=2)
 

@@ -12,7 +12,8 @@ from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain.market_depth import sell_price_reliable
-from services.database_manager import DatabaseManager
+from services.infra.database_manager import DatabaseManager
+from services.infra.terminology import term
 from services.storage import blueprint_inventory_service as _blueprint_service
 from services.storage import hangar_service as _hangar_service
 from services.storage.blueprint_inventory_service import (  # noqa: F401
@@ -39,7 +40,6 @@ from services.storage.hangar_service import (  # noqa: F401
     _DEFAULT_HANGAR_SETTING_KEYS,
     DEFAULT_HANGARS,
 )
-from services.terminology import term
 
 
 def _default_db() -> DatabaseManager:

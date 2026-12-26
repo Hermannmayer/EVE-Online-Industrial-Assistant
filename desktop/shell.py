@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from core.logger import log
-from services.user_settings import load_settings, save_settings
+from services.infra.user_settings import load_settings, save_settings
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _ICON_PATH = _REPO_ROOT / "web" / "public" / "assets" / "app.ico"

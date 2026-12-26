@@ -24,7 +24,7 @@ from core.skill_keys import (
     MASS_REACTIONS,
 )
 from services.esi.char_config_resolver import get_character_list, load_all_data, resolve_char_config
-from services.terminology import term
+from services.infra.terminology import term
 
 # 三类产线常量
 CAPACITY_LINE_MANUFACTURING = "manufacturing"

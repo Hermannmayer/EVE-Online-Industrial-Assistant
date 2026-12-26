@@ -129,7 +129,7 @@ CREATE TABLE hist (
 
 def default_parquet_dir() -> Path:
     """返回默认的 Parquet 历史行情分区目录（动态跟随 `DB_PATH_MAP['mkt']`）。"""
-    from services.database_manager import DB_PATH_MAP
+    from services.infra.database_manager import DB_PATH_MAP
 
     return Path(DB_PATH_MAP["mkt"]).parent / "price_history_parquet"
 
@@ -275,7 +275,7 @@ def export_sqlite_history_to_parquet(
     if mkt_db_path is not None:
         src_path = Path(mkt_db_path)
     else:
-        from services.database_manager import DB_PATH_MAP
+        from services.infra.database_manager import DB_PATH_MAP
 
         src_path = Path(DB_PATH_MAP["mkt"])
     target_dir = _resolve_dir(parquet_dir)

@@ -237,12 +237,12 @@ def aggregate_material_requirements(plans: list[dict], mat_hangar_id: int) -> li
     """跨计划聚合材料需求：按 type_id 累加 need，对照材料机库库存算缺口。
 
     评分失败的计划跳过（material_requirements 已返回空）；名称统一用
-    services.name_resolver.resolve_item_name 解析（terminology 覆盖优先）。
+    services.infra.name_resolver.resolve_item_name 解析（terminology 覆盖优先）。
 
     Returns:
         [{type_id, name, need, owned, missing}]，按 need 降序。
     """
-    from services.name_resolver import resolve_item_name
+    from services.infra.name_resolver import resolve_item_name
     from services.storage import inventory_manager
 
     agg: dict[int, dict] = {}

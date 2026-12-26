@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from services.database_manager import DB_PATH_MAP, get_db
+from services.infra.database_manager import DB_PATH_MAP, get_db
 
 # ── 最小数据集 ──
 
@@ -428,7 +428,7 @@ def test_user_v21_to_v22_adds_added_price_keeping_rows_null(tmp_path, monkeypatc
     老行加入时的价格过去没记过、编不出来；给 0 会让读端以为「那时卖 0 ISK」。
     迁移跑一半会毁用户数据，所以盯：列真加上、老行原样在、版本号推到最新、可重入。
     """
-    from services import schema_migrations as sm
+    from services.infra import schema_migrations as sm
 
     db_path = tmp_path / "user.db"
     monkeypatch.setitem(sm._DB_PATH_MAP, "user", str(db_path))

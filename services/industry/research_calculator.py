@@ -16,7 +16,7 @@ from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain.formulas import calc_job_cost_fees
-from services import user_settings
+from services.infra import user_settings
 
 # 默认参数：Jita 标准结构（Upwell 默认 1.0）、NPC 设施税率、Omega（无 Alpha 税）
 _STRUCTURE_MULT = 1.0
