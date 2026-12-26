@@ -4,11 +4,9 @@
 
 > 模块说明：
 
-导出工具 — CSV / Excel 批量导出（纯 Python，零 Qt）。
+导出工具 — CSV / Excel 批量导出，只依赖标准库与 openpyxl。
 
-原先在 Widgets 视图层，QML 迁移时搬到 `core/`：
-两个函数只依赖标准库与 openpyxl，两套 UI 都要用。
-弹保存框的 `get_save_filename` 依赖 QFileDialog，落在 `ui_qml/file_dialogs.py`。
+保存路径由调用方提供，本模块不负责原生弹窗。
 
 ## 函数
 
@@ -20,7 +18,7 @@ def export_to_csv(headers: list[str], rows: list[list], filepath: str) -> None
 
 导出为 CSV（UTF-8 BOM，兼容 Excel 中文）
 
-定义行：`15`
+定义行：`13`
 
 ### `export_to_excel`
 
@@ -30,4 +28,4 @@ def export_to_excel(headers: list[str], rows: list[list], filepath: str) -> None
 
 导出为 Excel（.xlsx），自动调整列宽
 
-定义行：`23`
+定义行：`21`

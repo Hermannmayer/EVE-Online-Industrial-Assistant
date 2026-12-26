@@ -73,6 +73,6 @@ adj_price = pricing.get_adjusted_price(type_id=34)
 
 ## API 参考
 
-- [`services/pricing_service.py`](/api/services/pricing_service)
-- [`services/scoring_service.py`](/api/services/scoring_service)
-- [`services/price_history.py`](/api/services/price_history)
+- [`services/market/pricing_service.py`](/api/services/market/pricing_service)
+- [`services/market/scoring_service.py`](/api/services/market/scoring_service)
+- [`services/market/price_history.py`](/api/services/market/price_history)

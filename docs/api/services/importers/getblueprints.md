@@ -16,6 +16,18 @@
 
 ## 函数
 
+### `_db_path`
+
+```python
+def _db_path() -> str
+```
+
+::: warning ⚠️ 待补 docstring
+此函数暂无 docstring，欢迎补充。
+:::
+
+定义行：`29`
+
 ### `create_tables`
 
 ```python
@@ -26,7 +38,7 @@ async def create_tables(db: aiosqlite.Connection)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`65`
+定义行：`72`
 
 ### `_extract_blueprints_yaml`
 
@@ -36,7 +48,7 @@ def _extract_blueprints_yaml() -> str
 
 从共享 SDE zip 提取 blueprints.yaml 写入缓存，返回缓存文件路径。
 
-定义行：`75`
+定义行：`82`
 
 ### `ensure_cache`
 
@@ -47,7 +59,7 @@ async def ensure_cache(progress_cb=None) -> str
 确保 blueprints.yaml 缓存文件存在。
 返回缓存文件路径。
 
-定义行：`90`
+定义行：`97`
 
 ### `parse_activities`
 
@@ -59,7 +71,7 @@ def parse_activities(bp_id: int, bp_data: dict)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`123`
+定义行：`130`
 
 ### `_load_blueprints_yaml`
 
@@ -69,7 +81,7 @@ def _load_blueprints_yaml(path: str, loader) -> dict
 
 同步解析 blueprints.yaml（在 to_thread 中运行，避免阻塞事件循环）。
 
-定义行：`153`
+定义行：`160`
 
 ### `run_blueprint_update`
 
@@ -81,4 +93,4 @@ async def run_blueprint_update(progress_cb=None)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`159`
+定义行：`166`

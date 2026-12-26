@@ -55,4 +55,4 @@ print(result["margin_pct"])  # 利润率百分比
 
 ## API 参考
 
-详见 [`services/refining_service.py`](/api/services/refining_service)。
+详见 [`services/industry/refining_service.py`](/api/services/industry/refining_service)。

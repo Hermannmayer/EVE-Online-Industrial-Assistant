@@ -63,4 +63,4 @@ flowchart TD
 
 ## API 参考
 
-完整函数列表详见 [`services/bom_expander.py`](/api/services/bom_expander)。
+完整函数列表详见 [`services/industry/bom_expander.py`](/api/services/industry/bom_expander)。

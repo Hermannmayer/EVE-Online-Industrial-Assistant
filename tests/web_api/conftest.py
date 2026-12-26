@@ -270,8 +270,13 @@ def isolated_web_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generat
     import core.paths as core_paths
 
     monkeypatch.setattr(core_paths, "ICON_DIR", str(icon_dir))
+    monkeypatch.setattr(core_paths, "icon_cache_dir", lambda: str(icon_dir))
     if hasattr(api_app, "ICON_DIR"):
         monkeypatch.setattr(api_app, "ICON_DIR", str(icon_dir))
+    from api.routes.query import _common as query_common
+
+    monkeypatch.setattr(query_common, "_ICON_PRESENT_IDS", set())
+    monkeypatch.setattr(query_common, "_ICON_CACHE_LOADED_AT", 0.0)
 
     # 替换 api.routes.system / api.scheduler / bootstrap 等模块级 USR_DB_PATH 引用
     import api.routes.system as sys_route

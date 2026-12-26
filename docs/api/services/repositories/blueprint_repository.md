@@ -122,7 +122,7 @@ def get_manufacturing_blueprint_name(self, product_type_id: int) -> str | None
 ##### `get_manufacturing_materials`
 
 ```python
-def get_manufacturing_materials(self, product_type_id: int) -> tuple[int, list[tuple[int, int, str, str, float | None]]] | None
+def get_manufacturing_materials(self, product_type_id: int, region_id: int=10000002) -> tuple[int, list[tuple[int, int, str, str, float | None]]] | None
 ```
 
 查询产品制造材料及最新卖价。

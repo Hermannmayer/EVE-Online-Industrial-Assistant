@@ -17,7 +17,7 @@
     - `services/terminology.py` + `data/terminology.json`：UI/查询层的术语来源
       （英文名 ↔ 中文名映射）。本模块的每个中文名都必须在 `terminology.json` 的
       `skill_names` 里注册 —— 由 `tests/test_skill_keys.py` 护栏保证。
-    - UI 层仍然走 `services.terminology`，**不要**从 QML/桥里 import 本模块。
+    - UI 层仍然走 `services.infra.terminology`，**不要**从 QML/桥里 import 本模块。
 
 取值契约：常量值就是 `char_config.json` 里 `skills` 字典的键，必须与 SDE
 `item.zh_name`（CCP 官方中文名）一致；`tests/test_skill_keys.py` 同时校验

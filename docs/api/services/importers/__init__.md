@@ -7,6 +7,30 @@
 数据下载器统一包 — 网络→落库。
 
 市场价格 / 工业成本指数 / 合同 / 物品 / 蓝图 / 图标 / 植入体 / 改装件 / SDE。
-下载进度/限流/重试策略共用（见 services.client.APIClient 与 db_locks）。
+下载进度/限流/重试策略共用（见 services.esi.client.APIClient 与 db_locks）。
 
-_（此模块无可公开的类或函数）_
+## 函数
+
+### `__getattr__`
+
+```python
+def __getattr__(name: str) -> Any
+```
+
+::: warning ⚠️ 待补 docstring
+此函数暂无 docstring，欢迎补充。
+:::
+
+定义行：`28`
+
+### `__dir__`
+
+```python
+def __dir__() -> list[str]
+```
+
+::: warning ⚠️ 待补 docstring
+此函数暂无 docstring，欢迎补充。
+:::
+
+定义行：`36`

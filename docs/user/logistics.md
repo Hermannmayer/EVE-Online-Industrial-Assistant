@@ -58,7 +58,7 @@
 
 ## API 文档
 
-详见 [`services/logistics.py`](/api/services/logistics) 的完整函数列表，包括：
+详见 [`services/market/logistics.py`](/api/services/market/logistics) 的完整函数列表，包括：
 
 - `get_distance_jumps(source, destination)` — 获取跳跃数
 - `estimate_freight_cost(...)` — 运费估算

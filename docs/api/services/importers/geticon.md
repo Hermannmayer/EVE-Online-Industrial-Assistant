@@ -66,12 +66,32 @@ async def download_icon(session: aiohttp.ClientSession, type_id: int, semaphore:
 ### `download_icon_for_group`
 
 ```python
-async def download_icon_for_group(session: aiohttp.ClientSession, icon_id: int, type_ids: list[int], semaphore: asyncio.Semaphore, progress: list) -> bool
+async def download_icon_for_group(session: aiohttp.ClientSession, icon_id: int, type_ids: list[int], semaphore: asyncio.Semaphore, progress: list, count: int | None=None) -> bool
 ```
 
 为同一 iconID 的一组 type_id 下载/复制图标（组内只下载一次）。
 
 定义行：`111`
+
+### `_cached_names`
+
+```python
+def _cached_names() -> set[str]
+```
+
+缓存目录里现有的文件名（一次 scandir）。
+
+定义行：`193`
+
+### `_pending_groups`
+
+```python
+def _pending_groups(icon_groups: dict[int, list[int]], names: set[str]) -> list[tuple[int, list[int], int]]
+```
+
+只留还有文件缺失的组，并带上「这组缺几个 type 的文件」。
+
+定义行：`207`
 
 ### `download_all`
 
@@ -79,9 +99,9 @@ async def download_icon_for_group(session: aiohttp.ClientSession, icon_id: int, 
 async def download_all(session: aiohttp.ClientSession, type_ids: list, progress_cb=None)
 ```
 
-批量下载所有图标（按 iconID 去重，相同图标只下载一次）
+批量下载图标（按 iconID 去重，相同图标只下载一次，**已缓存的整组跳过**）。
 
-定义行：`188`
+定义行：`222`
 
 ### `main`
 
@@ -93,4 +113,4 @@ async def main(progress_cb=None)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`239`
+定义行：`299`

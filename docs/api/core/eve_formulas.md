@@ -20,27 +20,37 @@ def _hub_region_id(hub: str | None) -> int
 
 hub 名称 → region_id，None 或未知时默认 Jita
 
-定义行：`84`
+定义行：`96`
+
+### `_clamp_skill`
+
+```python
+def _clamp_skill(value: object, max_level: int=5) -> int
+```
+
+将技能等级钳制到 [0, max_level]，防止异常输入算出负税率或超额加成。
+
+定义行：`108`
 
 ### `calc_refining_yield`
 
 ```python
-def calc_refining_yield(skills: dict | None=None, *, is_player_facility: bool=False, station_base: float | None=None, structure_type: str | None=None, security_mult: float=0.0, rig_mult: float=0.0, implant_bonus: float=0.0, ore_skill_level: int=0) -> float
+def calc_refining_yield(skills: dict | None=None, *, is_player_facility: bool=False, station_base: float | None=None, structure_type: str | None=None, security_mult: float=0.0, rig_mult: float=0.0, implant_bonus: float=0.0, ore_skill_level: int=0, is_scrap: bool=False, scrapmetal_skill: int=0) -> float
 ```
 
-计算精炼产出率 (0.0~1.0)
+计算精炼产出率 (0.0~1.0)。
 
-定义行：`96`
+定义行：`117`
 
 ### `calc_broker_rate`
 
 ```python
-def calc_broker_rate(skills: dict, market_data: dict) -> float
+def calc_broker_rate(skills: dict, market_data: dict, *, base_rate: float=BROKER_FEE_BASE, structure_broker_fee_pct: float | None=None) -> float
 ```
 
 计算 NPC 空间站经纪人费率 (%)。
 
-定义行：`158`
+定义行：`168`
 
 ### `calc_relist_discount`
 
@@ -50,7 +60,7 @@ def calc_relist_discount(skills: dict) -> float
 
 计算改单折扣 (%)。基础 50%，高级经纪人关系学每级 +6 个百分点（V 级 = 80%）。
 
-定义行：`177`
+定义行：`198`
 
 ### `calc_sales_tax_rate`
 
@@ -60,7 +70,7 @@ def calc_sales_tax_rate(skills: dict) -> float
 
 计算销售税率 (%)。基础 7.5%，会计学每级 -11%（V 级 = 3.375%）。
 
-定义行：`183`
+定义行：`204`
 
 ### `calc_relist_fee`
 
@@ -70,4 +80,4 @@ def calc_relist_fee(new_total: float, price_increase: float, broker_rate_pct: fl
 
 改单费（ISK）—— 官方两段式（EVE Uni `Skills:Trade`「Advanced Broker Relations」）：
 
-定义行：`189`
+定义行：`210`

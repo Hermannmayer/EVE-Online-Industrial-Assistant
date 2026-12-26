@@ -86,4 +86,4 @@
 
 ## API 参考
 
-详见 [`services/inventory_manager.py`](/api/services/inventory_manager)。
+详见 [`services/storage/inventory_manager.py`](/api/services/storage/inventory_manager)。

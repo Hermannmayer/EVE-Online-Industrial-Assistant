@@ -24,17 +24,17 @@
 
 | 模块 | 说明 |
 |------|------|
-| [`services.scoring_service`](/api/services/scoring_service) | 评分核心 — ScoringCache + 定价查询 + 制造/贸易/精炼评分 |
+| [`services.market.scoring_service`](/api/services/market/scoring_service) | 评分核心 — ScoringCache + 定价查询 + 制造/贸易/精炼评分 |
 | [`domain/formulas.py`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/blob/main/domain/formulas.py) | 制造计算核心（材料用量/安装费/生产时长） |
-| [`services.pricing_service`](/api/services/pricing_service) | 统一定价 + 成交量 + 系统成本指数 |
-| [`services.bom_expander`](/api/services/bom_expander) | BOM 递归展开（T2/T3 产业链完整材料树） |
-| [`services.logistics`](/api/services/logistics) | 物流运费估算与利润计算 |
-| [`services.refining_service`](/api/services/refining_service) | 精炼价值计算 |
-| [`services.inventory_manager`](/api/services/inventory_manager) | 库存 CRUD + 加权平均成本 |
-| [`services.plan_aggregator`](/api/services/plan_aggregator) | 计划数据聚合 |
-| [`services.database_manager`](/api/services/database_manager) | 多库连接管理（ATTACH DATABASE） |
-| [`services.init_check`](/api/services/init_check) | 数据初始化状态检测 |
-| [`services.init_service`](/api/services/init_service) | 初始化服务（SDE/ESI 数据拉取） |
+| [`services.market.pricing_service`](/api/services/market/pricing_service) | 统一定价 + 成交量 + 系统成本指数 |
+| [`services.industry.bom_expander`](/api/services/industry/bom_expander) | BOM 递归展开（T2/T3 产业链完整材料树） |
+| [`services.market.logistics`](/api/services/market/logistics) | 物流运费估算与利润计算 |
+| [`services.industry.refining_service`](/api/services/industry/refining_service) | 精炼价值计算 |
+| [`services.storage.inventory_manager`](/api/services/storage/inventory_manager) | 库存 CRUD + 加权平均成本 |
+| [`services.industry.plan_aggregator`](/api/services/industry/plan_aggregator) | 计划数据聚合 |
+| [`services.infra.database_manager`](/api/services/infra/database_manager) | 多库连接管理（ATTACH DATABASE） |
+| [`services.infra.init_check`](/api/services/infra/init_check) | 数据初始化状态检测 |
+| [`services.infra.init_service`](/api/services/infra/init_service) | 初始化服务（SDE/ESI 数据拉取） |
 
 ## 业务层 — 数据仓库（services/repositories/）
 
@@ -49,15 +49,15 @@
 
 | 模块 | 说明 |
 |------|------|
-| [`services.blueprint_reader`](/api/services/blueprint_reader) | 蓝图数据读取 |
-| [`services.name_resolver`](/api/services/name_resolver) | 物品名称解析 |
-| [`services.terminology`](/api/services/terminology) | EVE 术语查询 |
-| [`services.char_config_resolver`](/api/services/char_config_resolver) | 角色配置合并解析 |
-| [`services.char_config_validator`](/api/services/char_config_validator) | 角色配置验证 |
-| [`services.schema_migrations`](/api/services/schema_migrations) | 数据库 Schema 迁移 |
-| [`services.watchlist_manager`](/api/services/watchlist_manager) | 关注列表管理 |
-| [`services.price_history`](/api/services/price_history) | 价格历史查询与缓存 |
-| [`services.client`](/api/services/client) | ESI HTTP 客户端 |
+| [`services.storage.blueprint_reader`](/api/services/storage/blueprint_reader) | 蓝图数据读取 |
+| [`services.infra.name_resolver`](/api/services/infra/name_resolver) | 物品名称解析 |
+| [`services.infra.terminology`](/api/services/infra/terminology) | EVE 术语查询 |
+| [`services.esi.char_config_resolver`](/api/services/esi/char_config_resolver) | 角色配置合并解析 |
+| [`services.esi.char_config_validator`](/api/services/esi/char_config_validator) | 角色配置验证 |
+| [`services.infra.schema_migrations`](/api/services/infra/schema_migrations) | 数据库 Schema 迁移 |
+| [`services.market.watchlist_manager`](/api/services/market/watchlist_manager) | 关注列表管理 |
+| [`services.market.price_history`](/api/services/market/price_history) | 价格历史查询与缓存 |
+| [`services.esi.client`](/api/services/esi/client) | ESI HTTP 客户端 |
 
 ## 业务层 — 数据导入器（services/importers/）
 
@@ -67,61 +67,12 @@
 | [`services.importers.getindustry`](/api/services/importers/getindustry) | 工业系统成本指数拉取 |
 | [`services.importers.getcontracts`](/api/services/importers/getcontracts) | 合同数据拉取 |
 
-## UI 数据模型（ui_qml/models/）
+## 前端与桌面壳
 
-> 这些表模型是 QML 页面与残留 Widgets 控制器共用的基础模型：QML 侧读
-> `*_qml_model.py` 适配层。原先在 `ui_pyside6/models/`，批次 6.0 迁来
-> （`ui_pyside6/` 包已在批次 7.5 整个删除）。
+> 旧版 Qt/QML 界面（`ui_qml/`）已整体移除，以上自动生成页不再包含 UI 模块。
 
-| 模块 | 说明 |
+| 位置 | 说明 |
 |------|------|
-| [`ui_qml.models.industry_models`](/api/ui_qml/models/industry_models) | 工业制造 Qt 数据模型（生产计划表） |
-| [`ui_qml.models.contract_models`](/api/ui_qml/models/contract_models) | 合同三张表的模型 + 列定义（筛选已下推到 SQL，无客户端代理） |
-| [`ui_qml.models.trade_rank_model`](/api/ui_qml/models/trade_rank_model) | 跨区域价差排行表模型（一个物品一行，按原始数值排序） |
-| [`ui_qml.models.estimate_models`](/api/ui_qml/models/estimate_models) | 估价 Qt 数据模型 |
-| [`ui_qml.models.all_items_models`](/api/ui_qml/models/all_items_models) | 全部物品 Qt 数据模型 |
-| [`ui_qml.models.compare_models`](/api/ui_qml/models/compare_models) | 批量对比数据模型 + ISK/等级格式化 |
-| [`ui_qml.models.inventory_helpers`](/api/ui_qml/models/inventory_helpers) | 仓库 / 蓝图表模型 |
-| [`ui_qml.models.watchlist_models`](/api/ui_qml/models/watchlist_models) | 关注列表表模型 |
-| [`ui_qml.models.plan_table_constants`](/api/ui_qml/models/plan_table_constants) | 生产计划表列索引常量 |
-
-## UI 异步 Workers（ui_qml/workers/）
-
-| 模块 | 说明 |
-|------|------|
-| [`ui_qml.workers.base_worker`](/api/ui_qml/workers/base_worker) | Worker 基类（评分 / 批量评分） |
-| [`ui_qml.workers.industry_workers`](/api/ui_qml/workers/industry_workers) | 工业制造 Worker |
-| [`ui_qml.workers.trade_workers`](/api/ui_qml/workers/trade_workers) | 跨区域价差排行 Worker |
-| [`ui_qml.workers.contract_workers`](/api/ui_qml/workers/contract_workers) | 合同 ESI Worker（拉列表 / 补物品；查库是同步的，不开线程） |
-| [`ui_qml.workers.all_items_workers`](/api/ui_qml/workers/all_items_workers) | 全部物品分类树 / 物品 / 搜索 Worker |
-| [`ui_qml.workers.init_workers`](/api/ui_qml/workers/init_workers) | 数据初始化 Worker |
-| [`ui_qml.workers.refine_worker`](/api/ui_qml/workers/refine_worker) | 精炼计算 Worker |
-| [`ui_qml.workers.score_worker`](/api/ui_qml/workers/score_worker) | 评分线程 `ScoreW`（全物品 / 可制造页共用） |
-| [`ui_qml.workers.query_workers`](/api/ui_qml/workers/query_workers) | 查询页搜索 / 候选 / 类别树线程 |
-| [`ui_qml.workers.order_workers`](/api/ui_qml/workers/order_workers) | 订单缓存 + ESI 取数线程 |
-| [`ui_qml.workers.mfg_tree_worker`](/api/ui_qml/workers/mfg_tree_worker) | 可制造物品分类树线程 |
-| [`ui_qml.workers.blueprint_import_worker`](/api/ui_qml/workers/blueprint_import_worker) | 蓝图剪贴板导入线程 |
-| [`ui_qml.workers.blueprint_plan_worker`](/api/ui_qml/workers/blueprint_plan_worker) | 蓝图批量加入规划的指标计算线程 |
-| [`ui_qml.workers.estimate_workers`](/api/ui_qml/workers/estimate_workers) | 估价 / 剪贴板解析线程 |
-| [`ui_qml.workers.compare_chart`](/api/ui_qml/workers/compare_chart) | 批量对比计算线程 + 搜索辅助 |
-| [`ui_qml.workers.watchlist_workers`](/api/ui_qml/workers/watchlist_workers) | 关注列表候选搜索线程 |
-
-## UI 页面概览
-
-> UI 主体是 QML（页面在 `ui_qml/qml/pages/`，Python 桥在 `ui_qml/bridge/`），
-> 以下只列**仍在 Python 侧**的视图模块概览，详细签名请直接查看源码。
-
-### views/（残留的 Widgets 业务控制器）
-
-| 文件 | 功能 |
-|------|------|
-| `ui_qml/views/industry_view.py` | 工业制造页控制器（页面「5 区布局」的样板） |
-| `ui_qml/views/procurement_tab.py` | 采购页控制器 |
-
-### views/industry/
-
-| 文件 | 功能 |
-|------|------|
-| `ui_qml/views/industry/plan_table.py` | 生产计划表格的业务逻辑（19 列；视图是 `ui_qml/qml/pages/PlanTablePane.qml`） |
-| `ui_qml/views/industry/production_launcher.py` | 产线启动小助手（独立工具窗） |
-| `ui_qml/views/industry/complete_plans_dialog.py` | 下线落库与「发明结果回填」的编排（不再是 `QDialog`） |
+| `api/routes/` | FastAPI 路由（query / industry / inventory / pulse / contract_trade / ai / system） |
+| `web/src/` | React + TypeScript 前端（i18next 中英双语，按页面与共享组件分层） |
+| `desktop-electron/src/` | Electron 零业务壳：主进程、Sidecar 拉起、窗口管理、更新器、IPC 与 preload |

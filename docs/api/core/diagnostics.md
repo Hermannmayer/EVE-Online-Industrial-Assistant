@@ -29,7 +29,7 @@ def _exception_value(exc_info) -> BaseException | None
 
 兼容 (type, value, tb) 元组与裸异常对象两种入参。
 
-定义行：`44`
+定义行：`38`
 
 ### `write_crash_dump`
 
@@ -39,7 +39,7 @@ def write_crash_dump(exc_info, crash_dir: Path | None=None) -> Path | None
 
 写崩溃转储文件（环境信息表头 + traceback），返回文件路径；失败返回 None。
 
-定义行：`56`
+定义行：`50`
 
 ### `_thread_excepthook`
 
@@ -49,7 +49,7 @@ def _thread_excepthook(args: threading.ExceptHookArgs) -> None
 
 后台线程未捕获异常兜底：只记录落盘，不弹窗（避免阻塞 UI / 跨线程建窗）。
 
-定义行：`84`
+定义行：`78`
 
 ### `install_background_hooks`
 
@@ -59,4 +59,4 @@ def install_background_hooks() -> None
 
 安装后台诊断钩子：threading.excepthook + faulthandler。
 
-定义行：`90`
+定义行：`84`
