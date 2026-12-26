@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import socket
@@ -14,6 +15,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 
@@ -95,6 +97,68 @@ def _wait_until_ready(url: str, timeout_s: float = 10.0) -> bool:
     return False
 
 
+def _pid_is_alive(pid: int) -> bool:
+    """检查父进程 PID 是否仍存活；Windows 使用 OpenProcess/STILL_ACTIVE。"""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))
+        if not handle:
+            return ctypes.get_last_error() == 5
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return int(code.value) == 259
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _start_parent_watchdog(
+    parent_pid: int | None,
+    server: Any,
+    *,
+    interval_s: float = 3.0,
+) -> threading.Thread | None:
+    """父进程消失后设置 uvicorn should_exit，触发应用正常收尾。"""
+    if not parent_pid:
+        return None
+
+    def _watch() -> None:
+        while not getattr(server, "should_exit", False):
+            if not _pid_is_alive(int(parent_pid)):
+                log.warning("Sidecar 父进程已退出，正在优雅关闭: parent_pid=%s", parent_pid)
+                server.should_exit = True
+                return
+            time.sleep(max(0.05, float(interval_s)))
+
+    thread = threading.Thread(target=_watch, daemon=True, name="eve-parent-watchdog")
+    thread.start()
+    return thread
+
+
+def _cleanup_runtime() -> None:
+    """关闭共享数据库连接与 DuckDB 只读连接，释放退出期文件锁。"""
+    from services.infra.database_manager import get_db
+    from services.storage.history_parquet_store import release_idle_duckdb
+
+    get_db().close_all()
+    release_idle_duckdb(force=True)
+
+
 def _launch_app_window(url: str, *, use_browser_tab: bool = False) -> None:
     """在后台等待服务就绪后打开独立应用窗口或默认浏览器标签页。"""
 
@@ -113,20 +177,26 @@ def _launch_app_window(url: str, *, use_browser_tab: bool = False) -> None:
     threading.Thread(target=_runner, daemon=True).start()
 
 
-def main() -> None:
-    """启动本地 FastAPI 服务、自动迁移数据库并打开 pywebview 桌面壳（或降级浏览器窗口）。"""
+def _build_parser() -> argparse.ArgumentParser:
+    """构造桌面壳与 Sidecar 共用的命令行参数解析器。"""
     parser = argparse.ArgumentParser(description="EVE Online 工业助手 Web/Desktop 一键启动器")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
-    parser.add_argument("--port", type=int, default=8765, help="首选端口（默认 8765，占用时自动顺延）")
+    parser.add_argument("--port", type=int, default=0, help="监听端口（默认 0，由系统分配空闲端口）")
+    parser.add_argument("--token", default=None, help="可选一次性本地 API 鉴权令牌")
+    parser.add_argument("--parent-pid", type=int, default=None, help="可选父进程 PID；消失后优雅退出")
     parser.add_argument("--rebuild", action="store_true", help="强制重新构建 web/dist 前端产物")
     parser.add_argument("--browser", action="store_true", help="使用默认浏览器标签页打开")
     parser.add_argument("--app-browser", action="store_true", help="使用 Edge/Chrome --app= 独立窗口而非 pywebview")
     parser.add_argument("--no-browser", action="store_true", help="仅启动后端服务，不自动打开任何窗口")
     parser.add_argument("--debug", action="store_true", help="开启 pywebview DevTools 调试模式")
-    args = parser.parse_args()
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    """启动本地 FastAPI 服务、自动迁移数据库并打开桌面壳（或降级浏览器窗口）。"""
+    args = _build_parser().parse_args(argv)
 
     from api.app import create_app
-    from services.infra.database_manager import get_db
     from services.infra.schema_migrations import ensure_all_schemas
 
     _ensure_web_dist(rebuild=bool(args.rebuild))
@@ -134,26 +204,33 @@ def main() -> None:
 
     port = _find_available_port(str(args.host), int(args.port))
     url = f"http://{args.host}:{port}"
-    print(f"EVE Online 工业助手已启动: {url}", flush=True)
+    print(json.dumps({"ready": True, "port": port}), flush=True)
 
-    app = create_app()
+    app = create_app(app_token=args.token)
     if args.no_browser:
+        config = uvicorn.Config(app, host=str(args.host), port=port, log_level="info")
+        server = uvicorn.Server(config)
+        _start_parent_watchdog(args.parent_pid, server)
         try:
-            uvicorn.run(app, host=str(args.host), port=port, log_level="info")
+            server.run()
         finally:
-            get_db().close_all()
+            _cleanup_runtime()
         return
 
     if args.browser or args.app_browser:
         _launch_app_window(url, use_browser_tab=bool(args.browser))
+        config = uvicorn.Config(app, host=str(args.host), port=port, log_level="info")
+        server = uvicorn.Server(config)
+        _start_parent_watchdog(args.parent_pid, server)
         try:
-            uvicorn.run(app, host=str(args.host), port=port, log_level="info")
+            server.run()
         finally:
-            get_db().close_all()
+            _cleanup_runtime()
         return
 
     config = uvicorn.Config(app, host=str(args.host), port=port, log_level="warning")
     server = uvicorn.Server(config)
+    _start_parent_watchdog(args.parent_pid, server)
     api_thread = threading.Thread(target=server.run, daemon=True, name="eve-fastapi-server")
     api_thread.start()
 
@@ -168,7 +245,7 @@ def main() -> None:
     finally:
         server.should_exit = True
         api_thread.join(timeout=3.0)
-        get_db().close_all()
+        _cleanup_runtime()
 
 
 if __name__ == "__main__":
