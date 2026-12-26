@@ -3,6 +3,7 @@
  */
 
 import React, { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton } from "../../ui/RhineControls";
@@ -15,32 +16,33 @@ export const ImportChangeDialog: React.FC<{
   addedCount?: number;
   movedCount?: number;
   title?: string;
-}> = ({ open, onOpenChange, changes, addedCount = 0, movedCount = 0, title = "库存导入变动汇总" }) => {
+}> = ({ open, onOpenChange, changes, addedCount = 0, movedCount = 0, title }) => {
+  const { t } = useTranslation();
   const headerText = useMemo(() => {
     if (!changes.length) {
-      return `成功导入 ${addedCount} 条，数量/成本均无变化`;
+      return t("dialogs.storage.importChange.noChanges", { added: addedCount });
     }
     const inc = changes.filter((c) => c.qty_delta > 0).length;
     const dec = changes.filter((c) => c.qty_delta < 0).length;
-    const parts = [`共 ${changes.length} 项变化`];
-    if (inc) parts.push(`增加 ${inc}`);
-    if (dec) parts.push(`减少 ${dec}`);
-    if (addedCount) parts.push(`成功导入 ${addedCount} 条`);
-    if (movedCount) parts.push(`跨机库移动 ${movedCount} 条`);
-    return parts.join("，");
-  }, [changes, addedCount, movedCount]);
+    const parts = [t("dialogs.storage.importChange.total", { value: changes.length })];
+    if (inc) parts.push(t("dialogs.storage.importChange.increased", { value: inc }));
+    if (dec) parts.push(t("dialogs.storage.importChange.decreased", { value: dec }));
+    if (addedCount) parts.push(t("dialogs.storage.importChange.imported", { value: addedCount }));
+    if (movedCount) parts.push(t("dialogs.storage.importChange.moved", { value: movedCount }));
+    return parts.join(t("dialogs.storage.importChange.separator"));
+  }, [changes, addedCount, movedCount, t]);
 
   return (
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={title}
+      title={title ?? t("dialogs.storage.importChange.defaultTitle")}
       subtitle="RECONCILIATION SUMMARY"
       width={720}
       height={460}
       footer={
         <RhineButton variant="primary" onClick={() => onOpenChange(false)}>
-          关闭
+          {t("dialogs.storage.importChange.close")}
         </RhineButton>
       }
     >
@@ -55,16 +57,22 @@ export const ImportChangeDialog: React.FC<{
           <table className="w-full border-collapse" style={{ fontSize: "var(--fs-base)" }}>
             <thead className="sticky top-0 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]">
               <tr>
-                <th className="px-2.5 py-1.5 text-left font-medium">名称</th>
-                <th className="px-2.5 py-1.5 text-right font-medium w-44">数量 前 → 后</th>
-                <th className="px-2.5 py-1.5 text-right font-medium w-48">成本 前 → 后</th>
+                <th className="px-2.5 py-1.5 text-left font-medium">
+                  {t("dialogs.storage.importChange.columnName")}
+                </th>
+                <th className="px-2.5 py-1.5 text-right font-medium w-44">
+                  {t("dialogs.storage.importChange.columnQuantity")}
+                </th>
+                <th className="px-2.5 py-1.5 text-right font-medium w-48">
+                  {t("dialogs.storage.importChange.columnCost")}
+                </th>
               </tr>
             </thead>
             <tbody>
               {changes.length === 0 ? (
                 <tr>
                   <td colSpan={3} className="p-8 text-center text-[var(--text-secondary)]">
-                    无数量或成本变动记录
+                    {t("dialogs.storage.importChange.empty")}
                   </td>
                 </tr>
               ) : (

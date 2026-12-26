@@ -2,7 +2,8 @@
  * 从其他机库挑选物品跨库移入的弹窗。
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
@@ -14,6 +15,9 @@ export const HangarPickDialog: React.FC<{
   sourceHangar: HangarOption | null;
   onConfirm: (items: HangarPickItem[]) => void;
 }> = ({ open, onOpenChange, sourceHangar, onConfirm }) => {
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [items, setItems] = useState<HangarPickItem[]>([]);
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
   const [filter, setFilter] = useState("");
@@ -43,7 +47,7 @@ export const HangarPickDialog: React.FC<{
         setCheckedIds(new Set(list.map((x) => x.type_id)));
       })
       .catch((err) => {
-        setError(`读取机库库存失败：${String(err)}`);
+        setError(tRef.current("dialogs.storage.hangarPick.loadFailed", { error: String(err) }));
         setItems([]);
       })
       .finally(() => setLoading(false));
@@ -75,20 +79,28 @@ export const HangarPickDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="选择要移动的物品"
-      subtitle={sourceHangar ? `来自：${getHangarDisplayLabel(sourceHangar)}` : ""}
+      title={t("dialogs.storage.hangarPick.title")}
+      subtitle={
+        sourceHangar
+          ? t("dialogs.storage.hangarPick.subtitle", { hangar: getHangarDisplayLabel(sourceHangar) })
+          : ""
+      }
       width={560}
       height={480}
       error={error}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>
+            {t("dialogs.storage.hangarPick.cancel")}
+          </RhineButton>
           <RhineButton
             variant="primary"
             disabled={loading || checkedIds.size === 0}
             onClick={handleConfirm}
           >
-            确定 ({items.filter((x) => checkedIds.has(x.type_id)).length})
+            {t("dialogs.storage.hangarPick.confirm", {
+              count: items.filter((x) => checkedIds.has(x.type_id)).length,
+            })}
           </RhineButton>
         </>
       }
@@ -98,29 +110,37 @@ export const HangarPickDialog: React.FC<{
           <RhineInput
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="筛选物品名称或 Type ID..."
+            placeholder={t("dialogs.storage.hangarPick.filterPlaceholder")}
             className="flex-1"
           />
           <RhineButton size="compact" onClick={() => toggleAll(true)}>
-            全选
+            {t("dialogs.storage.hangarPick.selectAll")}
           </RhineButton>
           <RhineButton size="compact" onClick={() => toggleAll(false)}>
-            取消全选
+            {t("dialogs.storage.hangarPick.clearSelection")}
           </RhineButton>
         </div>
 
         <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
           {loading ? (
-            <div className="p-8 text-center text-[var(--text-secondary)]">正在加载来源机库物品...</div>
+            <div className="p-8 text-center text-[var(--text-secondary)]">
+              {t("dialogs.storage.hangarPick.loading")}
+            </div>
           ) : visibleItems.length === 0 ? (
-            <div className="p-8 text-center text-[var(--text-secondary)]">该机库暂无可选物品</div>
+            <div className="p-8 text-center text-[var(--text-secondary)]">
+              {t("dialogs.storage.hangarPick.empty")}
+            </div>
           ) : (
             <table className="w-full border-collapse" style={{ fontSize: "var(--fs-base)" }}>
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]">
                 <tr>
                   <th className="w-9 p-1.5 text-center" />
-                  <th className="p-1.5 text-left font-medium">物品名称</th>
-                  <th className="p-1.5 text-right font-medium w-28">数量</th>
+                  <th className="p-1.5 text-left font-medium">
+                    {t("dialogs.storage.hangarPick.columnName")}
+                  </th>
+                  <th className="p-1.5 text-right font-medium w-28">
+                    {t("dialogs.storage.hangarPick.columnQuantity")}
+                  </th>
                 </tr>
               </thead>
               <tbody>

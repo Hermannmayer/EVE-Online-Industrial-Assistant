@@ -3,6 +3,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../../stores/useShellStore";
 import { apiGet, apiSend } from "../../../lib/api";
 import {
@@ -14,6 +15,7 @@ import {
 } from "./charSchema";
 
 export function useCharSettings() {
+  const { t, i18n } = useTranslation();
 
   const open = useShellStore((s) => s.activeDialog === "char-settings");
   const closeDialog = useShellStore((s) => s.closeDialog);
@@ -42,6 +44,7 @@ export function useCharSettings() {
   const [error, setError] = useState("");
 
   const calcTimerRef = useRef<number | null>(null);
+  const rawMarketRef = useRef<Record<string, string | Record<string, unknown>>>({});
 
   const charMap = useMemo(
     () =>
@@ -66,7 +69,9 @@ export function useCharSettings() {
 
     void apiGet<Record<string, unknown>>("/api/system/characters/schema")
       .then((res) => setSchema(normalizeSchema(res)))
-      .catch((err) => setSchemaError(`动态 Schema 接口暂未就绪：${String(err)}`));
+      .catch((err) =>
+        setSchemaError(i18n.t("dialogs.config.useCharSettings.schemaError", { error: String(err) }))
+      );
 
     void apiGet<{ names: string[]; data: Record<string, unknown> }>("/api/system/characters")
       .then((res) => {
@@ -84,7 +89,7 @@ export function useCharSettings() {
           setNameDraft("");
         }
       })
-      .catch((err) => setError(`读取角色配置失败：${String(err)}`));
+      .catch((err) => setError(i18n.t("dialogs.config.useCharSettings.loadError", { error: String(err) })));
   }, [open]);
 
   // 实时计算市场费率（防抖）
@@ -106,6 +111,19 @@ export function useCharSettings() {
     return [arr[0] ?? null, arr[1] ?? null, arr[2] ?? null] as (number | null)[];
   }, [currentChar]);
 
+  const formatMarketFees = (row: Record<string, unknown>) => {
+    const broker = Number(row.broker_fee ?? row.broker ?? 0);
+    const tax = Number(row.sales_tax ?? row.tax ?? 0);
+    const relist = Number(row.relist_discount ?? row.relist ?? 0);
+    const maxOrders = Number(row.max_orders ?? 15);
+    return i18n.t("dialogs.config.useCharSettings.marketFees", {
+      broker: broker.toFixed(2),
+      tax: tax.toFixed(2),
+      relist: relist.toFixed(0),
+      maxOrders,
+    });
+  };
+
   useEffect(() => {
     if (!open || !currentChar) return;
     if (calcTimerRef.current) window.clearTimeout(calcTimerRef.current);
@@ -116,32 +134,32 @@ export function useCharSettings() {
       })
         .then((res) => {
           const next: Record<string, string> = {};
+          const rawResults: Record<string, string | Record<string, unknown>> = {};
           const items = (res.results ?? res.hubs ?? res) as Record<string, unknown>;
           if (Array.isArray(items)) {
             schema.trade_hubs.forEach((h, idx) => {
               const row = items[idx] as Record<string, unknown> | string | undefined;
-              if (typeof row === "string") next[h.key] = row;
-              else if (row && typeof row === "object") {
-                const broker = Number(row.broker_fee ?? row.broker ?? 0);
-                const tax = Number(row.sales_tax ?? row.tax ?? 0);
-                const relist = Number(row.relist_discount ?? row.relist ?? 0);
-                const maxOrders = Number(row.max_orders ?? 15);
-                next[h.key] = `经纪人费率: ${broker.toFixed(2)}% | 销售税率: ${tax.toFixed(2)}% | 改单折扣: ${relist.toFixed(0)}% | 最大订单: ${maxOrders}`;
+              if (typeof row === "string") {
+                next[h.key] = row;
+                rawResults[h.key] = row;
+              } else if (row && typeof row === "object") {
+                rawResults[h.key] = row;
+                next[h.key] = formatMarketFees(row);
               }
             });
           } else if (items && typeof items === "object") {
             for (const h of schema.trade_hubs) {
               const row = items[h.key] as Record<string, unknown> | string | undefined;
-              if (typeof row === "string") next[h.key] = row;
-              else if (row && typeof row === "object") {
-                const broker = Number(row.broker_fee ?? row.broker ?? 0);
-                const tax = Number(row.sales_tax ?? row.tax ?? 0);
-                const relist = Number(row.relist_discount ?? row.relist ?? 0);
-                const maxOrders = Number(row.max_orders ?? 15);
-                next[h.key] = `经纪人费率: ${broker.toFixed(2)}% | 销售税率: ${tax.toFixed(2)}% | 改单折扣: ${relist.toFixed(0)}% | 最大订单: ${maxOrders}`;
+              if (typeof row === "string") {
+                next[h.key] = row;
+                rawResults[h.key] = row;
+              } else if (row && typeof row === "object") {
+                rawResults[h.key] = row;
+                next[h.key] = formatMarketFees(row);
               }
             }
           }
+          rawMarketRef.current = rawResults;
           setMarketResults(next);
         })
         .catch(() => {
@@ -152,6 +170,15 @@ export function useCharSettings() {
       if (calcTimerRef.current) window.clearTimeout(calcTimerRef.current);
     };
   }, [open, currentChar, currentSkills, currentMarket, schema.trade_hubs]);
+
+  useEffect(() => {
+    if (Object.keys(rawMarketRef.current).length === 0) return;
+    const next: Record<string, string> = {};
+    for (const [key, row] of Object.entries(rawMarketRef.current)) {
+      next[key] = typeof row === "string" ? row : formatMarketFees(row);
+    }
+    setMarketResults(next);
+  }, [i18n.language]);
 
   const updateCurrentChar = (updater: (cur: Record<string, unknown>) => Record<string, unknown>) => {
     if (!selected) return;
@@ -207,7 +234,7 @@ export function useCharSettings() {
       return;
     }
     if (charMap[trimmed]) {
-      setError(`角色名「${trimmed}」已存在`);
+      setError(t("dialogs.config.useCharSettings.characterExists", { name: trimmed }));
       setNameDraft(selected);
       return;
     }
@@ -231,7 +258,7 @@ export function useCharSettings() {
     const trimmed = newCharName.trim();
     if (!trimmed) return;
     if (charMap[trimmed]) {
-      setError(`角色名「${trimmed}」已存在`);
+      setError(t("dialogs.config.useCharSettings.characterExists", { name: trimmed }));
       return;
     }
     setError("");
@@ -275,7 +302,11 @@ export function useCharSettings() {
     if (esiBusy) return;
     setEsiBusy(true);
     setError("");
-    setEsiStatus(forceBrowser ? "正在等待浏览器授权…" : "正在从 ESI 刷新技能…");
+    setEsiStatus(
+      forceBrowser
+        ? t("dialogs.config.useCharSettings.esiWaitingAuthorization")
+        : t("dialogs.config.useCharSettings.esiRefreshing")
+    );
     try {
       const res = await apiSend<{
         ok: boolean;
@@ -294,11 +325,15 @@ export function useCharSettings() {
         setSelected(res.current);
         setNameDraft(res.current);
       }
-      setEsiStatus(res.note || "已从 ESI 导入");
-      pushToast("从 ESI 导入完成", res.note || res.character_name, "success");
+      setEsiStatus(res.note || t("dialogs.config.useCharSettings.esiImported"));
+      pushToast(
+        t("dialogs.config.useCharSettings.esiImportDoneTitle"),
+        res.note || res.character_name,
+        "success"
+      );
     } catch (err) {
       setEsiStatus("");
-      setError(`从 ESI 导入失败：${String(err)}`);
+      setError(t("dialogs.config.useCharSettings.esiImportError", { error: String(err) }));
     } finally {
       setEsiBusy(false);
     }
@@ -309,10 +344,14 @@ export function useCharSettings() {
     setError("");
     try {
       await apiSend("PUT", "/api/system/characters", { data: rootData });
-      pushToast("人物设置", "角色配置已保存并广播刷新", "success");
+      pushToast(
+        t("dialogs.config.useCharSettings.saveToastTitle"),
+        t("dialogs.config.useCharSettings.saveToastMessage"),
+        "success"
+      );
       closeDialog();
     } catch (err) {
-      setError(`保存失败：${String(err)}`);
+      setError(t("dialogs.config.useCharSettings.saveError", { error: String(err) }));
     } finally {
       setSaving(false);
     }

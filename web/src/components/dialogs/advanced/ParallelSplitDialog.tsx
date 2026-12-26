@@ -1,5 +1,6 @@
 /** 批量设置并行产线弹窗。 */
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiSend } from "../../../lib/api";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -11,6 +12,7 @@ export const ParallelSplitDialog: React.FC<{
   onApplied: () => void;
   onError: (msg: string) => void;
 }> = ({ open, plans, onOpenChange, onApplied, onError }) => {
+  const { t } = useTranslation();
   const [parallels, setParallels] = useState(2);
   const [saving, setSaving] = useState(false);
 
@@ -41,14 +43,18 @@ export const ParallelSplitDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="批量设置并行产线"
-      subtitle={`已选 ${plans.length} 条计划`}
+      title={t("dialogs.advanced.parallelSplit.title")}
+      subtitle={t("dialogs.advanced.parallelSplit.subtitle", { count: plans.length })}
       width={620}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>
+            {t("dialogs.advanced.parallelSplit.cancel")}
+          </RhineButton>
           <RhineButton variant="primary" disabled={saving || plans.length === 0} onClick={() => void apply()}>
-            {saving ? "应用中..." : `应用到 ${plans.length} 条计划`}
+            {saving
+              ? t("dialogs.advanced.parallelSplit.applying")
+              : t("dialogs.advanced.parallelSplit.applyToPlans", { count: plans.length })}
           </RhineButton>
         </>
       }
@@ -56,7 +62,7 @@ export const ParallelSplitDialog: React.FC<{
       <div className="space-y-3 text-[12px]">
         <div className="flex items-end gap-3">
           <RhineInput
-            label="目标并行产线数 (1~20)"
+            label={t("dialogs.advanced.parallelSplit.parallelsLabel")}
             type="number"
             min={1}
             max={20}
@@ -76,10 +82,10 @@ export const ParallelSplitDialog: React.FC<{
           <table className="w-full text-left border-collapse text-[11px]">
             <thead className="bg-[var(--bg-surface)] text-[var(--text-secondary)] border-b border-[var(--border)]">
               <tr>
-                <th className="px-2 py-1.5">计划</th>
-                <th className="px-2 py-1.5 text-right">总流程</th>
-                <th className="px-2 py-1.5 text-right">原并行</th>
-                <th className="px-2 py-1.5 text-right">新并行 / 单线流程</th>
+                <th className="px-2 py-1.5">{t("dialogs.advanced.parallelSplit.colPlan")}</th>
+                <th className="px-2 py-1.5 text-right">{t("dialogs.advanced.parallelSplit.colTotalRuns")}</th>
+                <th className="px-2 py-1.5 text-right">{t("dialogs.advanced.parallelSplit.colOldParallels")}</th>
+                <th className="px-2 py-1.5 text-right">{t("dialogs.advanced.parallelSplit.colNewParallels")}</th>
               </tr>
             </thead>
             <tbody>
@@ -92,7 +98,10 @@ export const ParallelSplitDialog: React.FC<{
                     <td className="px-2 py-1.5 text-right font-mono">{totalRuns}</td>
                     <td className="px-2 py-1.5 text-right font-mono text-[var(--text-secondary)]">{p.parallels ?? 1}</td>
                     <td className="px-2 py-1.5 text-right font-mono text-[var(--primary)]">
-                      {parallels} 线 (约 {perLine}/线)
+                      {t("dialogs.advanced.parallelSplit.newParallelSummary", {
+                        parallels,
+                        perLine,
+                      })}
                     </td>
                   </tr>
                 );

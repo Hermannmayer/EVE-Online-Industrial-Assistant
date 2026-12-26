@@ -3,11 +3,34 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
 import { ACCENT_PRESETS, type BgMode, type LogoStyle, type TransitionMode } from "../../../theme/tokens";
 
+const BACKGROUND_MODES: [BgMode, string][] = [
+  ["horizon", "dialogs.settings.themeSettings.background.horizon"],
+  ["grid", "dialogs.settings.themeSettings.background.grid"],
+  ["clean", "dialogs.settings.themeSettings.background.clean"],
+];
+const TRANSITION_MODES: [TransitionMode, string][] = [
+  ["iris", "dialogs.settings.themeSettings.transition.iris"],
+  ["glitch", "dialogs.settings.themeSettings.transition.glitch"],
+  ["none", "dialogs.settings.themeSettings.transition.none"],
+];
+const LOGO_STYLES: [LogoStyle, string][] = [
+  ["cell", "dialogs.settings.themeSettings.logo.cell"],
+  ["plate", "dialogs.settings.themeSettings.logo.plate"],
+];
+const ACCENT_LABEL_KEYS: Record<string, string> = {
+  orange: "dialogs.settings.themeSettings.accent.orange",
+  green: "dialogs.settings.themeSettings.accent.green",
+  blue: "dialogs.settings.themeSettings.accent.blue",
+  crimson: "dialogs.settings.themeSettings.accent.crimson",
+};
+
 export const ThemeSettingsTab: React.FC = () => {
+  const { t } = useTranslation();
   const themeId = useShellStore((s) => s.themeId);
   const rhine = useShellStore((s) => s.rhine);
   const setThemeId = useShellStore((s) => s.setThemeId);
@@ -20,34 +43,34 @@ export const ThemeSettingsTab: React.FC = () => {
               <div className="space-y-4">
                 <div className="flex items-center gap-2">
                   <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-lg)" }}>
-                    主题
+                    {t("dialogs.settings.themeSettings.title")}
                   </div>
                   <span
                     className="px-2 py-0.5 rounded-full bg-[var(--accent-green)]/16 border border-[var(--accent-green)]/45 text-[var(--accent-green)]"
                     style={{ fontSize: "var(--fs-xs)" }}
                   >
-                    实时生效
+                    {t("dialogs.settings.themeSettings.liveEffective")}
                   </span>
                 </div>
 
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-3">
                   <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                    外观模式
+                    {t("dialogs.settings.themeSettings.appearanceMode")}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     {[
                       {
                         id: "rhine-lab-dark" as const,
-                        name: "深色主题",
-                        desc: "冷黑石板底 + 高对比橙色",
+                        name: t("dialogs.settings.themeSettings.darkName"),
+                        desc: t("dialogs.settings.themeSettings.darkDesc"),
                         bg: "#0d1015",
                         card: "#141820",
                         primary: "#ff6b2b",
                       },
                       {
                         id: "rhine-lab-light" as const,
-                        name: "浅色主题",
-                        desc: "暖白纸感底 + 炭黑墨水字",
+                        name: t("dialogs.settings.themeSettings.lightName"),
+                        desc: t("dialogs.settings.themeSettings.lightDesc"),
                         bg: "#f3f0e8",
                         card: "#fcfbf7",
                         primary: "#e85a1c",
@@ -79,12 +102,14 @@ export const ThemeSettingsTab: React.FC = () => {
 
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-3">
                   <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                    视觉与动效
+                    {t("dialogs.settings.themeSettings.visualsMotion")}
                   </div>
 
                   {/* 强调色 */}
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="w-[72px] shrink-0 text-[var(--text-secondary)]">强调色</span>
+                    <span className="w-[72px] shrink-0 text-[var(--text-secondary)]">
+                      {t("dialogs.settings.themeSettings.accentLabel")}
+                    </span>
                     {ACCENT_PRESETS.map((p) => {
                       const active = rhine.accent === p.id;
                       const swatch = themeId === "rhine-lab-dark" ? p.dark : p.light;
@@ -99,7 +124,7 @@ export const ThemeSettingsTab: React.FC = () => {
                           style={{ borderColor: active ? swatch : undefined, fontSize: "var(--fs-sm)" }}
                         >
                           <span className="w-2.5 h-2.5 rounded-[1px]" style={{ background: swatch }} />
-                          {p.nameZh}
+                          {t(ACCENT_LABEL_KEYS[p.id] ?? "dialogs.settings.themeSettings.accentLabel")}
                         </button>
                       );
                     })}
@@ -107,14 +132,10 @@ export const ThemeSettingsTab: React.FC = () => {
 
                   {/* 背景纹理 */}
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="w-[72px] shrink-0 text-[var(--text-secondary)]">背景纹理</span>
-                    {(
-                      [
-                        ["horizon", "地平线"],
-                        ["grid", "网格"],
-                        ["clean", "纯净"],
-                      ] as [BgMode, string][]
-                    ).map(([id, label]) => {
+                    <span className="w-[72px] shrink-0 text-[var(--text-secondary)]">
+                      {t("dialogs.settings.themeSettings.backgroundLabel")}
+                    </span>
+                    {BACKGROUND_MODES.map(([id, labelKey]) => {
                       const active = rhine.bg_mode === id;
                       return (
                         <button
@@ -128,7 +149,7 @@ export const ThemeSettingsTab: React.FC = () => {
                           }`}
                           style={{ fontSize: "var(--fs-sm)" }}
                         >
-                          {label}
+                          {t(labelKey)}
                         </button>
                       );
                     })}
@@ -136,14 +157,10 @@ export const ThemeSettingsTab: React.FC = () => {
 
                   {/* 切页转场 */}
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="w-[72px] shrink-0 text-[var(--text-secondary)]">切页转场</span>
-                    {(
-                      [
-                        ["iris", "光圈"],
-                        ["glitch", "故障"],
-                        ["none", "关闭"],
-                      ] as [TransitionMode, string][]
-                    ).map(([id, label]) => {
+                    <span className="w-[72px] shrink-0 text-[var(--text-secondary)]">
+                      {t("dialogs.settings.themeSettings.transitionLabel")}
+                    </span>
+                    {TRANSITION_MODES.map(([id, labelKey]) => {
                       const active = rhine.transition === id;
                       return (
                         <button
@@ -157,7 +174,7 @@ export const ThemeSettingsTab: React.FC = () => {
                           }`}
                           style={{ fontSize: "var(--fs-sm)" }}
                         >
-                          {label}
+                          {t(labelKey)}
                         </button>
                       );
                     })}
@@ -165,13 +182,10 @@ export const ThemeSettingsTab: React.FC = () => {
 
                   {/* Logo 样式 */}
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="w-[72px] shrink-0 text-[var(--text-secondary)]">Logo 样式</span>
-                    {(
-                      [
-                        ["cell", "光晕"],
-                        ["plate", "铭牌"],
-                      ] as [LogoStyle, string][]
-                    ).map(([id, label]) => {
+                    <span className="w-[72px] shrink-0 text-[var(--text-secondary)]">
+                      {t("dialogs.settings.themeSettings.logoStyleLabel")}
+                    </span>
+                    {LOGO_STYLES.map(([id, labelKey]) => {
                       const active = rhine.logo_style === id;
                       return (
                         <button
@@ -185,7 +199,7 @@ export const ThemeSettingsTab: React.FC = () => {
                           }`}
                           style={{ fontSize: "var(--fs-sm)" }}
                         >
-                          {label}
+                          {t(labelKey)}
                         </button>
                       );
                     })}
@@ -199,7 +213,7 @@ export const ThemeSettingsTab: React.FC = () => {
                         onChange={(e) => setRhineOption("splash_enabled", e.target.checked)}
                         className="accent-[var(--primary)]"
                       />
-                      启动动画
+                      {t("dialogs.settings.themeSettings.splash")}
                     </label>
                     <label className="flex items-center gap-1.5 cursor-pointer">
                       <input
@@ -208,18 +222,24 @@ export const ThemeSettingsTab: React.FC = () => {
                         onChange={(e) => setRhineOption("toast_enabled", e.target.checked)}
                         className="accent-[var(--primary)]"
                       />
-                      浮窗通知
+                      {t("dialogs.settings.themeSettings.toast")}
                     </label>
                     <div className="flex-1" />
                     <RhineButton size="compact" onClick={triggerTransitionPreview}>
-                      预览转场
+                      {t("dialogs.settings.themeSettings.previewTransition")}
                     </RhineButton>
                     <RhineButton
                       size="compact"
                       variant="primary"
-                      onClick={() => pushToast("浮窗通知", "视觉与动效设置已生效", "info")}
+                      onClick={() =>
+                        pushToast(
+                          t("dialogs.settings.themeSettings.previewToastTitle"),
+                          t("dialogs.settings.themeSettings.previewToastMessage"),
+                          "info"
+                        )
+                      }
                     >
-                      预览通知
+                      {t("dialogs.settings.themeSettings.previewToast")}
                     </RhineButton>
                   </div>
                 </div>

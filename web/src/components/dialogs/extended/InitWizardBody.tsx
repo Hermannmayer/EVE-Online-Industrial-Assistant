@@ -1,16 +1,33 @@
 /** 初始化向导的步骤列表与总体进度视图。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton } from "../../ui/RhineControls";
 import { stepMeta, useInitWizardController } from "./initWizardController";
 
+const STEP_NAME_KEYS: Record<string, string> = {
+  schema: "dialogs.extended.initWizardBody.steps.schema",
+  items: "dialogs.extended.initWizardBody.steps.items",
+  price_baseline: "dialogs.extended.initWizardBody.steps.priceBaseline",
+  industry: "dialogs.extended.initWizardBody.steps.industry",
+  implants: "dialogs.extended.initWizardBody.steps.implants",
+  rigs: "dialogs.extended.initWizardBody.steps.rigs",
+  blueprints: "dialogs.extended.initWizardBody.steps.blueprints",
+  sde_core: "dialogs.extended.initWizardBody.steps.sdeCore",
+  icons: "dialogs.extended.initWizardBody.steps.icons",
+  sde_data: "dialogs.extended.initWizardBody.steps.sdeData",
+};
+
 export const InitWizardBody: React.FC<{
   ctrl: ReturnType<typeof useInitWizardController>;
-}> = ({ ctrl }) => (
+}> = ({ ctrl }) => {
+  const { t } = useTranslation();
+
+  return (
   <div className="flex flex-col h-full gap-3" style={{ fontSize: "var(--fs-base)" }}>
     <div className="flex items-center justify-between gap-2 shrink-0">
       <span className="text-[var(--text-secondary)]">
-        实时 SSE 并发检查与下载游戏数据（SDE 单飞复用，已就绪步骤自动跳过）。
+        {t("dialogs.extended.initWizardBody.intro")}
       </span>
       <span
         className="shrink-0"
@@ -45,13 +62,25 @@ export const InitWizardBody: React.FC<{
             </span>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)] truncate">
-                <span className="truncate">{step.name || step.label || step.key}</span>
+                <span className="truncate">
+                  {STEP_NAME_KEYS[step.key]
+                    ? t(STEP_NAME_KEYS[step.key])
+                    : step.name || step.label || step.key}
+                </span>
                 <RhineBadge tone={step.critical ? "primary" : "neutral"}>
-                  {step.critical ? "关键" : "可选"}
+                  {step.critical
+                    ? t("dialogs.extended.initWizardBody.badgeCritical")
+                    : t("dialogs.extended.initWizardBody.badgeOptional")}
                 </RhineBadge>
               </div>
               <div className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
-                {step.detail || step.message || (step.status === "completed" ? "已就绪" : step.critical ? "等待中" : "可选")}
+                {step.detail ||
+                  step.message ||
+                  (step.status === "completed"
+                    ? t("dialogs.extended.initWizardBody.statusReady")
+                    : step.critical
+                    ? t("dialogs.extended.initWizardBody.statusWaiting")
+                    : t("dialogs.extended.initWizardBody.statusOptional"))}
               </div>
             </div>
 
@@ -69,13 +98,13 @@ export const InitWizardBody: React.FC<{
 
             {failedStep && (
               <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "retry", step: step.key })}>
-                重试
+                {t("dialogs.extended.initWizardBody.retry")}
               </RhineButton>
             )}
 
             {canSkip && (
               <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "skip", step: step.key })}>
-                跳过
+                {t("dialogs.extended.initWizardBody.skip")}
               </RhineButton>
             )}
           </div>
@@ -96,9 +125,12 @@ export const InitWizardBody: React.FC<{
       <div className="flex items-center justify-between text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
         <span>{ctrl.etaText}</span>
         {ctrl.criticalDone && !ctrl.allDone && (
-          <span className="text-[var(--accent-green)]">关键数据已就绪，可先后台继续进入主界面</span>
+          <span className="text-[var(--accent-green)]">
+            {t("dialogs.extended.initWizardBody.criticalReadyHint")}
+          </span>
         )}
       </div>
     </div>
   </div>
-);
+  );
+};

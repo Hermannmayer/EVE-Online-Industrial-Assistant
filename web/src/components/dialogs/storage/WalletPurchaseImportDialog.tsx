@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiSend, fmtIsk, fmtNum } from "../../../lib/api";
 import { readFromClipboard } from "../../../lib/desktop";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -28,6 +29,7 @@ export const WalletPurchaseImportDialog: React.FC<{
   defaultHangarId: number | null;
   onApplied: () => void;
 }> = ({ open, onOpenChange, hangars, defaultHangarId, onApplied }) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const [hangarId, setHangarId] = useState<number>(defaultHangarId ?? hangars[0]?.id ?? 0);
   const [rawText, setRawText] = useState("");
@@ -85,7 +87,7 @@ export const WalletPurchaseImportDialog: React.FC<{
       setStats(res.stats || {});
       setUnmatched(res.unmatched || []);
     } catch (err) {
-      setError(`解析钱包交易记录失败：${String(err)}`);
+      setError(t("dialogs.storage.walletPurchaseImport.parseFailed", { error: String(err) }));
     } finally {
       setLoading(false);
     }
@@ -123,12 +125,18 @@ export const WalletPurchaseImportDialog: React.FC<{
               cost_before: 0,
               cost_after: r.unit_price,
             }));
-      pushToast("钱包交易入库完成", `已按加权成本入库 ${res.applied ?? selected.length} 条买入记录`, "success");
+      pushToast(
+        t("dialogs.storage.walletPurchaseImport.importSuccessTitle"),
+        t("dialogs.storage.walletPurchaseImport.importSuccessMessage", {
+          count: res.applied ?? selected.length,
+        }),
+        "success"
+      );
       onApplied();
       onOpenChange(false);
       setChangeState({ open: true, changes, added: Number(res.applied ?? selected.length) });
     } catch (err) {
-      setError(`入库失败：${String(err)}`);
+      setError(t("dialogs.storage.walletPurchaseImport.importFailed", { error: String(err) }));
     } finally {
       setApplying(false);
     }
@@ -142,20 +150,24 @@ export const WalletPurchaseImportDialog: React.FC<{
       <RhineDialog
         open={open}
         onOpenChange={onOpenChange}
-        title="从钱包交易记录粘贴"
-        subtitle="解析「钱包 → 交易记录」负 ISK 买入行并按成交单价加权入库"
+        title={t("dialogs.storage.walletPurchaseImport.title")}
+        subtitle={t("dialogs.storage.walletPurchaseImport.subtitle")}
         width={860}
         height={600}
         error={error}
         footer={
           <>
-            <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+            <RhineButton onClick={() => onOpenChange(false)}>
+              {t("dialogs.storage.walletPurchaseImport.cancel")}
+            </RhineButton>
             <RhineButton
               variant="primary"
               disabled={applying || checkedRows.length === 0}
               onClick={() => void applyImport()}
             >
-              {applying ? "入库中..." : `确认加权入库 (${checkedRows.length})`}
+              {applying
+                ? t("dialogs.storage.walletPurchaseImport.importing")
+                : t("dialogs.storage.walletPurchaseImport.confirmImport", { count: checkedRows.length })}
             </RhineButton>
           </>
         }
@@ -169,7 +181,9 @@ export const WalletPurchaseImportDialog: React.FC<{
             >
               {hangars.map((h) => (
                 <option key={h.id} value={h.id}>
-                  入库机库：{getHangarDisplayLabel(h)}
+                  {t("dialogs.storage.walletPurchaseImport.hangarOption", {
+                    hangar: getHangarDisplayLabel(h),
+                  })}
                 </option>
               ))}
             </select>
@@ -181,19 +195,29 @@ export const WalletPurchaseImportDialog: React.FC<{
                 await runPreview(clip);
               }}
             >
-              读取剪贴板并解析
+              {t("dialogs.storage.walletPurchaseImport.readClipboard")}
             </RhineButton>
             <RhineButton size="compact" variant="primary" disabled={loading} onClick={() => void runPreview()}>
-              {loading ? "解析中..." : "刷新预览"}
+              {loading
+                ? t("dialogs.storage.walletPurchaseImport.parsing")
+                : t("dialogs.storage.walletPurchaseImport.refreshPreview")}
             </RhineButton>
-            {(stats.sales ?? 0) > 0 && <RhineBadge tone="neutral">已忽略卖出 {stats.sales} 行</RhineBadge>}
-            {(stats.unparsed ?? 0) > 0 && <RhineBadge tone="yellow">无法解析 {stats.unparsed} 行</RhineBadge>}
+            {(stats.sales ?? 0) > 0 && (
+              <RhineBadge tone="neutral">
+                {t("dialogs.storage.walletPurchaseImport.ignoredSales", { count: stats.sales })}
+              </RhineBadge>
+            )}
+            {(stats.unparsed ?? 0) > 0 && (
+              <RhineBadge tone="yellow">
+                {t("dialogs.storage.walletPurchaseImport.unparsedRows", { count: stats.unparsed })}
+              </RhineBadge>
+            )}
           </div>
 
           <textarea
             value={rawText}
             onChange={(e) => setRawText(e.target.value)}
-            placeholder="在游戏「钱包 → 交易记录」中 Ctrl+A / Ctrl+C 后粘贴到这里..."
+            placeholder={t("dialogs.storage.walletPurchaseImport.placeholder")}
             className="h-24 shrink-0 w-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-2 outline-none focus:border-[var(--primary)] resize-none selectable"
           />
 
@@ -209,18 +233,28 @@ export const WalletPurchaseImportDialog: React.FC<{
                       className="accent-[var(--primary)]"
                     />
                   </th>
-                  <th className="p-1.5 text-left font-medium">物品名称</th>
-                  <th className="p-1.5 text-right font-medium w-24">买入数量</th>
-                  <th className="p-1.5 text-right font-medium w-28">成交单价</th>
-                  <th className="p-1.5 text-right font-medium w-28">小计 (ISK)</th>
-                  <th className="p-1.5 text-left font-medium w-36">交易时间</th>
+                  <th className="p-1.5 text-left font-medium">
+                    {t("dialogs.storage.walletPurchaseImport.columnName")}
+                  </th>
+                  <th className="p-1.5 text-right font-medium w-24">
+                    {t("dialogs.storage.walletPurchaseImport.columnQuantity")}
+                  </th>
+                  <th className="p-1.5 text-right font-medium w-28">
+                    {t("dialogs.storage.walletPurchaseImport.columnUnitPrice")}
+                  </th>
+                  <th className="p-1.5 text-right font-medium w-28">
+                    {t("dialogs.storage.walletPurchaseImport.columnSubtotal")}
+                  </th>
+                  <th className="p-1.5 text-left font-medium w-36">
+                    {t("dialogs.storage.walletPurchaseImport.columnTime")}
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="p-8 text-center text-[var(--text-secondary)]">
-                      粘贴钱包交易记录后点击「刷新预览」查看买入明细
+                      {t("dialogs.storage.walletPurchaseImport.empty")}
                     </td>
                   </tr>
                 ) : (
@@ -262,11 +296,16 @@ export const WalletPurchaseImportDialog: React.FC<{
             style={{ fontSize: "var(--fs-sm)" }}
           >
             <span>
-              已勾选 <b className="text-[var(--text-bright)]">{checkedRows.length}</b> 条买入记录
-              {unmatched.length > 0 ? ` · 未匹配 ${unmatched.length} 项` : ""}
+              {t("dialogs.storage.walletPurchaseImport.selectedPrefix")}{" "}
+              <b className="text-[var(--text-bright)]">{checkedRows.length}</b>{" "}
+              {t("dialogs.storage.walletPurchaseImport.selectedSuffix")}
+              {unmatched.length > 0
+                ? t("dialogs.storage.walletPurchaseImport.unmatchedSuffix", { count: unmatched.length })
+                : ""}
             </span>
             <span className="tabular-nums">
-              入库总金额：<b className="text-[var(--primary)]">{fmtIsk(totalSpend, 2)} ISK</b>
+              {t("dialogs.storage.walletPurchaseImport.totalSpend")}
+              <b className="text-[var(--primary)]">{fmtIsk(totalSpend, 2)} ISK</b>
             </span>
           </div>
         </div>
@@ -277,7 +316,7 @@ export const WalletPurchaseImportDialog: React.FC<{
         onOpenChange={(o) => setChangeState((prev) => ({ ...prev, open: o }))}
         changes={changeState.changes}
         addedCount={changeState.added}
-        title="钱包买入记录入库汇总"
+        title={t("dialogs.storage.walletPurchaseImport.changeTitle")}
       />
     </>
   );

@@ -1,6 +1,7 @@
 /** 编辑生产计划弹窗（PlanEditDialog）。 */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
@@ -25,6 +26,7 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
   onSaved,
   onError,
 }) => {
+  const { t } = useTranslation();
   const isBatch = Boolean(batchPlans && batchPlans.length > 1);
   const [batchFields, setBatchFields] = useState<Set<string>>(new Set());
   const [runs, setRuns] = useState("1");
@@ -135,7 +137,7 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
       onSaved();
       onOpenChange(false);
     } catch (err) {
-      onError?.("更新计划失败", String(err));
+      onError?.(t("dialogs.industry.planEdit.error.updateFailed"), String(err));
     } finally {
       setSaving(false);
     }
@@ -145,22 +147,34 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={isBatch ? `批量编辑计划（共 ${batchPlans?.length ?? 0} 项）` : plan ? `编辑计划 #${plan.id}` : "编辑计划"}
+      title={
+        isBatch
+          ? t("dialogs.industry.planEdit.title.batch", { count: batchPlans?.length ?? 0 })
+          : plan
+          ? t("dialogs.industry.planEdit.title.withId", { id: plan.id })
+          : t("dialogs.industry.planEdit.title.single")
+      }
       subtitle={
         isBatch
-          ? "仅勾选的字段会被统一覆盖，未勾选字段保持各计划原值"
+          ? t("dialogs.industry.planEdit.subtitle.batch")
           : plan?.product_name ?? plan?.bp_name
       }
       width={560}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>{t("dialogs.industry.planEdit.cancel")}</RhineButton>
           <RhineButton
             variant="primary"
             disabled={saving || !plan || (isBatch && batchFields.size === 0)}
             onClick={() => void handleSave()}
           >
-            {saving ? "保存中..." : isBatch ? `覆盖已勾选字段 (${batchFields.size})` : isRunning ? "保存允许字段" : "保存并重算"}
+            {saving
+              ? t("dialogs.industry.planEdit.saving")
+              : isBatch
+              ? t("dialogs.industry.planEdit.save.batch", { count: batchFields.size })
+              : isRunning
+              ? t("dialogs.industry.planEdit.save.running")
+              : t("dialogs.industry.planEdit.save.full")}
           </RhineButton>
         </>
       }
@@ -170,15 +184,15 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
           <div className="px-2.5 py-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex flex-wrap gap-x-3 gap-y-1.5 text-[11px]">
             {(
               [
-                ["runs", "流程"],
-                ["parallels", "并行"],
+                ["runs", t("dialogs.industry.planEdit.field.runs")],
+                ["parallels", t("dialogs.industry.planEdit.field.parallels")],
                 ["me_level", "ME"],
                 ["te_level", "TE"],
-                ["char_name", "人物"],
-                ["facility", "设施"],
-                ["mat_hangar_id", "材料机库"],
-                ["deposit_hangar_id", "产出机库"],
-                ["notes", "备注"],
+                ["char_name", t("dialogs.industry.planEdit.field.character")],
+                ["facility", t("dialogs.industry.planEdit.field.facility")],
+                ["mat_hangar_id", t("dialogs.industry.planEdit.field.matHangar")],
+                ["deposit_hangar_id", t("dialogs.industry.planEdit.field.depositHangar")],
+                ["notes", t("dialogs.industry.planEdit.field.notes")],
               ] as const
             ).map(([k, lbl]) => (
               <label key={k} className="flex items-center gap-1 cursor-pointer text-[var(--text-primary)]">
@@ -195,26 +209,32 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
         )}
         {isRunning && (
           <div className="px-2.5 py-2 bg-[var(--accent-yellow)]/10 border border-[var(--accent-yellow)]/40 rounded-[2px] text-[11px] text-[var(--accent-yellow)]">
-            该计划正在生产中，已锁定快照字段（流程/并行/ME/TE/人物/设施/材料库/解码器/成功率）。当前仅允许修改<b>产出入库机库</b>、<b>备料完成</b>与<b>备注</b>。
+            {t("dialogs.industry.planEdit.runningLock.prefix")}
+            <b>{t("dialogs.industry.planEdit.runningLock.outputHangar")}</b>
+            {t("dialogs.industry.planEdit.runningLock.separator1")}
+            <b>{t("dialogs.industry.planEdit.runningLock.materialsReady")}</b>
+            {t("dialogs.industry.planEdit.runningLock.separator2")}
+            <b>{t("dialogs.industry.planEdit.runningLock.notes")}</b>
+            {t("dialogs.industry.planEdit.runningLock.suffix")}
           </div>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <RhineInput label="流程" type="number" min={1} disabled={isRunning} value={runs} onChange={(e) => setRuns(e.target.value)} className="w-full" />
-          <RhineInput label="并行" type="number" min={1} disabled={isRunning} value={parallels} onChange={(e) => setParallels(e.target.value)} className="w-full" />
+          <RhineInput label={t("dialogs.industry.planEdit.field.runs")} type="number" min={1} disabled={isRunning} value={runs} onChange={(e) => setRuns(e.target.value)} className="w-full" />
+          <RhineInput label={t("dialogs.industry.planEdit.field.parallels")} type="number" min={1} disabled={isRunning} value={parallels} onChange={(e) => setParallels(e.target.value)} className="w-full" />
           <RhineInput label="ME" type="number" min={0} max={10} disabled={isRunning} value={meLevel} onChange={(e) => setMeLevel(e.target.value)} className="w-full" />
           <RhineInput label="TE" type="number" min={0} max={20} disabled={isRunning} value={teLevel} onChange={(e) => setTeLevel(e.target.value)} className="w-full" />
-          <RhineInput label="人物" disabled={isRunning} value={charName} onChange={(e) => setCharName(e.target.value)} className="w-full" />
-          <RhineInput label="设施" disabled={isRunning} value={facility} onChange={(e) => setFacility(e.target.value)} className="w-full" />
+          <RhineInput label={t("dialogs.industry.planEdit.field.character")} disabled={isRunning} value={charName} onChange={(e) => setCharName(e.target.value)} className="w-full" />
+          <RhineInput label={t("dialogs.industry.planEdit.field.facility")} disabled={isRunning} value={facility} onChange={(e) => setFacility(e.target.value)} className="w-full" />
 
           <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
-            <span className="shrink-0">材料机库</span>
+            <span className="shrink-0">{t("dialogs.industry.planEdit.field.matHangar")}</span>
             <select
               disabled={isRunning}
               value={matHangarId}
               onChange={(e) => setMatHangarId(e.target.value)}
               className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] disabled:opacity-45"
             >
-              <option value="">未指定</option>
+              <option value="">{t("dialogs.industry.planEdit.option.unspecified")}</option>
               {hangars.map((h) => (
                 <option key={h.id} value={String(h.id)}>
                   {getHangarDisplayLabel(h)}
@@ -223,13 +243,13 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
             </select>
           </label>
           <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
-            <span className="shrink-0">入库机库</span>
+            <span className="shrink-0">{t("dialogs.industry.planEdit.label.depositHangar")}</span>
             <select
               value={depositHangarId}
               onChange={(e) => setDepositHangarId(e.target.value)}
               className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
             >
-              <option value="">沿用默认</option>
+              <option value="">{t("dialogs.industry.planEdit.option.inheritDefault")}</option>
               {hangars.map((h) => (
                 <option key={h.id} value={String(h.id)}>
                   {getHangarDisplayLabel(h)}
@@ -241,7 +261,7 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
           {isInvention && (
             <>
               <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
-                <span className="shrink-0">解码器</span>
+                <span className="shrink-0">{t("dialogs.industry.planEdit.label.decryptor")}</span>
                 <select
                   disabled={isRunning}
                   value={decryptorId}
@@ -256,12 +276,12 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
                 </select>
               </label>
               <RhineInput
-                label="成功率 %"
+                label={t("dialogs.industry.planEdit.label.successRate")}
                 type="number"
                 min={0}
                 max={100}
                 step="0.1"
-                placeholder="留空按解码器重算"
+                placeholder={t("dialogs.industry.planEdit.placeholder.successRate")}
                 disabled={isRunning}
                 value={successRatePct}
                 onChange={(e) => setSuccessRatePct(e.target.value)}
@@ -271,7 +291,7 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
           )}
 
           <div className="col-span-2">
-            <RhineInput label="备注" value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full" />
+            <RhineInput label={t("dialogs.industry.planEdit.field.notes")} value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full" />
           </div>
         </div>
         <label className="flex items-center gap-2 text-[var(--text-primary)] cursor-pointer pt-1">
@@ -281,7 +301,7 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
             onChange={(e) => setMaterialsReady(e.target.checked)}
             className="accent-[var(--primary)]"
           />
-          <span>材料已备齐（materials_ready）</span>
+          <span>{t("dialogs.industry.planEdit.materialsReady")}</span>
         </label>
       </div>
     </RhineDialog>

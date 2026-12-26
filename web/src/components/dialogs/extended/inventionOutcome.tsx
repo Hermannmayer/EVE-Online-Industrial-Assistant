@@ -1,6 +1,7 @@
 /** T2 发明结果结算弹窗（单条版），负责发明结果回填、BPC 入库与下游制造计划创建。 */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { RhineBadge, RhineButton, RhineInput } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -28,6 +29,7 @@ export const InventionOutcomeDialog: React.FC<{
   /** 若提供，则只回传回填结果而不直接调用后端 complete 接口（供 CompletePlansDialog 联动） */
   deferSubmit?: boolean;
 }> = ({ open, plan, onOpenChange, onCompleted, onError, deferSubmit = false }) => {
+  const { t } = useTranslation();
   const [hangars, setHangars] = useState<HangarRow[]>([]);
   const [hangarId, setHangarId] = useState<number>(1);
   const [successes, setSuccesses] = useState<number>(1);
@@ -95,10 +97,17 @@ export const InventionOutcomeDialog: React.FC<{
   const expected = attempts * expectedRate;
   const hintText =
     successes === 0
-      ? "成功 0 条：材料与输入蓝图流程已被消耗，本次不入库 BPC 产物。"
+      ? t("dialogs.extended.inventionOutcome.hintZero")
       : Math.abs(successes - expected) > Math.max(2, attempts * 0.3)
-      ? `实际成功 ${successes} 条与参考期望 (${expected.toFixed(1)} 条，成功率 ${(expectedRate * 100).toFixed(1)}%) 差距较大，请核对游戏内结果。`
-      : `参考期望 ${(expectedRate * 100).toFixed(1)}% ≈ ${expected.toFixed(1)} 条；按游戏里实际成功的产线条数填写。`;
+      ? t("dialogs.extended.inventionOutcome.hintLargeGap", {
+          successes,
+          expected: expected.toFixed(1),
+          rate: (expectedRate * 100).toFixed(1),
+        })
+      : t("dialogs.extended.inventionOutcome.hintExpected", {
+          rate: (expectedRate * 100).toFixed(1),
+          expected: expected.toFixed(1),
+        });
 
   const handleSubmit = async () => {
     if (!plan) return;
@@ -162,32 +171,48 @@ export const InventionOutcomeDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="发明结果回填"
-      subtitle={plan ? `${plan.product_name ?? plan.blueprint_name ?? `#${plan.id}`} · 总尝试 ${attempts} 次` : ""}
+      title={t("dialogs.extended.inventionOutcome.title")}
+      subtitle={
+        plan
+          ? t("dialogs.extended.inventionOutcome.subtitle", {
+              name: plan.product_name ?? plan.blueprint_name ?? `#${plan.id}`,
+              count: attempts,
+            })
+          : ""
+      }
       width={580}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>
+            {t("dialogs.extended.inventionOutcome.cancel")}
+          </RhineButton>
           <RhineButton variant="default" onClick={() => setSuccesses(0)}>
-            发明失败
+            {t("dialogs.extended.inventionOutcome.inventionFailed")}
           </RhineButton>
           <RhineButton variant="primary" disabled={saving || !plan} onClick={() => void handleSubmit()}>
-            {saving ? "结算中..." : "确认并完成"}
+            {saving
+              ? t("dialogs.extended.inventionOutcome.saving")
+              : t("dialogs.extended.inventionOutcome.confirm")}
           </RhineButton>
         </>
       }
     >
       <div className="space-y-3 text-[12px]">
         <div className="p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex items-center justify-between gap-2 flex-wrap">
-          <span className="text-[var(--text-secondary)]">实际成功率 / 产出流程</span>
+          <span className="text-[var(--text-secondary)]">
+            {t("dialogs.extended.inventionOutcome.rateAndRunsLabel")}
+          </span>
           <RhineBadge tone={successes > 0 ? "green" : "yellow"}>
-            {((successes / attempts) * 100).toFixed(1)}% · = {actualRuns} 流程
+            {t("dialogs.extended.inventionOutcome.rateBadge", {
+              rate: ((successes / attempts) * 100).toFixed(1),
+              runs: actualRuns,
+            })}
           </RhineBadge>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <RhineInput
-            label={`成功产线数 (0~${attempts})`}
+            label={t("dialogs.extended.inventionOutcome.successfulJobsLabel", { attempts })}
             type="number"
             min={0}
             max={attempts}
@@ -196,7 +221,7 @@ export const InventionOutcomeDialog: React.FC<{
             className="w-24"
           />
           <RhineInput
-            label="单份 BPC 流程"
+            label={t("dialogs.extended.inventionOutcome.runsPerBpcLabel")}
             type="number"
             min={1}
             value={runsPerBpc}
@@ -206,7 +231,7 @@ export const InventionOutcomeDialog: React.FC<{
           {!deferSubmit && (
             <>
               <RhineInput
-                label="产物 ME (0~10)"
+                label={t("dialogs.extended.inventionOutcome.outputMeLabel")}
                 type="number"
                 min={0}
                 max={10}
@@ -215,7 +240,7 @@ export const InventionOutcomeDialog: React.FC<{
                 className="w-20"
               />
               <RhineInput
-                label="产物 TE (0~20)"
+                label={t("dialogs.extended.inventionOutcome.outputTeLabel")}
                 type="number"
                 min={0}
                 max={20}
@@ -224,7 +249,7 @@ export const InventionOutcomeDialog: React.FC<{
                 className="w-20"
               />
               <RhineInput
-                label="单流程分摊成本"
+                label={t("dialogs.extended.inventionOutcome.costPerRunLabel")}
                 type="number"
                 min={0}
                 value={costPerRun}
@@ -232,7 +257,9 @@ export const InventionOutcomeDialog: React.FC<{
                 className="w-28"
               />
               <label className="flex items-center gap-2 text-[12px]">
-                <span className="text-[var(--text-secondary)] shrink-0">入库机库</span>
+                <span className="text-[var(--text-secondary)] shrink-0">
+                  {t("dialogs.extended.inventionOutcome.hangarLabel")}
+                </span>
                 <select
                   value={hangarId}
                   onChange={(e) => setHangarId(Number(e.target.value))}
@@ -260,7 +287,9 @@ export const InventionOutcomeDialog: React.FC<{
                 onChange={(e) => setMarkComplete(e.target.checked)}
                 className="accent-[var(--primary)]"
               />
-              <span className="text-[var(--text-primary)]">同时将该发明计划标记为「已完成」</span>
+              <span className="text-[var(--text-primary)]">
+                {t("dialogs.extended.inventionOutcome.markComplete")}
+              </span>
             </label>
             {successes > 0 && downstreamProdId > 0 && (
               <label className="flex items-center gap-2 text-[12px] cursor-pointer">
@@ -271,7 +300,13 @@ export const InventionOutcomeDialog: React.FC<{
                   className="accent-[var(--accent-green)]"
                 />
                 <span className="text-[var(--accent-green)]">
-                  结算后立即新建「{downstreamProdName}」T2 制造计划（{successes}X{runsPerBpc}，ME{me}/TE{te}）
+                  {t("dialogs.extended.inventionOutcome.createManufacturingPlan", {
+                    name: downstreamProdName,
+                    successes,
+                    runs: runsPerBpc,
+                    me,
+                    te,
+                  })}
                 </span>
               </label>
             )}

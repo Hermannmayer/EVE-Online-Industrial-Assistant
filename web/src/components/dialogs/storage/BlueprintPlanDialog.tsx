@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
@@ -15,7 +16,7 @@ import {
 
 interface DecryptorOption {
   type_id: number | null;
-  name: string;
+  nameKey: string;
   prob_mult: number;
   runs_mod: number;
   me_mod: number;
@@ -23,15 +24,15 @@ interface DecryptorOption {
 }
 
 const DECRYPTOR_OPTIONS: DecryptorOption[] = [
-  { type_id: null, name: "不使用", prob_mult: 1.0, runs_mod: 0, me_mod: 0, te_mod: 0 },
-  { type_id: 34201, name: "加速装置解码器", prob_mult: 1.2, runs_mod: 1, me_mod: 2, te_mod: 10 },
-  { type_id: 34202, name: "获取装置解码器", prob_mult: 1.8, runs_mod: 4, me_mod: -1, te_mod: 4 },
-  { type_id: 34203, name: "放大装置解码器", prob_mult: 0.6, runs_mod: 9, me_mod: -2, te_mod: 2 },
-  { type_id: 34204, name: "等价装置解码器", prob_mult: 1.5, runs_mod: 3, me_mod: 1, te_mod: -2 },
-  { type_id: 34205, name: "处理装置解码器", prob_mult: 1.1, runs_mod: 0, me_mod: 3, te_mod: 6 },
-  { type_id: 34206, name: "对称装置解码器", prob_mult: 1.0, runs_mod: 2, me_mod: 1, te_mod: 8 },
-  { type_id: 34207, name: "优化的获取装置解码器", prob_mult: 1.9, runs_mod: 2, me_mod: 1, te_mod: -2 },
-  { type_id: 34208, name: "优化的放大装置解码器", prob_mult: 0.9, runs_mod: 7, me_mod: 2, te_mod: 0 },
+  { type_id: null, nameKey: "dialogs.storage.blueprintPlan.decryptors.none", prob_mult: 1.0, runs_mod: 0, me_mod: 0, te_mod: 0 },
+  { type_id: 34201, nameKey: "dialogs.storage.blueprintPlan.decryptors.accelerant", prob_mult: 1.2, runs_mod: 1, me_mod: 2, te_mod: 10 },
+  { type_id: 34202, nameKey: "dialogs.storage.blueprintPlan.decryptors.attainment", prob_mult: 1.8, runs_mod: 4, me_mod: -1, te_mod: 4 },
+  { type_id: 34203, nameKey: "dialogs.storage.blueprintPlan.decryptors.augmentation", prob_mult: 0.6, runs_mod: 9, me_mod: -2, te_mod: 2 },
+  { type_id: 34204, nameKey: "dialogs.storage.blueprintPlan.decryptors.parity", prob_mult: 1.5, runs_mod: 3, me_mod: 1, te_mod: -2 },
+  { type_id: 34205, nameKey: "dialogs.storage.blueprintPlan.decryptors.process", prob_mult: 1.1, runs_mod: 0, me_mod: 3, te_mod: 6 },
+  { type_id: 34206, nameKey: "dialogs.storage.blueprintPlan.decryptors.symmetry", prob_mult: 1.0, runs_mod: 2, me_mod: 1, te_mod: 8 },
+  { type_id: 34207, nameKey: "dialogs.storage.blueprintPlan.decryptors.optimizedAttainment", prob_mult: 1.9, runs_mod: 2, me_mod: 1, te_mod: -2 },
+  { type_id: 34208, nameKey: "dialogs.storage.blueprintPlan.decryptors.optimizedAugmentation", prob_mult: 0.9, runs_mod: 7, me_mod: 2, te_mod: 0 },
 ];
 
 interface BlueprintPlanDialogProps {
@@ -58,6 +59,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
   hangars: hangarsProp,
   onCreated,
 }) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const [activity, setActivity] = useState<BlueprintPlanActivity>("copying");
   const [copies, setCopies] = useState(1);
@@ -131,16 +133,16 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
   const restrictionMessage = useMemo(() => {
     if (!blueprint) return "";
     if (activity === "copying" && !isBpo) {
-      return "拷贝规划仅限蓝图原图 (BPO)，当前选中为拷贝蓝图 (BPC)。";
+      return t("dialogs.storage.blueprintPlan.restrictionCopyBpoOnly");
     }
     if ((activity === "research_material" || activity === "research_time") && !isBpo) {
-      return "效率研究（ME/TE）仅限蓝图原图 (BPO)，当前选中为拷贝蓝图 (BPC)。";
+      return t("dialogs.storage.blueprintPlan.restrictionResearchBpoOnly");
     }
     if (activity === "invention" && isBpo) {
-      return "发明规划仅限蓝图拷贝 (BPC)，当前选中为蓝图原图 (BPO)。";
+      return t("dialogs.storage.blueprintPlan.restrictionInventionBpcOnly");
     }
     return "";
-  }, [blueprint, activity, isBpo]);
+  }, [blueprint, activity, isBpo, t]);
 
   const selectedDecryptor = useMemo(
     () => DECRYPTOR_OPTIONS.find((d) => d.type_id === decryptorId) || DECRYPTOR_OPTIONS[0],
@@ -153,7 +155,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
       (activity === "research_material" || activity === "research_time") &&
       targetLevel <= currentLevel
     ) {
-      setError("目标等级必须高于当前等级");
+      setError(t("dialogs.storage.blueprintPlan.targetMustBeHigher"));
       return;
     }
     setSubmitting(true);
@@ -201,11 +203,11 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
       }
 
       await apiSend("POST", "/api/industry/plans", payload);
-      pushToast("已创建规划", `${bpName} (${activity})`, "success");
+      pushToast(t("dialogs.storage.blueprintPlan.created"), `${bpName} (${activity})`, "success");
       onCreated?.();
       onOpenChange(false);
     } catch (err) {
-      setError(`创建规划失败：${String(err)}`);
+      setError(t("dialogs.storage.blueprintPlan.createFailed", { error: String(err) }));
     } finally {
       setSubmitting(false);
     }
@@ -215,40 +217,55 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="蓝图规划录入"
+      title={t("dialogs.storage.blueprintPlan.title")}
       subtitle={
         blueprint
-          ? `${String(blueprint.display_name ?? blueprint.zh_name ?? blueprint.name ?? "")} · ${isBpo ? "原图 BPO" : "拷贝 BPC"}`
+          ? t("dialogs.storage.blueprintPlan.subtitle", {
+              name: String(blueprint.display_name ?? blueprint.zh_name ?? blueprint.name ?? ""),
+              type: isBpo
+                ? t("dialogs.storage.blueprintPlan.bpoOriginal")
+                : t("dialogs.storage.blueprintPlan.bpcCopy"),
+            })
           : ""
       }
       width={520}
       error={error}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>
+            {t("dialogs.storage.blueprintPlan.cancel")}
+          </RhineButton>
           <RhineButton
             variant="primary"
             disabled={submitting || !blueprint || Boolean(restrictionMessage)}
             onClick={() => void submitPlan()}
           >
-            {submitting ? "提交中..." : "加入工业规划"}
+            {submitting
+              ? t("dialogs.storage.blueprintPlan.submitting")
+              : t("dialogs.storage.blueprintPlan.addPlan")}
           </RhineButton>
         </>
       }
     >
       <div className="flex flex-col gap-3" style={{ fontSize: "var(--fs-base)" }}>
         <div className="flex items-center gap-2">
-          <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">活动类型</span>
+          <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">
+            {t("dialogs.storage.blueprintPlan.activityType")}
+          </span>
           <select
             value={activity}
             onChange={(e) => setActivity(e.target.value as BlueprintPlanActivity)}
             className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
           >
-            <option value="copying">蓝图拷贝 (Copying · 仅 BPO)</option>
-            <option value="invention">蓝图发明 (Invention · 仅 BPC)</option>
-            <option value="research_material">材料效率研究 (ME · 仅 BPO)</option>
-            <option value="research_time">时间效率研究 (TE · 仅 BPO)</option>
-            <option value="manufacturing">直接制造 (Manufacturing)</option>
+            <option value="copying">{t("dialogs.storage.blueprintPlan.activityCopying")}</option>
+            <option value="invention">{t("dialogs.storage.blueprintPlan.activityInvention")}</option>
+            <option value="research_material">
+              {t("dialogs.storage.blueprintPlan.activityResearchMaterial")}
+            </option>
+            <option value="research_time">{t("dialogs.storage.blueprintPlan.activityResearchTime")}</option>
+            <option value="manufacturing">
+              {t("dialogs.storage.blueprintPlan.activityManufacturing")}
+            </option>
           </select>
         </div>
 
@@ -264,7 +281,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
         {activity === "copying" && (
           <div className="grid grid-cols-2 gap-3">
             <RhineInput
-              label="产出份数"
+              label={t("dialogs.storage.blueprintPlan.copies")}
               type="number"
               min={1}
               max={1000}
@@ -273,7 +290,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
               className="w-full text-right tabular-nums"
             />
             <RhineInput
-              label="每份流程"
+              label={t("dialogs.storage.blueprintPlan.runsPerCopy")}
               type="number"
               min={1}
               max={10000}
@@ -287,7 +304,9 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
         {activity === "invention" && (
           <>
             <div className="flex items-center gap-2">
-              <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">解码器</span>
+              <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">
+                {t("dialogs.storage.blueprintPlan.decryptor")}
+              </span>
               <select
                 value={decryptorId ?? ""}
                 onChange={(e) => setDecryptorId(e.target.value ? Number(e.target.value) : null)}
@@ -296,15 +315,21 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
                 {DECRYPTOR_OPTIONS.map((d) => (
                   <option key={d.type_id ?? "none"} value={d.type_id ?? ""}>
                     {d.type_id === null
-                      ? d.name
-                      : `${d.name}（成功率 ×${d.prob_mult}，流程 ${d.runs_mod >= 0 ? "+" : ""}${d.runs_mod}，ME ${d.me_mod >= 0 ? "+" : ""}${d.me_mod}，TE ${d.te_mod >= 0 ? "+" : ""}${d.te_mod}）`}
+                      ? t(d.nameKey)
+                      : t("dialogs.storage.blueprintPlan.decryptorOption", {
+                          name: t(d.nameKey),
+                          probability: d.prob_mult,
+                          runs: `${d.runs_mod >= 0 ? "+" : ""}${d.runs_mod}`,
+                          me: `${d.me_mod >= 0 ? "+" : ""}${d.me_mod}`,
+                          te: `${d.te_mod >= 0 ? "+" : ""}${d.te_mod}`,
+                        })}
                   </option>
                 ))}
               </select>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <RhineInput
-                label="尝试次数"
+                label={t("dialogs.storage.blueprintPlan.attempts")}
                 type="number"
                 min={1}
                 max={10000}
@@ -313,7 +338,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
                 className="w-full text-right tabular-nums"
               />
               <RhineInput
-                label="并行作业"
+                label={t("dialogs.storage.blueprintPlan.parallelJobs")}
                 type="number"
                 min={1}
                 max={100}
@@ -323,7 +348,10 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
               />
             </div>
             <div className="text-[var(--text-secondary)] pl-22" style={{ fontSize: "var(--fs-xs)" }}>
-              共需尝试 {runs * parallels} 次 · 解码器：{selectedDecryptor.name}
+              {t("dialogs.storage.blueprintPlan.attemptSummary", {
+                count: runs * parallels,
+                decryptor: t(selectedDecryptor.nameKey),
+              })}
             </div>
           </>
         )}
@@ -331,7 +359,11 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
         {(activity === "research_material" || activity === "research_time") && (
           <div className="grid grid-cols-2 gap-3">
             <RhineInput
-              label={activity === "research_material" ? "当前 ME" : "当前 TE"}
+              label={
+                activity === "research_material"
+                  ? t("dialogs.storage.blueprintPlan.currentMe")
+                  : t("dialogs.storage.blueprintPlan.currentTe")
+              }
               type="number"
               min={0}
               max={activity === "research_material" ? 10 : 20}
@@ -341,7 +373,11 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
               className="w-full text-right tabular-nums"
             />
             <RhineInput
-              label={activity === "research_material" ? "目标 ME" : "目标 TE"}
+              label={
+                activity === "research_material"
+                  ? t("dialogs.storage.blueprintPlan.targetMe")
+                  : t("dialogs.storage.blueprintPlan.targetTe")
+              }
               type="number"
               min={activity === "research_material" ? 1 : 2}
               max={activity === "research_material" ? 10 : 20}
@@ -360,7 +396,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
         {activity === "manufacturing" && (
           <div className="grid grid-cols-2 gap-3">
             <RhineInput
-              label="流程数"
+              label={t("dialogs.storage.blueprintPlan.runs")}
               type="number"
               min={1}
               value={runs}
@@ -368,7 +404,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
               className="w-full text-right tabular-nums"
             />
             <RhineInput
-              label="并行数"
+              label={t("dialogs.storage.blueprintPlan.parallels")}
               type="number"
               min={1}
               value={parallels}
@@ -381,7 +417,9 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
         {hangars.length > 0 && (
           <div className="space-y-2 pt-1 border-t border-[var(--border)]/60">
             <div className="flex items-center gap-2">
-              <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">材料机库</span>
+              <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">
+                {t("dialogs.storage.blueprintPlan.materialHangar")}
+              </span>
               <select
                 value={matHangarId}
                 onChange={(e) => {
@@ -399,7 +437,9 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
               </select>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">输出机库</span>
+              <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">
+                {t("dialogs.storage.blueprintPlan.outputHangar")}
+              </span>
               <select
                 value={outHangarId}
                 onChange={(e) => {
@@ -419,12 +459,14 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
         )}
 
         <div className="flex items-center gap-2">
-          <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">备注</span>
+          <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">
+            {t("dialogs.storage.blueprintPlan.notes")}
+          </span>
           <input
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="可选备注信息..."
+            placeholder={t("dialogs.storage.blueprintPlan.notesPlaceholder")}
             className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
           />
         </div>

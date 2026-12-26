@@ -3,13 +3,14 @@
  */
 
 import type { BackupItem } from "./types";
+import i18n from "../../../i18n";
 
 export const PROTOCOL_OPTIONS = [
-  { value: "", label: "自动（按供应商预设）" },
-  { value: "openai_chat", label: "OpenAI Chat Completions" },
-  { value: "openai_responses", label: "OpenAI Responses API" },
-  { value: "anthropic_messages", label: "Anthropic Messages API" },
-  { value: "local_http", label: "本地 HTTP 推理服务" },
+  { value: "", labelKey: "dialogs.settings.helpers.protocolAuto" },
+  { value: "openai_chat", labelKey: "dialogs.settings.helpers.protocolOpenAiChat" },
+  { value: "openai_responses", labelKey: "dialogs.settings.helpers.protocolOpenAiResponses" },
+  { value: "anthropic_messages", labelKey: "dialogs.settings.helpers.protocolAnthropicMessages" },
+  { value: "local_http", labelKey: "dialogs.settings.helpers.protocolLocalHttp" },
 ];
 
 const VISION_RE =
@@ -55,7 +56,7 @@ export function formatBackupEntry(b: BackupItem): { path: string; name: string; 
   if (kb > 0) metaParts.push(kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`);
   if (b.created_at) metaParts.push(b.created_at);
   else if (typeof b.mtime === "number" && b.mtime > 0) {
-    metaParts.push(new Date(b.mtime * 1000).toLocaleString("zh-CN"));
+    metaParts.push(new Date(b.mtime * 1000).toLocaleString(i18n.resolvedLanguage || i18n.language || "zh-CN"));
   }
   return { path, name, meta: metaParts.join(" · ") };
 }

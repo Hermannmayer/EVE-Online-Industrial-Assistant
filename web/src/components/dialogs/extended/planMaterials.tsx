@@ -1,6 +1,7 @@
 /** 单计划材料缺口明细弹窗。 */
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
 import { RhineButton } from "../../ui/RhineControls";
@@ -26,6 +27,7 @@ export const PlanMaterialsDialog: React.FC<{
   onOpenChange: (o: boolean) => void;
   onCopied: () => void;
 }> = ({ open, plan, onOpenChange, onCopied }) => {
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<PlanMatItem[]>([]);
 
@@ -70,8 +72,16 @@ export const PlanMaterialsDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="单计划材料缺口明细"
-      subtitle={plan ? `${plan.product_name ?? ""} × ${plan.runs ?? 1} 流程 (ME ${plan.me ?? 0})` : ""}
+      title={t("dialogs.extended.planMaterials.title")}
+      subtitle={
+        plan
+          ? t("dialogs.extended.planMaterials.subtitle", {
+              name: plan.product_name ?? "",
+              runs: plan.runs ?? 1,
+              me: plan.me ?? 0,
+            })
+          : ""
+      }
       width={700}
       footer={
         <>
@@ -83,10 +93,10 @@ export const PlanMaterialsDialog: React.FC<{
               onCopied();
             }}
           >
-            复制缺料采购清单 ({missingItems.length})
+            {t("dialogs.extended.planMaterials.copyList", { count: missingItems.length })}
           </RhineButton>
           <RhineButton variant="primary" onClick={() => onOpenChange(false)}>
-            关闭
+            {t("dialogs.extended.planMaterials.close")}
           </RhineButton>
         </>
       }
@@ -94,23 +104,41 @@ export const PlanMaterialsDialog: React.FC<{
       <div className="space-y-3 text-[12px]">
         <div className="flex items-center justify-between px-2.5 py-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
           <span className="text-[var(--text-secondary)]">
-            共 {items.length} 种原料 · 缺料 <b className="text-[var(--accent-red)]">{missingItems.length}</b> 种
+            {t("dialogs.extended.planMaterials.materialsPrefix", { count: items.length })}{" "}
+            <b className="text-[var(--accent-red)]">{missingItems.length}</b>{" "}
+            {t("dialogs.extended.planMaterials.materialsSuffix")}
           </span>
-          <span className="font-mono text-[var(--primary)]">预计补购：{fmtIsk(missingCost, 2)} ISK</span>
+          <span className="font-mono text-[var(--primary)]">
+            {t("dialogs.extended.planMaterials.estimatedPurchase", {
+              cost: fmtIsk(missingCost, 2),
+            })}
+          </span>
         </div>
         {loading ? (
-          <div className="py-10 text-center text-[var(--text-secondary)]">正在核算原料与机库余量...</div>
+          <div className="py-10 text-center text-[var(--text-secondary)]">
+            {t("dialogs.extended.planMaterials.loading")}
+          </div>
         ) : items.length === 0 ? (
-          <div className="py-10 text-center text-[var(--text-secondary)]">无底层制造原料记录</div>
+          <div className="py-10 text-center text-[var(--text-secondary)]">
+            {t("dialogs.extended.planMaterials.noMaterials")}
+          </div>
         ) : (
           <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
             <table className="w-full text-left border-collapse text-[12px]">
               <thead className="bg-[var(--bg-surface)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                 <tr>
-                  <th className="px-2 py-1.5">原料名称</th>
-                  <th className="px-2 py-1.5 text-right">需求量</th>
-                  <th className="px-2 py-1.5 text-right">机库库存</th>
-                  <th className="px-2 py-1.5 text-right">缺口量</th>
+                  <th className="px-2 py-1.5">
+                    {t("dialogs.extended.planMaterials.columnMaterial")}
+                  </th>
+                  <th className="px-2 py-1.5 text-right">
+                    {t("dialogs.extended.planMaterials.columnRequired")}
+                  </th>
+                  <th className="px-2 py-1.5 text-right">
+                    {t("dialogs.extended.planMaterials.columnStock")}
+                  </th>
+                  <th className="px-2 py-1.5 text-right">
+                    {t("dialogs.extended.planMaterials.columnMissing")}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -124,7 +152,9 @@ export const PlanMaterialsDialog: React.FC<{
                         m.missing > 0 ? "text-[var(--accent-red)] font-semibold" : "text-[var(--text-secondary)]"
                       }`}
                     >
-                      {m.missing > 0 ? fmtNum(m.missing) : "已备足"}
+                      {m.missing > 0
+                        ? fmtNum(m.missing)
+                        : t("dialogs.extended.planMaterials.covered")}
                     </td>
                   </tr>
                 ))}

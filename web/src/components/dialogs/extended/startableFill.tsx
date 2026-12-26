@@ -1,6 +1,7 @@
 /** 按库存一键填充可开工流程弹窗。 */
 
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -46,6 +47,7 @@ export const StartableFillDialog: React.FC<{
   onCreated,
   onError,
 }) => {
+  const { t } = useTranslation();
   const [loadedCandidates, setLoadedCandidates] = useState<StartableCandidate[]>([]);
   const [loading, setLoading] = useState(false);
   const [hangars, setHangars] = useState<HangarRow[]>([]);
@@ -155,7 +157,11 @@ export const StartableFillDialog: React.FC<{
         }
       );
       if (Array.isArray(res.failed) && res.failed.length > 0) {
-        onError(`部分计划创建失败：${res.failed.join("、")}`);
+        onError(
+          t("dialogs.extended.startableFill.partialFailed", {
+            failed: res.failed.join(t("dialogs.extended.startableFill.nameSeparator")),
+          })
+        );
       }
       onCreated(Number(res.created ?? items.length));
       onOpenChange(false);
@@ -170,14 +176,20 @@ export const StartableFillDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="从库存填充生产计划"
-      subtitle={`共发现 ${effectiveCandidates.length} 项候选蓝图（POST /api/industry/startable/fill）`}
+      title={t("dialogs.extended.startableFill.title")}
+      subtitle={t("dialogs.extended.startableFill.subtitle", {
+        count: effectiveCandidates.length,
+      })}
       width={720}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>
+            {t("dialogs.extended.startableFill.cancel")}
+          </RhineButton>
           <RhineButton variant="primary" disabled={saving || checkedList.length === 0} onClick={() => void handleBatchCreate()}>
-            {saving ? "排产中..." : `生成计划行 (${checkedList.length})`}
+            {saving
+              ? t("dialogs.extended.startableFill.saving")
+              : t("dialogs.extended.startableFill.createRows", { count: checkedList.length })}
           </RhineButton>
         </>
       }
@@ -185,13 +197,15 @@ export const StartableFillDialog: React.FC<{
       <div className="space-y-3 text-[12px]">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <label className="flex items-center gap-1.5">
-            <span className="text-[var(--text-secondary)] shrink-0">材料库</span>
+            <span className="text-[var(--text-secondary)] shrink-0">
+              {t("dialogs.extended.startableFill.materialHangar")}
+            </span>
             <select
               value={hangarId}
               onChange={(e) => void reloadByHangar(e.target.value ? Number(e.target.value) : "")}
               className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
             >
-              <option value="">默认材料机库</option>
+              <option value="">{t("dialogs.extended.startableFill.defaultMaterialHangar")}</option>
               {hangars.map((h) => (
                 <option key={h.id} value={h.id}>
                   {getHangarDisplayLabel(h)}
@@ -200,13 +214,15 @@ export const StartableFillDialog: React.FC<{
             </select>
           </label>
           <label className="flex items-center gap-1.5">
-            <span className="text-[var(--text-secondary)] shrink-0">入库</span>
+            <span className="text-[var(--text-secondary)] shrink-0">
+              {t("dialogs.extended.startableFill.depositHangar")}
+            </span>
             <select
               value={depositHangarId}
               onChange={(e) => setDepositHangarId(e.target.value ? Number(e.target.value) : "")}
               className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
             >
-              <option value="">默认产出机库</option>
+              <option value="">{t("dialogs.extended.startableFill.defaultDepositHangar")}</option>
               {hangars.map((h) => (
                 <option key={h.id} value={h.id}>
                   {getHangarDisplayLabel(h)}
@@ -215,8 +231,8 @@ export const StartableFillDialog: React.FC<{
             </select>
           </label>
           <RhineInput
-            label="人物"
-            placeholder="可选"
+            label={t("dialogs.extended.startableFill.character")}
+            placeholder={t("dialogs.extended.startableFill.optional")}
             value={charName}
             onChange={(e) => setCharName(e.target.value)}
             className="w-full"
@@ -224,21 +240,31 @@ export const StartableFillDialog: React.FC<{
         </div>
 
         {loading ? (
-          <div className="py-10 text-center text-[var(--text-secondary)]">正在反查机库库存可开工蓝图...</div>
+          <div className="py-10 text-center text-[var(--text-secondary)]">
+            {t("dialogs.extended.startableFill.loading")}
+          </div>
         ) : effectiveCandidates.length === 0 ? (
           <div className="py-10 text-center text-[var(--text-secondary)]">
-            当前材料机库里没有能立刻开工的蓝图。先去「仓库管理」看看缺什么料。
+            {t("dialogs.extended.startableFill.empty")}
           </div>
         ) : (
           <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
             <table className="w-full text-left border-collapse text-[12px]">
               <thead className="sticky top-0 bg-[var(--bg-surface)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                 <tr>
-                  <th className="px-2 py-1.5 w-8">选</th>
-                  <th className="px-2 py-1.5">可制造产物</th>
-                  <th className="px-2 py-1.5 text-right">可跑上限</th>
+                  <th className="px-2 py-1.5 w-8">
+                    {t("dialogs.extended.startableFill.columnSelect")}
+                  </th>
+                  <th className="px-2 py-1.5">
+                    {t("dialogs.extended.startableFill.columnProduct")}
+                  </th>
+                  <th className="px-2 py-1.5 text-right">
+                    {t("dialogs.extended.startableFill.columnMaxRuns")}
+                  </th>
                   <th className="px-2 py-1.5 text-right">ME</th>
-                  <th className="px-2 py-1.5 text-right w-28">排产流程数</th>
+                  <th className="px-2 py-1.5 text-right w-28">
+                    {t("dialogs.extended.startableFill.columnRuns")}
+                  </th>
                 </tr>
               </thead>
               <tbody>

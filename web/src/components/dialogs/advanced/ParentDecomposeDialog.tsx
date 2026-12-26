@@ -1,5 +1,6 @@
 /** 父级 BOM 拆解排产弹窗。 */
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -20,6 +21,7 @@ export const ParentDecomposeDialog: React.FC<{
   onCreated: () => void;
   onError: (msg: string) => void;
 }> = ({ open, plan, onOpenChange, onCreated, onError }) => {
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [materials, setMaterials] = useState<BomMat[]>([]);
@@ -82,39 +84,58 @@ export const ParentDecomposeDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="父级 BOM 拆解排产"
-      subtitle={plan ? `${plan.product_name ?? ""} × ${parentRuns} 流程` : ""}
+      title={t("dialogs.advanced.parentDecompose.title")}
+      subtitle={
+        plan
+          ? t("dialogs.advanced.parentDecompose.subtitle", {
+              name: plan.product_name ?? "",
+              runs: parentRuns,
+            })
+          : ""
+      }
       width={700}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>
+            {t("dialogs.advanced.parentDecompose.cancel")}
+          </RhineButton>
           <RhineButton variant="primary" disabled={saving || selectedMats.length === 0} onClick={() => void handleDecompose()}>
-            {saving ? "生成中..." : `生成 ${selectedMats.length} 条子制造计划`}
+            {saving
+              ? t("dialogs.advanced.parentDecompose.generating")
+              : t("dialogs.advanced.parentDecompose.generatePlans", {
+                  count: selectedMats.length,
+                })}
           </RhineButton>
         </>
       }
     >
       <div className="space-y-3 text-[12px]">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <span className="text-[var(--text-secondary)]">勾选需要自产的子组件，将按父计划总流程数自动换算子制造流程：</span>
+          <span className="text-[var(--text-secondary)]">
+            {t("dialogs.advanced.parentDecompose.intro")}
+          </span>
           <div className="flex items-center gap-2">
-            <RhineInput label="子计划 ME" type="number" min={0} max={10} value={me} onChange={(e) => setMe(Number(e.target.value) || 0)} className="w-24" />
-            <RhineInput label="子计划 TE" type="number" min={0} max={20} value={te} onChange={(e) => setTe(Number(e.target.value) || 0)} className="w-24" />
+            <RhineInput label={t("dialogs.advanced.parentDecompose.childMe")} type="number" min={0} max={10} value={me} onChange={(e) => setMe(Number(e.target.value) || 0)} className="w-24" />
+            <RhineInput label={t("dialogs.advanced.parentDecompose.childTe")} type="number" min={0} max={20} value={te} onChange={(e) => setTe(Number(e.target.value) || 0)} className="w-24" />
           </div>
         </div>
         {loading ? (
-          <div className="py-10 text-center text-[var(--text-secondary)]">正在读取蓝图 BOM 结构...</div>
+          <div className="py-10 text-center text-[var(--text-secondary)]">
+            {t("dialogs.advanced.parentDecompose.loading")}
+          </div>
         ) : materials.length === 0 ? (
-          <div className="py-10 text-center text-[var(--text-secondary)]">当前产物无底层制造 BOM 材料记录</div>
+          <div className="py-10 text-center text-[var(--text-secondary)]">
+            {t("dialogs.advanced.parentDecompose.empty")}
+          </div>
         ) : (
           <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
             <table className="w-full text-left border-collapse text-[12px]">
               <thead className="bg-[var(--bg-surface)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                 <tr>
-                  <th className="px-2 py-1.5 w-8">选</th>
-                  <th className="px-2 py-1.5">组件名称</th>
-                  <th className="px-2 py-1.5 text-right">单流程用量</th>
-                  <th className="px-2 py-1.5 text-right">总需求量</th>
+                  <th className="px-2 py-1.5 w-8">{t("dialogs.advanced.parentDecompose.colSelect")}</th>
+                  <th className="px-2 py-1.5">{t("dialogs.advanced.parentDecompose.colComponent")}</th>
+                  <th className="px-2 py-1.5 text-right">{t("dialogs.advanced.parentDecompose.colUnitQty")}</th>
+                  <th className="px-2 py-1.5 text-right">{t("dialogs.advanced.parentDecompose.colTotalDemand")}</th>
                 </tr>
               </thead>
               <tbody>

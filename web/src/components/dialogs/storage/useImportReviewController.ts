@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { readFromClipboard } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -24,6 +25,7 @@ export function useImportReviewController({
   autoReadClipboard = false,
   onApplied,
 }: ImportReviewDialogProps) {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const [hangarId, setHangarId] = useState<number>(defaultHangarId ?? hangars[0]?.id ?? 0);
   const [mode, setMode] = useState<"full" | "incremental">(initialMode);
@@ -187,12 +189,12 @@ export function useImportReviewController({
         setRows(mapped);
         setUnmatched(res.unmatched || []);
       } catch (err) {
-        setError(`导入预览失败：${String(err)}`);
+        setError(t("dialogs.storage.useImportReviewController.previewFailed", { error: String(err) }));
       } finally {
         setLoading(false);
       }
     },
-    [rawText, mode, hub, hangarId]
+    [rawText, mode, hub, hangarId, t]
   );
 
   const visibleRows = useMemo(() => {
@@ -211,16 +213,31 @@ export function useImportReviewController({
     const updCnt = rows.filter((r) => r.action === "update").length;
     const missCnt = rows.filter((r) => r.missing).length;
     const moveCnt = rows.filter((r) => r.source_hangar_id).length;
-    const parts = [`共 ${rows.length} 行（已勾选 ${checkedCount} 行）`];
-    if (newCnt) parts.push(`新增 ${newCnt}`);
-    if (updCnt) parts.push(`变更 ${updCnt}`);
-    if (missCnt) parts.push(`待清零 ${missCnt}`);
-    if (moveCnt) parts.push(`跨机库移入 ${moveCnt}`);
-    if (onlyChanged && visibleRows.length !== rows.length) {
-      parts.push(`当前隐藏 ${rows.length - visibleRows.length} 行无变更`);
+    const parts = [
+      t("dialogs.storage.useImportReviewController.summaryTotal", {
+        total: rows.length,
+        checked: checkedCount,
+      }),
+    ];
+    if (newCnt) parts.push(t("dialogs.storage.useImportReviewController.summaryNew", { count: newCnt }));
+    if (updCnt) {
+      parts.push(t("dialogs.storage.useImportReviewController.summaryChanged", { count: updCnt }));
     }
-    return parts.join(" · ");
-  }, [rows, checkedCount, onlyChanged, visibleRows.length]);
+    if (missCnt) {
+      parts.push(t("dialogs.storage.useImportReviewController.summaryToClear", { count: missCnt }));
+    }
+    if (moveCnt) {
+      parts.push(t("dialogs.storage.useImportReviewController.summaryMovedIn", { count: moveCnt }));
+    }
+    if (onlyChanged && visibleRows.length !== rows.length) {
+      parts.push(
+        t("dialogs.storage.useImportReviewController.summaryHidden", {
+          count: rows.length - visibleRows.length,
+        })
+      );
+    }
+    return parts.join(t("dialogs.storage.useImportReviewController.summarySeparator"));
+  }, [rows, checkedCount, onlyChanged, visibleRows.length, t]);
 
   const applyMarketPricesToSelected = async (priceType: "sell" | "buy" | "avg", mult: number) => {
     const targetIds = Array.from(selectedIds);
@@ -255,9 +272,18 @@ export function useImportReviewController({
           return { ...r, cost_price: Number((base * mult).toFixed(2)) };
         })
       );
-      pushToast("已更新预览成本价", `已按 ${hub} ${priceType} ×${mult} 更新 ${updated} 行`, "info");
+      pushToast(
+        t("dialogs.storage.useImportReviewController.pricesUpdatedTitle"),
+        t("dialogs.storage.useImportReviewController.pricesUpdatedMessage", {
+          hub,
+          priceType,
+          multiplier: mult,
+          updated,
+        }),
+        "info"
+      );
     } catch (err) {
-      pushToast("取价失败", String(err), "error");
+      pushToast(t("dialogs.storage.useImportReviewController.priceFetchFailed"), String(err), "error");
     }
   };
 
@@ -274,7 +300,11 @@ export function useImportReviewController({
         !r.missing && !r.source_hangar_id && r.delta === 0 ? { ...r, checked: false } : r
       )
     );
-    pushToast("已过滤无变化项", "已取消勾选所有数量无变化的条目", "info");
+    pushToast(
+      t("dialogs.storage.useImportReviewController.filteredTitle"),
+      t("dialogs.storage.useImportReviewController.filteredMessage"),
+      "info"
+    );
   };
 
   const handlePickedFromHangar = (picked: HangarPickItem[]) => {
@@ -317,17 +347,24 @@ export function useImportReviewController({
       }
       return next;
     });
-    pushToast("已加入跨库移入清单", `来自「${label}」共 ${picked.length} 项`, "info");
+    pushToast(
+      t("dialogs.storage.useImportReviewController.pickedTitle"),
+      t("dialogs.storage.useImportReviewController.pickedMessage", {
+        hangar: label,
+        count: picked.length,
+      }),
+      "info"
+    );
   };
 
   const executeApply = async () => {
     if (!hangarId) {
-      setError("请先选择目标机库");
+      setError(t("dialogs.storage.useImportReviewController.selectHangarFirst"));
       return;
     }
     const selected = rows.filter((r) => r.checked);
     if (!selected.length) {
-      setError("请至少勾选一项要导入的物品");
+      setError(t("dialogs.storage.useImportReviewController.selectItemFirst"));
       return;
     }
     setApplying(true);
@@ -377,8 +414,13 @@ export function useImportReviewController({
           : selected.filter((r) => Boolean(r.source_hangar_id)).length;
 
       pushToast(
-        "导入完成",
-        `已写入 ${res.applied ?? selected.length} 项物品（${mode === "full" ? "库存修正全量" : "增量累加"}）`,
+        t("dialogs.storage.useImportReviewController.importDoneTitle"),
+        t(
+          mode === "full"
+            ? "dialogs.storage.useImportReviewController.importDoneFull"
+            : "dialogs.storage.useImportReviewController.importDoneIncremental",
+          { count: res.applied ?? selected.length }
+        ),
         "success"
       );
       onApplied();
@@ -390,7 +432,7 @@ export function useImportReviewController({
         moved: movedCount,
       });
     } catch (err) {
-      setError(`导入落库失败：${String(err)}`);
+      setError(t("dialogs.storage.useImportReviewController.importFailed", { error: String(err) }));
     } finally {
       setApplying(false);
     }

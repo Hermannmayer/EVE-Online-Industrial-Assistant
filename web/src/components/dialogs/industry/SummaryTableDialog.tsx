@@ -1,6 +1,7 @@
 /** 工业汇总表弹窗（SummaryTableDialog）。 */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 
@@ -10,15 +11,18 @@ interface SummaryTableDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const SUMMARY_TITLES: Record<string, string> = {
-  blueprints: "蓝图需求汇总",
-  materials: "活跃填料汇总",
-  outputs: "产出价值汇总",
-};
-
 export const SummaryTableDialog: React.FC<SummaryTableDialogProps> = ({ open, kind, onOpenChange }) => {
+  const { t } = useTranslation();
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
+  const title =
+    kind === "blueprints"
+      ? t("dialogs.industry.summaryTable.title.blueprints")
+      : kind === "materials"
+      ? t("dialogs.industry.summaryTable.title.materials")
+      : kind === "outputs"
+      ? t("dialogs.industry.summaryTable.title.outputs")
+      : t("dialogs.industry.summaryTable.title.default");
 
   useEffect(() => {
     if (!open || !kind) return;
@@ -33,44 +37,44 @@ export const SummaryTableDialog: React.FC<SummaryTableDialogProps> = ({ open, ki
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={kind ? SUMMARY_TITLES[kind] : "汇总表"}
-      subtitle={`共 ${items.length} 条`}
+      title={title}
+      subtitle={t("dialogs.industry.summaryTable.subtitle", { count: items.length })}
       width={820}
     >
       {loading ? (
-        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">加载汇总数据中...</div>
+        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">{t("dialogs.industry.summaryTable.loading")}</div>
       ) : items.length === 0 ? (
-        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">暂无汇总记录</div>
+        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">{t("dialogs.industry.summaryTable.empty")}</div>
       ) : (
         <div className="border border-[var(--border)] rounded-[2px] overflow-auto max-h-[60vh]">
           <table className="w-full text-[12px] border-collapse">
             <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)]">
               {kind === "blueprints" ? (
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left border-b border-[var(--border)]">蓝图</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">需求流程</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">拥有 BPO / BPC</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">可用流程</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">最高 ME/TE</th>
-                  <th className="px-2.5 py-1.5 text-left border-b border-[var(--border)]">来源</th>
+                  <th className="px-2.5 py-1.5 text-left border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.blueprints.blueprint")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.blueprints.requiredRuns")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.blueprints.stock")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.blueprints.availableRuns")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.blueprints.bestMeTe")}</th>
+                  <th className="px-2.5 py-1.5 text-left border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.blueprints.source")}</th>
                 </tr>
               ) : kind === "materials" ? (
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left border-b border-[var(--border)]">材料</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">需求</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">库存</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">缺口</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">单价</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">缺口估值</th>
+                  <th className="px-2.5 py-1.5 text-left border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.materials.material")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.materials.required")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.materials.inStock")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.materials.missing")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.materials.unitPrice")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.materials.missingValue")}</th>
                 </tr>
               ) : (
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left border-b border-[var(--border)]">产品</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">总产出</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">产出估值</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">预估利润</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">利润率</th>
-                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">溢出 / 状态</th>
+                  <th className="px-2.5 py-1.5 text-left border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.outputs.product")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.outputs.totalOutput")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.outputs.outputValue")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.outputs.estimatedProfit")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.outputs.margin")}</th>
+                  <th className="px-2.5 py-1.5 text-right border-b border-[var(--border)]">{t("dialogs.industry.summaryTable.headers.outputs.overflowStatus")}</th>
                 </tr>
               )}
             </thead>

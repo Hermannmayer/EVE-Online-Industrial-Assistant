@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton } from "../../ui/RhineControls";
 import {
@@ -15,6 +16,7 @@ import { SystemSearchDialog } from "./SystemSearchDialog";
 import { useHangarSettings } from "./useHangarSettings";
 
 export const HangarSettingsDialog: React.FC = () => {
+  const { t } = useTranslation();
   const {
     open,
     closeDialog,
@@ -57,16 +59,16 @@ export const HangarSettingsDialog: React.FC = () => {
       <RhineDialog
         open={open}
         onOpenChange={(v) => !v && closeDialog()}
-        title="机库设置"
+        title={t("dialogs.config.hangarSettings.title")}
         subtitle="HANGAR & FACILITY CONFIG"
         width={860}
         height={620}
         error={error}
         footer={
           <>
-            <RhineButton onClick={closeDialog}>取消</RhineButton>
+            <RhineButton onClick={closeDialog}>{t("dialogs.config.hangarSettings.cancel")}</RhineButton>
             <RhineButton variant="primary" disabled={saving} onClick={() => void saveAll()}>
-              {saving ? "保存中…" : "保存"}
+              {saving ? t("dialogs.config.hangarSettings.saving") : t("dialogs.config.hangarSettings.save")}
             </RhineButton>
           </>
         }
@@ -74,11 +76,14 @@ export const HangarSettingsDialog: React.FC = () => {
         <div className="flex flex-col h-full gap-3" style={{ fontSize: "var(--fs-base)" }}>
           {/* 双 Tab 标签栏 */}
           <div className="shrink-0 flex items-center gap-1 border-b border-[var(--border)]">
-            {["机库配置", "默认机库"].map((label, idx) => {
+            {[
+              { key: "hangars", label: t("dialogs.config.hangarSettings.tabs.hangars") },
+              { key: "defaults", label: t("dialogs.config.hangarSettings.tabs.defaults") },
+            ].map(({ key, label }, idx) => {
               const active = tab === idx;
               return (
                 <button
-                  key={label}
+                  key={key}
                   type="button"
                   onClick={() => setTab(idx as 0 | 1)}
                   className={`px-3.5 py-1.5 border-b-2 transition-colors cursor-pointer ${
@@ -107,7 +112,7 @@ export const HangarSettingsDialog: React.FC = () => {
                         setInlineName("");
                       }}
                     >
-                      新建机库
+                      {t("dialogs.config.hangarSettings.newHangar")}
                     </RhineButton>
                     <RhineButton
                       size="compact"
@@ -118,7 +123,7 @@ export const HangarSettingsDialog: React.FC = () => {
                         setInlineName(currentDraft.name);
                       }}
                     >
-                      重命名
+                      {t("dialogs.config.hangarSettings.rename")}
                     </RhineButton>
                     <RhineButton
                       size="compact"
@@ -126,7 +131,7 @@ export const HangarSettingsDialog: React.FC = () => {
                       disabled={selectedId === null}
                       onClick={() => void requestDelete()}
                     >
-                      删除
+                      {t("dialogs.config.hangarSettings.delete")}
                     </RhineButton>
                   </div>
 
@@ -136,15 +141,19 @@ export const HangarSettingsDialog: React.FC = () => {
                         value={inlineName}
                         onChange={(e) => setInlineName(e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && void handleInlineSubmit()}
-                        placeholder={inlineMode === "new" ? "新机库名称…" : "新名称…"}
+                        placeholder={
+                          inlineMode === "new"
+                            ? t("dialogs.config.hangarSettings.newHangarPlaceholder")
+                            : t("dialogs.config.hangarSettings.newNamePlaceholder")
+                        }
                         className="w-full bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 outline-none focus:border-[var(--primary)]"
                       />
                       <div className="flex justify-end gap-1">
                         <RhineButton size="compact" onClick={() => setInlineMode(null)}>
-                          取消
+                          {t("dialogs.config.hangarSettings.cancel")}
                         </RhineButton>
                         <RhineButton size="compact" variant="primary" onClick={() => void handleInlineSubmit()}>
-                          确定
+                          {t("dialogs.config.hangarSettings.confirm")}
                         </RhineButton>
                       </div>
                     </div>
@@ -153,7 +162,7 @@ export const HangarSettingsDialog: React.FC = () => {
                   <div className="flex-1 min-h-0 overflow-auto rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)]">
                     {hangars.length === 0 ? (
                       <div className="p-4 text-center text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                        暂无机库
+                        {t("dialogs.config.hangarSettings.noHangars")}
                       </div>
                     ) : (
                       hangars.map((h) => {
@@ -186,35 +195,43 @@ export const HangarSettingsDialog: React.FC = () => {
                 <div className="flex-1 min-h-0 overflow-auto pr-1 space-y-2.5" key={selectedId ?? "empty"}>
                   {!currentDraft || selectedId === null ? (
                     <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
-                      还没有机库，点左上角「新建机库」开始
+                      {t("dialogs.config.hangarSettings.emptyDetail", {
+                        action: t("dialogs.config.hangarSettings.newHangar"),
+                      })}
                     </div>
                   ) : (
                     <>
                       {/* 所在星系 */}
                       <div className="p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2">
-                        <div className="font-semibold text-[var(--text-bright)]">所在星系（成本指数）</div>
+                        <div className="font-semibold text-[var(--text-bright)]">
+                          {t("dialogs.config.hangarSettings.solarSystemTitle")}
+                        </div>
                         <div className="flex items-center gap-2">
                           <span className="flex-1 truncate text-[var(--text-primary)]">
-                            {currentDraft.system_name || "未指定星系"}
+                            {currentDraft.system_name || t("dialogs.config.hangarSettings.systemNotSet")}
                           </span>
                           <RhineButton size="compact" onClick={() => setSysPickerOpen(true)}>
-                            选择星系…
+                            {t("dialogs.config.hangarSettings.selectSystem")}
                           </RhineButton>
                           <RhineButton
                             size="compact"
                             disabled={!currentDraft.system_id}
                             onClick={() => patchDraft(selectedId, { system_id: null, system_name: "" })}
                           >
-                            清除
+                            {t("dialogs.config.hangarSettings.clear")}
                           </RhineButton>
                         </div>
                       </div>
 
                       {/* 设施类型 */}
                       <div className="p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2">
-                        <div className="font-semibold text-[var(--text-bright)]">设施类型（结构本体加成）</div>
+                        <div className="font-semibold text-[var(--text-bright)]">
+                          {t("dialogs.config.hangarSettings.facilityTitle")}
+                        </div>
                         <div className="grid grid-cols-[72px_1fr] gap-2 items-center">
-                          <span className="text-right text-[var(--text-secondary)]">设施类型:</span>
+                          <span className="text-right text-[var(--text-secondary)]">
+                            {t("dialogs.config.hangarSettings.facilityLabel")}
+                          </span>
                           <select
                             value={currentDraft.facility_type}
                             onChange={(e) => patchDraft(selectedId, { facility_type: e.target.value, rigs: [] })}
@@ -226,7 +243,9 @@ export const HangarSettingsDialog: React.FC = () => {
                               </option>
                             ))}
                           </select>
-                          <span className="text-right text-[var(--text-secondary)]">本体加成:</span>
+                          <span className="text-right text-[var(--text-secondary)]">
+                            {t("dialogs.config.hangarSettings.baseBonusLabel")}
+                          </span>
                           <span className="text-[var(--text-secondary)]">
                             {getBaseBonusText(currentDraft.facility_type)}
                           </span>
@@ -235,7 +254,9 @@ export const HangarSettingsDialog: React.FC = () => {
 
                       {/* 设施税（百分数单位，0.25 表示 0.25%） */}
                       <div className="p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2">
-                        <div className="font-semibold text-[var(--text-bright)]">设施税</div>
+                        <div className="font-semibold text-[var(--text-bright)]">
+                          {t("dialogs.config.hangarSettings.facilityTax")}
+                        </div>
                         <div className="flex flex-wrap items-center gap-2.5">
                           <input
                             type="number"
@@ -255,21 +276,23 @@ export const HangarSettingsDialog: React.FC = () => {
                               onChange={(e) => patchDraft(selectedId, { tax_follow_default: e.target.checked })}
                               className="accent-[var(--primary)]"
                             />
-                            跟随默认（不单独设置）
+                            {t("dialogs.config.hangarSettings.followDefaultTax")}
                           </label>
                         </div>
                       </div>
 
                       {/* 结构改装件 */}
                       <div className="p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2">
-                        <div className="font-semibold text-[var(--text-bright)]">结构改装件（每制造类别最多 1 个）</div>
+                        <div className="font-semibold text-[var(--text-bright)]">
+                          {t("dialogs.config.hangarSettings.rigsTitle")}
+                        </div>
                         {currentDraft.facility_type === "npc" ? (
                           <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                            NPC 空间站不可装配结构改装件
+                            {t("dialogs.config.hangarSettings.npcNoRigs")}
                           </div>
                         ) : rigGroups.length === 0 ? (
                           <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                            暂无可装配改件目录（若刚启动或未同步，请先运行数据初始化）
+                            {t("dialogs.config.hangarSettings.noRigCatalog")}
                           </div>
                         ) : (
                           <div className="space-y-2">
@@ -324,7 +347,7 @@ export const HangarSettingsDialog: React.FC = () => {
               /* Tab 2: 4 类默认机库 */
               <div className="p-4 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-3">
                 <div className="font-semibold text-[var(--text-bright)]">
-                  默认机库（决定材料来源 / 产品去向）
+                  {t("dialogs.config.hangarSettings.defaultsTitle")}
                 </div>
                 <div className="space-y-2.5 max-w-[460px]">
                   {DEFAULT_HANGAR_ROWS.map((row) => (
@@ -341,7 +364,7 @@ export const HangarSettingsDialog: React.FC = () => {
                         }}
                         className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
                       >
-                        <option value="">未指定</option>
+                        <option value="">{t("dialogs.config.hangarSettings.notSpecified")}</option>
                         {hangars.map((h) => (
                           <option key={h.id} value={h.id}>
                             {h.name}
@@ -360,8 +383,8 @@ export const HangarSettingsDialog: React.FC = () => {
             <div className="shrink-0 p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--accent-orange)] space-y-2">
               <div className="font-semibold text-[var(--accent-orange)]">
                 {deleteTarget.references.length > 0
-                  ? `「${deleteTarget.name}」正被以下位置引用：`
-                  : `删除机库「${deleteTarget.name}」及其所有物品？`}
+                  ? t("dialogs.config.hangarSettings.deleteReferencedTitle", { name: deleteTarget.name })
+                  : t("dialogs.config.hangarSettings.deleteConfirmTitle", { name: deleteTarget.name })}
               </div>
               {deleteTarget.references.length > 0 && (
                 <>
@@ -371,10 +394,12 @@ export const HangarSettingsDialog: React.FC = () => {
                     ))}
                   </ul>
                   <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                    删除会一并移除该机库内的物品与蓝图（不可撤销）。
+                    {t("dialogs.config.hangarSettings.deleteReferencedWarning")}
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="shrink-0 text-[var(--text-primary)]">将上述引用改为：</span>
+                    <span className="shrink-0 text-[var(--text-primary)]">
+                      {t("dialogs.config.hangarSettings.repointLabel")}
+                    </span>
                     <select
                       value={deleteTarget.repointTo}
                       onChange={(e) =>
@@ -384,7 +409,7 @@ export const HangarSettingsDialog: React.FC = () => {
                       }
                       className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
                     >
-                      <option value="">不修改（保留原引用）</option>
+                      <option value="">{t("dialogs.config.hangarSettings.repointNone")}</option>
                       {otherHangars.map((h) => (
                         <option key={h.id} value={h.id}>
                           {h.name}
@@ -396,10 +421,10 @@ export const HangarSettingsDialog: React.FC = () => {
               )}
               <div className="flex justify-end gap-2">
                 <RhineButton size="compact" variant="danger" onClick={() => void confirmDelete()}>
-                  删除
+                  {t("dialogs.config.hangarSettings.delete")}
                 </RhineButton>
                 <RhineButton size="compact" onClick={() => setDeleteTarget(null)}>
-                  取消删除
+                  {t("dialogs.config.hangarSettings.cancelDelete")}
                 </RhineButton>
               </div>
             </div>

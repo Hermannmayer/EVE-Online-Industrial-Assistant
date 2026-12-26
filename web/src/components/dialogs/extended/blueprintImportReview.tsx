@@ -1,6 +1,7 @@
 /** 蓝图剪贴板导入审核与差异对比弹窗。 */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiSend } from "../../../lib/api";
 import { readFromClipboard } from "../../../lib/desktop";
 import { RhineBadge, RhineButton } from "../../ui/RhineControls";
@@ -31,6 +32,7 @@ export const BlueprintImportReviewDialog: React.FC<{
   onApplied: (count: number) => void;
   onError: (msg: string) => void;
 }> = ({ open, hangars, defaultHangarId, onOpenChange, onApplied, onError }) => {
+  const { t } = useTranslation();
   const [text, setText] = useState("");
   const [hangarId, setHangarId] = useState<number>(defaultHangarId ?? 1);
   const [mode, setMode] = useState<BpImportMode>("full");
@@ -212,11 +214,15 @@ export const BlueprintImportReviewDialog: React.FC<{
       onApplied(appliedCount);
       setChanges(Array.isArray(res.changes) ? res.changes : []);
       const statusParts = [
-        `新增 ${Number(res.added ?? 0)} 张`,
-        `删除 ${Number(res.removed ?? 0)} 张`,
+        t("dialogs.extended.blueprintImportReview.statusAdded", { count: Number(res.added ?? 0) }),
+        t("dialogs.extended.blueprintImportReview.statusRemoved", { count: Number(res.removed ?? 0) }),
       ];
-      if (blockedApplied > 0) statusParts.push(`运行中跳过 ${blockedApplied} 张`);
-      setChangeStatus(statusParts.join(" · "));
+      if (blockedApplied > 0) {
+        statusParts.push(
+          t("dialogs.extended.blueprintImportReview.statusBlocked", { count: blockedApplied })
+        );
+      }
+      setChangeStatus(statusParts.join(t("dialogs.extended.blueprintImportReview.statusSeparator")));
       setChangeOpen(true);
       setText("");
       setRows([]);
@@ -236,34 +242,56 @@ export const BlueprintImportReviewDialog: React.FC<{
       <RhineDialog
         open={open}
         onOpenChange={onOpenChange}
-        title="蓝图剪贴板导入审核 & 差异对比"
-        subtitle="支持全量对齐与增量追加、BPO/BPC 属性识别、占用保护与变动核账"
+        title={t("dialogs.extended.blueprintImportReview.title")}
+        subtitle={t("dialogs.extended.blueprintImportReview.subtitle")}
         width={900}
         footer={
           <div className="flex items-center justify-between w-full gap-2 flex-wrap">
             <span className="text-[11px] text-[var(--text-secondary)]">
-              已选 <b className="text-[var(--text-bright)]">{selectedRows.length}</b> / {rows.length} 组
+              {t("dialogs.extended.blueprintImportReview.selectedPrefix")}{" "}
+              <b className="text-[var(--text-bright)]">{selectedRows.length}</b> / {rows.length}{" "}
+              {t("dialogs.extended.blueprintImportReview.groups")}
               {rows.length > 0 && (
                 <>
-                  （剪贴板 <b className="text-[var(--text-bright)]">{totalClipQty}</b> 张 · 库中 {totalExistingQty} 张 · 净变动 {selectedDeltaQty >= 0 ? "+" : ""}{selectedDeltaQty} 张）
-                  {" "}· 新增 {newCount} · 变更 {updateCount} · 待删 {deleteCount}
+                  {" "}
+                  {t("dialogs.extended.blueprintImportReview.clipboardPrefix")}{" "}
+                  <b className="text-[var(--text-bright)]">{totalClipQty}</b>{" "}
+                  {t("dialogs.extended.blueprintImportReview.clipboardSuffix", {
+                    existing: totalExistingQty,
+                    delta: `${selectedDeltaQty >= 0 ? "+" : ""}${selectedDeltaQty}`,
+                  })}
+                  {t("dialogs.extended.blueprintImportReview.statsSummary", {
+                    newCount,
+                    updateCount,
+                    deleteCount,
+                  })}
                   {blockedCount > 0 && (
-                    <span className="text-[var(--accent-red)]"> · 运行中跳过 {blockedCount}</span>
+                    <span className="text-[var(--accent-red)]">
+                      {t("dialogs.extended.blueprintImportReview.blockedSummary", { count: blockedCount })}
+                    </span>
                   )}
                 </>
               )}
             </span>
             <div className="flex items-center gap-2">
-              <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+              <RhineButton onClick={() => onOpenChange(false)}>
+                {t("dialogs.extended.blueprintImportReview.cancel")}
+              </RhineButton>
               <RhineButton onClick={() => void handlePreview()} disabled={loading || !text.trim()}>
-                {loading ? "解析中..." : "解析并对比差异"}
+                {loading
+                  ? t("dialogs.extended.blueprintImportReview.parsing")
+                  : t("dialogs.extended.blueprintImportReview.parseCompare")}
               </RhineButton>
               <RhineButton
                 variant="primary"
                 disabled={applying || selectedRows.length === 0}
                 onClick={() => void handleApply()}
               >
-                {applying ? "入库中..." : `确定导入 (${selectedRows.length} 组)`}
+                {applying
+                  ? t("dialogs.extended.blueprintImportReview.applying")
+                  : t("dialogs.extended.blueprintImportReview.confirmImport", {
+                      count: selectedRows.length,
+                    })}
               </RhineButton>
             </div>
           </div>
@@ -272,7 +300,9 @@ export const BlueprintImportReviewDialog: React.FC<{
         <div className="space-y-3 text-[12px]">
           <div className="flex items-center gap-3 flex-wrap">
             <label className="flex items-center gap-1.5">
-              <span className="text-[var(--text-secondary)]">目标机库：</span>
+              <span className="text-[var(--text-secondary)]">
+                {t("dialogs.extended.blueprintImportReview.targetHangarLabel")}
+              </span>
               <select
                 value={hangarId}
                 onChange={(e) => {
@@ -290,7 +320,9 @@ export const BlueprintImportReviewDialog: React.FC<{
               </select>
             </label>
             <label className="flex items-center gap-1.5">
-              <span className="text-[var(--text-secondary)]">导入模式：</span>
+              <span className="text-[var(--text-secondary)]">
+                {t("dialogs.extended.blueprintImportReview.importModeLabel")}
+              </span>
               <select
                 value={effectiveMode}
                 onChange={(e) => {
@@ -300,8 +332,10 @@ export const BlueprintImportReviewDialog: React.FC<{
                 }}
                 className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
               >
-                <option value="full">全量对齐（以剪贴板为准，可删多余）</option>
-                <option value="incremental">增量追加（仅叠加，不删现有）</option>
+                <option value="full">{t("dialogs.extended.blueprintImportReview.modeFull")}</option>
+                <option value="incremental">
+                  {t("dialogs.extended.blueprintImportReview.modeIncremental")}
+                </option>
               </select>
             </label>
             <RhineButton
@@ -309,22 +343,22 @@ export const BlueprintImportReviewDialog: React.FC<{
               onClick={async () => {
                 const clip = await readFromClipboard();
                 if (!clip.trim()) {
-                  onError("剪贴板为空或无法读取");
+                  onError(t("dialogs.extended.blueprintImportReview.clipboardEmpty"));
                   return;
                 }
                 setText(clip);
                 await handlePreview(clip, mode, hangarId);
               }}
             >
-              重新读取剪贴板
+              {t("dialogs.extended.blueprintImportReview.rereadClipboard")}
             </RhineButton>
             {rows.length > 0 && (
               <div className="ml-auto flex items-center gap-1.5">
                 <RhineButton size="compact" onClick={selectAll}>
-                  全选
+                  {t("dialogs.extended.blueprintImportReview.selectAll")}
                 </RhineButton>
                 <RhineButton size="compact" onClick={deselectAll}>
-                  取消全选
+                  {t("dialogs.extended.blueprintImportReview.clearSelection")}
                 </RhineButton>
               </div>
             )}
@@ -334,21 +368,31 @@ export const BlueprintImportReviewDialog: React.FC<{
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={4}
-            placeholder={"粘贴 EVE 蓝图清单（支持 5 列或 8 列 Tab 复制），格式：\n<蓝图名>\\t<ME>\\t<TE>\\t<流程数>\\t<原图/拷贝或数量>"}
+            placeholder={t("dialogs.extended.blueprintImportReview.placeholder")}
             className="w-full p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
           />
 
           {(filteredMaterials > 0 || unresolvedCount > 0 || blockedCount > 0) && (
             <div className="flex items-center gap-3 flex-wrap px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[11px]">
               {filteredMaterials > 0 && (
-                <span className="text-[var(--text-secondary)]">已自动过滤非蓝图材料行：{filteredMaterials} 行</span>
+                <span className="text-[var(--text-secondary)]">
+                  {t("dialogs.extended.blueprintImportReview.filteredMaterials", {
+                    count: filteredMaterials,
+                  })}
+                </span>
               )}
               {unresolvedCount > 0 && (
-                <span className="text-[var(--accent-yellow)]">未解析蓝图行：{unresolvedCount} 行</span>
+                <span className="text-[var(--accent-yellow)]">
+                  {t("dialogs.extended.blueprintImportReview.unresolvedRows", {
+                    count: unresolvedCount,
+                  })}
+                </span>
               )}
               {blockedCount > 0 && (
                 <span className="text-[var(--accent-red)] font-medium">
-                  发现 {blockedCount} 项蓝图全部正被运行中产线占用，将自动拦截跳过（未运行产线绑定的蓝图可正常覆盖）
+                  {t("dialogs.extended.blueprintImportReview.blockedWarning", {
+                    count: blockedCount,
+                  })}
                 </span>
               )}
             </div>
@@ -359,27 +403,57 @@ export const BlueprintImportReviewDialog: React.FC<{
               <table className="w-full text-left border-collapse text-[11px]">
                 <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                   <tr>
-                    <th className="px-2 py-1.5 text-center w-10">选</th>
-                    <th className="px-2 py-1.5 w-20">差异</th>
-                    <th className="px-2 py-1.5">蓝图名称</th>
-                    <th className="px-2 py-1.5 w-28">属性</th>
-                    <th className="px-2 py-1.5 text-right w-14">现有</th>
-                    <th className="px-2 py-1.5 text-right w-14">导入</th>
-                    <th className="px-2 py-1.5 text-right w-16">增减</th>
-                    <th className="px-2 py-1.5 text-right w-20">最终</th>
-                    <th className="px-2 py-1.5 w-28">占用/状态</th>
+                    <th className="px-2 py-1.5 text-center w-10">
+                      {t("dialogs.extended.blueprintImportReview.columnSelect")}
+                    </th>
+                    <th className="px-2 py-1.5 w-20">
+                      {t("dialogs.extended.blueprintImportReview.columnDiff")}
+                    </th>
+                    <th className="px-2 py-1.5">
+                      {t("dialogs.extended.blueprintImportReview.columnBlueprintName")}
+                    </th>
+                    <th className="px-2 py-1.5 w-28">
+                      {t("dialogs.extended.blueprintImportReview.columnAttribute")}
+                    </th>
+                    <th className="px-2 py-1.5 text-right w-14">
+                      {t("dialogs.extended.blueprintImportReview.columnExisting")}
+                    </th>
+                    <th className="px-2 py-1.5 text-right w-14">
+                      {t("dialogs.extended.blueprintImportReview.columnImport")}
+                    </th>
+                    <th className="px-2 py-1.5 text-right w-16">
+                      {t("dialogs.extended.blueprintImportReview.columnChange")}
+                    </th>
+                    <th className="px-2 py-1.5 text-right w-20">
+                      {t("dialogs.extended.blueprintImportReview.columnFinal")}
+                    </th>
+                    <th className="px-2 py-1.5 w-28">
+                      {t("dialogs.extended.blueprintImportReview.columnOccupancy")}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]/40">
                   {rows.map((r, i) => {
                     const statusBadge =
                       r.diff_status === "new"
-                        ? { tone: "green" as const, text: "新增" }
+                        ? {
+                            tone: "green" as const,
+                            text: t("dialogs.extended.blueprintImportReview.badgeNew"),
+                          }
                         : r.diff_status === "delete"
-                        ? { tone: "red" as const, text: "待删" }
+                        ? {
+                            tone: "red" as const,
+                            text: t("dialogs.extended.blueprintImportReview.badgeDelete"),
+                          }
                         : r.diff_status === "update"
-                        ? { tone: "yellow" as const, text: "变更" }
-                        : { tone: "neutral" as const, text: "一致" };
+                        ? {
+                            tone: "yellow" as const,
+                            text: t("dialogs.extended.blueprintImportReview.badgeUpdate"),
+                          }
+                        : {
+                            tone: "neutral" as const,
+                            text: t("dialogs.extended.blueprintImportReview.badgeSame"),
+                          };
                     const deltaText = r.delta > 0 ? `+${r.delta}` : String(r.delta);
                     const deltaCls =
                       r.delta > 0
@@ -397,7 +471,13 @@ export const BlueprintImportReviewDialog: React.FC<{
                             type="checkbox"
                             checked={r.selected}
                             disabled={r.blocked}
-                            title={r.blocked ? `全部 ${r.occupied_count} 张正被运行中产线占用，自动跳过` : undefined}
+                            title={
+                              r.blocked
+                                ? t("dialogs.extended.blueprintImportReview.blockedTooltip", {
+                                    count: r.occupied_count,
+                                  })
+                                : undefined
+                            }
                             onChange={(e) => toggleRow(i, e.target.checked)}
                             className="accent-[var(--primary)] disabled:opacity-40"
                           />
@@ -409,7 +489,12 @@ export const BlueprintImportReviewDialog: React.FC<{
                           {r.name}
                         </td>
                         <td className="px-2 py-1.5 text-[var(--text-secondary)]">
-                          {r.is_bpo ? "BPO" : `BPC(${r.runs}流)`} · {r.me_level}/{r.te_level}
+                          {r.is_bpo
+                            ? "BPO"
+                            : t("dialogs.extended.blueprintImportReview.bpcWithRuns", {
+                                runs: r.runs,
+                              })}{" "}
+                          · {r.me_level}/{r.te_level}
                         </td>
                         <td className="px-2 py-1.5 text-right font-mono">{r.existing_qty}</td>
                         <td className="px-2 py-1.5 text-right font-mono">{r.quantity}</td>
@@ -431,15 +516,33 @@ export const BlueprintImportReviewDialog: React.FC<{
                         </td>
                         <td className="px-2 py-1.5">
                           {r.blocked ? (
-                            <RhineBadge tone="red">运行中 {r.occupied_count} · 跳过</RhineBadge>
+                            <RhineBadge tone="red">
+                              {t("dialogs.extended.blueprintImportReview.badgeRunningSkip", {
+                                count: r.occupied_count,
+                              })}
+                            </RhineBadge>
                           ) : r.occupied_count > 0 && r.delta < 0 ? (
-                            <RhineBadge tone="yellow">运行中 {r.occupied_count} · 其余可覆盖</RhineBadge>
+                            <RhineBadge tone="yellow">
+                              {t("dialogs.extended.blueprintImportReview.badgeRunningPartial", {
+                                count: r.occupied_count,
+                              })}
+                            </RhineBadge>
                           ) : r.occupied_count > 0 ? (
-                            <RhineBadge tone="yellow">运行中 {r.occupied_count}</RhineBadge>
+                            <RhineBadge tone="yellow">
+                              {t("dialogs.extended.blueprintImportReview.badgeRunning", {
+                                count: r.occupied_count,
+                              })}
+                            </RhineBadge>
                           ) : (r.pending_occupied_count ?? 0) > 0 ? (
-                            <RhineBadge tone="neutral">待产 {r.pending_occupied_count} · 可覆盖</RhineBadge>
+                            <RhineBadge tone="neutral">
+                              {t("dialogs.extended.blueprintImportReview.badgePending", {
+                                count: r.pending_occupied_count,
+                              })}
+                            </RhineBadge>
                           ) : (
-                            <span className="text-[var(--text-secondary)]">可操作</span>
+                            <span className="text-[var(--text-secondary)]">
+                              {t("dialogs.extended.blueprintImportReview.badgeAvailable")}
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -452,7 +555,10 @@ export const BlueprintImportReviewDialog: React.FC<{
 
           {unmatched.length > 0 && (
             <div className="p-2 bg-[var(--accent-red)]/10 border border-[var(--accent-red)]/40 rounded-[2px] text-[11px] text-[var(--accent-red)]">
-              未识别 {unmatched.length} 行：{unmatched.slice(0, 5).join("；")}
+              {t("dialogs.extended.blueprintImportReview.unmatchedRows", {
+                count: unmatched.length,
+                names: unmatched.slice(0, 5).join(t("dialogs.extended.blueprintImportReview.unmatchedSeparator")),
+              })}
             </div>
           )}
         </div>

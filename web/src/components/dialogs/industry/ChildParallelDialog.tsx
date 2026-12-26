@@ -1,6 +1,7 @@
 /** 子项并行配置弹窗（ChildParallelDialog）。 */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiSend, fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton } from "../../ui/RhineControls";
@@ -41,6 +42,7 @@ export const ChildParallelDialog: React.FC<{
   onSaved: () => void;
   onError: (msg: string) => void;
 }> = ({ open, planId, planIds, planName, onOpenChange, onSaved, onError }) => {
+  const { t } = useTranslation();
   const [rows, setRows] = useState<ChildParallelRow[]>([]);
   const [canAccept, setCanAccept] = useState(true);
   const [overrides, setOverrides] = useState<Record<number, number>>({});
@@ -101,41 +103,41 @@ export const ChildParallelDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="子项并行配置"
+      title={t("dialogs.industry.childParallel.title")}
       subtitle={planId ? `#${planId} ${planName ?? ""}` : undefined}
       width={840}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>{t("dialogs.industry.childParallel.cancel")}</RhineButton>
           <RhineButton
             variant="primary"
             disabled={saving || loading || !canAccept || rows.length === 0}
             onClick={() => void handleSave()}
           >
-            {saving ? "保存中..." : "保存"}
+            {saving ? t("dialogs.industry.childParallel.saving") : t("dialogs.industry.childParallel.save")}
           </RhineButton>
         </>
       }
     >
       <div className="space-y-3 text-[12px]">
         <div className="text-[11px] text-[var(--text-secondary)]">
-          只需调整「并行产线数」，系统会自动重算单线流程以覆盖母项净缺口；在产子项锁定只读，不满足母项需求时禁止保存。
+          {t("dialogs.industry.childParallel.description")}
         </div>
         {rows.length === 0 && !loading ? (
           <div className="py-10 text-center text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px]">
-            当前计划没有关联的子项产线
+            {t("dialogs.industry.childParallel.empty")}
           </div>
         ) : (
           <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
             <table className="w-full text-left border-collapse text-[12px]">
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                 <tr>
-                  <th className="px-2 py-1.5">子项</th>
-                  <th className="px-2 py-1.5 text-right w-20">总需求</th>
-                  <th className="px-2 py-1.5 text-right w-20">总产出</th>
-                  <th className="px-2 py-1.5 text-center w-24">并行数</th>
-                  <th className="px-2 py-1.5 text-right w-20">单线流程</th>
-                  <th className="px-2 py-1.5">校核 / 状态</th>
+                  <th className="px-2 py-1.5">{t("dialogs.industry.childParallel.headers.child")}</th>
+                  <th className="px-2 py-1.5 text-right w-20">{t("dialogs.industry.childParallel.headers.totalDemand")}</th>
+                  <th className="px-2 py-1.5 text-right w-20">{t("dialogs.industry.childParallel.headers.totalOutput")}</th>
+                  <th className="px-2 py-1.5 text-center w-24">{t("dialogs.industry.childParallel.headers.parallels")}</th>
+                  <th className="px-2 py-1.5 text-right w-20">{t("dialogs.industry.childParallel.headers.runsPerLine")}</th>
+                  <th className="px-2 py-1.5">{t("dialogs.industry.childParallel.headers.checkStatus")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]/40">

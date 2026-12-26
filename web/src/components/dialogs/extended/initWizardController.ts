@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiEventSourceUrl, apiGet, apiSend } from "../../../lib/api";
+import i18n from "../../../i18n";
 
 /* ============================================================================
  * 6. 首次启动初始化向导弹窗 (InitWizardDialog) — 对接 /api/system/init/status & /run
@@ -35,16 +36,16 @@ interface InitStatusResp {
 }
 
 const DEFAULT_INIT_STEPS: InitStepStatus[] = [
-  { key: "schema", name: "数据库结构", status: "pending", critical: true },
-  { key: "items", name: "物品数据", status: "pending", critical: true },
-  { key: "price_baseline", name: "价格基础数据", status: "pending", critical: false },
-  { key: "industry", name: "工业数据", status: "pending", critical: true },
-  { key: "implants", name: "植入体数据", status: "pending", critical: false },
-  { key: "rigs", name: "结构改装件数据", status: "pending", critical: false },
-  { key: "blueprints", name: "蓝图数据", status: "pending", critical: true },
-  { key: "sde_core", name: "SDE扩展数据(星系/设施)", status: "pending", critical: true },
-  { key: "icons", name: "物品图标", status: "pending", critical: false },
-  { key: "sde_data", name: "SDE扩展数据(分类)", status: "pending", critical: true },
+  { key: "schema", status: "pending", critical: true },
+  { key: "items", status: "pending", critical: true },
+  { key: "price_baseline", status: "pending", critical: false },
+  { key: "industry", status: "pending", critical: true },
+  { key: "implants", status: "pending", critical: false },
+  { key: "rigs", status: "pending", critical: false },
+  { key: "blueprints", status: "pending", critical: true },
+  { key: "sde_core", status: "pending", critical: true },
+  { key: "icons", status: "pending", critical: false },
+  { key: "sde_data", status: "pending", critical: true },
 ];
 
 function formatElapsed(seconds: number): string {
@@ -96,7 +97,7 @@ export function useInitWizardController(opts: {
   const [steps, setSteps] = useState<InitStepStatus[]>(DEFAULT_INIT_STEPS);
   const [esiStatus, setEsiStatus] = useState<{ ok: boolean | null; text: string }>({
     ok: null,
-    text: "检测中...",
+    text: i18n.t("dialogs.extended.initWizardController.esiChecking"),
   });
   const [isRunning, setIsRunning] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -105,19 +106,30 @@ export function useInitWizardController(opts: {
   const autoStartedRef = React.useRef(false);
   const autoClosedRef = React.useRef(false);
 
-  const applySnapshot = React.useCallback((res: InitStatusResp) => {
+  const applySnapshot = React.useCallback((res: InitStatusResp, updateEsi = false) => {
     if (Array.isArray(res.steps) && res.steps.length > 0) {
       setSteps(normalizeInitSteps(res.steps));
     }
     setIsRunning(Boolean(res.running));
     if (typeof res.elapsed_sec === "number") setElapsedSec(res.elapsed_sec);
     setEtaSec(res.eta_sec ?? null);
-    const netOk = res.esi_ok ?? res.network_ok ?? res.esi?.ok;
-    const netDetail = res.net_text || res.esi?.detail;
-    if (typeof netOk === "boolean" && netDetail !== "已跳过探测") {
-      setEsiStatus({ ok: netOk, text: netDetail || (netOk ? "ESI 网络正常" : "ESI 连接异常") });
-    } else if (netDetail && netDetail !== "已跳过探测") {
-      setEsiStatus({ ok: null, text: netDetail });
+    if (updateEsi) {
+      const netOk = res.esi_ok ?? res.network_ok ?? res.esi?.ok;
+      const netDetail = res.net_text || res.esi?.detail;
+      if (typeof netOk === "boolean") {
+        setEsiStatus({
+          ok: netOk,
+          text:
+            netDetail ||
+            i18n.t(
+              netOk
+                ? "dialogs.extended.initWizardController.esiNormal"
+                : "dialogs.extended.initWizardController.esiError"
+            ),
+        });
+      } else if (netDetail) {
+        setEsiStatus({ ok: null, text: netDetail });
+      }
     }
   }, []);
 
@@ -127,11 +139,11 @@ export function useInitWizardController(opts: {
         const res = await apiGet<InitStatusResp>(
           probeEsi ? "/api/system/init/status" : "/api/system/init/status?probe_esi=false"
         );
-        applySnapshot(res);
+        applySnapshot(res, probeEsi);
         setError("");
         return res;
       } catch (err) {
-        setError(`读取初始化状态失败：${String(err)}`);
+        setError(i18n.t("dialogs.extended.initWizardController.fetchFailed", { error: String(err) }));
         return null;
       }
     },
@@ -144,14 +156,14 @@ export function useInitWizardController(opts: {
       try {
         const res = await apiSend<InitStatusResp>("POST", "/api/system/init/run", payload);
         if (payload.action === "recheck" && res) {
-          applySnapshot(res);
+          applySnapshot(res, true);
           return;
         }
         if (payload.action === "cancel") setIsRunning(false);
         else if (payload.action !== "skip") setIsRunning(true);
         await fetchStatus(false);
       } catch (err) {
-        setError(`操作失败：${String(err)}`);
+        setError(i18n.t("dialogs.extended.initWizardController.actionFailed", { error: String(err) }));
       }
     },
     [applySnapshot, fetchStatus]
@@ -177,7 +189,7 @@ export function useInitWizardController(opts: {
     const onProgress = (ev: MessageEvent) => {
       try {
         const payload = JSON.parse(ev.data) as InitStatusResp;
-        if (alive) applySnapshot(payload);
+        if (alive) applySnapshot(payload, false);
       } catch {
         // ignore malformed sse frame
       }
@@ -211,12 +223,18 @@ export function useInitWizardController(opts: {
   const allDone = doneCount >= totalCount;
   const totalPct = Math.round((doneCount / totalCount) * 100);
   const etaText = allDone
-    ? "全部步骤已就绪"
+    ? i18n.t("dialogs.extended.initWizardController.allReady")
     : etaSec !== null && etaSec > 0
-    ? `已用 ${formatElapsed(elapsedSec)} · 预计剩余 ${formatElapsed(etaSec)}`
+    ? i18n.t("dialogs.extended.initWizardController.etaWithRemaining", {
+        elapsed: formatElapsed(elapsedSec),
+        eta: formatElapsed(etaSec),
+      })
     : elapsedSec > 0
-    ? `已用 ${formatElapsed(elapsedSec)}`
-    : `已完成 ${doneCount} / ${totalCount} 步`;
+    ? i18n.t("dialogs.extended.initWizardController.elapsed", { elapsed: formatElapsed(elapsedSec) })
+    : i18n.t("dialogs.extended.initWizardController.progress", {
+        done: doneCount,
+        total: totalCount,
+      });
 
   useEffect(() => {
     if (!enabled || !autoStart || !allDone || isRunning || !onAutoDone || autoClosedRef.current) return;

@@ -1,6 +1,7 @@
 /** 人物产线占用总览弹窗（CharUsageDialog）。 */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineBadge } from "../../ui/RhineControls";
@@ -18,6 +19,7 @@ interface CharUsageDialogProps {
 }
 
 export const CharUsageDialog: React.FC<CharUsageDialogProps> = ({ open, onOpenChange }) => {
+  const { t } = useTranslation();
   const [summary, setSummary] = useState("");
   const [rows, setRows] = useState<OccupancyRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -35,11 +37,11 @@ export const CharUsageDialog: React.FC<CharUsageDialogProps> = ({ open, onOpenCh
   }, [open]);
 
   return (
-    <RhineDialog open={open} onOpenChange={onOpenChange} title="人物产线占用总览" subtitle={summary} width={660}>
+    <RhineDialog open={open} onOpenChange={onOpenChange} title={t("dialogs.industry.charUsage.title")} subtitle={summary} width={660}>
       {loading ? (
-        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">计算占用快照中...</div>
+        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">{t("dialogs.industry.charUsage.loading")}</div>
       ) : rows.length === 0 ? (
-        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">暂无人物产线配置</div>
+        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">{t("dialogs.industry.charUsage.empty")}</div>
       ) : (
         <div className="space-y-2.5">
           {rows.map((r) => (

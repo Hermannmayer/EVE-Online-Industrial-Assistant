@@ -5,6 +5,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { readFromClipboard } from "../../lib/desktop";
 import { RhineBadge, RhineButton } from "../ui/RhineControls";
@@ -28,7 +29,10 @@ export const ItemSearchDialog: React.FC<{
   onOpenChange: (o: boolean) => void;
   onSelect: (typeId: number, name: string) => void;
   title?: string;
-}> = ({ open, onOpenChange, onSelect, title = "搜索物品" }) => {
+}> = ({ open, onOpenChange, onSelect, title }) => {
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<QuerySuggestItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -74,7 +78,7 @@ export const ItemSearchDialog: React.FC<{
         .catch((err) => {
           if (seq !== reqIdRef.current) return;
           setItems([]);
-          setError(`搜索失败：${String(err)}`);
+          setError(tRef.current("dialogs.query.itemSearch.searchFailed", { error: String(err) }));
         })
         .finally(() => {
           if (seq === reqIdRef.current) setLoading(false);
@@ -125,16 +129,16 @@ export const ItemSearchDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={title}
-      subtitle="输入中文名、英文名或 Type ID（↑↓ 选择，Enter 确认）"
+      title={title ?? t("dialogs.query.itemSearch.title")}
+      subtitle={t("dialogs.query.itemSearch.subtitle")}
       width={620}
       height={500}
       error={error}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>{t("dialogs.query.itemSearch.cancel")}</RhineButton>
           <RhineButton variant="primary" disabled={!canConfirm} onClick={() => confirmItem()}>
-            选定
+            {t("dialogs.query.itemSearch.select")}
           </RhineButton>
         </>
       }
@@ -147,7 +151,7 @@ export const ItemSearchDialog: React.FC<{
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="输入物品名称（中文/英文）或 Type ID..."
+            placeholder={t("dialogs.query.itemSearch.placeholder")}
             style={{ fontSize: "var(--fs-base)" }}
             className="w-full bg-transparent px-3 py-1.5 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]/70"
           />
@@ -159,7 +163,7 @@ export const ItemSearchDialog: React.FC<{
                 inputRef.current?.focus();
               }}
               className="px-2 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
-              aria-label="清空"
+              aria-label={t("dialogs.query.itemSearch.clear")}
             >
               ×
             </button>
@@ -167,8 +171,14 @@ export const ItemSearchDialog: React.FC<{
         </div>
 
         <div className="flex items-center justify-between text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-          <span>{loading ? "检索中..." : query.trim() ? `共匹配 ${items.length} 项` : "请输入关键词开始检索"}</span>
-          <span>↑↓ 移动 · Enter 选定 · 双击直接选择</span>
+          <span>
+            {loading
+              ? t("dialogs.query.itemSearch.searching")
+              : query.trim()
+              ? t("dialogs.query.itemSearch.matched", { total: items.length })
+              : t("dialogs.query.itemSearch.enterKeyword")}
+          </span>
+          <span>{t("dialogs.query.itemSearch.navigationHint")}</span>
         </div>
 
         <div
@@ -177,20 +187,22 @@ export const ItemSearchDialog: React.FC<{
         >
           {!query.trim() ? (
             <div className="h-full flex items-center justify-center text-[var(--text-secondary)] p-6">
-              支持中文前缀、英文前缀、包含匹配与数字 Type ID
+              {t("dialogs.query.itemSearch.emptyHint")}
             </div>
           ) : loading && items.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-[var(--text-secondary)] p-6">正在查询物品库...</div>
+            <div className="h-full flex items-center justify-center text-[var(--text-secondary)] p-6">
+              {t("dialogs.query.itemSearch.loading")}
+            </div>
           ) : items.length === 0 ? (
             <div className="h-full flex items-center justify-center text-[var(--text-secondary)] p-6">
-              未找到匹配的物品
+              {t("dialogs.query.itemSearch.noResults")}
             </div>
           ) : (
             <table className="w-full border-collapse text-left">
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
                 <tr>
-                  <th className="px-2.5 py-1.5 font-medium">物品（中文）</th>
-                  <th className="px-2.5 py-1.5 font-medium">英文名</th>
+                  <th className="px-2.5 py-1.5 font-medium">{t("dialogs.query.itemSearch.columnItemZh")}</th>
+                  <th className="px-2.5 py-1.5 font-medium">{t("dialogs.query.itemSearch.columnEnglish")}</th>
                   <th className="px-2.5 py-1.5 font-medium text-right w-24">Type ID</th>
                 </tr>
               </thead>
@@ -286,6 +298,7 @@ export const OrderChangeDialog: React.FC<{
   onApplied: (summary: string) => void;
   onError: (msg: string) => void;
 }> = ({ open, onOpenChange, onApplied, onError }) => {
+  const { t } = useTranslation();
   const [csvText, setCsvText] = useState("");
   const [useLatestExport, setUseLatestExport] = useState(false);
   const [previewing, setPreviewing] = useState(false);
@@ -323,7 +336,7 @@ export const OrderChangeDialog: React.FC<{
     setError("");
     const useLatest = mode === "latest";
     if (!useLatest && !csvText.trim()) {
-      setError("请先粘贴 Marketlogs CSV 内容，或点击「读取最新导出文件」。");
+      setError(t("dialogs.query.orderChange.pasteRequired"));
       return;
     }
     setPreviewing(true);
@@ -335,7 +348,7 @@ export const OrderChangeDialog: React.FC<{
         apply: false,
       });
       if (!res.ok) {
-        const msg = res.error || "解析挂单导出失败";
+        const msg = res.error || t("dialogs.query.orderChange.parseFailed");
         setPreview(null);
         setOutcomes({});
         setError(msg);
@@ -351,7 +364,7 @@ export const OrderChangeDialog: React.FC<{
     } catch (err) {
       setPreview(null);
       setOutcomes({});
-      setError(`预览差异失败：${String(err)}`);
+      setError(t("dialogs.query.orderChange.previewFailed", { error: String(err) }));
     } finally {
       setPreviewing(false);
     }
@@ -362,14 +375,14 @@ export const OrderChangeDialog: React.FC<{
     try {
       const text = await readFromClipboard();
       if (!text || !text.trim()) {
-        setError("剪贴板为空");
+        setError(t("dialogs.query.orderChange.clipboardEmpty"));
         return;
       }
       setCsvText(text);
       setUseLatestExport(false);
       setPreview(null);
     } catch (err) {
-      setError(`读取剪贴板失败：${String(err)}`);
+      setError(t("dialogs.query.orderChange.clipboardReadFailed", { error: String(err) }));
     }
   };
 
@@ -395,20 +408,24 @@ export const OrderChangeDialog: React.FC<{
         outcomes: payloadOutcomes,
       });
       if (!res.ok) {
-        const msg = res.error || "应用挂单变动失败";
+        const msg = res.error || t("dialogs.query.orderChange.applyFailed");
         setError(msg);
         onError(msg);
         return;
       }
       const delta = Number(res.wallet_delta ?? 0);
       const after = Number(res.wallet_after ?? 0);
-      const summary = `已更新 ${res.imported_count ?? 0} 笔挂单（来源：${res.source ?? "clipboard"}），应用 ${
-        res.outcomes_applied ?? 0
-      } 条变动，钱包变动 ${delta >= 0 ? "+" : ""}${fmtIsk(delta, 2)} ISK，最新余额 ${fmtIsk(after, 2)} ISK`;
+      const summary = t("dialogs.query.orderChange.appliedSummary", {
+        orderCount: res.imported_count ?? 0,
+        source: res.source ?? "clipboard",
+        outcomeCount: res.outcomes_applied ?? 0,
+        delta: `${delta >= 0 ? "+" : ""}${fmtIsk(delta, 2)}`,
+        balance: fmtIsk(after, 2),
+      });
       onApplied(summary);
       onOpenChange(false);
     } catch (err) {
-      const msg = `应用挂单变动失败：${String(err)}`;
+      const msg = t("dialogs.query.orderChange.applyFailedWithError", { error: String(err) });
       setError(msg);
       onError(msg);
     } finally {
@@ -420,8 +437,8 @@ export const OrderChangeDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="订单变动确认（Marketlogs 差异）"
-      subtitle="读取挂单导出后逐条选择「成交 / 手动撤销」并自动核账钱包"
+      title={t("dialogs.query.orderChange.title")}
+      subtitle={t("dialogs.query.orderChange.subtitle")}
       width={820}
       height={620}
       error={error}
@@ -431,22 +448,24 @@ export const OrderChangeDialog: React.FC<{
             {changes.length > 0 && (
               <>
                 <RhineButton size="compact" onClick={() => setAllOutcomes("filled")}>
-                  全部设为成交
+                  {t("dialogs.query.orderChange.setAllFilled")}
                 </RhineButton>
                 <RhineButton size="compact" onClick={() => setAllOutcomes("cancelled")}>
-                  全部设为撤单
+                  {t("dialogs.query.orderChange.setAllCancelled")}
                 </RhineButton>
               </>
             )}
           </div>
           <div className="flex items-center gap-2">
-            <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+            <RhineButton onClick={() => onOpenChange(false)}>
+              {t("dialogs.query.orderChange.cancel")}
+            </RhineButton>
             <RhineButton
               variant="primary"
               disabled={!preview?.ok || applying || previewing}
               onClick={() => void handleApply()}
             >
-              {applying ? "应用中..." : "应用变动"}
+              {applying ? t("dialogs.query.orderChange.applying") : t("dialogs.query.orderChange.apply")}
             </RhineButton>
           </div>
         </div>
@@ -456,18 +475,20 @@ export const OrderChangeDialog: React.FC<{
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-              粘贴 EVE 导出的 Marketlogs CSV/TSV，或直接读取游戏默认目录最新导出文件。
+              {t("dialogs.query.orderChange.intro")}
             </span>
             <div className="flex items-center gap-1.5">
               <RhineButton size="compact" onClick={() => void handlePasteClipboard()}>
-                粘贴剪贴板
+                {t("dialogs.query.orderChange.pasteClipboard")}
               </RhineButton>
               <RhineButton
                 size="compact"
                 disabled={previewing}
                 onClick={() => void runPreview("latest")}
               >
-                {previewing && useLatestExport ? "读取中..." : "读取最新导出文件"}
+                {previewing && useLatestExport
+                  ? t("dialogs.query.orderChange.reading")
+                  : t("dialogs.query.orderChange.readLatest")}
               </RhineButton>
               <RhineButton
                 size="compact"
@@ -475,7 +496,9 @@ export const OrderChangeDialog: React.FC<{
                 disabled={previewing || !csvText.trim()}
                 onClick={() => void runPreview("text")}
               >
-                {previewing && !useLatestExport ? "解析中..." : "预览差异"}
+                {previewing && !useLatestExport
+                  ? t("dialogs.query.orderChange.parsing")
+                  : t("dialogs.query.orderChange.preview")}
               </RhineButton>
             </div>
           </div>
@@ -486,7 +509,7 @@ export const OrderChangeDialog: React.FC<{
               if (useLatestExport) setUseLatestExport(false);
             }}
             rows={4}
-            placeholder="在此粘贴 Marketlogs 挂单导出 CSV / TSV 内容..."
+            placeholder={t("dialogs.query.orderChange.placeholder")}
             className="w-full resize-none bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] px-2.5 py-1.5 font-mono text-[var(--text-primary)] outline-none focus:border-[var(--primary)] placeholder:text-[var(--text-secondary)]/60"
             style={{ fontSize: "var(--fs-sm)" }}
           />
@@ -495,17 +518,22 @@ export const OrderChangeDialog: React.FC<{
         {preview?.ok && (
           <div className="flex items-center justify-between gap-3 px-3 py-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex-wrap">
             <div className="flex items-center gap-2 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-              <RhineBadge tone="primary">来源：{preview.source || "clipboard"}</RhineBadge>
-              <span>有效挂单 {preview.imported_count ?? 0} 笔</span>
-              {Number(preview.unparsed ?? 0) > 0 && <span>（跳过 {preview.unparsed} 行）</span>}
+              <RhineBadge tone="primary">
+                {t("dialogs.query.orderChange.source", { source: preview.source || "clipboard" })}
+              </RhineBadge>
+              <span>{t("dialogs.query.orderChange.validOrders", { count: preview.imported_count ?? 0 })}</span>
+              {Number(preview.unparsed ?? 0) > 0 && (
+                <span>{t("dialogs.query.orderChange.skippedRows", { count: preview.unparsed })}</span>
+              )}
               <span>
-                · 消失 <b className="text-[var(--text-bright)]">{goneCount}</b> / 变少{" "}
+                · {t("dialogs.query.orderChange.gone")} <b className="text-[var(--text-bright)]">{goneCount}</b> /{" "}
+                {t("dialogs.query.orderChange.partial")}{" "}
                 <b className="text-[var(--text-bright)]">{partialCount}</b>
               </span>
             </div>
             <div className="flex items-center gap-4 font-mono tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
               <span className="text-[var(--text-secondary)]">
-                原余额 {fmtIsk(walletBefore, 2)}
+                {t("dialogs.query.orderChange.originalBalance", { amount: fmtIsk(walletBefore, 2) })}
               </span>
               <span
                 className={
@@ -516,11 +544,12 @@ export const OrderChangeDialog: React.FC<{
                     : "text-[var(--text-secondary)]"
                 }
               >
-                预计变动 {computedDelta >= 0 ? "+" : ""}
-                {fmtIsk(computedDelta, 2)} ISK
+                {t("dialogs.query.orderChange.estimatedChange", {
+                  delta: `${computedDelta >= 0 ? "+" : ""}${fmtIsk(computedDelta, 2)}`,
+                })}
               </span>
               <span className="text-[var(--text-bright)]">
-                预计余额 {fmtIsk(walletAfterEst, 2)}
+                {t("dialogs.query.orderChange.estimatedBalance", { amount: fmtIsk(walletAfterEst, 2) })}
               </span>
             </div>
           </div>
@@ -529,36 +558,41 @@ export const OrderChangeDialog: React.FC<{
         <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
           {!preview?.ok ? (
             <div className="h-full flex items-center justify-center text-[var(--text-secondary)] p-8">
-              点击「预览差异」或「读取最新导出文件」查看挂单变动明细
+              {t("dialogs.query.orderChange.emptyPrompt")}
             </div>
           ) : changes.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center gap-1 text-[var(--text-secondary)] p-8">
-              <span>本次导入没有发现订单变动</span>
-              <span style={{ fontSize: "var(--fs-sm)" }}>点击「应用变动」仍可刷新本地挂单快照时间戳</span>
+              <span>{t("dialogs.query.orderChange.noChanges")}</span>
+              <span style={{ fontSize: "var(--fs-sm)" }}>{t("dialogs.query.orderChange.refreshHint")}</span>
             </div>
           ) : (
             <table className="w-full border-collapse text-left">
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
                 <tr>
-                  <th className="px-2.5 py-1.5 font-medium">物品</th>
-                  <th className="px-2 py-1.5 font-medium w-12 text-center">方向</th>
-                  <th className="px-2 py-1.5 font-medium w-28 text-right">价格</th>
-                  <th className="px-2 py-1.5 font-medium w-24 text-right">变动数量</th>
-                  <th className="px-2 py-1.5 font-medium w-32">变动类型</th>
-                  <th className="px-2.5 py-1.5 font-medium w-44">处置</th>
+                  <th className="px-2.5 py-1.5 font-medium">{t("dialogs.query.orderChange.item")}</th>
+                  <th className="px-2 py-1.5 font-medium w-12 text-center">{t("dialogs.query.orderChange.side")}</th>
+                  <th className="px-2 py-1.5 font-medium w-28 text-right">{t("dialogs.query.orderChange.price")}</th>
+                  <th className="px-2 py-1.5 font-medium w-24 text-right">{t("dialogs.query.orderChange.qtyChange")}</th>
+                  <th className="px-2 py-1.5 font-medium w-32">{t("dialogs.query.orderChange.changeType")}</th>
+                  <th className="px-2.5 py-1.5 font-medium w-44">{t("dialogs.query.orderChange.resolution")}</th>
                 </tr>
               </thead>
               <tbody>
                 {changes.map((ch, idx) => {
                   const isBuy = Boolean(ch.is_buy);
                   const chosen: DiffOutcome = outcomes[ch.order_id] ?? ch.default_outcome ?? "filled";
-                  const fillLabel = isBuy ? "买到了（扣钱包）" : "卖完了（入钱包）";
+                  const fillLabel = isBuy
+                    ? t("dialogs.query.orderChange.filledBuy")
+                    : t("dialogs.query.orderChange.filledSell");
                   return (
                     <tr
                       key={ch.order_id}
                       className={`border-b border-[var(--border)]/35 ${idx % 2 === 1 ? "bg-[var(--row-stripe-bg)]" : ""}`}
                     >
-                      <td className="px-2.5 py-1.5 truncate max-w-[200px]" title={`订单 ID ${ch.order_id} · ${ch.name}`}>
+                      <td
+                        className="px-2.5 py-1.5 truncate max-w-[200px]"
+                        title={t("dialogs.query.orderChange.orderIdTitle", { id: ch.order_id, name: ch.name })}
+                      >
                         {ch.name}
                       </td>
                       <td
@@ -566,7 +600,7 @@ export const OrderChangeDialog: React.FC<{
                           isBuy ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
                         }`}
                       >
-                        {isBuy ? "买" : "卖"}
+                        {isBuy ? t("dialogs.query.orderChange.buy") : t("dialogs.query.orderChange.sell")}
                       </td>
                       <td className="px-2 py-1.5 text-right font-mono tabular-nums">
                         {fmtNum(ch.price, 2)}
@@ -575,7 +609,10 @@ export const OrderChangeDialog: React.FC<{
                         {fmtNum(ch.volume)}
                       </td>
                       <td className="px-2 py-1.5 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                        {ch.kind_text || (ch.kind === "gone" ? "本次导出里没有了" : "数量变少")}
+                        {ch.kind_text ||
+                          (ch.kind === "gone"
+                            ? t("dialogs.query.orderChange.goneDesc")
+                            : t("dialogs.query.orderChange.partialDesc"))}
                       </td>
                       <td className="px-2.5 py-1.5">
                         <select
@@ -590,7 +627,7 @@ export const OrderChangeDialog: React.FC<{
                           style={{ fontSize: "var(--fs-sm)" }}
                         >
                           <option value="filled">{fillLabel}</option>
-                          <option value="cancelled">手动撤销（不改钱包）</option>
+                          <option value="cancelled">{t("dialogs.query.orderChange.cancelled")}</option>
                         </select>
                       </td>
                     </tr>

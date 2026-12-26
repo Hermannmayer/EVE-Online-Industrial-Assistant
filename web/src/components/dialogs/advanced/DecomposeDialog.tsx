@@ -1,5 +1,6 @@
 /** 母项递归拆解预览与落库弹窗。 */
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../../lib/api";
 import { RhineButton, RhineSearchField } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -15,6 +16,7 @@ export const DecomposeDialog: React.FC<{
   onApplied: (summary: string) => void;
   onError: (msg: string) => void;
 }> = ({ open, plan, plans, onOpenChange, onApplied, onError }) => {
+  const { t } = useTranslation();
   const effectivePlans = useMemo(() => {
     if (plans && plans.length > 0) return plans;
     return plan ? [plan] : [];
@@ -105,7 +107,9 @@ export const DecomposeDialog: React.FC<{
         setAutoExcludedCount(0);
       }
     } catch (err) {
-      onErrorRef.current(`保存外购黑名单失败: ${String(err)}`);
+      onErrorRef.current(
+        t("dialogs.advanced.decompose.blacklistSaveFailed", { error: String(err) })
+      );
     } finally {
       setSavingBlacklist(false);
     }
@@ -176,8 +180,20 @@ export const DecomposeDialog: React.FC<{
             removed_type_ids: Array.from(removedIds),
           });
       const summary = isBatch
-        ? `批量拆解完成（${effectivePlans.length} 个母项）：新增 ${res.created ?? 0}，更新 ${res.updated ?? 0}，清理 ${res.deleted ?? 0}，移除改外购 ${res.removed ?? 0}`
-        : `拆解完成（组 #${res.group_number ?? groupNumber}）：新增 ${res.created ?? 0}，更新 ${res.updated ?? 0}，清理 ${res.deleted ?? 0}，移除改外购 ${res.removed ?? 0}`;
+        ? t("dialogs.advanced.decompose.batchApplied", {
+            count: effectivePlans.length,
+            created: res.created ?? 0,
+            updated: res.updated ?? 0,
+            deleted: res.deleted ?? 0,
+            removed: res.removed ?? 0,
+          })
+        : t("dialogs.advanced.decompose.applied", {
+            group: res.group_number ?? groupNumber,
+            created: res.created ?? 0,
+            updated: res.updated ?? 0,
+            deleted: res.deleted ?? 0,
+            removed: res.removed ?? 0,
+          });
       onApplied(summary);
       onOpenChange(false);
     } catch (err) {
@@ -191,13 +207,26 @@ export const DecomposeDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={isBatch ? `母项拆解预览（共 ${effectivePlans.length} 个母项）` : "母项拆解预览"}
+      title={
+        isBatch
+          ? t("dialogs.advanced.decompose.titleBatch", { count: effectivePlans.length })
+          : t("dialogs.advanced.decompose.title")
+      }
       subtitle={
         isBatch
-          ? effectivePlans.map((p) => p.product_name || `#${p.id}`).slice(0, 4).join("、") +
-            (effectivePlans.length > 4 ? ` 等 ${effectivePlans.length} 项` : "")
+          ? effectivePlans
+              .map((p) => p.product_name || `#${p.id}`)
+              .slice(0, 4)
+              .join(t("dialogs.advanced.decompose.listSeparator")) +
+            (effectivePlans.length > 4
+              ? t("dialogs.advanced.decompose.moreItems", { count: effectivePlans.length })
+              : "")
           : primaryPlan
-          ? `#${primaryPlan.id} ${primaryPlan.product_name ?? ""}（组 #${groupNumber || "自动"}）`
+          ? t("dialogs.advanced.decompose.subtitleSingle", {
+              id: primaryPlan.id,
+              name: primaryPlan.product_name ?? "",
+              group: groupNumber || t("dialogs.advanced.decompose.groupAuto"),
+            })
           : undefined
       }
       width={1060}
@@ -210,7 +239,7 @@ export const DecomposeDialog: React.FC<{
           <div className="flex items-center gap-2 flex-wrap">
             {removedIds.size > 0 && (
               <RhineButton size="compact" onClick={() => setRemovedIds(new Set())}>
-                恢复已移除 ({removedIds.size})
+                {t("dialogs.advanced.decompose.restoreRemoved", { count: removedIds.size })}
               </RhineButton>
             )}
             {newBlacklistCandidates.length > 0 && (
@@ -219,7 +248,9 @@ export const DecomposeDialog: React.FC<{
                 disabled={savingBlacklist}
                 onClick={() => void persistBlacklist([...blacklistIds, ...newBlacklistCandidates])}
               >
-                加入默认外购黑名单 (+{newBlacklistCandidates.length})
+                {t("dialogs.advanced.decompose.addToBlacklist", {
+                  count: newBlacklistCandidates.length,
+                })}
               </RhineButton>
             )}
             {blacklistIds.length > 0 && (
@@ -228,7 +259,7 @@ export const DecomposeDialog: React.FC<{
                 disabled={savingBlacklist}
                 onClick={() => void persistBlacklist([], blacklistSet)}
               >
-                清空外购黑名单 ({blacklistIds.length})
+                {t("dialogs.advanced.decompose.clearBlacklist", { count: blacklistIds.length })}
               </RhineButton>
             )}
             {selectedRows.size > 0 && (
@@ -237,17 +268,21 @@ export const DecomposeDialog: React.FC<{
                 variant="danger"
                 onClick={() => removeTypes(Array.from(selectedRows))}
               >
-                移除选中项 ({selectedRows.size})
+                {t("dialogs.advanced.decompose.removeSelected", { count: selectedRows.size })}
               </RhineButton>
             )}
           </div>
           <div className="flex items-center gap-2">
             <RhineButton onClick={() => onOpenChange(false)}>
-              {visibleItems.length === 0 ? "关闭" : "取消"}
+              {visibleItems.length === 0
+                ? t("dialogs.advanced.decompose.close")
+                : t("dialogs.advanced.decompose.cancel")}
             </RhineButton>
             {items.length > 0 && (
               <RhineButton variant="primary" disabled={applying || effectivePlans.length === 0} onClick={() => void handleApply()}>
-                {applying ? "拆解落库中..." : "确认拆解"}
+                {applying
+                  ? t("dialogs.advanced.decompose.applying")
+                  : t("dialogs.advanced.decompose.confirmApply")}
               </RhineButton>
             )}
           </div>
@@ -256,27 +291,37 @@ export const DecomposeDialog: React.FC<{
     >
       <div className="h-full flex flex-col gap-2.5 text-[12px]">
         {loading ? (
-          <div className="py-10 text-center text-[var(--text-secondary)]">正在递归解析蓝图依赖并估算子项利润...</div>
+          <div className="py-10 text-center text-[var(--text-secondary)]">
+            {t("dialogs.advanced.decompose.loading")}
+          </div>
         ) : items.length === 0 ? (
           <div className="py-10 text-center text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px]">
-            当前计划没有可内造拆解的制造/反应子组件。
+            {t("dialogs.advanced.decompose.empty")}
           </div>
         ) : (
           <>
             <div className="flex items-center justify-between gap-2 text-[var(--text-secondary)] flex-wrap shrink-0">
               <div className="flex items-center gap-3 flex-wrap">
                 <span>
-                  保留内造 <b className="text-[var(--text-bright)]">{visibleItems.length}</b> 项
+                  <Trans
+                    i18nKey="dialogs.advanced.decompose.keepInHouse"
+                    values={{ count: visibleItems.length }}
+                    components={{ bold: <b className="text-[var(--text-bright)]" /> }}
+                  />
                   {removedIds.size > 0 && (
-                    <> · 本轮移除改外购 <b className="text-[var(--accent-yellow)]">{removedIds.size}</b> 项</>
+                    <Trans
+                      i18nKey="dialogs.advanced.decompose.removedThisRound"
+                      values={{ count: removedIds.size }}
+                      components={{ bold: <b className="text-[var(--accent-yellow)]" /> }}
+                    />
                   )}
                   {autoExcludedCount > 0 && (
-                    <>（含外购黑名单自动排除 {autoExcludedCount} 项）</>
+                    t("dialogs.advanced.decompose.autoExcluded", { count: autoExcludedCount })
                   )}
                 </span>
                 {totalSaveAmount != null && (
                   <span>
-                    预计自制总省钱{" "}
+                    {t("dialogs.advanced.decompose.estimatedSavingsLabel")}{" "}
                     <b
                       className={`font-mono ${
                         totalSaveAmount >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
@@ -292,7 +337,7 @@ export const DecomposeDialog: React.FC<{
                   <RhineSearchField
                     value={searchText}
                     onChange={setSearchText}
-                    placeholder="筛选组件名..."
+                    placeholder={t("dialogs.advanced.decompose.filterPlaceholder")}
                   />
                 </div>
                 {losingIds.length > 0 && (
@@ -301,7 +346,7 @@ export const DecomposeDialog: React.FC<{
                     variant="danger"
                     onClick={() => removeTypes(losingIds)}
                   >
-                    一键移除制造亏欠项 ({losingIds.length})
+                    {t("dialogs.advanced.decompose.removeLosing", { count: losingIds.length })}
                   </RhineButton>
                 )}
                 {nonPositiveSaveIds.length > 0 && (
@@ -309,7 +354,7 @@ export const DecomposeDialog: React.FC<{
                     size="compact"
                     onClick={() => removeTypes(nonPositiveSaveIds)}
                   >
-                    仅保留自制省钱项
+                    {t("dialogs.advanced.decompose.keepProfitable")}
                   </RhineButton>
                 )}
               </div>
@@ -334,32 +379,36 @@ export const DecomposeDialog: React.FC<{
                           });
                         }}
                         className="accent-[var(--primary)]"
-                        title="全选/取消全选当前列表"
+                        title={t("dialogs.advanced.decompose.selectAllTitle")}
                       />
                     </th>
                     <th
                       className="px-2 py-1.5 cursor-pointer hover:text-[var(--text-bright)] whitespace-nowrap"
                       onClick={() => toggleSort("name")}
                     >
-                      组件{sortIndicator("name")}
+                      {t("dialogs.advanced.decompose.colComponent")}
+                      {sortIndicator("name")}
                     </th>
                     <th
                       className="px-2 py-1.5 text-center cursor-pointer hover:text-[var(--text-bright)] whitespace-nowrap w-14"
                       onClick={() => toggleSort("sub_level")}
                     >
-                      层级{sortIndicator("sub_level")}
+                      {t("dialogs.advanced.decompose.colLevel")}
+                      {sortIndicator("sub_level")}
                     </th>
                     <th
                       className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)] whitespace-nowrap w-22"
                       onClick={() => toggleSort("demand")}
                     >
-                      需求{sortIndicator("demand")}
+                      {t("dialogs.advanced.decompose.colDemand")}
+                      {sortIndicator("demand")}
                     </th>
                     <th
                       className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)] whitespace-nowrap w-28"
                       onClick={() => toggleSort("runs")}
                     >
-                      流程 × 并行{sortIndicator("runs")}
+                      {t("dialogs.advanced.decompose.colRunsParallel")}
+                      {sortIndicator("runs")}
                     </th>
                     <th
                       className="px-2 py-1.5 text-center cursor-pointer hover:text-[var(--text-bright)] whitespace-nowrap w-18"
@@ -371,21 +420,26 @@ export const DecomposeDialog: React.FC<{
                       className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)] whitespace-nowrap w-26"
                       onClick={() => toggleSort("duration_sec")}
                     >
-                      预计工时{sortIndicator("duration_sec")}
+                      {t("dialogs.advanced.decompose.colDuration")}
+                      {sortIndicator("duration_sec")}
                     </th>
                     <th
                       className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)] whitespace-nowrap w-28"
                       onClick={() => toggleSort("save_amount")}
                     >
-                      自制省钱{sortIndicator("save_amount")}
+                      {t("dialogs.advanced.decompose.colSavings")}
+                      {sortIndicator("save_amount")}
                     </th>
                     <th
                       className="px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)] whitespace-nowrap w-28"
                       onClick={() => toggleSort("profit")}
                     >
-                      预估利润{sortIndicator("profit")}
+                      {t("dialogs.advanced.decompose.colProfit")}
+                      {sortIndicator("profit")}
                     </th>
-                    <th className="px-2 py-1.5 text-center whitespace-nowrap w-18">操作</th>
+                    <th className="px-2 py-1.5 text-center whitespace-nowrap w-18">
+                      {t("dialogs.advanced.decompose.colActions")}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]/40">
@@ -433,7 +487,10 @@ export const DecomposeDialog: React.FC<{
                         <td
                           title={
                             it.market_unit_price != null && it.self_unit_cost != null
-                              ? `直买 ${fmtIsk(it.market_unit_price)}/件 vs 自制 ${fmtIsk(it.self_unit_cost)}/件`
+                              ? t("dialogs.advanced.decompose.unitPriceCompare", {
+                                  market: fmtIsk(it.market_unit_price),
+                                  self: fmtIsk(it.self_unit_cost),
+                                })
                               : ""
                           }
                           className={`px-2 py-1.5 text-right font-mono whitespace-nowrap ${
@@ -459,7 +516,7 @@ export const DecomposeDialog: React.FC<{
                         </td>
                         <td className="px-2 py-1.5 text-center whitespace-nowrap">
                           <RhineButton size="compact" onClick={() => removeTypes([tid])}>
-                            移除
+                            {t("dialogs.advanced.decompose.remove")}
                           </RhineButton>
                         </td>
                       </tr>
@@ -468,7 +525,7 @@ export const DecomposeDialog: React.FC<{
                   {displayItems.length === 0 && (
                     <tr>
                       <td colSpan={10} className="py-8 text-center text-[var(--text-secondary)]">
-                        当前筛选条件下无匹配组件
+                        {t("dialogs.advanced.decompose.noMatch")}
                       </td>
                     </tr>
                   )}

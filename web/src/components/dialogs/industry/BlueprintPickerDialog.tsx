@@ -1,6 +1,7 @@
 /** 库存蓝图绑定选择器弹窗（BlueprintPickerDialog）。 */
 
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -58,6 +59,7 @@ export const BlueprintPickerDialog: React.FC<{
     parallels: number;
   }) => void;
 }> = ({ open, planId, planName, onOpenChange, onSaved, onError, onCreatePrereq }) => {
+  const { t } = useTranslation();
   const [data, setData] = useState<BlueprintPickerData | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -94,7 +96,12 @@ export const BlueprintPickerDialog: React.FC<{
       const next = new Set(prev);
       if (checked) {
         if (next.size >= need) {
-          setError(`最多只需绑定 ${need} 张${data?.kind_label ?? "蓝图"}（可先取消一张再选）`);
+          setError(
+            t("dialogs.industry.blueprintPicker.error.tooMany", {
+              need,
+              kind: data?.kind_label ?? t("dialogs.industry.blueprintPicker.blueprintFallback"),
+            })
+          );
           return prev;
         }
         next.add(opt.id);
@@ -129,23 +136,25 @@ export const BlueprintPickerDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="绑定库存蓝图"
+      title={t("dialogs.industry.blueprintPicker.title")}
       subtitle={planId ? `#${planId} ${planName ?? data?.name ?? ""}` : undefined}
       width={720}
       error={error}
       footer={
         <div className="flex items-center justify-between w-full gap-2">
           <span className="text-[11px] text-[var(--text-secondary)]">
-            已勾选 <b className="text-[var(--text-bright)]">{selectedIds.size}</b> / {need} 张
+            {t("dialogs.industry.blueprintPicker.selectedPrefix")}
+            <b className="text-[var(--text-bright)]">{selectedIds.size}</b>
+            {t("dialogs.industry.blueprintPicker.selectedSuffix", { need })}
           </span>
           <div className="flex items-center gap-2">
-            <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+            <RhineButton onClick={() => onOpenChange(false)}>{t("dialogs.industry.blueprintPicker.cancel")}</RhineButton>
             <RhineButton
               variant="primary"
               disabled={saving || loading || !planId || (data?.is_blueprint === false)}
               onClick={() => void handleSave()}
             >
-              {saving ? "保存中..." : "完成"}
+              {saving ? t("dialogs.industry.blueprintPicker.saving") : t("dialogs.industry.blueprintPicker.done")}
             </RhineButton>
           </div>
         </div>
@@ -153,14 +162,24 @@ export const BlueprintPickerDialog: React.FC<{
     >
       <div className="space-y-3 text-[12px]">
         {loading ? (
-          <div className="py-10 text-center text-[var(--text-secondary)]">正在读取库存蓝图与占用锁...</div>
+          <div className="py-10 text-center text-[var(--text-secondary)]">
+            {t("dialogs.industry.blueprintPicker.loading")}
+          </div>
         ) : !data ? (
-          <div className="py-10 text-center text-[var(--text-secondary)]">未能加载蓝图选项</div>
+          <div className="py-10 text-center text-[var(--text-secondary)]">
+            {t("dialogs.industry.blueprintPicker.loadFailed")}
+          </div>
         ) : (
           <>
             <div className="px-2.5 py-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[var(--text-secondary)] flex items-center justify-between gap-2 flex-wrap">
               <span>
-                需要绑定 <b className="text-[var(--text-bright)]">{data.need}</b> 张「{data.name || "—"}」{data.kind_label ?? "蓝图"}（单线 {fmtNum(data.runs)} 流程）
+                {t("dialogs.industry.blueprintPicker.needPrefix")}
+                <b className="text-[var(--text-bright)]">{data.need}</b>
+                {t("dialogs.industry.blueprintPicker.needSuffix", {
+                  name: data.name || "—",
+                  kind: data.kind_label ?? t("dialogs.industry.blueprintPicker.blueprintFallback"),
+                  runs: fmtNum(data.runs),
+                })}
               </span>
               <div className="flex items-center gap-1.5 flex-wrap">
                 {onCreatePrereq && data.can_invent && data.blueprint_type_id && (
@@ -179,7 +198,7 @@ export const BlueprintPickerDialog: React.FC<{
                       });
                     }}
                   >
-                    一键生成前置发明
+                    {t("dialogs.industry.blueprintPicker.prereqInvention")}
                   </RhineButton>
                 )}
                 {onCreatePrereq &&
@@ -201,12 +220,12 @@ export const BlueprintPickerDialog: React.FC<{
                         });
                       }}
                     >
-                      一键生成前置拷贝
+                      {t("dialogs.industry.blueprintPicker.prereqCopy")}
                     </RhineButton>
                   )}
                 {selectedIds.size > 0 && (
                   <RhineButton size="compact" onClick={() => setSelectedIds(new Set())}>
-                    清空选择
+                    {t("dialogs.industry.blueprintPicker.clearSelection")}
                   </RhineButton>
                 )}
               </div>
@@ -221,13 +240,13 @@ export const BlueprintPickerDialog: React.FC<{
                 <table className="w-full text-left border-collapse text-[12px]">
                   <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                     <tr>
-                      <th className="px-2 py-1.5 text-center w-10">选</th>
-                      <th className="px-2 py-1.5 w-16">类型</th>
+                      <th className="px-2 py-1.5 text-center w-10">{t("dialogs.industry.blueprintPicker.table.select")}</th>
+                      <th className="px-2 py-1.5 w-16">{t("dialogs.industry.blueprintPicker.table.type")}</th>
                       <th className="px-2 py-1.5 text-center w-14">ME</th>
                       <th className="px-2 py-1.5 text-center w-14">TE</th>
-                      <th className="px-2 py-1.5 text-right w-24">可用流程</th>
-                      <th className="px-2 py-1.5 w-36">机库</th>
-                      <th className="px-2 py-1.5">状态</th>
+                      <th className="px-2 py-1.5 text-right w-24">{t("dialogs.industry.blueprintPicker.table.availableRuns")}</th>
+                      <th className="px-2 py-1.5 w-36">{t("dialogs.industry.blueprintPicker.table.hangar")}</th>
+                      <th className="px-2 py-1.5">{t("dialogs.industry.blueprintPicker.table.status")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]/40">
@@ -265,11 +284,17 @@ export const BlueprintPickerDialog: React.FC<{
                           </td>
                           <td className="px-2 py-1.5">
                             {opt.occupied ? (
-                              <RhineBadge tone="neutral">{opt.status || "占用中"}</RhineBadge>
+                              <RhineBadge tone="neutral">
+                                {opt.status || t("dialogs.industry.blueprintPicker.badge.occupied")}
+                              </RhineBadge>
                             ) : opt.runs_short ? (
-                              <RhineBadge tone="yellow">{opt.status || "流程不足"}</RhineBadge>
+                              <RhineBadge tone="yellow">
+                                {opt.status || t("dialogs.industry.blueprintPicker.badge.runsShort")}
+                              </RhineBadge>
                             ) : (
-                              <RhineBadge tone="green">{opt.status || "可用"}</RhineBadge>
+                              <RhineBadge tone="green">
+                                {opt.status || t("dialogs.industry.blueprintPicker.badge.available")}
+                              </RhineBadge>
                             )}
                           </td>
                         </tr>
@@ -296,7 +321,9 @@ export const BlueprintPickerDialog: React.FC<{
                 return [
                   {
                     key: "toggle",
-                    label: checked ? "取消绑定选中" : "选中此蓝图",
+                    label: checked
+                      ? t("dialogs.industry.blueprintPicker.menu.unbindSelected")
+                      : t("dialogs.industry.blueprintPicker.menu.select"),
                     icon: "check",
                     checked,
                     disabled: o.disabled,
@@ -305,22 +332,28 @@ export const BlueprintPickerDialog: React.FC<{
                   { key: "div-1", divider: true },
                   {
                     key: "copy-summary",
-                    label: "复制类型与等级摘要",
+                    label: t("dialogs.industry.blueprintPicker.menu.copySummary"),
                     icon: "copy",
                     onClick: () =>
                       void copyToClipboard(
-                        `${o.type_label} ME${o.me_level}/TE${o.te_level} 可用:${o.available_runs_text} (${o.hangar_name || "—"})`
+                        t("dialogs.industry.blueprintPicker.menu.copySummaryText", {
+                          type: o.type_label,
+                          me: o.me_level,
+                          te: o.te_level,
+                          runs: o.available_runs_text,
+                          hangar: o.hangar_name || "—",
+                        })
                       ),
                   },
                   {
                     key: "copy-id",
-                    label: `复制蓝图 ID (${o.id})`,
+                    label: t("dialogs.industry.blueprintPicker.menu.copyId", { id: o.id }),
                     icon: "copy",
                     onClick: () => void copyToClipboard(String(o.id)),
                   },
                   {
                     key: "copy-hangar",
-                    label: "复制机库名称",
+                    label: t("dialogs.industry.blueprintPicker.menu.copyHangar"),
                     icon: "warehouse",
                     disabled: !o.hangar_name,
                     onClick: () => void copyToClipboard(o.hangar_name),

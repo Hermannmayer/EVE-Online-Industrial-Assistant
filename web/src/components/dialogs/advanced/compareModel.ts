@@ -1,4 +1,5 @@
 /** 多物品横向对比弹窗的响应模型、展示常量与单元格格式化。 */
+import type { TFunction } from "i18next";
 import { fmtIsk } from "../../../lib/api";
 
 export type CompareMode = "manufacturing" | "trade" | "reaction";
@@ -34,22 +35,27 @@ export interface CompareResponse {
   csv_text?: string;
 }
 
-export const COMPARE_MODE_LABELS: { key: CompareMode; label: string }[] = [
-  { key: "manufacturing", label: "制造" },
-  { key: "trade", label: "贸易" },
-  { key: "reaction", label: "反应" },
+export const COMPARE_MODE_LABELS: { key: CompareMode; labelKey: string }[] = [
+  { key: "manufacturing", labelKey: "dialogs.advanced.compareModel.modeManufacturing" },
+  { key: "trade", labelKey: "dialogs.advanced.compareModel.modeTrade" },
+  { key: "reaction", labelKey: "dialogs.advanced.compareModel.modeReaction" },
 ];
 
-const COMPARE_STATUS_TEXT: Record<string, string> = {
-  no_blueprint: "无蓝图",
-  no_price: "无价格",
-  no_materials: "无材料",
-  no_depth: "市场无买单",
+const COMPARE_STATUS_KEYS: Record<string, string> = {
+  no_blueprint: "dialogs.advanced.compareModel.statusNoBlueprint",
+  no_price: "dialogs.advanced.compareModel.statusNoPrice",
+  no_materials: "dialogs.advanced.compareModel.statusNoMaterials",
+  no_depth: "dialogs.advanced.compareModel.statusNoDepth",
 };
 
-export function formatCompareCell(key: string, value: unknown): string {
-  if (value === null || value === undefined || value === "") return key === "status" ? "正常" : "—";
-  if (key === "status") return COMPARE_STATUS_TEXT[String(value)] ?? String(value);
+export function formatCompareCell(key: string, value: unknown, t: TFunction): string {
+  if (value === null || value === undefined || value === "") {
+    return key === "status" ? t("dialogs.advanced.compareModel.statusOk") : "—";
+  }
+  if (key === "status") {
+    const statusKey = COMPARE_STATUS_KEYS[String(value)];
+    return statusKey ? t(statusKey) : String(value);
+  }
   if (key === "name") return String(value);
   if (typeof value === "number") {
     if (key === "margin") return `${value.toFixed(2)}%`;

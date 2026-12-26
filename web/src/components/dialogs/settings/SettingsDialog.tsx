@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { InitWizardDialog } from "../ExtendedDialogs";
 import { RhineButton } from "../../ui/RhineControls";
@@ -17,6 +18,7 @@ import { useBackupSettings } from "./useBackupSettings";
 import { useGeneralSettings } from "./useGeneralSettings";
 
 export const SettingsDialog: React.FC = () => {
+  const { t } = useTranslation();
   const open = useShellStore((s) => s.activeDialog === "settings");
   const initialTab = useShellStore((s) => s.settingsInitialTab);
   const closeDialog = useShellStore((s) => s.closeDialog);
@@ -45,19 +47,23 @@ export const SettingsDialog: React.FC = () => {
       if (aiDirty) tasks.push(ai.applyAiConfig());
       if (tasks.length === 0) return true;
       await Promise.all(tasks);
-      pushToast("系统设置", "修改已保存并生效", "success");
+      pushToast(
+        t("dialogs.settings.settingsDialog.savedTitle"),
+        t("dialogs.settings.settingsDialog.savedMessage"),
+        "success"
+      );
       return true;
     } catch (err) {
-      pushToast("保存失败", String(err), "error");
+      pushToast(t("dialogs.settings.settingsDialog.saveFailed"), String(err), "error");
       return false;
     }
   };
 
   const navTabs = [
-    { idx: 0, label: "常规", dirty: generalDirty },
-    { idx: 1, label: "主题", dirty: false },
-    { idx: 2, label: "AI", dirty: aiDirty },
-    { idx: 3, label: "备份", dirty: false },
+    { idx: 0, label: t("dialogs.settings.settingsDialog.tabGeneral"), dirty: generalDirty },
+    { idx: 1, label: t("dialogs.settings.settingsDialog.tabTheme"), dirty: false },
+    { idx: 2, label: t("dialogs.settings.settingsDialog.tabAi"), dirty: aiDirty },
+    { idx: 3, label: t("dialogs.settings.settingsDialog.tabBackup"), dirty: false },
   ];
 
   return (
@@ -65,16 +71,18 @@ export const SettingsDialog: React.FC = () => {
       <RhineDialog
         open={open}
         onOpenChange={(v) => !v && closeDialog()}
-        title="系统设置"
+        title={t("dialogs.settings.settingsDialog.title")}
         subtitle="SYSTEM CONFIGURATION"
         width={860}
         height={620}
         footer={
           <>
             <RhineButton onClick={() => void applyAllDirty()} disabled={!hasDirty}>
-              {hasDirty ? "应用 *" : "应用"}
+              {hasDirty
+                ? t("dialogs.settings.settingsDialog.applyDirty")
+                : t("dialogs.settings.settingsDialog.apply")}
             </RhineButton>
-            <RhineButton onClick={closeDialog}>取消</RhineButton>
+            <RhineButton onClick={closeDialog}>{t("dialogs.settings.settingsDialog.cancel")}</RhineButton>
             <RhineButton
               variant="primary"
               onClick={async () => {
@@ -82,7 +90,7 @@ export const SettingsDialog: React.FC = () => {
                 if (ok) closeDialog();
               }}
             >
-              确定
+              {t("dialogs.settings.settingsDialog.confirm")}
             </RhineButton>
           </>
         }
@@ -94,7 +102,7 @@ export const SettingsDialog: React.FC = () => {
               const active = tab === item.idx;
               return (
                 <button
-                  key={item.label}
+                  key={item.idx}
                   type="button"
                   onClick={() => setTab(item.idx)}
                   className={`relative flex items-center justify-between text-left px-3 py-2 rounded-[2px] border cursor-pointer transition-colors ${
@@ -119,7 +127,7 @@ export const SettingsDialog: React.FC = () => {
                 style={{ fontSize: "var(--fs-sm)" }}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)]" />
-                有未保存修改
+                {t("dialogs.settings.settingsDialog.unsaved")}
               </div>
             )}
           </div>
@@ -157,9 +165,13 @@ export const SettingsDialog: React.FC = () => {
         onTriggerSync={async (domain) => {
           try {
             await apiSend("POST", `/api/system/data-sync/${domain}`);
-            pushToast("已启动同步", `后台正在同步 ${domain}`, "info");
+            pushToast(
+              t("dialogs.settings.settingsDialog.syncStartedTitle"),
+              t("dialogs.settings.settingsDialog.syncStartedMessage", { domain }),
+              "info"
+            );
           } catch (e) {
-            pushToast("启动同步失败", String(e), "error");
+            pushToast(t("dialogs.settings.settingsDialog.syncStartFailed"), String(e), "error");
           }
         }}
       />

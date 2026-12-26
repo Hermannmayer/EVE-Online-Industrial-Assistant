@@ -1,6 +1,7 @@
 /** 成本核算详情弹窗（CostBreakdownDialog）。 */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { ACTIVITY_LABELS } from "./constants";
@@ -54,6 +55,7 @@ interface CostBreakdownDialogProps {
 }
 
 export const CostBreakdownDialog: React.FC<CostBreakdownDialogProps> = ({ open, planId, onOpenChange }) => {
+  const { t } = useTranslation();
   const [data, setData] = useState<CostBreakdownDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -94,9 +96,17 @@ export const CostBreakdownDialog: React.FC<CostBreakdownDialogProps> = ({ open, 
   const sciSkills = String(bd.skills ?? "");
 
   return (
-    <RhineDialog open={open} onOpenChange={onOpenChange} title={`成本核算详情 #${planId ?? ""}`} subtitle={data?.product_name} width={760}>
+    <RhineDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("dialogs.industry.costBreakdown.title", { id: planId ?? "" })}
+      subtitle={data?.product_name}
+      width={760}
+    >
       {loading ? (
-        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">正在核算成本明细...</div>
+        <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">
+          {t("dialogs.industry.costBreakdown.loading")}
+        </div>
       ) : error ? (
         <div className="py-6 text-[12px] text-[var(--accent-red)]">{error}</div>
       ) : data ? (
@@ -105,24 +115,41 @@ export const CostBreakdownDialog: React.FC<CostBreakdownDialogProps> = ({ open, 
             <>
               <div className="grid grid-cols-4 gap-2">
                 <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                  <div className="text-[11px] text-[var(--text-secondary)]">总投入成本</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {t("dialogs.industry.costBreakdown.fields.totalInputCost")}
+                  </div>
                   <div className="text-[14px] font-semibold text-[var(--text-bright)]">{fmtIsk(sciTotal)}</div>
-                  <div className="text-[10px] text-[var(--text-secondary)]">材料 {fmtIsk(sciMatCost)} + 费 {fmtIsk(sciFee)}</div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">
+                    {t("dialogs.industry.costBreakdown.summary.materialPlusFee", {
+                      material: fmtIsk(sciMatCost),
+                      fee: fmtIsk(sciFee),
+                    })}
+                  </div>
                 </div>
                 <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                  <div className="text-[11px] text-[var(--text-secondary)]">单流程发明费</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {t("dialogs.industry.costBreakdown.fields.inventionFeePerRun")}
+                  </div>
                   <div className="text-[14px] font-semibold text-[var(--primary)]">{fmtIsk(sciUnit)}</div>
-                  <div className="text-[10px] text-[var(--text-secondary)]">期望产出 {sciExpRuns.toFixed(1)} 流程</div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">
+                    {t("dialogs.industry.costBreakdown.summary.expectedOutputRuns", { runs: sciExpRuns.toFixed(1) })}
+                  </div>
                 </div>
                 <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                  <div className="text-[11px] text-[var(--text-secondary)]">成功率 & 产物 ME/TE</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {t("dialogs.industry.costBreakdown.summary.successAndOutput")}
+                  </div>
                   <div className="text-[14px] font-semibold text-[var(--accent-cyan)]">
                     {(sciRate * 100).toFixed(1)}% · {sciOutMe}/{sciOutTe}
                   </div>
-                  <div className="text-[10px] text-[var(--text-secondary)]">{sciDecryptor || "不使用解码器"}</div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">
+                    {sciDecryptor || t("dialogs.industry.costBreakdown.summary.noDecryptor")}
+                  </div>
                 </div>
                 <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                  <div className="text-[11px] text-[var(--text-secondary)]">下游 T2 预期利润率</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {t("dialogs.industry.costBreakdown.summary.downstreamMargin")}
+                  </div>
                   <div
                     className={`text-[14px] font-semibold ${
                       !sciDownstreamAvail
@@ -134,80 +161,126 @@ export const CostBreakdownDialog: React.FC<CostBreakdownDialogProps> = ({ open, 
                   >
                     {sciDownstreamAvail ? `${sciDownstreamMargin.toFixed(1)}%` : "—"}
                   </div>
-                  <div className="text-[10px] text-[var(--text-secondary)] truncate">{sciDownstreamName || "含发明分摊"}</div>
+                  <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                    {sciDownstreamName || t("dialogs.industry.costBreakdown.summary.inventionShare")}
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)] flex-wrap px-2 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
-                <span>基础概率: {((Number(bd.base_probability ?? 0)) * 100).toFixed(1)}%</span>
-                {sciSkills && <span>技能: {sciSkills}</span>}
-                <span>单次时长: {fmtDurationSec(sciTimePerJob)}</span>
-                <span>总工期: {fmtDurationSec(sciTotalTime)}</span>
-                <span>单张流程: {fmtNum(Number(bd.runs_per_bpc ?? 1))}</span>
-                <span>尝试次数: {fmtNum(Number(bd.attempts ?? 0))}</span>
+                <span>
+                  {t("dialogs.industry.costBreakdown.meta.baseProbability", {
+                    pct: ((Number(bd.base_probability ?? 0)) * 100).toFixed(1),
+                  })}
+                </span>
+                {sciSkills && (
+                  <span>{t("dialogs.industry.costBreakdown.meta.skills", { skills: sciSkills })}</span>
+                )}
+                <span>
+                  {t("dialogs.industry.costBreakdown.meta.timePerJob", { duration: fmtDurationSec(sciTimePerJob) })}
+                </span>
+                <span>
+                  {t("dialogs.industry.costBreakdown.meta.totalDuration", { duration: fmtDurationSec(sciTotalTime) })}
+                </span>
+                <span>
+                  {t("dialogs.industry.costBreakdown.meta.runsPerBpc", {
+                    runs: fmtNum(Number(bd.runs_per_bpc ?? 1)),
+                  })}
+                </span>
+                <span>
+                  {t("dialogs.industry.costBreakdown.meta.attempts", {
+                    attempts: fmtNum(Number(bd.attempts ?? 0)),
+                  })}
+                </span>
               </div>
             </>
           ) : isSci ? (
             <>
               <div className="grid grid-cols-4 gap-2">
                 <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                  <div className="text-[11px] text-[var(--text-secondary)]">材料成本</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {t("dialogs.industry.costBreakdown.fields.materialCost")}
+                  </div>
                   <div className="text-[14px] font-semibold text-[var(--text-bright)]">{fmtIsk(sciMatCost)}</div>
                 </div>
                 <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                  <div className="text-[11px] text-[var(--text-secondary)]">系统安装费</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {t("dialogs.industry.costBreakdown.fields.systemInstallationFee")}
+                  </div>
                   <div className="text-[14px] font-semibold text-[var(--text-bright)]">{fmtIsk(sciFee)}</div>
                 </div>
                 <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                  <div className="text-[11px] text-[var(--text-secondary)]">总投入成本</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {t("dialogs.industry.costBreakdown.fields.totalInputCost")}
+                  </div>
                   <div className="text-[14px] font-semibold text-[var(--primary)]">{fmtIsk(sciTotal)}</div>
                 </div>
                 <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
                   <div className="text-[11px] text-[var(--text-secondary)]">
-                    {data.activity === "copying" ? "单流程拷贝费" : "单级研究费"}
+                    {data.activity === "copying"
+                      ? t("dialogs.industry.costBreakdown.fields.copyFeePerRun")
+                      : t("dialogs.industry.costBreakdown.fields.researchFeePerLevel")}
                   </div>
                   <div className="text-[14px] font-semibold text-[var(--accent-cyan)]">{fmtIsk(sciUnit)}</div>
                 </div>
               </div>
               <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)] flex-wrap px-2 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
-                <span>活动: {ACTIVITY_LABELS[data.activity ?? ""] ?? data.activity}</span>
-                <span>单次时长: {fmtDurationSec(sciTimePerJob)}</span>
-                <span>总工期: {fmtDurationSec(sciTotalTime)}</span>
+                <span>
+                  {t("dialogs.industry.costBreakdown.meta.activity", {
+                    activity: ACTIVITY_LABELS[data.activity ?? ""] ?? data.activity ?? "",
+                  })}
+                </span>
+                <span>
+                  {t("dialogs.industry.costBreakdown.meta.timePerJob", { duration: fmtDurationSec(sciTimePerJob) })}
+                </span>
+                <span>
+                  {t("dialogs.industry.costBreakdown.meta.totalDuration", { duration: fmtDurationSec(sciTotalTime) })}
+                </span>
                 <span>SCI: {(Number(bd.sci ?? 0) * 100).toFixed(2)}%</span>
-                <span className="text-[var(--accent-yellow)]">前置/升值成本作业，不直接产生市场销售收入</span>
+                <span className="text-[var(--accent-yellow)]">
+                  {t("dialogs.industry.costBreakdown.summary.costOnlyNotice")}
+                </span>
               </div>
             </>
           ) : (
             <div className="grid grid-cols-4 gap-2">
               <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                <div className="text-[11px] text-[var(--text-secondary)]">材料成本</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {t("dialogs.industry.costBreakdown.fields.materialCost")}
+                </div>
                 <div className="text-[14px] font-semibold text-[var(--text-bright)]">{fmtIsk(data.material_cost)}</div>
               </div>
               <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                <div className="text-[11px] text-[var(--text-secondary)]">预估利润</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {t("dialogs.industry.costBreakdown.fields.estimatedProfit")}
+                </div>
                 <div className={`text-[14px] font-semibold ${(data.profit ?? 0) >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}`}>
                   {fmtIsk(data.profit)}
                 </div>
               </div>
               <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                <div className="text-[11px] text-[var(--text-secondary)]">利润率 / 市价</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {t("dialogs.industry.costBreakdown.fields.marginAndMarket")}
+                </div>
                 <div className="text-[14px] font-semibold text-[var(--accent-cyan)]">
                   {Number(data.margin ?? 0).toFixed(1)}% / {Number(data.market_margin ?? 0).toFixed(1)}%
                 </div>
               </div>
               <div className="p-2.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-                <div className="text-[11px] text-[var(--text-secondary)]">ISK / 小时</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {t("dialogs.industry.costBreakdown.fields.iskPerHour")}
+                </div>
                 <div className="text-[14px] font-semibold text-[var(--accent-yellow)]">{fmtIsk(data.isk_per_hour)}</div>
               </div>
             </div>
           )}
 
           <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)] flex-wrap">
-            <span>流程: {fmtNum(data.runs)}</span>
-            <span>并行: {fmtNum(data.parallels)}</span>
-            <span>总倍率: {fmtNum(data.total_mult)}</span>
-            <span>工时: {Number(data.hours ?? 0).toFixed(2)}h</span>
-            <span>日产: {fmtNum(data.daily_output)}</span>
-            <span>评分: {Number(data.score ?? 0).toFixed(2)}</span>
+            <span>{t("dialogs.industry.costBreakdown.meta.runs", { runs: fmtNum(data.runs) })}</span>
+            <span>{t("dialogs.industry.costBreakdown.meta.parallels", { parallels: fmtNum(data.parallels) })}</span>
+            <span>{t("dialogs.industry.costBreakdown.meta.totalMult", { mult: fmtNum(data.total_mult) })}</span>
+            <span>{t("dialogs.industry.costBreakdown.meta.hours", { hours: Number(data.hours ?? 0).toFixed(2) })}</span>
+            <span>{t("dialogs.industry.costBreakdown.meta.dailyOutput", { output: fmtNum(data.daily_output) })}</span>
+            <span>{t("dialogs.industry.costBreakdown.meta.score", { score: Number(data.score ?? 0).toFixed(2) })}</span>
           </div>
 
           {materials.length > 0 && (
@@ -215,13 +288,27 @@ export const CostBreakdownDialog: React.FC<CostBreakdownDialogProps> = ({ open, 
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)]">
                   <tr>
-                    <th className="px-2 py-1.5 border-b border-[var(--border)]">材料</th>
-                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">基准</th>
-                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">降幅</th>
-                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">需求总量</th>
-                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">单价</th>
-                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">自制成本/件</th>
-                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">小计</th>
+                    <th className="px-2 py-1.5 border-b border-[var(--border)]">
+                      {t("dialogs.industry.costBreakdown.table.material")}
+                    </th>
+                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">
+                      {t("dialogs.industry.costBreakdown.table.base")}
+                    </th>
+                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">
+                      {t("dialogs.industry.costBreakdown.table.reduction")}
+                    </th>
+                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">
+                      {t("dialogs.industry.costBreakdown.table.totalRequired")}
+                    </th>
+                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">
+                      {t("dialogs.industry.costBreakdown.table.unitPrice")}
+                    </th>
+                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">
+                      {t("dialogs.industry.costBreakdown.table.makeCostPerUnit")}
+                    </th>
+                    <th className="px-2 py-1.5 border-b border-[var(--border)] text-right">
+                      {t("dialogs.industry.costBreakdown.table.subtotal")}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]/50">

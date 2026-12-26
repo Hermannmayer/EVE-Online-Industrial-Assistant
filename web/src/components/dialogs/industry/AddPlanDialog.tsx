@@ -1,6 +1,7 @@
 /** 新增生产计划弹窗（AddPlanDialog）。 */
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineBadge, RhineButton, RhineInput } from "../../ui/RhineControls";
@@ -17,6 +18,7 @@ interface AddPlanDialogProps {
 }
 
 export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange, onCreated, onError }) => {
+  const { t } = useTranslation();
   const [activity, setActivity] = useState<string>("manufacturing");
   const [productTypeId, setProductTypeId] = useState("");
   const [blueprintTypeId, setBlueprintTypeId] = useState("");
@@ -68,7 +70,7 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
   const handleEstimateCost = async () => {
     const bpId = Number(blueprintTypeId || productTypeId);
     if (!Number.isInteger(bpId) || bpId <= 0) {
-      setCostError("请先填写有效的正整数蓝图/产品 Type ID");
+      setCostError(t("dialogs.industry.addPlan.error.invalidBpId"));
       return;
     }
     setCostLoading(true);
@@ -96,7 +98,10 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
   const handleSubmit = async () => {
     const tid = Number(productTypeId || blueprintTypeId);
     if (!Number.isInteger(tid) || tid <= 0) {
-      onError?.("参数校验失败", "请填写有效的正整数物品/蓝图 type_id");
+      onError?.(
+        t("dialogs.industry.addPlan.error.validationFailedTitle"),
+        t("dialogs.industry.addPlan.error.invalidItemId")
+      );
       return;
     }
     const bpTid = Number(blueprintTypeId);
@@ -132,7 +137,7 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
       setNotes("");
       setCostPreview(null);
     } catch (err) {
-      onError?.("新增计划失败", String(err));
+      onError?.(t("dialogs.industry.addPlan.error.createFailedTitle"), String(err));
     } finally {
       setSubmitting(false);
     }
@@ -142,14 +147,14 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="新增生产计划"
-      subtitle="支持制造 / 反应 / 拷贝 / ME·TE 研究 / T2 发明"
+      title={t("dialogs.industry.addPlan.title")}
+      subtitle={t("dialogs.industry.addPlan.subtitle")}
       width={620}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>{t("dialogs.industry.addPlan.cancel")}</RhineButton>
           <RhineButton variant="primary" icon="plus" disabled={submitting} onClick={() => void handleSubmit()}>
-            {submitting ? "提交中..." : "创建计划"}
+            {submitting ? t("dialogs.industry.addPlan.submitting") : t("dialogs.industry.addPlan.create")}
           </RhineButton>
         </>
       }
@@ -158,12 +163,12 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
         <div className="flex items-center gap-1.5 flex-wrap">
           {(
             [
-              ["manufacturing", "制造"],
-              ["reaction", "反应"],
-              ["copying", "拷贝"],
-              ["research_material", "ME 研究"],
-              ["research_time", "TE 研究"],
-              ["invention", "T2 发明"],
+              ["manufacturing", t("dialogs.industry.addPlan.activity.manufacturing")],
+              ["reaction", t("dialogs.industry.addPlan.activity.reaction")],
+              ["copying", t("dialogs.industry.addPlan.activity.copying")],
+              ["research_material", t("dialogs.industry.addPlan.activity.researchMaterial")],
+              ["research_time", t("dialogs.industry.addPlan.activity.researchTime")],
+              ["invention", t("dialogs.industry.addPlan.activity.inventionT2")],
             ] as const
           ).map(([actKey, label]) => (
             <RhineButton
@@ -185,37 +190,45 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
 
         <div className="grid grid-cols-2 gap-3">
           <RhineInput
-            label={isResearch ? "蓝图/产物 ID" : "产品 ID"}
+            label={
+              isResearch
+                ? t("dialogs.industry.addPlan.label.blueprintOrProductId")
+                : t("dialogs.industry.addPlan.label.productId")
+            }
             type="number"
-            placeholder="如 587"
+            placeholder={t("dialogs.industry.addPlan.placeholder.productIdExample")}
             value={productTypeId}
             onChange={(e) => setProductTypeId(e.target.value)}
             className="w-full"
           />
           <RhineInput
-            label="蓝图 ID (可选)"
+            label={t("dialogs.industry.addPlan.label.blueprintIdOptional")}
             type="number"
-            placeholder="留空同左"
+            placeholder={t("dialogs.industry.addPlan.placeholder.blueprintId")}
             value={blueprintTypeId}
             onChange={(e) => setBlueprintTypeId(e.target.value)}
             className="w-full"
           />
           <RhineInput
-            label="名称"
-            placeholder="留空自动查 SDE"
+            label={t("dialogs.industry.addPlan.label.name")}
+            placeholder={t("dialogs.industry.addPlan.placeholder.name")}
             value={productName}
             onChange={(e) => setProductName(e.target.value)}
             className="w-full"
           />
           <RhineInput
-            label="执行人物"
-            placeholder="可选"
+            label={t("dialogs.industry.addPlan.label.character")}
+            placeholder={t("dialogs.industry.addPlan.placeholder.optional")}
             value={charName}
             onChange={(e) => setCharName(e.target.value)}
             className="w-full"
           />
           <RhineInput
-            label={isInvention ? "发明尝试次数" : "流程 (Runs)"}
+            label={
+              isInvention
+                ? t("dialogs.industry.addPlan.label.inventionAttempts")
+                : t("dialogs.industry.addPlan.label.runs")
+            }
             type="number"
             min={1}
             value={runs}
@@ -223,7 +236,7 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
             className="w-full"
           />
           <RhineInput
-            label="并行线数"
+            label={t("dialogs.industry.addPlan.label.parallelLines")}
             type="number"
             min={1}
             value={parallels}
@@ -257,7 +270,7 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
           {isEffResearch && (
             <>
               <RhineInput
-                label="当前等级"
+                label={t("dialogs.industry.addPlan.label.currentLevel")}
                 type="number"
                 min={0}
                 max={activity === "research_material" ? 9 : 19}
@@ -266,7 +279,9 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
                 className="w-full"
               />
               <RhineInput
-                label={`目标等级 (≤${activity === "research_material" ? 10 : 20})`}
+                label={t("dialogs.industry.addPlan.label.targetLevelMax", {
+                  max: activity === "research_material" ? 10 : 20,
+                })}
                 type="number"
                 min={1}
                 max={activity === "research_material" ? 10 : 20}
@@ -281,7 +296,7 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
             <div className="col-span-2 p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2">
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
-                  <span className="shrink-0">解码器</span>
+                  <span className="shrink-0">{t("dialogs.industry.addPlan.label.decryptor")}</span>
                   <select
                     value={decryptorId}
                     onChange={(e) => setDecryptorId(e.target.value)}
@@ -295,7 +310,7 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
                   </select>
                 </label>
                 <RhineInput
-                  label="基础成功率 %"
+                  label={t("dialogs.industry.addPlan.label.baseSuccessRate")}
                   type="number"
                   min={0.1}
                   max={100}
@@ -306,24 +321,28 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
                 />
               </div>
               <div className="flex items-center gap-2 flex-wrap text-[11px]">
-                <RhineBadge tone="primary">预期成功率 {effectiveSuccessPct.toFixed(1)}%</RhineBadge>
+                <RhineBadge tone="primary">
+                  {t("dialogs.industry.addPlan.badge.expectedSuccess", { pct: effectiveSuccessPct.toFixed(1) })}
+                </RhineBadge>
                 <RhineBadge tone="cyan">
                   ME {selectedDecryptor.me_mod >= 0 ? `+${selectedDecryptor.me_mod}` : selectedDecryptor.me_mod} / TE{" "}
                   {selectedDecryptor.te_mod >= 0 ? `+${selectedDecryptor.te_mod}` : selectedDecryptor.te_mod}
                 </RhineBadge>
-                <RhineBadge tone="green">流程修正 +{selectedDecryptor.runs_mod}</RhineBadge>
+                <RhineBadge tone="green">
+                  {t("dialogs.industry.addPlan.badge.runBonus", { runs: selectedDecryptor.runs_mod })}
+                </RhineBadge>
               </div>
             </div>
           )}
 
           <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
-            <span className="shrink-0">材料机库</span>
+            <span className="shrink-0">{t("dialogs.industry.addPlan.label.materialHangar")}</span>
             <select
               value={matHangarId}
               onChange={(e) => setMatHangarId(e.target.value)}
               className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
             >
-              <option value="">默认</option>
+              <option value="">{t("dialogs.industry.addPlan.option.default")}</option>
               {hangars.map((h) => (
                 <option key={h.id} value={String(h.id)}>
                   {getHangarDisplayLabel(h)}
@@ -332,13 +351,13 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
             </select>
           </label>
           <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
-            <span className="shrink-0">入库机库</span>
+            <span className="shrink-0">{t("dialogs.industry.addPlan.label.depositHangar")}</span>
             <select
               value={depositHangarId}
               onChange={(e) => setDepositHangarId(e.target.value)}
               className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
             >
-              <option value="">默认</option>
+              <option value="">{t("dialogs.industry.addPlan.option.default")}</option>
               {hangars.map((h) => (
                 <option key={h.id} value={String(h.id)}>
                   {getHangarDisplayLabel(h)}
@@ -347,7 +366,7 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
             </select>
           </label>
           <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
-            <span className="shrink-0">贸易枢纽</span>
+            <span className="shrink-0">{t("dialogs.industry.addPlan.label.tradeHub")}</span>
             <select
               value={matHub}
               onChange={(e) => {
@@ -364,16 +383,16 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
             </select>
           </label>
           <RhineInput
-            label="作业设施"
-            placeholder="可选（留空自动回填）"
+            label={t("dialogs.industry.addPlan.label.facility")}
+            placeholder={t("dialogs.industry.addPlan.placeholder.facility")}
             value={facility}
             onChange={(e) => setFacility(e.target.value)}
             className="w-full"
           />
           <div className="col-span-2">
             <RhineInput
-              label="备注"
-              placeholder="可选生产说明"
+              label={t("dialogs.industry.addPlan.label.notes")}
+              placeholder={t("dialogs.industry.addPlan.placeholder.notes")}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               className="w-full"
@@ -384,16 +403,23 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
         {/* 研究费用估算预览 */}
         <div className="p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-[var(--text-secondary)]">研究 / 拷贝系统费用估算预览</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">
+              {t("dialogs.industry.addPlan.section.costPreview")}
+            </span>
             <RhineButton size="compact" disabled={costLoading} onClick={() => void handleEstimateCost()}>
-              {costLoading ? "估算中..." : "估算费用与工时"}
+              {costLoading
+                ? t("dialogs.industry.addPlan.action.estimating")
+                : t("dialogs.industry.addPlan.action.estimateCost")}
             </RhineButton>
           </div>
           {costError && <div className="text-[11px] text-[var(--accent-red)]">{costError}</div>}
           {costPreview && (
             <div className="text-[11px] text-[var(--text-primary)] flex items-center gap-3 flex-wrap">
               <span>
-                单流程估算费：<b className="font-mono text-[var(--primary)]">{fmtIsk(Number(costPreview.cost_per_run ?? 0), 2)} ISK</b>
+                {t("dialogs.industry.addPlan.cost.perRunLabel")}
+                <b className="font-mono text-[var(--primary)]">
+                  {fmtIsk(Number(costPreview.cost_per_run ?? 0), 2)} ISK
+                </b>
               </span>
               {costPreview.activities &&
                 Object.entries(costPreview.activities).map(([k, v]) => (

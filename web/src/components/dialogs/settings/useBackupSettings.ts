@@ -3,11 +3,13 @@
  */
 
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { BackupItem } from "./types";
 
 export function useBackupSettings(open: boolean, initialTab: number) {
+  const { t } = useTranslation();
   const settingsRaw = useShellStore((s) => s.settingsRaw);
   const pushToast = useShellStore((s) => s.pushToast);
 
@@ -42,9 +44,13 @@ export function useBackupSettings(open: boolean, initialTab: number) {
       useShellStore.setState((st) => ({
         settingsRaw: { ...st.settingsRaw, backup_enabled: nextAuto, backup_keep: nextKeep },
       }));
-      pushToast("备份策略", "已更新自动备份配置", "success");
+      pushToast(
+        t("dialogs.settings.useBackupSettings.backupPolicyTitle"),
+        t("dialogs.settings.useBackupSettings.backupPolicySaved"),
+        "success"
+      );
     } catch (err) {
-      pushToast("备份策略保存失败", String(err), "error");
+      pushToast(t("dialogs.settings.useBackupSettings.backupPolicyFailed"), String(err), "error");
     }
   };
 

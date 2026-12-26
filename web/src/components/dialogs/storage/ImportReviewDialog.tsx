@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { readFromClipboard } from "../../../lib/desktop";
@@ -14,7 +15,16 @@ import { HangarPickDialog } from "./HangarPickDialog";
 import { useImportReviewController } from "./useImportReviewController";
 import { getHangarDisplayLabel, type ImportReviewDialogProps } from "./types";
 
+const HUB_LABEL_KEYS: Record<string, string> = {
+  Jita: "dialogs.storage.importReview.hubs.jita",
+  Amarr: "dialogs.storage.importReview.hubs.amarr",
+  Dodixie: "dialogs.storage.importReview.hubs.dodixie",
+  Rens: "dialogs.storage.importReview.hubs.rens",
+  Hek: "dialogs.storage.importReview.hubs.hek",
+};
+
 export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => {
+  const { t } = useTranslation();
   const {
     open, onOpenChange, hangars,
     hangarId, setHangarId, mode, setMode,
@@ -36,24 +46,32 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
       <RhineDialog
         open={open}
         onOpenChange={onOpenChange}
-        title={mode === "full" ? "库存修正（全量同步审查）" : "增量粘贴导入审查"}
+        title={
+          mode === "full"
+            ? t("dialogs.storage.importReview.titleFull")
+            : t("dialogs.storage.importReview.titleIncremental")
+        }
         subtitle={
           mode === "full"
-            ? "库里有但剪贴板未出现的物品将列为待清零（默认勾选，可取消）"
-            : "读取剪贴板物品清单，按增量累加加入当前机库"
+            ? t("dialogs.storage.importReview.subtitleFull")
+            : t("dialogs.storage.importReview.subtitleIncremental")
         }
         width={940}
         height={640}
         error={error}
         footer={
           <>
-            <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+            <RhineButton onClick={() => onOpenChange(false)}>
+              {t("dialogs.storage.importReview.cancel")}
+            </RhineButton>
             <RhineButton
               variant="primary"
               disabled={applying || checkedCount === 0}
               onClick={handleApplyClick}
             >
-              {applying ? "写入中..." : `确定导入 (${checkedCount})`}
+              {applying
+                ? t("dialogs.storage.importReview.applying")
+                : t("dialogs.storage.importReview.confirmImport", { count: checkedCount })}
             </RhineButton>
           </>
         }
@@ -69,7 +87,9 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
             >
               {hangars.map((h) => (
                 <option key={h.id} value={h.id}>
-                  机库：{getHangarDisplayLabel(h)}
+                  {t("dialogs.storage.importReview.hangarOption", {
+                    hangar: getHangarDisplayLabel(h),
+                  })}
                 </option>
               ))}
             </select>
@@ -88,7 +108,7 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
                     : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)]"
                 }`}
               >
-                增量粘贴
+                {t("dialogs.storage.importReview.modeIncremental")}
               </button>
               <button
                 type="button"
@@ -103,7 +123,7 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
                     : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)]"
                 }`}
               >
-                库存修正（全量）
+                {t("dialogs.storage.importReview.modeFull")}
               </button>
             </div>
 
@@ -118,7 +138,9 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
             >
               {TRADE_HUBS.map((h) => (
                 <option key={h.name} value={h.name}>
-                  贸易中心：{h.label}
+                  {t("dialogs.storage.importReview.hubOption", {
+                    hub: t(HUB_LABEL_KEYS[h.name] ?? "dialogs.storage.importReview.tradeHub"),
+                  })}
                 </option>
               ))}
             </select>
@@ -131,12 +153,18 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
                 await runPreview(clip);
               }}
             >
-              读取剪贴板并预览
+              {t("dialogs.storage.importReview.readClipboard")}
             </RhineButton>
             <RhineButton size="compact" variant="primary" disabled={loading} onClick={() => void runPreview()}>
-              {loading ? "解析中..." : "刷新预览"}
+              {loading
+                ? t("dialogs.storage.importReview.parsing")
+                : t("dialogs.storage.importReview.refreshPreview")}
             </RhineButton>
-            {unmatched.length > 0 && <RhineBadge tone="yellow">未识别 {unmatched.length} 项</RhineBadge>}
+            {unmatched.length > 0 && (
+              <RhineBadge tone="yellow">
+                {t("dialogs.storage.importReview.unrecognized", { count: unmatched.length })}
+              </RhineBadge>
+            )}
           </div>
 
           {/* 工具栏第 2 行 */}
@@ -145,13 +173,13 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
               size="compact"
               onClick={() => setRows((prev) => prev.map((r) => ({ ...r, checked: true })))}
             >
-              全选
+              {t("dialogs.storage.importReview.selectAll")}
             </RhineButton>
             <RhineButton
               size="compact"
               onClick={() => setRows((prev) => prev.map((r) => ({ ...r, checked: false })))}
             >
-              取消全选
+              {t("dialogs.storage.importReview.clearSelection")}
             </RhineButton>
             <label className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--text-primary)] ml-1">
               <input
@@ -160,11 +188,13 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
                 onChange={(e) => setOnlyChanged(e.target.checked)}
                 className="accent-[var(--primary)]"
               />
-              <span style={{ fontSize: "var(--fs-sm)" }}>只看有变更的行</span>
+              <span style={{ fontSize: "var(--fs-sm)" }}>
+                {t("dialogs.storage.importReview.onlyChanged")}
+              </span>
             </label>
             <div className="flex-1" />
             <RhineInput
-              label="材料倍率:"
+              label={t("dialogs.storage.importReview.materialMultiplier")}
               type="number"
               min={0.1}
               max={10}
@@ -178,7 +208,7 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
           <textarea
             value={rawText}
             onChange={(e) => setRawText(e.target.value)}
-            placeholder="粘贴物品清单（例如：三钛合金 10000 或 Tritanium\t10000）..."
+            placeholder={t("dialogs.storage.importReview.placeholder")}
             style={{ fontSize: "var(--fs-base)" }}
             className="h-20 shrink-0 w-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-2 outline-none focus:border-[var(--primary)] resize-none selectable"
           />
@@ -187,20 +217,36 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
             <table className="w-full border-collapse" style={{ fontSize: "var(--fs-base)" }}>
               <thead className="sticky top-0 z-10 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]">
                 <tr>
-                  <th className="p-1.5 w-9 text-center">选</th>
-                  <th className="p-1.5 w-10 text-center">图</th>
-                  <th className="p-1.5 text-left font-medium">名称</th>
-                  <th className="p-1.5 text-right font-medium w-24">现有数量</th>
-                  <th className="p-1.5 text-right font-medium w-24">比原纪录</th>
-                  <th className="p-1.5 text-right font-medium w-28">变化（最终）</th>
-                  <th className="p-1.5 text-right font-medium w-32">成本价 (ISK)</th>
+                  <th className="p-1.5 w-9 text-center">
+                    {t("dialogs.storage.importReview.columnSelect")}
+                  </th>
+                  <th className="p-1.5 w-10 text-center">
+                    {t("dialogs.storage.importReview.columnIcon")}
+                  </th>
+                  <th className="p-1.5 text-left font-medium">
+                    {t("dialogs.storage.importReview.columnName")}
+                  </th>
+                  <th className="p-1.5 text-right font-medium w-24">
+                    {t("dialogs.storage.importReview.columnCurrentQty")}
+                  </th>
+                  <th className="p-1.5 text-right font-medium w-24">
+                    {t("dialogs.storage.importReview.columnDelta")}
+                  </th>
+                  <th className="p-1.5 text-right font-medium w-28">
+                    {t("dialogs.storage.importReview.columnFinalQty")}
+                  </th>
+                  <th className="p-1.5 text-right font-medium w-32">
+                    {t("dialogs.storage.importReview.columnCost")}
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {visibleRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="p-8 text-center text-[var(--text-secondary)]">
-                      {rows.length > 0 ? "当前过滤条件下无变更行，可取消「只看有变更的行」查看" : "没有可导入的物品"}
+                      {rows.length > 0
+                        ? t("dialogs.storage.importReview.emptyFiltered")
+                        : t("dialogs.storage.importReview.empty")}
                     </td>
                   </tr>
                 ) : (
@@ -261,9 +307,17 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
                         <td className="p-1.5 max-w-[300px]">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="truncate">{r.name}</span>
-                            {r.missing && <RhineBadge tone="red">待清零</RhineBadge>}
+                            {r.missing && (
+                              <RhineBadge tone="red">
+                                {t("dialogs.storage.importReview.badgeToClear")}
+                              </RhineBadge>
+                            )}
                             {r.source_hangar_id && (
-                              <RhineBadge tone="cyan">跨库:{r.source_hangar_label}</RhineBadge>
+                              <RhineBadge tone="cyan">
+                                {t("dialogs.storage.importReview.badgeCrossHangar", {
+                                  hangar: r.source_hangar_label,
+                                })}
+                              </RhineBadge>
                             )}
                             {r.merged_note && (
                               <span
@@ -332,12 +386,15 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
             style={{ fontSize: "var(--fs-sm)" }}
           >
             <span className="truncate">{summaryText}</span>
-            <span className="shrink-0">右键行可批量设卖/买/均价、×倍率、跨机库调拨</span>
+            <span className="shrink-0">{t("dialogs.storage.importReview.footerHint")}</span>
           </div>
           {unmatched.length > 0 && (
             <div className="shrink-0 text-[var(--accent-yellow)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
-              未匹配行：{unmatched.slice(0, 8).join("、")}
-              {unmatched.length > 8 ? ` 等 ${unmatched.length} 项` : ""}
+              {t("dialogs.storage.importReview.unmatchedLabel")}
+              {unmatched.slice(0, 8).join(t("dialogs.storage.importReview.nameSeparator"))}
+              {unmatched.length > 8
+                ? t("dialogs.storage.importReview.unmatchedMore", { count: unmatched.length })
+                : ""}
             </div>
           )}
         </div>
@@ -353,26 +410,29 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
           [
             {
               key: "set-sell",
-              label: "设置为卖单价",
+              label: t("dialogs.storage.importReview.menuSetSell"),
               icon: "coins",
               onClick: () => void applyMarketPricesToSelected("sell", 1),
             },
             {
               key: "set-buy",
-              label: "设置为买单价",
+              label: t("dialogs.storage.importReview.menuSetBuy"),
               icon: "coins",
               onClick: () => void applyMarketPricesToSelected("buy", 1),
             },
             {
               key: "set-avg",
-              label: "设置为均价",
+              label: t("dialogs.storage.importReview.menuSetAvg"),
               icon: "coins",
               onClick: () => void applyMarketPricesToSelected("avg", 1),
             },
             { key: "div-1", divider: true },
             {
               key: "delete",
-              label: selectedIds.size > 1 ? `删除选中行 (${selectedIds.size})` : "删除该行",
+              label:
+                selectedIds.size > 1
+                  ? t("dialogs.storage.importReview.menuDeleteSelected", { count: selectedIds.size })
+                  : t("dialogs.storage.importReview.menuDeleteRow"),
               icon: "trash",
               danger: true,
               onClick: deleteSelectedRows,
@@ -380,12 +440,16 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
             { key: "div-2", divider: true },
             {
               key: "sell-mult",
-              label: `卖价 × ${discount.toFixed(2)}`,
+              label: t("dialogs.storage.importReview.menuSellMultiplier", {
+                multiplier: discount.toFixed(2),
+              }),
               onClick: () => void applyMarketPricesToSelected("sell", discount),
             },
             {
               key: "buy-mult",
-              label: `买价 × ${discount.toFixed(2)}`,
+              label: t("dialogs.storage.importReview.menuBuyMultiplier", {
+                multiplier: discount.toFixed(2),
+              }),
               onClick: () => void applyMarketPricesToSelected("buy", discount),
             },
             ...(otherHangars.length > 0
@@ -393,7 +457,7 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
                   { key: "div-3", divider: true },
                   {
                     key: "from-hangar",
-                    label: "来自其他机库",
+                    label: t("dialogs.storage.importReview.menuFromOtherHangar"),
                     icon: "warehouse",
                     children: otherHangars.map((h) => ({
                       key: `hangar-${h.id}`,
@@ -406,7 +470,7 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
             { key: "div-4", divider: true },
             {
               key: "filter-unchanged",
-              label: "过滤无变化项",
+              label: t("dialogs.storage.importReview.menuFilterUnchanged"),
               onClick: filterNoChangeRows,
             },
           ] satisfies RhineMenuItem[]
@@ -425,14 +489,14 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
       <RhineDialog
         open={confirmClearOpen}
         onOpenChange={setConfirmClearOpen}
-        title="确认清零缺失物品"
-        subtitle="全量库存修正保护"
+        title={t("dialogs.storage.importReview.confirmClearTitle")}
+        subtitle={t("dialogs.storage.importReview.confirmClearSubtitle")}
         width={440}
         defaultReject
         footer={
           <>
             <RhineButton data-rhine-cancel="" onClick={() => setConfirmClearOpen(false)}>
-              取消
+              {t("dialogs.storage.importReview.cancel")}
             </RhineButton>
             <RhineButton
               variant="danger"
@@ -441,18 +505,19 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
                 void executeApply();
               }}
             >
-              确认清零并落库
+              {t("dialogs.storage.importReview.confirmClearAction")}
             </RhineButton>
           </>
         }
       >
         <div className="space-y-2" style={{ fontSize: "var(--fs-base)" }}>
           <p className="text-[var(--text-primary)]">
-            当前全量修正已勾选 <b className="text-[var(--accent-red)]">{missingCheckedCount}</b>{" "}
-            项「待清零」物品（机库现有、剪贴板中未出现），提交后将从目标机库中清空/删除。
+            {t("dialogs.storage.importReview.confirmClearPrefix")}{" "}
+            <b className="text-[var(--accent-red)]">{missingCheckedCount}</b>{" "}
+            {t("dialogs.storage.importReview.confirmClearSuffix")}
           </p>
           <p className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-            如仅想补充新物品而不清零现有库存，请改用「增量粘贴」或取消勾选对应行。
+            {t("dialogs.storage.importReview.confirmClearNote")}
           </p>
         </div>
       </RhineDialog>

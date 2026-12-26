@@ -1,5 +1,6 @@
 /** 研究、拷贝与 T2 发明排产弹窗。 */
 import React, { useEffect, useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { RhineButton, RhineInput, RhineSearchField } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -27,6 +28,7 @@ export const ResearchCopyInventionDialog: React.FC<{
   initialRuns,
   initialParallels,
 }) => {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<"research_material" | "research_time" | "copying" | "invention">("invention");
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SuggestItem[]>([]);
@@ -156,7 +158,7 @@ export const ResearchCopyInventionDialog: React.FC<{
 
   const handleSubmit = async () => {
     if (!selected || !activeTypeId) {
-      onError("请先搜索并选择目标蓝图或产品");
+      onError(t("dialogs.advanced.researchCopyInvention.selectTargetFirst"));
       return;
     }
     const finalBpId =
@@ -211,18 +213,22 @@ export const ResearchCopyInventionDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="研究 / 拷贝 / T2 发明排产"
-      subtitle="按 SDE 真实概率、角色技能与建筑加成计算"
+      title={t("dialogs.advanced.researchCopyInvention.title")}
+      subtitle={t("dialogs.advanced.researchCopyInvention.subtitle")}
       width={860}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>
+            {t("dialogs.advanced.researchCopyInvention.cancel")}
+          </RhineButton>
           <RhineButton
             variant="primary"
             disabled={saving || !selected || (mode === "invention" && preview !== null && !preview.ok)}
             onClick={() => void handleSubmit()}
           >
-            {saving ? "提交中..." : "加入生产计划"}
+            {saving
+              ? t("dialogs.advanced.researchCopyInvention.submitting")
+              : t("dialogs.advanced.researchCopyInvention.submit")}
           </RhineButton>
         </>
       }
@@ -232,12 +238,12 @@ export const ResearchCopyInventionDialog: React.FC<{
         <div className="flex items-center gap-1.5 flex-wrap">
           {(
             [
-              ["invention", "T2 发明 (Invention)"],
-              ["copying", "蓝图拷贝 (Copying)"],
-              ["research_material", "材料效率研究 (ME)"],
-              ["research_time", "时间效率研究 (TE)"],
+              ["invention", "dialogs.advanced.researchCopyInvention.modeInvention"],
+              ["copying", "dialogs.advanced.researchCopyInvention.modeCopying"],
+              ["research_material", "dialogs.advanced.researchCopyInvention.modeResearchMaterial"],
+              ["research_time", "dialogs.advanced.researchCopyInvention.modeResearchTime"],
             ] as const
-          ).map(([k, label]) => (
+          ).map(([k, labelKey]) => (
             <RhineButton
               key={k}
               variant={mode === k ? "primary" : "default"}
@@ -256,7 +262,7 @@ export const ResearchCopyInventionDialog: React.FC<{
                 }
               }}
             >
-              {label}
+              {t(labelKey)}
             </RhineButton>
           ))}
         </div>
@@ -265,7 +271,9 @@ export const ResearchCopyInventionDialog: React.FC<{
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
           <div className="md:col-span-6 relative">
             <div className="text-[11px] text-[var(--text-secondary)] mb-1">
-              {mode === "invention" ? "目标物品 / T1 蓝图 / T2 蓝图" : "目标蓝图 / 成品"}
+              {mode === "invention"
+                ? t("dialogs.advanced.researchCopyInvention.targetInvention")
+                : t("dialogs.advanced.researchCopyInvention.targetBlueprint")}
             </div>
             <RhineSearchField
               value={query}
@@ -284,7 +292,7 @@ export const ResearchCopyInventionDialog: React.FC<{
                   setHits([]);
                 }
               }}
-              placeholder="输入成品名、蓝图名或 Type ID..."
+              placeholder={t("dialogs.advanced.researchCopyInvention.searchPlaceholder")}
               className="w-full"
             />
             {hits.length > 0 && (
@@ -318,13 +326,15 @@ export const ResearchCopyInventionDialog: React.FC<{
           </div>
 
           <label className="md:col-span-3 flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--text-secondary)]">执行角色（带入真实技能）</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">
+              {t("dialogs.advanced.researchCopyInvention.executorLabel")}
+            </span>
             <select
               value={executor}
               onChange={(e) => setExecutor(e.target.value)}
               className="h-8 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-primary)]"
             >
-              <option value="">默认 / 0级技能</option>
+              <option value="">{t("dialogs.advanced.researchCopyInvention.executorDefault")}</option>
               {charNames.map((n) => (
                 <option key={n} value={n}>
                   {n}
@@ -334,16 +344,19 @@ export const ResearchCopyInventionDialog: React.FC<{
           </label>
 
           <label className="md:col-span-3 flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--text-secondary)]">科研机库 / 星系 SCI</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">
+              {t("dialogs.advanced.researchCopyInvention.hangarLabel")}
+            </span>
             <select
               value={hangarId}
               onChange={(e) => setHangarId(e.target.value ? Number(e.target.value) : "")}
               className="h-8 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-primary)]"
             >
-              <option value="">默认科研机库 (Jita 兜底)</option>
+              <option value="">{t("dialogs.advanced.researchCopyInvention.hangarDefault")}</option>
               {hangars.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {h.name || `机库 #${h.id}`} {h.solar_system_name ? `(${h.solar_system_name})` : ""}
+                  {h.name || t("dialogs.advanced.researchCopyInvention.hangarFallback", { id: h.id })}{" "}
+                  {h.solar_system_name ? `(${h.solar_system_name})` : ""}
                 </option>
               ))}
             </select>
@@ -353,7 +366,11 @@ export const ResearchCopyInventionDialog: React.FC<{
         {/* 发明多产物选择 */}
         {mode === "invention" && preview?.ok && (preview.outcomes?.length ?? 0) > 1 && (
           <div className="flex items-center gap-2 flex-wrap px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
-            <span className="text-[11px] text-[var(--text-secondary)]">来源 T1：{preview.t1_blueprint_name} → 选择 T2 产物：</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">
+              {t("dialogs.advanced.researchCopyInvention.sourceT1", {
+                name: preview.t1_blueprint_name,
+              })}
+            </span>
             <select
               value={preview.selected_blueprint_type_id ?? ""}
               onChange={(e) => {
@@ -364,7 +381,10 @@ export const ResearchCopyInventionDialog: React.FC<{
             >
               {(preview.outcomes ?? []).map((o) => (
                 <option key={o.blueprint_type_id} value={o.blueprint_type_id}>
-                  {o.name}（基础 {(o.base_probability * 100).toFixed(1)}%）
+                  {t("dialogs.advanced.researchCopyInvention.outcomeOption", {
+                    name: o.name,
+                    probability: (o.base_probability * 100).toFixed(1),
+                  })}
                 </option>
               ))}
             </select>
@@ -376,14 +396,14 @@ export const ResearchCopyInventionDialog: React.FC<{
           {mode === "invention" && (
             <>
               <RhineInput
-                label="每线尝试次数 (runs)"
+                label={t("dialogs.advanced.researchCopyInvention.runsLabel")}
                 type="number"
                 min={1}
                 value={runs}
                 onChange={(e) => setRuns(Math.max(1, Number(e.target.value) || 1))}
               />
               <RhineInput
-                label="并行产线数 (parallels)"
+                label={t("dialogs.advanced.researchCopyInvention.parallelsLabel")}
                 type="number"
                 min={1}
                 max={50}
@@ -391,21 +411,27 @@ export const ResearchCopyInventionDialog: React.FC<{
                 onChange={(e) => setParallels(Math.min(50, Math.max(1, Number(e.target.value) || 1)))}
               />
               <div className="col-span-2 px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[11px] text-[var(--text-secondary)]">
-                总尝试 <b className="text-[var(--text-bright)]">{runs * parallels}</b> 次
+                <Trans
+                  i18nKey="dialogs.advanced.researchCopyInvention.totalAttempts"
+                  values={{ count: runs * parallels }}
+                  components={{ bold: <b className="text-[var(--text-bright)]" /> }}
+                />
                 {preview?.ok && (
-                  <>
-                    {" · "}仓库 T1 BPC 剩{" "}
-                    <b
-                      className={
-                        (preview.owned_t1_bpc_runs ?? 0) >= runs * parallels
-                          ? "text-[var(--accent-green)]"
-                          : "text-[var(--accent-yellow)]"
-                      }
-                    >
-                      {fmtNum(preview.owned_t1_bpc_runs ?? 0)}
-                    </b>{" "}
-                    流程
-                  </>
+                  <Trans
+                    i18nKey="dialogs.advanced.researchCopyInvention.t1BpcRemaining"
+                    values={{ count: fmtNum(preview.owned_t1_bpc_runs ?? 0) }}
+                    components={{
+                      bold: (
+                        <b
+                          className={
+                            (preview.owned_t1_bpc_runs ?? 0) >= runs * parallels
+                              ? "text-[var(--accent-green)]"
+                              : "text-[var(--accent-yellow)]"
+                          }
+                        />
+                      ),
+                    }}
+                  />
                 )}
               </div>
             </>
@@ -413,7 +439,7 @@ export const ResearchCopyInventionDialog: React.FC<{
           {mode === "copying" && (
             <>
               <RhineInput
-                label="拷贝份数 (parallels)"
+                label={t("dialogs.advanced.researchCopyInvention.copiesLabel")}
                 type="number"
                 min={1}
                 max={50}
@@ -422,7 +448,7 @@ export const ResearchCopyInventionDialog: React.FC<{
               />
               <div className="flex items-end gap-1.5">
                 <RhineInput
-                  label="每份授权流程 (runs)"
+                  label={t("dialogs.advanced.researchCopyInvention.runsPerCopyLabel")}
                   type="number"
                   min={1}
                   max={preview?.max_production_limit || 10000}
@@ -435,20 +461,30 @@ export const ResearchCopyInventionDialog: React.FC<{
                     size="compact"
                     className="h-8"
                     onClick={() => setRuns(preview.max_production_limit!)}
-                    title="填入最大拷贝流程上限"
+                    title={t("dialogs.advanced.researchCopyInvention.fillMaxRunsTitle")}
                   >
-                    满流程({preview.max_production_limit})
+                    {t("dialogs.advanced.researchCopyInvention.maxRunsButton", {
+                      count: preview.max_production_limit,
+                    })}
                   </RhineButton>
                 ) : null}
               </div>
               <div className="col-span-2 px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[11px] text-[var(--text-secondary)]">
-                总产出授权 <b className="text-[var(--text-bright)]">{fmtNum(runs * parallels)}</b> 流程
+                <Trans
+                  i18nKey="dialogs.advanced.researchCopyInvention.totalLicensedRuns"
+                  values={{ count: fmtNum(runs * parallels) }}
+                  components={{ bold: <b className="text-[var(--text-bright)]" /> }}
+                />
                 {preview?.owned_bpos?.length ? (
-                  <>
-                    {" · "}仓库有 <b className="text-[var(--accent-green)]">{preview.owned_bpos.length}</b> 张 BPO
-                  </>
+                  <Trans
+                    i18nKey="dialogs.advanced.researchCopyInvention.ownedBposInline"
+                    values={{ count: preview.owned_bpos.length }}
+                    components={{ bold: <b className="text-[var(--accent-green)]" /> }}
+                  />
                 ) : (
-                  <span className="text-[var(--accent-yellow)]"> · 仓库未检测到 BPO</span>
+                  <span className="text-[var(--accent-yellow)]">
+                    {t("dialogs.advanced.researchCopyInvention.noOwnedBposInline")}
+                  </span>
                 )}
               </div>
             </>
@@ -456,7 +492,9 @@ export const ResearchCopyInventionDialog: React.FC<{
           {isResearchEff && (
             <>
               <RhineInput
-                label={`当前 ${mode === "research_material" ? "ME" : "TE"} 等级`}
+                label={t("dialogs.advanced.researchCopyInvention.currentLevelLabel", {
+                  type: mode === "research_material" ? "ME" : "TE",
+                })}
                 type="number"
                 min={0}
                 max={maxEff - 1}
@@ -464,7 +502,9 @@ export const ResearchCopyInventionDialog: React.FC<{
                 onChange={(e) => setCurrentLevel(Math.min(maxEff - 1, Math.max(0, Number(e.target.value) || 0)))}
               />
               <RhineInput
-                label={`目标等级 (≤${maxEff})`}
+                label={t("dialogs.advanced.researchCopyInvention.targetLevelLabel", {
+                  max: maxEff,
+                })}
                 type="number"
                 min={1}
                 max={maxEff}
@@ -472,10 +512,10 @@ export const ResearchCopyInventionDialog: React.FC<{
                 onChange={(e) => setTargetLevel(Math.min(maxEff, Math.max(1, Number(e.target.value) || maxEff)))}
               />
               <div className="col-span-2 px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[11px] text-[var(--text-secondary)]">
-                单张原本串行研究（并行固定 1）
+                {t("dialogs.advanced.researchCopyInvention.researchSerialNote")}
                 {preview?.owned_bpos?.length ? (
                   <>
-                    {" · "}库存最高 BPO:{" "}
+                    {t("dialogs.advanced.researchCopyInvention.bestBpoPrefix")}
                     <b className="text-[var(--accent-green)]">
                       ME{preview.owned_bpos[0].me_level}/TE{preview.owned_bpos[0].te_level}
                     </b>
@@ -492,7 +532,12 @@ export const ResearchCopyInventionDialog: React.FC<{
           onSelectDecryptor={setDecryptorTypeId}
         />
 
-        <RhineInput label="备注（可选）" value={note} onChange={(e) => setNote(e.target.value)} placeholder="附加说明..." />
+        <RhineInput
+          label={t("dialogs.advanced.researchCopyInvention.noteLabel")}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder={t("dialogs.advanced.researchCopyInvention.notePlaceholder")}
+        />
       </div>
     </RhineDialog>
   );

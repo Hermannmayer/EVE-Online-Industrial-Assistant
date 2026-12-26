@@ -1,5 +1,6 @@
 /** 可制造清单评分参数弹窗。 */
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineButton, RhineInput, RhineSearchField } from "../../ui/RhineControls";
@@ -38,12 +39,13 @@ export const ScoreParamsDialog: React.FC<{
   onSaved: (params?: MfgScoreParams) => void;
   initialParams?: Partial<MfgScoreParams>;
   title?: string;
-}> = ({ open, onOpenChange, onSaved, initialParams, title = "评分参数设置" }) => {
+}> = ({ open, onOpenChange, onSaved, initialParams, title }) => {
+  const { t } = useTranslation();
   const [params, setParams] = useState<MfgScoreParams>(DEFAULT_MFG_SCORE_PARAMS);
   const [characters, setCharacters] = useState<string[]>([]);
   const [sysQuery, setSysQuery] = useState("");
   const [sysHits, setSysHits] = useState<SystemHit[]>([]);
-  const [sysLabel, setSysLabel] = useState("");
+  const [sysName, setSysName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -52,6 +54,7 @@ export const ScoreParamsDialog: React.FC<{
     setError("");
     setSysQuery("");
     setSysHits([]);
+    setSysName("");
     void Promise.all([
       apiGet<{ names?: string[] }>("/api/system/characters").catch(() => ({ names: [] })),
       apiGet<Record<string, unknown>>("/api/system/settings").catch(() => ({} as Record<string, unknown>)),
@@ -65,9 +68,15 @@ export const ScoreParamsDialog: React.FC<{
         ...(initialParams ?? {}),
       };
       setParams(merged);
-      setSysLabel(merged.system_id ? `星系 ID #${merged.system_id}` : "默认（按机库星系）");
     });
   }, [open, initialParams]);
+
+  const sysLabel =
+    params.system_id === null
+      ? t("dialogs.advanced.scoreParams.systemDefault")
+      : sysName
+      ? `${sysName} (#${params.system_id})`
+      : t("dialogs.advanced.scoreParams.systemId", { id: params.system_id });
 
   const handleSystemSearch = async (q: string) => {
     const kw = q.trim();
@@ -91,7 +100,7 @@ export const ScoreParamsDialog: React.FC<{
       onSaved(params);
       onOpenChange(false);
     } catch (err) {
-      setError(`保存评分参数失败：${String(err)}`);
+      setError(t("dialogs.advanced.scoreParams.saveFailed", { error: String(err) }));
     } finally {
       setSaving(false);
     }
@@ -101,8 +110,8 @@ export const ScoreParamsDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={title}
-      subtitle="配置枢纽、人物、税率、蓝图 ME/TE、价格源与制造星系"
+      title={title ?? t("dialogs.advanced.scoreParams.title")}
+      subtitle={t("dialogs.advanced.scoreParams.subtitle")}
       width={600}
       error={error}
       footer={
@@ -110,14 +119,18 @@ export const ScoreParamsDialog: React.FC<{
           <RhineButton
             onClick={() => {
               setParams(DEFAULT_MFG_SCORE_PARAMS);
-              setSysLabel("默认（按机库星系）");
+              setSysName("");
             }}
           >
-            恢复默认
+            {t("dialogs.advanced.scoreParams.restoreDefaults")}
           </RhineButton>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>
+            {t("dialogs.advanced.scoreParams.cancel")}
+          </RhineButton>
           <RhineButton variant="primary" disabled={saving} onClick={() => void handleSave()}>
-            {saving ? "保存中..." : "确定"}
+            {saving
+              ? t("dialogs.advanced.scoreParams.saving")
+              : t("dialogs.advanced.scoreParams.confirm")}
           </RhineButton>
         </>
       }
@@ -125,7 +138,7 @@ export const ScoreParamsDialog: React.FC<{
       <div className="space-y-3" style={{ fontSize: "var(--fs-base)" }}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-            <span>贸易中心（枢纽）</span>
+            <span>{t("dialogs.advanced.scoreParams.hubLabel")}</span>
             <select
               value={params.hub}
               onChange={(e) => setParams((p) => ({ ...p, hub: e.target.value }))}
@@ -139,14 +152,14 @@ export const ScoreParamsDialog: React.FC<{
           </label>
 
           <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-            <span>人物配置</span>
+            <span>{t("dialogs.advanced.scoreParams.characterLabel")}</span>
             <select
               value={params.char_name}
               onChange={(e) => setParams((p) => ({ ...p, char_name: e.target.value }))}
               className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
               style={{ fontSize: "var(--fs-base)" }}
             >
-              <option value="">（默认/无技能加成）</option>
+              <option value="">{t("dialogs.advanced.scoreParams.charDefault")}</option>
               {characters.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
@@ -156,7 +169,7 @@ export const ScoreParamsDialog: React.FC<{
 
         <div className="grid grid-cols-3 gap-3">
           <RhineInput
-            label="设施税(%)"
+            label={t("dialogs.advanced.scoreParams.facilityTax")}
             type="number"
             step="0.1"
             min={0}
@@ -166,7 +179,7 @@ export const ScoreParamsDialog: React.FC<{
             className="w-full"
           />
           <RhineInput
-            label="蓝图 ME"
+            label={t("dialogs.advanced.scoreParams.blueprintMe")}
             type="number"
             min={0}
             max={10}
@@ -175,7 +188,7 @@ export const ScoreParamsDialog: React.FC<{
             className="w-full"
           />
           <RhineInput
-            label="蓝图 TE"
+            label={t("dialogs.advanced.scoreParams.blueprintTe")}
             type="number"
             min={0}
             max={20}
@@ -187,43 +200,43 @@ export const ScoreParamsDialog: React.FC<{
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-[var(--border)]/60">
           <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-            <span>材料价格源</span>
+            <span>{t("dialogs.advanced.scoreParams.materialPriceSource")}</span>
             <select
               value={params.price_type_mat}
               onChange={(e) => setParams((p) => ({ ...p, price_type_mat: e.target.value }))}
               className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
               style={{ fontSize: "var(--fs-base)" }}
             >
-              <option value="sell">最低卖价 (sell)</option>
-              <option value="buy">最高买价 (buy)</option>
+              <option value="sell">{t("dialogs.advanced.scoreParams.priceSell")}</option>
+              <option value="buy">{t("dialogs.advanced.scoreParams.priceBuy")}</option>
             </select>
           </label>
           <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-            <span>成品价格源</span>
+            <span>{t("dialogs.advanced.scoreParams.productPriceSource")}</span>
             <select
               value={params.price_type_prod}
               onChange={(e) => setParams((p) => ({ ...p, price_type_prod: e.target.value }))}
               className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
               style={{ fontSize: "var(--fs-base)" }}
             >
-              <option value="sell">最低卖价 (sell)</option>
-              <option value="buy">最高买价 (buy)</option>
+              <option value="sell">{t("dialogs.advanced.scoreParams.priceSell")}</option>
+              <option value="buy">{t("dialogs.advanced.scoreParams.priceBuy")}</option>
             </select>
           </label>
         </div>
 
         <div className="space-y-1.5 pt-1 border-t border-[var(--border)]/60">
           <div className="flex items-center justify-between text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-            <span>制造星系：{sysLabel}</span>
+            <span>{t("dialogs.advanced.scoreParams.manufacturingSystem", { system: sysLabel })}</span>
             {params.system_id !== null && (
               <RhineButton
                 size="compact"
                 onClick={() => {
                   setParams((p) => ({ ...p, system_id: null }));
-                  setSysLabel("默认（按机库星系）");
+                  setSysName("");
                 }}
               >
-                清除
+                {t("dialogs.advanced.scoreParams.clear")}
               </RhineButton>
             )}
           </div>
@@ -232,7 +245,7 @@ export const ScoreParamsDialog: React.FC<{
               value={sysQuery}
               onChange={setSysQuery}
               onDebouncedChange={(q) => void handleSystemSearch(q)}
-              placeholder="搜索星系名称覆盖制造系统成本指数..."
+              placeholder={t("dialogs.advanced.scoreParams.systemSearchPlaceholder")}
               className="w-full"
             />
             {sysHits.length > 0 && (
@@ -243,7 +256,7 @@ export const ScoreParamsDialog: React.FC<{
                     type="button"
                     onClick={() => {
                       setParams((p) => ({ ...p, system_id: s.solar_system_id }));
-                      setSysLabel(`${s.name} (#${s.solar_system_id})`);
+                      setSysName(s.name);
                       setSysQuery("");
                       setSysHits([]);
                     }}

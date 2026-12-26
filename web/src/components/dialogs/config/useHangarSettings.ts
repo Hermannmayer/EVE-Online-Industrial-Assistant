@@ -3,6 +3,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../../stores/useShellStore";
 import { apiGet, apiSend } from "../../../lib/api";
 import {
@@ -14,6 +15,7 @@ import {
 } from "./hangarSchema";
 
 export function useHangarSettings() {
+  const { t, i18n } = useTranslation();
 
   const open = useShellStore((s) => s.activeDialog === "hangar-settings");
   const closeDialog = useShellStore((s) => s.closeDialog);
@@ -90,9 +92,9 @@ export function useHangarSettings() {
         setSelectedId((prev) => (prev && list.some((h) => h.id === prev) ? prev : list[0]?.id ?? null));
       }
     } catch (err) {
-      setError(`读取机库配置失败：${String(err)}`);
+      setError(i18n.t("dialogs.config.useHangarSettings.loadError", { error: String(err) }));
     }
-  }, []);
+  }, [i18n]);
 
   useEffect(() => {
     if (!open) return;
@@ -173,9 +175,16 @@ export function useHangarSettings() {
         if (rig.time_bonus) timeMult *= 1 + rig.time_bonus / 100;
       }
     }
-    const taxStr = currentDraft.tax_follow_default ? "跟随默认" : `${currentDraft.tax_value.toFixed(3)}%`;
-    return `当前加成: 材料 ${matMult.toFixed(4)} / 时间 ${timeMult.toFixed(4)} / 安装费 ${costMult.toFixed(4)} | 设施税 ${taxStr}`;
-  }, [currentDraft, rigCatalogs]);
+    const taxStr = currentDraft.tax_follow_default
+      ? i18n.t("dialogs.config.useHangarSettings.summaryTaxFollowDefault")
+      : `${currentDraft.tax_value.toFixed(3)}%`;
+    return i18n.t("dialogs.config.useHangarSettings.summary", {
+      mat: matMult.toFixed(4),
+      time: timeMult.toFixed(4),
+      cost: costMult.toFixed(4),
+      tax: taxStr,
+    });
+  }, [currentDraft, rigCatalogs, i18n.language]);
 
   const handleInlineSubmit = async () => {
     const name = inlineName.trim();
@@ -186,17 +195,25 @@ export function useHangarSettings() {
         const res = await apiSend<{ id: number }>("POST", "/api/system/hangars", { name });
         setInlineMode(null);
         setInlineName("");
-        pushToast("机库设置", `已新建机库「${name}」`, "success");
+        pushToast(
+          t("dialogs.config.useHangarSettings.toastTitle"),
+          t("dialogs.config.useHangarSettings.createSuccess", { name }),
+          "success"
+        );
         await loadHangars(res.id);
       } else if (inlineMode === "rename" && selectedId !== null) {
         await apiSend("PATCH", `/api/system/hangars/${selectedId}`, { name });
         setInlineMode(null);
         setInlineName("");
-        pushToast("机库设置", `已重命名为「${name}」`, "success");
+        pushToast(
+          t("dialogs.config.useHangarSettings.toastTitle"),
+          t("dialogs.config.useHangarSettings.renameSuccess", { name }),
+          "success"
+        );
         await loadHangars(selectedId);
       }
     } catch (err) {
-      setError(`操作失败：${String(err)}`);
+      setError(t("dialogs.config.useHangarSettings.operationFailed", { error: String(err) }));
     }
   };
 
@@ -231,11 +248,15 @@ export function useHangarSettings() {
           ? `?repoint_to=${encodeURIComponent(String(deleteTarget.repointTo))}`
           : "";
       await apiSend("DELETE", `/api/system/hangars/${deleteTarget.id}${query}`);
-      pushToast("机库设置", `已删除机库「${deleteTarget.name}」`, "info");
+      pushToast(
+        t("dialogs.config.useHangarSettings.toastTitle"),
+        t("dialogs.config.useHangarSettings.deleteSuccess", { name: deleteTarget.name }),
+        "info"
+      );
       setDeleteTarget(null);
       await loadHangars();
     } catch (err) {
-      setError(`删除失败：${String(err)}`);
+      setError(t("dialogs.config.useHangarSettings.deleteError", { error: String(err) }));
     }
   };
 
@@ -262,10 +283,14 @@ export function useHangarSettings() {
           trade: defaults.trade === "" ? null : Number(defaults.trade),
         });
       }
-      pushToast("机库设置", "机库配置与默认机库已保存", "success");
+      pushToast(
+        t("dialogs.config.useHangarSettings.toastTitle"),
+        t("dialogs.config.useHangarSettings.saveSuccess"),
+        "success"
+      );
       closeDialog();
     } catch (err) {
-      setError(`保存失败：${String(err)}`);
+      setError(t("dialogs.config.useHangarSettings.saveError", { error: String(err) }));
     } finally {
       setSaving(false);
     }

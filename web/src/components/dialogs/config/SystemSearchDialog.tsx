@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton, RhineSearchField } from "../../ui/RhineControls";
 import { apiGet } from "../../../lib/api";
@@ -26,7 +27,8 @@ export const SystemSearchDialog: React.FC<{
   onOpenChange: (o: boolean) => void;
   onSelect: (sys: SystemSearchRow) => void;
   title?: string;
-}> = ({ open, onOpenChange, onSelect, title = "选择星系" }) => {
+}> = ({ open, onOpenChange, onSelect, title }) => {
+  const { t, i18n } = useTranslation();
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<SystemSearchRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -42,12 +44,12 @@ export const SystemSearchDialog: React.FC<{
       );
       setRows(Array.isArray(list) ? list : []);
     } catch (err) {
-      setError(`搜索星系失败：${String(err)}`);
+      setError(i18n.t("dialogs.config.systemSearch.searchFailed", { error: String(err) }));
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [i18n]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,16 +73,16 @@ export const SystemSearchDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={title}
+      title={title ?? t("dialogs.config.systemSearch.title")}
       subtitle="SYSTEM SELECTOR"
       width={560}
       height={480}
       error={error}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>{t("dialogs.config.systemSearch.cancel")}</RhineButton>
           <RhineButton variant="primary" disabled={!selectedRow} onClick={confirm}>
-            确定
+            {t("dialogs.config.systemSearch.confirm")}
           </RhineButton>
         </>
       }
@@ -91,7 +93,7 @@ export const SystemSearchDialog: React.FC<{
           onChange={setQuery}
           onDebouncedChange={(q) => void fetchSystems(q)}
           onSubmit={(q) => void fetchSystems(q)}
-          placeholder="输入星系名（如 Jita / 吉他）..."
+          placeholder={t("dialogs.config.systemSearch.placeholder")}
           className="w-full"
         />
 
@@ -99,22 +101,26 @@ export const SystemSearchDialog: React.FC<{
           <table className="w-full text-left border-collapse" style={{ fontSize: "var(--fs-sm)" }}>
             <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
               <tr>
-                <th className="px-2.5 py-1.5 font-medium">星系名称</th>
-                <th className="px-2.5 py-1.5 font-medium text-right w-24">安全等级</th>
-                <th className="px-2.5 py-1.5 font-medium text-right w-28">星系 ID</th>
+                <th className="px-2.5 py-1.5 font-medium">{t("dialogs.config.systemSearch.columnName")}</th>
+                <th className="px-2.5 py-1.5 font-medium text-right w-24">
+                  {t("dialogs.config.systemSearch.columnSecurity")}
+                </th>
+                <th className="px-2.5 py-1.5 font-medium text-right w-28">
+                  {t("dialogs.config.systemSearch.columnId")}
+                </th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
                   <td colSpan={3} className="px-3 py-8 text-center text-[var(--text-secondary)]">
-                    正在检索星系...
+                    {t("dialogs.config.systemSearch.searching")}
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
                   <td colSpan={3} className="px-3 py-8 text-center text-[var(--text-secondary)]">
-                    未找到匹配星系
+                    {t("dialogs.config.systemSearch.noMatches")}
                   </td>
                 </tr>
               ) : (
@@ -150,8 +156,12 @@ export const SystemSearchDialog: React.FC<{
         </div>
 
         <div className="flex items-center justify-between text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-          <span>共 {rows.length} 个匹配结果</span>
-          <span>双击行或点击「确定」选中</span>
+          <span>{t("dialogs.config.systemSearch.resultsCount", { count: rows.length })}</span>
+          <span>
+            {t("dialogs.config.systemSearch.selectHint", {
+              confirm: t("dialogs.config.systemSearch.confirm"),
+            })}
+          </span>
         </div>
       </div>
     </RhineDialog>

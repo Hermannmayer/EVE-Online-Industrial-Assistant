@@ -1,7 +1,9 @@
 /** 单品 1-tick 市场挂单建议弹窗。 */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, fmtNum } from "../../../lib/api";
+import i18n from "../../../i18n";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineButton, RhineInput, RhineSearchField } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -49,6 +51,14 @@ interface AdviceSuggestItem {
   icon_url?: string;
 }
 
+const HUB_LABEL_KEYS: Record<string, string> = {
+  Jita: "dialogs.extended.marketAdvice.hubs.jita",
+  Amarr: "dialogs.extended.marketAdvice.hubs.amarr",
+  Dodixie: "dialogs.extended.marketAdvice.hubs.dodixie",
+  Rens: "dialogs.extended.marketAdvice.hubs.rens",
+  Hek: "dialogs.extended.marketAdvice.hubs.hek",
+};
+
 function adviceTokenColor(token?: string): string {
   switch (token) {
     case "ACCENT_GREEN":
@@ -69,7 +79,12 @@ function adviceTokenColor(token?: string): string {
 function fmtAdvicePrice(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
   const n = Number(value);
-  if (Math.abs(n) >= 1) return n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (Math.abs(n) >= 1) {
+    return n.toLocaleString(i18n.resolvedLanguage || i18n.language || "zh-CN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
   return n.toFixed(6).replace(/0+$/, "").replace(/\.$/, "") || "0";
 }
 
@@ -99,6 +114,7 @@ export const MarketAdviceDialog: React.FC<{
   salesTaxPct = null,
   minDailyVolume = 10,
 }) => {
+  const { t } = useTranslation();
   const [activeTypeId, setActiveTypeId] = useState<number | null>(typeId ?? null);
   const [activeName, setActiveName] = useState<string>(itemName);
   const [hub, setHub] = useState<string>(region || "Jita");
@@ -147,7 +163,7 @@ export const MarketAdviceDialog: React.FC<{
       if (res.name) setActiveName(res.name);
     } catch (err) {
       setAdvice(null);
-      setError(`获取市场建议失败：${String(err)}`);
+      setError(t("dialogs.extended.marketAdvice.fetchFailed", { error: String(err) }));
     } finally {
       setLoading(false);
     }
@@ -180,8 +196,12 @@ export const MarketAdviceDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="挂单建议（1-tick 市场分析）"
-      subtitle={activeTypeId ? `${displayName} · #${activeTypeId} · ${hub}` : "请选择物品查看单品挂单 / 吃单判定"}
+      title={t("dialogs.extended.marketAdvice.title")}
+      subtitle={
+        activeTypeId
+          ? `${displayName} · #${activeTypeId} · ${hub}`
+          : t("dialogs.extended.marketAdvice.subtitleEmpty")
+      }
       width={720}
       height={580}
       error={error}
@@ -193,22 +213,30 @@ export const MarketAdviceDialog: React.FC<{
                 onOpenChange(false);
                 if (activeTypeId && hasAdvice) {
                   onAskAi(
-                    `请基于以下数据进一步研判物品「${displayName}」(#${activeTypeId}, ${hub})：` +
-                      `结论=${advice?.title || advice?.verdict}，建议买价=${fmtAdvicePrice(advice?.suggestedBuyPrice)}，` +
-                      `建议卖价=${fmtAdvicePrice(advice?.suggestedSellPrice)}，价差=${fmtAdvicePct(advice?.spreadPct)}，` +
-                      `净价差=${fmtAdvicePct(advice?.net_spread_pct)}，近7天日均=${advice?.dayVolume ?? "未知"}，` +
-                      `安全日量=${advice?.safe_daily_volume ?? "未知"}，90日分位=${advice?.percentile_90d ?? "未知"}%。`
+                    t("dialogs.extended.marketAdvice.aiPromptItem", {
+                      name: displayName,
+                      id: activeTypeId,
+                      hub,
+                      conclusion: advice?.title || advice?.verdict,
+                      buyPrice: fmtAdvicePrice(advice?.suggestedBuyPrice),
+                      sellPrice: fmtAdvicePrice(advice?.suggestedSellPrice),
+                      spread: fmtAdvicePct(advice?.spreadPct),
+                      netSpread: fmtAdvicePct(advice?.net_spread_pct),
+                      dayVolume: advice?.dayVolume ?? t("dialogs.extended.marketAdvice.unknown"),
+                      safeVolume: advice?.safe_daily_volume ?? t("dialogs.extended.marketAdvice.unknown"),
+                      percentile: advice?.percentile_90d ?? t("dialogs.extended.marketAdvice.unknown"),
+                    })
                   );
                 } else {
-                  onAskAi("请结合当前关注列表价差与高汇率 LP 商店条目，给出今天最值得执行的交易与制造建议");
+                  onAskAi(t("dialogs.extended.marketAdvice.aiPromptDefault"));
                 }
               }}
             >
-              交给 AI 深度研判
+              {t("dialogs.extended.marketAdvice.askAi")}
             </RhineButton>
           )}
           <RhineButton variant="primary" onClick={() => onOpenChange(false)}>
-            关闭
+            {t("dialogs.extended.marketAdvice.close")}
           </RhineButton>
         </>
       }
@@ -222,7 +250,11 @@ export const MarketAdviceDialog: React.FC<{
                 value={searchQuery}
                 onChange={setSearchQuery}
                 onDebouncedChange={(q) => void handleSearch(q)}
-                placeholder={activeTypeId ? "切换其他物品（名称或 Type ID）..." : "搜索物品名称或 Type ID 查看建议..."}
+                placeholder={
+                  activeTypeId
+                    ? t("dialogs.extended.marketAdvice.searchPlaceholderActive")
+                    : t("dialogs.extended.marketAdvice.searchPlaceholder")
+                }
                 className="w-full"
               />
               {searchHits.length > 0 && (
@@ -261,7 +293,7 @@ export const MarketAdviceDialog: React.FC<{
               )}
             </div>
             <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-              <span>枢纽</span>
+              <span>{t("dialogs.extended.marketAdvice.hub")}</span>
               <select
                 value={hub}
                 onChange={(e) => setHub(e.target.value)}
@@ -270,7 +302,7 @@ export const MarketAdviceDialog: React.FC<{
               >
                 {TRADE_HUBS.map((h) => (
                   <option key={h.name} value={h.name}>
-                    {h.label}
+                    {t(HUB_LABEL_KEYS[h.name] ?? "dialogs.extended.marketAdvice.hub")}
                   </option>
                 ))}
               </select>
@@ -278,29 +310,29 @@ export const MarketAdviceDialog: React.FC<{
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <RhineInput
-              label="经纪人费率(%)"
+              label={t("dialogs.extended.marketAdvice.brokerFeeLabel")}
               type="number"
               step="0.1"
               min={0}
               max={20}
-              placeholder="默认基础"
+              placeholder={t("dialogs.extended.marketAdvice.defaultPlaceholder")}
               value={brokerInput}
               onChange={(e) => setBrokerInput(e.target.value)}
               className="w-24"
             />
             <RhineInput
-              label="销售税(%)"
+              label={t("dialogs.extended.marketAdvice.salesTaxLabel")}
               type="number"
               step="0.1"
               min={0}
               max={20}
-              placeholder="默认基础"
+              placeholder={t("dialogs.extended.marketAdvice.defaultPlaceholder")}
               value={taxInput}
               onChange={(e) => setTaxInput(e.target.value)}
               className="w-24"
             />
             <RhineInput
-              label="薄市场门槛"
+              label={t("dialogs.extended.marketAdvice.thinMarketLabel")}
               type="number"
               min={0}
               value={minVolInput}
@@ -315,7 +347,9 @@ export const MarketAdviceDialog: React.FC<{
                 if (activeTypeId) void fetchAdvice(activeTypeId, hub, brokerInput, taxInput, minVolInput);
               }}
             >
-              {loading ? "计算中..." : "重算建议"}
+              {loading
+                ? t("dialogs.extended.marketAdvice.calculating")
+                : t("dialogs.extended.marketAdvice.recalculate")}
             </RhineButton>
           </div>
         </div>
@@ -323,14 +357,18 @@ export const MarketAdviceDialog: React.FC<{
         {/* 主体 */}
         {!activeTypeId ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-1.5 text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px] p-8 text-center">
-            <span>请在上方搜索框选择一只物品查看单品 1-tick 市场建议</span>
-            <span style={{ fontSize: "var(--fs-sm)" }}>也可在「可制造物品」或物品查询详情中直接右键打开</span>
+            <span>{t("dialogs.extended.marketAdvice.emptyTitle")}</span>
+            <span style={{ fontSize: "var(--fs-sm)" }}>
+              {t("dialogs.extended.marketAdvice.emptyHint")}
+            </span>
           </div>
         ) : loading ? (
-          <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)]">正在分析本地行情与挂单深度...</div>
+          <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)]">
+            {t("dialogs.extended.marketAdvice.loading")}
+          </div>
         ) : !hasAdvice ? (
           <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px] p-8 text-center">
-            没有取到这只物品的挂单/成交数据 —— 先在主界面「更新价格」补齐本地行情
+            {t("dialogs.extended.marketAdvice.noData")}
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-auto space-y-2.5 pr-1">
@@ -361,7 +399,7 @@ export const MarketAdviceDialog: React.FC<{
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
                 <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                  1-tick 建议买价
+                  {t("dialogs.extended.marketAdvice.suggestedBuyLabel")}
                 </div>
                 <div className="font-mono font-semibold text-[var(--accent-green)] tabular-nums">
                   {fmtAdvicePrice(advice?.suggestedBuyPrice)}
@@ -369,7 +407,7 @@ export const MarketAdviceDialog: React.FC<{
               </div>
               <div className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
                 <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                  1-tick 建议卖价
+                  {t("dialogs.extended.marketAdvice.suggestedSellLabel")}
                 </div>
                 <div className="font-mono font-semibold text-[var(--accent-red)] tabular-nums">
                   {fmtAdvicePrice(advice?.suggestedSellPrice)}
@@ -377,7 +415,7 @@ export const MarketAdviceDialog: React.FC<{
               </div>
               <div className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
                 <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                  净价差 / 毛价差
+                  {t("dialogs.extended.marketAdvice.netGrossSpreadLabel")}
                 </div>
                 <div
                   className={`font-mono font-semibold tabular-nums ${
@@ -389,7 +427,7 @@ export const MarketAdviceDialog: React.FC<{
               </div>
               <div className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
                 <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                  90 日价格分位
+                  {t("dialogs.extended.marketAdvice.percentileLabel")}
                 </div>
                 <div className="font-mono font-semibold text-[var(--text-bright)] tabular-nums">
                   {advice?.percentile_90d == null ? "—" : `${Number(advice.percentile_90d).toFixed(1)}%`}
@@ -400,43 +438,65 @@ export const MarketAdviceDialog: React.FC<{
             {/* 关键数字 */}
             <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1.5">
               <div className="font-semibold text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                关键数字
+                {t("dialogs.extended.marketAdvice.keyFigures")}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1" style={{ fontSize: "var(--fs-sm)" }}>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">价差（卖 − 买）</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {t("dialogs.extended.marketAdvice.spreadLabel")}
+                  </span>
                   <span className="font-mono text-[var(--text-primary)]">{fmtAdvicePct(advice?.spreadPct)}</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">来回费用（买+卖+税）</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {t("dialogs.extended.marketAdvice.roundTripFeesLabel")}
+                  </span>
                   <span className="font-mono text-[var(--text-primary)]">{fmtAdvicePct(advice?.roundTripFeePct)}</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">近 7 天日均成交</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {t("dialogs.extended.marketAdvice.avgDailyVolumeLabel")}
+                  </span>
                   <span className="font-mono text-[var(--text-primary)]">
                     {advice?.dayVolume == null ? "—" : fmtNum(advice.dayVolume, 2)}
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">安全日成交（10%）</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {t("dialogs.extended.marketAdvice.safeDailyVolumeLabel")}
+                  </span>
                   <span className="font-mono text-[var(--text-primary)]">
                     {advice?.safe_daily_volume == null ? "—" : fmtNum(advice.safe_daily_volume, 1)}
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">卖单队列</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {t("dialogs.extended.marketAdvice.sellQueueLabel")}
+                  </span>
                   <span className="font-mono text-[var(--text-primary)]">
                     {advice?.orderVolume == null
                       ? "—"
-                      : `${fmtNum(advice.orderVolume)} 件${
-                          advice.turnDays == null ? "" : ` ≈ ${Number(advice.turnDays).toFixed(1)} 天`
-                        }`}
+                      : t("dialogs.extended.marketAdvice.orderQueueValue", {
+                          volume: fmtNum(advice.orderVolume),
+                          turnover:
+                            advice.turnDays == null
+                              ? ""
+                              : t("dialogs.extended.marketAdvice.orderQueueTurnover", {
+                                  days: Number(advice.turnDays).toFixed(1),
+                                }),
+                        })}
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">预计周转天数</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {t("dialogs.extended.marketAdvice.turnoverDaysLabel")}
+                  </span>
                   <span className="font-mono text-[var(--text-primary)]">
-                    {advice?.turnDays == null ? "—" : `${Number(advice.turnDays).toFixed(2)} 天`}
+                    {advice?.turnDays == null
+                      ? "—"
+                      : t("dialogs.extended.marketAdvice.turnoverDaysValue", {
+                          days: Number(advice.turnDays).toFixed(2),
+                        })}
                   </span>
                 </div>
               </div>
@@ -445,7 +505,7 @@ export const MarketAdviceDialog: React.FC<{
             {/* 买 / 卖建议 */}
             <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1.5">
               <div className="font-semibold text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                买 / 卖建议
+                {t("dialogs.extended.marketAdvice.buySellAdvice")}
               </div>
               <div className="text-[var(--text-primary)] leading-relaxed">{advice?.buyAdvice || "—"}</div>
               <div className="text-[var(--text-primary)] leading-relaxed">{advice?.sellAdvice || "—"}</div>
@@ -455,7 +515,7 @@ export const MarketAdviceDialog: React.FC<{
             {Array.isArray(advice?.reasons) && advice.reasons.length > 0 && (
               <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1">
                 <div className="font-semibold text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                  依据
+                  {t("dialogs.extended.marketAdvice.rationale")}
                 </div>
                 <ul className="space-y-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
                   {advice.reasons.map((r, i) => (
@@ -469,7 +529,9 @@ export const MarketAdviceDialog: React.FC<{
 
             {/* 口径 + 免责声明 */}
             <div className="text-[var(--text-secondary)] px-1" style={{ fontSize: "var(--fs-xs)" }}>
-              {advice?.caliber || "买卖价=挂单价；成交量=成交历史（近 7 个日历天）"}　· 规则推导，不构成投资建议
+              {t("dialogs.extended.marketAdvice.disclaimer", {
+                caliber: advice?.caliber || t("dialogs.extended.marketAdvice.defaultCaliber"),
+              })}
             </div>
           </div>
         )}

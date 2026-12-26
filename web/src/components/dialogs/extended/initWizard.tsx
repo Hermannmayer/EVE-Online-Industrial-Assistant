@@ -1,6 +1,7 @@
 /** 首次启动初始化向导弹窗与独立工具窗口。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { closeToolWindow } from "../../../lib/desktop";
@@ -16,6 +17,7 @@ export const InitWizardDialog: React.FC<{
   onOpenHangar: () => void;
   onTriggerSync: (domain: string) => void;
 }> = ({ open, onOpenChange, onOpenChar, onOpenHangar }) => {
+  const { t } = useTranslation();
   const ctrl = useInitWizardController({ enabled: open });
 
   const markSkipSession = () => {
@@ -31,7 +33,7 @@ export const InitWizardDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="数据初始化"
+      title={t("dialogs.extended.initWizard.title")}
       subtitle="DATA INITIALIZATION WIZARD"
       width={720}
       height={580}
@@ -41,7 +43,7 @@ export const InitWizardDialog: React.FC<{
           <div className="flex items-center gap-2">
             {ctrl.allDone ? (
               <RhineButton size="compact" variant="primary" onClick={() => onOpenChange(false)}>
-                完成并关闭
+                {t("dialogs.extended.initWizard.completeClose")}
               </RhineButton>
             ) : (
               <RhineButton
@@ -50,28 +52,30 @@ export const InitWizardDialog: React.FC<{
                 disabled={ctrl.isRunning}
                 onClick={() => void ctrl.runAction({ action: ctrl.doneCount > 0 ? "continue" : "start" })}
               >
-                {ctrl.doneCount > 0 ? "继续未完成" : "开始初始化"}
+                {ctrl.doneCount > 0
+                  ? t("dialogs.extended.initWizard.continueUnfinished")
+                  : t("dialogs.extended.initWizard.startInit")}
               </RhineButton>
             )}
             {ctrl.failedCount > 0 && !ctrl.isRunning && (
               <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "retry_failed" })}>
-                重试全部失败 ({ctrl.failedCount})
+                {t("dialogs.extended.initWizard.retryFailed", { count: ctrl.failedCount })}
               </RhineButton>
             )}
             <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "recheck" })}>
-              重新检测
+              {t("dialogs.extended.initWizard.recheck")}
             </RhineButton>
             <RhineButton size="compact" onClick={onOpenChar}>
-              人物配置
+              {t("dialogs.extended.initWizard.charConfig")}
             </RhineButton>
             <RhineButton size="compact" onClick={onOpenHangar}>
-              机库配置
+              {t("dialogs.extended.initWizard.hangarConfig")}
             </RhineButton>
           </div>
           <div className="flex items-center gap-2">
             {ctrl.isRunning && (
               <RhineButton size="compact" variant="danger" onClick={() => void ctrl.runAction({ action: "cancel" })}>
-                取消
+                {t("dialogs.extended.initWizard.cancel")}
               </RhineButton>
             )}
             <RhineButton
@@ -79,7 +83,9 @@ export const InitWizardDialog: React.FC<{
               variant={ctrl.criticalDone && !ctrl.allDone ? "primary" : "default"}
               onClick={markSkipSession}
             >
-              {ctrl.criticalDone && !ctrl.allDone ? "后台继续并进入" : "后台运行"}
+              {ctrl.criticalDone && !ctrl.allDone
+                ? t("dialogs.extended.initWizard.backgroundContinue")
+                : t("dialogs.extended.initWizard.backgroundRun")}
             </RhineButton>
           </div>
         </div>
@@ -91,6 +97,7 @@ export const InitWizardDialog: React.FC<{
 };
 
 export const InitWizardWindow: React.FC = () => {
+  const { t } = useTranslation();
   const openDialog = useShellStore((s) => s.openDialog);
   const autoStart = React.useMemo(() => {
     try {
@@ -118,7 +125,7 @@ export const InitWizardWindow: React.FC = () => {
   return (
     <StandaloneToolWindowShell
       toolKey="init-wizard"
-      title="数据初始化"
+      title={t("dialogs.extended.initWizard.title")}
       subtitle="DATA INITIALIZATION WIZARD"
       defaultOnTop
       onRefresh={() => void ctrl.runAction({ action: "recheck" })}
@@ -132,31 +139,35 @@ export const InitWizardWindow: React.FC = () => {
               disabled={ctrl.isRunning}
               onClick={() => void ctrl.runAction({ action: ctrl.doneCount > 0 ? "continue" : "start" })}
             >
-              {ctrl.doneCount > 0 ? "继续未完成" : "开始初始化"}
+              {ctrl.doneCount > 0
+                ? t("dialogs.extended.initWizard.continueUnfinished")
+                : t("dialogs.extended.initWizard.startInit")}
             </RhineButton>
           )}
           {ctrl.failedCount > 0 && !ctrl.isRunning && (
             <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "retry_failed" })}>
-              重试全部失败 ({ctrl.failedCount})
+              {t("dialogs.extended.initWizard.retryFailed", { count: ctrl.failedCount })}
             </RhineButton>
           )}
           {ctrl.isRunning && (
             <RhineButton size="compact" variant="danger" onClick={() => void ctrl.runAction({ action: "cancel" })}>
-              取消
+              {t("dialogs.extended.initWizard.cancel")}
             </RhineButton>
           )}
           <RhineButton size="compact" onClick={() => openDialog("char-settings")}>
-            人物配置
+            {t("dialogs.extended.initWizard.charConfig")}
           </RhineButton>
           <RhineButton size="compact" onClick={() => openDialog("hangar-settings")}>
-            机库配置
+            {t("dialogs.extended.initWizard.hangarConfig")}
           </RhineButton>
           <RhineButton
             size="compact"
             variant={ctrl.criticalDone && !ctrl.allDone ? "primary" : "default"}
             onClick={markSkipSession}
           >
-            {ctrl.criticalDone && !ctrl.allDone ? "后台继续并进入" : "后台运行"}
+            {ctrl.criticalDone && !ctrl.allDone
+              ? t("dialogs.extended.initWizard.backgroundContinue")
+              : t("dialogs.extended.initWizard.backgroundRun")}
           </RhineButton>
         </div>
       }

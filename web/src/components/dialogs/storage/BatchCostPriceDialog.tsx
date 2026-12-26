@@ -3,11 +3,20 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
+
+const HUB_LABEL_KEYS: Record<string, string> = {
+  Jita: "dialogs.storage.batchCostPrice.hubs.jita",
+  Amarr: "dialogs.storage.batchCostPrice.hubs.amarr",
+  Dodixie: "dialogs.storage.batchCostPrice.hubs.dodixie",
+  Rens: "dialogs.storage.batchCostPrice.hubs.rens",
+  Hek: "dialogs.storage.batchCostPrice.hubs.hek",
+};
 
 interface BatchCostPriceDialogProps {
   open: boolean;
@@ -22,6 +31,7 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
   items,
   onUpdated,
 }) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const [mode, setMode] = useState<"market" | "manual">("market");
   const [hub, setHub] = useState<string>("Jita");
@@ -53,7 +63,7 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
     if (mode === "manual") {
       const cost = Number(costValue);
       if (Number.isNaN(cost) || cost < 0) {
-        setError("请输入不小于 0 的成本价");
+        setError(t("dialogs.storage.batchCostPrice.errorInvalidCost"));
         return;
       }
       setSaving(true);
@@ -63,11 +73,18 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
           item_ids: itemIds,
           cost_price: cost,
         });
-        pushToast("批量更新成功", `已更新 ${res.updated ?? itemIds.length} 项成本价为 ${fmtIsk(cost, 2)} ISK`, "success");
+        pushToast(
+          t("dialogs.storage.batchCostPrice.manualSuccessTitle"),
+          t("dialogs.storage.batchCostPrice.manualSuccessMessage", {
+            count: res.updated ?? itemIds.length,
+            price: fmtIsk(cost, 2),
+          }),
+          "success"
+        );
         onUpdated();
         onOpenChange(false);
       } catch (err) {
-        setError(`更新失败：${String(err)}`);
+        setError(t("dialogs.storage.batchCostPrice.updateFailed", { error: String(err) }));
       } finally {
         setSaving(false);
       }
@@ -95,17 +112,31 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
       const skipCount = skipped.length > 0 ? skipped.length : typeof res.skipped === "number" ? res.skipped : 0;
       const skipMsg =
         skipCount > 0
-          ? `；${skipCount} 项无市场价未更新${skipped.length > 0 ? `（${skipped.slice(0, 3).join("、")}）` : ""}`
+          ? t("dialogs.storage.batchCostPrice.skippedSuffix", {
+              count: skipCount,
+              details:
+                skipped.length > 0
+                  ? t("dialogs.storage.batchCostPrice.skippedDetails", {
+                      names: skipped.slice(0, 3).join(t("dialogs.storage.batchCostPrice.nameSeparator")),
+                    })
+                  : "",
+            })
           : "";
       pushToast(
-        "已按市价批量定价",
-        `已更新 ${res.updated ?? itemIds.length} 项（${hub} ${priceType} ×${multiplier.toFixed(2)}）${skipMsg}`,
+        t("dialogs.storage.batchCostPrice.marketSuccessTitle"),
+        t("dialogs.storage.batchCostPrice.marketSuccessMessage", {
+          count: res.updated ?? itemIds.length,
+          hub,
+          priceType,
+          multiplier: multiplier.toFixed(2),
+          skipped: skipMsg,
+        }),
         "success"
       );
       onUpdated();
       onOpenChange(false);
     } catch (err) {
-      setError(`按市场价批量更新失败：${String(err)}`);
+      setError(t("dialogs.storage.batchCostPrice.marketUpdateFailed", { error: String(err) }));
     } finally {
       setSaving(false);
     }
@@ -115,15 +146,19 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="批量修改单位成本价"
-      subtitle={`已选 ${items.length} 条库存记录`}
+      title={t("dialogs.storage.batchCostPrice.title")}
+      subtitle={t("dialogs.storage.batchCostPrice.subtitle", { count: items.length })}
       width={500}
       error={error}
       footer={
         <>
-          <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+          <RhineButton onClick={() => onOpenChange(false)}>
+            {t("dialogs.storage.batchCostPrice.cancel")}
+          </RhineButton>
           <RhineButton variant="primary" disabled={saving || items.length === 0} onClick={() => void handleSave()}>
-            {saving ? "保存中..." : "确定"}
+            {saving
+              ? t("dialogs.storage.batchCostPrice.saving")
+              : t("dialogs.storage.batchCostPrice.confirm")}
           </RhineButton>
         </>
       }
@@ -139,7 +174,7 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
                 : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)]"
             }`}
           >
-            按市场价批量定价
+            {t("dialogs.storage.batchCostPrice.marketTab")}
           </button>
           <button
             type="button"
@@ -150,7 +185,7 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
                 : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)]"
             }`}
           >
-            手动统一设价
+            {t("dialogs.storage.batchCostPrice.manualTab")}
           </button>
         </div>
 
@@ -158,16 +193,24 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
           {items.slice(0, 20).map((it) => (
             <div key={it.id} className="flex justify-between py-0.5">
               <span className="truncate">{it.name}</span>
-              <span className="text-[var(--text-secondary)] tabular-nums ml-2">原：{fmtIsk(it.cost_price, 2)}</span>
+              <span className="text-[var(--text-secondary)] tabular-nums ml-2">
+                {t("dialogs.storage.batchCostPrice.originalPrice", { price: fmtIsk(it.cost_price, 2) })}
+              </span>
             </div>
           ))}
-          {items.length > 20 && <div className="text-[var(--text-secondary)] mt-1">...共 {items.length} 项</div>}
+          {items.length > 20 && (
+            <div className="text-[var(--text-secondary)] mt-1">
+              {t("dialogs.storage.batchCostPrice.moreItems", { count: items.length })}
+            </div>
+          )}
         </div>
 
         {mode === "market" ? (
           <div className="space-y-2.5">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[var(--text-secondary)] w-20 shrink-0">贸易中心</span>
+              <span className="text-[var(--text-secondary)] w-20 shrink-0">
+                {t("dialogs.storage.batchCostPrice.tradeHub")}
+              </span>
               <select
                 value={hub}
                 onChange={(e) => setHub(e.target.value)}
@@ -175,25 +218,29 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
               >
                 {TRADE_HUBS.map((h) => (
                   <option key={h.name} value={h.name}>
-                    {h.label}
+                    {t(HUB_LABEL_KEYS[h.name] ?? "dialogs.storage.batchCostPrice.tradeHub")}
                   </option>
                 ))}
               </select>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[var(--text-secondary)] w-20 shrink-0">价格来源</span>
+              <span className="text-[var(--text-secondary)] w-20 shrink-0">
+                {t("dialogs.storage.batchCostPrice.priceSource")}
+              </span>
               <select
                 value={priceType}
                 onChange={(e) => setPriceType(e.target.value as "sell" | "buy" | "avg")}
                 className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
               >
-                <option value="sell">卖单价 (Sell)</option>
-                <option value="buy">买单价 (Buy)</option>
-                <option value="avg">均价 (Avg)</option>
+                <option value="sell">{t("dialogs.storage.batchCostPrice.priceSell")}</option>
+                <option value="buy">{t("dialogs.storage.batchCostPrice.priceBuy")}</option>
+                <option value="avg">{t("dialogs.storage.batchCostPrice.priceAvg")}</option>
               </select>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-[var(--text-secondary)] w-20 shrink-0">材料倍率</span>
+              <span className="text-[var(--text-secondary)] w-20 shrink-0">
+                {t("dialogs.storage.batchCostPrice.materialMultiplier")}
+              </span>
               <RhineInput
                 type="number"
                 min={0.1}
@@ -204,16 +251,16 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
                 className="w-32 text-right tabular-nums"
               />
               <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                × 市场价
+                {t("dialogs.storage.batchCostPrice.marketPriceSuffix")}
               </span>
             </div>
             <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-              材料倍率与工业规划页共用同一设置，确定后同步写回。
+              {t("dialogs.storage.batchCostPrice.multiplierNote")}
             </div>
           </div>
         ) : (
           <RhineInput
-            label="统一成本价 (ISK)"
+            label={t("dialogs.storage.batchCostPrice.uniformCostLabel")}
             type="number"
             min={0}
             step={0.01}

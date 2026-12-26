@@ -3,12 +3,14 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
 import { apiGet } from "../../../lib/api";
 import { PROTOCOL_OPTIONS } from "./helpers";
 import type { AiSettingsController } from "./useAiSettings";
 
 export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) => {
+  const { t } = useTranslation();
   const {
     aiProviders,
     aiProvider,
@@ -45,6 +47,8 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
     setAiPriceOut,
     aiStatus,
     setAiStatus,
+    aiStatusTone,
+    setAiStatusTone,
     aiProviderHint,
     setAiProviderHint,
     aiFetchingModels,
@@ -71,11 +75,13 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                 {/* 卡片 1：连接与模型 */}
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
                   <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                    连接与模型
+                    {t("dialogs.settings.aiSettings.connectionModel")}
                   </div>
 
                   <div className="grid grid-cols-[84px_1fr] gap-x-3 gap-y-2 items-center">
-                    <span className="text-[var(--text-secondary)]">供应商</span>
+                    <span className="text-[var(--text-secondary)]">
+                      {t("dialogs.settings.aiSettings.provider")}
+                    </span>
                     <div className="flex items-center gap-2">
                       <select
                         value={aiProvider}
@@ -97,9 +103,9 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                             if (hit.fast_model && !aiFastModel.trim()) setAiFastModel(hit.fast_model);
                             if (hit.protocol !== undefined) setAiProtocol(hit.protocol);
                             if (hit.requires_key === false) {
-                              setAiProviderHint("本地模型免密钥运行；如服务在局域网其他机器，请勾选「允许局域网地址」。");
+                              setAiProviderHint("localNoKey");
                             } else if (hit.supports_model_list === false) {
-                              setAiProviderHint("该供应商可能不提供 /models 接口，可直接填写模型名。");
+                              setAiProviderHint("noModelList");
                             } else {
                               setAiProviderHint("");
                             }
@@ -108,7 +114,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                         }}
                         className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
                       >
-                        <option value="custom">自定义 (OpenAI 兼容)</option>
+                        <option value="custom">{t("dialogs.settings.aiSettings.customProvider")}</option>
                         {aiProviders.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.name}
@@ -116,11 +122,13 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                         ))}
                       </select>
                       <RhineButton size="compact" onClick={() => void detectLocal()}>
-                        检测本地模型
+                        {t("dialogs.settings.aiSettings.detectLocal")}
                       </RhineButton>
                     </div>
 
-                    <span className="text-[var(--text-secondary)]">协议驱动</span>
+                    <span className="text-[var(--text-secondary)]">
+                      {t("dialogs.settings.aiSettings.protocol")}
+                    </span>
                     <select
                       value={aiProtocol}
                       onChange={(e) => {
@@ -131,7 +139,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                     >
                       {PROTOCOL_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
-                          {opt.label}
+                          {t(opt.labelKey)}
                         </option>
                       ))}
                     </select>
@@ -157,15 +165,17 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                       }}
                       placeholder={
                         aiKeyMasked
-                          ? `已存 ${aiKeyMasked}（留空不改）`
+                          ? t("dialogs.settings.aiSettings.keySavedPlaceholder", { masked: aiKeyMasked })
                           : activePreset?.requires_key === false
-                          ? "本地服务无需 API Key"
+                          ? t("dialogs.settings.aiSettings.localNoKeyPlaceholder")
                           : "sk-…"
                       }
                       className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 outline-none focus:border-[var(--primary)]"
                     />
 
-                    <span className="text-[var(--text-secondary)]">主模型</span>
+                    <span className="text-[var(--text-secondary)]">
+                      {t("dialogs.settings.aiSettings.mainModel")}
+                    </span>
                     <div className="flex items-center gap-2">
                       <input
                         value={aiModel}
@@ -173,7 +183,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                           setAiModel(e.target.value);
                           setAiDirty(true);
                         }}
-                        placeholder="手动输入或从列表选择"
+                        placeholder={t("dialogs.settings.aiSettings.modelPlaceholder")}
                         className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 outline-none focus:border-[var(--primary)]"
                       />
                       <select
@@ -184,7 +194,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                         }}
                         className="w-[116px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 disabled:opacity-45"
                       >
-                        <option value="">选择 ▾</option>
+                        <option value="">{t("dialogs.settings.aiSettings.selectOption")}</option>
                         {aiModels.map((m) => (
                           <option key={m} value={m}>
                             {m}
@@ -192,11 +202,15 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                         ))}
                       </select>
                       <RhineButton size="compact" disabled={aiFetchingModels} onClick={() => void fetchAiModels()}>
-                        {aiFetchingModels ? "获取中…" : "获取模型"}
+                        {aiFetchingModels
+                          ? t("dialogs.settings.aiSettings.fetchingModels")
+                          : t("dialogs.settings.aiSettings.fetchModels")}
                       </RhineButton>
                     </div>
 
-                    <span className="text-[var(--text-secondary)]">轻量模型</span>
+                    <span className="text-[var(--text-secondary)]">
+                      {t("dialogs.settings.aiSettings.fastModel")}
+                    </span>
                     <div className="flex items-center gap-2">
                       <input
                         value={aiFastModel}
@@ -204,7 +218,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                           setAiFastModel(e.target.value);
                           setAiDirty(true);
                         }}
-                        placeholder="留空同主模型"
+                        placeholder={t("dialogs.settings.aiSettings.fastModelPlaceholder")}
                         className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 outline-none focus:border-[var(--primary)]"
                       />
                       <select
@@ -218,7 +232,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                         }}
                         className="w-[116px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 disabled:opacity-45"
                       >
-                        <option value="">选择 ▾</option>
+                        <option value="">{t("dialogs.settings.aiSettings.selectOption")}</option>
                         {aiModels.map((m) => (
                           <option key={m} value={m}>
                             {m}
@@ -230,7 +244,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
 
                   {aiProviderHint && (
                     <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                      {aiProviderHint}
+                      {t(`dialogs.settings.aiSettings.providerHints.${aiProviderHint}`)}
                     </div>
                   )}
                 </div>
@@ -238,11 +252,11 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                 {/* 卡片 2：参数配置 */}
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
                   <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                    参数配置
+                    {t("dialogs.settings.aiSettings.parameters")}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <RhineInput
-                      label="输出上限"
+                      label={t("dialogs.settings.aiSettings.maxTokens")}
                       type="number"
                       min={64}
                       max={131072}
@@ -254,7 +268,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                       className="w-full"
                     />
                     <RhineInput
-                      label="温度"
+                      label={t("dialogs.settings.aiSettings.temperature")}
                       type="number"
                       min={0}
                       max={2}
@@ -267,7 +281,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                       className="w-full"
                     />
                     <RhineInput
-                      label="上下文窗口"
+                      label={t("dialogs.settings.aiSettings.contextWindow")}
                       type="number"
                       min={0}
                       step={4096}
@@ -279,7 +293,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                       className="w-full"
                     />
                     <RhineInput
-                      label="请求超时 (秒)"
+                      label={t("dialogs.settings.aiSettings.requestTimeout")}
                       type="number"
                       min={10}
                       max={300}
@@ -292,7 +306,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                       className="w-full"
                     />
                     <RhineInput
-                      label="输入价 (¥/百万)"
+                      label={t("dialogs.settings.aiSettings.inputPrice")}
                       type="number"
                       step={0.01}
                       min={0}
@@ -304,7 +318,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                       className="w-full"
                     />
                     <RhineInput
-                      label="输出价 (¥/百万)"
+                      label={t("dialogs.settings.aiSettings.outputPrice")}
                       type="number"
                       step={0.01}
                       min={0}
@@ -327,7 +341,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                         }}
                         className="accent-[var(--primary)]"
                       />
-                      支持图片输入（多模态）
+                      {t("dialogs.settings.aiSettings.supportsImage")}
                     </label>
                     <label className="flex items-center gap-1.5 cursor-pointer">
                       <input
@@ -339,7 +353,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                         }}
                         className="accent-[var(--primary)]"
                       />
-                      允许局域网地址
+                      {t("dialogs.settings.aiSettings.allowLan")}
                     </label>
                   </div>
                 </div>
@@ -348,7 +362,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                      用量与诊断
+                      {t("dialogs.settings.aiSettings.usageDiagnostics")}
                     </div>
                     <span className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
                       {aiUsageText}
@@ -357,10 +371,14 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <RhineButton size="compact" disabled={aiTesting} onClick={() => void testAiConnection()}>
-                      {aiTesting ? "测试中…" : "测试连接"}
+                      {aiTesting
+                        ? t("dialogs.settings.aiSettings.testing")
+                        : t("dialogs.settings.aiSettings.testConnection")}
                     </RhineButton>
                     <RhineButton size="compact" onClick={() => void togglePromptPreview()}>
-                      {promptPreviewVisible ? "收起 Prompt" : "预览 Prompt"}
+                      {promptPreviewVisible
+                        ? t("dialogs.settings.aiSettings.hidePrompt")
+                        : t("dialogs.settings.aiSettings.showPrompt")}
                     </RhineButton>
                     <RhineButton
                       size="compact"
@@ -368,20 +386,22 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                         try {
                           const res = await apiGet<{ items?: unknown[]; tools?: unknown[] }>("/api/ai/tools");
                           const count = res.items?.length ?? res.tools?.length ?? 0;
-                          setAiStatus(`AI 工具注册正常，当前可用只读工具数：${count}`);
+                          setAiStatus(t("dialogs.settings.aiSettings.toolsOk", { count }));
+                          setAiStatusTone("success");
                         } catch (err) {
-                          setAiStatus(`检测失败: ${String(err)}`);
+                          setAiStatus(t("dialogs.settings.aiSettings.detectFailed", { error: String(err) }));
+                          setAiStatusTone("error");
                         }
                       }}
                     >
-                      检测工具链
+                      {t("dialogs.settings.aiSettings.checkTools")}
                     </RhineButton>
                   </div>
 
                   {aiStatus && (
                     <div
                       className={
-                        /失败|异常|错误/.test(aiStatus)
+                        aiStatusTone === "error"
                           ? "text-[var(--accent-red)]"
                           : "text-[var(--accent-green)]"
                       }
@@ -402,7 +422,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
                   )}
 
                   <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                    默认只读，写操作需经确认。密钥按系统账户加密保存。
+                    {t("dialogs.settings.aiSettings.footerNote")}
                   </div>
                 </div>
               </div>

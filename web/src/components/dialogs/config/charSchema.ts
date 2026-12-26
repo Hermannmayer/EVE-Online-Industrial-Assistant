@@ -2,6 +2,8 @@
  * 人物设置对话框的动态 Schema 类型、默认值与归一化函数。
  */
 
+import i18n from "../../../i18n";
+
 export interface SkillCategorySchema {
   name: string;
   icon: string;
@@ -30,12 +32,84 @@ export interface CharSchema {
   trade_hubs: TradeHubSchema[];
 }
 
-export const DEFAULT_SLOT_TITLES = ["插槽 A — 生产与研究", "插槽 B — 精炼与采矿", "插槽 C — 通用"];
+function liveStrings(readers: (() => string)[]): string[] {
+  const values: string[] = [];
+  readers.forEach((read, index) => {
+    Object.defineProperty(values, index, { enumerable: true, get: read });
+  });
+  return values;
+}
+
+export const DEFAULT_SLOT_TITLES: string[] = liveStrings([
+  () => i18n.t("dialogs.config.charSchema.slotTitles.a"),
+  () => i18n.t("dialogs.config.charSchema.slotTitles.b"),
+  () => i18n.t("dialogs.config.charSchema.slotTitles.c"),
+]);
 export const FALLBACK_HUBS: TradeHubSchema[] = [
-  { key: "jita", name: "吉他 Jita", faction_label: "派系声望 (加达里 Caldari):", corp_label: "军团声望 (加达里海军 Caldari Navy):" },
-  { key: "amarr", name: "艾玛 Amarr", faction_label: "派系声望 (艾玛 Amarr):", corp_label: "军团声望 (皇族 Emperor Family):" },
-  { key: "dodixie", name: "多迪 Dodixie", faction_label: "派系声望 (盖伦特 Gallente):", corp_label: "军团声望 (盖伦特统计局):" },
-  { key: "rens", name: "伦斯 Rens", faction_label: "派系声望 (米玛塔尔 Minmatar):", corp_label: "军团声望 (米玛塔尔矿业):" },
+  {
+    key: "jita",
+    get name() {
+      return i18n.t("dialogs.config.charSchema.hub.jita.name");
+    },
+    get faction_label() {
+      return i18n.t("dialogs.config.charSchema.factionLabel", {
+        name: i18n.t("dialogs.config.charSchema.hub.jita.factionName"),
+      });
+    },
+    get corp_label() {
+      return i18n.t("dialogs.config.charSchema.corpLabel", {
+        name: i18n.t("dialogs.config.charSchema.hub.jita.corpName"),
+      });
+    },
+  },
+  {
+    key: "amarr",
+    get name() {
+      return i18n.t("dialogs.config.charSchema.hub.amarr.name");
+    },
+    get faction_label() {
+      return i18n.t("dialogs.config.charSchema.factionLabel", {
+        name: i18n.t("dialogs.config.charSchema.hub.amarr.factionName"),
+      });
+    },
+    get corp_label() {
+      return i18n.t("dialogs.config.charSchema.corpLabel", {
+        name: i18n.t("dialogs.config.charSchema.hub.amarr.corpName"),
+      });
+    },
+  },
+  {
+    key: "dodixie",
+    get name() {
+      return i18n.t("dialogs.config.charSchema.hub.dodixie.name");
+    },
+    get faction_label() {
+      return i18n.t("dialogs.config.charSchema.factionLabel", {
+        name: i18n.t("dialogs.config.charSchema.hub.dodixie.factionName"),
+      });
+    },
+    get corp_label() {
+      return i18n.t("dialogs.config.charSchema.corpLabel", {
+        name: i18n.t("dialogs.config.charSchema.hub.dodixie.corpName"),
+      });
+    },
+  },
+  {
+    key: "rens",
+    get name() {
+      return i18n.t("dialogs.config.charSchema.hub.rens.name");
+    },
+    get faction_label() {
+      return i18n.t("dialogs.config.charSchema.factionLabel", {
+        name: i18n.t("dialogs.config.charSchema.hub.rens.factionName"),
+      });
+    },
+    get corp_label() {
+      return i18n.t("dialogs.config.charSchema.corpLabel", {
+        name: i18n.t("dialogs.config.charSchema.hub.rens.corpName"),
+      });
+    },
+  },
 ];
 
 const ICON_FALLBACK_MAP: Record<string, string> = {
@@ -90,16 +164,32 @@ export function normalizeSchema(raw: Record<string, unknown> | null): CharSchema
             return {
               key: String(h[0]),
               name: String(h[1]),
-              faction_label: `派系声望 (${String(h[2])}):`,
-              corp_label: `军团声望 (${String(h[3])}):`,
+              get faction_label() {
+                return i18n.t("dialogs.config.charSchema.factionLabel", { name: String(h[2]) });
+              },
+              get corp_label() {
+                return i18n.t("dialogs.config.charSchema.corpLabel", { name: String(h[3]) });
+              },
             };
           }
           const obj = h as Record<string, unknown>;
+          const explicitFactionLabel = obj.faction_label || obj.factionLabel;
+          const explicitCorpLabel = obj.corp_label || obj.corpLabel;
+          const factionName = String(obj.faction_name || obj.faction || "");
+          const corpName = String(obj.corp_name || obj.corp || "");
           return {
             key: String(obj.key || obj.id || ""),
             name: String(obj.name || obj.label || ""),
-            faction_label: String(obj.faction_label || obj.factionLabel || `派系声望 (${obj.faction_name || obj.faction || ""}):`),
-            corp_label: String(obj.corp_label || obj.corpLabel || `军团声望 (${obj.corp_name || obj.corp || ""}):`),
+            get faction_label() {
+              return explicitFactionLabel
+                ? String(explicitFactionLabel)
+                : i18n.t("dialogs.config.charSchema.factionLabel", { name: factionName });
+            },
+            get corp_label() {
+              return explicitCorpLabel
+                ? String(explicitCorpLabel)
+                : i18n.t("dialogs.config.charSchema.corpLabel", { name: corpName });
+            },
           };
         })
       : FALLBACK_HUBS;

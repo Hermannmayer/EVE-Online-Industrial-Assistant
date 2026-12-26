@@ -3,6 +3,7 @@
  */
 
 import React, { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton } from "../../ui/RhineControls";
@@ -14,31 +15,32 @@ export const BlueprintImportChangeDialog: React.FC<{
   changes: BlueprintImportChangeItem[];
   statusText?: string;
 }> = ({ open, onOpenChange, changes, statusText = "" }) => {
+  const { t } = useTranslation();
   const headerText = useMemo(() => {
-    if (!changes.length) return "蓝图库无变动";
+    if (!changes.length) return t("dialogs.storage.blueprintImportChange.noChanges");
     const inc = changes.filter((c) => c.qty_delta > 0 && c.action !== "new").length;
     const dec = changes.filter((c) => c.qty_delta < 0 && c.action !== "delete").length;
     const added = changes.filter((c) => c.action === "new").length;
     const removed = changes.filter((c) => c.action === "delete").length;
-    const parts = [`共 ${changes.length} 项变化`];
-    if (added) parts.push(`新增 ${added}`);
-    if (removed) parts.push(`删除 ${removed}`);
-    if (inc) parts.push(`增加 ${inc}`);
-    if (dec) parts.push(`减少 ${dec}`);
-    return parts.join("，");
-  }, [changes]);
+    const parts = [t("dialogs.storage.blueprintImportChange.total", { value: changes.length })];
+    if (added) parts.push(t("dialogs.storage.blueprintImportChange.added", { value: added }));
+    if (removed) parts.push(t("dialogs.storage.blueprintImportChange.removed", { value: removed }));
+    if (inc) parts.push(t("dialogs.storage.blueprintImportChange.increased", { value: inc }));
+    if (dec) parts.push(t("dialogs.storage.blueprintImportChange.decreased", { value: dec }));
+    return parts.join(t("dialogs.storage.blueprintImportChange.separator"));
+  }, [changes, t]);
 
   return (
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="蓝图导入完成 — 变动汇总"
+      title={t("dialogs.storage.blueprintImportChange.title")}
       subtitle="BLUEPRINT RECONCILIATION"
       width={720}
       height={460}
       footer={
         <RhineButton variant="primary" onClick={() => onOpenChange(false)}>
-          关闭
+          {t("dialogs.storage.blueprintImportChange.close")}
         </RhineButton>
       }
     >
@@ -53,16 +55,22 @@ export const BlueprintImportChangeDialog: React.FC<{
           <table className="w-full border-collapse" style={{ fontSize: "var(--fs-base)" }}>
             <thead className="sticky top-0 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]">
               <tr>
-                <th className="px-2.5 py-1.5 text-left font-medium">蓝图</th>
-                <th className="px-2.5 py-1.5 text-left font-medium w-44">属性</th>
-                <th className="px-2.5 py-1.5 text-right font-medium w-40">数量 前 → 后</th>
+                <th className="px-2.5 py-1.5 text-left font-medium">
+                  {t("dialogs.storage.blueprintImportChange.columnBlueprint")}
+                </th>
+                <th className="px-2.5 py-1.5 text-left font-medium w-44">
+                  {t("dialogs.storage.blueprintImportChange.columnAttribute")}
+                </th>
+                <th className="px-2.5 py-1.5 text-right font-medium w-40">
+                  {t("dialogs.storage.blueprintImportChange.columnQuantity")}
+                </th>
               </tr>
             </thead>
             <tbody>
               {changes.length === 0 ? (
                 <tr>
                   <td colSpan={3} className="p-8 text-center text-[var(--text-secondary)]">
-                    无蓝图数量变动记录
+                    {t("dialogs.storage.blueprintImportChange.empty")}
                   </td>
                 </tr>
               ) : (

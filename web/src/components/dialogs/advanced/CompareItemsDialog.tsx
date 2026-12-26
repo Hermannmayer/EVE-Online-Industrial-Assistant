@@ -1,5 +1,6 @@
 /** 多物品 3 模式横向对比弹窗。 */
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
 import { TRADE_HUBS } from "../../../theme/tokens";
@@ -17,6 +18,7 @@ export const CompareItemsDialog: React.FC<{
   initialMode?: CompareMode;
   defaultHub?: string;
 }> = ({ open, onOpenChange, initialItems, initialMode = "manufacturing", defaultHub = "Jita" }) => {
+  const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SuggestItem[]>([]);
   const [items, setItems] = useState<CompareInputItem[]>([]);
@@ -75,7 +77,7 @@ export const CompareItemsDialog: React.FC<{
     if (items.length === 0) return;
     setComparing(true);
     setError("");
-    setStatusText("正在计算对比结果...");
+    setStatusText(t("dialogs.advanced.compareItems.computing"));
     try {
       const res = await apiSend<CompareResponse>("POST", "/api/query/compare", {
         items,
@@ -91,11 +93,19 @@ export const CompareItemsDialog: React.FC<{
         tax,
       });
       setResult(res);
-      const bestText = res.best ? ` · 最优项：${res.best.name}` : "";
-      setStatusText(`对比完成：共 ${res.rows.length} 项（有效 ${res.valid_count} 项）${bestText}`);
+      const bestText = res.best
+        ? t("dialogs.advanced.compareItems.bestSuffix", { name: res.best.name })
+        : "";
+      setStatusText(
+        t("dialogs.advanced.compareItems.compareDone", {
+          count: res.rows.length,
+          valid: res.valid_count,
+          best: bestText,
+        })
+      );
     } catch (err) {
       setResult(null);
-      setError(`对比计算失败：${String(err)}`);
+      setError(t("dialogs.advanced.compareItems.compareFailed", { error: String(err) }));
       setStatusText("");
     } finally {
       setComparing(false);
@@ -114,14 +124,14 @@ export const CompareItemsDialog: React.FC<{
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setStatusText("已导出 CSV 文件");
+    setStatusText(t("dialogs.advanced.compareItems.csvExported"));
   };
 
   const handleCopyCsv = async () => {
     const csvText = result?.csv_text;
     if (!csvText) return;
     await copyToClipboard(csvText);
-    setStatusText("已复制全部 CSV 数据到剪贴板");
+    setStatusText(t("dialogs.advanced.compareItems.csvCopied"));
   };
 
   const bestId = result?.best?.type_id ?? null;
@@ -130,15 +140,15 @@ export const CompareItemsDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="多物品批量对比"
-      subtitle="支持制造 / 贸易 / 反应 3 模式横向对比并高亮最优项"
+      title={t("dialogs.advanced.compareItems.title")}
+      subtitle={t("dialogs.advanced.compareItems.subtitle")}
       width={900}
       height={640}
       error={error}
       footer={
         <div className="flex items-center justify-between w-full gap-2 flex-wrap">
           <span className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-sm)" }}>
-            {statusText || `已添加 ${items.length} 项物品`}
+            {statusText || t("dialogs.advanced.compareItems.addedCount", { count: items.length })}
           </span>
           <div className="flex items-center gap-2">
             <RhineButton
@@ -146,16 +156,18 @@ export const CompareItemsDialog: React.FC<{
               disabled={!result?.csv_text}
               onClick={() => void handleCopyCsv()}
             >
-              复制 CSV
+              {t("dialogs.advanced.compareItems.copyCsv")}
             </RhineButton>
             <RhineButton
               size="compact"
               disabled={!result?.csv_text}
               onClick={handleDownloadCsv}
             >
-              导出 CSV
+              {t("dialogs.advanced.compareItems.exportCsv")}
             </RhineButton>
-            <RhineButton onClick={() => onOpenChange(false)}>关闭</RhineButton>
+            <RhineButton onClick={() => onOpenChange(false)}>
+              {t("dialogs.advanced.compareItems.close")}
+            </RhineButton>
           </div>
         </div>
       }
@@ -182,7 +194,7 @@ export const CompareItemsDialog: React.FC<{
               onSubmit={() => {
                 if (hits.length > 0) addItem(hits[0]);
               }}
-              placeholder="搜索物品名称或 Type ID 加入对比..."
+              placeholder={t("dialogs.advanced.compareItems.searchPlaceholder")}
               className="w-full"
             />
             {hits.length > 0 && (
@@ -210,7 +222,7 @@ export const CompareItemsDialog: React.FC<{
               if (hits.length > 0) addItem(hits[0]);
             }}
           >
-            添加
+            {t("dialogs.advanced.compareItems.add")}
           </RhineButton>
           <RhineButton
             disabled={items.length === 0}
@@ -220,7 +232,7 @@ export const CompareItemsDialog: React.FC<{
               setStatusText("");
             }}
           >
-            清空
+            {t("dialogs.advanced.compareItems.clear")}
           </RhineButton>
         </div>
 
@@ -239,7 +251,7 @@ export const CompareItemsDialog: React.FC<{
                   type="button"
                   onClick={() => setItems((prev) => prev.filter((x) => x.type_id !== it.type_id))}
                   className="ml-0.5 text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer"
-                  aria-label="移除"
+                  aria-label={t("dialogs.advanced.compareItems.removeAria")}
                 >
                   ×
                 </button>
@@ -266,7 +278,7 @@ export const CompareItemsDialog: React.FC<{
                 }`}
                 style={{ fontSize: "var(--fs-sm)" }}
               >
-                {m.label}
+                {t(m.labelKey)}
               </button>
             ))}
           </div>
@@ -274,7 +286,7 @@ export const CompareItemsDialog: React.FC<{
           {mode === "trade" ? (
             <>
               <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                <span>买入</span>
+                <span>{t("dialogs.advanced.compareItems.buyHubLabel")}</span>
                 <select
                   value={buyHub}
                   onChange={(e) => setBuyHub(e.target.value)}
@@ -289,12 +301,12 @@ export const CompareItemsDialog: React.FC<{
                   onChange={(e) => setBuySide(e.target.value === "buy" ? "buy" : "sell")}
                   className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
                 >
-                  <option value="sell">卖单价</option>
-                  <option value="buy">买单价</option>
+                  <option value="sell">{t("dialogs.advanced.compareItems.priceSideSell")}</option>
+                  <option value="buy">{t("dialogs.advanced.compareItems.priceSideBuy")}</option>
                 </select>
               </label>
               <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                <span>卖出</span>
+                <span>{t("dialogs.advanced.compareItems.sellHubLabel")}</span>
                 <select
                   value={sellHub}
                   onChange={(e) => setSellHub(e.target.value)}
@@ -309,14 +321,14 @@ export const CompareItemsDialog: React.FC<{
                   onChange={(e) => setSellSide(e.target.value === "buy" ? "buy" : "sell")}
                   className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
                 >
-                  <option value="sell">卖单价</option>
-                  <option value="buy">买单价</option>
+                  <option value="sell">{t("dialogs.advanced.compareItems.priceSideSell")}</option>
+                  <option value="buy">{t("dialogs.advanced.compareItems.priceSideBuy")}</option>
                 </select>
               </label>
             </>
           ) : (
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-              <span>区域</span>
+              <span>{t("dialogs.advanced.compareItems.region")}</span>
               <select
                 value={hub}
                 onChange={(e) => setHub(e.target.value)}
@@ -330,13 +342,13 @@ export const CompareItemsDialog: React.FC<{
           )}
 
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-            <span>角色</span>
+            <span>{t("dialogs.advanced.compareItems.character")}</span>
             <select
               value={charName}
               onChange={(e) => setCharName(e.target.value)}
               className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)] max-w-[140px]"
             >
-              <option value="">（默认/无）</option>
+              <option value="">{t("dialogs.advanced.compareItems.charDefault")}</option>
               {characters.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
@@ -367,7 +379,7 @@ export const CompareItemsDialog: React.FC<{
           )}
 
           <RhineInput
-            label="税%"
+            label={t("dialogs.advanced.compareItems.taxPercent")}
             type="number"
             step="0.1"
             min={0}
@@ -383,7 +395,9 @@ export const CompareItemsDialog: React.FC<{
               disabled={items.length === 0 || comparing}
               onClick={() => void runCompare()}
             >
-              {comparing ? "计算中..." : "开始对比"}
+              {comparing
+                ? t("dialogs.advanced.compareItems.calculating")
+                : t("dialogs.advanced.compareItems.startCompare")}
             </RhineButton>
           </div>
         </div>
@@ -406,40 +420,53 @@ export const CompareItemsDialog: React.FC<{
             ? ([
                 {
                   key: "copy-name",
-                  label: `复制名称「${rowMenu.row.name.length > 14 ? `${rowMenu.row.name.slice(0, 14)}…` : rowMenu.row.name}」`,
+                  label: t("dialogs.advanced.compareItems.copyNameLabel", {
+                    name:
+                      rowMenu.row.name.length > 14
+                        ? `${rowMenu.row.name.slice(0, 14)}…`
+                        : rowMenu.row.name,
+                  }),
                   icon: "copy",
                   onClick: () => {
                     void copyToClipboard(rowMenu.row.name);
-                    setStatusText(`已复制名称：${rowMenu.row.name}`);
+                    setStatusText(
+                      t("dialogs.advanced.compareItems.nameCopied", { name: rowMenu.row.name })
+                    );
                   },
                 },
                 {
                   key: "copy-id",
-                  label: `复制 Type ID (${rowMenu.row.type_id})`,
+                  label: t("dialogs.advanced.compareItems.copyTypeIdLabel", {
+                    id: rowMenu.row.type_id,
+                  }),
                   icon: "copy",
                   onClick: () => {
                     void copyToClipboard(String(rowMenu.row.type_id));
-                    setStatusText(`已复制 Type ID：${rowMenu.row.type_id}`);
+                    setStatusText(
+                      t("dialogs.advanced.compareItems.typeIdCopied", { id: rowMenu.row.type_id })
+                    );
                   },
                 },
                 {
                   key: "copy-row",
-                  label: "复制本行数据 (TSV)",
+                  label: t("dialogs.advanced.compareItems.copyRowTsv"),
                   icon: "file-text",
                   disabled: !result,
                   onClick: () => {
                     if (!result) return;
                     const line = result.columns
-                      .map((c) => formatCompareCell(c.key, rowMenu.row[c.key]))
+                      .map((c) => formatCompareCell(c.key, rowMenu.row[c.key], t))
                       .join("\t");
                     void copyToClipboard(line);
-                    setStatusText(`已复制行数据：${rowMenu.row.name}`);
+                    setStatusText(
+                      t("dialogs.advanced.compareItems.rowCopied", { name: rowMenu.row.name })
+                    );
                   },
                 },
                 { key: "div-1", divider: true },
                 {
                   key: "remove",
-                  label: "从对比列表移除",
+                  label: t("dialogs.advanced.compareItems.removeFromCompare"),
                   icon: "trash",
                   danger: true,
                   onClick: () => {
@@ -448,7 +475,9 @@ export const CompareItemsDialog: React.FC<{
                     setResult((prev) =>
                       prev ? { ...prev, rows: prev.rows.filter((r) => r.type_id !== tid) } : null
                     );
-                    setStatusText(`已移除：${rowMenu.row.name}`);
+                    setStatusText(
+                      t("dialogs.advanced.compareItems.removed", { name: rowMenu.row.name })
+                    );
                   },
                 },
               ] satisfies RhineMenuItem[])

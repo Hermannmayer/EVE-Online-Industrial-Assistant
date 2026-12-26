@@ -2,13 +2,20 @@
  * 系统设置对话框「AI」分组的配置状态、探测、测试与保存逻辑。
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import { inferLocalModelCapabilities } from "./helpers";
 import type { AiConfigResp, AiProviderPreset, AiUsageResp } from "./types";
 
+export type AiProviderHint = "" | "localNoKey" | "noModelList" | "localDetected";
+export type AiStatusTone = "success" | "error";
+
 export function useAiSettings(open: boolean, initialTab: number) {
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const [aiProviders, setAiProviders] = useState<AiProviderPreset[]>([]);
   const [aiProvider, setAiProvider] = useState("custom");
@@ -29,7 +36,8 @@ export function useAiSettings(open: boolean, initialTab: number) {
   const [aiPriceIn, setAiPriceIn] = useState(1.0);
   const [aiPriceOut, setAiPriceOut] = useState(4.0);
   const [aiStatus, setAiStatus] = useState("");
-  const [aiProviderHint, setAiProviderHint] = useState("");
+  const [aiStatusTone, setAiStatusTone] = useState<AiStatusTone>("success");
+  const [aiProviderHint, setAiProviderHint] = useState<AiProviderHint>("");
   const [aiFetchingModels, setAiFetchingModels] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiDirty, setAiDirty] = useState(false);
@@ -76,7 +84,13 @@ export function useAiSettings(open: boolean, initialTab: number) {
           const calls = Number(u.today_calls ?? 0);
           const tok = Number(u.today_tokens ?? (Number(u.input_tokens ?? 0) + Number(u.output_tokens ?? 0)));
           const cost = Number(u.today_cost ?? 0);
-          setAiUsageText(`今日 ${calls} 次 · ${tok} tok · ¥${cost.toFixed(3)}`);
+          setAiUsageText(
+            tRef.current("dialogs.settings.useAiSettings.usageToday", {
+              calls,
+              tokens: tok,
+              cost: cost.toFixed(3),
+            })
+          );
         }
       })
       .catch(() => setAiUsageText(""));
@@ -106,7 +120,8 @@ export function useAiSettings(open: boolean, initialTab: number) {
     }));
     setAiApiKey("");
     setAiDirty(false);
-    setAiStatus("AI 配置已保存");
+    setAiStatus(t("dialogs.settings.useAiSettings.configSaved"));
+    setAiStatusTone("success");
   };
 
   const handleModelSelect = (nextModel: string) => {
@@ -120,7 +135,8 @@ export function useAiSettings(open: boolean, initialTab: number) {
   };
 
   const detectLocal = async () => {
-    setAiStatus("正在检测本机 Ollama / LM Studio…");
+    setAiStatus(t("dialogs.settings.useAiSettings.detectingLocal"));
+    setAiStatusTone("success");
     try {
       const res = await apiGet<{
         items: { provider?: string; id?: string; name?: string; base_url?: string; models?: string[] }[];
@@ -145,20 +161,29 @@ export function useAiSettings(open: boolean, initialTab: number) {
             setAiModel(hit.models[0]);
           }
         }
-        setAiProviderHint("本地服务无需 API Key；如在局域网其他机器，请勾选「允许局域网地址」。");
-        setAiStatus(`已检测到 ${hit.name || (pid === "lmstudio" ? "LM Studio" : "Ollama")}（${hit.models?.length ?? 0} 个本地模型）`);
+        setAiProviderHint("localDetected");
+        setAiStatus(
+          t("dialogs.settings.useAiSettings.localDetectedStatus", {
+            name: hit.name || (pid === "lmstudio" ? "LM Studio" : "Ollama"),
+            count: hit.models?.length ?? 0,
+          })
+        );
+        setAiStatusTone("success");
         setAiDirty(true);
       } else {
-        setAiStatus("未检测到本机 Ollama (11434) 或 LM Studio (1234)");
+        setAiStatus(t("dialogs.settings.useAiSettings.noLocalModels"));
+        setAiStatusTone("success");
       }
     } catch (err) {
-      setAiStatus(`探测失败: ${String(err)}`);
+      setAiStatus(t("dialogs.settings.useAiSettings.probeFailed", { error: String(err) }));
+      setAiStatusTone("error");
     }
   };
 
   const fetchAiModels = async () => {
     setAiFetchingModels(true);
-    setAiStatus("正在获取模型列表…");
+    setAiStatus(t("dialogs.settings.useAiSettings.fetchingModelsStatus"));
+    setAiStatusTone("success");
     try {
       let res: { ok?: boolean; models?: string[]; message?: string };
       try {
@@ -186,9 +211,11 @@ export function useAiSettings(open: boolean, initialTab: number) {
           setAiDirty(true);
         }
       }
-      setAiStatus(res.message || `已获取 ${list.length} 个模型`);
+      setAiStatus(res.message || t("dialogs.settings.useAiSettings.modelsFetched", { count: list.length }));
+      setAiStatusTone(res.ok === false ? "error" : "success");
     } catch (err) {
-      setAiStatus(`获取模型失败: ${String(err)}`);
+      setAiStatus(t("dialogs.settings.useAiSettings.fetchModelsFailed", { error: String(err) }));
+      setAiStatusTone("error");
     } finally {
       setAiFetchingModels(false);
     }
@@ -196,7 +223,8 @@ export function useAiSettings(open: boolean, initialTab: number) {
 
   const testAiConnection = async () => {
     setAiTesting(true);
-    setAiStatus("正在测试连接…");
+    setAiStatus(t("dialogs.settings.useAiSettings.testingConnection"));
+    setAiStatusTone("success");
     try {
       const res = await apiSend<{ ok: boolean; models?: string[]; message?: string }>("POST", "/api/ai/test", {
         provider: aiProvider,
@@ -209,9 +237,16 @@ export function useAiSettings(open: boolean, initialTab: number) {
       if (res.models && res.models.length > 0 && aiModels.length === 0) {
         setAiModels(res.models);
       }
-      setAiStatus(res.message || (res.ok ? "连接成功" : "连接失败"));
+      setAiStatus(
+        res.message ||
+          (res.ok
+            ? t("dialogs.settings.useAiSettings.connected")
+            : t("dialogs.settings.useAiSettings.connectionFailed"))
+      );
+      setAiStatusTone(res.ok ? "success" : "error");
     } catch (err) {
-      setAiStatus(`测试异常: ${String(err)}`);
+      setAiStatus(t("dialogs.settings.useAiSettings.testError", { error: String(err) }));
+      setAiStatusTone("error");
     } finally {
       setAiTesting(false);
     }
@@ -227,7 +262,7 @@ export function useAiSettings(open: boolean, initialTab: number) {
         );
         setPromptPreviewText(res.system_prompt || res.prompt || res.content || res.text || "");
       } catch (err) {
-        setPromptPreviewText(`加载 Prompt 预览失败：${String(err)}`);
+        setPromptPreviewText(t("dialogs.settings.useAiSettings.promptLoadFailed", { error: String(err) }));
       }
     }
   };
@@ -271,6 +306,8 @@ export function useAiSettings(open: boolean, initialTab: number) {
     setAiPriceOut,
     aiStatus,
     setAiStatus,
+    aiStatusTone,
+    setAiStatusTone,
     aiProviderHint,
     setAiProviderHint,
     aiFetchingModels,

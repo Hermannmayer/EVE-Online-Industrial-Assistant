@@ -1,6 +1,7 @@
 /** 下线完成确认弹窗（CompletePlansDialog）。 */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiSend } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineBadge, RhineButton } from "../../ui/RhineControls";
@@ -62,6 +63,7 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
   onCompleted,
   onError,
 }) => {
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [preflight, setPreflight] = useState<PreflightResp | null>(null);
   const [rowHangars, setRowHangars] = useState<Record<number, number | "">>({});
@@ -74,6 +76,8 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
 
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const tRef = useRef(t);
+  tRef.current = t;
   const planIdsKey = plans.map((p) => p.id).join(",");
 
   useEffect(() => {
@@ -95,7 +99,7 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
         setRowHangars(map);
       })
       .catch((err) => {
-        onErrorRef.current?.("下线预检失败", String(err));
+        onErrorRef.current?.(tRef.current("dialogs.industry.completePlans.error.preflightFailed"), String(err));
         setPreflight(null);
       })
       .finally(() => setLoading(false));
@@ -173,15 +177,19 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
       });
       if (Array.isArray(res.failed) && res.failed.length > 0) {
         onError?.(
-          "部分计划下线失败",
+          t("dialogs.industry.completePlans.error.partialFailed"),
           res.failed.map((f) => (typeof f === "string" ? f : JSON.stringify(f))).join(" | ")
         );
       }
-      const msg = `已完成 ${Number(res.completed ?? 0)}/${plans.length} 条计划，入库 ${Number(res.deposited ?? 0)} 项`;
+      const msg = t("dialogs.industry.completePlans.completedMsg", {
+        completed: Number(res.completed ?? 0),
+        total: plans.length,
+        deposited: Number(res.deposited ?? 0),
+      });
       onCompleted(msg);
       onOpenChange(false);
     } catch (err) {
-      onError?.("批量下线失败", String(err));
+      onError?.(t("dialogs.industry.completePlans.error.batchFailed"), String(err));
     } finally {
       setSubmitting(false);
     }
@@ -210,8 +218,8 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
       <RhineDialog
         open={open}
         onOpenChange={onOpenChange}
-        title="下线完成确认"
-        subtitle={`共 ${plans.length} 条计划 · 已接入预检与逐行入库`}
+        title={t("dialogs.industry.completePlans.title")}
+        subtitle={t("dialogs.industry.completePlans.subtitle", { count: plans.length })}
         width={740}
         footer={
           <div className="flex items-center justify-between w-full gap-2 flex-wrap">
@@ -226,19 +234,23 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
                   }}
                 >
                   {missingOutcomeCount > 0
-                    ? `回填发明结果 (${missingOutcomeCount} 条待填)`
-                    : "修改发明回填结果"}
+                    ? t("dialogs.industry.completePlans.backfillWithCount", { count: missingOutcomeCount })
+                    : t("dialogs.industry.completePlans.editBackfill")}
                 </RhineButton>
               )}
             </div>
             <div className="flex items-center gap-2">
-              <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+              <RhineButton onClick={() => onOpenChange(false)}>{t("dialogs.industry.completePlans.cancel")}</RhineButton>
               <RhineButton
                 variant="primary"
                 disabled={submitting || loading || plans.length === 0}
                 onClick={handleConfirm}
               >
-                {submitting ? "下线中..." : missingOutcomeCount > 0 ? "回填发明并下线" : "确认下线入库"}
+                {submitting
+                  ? t("dialogs.industry.completePlans.submitting")
+                  : missingOutcomeCount > 0
+                  ? t("dialogs.industry.completePlans.backfillAndComplete")
+                  : t("dialogs.industry.completePlans.confirm")}
               </RhineButton>
             </div>
           </div>
@@ -246,16 +258,24 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
       >
         <div className="space-y-3 text-[12px]">
           {loading ? (
-            <div className="py-10 text-center text-[var(--text-secondary)]">正在执行下线预检（蓝图缺口 / 待回填发明）...</div>
+            <div className="py-10 text-center text-[var(--text-secondary)]">
+              {t("dialogs.industry.completePlans.loading")}
+            </div>
           ) : (
             <>
               {preflight?.has_bp_short && (
                 <div className="p-2.5 bg-[var(--accent-red)]/10 border border-[var(--accent-red)]/40 rounded-[2px] space-y-1 text-[11px] text-[var(--accent-red)]">
-                  <div className="font-semibold">检测到 {shortfalls.length} 条计划存在蓝图流程缺口：</div>
+                  <div className="font-semibold">
+                    {t("dialogs.industry.completePlans.shortfallWarning", { count: shortfalls.length })}
+                  </div>
                   <div className="max-h-20 overflow-auto space-y-0.5">
                     {shortfalls.map((s) => (
                       <div key={s.plan_id}>
-                        #{s.plan_id} {s.name}：{s.reason}
+                        {t("dialogs.industry.completePlans.shortfallRow", {
+                          id: s.plan_id,
+                          name: s.name,
+                          reason: s.reason,
+                        })}
                       </div>
                     ))}
                   </div>
@@ -266,10 +286,10 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
                 <table className="w-full text-left border-collapse text-[12px]">
                   <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                     <tr>
-                      <th className="px-2.5 py-1.5">计划</th>
-                      <th className="px-2 py-1.5 w-20">活动</th>
-                      <th className="px-2 py-1.5 w-36">预检状态</th>
-                      <th className="px-2 py-1.5 w-52">产出入库机库</th>
+                      <th className="px-2.5 py-1.5">{t("dialogs.industry.completePlans.headers.plan")}</th>
+                      <th className="px-2 py-1.5 w-20">{t("dialogs.industry.completePlans.headers.activity")}</th>
+                      <th className="px-2 py-1.5 w-36">{t("dialogs.industry.completePlans.headers.preflightStatus")}</th>
+                      <th className="px-2 py-1.5 w-52">{t("dialogs.industry.completePlans.headers.depositHangar")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]/50">
@@ -296,10 +316,16 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
                           </td>
                           <td className="px-2 py-1.5">
                             <div className="flex items-center gap-1 flex-wrap">
-                              {it.bp_short ? <RhineBadge tone="red">缺蓝图</RhineBadge> : <RhineBadge tone="green">就绪</RhineBadge>}
+                              {it.bp_short ? (
+                                <RhineBadge tone="red">{t("dialogs.industry.completePlans.badge.missingBp")}</RhineBadge>
+                              ) : (
+                                <RhineBadge tone="green">{t("dialogs.industry.completePlans.badge.ready")}</RhineBadge>
+                              )}
                               {it.needs_invention_outcome && (
                                 <RhineBadge tone={invFilled ? "cyan" : "yellow"}>
-                                  {invFilled ? `已填 ${invFilled.actualBpcCount}张` : "待填发明"}
+                                  {invFilled
+                                    ? t("dialogs.industry.completePlans.badge.filled", { count: invFilled.actualBpcCount })
+                                    : t("dialogs.industry.completePlans.badge.pendingInvention")}
                                 </RhineBadge>
                               )}
                             </div>
@@ -315,7 +341,7 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
                               }
                               className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
                             >
-                              <option value="">默认入库机库</option>
+                              <option value="">{t("dialogs.industry.completePlans.defaultDepositHangar")}</option>
                               {hangars.map((h) => (
                                 <option key={h.id} value={h.id}>
                                   {getHangarDisplayLabel(h)}
@@ -332,7 +358,7 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
 
               {hangars.length > 0 && (
                 <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                  <span className="shrink-0">统一设为：</span>
+                  <span className="shrink-0">{t("dialogs.industry.completePlans.setAll")}</span>
                   <select
                     defaultValue=""
                     onChange={(e) => {
@@ -341,7 +367,7 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
                     }}
                     className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
                   >
-                    <option value="">选择机库以批量覆盖全部行...</option>
+                    <option value="">{t("dialogs.industry.completePlans.chooseHangar")}</option>
                     {hangars.map((h) => (
                       <option key={h.id} value={h.id}>
                         {getHangarDisplayLabel(h)}
@@ -358,7 +384,7 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
                   onChange={(e) => setAllowBpShort(e.target.checked)}
                   className="accent-[var(--primary)]"
                 />
-                允许 BPC 流程缺口强行完成（缺口记入审计列）
+                {t("dialogs.industry.completePlans.allowBpShort")}
               </label>
             </>
           )}
@@ -370,7 +396,7 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
         plan={singleInvPlan}
         deferSubmit={true}
         onOpenChange={setOutcomeSingleOpen}
-        onError={(m) => onError?.("发明回填错误", m)}
+        onError={(m) => onError?.(t("dialogs.industry.completePlans.error.inventionBackfill"), m)}
         onCompleted={(res) => {
           if (!res) return;
           const next = { ...outcomes, [res.planId]: res };
