@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../../../components/ui/RhineControls";
 import type { OccupancyRow } from "../types";
 import { CapacityRowBar } from "./CapacityRowBar";
@@ -22,6 +23,7 @@ export const LauncherOccupancyPanel: React.FC<LauncherOccupancyPanelProps> = ({
   slotTotal,
   occupancySummary,
 }) => {
+  const { t } = useTranslation();
   return (
     <div className="shrink-0 space-y-1">
       <div className="flex items-center gap-2 px-1 h-6">
@@ -29,11 +31,13 @@ export const LauncherOccupancyPanel: React.FC<LauncherOccupancyPanelProps> = ({
           size="compact"
           onClick={() => setShowOccupancy((v) => !v)}
           className="w-6 px-0 justify-center"
-          title="折叠/展开产线占用"
+          title={t("windows.launcher.occupancy.collapseTitle")}
         >
           {showOccupancy ? "−" : "+"}
         </RhineButton>
-        <span className="text-[12px] font-medium text-[var(--text-primary)]">产线占用</span>
+        <span className="text-[12px] font-medium text-[var(--text-primary)]">
+          {t("windows.launcher.occupancy.title")}
+        </span>
         <span className="text-[11px] text-[var(--text-secondary)] truncate">{occupancySummary ?? ""}</span>
       </div>
       {showOccupancy && occupancyRows.length > 0 && (

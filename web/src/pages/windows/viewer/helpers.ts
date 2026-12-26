@@ -3,6 +3,7 @@
  */
 
 import type { SortDir } from "./types";
+import i18n from "../../../i18n";
 
 export function fmtDurationSec(sec: number): string {
   const total = Math.max(0, Math.round(sec));
@@ -12,11 +13,11 @@ export function fmtDurationSec(sec: number): string {
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
   const parts: string[] = [];
-  if (d > 0) parts.push(`${d}天`);
-  if (h > 0) parts.push(`${h}时`);
-  if (m > 0) parts.push(`${m}分`);
-  if (s > 0 && d === 0) parts.push(`${s}秒`);
-  return parts.join("");
+  if (d > 0) parts.push(i18n.t("windows.time.days", { count: d }));
+  if (h > 0) parts.push(i18n.t("windows.time.hours", { count: h }));
+  if (m > 0) parts.push(i18n.t("windows.time.minutes", { count: m }));
+  if (s > 0 && d === 0) parts.push(i18n.t("windows.time.seconds", { count: s }));
+  return parts.join(i18n.resolvedLanguage?.startsWith("en") ? " " : "");
 }
 
 export function fmtPrice(value: number | null | undefined): string {

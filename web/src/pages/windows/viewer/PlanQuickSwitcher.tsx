@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 
 interface QuickPlanOption {
@@ -23,6 +24,7 @@ export const PlanQuickSwitcher: React.FC<{
   mode: "plan" | "product" | "blueprint";
   onSelect: (plan: QuickPlanOption) => void;
 }> = ({ value, mode, onSelect }) => {
+  const { t } = useTranslation();
   const [plans, setPlans] = useState<QuickPlanOption[]>([]);
 
   useEffect(() => {
@@ -51,8 +53,8 @@ export const PlanQuickSwitcher: React.FC<{
 
   return (
     <select
-      aria-label="切换计划"
-      title="快速切换其他生产计划"
+      aria-label={t("windows.viewer.quickSwitcher.ariaLabel")}
+      title={t("windows.viewer.quickSwitcher.title")}
       value={value}
       onChange={(e) => {
         const picked = plans.find((p) => String(p.id) === e.target.value);
@@ -60,7 +62,7 @@ export const PlanQuickSwitcher: React.FC<{
       }}
       className="h-6 max-w-[190px] px-1.5 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
     >
-      <option value="">切换计划...</option>
+      <option value="">{t("windows.viewer.quickSwitcher.placeholder")}</option>
       {plans.map((p) => {
         const label =
           mode === "blueprint"

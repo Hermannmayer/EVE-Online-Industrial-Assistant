@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, fmtNum } from "../../../lib/api";
 import { formatBlueprintGameName } from "../../../lib/desktop";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
@@ -30,6 +31,7 @@ interface BlueprintSummaryRow {
 }
 
 export const BlueprintsSummaryWindow: React.FC = () => {
+  const { t } = useTranslation();
   const { copyNotice, copyText } = useCopyFeedback();
   const [items, setItems] = useState<BlueprintSummaryRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -100,18 +102,32 @@ export const BlueprintsSummaryWindow: React.FC = () => {
   return (
     <StandaloneToolWindowShell
       toolKey="summary-blueprints"
-      title="所需蓝图清单"
-      subtitle={`共 ${items.length} 张`}
+      title={t("windows.viewer.blueprintsSummary.title")}
+      subtitle={t("windows.viewer.blueprintsSummary.subtitle", { count: items.length })}
       onRefresh={() => void load()}
       copyNotice={copyNotice}
-      statusText={`足够 ${counts.ok} · 不足 ${counts.short} · 缺少 ${counts.missing}`}
+      statusText={t("windows.viewer.blueprintsSummary.status", {
+        ok: counts.ok,
+        short: counts.short,
+        missing: counts.missing,
+      })}
       footerActions={
         <RhineButton
           size="compact"
           disabled={displayItems.length === 0}
           onClick={() => {
             const csv = toCsvText(
-              ["蓝图", "需求流程", "BPO", "BPC", "可用流程", "最高ME", "最高TE", "状态", "来源"],
+              [
+                t("windows.common.column.blueprint"),
+                t("windows.common.column.neededRuns"),
+                t("windows.common.column.bpo"),
+                t("windows.common.column.bpc"),
+                t("windows.common.column.availableRuns"),
+                t("windows.common.column.bestMe"),
+                t("windows.common.column.bestTe"),
+                t("windows.common.column.status"),
+                t("windows.common.column.source"),
+              ],
               displayItems.map((r) => [
                 formatBlueprintGameName(r.name),
                 r.needed_runs,
@@ -120,14 +136,18 @@ export const BlueprintsSummaryWindow: React.FC = () => {
                 r.available_runs_text,
                 r.best_me,
                 r.best_te,
-                r.enough ? "足够" : r.absent ? "缺少" : "不足",
+                r.enough
+                  ? t("windows.common.statusEnough")
+                  : r.absent
+                  ? t("windows.common.statusMissing")
+                  : t("windows.common.statusShort"),
                 r.source || "",
               ])
             );
-            void copyText(csv, `蓝图清单 CSV (${displayItems.length} 行)`);
+            void copyText(csv, t("windows.viewer.blueprintsSummary.csvLabel", { count: displayItems.length }));
           }}
         >
-          复制 CSV
+          {t("windows.common.copyCsv")}
         </RhineButton>
       }
     >
@@ -138,7 +158,7 @@ export const BlueprintsSummaryWindow: React.FC = () => {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索蓝图名..."
+              placeholder={t("windows.viewer.blueprintsSummary.searchPlaceholder")}
               className={`${INPUT_CLS} w-52`}
             />
             <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] cursor-pointer select-none">
@@ -148,17 +168,17 @@ export const BlueprintsSummaryWindow: React.FC = () => {
                 onChange={(e) => setOnlyShort(e.target.checked)}
                 className="accent-[var(--primary)]"
               />
-              仅看不足 / 缺少 ({counts.short + counts.missing})
+              {t("windows.viewer.blueprintsSummary.onlyShort", { count: counts.short + counts.missing })}
             </label>
           </div>
         )}
         {loading ? (
           <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
-            加载所需蓝图清单...
+            {t("windows.viewer.blueprintsSummary.loading")}
           </div>
         ) : items.length === 0 ? (
           <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
-            暂无汇总记录
+            {t("windows.common.emptySummary")}
           </div>
         ) : (
           <div className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
@@ -166,25 +186,25 @@ export const BlueprintsSummaryWindow: React.FC = () => {
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
                   <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
-                    蓝图{indicator("name")}
+                    {t("windows.common.column.blueprint")}{indicator("name")}
                   </th>
                   <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("needed_runs")}>
-                    需求流程{indicator("needed_runs")}
+                    {t("windows.common.column.neededRuns")}{indicator("needed_runs")}
                   </th>
                   <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("total_runs")}>
                     BPO / BPC{indicator("total_runs")}
                   </th>
                   <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("available_runs")}>
-                    可用流程{indicator("available_runs")}
+                    {t("windows.common.column.availableRuns")}{indicator("available_runs")}
                   </th>
                   <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("best_me")}>
-                    最高 ME/TE{indicator("best_me")}
+                    {t("windows.common.column.bestMeTe")}{indicator("best_me")}
                   </th>
                   <th className="px-2.5 py-1.5 text-center w-20 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("status_rank")}>
-                    状态{indicator("status_rank")}
+                    {t("windows.common.column.status")}{indicator("status_rank")}
                   </th>
                   <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("source", "asc")}>
-                    来源{indicator("source")}
+                    {t("windows.common.column.source")}{indicator("source")}
                   </th>
                 </tr>
               </thead>
@@ -192,7 +212,11 @@ export const BlueprintsSummaryWindow: React.FC = () => {
                 {displayItems.map((r) => {
                   const enough = r.enough;
                   const absent = r.absent;
-                  const statusLabel = enough ? "足够" : absent ? "缺少" : "不足";
+                  const statusLabel = enough
+                    ? t("windows.common.statusEnough")
+                    : absent
+                    ? t("windows.common.statusMissing")
+                    : t("windows.common.statusShort");
                   const statusCls = enough
                     ? "text-[var(--accent-green)]"
                     : absent

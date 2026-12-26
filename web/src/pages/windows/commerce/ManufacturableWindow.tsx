@@ -3,7 +3,9 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
+import i18n from "../../../i18n";
 import { copyToClipboard, dispatchAskAiFromToolWindow, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
 import { RhineSplitView } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
@@ -36,6 +38,7 @@ import type {
 } from "./types";
 
 export const ManufacturableWindow: React.FC = () => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const hydrate = useShellStore((s) => s.hydrate);
   const mfgEventTick = useShellStore(
@@ -171,7 +174,7 @@ export const ManufacturableWindow: React.FC = () => {
       if (Array.isArray(res.sales_filters) && res.sales_filters.length > 0) setSalesFilters(res.sales_filters);
     } catch (err) {
       if (gen !== reqGenRef.current) return;
-      pushToast("加载可制造清单失败", String(err), "error");
+      pushToast(i18n.t("windows.commerce.mfg.toast.loadFailed"), String(err), "error");
     } finally {
       if (gen === reqGenRef.current) setLoading(false);
     }
@@ -255,13 +258,18 @@ export const ManufacturableWindow: React.FC = () => {
       setMaterialsTarget({ row, loading: false, mats: Array.isArray(list) ? list : [] });
     } catch (err) {
       setMaterialsTarget({ row, loading: false, mats: [] });
-      pushToast("读取制造材料失败", String(err), "error");
+      pushToast(t("windows.commerce.mfg.toast.readMaterialsFailed"), String(err), "error");
     }
   };
 
   const addResearchPlan = async (row: MfgRow, activity: "copying" | "invention" | "research_material") => {
     const label = row.zh_name || row.en_name || String(row.type_id);
-    const kindLabel = activity === "copying" ? "拷贝" : activity === "invention" ? "发明" : "效率研究";
+    const kindLabel =
+      activity === "copying"
+        ? t("windows.commerce.mfg.planKind.copying")
+        : activity === "invention"
+        ? t("windows.commerce.mfg.planKind.invention")
+        : t("windows.commerce.mfg.planKind.research");
     try {
       await apiSend("POST", "/api/industry/plans", {
         product_type_id: row.type_id,
@@ -273,9 +281,9 @@ export const ManufacturableWindow: React.FC = () => {
         mat_hub: hub,
         sell_hub: hub,
       });
-      pushToast(`已加入${kindLabel}规划`, label, "success");
+      pushToast(t("windows.commerce.mfg.toast.addedToPlan", { kind: kindLabel }), label, "success");
     } catch (err) {
-      pushToast(`加入${kindLabel}规划失败`, String(err), "error");
+      pushToast(t("windows.commerce.mfg.toast.addToPlanFailed", { kind: kindLabel }), String(err), "error");
     }
   };
 
@@ -297,9 +305,9 @@ export const ManufacturableWindow: React.FC = () => {
         sell_hub: hub,
       });
       setAddPlanTarget(null);
-      pushToast("已加入制造列表", label, "success");
+      pushToast(t("windows.commerce.mfg.toast.addedToManufacturing"), label, "success");
     } catch (err) {
-      pushToast("加入制造列表失败", String(err), "error");
+      pushToast(t("windows.commerce.mfg.toast.addToManufacturingFailed"), String(err), "error");
     }
   };
 
@@ -319,30 +327,32 @@ export const ManufacturableWindow: React.FC = () => {
       row.margin_pct !== null ? `${row.margin_pct.toFixed(1)}%` : DASH,
     ];
     void copyToClipboard(parts.join("\t"));
-    pushToast("已复制整行", row.zh_name || row.en_name, "success");
+    pushToast(t("windows.commerce.mfg.toast.rowCopied"), row.zh_name || row.en_name, "success");
   };
 
   /** 精确 12 列（1:1 对齐 manufacturable_items_bridge.py::_MFG_BCOLS + _MFG_MCOLS）。 */
-  const columns = useMemo(() => buildManufacturableColumns(hub), [hub]);
+  const columns = useMemo(() => buildManufacturableColumns(hub, t), [hub, t]);
 
   const statusText = useMemo(() => {
     const head =
       rows.length === totalMatched
-        ? `共 ${totalMatched} 条`
-        : `共 ${totalMatched} 条，筛选显示 ${rows.length} 条`;
-    let tail = loading ? " | 计算评分中..." : " | 评分已计算";
-    if (historyMissing) tail += " | 市场历史为空：请点右上角「更新价格」";
-    else if (historyStale) tail += " | 本地历史已过期（近 7 天无记录）：请点右上角「更新价格」";
+        ? t("windows.commerce.mfg.status.head", { total: totalMatched })
+        : t("windows.commerce.mfg.status.headFiltered", { total: totalMatched, shown: rows.length });
+    let tail = loading
+      ? t("windows.commerce.mfg.status.tailLoading")
+      : t("windows.commerce.mfg.status.tailReady");
+    if (historyMissing) tail += t("windows.commerce.mfg.status.tailHistoryMissing");
+    else if (historyStale) tail += t("windows.commerce.mfg.status.tailHistoryStale");
     return head + tail;
-  }, [rows.length, totalMatched, loading, historyMissing, historyStale]);
+  }, [rows.length, totalMatched, loading, historyMissing, historyStale, t]);
 
   const emptyText = useMemo(() => {
-    if (loading) return "正在加载可制造物品并计算评分...";
+    if (loading) return t("windows.commerce.mfg.empty.loading");
     if (selectedTreeId !== null && selectedTreeName) {
-      return `「${selectedTreeName}」在当前类别下没有可制造物品`;
+      return t("windows.commerce.mfg.empty.filtered", { name: selectedTreeName });
     }
-    return "没有数据";
-  }, [loading, selectedTreeId, selectedTreeName]);
+    return t("windows.commerce.mfg.empty.noData");
+  }, [loading, selectedTreeId, selectedTreeName, t]);
 
   const adviceDialogProps = {
     open: Boolean(adviceTarget),
@@ -445,6 +455,7 @@ export const ManufacturableWindow: React.FC = () => {
                     bpMe,
                     bpTe,
                     bpNameCache,
+                    t,
                     pushToast,
                     resolveBlueprintName,
                     addResearchPlan,

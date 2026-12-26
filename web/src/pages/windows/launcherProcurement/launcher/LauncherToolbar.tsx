@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton, WindowPinButton } from "../../../../components/ui/RhineControls";
 import { dispatchAskAiFromToolWindow } from "../../../../lib/desktop";
 import type { OccupancyRow } from "../types";
@@ -33,6 +34,7 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
   toggleOnTop,
   loadLauncher,
 }) => {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2 px-1 h-8 border-b border-[var(--border)] shrink-0">
       <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
@@ -43,7 +45,7 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
       >
         {LAUNCHER_CATEGORIES.map((c) => (
           <option key={c.value} value={c.value}>
-            {c.label}
+            {t(c.labelKey)}
           </option>
         ))}
       </select>
@@ -52,7 +54,7 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
         onChange={(e) => setCharFilter(e.target.value)}
         className="h-6 w-36 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
       >
-        <option value="">全部人物</option>
+        <option value="">{t("windows.launcher.toolbar.allCharacters")}</option>
         {occupancyRows.map((r) => (
           <option key={r.name} value={r.name}>
             {r.name}
@@ -72,10 +74,10 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
           )
         }
       >
-        AI 启动顺序诊断
+        {t("windows.launcher.toolbar.aiDiagnose")}
       </RhineButton>
       <RhineButton size="compact" icon="arrows-clockwise" onClick={() => loadLauncher()}>
-        刷新
+        {t("windows.shell.refresh")}
       </RhineButton>
     </div>
   );

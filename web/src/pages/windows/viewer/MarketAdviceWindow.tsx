@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, fmtNum } from "../../../lib/api";
 import { dispatchAskAiFromToolWindow } from "../../../lib/desktop";
@@ -59,6 +60,7 @@ function adviceTokenColor(token?: string): string {
 }
 
 export const MarketAdviceWindow: React.FC = () => {
+  const { t } = useTranslation();
   const [sp] = useSearchParams();
   const initTypeId = parseIntParam(sp.get("typeId"), 0) || null;
   const initName = sp.get("itemName") || "";
@@ -103,12 +105,12 @@ export const MarketAdviceWindow: React.FC = () => {
         if (res.name) setActiveName(res.name);
       } catch (err) {
         setAdvice(null);
-        setError(`获取市场建议失败：${String(err)}`);
+        setError(t("windows.viewer.marketAdvice.loadFailed", { error: String(err) }));
       } finally {
         setLoading(false);
       }
     },
-    []
+    [t]
   );
 
   useEffect(() => {
@@ -123,16 +125,17 @@ export const MarketAdviceWindow: React.FC = () => {
       setSearchHits([]);
       return;
     }
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       void apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(kw)}&limit=12`)
         .then((res) => setSearchHits(Array.isArray(res) ? res : []))
         .catch(() => setSearchHits([]));
     }, 220);
-    return () => window.clearTimeout(t);
+    return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
   const hasAdvice = Boolean(advice && advice.verdict);
-  const displayName = advice?.name || activeName || (activeTypeId ? `#${activeTypeId}` : "选择物品");
+  const displayName =
+    advice?.name || activeName || (activeTypeId ? `#${activeTypeId}` : t("windows.common.selectItem"));
   const toolKey = `market-advice:${activeTypeId || "search"}`;
 
   const handleAskAi = () => {
@@ -152,18 +155,18 @@ export const MarketAdviceWindow: React.FC = () => {
   return (
     <StandaloneToolWindowShell
       toolKey={toolKey}
-      title={`挂单建议 — ${displayName}`}
-      subtitle={activeTypeId ? `#${activeTypeId} · ${hub}` : "1-tick 市场分析"}
+      title={t("windows.common.marketAdviceTitle", { name: displayName })}
+      subtitle={activeTypeId ? `#${activeTypeId} · ${hub}` : t("windows.viewer.marketAdvice.subtitle")}
       onRefresh={
         activeTypeId
           ? () => void fetchAdvice(activeTypeId, hub, brokerInput, taxInput, minVolInput)
           : undefined
       }
       copyNotice={copyNotice}
-      statusText={advice?.caliber || "买卖价=挂单价；成交量=近 7 个日历天成交历史"}
+      statusText={advice?.caliber || t("windows.viewer.marketAdvice.statusDefault")}
       footerActions={
         <RhineButton size="compact" variant="primary" onClick={handleAskAi}>
-          交给 AI 深度研判
+          {t("windows.viewer.marketAdvice.askAi")}
         </RhineButton>
       }
     >
@@ -175,7 +178,11 @@ export const MarketAdviceWindow: React.FC = () => {
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={activeTypeId ? "切换其他物品（名称或 Type ID）..." : "搜索物品名称或 Type ID..."}
+                placeholder={
+                  activeTypeId
+                    ? t("windows.viewer.marketAdvice.switchPlaceholder")
+                    : t("windows.viewer.marketAdvice.searchPlaceholder")
+                }
                 className={`${INPUT_CLS} w-full`}
               />
               {searchHits.length > 0 && (
@@ -205,11 +212,11 @@ export const MarketAdviceWindow: React.FC = () => {
               )}
             </div>
             <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-              <span>枢纽</span>
+              <span>{t("windows.viewer.marketAdvice.hub")}</span>
               <select value={hub} onChange={(e) => setHub(e.target.value)} className={INPUT_CLS}>
                 {TRADE_HUBS.map((h) => (
                   <option key={h.name} value={h.name}>
-                    {h.label}
+                    {t(`windows.common.hubs.${h.name}`, { defaultValue: h.label })}
                   </option>
                 ))}
               </select>
@@ -217,33 +224,33 @@ export const MarketAdviceWindow: React.FC = () => {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-              <span>经纪人(%)</span>
+              <span>{t("windows.viewer.marketAdvice.broker")}</span>
               <input
                 type="number"
                 step="0.1"
                 min={0}
                 max={20}
-                placeholder="默认"
+                placeholder={t("windows.viewer.marketAdvice.defaultPlaceholder")}
                 value={brokerInput}
                 onChange={(e) => setBrokerInput(e.target.value)}
                 className={`${INPUT_CLS} w-20 font-mono`}
               />
             </label>
             <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-              <span>销售税(%)</span>
+              <span>{t("windows.viewer.marketAdvice.salesTax")}</span>
               <input
                 type="number"
                 step="0.1"
                 min={0}
                 max={20}
-                placeholder="默认"
+                placeholder={t("windows.viewer.marketAdvice.defaultPlaceholder")}
                 value={taxInput}
                 onChange={(e) => setTaxInput(e.target.value)}
                 className={`${INPUT_CLS} w-20 font-mono`}
               />
             </label>
             <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-              <span>薄市场门槛</span>
+              <span>{t("windows.viewer.marketAdvice.thinThreshold")}</span>
               <input
                 type="number"
                 min={0}
@@ -258,7 +265,7 @@ export const MarketAdviceWindow: React.FC = () => {
               disabled={!activeTypeId || loading}
               onClick={() => activeTypeId && void fetchAdvice(activeTypeId, hub, brokerInput, taxInput, minVolInput)}
             >
-              {loading ? "计算中..." : "重算建议"}
+              {loading ? t("windows.common.calculating") : t("windows.viewer.marketAdvice.recalc")}
             </RhineButton>
           </div>
         </div>
@@ -271,15 +278,15 @@ export const MarketAdviceWindow: React.FC = () => {
 
         {!activeTypeId ? (
           <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px]">
-            请在上方搜索框选择一只物品查看 1-tick 挂单建议
+            {t("windows.viewer.marketAdvice.emptyPrompt")}
           </div>
         ) : loading ? (
           <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)]">
-            正在分析本地行情与挂单深度...
+            {t("windows.viewer.marketAdvice.loading")}
           </div>
         ) : !hasAdvice ? (
           <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)] border border-dashed border-[var(--border)] rounded-[2px]">
-            没有取到该物品的挂单/成交数据，请先在主界面更新价格
+            {t("windows.viewer.marketAdvice.noData")}
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-auto space-y-2.5 pr-1">
@@ -309,26 +316,42 @@ export const MarketAdviceWindow: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div
                 className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] cursor-pointer hover:border-[var(--primary)]/50"
-                onClick={() => void copyText(fmtPrice(advice?.suggestedBuyPrice), "建议买价")}
-                title="点击复制建议买价"
+                onClick={() =>
+                  void copyText(
+                    fmtPrice(advice?.suggestedBuyPrice),
+                    t("windows.viewer.marketAdvice.copySuggestedBuyPrice")
+                  )
+                }
+                title={t("windows.viewer.marketAdvice.copyBuyTitle")}
               >
-                <div className="text-[10px] text-[var(--text-secondary)]">1-tick 建议买价</div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.suggestedBuy")}
+                </div>
                 <div className="font-mono font-semibold text-[var(--accent-green)] tabular-nums">
                   {fmtPrice(advice?.suggestedBuyPrice)}
                 </div>
               </div>
               <div
                 className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] cursor-pointer hover:border-[var(--primary)]/50"
-                onClick={() => void copyText(fmtPrice(advice?.suggestedSellPrice), "建议卖价")}
-                title="点击复制建议卖价"
+                onClick={() =>
+                  void copyText(
+                    fmtPrice(advice?.suggestedSellPrice),
+                    t("windows.viewer.marketAdvice.copySuggestedSellPrice")
+                  )
+                }
+                title={t("windows.viewer.marketAdvice.copySellTitle")}
               >
-                <div className="text-[10px] text-[var(--text-secondary)]">1-tick 建议卖价</div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.suggestedSell")}
+                </div>
                 <div className="font-mono font-semibold text-[var(--accent-red)] tabular-nums">
                   {fmtPrice(advice?.suggestedSellPrice)}
                 </div>
               </div>
               <div className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
-                <div className="text-[10px] text-[var(--text-secondary)]">净价差 / 毛价差</div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.netGrossSpread")}
+                </div>
                 <div
                   className={`font-mono font-semibold tabular-nums ${
                     (advice?.net_spread_pct ?? 0) > 0 ? "text-[var(--accent-green)]" : "text-[var(--text-primary)]"
@@ -338,7 +361,9 @@ export const MarketAdviceWindow: React.FC = () => {
                 </div>
               </div>
               <div className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
-                <div className="text-[10px] text-[var(--text-secondary)]">90 日价格分位</div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.percentile90")}
+                </div>
                 <div className="font-mono font-semibold text-[var(--text-bright)] tabular-nums">
                   {advice?.percentile_90d == null ? "—" : `${Number(advice.percentile_90d).toFixed(1)}%`}
                 </div>
@@ -347,52 +372,75 @@ export const MarketAdviceWindow: React.FC = () => {
 
             <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[11px]">
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--text-secondary)]">价差（卖 − 买）</span>
+                <span className="text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.spreadRow")}
+                </span>
                 <span className="font-mono">{fmtPct(advice?.spreadPct)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--text-secondary)]">来回费用（买+卖+税）</span>
+                <span className="text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.roundTrip")}
+                </span>
                 <span className="font-mono">{fmtPct(advice?.roundTripFeePct)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--text-secondary)]">近 7 天日均成交</span>
+                <span className="text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.avg7d")}
+                </span>
                 <span className="font-mono">{advice?.dayVolume == null ? "—" : fmtNum(advice.dayVolume, 2)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--text-secondary)]">安全日成交（10%）</span>
+                <span className="text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.safeDaily")}
+                </span>
                 <span className="font-mono">
                   {advice?.safe_daily_volume == null ? "—" : fmtNum(advice.safe_daily_volume, 1)}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--text-secondary)]">卖单队列</span>
+                <span className="text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.sellQueue")}
+                </span>
                 <span className="font-mono">
                   {advice?.orderVolume == null
                     ? "—"
-                    : `${fmtNum(advice.orderVolume)} 件${
-                        advice.turnDays == null ? "" : ` ≈ ${Number(advice.turnDays).toFixed(1)} 天`
-                      }`}
+                    : t("windows.viewer.marketAdvice.sellOrderVolume", { qty: fmtNum(advice.orderVolume) }) +
+                      (advice.turnDays == null
+                        ? ""
+                        : t("windows.viewer.marketAdvice.approxDays", {
+                            days: Number(advice.turnDays).toFixed(1),
+                          }))}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--text-secondary)]">预计周转天数</span>
+                <span className="text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.turnoverDays")}
+                </span>
                 <span className="font-mono">
-                  {advice?.turnDays == null ? "—" : `${Number(advice.turnDays).toFixed(2)} 天`}
+                  {advice?.turnDays == null
+                    ? "—"
+                    : t("windows.viewer.marketAdvice.days", { days: Number(advice.turnDays).toFixed(2) })}
                 </span>
               </div>
             </div>
 
             <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1.5">
-              <div className="text-[11px] font-semibold text-[var(--text-secondary)]">买 / 卖建议（点击复制）</div>
+              <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                {t("windows.viewer.marketAdvice.adviceTitle")}
+              </div>
               <div
                 className="text-[var(--text-primary)] leading-relaxed cursor-pointer hover:text-[var(--text-bright)]"
-                onClick={() => void copyText(advice?.buyAdvice || "", "买入建议")}
+                onClick={() =>
+                  void copyText(advice?.buyAdvice || "", t("windows.viewer.marketAdvice.copyBuyAdvice"))
+                }
               >
                 {advice?.buyAdvice || "—"}
               </div>
               <div
                 className="text-[var(--text-primary)] leading-relaxed cursor-pointer hover:text-[var(--text-bright)]"
-                onClick={() => void copyText(advice?.sellAdvice || "", "卖出建议")}
+                onClick={() =>
+                  void copyText(advice?.sellAdvice || "", t("windows.viewer.marketAdvice.copySellAdvice"))
+                }
               >
                 {advice?.sellAdvice || "—"}
               </div>
@@ -400,7 +448,9 @@ export const MarketAdviceWindow: React.FC = () => {
 
             {Array.isArray(advice?.reasons) && advice.reasons.length > 0 && (
               <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1">
-                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">依据</div>
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  {t("windows.viewer.marketAdvice.rationale")}
+                </div>
                 <ul className="space-y-1 text-[11px] text-[var(--text-secondary)]">
                   {advice.reasons.map((r, i) => (
                     <li key={i}>· {r}</li>

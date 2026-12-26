@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { RhineButton } from "../../../components/ui/RhineControls";
@@ -14,6 +15,7 @@ import { useTableSort } from "./useTableSort";
  * 7. OutputsSummaryWindow (/window/summary/outputs)
  * ========================================================================== */
 export const OutputsSummaryWindow: React.FC = () => {
+  const { t } = useTranslation();
   const { copyNotice, copyText } = useCopyFeedback();
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
@@ -82,23 +84,44 @@ export const OutputsSummaryWindow: React.FC = () => {
   return (
     <StandaloneToolWindowShell
       toolKey="summary-outputs"
-      title="产出总表"
-      subtitle={`最终成品 ${finalItems.length} 条${hiddenCount > 0 ? ` · 另有子项/科研 ${hiddenCount} 条` : ""}`}
+      title={t("windows.viewer.outputsSummary.title")}
+      subtitle={
+        t("windows.viewer.outputsSummary.subtitleFinal", { count: finalItems.length }) +
+        (hiddenCount > 0 ? t("windows.viewer.outputsSummary.subtitleExtra", { count: hiddenCount }) : "")
+      }
       onRefresh={() => void load()}
       copyNotice={copyNotice}
-      statusText={`最终成品总估值 ${fmtIsk(totalValue, 2)} ISK · 总预估利润 ${fmtIsk(totalProfit, 2)} ISK${
-        hiddenCount > 0 && !includeSubAndScience ? `（已排除 ${hiddenCount} 条中间子项/科研）` : ""
-      }`}
+      statusText={
+        t("windows.viewer.outputsSummary.statusBase", {
+          value: fmtIsk(totalValue, 2),
+          profit: fmtIsk(totalProfit, 2),
+        }) +
+        (hiddenCount > 0 && !includeSubAndScience
+          ? t("windows.viewer.outputsSummary.statusExcluded", { count: hiddenCount })
+          : "")
+      }
       footerActions={
         <RhineButton
           size="compact"
           disabled={displayItems.length === 0}
           onClick={() => {
             const csv = toCsvText(
-              ["产品", "类型", "总产出", "产出估值", "预估利润", "利润率%", "状态"],
+              [
+                t("windows.common.column.product"),
+                t("windows.common.column.type"),
+                t("windows.common.column.totalOutput"),
+                t("windows.common.column.outputValue"),
+                t("windows.common.column.estProfit"),
+                t("windows.common.column.marginPct"),
+                t("windows.common.column.status"),
+              ],
               displayItems.map((r) => [
                 r.name,
-                r.isScience ? "科研" : r.subLevel > 0 ? `子项L${r.subLevel}` : "成品",
+                r.isScience
+                  ? t("windows.viewer.outputsSummary.research")
+                  : r.subLevel > 0
+                  ? t("windows.viewer.outputsSummary.csvSubItem", { level: r.subLevel })
+                  : t("windows.viewer.outputsSummary.csvFinished"),
                 r.qty,
                 r.val,
                 r.profit,
@@ -106,10 +129,10 @@ export const OutputsSummaryWindow: React.FC = () => {
                 r.status,
               ])
             );
-            void copyText(csv, `产出总表 CSV (${displayItems.length} 行)`);
+            void copyText(csv, t("windows.viewer.outputsSummary.csvLabel", { count: displayItems.length }));
           }}
         >
-          复制 CSV
+          {t("windows.common.copyCsv")}
         </RhineButton>
       }
     >
@@ -120,7 +143,7 @@ export const OutputsSummaryWindow: React.FC = () => {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索产品名..."
+              placeholder={t("windows.viewer.outputsSummary.searchPlaceholder")}
               className={`${INPUT_CLS} w-52`}
             />
             {hiddenCount > 0 && (
@@ -131,18 +154,18 @@ export const OutputsSummaryWindow: React.FC = () => {
                   onChange={(e) => setIncludeSubAndScience(e.target.checked)}
                   className="accent-[var(--primary)]"
                 />
-                包含中间子项与科研计划 ({hiddenCount})
+                {t("windows.viewer.outputsSummary.includeHidden", { count: hiddenCount })}
               </label>
             )}
           </div>
         )}
         {loading ? (
           <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
-            加载产出汇总中...
+            {t("windows.viewer.outputsSummary.loading")}
           </div>
         ) : items.length === 0 ? (
           <div className="flex-1 flex items-center justify-center text-[12px] text-[var(--text-secondary)]">
-            暂无汇总记录
+            {t("windows.common.emptySummary")}
           </div>
         ) : (
           <div className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
@@ -150,22 +173,22 @@ export const OutputsSummaryWindow: React.FC = () => {
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
                   <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
-                    产品{indicator("name")}
+                    {t("windows.common.column.product")}{indicator("name")}
                   </th>
                   <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("qty")}>
-                    总产出{indicator("qty")}
+                    {t("windows.common.column.totalOutput")}{indicator("qty")}
                   </th>
                   <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("val")}>
-                    产出估值{indicator("val")}
+                    {t("windows.common.column.outputValue")}{indicator("val")}
                   </th>
                   <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("profit")}>
-                    预估利润{indicator("profit")}
+                    {t("windows.common.column.estProfit")}{indicator("profit")}
                   </th>
                   <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("margin")}>
-                    利润率{indicator("margin")}
+                    {t("windows.common.column.margin")}{indicator("margin")}
                   </th>
                   <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("status", "asc")}>
-                    溢出 / 状态{indicator("status")}
+                    {t("windows.common.column.overflowStatus")}{indicator("status")}
                   </th>
                 </tr>
               </thead>
@@ -180,12 +203,12 @@ export const OutputsSummaryWindow: React.FC = () => {
                           <span className="truncate text-[var(--text-bright)]">{name}</span>
                           {isScience && (
                             <span className="shrink-0 px-1 py-0.5 text-[10px] rounded-[2px] bg-[var(--accent-cyan)]/15 text-[var(--accent-cyan)]">
-                              科研
+                              {t("windows.viewer.outputsSummary.research")}
                             </span>
                           )}
                           {!isScience && subLevel > 0 && (
                             <span className="shrink-0 px-1 py-0.5 text-[10px] rounded-[2px] bg-[var(--accent-orange)]/15 text-[var(--accent-orange)]">
-                              子项 L{subLevel}
+                              {t("windows.viewer.outputsSummary.subItemBadge", { level: subLevel })}
                             </span>
                           )}
                         </div>

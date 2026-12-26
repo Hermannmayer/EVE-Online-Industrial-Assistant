@@ -2,6 +2,7 @@
  * 可制造物品浏览器的顶部工具栏：搜索、筛选、中心/人物/税率、评分参数、AI 提案与置顶。
  */
 
+import { useTranslation } from "react-i18next";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineButton, RhineSearchField, WindowPinButton } from "../../../components/ui/RhineControls";
 import type { MfgCategoryOption, MfgFilterOption } from "./types";
@@ -76,11 +77,12 @@ export function MfgToolbar({
   pinned,
   onToggleTop,
 }: MfgToolbarProps) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-start gap-2 shrink-0 px-1 py-1">
       <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0 mt-1" draggable={false} />
       <RhineButton variant="primary" size="compact" disabled={loading} onClick={onRefresh}>
-        刷新计算
+        {t("windows.common.recalculate")}
       </RhineButton>
 
       <div className="flex-1 flex items-center gap-2 flex-wrap text-[11px]">
@@ -88,12 +90,12 @@ export function MfgToolbar({
           value={search}
           onChange={onSearchChange}
           onSubmit={onSearchSubmit}
-          placeholder="搜索物品名称 / ID…"
+          placeholder={t("windows.commerce.mfg.toolbar.searchPlaceholder")}
           className="w-[172px]"
         />
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>类别:</span>
+          <span>{t("windows.commerce.mfg.toolbar.category")}</span>
           <select
             value={category}
             onChange={(e) => onCategoryChange(e.target.value)}
@@ -101,14 +103,14 @@ export function MfgToolbar({
           >
             {categories.map((c) => (
               <option key={c.key} value={c.key}>
-                {c.label}
+                {c.labelKey ? t(c.labelKey) : c.label}
               </option>
             ))}
           </select>
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>库存/状态:</span>
+          <span>{t("windows.commerce.mfg.toolbar.stockStatus")}</span>
           <select
             value={stockFilter}
             onChange={(e) => onStockFilterChange(e.target.value)}
@@ -116,14 +118,14 @@ export function MfgToolbar({
           >
             {stockFilters.map((c) => (
               <option key={c.key} value={c.key}>
-                {c.label}
+                {c.labelKey ? t(c.labelKey) : c.label}
               </option>
             ))}
           </select>
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>日销量:</span>
+          <span>{t("windows.commerce.mfg.toolbar.dailyVolume")}</span>
           <select
             value={salesFilter}
             onChange={(e) => onSalesFilterChange(e.target.value)}
@@ -131,26 +133,26 @@ export function MfgToolbar({
           >
             {salesFilters.map((c) => (
               <option key={c.key} value={c.key}>
-                {c.label}
+                {c.labelKey ? t(c.labelKey) : c.label}
               </option>
             ))}
           </select>
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>利润率 ≥</span>
+          <span>{t("windows.commerce.mfg.toolbar.minMargin")}</span>
           <input
             type="text"
             value={minMarginText}
             onChange={(e) => onMinMarginTextChange(e.target.value)}
-            placeholder="不限"
+            placeholder={t("windows.commerce.mfg.toolbar.anyValue")}
             className="w-12 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
           />
           <span>%</span>
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>中心:</span>
+          <span>{t("windows.commerce.mfg.toolbar.hub")}</span>
           <select
             value={hub}
             onChange={(e) => onHubChange(e.target.value)}
@@ -165,7 +167,7 @@ export function MfgToolbar({
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>人物:</span>
+          <span>{t("windows.commerce.mfg.toolbar.character")}</span>
           <select
             value={charName}
             onChange={(e) => onCharNameChange(e.target.value)}
@@ -180,7 +182,7 @@ export function MfgToolbar({
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>设施税:</span>
+          <span>{t("windows.commerce.mfg.toolbar.facilityTax")}</span>
           <input
             type="number"
             min={0}
@@ -193,7 +195,7 @@ export function MfgToolbar({
         </label>
 
         <RhineButton size="compact" onClick={onOpenScoreParams}>
-          评分参数
+          {t("windows.commerce.mfg.toolbar.scoreParams")}
         </RhineButton>
         <RhineButton
           size="compact"
@@ -206,20 +208,20 @@ export function MfgToolbar({
             )
           }
         >
-          AI 组合选品建单
+          {t("windows.commerce.mfg.toolbar.aiProposal")}
         </RhineButton>
       </div>
 
       <select
-        aria-label="材料定价口径"
-        title="切换材料定价口径（智能分级 / 直接扫货卖单 / 全买单）"
+        aria-label={t("windows.commerce.mfg.toolbar.priceModeAria")}
+        title={t("windows.commerce.mfg.toolbar.priceModeTitle")}
         value={priceTypeMat}
         onChange={(e) => onPriceTypeMatChange(e.target.value as "tiered" | "sell" | "buy")}
         className="h-6 px-1.5 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
       >
-        <option value="tiered">智能分级</option>
-        <option value="sell">卖单(扫货)</option>
-        <option value="buy">全买单</option>
+        <option value="tiered">{t("windows.common.priceModeTiered")}</option>
+        <option value="sell">{t("windows.commerce.mfg.toolbar.sellBuyout")}</option>
+        <option value="buy">{t("windows.common.allBuy")}</option>
       </select>
       <WindowPinButton pinned={pinned} onToggle={onToggleTop} />
     </div>

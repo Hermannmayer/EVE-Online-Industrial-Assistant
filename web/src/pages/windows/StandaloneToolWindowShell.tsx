@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { closeToolWindow, copyToClipboard, formatBlueprintGameName, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
 import { RhineIcon } from "../../components/ui/RhineIcon";
 import { RhineButton, WindowPinButton } from "../../components/ui/RhineControls";
@@ -15,6 +16,7 @@ export interface CopyFeedback {
 
 /** 统一剪贴板复制反馈 hook：跳过空串与 "—"，3.5s 后自动清空提示。 */
 export function useCopyFeedback(): CopyFeedback {
+  const { t } = useTranslation();
   const [copyNotice, setCopyNotice] = useState("");
   const timerRef = useRef<number | null>(null);
 
@@ -51,15 +53,15 @@ export function useCopyFeedback(): CopyFeedback {
       const normalized = raw.includes("\n") || raw.includes("\t") ? raw : formatBlueprintGameName(raw);
       const ok = await copyToClipboard(normalized);
       if (!ok) {
-        setNotice("复制失败");
+        setNotice(t("windows.shell.copyFailed"));
         return;
       }
       const display = label || normalized;
       const singleLine = display.replace(/\s+/g, " ").trim();
       const short = singleLine.length > 28 ? `${singleLine.slice(0, 28)}…` : singleLine;
-      setNotice(`已复制: ${short}`);
+      setNotice(t("windows.shell.copied", { text: short }));
     },
-    [setNotice]
+    [setNotice, t]
   );
 
   return { copyNotice, copyText, setNotice };
@@ -90,6 +92,7 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
   footerActions,
   children,
 }) => {
+  const { t } = useTranslation();
   const [onTop, setOnTop] = useState(defaultOnTop);
 
   useEffect(() => {
@@ -155,18 +158,18 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
             <button
               type="button"
               onClick={onRefresh}
-              title="刷新"
+              title={t("windows.shell.refreshTitle")}
               className="inline-flex items-center gap-1 h-6 px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)]/50 cursor-pointer"
             >
               <RhineIcon name="arrows-clockwise" size={12} />
-              <span>刷新</span>
+              <span>{t("windows.shell.refresh")}</span>
             </button>
           )}
           <WindowPinButton
             compact
             pinned={onTop}
             onToggle={() => void handleToggleOnTop()}
-            title={onTop ? "取消窗口置顶" : "窗口置顶"}
+            title={onTop ? t("windows.shell.unpin") : t("windows.shell.pin")}
           />
         </div>
       </header>
@@ -185,7 +188,7 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
         <div className="flex items-center gap-1.5 shrink-0">
           {footerActions}
           <RhineButton size="compact" onClick={() => void closeToolWindow(toolKey)}>
-            关闭
+            {t("windows.shell.close")}
           </RhineButton>
         </div>
       </footer>

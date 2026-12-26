@@ -2,6 +2,7 @@
  * 可制造物品浏览器的分类树面板：分类筛选、展开/收起与当前选中态。
  */
 
+import { useTranslation } from "react-i18next";
 import type { MfgTreeRow } from "./types";
 
 export interface MfgTreePanelProps {
@@ -14,10 +15,13 @@ export interface MfgTreePanelProps {
 
 /** 渲染左树面板；选中节点与展开状态均由父组件持有。 */
 export function MfgTreePanel({ nodes, selectedId, onSelect, onClear, onToggleExpand }: MfgTreePanelProps) {
+  const { t } = useTranslation();
   return (
     <div className="w-full h-full bg-[var(--bg-surface)] border border-[var(--border)] flex flex-col min-h-0">
       <div className="flex items-center justify-between px-2 py-1 border-b border-[var(--border)] shrink-0">
-        <span className="text-[11px] font-semibold text-[var(--text-primary)]">分类树</span>
+        <span className="text-[11px] font-semibold text-[var(--text-primary)]">
+          {t("windows.commerce.mfg.tree.title")}
+        </span>
         <button
           type="button"
           onClick={onClear}
@@ -25,7 +29,7 @@ export function MfgTreePanel({ nodes, selectedId, onSelect, onClear, onToggleExp
             selectedId !== null ? "text-[var(--primary)] hover:underline" : "text-[var(--text-secondary)]"
           }`}
         >
-          全部
+          {t("windows.common.all")}
         </button>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto py-0.5">
@@ -57,7 +61,7 @@ export function MfgTreePanel({ nodes, selectedId, onSelect, onClear, onToggleExp
               <div
                 className="flex-1 truncate"
                 style={{ paddingLeft: node.depth * 10 }}
-                title={`${node.name}${node.empty ? "（当前类别下无物品）" : ""}`}
+                title={`${node.name}${node.empty ? t("windows.commerce.mfg.tree.emptySuffix") : ""}`}
                 onClick={() => onSelect(node.id, node.name)}
               >
                 {node.name}

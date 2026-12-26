@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton, WindowPinButton } from "../../../../components/ui/RhineControls";
 import { dispatchAskAiFromToolWindow } from "../../../../lib/desktop";
 import { fmtNum } from "../../../../lib/api";
@@ -47,22 +48,23 @@ export const ProcurementToolbar: React.FC<ProcurementToolbarProps> = ({
   openCompleteAllDialog,
   completeAllText,
 }) => {
+  const { t } = useTranslation();
   return (
     <>
       {/* 工具栏第一行：价格类型 + 来源 + 置顶 */}
       <div className="flex items-center gap-2 shrink-0 text-[12px]">
         <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
-        <span className="text-[var(--text-secondary)]">价格类型:</span>
+        <span className="text-[var(--text-secondary)]">{t("windows.procurement.toolbar.priceType")}</span>
         <select
           value={priceType}
           onChange={(e) => setPriceType(e.target.value as "tiered" | "sell" | "buy")}
           className="h-7 w-[92px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
         >
-          <option value="tiered">智能分级</option>
-          <option value="sell">全卖单</option>
-          <option value="buy">全买单</option>
+          <option value="tiered">{t("windows.common.priceModeTiered")}</option>
+          <option value="sell">{t("windows.common.allSell")}</option>
+          <option value="buy">{t("windows.common.allBuy")}</option>
         </select>
-        <span className="text-[var(--text-secondary)]">来源:</span>
+        <span className="text-[var(--text-secondary)]">{t("windows.procurement.toolbar.source")}</span>
         <select
           value={hub}
           onChange={(e) => setHub(e.target.value)}
@@ -81,10 +83,10 @@ export const ProcurementToolbar: React.FC<ProcurementToolbarProps> = ({
       {/* 工具栏第二行（Flow 自动折行） */}
       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
         <RhineButton size="compact" icon="arrows-clockwise" onClick={() => loadData(true)}>
-          刷新计算
+          {t("windows.common.recalculate")}
         </RhineButton>
         <RhineButton size="compact" icon="copy" onClick={() => void copyAll()}>
-          复制到剪贴板
+          {t("windows.procurement.toolbar.copyToClipboard")}
         </RhineButton>
         {hangars.length > 0 && (
           <select
@@ -102,16 +104,16 @@ export const ProcurementToolbar: React.FC<ProcurementToolbarProps> = ({
         <RhineButton
           size="compact"
           onClick={() => setIncImportOpen(true)}
-          title="复制游戏内仓库物品后点击，弹出明细确认再增量入库"
+          title={t("windows.procurement.toolbar.addToHangarTitle")}
         >
-          增量添加到仓库
+          {t("windows.procurement.toolbar.addToHangar")}
         </RhineButton>
         <RhineButton
           size="compact"
           onClick={() => void openWalletImport()}
-          title="在游戏「钱包 → 交易记录」Ctrl+A/C 复制后粘贴，负 ISK 买入行将按成本价入库"
+          title={t("windows.procurement.toolbar.walletPasteTitle")}
         >
-          从钱包交易记录粘贴
+          {t("windows.procurement.toolbar.walletPaste")}
         </RhineButton>
         <RhineButton
           size="compact"
@@ -125,7 +127,7 @@ export const ProcurementToolbar: React.FC<ProcurementToolbarProps> = ({
             )
           }
         >
-          AI 分批采购优化
+          {t("windows.procurement.toolbar.aiOptimize")}
         </RhineButton>
         {completeAllText && (
           <RhineButton size="compact" variant="primary" onClick={() => void openCompleteAllDialog()}>

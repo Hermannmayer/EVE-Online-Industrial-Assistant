@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
 import { RhineButton } from "../../../components/ui/RhineControls";
@@ -13,15 +14,15 @@ import { PlanQuickSwitcher } from "./PlanQuickSwitcher";
 /* ============================================================================
  * 5. ResearchCostWindow (/window/research-cost?blueprintTypeId=&blueprintName=)
  * ========================================================================== */
-const ACTIVITY_LABELS: Record<string, string> = {
-  manufacturing: "制造",
-  reaction: "反应",
-  copying: "拷贝",
-  invention: "发明",
-  research_material: "ME 研究",
-  research_time: "TE 研究",
-  researching_material_efficiency: "ME 研究",
-  researching_time_efficiency: "TE 研究",
+const ACTIVITY_LABEL_KEYS: Record<string, string> = {
+  manufacturing: "windows.viewer.researchCost.activity.manufacturing",
+  reaction: "windows.viewer.researchCost.activity.reaction",
+  copying: "windows.viewer.researchCost.activity.copying",
+  invention: "windows.viewer.researchCost.activity.invention",
+  research_material: "windows.viewer.researchCost.activity.researchMaterial",
+  research_time: "windows.viewer.researchCost.activity.researchTime",
+  researching_material_efficiency: "windows.viewer.researchCost.activity.researchMaterial",
+  researching_time_efficiency: "windows.viewer.researchCost.activity.researchTime",
 };
 
 interface ResearchCostResp {
@@ -42,9 +43,10 @@ interface ResearchCostResp {
 }
 
 export const ResearchCostWindow: React.FC = () => {
+  const { t } = useTranslation();
   const [sp, setSearchParams] = useSearchParams();
   const bpId = parseIntParam(sp.get("blueprintTypeId"), 0);
-  const bpName = sp.get("blueprintName") || (bpId ? `#${bpId}` : "未知蓝图");
+  const bpName = sp.get("blueprintName") || (bpId ? `#${bpId}` : t("windows.viewer.researchCost.unknownBlueprint"));
   const toolKey = `research-cost:${bpId}`;
   const { copyNotice, copyText } = useCopyFeedback();
 
@@ -80,12 +82,16 @@ export const ResearchCostWindow: React.FC = () => {
   }, [bpId]);
 
   const activities = data?.activities ? Object.entries(data.activities) : [];
+  const activityLabel = (key: string) => {
+    const labelKey = ACTIVITY_LABEL_KEYS[key];
+    return labelKey ? t(labelKey) : key;
+  };
 
   return (
     <StandaloneToolWindowShell
       toolKey={toolKey}
-      title={`研究分析 — ${bpName}`}
-      subtitle={`蓝图 #${bpId}`}
+      title={t("windows.viewer.researchCost.title", { name: bpName })}
+      subtitle={t("windows.viewer.researchCost.subtitle", { id: bpId })}
       headerActions={
         <PlanQuickSwitcher
           value=""
@@ -103,21 +109,25 @@ export const ResearchCostWindow: React.FC = () => {
       }
       onRefresh={() => void loadCost(charName, currentLevel, targetLevel)}
       copyNotice={copyNotice}
-      statusText={data?.solar_system_id ? `星系 #${data.solar_system_id}` : "蓝图研究/拷贝费用估算"}
+      statusText={
+        data?.solar_system_id
+          ? t("windows.viewer.researchCost.statusSystem", { id: data.solar_system_id })
+          : t("windows.viewer.researchCost.statusDefault")
+      }
     >
       <div className="flex-1 min-h-0 flex flex-col p-3 gap-3 text-[12px]">
         <div className="flex items-end gap-2.5 flex-wrap p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
           <label className="flex flex-col gap-1 text-[11px] text-[var(--text-secondary)]">
-            <span>人物</span>
+            <span>{t("windows.viewer.researchCost.character")}</span>
             <input
-              placeholder="可选"
+              placeholder={t("windows.viewer.researchCost.optional")}
               value={charName}
               onChange={(e) => setCharName(e.target.value)}
               className={`${INPUT_CLS} w-32`}
             />
           </label>
           <label className="flex flex-col gap-1 text-[11px] text-[var(--text-secondary)]">
-            <span>当前级</span>
+            <span>{t("windows.viewer.researchCost.currentLevel")}</span>
             <input
               type="number"
               min={0}
@@ -128,7 +138,7 @@ export const ResearchCostWindow: React.FC = () => {
             />
           </label>
           <label className="flex flex-col gap-1 text-[11px] text-[var(--text-secondary)]">
-            <span>目标级</span>
+            <span>{t("windows.viewer.researchCost.targetLevel")}</span>
             <input
               type="number"
               min={1}
@@ -144,7 +154,7 @@ export const ResearchCostWindow: React.FC = () => {
             disabled={loading || !bpId}
             onClick={() => void loadCost(charName, currentLevel, targetLevel)}
           >
-            {loading ? "计算中..." : "重新估算"}
+            {loading ? t("windows.common.calculating") : t("windows.viewer.researchCost.recalculate")}
           </RhineButton>
         </div>
 
@@ -156,11 +166,11 @@ export const ResearchCostWindow: React.FC = () => {
 
         {loading ? (
           <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)]">
-            正在估算研究系统费用与耗时...
+            {t("windows.viewer.researchCost.loading")}
           </div>
         ) : !data ? (
           <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)]">
-            暂无该蓝图的研究/拷贝数据
+            {t("windows.viewer.researchCost.noData")}
           </div>
         ) : (
           <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-auto">
@@ -169,15 +179,19 @@ export const ResearchCostWindow: React.FC = () => {
                 className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] cursor-pointer"
                 onDoubleClick={() => void copyText(String(data.cost_per_run ?? 0))}
               >
-                <div className="text-[11px] text-[var(--text-secondary)]">估算单流程系统费用</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {t("windows.viewer.researchCost.costPerRun")}
+                </div>
                 <div className="text-[16px] font-semibold font-mono text-[var(--primary)]">
                   {fmtIsk(Number(data.cost_per_run ?? 0), 2)} ISK
                 </div>
               </div>
               <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
-                <div className="text-[11px] text-[var(--text-secondary)]">费用类别 / 星系</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {t("windows.viewer.researchCost.categorySystem")}
+                </div>
                 <div className="text-[14px] font-semibold text-[var(--text-bright)]">
-                  {data.kind ? ACTIVITY_LABELS[data.kind] ?? data.kind : "默认"}{" "}
+                  {data.kind ? activityLabel(data.kind) : t("windows.viewer.researchCost.defaultKind")}{" "}
                   <span className="text-[11px] font-normal text-[var(--text-secondary)]">
                     {data.solar_system_id ? `#${data.solar_system_id}` : ""}
                   </span>
@@ -190,15 +204,15 @@ export const ResearchCostWindow: React.FC = () => {
                 <table className="w-full text-left border-collapse">
                   <thead className="bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
                     <tr>
-                      <th className="px-2.5 py-1.5">活动</th>
-                      <th className="px-2.5 py-1.5 text-right">基础耗时</th>
-                      <th className="px-2.5 py-1.5 text-right">预估耗时</th>
-                      <th className="px-2.5 py-1.5 text-right">最大流程上限</th>
+                      <th className="px-2.5 py-1.5">{t("windows.common.column.activity")}</th>
+                      <th className="px-2.5 py-1.5 text-right">{t("windows.common.column.baseTime")}</th>
+                      <th className="px-2.5 py-1.5 text-right">{t("windows.common.column.estTime")}</th>
+                      <th className="px-2.5 py-1.5 text-right">{t("windows.common.column.maxRuns")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]/40">
                     {activities.map(([actKey, info]) => {
-                      const label = ACTIVITY_LABELS[actKey] ?? actKey;
+                      const label = activityLabel(actKey);
                       const base = fmtDurationSec(Number(info.base_time_sec ?? 0));
                       const est = fmtDurationSec(Number(info.estimated_time_sec ?? info.base_time_sec ?? 0));
                       const maxRuns = Number(info.max_production_limit ?? 0);

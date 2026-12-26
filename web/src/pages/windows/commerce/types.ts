@@ -51,12 +51,14 @@ export interface MfgTreeNode {
 
 export interface MfgCategoryOption {
   key: string;
-  label: string;
+  label?: string;
+  labelKey?: string;
 }
 
 export interface MfgFilterOption {
   key: string;
-  label: string;
+  label?: string;
+  labelKey?: string;
 }
 
 export interface MfgRow {

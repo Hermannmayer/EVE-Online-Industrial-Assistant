@@ -2,6 +2,7 @@
  * 可制造物品浏览器的三个弹窗：制造核算明细、制造材料明细、加入制造列表。
  */
 
+import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
@@ -15,18 +16,19 @@ export interface MfgBreakdownDialogProps {
 
 /** 展示单行制造核算明细文本。 */
 export function MfgBreakdownDialog({ target, onClose }: MfgBreakdownDialogProps) {
+  const { t } = useTranslation();
   return (
     <RhineDialog
       open={Boolean(target)}
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title="制造核算明细"
+      title={t("windows.commerce.mfg.breakdown.title")}
       subtitle={target ? target.zh_name || target.en_name : ""}
       width={420}
       footer={
         <RhineButton variant="primary" onClick={onClose}>
-          关闭
+          {t("windows.shell.close")}
         </RhineButton>
       }
     >
@@ -48,33 +50,38 @@ export interface MfgMaterialsDialogProps {
 
 /** 展示物品制造材料清单（加载态 / 空态 / 四列表格）。 */
 export function MfgMaterialsDialog({ target, bpMe, hub, onClose }: MfgMaterialsDialogProps) {
+  const { t } = useTranslation();
   return (
     <RhineDialog
       open={Boolean(target)}
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title="制造材料明细"
+      title={t("windows.commerce.mfg.dialogs.materialsTitle")}
       subtitle={target ? `${target.row.zh_name || target.row.en_name} (ME${bpMe} · ${hub})` : ""}
       width={620}
       footer={
         <RhineButton variant="primary" onClick={onClose}>
-          关闭
+          {t("windows.shell.close")}
         </RhineButton>
       }
     >
       {target?.loading ? (
-        <div className="py-8 text-center text-[12px] text-[var(--text-secondary)]">正在加载材料明细...</div>
+        <div className="py-8 text-center text-[12px] text-[var(--text-secondary)]">
+          {t("windows.commerce.mfg.dialogs.loadingMaterials")}
+        </div>
       ) : !target?.mats.length ? (
-        <div className="py-8 text-center text-[12px] text-[var(--text-secondary)]">该物品无制造材料数据</div>
+        <div className="py-8 text-center text-[12px] text-[var(--text-secondary)]">
+          {t("windows.commerce.mfg.dialogs.noMaterials")}
+        </div>
       ) : (
         <table className="w-full text-[12px] border-collapse">
           <thead className="bg-[var(--bg-surface-light)] text-[var(--text-secondary)] text-[11px]">
             <tr>
-              <th className="p-1.5 text-left">材料</th>
-              <th className="p-1.5 text-right">数量</th>
-              <th className="p-1.5 text-right">卖价小计</th>
-              <th className="p-1.5 text-right">买价小计</th>
+              <th className="p-1.5 text-left">{t("windows.common.column.material")}</th>
+              <th className="p-1.5 text-right">{t("windows.common.column.quantity")}</th>
+              <th className="p-1.5 text-right">{t("windows.commerce.mfg.dialogs.sellSubtotal")}</th>
+              <th className="p-1.5 text-right">{t("windows.commerce.mfg.dialogs.buySubtotal")}</th>
             </tr>
           </thead>
           <tbody>
@@ -102,20 +109,21 @@ export interface MfgAddPlanDialogProps {
 
 /** 配置流程数、并发线数与 ME/TE 后提交制造计划。 */
 export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAddPlanDialogProps) {
+  const { t } = useTranslation();
   return (
     <RhineDialog
       open={Boolean(target)}
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title="加入制造列表"
+      title={t("windows.commerce.mfg.menu.addPlan")}
       subtitle={target ? target.row.zh_name || target.row.en_name : ""}
       width={420}
       footer={
         <>
-          <RhineButton onClick={onClose}>取消</RhineButton>
+          <RhineButton onClick={onClose}>{t("windows.common.cancel")}</RhineButton>
           <RhineButton variant="primary" onClick={onSubmit}>
-            确认加入
+            {t("windows.commerce.mfg.dialogs.confirmAdd")}
           </RhineButton>
         </>
       }
@@ -123,7 +131,7 @@ export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAdd
       {target && (
         <div className="grid grid-cols-2 gap-3 text-[12px]">
           <label className="flex flex-col gap-1">
-            <span className="text-[var(--text-secondary)]">流程数 (Runs)</span>
+            <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.runs")}</span>
             <input
               type="number"
               min={1}
@@ -133,7 +141,7 @@ export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAdd
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[var(--text-secondary)]">并发线数 (Parallels)</span>
+            <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.parallels")}</span>
             <input
               type="number"
               min={1}
@@ -143,7 +151,7 @@ export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAdd
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[var(--text-secondary)]">蓝图 ME (0-10)</span>
+            <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.me")}</span>
             <input
               type="number"
               min={0}
@@ -154,7 +162,7 @@ export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAdd
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[var(--text-secondary)]">蓝图 TE (0-20)</span>
+            <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.te")}</span>
             <input
               type="number"
               min={0}

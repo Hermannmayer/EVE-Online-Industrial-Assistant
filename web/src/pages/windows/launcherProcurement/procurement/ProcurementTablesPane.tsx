@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { RhineButton, RhineCard, RhineSplitView } from "../../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../../components/ui/RhineIcon";
@@ -48,6 +49,7 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
   toggleItemOrderType,
   buildMenu,
 }) => {
+  const { t } = useTranslation();
   return (
     <div className="flex-1 min-h-0">
       <RhineSplitView
@@ -55,19 +57,35 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
         initialRatio={0.68}
         first={
           procTab === "blueprints" ? (
-            <RhineCard title={`缺失蓝图 (${missingBlueprints.length})`} className="h-full" rhineFrame>
+            <RhineCard
+              title={t("windows.procurement.table.missingTitle", { count: missingBlueprints.length })}
+              className="h-full"
+              rhineFrame
+            >
               {missingBlueprints.length === 0 ? (
-                <div className="py-12 text-center text-[12px] text-[var(--text-secondary)]">当前无缺失蓝图</div>
+                <div className="py-12 text-center text-[12px] text-[var(--text-secondary)]">
+                  {t("windows.procurement.table.noMissing")}
+                </div>
               ) : (
                 <div className="h-full overflow-auto">
                   <table className="w-full text-left border-collapse text-[12px]">
                     <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
                       <tr>
-                        <th className="px-2.5 py-1.5 font-medium">蓝图名称</th>
-                        <th className="px-2 py-1.5 font-medium text-right w-16">需流程</th>
-                        <th className="px-2 py-1.5 font-medium text-right w-16">有流程</th>
-                        <th className="px-2 py-1.5 font-medium text-right w-16">缺流程</th>
-                        <th className="px-2 py-1.5 font-medium text-center w-16">操作</th>
+                        <th className="px-2.5 py-1.5 font-medium">
+                          {t("windows.procurement.table.blueprintName")}
+                        </th>
+                        <th className="px-2 py-1.5 font-medium text-right w-16">
+                          {t("windows.procurement.table.runsNeeded")}
+                        </th>
+                        <th className="px-2 py-1.5 font-medium text-right w-16">
+                          {t("windows.procurement.table.runsOwned")}
+                        </th>
+                        <th className="px-2 py-1.5 font-medium text-right w-16">
+                          {t("windows.procurement.table.runsShort")}
+                        </th>
+                        <th className="px-2 py-1.5 font-medium text-center w-16">
+                          {t("windows.common.column.action")}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border)]/60">
@@ -79,9 +97,9 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
                             key={bp.blueprint_type_id ?? i}
                             onDoubleClick={() => {
                               void copyToClipboard(gameName);
-                              flashHint(`已复制蓝图：${gameName}`);
+                              flashHint(t("windows.procurement.toast.copiedBlueprint", { name: gameName }));
                             }}
-                            title="双击复制游戏内蓝图名称"
+                            title={t("windows.procurement.table.copyBlueprintHint")}
                             className="hover:bg-[var(--bg-hover)]/50 cursor-pointer"
                           >
                             <td className="px-2.5 py-1.5 max-w-0">
@@ -105,10 +123,10 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   void copyToClipboard(gameName);
-                                  flashHint(`已复制蓝图：${gameName}`);
+                                  flashHint(t("windows.procurement.toast.copiedBlueprint", { name: gameName }));
                                 }}
                               >
-                                复制
+                                {t("windows.common.copy")}
                               </RhineButton>
                             </td>
                           </tr>
@@ -121,12 +139,15 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
             </RhineCard>
           ) : (
             <RhineCard
-              title={`${procTab === "buy" ? "挂买单（大宗原料）" : "拖卖单（非标/组件）"} (${
-                (procTab === "buy" ? buyOrderRows : sellOrderRows).length
-              }) · 合计 ${fmtExact(procTab === "buy" ? buyOrderTotal : sellOrderTotal, 2)} ISK · 估重 ${fmtNum(
-                procTab === "buy" ? buyOrderVol : sellOrderVol,
-                1
-              )} m³`}
+              title={t("windows.procurement.table.orderCardTitle", {
+                label:
+                  procTab === "buy"
+                    ? t("windows.procurement.table.buyCardTitle")
+                    : t("windows.procurement.table.sellCardTitle"),
+                count: (procTab === "buy" ? buyOrderRows : sellOrderRows).length,
+                total: fmtExact(procTab === "buy" ? buyOrderTotal : sellOrderTotal, 2),
+                volume: fmtNum(procTab === "buy" ? buyOrderVol : sellOrderVol, 1),
+              })}
               className="h-full"
               rhineFrame
             >
@@ -134,20 +155,27 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
                 data={procTab === "buy" ? buyOrderRows : sellOrderRows}
                 columns={columns}
                 persistKey={procTab === "buy" ? "proc_buy_orders_v3" : "proc_sell_orders_v3"}
-                emptyText={procTab === "buy" ? "暂无挂买单材料" : "暂无拖卖单材料"}
+                emptyText={
+                  procTab === "buy"
+                    ? t("windows.procurement.table.emptyBuyOrders")
+                    : t("windows.procurement.table.emptySellOrders")
+                }
                 getRowId={(r, i) => String(r.type_id ?? i)}
                 onRowDoubleClick={(r, _i, colId) => void handleDoubleClickCell(r, colId)}
                 getContextMenu={(r) => [
                   ...(r.is_override
                     ? [
                         {
-                          label: "恢复智能分级（取消手动锁定）",
+                          label: t("windows.procurement.table.restoreSmartTiering"),
                           onClick: () => void clearItemOrderOverride(r),
                         },
                       ]
                     : []),
                   {
-                    label: r.order_type === "buy" ? "改走卖单价（覆写）" : "改走买单价（覆写）",
+                    label:
+                      r.order_type === "buy"
+                        ? t("windows.procurement.table.switchToSell")
+                        : t("windows.procurement.table.switchToBuy"),
                     onClick: () => void toggleItemOrderType(r),
                   },
                   ...buildMenu(r, true),
@@ -157,12 +185,15 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
           )
         }
         second={
-          <RhineCard title={`库存已备足 (${inStock.length})`} className="h-full">
+          <RhineCard
+            title={t("windows.procurement.table.inStockTitle", { count: inStock.length })}
+            className="h-full"
+          >
             <RhineDataTable
               data={inStock}
               columns={columns}
               persistKey="proc_in_stock_v2"
-              emptyText="暂无已备足材料"
+              emptyText={t("windows.procurement.table.emptyInStock")}
               getRowId={(r, i) => String(r.type_id ?? i)}
               onRowDoubleClick={(r, _i, colId) => void handleDoubleClickCell(r, colId)}
               getContextMenu={(r) => buildMenu(r, false)}

@@ -11,12 +11,12 @@ export function fmtHms(seconds: number): string {
 }
 
 export const LAUNCHER_CATEGORIES = [
-  { value: "", label: "全部产线" },
-  { value: "manufacturing", label: "制造" },
-  { value: "reaction", label: "反应" },
-  { value: "research", label: "研究" },
-  { value: "copying", label: "拷贝" },
-  { value: "invention", label: "发明" },
+  { value: "", labelKey: "windows.launcher.categories.all" },
+  { value: "manufacturing", labelKey: "windows.launcher.categories.manufacturing" },
+  { value: "reaction", labelKey: "windows.launcher.categories.reaction" },
+  { value: "research", labelKey: "windows.launcher.categories.research" },
+  { value: "copying", labelKey: "windows.launcher.categories.copying" },
+  { value: "invention", labelKey: "windows.launcher.categories.invention" },
 ];
 
 export const LINE_COLORS: Record<string, string> = {

@@ -2,6 +2,7 @@
  * 可制造物品评分表的行右键菜单构建器（9 项菜单与复制/规划/弹窗回调）。
  */
 
+import type { TFunction } from "i18next";
 import type { TableContextItem } from "../../../components/table/RhineDataTable";
 import {
   copyToClipboard,
@@ -20,6 +21,7 @@ export interface MfgRowContextMenuArgs {
   bpMe: number;
   bpTe: number;
   bpNameCache: Record<number, string>;
+  t: TFunction;
   pushToast: PushToast;
   resolveBlueprintName: (typeId: number) => Promise<string>;
   addResearchPlan: (row: MfgRow, activity: "copying" | "invention" | "research_material") => Promise<void>;
@@ -41,6 +43,7 @@ export function buildMfgRowContextMenu(args: MfgRowContextMenuArgs): TableContex
     bpMe,
     bpTe,
     bpNameCache,
+    t,
     pushToast,
     resolveBlueprintName,
     addResearchPlan,
@@ -54,40 +57,46 @@ export function buildMfgRowContextMenu(args: MfgRowContextMenuArgs): TableContex
   const bpName = row.blueprint_name || bpNameCache[row.type_id] || "";
   return [
     // 1. 复制名称
-    { label: `复制名称: ${label}`, onClick: () => void copyToClipboard(label) },
+    { label: t("windows.commerce.mfg.menu.copyNameWithLabel", { name: label }), onClick: () => void copyToClipboard(label) },
     // 2. 复制蓝图名称
     {
-      label: bpName ? `复制蓝图名称: ${bpName}` : "复制蓝图名称",
+      label: bpName
+        ? t("windows.commerce.mfg.menu.copyBpWithLabel", { name: bpName })
+        : t("windows.commerce.mfg.menu.copyBp"),
       onClick: async () => {
         const resolved = bpName || (await resolveBlueprintName(row.type_id));
         if (!resolved) {
-          pushToast("无蓝图", "该物品没有制造蓝图", "info");
+          pushToast(
+            t("windows.commerce.mfg.menu.noBlueprint"),
+            t("windows.commerce.mfg.menu.noBlueprintMessage"),
+            "info"
+          );
           return;
         }
         const gameName = formatBlueprintGameName(resolved);
         void copyToClipboard(gameName);
-        pushToast("已复制蓝图名称", gameName, "success");
+        pushToast(t("windows.commerce.mfg.menu.copiedBp"), gameName, "success");
       },
     },
     // 3. 复制整行
-    { label: "复制整行", onClick: () => copyRowTsv(row) },
+    { label: t("windows.common.copyRow"), onClick: () => copyRowTsv(row) },
     { separator: true, label: "" },
     // 4. 制造核算明细
     {
-      label: "制造核算明细",
+      label: t("windows.commerce.mfg.breakdown.title"),
       disabled: Boolean(row.status && row.status !== "no_depth"),
       onClick: () => setBreakdownTarget(row),
     },
     // 5. 挂单建议
     {
-      label: "挂单建议",
+      label: t("windows.common.marketAdvice"),
       onClick: () => {
         const tid = row.type_id;
         if (isDesktopEnv()) {
           void openToolWindow(
             `market-advice:${tid || "search"}`,
             `/window/market-advice?typeId=${tid || ""}&itemName=${encodeURIComponent(label)}&region=${encodeURIComponent(hub)}`,
-            `挂单建议 — ${label || "选择物品"}`,
+            t("windows.common.marketAdviceTitle", { name: label || t("windows.common.selectItem") }),
             560,
             460,
             false
@@ -100,25 +109,28 @@ export function buildMfgRowContextMenu(args: MfgRowContextMenuArgs): TableContex
     { separator: true, label: "" },
     // 6. 加入制造列表
     {
-      label: "加入制造列表",
+      label: t("windows.commerce.mfg.menu.addPlan"),
       onClick: () => setAddPlanTarget({ row, runs: 1, parallels: 1, me: bpMe, te: bpTe }),
     },
     { separator: true, label: "" },
     // 7. 加入拷贝规划
-    { label: "加入拷贝规划", onClick: () => void addResearchPlan(row, "copying") },
+    { label: t("windows.commerce.mfg.menu.addCopying"), onClick: () => void addResearchPlan(row, "copying") },
     // 8. 加入发明规划
-    { label: "加入发明规划", onClick: () => void addResearchPlan(row, "invention") },
+    { label: t("windows.commerce.mfg.menu.addInvention"), onClick: () => void addResearchPlan(row, "invention") },
     // 9. 加入效率研究规划
-    { label: "加入效率研究规划", onClick: () => void addResearchPlan(row, "research_material") },
+    {
+      label: t("windows.commerce.mfg.menu.addResearch"),
+      onClick: () => void addResearchPlan(row, "research_material"),
+    },
     { separator: true, label: "" },
     {
-      label: "多物品对比",
+      label: t("windows.commerce.mfg.menu.compare"),
       onClick: () => {
         if (isDesktopEnv()) {
           void openToolWindow(
             "compare",
             `/window/compare?items=${row.type_id}&mode=manufacturing&hub=${encodeURIComponent(hub)}`,
-            "批量对比",
+            t("windows.common.compareTitle"),
             1000,
             620,
             false

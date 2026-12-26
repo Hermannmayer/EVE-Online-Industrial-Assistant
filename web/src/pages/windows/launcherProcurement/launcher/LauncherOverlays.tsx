@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineContextMenu } from "../../../../components/ui/RhineContextMenu";
 import type { RhineMenuItem } from "../../../../components/ui/RhineContextMenu";
 import { RhineDialog } from "../../../../components/ui/RhineDialog";
@@ -43,6 +44,7 @@ export const LauncherOverlays: React.FC<LauncherOverlaysProps> = ({
   pushToast,
   loadLauncher,
 }) => {
+  const { t } = useTranslation();
   return (
     <>
       {/* 行右键菜单 */}
@@ -55,7 +57,7 @@ export const LauncherOverlays: React.FC<LauncherOverlaysProps> = ({
             ? ([
                 {
                   key: "note",
-                  label: "添加备注…",
+                  label: t("windows.launcher.overlays.addNote"),
                   onClick: () => {
                     setNoteTarget(ctxMenu.plan);
                     setNoteDraft(ctxMenu.plan.notes ?? "");
@@ -65,18 +67,18 @@ export const LauncherOverlays: React.FC<LauncherOverlaysProps> = ({
                   ? [
                       {
                         key: "partial-start",
-                        label: "部分启动…",
+                        label: t("windows.launcher.overlays.partialStart"),
                         onClick: () => setPartialTarget(ctxMenu.plan),
                       },
                     ]
                   : []),
                 {
                   key: "copy-name",
-                  label: "复制物品名称",
+                  label: t("windows.launcher.overlays.copyItemName"),
                   onClick: () => {
                     const name = formatBlueprintGameName(ctxMenu.plan.bp_name || ctxMenu.plan.product_name || "");
                     void copyToClipboard(name);
-                    pushToast("已复制物品名", name, "success");
+                    pushToast(t("windows.launcher.overlays.copiedItemName"), name, "success");
                   },
                 },
               ] as RhineMenuItem[])
@@ -89,7 +91,11 @@ export const LauncherOverlays: React.FC<LauncherOverlaysProps> = ({
       <RhineDialog
         open={Boolean(noteTarget)}
         onOpenChange={(o) => !o && setNoteTarget(null)}
-        title={noteTarget ? `编辑备注 · #${noteTarget.id}` : "编辑备注"}
+        title={
+          noteTarget
+            ? t("windows.launcher.overlays.editNoteTitleWithId", { id: noteTarget.id })
+            : t("windows.launcher.overlays.editNoteTitle")
+        }
         width={420}
       >
         <div className="space-y-3">
@@ -97,20 +103,20 @@ export const LauncherOverlays: React.FC<LauncherOverlaysProps> = ({
             {noteTarget?.product_name ?? noteTarget?.bp_name ?? ""}
           </div>
           <RhineInput
-            label="备注内容"
+            label={t("windows.launcher.overlays.noteLabel")}
             value={noteDraft}
             onChange={(e) => setNoteDraft(e.target.value)}
-            placeholder="输入计划备注..."
+            placeholder={t("windows.launcher.overlays.notePlaceholder")}
             onKeyDown={(e) => {
               if (e.key === "Enter") void saveNote();
             }}
           />
           <div className="flex justify-end gap-2">
             <RhineButton size="compact" onClick={() => setNoteTarget(null)}>
-              取消
+              {t("windows.common.cancel")}
             </RhineButton>
             <RhineButton size="compact" variant="primary" onClick={() => void saveNote()}>
-              保存备注
+              {t("windows.launcher.overlays.saveNote")}
             </RhineButton>
           </div>
         </div>
@@ -121,20 +127,24 @@ export const LauncherOverlays: React.FC<LauncherOverlaysProps> = ({
         plan={partialTarget}
         onOpenChange={(o) => !o && setPartialTarget(null)}
         onStarted={() => {
-          pushToast("部分启动成功", "已拆分产线", "success");
+          pushToast(
+            t("windows.launcher.toast.partialStartSuccess"),
+            t("windows.launcher.toast.linesSplit"),
+            "success"
+          );
           loadLauncher(true);
         }}
-        onError={(t, d) => pushToast(t, d, "error")}
+        onError={(title, detail) => pushToast(title, detail, "error")}
       />
       <CompletePlansDialog
         open={completeTargets.length > 0}
         plans={completeTargets}
         onOpenChange={(o) => !o && setCompleteTargets([])}
         onCompleted={(msg) => {
-          pushToast("下线完成", msg, "success");
+          pushToast(t("windows.launcher.toast.completed"), msg, "success");
           loadLauncher(true);
         }}
-        onError={(t, d) => pushToast(t, d, "error")}
+        onError={(title, detail) => pushToast(title, detail, "error")}
       />
     </>
   );

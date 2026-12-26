@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton } from "../../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../../components/ui/RhineIcon";
 import { copyToClipboard, formatBlueprintGameName } from "../../../../lib/desktop";
@@ -42,13 +43,16 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
   onBlockedClick,
   onExecutorChange,
 }) => {
+  const { t } = useTranslation();
   return (
     <div
       ref={listScrollRef}
       className="flex-1 min-h-0 overflow-auto space-y-1 px-0.5"
     >
       {visiblePlans.length === 0 ? (
-        <div className="py-12 text-center text-[13px] text-[var(--text-secondary)]">该角色无产线计划</div>
+        <div className="py-12 text-center text-[13px] text-[var(--text-secondary)]">
+          {t("windows.launcher.planList.empty")}
+        </div>
       ) : (
         visiblePlans.map((p) => {
           const st = (p.status || "pending").toLowerCase();
@@ -65,7 +69,11 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
               ? Number(p.remaining_sec) - tickOffset
               : null;
           const durationDisplay =
-            liveRem !== null ? (liveRem <= 0 ? "已超时" : `剩 ${fmtHms(liveRem)}`) : p.duration_text || "";
+            liveRem !== null
+              ? liveRem <= 0
+                ? t("windows.launcher.planList.overdue")
+                : t("windows.launcher.planList.remaining", { time: fmtHms(liveRem) })
+              : p.duration_text || "";
 
           const slotWidth = actionKind === "start" && execOptions.length > 1 ? 196 : 96;
 
@@ -109,22 +117,27 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                     className="px-1.5 h-5 inline-flex items-center rounded-[2px] bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-primary)] shrink-0"
                     title={p.block_reason || p.action_tip || ""}
                   >
-                    {st === "ready" ? "待下线" : isRunning ? "运行中" : "待启动"}
+                    {st === "ready"
+                      ? t("windows.launcher.planList.statusReady")
+                      : isRunning
+                      ? t("windows.launcher.planList.statusRunning")
+                      : t("windows.launcher.planList.statusPending")}
                   </span>
                   {p.bp_short && (
                     <RhineBadge tone="red" className="shrink-0" >
-                      缺图
+                      {t("windows.launcher.planList.missingBlueprint")}
                     </RhineBadge>
                   )}
                   {Number(p.shortfall_count || 0) > 0 && st === "pending" && (
                     <RhineBadge tone="yellow" className="shrink-0">
-                      缺料 {p.shortfall_count}
+                      {t("windows.launcher.planList.materialShortBadge", { count: p.shortfall_count })}
                     </RhineBadge>
                   )}
                 </div>
                 <div className="text-[11px] text-[var(--text-secondary)] truncate flex items-center gap-2">
                   <span>
-                    #{p.id} · {p.line_label || p.category || "制造"} · {p.parallels ?? 1}×{p.runs ?? 1}
+                    #{p.id} · {p.line_label || p.category || t("windows.launcher.categories.manufacturing")} ·{" "}
+                    {p.parallels ?? 1}×{p.runs ?? 1}
                   </span>
                   {p.char_name && <span>· {p.char_name}</span>}
                   {p.notes && <span className="text-[var(--accent-cyan)] truncate">· {p.notes}</span>}
@@ -148,7 +161,9 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                 <div className="flex items-center justify-end gap-1 w-full h-[26px]">
                   {actionKind === "toggle" && (
                     <RhineButton size="compact" className="w-full" onClick={() => onToggleGroup(gid)}>
-                      {collapsedGroups.has(gid) ? `展开(${p._pending_children ?? 0})` : p.action_text || "折叠"}
+                      {collapsedGroups.has(gid)
+                        ? t("windows.launcher.planList.expand", { count: p._pending_children ?? 0 })
+                        : p.action_text || t("windows.launcher.planList.collapse")}
                     </RhineButton>
                   )}
                   {actionKind === "complete" && (
@@ -156,10 +171,10 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                       size="compact"
                       variant="primary"
                       className="w-full"
-                      title={p.action_tip || "点击下线入库"}
+                      title={p.action_tip || t("windows.launcher.planList.completeTip")}
                       onClick={() => onComplete(p)}
                     >
-                      {p.action_text || "可下线"}
+                      {p.action_text || t("windows.launcher.planList.completeAction")}
                     </RhineButton>
                   )}
                   {actionKind === "start" && (
@@ -168,7 +183,7 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                         <select
                           value={chosenChar}
                           onChange={(e) => onExecutorChange(p.id, e.target.value)}
-                          title="本条产线执行人物（各行独立，轮询不重置）"
+                          title={t("windows.launcher.planList.executorTitle")}
                           className="h-[26px] w-[104px] min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 text-[11px]"
                         >
                           {execOptions.map((opt) => (
@@ -182,10 +197,10 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                         size="compact"
                         variant="primary"
                         className="flex-1 min-w-[60px]"
-                        title={p.action_tip || "启动产线"}
+                        title={p.action_tip || t("windows.launcher.planList.startLineTip")}
                         onClick={() => onStart(p)}
                       >
-                        {p.action_text || "启动"}
+                        {p.action_text || t("windows.launcher.planList.start")}
                       </RhineButton>
                     </>
                   )}
@@ -193,10 +208,10 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                     <RhineButton
                       size="compact"
                       className="w-full text-[var(--accent-yellow)]"
-                      title={p.action_tip || p.block_reason || "当前不可启动"}
+                      title={p.action_tip || p.block_reason || t("windows.launcher.blockedDefault")}
                       onClick={() => onBlockedClick(p)}
                     >
-                      {p.action_text || "阻塞"}
+                      {p.action_text || t("windows.launcher.planList.blocked")}
                     </RhineButton>
                   )}
                 </div>

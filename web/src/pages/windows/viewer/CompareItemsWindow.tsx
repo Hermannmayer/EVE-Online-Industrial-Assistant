@@ -3,6 +3,8 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiSend, fmtIsk } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
@@ -47,22 +49,27 @@ interface CompareResponse {
   csv_text?: string;
 }
 
-const COMPARE_MODE_LABELS: { key: CompareMode; label: string }[] = [
-  { key: "manufacturing", label: "制造" },
-  { key: "trade", label: "贸易" },
-  { key: "reaction", label: "反应" },
+const COMPARE_MODE_LABEL_KEYS: { key: CompareMode; labelKey: string }[] = [
+  { key: "manufacturing", labelKey: "windows.viewer.compare.modes.manufacturing" },
+  { key: "trade", labelKey: "windows.viewer.compare.modes.trade" },
+  { key: "reaction", labelKey: "windows.viewer.compare.modes.reaction" },
 ];
 
-const COMPARE_STATUS_TEXT: Record<string, string> = {
-  no_blueprint: "无蓝图",
-  no_price: "无价格",
-  no_materials: "无材料",
-  no_depth: "市场无买单",
+const COMPARE_STATUS_KEYS: Record<string, string> = {
+  no_blueprint: "windows.viewer.compare.status.noBlueprint",
+  no_price: "windows.viewer.compare.status.noPrice",
+  no_materials: "windows.viewer.compare.status.noMaterial",
+  no_depth: "windows.viewer.compare.status.noDepth",
 };
 
-function formatCompareCell(key: string, value: unknown): string {
-  if (value === null || value === undefined || value === "") return key === "status" ? "正常" : "—";
-  if (key === "status") return COMPARE_STATUS_TEXT[String(value)] ?? String(value);
+function formatCompareCell(key: string, value: unknown, t: TFunction): string {
+  if (value === null || value === undefined || value === "") {
+    return key === "status" ? t("windows.common.statusOk") : "—";
+  }
+  if (key === "status") {
+    const statusKey = COMPARE_STATUS_KEYS[String(value)];
+    return statusKey ? t(statusKey) : String(value);
+  }
   if (key === "name") return String(value);
   if (typeof value === "number") {
     if (key === "margin") return `${value.toFixed(2)}%`;
@@ -102,6 +109,7 @@ function parseCompareItemsParam(raw: string | null): CompareInputItem[] {
 }
 
 export const CompareItemsWindow: React.FC = () => {
+  const { t } = useTranslation();
   const [sp] = useSearchParams();
   const initialModeRaw = sp.get("mode");
   const initialMode: CompareMode =
@@ -144,12 +152,12 @@ export const CompareItemsWindow: React.FC = () => {
       setHits([]);
       return;
     }
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       void apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(kw)}&limit=12`)
         .then((res) => setHits(Array.isArray(res) ? res : []))
         .catch(() => setHits([]));
     }, 220);
-    return () => window.clearTimeout(t);
+    return () => window.clearTimeout(timer);
   }, [query]);
 
   const addItem = (hit: SuggestItem) => {
@@ -168,7 +176,7 @@ export const CompareItemsWindow: React.FC = () => {
     if (items.length === 0) return;
     setComparing(true);
     setError("");
-    setStatusText("正在计算对比结果...");
+    setStatusText(t("windows.viewer.compare.calculating"));
     try {
       const res = await apiSend<CompareResponse>("POST", "/api/query/compare", {
         items,
@@ -184,16 +192,18 @@ export const CompareItemsWindow: React.FC = () => {
         tax,
       });
       setResult(res);
-      const bestText = res.best ? ` · 最优项：${res.best.name}` : "";
-      setStatusText(`对比完成：共 ${res.rows.length} 项（有效 ${res.valid_count} 项）${bestText}`);
+      const bestText = res.best ? t("windows.viewer.compare.bestSuffix", { name: res.best.name }) : "";
+      setStatusText(
+        t("windows.viewer.compare.complete", { rows: res.rows.length, valid: res.valid_count }) + bestText
+      );
     } catch (err) {
       setResult(null);
-      setError(`对比计算失败：${String(err)}`);
+      setError(t("windows.viewer.compare.failed", { error: String(err) }));
       setStatusText("");
     } finally {
       setComparing(false);
     }
-  }, [items, mode, hub, buyHub, sellHub, buySide, sellSide, charName, me, te, tax]);
+  }, [items, mode, hub, buyHub, sellHub, buySide, sellSide, charName, me, te, tax, t]);
 
   useEffect(() => {
     if (items.length > 0 && !result && !comparing && sp.get("items")) {
@@ -214,30 +224,34 @@ export const CompareItemsWindow: React.FC = () => {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setStatusText("已导出 CSV 文件");
+    setStatusText(t("windows.viewer.compare.exported"));
   };
 
   const bestId = result?.best?.type_id ?? null;
+  const activeMode = COMPARE_MODE_LABEL_KEYS.find((m) => m.key === mode);
+  const modeLabel = activeMode ? t(activeMode.labelKey) : mode;
 
   return (
     <StandaloneToolWindowShell
       toolKey="compare"
-      title="批量对比"
-      subtitle={`${items.length} 项物品 · ${COMPARE_MODE_LABELS.find((m) => m.key === mode)?.label ?? mode}`}
+      title={t("windows.common.compareTitle")}
+      subtitle={t("windows.viewer.compare.subtitle", { count: items.length, mode: modeLabel })}
       onRefresh={items.length > 0 ? () => void runCompare() : undefined}
       copyNotice={copyNotice}
-      statusText={statusText || `已添加 ${items.length} 项物品`}
+      statusText={statusText || t("windows.viewer.compare.added", { count: items.length })}
       footerActions={
         <>
           <RhineButton
             size="compact"
             disabled={!result?.csv_text}
-            onClick={() => result?.csv_text && void copyText(result.csv_text, "全部 CSV")}
+            onClick={() =>
+              result?.csv_text && void copyText(result.csv_text, t("windows.viewer.compare.allCsvLabel"))
+            }
           >
-            复制 CSV
+            {t("windows.common.copyCsv")}
           </RhineButton>
           <RhineButton size="compact" disabled={!result?.csv_text} onClick={handleDownloadCsv}>
-            导出 CSV
+            {t("windows.common.exportCsv")}
           </RhineButton>
         </>
       }
@@ -251,7 +265,7 @@ export const CompareItemsWindow: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && hits.length > 0) addItem(hits[0]);
               }}
-              placeholder="搜索物品名称或 Type ID 加入对比..."
+              placeholder={t("windows.viewer.compare.searchPlaceholder")}
               className={`${INPUT_CLS} w-full`}
             />
             {hits.length > 0 && (
@@ -273,7 +287,7 @@ export const CompareItemsWindow: React.FC = () => {
             )}
           </div>
           <RhineButton size="compact" variant="primary" disabled={hits.length === 0} onClick={() => hits[0] && addItem(hits[0])}>
-            添加
+            {t("windows.common.add")}
           </RhineButton>
           <RhineButton
             size="compact"
@@ -284,7 +298,7 @@ export const CompareItemsWindow: React.FC = () => {
               setStatusText("");
             }}
           >
-            清空
+            {t("windows.common.clear")}
           </RhineButton>
         </div>
 
@@ -311,7 +325,7 @@ export const CompareItemsWindow: React.FC = () => {
 
         <div className="flex items-center gap-2 flex-wrap p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
           <div className="inline-flex border border-[var(--border)] rounded-[2px] overflow-hidden">
-            {COMPARE_MODE_LABELS.map((m) => (
+            {COMPARE_MODE_LABEL_KEYS.map((m) => (
               <button
                 key={m.key}
                 type="button"
@@ -325,7 +339,7 @@ export const CompareItemsWindow: React.FC = () => {
                     : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-bright)]"
                 }`}
               >
-                {m.label}
+                {t(m.labelKey)}
               </button>
             ))}
           </div>
@@ -334,7 +348,7 @@ export const CompareItemsWindow: React.FC = () => {
             <>
               <select value={buyHub} onChange={(e) => setBuyHub(e.target.value)} className={INPUT_CLS}>
                 {TRADE_HUBS.map((h) => (
-                  <option key={h.name} value={h.name}>买: {h.name}</option>
+                  <option key={h.name} value={h.name}>{t("windows.viewer.compare.buyHub", { hub: h.name })}</option>
                 ))}
               </select>
               <select
@@ -342,12 +356,12 @@ export const CompareItemsWindow: React.FC = () => {
                 onChange={(e) => setBuySide(e.target.value === "buy" ? "buy" : "sell")}
                 className={INPUT_CLS}
               >
-                <option value="sell">卖单价</option>
-                <option value="buy">买单价</option>
+                <option value="sell">{t("windows.viewer.compare.sellPrice")}</option>
+                <option value="buy">{t("windows.viewer.compare.buyPrice")}</option>
               </select>
               <select value={sellHub} onChange={(e) => setSellHub(e.target.value)} className={INPUT_CLS}>
                 {TRADE_HUBS.map((h) => (
-                  <option key={h.name} value={h.name}>卖: {h.name}</option>
+                  <option key={h.name} value={h.name}>{t("windows.viewer.compare.sellHub", { hub: h.name })}</option>
                 ))}
               </select>
               <select
@@ -355,14 +369,16 @@ export const CompareItemsWindow: React.FC = () => {
                 onChange={(e) => setSellSide(e.target.value === "buy" ? "buy" : "sell")}
                 className={INPUT_CLS}
               >
-                <option value="sell">卖单价</option>
-                <option value="buy">买单价</option>
+                <option value="sell">{t("windows.viewer.compare.sellPrice")}</option>
+                <option value="buy">{t("windows.viewer.compare.buyPrice")}</option>
               </select>
             </>
           ) : (
             <select value={hub} onChange={(e) => setHub(e.target.value)} className={INPUT_CLS}>
               {TRADE_HUBS.map((h) => (
-                <option key={h.name} value={h.name}>{h.label}</option>
+                <option key={h.name} value={h.name}>
+                  {t(`windows.common.hubs.${h.name}`, { defaultValue: h.label })}
+                </option>
               ))}
             </select>
           )}
@@ -372,7 +388,7 @@ export const CompareItemsWindow: React.FC = () => {
             onChange={(e) => setCharName(e.target.value)}
             className={`${INPUT_CLS} max-w-[140px]`}
           >
-            <option value="">（默认角色）</option>
+            <option value="">{t("windows.viewer.compare.defaultCharacter")}</option>
             {characters.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
@@ -406,7 +422,7 @@ export const CompareItemsWindow: React.FC = () => {
           )}
 
           <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-            <span>税%</span>
+            <span>{t("windows.viewer.compare.tax")}</span>
             <input
               type="number"
               step="0.1"
@@ -420,7 +436,7 @@ export const CompareItemsWindow: React.FC = () => {
 
           <div className="ml-auto">
             <RhineButton size="compact" variant="primary" disabled={items.length === 0 || comparing} onClick={() => void runCompare()}>
-              {comparing ? "计算中..." : "开始对比"}
+              {comparing ? t("windows.common.calculating") : t("windows.viewer.compare.start")}
             </RhineButton>
           </div>
         </div>
@@ -434,7 +450,9 @@ export const CompareItemsWindow: React.FC = () => {
         <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
           {!result ? (
             <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
-              {items.length === 0 ? "添加物品后点击「开始对比」" : "点击「开始对比」生成横向对比矩阵"}
+              {items.length === 0
+                ? t("windows.viewer.compare.emptyNoItems")
+                : t("windows.viewer.compare.emptyPrompt")}
             </div>
           ) : (
             <table className="w-full text-left border-collapse">
@@ -468,7 +486,7 @@ export const CompareItemsWindow: React.FC = () => {
                     >
                       {result.columns.map((col) => {
                         const rawVal = row[col.key];
-                        const formatted = formatCompareCell(col.key, rawVal);
+                        const formatted = formatCompareCell(col.key, rawVal, t);
                         if (col.key === "name") {
                           return (
                             <td
@@ -481,7 +499,7 @@ export const CompareItemsWindow: React.FC = () => {
                                 <span className="truncate text-[var(--text-bright)] font-medium">{row.name}</span>
                                 {isBest && (
                                   <span className="px-1.5 py-0.5 text-[10px] rounded-[2px] bg-[var(--accent-green)]/20 text-[var(--accent-green)]">
-                                    最优
+                                    {t("windows.viewer.compare.bestBadge")}
                                   </span>
                                 )}
                               </div>
@@ -529,40 +547,42 @@ export const CompareItemsWindow: React.FC = () => {
             ? ([
                 {
                   key: "copy-name",
-                  label: "复制名称",
+                  label: t("windows.common.copyName"),
                   icon: "copy",
                   onClick: () => void copyText(rowMenu.row.name),
                 },
                 {
                   key: "copy-id",
-                  label: `复制 Type ID (${rowMenu.row.type_id})`,
+                  label: t("windows.viewer.compare.copyTypeId", { id: rowMenu.row.type_id }),
                   icon: "copy",
                   onClick: () => void copyText(String(rowMenu.row.type_id)),
                 },
                 {
                   key: "copy-row",
-                  label: "复制本行 TSV",
+                  label: t("windows.viewer.compare.copyRowTsv"),
                   icon: "file-text",
                   disabled: !result,
                   onClick: () => {
                     if (!result) return;
                     const line = result.columns
-                      .map((c) => formatCompareCell(c.key, rowMenu.row[c.key]))
+                      .map((c) => formatCompareCell(c.key, rowMenu.row[c.key], t))
                       .join("\t");
-                    void copyText(line, `行 TSV: ${rowMenu.row.name}`);
+                    void copyText(line, t("windows.viewer.compare.rowTsvLabel", { name: rowMenu.row.name }));
                   },
                 },
                 {
                   key: "copy-csv",
-                  label: "复制全部 CSV",
+                  label: t("windows.viewer.compare.copyAllCsv"),
                   icon: "copy",
                   disabled: !result?.csv_text,
-                  onClick: () => result?.csv_text && void copyText(result.csv_text, "全部 CSV"),
+                  onClick: () =>
+                    result?.csv_text &&
+                    void copyText(result.csv_text, t("windows.viewer.compare.allCsvLabel")),
                 },
                 { key: "div", divider: true },
                 {
                   key: "remove",
-                  label: "移除",
+                  label: t("windows.common.remove"),
                   danger: true,
                   onClick: () => {
                     const tid = rowMenu.row.type_id;

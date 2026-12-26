@@ -3,10 +3,12 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { OccupancyRow } from "../types";
 import { LINE_COLORS, statusTokenToColor } from "./helpers";
 
 export const CapacityRowBar: React.FC<{ row: OccupancyRow; slotTotal: number }> = ({ row, slotTotal }) => {
+  const { t } = useTranslation();
   const safeTotal = Math.max(1, slotTotal || row.slotTotal || row.lines.reduce((a, l) => a + Math.max(l.cap, l.max, 0), 0) || 1);
   return (
     <div className="flex items-center gap-2 px-2 h-8 bg-[var(--bg-surface)] border border-[var(--border)]/70 rounded-[2px] text-[12px]">
@@ -23,7 +25,11 @@ export const CapacityRowBar: React.FC<{ row: OccupancyRow; slotTotal: number }> 
               key={ln.line}
               className="flex items-center gap-1.5 min-w-0"
               style={{ flex: `${weightPct} 1 0%` }}
-              title={`${ln.label}：已占 ${ln.active} / 上限 ${ln.max}`}
+              title={t("windows.launcher.occupancy.rowTitle", {
+                label: ln.label,
+                active: ln.active,
+                max: ln.max,
+              })}
             >
               <span className="text-[11px] text-[var(--text-secondary)] shrink-0">{ln.label}</span>
               <div className="flex-1 min-w-0 flex items-center gap-[3px]">

@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, fmtNum } from "../../../lib/api";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
@@ -32,6 +33,7 @@ interface MaterialCoverageResp {
 }
 
 export const MaterialCoverageWindow: React.FC = () => {
+  const { t } = useTranslation();
   const [sp] = useSearchParams();
   const hangarId = parseIntParam(sp.get("hangarId"), 0);
   const hangarName = sp.get("hangarName") || "";
@@ -68,11 +70,16 @@ export const MaterialCoverageWindow: React.FC = () => {
   return (
     <StandaloneToolWindowShell
       toolKey={toolKey}
-      title={`材料覆盖 — ${data?.hangar_name || hangarName || `#${hangarId}`}`}
-      subtitle={`覆盖率 ${pct.toFixed(1)}%`}
+      title={t("windows.viewer.materialCoverage.title", {
+        name: data?.hangar_name || hangarName || `#${hangarId}`,
+      })}
+      subtitle={t("windows.viewer.materialCoverage.subtitle", { pct: pct.toFixed(1) })}
       onRefresh={() => void load()}
       copyNotice={copyNotice}
-      statusText={`缺失 ${fmtNum(data?.missing_kind ?? missingItems.length)} 种 · 总缺口 ${fmtNum(data?.missing_total)} 单位`}
+      statusText={t("windows.viewer.materialCoverage.status", {
+        kinds: fmtNum(data?.missing_kind ?? missingItems.length),
+        total: fmtNum(data?.missing_total),
+      })}
       footerActions={
         <RhineButton
           size="compact"
@@ -82,29 +89,31 @@ export const MaterialCoverageWindow: React.FC = () => {
             const text = missingItems
               .map((it) => `${it.name || `#${it.type_id}`}* ${Math.ceil(Number(it.missing ?? 0))}`)
               .join("\n");
-            void copyText(text, `缺口 Multibuy (${missingItems.length} 种)`);
+            void copyText(text, t("windows.viewer.materialCoverage.missingMultibuy", { count: missingItems.length }));
           }}
         >
-          复制缺口 (Multibuy)
+          {t("windows.viewer.materialCoverage.copyMissing")}
         </RhineButton>
       }
     >
       <div className="flex-1 min-h-0 flex flex-col p-3 gap-2.5 text-[12px]">
         {loading ? (
           <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)]">
-            正在核算原料覆盖率...
+            {t("windows.viewer.materialCoverage.loading")}
           </div>
         ) : error ? (
           <div className="flex-1 flex items-center justify-center text-[var(--accent-red)]">{error}</div>
         ) : !data ? (
           <div className="flex-1 flex items-center justify-center text-[var(--text-secondary)]">
-            暂无覆盖率数据
+            {t("windows.viewer.materialCoverage.noData")}
           </div>
         ) : (
           <>
             <div className="p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--text-secondary)] truncate">{data.plans_summary || "关联活跃计划 0 条"}</span>
+                <span className="text-[var(--text-secondary)] truncate">
+                  {data.plans_summary || t("windows.viewer.materialCoverage.plansFallback")}
+                </span>
                 <span
                   className={`font-mono font-semibold shrink-0 ${
                     pct >= 100
@@ -134,16 +143,16 @@ export const MaterialCoverageWindow: React.FC = () => {
             <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
               {items.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
-                  当前机库没有关联活跃生产计划所需的原料条目
+                  {t("windows.viewer.materialCoverage.empty")}
                 </div>
               ) : (
                 <table className="w-full text-left border-collapse">
                   <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
                     <tr>
-                      <th className="px-2.5 py-1.5">原料</th>
-                      <th className="px-2.5 py-1.5 text-right w-28">需求</th>
-                      <th className="px-2.5 py-1.5 text-right w-28">现有</th>
-                      <th className="px-2.5 py-1.5 text-right w-28">缺口</th>
+                      <th className="px-2.5 py-1.5">{t("windows.viewer.materialCoverage.columnRaw")}</th>
+                      <th className="px-2.5 py-1.5 text-right w-28">{t("windows.common.column.need")}</th>
+                      <th className="px-2.5 py-1.5 text-right w-28">{t("windows.common.column.existing")}</th>
+                      <th className="px-2.5 py-1.5 text-right w-28">{t("windows.common.column.missing")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]/40">
@@ -176,7 +185,7 @@ export const MaterialCoverageWindow: React.FC = () => {
                             }`}
                             onDoubleClick={() => void copyText(missing > 0 ? String(missing) : "")}
                           >
-                            {missing > 0 ? fmtNum(missing) : "已备足"}
+                            {missing > 0 ? fmtNum(missing) : t("windows.common.covered")}
                           </td>
                         </tr>
                       );

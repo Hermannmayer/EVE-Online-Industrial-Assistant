@@ -3,6 +3,7 @@
  */
 
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import { fmtNum } from "../../../lib/api";
 import { RhineBadge } from "../../../components/ui/RhineControls";
 import { DASH } from "./mfgModel";
@@ -11,12 +12,13 @@ import type { MfgRow } from "./types";
 /**
  * 构建评分表列定义。
  * @param hub 中心名，写入买价/卖价列头。
+ * @param t 文案翻译函数。
  * @returns 精确 12 列的列定义。
  */
-export function buildManufacturableColumns(hub: string): ColumnDef<MfgRow, unknown>[] {
+export function buildManufacturableColumns(hub: string, t: TFunction): ColumnDef<MfgRow, unknown>[] {
   return [
     {
-      header: "图标",
+      header: t("windows.common.column.icon"),
       id: "icon",
       size: 38,
       enableSorting: false,
@@ -39,7 +41,7 @@ export function buildManufacturableColumns(hub: string): ColumnDef<MfgRow, unkno
         ) : null;
       },
     },
-    { header: "中文名", accessorKey: "zh_name", size: 150, meta: { stretch: true } },
+    { header: t("windows.commerce.mfg.columns.zhName"), accessorKey: "zh_name", size: 150, meta: { stretch: true } },
     {
       header: "English",
       accessorKey: "en_name",
@@ -47,28 +49,28 @@ export function buildManufacturableColumns(hub: string): ColumnDef<MfgRow, unkno
       cell: (c) => <span className="text-[var(--text-secondary)]">{String(c.getValue() || "")}</span>,
     },
     {
-      header: `买价（${hub}）`,
+      header: t("windows.commerce.mfg.columns.buyPrice", { hub }),
       accessorKey: "buy_price",
       size: 98,
       meta: { numeric: true },
       cell: (c) => (c.getValue() !== null && c.getValue() !== undefined ? fmtNum(Number(c.getValue()), 2) : DASH),
     },
     {
-      header: `卖价（${hub}）`,
+      header: t("windows.commerce.mfg.columns.sellPrice", { hub }),
       accessorKey: "sell_price",
       size: 98,
       meta: { numeric: true },
       cell: (c) => (c.getValue() !== null && c.getValue() !== undefined ? fmtNum(Number(c.getValue()), 2) : DASH),
     },
     {
-      header: "成本",
+      header: t("windows.commerce.mfg.columns.cost"),
       accessorKey: "cost_per_unit",
       size: 102,
       meta: { numeric: true },
       cell: (c) => (c.getValue() !== null && c.getValue() !== undefined ? fmtNum(Number(c.getValue()), 2) : DASH),
     },
     {
-      header: "利润/件",
+      header: t("windows.commerce.mfg.columns.profitPerUnit"),
       accessorKey: "profit_per_unit",
       size: 102,
       meta: { numeric: true },
@@ -80,28 +82,28 @@ export function buildManufacturableColumns(hub: string): ColumnDef<MfgRow, unkno
       },
     },
     {
-      header: "产能/天",
+      header: t("windows.commerce.mfg.columns.runsPerDay"),
       accessorKey: "runs_per_day",
       size: 72,
       meta: { numeric: true },
       cell: (c) => fmtNum(Number(c.getValue() ?? 0), 2),
     },
     {
-      header: "日订单量(Jita)",
+      header: t("windows.commerce.mfg.columns.dailyOrders"),
       accessorKey: "daily_order_count",
       size: 100,
       meta: { numeric: true },
       cell: (c) => (c.getValue() !== null && c.getValue() !== undefined ? fmtNum(Number(c.getValue()), 1) : DASH),
     },
     {
-      header: "日成交量(Jita)",
+      header: t("windows.commerce.mfg.columns.dailyVolume"),
       accessorKey: "daily_volume",
       size: 100,
       meta: { numeric: true },
       cell: (c) => (c.getValue() !== null && c.getValue() !== undefined ? fmtNum(Number(c.getValue()), 1) : DASH),
     },
     {
-      header: "状态",
+      header: t("windows.common.column.status"),
       accessorKey: "status_text",
       size: 92,
       cell: (c) => {
@@ -111,7 +113,7 @@ export function buildManufacturableColumns(hub: string): ColumnDef<MfgRow, unkno
       },
     },
     {
-      header: "利润率%",
+      header: t("windows.common.column.marginPct"),
       accessorKey: "margin_pct",
       size: 76,
       meta: { numeric: true },

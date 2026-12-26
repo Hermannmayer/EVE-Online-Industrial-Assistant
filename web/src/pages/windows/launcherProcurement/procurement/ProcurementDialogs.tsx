@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton, RhineInput } from "../../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../../components/ui/RhineDialog";
 import { CompletePlansDialog } from "../../../../components/dialogs/IndustryDialogs";
@@ -60,18 +61,21 @@ export const ProcurementDialogs: React.FC<ProcurementDialogsProps> = ({
   pushToast,
   loadData,
 }) => {
+  const { t } = useTranslation();
   return (
     <>
       {/* 修改数量弹窗 */}
       <RhineDialog
         open={Boolean(editQtyRow)}
         onOpenChange={(o) => !o && setEditQtyRow(null)}
-        title={`修改数量 · ${editQtyRow ? procDisplayName(editQtyRow) : ""}`}
+        title={t("windows.procurement.quantity.title", {
+          name: editQtyRow ? procDisplayName(editQtyRow) : "",
+        })}
         width={360}
       >
         <div className="space-y-3">
           <RhineInput
-            label="目标采购数量"
+            label={t("windows.procurement.quantity.label")}
             type="number"
             min={0}
             value={editQtyVal}
@@ -82,10 +86,10 @@ export const ProcurementDialogs: React.FC<ProcurementDialogsProps> = ({
           />
           <div className="flex justify-end gap-2">
             <RhineButton size="compact" onClick={() => setEditQtyRow(null)}>
-              取消
+              {t("windows.common.cancel")}
             </RhineButton>
             <RhineButton size="compact" variant="primary" onClick={onCommitQty}>
-              确认
+              {t("windows.common.confirm")}
             </RhineButton>
           </div>
         </div>
@@ -95,58 +99,73 @@ export const ProcurementDialogs: React.FC<ProcurementDialogsProps> = ({
       <RhineDialog
         open={walletOpen}
         onOpenChange={setWalletOpen}
-        title="从钱包交易记录粘贴导入"
+        title={t("windows.procurement.wallet.title")}
         subtitle="POST /api/industry/procurement/import-wallet"
         width={620}
       >
         <div className="space-y-3 text-[12px]">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[var(--text-secondary)]">
-              目标原料机库：
+              {t("windows.procurement.wallet.targetHangar")}
               <b className="text-[var(--text-bright)]">
-                {hangars.find((h) => h.id === targetHangarId)?.name || "默认材料机库"}
+                {hangars.find((h) => h.id === targetHangarId)?.name ||
+                  t("windows.procurement.wallet.defaultHangar")}
               </b>
             </span>
             <RhineButton
               size="compact"
               onClick={() =>
-                void readFromClipboard().then((t) => {
-                  if (t) setWalletText(t);
-                  else pushToast("剪贴板为空", "未读取到文本", "info");
+                void readFromClipboard().then((clip) => {
+                  if (clip) setWalletText(clip);
+                  else
+                    pushToast(
+                      t("windows.procurement.wallet.clipboardEmptyTitle"),
+                      t("windows.procurement.wallet.clipboardEmptyMessage"),
+                      "info"
+                    );
                 })
               }
             >
-              读取剪贴板
+              {t("windows.procurement.wallet.readClipboard")}
             </RhineButton>
           </div>
           <textarea
             value={walletText}
             onChange={(e) => setWalletText(e.target.value)}
             rows={7}
-            placeholder="在游戏「钱包 → 交易记录」中 Ctrl+A / Ctrl+C 复制后粘贴至此..."
+            placeholder={t("windows.procurement.wallet.placeholder")}
             className="w-full p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] font-mono text-[11px] outline-none focus:border-[var(--primary)]"
           />
           {walletResult && (
             <div className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-1 text-[11px]">
               <div className="flex flex-wrap gap-3">
-                <RhineBadge tone="green">入库 {walletResult.added} 种</RhineBadge>
-                <RhineBadge tone={walletResult.unmatched_count > 0 ? "yellow" : "neutral"}>
-                  未匹配 {walletResult.unmatched_count}
+                <RhineBadge tone="green">
+                  {t("windows.procurement.wallet.addedBadge", { count: walletResult.added })}
                 </RhineBadge>
-                <RhineBadge tone="neutral">跳过卖出 {walletResult.sales_skipped}</RhineBadge>
-                <RhineBadge tone="neutral">未解析行 {walletResult.unparsed_lines}</RhineBadge>
+                <RhineBadge tone={walletResult.unmatched_count > 0 ? "yellow" : "neutral"}>
+                  {t("windows.procurement.wallet.unmatchedBadge", { count: walletResult.unmatched_count })}
+                </RhineBadge>
+                <RhineBadge tone="neutral">
+                  {t("windows.procurement.wallet.skippedSellBadge", { count: walletResult.sales_skipped })}
+                </RhineBadge>
+                <RhineBadge tone="neutral">
+                  {t("windows.procurement.wallet.unparsedBadge", { count: walletResult.unparsed_lines })}
+                </RhineBadge>
                 <span className="text-[var(--text-primary)]">
-                  总成本 <b>{fmtIsk(walletResult.total_cost, 2)}</b> ISK
+                  {t("windows.procurement.wallet.totalCost")}{" "}
+                  <b>{fmtIsk(walletResult.total_cost, 2)}</b> ISK
                 </span>
               </div>
             </div>
           )}
           <div className="flex justify-end gap-2">
             <RhineButton size="compact" onClick={() => setWalletOpen(false)}>
-              关闭
+              {t("windows.shell.close")}
             </RhineButton>
             <RhineButton size="compact" variant="primary" disabled={walletImporting} onClick={() => void submitWalletImport()}>
-              {walletImporting ? "导入中..." : "解析并入库"}
+              {walletImporting
+                ? t("windows.procurement.wallet.importing")
+                : t("windows.procurement.wallet.parseAndAdd")}
             </RhineButton>
           </div>
         </div>
@@ -169,10 +188,10 @@ export const ProcurementDialogs: React.FC<ProcurementDialogsProps> = ({
         plans={completePlans}
         onOpenChange={(o) => !o && setCompletePlans([])}
         onCompleted={(msg) => {
-          pushToast("批量下线完成", msg, "success");
+          pushToast(t("windows.procurement.wallet.bulkComplete"), msg, "success");
           loadData(true);
         }}
-        onError={(t, d) => pushToast(t, d, "error")}
+        onError={(title, detail) => pushToast(title, detail, "error")}
       />
     </>
   );

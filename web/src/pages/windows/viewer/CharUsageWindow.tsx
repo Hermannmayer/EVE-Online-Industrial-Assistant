@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
 
@@ -32,6 +33,7 @@ const LINE_BAR_COLOR: Record<string, string> = {
 };
 
 export const CharUsageWindow: React.FC = () => {
+  const { t } = useTranslation();
   const { copyNotice, copyText } = useCopyFeedback();
   const [summary, setSummary] = useState("");
   const [rows, setRows] = useState<OccupancyRow[]>([]);
@@ -57,20 +59,20 @@ export const CharUsageWindow: React.FC = () => {
   return (
     <StandaloneToolWindowShell
       toolKey="char-usage"
-      title="人物占用情况"
-      subtitle={summary || `${rows.length} 个角色`}
+      title={t("windows.viewer.charUsage.title")}
+      subtitle={summary || t("windows.viewer.charUsage.subtitleFallback", { count: rows.length })}
       onRefresh={() => void load()}
       copyNotice={copyNotice}
-      statusText="口径：含进行中与已排产计划；单格代表 1 条产线，红格表示超配"
+      statusText={t("windows.viewer.charUsage.status")}
     >
       <div className="flex-1 min-h-0 overflow-auto p-3 space-y-2.5 text-[12px]">
         {loading ? (
           <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
-            计算人物产线占用快照...
+            {t("windows.viewer.charUsage.loading")}
           </div>
         ) : rows.length === 0 ? (
           <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
-            暂无人物产线配置
+            {t("windows.viewer.charUsage.empty")}
           </div>
         ) : (
           rows.map((r) => (
@@ -107,7 +109,17 @@ export const CharUsageWindow: React.FC = () => {
                     <div
                       key={ln.line}
                       className="flex items-center gap-2 text-[11px]"
-                      title={`${r.name} · ${ln.label}: ${ln.active}/${ln.max}${overloaded ? `（超配 ${ln.active - ln.max}，待下线）` : ""}`}
+                      title={
+                        t("windows.viewer.charUsage.lineTitle", {
+                          name: r.name,
+                          label: ln.label,
+                          active: ln.active,
+                          max: ln.max,
+                        }) +
+                        (overloaded
+                          ? t("windows.viewer.charUsage.lineOverloaded", { count: ln.active - ln.max })
+                          : "")
+                      }
                     >
                       <span className="w-10 shrink-0 text-[var(--text-secondary)]">{ln.label}</span>
                       <div className="flex-1 flex items-center gap-1 min-w-0 flex-wrap">

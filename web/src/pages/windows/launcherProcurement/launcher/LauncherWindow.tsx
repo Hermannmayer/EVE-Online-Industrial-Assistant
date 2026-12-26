@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../../lib/api";
 import { getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../../lib/desktop";
 import { useShellStore } from "../../../../stores/useShellStore";
@@ -15,6 +16,7 @@ import { LauncherDetailPanel } from "./LauncherDetailPanel";
 import { LauncherOverlays } from "./LauncherOverlays";
 
 export const LauncherWindow: React.FC = () => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const hydrate = useShellStore((s) => s.hydrate);
   const launcherEventTick = useShellStore(
@@ -77,10 +79,10 @@ export const LauncherWindow: React.FC = () => {
           });
         })
         .catch((err) => {
-          if (!silent) pushToast("刷新启动台失败", String(err), "error");
+          if (!silent) pushToast(t("windows.launcher.toast.refreshFailed"), String(err), "error");
         });
     },
-    [charFilter, categoryFilter, pushToast]
+    [charFilter, categoryFilter, pushToast, t]
   );
 
   useEffect(() => {
@@ -129,7 +131,7 @@ export const LauncherWindow: React.FC = () => {
     const next = !onTop;
     setOnTop(next);
     const ok = await setToolOnTop("launcher", next);
-    if (!ok) pushToast("置顶切换", "当前浏览器模式不支持 OS 级置顶", "info");
+    if (!ok) pushToast(t("windows.shell.pinToggleTitle"), t("windows.shell.pinUnsupported"), "info");
   };
 
   const runAction = async (
@@ -149,18 +151,25 @@ export const LauncherWindow: React.FC = () => {
         }
       );
       if (res.ok) {
-        const msg = action === "start" ? `已启动 #${plan.id}` : `已撤销 #${plan.id}`;
+        const msg =
+          action === "start"
+            ? t("windows.launcher.feedback.started", { id: plan.id })
+            : t("windows.launcher.feedback.reverted", { id: plan.id });
         setFeedback(`${msg} ${plan.product_name ?? ""}`);
-        pushToast(action === "start" ? "已启动" : "已撤销", `#${plan.id} ${plan.product_name ?? ""}`, "success");
+        pushToast(
+          action === "start" ? t("windows.launcher.toast.started") : t("windows.launcher.toast.reverted"),
+          `#${plan.id} ${plan.product_name ?? ""}`,
+          "success"
+        );
         loadLauncher(true);
       } else {
-        const msg = res.message || res.reason || "状态流转失败";
-        setFeedback(`操作未生效：${msg}`);
-        pushToast("操作未生效", msg, "warning");
+        const msg = res.message || res.reason || t("windows.launcher.statusTransitionFailed");
+        setFeedback(t("windows.launcher.feedback.noEffect", { message: msg }));
+        pushToast(t("windows.launcher.toast.actionNoEffect"), msg, "warning");
       }
     } catch (err) {
-      setFeedback(`请求失败：${String(err)}`);
-      pushToast("请求失败", String(err), "error");
+      setFeedback(t("windows.launcher.feedback.requestFailed", { error: String(err) }));
+      pushToast(t("windows.launcher.toast.requestFailed"), String(err), "error");
     }
   };
 
@@ -168,9 +177,9 @@ export const LauncherWindow: React.FC = () => {
     setSelectedId(plan.id);
     if (plan.block_reason && plan.can_force_start) {
       const ok = await useShellStore.getState().openConfirm({
-        title: "强制启动确认",
-        message: `计划 #${plan.id} 存在前置提示：\n${plan.block_reason}\n\n确定强制启动吗？`,
-        confirmText: "强制启动",
+        title: t("windows.launcher.forceStartTitle"),
+        message: t("windows.launcher.forceStartMessage", { id: plan.id, reason: plan.block_reason }),
+        confirmText: t("windows.launcher.forceStartConfirm"),
         danger: true,
       });
       if (!ok) return;
@@ -184,11 +193,11 @@ export const LauncherWindow: React.FC = () => {
     if (!noteTarget) return;
     try {
       await apiSend("PATCH", `/api/industry/plans/${noteTarget.id}`, { notes: noteDraft });
-      pushToast("备注已更新", `#${noteTarget.id}`, "success");
+      pushToast(t("windows.launcher.toast.noteUpdated"), `#${noteTarget.id}`, "success");
       setNoteTarget(null);
       loadLauncher(true);
     } catch (err) {
-      pushToast("备注保存失败", String(err), "error");
+      pushToast(t("windows.launcher.toast.noteSaveFailed"), String(err), "error");
     }
   };
 
@@ -220,7 +229,10 @@ export const LauncherWindow: React.FC = () => {
     [allPlans, selectedId]
   );
 
-  const filterSummary = `显示 ${visiblePlans.length} / ${data.total ?? allPlans.length}`;
+  const filterSummary = t("windows.launcher.filterSummary", {
+    visible: visiblePlans.length,
+    total: data.total ?? allPlans.length,
+  });
 
   return (
     <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-1.5 gap-1.5 min-h-0">
@@ -252,13 +264,13 @@ export const LauncherWindow: React.FC = () => {
         tickOffset={tickOffset}
         onSelect={setSelectedId}
         onContextMenu={setCtxMenu}
-        onCopyName={(copyName) => setFeedback(`已复制：${copyName}`)}
+        onCopyName={(copyName) => setFeedback(t("windows.launcher.feedback.copied", { name: copyName }))}
         onToggleGroup={toggleGroup}
         onComplete={(plan) => setCompleteTargets([plan])}
         onStart={(plan) => void handleStartButton(plan)}
         onBlockedClick={(plan) => {
           setSelectedId(plan.id);
-          setFeedback(plan.block_reason || plan.action_tip || "当前不可启动");
+          setFeedback(plan.block_reason || plan.action_tip || t("windows.launcher.blockedDefault"));
         }}
         onExecutorChange={(planId, charName) =>
           setExecutorChoices((prev) => ({ ...prev, [planId]: charName }))

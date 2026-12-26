@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import {
   copyToClipboard,
@@ -18,6 +19,7 @@ import { useShellStore } from "../../../stores/useShellStore";
 import type { CartGroup, CartRow, CartSummary } from "./types";
 
 export const TradeCartWindow: React.FC = () => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const hydrate = useShellStore((s) => s.hydrate);
   const cartEventTick = useShellStore(
@@ -60,11 +62,11 @@ export const TradeCartWindow: React.FC = () => {
       const res = await apiGet<{ groups: CartGroup[]; summary: CartSummary }>("/api/commerce/trade/cart");
       applyCart(res);
     } catch (err) {
-      pushToast("读取购物车失败", String(err), "error");
+      pushToast(t("windows.commerce.cart.loadFailed"), String(err), "error");
     } finally {
       setLoading(false);
     }
-  }, [pushToast]);
+  }, [pushToast, t]);
 
   useEffect(() => {
     void loadCart();
@@ -110,7 +112,7 @@ export const TradeCartWindow: React.FC = () => {
       );
       applyCart(res);
     } catch (err) {
-      pushToast("更新失败", String(err), "error");
+      pushToast(t("windows.commerce.cart.updateFailed"), String(err), "error");
     }
   };
 
@@ -121,10 +123,10 @@ export const TradeCartWindow: React.FC = () => {
         `/api/commerce/trade/cart/items?group_index=${row.group_index}&row_index=${row.row_index}`
       );
       applyCart(res);
-      setHintText(`已移除：${row.name}`);
-      pushToast("已移除", row.name, "info");
+      setHintText(t("windows.commerce.cart.removedHint", { name: row.name }));
+      pushToast(t("windows.commerce.cart.removed"), row.name, "info");
     } catch (err) {
-      pushToast("移除失败", String(err), "error");
+      pushToast(t("windows.commerce.cart.removeFailed"), String(err), "error");
     }
   };
 
@@ -135,10 +137,14 @@ export const TradeCartWindow: React.FC = () => {
         "/api/commerce/trade/cart/purchased"
       );
       applyCart(res);
-      setHintText(`已清理 ${res.removed_count ?? 0} 条已购买项`);
-      pushToast("清理完成", `已清理 ${res.removed_count ?? 0} 条已购项`, "success");
+      setHintText(t("windows.commerce.cart.clearedHint", { count: res.removed_count ?? 0 }));
+      pushToast(
+        t("windows.commerce.cart.cleared"),
+        t("windows.commerce.cart.clearedMessage", { count: res.removed_count ?? 0 }),
+        "success"
+      );
     } catch (err) {
-      pushToast("清理失败", String(err), "error");
+      pushToast(t("windows.commerce.cart.clearFailed"), String(err), "error");
     }
   };
 
@@ -151,12 +157,20 @@ export const TradeCartWindow: React.FC = () => {
       }
     }
     if (lines.length === 0) {
-      pushToast("无可复制条目", "当前没有未购买的条目", "info");
+      pushToast(
+        t("windows.commerce.cart.nothingToCopy"),
+        t("windows.commerce.cart.noUnpurchased"),
+        "info"
+      );
       return;
     }
     void copyToClipboard(lines.join("\n"));
-    setHintText(`已复制 Multibuy 清单（${lines.length} 项）`);
-    pushToast("已复制 Multibuy", `共 ${lines.length} 项未购买条目`, "success");
+    setHintText(t("windows.commerce.cart.copiedMultibuyHint", { count: lines.length }));
+    pushToast(
+      t("windows.commerce.cart.copiedMultibuy"),
+      t("windows.commerce.cart.copiedMultibuyMessage", { count: lines.length }),
+      "success"
+    );
   };
 
   return (
@@ -165,8 +179,8 @@ export const TradeCartWindow: React.FC = () => {
       <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
         <div className="flex items-center gap-2">
           <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
-          <h1 className="text-[14px] font-semibold">贸易购物车</h1>
-          <RhineBadge tone="cyan">{summary.count} 项</RhineBadge>
+          <h1 className="text-[14px] font-semibold">{t("windows.commerce.cart.title")}</h1>
+          <RhineBadge tone="cyan">{t("windows.commerce.cart.itemCount", { count: summary.count })}</RhineBadge>
         </div>
         <div className="flex items-center gap-2">
           <RhineButton
@@ -182,16 +196,16 @@ export const TradeCartWindow: React.FC = () => {
               )
             }
           >
-            AI 装船与滑点复检
+            {t("windows.commerce.cart.aiHaul")}
           </RhineButton>
           <RhineButton size="compact" onClick={copyMultibuy} disabled={groups.length === 0}>
-            复制 Multibuy
+            {t("windows.commerce.cart.copyMultibuy")}
           </RhineButton>
           <RhineButton size="compact" onClick={() => void loadCart()} disabled={loading}>
-            刷新
+            {t("windows.shell.refresh")}
           </RhineButton>
           <RhineButton size="compact" variant="danger" disabled={groups.length === 0} onClick={() => void clearPurchased()}>
-            清理已购买
+            {t("windows.commerce.cart.clearPurchased")}
           </RhineButton>
           <WindowPinButton pinned={onTop} onToggle={() => void toggleTop(!onTop)} className="ml-1" />
         </div>
@@ -201,7 +215,7 @@ export const TradeCartWindow: React.FC = () => {
       <div className="flex-1 min-h-0 overflow-auto flex flex-col gap-3">
         {groups.length === 0 ? (
           <div className="flex-1 flex items-center justify-center border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-secondary)] px-4 text-center">
-            购物车是空的 — 在「市场贸易」页的排行表里点每行的「加入购物车」
+            {t("windows.commerce.cart.empty")}
           </div>
         ) : (
           groups.map((grp) => (
@@ -210,12 +224,15 @@ export const TradeCartWindow: React.FC = () => {
                 <table className="w-full text-[12px] border-collapse">
                   <thead className="bg-[var(--bg-surface-light)] text-[var(--text-secondary)] text-[11px]">
                     <tr>
-                      <th className="p-1.5 w-[38px] text-center" aria-label="图标" />
-                      <th className="p-1.5 text-left">名称</th>
-                      <th className="p-1.5 text-right w-[105px]">价差</th>
-                      <th className="p-1.5 text-right w-[104px]">数量</th>
-                      <th className="p-1.5 text-right w-[122px]">总计金额</th>
-                      <th className="p-1.5 text-center w-[124px]">操作</th>
+                      <th
+                        className="p-1.5 w-[38px] text-center"
+                        aria-label={t("windows.common.column.icon")}
+                      />
+                      <th className="p-1.5 text-left">{t("windows.common.column.name")}</th>
+                      <th className="p-1.5 text-right w-[105px]">{t("windows.commerce.cart.spread")}</th>
+                      <th className="p-1.5 text-right w-[104px]">{t("windows.common.column.quantity")}</th>
+                      <th className="p-1.5 text-right w-[122px]">{t("windows.commerce.cart.totalAmount")}</th>
+                      <th className="p-1.5 text-center w-[124px]">{t("windows.common.column.action")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -236,8 +253,8 @@ export const TradeCartWindow: React.FC = () => {
                           }`}
                           onDoubleClick={() => {
                             void copyToClipboard(row.name);
-                            setHintText(`已复制：${row.name}`);
-                            pushToast("已复制", row.name, "success");
+                            setHintText(t("windows.commerce.cart.copiedHint", { name: row.name }));
+                            pushToast(t("windows.commerce.cart.copied"), row.name, "success");
                           }}
                           onContextMenu={(e) => {
                             e.preventDefault();
@@ -283,15 +300,17 @@ export const TradeCartWindow: React.FC = () => {
                                 variant={row.purchased ? "default" : "primary"}
                                 onClick={() => void updateRow(row, { toggle_purchased: true })}
                               >
-                                {row.purchased ? "已购买" : "标记购买"}
+                                {row.purchased
+                                  ? t("windows.commerce.cart.purchased")
+                                  : t("windows.commerce.cart.markPurchased")}
                               </RhineButton>
                               <button
                                 type="button"
-                                title="移除"
+                                title={t("windows.common.remove")}
                                 onClick={() => void deleteRow(row)}
                                 className="text-[11px] text-[var(--accent-red)] hover:underline cursor-pointer"
                               >
-                                移除
+                                {t("windows.common.remove")}
                               </button>
                             </div>
                           </td>
@@ -312,7 +331,11 @@ export const TradeCartWindow: React.FC = () => {
       {/* 底部汇总 */}
       <div className="shrink-0 space-y-1">
         <div className="text-[12px] font-semibold tabular-nums text-[var(--text-primary)] px-2 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
-          合计 {summary.count} 项 · 金额 {fmtNum(summary.amount, 0)} · 体积 {fmtNum(summary.volume, 2)} m³ · 预计利润{" "}
+          {t("windows.commerce.cart.footer", {
+            count: summary.count,
+            amount: fmtNum(summary.amount, 0),
+            volume: fmtNum(summary.volume, 2),
+          })}{" "}
           <span
             className={
               summary.profit > 0
@@ -337,31 +360,33 @@ export const TradeCartWindow: React.FC = () => {
             ? ([
                 {
                   key: "copy-name",
-                  label: `复制名称: ${ctxMenu.row.name}`,
+                  label: t("windows.commerce.cart.menu.copyNameWithLabel", { name: ctxMenu.row.name }),
                   onClick: () => {
                     const name = ctxMenu.row.name;
                     void copyToClipboard(name);
-                    pushToast("已复制名称", name, "success");
+                    pushToast(t("windows.commerce.cart.menu.copiedName"), name, "success");
                   },
                 },
                 {
                   key: "copy-multibuy",
-                  label: "复制 Multibuy 行",
+                  label: t("windows.commerce.cart.menu.copyMultibuyRow"),
                   onClick: () => {
                     const line = `${ctxMenu.row.name}\t${ctxMenu.row.qty}`;
                     void copyToClipboard(line);
-                    pushToast("已复制 Multibuy", line, "success");
+                    pushToast(t("windows.commerce.cart.copiedMultibuy"), line, "success");
                   },
                 },
                 {
                   key: "toggle-purchased",
-                  label: ctxMenu.row.purchased ? "取消已购标记" : "标记为已购买",
+                  label: ctxMenu.row.purchased
+                    ? t("windows.commerce.cart.menu.unmarkPurchased")
+                    : t("windows.commerce.cart.menu.markPurchased"),
                   onClick: () => void updateRow(ctxMenu.row, { toggle_purchased: true }),
                 },
                 { key: "sep-del", divider: true },
                 {
                   key: "delete-row",
-                  label: "从购物车移除",
+                  label: t("windows.commerce.cart.menu.removeFromCart"),
                   danger: true,
                   onClick: () => void deleteRow(ctxMenu.row),
                 },

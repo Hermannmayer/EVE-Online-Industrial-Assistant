@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../../../lib/api";
 import {
   copyToClipboard,
@@ -31,6 +32,7 @@ import { ProcurementFooter } from "./ProcurementFooter";
 import { ProcurementDialogs } from "./ProcurementDialogs";
 
 export const ProcurementWindow: React.FC = () => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const hydrate = useShellStore((s) => s.hydrate);
   const procEventTick = useShellStore(
@@ -94,10 +96,10 @@ export const ProcurementWindow: React.FC = () => {
           }
         })
         .catch((err) => {
-          if (resetLocal) pushToast("读取待采购失败", String(err), "error");
+          if (resetLocal) pushToast(t("windows.procurement.toast.readFailed"), String(err), "error");
         });
     },
-    [hub, priceType, pushToast]
+    [hub, priceType, pushToast, t]
   );
 
   useEffect(() => {
@@ -157,7 +159,7 @@ export const ProcurementWindow: React.FC = () => {
     const next = !onTop;
     setOnTop(next);
     const ok = await setToolOnTop("procurement", next);
-    if (!ok) pushToast("置顶切换", "当前浏览器模式不支持 OS 级置顶", "info");
+    if (!ok) pushToast(t("windows.shell.pinToggleTitle"), t("windows.shell.pinUnsupported"), "info");
   };
 
   const needBuy = useMemo(() => {
@@ -193,10 +195,10 @@ export const ProcurementWindow: React.FC = () => {
         type_id: tid,
         order_type: null,
       });
-      pushToast("已恢复智能分级", procDisplayName(row), "info");
+      pushToast(t("windows.procurement.toast.smartTieringRestored"), procDisplayName(row), "info");
       loadData(false);
     } catch (err) {
-      pushToast("恢复智能分级失败", String(err), "error");
+      pushToast(t("windows.procurement.toast.restoreFailed"), String(err), "error");
     }
   };
 
@@ -209,24 +211,38 @@ export const ProcurementWindow: React.FC = () => {
         type_id: tid,
         order_type: next,
       });
-      pushToast(`已切换为${next === "buy" ? "买单" : "卖单"}`, procDisplayName(row), "info");
+      pushToast(
+        next === "buy"
+          ? t("windows.procurement.toast.switchedToBuy")
+          : t("windows.procurement.toast.switchedToSell"),
+        procDisplayName(row),
+        "info"
+      );
       loadData(false);
     } catch (err) {
-      pushToast("切换买/卖单失败", String(err), "error");
+      pushToast(t("windows.procurement.toast.switchFailed"), String(err), "error");
     }
   };
 
   const copyGroup = async (rows: ProcurementRow[], label: string) => {
     if (rows.length === 0) {
-      pushToast("无需复制", `${label}当前为空`, "info");
+      pushToast(
+        t("windows.procurement.toast.nothingToCopy"),
+        t("windows.procurement.toast.groupEmpty", { label }),
+        "info"
+      );
       return;
     }
     const text = rows
       .map((r) => `${procDisplayName(r)} ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
       .join("\n");
     await copyToClipboard(text);
-    flashHint(`已复制${label} ${rows.length} 种`);
-    pushToast(`已复制${label}`, `共 ${rows.length} 种材料`, "success");
+    flashHint(t("windows.procurement.toast.copiedGroupCount", { label, count: rows.length }));
+    pushToast(
+      t("windows.procurement.toast.copiedGroup", { label }),
+      t("windows.procurement.toast.groupCountMessage", { count: rows.length }),
+      "success"
+    );
   };
 
   const inStock = useMemo(
@@ -261,25 +277,33 @@ export const ProcurementWindow: React.FC = () => {
           : Number(row.to_buy ?? row.need ?? row.needed ?? 0)
       );
       await copyToClipboard(String(qty));
-      flashHint(`已复制数量：${qty}`);
+      flashHint(t("windows.procurement.toast.copiedQuantity", { qty }));
       return;
     }
     const name = formatBlueprintGameName(procDisplayName(row));
     await copyToClipboard(name);
-    flashHint(`已复制名称：${name}`);
+    flashHint(t("windows.procurement.toast.copiedName", { name }));
   };
 
   const copyAll = async () => {
     if (needBuy.length === 0) {
-      pushToast("无需复制", "当前没有待采购材料", "info");
+      pushToast(
+        t("windows.procurement.toast.nothingToCopy"),
+        t("windows.procurement.toast.noMaterials"),
+        "info"
+      );
       return;
     }
     const text = needBuy
       .map((r) => `${procDisplayName(r)} ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
       .join("\n");
     await copyToClipboard(text);
-    flashHint(`已复制 ${needBuy.length} 种 Multibuy`);
-    pushToast("已复制采购清单", `共 ${needBuy.length} 种材料`, "success");
+    flashHint(t("windows.procurement.toast.copiedMultibuyHint", { count: needBuy.length }));
+    pushToast(
+      t("windows.procurement.toast.copiedProcurementList"),
+      t("windows.procurement.toast.groupCountMessage", { count: needBuy.length }),
+      "success"
+    );
   };
 
   const openWalletImport = async () => {
@@ -291,7 +315,11 @@ export const ProcurementWindow: React.FC = () => {
 
   const submitWalletImport = async () => {
     if (!walletText.trim()) {
-      pushToast("请输入交易记录", "请从游戏「钱包 → 交易记录」Ctrl+A/C 复制粘贴", "warning");
+      pushToast(
+        t("windows.procurement.toast.walletPromptTitle"),
+        t("windows.procurement.toast.walletPromptMessage"),
+        "warning"
+      );
       return;
     }
     setWalletImporting(true);
@@ -302,13 +330,16 @@ export const ProcurementWindow: React.FC = () => {
       });
       setWalletResult(res);
       pushToast(
-        "钱包导入完成",
-        `已入库 ${res.added} 种，总成本 ${fmtIsk(res.total_cost, 0)} ISK`,
+        t("windows.procurement.toast.walletDone"),
+        t("windows.procurement.toast.walletDoneMessage", {
+          added: res.added,
+          cost: fmtIsk(res.total_cost, 0),
+        }),
         res.added > 0 ? "success" : "info"
       );
       loadData(false);
     } catch (err) {
-      pushToast("钱包导入失败", String(err), "error");
+      pushToast(t("windows.procurement.toast.walletFailed"), String(err), "error");
     } finally {
       setWalletImporting(false);
     }
@@ -318,61 +349,65 @@ export const ProcurementWindow: React.FC = () => {
     const ids = data.ready_plan_ids ?? [];
     if (ids.length === 0) return;
     try {
-      const res = await apiGet<{ items?: IndustryPlanRow[] }>("/api/industry/plans?status=待下线");
+      const res = await apiGet<{ items?: IndustryPlanRow[] }>("/api/industry/plans");
       const targetSet = new Set(ids);
-      const rows = (res.items || []).filter((p) => targetSet.has(p.id));
+      const rows = (res.items || []).filter((p) => targetSet.has(p.id) && p.status === "ready");
       if (rows.length > 0) {
         setCompletePlans(rows);
       } else {
-        setCompletePlans(ids.map((id) => ({ id, status: "ready", product_name: `计划 #${id}` })));
+        setCompletePlans(
+          ids.map((id) => ({ id, status: "ready", product_name: t("windows.procurement.fallback.plan", { id }) }))
+        );
       }
     } catch {
-      setCompletePlans(ids.map((id) => ({ id, status: "ready", product_name: `计划 #${id}` })));
+      setCompletePlans(
+        ids.map((id) => ({ id, status: "ready", product_name: t("windows.procurement.fallback.plan", { id }) }))
+      );
     }
   };
 
   // 严格对齐 ui_qml/bridge/procurement_bridge.py::_HEADERS (6 列)
-  const columns = useMemo(() => buildProcurementColumns(), []);
+  const columns = useMemo(() => buildProcurementColumns(t), [t]);
 
   const buildMenu = (row: ProcurementRow, editable: boolean): TableContextItem<ProcurementRow>[] => {
     const name = procDisplayName(row);
     const qty = Math.ceil(Number(row.to_buy ?? row.need ?? row.needed ?? 0));
     return [
       {
-        label: "复制整行",
+        label: t("windows.common.copyRow"),
         onClick: () => {
           const text = `${formatBlueprintGameName(name)} ${qty}`;
           void copyToClipboard(text);
-          flashHint(`已复制：${text}`);
+          flashHint(t("windows.procurement.menu.copiedFullRow", { text }));
         },
       },
       {
-        label: "复制数量",
+        label: t("windows.procurement.menu.copyQuantity"),
         onClick: () => {
           void copyToClipboard(String(qty));
-          flashHint(`已复制数量：${qty}`);
+          flashHint(t("windows.procurement.toast.copiedQuantity", { qty }));
         },
       },
       {
-        label: "复制名称",
+        label: t("windows.common.copyName"),
         onClick: () => {
           const gameName = formatBlueprintGameName(name);
           void copyToClipboard(gameName);
-          flashHint(`已复制名称：${gameName}`);
+          flashHint(t("windows.procurement.toast.copiedName", { name: gameName }));
         },
       },
       ...(editable
         ? [
             { separator: true, label: "" },
             {
-              label: "修改数量",
+              label: t("windows.procurement.menu.editQuantity"),
               onClick: () => {
                 setEditQtyRow(row);
                 setEditQtyVal(String(qty));
               },
             },
             {
-              label: "删除此行",
+              label: t("windows.procurement.menu.deleteRow"),
               danger: true,
               onClick: () => {
                 if (row.type_id !== undefined) {
