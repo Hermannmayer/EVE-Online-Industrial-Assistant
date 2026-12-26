@@ -64,7 +64,7 @@ jobs:
           TAG="v$VER"
         fi
         BODY=""
-        if gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -q '^EVE Industrial Assistant-.*-x64\.exe$'; then
+        if gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -q '^EVE-Industrial-Assistant-.*-x64\.exe$'; then
           NEEDED=false
         else
           NEEDED=true
@@ -78,6 +78,9 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         PYTHONUTF8: "1"
+
+    - name: Sync desktop shell version
+      run: uv run python scripts/sync_desktop_version.py
 
     - name: Build frontend
       if: steps.rel.outputs.needed == 'true'
@@ -114,7 +117,7 @@ jobs:
         tag_name: ${{ steps.rel.outputs.tag }}
         body_path: ${{ steps.rel.outputs.body_path }}
         files: |
-          desktop-electron/release/EVE Industrial Assistant-*-x64.exe
+          desktop-electron/release/EVE-Industrial-Assistant-*-x64.exe
           desktop-electron/release/*.appx
           desktop-electron/release/latest.yml
           desktop-electron/release/*.blockmap

@@ -27,7 +27,7 @@ nsis:
 appx:
   applicationId: EveIndustrialAssistant
   publisherDisplayName: EveIndustrialAssistant
-artifactName: "${productName}-${version}-${arch}.${ext}"
+artifactName: "EVE-Industrial-Assistant-${version}-${arch}.${ext}"
 publish:
   provider: github
   owner: Hermannmayer

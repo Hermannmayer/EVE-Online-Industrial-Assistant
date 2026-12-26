@@ -7,6 +7,7 @@ import fnmatch
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -37,9 +38,12 @@ SKIP_SUFFIXES = (".pyc", ".pyo", ".pkl", ".log", ".tmp", "-wal", "-shm")
 
 
 def _python_asset(version: str, system: str, machine: str) -> tuple[str, str]:
-    """从 Astral python-build-standalone 最新发行资产中筛选匹配平台的三元组与下载地址。"""
+    """从 Astral python-build-standalone 最新发行资产中筛选匹配平台的三元组与下载地址。
+
+    `version` 可为完整版本（如 3.12.16）或主次版本（如 3.12）；主次版本时取该系列最高补丁版。
+    """
     triple = {
-        "win32": "windows-msvc",
+        "win32": "pc-windows-msvc",
         "linux": "unknown-linux-gnu",
         "darwin": "apple-darwin",
     }.get(system)
@@ -53,22 +57,31 @@ def _python_asset(version: str, system: str, machine: str) -> tuple[str, str]:
     )
     with urllib.request.urlopen(request, timeout=60) as response:
         release: dict[str, Any] = json.load(response)
-    needle = f"cpython-{version}+"
+    needle = f"cpython-{version}"
     candidates: list[dict[str, Any]] = []
     for asset in release.get("assets", []):
         name = str(asset.get("name") or "")
         if (
-            name.startswith(needle)
+            (name.startswith(f"{needle}+") or name.startswith(f"{needle}."))
             and f"-{arch}-{triple}-" in name
             and "install_only" in name
             and name.endswith(".tar.gz")
+            and "freethreaded" not in name
         ):
             candidates.append(asset)
     if not candidates:
         raise SystemExit(f"未找到 python-build-standalone {version} / {arch}-{triple} 资产")
-    candidates.sort(key=lambda item: ("stripped" in str(item["name"]), str(item["name"])))
-    chosen = candidates[0]
+    chosen = max(
+        candidates,
+        key=lambda item: (_asset_version(str(item["name"])), "stripped" not in str(item["name"])),
+    )
     return str(chosen["name"]), str(chosen["browser_download_url"])
+
+
+def _asset_version(name: str) -> tuple[int, ...]:
+    """从资产文件名解析 cpython 版本号，供候选排序。"""
+    match = re.match(r"cpython-(\d+(?:\.\d+)+)\+", name)
+    return tuple(int(part) for part in match.group(1).split(".")) if match else ()
 
 
 def _download(url: str, target: Path) -> None:
@@ -217,7 +230,11 @@ def main() -> int:
     """解析参数并构建 Sidecar。"""
     parser = argparse.ArgumentParser(description="打包嵌入式 Python Sidecar")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="输出 backend 目录")
-    parser.add_argument("--python-version", default="3.14.7", help="python-build-standalone 版本（默认 3.14.7）")
+    parser.add_argument(
+        "--python-version",
+        default="3.12",
+        help="python-build-standalone 版本，可用主次版本取该系列最新补丁（默认 3.12）",
+    )
     parser.add_argument(
         "--platform",
         choices=("win32", "linux", "darwin"),
