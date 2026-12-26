@@ -1,0 +1,135 @@
+/** 看板中栏，展示资产汇总、资产折线图、图例筛选与时间跨度。 */
+
+import React from "react";
+import type { EChartsOption } from "echarts";
+import { RhineButton, RhineCard } from "../../../components/ui/RhineControls";
+import { RhineEChart } from "../../../components/chart/RhineEChart";
+import { tokenToCssColor } from "../format";
+import type { DashboardRangeKey, DashboardResp } from "../types";
+
+export interface AssetChartPanelProps {
+  dashboard: DashboardResp | null;
+  rangeKey: DashboardRangeKey;
+  hiddenSeries: Record<string, boolean>;
+  assetChartOption: EChartsOption;
+  onRefresh: () => void;
+  onRangeChange: (key: DashboardRangeKey) => void;
+  onToggleSeries: (key: string) => void;
+}
+
+export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
+  dashboard,
+  rangeKey,
+  hiddenSeries,
+  assetChartOption,
+  onRefresh,
+  onRangeChange,
+  onToggleSeries,
+}) => {
+  const summaryRows = dashboard?.asset_summary ?? [];
+  const seriesMeta = dashboard?.asset_series_meta ?? [];
+
+  return (
+    <RhineCard title="资产折线图" className="h-full mx-1">
+      <div className="flex flex-col h-full p-2 gap-1.5 min-h-0">
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[11px] text-[var(--text-secondary)]">
+            资产（表格显示）
+            {dashboard?.asset_baseline_date ? ` · 基准 ${dashboard.asset_baseline_date}` : ""}
+          </span>
+          <RhineButton size="compact" onClick={onRefresh}>
+            刷新
+          </RhineButton>
+        </div>
+
+        <div className="shrink-0 space-y-0.5 max-h-[145px] overflow-auto">
+          {summaryRows.map((row) => (
+            <div
+              key={row.key}
+              className="grid grid-cols-[10px_1fr_1fr_1fr] items-center gap-1.5 text-[11px] h-[22px] tabular-nums"
+            >
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ background: tokenToCssColor(row.color_token) }}
+              />
+              <span className="text-[var(--text-primary)] truncate">{row.label}</span>
+              <span className="text-right text-[var(--text-primary)] truncate">
+                {row.value_text || "—"}
+              </span>
+              <span
+                className={`text-right truncate ${
+                  row.delta_text === "—"
+                    ? "text-[var(--text-secondary)]"
+                    : row.delta_pos
+                    ? "text-[var(--accent-green)]"
+                    : "text-[var(--accent-red)]"
+                }`}
+              >
+                {row.delta_text}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="border-t border-[var(--border)] shrink-0" />
+
+        <div className="flex-1 min-h-[100px]">
+          {(dashboard?.asset_history?.length ?? 0) === 0 ? (
+            <div className="h-full flex items-center justify-center text-[11px] text-[var(--text-secondary)] text-center px-3">
+              暂无资产快照记录，同步角色资产或记录钱包后将自动绘制 5 条走势曲线
+            </div>
+          ) : (
+            <RhineEChart option={assetChartOption} height="100%" />
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-1 shrink-0">
+          {seriesMeta.map((m) => {
+            const hidden = Boolean(hiddenSeries[m.key]);
+            return (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => onToggleSeries(m.key)}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] cursor-pointer transition-opacity ${
+                  hidden ? "opacity-40" : "opacity-100"
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ background: tokenToCssColor(m.color_token) }}
+                />
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <span className="text-[11px] text-[var(--text-secondary)] shrink-0 mr-1">时间跨度</span>
+          {(
+            [
+              ["7d", "近7天"],
+              ["month", "本月"],
+              ["year", "本年"],
+              ["all", "总"],
+            ] as const
+          ).map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => onRangeChange(k)}
+              className={`flex-1 py-0.5 text-[11px] rounded-[2px] border cursor-pointer ${
+                rangeKey === k
+                  ? "bg-[var(--primary)] text-[var(--text-on-primary)] border-[var(--primary)] font-medium"
+                  : "border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-bright)]"
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      </div>
+    </RhineCard>
+  );
+};

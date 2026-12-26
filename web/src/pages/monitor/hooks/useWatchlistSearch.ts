@@ -1,0 +1,117 @@
+/** 关注列表面板的搜索建议防抖与添加关注 Hook。 */
+
+import { useEffect, useRef, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
+import { apiGet, apiSend } from "../../../lib/api";
+import type { PickedItem, PushToast, SuggestItem } from "../types/watchlist";
+
+export interface UseWatchlistSearchArgs {
+  loadList: (keepSelection?: boolean) => Promise<void>;
+  setSelectedId: Dispatch<SetStateAction<number | null>>;
+  pushToast: PushToast;
+}
+
+export function useWatchlistSearch({ loadList, setSelectedId, pushToast }: UseWatchlistSearchArgs) {
+  const [searchText, setSearchText] = useState("");
+  const [suggests, setSuggests] = useState<SuggestItem[]>([]);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [pickedItem, setPickedItem] = useState<PickedItem | null>(null);
+  const [addRegion, setAddRegion] = useState("Jita");
+  const [addNote, setAddNote] = useState("");
+  const [addHint, setAddHint] = useState("");
+  const [adding, setAdding] = useState(false);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const q = searchText.trim();
+    if (!q) {
+      setSuggests([]);
+      setSuggestOpen(false);
+      setPickedItem(null);
+      return;
+    }
+    if (/^\d+$/.test(q)) {
+      setPickedItem({ type_id: Number(q), name: `Type #${q}` });
+      setSuggests([]);
+      setSuggestOpen(false);
+      return;
+    }
+    if (pickedItem && pickedItem.name === q) return;
+
+    const timer = window.setTimeout(() => {
+      void apiGet<SuggestItem[] | { items?: SuggestItem[] }>(
+        `/api/query/suggest?q=${encodeURIComponent(q)}&limit=10`
+      )
+        .then((res) => {
+          const list = Array.isArray(res) ? res : res?.items || [];
+          setSuggests(list);
+          setSuggestOpen(list.length > 0);
+        })
+        .catch(() => {
+          setSuggests([]);
+          setSuggestOpen(false);
+        });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [searchText, pickedItem]);
+
+  const handleSearchChange = (value: string) => {
+    setSearchText(value);
+    setAddHint("");
+    if (pickedItem && pickedItem.name !== value) setPickedItem(null);
+  };
+
+  const handlePickSuggestion = (s: SuggestItem) => {
+    const label = s.zh_name || s.name || s.text || s.en_name || `Type #${s.type_id}`;
+    setPickedItem({ type_id: s.type_id, name: label });
+    setSearchText(label);
+    setSuggestOpen(false);
+  };
+
+  const handleAdd = async () => {
+    const tid =
+      pickedItem?.type_id || (/^\d+$/.test(searchText.trim()) ? Number(searchText.trim()) : 0);
+    if (!tid || tid <= 0) {
+      setAddHint("请先搜索并选择一个物品（或输入 Type ID）");
+      return;
+    }
+    setAddHint("");
+    setAdding(true);
+    try {
+      const res = await apiSend<{ ok: boolean; id?: number | null }>("POST", "/api/pulse/watchlist", {
+        type_id: tid,
+        region: addRegion,
+        note: addNote.trim(),
+      });
+      setSearchText("");
+      setPickedItem(null);
+      setAddNote("");
+      setSuggestOpen(false);
+      await loadList(false);
+      if (res.id) setSelectedId(res.id);
+      pushToast("关注列表", `已添加关注物品 #${tid}`, "success");
+    } catch (err) {
+      setAddHint(`添加失败：${String(err)}`);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  return {
+    searchText,
+    suggests,
+    suggestOpen,
+    setSuggestOpen,
+    pickedItem,
+    addRegion,
+    setAddRegion,
+    addNote,
+    setAddNote,
+    addHint,
+    adding,
+    searchWrapRef,
+    handleSearchChange,
+    handlePickSuggestion,
+    handleAdd,
+  };
+}

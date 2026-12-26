@@ -1,0 +1,127 @@
+/** 管理全物品浏览器的区域状态、数据加载、市场树展开与窗口置顶。 */
+
+import { useEffect, useMemo, useState } from "react";
+import { apiGet } from "../../../lib/api";
+import { copyToClipboard, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
+import { useShellStore } from "../../../stores/useShellStore";
+import { filterVisibleTreeNodes } from "../format";
+import type { AllItemRow, AllItemsBrowserProps, CategoryOption, MarketTreeNode } from "../types";
+
+export function useAllItemsBrowser({
+  standalone = false,
+  region: regionProp,
+  onRegionChange,
+  onSelectItem,
+  onStatusChange,
+}: AllItemsBrowserProps) {
+  const pushToast = useShellStore((s) => s.pushToast);
+  const [innerRegion, setInnerRegion] = useState(regionProp || "Jita");
+  const region = regionProp ?? innerRegion;
+  const setRegion = (r: string) => {
+    setInnerRegion(r);
+    onRegionChange?.(r);
+  };
+
+  const [onTop, setOnTop] = useState(false);
+
+  useEffect(() => {
+    if (!standalone) return;
+    let active = true;
+    const syncOnTop = () => {
+      void getToolOnTop("all-items").then((val) => {
+        if (active && typeof val === "boolean") setOnTop(val);
+      });
+    };
+    syncOnTop();
+    const unsub = subscribeDesktopReady(syncOnTop);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [standalone]);
+
+  const [treeNodes, setTreeNodes] = useState<MarketTreeNode[]>([]);
+  const [treeExpanded, setTreeExpanded] = useState<Set<number>>(new Set());
+  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
+  const [prodCategories, setProdCategories] = useState<CategoryOption[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [allSearch, setAllSearch] = useState("");
+  const [allSearchDebounced, setAllSearchDebounced] = useState("");
+  const [allItems, setAllItems] = useState<AllItemRow[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const visibleTree = useMemo(() => filterVisibleTreeNodes(treeNodes, treeExpanded), [treeNodes, treeExpanded]);
+
+  useEffect(() => {
+    void apiGet<{ nodes: MarketTreeNode[]; categories: CategoryOption[] }>("/api/query/market-tree?manufacturable_only=false")
+      .then((res) => {
+        setTreeNodes(res.nodes || []);
+        setProdCategories(res.categories || []);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setAllSearchDebounced(allSearch), 200);
+    return () => window.clearTimeout(t);
+  }, [allSearch]);
+
+  useEffect(() => {
+    const qs = new URLSearchParams({
+      q: allSearchDebounced,
+      category: selectedCategory,
+      region,
+      limit: "500",
+    });
+    if (selectedGroupId !== null) qs.set("group_id", String(selectedGroupId));
+    setBusy(true);
+    void apiGet<{ items: AllItemRow[]; production_categories?: CategoryOption[] }>(`/api/query/all-items?${qs.toString()}`)
+      .then((res) => {
+        const list = res.items || [];
+        setAllItems(list);
+        if (Array.isArray(res.production_categories) && res.production_categories.length > 0) {
+          setProdCategories(res.production_categories);
+        }
+        onStatusChange?.(`共 ${list.length} 条物品 · ${region}`);
+      })
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  }, [allSearchDebounced, selectedCategory, selectedGroupId, region, onStatusChange]);
+
+  const toggleTop = async () => {
+    const next = !onTop;
+    setOnTop(next);
+    const ok = await setToolOnTop("all-items", next);
+    if (!ok) pushToast("置顶切换", "当前浏览器模式不支持 OS 级置顶", "info");
+  };
+
+  const handleRowClick = (row: AllItemRow) => {
+    if (onSelectItem) {
+      onSelectItem({ type_id: row.type_id, zh_name: row.zh_name, en_name: row.en_name });
+    } else {
+      const name = row.zh_name || row.en_name || `#${row.type_id}`;
+      void copyToClipboard(name);
+      pushToast("已复制物品名称", name, "success");
+    }
+  };
+
+  return {
+    region,
+    setRegion,
+    onTop,
+    toggleTop,
+    treeExpanded,
+    setTreeExpanded,
+    selectedGroupId,
+    setSelectedGroupId,
+    prodCategories,
+    selectedCategory,
+    setSelectedCategory,
+    allSearch,
+    setAllSearch,
+    allItems,
+    busy,
+    visibleTree,
+    handleRowClick,
+  };
+}

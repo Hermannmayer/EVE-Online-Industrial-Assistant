@@ -1,0 +1,201 @@
+/** 关注列表面板左侧的枢纽筛选、排序、列表与底部操作栏。 */
+
+import React from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  RefObject,
+} from "react";
+import { RhineButton } from "../../../../components/ui/RhineControls";
+import { fmtIsk } from "../../../../lib/api";
+import type { HubOption, WatchItem } from "../../types/watchlist";
+import { SORT_OPTIONS, fmtDistBadge, fmtPct, pctClass } from "./watchlistFormat";
+
+export interface WatchlistLeftPaneProps {
+  items: WatchItem[];
+  hubs: HubOption[];
+  loading: boolean;
+  filterRegion: string;
+  sortKey: string;
+  selectedId: number | null;
+  activeItem: WatchItem | null;
+  listRef: RefObject<HTMLDivElement | null>;
+  onFilterRegionChange: (value: string) => void;
+  onSortKeyChange: (value: string) => void;
+  onSelect: (id: number) => void;
+  onOpenThreshold: (item: WatchItem, kind: "buy" | "sell") => void;
+  onItemContextMenu: (ev: ReactMouseEvent<HTMLDivElement>, item: WatchItem) => void;
+  onListKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
+  onRefresh: () => void;
+  onDeleteActive: () => void;
+}
+
+export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
+  items,
+  hubs,
+  loading,
+  filterRegion,
+  sortKey,
+  selectedId,
+  activeItem,
+  listRef,
+  onFilterRegionChange,
+  onSortKeyChange,
+  onSelect,
+  onOpenThreshold,
+  onItemContextMenu,
+  onListKeyDown,
+  onRefresh,
+  onDeleteActive,
+}) => (
+  <div className="h-full flex flex-col bg-[var(--bg-surface)]/92 border border-[var(--border)] rounded-[2px] min-h-0">
+    <div className="p-2 border-b border-[var(--border)]/70 flex flex-col gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5">
+        <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
+          枢纽:
+        </span>
+        <select
+          value={filterRegion}
+          onChange={(e) => onFilterRegionChange(e.target.value)}
+          className="flex-1 min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+          style={{ fontSize: "var(--fs-sm)" }}
+        >
+          <option value="all">全部枢纽</option>
+          {hubs.map((h) => (
+            <option key={h.region_id} value={h.name}>
+              {h.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
+          排序:
+        </span>
+        <select
+          value={sortKey}
+          onChange={(e) => onSortKeyChange(e.target.value)}
+          className="flex-1 min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+          style={{ fontSize: "var(--fs-sm)" }}
+        >
+          {SORT_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+
+    <div
+      ref={listRef}
+      tabIndex={0}
+      onKeyDown={onListKeyDown}
+      className="flex-1 min-h-0 overflow-auto outline-none"
+    >
+      {loading && items.length === 0 ? (
+        <div className="py-10 text-center text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-base)" }}>
+          加载中...
+        </div>
+      ) : items.length === 0 ? (
+        <div className="py-10 px-3 text-center text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-base)" }}>
+          暂无关注物品，请在上方搜索添加
+        </div>
+      ) : (
+        items.map((it) => {
+          const isSel = it.id === selectedId;
+          const buyBadge = fmtDistBadge("buy", it.buy_dist_pct, it.alert_side === "buy" || it.alert_side === "both");
+          const sellBadge = fmtDistBadge("sell", it.sell_dist_pct, it.alert_side === "sell" || it.alert_side === "both");
+          return (
+            <div
+              key={it.id}
+              onClick={() => onSelect(it.id)}
+              onDoubleClick={() => onOpenThreshold(it, "buy")}
+              onContextMenu={(ev) => onItemContextMenu(ev, it)}
+              className={`relative flex items-center gap-2 px-2 py-1.5 border-b border-[var(--border)]/60 cursor-pointer select-none transition-colors ${
+                isSel
+                  ? "bg-[var(--row-selected-bg)] text-[var(--text-bright)]"
+                  : it.alert_triggered
+                  ? "bg-[var(--accent-yellow)]/12 hover:bg-[var(--row-hover-bg)]"
+                  : "hover:bg-[var(--row-hover-bg)]"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute left-0 top-0 bottom-0 ${
+                  isSel
+                    ? "w-[3px] bg-[var(--primary)]"
+                    : it.alert_triggered
+                    ? "w-[3px] bg-[var(--accent-yellow)]"
+                    : "w-0"
+                }`}
+              />
+              <img
+                src={it.icon_url || `/api/icons/${it.type_id}.png`}
+                alt=""
+                className="w-6 h-6 shrink-0 rounded-[2px] bg-[var(--bg-dark)] object-contain"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.visibility = "hidden";
+                }}
+              />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="truncate font-medium" style={{ fontSize: "var(--fs-base)" }}>
+                    {it.name}
+                  </span>
+                  {buyBadge && (
+                    <span
+                      className="shrink-0 px-1 rounded-[2px] border border-[var(--accent-green)]/70 text-[var(--accent-green)] bg-[var(--bg-surface-light)] font-semibold"
+                      style={{ fontSize: "var(--fs-xs)" }}
+                    >
+                      {buyBadge}
+                    </span>
+                  )}
+                  {sellBadge && (
+                    <span
+                      className="shrink-0 px-1 rounded-[2px] border border-[var(--accent-yellow)]/70 text-[var(--accent-yellow)] bg-[var(--bg-surface-light)] font-semibold"
+                      style={{ fontSize: "var(--fs-xs)" }}
+                    >
+                      {sellBadge}
+                    </span>
+                  )}
+                </div>
+                <div
+                  className="flex items-center justify-between gap-2 text-[var(--text-secondary)] tabular-nums"
+                  style={{ fontSize: "var(--fs-sm)" }}
+                >
+                  <span className="truncate">
+                    买 {fmtIsk(it.last_buy_price)} · 卖 {fmtIsk(it.last_sell_price)}
+                  </span>
+                  <span className={`shrink-0 font-semibold ${pctClass(it.added_chg_pct)}`}>
+                    {fmtPct(it.added_chg_pct)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })
+      )}
+    </div>
+
+    <div
+      className="shrink-0 px-2 py-1 border-t border-[var(--border)]/70 flex items-center justify-between text-[var(--text-secondary)]"
+      style={{ fontSize: "var(--fs-sm)" }}
+    >
+      <span>共 {items.length} 项</span>
+      <div className="flex items-center gap-1">
+        <RhineButton size="compact" onClick={onRefresh} title="刷新列表">
+          刷新
+        </RhineButton>
+        <RhineButton
+          size="compact"
+          variant="danger"
+          disabled={!activeItem}
+          onClick={onDeleteActive}
+        >
+          删除
+        </RhineButton>
+      </div>
+    </div>
+  </div>
+);

@@ -1,0 +1,254 @@
+/** PLEX 与 SP 图表的纯函数 option 构建器。 */
+
+import type * as echarts from "echarts";
+import { fmtIsk } from "../../../../lib/api";
+import type { PlexResponse, PlexSpBrainMode } from "../../types/plexSp";
+import { fmtSignedIsk } from "./plexSpFormat";
+
+function computeMa(closes: number[], win: number): Array<number | null> {
+  const out: Array<number | null> = [];
+  let sum = 0;
+  for (let i = 0; i < closes.length; i++) {
+    sum += closes[i];
+    if (i >= win) sum -= closes[i - win];
+    out.push(i >= win - 1 ? Number((sum / win).toFixed(2)) : null);
+  }
+  return out;
+}
+
+export function buildPlexChartOption(data: PlexResponse | null): echarts.EChartsOption {
+  const candles = data?.plex_candles ?? [];
+  const dates = candles.length ? candles.map((c) => c.date) : data?.dates ?? [];
+  const closes = candles.length
+    ? candles.map((c) => Number(c.close || 0))
+    : (data?.plex_series ?? []).map((v) => Number(v || 0));
+  const ma5 = candles.length && candles[0]?.ma5 !== undefined ? candles.map((c) => c.ma5 ?? null) : computeMa(closes, 5);
+  const ma10 = candles.length && candles[0]?.ma10 !== undefined ? candles.map((c) => c.ma10 ?? null) : computeMa(closes, 10);
+  const ma20 = candles.length && candles[0]?.ma20 !== undefined ? candles.map((c) => c.ma20 ?? null) : computeMa(closes, 20);
+  const volumes = candles.map((c) => Number(c.volume || 0));
+
+  const refPrices: Array<{ name: string; yAxis: number; lineStyle: { color: string; type: "dashed" | "dotted"; width: number } }> = [];
+  const low365 = data?.percentiles?.low_365d;
+  const high365 = data?.percentiles?.high_365d;
+  const curPlex = data?.plex_price;
+  if (low365 && low365 > 0) {
+    refPrices.push({
+      name: `年低 ${fmtIsk(low365, 2)}`,
+      yAxis: low365,
+      lineStyle: { color: "#34d399", type: "dashed", width: 1 },
+    });
+  }
+  if (high365 && high365 > 0) {
+    refPrices.push({
+      name: `年高 ${fmtIsk(high365, 2)}`,
+      yAxis: high365,
+      lineStyle: { color: "#ff4d5a", type: "dashed", width: 1 },
+    });
+  }
+  if (curPlex && curPlex > 0) {
+    const p90 = data?.percentiles?.pct_90d;
+    const p365 = data?.percentiles?.pct_365d;
+    const labelParts = [`现价 ${fmtIsk(curPlex, 2)}`];
+    if (p90 !== null && p90 !== undefined) labelParts.push(`90d:${p90.toFixed(0)}%`);
+    if (p365 !== null && p365 !== undefined) labelParts.push(`年:${p365.toFixed(0)}%`);
+    refPrices.push({
+      name: labelParts.join(" · "),
+      yAxis: curPlex,
+      lineStyle: { color: "#ff6b2b", type: "dotted", width: 1.5 },
+    });
+  }
+
+  const markLineOpt =
+    refPrices.length > 0
+      ? {
+          symbol: "none",
+          silent: true,
+          label: { formatter: "{b}", fontSize: 10, position: "insideEndTop" as const },
+          data: refPrices,
+        }
+      : undefined;
+
+  if (!candles.length) {
+    return {
+      legend: { top: 0, right: 16, textStyle: { fontSize: 11 } },
+      grid: { left: 72, right: 24, top: 28, bottom: 28 },
+      xAxis: { type: "category", data: dates },
+      yAxis: { type: "value", scale: true },
+      series: [
+        {
+          name: "PLEX 均价",
+          type: "line",
+          data: data?.plex_series ?? [],
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { color: "#ff6b2b", width: 2 },
+          markLine: markLineOpt,
+        },
+      ],
+    };
+  }
+
+  return {
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "cross" },
+    },
+    legend: { top: 0, left: 10, textStyle: { fontSize: 10 } },
+    dataZoom: [
+      { type: "inside", xAxisIndex: [0, 1] },
+      { type: "slider", xAxisIndex: [0, 1], bottom: 2, height: 14 },
+    ],
+    grid: [
+      { left: 68, right: 18, top: 28, height: "54%" },
+      { left: 68, right: 18, top: "68%", height: "16%" },
+    ],
+    xAxis: [
+      { type: "category", data: dates, gridIndex: 0, axisLabel: { show: false }, axisTick: { show: false } },
+      { type: "category", data: dates, gridIndex: 1, axisLabel: { show: true, fontSize: 10 } },
+    ],
+    yAxis: [
+      {
+        type: "value",
+        scale: true,
+        gridIndex: 0,
+        axisLabel: { formatter: (v: number) => fmtIsk(v, 0) },
+      },
+      {
+        type: "value",
+        gridIndex: 1,
+        splitNumber: 2,
+        axisLabel: { show: false },
+      },
+    ],
+    series: [
+      {
+        name: "PLEX 日K线",
+        type: "candlestick",
+        data: candles.map((c) => [c.open, c.close, c.low, c.high]),
+        itemStyle: {
+          color: "#34d399",
+          color0: "#ff4d5a",
+          borderColor: "#34d399",
+          borderColor0: "#ff4d5a",
+        },
+        markLine: markLineOpt,
+        xAxisIndex: 0,
+        yAxisIndex: 0,
+      },
+      {
+        name: "MA5",
+        type: "line",
+        data: ma5,
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { width: 1.2, color: "#f5b82e" },
+        xAxisIndex: 0,
+        yAxisIndex: 0,
+      },
+      {
+        name: "MA10",
+        type: "line",
+        data: ma10,
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { width: 1.2, color: "#22d3ee" },
+        xAxisIndex: 0,
+        yAxisIndex: 0,
+      },
+      {
+        name: "MA20",
+        type: "line",
+        data: ma20,
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { width: 1.2, color: "#a78bfa" },
+        xAxisIndex: 0,
+        yAxisIndex: 0,
+      },
+      {
+        name: "成交量",
+        type: "bar",
+        data: volumes,
+        itemStyle: { color: "rgba(255,107,43,0.42)" },
+        xAxisIndex: 1,
+        yAxisIndex: 1,
+      },
+    ],
+  };
+}
+
+export function buildBrainChartOption(
+  data: PlexResponse | null,
+  brainMode: PlexSpBrainMode,
+  selectedAccounts: number[]
+): echarts.EChartsOption {
+  const dates = data?.dates ?? [];
+  const palette: Record<number, string> = {
+    1: "#22d3ee",
+    3: "#34d399",
+    5: "#f5b82e",
+    10: "#ff6b2b",
+  };
+
+  const series: echarts.SeriesOption[] = [];
+  if (brainMode === "tube") {
+    series.push({
+      name: "单管扣税净利",
+      type: "line",
+      data: data?.brain_tube_series ?? [],
+      smooth: true,
+      showSymbol: false,
+      lineStyle: { color: "#34d399", width: 2 },
+      areaStyle: { color: "rgba(52,211,153,0.12)" },
+      markLine: {
+        symbol: "none",
+        silent: true,
+        data: [{ yAxis: 0, lineStyle: { color: "#8b95a7", type: "dashed", width: 1 } }],
+      },
+    });
+  } else {
+    const curves = data?.account_curves ?? {};
+    for (const n of selectedAccounts) {
+      const entry = curves[String(n)];
+      if (!entry) continue;
+      const arr = brainMode === "monthly_gross" ? entry.monthly_gross : entry.monthly_net;
+      series.push({
+        name: `${n} 号${brainMode === "monthly_gross" ? "月毛利" : "月净利(含月卡)"}`,
+        type: "line",
+        data: arr,
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { color: palette[n] ?? "#ff6b2b", width: n === 1 ? 1.8 : 2 },
+        markLine:
+          n === selectedAccounts[0]
+            ? {
+                symbol: "none",
+                silent: true,
+                data: [{ yAxis: 0, lineStyle: { color: "#8b95a7", type: "dashed", width: 1 } }],
+              }
+            : undefined,
+      });
+    }
+  }
+
+  return {
+    tooltip: {
+      trigger: "axis",
+      valueFormatter: (v: unknown) =>
+        typeof v === "number" ? `${fmtSignedIsk(v, 0)} ISK` : String(v ?? "—"),
+    },
+    legend: { top: 0, left: 10, textStyle: { fontSize: 10 } },
+    dataZoom: [
+      { type: "inside" },
+      { type: "slider", bottom: 2, height: 14 },
+    ],
+    grid: { left: 74, right: 20, top: 30, bottom: 26 },
+    xAxis: { type: "category", data: dates },
+    yAxis: {
+      type: "value",
+      scale: true,
+      axisLabel: { formatter: (v: number) => fmtIsk(v, 0) },
+    },
+    series,
+  };
+}

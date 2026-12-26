@@ -1,0 +1,176 @@
+/** PLEX 与 SP 面板的参数状态、数据加载、持仓保存与派生行数据逻辑。 */
+
+import { useCallback, useEffect, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { apiGet, apiSend } from "../../../lib/api";
+import { useShellStore } from "../../../stores/useShellStore";
+import type { HoldingsDraft, HoldingsView, PlexResponse } from "../types/plexSp";
+
+export function usePlexSpData(regionId: number, refreshToken: number) {
+  const pushToast = useShellStore((s) => s.pushToast);
+
+  const [days, setDays] = useState<number>(365);
+  const [remapMode, setRemapMode] = useState<string>("mapped");
+  const [implantBonus, setImplantBonus] = useState<number>(4);
+  const [biologyLevel, setBiologyLevel] = useState<number>(5);
+  const [spTier, setSpTier] = useState<string>("5to50m");
+  const [accountingLevel, setAccountingLevel] = useState<number>(5);
+  const [brokerLevel, setBrokerLevel] = useState<number>(5);
+  const [monthlyPlex, setMonthlyPlex] = useState<number>(500);
+  const [useAccountingTax, setUseAccountingTax] = useState<boolean>(true);
+
+  const [data, setData] = useState<PlexResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [savingHoldings, setSavingHoldings] = useState<boolean>(false);
+  const [draft, setDraft] = useState<HoldingsDraft>({
+    plexQty: "0",
+    plexCost: "",
+    extQty: "0",
+    extCost: "",
+    injQty: "0",
+    injCost: "",
+  });
+
+  const syncDraftFromHoldings = useCallback((h?: HoldingsView) => {
+    if (!h) return;
+    setDraft({
+      plexQty: String(h.plexQty ?? 0),
+      plexCost: h.plexCost > 0 ? String(Math.round(h.plexCost)) : "",
+      extQty: String(h.extQty ?? 0),
+      extCost: h.extCost > 0 ? String(Math.round(h.extCost)) : "",
+      injQty: String(h.injQty ?? 0),
+      injCost: h.injCost > 0 ? String(Math.round(h.injCost)) : "",
+    });
+  }, []);
+
+  const loadPlex = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({
+        region_id: String(regionId || 10000002),
+        days: String(days),
+        remap_mode: remapMode,
+        implant_bonus: String(implantBonus),
+        biology_level: String(biologyLevel),
+        sp_tier: spTier,
+        accounting_level: String(accountingLevel),
+        broker_level: String(brokerLevel),
+        monthly_plex: String(monthlyPlex),
+        use_accounting_tax: String(useAccountingTax),
+      });
+      const res = await apiGet<PlexResponse>(`/api/pulse/plex?${params.toString()}`);
+      setData(res);
+      syncDraftFromHoldings(res.holdings);
+    } catch (err) {
+      pushToast("PLEX/SP 晴雨表", `加载失败：${String(err)}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    regionId,
+    days,
+    remapMode,
+    implantBonus,
+    biologyLevel,
+    spTier,
+    accountingLevel,
+    brokerLevel,
+    monthlyPlex,
+    useAccountingTax,
+    syncDraftFromHoldings,
+    pushToast,
+  ]);
+
+  useEffect(() => {
+    void loadPlex();
+  }, [loadPlex, refreshToken]);
+
+  const commitHoldings = useCallback(
+    async (override?: HoldingsDraft) => {
+      const d = override ?? draft;
+      setSavingHoldings(true);
+      try {
+        await apiSend("POST", "/api/pulse/plex/holdings", {
+          plexQty: Math.max(0, parseInt(d.plexQty, 10) || 0),
+          plexCost: Math.max(0, parseFloat(d.plexCost) || 0),
+          extQty: Math.max(0, parseInt(d.extQty, 10) || 0),
+          extCost: Math.max(0, parseFloat(d.extCost) || 0),
+          injQty: Math.max(0, parseInt(d.injQty, 10) || 0),
+          injCost: Math.max(0, parseFloat(d.injCost) || 0),
+        });
+        pushToast("持仓成本", "已保存 PLEX / SP 持仓与均价", "success");
+        await loadPlex();
+      } catch (err) {
+        pushToast("持仓成本", `保存失败：${String(err)}`, "error");
+      } finally {
+        setSavingHoldings(false);
+      }
+    },
+    [draft, loadPlex, pushToast]
+  );
+
+  const syncFromAssets = useCallback(async () => {
+    setSavingHoldings(true);
+    try {
+      await apiSend("POST", "/api/pulse/plex/holdings", { sync_from_assets: true });
+      pushToast("机库持仓同步", "已从机库同步 PLEX / 提取器 / 注入器数量", "success");
+      await loadPlex();
+    } catch (err) {
+      pushToast("机库持仓同步", `同步失败：${String(err)}`, "error");
+    } finally {
+      setSavingHoldings(false);
+    }
+  }, [loadPlex, pushToast]);
+
+  const updateDraftField = (field: keyof HoldingsDraft, value: string) => {
+    setDraft((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleHoldingKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.currentTarget.blur();
+      void commitHoldings();
+    }
+  };
+
+  const updateMonthlyPlex = (raw: string) => {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 50 && n <= 1000) setMonthlyPlex(Math.round(n));
+  };
+
+  const holdingsRows = data?.holdings?.rows ?? [];
+  const spCostRows = data?.sp_cost_table ?? [];
+
+  return {
+    days,
+    setDays,
+    remapMode,
+    setRemapMode,
+    implantBonus,
+    setImplantBonus,
+    biologyLevel,
+    setBiologyLevel,
+    spTier,
+    setSpTier,
+    accountingLevel,
+    setAccountingLevel,
+    brokerLevel,
+    setBrokerLevel,
+    monthlyPlex,
+    setMonthlyPlex,
+    updateMonthlyPlex,
+    useAccountingTax,
+    setUseAccountingTax,
+    data,
+    loading,
+    savingHoldings,
+    draft,
+    updateDraftField,
+    handleHoldingKeyDown,
+    loadPlex,
+    commitHoldings,
+    syncFromAssets,
+    holdingsRows,
+    spCostRows,
+  };
+}

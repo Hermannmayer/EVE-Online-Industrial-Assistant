@@ -1,0 +1,115 @@
+/** 工业制造页计划列表、状态统计与蓝图/槽位汇总的加载与筛选状态。 */
+
+import { useCallback, useEffect, useState } from "react";
+import { apiGet } from "../../../lib/api";
+import type { BlueprintAuditResp } from "../BlueprintAuditDialog";
+import type {
+  BpAuditSummary,
+  ExtendedPlanRow,
+  PlanStats,
+  PlansResponse,
+  SlotSummary,
+  ToastFn,
+} from "../types";
+
+export function useIndustryPlans(pushToast: ToastFn) {
+  const [statusFilter, setStatusFilter] = useState<string>("全部");
+  const [categoryFilter, setCategoryFilter] = useState<string>("");
+  const [plans, setPlans] = useState<ExtendedPlanRow[]>([]);
+  const [totalPlans, setTotalPlans] = useState(0);
+  const [stats, setStats] = useState<PlanStats>({
+    total: 0,
+    running: 0,
+    pending: 0,
+    ready: 0,
+    prepared_lines: 0,
+    prep_buy_isk: 0,
+    prep_buy_vol: 0,
+  });
+  const [bpAuditSummary, setBpAuditSummary] = useState<BpAuditSummary>({
+    short_count: 0,
+    auto_fixable_count: 0,
+  });
+  const [slotSummary, setSlotSummary] = useState<SlotSummary>({
+    total: 11,
+    running: 0,
+    planned: 0,
+    overloaded: 0,
+  });
+
+  const loadPlans = useCallback(
+    (silent = false) => {
+      const qs = new URLSearchParams();
+      if (statusFilter !== "全部") qs.set("status", statusFilter);
+      if (categoryFilter) qs.set("category", categoryFilter);
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      void apiGet<PlansResponse>(`/api/industry/plans${suffix}`)
+        .then((res) => {
+          const items = Array.isArray(res.items) ? res.items : Array.isArray(res) ? (res as unknown as ExtendedPlanRow[]) : [];
+          setPlans(items);
+          setTotalPlans(Number(res.total ?? items.length));
+          if (res.stats) setStats(res.stats);
+        })
+        .catch((err) => {
+          if (!silent) pushToast("读取计划失败", String(err), "error");
+        });
+    },
+    [statusFilter, categoryFilter, pushToast]
+  );
+
+  const loadBlueprintAuditSummary = useCallback(() => {
+    void apiGet<BlueprintAuditResp>("/api/industry/plans/blueprint-audit")
+      .then((res) => {
+        setBpAuditSummary({
+          short_count: Number(res.short_count ?? 0),
+          auto_fixable_count: Number(res.auto_fixable_count ?? 0),
+        });
+      })
+      .catch(() => {});
+    void apiGet<{ lines?: { manufacturing?: { total: number; running: number; planned: number; overloaded: number } } }>(
+      "/api/industry/plans/slot-summary"
+    )
+      .then((res) => {
+        const m = res.lines?.manufacturing;
+        if (m) {
+          setSlotSummary({
+            total: Number(m.total ?? 11),
+            running: Number(m.running ?? 0),
+            planned: Number(m.planned ?? 0),
+            overloaded: Number(m.overloaded ?? 0),
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadBlueprintAuditSummary();
+  }, [loadBlueprintAuditSummary]);
+
+  useEffect(() => {
+    loadPlans();
+  }, [loadPlans]);
+
+  // 仅在页面可见时每 30 秒静默同步服务端到期状态（倒计时已下沉到独立子组件，不再每秒重绘整表）
+  useEffect(() => {
+    const syncTimer = window.setInterval(() => {
+      if (!document.hidden) loadPlans(true);
+    }, 30000);
+    return () => window.clearInterval(syncTimer);
+  }, [loadPlans]);
+
+  return {
+    plans,
+    totalPlans,
+    stats,
+    statusFilter,
+    setStatusFilter,
+    categoryFilter,
+    setCategoryFilter,
+    bpAuditSummary,
+    slotSummary,
+    loadPlans,
+    loadBlueprintAuditSummary,
+  };
+}
