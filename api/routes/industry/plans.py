@@ -29,7 +29,7 @@ from services.industry import (
     plan_service,
     research_plans,
 )
-from services.infra import user_settings
+from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
 from services.storage import inventory_manager
 
@@ -553,6 +553,11 @@ def _enrich_plan_list_rows(ordered: list[dict[str, Any]], db: Any) -> list[dict[
 
     _attach_children_sub_savings(enriched, db)
     _attach_children_bp_short_summary(enriched, db)
+    with db.connect("ref") as ref_conn:
+        name_resolver.localize_stored_item_names(ref_conn, enriched, id_key="product_type_id", name_key="product_name")
+        name_resolver.localize_stored_item_names(
+            ref_conn, enriched, id_key="downstream_product_type_id", name_key="downstream_product_name"
+        )
     return enriched
 
 

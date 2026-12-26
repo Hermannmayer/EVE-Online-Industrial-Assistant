@@ -12,6 +12,7 @@ from core.formatting import fmt_tag
 from core.logger import log
 from services.esi import char_config_resolver
 from services.industry.research_calculator import research_costs_batch
+from services.infra import name_resolver
 from services.infra.terminology import term
 from services.market import market_browser_service
 from services.market.price_history import get_history_summary
@@ -401,39 +402,41 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
         tag = fmt_tag(daily_profit, veto)
 
         output_items.append(
-            {
-                "type_id": tid,
-                "icon_url": _icon_url(tid),
-                "zh_name": r.get("z") or "",
-                "en_name": r.get("e") or "",
-                "buy_price": mkt.get("bp") if mkt.get("bp") is not None else r.get("bp"),
-                "sell_price": mkt.get("sp") if mkt.get("sp") is not None else r.get("sp"),
-                "cost_per_unit": cost_per_unit,
-                "revenue_per_unit": revenue_per_unit,
-                "profit_per_unit": profit_per_unit,
-                "profit_per_run": profit_per_run,
-                "runs_per_day": round(runs_per_day, 2),
-                "daily_order_count": r.get("oc"),
-                "daily_volume": r.get("ocv"),
-                "status": status_code,
-                "status_text": _MFG_STATUS_TEXT.get(status_code, status_code) if status_code else "",
-                "margin_pct": margin_pct,
-                "isk_per_hour": score_res.get("isk_per_hour"),
-                "daily_profit": round(daily_profit, 2),
-                "score": score_res.get("score"),
-                "tag": tag,
-                "in_stock": bool(r.get("_stock")),
-                "has_orders": bool(r.get("_orders")),
-                "state_flags": r.get("_state") or [],
-                "breakdown": score_res.get("breakdown") or {},
-                "mc": cost_per_unit,
-                "mr": profit_per_unit,
-                "mh": round(runs_per_day, 2),
-                "oc": r.get("oc"),
-                "ocv": r.get("ocv"),
-                "ms": status_code,
-                "mm": margin_pct,
-            }
+            name_resolver.localize_item_row(
+                {
+                    "type_id": tid,
+                    "icon_url": _icon_url(tid),
+                    "zh_name": r.get("z") or "",
+                    "en_name": r.get("e") or "",
+                    "buy_price": mkt.get("bp") if mkt.get("bp") is not None else r.get("bp"),
+                    "sell_price": mkt.get("sp") if mkt.get("sp") is not None else r.get("sp"),
+                    "cost_per_unit": cost_per_unit,
+                    "revenue_per_unit": revenue_per_unit,
+                    "profit_per_unit": profit_per_unit,
+                    "profit_per_run": profit_per_run,
+                    "runs_per_day": round(runs_per_day, 2),
+                    "daily_order_count": r.get("oc"),
+                    "daily_volume": r.get("ocv"),
+                    "status": status_code,
+                    "status_text": _MFG_STATUS_TEXT.get(status_code, status_code) if status_code else "",
+                    "margin_pct": margin_pct,
+                    "isk_per_hour": score_res.get("isk_per_hour"),
+                    "daily_profit": round(daily_profit, 2),
+                    "score": score_res.get("score"),
+                    "tag": tag,
+                    "in_stock": bool(r.get("_stock")),
+                    "has_orders": bool(r.get("_orders")),
+                    "state_flags": r.get("_state") or [],
+                    "breakdown": score_res.get("breakdown") or {},
+                    "mc": cost_per_unit,
+                    "mr": profit_per_unit,
+                    "mh": round(runs_per_day, 2),
+                    "oc": r.get("oc"),
+                    "ocv": r.get("ocv"),
+                    "ms": status_code,
+                    "mm": margin_pct,
+                }
+            )
         )
 
     return {

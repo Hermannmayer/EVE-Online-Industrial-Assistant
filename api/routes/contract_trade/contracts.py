@@ -13,6 +13,7 @@ from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from domain import contract_analysis as ca
 from services.importers import getcontracts
+from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
 from services.market import contract_service, watchlist_manager
@@ -620,6 +621,7 @@ def get_contract_items(
     price_diff = contract_summary.get("price_diff")
     item_status = str(contract_summary.get("status") or "")
 
+    lang = name_resolver.current_item_language()
     for r in rows:
         tid = int(r.get("type_id") or 0)
         info = meta.get(tid, {})
@@ -630,8 +632,9 @@ def get_contract_items(
         is_bpc = bool(r.get("is_blueprint_copy"))
         subtotal = (float(unit_price) * qty) if unit_price is not None and unit_price > 0 else None
 
-        r["name"] = zh or en or str(tid)
-        r["zh_name"] = zh
+        display = name_resolver.pick_item_name(zh, en, lang) or str(tid)
+        r["name"] = display
+        r["zh_name"] = display if lang == "en-US" else zh
         r["en_name"] = en
         r["icon_url"] = _icon_url(tid)
         r["volume"] = float(info.get("volume") or 0.0)

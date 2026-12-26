@@ -112,8 +112,8 @@ def get_procurement(
                 missing_blueprints.append(
                     {
                         "blueprint_type_id": int(bp_id),
-                        "blueprint_name": name_resolver.normalize_blueprint_zh_name(str(info.get("name") or bp_id)),
-                        "name": name_resolver.normalize_blueprint_zh_name(str(info.get("name") or bp_id)),
+                        "blueprint_name": name_resolver.localize_blueprint_name(str(info.get("name") or bp_id)),
+                        "name": name_resolver.localize_blueprint_name(str(info.get("name") or bp_id)),
                         "need": need_runs,
                         "owned": owned_runs,
                         "missing": missing_runs if missing_runs > 0 else need_runs,
@@ -170,7 +170,7 @@ def get_industry_summary(
             rows.append(
                 {
                     "blueprint_type_id": int(bp_id),
-                    "name": name_resolver.normalize_blueprint_zh_name(str(info.get("name") or bp_id)),
+                    "name": name_resolver.localize_blueprint_name(str(info.get("name") or bp_id)),
                     "needed_runs": int(info.get("needed_runs") or 0),
                     "source": str(info.get("source") or ""),
                     "owned_count": owned_count,
@@ -234,6 +234,9 @@ def get_industry_summary(
         return {"kind": kind, "items": rows, "count": len(rows)}
 
     outputs = industry_dialog_queries.get_output_summary(c.db) or []
+    if outputs:
+        with c.db.connect("ref") as ref_conn:
+            name_resolver.localize_stored_item_names(ref_conn, outputs, id_key="product_type_id", name_key="plan_name")
     return {"kind": kind, "items": outputs, "count": len(outputs)}
 
 
@@ -368,6 +371,7 @@ def _snapshot_hangar_items(hangar_id: int) -> tuple[dict[int, tuple[int, float]]
     items = inventory_manager.get_items(hangar_id)
     snap: dict[int, tuple[int, float]] = {}
     name_map: dict[int, str] = {}
+    lang = name_resolver.current_item_language()
     for row in items:
         tid = int(row.get("type_id") or 0)
         if not tid:
@@ -378,8 +382,9 @@ def _snapshot_hangar_items(hangar_id: int) -> tuple[dict[int, tuple[int, float]]
         new_qty = prev_qty + add_qty
         avg_cost = (prev_qty * prev_cost + add_qty * add_cost) / new_qty if new_qty > 0 else add_cost
         snap[tid] = (new_qty, avg_cost)
-        if row.get("name") or row.get("zh_name"):
-            name_map[tid] = str(row.get("zh_name") or row.get("name"))
+        display = name_resolver.pick_item_name(row.get("zh_name"), row.get("en_name"), lang)
+        if display and (lang == "en-US" or row.get("zh_name")):
+            name_map[tid] = display
     return snap, name_map
 
 

@@ -57,6 +57,7 @@ def get_settings() -> dict[str, Any]:
     data.setdefault("update_interval", 30)
     data.setdefault("update_regions", ["Jita"])
     data.setdefault("backup_enabled", True)
+    data["language"] = user_settings.normalize_language(data.get("language"))
     raw_keep = data.get("backup_keep")
     try:
         keep_val = int(raw_keep) if raw_keep is not None else user_settings.BACKUP_KEEP_DEFAULT
@@ -91,6 +92,12 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
             if keep_val in user_settings.BACKUP_KEEP_ALLOWED
             else user_settings.BACKUP_KEEP_DEFAULT,
         }
+    if "language" in payload:
+        lang = str(payload.get("language") or "").strip()
+        if lang in user_settings.SUPPORTED_LANGUAGES:
+            payload = {**payload, "language": lang}
+        else:
+            payload = {k: v for k, v in payload.items() if k != "language"}
     user_settings.save_settings(payload)
     updated: dict[str, Any] = get_settings()
     publish_event("settings_changed", {"keys": list(payload.keys())})

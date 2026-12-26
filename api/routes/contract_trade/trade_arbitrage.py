@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 
 from core.constants import TRADE_HUB_IDS
+from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.market import market_browser_service
 from services.market.price_history import get_history_summary
@@ -171,11 +172,12 @@ def trade_rank(
             r["volb"] = vb_info["vol"] if vb_info else None
 
     sort_key = sort_by if sort_by in _TRADE_SORT_KEYS else "pm3"
+    en_sort = name_resolver.current_item_language() == "en-US"
     sort_alias = {
         "src_price": "pa",
         "dst_price": "pb",
         "volume": "v",
-        "name": "z",
+        "name": "e" if en_sort else "z",
         "en_name": "e",
     }.get(sort_key, sort_key)
 
@@ -221,7 +223,7 @@ def trade_rank(
                 "icon_url": _icon_url(tid),
                 "z": zh,
                 "e": en,
-                "name": zh or en or str(tid),
+                "name": name_resolver.pick_item_name(zh, en) or str(tid),
                 "en_name": en,
                 "category": str(r.get("category") or ""),
                 "pa": pa,

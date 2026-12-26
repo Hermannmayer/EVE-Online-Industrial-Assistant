@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 
 from core.logger import log
-from services.infra import query_dashboard_service, user_settings
+from services.infra import name_resolver, query_dashboard_service, user_settings
 from services.infra.database_manager import get_db
 from services.market import order_export
 from services.storage import asset_snapshot_service, history_parquet_store, wallet_import
@@ -135,6 +135,9 @@ def marketlogs_diff(req: MarketLogsDiffRequest) -> dict[str, Any]:
 
     _fill_station_names_inplace(records)
     query_dashboard_service.fill_type_names(records)
+    if name_resolver.current_item_language() == "en-US":
+        with get_db().connect("ref") as ref_conn:
+            name_resolver.localize_stored_item_names(ref_conn, records, id_key="type_id", name_key="type_name")
     covered = {(int(r["char_id"]), int(r["is_corp"])) for r in records}
     before = {
         int(r["order_id"]): r

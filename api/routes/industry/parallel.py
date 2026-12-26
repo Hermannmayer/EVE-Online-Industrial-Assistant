@@ -24,7 +24,7 @@ from services.industry import (
     plan_rebuild,
     plan_service,
 )
-from services.infra import user_settings
+from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_PLANS_CHANGED, get_event_bus
 
 from .blueprints import _count_free_blueprints, _estimate_decompose_line_summary
@@ -40,6 +40,12 @@ from .schemas import (
 )
 
 router = APIRouter()
+
+
+def _item_display_name(tid: int) -> str:
+    """按当前显示语言解析单个物品名（缺名回退 str(type_id)）。"""
+    with get_container().db.connect("ref") as conn:
+        return name_resolver.resolve_item_display_names_batch(conn, [tid]).get(int(tid), str(tid))
 
 
 def _compute_parallel_makespan(
@@ -207,7 +213,7 @@ def preview_decompose_plan(plan_id: int, body: DecomposePreviewRequest | None = 
             {
                 **line,
                 "group_number": gnum,
-                "name": industry_dialog_queries.get_item_name(c.db, tid),
+                "name": _item_display_name(tid),
                 "profit": est_profit,
                 "duration_sec": est_dur,
                 "market_unit_price": round(m_price, 2) if m_price is not None else None,
@@ -377,7 +383,7 @@ def preview_decompose_plans_batch(body: DecomposeBatchPreviewRequest) -> dict[st
         items.append(
             {
                 **line,
-                "name": industry_dialog_queries.get_item_name(c.db, tid),
+                "name": _item_display_name(tid),
                 "profit": est_profit,
                 "duration_sec": est_dur,
                 "market_unit_price": round(m_price, 2) if m_price is not None else None,
@@ -680,7 +686,7 @@ def _build_mass_parallel_rows(req: MassParallelRequest) -> dict[str, Any]:
             {
                 "plan_id": cid,
                 "product_type_id": tid,
-                "name": str(target.get("product_name") or industry_dialog_queries.get_item_name(c.db, tid)),
+                "name": str(target.get("product_name") or _item_display_name(tid)),
                 "is_child": is_child,
                 "demand": demand,
                 "available": available,

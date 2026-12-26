@@ -10,7 +10,7 @@ from typing import Any
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain import contract_analysis as ca
-from services.infra import item_kind
+from services.infra import item_kind, name_resolver
 from services.infra.database_manager import get_db
 from services.market import contract_service
 from services.market.logistics import compute_jumps
@@ -109,7 +109,7 @@ def _items_by_contract(contract_ids: Sequence[int]) -> dict[int, list[dict[str, 
                 tuple(chunk),
             ).fetchall()
             for r in rows:
-                out.setdefault(int(r["contract_id"]), []).append(dict(r))
+                out.setdefault(int(r["contract_id"]), []).append(name_resolver.localize_item_row(dict(r)))
     return out
 
 
@@ -285,7 +285,9 @@ def _enrich_contract_rows_multi_region(
             row["has_blueprint"] = has_bp
         ranked = ca.icon_type_ids(c_items, pmap)
         names = {
-            int(it.get("type_id") or 0): (it.get("zh_name") or it.get("en_name") or f"ID:{it.get('type_id')}")
+            int(it.get("type_id") or 0): (
+                name_resolver.pick_item_name(it.get("zh_name"), it.get("en_name")) or f"ID:{it.get('type_id')}"
+            )
             for it in c_items
         }
         row["icon_type_ids"] = ranked

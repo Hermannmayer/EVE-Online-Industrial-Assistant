@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from core.container import get_container
+from services.infra import name_resolver
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
 from services.storage import inventory_clipboard_service, inventory_manager
 from services.storage.inventory_import import (
@@ -47,7 +48,8 @@ def preview_inventory_import(payload: dict[str, Any]) -> dict[str, Any]:
     existing_items = inventory_manager.get_items(hangar_id, include_derived=False) if hangar_id else []
     existing_qty = {int(it["type_id"]): int(it["quantity"]) for it in existing_items}
     existing_cost = {int(it["type_id"]): float(it.get("cost_price") or 0.0) for it in existing_items}
-    hangar_names = {int(it["type_id"]): _item_display_name(it) for it in existing_items}
+    lang = name_resolver.current_item_language()
+    hangar_names = {int(it["type_id"]): _item_display_name(it, lang) for it in existing_items}
 
     type_ids = sorted({int(it["type_id"]) for it in merged if it.get("type_id")})
     all_price_ids = sorted(set(type_ids) | set(existing_qty.keys()))

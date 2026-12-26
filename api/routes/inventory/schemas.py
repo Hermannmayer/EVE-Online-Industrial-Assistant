@@ -95,7 +95,11 @@ def _parse_tech_filter(raw: str | None) -> int | None:
     return None
 
 
-def _item_display_name(item: dict[str, Any]) -> str:
+def _item_display_name(item: dict[str, Any], language: str | None = None) -> str:
+    """物品显示名：en-US 优先 en_name，zh-CN 沿用 display_name → zh_name → en_name → type_id。"""
+    lang = language or name_resolver.current_item_language()
+    if lang == "en-US":
+        return str(item.get("en_name") or item.get("display_name") or item.get("zh_name") or item.get("type_id", ""))
     return str(item.get("display_name") or item.get("zh_name") or item.get("en_name") or item.get("type_id", ""))
 
 
@@ -152,20 +156,22 @@ def _fetch_item_volumes(type_ids: list[int]) -> dict[int, float]:
 def _snapshot_hangar(hangar_id: int) -> tuple[dict[int, tuple[int, float]], dict[int, str]]:
     items = inventory_manager.get_items(hangar_id, include_derived=False)
     qty_cost = {int(it["type_id"]): (int(it["quantity"]), float(it.get("cost_price") or 0.0)) for it in items}
-    names = {int(it["type_id"]): _item_display_name(it) for it in items}
+    lang = name_resolver.current_item_language()
+    names = {int(it["type_id"]): _item_display_name(it, lang) for it in items}
     return qty_cost, names
 
 
 def _snapshot_blueprints(hangar_id: int) -> tuple[dict[tuple[Any, ...], tuple[int, tuple[int, ...]]], dict[int, str]]:
     acc: dict[tuple[Any, ...], list[int]] = {}
     names: dict[int, str] = {}
+    lang = name_resolver.current_item_language()
     for bp in inventory_manager.get_blueprints(hangar_id):
         bpid = int(bp["blueprint_type_id"])
         key = group_key(bpid, bool(bp["is_bpo"]), int(bp.get("me_level") or 0), int(bp.get("te_level") or 0))
         qty = max(int(bp.get("quantity") or 1), 0)
         acc.setdefault(key, []).extend([int(bp.get("runs") or 0)] * qty)
         if bp.get("zh_name") or bp.get("en_name"):
-            names.setdefault(bpid, str(bp.get("zh_name") or bp.get("en_name")))
+            names.setdefault(bpid, name_resolver.display_blueprint_name(bp.get("zh_name"), bp.get("en_name"), lang))
     return {k: (len(v), tuple(sorted(v))) for k, v in acc.items()}, names
 
 
@@ -175,6 +181,7 @@ def _build_blueprint_changes(
     names: dict[int, str],
 ) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
+    lang = name_resolver.current_item_language()
     for key in sorted(set(before) | set(after)):
         b = before.get(key)
         a = after.get(key)
@@ -187,13 +194,16 @@ def _build_blueprint_changes(
         values = sorted(set(a_runs or b_runs))
         if not key[1] and values:
             attr += f"  流程{values[0]}" if len(values) == 1 else f"  流程{values[0]}~{values[-1]}"
+        name = names.get(int(key[0]), f"ID:{key[0]}")
+        if lang != "en-US":
+            name = name_resolver.normalize_blueprint_zh_name(name)
         result.append(
             {
                 "blueprint_type_id": int(key[0]),
                 "is_bpo": bool(key[1]),
                 "me_level": int(key[2]),
                 "te_level": int(key[3]),
-                "name": name_resolver.normalize_blueprint_zh_name(names.get(int(key[0]), f"ID:{key[0]}")),
+                "name": name,
                 "attr": attr,
                 "qty_before": b_cnt,
                 "qty_after": a_cnt,
@@ -270,6 +280,7 @@ def _enrich_blueprints(
             market_groups = {}
 
     rows: list[dict[str, Any]] = []
+    lang = name_resolver.current_item_language()
     for bp in blueprints:
         bpid = int(bp["blueprint_type_id"])
         hid = int(bp["hangar_id"])
@@ -282,10 +293,14 @@ def _enrich_blueprints(
 
         zh_name = name_resolver.normalize_blueprint_zh_name(str(bp.get("zh_name") or ""))
         en_name = str(bp.get("en_name") or "")
-        display_name = zh_name or en_name
+        display_name = name_resolver.display_blueprint_name(bp.get("zh_name"), en_name, lang)
         if not display_name and prod_name and prod_name != "-":
-            display_name = name_resolver.normalize_blueprint_zh_name(
-                prod_name.replace(" II", "蓝图 II").replace(" I", "蓝图 I")
+            display_name = (
+                prod_name
+                if lang == "en-US"
+                else name_resolver.normalize_blueprint_zh_name(
+                    prod_name.replace(" II", "蓝图 II").replace(" I", "蓝图 I")
+                )
             )
         if not display_name:
             display_name = f"ID:{bpid}"
@@ -307,7 +322,7 @@ def _enrich_blueprints(
                 "type_id": bpid,
                 "name": display_name,
                 "display_name": display_name,
-                "zh_name": zh_name,
+                "zh_name": display_name if lang == "en-US" else zh_name,
                 "en_name": en_name,
                 "hangar_id": hid,
                 "hangar_name": hangar_names.get(hid, ""),

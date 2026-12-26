@@ -11,7 +11,7 @@ from core.logger import log
 from services.industry import (
     research_plans,
 )
-from services.infra import user_settings
+from services.infra import name_resolver, user_settings
 
 from .schemas import _RESEARCH_ACTIVITY_MAP
 
@@ -96,7 +96,7 @@ def preview_research_plan(
 
     def _item_name(conn, tid: int) -> str:
         r = conn.execute("SELECT zh_name, en_name FROM item WHERE type_id = ? LIMIT 1", (int(tid),)).fetchone()
-        return str((r[0] or r[1] or tid) if r else tid)
+        return str((name_resolver.pick_item_name(r[0], r[1]) or tid) if r else tid)
 
     resolved_bp_id = int(type_id)
     with c.db.connect("bp", "ref") as conn:
@@ -150,6 +150,12 @@ def preview_research_plan(
                     selected_t2_bp_id = int(target_bp_id) if target_bp_id else int(outcomes[0]["blueprint_type_id"])
                     if not any(int(o["blueprint_type_id"]) == selected_t2_bp_id for o in outcomes):
                         selected_t2_bp_id = int(outcomes[0]["blueprint_type_id"])
+            inv_ids = [t1_bp_id, *(int(o["blueprint_type_id"]) for o in outcomes), selected_t2_bp_id]
+            inv_names = name_resolver.resolve_item_display_names_batch(conn, inv_ids)
+            if t1_bp_id:
+                t1_name = inv_names.get(t1_bp_id, t1_name)
+            for o in outcomes:
+                o["name"] = inv_names.get(int(o["blueprint_type_id"]), str(o.get("name") or ""))
             if t1_bp_id:
                 s1, s2, enc, skill_note = research_skill_levels(conn, t1_bp_id, "invention", skills_map)
             else:
@@ -452,9 +458,12 @@ def suggest_blueprints(
         return []
     like = f"%{keyword}%"
     c = get_container()
+    en_order = name_resolver.current_item_language() == "en-US"
+    prod_col = "COALESCE(NULLIF(i.en_name, ''), i.zh_name)" if en_order else "i.zh_name"
+    bp_col = "COALESCE(NULLIF(bi.en_name, ''), bi.zh_name)" if en_order else "bi.zh_name"
     with c.db.connect("bp", "ref") as conn:
         rows = conn.execute(
-            """
+            f"""
             SELECT DISTINCT
                 p.product_type_id AS type_id,
                 COALESCE(i.zh_name, i.en_name, '') AS zh_name,
@@ -476,17 +485,18 @@ def suggest_blueprints(
               )
             ORDER BY
                 CASE
-                    WHEN i.zh_name = ? OR bi.zh_name = ? THEN 0
-                    WHEN i.zh_name LIKE ? OR bi.zh_name LIKE ? THEN 1
+                    WHEN {prod_col} = ? OR {bp_col} = ? THEN 0
+                    WHEN {prod_col} LIKE ? OR {bp_col} LIKE ? THEN 1
                     ELSE 2
                 END,
-                LENGTH(COALESCE(i.zh_name, i.en_name, '')) ASC
+                LENGTH({prod_col}) ASC
             LIMIT ?
             """,
             (like, like, like, like, keyword, keyword, keyword, keyword, f"{keyword}%", f"{keyword}%", int(limit)),
         ).fetchall()
-    return [
-        {
+    result: list[dict[str, Any]] = []
+    for r in rows:
+        row = {
             "type_id": int(r[0]),
             "zh_name": str(r[1] or ""),
             "en_name": str(r[2] or ""),
@@ -494,5 +504,7 @@ def suggest_blueprints(
             "bp_zh_name": str(r[4] or ""),
             "bp_en_name": str(r[5] or ""),
         }
-        for r in rows
-    ]
+        name_resolver.localize_item_row(row)
+        row["bp_zh_name"] = name_resolver.pick_item_name(r[4], r[5])
+        result.append(row)
+    return result

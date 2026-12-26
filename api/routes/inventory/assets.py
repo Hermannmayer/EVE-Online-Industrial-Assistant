@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 
 from core.container import get_container
-from services.infra import user_settings
+from services.infra import name_resolver, user_settings
 from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
 from services.storage import inventory_manager
@@ -57,6 +57,7 @@ def list_inventory_items(
     volumes = _fetch_item_volumes([int(r["type_id"]) for r in all_rows])
     enriched: list[dict[str, Any]] = []
     book_total_cost = 0.0
+    lang = name_resolver.current_item_language()
     for r in all_rows:
         tid = int(r["type_id"])
         qty = int(r.get("quantity") or 0)
@@ -68,7 +69,7 @@ def list_inventory_items(
         sell_price = float(r["sell_price"]) if r.get("sell_price") is not None else None
         sell_total = round(sell_price * qty, 2) if sell_price is not None else None
         credible = r.get("price_credible")
-        display_name = _item_display_name(r)
+        display_name = _item_display_name(r, lang)
         book_total_cost += cost_price * qty
 
         enriched.append(
@@ -79,7 +80,7 @@ def list_inventory_items(
                 "hangar_name": str(r.get("hangar_name") or ""),
                 "display_name": display_name,
                 "name": display_name,
-                "zh_name": str(r.get("zh_name") or ""),
+                "zh_name": display_name if lang == "en-US" else str(r.get("zh_name") or ""),
                 "en_name": str(r.get("en_name") or ""),
                 "quantity": qty,
                 "cost_price": cost_price,
@@ -98,6 +99,9 @@ def list_inventory_items(
                 "volume": float(volumes.get(tid, 0.0)),
             }
         )
+
+    if lang == "en-US":
+        enriched.sort(key=lambda it: it["display_name"].casefold())
 
     keyword = (q or "").strip().lower()
     if keyword:
@@ -274,7 +278,10 @@ def batch_update_cost_price(payload: dict[str, Any]) -> dict[str, Any]:
             if type_ids
             else []
         )
-        name_map = {int(nr["type_id"]): str(nr["zh_name"] or nr["en_name"] or nr["type_id"]) for nr in name_rows}
+        name_map = {
+            int(nr["type_id"]): (name_resolver.pick_item_name(nr["zh_name"], nr["en_name"]) or str(nr["type_id"]))
+            for nr in name_rows
+        }
         updated = 0
         skipped_names: list[str] = []
         for r in rows:

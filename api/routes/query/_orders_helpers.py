@@ -9,7 +9,7 @@ from typing import Any
 
 from core.logger import log
 from services.industry import plan_service
-from services.infra import query_dashboard_service, user_settings
+from services.infra import name_resolver, query_dashboard_service, user_settings
 from services.infra.database_manager import get_db
 from services.infra.name_resolver import resolve_stations_by_ids
 
@@ -250,6 +250,9 @@ def _load_open_orders_enriched(
 
     if records:
         query_dashboard_service.fill_type_names(records)
+        if name_resolver.current_item_language() == "en-US":
+            with get_db().connect("ref") as ref_conn:
+                name_resolver.localize_stored_item_names(ref_conn, records, id_key="type_id", name_key="type_name")
         _fill_station_names_inplace(records)
 
     char_map = _load_char_name_map()

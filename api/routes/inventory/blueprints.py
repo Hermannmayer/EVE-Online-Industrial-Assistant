@@ -549,7 +549,12 @@ def preview_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
             names.setdefault(bpid, str(r["name"]))
 
     items: list[dict[str, Any]] = []
+    lang = name_resolver.current_item_language()
+    bp_ids = [int(key[0]) for key in set(clip_groups) | set(existing_groups)]
+    with get_container().db.connect("ref") as ref_conn:
+        resolved_names = name_resolver.resolve_blueprint_display_names_batch(ref_conn, bp_ids, language=lang)
     for key in sorted(set(clip_groups) | set(existing_groups)):
+        bpid = int(key[0])
         ex_rows = existing_groups.get(key, [])
         clip_runs = clip_groups.get(key, [])
         existing_qty = sum(max(int(r.get("quantity") or 1), 0) for r in ex_rows)
@@ -568,11 +573,15 @@ def preview_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
             else ("delete" if delta < 0 else ("update" if delta > 0 or _bp_runs_differ(ex_rows, clip_runs) else "same"))
         )
         selected = _bp_default_checked(ex_rows, clip_runs, delta)
+        resolved = resolved_names.get(bpid, "")
+        display_name = resolved if resolved and resolved != str(bpid) else names.get(bpid, f"ID:{bpid}")
+        if lang != "en-US":
+            display_name = name_resolver.normalize_blueprint_zh_name(display_name)
         items.append(
             {
-                "blueprint_type_id": int(key[0]),
-                "type_id": int(key[0]),
-                "name": name_resolver.normalize_blueprint_zh_name(names.get(int(key[0]), f"ID:{key[0]}")),
+                "blueprint_type_id": bpid,
+                "type_id": bpid,
+                "name": display_name,
                 "is_bpo": bool(key[1]),
                 "me": int(key[2]),
                 "te": int(key[3]),

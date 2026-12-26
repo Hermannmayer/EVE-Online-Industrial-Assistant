@@ -21,6 +21,21 @@ _SETTINGS_LOCK = threading.RLock()
 SETTINGS_SCHEMA_VERSION = 1
 _SETTINGS_MIGRATIONS: dict[int, Callable[[dict], dict]] = {}
 
+#: 界面/物品显示名支持的语言代码。settings.json 可手改，白名单外一律按默认处理。
+SUPPORTED_LANGUAGES: tuple[str, ...] = ("zh-CN", "en-US")
+DEFAULT_LANGUAGE = "zh-CN"
+
+
+def normalize_language(value: object) -> str:
+    """把任意设置值归一为受支持的语言代码；缺失或白名单外回落 zh-CN。"""
+    text = str(value or "").strip()
+    return text if text in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
+
+
+def get_language() -> str:
+    """读取界面/物品显示名语言（settings.language，缺失或非法回落 zh-CN）。"""
+    return normalize_language(load_settings().get("language"))
+
 
 def _migrate_settings(data: dict) -> dict:
     """惰性升级 settings 结构：版本 < CURRENT 时逐级迁移并落盘。

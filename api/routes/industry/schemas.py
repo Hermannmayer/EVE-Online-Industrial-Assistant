@@ -22,7 +22,7 @@ from services.industry import (
     plan_job_kinds,
     plan_service,
 )
-from services.infra import user_settings
+from services.infra import name_resolver, user_settings
 from services.storage import inventory_manager
 
 _STATUS_FILTERS: dict[str, frozenset[str]] = {
@@ -321,7 +321,10 @@ def _load_plan_or_404(plan_id: int) -> dict[str, Any]:
     plan = get_container().plan_repo.get_by_id(plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail=f"计划 #{plan_id} 不存在")
-    return dict(plan)
+    row = dict(plan)
+    with get_container().db.connect("ref") as ref_conn:
+        name_resolver.localize_stored_item_names(ref_conn, [row], id_key="product_type_id", name_key="product_name")
+    return row
 
 
 def _compute_occupancy_payload(plans: list[dict[str, Any]], *, planned: bool = False) -> dict[str, Any]:

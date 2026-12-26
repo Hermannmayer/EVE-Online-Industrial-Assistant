@@ -12,6 +12,7 @@ from core.constants import TRADE_HUB_IDS
 from core.container import get_container
 from core.logger import log
 from services.esi import char_config_resolver
+from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.infra.ui_data_service import _JUNK_CATEGORY_IDS, _NOT_JUNK, query_suggest_items
 from services.market import market_browser_service
@@ -107,16 +108,18 @@ def suggest_items(q: str = "", limit: int = 50) -> list[dict[str, Any]]:
     for tid, en, zh in deduped:
         display = zh or en or str(tid)
         result.append(
-            {
-                "type_id": tid,
-                "zh_name": zh,
-                "en_name": en,
-                "name": display,
-                "text": display,
-                "query": display,
-                "volume": vol_map.get(tid, 0.0),
-                "icon_url": _icon_url(tid),
-            }
+            name_resolver.localize_item_row(
+                {
+                    "type_id": tid,
+                    "zh_name": zh,
+                    "en_name": en,
+                    "name": display,
+                    "text": display,
+                    "query": display,
+                    "volume": vol_map.get(tid, 0.0),
+                    "icon_url": _icon_url(tid),
+                }
+            )
         )
     return result
 
@@ -165,6 +168,9 @@ def list_all_items(
 
     prod_cat_key = _resolve_prod_cat_key(category, category_index)
     use_group_name = bool(category.strip()) and not prod_cat_key
+    name_order = (
+        "COALESCE(NULLIF(en_name, ''), zh_name)" if name_resolver.current_item_language() == "en-US" else "zh_name"
+    )
 
     if use_group_name:
         params: list[Any] = ["market_group_id IS NOT NULL"]
@@ -178,7 +184,7 @@ def list_all_items(
         sql = (
             "SELECT type_id, market_group_id, zh_name, en_name, zh_group_name AS group_name, "
             "zh_category_name AS category_name, volume "
-            f"FROM item WHERE {' AND '.join(params)} ORDER BY zh_name LIMIT ?"
+            f"FROM item WHERE {' AND '.join(params)} ORDER BY {name_order} LIMIT ?"
         )
         bind.append(cap)
         raw_rows = [dict(r) for r in db.query_all("ref", sql, tuple(bind))]
@@ -192,22 +198,24 @@ def list_all_items(
             sell = sp.get("sp")
             avg_p = ((float(bp or 0) + float(sell or 0)) / 2.0) if (bp and sell) else (bp or sell or 0.0)
             items.append(
-                {
-                    "type_id": tid,
-                    "icon_url": _icon_url(tid),
-                    "market_group_id": r.get("market_group_id"),
-                    "zh_name": r.get("zh_name") or "",
-                    "en_name": r.get("en_name") or "",
-                    "buy_price": float(bp) if bp is not None else 0.0,
-                    "sell_price": float(sell) if sell is not None else 0.0,
-                    "avg_price": float(avg_p or 0.0),
-                    "buy_volume": int(sp.get("bv") or 0),
-                    "sell_volume": int(sp.get("sv") or 0),
-                    "volume": float(r.get("volume") or 0.0),
-                    "group_name": r.get("group_name") or "",
-                    "category": r.get("group_name") or "",
-                    "category_name": r.get("category_name") or "",
-                }
+                name_resolver.localize_item_row(
+                    {
+                        "type_id": tid,
+                        "icon_url": _icon_url(tid),
+                        "market_group_id": r.get("market_group_id"),
+                        "zh_name": r.get("zh_name") or "",
+                        "en_name": r.get("en_name") or "",
+                        "buy_price": float(bp) if bp is not None else 0.0,
+                        "sell_price": float(sell) if sell is not None else 0.0,
+                        "avg_price": float(avg_p or 0.0),
+                        "buy_volume": int(sp.get("bv") or 0),
+                        "sell_volume": int(sp.get("sv") or 0),
+                        "volume": float(r.get("volume") or 0.0),
+                        "group_name": r.get("group_name") or "",
+                        "category": r.get("group_name") or "",
+                        "category_name": r.get("category_name") or "",
+                    }
+                )
             )
     else:
         if q.strip():
@@ -260,22 +268,24 @@ def list_all_items(
             meta = meta_map.get(tid, {})
             gname = str(meta.get("zh_group_name") or "")
             items.append(
-                {
-                    "type_id": tid,
-                    "icon_url": _icon_url(tid),
-                    "market_group_id": r.get("mg"),
-                    "zh_name": r.get("z") or "",
-                    "en_name": r.get("e") or "",
-                    "buy_price": float(r["bp"]) if r.get("bp") is not None else 0.0,
-                    "sell_price": float(r["sp"]) if r.get("sp") is not None else 0.0,
-                    "avg_price": float(r["ap"]) if r.get("ap") is not None else 0.0,
-                    "buy_volume": int(r.get("bv") or 0),
-                    "sell_volume": int(r.get("sv") or 0),
-                    "volume": float(r.get("v") or 0.0),
-                    "group_name": gname,
-                    "category": gname,
-                    "category_name": str(meta.get("zh_category_name") or ""),
-                }
+                name_resolver.localize_item_row(
+                    {
+                        "type_id": tid,
+                        "icon_url": _icon_url(tid),
+                        "market_group_id": r.get("mg"),
+                        "zh_name": r.get("z") or "",
+                        "en_name": r.get("e") or "",
+                        "buy_price": float(r["bp"]) if r.get("bp") is not None else 0.0,
+                        "sell_price": float(r["sp"]) if r.get("sp") is not None else 0.0,
+                        "avg_price": float(r["ap"]) if r.get("ap") is not None else 0.0,
+                        "buy_volume": int(r.get("bv") or 0),
+                        "sell_volume": int(r.get("sv") or 0),
+                        "volume": float(r.get("v") or 0.0),
+                        "group_name": gname,
+                        "category": gname,
+                        "category_name": str(meta.get("zh_category_name") or ""),
+                    }
+                )
             )
 
     cat_rows = db.query_all(

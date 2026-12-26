@@ -19,6 +19,7 @@ from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from services.esi.char_config_resolver import resolve_char_config
+from services.infra import name_resolver
 
 
 def _placeholders(values: tuple[str, ...]) -> str:
@@ -417,7 +418,7 @@ def _fetch_rows(where_sql: str = "", params: tuple = ()) -> list[dict]:
     产线小助手的 **5s 轮询**（`load_plans_for_wizard`）调用 —— 成本只挂计划大表的
     `load_plans` 上（理由见 `_attach_make_costs`）。
     """
-    with get_container().db.connect("user", "bp") as conn:
+    with get_container().db.connect("user", "bp", "ref") as conn:
         sql = "SELECT * FROM production_plans"
         if where_sql:
             sql += " WHERE " + where_sql
@@ -429,7 +430,9 @@ def _fetch_rows(where_sql: str = "", params: tuple = ()) -> list[dict]:
         cols = [d[0] for d in c.description]
         rows = [dict(zip(cols, r, strict=False)) for r in c.fetchall()]
         enrich = _load_enrich_data(conn)
-    return _enrich_rows(rows, enrich)
+        enriched = _enrich_rows(rows, enrich)
+        name_resolver.localize_stored_item_names(conn, enriched, id_key="product_type_id", name_key="product_name")
+    return enriched
 
 
 def _make_cost_hub(row: dict, ps: dict) -> str:

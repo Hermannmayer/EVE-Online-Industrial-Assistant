@@ -51,21 +51,26 @@ def _get_occupied_blueprint_owners(db: Any, *, exclude_plan_id: int | None = Non
     if exclude_plan_id is not None:
         extra = " AND b.plan_id <> ?"
         params.append(int(exclude_plan_id))
-    with db.connect("user") as conn:
+    with db.connect("user", "ref") as conn:
         try:
             rows = conn.execute(
-                "SELECT b.blueprint_id, pp.id, COALESCE(pp.product_name, ''), COALESCE(pp.status, 'pending') "
+                "SELECT b.blueprint_id, pp.id, pp.product_type_id, COALESCE(pp.product_name, ''), "
+                "COALESCE(pp.status, 'pending') "
                 "FROM plan_blueprint_bindings b "
                 "JOIN production_plans pp ON pp.id = b.plan_id "
                 f"WHERE pp.status NOT IN ({ph}){extra}",
                 tuple(params),
             ).fetchall()
-            for bp_id, p_id, p_name, p_status in rows:
+            for bp_id, p_id, p_tid, p_name, p_status in rows:
                 owners[int(bp_id)] = {
                     "plan_id": int(p_id),
+                    "product_type_id": int(p_tid or 0),
                     "product_name": str(p_name or f"#{p_id}"),
                     "status": str(p_status or "pending").lower(),
                 }
+            name_resolver.localize_stored_item_names(
+                conn, owners.values(), id_key="product_type_id", name_key="product_name"
+            )
         except Exception:
             log.debug("查询蓝图占用计划映射失败", exc_info=True)
     return owners
@@ -158,6 +163,7 @@ def get_blueprint_audit(mother_plan_id: int | None = Query(default=None)) -> dic
         short_items.append(
             {
                 "plan_id": pid,
+                "product_type_id": int(p.get("product_type_id") or 0),
                 "product_name": str(p.get("product_name") or pid),
                 "bp_name": str(p.get("bp_name") or p.get("product_name") or ""),
                 "activity": act,
@@ -182,6 +188,9 @@ def get_blueprint_audit(mother_plan_id: int | None = Query(default=None)) -> dic
                 "suggested_parallels": min(need_count, max(1, total_avail)),
             }
         )
+    with c.db.connect("ref") as ref_conn:
+        for name_key in ("product_name", "bp_name"):
+            name_resolver.localize_stored_item_names(ref_conn, short_items, id_key="product_type_id", name_key=name_key)
     short_items.sort(key=lambda x: (0 if x["can_auto_fix"] else 1, -x["short_count"], -x["missing_runs"], x["plan_id"]))
     return {
         "total_plans": len(plans),
@@ -213,6 +222,14 @@ def get_plan_blueprint_options(plan_id: int) -> dict[str, Any]:
     bp_tid = data.get("type_id")
     bp_name = str(data.get("name") or "")
     is_blueprint = bool(data.get("is_blueprint", True))
+    lang = name_resolver.current_item_language()
+    if bp_tid is not None:
+        with c.db.connect("ref") as ref_conn:
+            resolved_bp_name = name_resolver.resolve_item_display_names_batch(
+                ref_conn, [int(bp_tid)], language=lang
+            ).get(int(bp_tid), "")
+        if resolved_bp_name and resolved_bp_name != str(bp_tid):
+            bp_name = resolved_bp_name
 
     empty_hint = ""
     if bp_tid is None:
@@ -305,7 +322,9 @@ def get_plan_blueprint_options(plan_id: int) -> dict[str, Any]:
                     if inv_src is not None:
                         can_invent = True
                         t1_bp_id = int(inv_src["t1_blueprint_type_id"])
-                        t1_bp_name = str(inv_src["t1_name"])
+                        t1_bp_name = name_resolver.resolve_item_display_names_batch(
+                            bconn, [t1_bp_id], language=lang
+                        ).get(t1_bp_id, str(inv_src["t1_name"]))
                 elif plan_act == "invention":
                     t1_bp_id = int(bp_tid)
                     t1_bp_name = bp_name
@@ -316,7 +335,7 @@ def get_plan_blueprint_options(plan_id: int) -> dict[str, Any]:
         "plan_id": plan_id,
         "activity": plan_act,
         "blueprint_type_id": bp_tid,
-        "name": name_resolver.normalize_blueprint_zh_name(bp_name),
+        "name": bp_name if lang == "en-US" else name_resolver.normalize_blueprint_zh_name(bp_name),
         "is_blueprint": is_blueprint,
         "kind_label": kind_label,
         "need": need,
@@ -332,7 +351,7 @@ def get_plan_blueprint_options(plan_id: int) -> dict[str, Any]:
         "empty_hint": empty_hint,
         "can_invent": can_invent,
         "t1_blueprint_type_id": t1_bp_id,
-        "t1_blueprint_name": name_resolver.normalize_blueprint_zh_name(t1_bp_name),
+        "t1_blueprint_name": (t1_bp_name if lang == "en-US" else name_resolver.normalize_blueprint_zh_name(t1_bp_name)),
         "options": options,
     }
 
@@ -604,6 +623,10 @@ def _build_child_parallel_rows(
     ov = overrides or {}
     rows: list[dict[str, Any]] = []
     can_accept = True
+    with c.db.connect("ref") as ref_conn:
+        name_map = name_resolver.resolve_item_display_names_batch(
+            ref_conn, [int(child["product_type_id"]) for child in children]
+        )
     for child in children:
         cid = int(child["id"])
         tid = int(child["product_type_id"])
@@ -634,7 +657,7 @@ def _build_child_parallel_rows(
             {
                 "plan_id": cid,
                 "product_type_id": tid,
-                "name": industry_dialog_queries.get_item_name(c.db, tid),
+                "name": name_map.get(tid, str(tid)),
                 "duration": durations.get(tid, ""),
                 "demand": demand,
                 "available": available,

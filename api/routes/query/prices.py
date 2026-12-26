@@ -13,6 +13,7 @@ from core.container import get_container
 from core.logger import log
 from services.esi import char_config_resolver
 from services.industry.bom_expander import get_flat_materials
+from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.market import item_valuation_service, market_advice_service
 from services.storage import history_parquet_store
@@ -89,7 +90,7 @@ def get_item_detail(type_id: int, region: str = "Jita") -> dict[str, Any]:
             if rows:
                 mtids = [int(r["material_type_id"]) for r in rows]
                 mnames = {
-                    int(m["type_id"]): (m["zh_name"] or m["en_name"] or str(m["type_id"]))
+                    int(m["type_id"]): (name_resolver.pick_item_name(m["zh_name"], m["en_name"]) or str(m["type_id"]))
                     for m in db.query_by_ids(
                         "ref",
                         "SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})",
@@ -137,7 +138,7 @@ def get_item_detail(type_id: int, region: str = "Jita") -> dict[str, Any]:
             if mrows:
                 mtids = [int(r["material_type_id"]) for r in mrows]
                 mnames = {
-                    int(m["type_id"]): (m["zh_name"] or m["en_name"] or str(m["type_id"]))
+                    int(m["type_id"]): (name_resolver.pick_item_name(m["zh_name"], m["en_name"]) or str(m["type_id"]))
                     for m in db.query_by_ids(
                         "ref",
                         "SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})",
@@ -166,6 +167,7 @@ def get_item_detail(type_id: int, region: str = "Jita") -> dict[str, Any]:
 
     item_dict = dict(item)
     item_dict["icon_url"] = _icon_url(type_id)
+    name_resolver.localize_item_row(item_dict)
     return {
         "item": item_dict,
         "region": region,

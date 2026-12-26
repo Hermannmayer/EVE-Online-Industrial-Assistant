@@ -6,6 +6,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from services.infra import name_resolver
+from services.infra.database_manager import get_db
 from services.market.trade_cart_service import TradeCartService
 
 from ._events import publish_event
@@ -65,6 +67,9 @@ def _serialize_cart() -> dict[str, Any]:
                 "rows": norm_rows,
             }
         )
+    if flat:
+        with get_db().connect("ref") as ref_conn:
+            name_resolver.localize_stored_item_names(ref_conn, flat, id_key="type_id", name_key="name")
     return {"items": flat, "groups": out_groups, "summary": _cart.totals()}
 
 

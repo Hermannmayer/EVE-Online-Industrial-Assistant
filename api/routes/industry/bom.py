@@ -15,7 +15,7 @@ from services.industry import (
     bom_decision_service,
     plan_job_kinds,
 )
-from services.infra import user_settings
+from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_PLANS_CHANGED, get_event_bus
 from services.market import item_valuation_service
 
@@ -356,11 +356,14 @@ def get_plan_decision_tree(
 ) -> dict[str, Any]:
     """返回指定计划的自底向上 BOM 制造/外购决策树、三方案对比与分级缺料清单。"""
     plan = _load_plan_or_404(plan_id)
-    return bom_decision_service.build_plan_decision_tree(
+    result = bom_decision_service.build_plan_decision_tree(
         plan,
         price_mode=price_mode,
         min_save_pct=min_save_pct,
     )
+    with get_container().db.connect("ref") as ref_conn:
+        name_resolver.localize_nested_item_names(ref_conn, result)
+    return result
 
 
 @router.patch("/pricing/min-save-pct")

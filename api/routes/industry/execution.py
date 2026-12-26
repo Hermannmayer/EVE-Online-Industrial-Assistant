@@ -15,7 +15,6 @@ from core.constants import (
 from core.container import get_container
 from core.logger import log
 from services.industry import (
-    industry_dialog_queries,
     industry_view_service,
     launcher_service,
     plan_completion_service,
@@ -24,7 +23,7 @@ from services.industry import (
     plan_job_kinds,
     plan_service,
 )
-from services.infra import user_settings
+from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, EVENT_PRICES_UPDATED, get_event_bus
 from services.storage import inventory_manager
 
@@ -308,6 +307,9 @@ def get_startable(
                 "selected": runs > 0,
             }
         )
+    with get_container().db.connect("ref") as ref_conn:
+        for name_key in ("product_name", "name"):
+            name_resolver.localize_stored_item_names(ref_conn, items, id_key="product_type_id", name_key=name_key)
     sys_id = inventory_manager.get_hangar_system_id(eff_hid) or default_sys
     return {
         "hangar_id": eff_hid,
@@ -339,11 +341,12 @@ def fill_startable_plans(body: StartableFillRequest) -> dict[str, Any]:
     plan_ids: list[int] = []
     failed: list[str] = []
     for item in body.items:
-        name = (
-            item.name.strip()
-            or industry_dialog_queries.get_item_name(c.db, item.product_type_id)
-            or str(item.product_type_id)
-        )
+        name = item.name.strip()
+        if not name:
+            with c.db.connect("ref") as ref_conn:
+                name = name_resolver.resolve_item_display_names_batch(ref_conn, [item.product_type_id]).get(
+                    int(item.product_type_id), str(item.product_type_id)
+                )
         try:
             pid = plan_service.insert_plan(
                 item.product_type_id,
@@ -648,6 +651,8 @@ def get_hangar_material_coverage(hangar_id: int) -> dict[str, Any]:
     """返回指定机库内原料对关联活跃计划的覆盖率详情。"""
     hangar_name = inventory_manager.get_hangar_name(hangar_id) or f"机库 #{hangar_id}"
     plans = plan_execution.get_plans_for_mat_hangar(hangar_id)
+    with get_container().db.connect("ref") as ref_conn:
+        name_resolver.localize_stored_item_names(ref_conn, plans, id_key="product_type_id", name_key="product_name")
     status_cn = {"pending": "待生产", "in_progress": "生产中", "running": "生产中", "ready": "待完成"}
     if not plans:
         return {

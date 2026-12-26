@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from services.infra import name_resolver
 from services.infra.database_manager import get_db
 
 router = APIRouter()
@@ -43,7 +44,7 @@ def search_items(q: str = "", limit: int = 40) -> list[dict[str, Any]]:
         return []
     if kw.isdigit():
         return [
-            dict(r)
+            name_resolver.localize_item_row(dict(r))
             for r in get_db().query_all(
                 "ref",
                 "SELECT type_id, zh_name, en_name FROM item WHERE type_id = ? LIMIT 1",
@@ -51,11 +52,15 @@ def search_items(q: str = "", limit: int = 40) -> list[dict[str, Any]]:
             )
         ]
     like = f"%{kw}%"
+    name_order = (
+        "COALESCE(NULLIF(en_name, ''), zh_name)" if name_resolver.current_item_language() == "en-US" else "zh_name"
+    )
     return [
-        dict(r)
+        name_resolver.localize_item_row(dict(r))
         for r in get_db().query_all(
             "ref",
-            "SELECT type_id, zh_name, en_name FROM item WHERE zh_name LIKE ? OR en_name LIKE ? ORDER BY zh_name LIMIT ?",
+            "SELECT type_id, zh_name, en_name FROM item WHERE zh_name LIKE ? OR en_name LIKE ? "
+            f"ORDER BY {name_order} LIMIT ?",
             (like, like, min(limit, 100)),
         )
     ]

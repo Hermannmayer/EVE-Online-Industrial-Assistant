@@ -3,20 +3,39 @@
 
 将 type_id 转换为可读的中文/英文物品名称。
 
-解析优先级: terminology.item_overrides > item.zh_name > item.en_name > str(id)
+显示语言取用户设置 language：zh-CN 走 item.zh_name，en-US 走 item.en_name，
+另一语言为空时互相回退；terminology.item_overrides 仅在 zh-CN 下优先于 item 表。
 """
 
 from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Iterable, Iterator
+from typing import Any
 
 from core.logger import log
 from core.sql_utils import SQLITE_IN_CHUNK, chunked, in_placeholders
+from services.infra import user_settings
 from services.infra.item_kind import ensure_item_name_indexes
 from services.infra.terminology import term
 
 _BP_OLD_SUFFIX_RE = re.compile(r"^(.+)蓝图\s+(I{1,3}|S|M|L|XL)$")
+
+
+def current_item_language() -> str:
+    """当前物品显示名语言（读 settings.language，缺失或非法回落 zh-CN）。"""
+    return user_settings.get_language()
+
+
+def pick_item_name(zh: object, en: object, language: str | None = None) -> str:
+    """按显示语言挑物品名：en-US 优先英文、空则回退中文；zh-CN 相反；两者皆空返回空串。"""
+    lang = language or current_item_language()
+    zh_text = str(zh or "")
+    en_text = str(en or "")
+    if lang == "en-US":
+        return en_text or zh_text
+    return zh_text or en_text
 
 
 def normalize_blueprint_zh_name(name: str) -> str:
@@ -26,6 +45,146 @@ def normalize_blueprint_zh_name(name: str) -> str:
     if m:
         return f"{m.group(1).rstrip()} {m.group(2)} 蓝图"
     return raw
+
+
+def display_blueprint_name(zh: object, en: object, language: str | None = None) -> str:
+    """蓝图显示名：zh-CN 保持中文后缀重排；en-US 优先英文名，不做中文后缀重排。"""
+    lang = language or current_item_language()
+    zh_text = str(zh or "")
+    en_text = str(en or "")
+    if lang == "en-US":
+        return en_text or normalize_blueprint_zh_name(zh_text)
+    return normalize_blueprint_zh_name(zh_text) or en_text
+
+
+def localize_blueprint_name(name: object, language: str | None = None) -> str:
+    """单个已选定语言的蓝图名收尾：zh-CN 做中文后缀重排，en-US 原样返回不做重排。"""
+    text = str(name or "")
+    lang = language or current_item_language()
+    return text if lang == "en-US" else normalize_blueprint_zh_name(text)
+
+
+def localize_item_row(row: dict[str, Any], *, language: str | None = None) -> dict[str, Any]:
+    """把一行含 zh_name/en_name 的物品数据按当前语言改写显示字段（就地修改并返回）。
+
+    改写 ``zh_name``（前端多处以该字段作显示列）以及行内已有的 ``name``/``display_name``；
+    ``en_name`` 保持 SDE 英文原值，供双语展示与搜索使用。
+    """
+    lang = language or current_item_language()
+    display = pick_item_name(row.get("zh_name"), row.get("en_name"), lang)
+    if not display:
+        return row
+    if lang == "en-US":
+        row["zh_name"] = display
+    for key in ("name", "display_name"):
+        if key in row:
+            row[key] = display
+    return row
+
+
+def _item_name_rows(
+    conn: sqlite3.Connection | sqlite3.Cursor,
+    type_ids: Iterable[int],
+) -> Iterator[tuple[int, str, str]]:
+    """按 type_id 分块读取 item 表的 (type_id, zh_name, en_name)。"""
+    ids = list(dict.fromkeys(int(tid) for tid in type_ids if tid))
+    for chunk in chunked(ids, SQLITE_IN_CHUNK):
+        placeholders = in_placeholders(len(chunk))
+        rows = conn.execute(
+            f"SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})",
+            chunk,
+        ).fetchall()
+        for tid, zh, en in rows:
+            yield int(tid), str(zh or ""), str(en or "")
+
+
+def resolve_item_display_names_batch(
+    conn: sqlite3.Connection | sqlite3.Cursor,
+    type_ids: Iterable[int],
+    *,
+    language: str | None = None,
+) -> dict[int, str]:
+    """按当前语言批量解析物品显示名；item 表无记录或中英文皆空回退 str(type_id)。"""
+    ids = list(dict.fromkeys(int(tid) for tid in type_ids if tid))
+    if not ids:
+        return {}
+    lang = language or current_item_language()
+    result = {tid: name for tid, zh, en in _item_name_rows(conn, ids) if (name := pick_item_name(zh, en, lang))}
+    for tid in ids:
+        result.setdefault(tid, str(tid))
+    return result
+
+
+def resolve_blueprint_display_names_batch(
+    conn: sqlite3.Connection | sqlite3.Cursor,
+    type_ids: Iterable[int],
+    *,
+    language: str | None = None,
+) -> dict[int, str]:
+    """按当前语言批量解析蓝图显示名（en-US 不做中文后缀重排）；缺名回退 str(type_id)。"""
+    ids = list(dict.fromkeys(int(tid) for tid in type_ids if tid))
+    if not ids:
+        return {}
+    lang = language or current_item_language()
+    result = {tid: name for tid, zh, en in _item_name_rows(conn, ids) if (name := display_blueprint_name(zh, en, lang))}
+    for tid in ids:
+        result.setdefault(tid, str(tid))
+    return result
+
+
+def localize_stored_item_names(
+    conn: sqlite3.Connection | sqlite3.Cursor,
+    rows: Iterable[dict[str, Any]],
+    *,
+    id_key: str,
+    name_key: str,
+    language: str | None = None,
+) -> None:
+    """把存库的 SDE 显示名按当前语言切换（就地修改）。
+
+    仅当存储值等于该 type_id 的中文名、英文名或为空时才替换；用户自定义名称原样保留。
+    """
+    row_list = list(rows)
+    ids = {int(r.get(id_key) or 0) for r in row_list if r.get(id_key)}
+    if not ids:
+        return
+    lang = language or current_item_language()
+    pairs = {tid: (zh, en) for tid, zh, en in _item_name_rows(conn, ids)}
+    for row in row_list:
+        pair = pairs.get(int(row.get(id_key) or 0))
+        if pair is None:
+            continue
+        zh, en = pair
+        stored = str(row.get(name_key) or "")
+        if stored and stored not in (zh, en):
+            continue
+        chosen = pick_item_name(zh, en, lang)
+        if chosen:
+            row[name_key] = chosen
+
+
+def localize_nested_item_names(
+    conn: sqlite3.Connection | sqlite3.Cursor,
+    data: object,
+    *,
+    language: str | None = None,
+) -> None:
+    """递归改写嵌套结构（dict/list）里带 type_id+name 或 product_type_id+product_name 的物品条目（就地修改）。"""
+    lang = language or current_item_language()
+    targets: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    stack: list[Any] = [data]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if node.get("type_id") and isinstance(node.get("name"), str):
+                targets.setdefault(("type_id", "name"), []).append(node)
+            if node.get("product_type_id") and isinstance(node.get("product_name"), str):
+                targets.setdefault(("product_type_id", "product_name"), []).append(node)
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    for (id_key, name_key), rows in targets.items():
+        localize_stored_item_names(conn, rows, id_key=id_key, name_key=name_key, language=lang)
 
 
 def _ensure_name_indexes(conn: sqlite3.Connection | sqlite3.Cursor) -> None:
@@ -180,17 +339,18 @@ def search_item_type_ids_batch(
 
 
 def resolve_item_name(conn: sqlite3.Connection | sqlite3.Cursor, type_id: int) -> str:
-    """统一物品名称解析：term override → item 表 → str(id)。
+    """统一物品名称解析（当前显示语言）：term override（仅 zh-CN）→ item 表 → str(id)。
 
     Args:
         conn: reference.db 的数据库连接（Connection 或 Cursor，均支持 execute/fetchone）
         type_id: 物品 type_id
 
     Returns:
-        物品名称（优先中文，其次英文，最后回退到字符串 id）
+        物品名称（按当前语言优先中文或英文，另一语言为空时互相回退，最后回退到字符串 id）
     """
+    lang = current_item_language()
     override = term.item_override(type_id)
-    if override is not None:
+    if lang != "en-US" and override is not None:
         return override
     cur = conn.execute(
         "SELECT zh_name, en_name FROM item WHERE type_id = ?",
@@ -198,35 +358,36 @@ def resolve_item_name(conn: sqlite3.Connection | sqlite3.Cursor, type_id: int) -
     )
     row = cur.fetchone()
     if row:
-        name: str = row[0] or row[1]
+        name = pick_item_name(row[0], row[1], lang)
         if name:
             return name
-    return str(type_id)
+    return override or str(type_id)
 
 
 def resolve_item_names_batch(
     conn: sqlite3.Connection,
     type_ids: list[int],
 ) -> dict[int, str]:
-    """批量查询物品名称，减少数据库往返。
+    """批量查询物品显示名（当前语言），减少数据库往返。
 
     Args:
         conn: reference.db 的连接
         type_ids: 需要查询的 type_id 列表
 
     Returns:
-        {type_id: name, ...}
+        {type_id: name, ...}；item 表无记录时用 terminology 覆盖名或 str(type_id)
     """
     if not type_ids:
         return {}
 
+    lang = current_item_language()
     result: dict[int, str] = {}
     remaining: list[int] = []
 
     # 先查 terminology.json 覆盖
     for tid in type_ids:
         override = term.item_override(tid)
-        if override is not None:
+        if lang != "en-US" and override is not None:
             result[tid] = override
         else:
             remaining.append(tid)
@@ -242,13 +403,13 @@ def resolve_item_names_batch(
             chunk,
         )
         for row in cur.fetchall():
-            name = row[1] or row[2]
+            name = pick_item_name(row[1], row[2], lang)
             if name:
                 result[int(row[0])] = name
-    # 未查到或中英文皆空的用 str(id)
+    # 未查到或中英文皆空的用 terminology 覆盖名，再回退 str(id)
     for tid in remaining:
         if tid not in result:
-            result[tid] = str(tid)
+            result[tid] = term.item_override(tid) or str(tid)
     return result
 
 
