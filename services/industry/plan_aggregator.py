@@ -33,7 +33,6 @@ from domain.research import (
     ACTIVITY_RESEARCH_ME,
     ACTIVITY_RESEARCH_TE,
 )
-from services.blueprint_reader import SqliteBlueprintReader, get_blueprint_products
 from services.industry.plan_job_kinds import (
     ACTIVITY_MANUFACTURING,
     ACTIVITY_REACTION,
@@ -42,6 +41,7 @@ from services.industry.plan_job_kinds import (
 )
 from services.item_kind import blueprint_type_ids
 from services.name_resolver import resolve_item_name
+from services.storage.blueprint_reader import SqliteBlueprintReader, get_blueprint_products
 from services.terminology import term
 
 # ════════════════════════════════════════════════════════════════

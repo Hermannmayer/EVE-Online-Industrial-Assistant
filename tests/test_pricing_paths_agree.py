@@ -27,11 +27,12 @@ from domain import contract_analysis as ca
 from domain import formulas, scoring
 from domain.ports import PriceProvider
 from domain.scoring import BlueprintRecipe, Material, calc_manufacturing_score
-from services import asset_snapshot_service, name_resolver
+from services import name_resolver
 from services.market import contract_service
 from services.market.market_movers_service import get_movers
 from services.market.price_history import PRICE_HISTORY_DDL
 from services.repositories.market_repository import MarketRepository
+from services.storage import asset_snapshot_service
 
 pytestmark = pytest.mark.fast
 

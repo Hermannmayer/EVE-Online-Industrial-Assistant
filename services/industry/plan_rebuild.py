@@ -17,9 +17,9 @@ from core.constants import PLAN_LOCKED_STATUSES, PLAN_TERMINAL_STATUSES
 from core.container import get_container
 from core.logger import log
 from domain.formulas import calc_material_for_runs
-from services import inventory_manager
 from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
 from services.industry.plan_decompose import best_inventory_blueprint
+from services.storage import inventory_manager
 
 # 迭代收敛上限：跨层共享的组件需求在 2-3 轮内稳定，留足余量。
 _MAX_ROUNDS = 10

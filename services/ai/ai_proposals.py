@@ -85,7 +85,7 @@ def _resolve_hubs(mat_hub: str | None, sell_hub: str | None) -> tuple[str, str]:
 
 
 def _owned_blueprint_index() -> dict[int, list[dict[str, Any]]]:
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     try:
         rows = inventory_manager.get_blueprints(None)

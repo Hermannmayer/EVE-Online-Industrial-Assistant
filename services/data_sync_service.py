@@ -66,7 +66,7 @@ def bump_cache_generation(*, _emit: bool = True) -> int:
     _CACHE_GENERATION += 1
     gen = _CACHE_GENERATION
     try:
-        from services.history_parquet_store import release_idle_duckdb
+        from services.storage.history_parquet_store import release_idle_duckdb
 
         release_idle_duckdb(force=True)
     except Exception:

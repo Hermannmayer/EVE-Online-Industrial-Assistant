@@ -11,8 +11,9 @@ from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain.market_depth import sell_price_reliable
-from services import inventory_manager, user_settings
+from services import user_settings
 from services.database_manager import DatabaseManager
+from services.storage import inventory_manager
 
 # 基线表 DDL（与 services.schema_migrations 的 _USER_V17_TABLES_SQL / _ORDER_EVENTS_SQL 保持一致）
 SCHEMA = """

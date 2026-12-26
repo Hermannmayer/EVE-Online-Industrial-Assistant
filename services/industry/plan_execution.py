@@ -18,7 +18,6 @@ from core.constants import (
     PLAN_TERMINAL_STATUSES,
 )
 from core.logger import log
-from services.blueprint_reader import get_blueprint_products
 from services.industry.plan_bp_binding import (
     _auto_bind_blueprints,
     _available_blueprint_options,  # noqa: F401
@@ -71,6 +70,7 @@ from services.industry.plan_start_gate import (
     material_requirements,
     preview_partial_start,  # noqa: F401
 )
+from services.storage.blueprint_reader import get_blueprint_products
 
 _TIME_FMT = "%Y-%m-%d %H:%M:%S"
 
@@ -197,7 +197,7 @@ def start_plan(
               blueprint_missing / blueprint_kind / blueprint_short / requirement_failed /
               snapshot_exists / ok
     """
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     plan_id = plan.get("id")
     if not plan_id:
@@ -463,10 +463,10 @@ def _subitem_snapshot_entries(children: list[dict]) -> dict[int, dict]:
     同型多行（部分启动拆出的两半）合并：成本求和、产出量求和后再摊成单件价。
     单行评分失败只跳过该行（记日志），不阻断删除。
     """
-    from services.blueprint_reader import plan_output_qty
     from services.char_config_resolver import resolve_char_config
     from services.industry.plan_job_kinds import normalize as normalize_activity
     from services.industry.plan_metrics import child_manufacturing_cost
+    from services.storage.blueprint_reader import plan_output_qty
 
     totals: dict[int, float] = {}
     covered: dict[int, float | None] = {}
@@ -802,7 +802,7 @@ def _deposit_research_output(
     发明产出的 T2 BPC 同时记录期望单流程成本（`cost_per_run`，制造评分按它计入利润）。
     """
     from domain.research import get_decryptor, invention_output_me_te
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     if not product_type_id:
         messages.append("计划无产物 type_id，跳过产出蓝图入库")
@@ -968,8 +968,8 @@ def complete_plan(
     plan_id = plan.get("id")
     if not plan_id:
         return {"ok": False, "message": "计划无 id", "deposited": 0}
-    from services import inventory_manager
     from services.industry.plan_job_kinds import OUTPUT_BPC, OUTPUT_IMPROVED_BPO, is_science, output_kind
+    from services.storage import inventory_manager
 
     own_conn = conn is None
     if own_conn:
@@ -1272,7 +1272,7 @@ def cancel_plan(plan: dict) -> dict:
 
     Returns: {"ok": bool, "message": str, "returned": int, "returned_list": list[dict]}
     """
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     plan_id = plan.get("id")
     if not plan_id:

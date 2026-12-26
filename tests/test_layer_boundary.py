@@ -101,7 +101,7 @@ def test_modular_monolith_domain_isolation() -> None:
         ("industry", "ai", "services.ai.tools.market_tools"),
         ("industry", "ai", "services.ai.tools.proposal_tools"),
         ("industry", "inventory", "services.industry.hangar_industry_config"),
-        ("industry", "inventory", "services.inventory_manager"),
+        ("industry", "inventory", "services.storage.inventory_manager"),
         ("inventory", "ai", "services.ai.tools.common"),
         ("inventory", "industry", "services.industry.plan_category"),
         ("inventory", "industry", "services.industry.plan_job_kinds"),

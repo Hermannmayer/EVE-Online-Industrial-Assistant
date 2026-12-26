@@ -20,8 +20,8 @@ from domain.scoring import BlueprintRecipe, Material
 from domain.scoring import calc_manufacturing_score as _pure_calc
 from domain.scoring import calc_reaction_score as _pure_reaction
 from domain.scoring import calc_trade_score as _pure_trade
-from services.blueprint_reader import get_blueprint_products
 from services.repositories.market_repository import MarketRepository
+from services.storage.blueprint_reader import get_blueprint_products
 
 
 class _DbPriceProvider:

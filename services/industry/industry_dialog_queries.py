@@ -12,7 +12,6 @@ from __future__ import annotations
 from typing import Any
 
 from core.constants import PLAN_ACTIVE_STATUSES
-from services.blueprint_reader import get_blueprint_products
 from services.industry.plan_aggregator import (
     calculate_output_with_overflow,
     check_inventory,
@@ -23,6 +22,7 @@ from services.industry.plan_aggregator import (
 )
 from services.industry.plan_decompose import parent_needs
 from services.industry.plan_execution import find_available_blueprints
+from services.storage.blueprint_reader import get_blueprint_products
 
 __all__ = [
     "get_blueprint_picker_data",
@@ -199,7 +199,7 @@ def _child_available_stock(plans: list[dict], sub_plans: list[dict]) -> dict[int
     老行没有 `source_mother_ids` 就按组号找同组母项，再退回子项自己的 `mat_hangar_id`
     （建行时就是照抄母项那个）。
     """
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     mothers = {
         int(p["id"]): p for p in plans if p.get("id") and int(p.get("child_level") or p.get("sub_level") or 0) == 0

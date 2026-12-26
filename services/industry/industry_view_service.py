@@ -38,7 +38,7 @@ def filter_visible_plans(
 
 def fetch_material_stock(hangar_ids: set[int]) -> dict[int, dict[int, int]]:
     """按机库批量读取库存快照；单机库失败时退化为空字典。"""
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     out: dict[int, dict[int, int]] = {}
     for hid in hangar_ids:
@@ -52,7 +52,7 @@ def fetch_material_stock(hangar_ids: set[int]) -> dict[int, dict[int, int]]:
 
 def compute_material_fingerprint(rows: list[dict]) -> tuple:
     """计算待生产行及其材料机库库存的内容指纹。"""
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     pending = [r for r in rows if (r.get("status") or "") == "pending"]
     hids = sorted({int(r["mat_hangar_id"]) for r in pending if r.get("mat_hangar_id")})

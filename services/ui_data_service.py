@@ -14,11 +14,11 @@ from typing import Any
 from core.container import get_container
 from core.logger import log
 from domain.blueprint_sync import normalize_clipboard_attr, plan_group_sync, target_units
-from services import inventory_manager
 from services.industry.plan_aggregator import aggregate_procurement
 from services.industry.plan_job_kinds import ACTIVITY_MANUFACTURING, ACTIVITY_REACTION
 from services.item_kind import is_material_name
 from services.name_resolver import resolve_item_name, resolve_system_name
+from services.storage import inventory_manager
 from services.terminology import term
 
 

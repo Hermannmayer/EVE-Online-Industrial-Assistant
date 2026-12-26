@@ -17,7 +17,7 @@ from services.database_manager import get_db
 
 
 def _h_inventory_summary(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     hangar_id = args.get("hangar_id")
     targets = [h for h in inventory_manager.get_hangars() if hangar_id in (None, h["id"])]
@@ -97,7 +97,7 @@ def _merge_appraisal_rows(rows: list[AppraisalRow]) -> list[AppraisalRow]:
 
 
 def _h_inventory_stock(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     hangar_id = int(args["hangar_id"])
     wanted = set(args.get("type_ids") or [])
@@ -114,7 +114,7 @@ def _h_inventory_stock(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_inventory_cost_map(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     hangar_id = int(args["hangar_id"])
     costs = inventory_manager.get_hangar_cost_map(hangar_id)
@@ -125,7 +125,7 @@ def _h_inventory_cost_map(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_blueprint_owned(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     hangar_id = args.get("hangar_id")
     is_bpo = args.get("is_bpo")
@@ -161,14 +161,14 @@ def _h_blueprint_owned(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_blueprint_materials(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services.blueprint_reader import get_blueprint_materials
+    from services.storage.blueprint_reader import get_blueprint_materials
 
     blueprint_type_id = int(args["blueprint_type_id"])
     activity = str(args.get("activity") or "manufacturing")
     hangar_id = args.get("hangar_id")
     stock: dict[int, int] = {}
     if hangar_id is not None:
-        from services import inventory_manager
+        from services.storage import inventory_manager
 
         stock = inventory_manager.get_hangar_stock(int(hangar_id))
     with get_db().connect("bp") as conn:
@@ -197,7 +197,7 @@ def _h_bom_expand(args: dict[str, Any]) -> dict[str, Any]:
     hangar_id = args.get("hangar_id")
     stock: dict[int, int] = {}
     if hangar_id is not None:
-        from services import inventory_manager
+        from services.storage import inventory_manager
 
         stock = inventory_manager.get_hangar_stock(int(hangar_id))
     result = expand_bom(
@@ -232,7 +232,7 @@ def _h_bom_expand(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_analytics_appraise(args: dict[str, Any]) -> dict[str, Any]:
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     hangar_id = args.get("hangar_id")
     targets = [h for h in inventory_manager.get_hangars() if hangar_id in (None, h["id"])]
@@ -259,8 +259,8 @@ def _h_analytics_appraise(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_analytics_startable(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import inventory_manager
     from services.industry.bom_expander import reverse_lookup
+    from services.storage import inventory_manager
 
     hangar_id = int(args["hangar_id"])
     limit = max(1, min(200, int(args.get("limit") or 60)))
@@ -346,7 +346,7 @@ def _h_item_search(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_inventory_hangars(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     return [dict(h) for h in inventory_manager.get_hangars()]
 
@@ -399,8 +399,8 @@ def _h_orders_open(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_analytics_blueprints(args: dict[str, Any]) -> dict[str, Any]:
-    from services import inventory_manager
     from services.industry import plan_service
+    from services.storage import inventory_manager
 
     hangar_id = args.get("hangar_id")
     rows = inventory_manager.get_blueprints(int(hangar_id) if hangar_id is not None else None)
@@ -425,7 +425,7 @@ def _h_analytics_blueprints(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_analytics_investment(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     hangar_id = args.get("hangar_id")
     limit = int(args.get("limit") or 10)

@@ -22,7 +22,6 @@ from domain.research import (
     science_job_time,
     te_percent_to_level,
 )
-from services.blueprint_reader import get_blueprint_type_for_product
 from services.industry.plan_metrics import (
     copying_plan_cost,
     invention_plan_cost,
@@ -30,6 +29,7 @@ from services.industry.plan_metrics import (
 )
 from services.industry.research_plans import invention_base_runs
 from services.name_resolver import resolve_item_names_batch
+from services.storage.blueprint_reader import get_blueprint_type_for_product
 
 
 def _empty_plan_metrics() -> dict:

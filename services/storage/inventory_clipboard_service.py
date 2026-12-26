@@ -14,10 +14,10 @@ import sqlite3
 
 from core.container import get_container
 from core.logger import log
-from services.inventory_import import split_clipboard_lines
 from services.item_kind import blueprint_type_ids, looks_like_blueprint_name
 from services.name_resolver import resolve_item_name, search_item_type_ids_batch
-from services.wallet_import import parse_purchase_records
+from services.storage.inventory_import import split_clipboard_lines
+from services.storage.wallet_import import parse_purchase_records
 
 
 def parse_clipboard(raw: str) -> tuple[list[dict], int]:

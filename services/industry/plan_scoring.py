@@ -251,7 +251,7 @@ def calculate_plan_metrics(
 
     from core.container import get_container
     from services.industry.hangar_industry_config import resolve_hangar_industry_config
-    from services.inventory_manager import get_hangar_system_id
+    from services.storage.inventory_manager import get_hangar_system_id
 
     svc = get_container().scoring_service()
     if resolved_system_id is None:
@@ -549,7 +549,7 @@ def manufacturing_unit_costs(
     structure_cost_mult, structure_bonus, structure_time_mod, structure_mat_saving = 1.0, 0.0, 1.0, 1.0
     if hangar_id:
         from services.industry.hangar_industry_config import resolve_hangar_industry_config
-        from services.inventory_manager import get_hangar_system_id
+        from services.storage.inventory_manager import get_hangar_system_id
 
         cfg = resolve_hangar_industry_config(hangar_id, _db=svc._db)
         structure_cost_mult = float(cfg["structure_cost_mult"])

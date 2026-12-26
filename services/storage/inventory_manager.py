@@ -12,9 +12,10 @@ from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from domain.market_depth import sell_price_reliable
-from services import blueprint_inventory_service as _blueprint_service
-from services import hangar_service as _hangar_service
-from services.blueprint_inventory_service import (  # noqa: F401
+from services.database_manager import DatabaseManager
+from services.storage import blueprint_inventory_service as _blueprint_service
+from services.storage import hangar_service as _hangar_service
+from services.storage.blueprint_inventory_service import (  # noqa: F401
     _CATEGORY_STATUS,
     _IN_BATCH_SIZE,
     _RUNNING_PLAN_STATUSES,
@@ -34,8 +35,7 @@ from services.blueprint_inventory_service import (  # noqa: F401
     _stocked_type_ids,
     format_blueprint_status,
 )
-from services.database_manager import DatabaseManager
-from services.hangar_service import (  # noqa: F401
+from services.storage.hangar_service import (  # noqa: F401
     _DEFAULT_HANGAR_SETTING_KEYS,
     DEFAULT_HANGARS,
 )

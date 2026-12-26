@@ -835,7 +835,7 @@ def _core_priority_type_ids(region_ids: list[int], all_type_ids: set[int]) -> se
             )
             if has_plans:
                 from core.constants import PLAN_ACTIVE_STATUSES
-                from services.blueprint_reader import get_blueprint_products
+                from services.storage.blueprint_reader import get_blueprint_products
 
                 ph = ",".join("?" * len(PLAN_ACTIVE_STATUSES))
                 plans = conn.execute(

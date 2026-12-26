@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from api import events
-from services import history_parquet_store
 from services.database_manager import DatabaseManager
+from services.storage import history_parquet_store
 
 pytestmark = pytest.mark.web_api
 

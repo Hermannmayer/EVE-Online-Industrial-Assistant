@@ -23,8 +23,8 @@ SORT_FIELDS = ("name", "needed", "in_stock", "to_buy", "price", "make_cost", "to
 
 def load_procurement_context() -> tuple[list[dict], int | None, str]:
     """加载活跃计划、默认材料机库 ID 及窗口标题。"""
-    from services import inventory_manager
     from services.industry.plan_service import load_active_plans_for_procurement
+    from services.storage import inventory_manager
 
     active_plans = load_active_plans_for_procurement()
     default_hid = inventory_manager.get_default_mat_hangar_and_system()[0]

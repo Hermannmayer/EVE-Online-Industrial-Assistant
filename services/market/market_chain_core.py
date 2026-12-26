@@ -164,7 +164,7 @@ def get_transmission_chain(
         #    两边查不同的蓝图就会拿到与展开树不一致的用量；而且 SDE 里有两张 CCP **测试蓝图**
         #    （碳化钨 16672 同时挂 45732「Test Reaction Blueprint」20/轮 与 46207 真实配方
         #    10000/轮），手写 `... LIMIT 1` 无排序会命中测试蓝图。
-        from services.blueprint_reader import get_blueprint_products
+        from services.storage.blueprint_reader import get_blueprint_products
 
         qty: dict[tuple[int, int], float] = {}
         for parent_id in {parent for parent, _, _ in edges}:

@@ -698,7 +698,8 @@ def sync_all_characters_wallet_and_orders(
     返回 ``{ok, chars, orders_count, wallet_total, corp_total, include_corp, errors}``。
     当任一角色或军团钱包失败时，`wallet_total` 置为 None 且不覆写本地钱包余额，避免局部残缺值污染总数。
     """
-    from services import asset_snapshot_service, query_dashboard_service, user_settings
+    from services import query_dashboard_service, user_settings
+    from services.storage import asset_snapshot_service
 
     loop = asyncio.new_event_loop()
     try:

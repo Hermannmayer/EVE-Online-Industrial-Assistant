@@ -6,11 +6,11 @@ from collections.abc import Iterable
 from datetime import date, timedelta
 from typing import Any
 
-from services.blueprint_reader import get_blueprint_products
 from services.industry.plan_job_kinds import material_activity
 from services.industry.plan_metrics import copying_plan_cost, invention_plan_cost
 from services.industry.research_plans import invention_base_runs, resolve_invention_source
 from services.market.scoring_service import get_system_cost_index
+from services.storage.blueprint_reader import get_blueprint_products
 
 __all__ = [
     "build_research_cost_rows",

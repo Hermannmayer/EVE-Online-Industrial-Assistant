@@ -10,19 +10,12 @@ from core.constants import TRADE_HUB_IDS
 from core.container import get_container
 from core.logger import log
 from domain.blueprint_sync import group_key
-from services import (
-    blueprint_inventory_service,
-    char_config_resolver,
-    inventory_clipboard_service,
-    inventory_manager,
-    name_resolver,
-    ui_data_service,
-    user_settings,
-)
+from services import char_config_resolver, name_resolver, ui_data_service, user_settings
 from services.database_manager import get_db
 from services.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
 from services.industry import plan_execution, plan_service, research_plans
-from services.inventory_import import (
+from services.storage import blueprint_inventory_service, inventory_clipboard_service, inventory_manager
+from services.storage.inventory_import import (
     compute_import_diff,
     compute_missing_in_hangar,
     compute_row_delta,

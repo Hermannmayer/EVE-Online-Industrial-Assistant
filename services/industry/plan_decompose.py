@@ -14,8 +14,8 @@ from sqlite3 import Connection
 
 from core.container import get_container
 from domain.formulas import calc_material_for_runs
-from services import inventory_manager
 from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
+from services.storage import inventory_manager
 
 
 def best_inventory_blueprint(conn: Connection, blueprint_type_id: int) -> dict | None:

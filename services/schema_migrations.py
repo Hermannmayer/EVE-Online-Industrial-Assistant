@@ -982,7 +982,7 @@ def _migrate_user_v24_to_v25(db_path: str, conn: sqlite3.Connection | None = Non
 
 def _migrate_bp_v2_to_v3(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v2→v3: 蓝图表查找索引（实测逐件研究成本 3.92ms → 0.10ms）"""
-    from services.blueprint_reader import blueprint_index_sql
+    from services.storage.blueprint_reader import blueprint_index_sql
 
     own_conn = conn is None
     c: sqlite3.Connection = _open(db_path) if conn is None else conn

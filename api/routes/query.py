@@ -21,15 +21,7 @@ from core.constants import TRADE_HUB_IDS, TRADE_HUBS
 from core.container import get_container
 from core.formatting import fmt_tag
 from core.logger import log
-from services import (
-    asset_snapshot_service,
-    char_config_resolver,
-    history_parquet_store,
-    inventory_manager,
-    query_dashboard_service,
-    user_settings,
-    wallet_import,
-)
+from services import char_config_resolver, query_dashboard_service, user_settings
 from services.char_capacity import (
     CAPACITY_LINE_MANUFACTURING,
     CAPACITY_LINE_REACTION,
@@ -43,7 +35,11 @@ from services.database_manager import get_db
 from services.industry import launcher_service, plan_service
 from services.industry.bom_expander import get_flat_materials
 from services.industry.research_calculator import research_costs_batch
-from services.inventory_manager import (
+from services.market import item_valuation_service, market_advice_service, market_browser_service, order_export
+from services.market.price_history import get_history_summary
+from services.name_resolver import resolve_stations_by_ids
+from services.storage import asset_snapshot_service, history_parquet_store, inventory_manager, wallet_import
+from services.storage.inventory_manager import (
     STATE_BPC_INVENTABLE,
     STATE_BPO,
     STATE_IN_PLAN,
@@ -51,9 +47,6 @@ from services.inventory_manager import (
     get_production_state_flags,
     get_stock_and_order_flags,
 )
-from services.market import item_valuation_service, market_advice_service, market_browser_service, order_export
-from services.market.price_history import get_history_summary
-from services.name_resolver import resolve_stations_by_ids
 from services.terminology import term
 from services.ui_data_service import _JUNK_CATEGORY_IDS, _NOT_JUNK, query_suggest_items
 

@@ -9,7 +9,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from services import inventory_manager
 from services.industry import plan_execution
 from services.industry.plan_execution import (
     _auto_bind_blueprints,
@@ -43,6 +42,7 @@ from services.industry.plan_execution import (
 # （历史上手工维护的副本漏过列，导致迁移/新列在测试里静默不存在；
 #   本次合并也踩过同一坑：material_cost_snapshot 差点只在手写副本里缺失）
 from services.repositories.plan_repository import PlanRepository
+from services.storage import inventory_manager
 
 _PLAN_SCHEMA = PlanRepository.SCHEMA
 

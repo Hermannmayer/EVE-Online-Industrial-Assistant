@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from services import asset_snapshot_service as svc
-from services import inventory_manager as im
-from services.inventory_manager import SCHEMA as INV_SCHEMA
+from services.storage import asset_snapshot_service as svc
+from services.storage import inventory_manager as im
+from services.storage.inventory_manager import SCHEMA as INV_SCHEMA
 
 
 @pytest.fixture

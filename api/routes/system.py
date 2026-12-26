@@ -41,10 +41,8 @@ from services import (
     data_sync_service,
     db_backup,
     esi_oauth_service,
-    history_parquet_store,
     init_check,
     init_service,
-    inventory_manager,
     user_settings,
 )
 from services.database_manager import get_db
@@ -63,6 +61,7 @@ from services.industry.hangar_industry_config import (
     resolve_hangar_industry_config,
     validate_rig_set,
 )
+from services.storage import history_parquet_store, inventory_manager
 
 router = APIRouter()
 

@@ -17,10 +17,10 @@ from core.eve_formulas import calc_broker_rate, calc_sales_tax_rate
 from core.logger import log
 from core.paths import data_dir
 from core.skill_keys import ACCOUNTING, BROKER_RELATIONS
-from services import history_parquet_store
 from services.database_manager import get_db
 from services.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
 from services.market.multibuy_helper import format_multibuy
+from services.storage import history_parquet_store
 
 router = APIRouter()
 
@@ -1609,7 +1609,7 @@ def save_plex_holdings(payload: dict[str, Any]) -> dict[str, Any]:
     current = _load_sp_holdings_disk()
     if bool(payload.get("sync_from_assets")):
         try:
-            from services import inventory_manager
+            from services.storage import inventory_manager
 
             hangars = inventory_manager.get_hangars() or []
             counts = {_PLEX_TYPE_ID: 0, _SKILL_EXTRACTOR_TYPE_ID: 0, _SKILL_INJECTOR_TYPE_ID: 0}

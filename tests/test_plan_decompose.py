@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 import services.industry.plan_decompose as pd
-from services import inventory_manager
+from services.storage import inventory_manager
 
 
 def _build_dbs(db_manager):

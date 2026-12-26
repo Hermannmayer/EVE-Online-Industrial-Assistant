@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from services.inventory_manager import (
+from services.storage.inventory_manager import (
     SCHEMA,
     add_item,
     apply_inventory_import,
@@ -26,7 +26,7 @@ from services.inventory_manager import (
 @pytest.fixture
 def inv_db():
     """创建临时 user.db，注入到 inventory_manager 模块"""
-    import services.inventory_manager as im
+    import services.storage.inventory_manager as im
     from services.database_manager import DB_PATH_MAP, DatabaseManager
 
     tmpdir = Path(tempfile.mkdtemp(prefix="inv_test_"))
@@ -189,7 +189,7 @@ class TestUpdateCostPrice:
 @pytest.fixture
 def full_db(temp_db):
     """temp_db（4 库）+ patch inventory_manager._default_db + user 库补 production_plans 空表"""
-    import services.inventory_manager as im
+    import services.storage.inventory_manager as im
 
     with temp_db.connect("user") as conn:
         conn.executescript(
@@ -218,7 +218,7 @@ class TestGetItemsDisplayName:
 
     def test_mineral_uses_terminology_override(self, full_db):
         """基础矿物 type_id=34 无 item 行 → terminology override「三钛合金」"""
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
 
         im.init_db()
         hid = im.create_hangar("测试仓")
@@ -229,7 +229,7 @@ class TestGetItemsDisplayName:
 
     def test_unknown_id_fallback(self, full_db):
         """未知 type_id → 回退 str(id)"""
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
 
         im.init_db()
         hid = im.create_hangar("测试仓")
@@ -267,7 +267,7 @@ class TestPriceCredibleValuation:
 
     def test_off_market_sell_price_excluded_from_total(self, full_db):
         """有价但立不住的行：不进合计、进 unreliable_*；三态标记为 False。"""
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
 
         im.init_db()
         hid = im.create_hangar("回归仓")
@@ -288,7 +288,7 @@ class TestPriceCredibleValuation:
 
     def test_thin_but_real_book_is_still_counted(self, full_db):
         """对照组：卖侧 486 件（≥ 阈值）薄但立得住价 → 判可信、照常计入。"""
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
 
         im.init_db()
         hid = im.create_hangar("对照仓")
@@ -306,7 +306,7 @@ class TestPriceCredibleValuation:
 
     def test_no_market_row_is_not_counted_as_unreliable(self, full_db):
         """没市价的行是三态里的 None：既不进合计，也不算「不可信」（否则乱报 N 项未计入）。"""
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
 
         im.init_db()
         hid = im.create_hangar("无价仓")
@@ -324,7 +324,7 @@ class TestPriceCredibleValuation:
 
     def test_plan_active_counts_in_progress(self, full_db):
         """in_progress 计划计入 plan_active，pending 计入 plan_usage"""
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
 
         im.init_db()
         hid = im.create_hangar("测试仓")
@@ -384,7 +384,7 @@ def import_db():
     import shutil
     import tempfile
 
-    import services.inventory_manager as im
+    import services.storage.inventory_manager as im
     from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
     from tests.conftest import _create_temp_databases
 
@@ -522,7 +522,7 @@ class TestApplyInventoryImport:
         回归背景：逐行各自开事务时每行一次 commit（几百行 = 秒级卡顿），改为整批一个
         事务后必须保证失败不落盘 —— 「库存修正」要么全改要么不改。
         """
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
 
         hid = create_hangar("主仓")
         add_item(hid, 1001, 10, 5.0)
@@ -550,14 +550,14 @@ class TestHangarReferences:
     """删除机库前的引用检查与重指向（回归：悬空引用会导致默认机库设置被静默清空）"""
 
     def test_no_references(self, full_db):
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
 
         im.init_db()
         hid = im.create_hangar("独立仓")
         assert im.hangar_references(hid) == []
 
     def test_settings_and_plan_references(self, full_db, monkeypatch):
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
         import services.user_settings as us
 
         im.init_db()
@@ -576,7 +576,7 @@ class TestHangarReferences:
         assert "1 条计划的产出机库" in refs
 
     def test_repoint_updates_settings_plans_and_solar_system(self, full_db, monkeypatch):
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
         import services.user_settings as us
 
         im.init_db()
@@ -601,7 +601,7 @@ class TestHangarReferences:
         assert changed == 3  # 1 个设置键 + 2 条计划
 
     def test_delete_hangar_with_repoint(self, full_db, monkeypatch):
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
         import services.user_settings as us
 
         im.init_db()
@@ -635,7 +635,7 @@ def test_stock_and_order_flags(inv_db, type_ids, expected):
     库中有 = `inventory_items.quantity > 0`（全部机库合计），有挂单 =
     `open_orders.volume_remain > 0` 且**不筛 `is_buy`**（买单也算）；只含命中项。
     """
-    import services.inventory_manager as im
+    import services.storage.inventory_manager as im
 
     hid = create_hangar("测试仓")
     with im._default_db().connect("user") as conn:
@@ -658,7 +658,7 @@ def test_production_state_flags(db_manager, monkeypatch):
     2. 科研计划（拷贝/发明/研究）的 `product_type_id` 是**蓝图**，不能被算成「正在制造该物品」；
     3. 待排（`pending`）不算在跑。
     """
-    import services.inventory_manager as im
+    import services.storage.inventory_manager as im
 
     with db_manager.connect("bp") as conn:
         conn.execute(
@@ -720,7 +720,7 @@ class TestBlueprintTechLevels:
         回归：旧 T3 判定「invention 产物再作为 invention 输入」在真实 SDE 上恒为空
         （实测 t3_ids=0），72 张 T3 蓝图全部被误判成 T2。
         """
-        import services.inventory_manager as im
+        import services.storage.inventory_manager as im
 
         with db_manager.connect("bp") as conn:
             conn.execute(

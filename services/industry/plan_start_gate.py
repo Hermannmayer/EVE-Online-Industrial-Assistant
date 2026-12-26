@@ -191,7 +191,7 @@ def check_materials(
     """
     if not mat_hangar_id:
         return []
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     reqs = material_requirements(plan, strict=strict)
     if stock is None:
@@ -242,8 +242,8 @@ def aggregate_material_requirements(plans: list[dict], mat_hangar_id: int) -> li
     Returns:
         [{type_id, name, need, owned, missing}]，按 need 降序。
     """
-    from services import inventory_manager
     from services.name_resolver import resolve_item_name
+    from services.storage import inventory_manager
 
     agg: dict[int, dict] = {}
     for plan in plans:
@@ -266,7 +266,7 @@ def aggregate_material_requirements(plans: list[dict], mat_hangar_id: int) -> li
 
 def deduct_materials(plan: dict, mat_hangar_id: int) -> list[dict]:
     """从材料机库逐个扣减，返回 [{type_id, name, need, owned, deducted, missing}]。"""
-    from services import inventory_manager
+    from services.storage import inventory_manager
 
     stock = inventory_manager.get_hangar_stock(mat_hangar_id) if mat_hangar_id else {}
     result = []

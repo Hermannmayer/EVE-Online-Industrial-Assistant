@@ -10,9 +10,9 @@ BOM（在 conftest bp 库之上扩展中间件 2003「聚变反应堆」）：
 
 from types import SimpleNamespace
 
-from services import inventory_manager
 from services.industry import plan_execution, plan_rebuild
 from services.repositories.plan_repository import PlanRepository
+from services.storage import inventory_manager
 
 _BP_BOM_EXTRA = [
     # 3003 制造蓝图产出中间件 2003

@@ -20,7 +20,7 @@ from core.constants import (
 )
 from core.container import get_container
 from core.logger import log
-from services import inventory_clipboard_service, inventory_manager, name_resolver, user_settings
+from services import name_resolver, user_settings
 from services.event_bus import (
     EVENT_INVENTORY_CHANGED,
     EVENT_PLANS_CHANGED,
@@ -46,6 +46,7 @@ from services.industry import (
     research_plans,
 )
 from services.market import item_valuation_service
+from services.storage import inventory_clipboard_service, inventory_manager
 
 router = APIRouter()
 
@@ -465,13 +466,13 @@ def _compute_subitem_costs(
     prod_mult: float = 1.0,
     need_by_type: dict[int, float] | None = None,
 ) -> dict[int, Any]:
-    from services.blueprint_reader import plan_output_qty
     from services.industry.plan_metrics import (
         SubitemCost,
         adjust_mother_metrics,
         child_manufacturing_cost,
         mother_subitem_cost_map,
     )
+    from services.storage.blueprint_reader import plan_output_qty
 
     c = get_container()
     rows = industry_dialog_queries.get_subitem_plans(c.db, group_number, deeper_than)
@@ -3982,7 +3983,7 @@ def complete_batch(body: CompleteBatchRequest) -> dict[str, Any]:
 @router.post("/procurement/import-wallet")
 def import_procurement_wallet(body: ProcurementWalletImportRequest) -> dict[str, Any]:
     """解析钱包交易买入行并加权入库至对应原料机库（复用 `inventory_clipboard_service` 与 `inventory_manager`）。"""
-    from services.inventory_import import compute_import_diff
+    from services.storage.inventory_import import compute_import_diff
 
     default_hid = inventory_manager.get_default_mat_hangar_and_system()[0]
     hangar_id = int(body.hangar_id or default_hid or 0)

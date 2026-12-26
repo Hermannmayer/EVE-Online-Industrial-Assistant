@@ -14,9 +14,6 @@ from core.eve_formulas import (
     calc_sales_tax_rate,
 )
 from domain.scoring import REACTION_INSTALL_FEE_RATE  # noqa: F401
-from services.blueprint_reader import (
-    get_blueprint_materials,  # noqa: F401
-)
 from services.char_config_resolver import DEFAULT_SKILLS, resolve_char_config  # noqa: F401
 from services.database_manager import DatabaseManager
 from services.industry.plan_scoring import (  # noqa: F401
@@ -32,6 +29,9 @@ from services.industry.research_scoring import (  # noqa: F401
 )
 from services.name_resolver import resolve_item_name  # noqa: F401
 from services.repositories.market_repository import MarketRepository
+from services.storage.blueprint_reader import (
+    get_blueprint_materials,  # noqa: F401
+)
 
 if TYPE_CHECKING:
     from services.industry.plan_metrics import SubitemCost

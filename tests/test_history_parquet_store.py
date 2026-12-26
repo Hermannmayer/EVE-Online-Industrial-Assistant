@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from services import history_parquet_store as hps
+from services.storage import history_parquet_store as hps
 
 
 def _seed_sqlite_history(db_path: Path) -> None:

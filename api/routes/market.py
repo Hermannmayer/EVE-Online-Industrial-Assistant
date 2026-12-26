@@ -6,9 +6,9 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
-from services import history_parquet_store
 from services.market import item_valuation_service
 from services.market.trade_cart_service import TradeCartService
+from services.storage import history_parquet_store
 
 router = APIRouter()
 

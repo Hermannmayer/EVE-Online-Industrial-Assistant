@@ -9,7 +9,6 @@ import pytest
 
 import services.industry.research_calculator as rc
 from domain.research import te_percent_to_level
-from services import inventory_manager
 from services.industry import plan_execution, plan_service
 from services.industry.hangar_industry_config import resolve_rig_multipliers
 from services.industry.plan_aggregator import (
@@ -24,6 +23,7 @@ from services.industry.plan_rebuild import compute_child_forest
 from services.industry.research_calculator import research_costs_batch
 from services.market.multibuy_helper import estimate_hauling, format_multibuy
 from services.repositories.plan_repository import PlanRepository
+from services.storage import inventory_manager
 
 
 def _build_user(db_manager):
