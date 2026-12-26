@@ -429,7 +429,7 @@ def test_bp_time_skill_whitelist_covers_sde_1982_only():
 def test_missing_skills_do_not_default_to_level_five():
     """01-11：解析器兜底与计算默认值都必须是 0 级，不能默认满级。"""
     from domain.formulas import calc_production_time
-    from services.char_config_resolver import DEFAULT_SKILLS
+    from services.esi.char_config_resolver import DEFAULT_SKILLS
 
     assert DEFAULT_SKILLS == {}
     assert calc_production_time(3600) == pytest.approx(3600.0)
@@ -437,7 +437,7 @@ def test_missing_skills_do_not_default_to_level_five():
 
 def test_new_character_template_skills_are_zero():
     """01-11：新用户默认配置里的技能全是 0 级，且键名与 reference.db 一致（英文键已清掉）。"""
-    from services.char_config_validator import DEFAULT_CHAR_CONFIG
+    from services.esi.char_config_validator import DEFAULT_CHAR_CONFIG
 
     skills = DEFAULT_CHAR_CONFIG["characters"]["main"]["skills"]
     assert set(skills.values()) == {0}

@@ -147,7 +147,7 @@ async def fetch_history(
     if session is not None:
         return await _do(session)
 
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     query = "&".join(f"{k}={v}" for k, v in params.items())
     async with APIClient(timeout=30) as client:

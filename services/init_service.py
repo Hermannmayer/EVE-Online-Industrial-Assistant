@@ -291,7 +291,7 @@ class InitService:
         赶上网速波动或事件循环短暂被同步大循环阻塞就会误判，连累整批网络步骤
         报"网络不可用"。重试 3 次、超时放宽到 15s、指数退避。
         """
-        from services.client import APIClient
+        from services.esi.client import APIClient
 
         last_err: str | None = None
         for attempt in range(3):

@@ -21,8 +21,10 @@ from core.constants import TRADE_HUB_IDS, TRADE_HUBS
 from core.container import get_container
 from core.formatting import fmt_tag
 from core.logger import log
-from services import char_config_resolver, query_dashboard_service, user_settings
-from services.char_capacity import (
+from services import query_dashboard_service, user_settings
+from services.database_manager import get_db
+from services.esi import char_config_resolver
+from services.esi.char_capacity import (
     CAPACITY_LINE_MANUFACTURING,
     CAPACITY_LINE_REACTION,
     CAPACITY_LINE_RESEARCH,
@@ -31,7 +33,6 @@ from services.char_capacity import (
     char_line_usage,
     line_label,
 )
-from services.database_manager import get_db
 from services.industry import launcher_service, plan_service
 from services.industry.bom_expander import get_flat_materials
 from services.industry.research_calculator import research_costs_batch
@@ -872,7 +873,7 @@ async def _resolve_order_station_names(client: Any, location_ids: list[int]) -> 
 
 
 async def _fetch_live_orders_async(type_id: int, region_id: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     url = f"{_ESI_BASE_URL}/markets/{region_id}/orders/"
     async with APIClient(timeout=20) as client:
@@ -1682,7 +1683,7 @@ def sync_orders_from_esi(req: EsiOrdersSyncRequest | None = None) -> dict[str, A
     """提交 ESI 全部角色钱包与挂单同步后台任务（单飞去重）。"""
     from api.events import publish_event
     from api.jobs import get_job_manager
-    from services.esi_oauth_service import sync_all_characters_wallet_and_orders
+    from services.esi.esi_oauth_service import sync_all_characters_wallet_and_orders
 
     body = req or EsiOrdersSyncRequest()
 

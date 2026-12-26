@@ -340,10 +340,10 @@ def _load_plan_or_404(plan_id: int) -> dict[str, Any]:
 
 
 def _compute_occupancy_payload(plans: list[dict[str, Any]], *, planned: bool = False) -> dict[str, Any]:
-    from services.char_capacity import (
+    from services.esi.char_capacity import (
         CAPACITY_LINE_MANUFACTURING as CAPACITY_LINE_MFG,
     )
-    from services.char_capacity import (
+    from services.esi.char_capacity import (
         CAPACITY_LINE_REACTION,
         CAPACITY_LINE_RESEARCH,
         LINE_TYPES,
@@ -352,7 +352,7 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]], *, planned: bool = F
         char_line_usage,
         line_label,
     )
-    from services.char_config_resolver import get_character_list
+    from services.esi.char_config_resolver import get_character_list
 
     if planned:
         per_char, line_caps = char_line_usage(plans, statuses=PLANNED_STATUSES)
@@ -1002,7 +1002,7 @@ def get_plan_cost_breakdown(
 ) -> dict[str, Any]:
     """返回指定计划的统一成本明细（默认跟随顶栏价格设置、含子项自制折算与递归底料买单穿透）。"""
     from domain.formulas import material_total_for_runs
-    from services.char_config_resolver import resolve_char_config
+    from services.esi.char_config_resolver import resolve_char_config
 
     plan = _load_plan_or_404(plan_id)
     ps = user_settings.get_price_settings()
@@ -1204,8 +1204,8 @@ def get_launcher(
     char_name: str = Query(default=""),
 ) -> dict[str, Any]:
     """返回产线启动小助手所需的占用快照及五态计划列表（排除已完成、默认材料库回退、树形排序）。"""
-    from services.char_capacity import capacity_line_for_category, line_label, max_lines_for_category
-    from services.char_config_resolver import get_character_list
+    from services.esi.char_capacity import capacity_line_for_category, line_label, max_lines_for_category
+    from services.esi.char_config_resolver import get_character_list
     from services.industry.plan_start_check import can_force_start, plan_start_block
 
     c = get_container()
@@ -1575,7 +1575,7 @@ def _launcher_short_label(code: str | None, status: str) -> str:
 
 def _estimate_total_char_mfg_slots() -> int:
     """从 char_config.json 估算多角色合计制造槽位（无配置时默认 11）。"""
-    from services import char_config_resolver
+    from services.esi import char_config_resolver
 
     try:
         chars = char_config_resolver.load_all_data().get("characters") or {}
@@ -2090,7 +2090,7 @@ def _compute_plan_stats(rows: list[dict[str, Any]], db: Any) -> dict[str, Any]:
 
 def _recalculate_active_plans(db: Any) -> tuple[int, list[str]]:
     """按当前价格设置重算全部活跃计划的经济指标并写回数据库（跳过估值失败全零结果）。"""
-    from services.char_config_resolver import resolve_char_config
+    from services.esi.char_config_resolver import resolve_char_config
 
     c = get_container()
     ps = user_settings.get_price_settings()
@@ -3082,7 +3082,7 @@ def schedule_plan_lines(plan_id: int, body: ScheduleLinesRequest) -> dict[str, A
 def _estimate_decompose_line_summary(
     mother: dict[str, Any], line: dict[str, Any], ps: dict[str, Any]
 ) -> tuple[float | None, float | None]:
-    from services.char_config_resolver import resolve_char_config
+    from services.esi.char_config_resolver import resolve_char_config
     from services.market.scoring_service import ScoringService
 
     try:
@@ -4147,7 +4147,7 @@ def preview_research_plan(
         RESEARCH_TIME_SKILL,
         SCIENCE_TIME_SKILL,
     )
-    from services.char_config_resolver import resolve_char_config
+    from services.esi.char_config_resolver import resolve_char_config
     from services.industry.research_scoring import calculate_research_metrics, research_skill_levels
 
     norm_act = _RESEARCH_ACTIVITY_MAP.get(activity.strip().lower(), activity.strip().lower())
@@ -4488,7 +4488,7 @@ def get_blueprint_research_cost(
         ACTIVITY_RESEARCH_TE,
         research_level_time_seconds,
     )
-    from services.char_config_resolver import resolve_char_config
+    from services.esi.char_config_resolver import resolve_char_config
 
     c = get_container()
     char_cfg = resolve_char_config(char_name=char_name.strip()) if char_name.strip() else {}

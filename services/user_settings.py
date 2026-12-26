@@ -259,7 +259,7 @@ def resolve_char_buy_broker_pct(hub: str = "Jita") -> tuple[float, str]:
     """按首个角色的技能与市场声望计算买单中介费率(%)，返回 (费率, 来源名)。"""
     try:
         from core.eve_formulas import calc_broker_rate
-        from services.char_config_resolver import get_character_list, resolve_char_config
+        from services.esi.char_config_resolver import get_character_list, resolve_char_config
 
         chars = get_character_list()
         if not chars:

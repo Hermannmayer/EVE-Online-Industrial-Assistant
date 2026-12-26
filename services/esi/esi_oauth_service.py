@@ -470,7 +470,7 @@ def _resolve_skill_names(skill_ids: list[int]) -> dict[int, str]:
 
 
 async def _import_async(character_name: str | None, *, force_browser: bool) -> dict[str, Any]:
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     async with APIClient(timeout=30) as client:
         access, char_id, resolved_name = await _obtain_token(client, character_name, force_browser=force_browser)
@@ -579,7 +579,7 @@ async def _sync_wallets_and_orders_async(
     progress_cb: Any = None,
     should_stop: Any = None,
 ) -> dict[str, Any]:
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     def _stopped() -> bool:
         return bool(should_stop and should_stop())

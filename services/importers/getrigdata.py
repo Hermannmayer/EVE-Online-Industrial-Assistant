@@ -197,7 +197,7 @@ async def main(progress_cb=None):
             progress_cb(100, "改件数据已最新")
         return
 
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     if progress_cb:
         progress_cb(20, f"从 ESI 拉取 {len(to_fetch)} 个改装件加成")

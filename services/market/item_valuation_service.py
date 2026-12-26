@@ -33,7 +33,7 @@ def _resolve_char_config(plan_or_name: dict | str | None, char_config: dict | No
         char_name = plan_or_name.strip()
     if not char_name:
         return {}
-    from services.char_config_resolver import resolve_char_config
+    from services.esi.char_config_resolver import resolve_char_config
 
     return resolve_char_config(char_name=char_name) or {}
 

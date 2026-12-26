@@ -24,7 +24,7 @@ from core.container import get_container
 from core.logger import log
 from core.paths import market_db_path, progress_file
 from domain.market_depth import BUY, SELL, depth_price
-from services.client import APIClient
+from services.esi.client import APIClient
 from services.market.price_history import (
     HISTORY_TTL_SECONDS,
     NOT_MODIFIED,

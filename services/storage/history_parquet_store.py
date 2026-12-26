@@ -76,7 +76,7 @@ def _new_limited_duckdb() -> duckdb.DuckDBPyConnection:
 def _get_cache_generation() -> int:
     """读取全局数据缓存代际；查询失败时退回 0。"""
     try:
-        from services.data_sync_service import get_cache_generation
+        from services.esi.data_sync_service import get_cache_generation
 
         return int(get_cache_generation())
     except Exception:

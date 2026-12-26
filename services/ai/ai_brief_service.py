@@ -28,7 +28,7 @@ def _collect_market_brief_snapshot(scope: str = "all") -> dict[str, Any]:
     region_id = int(TRADE_HUB_IDS.get("Jita", 10000002))
     cache_gen = 0
     try:
-        from services import data_sync_service
+        from services.esi import data_sync_service
 
         if hasattr(data_sync_service, "get_cache_generation"):
             cache_gen = int(data_sync_service.get_cache_generation() or 0)

@@ -15,9 +15,9 @@ from core import skill_keys
 from core.skill_keys import ALL_SKILL_KEYS
 from domain.formulas import DEFAULT_WASTEFACTOR
 from services import name_resolver
-from services.char_config_validator import _LEGACY_SKILL_KEYS, _migrate_legacy_skill_keys
 from services.database_manager import DB_PATH_MAP
-from services.implant_loader import _implant_slot, _parse_implant_bonus
+from services.esi.char_config_validator import _LEGACY_SKILL_KEYS, _migrate_legacy_skill_keys
+from services.esi.implant_loader import _implant_slot, _parse_implant_bonus
 from services.item_kind import (
     blueprint_type_ids,
     ensure_item_name_indexes,
@@ -412,7 +412,7 @@ def test_market_tree_queries(item_repo):
     assert item_repo.count() == 5
 
 
-# ── services.implant_loader ──────────────────────────────────────
+# ── services.esi.implant_loader ──────────────────────────────────────
 
 
 @pytest.mark.parametrize(

@@ -118,12 +118,12 @@ class AppContainer:
         if self._char_config_resolver is None:
             with self._lock:
                 if self._char_config_resolver is None:
-                    from services.char_config_resolver import CharConfigResolver
+                    from services.esi.char_config_resolver import CharConfigResolver
 
                     def _char_data_provider(char_name: str) -> dict | None:
                         # 只依赖 services 层（不 import UI，消除反向依赖）
-                        from services.char_config_resolver import char_config_path, get_character
-                        from services.char_config_validator import load_char_config
+                        from services.esi.char_config_resolver import char_config_path, get_character
+                        from services.esi.char_config_validator import load_char_config
 
                         try:
                             return get_character(char_name)

@@ -21,7 +21,7 @@ def category_match(row: dict, line: str) -> bool:
     """判断计划行是否命中产线类别筛选（空串表示全部）。"""
     if not line:
         return True
-    from services.char_capacity import capacity_line_for_category
+    from services.esi.char_capacity import capacity_line_for_category
 
     return capacity_line_for_category(str(row.get("category") or "")) == line
 

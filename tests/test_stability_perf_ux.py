@@ -12,7 +12,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 
 def test_char_config_missing_logs_debug_not_info(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """回归：角色配置文件不存在属于常态，不得在 INFO 级别刷屏。"""
-    from services.char_config_validator import load_char_config
+    from services.esi.char_config_validator import load_char_config
 
     missing = tmp_path / "no_such_char.json"
     with caplog.at_level(logging.DEBUG, logger="eve-assistant"):

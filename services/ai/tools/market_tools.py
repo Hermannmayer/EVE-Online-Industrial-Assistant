@@ -263,7 +263,7 @@ def _h_market_lp_rates(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_esi_sync_status(args: dict[str, Any]) -> dict[str, Any]:
     """查询各数据领域 ESI 同步新鲜度状态与最近同步时间。"""
-    from services import data_sync_service
+    from services.esi import data_sync_service
 
     items = data_sync_service.get_sync_status(get_db())
     stale_keys = [str(it.get("key") or "") for it in items if not it.get("isFresh")]

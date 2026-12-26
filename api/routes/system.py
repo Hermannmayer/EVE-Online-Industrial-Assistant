@@ -36,23 +36,16 @@ from core.char_settings_common import (
 from core.container import get_container
 from core.logger import log
 from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
-from services import (
-    char_config_resolver,
-    data_sync_service,
-    db_backup,
-    esi_oauth_service,
-    init_check,
-    init_service,
-    user_settings,
-)
+from services import db_backup, init_check, init_service, user_settings
 from services.database_manager import get_db
+from services.esi import char_config_resolver, data_sync_service, esi_oauth_service
+from services.esi.implant_loader import load_implants
 from services.event_bus import (
     EVENT_CHAR_CONFIG_CHANGED,
     EVENT_HANGAR_CONFIG_CHANGED,
     EVENT_PRICES_UPDATED,
     get_event_bus,
 )
-from services.implant_loader import load_implants
 from services.industry.hangar_industry_config import (
     FACILITY_TYPE_LABELS,
     STRUCTURE_BASE,

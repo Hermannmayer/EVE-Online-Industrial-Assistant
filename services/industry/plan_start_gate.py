@@ -59,7 +59,7 @@ def material_requirements(plan: dict, *, strict: bool = False) -> list[dict]:
     strict=False（默认）：失败返回空并记 log（预览/聚合等只读调用方，空值不破坏守恒）；
     strict=True：抛 `MaterialRequirementError`（启动闸门，禁止按零需求放行）。
     """
-    from services.char_config_resolver import resolve_char_config
+    from services.esi.char_config_resolver import resolve_char_config
     from services.industry.plan_job_kinds import is_science
 
     char_name = (plan.get("char_name") or "").strip()

@@ -21,8 +21,8 @@ import aiohttp
 
 from core.logger import log
 from domain.market_depth import sell_price_reliable
-from services.client import GLOBAL_ESI_LIMITER
 from services.database_manager import get_db
+from services.esi.client import GLOBAL_ESI_LIMITER
 from services.industry.bom_cost_engine import (
     _calc_effective_qty,
     _resolve_system_cost_index,
@@ -333,7 +333,7 @@ _LP_CACHE: dict[tuple, tuple[float, list[dict[str, Any]], list[dict[str, Any]], 
 
 def _lp_cache_generation() -> int:
     try:
-        from services.data_sync_service import get_cache_generation
+        from services.esi.data_sync_service import get_cache_generation
 
         return int(get_cache_generation())
     except Exception:

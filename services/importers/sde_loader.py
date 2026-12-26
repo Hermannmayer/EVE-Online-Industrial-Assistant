@@ -541,7 +541,7 @@ async def write_region_names(progress_cb: Callable[[int, str], None] | None = No
     if not missing:
         return 0
 
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     written = 0
     async with APIClient(timeout=60) as session:

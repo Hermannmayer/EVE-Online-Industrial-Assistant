@@ -65,7 +65,7 @@ _PULSE_MER_CACHE = TtlLRUCache(max_size=24, ttl_seconds=300)
 
 def _pulse_cache_gen() -> int:
     try:
-        from services.data_sync_service import get_cache_generation
+        from services.esi.data_sync_service import get_cache_generation
 
         return int(get_cache_generation())
     except Exception:
@@ -1058,7 +1058,7 @@ def pulse_overview(
     cat_role = (catalog_role or "product").strip() or "product"
     cache_gen = 0
     try:
-        from services.data_sync_service import get_cache_generation
+        from services.esi.data_sync_service import get_cache_generation
 
         cache_gen = int(get_cache_generation())
     except Exception:

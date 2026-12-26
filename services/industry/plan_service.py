@@ -18,7 +18,7 @@ from core.constants import (
 from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
-from services.char_config_resolver import resolve_char_config
+from services.esi.char_config_resolver import resolve_char_config
 
 
 def _placeholders(values: tuple[str, ...]) -> str:

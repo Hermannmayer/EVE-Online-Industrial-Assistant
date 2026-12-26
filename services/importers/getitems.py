@@ -354,10 +354,10 @@ async def fill_missing_blueprint_names():
         log.info(f"补拉完成，共修复 {len(missing)} 个蓝图名称")
         return
 
-    # 降级到官方 ESI 类型接口（并发 + 全局限流，复用 services.client 的 APIClient）。
+    # 降级到官方 ESI 类型接口（并发 + 全局限流，复用 services.esi.client 的 APIClient）。
     # 旧实现打的是第三方 `sde.jita.space`（已不可达，且按旧 SDE 的 {en,zh} dict 解析
     # `name`）—— 现行 ESI 的 `name` 是**字符串**，必须按 language 分别请求（02-12）。
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     log.info("本地缓存不可用，降级到 ESI 类型接口补拉...")
     BATCH = 50
@@ -427,7 +427,7 @@ async def fill_missing_item_names_from_esi(progress_cb: Callable[[int, str], Non
         return
 
     log.info(f"发现 {len(missing)} 个物品缺少名称，从 ESI 并发补拉...")
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     BATCH = 100
     fixed = 0

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from domain.research_value import best_target, me_saving, research_steps
-from services.char_capacity import (
+from services.esi.char_capacity import (
     CAPACITY_LINE_MANUFACTURING,
     CAPACITY_LINE_RESEARCH,
     capacity_line_for_category,

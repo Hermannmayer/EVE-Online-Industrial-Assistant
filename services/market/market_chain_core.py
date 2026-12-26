@@ -568,7 +568,7 @@ def _eligible_cache_key(conn) -> tuple[int, str] | None:
     try:
         gen = 0
         try:
-            from services.data_sync_service import get_cache_generation
+            from services.esi.data_sync_service import get_cache_generation
 
             gen = int(get_cache_generation())
         except Exception:

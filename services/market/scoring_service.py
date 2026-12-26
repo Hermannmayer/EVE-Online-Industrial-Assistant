@@ -14,8 +14,8 @@ from core.eve_formulas import (
     calc_sales_tax_rate,
 )
 from domain.scoring import REACTION_INSTALL_FEE_RATE  # noqa: F401
-from services.char_config_resolver import DEFAULT_SKILLS, resolve_char_config  # noqa: F401
 from services.database_manager import DatabaseManager
+from services.esi.char_config_resolver import DEFAULT_SKILLS, resolve_char_config  # noqa: F401
 from services.industry.plan_scoring import (  # noqa: F401
     _batch_materials,
     _hub_to_system_id,

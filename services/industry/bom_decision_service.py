@@ -8,7 +8,7 @@ from typing import Any
 from core.container import get_container
 from domain.formulas import FACILITY_TAX_NPC, calc_material_for_runs
 from services import user_settings
-from services.char_config_resolver import resolve_char_config
+from services.esi.char_config_resolver import resolve_char_config
 from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
 from services.industry.plan_decompose import best_inventory_blueprint
 from services.market import item_valuation_service, tiered_pricing

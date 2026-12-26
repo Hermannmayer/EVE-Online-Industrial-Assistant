@@ -14,7 +14,7 @@ from collections.abc import Callable
 
 from core.logger import log
 from core.paths import data_dir
-from services.char_config_validator import load_char_config
+from services.esi.char_config_validator import load_char_config
 
 #: 缺技能时的兜底等级集合。**空** = 未配置的技能一律按 0 级算，不默认满级
 #: （满级默认会让「新角色/未导入 ESI」的时间凭空快 32%，审计 01-11）。

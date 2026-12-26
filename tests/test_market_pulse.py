@@ -316,7 +316,7 @@ def test_macro_sector_defs_expanded_benchmarks() -> None:
 
 def test_data_sync_service_status_and_smart_skip(tmp_path: Path) -> None:
     """统一数据同步中心返回 5 大领域新鲜度，并按 TTL 智能跳过新鲜项。"""
-    from services.data_sync_service import SYNC_DOMAINS, get_sync_status
+    from services.esi.data_sync_service import SYNC_DOMAINS, get_sync_status
 
     assert [d.key for d in SYNC_DOMAINS] == ["prices", "history", "industry", "lp_store", "assets"]
     statuses = get_sync_status()
@@ -325,7 +325,7 @@ def test_data_sync_service_status_and_smart_skip(tmp_path: Path) -> None:
 
 
 def test_data_sync_cache_generation_and_skipped_not_fresh(tmp_path: Path) -> None:
-    from services import data_sync_service as ds
+    from services.esi import data_sync_service as ds
 
     g0 = ds.get_cache_generation()
     g1 = ds.bump_cache_generation()

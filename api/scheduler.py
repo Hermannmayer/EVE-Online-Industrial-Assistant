@@ -116,7 +116,7 @@ class BackgroundScheduler:
 
         def _job(token: Any, report: Any) -> dict[str, Any]:
             report(0, 1, f"正在自动同步行情价格（{', '.join(regions)}）...")
-            from services.data_sync_service import (
+            from services.esi.data_sync_service import (
                 _emit_sync_event,
                 _record_sync_meta,
                 bump_cache_generation,

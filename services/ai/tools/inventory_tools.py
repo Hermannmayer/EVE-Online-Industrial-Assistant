@@ -352,7 +352,7 @@ def _h_inventory_hangars(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_character_capacity(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import char_capacity
+    from services.esi import char_capacity
     from services.industry import plan_service
 
     include_pending = True if args.get("include_pending") is None else bool(args["include_pending"])

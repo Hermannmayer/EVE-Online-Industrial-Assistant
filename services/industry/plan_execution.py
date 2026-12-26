@@ -463,7 +463,7 @@ def _subitem_snapshot_entries(children: list[dict]) -> dict[int, dict]:
     同型多行（部分启动拆出的两半）合并：成本求和、产出量求和后再摊成单件价。
     单行评分失败只跳过该行（记日志），不阻断删除。
     """
-    from services.char_config_resolver import resolve_char_config
+    from services.esi.char_config_resolver import resolve_char_config
     from services.industry.plan_job_kinds import normalize as normalize_activity
     from services.industry.plan_metrics import child_manufacturing_cost
     from services.storage.blueprint_reader import plan_output_qty

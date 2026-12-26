@@ -131,7 +131,7 @@ async def main(progress_cb=None):
         return
 
     # 从 ESI 并发拉取 dogma（APIClient 自带 20 req/s 全局限流 + 429 重试）
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     if progress_cb:
         progress_cb(20, f"从 ESI 拉取 {len(to_fetch)} 个植入体 dogma")
