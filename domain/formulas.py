@@ -156,8 +156,7 @@ def material_total_for_runs(
     """单条材料明细 → 整批（`total_runs` 次作业）需求量（明细形态的薄封装）。
 
     `services/scoring_service.py` 的两处缩放、`services/plan_execution.material_requirements`
-    与 `ui_qml/bridge/cost_breakdown_bridge._build_material_rows` 走它；
-    取整与豁免口径的单一定义处在 `calc_material_for_runs`（本函数只做字段提取）。
+    与成本明细行构造走它；取整与豁免口径的单一定义处在 `calc_material_for_runs`（本函数只做字段提取）。
 
     口径（EVE）：对**整批**取一次整 —— `ceil(基础量 × 作业数 × (100-ME)/100 × 结构减免)`。
     逐轮取整后再乘作业数（`ceil(基础量 × …) × 作业数`）会**系统性地多要货**：

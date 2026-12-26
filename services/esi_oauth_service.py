@@ -1,7 +1,6 @@
-"""纯 Python ESI OAuth PKCE 与角色技能/增效体导入服务（零 Qt 依赖）。
+"""纯 Python ESI OAuth PKCE 与角色技能/增效体导入服务。
 
-协议参数、scope、`esi_tokens` 加密存储与 `ui_qml/workers/esi_skill_worker.py` 保持 1:1 一致，
-供 FastAPI 路由直接调用而无需引入 PySide6。
+协议参数、scope 与 `esi_tokens` 加密存储供 FastAPI 路由直接调用，与桌面端调用方保持 1:1 一致。
 """
 
 from __future__ import annotations

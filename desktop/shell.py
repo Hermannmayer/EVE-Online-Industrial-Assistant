@@ -19,8 +19,7 @@ from core.logger import log
 from services.user_settings import load_settings, save_settings
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_WEB_ICON_PATH = _REPO_ROOT / "web" / "public" / "assets" / "app.ico"
-_ICON_PATH = _WEB_ICON_PATH if _WEB_ICON_PATH.exists() else (_REPO_ROOT / "ui_qml" / "assets" / "app.ico")
+_ICON_PATH = _REPO_ROOT / "web" / "public" / "assets" / "app.ico"
 _VALID_ACCENTS = {"orange", "green", "blue", "crimson"}
 
 
@@ -208,7 +207,7 @@ def _get_win32_hwnd(window: Any) -> int | None:
 
 
 def _win32_set_topmost(hwnd: int, on_top: bool) -> bool:
-    """使用 Win32 SetWindowPos 无死锁切换 HWND_TOPMOST/HWND_NOTOPMOST（参照 ui_qml/pin_utils.py）。"""
+    """使用 Win32 SetWindowPos 无死锁切换 HWND_TOPMOST/HWND_NOTOPMOST。"""
     if sys.platform != "win32" or not hwnd:
         return False
     try:

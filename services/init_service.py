@@ -22,8 +22,8 @@ from typing import Any
 from core.logger import log
 
 
-class _Signal:
-    """线程安全的纯 Python 信号，支持 connect / disconnect / emit。"""
+class _EventChannel:
+    """线程安全的纯 Python 事件通道，支持 connect / disconnect / emit。"""
 
     def __init__(self, *_types: Any) -> None:
         self._lock = threading.RLock()
@@ -154,11 +154,11 @@ class InitService:
 
     def __init__(self, parent: Any = None):
         self._parent = parent
-        self.step_started = _Signal(str, str)  # step_key, step_name
-        self.step_progress = _Signal(str, int, str)  # step_key, percent_0_100, message
-        self.step_completed = _Signal(str, bool, str)  # step_key, success, message
-        self.all_completed = _Signal(bool, str)  # all_done, summary
-        self.network_status = _Signal(bool, str)  # ok, message
+        self.step_started = _EventChannel(str, str)  # step_key, step_name
+        self.step_progress = _EventChannel(str, int, str)  # step_key, percent_0_100, message
+        self.step_completed = _EventChannel(str, bool, str)  # step_key, success, message
+        self.all_completed = _EventChannel(bool, str)  # all_done, summary
+        self.network_status = _EventChannel(bool, str)  # ok, message
 
         # 每步状态: key → StepStatus
         self._status: dict[str, StepStatus] = {s.key: StepStatus.PENDING for s in STEPS}

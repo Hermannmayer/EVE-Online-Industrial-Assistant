@@ -64,10 +64,9 @@ def _parse_opt_nonneg_float(value: Any) -> float | None:
 
 
 def _parse_clipboard(text: str) -> list[tuple[str, int, float]]:
-    """按 QML 剪贴板口径解析文本，返回 `[(物品名, 数量, 剪贴板体积), ...]`。
+    """按桌面端剪贴板口径解析文本，返回 `[(物品名, 数量, 剪贴板体积), ...]`。
 
-    因 `ui_qml/workers/estimate_workers.py` 顶部导入 PySide6，此处按其原文逻辑移植并补充单行
-    `数量×名称` / `名称×数量` / `名称 数量` 兜底，避免 Web API 引入 Qt 依赖。
+    复用既有文本解析逻辑，并补充单行 `数量×名称` / `名称×数量` / `名称 数量` 兜底。
     """
     results: list[tuple[str, int, float]] = []
     for raw_line in text.strip().splitlines():

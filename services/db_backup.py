@@ -8,9 +8,9 @@ ESI 令牌 / 快照台账）。`reference.db` 与 `blueprint.db` 是可重下发
 （`<库目录>/backups/<name>-<ts>.db`，保留 5 份）**分开**：两边的保留策略各管各的，
 否则用户设「保留 3 份」会把迁移快照一起清掉、迁移回滚就没得退了。
 
-两个调用方（`services/` 里新建模块的门槛，见 CLAUDE.md「克制条款」第 1 条）：
-- `ui_qml/bridge/settings_bridge.py` —— 设置页的「立即备份 / 导出」
-- `ui_qml/shell_window.py` —— 启动时「每天一次」的自动备份
+调用入口：
+- `api/routes/system.py` —— 设置页的「立即备份 / 恢复 / 导出」
+- `api/scheduler.py` —— 启动后的「每天一次」自动备份
 """
 
 from __future__ import annotations

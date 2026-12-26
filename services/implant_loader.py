@@ -41,7 +41,7 @@ def _parse_implant_bonus(attrs: list) -> str:
     return ", ".join(descs) if descs else ""
 
 
-#: 加成属性 → 人物设置里的插槽（对应 `ui_qml/bridge/char_settings_bridge._SLOT_TITLES`）。
+#: 加成属性 → 人物设置里的插槽。
 #: 三个插槽是本应用自造的分类，不是 EVE 的真实植入体槽位 —— 这里只是替用户
 #: 把从 ESI 拉回来的植入体摆到语义最接近的那一格。
 _SLOT_BY_ATTRIBUTE = {

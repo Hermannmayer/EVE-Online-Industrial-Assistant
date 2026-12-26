@@ -619,7 +619,7 @@ CREATE TABLE IF NOT EXISTS order_events (
 # 重新走一遍浏览器授权，所以放 user.db 而不是 settings.json。
 # 每次刷新后必须把响应里的 refresh_token 原样写回：CCP 文档明说返回的令牌
 # 可能和提交的不同（会启用轮换），只存第一次那个迟早失效。
-# 使用方 `ui_qml/workers/esi_skill_worker.py` 也执行同一段 DDL 兜底：
+# 使用方也会执行同一段 DDL 兜底：
 # `sqlite3.connect` 会创建空库文件，全新安装时它可能晚于 schema 迁移才出现。
 ESI_TOKENS_SQL = """
 CREATE TABLE IF NOT EXISTS esi_tokens (
@@ -739,8 +739,7 @@ def _migrate_user_v20_to_v21(db_path: str, conn: sqlite3.Connection | None = Non
     ``valid[0]``），而一次多选可以横跨**多种产品** —— 于是整批行都写成第一张蓝图的
     产品名。``product_type_id`` 一直是对的，只有这个冗余展示列串味，所以界面上表现成
     「几条不同产品的产线名字全变成同一个」（实测用户库 3 行「索敌增强器 II」/
-    「中型工业核心 II」被写成「金星 II」）。代码侧已修，见
-    ``ui_qml/workers/blueprint_plan_worker.py``。
+    「中型工业核心 II」被写成「金星 II」）。代码侧已修。
 
     **只碰制造计划**：科研计划（``activity`` 为 copying/invention/…）的
     ``product_type_id`` 存的是**蓝图 id**、``product_name`` 是蓝图名，与 ``item``

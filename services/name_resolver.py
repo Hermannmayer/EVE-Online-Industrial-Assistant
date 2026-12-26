@@ -320,9 +320,8 @@ def resolve_system_display_names_batch(solar_system_ids: list[int]) -> dict[int,
 # ════════════════════════════════════════════════════════════
 #
 # 原属于已删除的 NPC 卖家模块（2025-07 起 ESI 公开订单不再返回 corporation_id /
-# is_corporation_order，该查询已整体删除，02-02）。但订单地点名称解析仍在用
-# （`ui_qml/workers/order_workers.py`、`ui_qml/bridge/query_dashboard_bridge.py`），
-# 所以搬到这里——与「把 id 解析成可读名字」同职责。
+# is_corporation_order，该查询已整体删除，02-02）。订单详情与查询页的地点列仍在用
+# 这里的解析，所以搬到这里——与「把 id 解析成可读名字」同职责。
 
 
 def resolve_stations(conn: sqlite3.Connection, location_ids: set[int]) -> dict[int, tuple[str, str]]:
