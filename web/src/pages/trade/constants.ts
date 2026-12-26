@@ -5,13 +5,21 @@ import type { TradeSide } from "./types";
 export const DASH = "—";
 
 export const LIQUIDITY_OPTIONS = [
-  { value: 0, label: "不限" },
-  { value: 1, label: "两侧 ≥ 1" },
-  { value: 10, label: "两侧 ≥ 10" },
-  { value: 100, label: "两侧 ≥ 100" },
+  { value: 0, labelKey: "trade.liquidity.unlimited" },
+  { value: 1, labelKey: "trade.liquidity.bothSides1" },
+  { value: 10, labelKey: "trade.liquidity.bothSides10" },
+  { value: 100, labelKey: "trade.liquidity.bothSides100" },
 ] as const;
 
-export const SIDE_OPTIONS: { value: TradeSide; label: string }[] = [
-  { value: "sell", label: "卖单" },
-  { value: "buy", label: "买单" },
+export const SIDE_OPTIONS: { value: TradeSide; labelKey: string }[] = [
+  { value: "sell", labelKey: "trade.side.sell" },
+  { value: "buy", labelKey: "trade.side.buy" },
 ];
+
+export const HUB_LABEL_KEYS: Record<string, string> = {
+  Jita: "trade.hubs.jita",
+  Amarr: "trade.hubs.amarr",
+  Dodixie: "trade.hubs.dodixie",
+  Rens: "trade.hubs.rens",
+  Hek: "trade.hubs.hek",
+};

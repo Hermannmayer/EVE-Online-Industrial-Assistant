@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
+import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import { DASH } from "../constants";
@@ -17,6 +18,8 @@ interface Params {
 }
 
 export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddToCart }: Params) {
+  const { t } = useTranslation();
+
   /** 精确 12 列（1:1 对齐 ui_qml/models/trade_rank_model.py::COLUMNS）。 */
   return useMemo<ColumnDef<TradeRow, unknown>[]>(
     () => [
@@ -45,7 +48,7 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         },
       },
       {
-        header: "中文名称",
+        header: t("trade.columns.chineseName"),
         id: "z",
         accessorFn: (r) => r.z || r.name || String(r.id),
         size: 170,
@@ -53,7 +56,7 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         cell: (c) => <span className="truncate">{String(c.getValue() || DASH)}</span>,
       },
       {
-        header: "英文名称",
+        header: t("trade.columns.englishName"),
         id: "e",
         accessorFn: (r) => r.e || r.en_name || "",
         size: 190,
@@ -61,14 +64,19 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         cell: (c) => <span className="text-[var(--text-secondary)] truncate">{String(c.getValue() || "")}</span>,
       },
       {
-        header: "起点价格",
+        header: t("trade.columns.originPrice"),
         id: "pa",
         accessorKey: "pa",
         size: 112,
         meta: {
           align: "right",
           numeric: true,
-          tooltip: (r) => `起点(${srcRegion} ${fromSide === "sell" ? "卖单" : "买单"}) 挂单量: ${fmtNum(r.va)}`,
+          tooltip: (r) =>
+            t("trade.columns.tooltipOrigin", {
+              region: srcRegion,
+              side: t(fromSide === "sell" ? "trade.side.sell" : "trade.side.buy"),
+              qty: fmtNum(r.va),
+            }),
         },
         cell: (c) => {
           const v = Number(c.getValue() ?? 0);
@@ -76,14 +84,19 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         },
       },
       {
-        header: "终点价格",
+        header: t("trade.columns.destinationPrice"),
         id: "pb",
         accessorKey: "pb",
         size: 112,
         meta: {
           align: "right",
           numeric: true,
-          tooltip: (r) => `终点(${dstRegion} ${toSide === "sell" ? "卖单" : "买单"}) 挂单量: ${fmtNum(r.vb)}`,
+          tooltip: (r) =>
+            t("trade.columns.tooltipDestination", {
+              region: dstRegion,
+              side: t(toSide === "sell" ? "trade.side.sell" : "trade.side.buy"),
+              qty: fmtNum(r.vb),
+            }),
         },
         cell: (c) => {
           const v = Number(c.getValue() ?? 0);
@@ -91,14 +104,18 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         },
       },
       {
-        header: "价差",
+        header: t("trade.columns.spread"),
         id: "spread",
         accessorKey: "spread",
         size: 108,
         meta: {
           align: "right",
           numeric: true,
-          tooltip: (r) => `价差: ${fmtNum(r.spread, 2)} ISK · 毛利率: ${Number(r.margin_pct ?? 0).toFixed(2)}%`,
+          tooltip: (r) =>
+            t("trade.columns.tooltipSpread", {
+              spread: fmtNum(r.spread, 2),
+              margin: Number(r.margin_pct ?? 0).toFixed(2),
+            }),
         },
         cell: (c) => {
           const v = Number(c.getValue() ?? 0);
@@ -106,7 +123,7 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         },
       },
       {
-        header: "每单位体积",
+        header: t("trade.columns.volumePerUnit"),
         id: "v",
         accessorKey: "v",
         size: 92,
@@ -117,7 +134,7 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         },
       },
       {
-        header: "每方利润",
+        header: t("trade.columns.profitPerM3"),
         id: "pm3",
         accessorKey: "pm3",
         size: 110,
@@ -133,14 +150,17 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         },
       },
       {
-        header: "B侧挂单变化",
+        header: t("trade.columns.orderChange"),
         id: "chg",
         accessorKey: "chg",
         size: 118,
         meta: {
           align: "right",
           numeric: true,
-          tooltip: (r) => (r.chg_days ? `基于近 ${r.chg_days} 天挂单快照变化` : "暂无挂单历史变化"),
+          tooltip: (r) =>
+            r.chg_days
+              ? t("trade.columns.tooltipOrderChange", { days: r.chg_days })
+              : t("trade.columns.tooltipNoOrderHistory"),
         },
         cell: (c) => {
           const raw = c.getValue();
@@ -153,7 +173,7 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         },
       },
       {
-        header: "起点日成交量",
+        header: t("trade.columns.originDailyVolume"),
         id: "vola",
         accessorKey: "vola",
         size: 104,
@@ -168,7 +188,7 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
         },
       },
       {
-        header: "终点日成交量",
+        header: t("trade.columns.destinationDailyVolume"),
         id: "volb",
         accessorKey: "volb",
         size: 104,
@@ -197,11 +217,11 @@ export function useTradeColumns({ srcRegion, dstRegion, fromSide, toSide, onAddT
               void onAddToCart(c.row.original);
             }}
           >
-            加入购物车
+            {t("trade.columns.addToCart")}
           </RhineButton>
         ),
       },
     ],
-    [srcRegion, dstRegion, fromSide, toSide, onAddToCart]
+    [srcRegion, dstRegion, fromSide, toSide, onAddToCart, t]
   );
 }

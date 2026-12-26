@@ -2,6 +2,7 @@
 
 import React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
+import { useTranslation } from "react-i18next";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import { copyToClipboard } from "../../../lib/desktop";
 import type { TradeRow } from "../types";
@@ -23,6 +24,8 @@ export const TradeRankTable: React.FC<TradeRankTableProps> = ({
   onAddToWatchlist,
   onOpenAdvice,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <div className="flex-1 min-w-0 min-h-0 border border-[var(--border)] rounded-[2px] overflow-hidden bg-[var(--bg-surface)]">
       <RhineDataTable
@@ -35,13 +38,13 @@ export const TradeRankTable: React.FC<TradeRankTableProps> = ({
         emptyText={emptyText}
         onRowDoubleClick={(row) => void onAddToCart(row)}
         getContextMenu={(row) => [
-          { label: "加入贸易购物车", onClick: () => void onAddToCart(row) },
-          { label: "加入关注列表", onClick: () => void onAddToWatchlist(row) },
-          { label: "挂单建议 (1-tick)", onClick: () => void onOpenAdvice(row) },
+          { label: t("trade.table.addToTradeCart"), onClick: () => void onAddToCart(row) },
+          { label: t("trade.table.addToWatchlist"), onClick: () => void onAddToWatchlist(row) },
+          { label: t("trade.table.orderAdvice"), onClick: () => void onOpenAdvice(row) },
           { separator: true, label: "" },
-          { label: "复制物品名称", onClick: () => void copyToClipboard(row.z || row.name) },
-          { label: "复制英文名称", onClick: () => void copyToClipboard(row.e || row.en_name || "") },
-          { label: "复制 Type ID", onClick: () => void copyToClipboard(String(row.type_id ?? row.id)) },
+          { label: t("trade.table.copyItemName"), onClick: () => void copyToClipboard(row.z || row.name) },
+          { label: t("trade.table.copyEnglishName"), onClick: () => void copyToClipboard(row.e || row.en_name || "") },
+          { label: t("trade.table.copyTypeId"), onClick: () => void copyToClipboard(String(row.type_id ?? row.id)) },
         ]}
       />
     </div>

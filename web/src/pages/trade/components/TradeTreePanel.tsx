@@ -1,6 +1,7 @@
 /** 市场贸易套利页左侧 170px 市场分类树。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { FlatTreeRow } from "../types";
 
 interface TradeTreePanelProps {
@@ -18,10 +19,12 @@ export const TradeTreePanel: React.FC<TradeTreePanelProps> = ({
   onSelect,
   onClearSelection,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <aside className="w-[170px] shrink-0 h-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex flex-col min-h-0">
       <div className="flex items-center justify-between px-2 py-1 border-b border-[var(--border)] shrink-0">
-        <span className="text-[11px] text-[var(--text-primary)] truncate">市场分类</span>
+        <span className="text-[11px] text-[var(--text-primary)] truncate">{t("trade.tree.title")}</span>
         <button
           type="button"
           onClick={onClearSelection}
@@ -29,12 +32,12 @@ export const TradeTreePanel: React.FC<TradeTreePanelProps> = ({
             selectedTreeId >= 0 ? "text-[var(--primary)] hover:underline" : "text-[var(--text-secondary)]"
           }`}
         >
-          全部
+          {t("trade.tree.all")}
         </button>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto py-0.5">
         {rows.length === 0 ? (
-          <div className="p-2 text-[11px] text-[var(--text-secondary)] text-center">无分类节点</div>
+          <div className="p-2 text-[11px] text-[var(--text-secondary)] text-center">{t("trade.tree.empty")}</div>
         ) : (
           rows.map((node) => {
             const selected = selectedTreeId === node.id;

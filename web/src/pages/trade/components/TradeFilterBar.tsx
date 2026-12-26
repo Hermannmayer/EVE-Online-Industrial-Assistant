@@ -1,6 +1,7 @@
 /** 市场贸易套利页筛选项行与提示文案。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineInput, RhineSearchField } from "../../../components/ui/RhineControls";
 import { LIQUIDITY_OPTIONS } from "../constants";
 import type { TopCategory } from "../types";
@@ -44,12 +45,14 @@ export const TradeFilterBar: React.FC<TradeFilterBarProps> = ({
   onKeywordChange,
   onSearchSubmit,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <>
       <div className="flex items-center gap-2 px-2 pb-1 shrink-0 flex-wrap text-[12px]">
-        <span className="text-[var(--text-primary)]">筛选项：</span>
+        <span className="text-[var(--text-primary)]">{t("trade.filter.prefix")}</span>
         <select
-          aria-label="顶级市场品类"
+          aria-label={t("trade.filter.topCategoryAria")}
           value={selectedTopCatId}
           onChange={(e) => {
             onTopCatChange(Number(e.target.value));
@@ -58,7 +61,7 @@ export const TradeFilterBar: React.FC<TradeFilterBarProps> = ({
         >
           {topCategories.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name}
+              {c.id === 0 ? t("trade.categories.all") : c.name}
             </option>
           ))}
         </select>
@@ -72,11 +75,11 @@ export const TradeFilterBar: React.FC<TradeFilterBarProps> = ({
             }}
             className="accent-[var(--primary)]"
           />
-          <span>只看赚钱的</span>
+          <span>{t("trade.filter.profitableOnly")}</span>
         </label>
 
         <select
-          aria-label="对手盘挂单量下限"
+          aria-label={t("trade.filter.liquidityAria")}
           value={minLiquidity}
           onChange={(e) => {
             onMinLiquidityChange(Number(e.target.value));
@@ -85,29 +88,29 @@ export const TradeFilterBar: React.FC<TradeFilterBarProps> = ({
         >
           {LIQUIDITY_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
-              {o.label}
+              {t(o.labelKey)}
             </option>
           ))}
         </select>
 
         <RhineInput
-          label="最小价差"
+          label={t("trade.filter.minProfit")}
           type="number"
           value={minProfit}
           onChange={(e) => onMinProfitChange(e.target.value)}
-          placeholder="不限"
+          placeholder={t("trade.filter.any")}
           className="w-20"
         />
         <RhineInput
-          label="最小毛利%"
+          label={t("trade.filter.minMarginPct")}
           type="number"
           value={minMargin}
           onChange={(e) => onMinMarginChange(e.target.value)}
-          placeholder="不限"
+          placeholder={t("trade.filter.any")}
           className="w-16"
         />
         <RhineInput
-          label="变化天数"
+          label={t("trade.filter.changeDays")}
           type="number"
           min={1}
           max={90}
@@ -121,10 +124,10 @@ export const TradeFilterBar: React.FC<TradeFilterBarProps> = ({
           value={keyword}
           onChange={onKeywordChange}
           onSubmit={onSearchSubmit}
-          placeholder="搜索物品..."
+          placeholder={t("trade.filter.searchPlaceholder")}
           className="w-36"
         />
-        <span className="text-[11px] text-[var(--text-secondary)]">（对手盘：两侧在所选价位的挂单量）</span>
+        <span className="text-[11px] text-[var(--text-secondary)]">{t("trade.filter.counterpartyNote")}</span>
       </div>
 
       {hintText && (

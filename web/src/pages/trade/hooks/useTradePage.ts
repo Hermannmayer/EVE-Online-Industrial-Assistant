@@ -1,6 +1,7 @@
 /** 市场贸易套利页的状态、请求、事件与派生数据。 */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { isDesktopEnv, openToolWindow } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -16,6 +17,7 @@ import type {
 } from "../types";
 
 export function useTradePage() {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const askAi = useShellStore((s) => s.askAi);
@@ -31,7 +33,7 @@ export function useTradePage() {
   const [toSide, setToSide] = useState<TradeSide>("buy");
 
   const [treeNodes, setTreeNodes] = useState<MarketTreeNode[]>([]);
-  const [topCategories, setTopCategories] = useState<TopCategory[]>([{ id: 0, name: "全部品类" }]);
+  const [topCategories, setTopCategories] = useState<TopCategory[]>([{ id: 0, name: "" }]);
   const [selectedTopCatId, setSelectedTopCatId] = useState(0);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
   const [selectedTreeId, setSelectedTreeId] = useState<number>(-1);
@@ -62,13 +64,13 @@ export function useTradePage() {
         setTreeNodes(Array.isArray(res.items) ? res.items : []);
         const cats = Array.isArray(res.categories) && res.categories.length > 0
           ? res.categories
-          : [{ id: 0, name: "全部品类" }];
+          : [{ id: 0, name: "" }];
         setTopCategories(cats);
       })
       .catch((err) => {
-        pushToast("读取市场分类失败", String(err), "error");
+        pushToast(t("trade.toast.loadCategoriesFailed"), String(err), "error");
       });
-  }, [pushToast]);
+  }, [pushToast, t]);
 
   const loadCartSummary = useCallback(() => {
     void apiGet<{ summary?: CartSummary }>("/api/commerce/trade/cart")
@@ -93,19 +95,19 @@ export function useTradePage() {
     if (prevPricesTick.current === pricesTick) return;
     prevPricesTick.current = pricesTick;
     if (hasCalculated) {
-      setDirtyHint("行情已更新，点「开始计算」重新计算最新价差");
+      setDirtyHint(t("trade.hint.pricesUpdated"));
     }
-  }, [pricesTick, hasCalculated]);
+  }, [pricesTick, hasCalculated, t]);
 
   /** 作废当前结果，提示需手动点击「开始计算」。 */
-  const invalidate = useCallback((reason = "参数已改，点「开始计算」重新算") => {
+  const invalidate = useCallback((reason = t("trade.hint.paramsChanged")) => {
     genRef.current += 1;
     setLoading(false);
     setRawRows([]);
     setTotalRaw(0);
     setHasCalculated(false);
     setDirtyHint(reason);
-  }, []);
+  }, [t]);
 
   /** 执行跨区价差排行计算（仅在点击「开始计算」或点选市场树节点时触发）。 */
   const runRank = useCallback(
@@ -154,9 +156,9 @@ export function useTradePage() {
         setHasCalculated(true);
       } catch (err) {
         if (gen !== genRef.current) return;
-        setDirtyHint(`排行失败: ${String(err)}`);
-        setHintText("请稍后重试；若正在更新价格，请等待更新完成");
-        pushToast("计算价差失败", String(err), "error");
+        setDirtyHint(t("trade.status.rankFailed", { error: String(err) }));
+        setHintText(t("trade.hint.rankRetry"));
+        pushToast(t("trade.toast.rankFailed"), String(err), "error");
       } finally {
         if (gen === genRef.current) setLoading(false);
       }
@@ -176,6 +178,7 @@ export function useTradePage() {
       selectedTopCatId,
       treeIndex,
       pushToast,
+      t,
     ]
   );
 
@@ -215,7 +218,7 @@ export function useTradePage() {
   const handleAiBuild = () => {
     addAiContextPill({
       id: `trade:route:${srcRegion}:${dstRegion}`,
-      label: `航线：${srcRegion}→${dstRegion}`,
+      label: t("trade.ai.routePill", { srcRegion, dstRegion }),
       type: "trade_route",
       data: {
         src_region: srcRegion,
@@ -230,9 +233,16 @@ export function useTradePage() {
       },
     });
     askAi(
-      `请调用 trade.batch_plan 为航线 ${srcRegion}（${fromSide}）→ ${dstRegion}（${toSide}）做智能配载选品（筛选条件：最低流动性 ${minLiquidity}，${
-        minProfit ? `最低利润 ${minProfit}，` : ""
-      }${minMargin ? `最低利润率 ${minMargin}%，` : ""}隐藏亏损=${hideUnprofitable}），兼顾资金周转与货舱体积并输出 trade_cart_apply 提案。`
+      t("trade.ai.buildPrompt", {
+        srcRegion,
+        fromSide,
+        dstRegion,
+        toSide,
+        minLiquidity,
+        minProfit: minProfit ? t("trade.ai.promptMinProfit", { value: minProfit }) : "",
+        minMargin: minMargin ? t("trade.ai.promptMinMargin", { value: minMargin }) : "",
+        hideUnprofitable,
+      })
     );
   };
 
@@ -309,7 +319,7 @@ export function useTradePage() {
     if (hasCalculated) {
       void runRank({ treeId: node.id, topCatId: 0 });
     } else {
-      setDirtyHint(`已选分类「${node.name}」，点「开始计算」查看排行`);
+      setDirtyHint(t("trade.hint.selectCategory", { name: node.name }));
     }
   };
 
@@ -344,17 +354,17 @@ export function useTradePage() {
           }
         );
         if (res.summary) setCartSummary(res.summary);
-        setHintText(res.message || `已加入购物车：${row.z || row.name}`);
+        setHintText(res.message || t("trade.hint.addedToCart", { name: row.z || row.name }));
         pushToast(
-          res.ok ? "已加入购物车" : "未加入购物车",
+          res.ok ? t("trade.toast.addedToCart") : t("trade.toast.notAddedToCart"),
           res.message || `${row.z || row.name} (${srcRegion} → ${dstRegion})`,
           res.ok ? "success" : "warning"
         );
       } catch (err) {
-        pushToast("加入购物车失败", String(err), "error");
+        pushToast(t("trade.toast.addToCartFailed"), String(err), "error");
       }
     },
-    [srcRegion, dstRegion, fromSide, toSide, pushToast]
+    [srcRegion, dstRegion, fromSide, toSide, pushToast, t]
   );
 
   const addToWatchlist = useCallback(
@@ -364,14 +374,14 @@ export function useTradePage() {
         await apiSend("POST", "/api/pulse/watchlist", {
           type_id: tid,
           region: dstRegion,
-          note: `贸易套利 ${srcRegion}→${dstRegion}`,
+          note: t("trade.watchlist.note", { srcRegion, dstRegion }),
         });
-        pushToast("已加入关注列表", row.z || row.name || `#${tid}`, "success");
+        pushToast(t("trade.toast.addedToWatchlist"), row.z || row.name || `#${tid}`, "success");
       } catch (err) {
-        pushToast("加入关注失败", String(err), "error");
+        pushToast(t("trade.toast.addToWatchlistFailed"), String(err), "error");
       }
     },
-    [srcRegion, dstRegion, pushToast]
+    [srcRegion, dstRegion, pushToast, t]
   );
 
   const handleTopCatChange = (nextId: number) => {
@@ -386,30 +396,31 @@ export function useTradePage() {
   const handleHideUnprofitableChange = (checked: boolean) => {
     setHideUnprofitable(checked);
     if (hasCalculated && !checked) {
-      setDirtyHint("已放宽「只看赚钱的」，点「开始计算」可获取更多条目");
+      setDirtyHint(t("trade.hint.relaxedProfitable"));
     }
   };
 
   const handleMinLiquidityChange = (next: number) => {
     if (hasCalculated && next < minLiquidity) {
-      setDirtyHint("已放宽对手盘门槛，点「开始计算」可获取更多条目");
+      setDirtyHint(t("trade.hint.relaxedLiquidity"));
     }
     setMinLiquidity(next);
   };
 
   const handleChangeDaysChange = (value: string) => {
     setChangeDays(Math.max(1, Math.min(90, Number(value) || 7)));
-    if (hasCalculated) setDirtyHint("变化天数已改，点「开始计算」重新算");
+    if (hasCalculated) setDirtyHint(t("trade.hint.changeDays"));
   };
 
   const handleOpenAdvice = (row: TradeRow) => {
     const tid = row.type_id ?? row.id;
     const name = row.z || row.name || "";
+    const displayName = name || t("trade.window.selectItem");
     if (isDesktopEnv()) {
       void openToolWindow(
         `market-advice:${tid || "search"}`,
         `/window/market-advice?typeId=${tid || ""}&itemName=${encodeURIComponent(name)}&region=${encodeURIComponent(dstRegion)}`,
-        `挂单建议 — ${name || "选择物品"}`,
+        t("trade.window.adviceTitle", { name: displayName }),
         560,
         460,
         false
@@ -420,36 +431,40 @@ export function useTradePage() {
   };
 
   const handleOpenCart = () => {
-    void openToolWindow("trade-cart", "/window/trade-cart", "贸易购物车 (置顶)", 820, 560, true);
+    void openToolWindow("trade-cart", "/window/trade-cart", t("trade.window.cartTitle"), 820, 560, true);
   };
 
   const statusText = useMemo(() => {
-    if (loading) return "正在计算排行...";
+    if (loading) return t("trade.status.calculating");
     if (dirtyHint) return dirtyHint;
-    if (!hasCalculated) return "选好两个贸易中心，点「开始计算」";
+    if (!hasCalculated) return t("trade.status.ready");
     const rowPart =
       visibleRows.length !== totalRaw
-        ? `${visibleRows.length} / ${totalRaw} 行（已筛选）`
-        : `${visibleRows.length} 行`;
+        ? t("trade.status.rowsFiltered", { rows: visibleRows.length, total: totalRaw })
+        : t("trade.status.rows", { rows: visibleRows.length });
     const ageA = formatAgeText(fetchTimes[srcRegion]);
     const ageB = formatAgeText(fetchTimes[dstRegion]);
     return `${rowPart}  ·  ${srcRegion} ${ageA} / ${dstRegion} ${ageB}`;
-  }, [loading, dirtyHint, hasCalculated, visibleRows.length, totalRaw, fetchTimes, srcRegion, dstRegion]);
+  }, [loading, dirtyHint, hasCalculated, visibleRows.length, totalRaw, fetchTimes, srcRegion, dstRegion, t]);
 
   const cartSummaryText = useMemo(() => {
-    if (!cartSummary.count) return "购物车为空";
-    return `购物车 ${cartSummary.count} 项 · 金额 ${fmtNum(cartSummary.amount, 0)} · 体积 ${fmtNum(cartSummary.volume, 2)} m³`;
-  }, [cartSummary]);
+    if (!cartSummary.count) return t("trade.cart.empty");
+    return t("trade.cart.summary", {
+      items: cartSummary.count,
+      amount: fmtNum(cartSummary.amount, 0),
+      volume: fmtNum(cartSummary.volume, 2),
+    });
+  }, [cartSummary, t]);
 
   const emptyText = useMemo(() => {
-    if (loading) return "正在计算排行...";
+    if (loading) return t("trade.status.calculating");
     if (dirtyHint) return dirtyHint;
-    if (!hasCalculated) return "还没有数据 — 选好两个贸易中心，点「开始计算」";
+    if (!hasCalculated) return t("trade.empty.noData");
     if (selectedTreeId >= 0) {
-      return `「${selectedTreeName}」下没有符合条件的物品 — 换分类或放宽「筛选项」`;
+      return t("trade.empty.categoryNoMatch", { name: selectedTreeName });
     }
-    return "当前筛选下没有符合条件的物品 — 放宽「筛选项」，或点「开始计算」重算";
-  }, [loading, dirtyHint, hasCalculated, selectedTreeId, selectedTreeName]);
+    return t("trade.empty.filterNoMatch");
+  }, [loading, dirtyHint, hasCalculated, selectedTreeId, selectedTreeName, t]);
 
   const adviceDialogProps = {
     open: Boolean(adviceTarget),
