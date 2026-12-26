@@ -1,13 +1,11 @@
-"""工业计划辅助逻辑测试 — 类别推导、倒计时列、甘特图排期、活动契约、研究收益与精炼价值。"""
+"""工业计划辅助逻辑测试 — 类别推导、甘特图排期、活动契约、研究收益与精炼价值。"""
 
 from __future__ import annotations
 
 import sqlite3
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import Qt
 
 from domain.research_value import best_target, me_saving, research_steps
 from services import plan_job_kinds as pk
@@ -34,10 +32,6 @@ from services.plan_gantt import (
 )
 from services.refining_service import RefiningService
 from services.research_plans import invention_base_runs, resolve_invention_source
-from ui_qml.models.industry_models import PlanTableModel
-
-_COL_TIME = 11
-_COL_BLUEPRINT = 10
 
 _KNOWN_ACTIVITIES = (
     "manufacturing",
@@ -69,29 +63,6 @@ def _build_ref(db_manager):
         conn.execute("INSERT INTO blueprint_products VALUES (3003,'manufacturing',2003,1,NULL)")
         conn.execute("INSERT INTO blueprint_products VALUES (3004,'invention',3001,1,0.3)")
     return db_manager
-
-
-def _countdown_plan(**overrides) -> dict:
-    data = {
-        "id": 1,
-        "product_type_id": 2001,
-        "product_name": "渡鸦级",
-        "status": "pending",
-        "runs": 1,
-        "parallels": 1,
-        "me_level": 0,
-        "te_level": 0,
-        "calculated_time": 7200,
-        "started_at": None,
-        "has_image": False,
-        "assigned_blueprint_id": None,
-    }
-    data.update(overrides)
-    return data
-
-
-def _started(seconds_ago: int) -> str:
-    return (datetime.now(UTC) - timedelta(seconds=seconds_ago)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _gantt_plan(
@@ -244,120 +215,6 @@ class TestSymbolsAndColors:
         assert category_symbol("copying") == "📋"
         assert category_symbol("invention") == "💡"
         assert category_symbol("reaction") == "⚗"
-
-
-class TestQmlCategoryIcons:
-    def test_category_column_width_fits_header(self):
-        from ui_qml.models.plan_table_constants import COL_CATEGORY, FIXED_WIDTHS
-
-        assert FIXED_WIDTHS[COL_CATEGORY] >= 38
-
-    @pytest.mark.ui
-    def test_category_icons_available(self, qapp):
-        from ui_qml.models.plan_qml_model import PlanQmlModel
-
-        for cat in ("manufacturing", "copying", "invention", "reaction"):
-            model = PlanQmlModel([{"category": cat, "product_name": "x"}])
-            url = model.data(model.index(0, 1), Qt.ItemDataRole.UserRole + 4)
-            assert url.startswith("image://phosphor/"), f"{cat} 应有图标，实得 {url!r}"
-
-    @pytest.mark.ui
-    def test_category_icon_unknown_is_empty(self, qapp):
-        from ui_qml.models.plan_qml_model import PlanQmlModel
-
-        model = PlanQmlModel([{"category": "not_a_category", "product_name": "x"}])
-        assert model.data(model.index(0, 1), Qt.ItemDataRole.UserRole + 4) == ""
-
-    @pytest.mark.ui
-    def test_level_icon_available(self, qapp):
-        from ui_qml.models.plan_qml_model import PlanQmlModel
-
-        model = PlanQmlModel([{"product_name": "x", "child_level": 1}])
-        url = model.data(model.index(0, 3), Qt.ItemDataRole.UserRole + 4)
-        assert "caret-right" in url
-
-
-# ════════════════════════════════════════════════════════════════
-#  2. 倒计时与蓝图列渲染（PlanTableModel）
-# ════════════════════════════════════════════════════════════════
-
-
-@pytest.mark.ui
-class TestTimeColumn:
-    def test_pending_shows_total_duration(self):
-        m = PlanTableModel([_countdown_plan(status="pending", calculated_time=7200)])
-        assert m.data(m.index(0, _COL_TIME), Qt.ItemDataRole.DisplayRole) == "2h0m"
-
-    def test_in_progress_shows_countdown(self, qapp):
-        m = PlanTableModel([_countdown_plan(status="in_progress", started_at=_started(3600), calculated_time=7200)])
-        text = m.data(m.index(0, _COL_TIME), Qt.ItemDataRole.DisplayRole)
-        assert text.startswith("剩余 ")
-
-    def test_in_progress_overdue_shows_expired(self, qapp):
-        m = PlanTableModel([_countdown_plan(status="in_progress", started_at=_started(10000), calculated_time=7200)])
-        assert m.data(m.index(0, _COL_TIME), Qt.ItemDataRole.DisplayRole) == "已超时"
-
-    def test_ready_shows_offline(self):
-        m = PlanTableModel([_countdown_plan(status="ready")])
-        assert m.data(m.index(0, _COL_TIME), Qt.ItemDataRole.DisplayRole) == "待下线"
-
-    def test_completed_shows_done(self):
-        m = PlanTableModel([_countdown_plan(status="completed")])
-        assert m.data(m.index(0, _COL_TIME), Qt.ItemDataRole.DisplayRole) == "已完成"
-
-
-@pytest.mark.ui
-class TestBlueprintColumn:
-    def test_shows_has_image(self):
-        m = PlanTableModel([_countdown_plan(has_image=True)])
-        assert "[有图]" in m.data(m.index(0, _COL_BLUEPRINT), Qt.ItemDataRole.DisplayRole)
-
-    def test_shows_no_image(self):
-        m = PlanTableModel([_countdown_plan(has_image=False)])
-        assert "[没图]" in m.data(m.index(0, _COL_BLUEPRINT), Qt.ItemDataRole.DisplayRole)
-
-    def test_bound_blueprint_marker(self):
-        m = PlanTableModel([_countdown_plan(has_image=True, assigned_blueprint_id=5)])
-        assert m.data(m.index(0, _COL_BLUEPRINT), Qt.ItemDataRole.DisplayRole).endswith("[有图] ✔1/1")
-
-    def test_short_blueprint_marker(self):
-        m = PlanTableModel([_countdown_plan(has_image=True, need_blueprints=3)])
-        assert m.data(m.index(0, _COL_BLUEPRINT), Qt.ItemDataRole.DisplayRole).endswith("[有图] 差3张")
-
-    def test_stacked_row_counts_as_capacity(self):
-        m = PlanTableModel(
-            [_countdown_plan(has_image=True, bound_blueprint_ids=[5], bound_capacity=3, need_blueprints=3)]
-        )
-        assert m.data(m.index(0, _COL_BLUEPRINT), Qt.ItemDataRole.DisplayRole).endswith("[有图] ✔3/3")
-
-
-@pytest.mark.ui
-class TestTick:
-    def test_tick_flips_expired_to_ready(self, qapp):
-        p = _countdown_plan(id=7, status="in_progress", started_at=_started(10000), calculated_time=7200)
-        m = PlanTableModel([p])
-        assert m.tick() == [7]
-        assert p["status"] == "ready"
-
-    def test_tick_keeps_not_expired(self, qapp):
-        p = _countdown_plan(id=8, status="in_progress", started_at=_started(-3600), calculated_time=7200)
-        m = PlanTableModel([p])
-        assert m.tick() == []
-        assert p["status"] == "in_progress"
-
-    def test_tick_ignores_pending(self, qapp):
-        p = _countdown_plan(id=9, status="pending")
-        m = PlanTableModel([p])
-        assert m.tick() == []
-        assert p["status"] == "pending"
-
-    def test_tick_emits_data_changed(self, qapp):
-        p = _countdown_plan(id=10, status="in_progress", started_at=_started(-3600), calculated_time=7200)
-        m = PlanTableModel([p])
-        spy = Mock()
-        m.dataChanged.connect(spy)
-        m.tick()
-        assert spy.called
 
 
 # ════════════════════════════════════════════════════════════════

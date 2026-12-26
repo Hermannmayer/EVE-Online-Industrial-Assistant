@@ -1,4 +1,4 @@
-"""阶段 5 回归测试：市场监测 Watchlist 与 MarketPulse 全部子面板后端契约（零 PySide6 依赖）。"""
+"""阶段 5 回归测试：市场监测 Watchlist 与 MarketPulse 全部子面板后端契约（不依赖桌面 UI 框架）。"""
 
 from __future__ import annotations
 

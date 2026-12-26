@@ -337,6 +337,7 @@ def _lp_cache_generation() -> int:
 
         return int(get_cache_generation())
     except Exception:
+        log.debug("读取 LP 缓存代次失败，回退到 0", exc_info=True)
         return 0
 
 

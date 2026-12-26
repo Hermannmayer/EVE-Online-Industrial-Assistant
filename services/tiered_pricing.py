@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from core.constants import TRADE_HUB_IDS
+from core.logger import log
 from core.sql_utils import in_placeholders
 
 BULK_BUY_CATEGORIES = frozenset({43})
@@ -95,6 +96,7 @@ def _load_market_liquidity(db: Any, type_ids: list[int], region_id: int) -> dict
                             entry["daily_volume"] = float(daily_v or 0.0)
                             entry["sell_dominance"] = float(sell_dom) if sell_dom is not None else None
     except Exception:
+        log.debug("读取市场流动性失败，返回已收集结果: region_id=%s", region_id, exc_info=True)
         return out
     return out
 

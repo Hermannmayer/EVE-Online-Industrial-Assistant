@@ -6,10 +6,8 @@
 - 无材料 / 收入 0 / 异常回退
 - calculate_plan_metrics 端到端透传、prod_qty>1、ME 单件豁免
 - 旧坏 SQL 根因（blueprint_activities 无 quantity 列）回归
-- worker 层（库存快照只取一次）
 """
 
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -17,9 +15,6 @@ import pytest
 from core.cache import TtlLRUCache
 from services.plan_metrics import SubitemCost, mother_subitem_cost_map
 from services.scoring_service import ScoringService
-
-# 纯公式/纯数据逻辑（无 QApplication）：不再整文件标 ui，进 validate 档；
-# 仅真正起 BatchPlanCalcWorker（QThread）或需要 qapp 的 5 条按用例标 ui。
 
 # ════════════════════════════════════════════════════════════════
 #  辅助 fixture / 构造器
@@ -227,128 +222,11 @@ def test_blueprint_activities_has_no_quantity_column(temp_db):
 
 
 # ════════════════════════════════════════════════════════════════
-#  worker 层回归
+#  个人口径成本覆盖与母项指标回归
 # ════════════════════════════════════════════════════════════════
 
 
-@pytest.mark.ui
-def test_worker_personal_margin(qapp, sample_char_config):
-    """worker 的 _calc_personal_margin 走 result + 库存快照，不再直连蓝图库"""
-    from ui_qml.workers.industry_workers import BatchPlanCalcWorker
-
-    w = BatchPlanCalcWorker(
-        [],
-        sample_char_config,
-        mat_hub="Jita",
-        mat_price_type="sell",
-        prod_hub="Jita",
-        prod_price_type="sell",
-    )
-    result = {
-        "margin": 12.5,
-        "revenue_per_run": 1000.0,
-        "fees_per_run": 100.0,
-        "materials": [{"type_id": 1001, "qty": 10, "unit_price": 5.0}],
-    }
-    with patch(
-        "services.inventory_manager.get_inventory_cost_map",
-        return_value={1001: (10, 4.0)},
-    ):
-        personal = w._calc_personal_margin({"runs": 1, "parallels": 1}, result)
-    # 成本 = 10×4(库存) + 100(费用) = 140
-    assert personal == pytest.approx((1000 - 140) / 140 * 100, abs=0.005)
-    assert w._inv_map is not None  # 快照只取一次
-
-
-@pytest.mark.ui
-def test_mother_subitem_override_feeds_cost_and_profit(qapp, sample_char_config, temp_db, monkeypatch):
-    """拆解母项：子项自制价既进 overrides（供个人利润率），也**折算进成本/利润/利润率**。
-
-    用户 2026-10-07 拍板：成本/利润 改个人口径（10-03 曾定市场口径），所以这里返回的是
-    「(成本, 利润, 利润率, overrides)」四元组，`result` 本身仍不被修改。
-    子项产线的**产出量**走 `output_qty_by_plan`（这里 2 轮×1 件 = 2 件）→ 制造价摊成单件。
-    """
-    from ui_qml.workers.industry_workers import BatchPlanCalcWorker
-
-    w = BatchPlanCalcWorker(
-        [],
-        sample_char_config,
-        mat_hub="Jita",
-        mat_price_type="sell",
-        prod_hub="Jita",
-        prod_price_type="sell",
-    )
-    # 子项每轮产出查蓝图库（无人机 2002 = 1 件/轮）
-    monkeypatch.setattr(
-        "ui_qml.workers.industry_workers.get_container",
-        lambda: SimpleNamespace(db=temp_db),
-    )
-    mother = {"id": 1, "group_id": 10, "child_level": 0, "runs": 1, "parallels": 1}
-    result = {
-        "materials": [
-            {"type_id": 1001, "qty": 10, "unit_price": 5.0},  # 未拆解 → 10×5=50
-            {"type_id": 2002, "qty": 2, "unit_price": 999.0},  # 子项自制 → 整线制造价 5000
-        ],
-        "revenue": 20000.0,
-        "fees": 100.0,
-        "material_cost": 2048.0,
-        "profit": 20000.0 - 2048.0 - 100.0,
-        "margin": (20000.0 - 2048.0 - 100.0) / (2048.0 + 100.0) * 100.0,
-    }
-    base_results = {
-        1: (mother, result),
-        2: (
-            {
-                "id": 2,
-                "group_id": 10,
-                "child_level": 1,
-                "product_type_id": 2002,
-                "runs": 2,
-                "parallels": 1,
-            },
-            {"material_cost": 4800.0, "breakdown": {"installation_fee": 100.0}},
-        ),
-    }
-    mat, profit, margin, overrides = w._apply_mother_subitem_cost(mother, result, base_results)
-    # 子项制造价 = 材料 4800 + 作业费 100×2 runs = 5000（整线），产出 2 件 → 单件 2500
-    assert overrides == {2002: SubitemCost(unit_cost=2500.0, covered_qty=2.0)}
-    # 个人口径成本 = 50（未拆解的料）+ 2×2500（子项自制件）；利润/利润率随之重算
-    assert mat == pytest.approx(5050.0, abs=0.01)
-    assert profit == pytest.approx(20000.0 - 5050.0 - 100.0, abs=0.01)
-    assert margin == pytest.approx(profit / (mat + 100.0) * 100, abs=0.01)
-    # 入参 result 不被修改（调用方还要拿它留存市场口径）
-    assert result["material_cost"] == pytest.approx(2048.0, abs=0.01)
-    assert result["profit"] == pytest.approx(17852.0, abs=0.01)
-
-
-@pytest.mark.ui
-def test_ungrouped_mother_not_adjusted(qapp, sample_char_config):
-    """无子项的普通计划不受子项分摊影响：四个返回值都原样回吐 result 的口径。"""
-    from ui_qml.workers.industry_workers import BatchPlanCalcWorker
-
-    w = BatchPlanCalcWorker(
-        [],
-        sample_char_config,
-        mat_hub="Jita",
-        mat_price_type="sell",
-        prod_hub="Jita",
-        prod_price_type="sell",
-    )
-    plan = {"id": 1, "group_id": 0, "child_level": 0, "runs": 1, "parallels": 1}
-    result = {
-        "materials": [{"type_id": 1001, "qty": 10, "unit_price": 5.0}],
-        "revenue": 1000.0,
-        "fees": 100.0,
-        "material_cost": 0,
-        "profit": 0,
-        "margin": 0,
-    }
-    mat, profit, margin, overrides = w._apply_mother_subitem_cost(plan, result, {1: (plan, result)})
-    assert (mat, profit, margin, overrides) == (0, 0, 0, {})
-
-
-@pytest.mark.ui
-def test_personal_margin_uses_cost_override(qapp):
+def test_personal_margin_uses_cost_override():
     """子项自制件按其**自制单件价**计：覆盖到的按自制价，**缺口仍按市价**（不再当 0 成本）。"""
     from services.scoring_service import ScoringService
 
@@ -420,89 +298,6 @@ def test_adjust_mother_metrics_does_not_mutate_input():
     assert margin == pytest.approx(14850 / 5150 * 100, abs=0.01)
     assert overrides == {2002: SubitemCost(unit_cost=2500.0, covered_qty=2.0)}
     assert "material_cost" not in metrics  # 入参未被修改
-
-
-@pytest.mark.ui
-def test_worker_run_uses_personal_basis_for_cost_profit(qapp, sample_char_config, temp_db, monkeypatch):
-    """run()：成本/利润/利润率/ISK/h 走**个人口径**（同组自制件按自制单件价），市场口径另存 market_margin。
-
-    用户 2026-10-07 拍板：之前成本/利润按市场口径（自制件按买入市价），于是同一行会出现
-    「利润 −2.88 亿」+「个人利润率 +21%」自相矛盾、核算对话框也跟大表对不上。
-    """
-    from unittest.mock import patch
-
-    from ui_qml.workers.industry_workers import BatchPlanCalcWorker
-
-    # 子项每轮产出按蓝图查（无人机 2002 = 1 件/轮 × 2 轮 = 2 件）
-    monkeypatch.setattr(
-        "ui_qml.workers.industry_workers.get_container",
-        lambda: SimpleNamespace(db=temp_db),
-    )
-    mother = {"id": 1, "group_id": 10, "child_level": 0, "runs": 1, "parallels": 1}
-    child = {"id": 2, "group_id": 10, "child_level": 1, "product_type_id": 2002, "runs": 2, "parallels": 1}
-    w = BatchPlanCalcWorker(
-        [mother, child],
-        sample_char_config,
-        mat_hub="Jita",
-        mat_price_type="sell",
-        prod_hub="Jita",
-        prod_price_type="sell",
-    )
-    # 市场口径: 材料 10×5 + 2×999 = 2048；子项制造价 = 1100 + 50×2 = 1200 < 市场买入 1998
-    mother_result = {
-        "materials": [
-            {"type_id": 1001, "qty": 10, "unit_price": 5.0},
-            {"type_id": 2002, "qty": 2, "unit_price": 999.0},
-        ],
-        "revenue": 20000.0,
-        "fees": 100.0,
-        "material_cost": 2048.0,
-        "profit": 20000.0 - 2048.0 - 100.0,
-        "margin": (20000.0 - 2048.0 - 100.0) / (2048.0 + 100.0) * 100.0,
-        "revenue_per_run": 20000.0,
-        "fees_per_run": 100.0,
-        "score": 0,
-        "iskph": 0,
-        "calculated_time": 3600,
-        "daily_output": 0,
-    }
-    child_result = {
-        "material_cost": 1100.0,
-        "breakdown": {"installation_fee": 50.0},
-        "margin": 0,
-        "score": 0,
-        "iskph": 0,
-        "calculated_time": 3600,
-        "daily_output": 0,
-    }
-    captured: list = []
-    w.finished_signal.connect(captured.append)
-    with (
-        patch.object(
-            BatchPlanCalcWorker,
-            "_calc_base",
-            side_effect=lambda item: {1: mother_result, 2: child_result}.get(item.get("id"), {}),
-        ),
-        patch("services.inventory_manager.get_inventory_cost_map", return_value={}),
-    ):
-        w.run()
-    by_id = {r[0]: r for r in captured[0]}
-    mother_out = by_id[1]
-    market_margin = (20000.0 - 2048.0 - 100.0) / (2048.0 + 100.0) * 100.0
-    personal_material = 10 * 5.0 + 2 * 600.0  # 子项 2 件按自制单件价 600（1200 整线 ÷ 2 件）
-    personal_profit = 20000.0 - personal_material - 100.0
-    personal_margin = personal_profit / (personal_material + 100.0) * 100.0
-    # 市场利润率列 = 调整前留存的市场口径
-    assert mother_out[9] == pytest.approx(market_margin, abs=0.01)
-    # 成本/利润/利润率列 = 个人口径（自制件按自制价，不再按 999 的买入市价）
-    assert mother_out[5] == pytest.approx(personal_material, abs=0.01)
-    assert mother_out[1] == pytest.approx(personal_profit, abs=0.01)
-    assert mother_out[2] == pytest.approx(personal_margin, abs=0.005)
-    # ISK/h 与利润同口径：耗时 1h → 就是利润本身（旧写法取市场口径的 iskph）
-    assert mother_out[4] == pytest.approx(personal_profit, abs=0.01)
-    # 个人利润率（库存成本口径；本用例无库存 → 与利润率列同值）
-    assert mother_out[8] == pytest.approx(personal_margin, abs=0.01)
-    assert mother_out[8] > market_margin
 
 
 # ════════════════════════════════════════════════════════════════

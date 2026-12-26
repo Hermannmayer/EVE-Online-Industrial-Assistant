@@ -1,4 +1,4 @@
-"""Web/FastAPI 专属测试共享夹具（独立于 QML 测试，零 PySide6 控件依赖）。"""
+"""Web/FastAPI 专属测试共享夹具（独立于桌面 UI 测试，不依赖桌面 UI 控件）。"""
 
 from __future__ import annotations
 

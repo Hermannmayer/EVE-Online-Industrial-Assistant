@@ -25,7 +25,6 @@ from domain.scoring import BlueprintRecipe, Material, calc_manufacturing_score, 
 from services import market_index_service as mis
 from services.scoring_facade import _research_costs_fingerprint
 from services.scoring_service import ScoringService
-from ui_qml.workers.score_worker import ScoreW
 
 DEFAULT_SKILLS = {"工业理论": 5, "高级工业理论": 5, "经纪人关系学": 5, "高级经纪人关系学": 5, "会计学": 5}
 DEFAULT_CHAR = {"skills": DEFAULT_SKILLS}
@@ -1299,6 +1298,7 @@ class TestTotalMetricsWholeBatchMaterialCost:
 
 # ── Merged from test_phase0_market_scoring.py ──
 
+
 class _StubPrices:
     def __init__(self, prices: dict[tuple[int, str], float], volume: int = 0, sci: float = 0.05):
         self._prices = prices
@@ -1414,23 +1414,11 @@ def test_4_p0_2_reaction_uses_positive_structure_mult_job_fees_and_mat_mult():
     assert res["make_cost_per_unit"] == pytest.approx(round((15000.0 + expected_fees["total_fee"]) / 10, 2))
 
 
-def test_4_p0_3_research_costs_fingerprint_o1_and_score_worker_fallback_none():
+def test_4_p0_3_research_costs_fingerprint_o1():
     big_costs = {tid: float(tid) * 1.5 for tid in range(1, 200)}
     fp = _research_costs_fingerprint(big_costs, 42)
     assert fp == "63.0"
     assert _research_costs_fingerprint(None, 42) == ""
-
-    worker = ScoreW([{"id": 34}], is_mfg=True, cfg={"hub": "Jita", "char": "", "tax": 0.0})
-    with (
-        patch("ui_qml.workers.score_worker.get_container") as mock_gc,
-        patch("services.inventory_manager.get_default_mat_hangar_system_id", return_value=None),
-        patch("services.research_calculator.research_costs_batch", side_effect=RuntimeError("boom")),
-    ):
-        mock_gc.return_value.market_repo.get_batch_market_snapshot.return_value = {}
-        mock_gc.return_value.db.connect.side_effect = RuntimeError("db boom")
-        worker._calc_item = lambda row: row  # type: ignore[method-assign]
-        worker.run()
-    assert worker._research_costs is None
 
 
 def test_4_p0_4_market_index_splits_region_and_plex_anchors():

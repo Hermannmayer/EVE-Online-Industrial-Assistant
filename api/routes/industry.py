@@ -283,7 +283,7 @@ class MassParallelRequest(BaseModel):
     plan_ids: list[int] = Field(default_factory=list)
     mode: Literal["lines", "duration", "days"] = "lines"
     param: int = Field(default=10, ge=1, le=3650)
-    scope: Literal["children", "mothers", "all"] = "all"
+    scope: Literal["children", "mothers", "all"] = "children"
     respect_blueprints: bool = False
     auto_bind: bool = True
     slot_cap_mode: Literal["none", "free_running", "total_slots"] = "none"

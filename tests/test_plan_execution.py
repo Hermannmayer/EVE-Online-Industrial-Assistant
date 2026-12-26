@@ -1198,55 +1198,6 @@ class TestOutputPerRun:
         assert plan_execution.output_per_run(999999) == 1
 
 
-class TestCompletePlansCoordinator:
-    """下线协调函数 complete_plans（更新产出机库后逐条完成）"""
-
-    @staticmethod
-    def _patch_container(user_env, monkeypatch):
-        from types import SimpleNamespace
-
-        container = SimpleNamespace(db=user_env.db, scoring_service=lambda: user_env.scoring)
-        monkeypatch.setattr("ui_qml.views.industry.complete_plans_dialog.get_container", lambda: container)
-        return container
-
-    def test_complete_to_hangar(self, user_env, monkeypatch):
-        """下线到指定机库：更新 deposit_hangar_id 并入库"""
-        from ui_qml.views.industry.complete_plans_dialog import complete_plans
-
-        self._patch_container(user_env, monkeypatch)
-        pid = _insert_plan(user_env.db, status="ready", runs=2, parallels=1, deposit_hangar_id=None)
-        plan = _get_plan(user_env.db, pid)
-        result = complete_plans([plan], 1)
-        assert result["completed"] == 1
-        assert result["deposited"] == 1
-        assert result["removed"] == 0
-        assert result["failed"] == []
-        assert result["skipped"] == []
-        assert result["failed_reasons"] == []
-        # 06-3 同族：成功消息不再丢弃（入库提示随结果回传，单行入口据此弹窗）
-        assert result["shortfalls"] == []
-        assert any("入库" in note for note in result["notices"]), result["notices"]
-        db_plan = _get_plan(user_env.db, pid)
-        assert db_plan["status"] == "completed"
-        assert db_plan["deposit_hangar_id"] == 1
-        assert inventory_manager.get_hangar_stock(1)[2001] == 2  # runs×parallels×per_run
-
-    def test_no_auto_deposit(self, user_env, monkeypatch):
-        """hangar_id=-1（不自动入库）→ deposit 置 NULL，仍完成但不入库"""
-        from ui_qml.views.industry.complete_plans_dialog import complete_plans
-
-        self._patch_container(user_env, monkeypatch)
-        pid = _insert_plan(user_env.db, status="ready", runs=2, parallels=1, deposit_hangar_id=1)
-        plan = _get_plan(user_env.db, pid)
-        result = complete_plans([plan], -1)
-        assert result["completed"] == 1
-        assert result["deposited"] == 0
-        db_plan = _get_plan(user_env.db, pid)
-        assert db_plan["status"] == "completed"
-        assert db_plan["deposit_hangar_id"] is None
-        assert 2001 not in inventory_manager.get_hangar_stock(1)
-
-
 class TestMaterialCostSnapshot:
     """启动时成本快照：入库/撤销按**启动那一刻**的成本，不被在产期间的价格重算改写。"""
 

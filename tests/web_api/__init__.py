@@ -1,1 +1,1 @@
-"""Web/FastAPI 专属测试包（与 QML UI 测试严格隔离，零 PySide6 依赖）。"""
+"""Web/FastAPI 专属测试包（与桌面 UI 测试严格隔离，不依赖桌面 UI 框架）。"""

@@ -1,4 +1,4 @@
-"""阶段 1 止血与地基回归测试（Web/FastAPI 专属，零 PySide6 依赖）。"""
+"""阶段 1 止血与地基回归测试（Web/FastAPI 专属，不依赖桌面 UI 框架）。"""
 
 from __future__ import annotations
 

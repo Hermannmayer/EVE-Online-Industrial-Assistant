@@ -271,6 +271,7 @@ def resolve_char_buy_broker_pct(hub: str = "Jita") -> tuple[float, str]:
         rate = calc_broker_rate(skills, market_data)
         return round(max(0.0, float(rate)), 2), ch
     except Exception:
+        log.debug("解析角色买单中介费率失败，使用默认基础费率", exc_info=True)
         return 3.0, "默认基础"
 
 

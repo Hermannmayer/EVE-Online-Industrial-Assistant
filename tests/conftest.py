@@ -11,12 +11,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
-# 测试分档由 marker 驱动（见 scripts/run_tests.sh）：
-#   fast  = 纯计算/轻服务白名单
-#   ui    = Qt 界面 + 真 QThread
-# validate = -m "not ui"，ui-retest = -m "ui"，二者互斥覆盖全部用例。
+# 测试分档由 marker 驱动：fast = 纯计算/轻服务白名单；其余业务测试归默认档。
 
 
 # ════════════════════════════════════════════════════════════════
@@ -24,8 +20,8 @@ from PySide6.QtWidgets import QApplication
 # ════════════════════════════════════════════════════════════════
 #
 # 约定（docs/dev/testing.md「测试边界」）原先只有散文，没有任何执行点 —— 同一档被跑第二遍、
-# `--lf` 在没有失败项时退化成**整档**、两个整档同时对撞（实测两个 `-m ui` 一起卡在
-# QQuickWidget 死锁上白烧十几分钟），这些都只在「事后自述」里才看得见。这里补三道闸：
+# `--lf` 在没有失败项时退化成**整档**、两个整档同时对撞只会互相拖慢，这些都只在「事后自述」
+# 里才看得见。这里补三道闸：
 #
 #   1. 重复闸：同一档（同一 marker 整档 / 同一组文件）窗口期内已跑绿 → 拒绝启动；
 #   2. 并发闸：已有整档在跑 → 拒绝再起整档（点名不同文件仍可并行）；
@@ -124,90 +120,6 @@ def _refuse(reason: str) -> None:
     )
 
 
-# ════════════════════════════════════════════════════════════════
-#  跑测环境守卫：Windows 上禁止用 offscreen 平台
-# ════════════════════════════════════════════════════════════════
-#
-# 本仓用 `QQuickWidget` 承载 QML 页面（`ui_qml/host.py::PageHost`）。**Windows +
-# `QT_QPA_PLATFORM=offscreen`** 这个组合下，`PageHost.setSource()` 会卡在 Qt 的 QML 线程上
-# 永远不返回（`QQmlThread` 空转、无 Python 栈、换哪个对话框都能中）：
-#
-#   Thread 0x... [QQmlThread] (most recent call first):
-#     <no Python frame>
-#   Thread 0x... (most recent call first):
-#     File "ui_qml/host.py", line 66 in __init__      ← self.setSource(...)
-#
-# 2026-09-27 记过一次（当时把整个 `ui-retest` 档拖成无摘要），2026-10-05 本机又踩：
-# 同一个 `tests/test_qt_noise.py` 真平台 **2.36s 通过**、offscreen **卡死**；
-# `tests/test_qml_dialogs.py` 同样是「offscreen 卡第一个用例、真平台全绿」。
-#
-# 这条规矩原先只写在 `docs/dev/testing.md` 的散文里 —— 没人看，所以这里做成**硬门**：
-# 与其让人在「随机卡死、没有栈」上白烧半小时，不如启动就拒绝并说清原因。
-#
-# Linux CI（无显示器）**必须**用它，且 CI 只跑 `-m "not ui"`（非 QML 档）—— 故守卫只在
-# Windows 生效。确要压过去做实验：`EVE_ALLOW_OFFSCREEN_TESTS=1`。
-
-_WINDOWS = "win32"
-_OFFSCREEN_ALLOW_ENV = "EVE_ALLOW_OFFSCREEN_TESTS"
-
-
-def offscreen_is_forbidden(platform_name: str, qpa_platform: str, allow_env: str) -> bool:
-    """这次跑测是否该因 offscreen 平台被拒（纯函数，便于单测）。
-
-    `allow_env` 传 `EVE_ALLOW_OFFSCREEN_TESTS` 的值：`"1"` = 显式放行。
-    """
-    if platform_name != _WINDOWS:
-        return False
-    if (qpa_platform or "").strip().lower() != "offscreen":
-        return False
-    return allow_env != "1"
-
-
-def _refuse_offscreen() -> None:
-    pytest.exit(
-        "\n[跑测环境] 检测到 Windows + QT_QPA_PLATFORM=offscreen —— 这个组合下 QQuickWidget 会卡死在\n"
-        "  `PageHost.setSource()`（Qt 的 QML 线程空转、没有 Python 栈；现场记录见 tests/conftest.py）。\n"
-        "  本仓测试**不需要**离屏：Windows 上默认就跑真平台（多数用例不 show()，少数窗口一闪而过）。\n"
-        "  请去掉该环境变量后重跑，例如：\n"
-        "      Remove-Item Env:\\QT_QPA_PLATFORM      # PowerShell\n"
-        "  确要压过去做实验：EVE_ALLOW_OFFSCREEN_TESTS=1\n",
-        returncode=2,
-    )
-
-
-def pytest_configure(config) -> None:
-    """会话级 Qt 消息处理器：丢掉 **Qt 自带 QML** 的告警（判据与生产同一份）。
-
-    生产在 `Main.py` 里装处理器、且只在「退出已开始」之后丢这类噪音
-    （`core.qt_noise` 说明：FluentWinUI3 自己的 `qrc:` 文件在引擎拆除期成片报 null，
-    不是我们的 QML 写错了）。**测试里要一直丢**：测试就是「建窗口 → `deleteLater()`」
-    的循环，析构随时发生，而 `begin_shutdown()` 只在 `closeEvent` 里调，于是同一批
-    噪音一直刷 —— 本机整档 `-m ui` 实测 **6 MB stderr**，既拖慢跑测、又把真正的告警
-    埋掉（`ci.yml` 还记过「管道写满会让 QML 线程与主线程死锁」）。我们自己 `.qml` 的
-    告警一条都不丢。
-
-    其余消息照生产的做法转给 `core.logger`，测试输出与真机同形同源。
-    """
-    from PySide6.QtCore import QtMsgType, qInstallMessageHandler
-
-    from core import qt_noise
-    from core.logger import log
-
-    def _handler(msg_type, _context, message: str) -> None:
-        if qt_noise.is_qt_internal_qml(str(message)):
-            return
-        if msg_type == QtMsgType.QtDebugMsg:
-            log.debug(message)
-        elif msg_type == QtMsgType.QtWarningMsg:
-            log.warning(message)
-        elif msg_type == QtMsgType.QtCriticalMsg:
-            log.error(message)
-        elif msg_type == QtMsgType.QtFatalMsg:
-            log.critical(message)
-
-    qInstallMessageHandler(_handler)
-
-
 def _drop_active_entry() -> None:
     entry = _STATE.pop("entry", None)
     if entry is None:
@@ -221,12 +133,6 @@ def _drop_active_entry() -> None:
 def _enter_test_run_gate(config) -> None:
     if _opt(config, "collectonly"):
         return
-    # 平台守卫**不受账本开关影响**：它是「换了平台就必挂」的硬伤，
-    # 不是「同一档别跑第二遍」的流程约定。
-    if offscreen_is_forbidden(
-        sys.platform, os.environ.get("QT_QPA_PLATFORM", ""), os.environ.get(_OFFSCREEN_ALLOW_ENV, "")
-    ):
-        _refuse_offscreen()
     if os.environ.get("EVE_TEST_LEDGER") == "0":
         return
     # xdist worker 不参与账本：控制器进程已经登记过一次，每个 worker 再登记会被判
@@ -302,38 +208,7 @@ def pytest_sessionfinish(session, exitstatus) -> None:
         _drop_active_entry()
         _STATE.clear()
         return
-    _teardown_qt_leftovers()
     _leave_test_run_gate(session, exitstatus)
-
-
-def _teardown_qt_leftovers() -> None:
-    """会话结束前，把还活着的 QML 宿主 / 顶层窗口在**事件循环还在**的时候拆掉。
-
-    为什么：Qt 在解释器退出阶段按自己的顺序销毁残留对象，顺序不受我们控制。整档
-    `-m ui`（58 个模块）实测会在**测试全部跑完、摘要都打出来之后**以 `0xC000041D`
-    （回调里未处理异常）收场 —— 拿到 1156 passed 却拿不到退码 0，CI 照样判红。
-    6 个重 UI 文件一起跑是干净的（252 passed / exit 0），只有攒到整档才出。
-
-    这段只做「关窗 → 清 DeferredDelete → 跑一轮事件循环」，不改任何业务状态：
-    测试用的 settings / 窗口几何在 `isolate_*` fixture 里已经指向临时文件。
-    """
-    from PySide6.QtCore import QEvent
-    from PySide6.QtGui import QGuiApplication
-
-    app = QApplication.instance()
-    # 用 isinstance 而不是 `is None`：stub 里 instance() 返回 QCoreApplication | None，
-    # 而 topLevelWidgets() 定义在 QApplication 上 —— mypy 会报 attr-defined
-    # （2026-11-12 起 CI 的 test (3.14) 档每次 push 都红就是这一条）。运行时顺带挡住
-    # 「拿到的是裸 QCoreApplication」这种不该出现的情况。
-    if not isinstance(app, QApplication):
-        return
-    for window in list(QGuiApplication.topLevelWindows()):
-        window.close()
-    for widget in list(app.topLevelWidgets()):
-        widget.close()
-        widget.deleteLater()
-    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    app.processEvents()
 
 
 @pytest.fixture(autouse=True)
@@ -357,99 +232,16 @@ def _refuse_network(*args, **kwargs):
 
 @pytest.fixture(autouse=True)
 def no_auto_price_download(monkeypatch):
-    """阻断应用**自动发起**的网络：价格检查/下载、SDE/ESI 初始化。
-
-    原先这里 patch 的是 `MainWindow._init_price_check` —— Widgets 外壳的一个私有方法。
-    外壳换成 QML（批次 6.1）之后那个 patch 点**直接消失**，而它在 autouse fixture 里，
-    等于每个测试的 setup 都炸。教训：**别把全局安全网挂在某一层外壳的私有方法上**。
-
-    现在挂在**会自己发请求的那几个入口**上（两条价格 worker + 价格更新服务 +
-    工业数据 worker），与外壳无关、与页面无关：谁在什么时候起线程都拦得住。
-
-    **不**在 `aiohttp.ClientSession` 这一层封：那样会把 `test_client.py` /
-    `test_price_history.py` 这些「用 mock 会话测客户端本身」的用例一起打挂
-    —— 它们要的正是真实的 ClientSession 语义。
-
-    **工业数据 worker（2026-10-01 补）**：`IndustryPage.__init__` 排了
-    `QTimer.singleShot(200, _check_industry_data)`；没有本地 `database/reference.db`
-    时（CI）必然判定数据缺失、起 `IndustryDataWorker`（QThread）去拉 ESI。线程会一直跑，
-    而页面随用例析构 → `QThread: Destroyed while thread '' is still running` 直接把
-    整个进程 abort（Windows `0xC0000409` / Linux SIGABRT），同进程**后续**用例一并陪葬
-    （实测：`test_qt_noise.py` 那条建外壳的用例会把 `test_research_calculator.py` 的 SCI
-    两条与 `test_watchlist_manager.py` 带红）。这里让它空转即可。
-    """
+    """阻断应用自动发起的价格刷新，避免测试访问网络。"""
     from services.importers import getprices
-    from ui_qml.workers import industry_page_workers, main_window_workers
 
-    monkeypatch.setattr(main_window_workers.PriceCheckWorker, "run", _refuse_network)
-    monkeypatch.setattr(main_window_workers.PriceUpdateWorker, "run", _refuse_network)
     monkeypatch.setattr(getprices, "run_price_update", _refuse_network)
-    monkeypatch.setattr(industry_page_workers.IndustryDataWorker, "run", _refuse_network)
     yield
-
-
-@pytest.fixture(autouse=True)
-def _reset_qt_noise_state():
-    """复位 `core.qt_noise` 的退出标记。
-
-    它是**进程级全局**：某个用例跑过 `begin_shutdown()`（构造外壳并关窗就会）之后，
-    同进程后续用例的 `ShellWindowBridge.notify()` 会静默变成空操作 —— 表现为
-    「后面的外壳用例莫名其妙拿不到 QML 更新」，且很难查。每个用例结束复位。
-    """
-    yield
-    from core import qt_noise
-
-    qt_noise._shutting_down = False
-
-
-@pytest.fixture(autouse=True)
-def _flush_deferred_deletes():
-    """每个用例结束后把 `DeferredDelete` 事件清干净 —— 别把 QML 宿主堆到下一次清。
-
-    QML 宿主的析构走 `deleteLater()`，而它**要等事件循环处理 `DeferredDelete` 才会真删**。
-    测试之间没人跑事件循环（pytest 也不跑），于是：
-
-    - 每个用例 `deleteLater()` 掉的对话框/页面/外壳都被搁置；
-    - 攒到 `tests/test_qml_shell.py::test_theme_change_after_the_window_is_destroyed_is_harmless`
-      里那句 `app.sendPostedEvents(None, DeferredDelete)` —— 那是**整档里第一次真正清账**，
-      一次性销毁几十个模块累积下来的上百个 QML 宿主与引擎（每个都带自己的 `QQmlEngine`
-      和 QML 线程）→ 直接卡死（2026-10-05 整档 `-m ui` 复现：stdout 停在那个用例、
-      `faulthandler_timeout=120` 整点超时、栈在 `sendPostedEvents`）。
-
-    每个用例结束时清一次，「一次清一批」变成「一次清一个」，卡死的前提就不成立了。
-    顺带的好处：上一个用例的窗口不会活到下一个用例（主题/置顶这类进程级状态更干净）。
-
-    ⚠️ **只 `sendPostedEvents(DeferredDelete)`，不跑 `processEvents()`**：要的只是把
-    `deleteLater()` 排下的删除事件清掉，而 `processEvents()` 会把**任意**排队工作也跑一遍
-    —— 那等于在 teardown 里跑业务事件（QThread 收尾、信号回调都可能被提前触发），
-    实测把「碰已析构对象」的窗口放大到别的用例头上（2026-10-05 审计：崩溃落在一个
-    只跑 worker 的用例的 teardown，末句是 `QObject::disconnect: Unexpected nullptr`）。
-    `ShellWindow._teardown_qml` 的注释也写着：真删 `deleteLater` 靠 `sendPostedEvents`，
-    `processEvents()` 在嵌套层级不匹配时**不**处理它。
-    """
-    yield
-    app = QApplication.instance()
-    if app is None:
-        return
-    from PySide6.QtCore import QEvent
-
-    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture(autouse=True)
 def no_auto_daily_backup(monkeypatch):
-    """测试里绝不跑「每天一次的用户数据备份」—— 它是**写磁盘 + 写 settings.json** 的副作用。
-
-    回归背景（2026-09-28）：`ShellWindow.__init__` 挂了
-    `QTimer.singleShot(1200, _maybe_daily_backup)`，测试的事件循环只要跑到 1.2s 就会触发：
-
-    - 往**真实**的 `database/backups/user/` 写备份（`mock_db` 不替换 `DB_PATH_MAP`）；
-    - 调 `user_settings.set_last_backup_date` → 触发 `save_settings`，于是
-      `test_shell_state.py::test_pin_is_session_only_and_never_restored`（它断言
-      「置顶不该落盘 ⇒ save_settings 一次都不该被调」）被这条无关的写入搞红。
-
-    ⚠️ 只关这**一个**开关，不动 `DB_PATH_MAP`（动它会构造出缺表的空库，把页面建页打挂）。
-    """
+    """禁用每日自动备份，避免测试写入真实备份目录与 settings.json。"""
     monkeypatch.setattr("services.user_settings.get_backup_enabled", lambda: False)
 
 
@@ -464,32 +256,9 @@ def isolate_char_config(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def isolate_user_settings(tmp_path, monkeypatch):
-    """把 settings.json 指向临时文件 —— 测试绝不写用户真实数据。
-
-    回归背景：tests/test_ui_main_window.py 用 patch 替换 user_settings.load_settings
-    后构造 MainWindow；MainWindow.__init__ → theme.apply_theme → save_theme_preference
-    → save_settings（read-modify-write）此时读到的是 patch 的返回值，于是把真实
-    data/settings.json 全量覆盖成那个字典（用户的默认机库等设置被擦除）。
-    """
+    """把 settings.json 与聊天历史指向临时文件，测试不写用户真实数据。"""
     monkeypatch.setattr("services.user_settings.SETTINGS_PATH", str(tmp_path / "settings.json"))
     monkeypatch.setattr("services.ai_chat_store.history_path", lambda: str(tmp_path / "ai_chat_history.json"))
-    yield
-
-
-@pytest.fixture(autouse=True)
-def isolate_window_geometry(tmp_path, monkeypatch):
-    """把窗口几何文件指向临时文件 —— 测试绝不写用户真实的 `data/window_geometry.json`。
-
-    回归背景：`ShellWindow.__init__` 无条件 `theme.set_geometry_file(window_geometry_file())`，
-    而 `closeEvent` 会 `save_window_geometry`。跑一次 UI 档就等于把测试平台下的窗口坐标
-    （离屏虚拟屏只有 800x800）写回用户真实文件；该文件在开发机上还是**跨 worktree 的硬链接**，
-    于是「测试把主窗口挪到屏幕外」这种故障能被一次测试跑出来。
-
-    patch 的是 `ui_qml.shell_window` 里的模块级名字（`shell_window.py:32` 是
-    `from core.paths import … window_geometry_file`，import 时已绑定），这样才命中
-    `__init__` 里的那次调用。
-    """
-    monkeypatch.setattr("ui_qml.shell_window.window_geometry_file", lambda: str(tmp_path / "window_geometry.json"))
     yield
 
 
@@ -774,34 +543,6 @@ def _mock_db_manager():
     manager.connect.return_value = cm
     manager.direct_connect.return_value = conn
     return manager
-
-
-# ════════════════════════════════════════════════════════════════
-#  Fixtures — Session / Qt
-# ════════════════════════════════════════════════════════════════
-
-
-@pytest.fixture(scope="session")
-def qapp():
-    """提供全局 QApplication 实例，供 PySide6 UI 测试使用"""
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication([])
-    # QML 控件样式必须与生产一致（见 Main.py 同名调用）。
-    # 不设会用平台默认样式 —— Windows 上是**原生**样式，它禁止自定义
-    # background/indicator/contentItem，会为 FTextField/FSpinBox 等自定义组件
-    # 刷「The current style does not support customization of this control」告警，
-    # 且渲染结果与真实运行不同。必须在加载任何 QML 之前设置。
-    from PySide6.QtQuickControls2 import QQuickStyle
-
-    QQuickStyle.setStyle("FluentWinUI3")
-    yield app
-
-
-@pytest.fixture(scope="session")
-def app(qapp):
-    """qapp 的别名，与默认 fixture 命名保持一致"""
-    yield qapp
 
 
 # ════════════════════════════════════════════════════════════════

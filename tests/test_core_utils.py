@@ -33,7 +33,6 @@ from core.paths import (
     reference_db_path,
     user_db_path,
 )
-from tests.conftest import offscreen_is_forbidden
 
 pytestmark = pytest.mark.fast
 
@@ -338,25 +337,6 @@ def test_install_background_hooks_registers_thread_excepthook(tmp_path, monkeypa
     install_background_hooks()
 
 
-# ── tests.conftest offscreen guard ───────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("platform_name", "qpa_platform", "allow_env", "expected"),
-    [
-        ("win32", "offscreen", "", True),
-        ("win32", "OFFSCREEN ", "", True),
-        ("win32", "offscreen", "1", False),
-        ("win32", "", "", False),
-        ("win32", "minimal", "", False),
-        ("linux", "offscreen", "", False),
-        ("darwin", "offscreen", "", False),
-    ],
-)
-def test_offscreen_guard_only_refuses_windows(platform_name, qpa_platform, allow_env, expected):
-    assert offscreen_is_forbidden(platform_name, qpa_platform, allow_env) is expected
-
-
 # ── build_release ────────────────────────────────────────────────
 
 
@@ -588,7 +568,6 @@ def test_is_watched_path_filters_background_vs_source(tmp_path):
     root = tmp_path
     assert wat(root / "core" / "logger.py") is True
     assert wat(root / "services" / "plan_decompose.py") is True
-    assert wat(root / "ui_qml" / "views" / "industry_view.py") is True
     assert wat(root / "Main.py") is True
     assert wat(root / ".claude" / "worktrees" / "z" / "dev.py") is False
     assert wat(root / "tests" / "test_dev.py") is False

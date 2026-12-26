@@ -102,7 +102,6 @@ def test_no_esi_endpoint_in_ai_chain() -> None:
     targets = [
         *_ai_tools_py_files(),
         REPO_ROOT / "services" / "ai_client.py",
-        REPO_ROOT / "ui_qml" / "bridge" / "ai_bridge.py",
     ]
     for path in targets:
         tree = ast.parse(path.read_text(encoding="utf-8"))

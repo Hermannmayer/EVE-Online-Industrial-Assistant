@@ -1,31 +1,25 @@
-"""市场监控（Market Pulse）统一回归测试套件。
+"""市场监控（Market Pulse）统一回归测试套件：纯后端领域、服务与数据层回归。
 
-合并自原 test_market_pulse_{v7,v8,v9,v10,v11,redesign}.py，按领域分节组织：
-1. 经济晴雨表 / PLEX-SP 纯内存重算与缓存版本
-2. LP 商店筛选、BPC 倍数与流动性评分
-3. 宏观板块定义、数据同步中心与事件总线 / 告警冷却
-4. AI 研判持久化（mkt v6 ai_brief_cache）、取消守卫与卡片提议
-5. Market Pulse Redesign 后端服务契约与 AI 联动
-6. QML 结构与硬约束守卫（含 PlexSpPane 拆分校验与零禁用语法）
+按领域分节组织：
+1. 经济晴雨表 / PLEX-SP 纯内存重算与 BOM 成本公式
+2. 宏观板块定义、数据同步中心与告警冷却
+3. AI 研判持久化（mkt v6 ai_brief_cache）与快照接地
+4. 后端服务契约、AI 工具与研判 JSON 解析
 """
 
 from __future__ import annotations
 
 import contextlib
 import inspect
-import json
-import re
 import sqlite3
 import time
 from datetime import date, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 import pytest
-from PySide6.QtCore import QObject
 
 from services import (
-    ai_chat_store,
+    ai_brief_service,
     ai_market,
     ai_tools,
     market_advice_service,
@@ -33,10 +27,6 @@ from services import (
     market_movers_service,
 )
 from services.schema_migrations import _migrate_mkt_v5_to_v6
-from ui_qml.bridge import ai_bridge
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-
 
 # ── Shared DB fixture helpers ──────────────────────────────────────────────
 
@@ -191,7 +181,7 @@ def _make_main_mkt_db(tmp_path: Path):
     return _FakeDb()
 
 
-# ── 1. Economic Barometer / PLEX-SP & Cache Version ────────────────────────
+# ── 1. Economic Barometer / PLEX-SP & BOM Cost Engine ──────────────────────
 
 
 def test_barometer_in_memory_recompute_zero_sqlite() -> None:
@@ -294,6 +284,7 @@ def test_barometer_v8_sp_table_and_monthly_series() -> None:
         sp_tier="5to50m",
         monthly_plex=325,
     )
+    assert res is not None
     assert len(res["brain_monthly_gross_series"]) == 30
     assert len(res["brain_monthly_net_series"]) == 30
     assert res["plex_pct_90d"] is not None
@@ -307,40 +298,6 @@ def test_barometer_v8_sp_table_and_monthly_series() -> None:
         assert "premium_vs_omega_pct" in row
 
 
-def test_cache_schema_version_8_rejects_stale_cache(tmp_path: Path, monkeypatch) -> None:
-    from ui_qml.bridge import market_pulse_bridge as mpb
-
-    assert mpb._CACHE_SCHEMA_VERSION == 8
-    cache_file = tmp_path / "market_pulse_cache.json"
-    cache_file.write_text(json.dumps({"schema_version": 6, "payload": {"foo": 1}}), encoding="utf-8")
-    monkeypatch.setattr(mpb, "_cache_path", lambda rid: cache_file)
-    assert mpb._load_cached_payload(10000002) == {}
-
-
-def test_format_catalog_row_compact_price_and_numeric_sort_fields() -> None:
-    """_format_catalog_row 使用紧凑现价 + 完整悬停现价 + 数值排序字段，并保留显式 0 成交额。"""
-    from ui_qml.bridge.market_pulse_bridge import _format_catalog_row
-
-    row = _format_catalog_row(
-        {
-            "type_id": 28844,
-            "name": "方舟级",
-            "price": 6_892_000_000.0,
-            "chg_1d": -14.81,
-            "chg_7d": 0.09,
-            "margin_pct": -5.11,
-            "daily_isk": 0.0,
-        }
-    )
-    assert row["priceText"] == "6.89B"
-    assert "6,892,000,000" in row["priceFullText"]
-    assert row["priceVal"] == 6_892_000_000.0
-    assert row["chg1dVal"] == -14.81
-    assert row["chg7dVal"] == 0.09
-    assert row["marginPctVal"] == -5.11
-    assert row["dailyIskVal"] == 0.0
-
-
 def test_bom_cost_engine_me_formula() -> None:
     """Shared BOM cost engine applies EVE ceil ME formula accurately."""
     from services.bom_cost_engine import _calc_effective_qty
@@ -350,142 +307,7 @@ def test_bom_cost_engine_me_formula() -> None:
     assert _calc_effective_qty(15, me=10, runs=1) == 14  # ceil(13.5) = 14
 
 
-# ── 2. LP Store Filtering, BPC Multiplier & Liquidity Score ───────────────
-
-
-def test_lp_memory_filter_preserves_all_corps(qtbot) -> None:
-    """LP 商店按单一军团或高成交额筛选时，lpCorps 下拉候选绝不丢失其他军团。"""
-    from ui_qml.bridge.market_pulse_bridge import MarketPulseBridge
-
-    bridge = MarketPulseBridge()
-    bridge._apply_lp_rates(
-        {
-            "synced": True,
-            "updated_at": "2026-12-20 18:00",
-            "factions": [
-                {"faction": "米玛塔尔", "offer_count": 10},
-                {"faction": "加达里", "offer_count": 12},
-                {"faction": "艾玛", "offer_count": 8},
-            ],
-            "corps": [
-                {"corp_id": 1000182, "corp_name": "共和国舰队", "faction": "米玛塔尔"},
-                {"corp_id": 1000180, "corp_name": "加达里海军", "faction": "加达里"},
-                {"corp_id": 1000179, "corp_name": "帝国海军", "faction": "艾玛"},
-            ],
-            "rows": [
-                {
-                    "corp_id": 1000182,
-                    "corp_name": "共和国舰队",
-                    "faction": "米玛塔尔",
-                    "type_id": 101,
-                    "name": "共和舰队加力",
-                    "offer_type": "item",
-                    "lp_cost": 10000,
-                    "isk_cost": 5_000_000,
-                    "req_cost": 1_000_000,
-                    "sell_price": 30_000_000,
-                    "buy_price": 25_000_000,
-                    "daily_isk_30d": 800_000_000,
-                    "isk_per_lp": 2200.0,
-                },
-                {
-                    "corp_id": 1000180,
-                    "corp_name": "加达里海军",
-                    "faction": "加达里",
-                    "type_id": 102,
-                    "name": "加达里海军导弹发射器",
-                    "offer_type": "item",
-                    "lp_cost": 20000,
-                    "isk_cost": 10_000_000,
-                    "req_cost": 2_000_000,
-                    "sell_price": 70_000_000,
-                    "buy_price": 60_000_000,
-                    "daily_isk_30d": 200_000_000,
-                    "isk_per_lp": 2700.0,
-                },
-            ],
-        },
-        is_full_load=True,
-    )
-
-    assert len(bridge.lpCorps) == 3
-    bridge.filterLpStoreV2("", 1000182, 5e8, "sell", "", "all")
-    assert len(bridge.lpCorps) == 3
-    assert len(bridge.lpRates["rows"]) == 1
-    assert bridge.lpRates["rows"][0]["corpName"] == "共和国舰队"
-
-    bridge.filterLpStoreV2("", 1000182, 9e12, "sell", "", "all")
-    assert len(bridge.lpCorps) == 3
-    assert len(bridge.lpRates["rows"]) == 0
-
-
-def test_lp_row_bpc_multiplies_product_qty() -> None:
-    from ui_qml.bridge.market_pulse_bridge import MarketPulseBridge
-
-    dummy = MarketPulseBridge.__new__(MarketPulseBridge)
-    row = MarketPulseBridge._format_lp_row(
-        dummy,
-        {
-            "item_name": "测试弹药 BPC",
-            "corp_name": "帝国海军",
-            "faction": "艾玛",
-            "offer_type": "bpc",
-            "lp_cost": 1000,
-            "isk_cost": 100_000.0,
-            "req_cost": 0.0,
-            "build_cost": 50_000.0,
-            "sell_price": 100.0,
-            "buy_price": 80.0,
-            "qty": 1,
-            "product_qty": 5000,
-            "daily_isk_30d": 1e9,
-        },
-        price_mode="sell",
-        tax_rate=0.036,
-    )
-    assert row is not None
-    # 5000 * 100 * (1 - 0.036) - 150000 = 482000 - 150000 = 332000 -> 332.0 ISK/LP
-    assert row["iskPerLp"] > 300.0
-    assert row["sellIskPerLpText"] != row["buyIskPerLpText"]
-
-
-def test_lp_row_dual_profit_and_liquidity_score() -> None:
-    """_format_lp_row computes instant/order ISK/LP and liquidityScore without AttributeError."""
-    from ui_qml.bridge.market_pulse_bridge import MarketPulseBridge
-
-    bridge = MarketPulseBridge.__new__(MarketPulseBridge)
-    bridge._tax_sales = 5
-    bridge._tax_broker = 5
-    bridge._lp_price_mode = "sell"
-    bridge._favorite_lp_corps = ["Caldari Navy"]
-
-    row = bridge._format_lp_row(
-        {
-            "faction": "Caldari State",
-            "corp_id": 1000035,
-            "corp_name": "Caldari Navy",
-            "type_id": 12345,
-            "name": "Caldari Navy Ballistic Control System",
-            "lp_cost": 40000,
-            "isk_cost": 40_000_000,
-            "qty": 1,
-            "product_qty": 1,
-            "sell_price": 120_000_000,
-            "buy_price": 105_000_000,
-            "daily_isk_30d": 5_000_000_000,
-            "daily_vol_30d": 42,
-            "reliable": True,
-        },
-        price_mode="sell",
-        tax_rate=0.036,
-    )
-    assert row["orderIskPerLpText"] != "—"
-    assert row["instantIskPerLpText"] != "—"
-    assert row["liquidityScore"] > 0
-    assert row["isFavoriteCorp"] is True
-
-
-# ── 3. Macro Sectors, Data Sync Center, Event Bus & Trigger Cooldown ──────
+# ── 2. Macro Sectors, Data Sync Center & Trigger Cooldown ─────────────────
 
 
 def test_macro_sector_defs_expanded_benchmarks() -> None:
@@ -533,28 +355,6 @@ def test_data_sync_cache_generation_and_skipped_not_fresh(tmp_path: Path) -> Non
     conn.close()
 
 
-def test_sync_event_bus_and_queued_bridge_signature() -> None:
-    """Sync event bus broadcasts (domains, generation) and MarketPulseBridge._on_sync_event accepts 2 args."""
-    from services import data_sync_service
-    from ui_qml.bridge.market_pulse_bridge import MarketPulseBridge
-
-    received: list[tuple[list[str], int]] = []
-
-    def _cb(domains: list[str], gen: int) -> None:
-        received.append((list(domains), int(gen)))
-
-    data_sync_service.subscribe_sync_event(_cb)
-    try:
-        gen = data_sync_service.bump_cache_generation()
-        assert len(received) >= 1
-        assert received[-1][1] == gen
-    finally:
-        data_sync_service.unsubscribe_sync_event(_cb)
-
-    sig = inspect.signature(MarketPulseBridge._on_sync_event)
-    assert len(sig.parameters) >= 3  # self, domains, generation
-
-
 def test_persistent_trigger_cooldown_dedup() -> None:
     """_should_fire_persistent_trigger 在 30 分钟冷却期内抑制无显著变化的重复告警。"""
     from services.market_chain_service import _TRIGGER_LAST_FIRED, _should_fire_persistent_trigger
@@ -570,7 +370,7 @@ def test_persistent_trigger_cooldown_dedup() -> None:
         _TRIGGER_LAST_FIRED.pop(key, None)
 
 
-# ── 4. AI Brief Persistence, Grounding, Cancel Guard & Card Proposals ─────
+# ── 3. AI Brief Persistence & Grounding ────────────────────────────────────
 
 
 def test_ai_brief_sqlite_persistence(tmp_path: Path, monkeypatch) -> None:
@@ -590,8 +390,8 @@ def test_ai_brief_sqlite_persistence(tmp_path: Path, monkeypatch) -> None:
         "mode_label": "AI 深度研判",
         "error": "",
     }
-    ai_bridge._save_persisted_ai_brief("market", entry)
-    loaded = ai_bridge._load_persisted_ai_briefs()
+    ai_brief_service._save_persisted_ai_brief("market", entry)
+    loaded = ai_brief_service._load_persisted_ai_briefs()
     assert "market" in loaded
     assert loaded["market"]["summary"] == entry["summary"]
     assert loaded["market"]["cards"][0]["category"] == "产线调仓"
@@ -617,45 +417,11 @@ def test_ai_brief_persistence_uses_connect_mkt(tmp_path: Path, monkeypatch) -> N
         "mode_label": "AI 深度研判",
         "error": "",
     }
-    ai_bridge._save_persisted_ai_brief("inventory", entry)
-    loaded = ai_bridge._load_persisted_ai_briefs()
+    ai_brief_service._save_persisted_ai_brief("inventory", entry)
+    loaded = ai_brief_service._load_persisted_ai_briefs()
     assert loaded["inventory"]["summary"] == entry["summary"]
     assert loaded["inventory"]["cards"][0]["actionHint"] == "挂卖一 17,900 ISK"
     conn.close()
-
-
-def test_ai_bridge_card_proposals_and_cancel_slot_exist(qtbot) -> None:
-    """AiBridge exposes proposeWatchlistFromCard, proposeBuildFromCard, and cancelInTabQa."""
-    bridge = ai_bridge.AiBridge.__new__(ai_bridge.AiBridge)
-    QObject.__init__(bridge)
-    bridge._last_proposal = {}
-    bridge._applied_note = ""
-    bridge._chat_opened = True
-    bridge._hangar_id = 1
-    bridge._in_tab_qa_cancelled = False
-    bridge._in_tab_qa_worker = None
-    bridge._in_tab_qa_busy = True
-    bridge._in_tab_qa_question = "test?"
-    bridge.openChat = MagicMock()
-
-    bridge.proposeWatchlistFromCard(34, "Tritanium", 4.5, 5.5)
-    assert bridge._last_proposal.get("kind") == "watchlist"
-    items = bridge._last_proposal.get("items") or []
-    assert len(items) == 1
-    assert items[0]["type_id"] == 34
-    assert items[0]["buy_threshold"] == 4.5
-    assert items[0]["sell_threshold"] == 5.5
-
-    bridge.proposeBuildFromCard(587, "Rifter", 3)
-    assert bridge._last_proposal.get("kind") == "build"
-    b_items = bridge._last_proposal.get("items") or []
-    assert len(b_items) == 1
-    assert b_items[0]["type_id"] == 587
-    assert b_items[0]["runs"] == 3
-
-    bridge.cancelInTabQa()
-    assert bridge._in_tab_qa_cancelled is True
-    assert bridge._in_tab_qa_busy is False
 
 
 def test_parse_llm_brief_json_grounds_type_id_and_computes_diff_badge() -> None:
@@ -717,7 +483,9 @@ def test_parse_llm_brief_json_grounds_type_id_and_computes_diff_badge() -> None:
     }
     """
     prev_cards = [{"typeId": 587, "direction": "long"}]
-    summary, cards = ai_bridge._parse_llm_brief_json(raw, snapshot=snapshot, prev_cards=prev_cards)
+    parsed = ai_brief_service._parse_llm_brief_json(raw, snapshot=snapshot, prev_cards=prev_cards)
+    assert parsed is not None
+    summary, cards = parsed
     assert summary == ["核心结论 A"]
     tids = [c["typeId"] for c in cards]
     assert tids == [34, 0, 587]
@@ -732,119 +500,7 @@ def test_parse_llm_brief_json_grounds_type_id_and_computes_diff_badge() -> None:
     assert "反转" in c587["diffBadge"]
 
 
-def test_ai_brief_cancel_and_stale_worker_guard(qtbot) -> None:
-    """取消旧研判或旧 worker 延迟到达时，不得污染新研判的 busy/stage 状态。"""
-    bridge = ai_bridge.AiBridge.__new__(ai_bridge.AiBridge)
-    QObject.__init__(bridge)
-    bridge._ai_brief_busy = True
-    bridge._ai_brief_stage = "正在生成…"
-    bridge._ai_brief_error = "旧错误"
-    bridge._ai_brief_scope = "market"
-    bridge._ai_briefs_by_scope = {"market": {"error": "旧错误", "cards": [], "summary": []}}
-    bridge._ai_brief_worker = object()
-    bridge._retired_workers = []
-
-    bridge.dismissAiBriefError()
-    assert bridge._ai_brief_error == ""
-    assert bridge._ai_briefs_by_scope["market"]["error"] == ""
-
-    stale_worker = object()
-    bridge.sender = MagicMock(return_value=stale_worker)
-    bridge._on_ai_brief_cancelled()
-    assert bridge._ai_brief_busy is True
-    assert bridge._ai_brief_stage == "正在生成…"
-
-    bridge._on_ai_brief_ready({"scope": "market", "summary": ["stale"], "cards": []})
-    assert bridge._ai_brief_busy is True
-    assert bridge._ai_briefs_by_scope["market"]["summary"] == []
-
-
-# ── 5. Redesign AI 1-Click Integration & Backend Service Contracts ─────────
-
-
-@pytest.mark.fast
-def test_ai_bridge_ask_with_context_sanitizes_and_dispatches(qapp) -> None:
-    with (
-        patch.object(ai_chat_store, "load_messages", return_value=[]),
-        patch.object(ai_bridge.AiBridge, "send") as mock_send,
-    ):
-        bridge = ai_bridge.AiBridge()
-        try:
-            opened_events: list[bool] = []
-            bridge.openChatRequested.connect(lambda: opened_events.append(True))
-
-            bridge.setPageContext("watchlist", "市场监控")
-            raw_ctx = "Jita\x00 剪刀差 +12.4%\n\x07" + ("A" * 400)
-            raw_prompt = "分析\x00当前 T2 舰船利润\x0b"
-
-            bridge.askWithContext(raw_prompt, raw_ctx)
-
-            assert bridge.chatOpened is True
-            assert opened_events == [True]
-            assert "\x00" not in bridge._page_context
-            assert "\n" not in bridge._page_context
-            assert "\x07" not in bridge._page_context
-            assert len(bridge._page_context) <= ai_bridge.MAX_PAGE_CONTEXT_CHARS
-            assert ai_bridge.MAX_PAGE_CONTEXT_CHARS >= 240
-
-            mock_send.assert_called_once()
-            sent_text = mock_send.call_args.args[0]
-            assert sent_text.startswith("[当前大盘上下文] ")
-            assert "\x00" not in sent_text
-            assert "\x0b" not in sent_text
-            assert "分析当前 T2 舰船利润" in sent_text
-        finally:
-            bridge.shutdown()
-
-
-@pytest.mark.fast
-def test_ai_bridge_ask_with_context_empty_prompt_only_opens_chat(qapp) -> None:
-    with (
-        patch.object(ai_chat_store, "load_messages", return_value=[]),
-        patch.object(ai_bridge.AiBridge, "send") as mock_send,
-    ):
-        bridge = ai_bridge.AiBridge()
-        try:
-            opened_events: list[bool] = []
-            bridge.openChatRequested.connect(lambda: opened_events.append(True))
-
-            bridge.askWithContext("   \x00  ", "区间: 30D +5.2%")
-
-            assert bridge.chatOpened is True
-            assert opened_events == [True]
-            assert "区间: 30D +5.2%" in bridge._page_context
-            mock_send.assert_not_called()
-        finally:
-            bridge.shutdown()
-
-
-@pytest.mark.fast
-def test_ai_bridge_quick_prompts_and_tool_routing(qapp) -> None:
-    with patch.object(ai_chat_store, "load_messages", return_value=[]):
-        bridge = ai_bridge.AiBridge()
-        try:
-            bridge.setPageContext("watchlist", "市场监控")
-            prompts = bridge.quickPrompts
-            assert any("剪刀差" in p for p in prompts)
-            assert any("LP" in p for p in prompts)
-            assert any("原料" in p for p in prompts)
-
-            assert ai_bridge._route_for_tool("market.pulse_overview") == "watchlist"
-            assert ai_bridge._route_for_tool("market.industry_chain") == "watchlist"
-            assert ai_bridge._route_for_tool("market.lp_rates") == "watchlist"
-            assert ai_bridge._route_for_tool("market.price") == "watchlist"
-            assert ai_bridge._QUICK_PROMPTS_BY_PAGE["market"] == ai_bridge._QUICK_PROMPTS_BY_PAGE["watchlist"]
-        finally:
-            bridge.shutdown()
-
-
-@pytest.mark.fast
-def test_shell_window_watchlist_ai_signal_wiring_is_optional() -> None:
-    """shell_window connects marketPulse.aiAskRequested safely when present."""
-    source = (REPO_ROOT / "ui_qml" / "shell_window.py").read_text(encoding="utf-8")
-    assert "aiAskRequested" in source
-    assert "askWithContext" in source
-    assert 'if key == "watchlist":' in source
+# ── 4. Backend Service Contracts, AI Tools & Brief JSON Parsing ────────────
 
 
 @pytest.mark.fast
@@ -980,102 +636,6 @@ def test_ai_tools_market_pulse_envelopes_and_readonly(tool_name: str) -> None:
     assert getattr(spec, "read_only", True) is True
 
 
-# ── 6. QML Structural & Hygiene Guards ─────────────────────────────────────
-
-
-def test_qml_structural_guards() -> None:
-    """统一静态校验 Market Pulse QML 关键契约与仓库硬规则（含 PlexSpPane 拆分断言）。"""
-    checks = {
-        "ui_qml/qml/pages/MarketPulsePane.qml": ["clip: true"],
-        "ui_qml/qml/pages/market_pulse/PlexSpPane.qml": [
-            "sortedSpCostTable",
-            "toggleSpSort",
-            "spHoldingsPanel",
-            "相比月卡溢价",
-        ],
-        "ui_qml/qml/pages/market_pulse/LpStorePane.qml": [
-            "clip: true",
-            "Flow {",
-            "toggleSort(",
-            "setLpSortBy",
-            "getLpBpcBreakdown",
-            "toggleFavoriteLpCorp",
-            "isCompact",
-        ],
-        "ui_qml/qml/pages/market_pulse/MacroMatrixPane.qml": [
-            "clip: true",
-            "showAllConstituents",
-            "toggleSectorSort",
-            "toggleItemSort",
-        ],
-        "ui_qml/qml/pages/market_pulse/PulseMoverTables.qml": ["clip: true", "toggleMoverSort"],
-        "ui_qml/qml/pages/market_pulse/PulseChartPanel.qml": ["klineRefLines", "copyMultibuyById"],
-        "ui_qml/qml/pages/market_pulse/AiInvestmentPane.qml": [
-            "clip: true",
-            "aiScopePreviewBar",
-            "askStrategyInTab",
-            "selectAiBriefScope",
-            "aiBriefProgressBanner",
-            "aiBriefErrorBanner",
-            "continueInDrawer",
-            "outcomeToken",
-            "proposeWatchlistFromCard",
-            "proposeBuildFromCard",
-            "cancelInTabQa",
-            "isFinite(",
-        ],
-        "ui_qml/qml/pages/MarketMonitorPage.qml": [
-            "_watchVisited",
-            "_plexVisited",
-            "_lpVisited",
-            "_macroVisited",
-            "aiAlertCount",
-        ],
-        "ui_qml/qml/components/FLineChart.qml": ["chart.isCandleMode", "_rawOpen"],
-        "ui_qml/qml/shell/Main.qml": ["syncCenterMenu", "runDataSync", "clip: true", "z: 10"],
-    }
-    for rel, needles in checks.items():
-        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        for needle in needles:
-            assert needle in text, f"{rel} 缺少预期内容: {needle}"
-
-    # Negative assertions for removed/replaced legacy hooks
-    main_qml = (REPO_ROOT / "ui_qml/qml/shell/Main.qml").read_text(encoding="utf-8")
-    assert "Theme.fs(" not in main_qml
-
-    mm_qml = (REPO_ROOT / "ui_qml/qml/pages/MarketMonitorPage.qml").read_text(encoding="utf-8")
-    assert mm_qml.count("selectKlineItem(") >= 3
-
-    wdp_qml = (REPO_ROOT / "ui_qml/qml/pages/watchlist/WatchlistDetailPane.qml").read_text(encoding="utf-8")
-    assert "priceChartStage" not in wdp_qml
-    assert "volumeChartStage" not in wdp_qml
-
-    mp_qml = (REPO_ROOT / "ui_qml/qml/pages/MarketPulsePane.qml").read_text(encoding="utf-8")
-    assert "syncEverefButton" not in mp_qml
-    assert "refreshIndexButton" not in mp_qml
-
-    lp_qml = (REPO_ROOT / "ui_qml/qml/pages/market_pulse/LpStorePane.qml").read_text(encoding="utf-8")
-    assert "lpStoreSyncButton" not in lp_qml
-
-    ai_qml = (REPO_ROOT / "ui_qml/qml/pages/market_pulse/AiInvestmentPane.qml").read_text(encoding="utf-8")
-    assert "onAiTradingProfileChanged" not in ai_qml
-
-    # Hard repo hygiene rules across all Market Pulse QML files
-    mp_dir = REPO_ROOT / "ui_qml" / "qml" / "pages" / "market_pulse"
-    hygiene_files = sorted(mp_dir.glob("*.qml")) + [
-        REPO_ROOT / "ui_qml" / "qml" / "pages" / "MarketPulsePane.qml",
-        REPO_ROOT / "ui_qml" / "qml" / "pages" / "MarketMonitorPage.qml",
-    ]
-    for f in hygiene_files:
-        raw = f.read_text(encoding="utf-8")
-        code = re.sub(r"/\*.*?\*/", "", raw, flags=re.S)
-        code = re.sub(r"//.*", "", code)
-        assert not re.search(r"(?<![A-Za-z0-9_])Menu\s*\{", code), f"Raw Menu found in {f.name}"
-        assert not re.search(r"(?<![A-Za-z0-9_])MenuItem\s*\{", code), f"Raw MenuItem found in {f.name}"
-        assert "Theme.fs(" not in code, f"Forbidden Theme.fs( in {f.name}"
-        assert not re.search(r"(?<![A-Za-z0-9_])Canvas\s*\{", code), f"Forbidden Canvas in {f.name}"
-        assert "FSection" not in code, f"Forbidden FSection in {f.name}"
-        assert "TapHandler" not in code, f"Forbidden TapHandler in {f.name}"
 def test_parse_llm_brief_json_handles_think_tags_prose_and_trailing_commas() -> None:
     """_parse_llm_brief_json 兼容推理模型 <think> 标签、前后说明、代码块、尾逗号与外层包装。"""
     from services.ai_brief_service import _parse_llm_brief_json
