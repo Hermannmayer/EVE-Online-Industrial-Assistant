@@ -12,6 +12,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import {
@@ -87,6 +88,7 @@ export interface ContractData {
 }
 
 export function useContractData(): ContractData {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
   const contractsUpdatedTick = useShellStore((s) => s.eventVersion.contracts_updated || 0);
@@ -100,7 +102,7 @@ export function useContractData(): ContractData {
 
   const [tab, setTab] = useState<ContractTabKey>("auction");
   const [regionId, setRegionId] = useState<number>(HUB_REGION_IDS.Jita);
-  const [regionLabel, setRegionLabel] = useState("伏尔戈 (Jita)");
+  const [regionLabel, setRegionLabel] = useState(() => t("contract.region.defaultLabel"));
   const [regionQuery, setRegionQuery] = useState("");
   const [regionSuggests, setRegionSuggests] = useState<RegionSuggestItem[]>([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -119,7 +121,7 @@ export function useContractData(): ContractData {
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [counts, setCounts] = useState<ContractCounts>({ auction: 0, item_exchange: 0, courier: 0 });
   const [loading, setLoading] = useState(false);
-  const [statusText, setStatusText] = useState("尚未拉取合同");
+  const [statusText, setStatusText] = useState(() => t("contract.status.notFetched"));
   const [taskState, setTaskState] = useState<ContractTaskState>({ busy: false });
 
   const [selectedContract, setSelectedContract] = useState<Record<string, unknown> | null>(null);
@@ -167,9 +169,15 @@ export function useContractData(): ContractData {
           courier: Number(res.counts?.courier ?? 0),
         });
         if (res.region_label) setRegionLabel(res.region_label);
-        const tabLabel = TAB_DEFS.find((t) => t.key === targetTab)?.label ?? targetTab;
+        const tabDef = TAB_DEFS.find((item) => item.key === targetTab);
+        const tabLabel = tabDef ? t(tabDef.labelKey) : targetTab;
         if (!taskState.busy) {
-          setStatusText(`${tabLabel}: ${nextItems.length.toLocaleString("zh-CN")} 条`);
+          setStatusText(
+            t("contract.status.count", {
+              tab: tabLabel,
+              count: nextItems.length.toLocaleString("zh-CN"),
+            })
+          );
         }
         setSelectedContract((prev) => {
           if (!prev) return null;
@@ -185,8 +193,8 @@ export function useContractData(): ContractData {
           return null;
         });
       } catch (err) {
-        setStatusText(`数据库查询失败: ${String(err)}`);
-        pushToast("加载合同失败", String(err), "error");
+        setStatusText(t("contract.status.dbQueryFailed", { error: String(err) }));
+        pushToast(t("contract.toast.loadContractsFailed"), String(err), "error");
       } finally {
         setLoading(false);
       }
@@ -206,6 +214,7 @@ export function useContractData(): ContractData {
       blueprintOnly,
       taskState.busy,
       pushToast,
+      t,
     ]
   );
 
@@ -309,12 +318,12 @@ export function useContractData(): ContractData {
         setDetailItems(Array.isArray(res.items) ? res.items : []);
       } catch (err) {
         setDetailItems([]);
-        pushToast("读取合同明细失败", String(err), "error");
+        pushToast(t("contract.toast.loadDetailFailed"), String(err), "error");
       } finally {
         setDetailLoading(false);
       }
     },
-    [tab, regionId, priceType, pushToast]
+    [tab, regionId, priceType, pushToast, t]
   );
 
   const handleFetchContracts = async () => {
@@ -324,16 +333,16 @@ export function useContractData(): ContractData {
       const res = await apiSend<{ ok: boolean } & ContractTaskState>("POST", "/api/commerce/contracts/fetch", payload);
       wasBusyRef.current = Boolean(res.busy);
       setTaskState(res);
-      setStatusText(res.message || "正在拉取合同列表…");
+      setStatusText(res.message || t("contract.status.fetching"));
     } catch (err) {
-      pushToast("启动合同抓取失败", String(err), "error");
+      pushToast(t("contract.toast.startFetchFailed"), String(err), "error");
     }
   };
 
   const handleFillItems = async () => {
     if (taskState.busy) return;
     if (tab === "courier") {
-      setStatusText("运输合同没有物品详情，不需要补齐");
+      setStatusText(t("contract.status.courierNoItems"));
       return;
     }
     try {
@@ -347,10 +356,10 @@ export function useContractData(): ContractData {
       );
       wasBusyRef.current = Boolean(res.busy);
       setTaskState(res);
-      setStatusText(res.message || "正在补齐物品明细…");
-      if (!res.ok) pushToast("提示", res.message || "未启动补齐任务", "warning");
+      setStatusText(res.message || t("contract.status.filling"));
+      if (!res.ok) pushToast(t("contract.toast.notice"), res.message || t("contract.toast.fillNotStarted"), "warning");
     } catch (err) {
-      pushToast("启动物品补齐失败", String(err), "error");
+      pushToast(t("contract.toast.startFillFailed"), String(err), "error");
     }
   };
 
@@ -361,9 +370,9 @@ export function useContractData(): ContractData {
         "/api/commerce/contracts/cancel"
       );
       setTaskState(res);
-      setStatusText(res.message || "正在停止…");
+      setStatusText(res.message || t("contract.status.stopping"));
     } catch (err) {
-      pushToast("取消任务失败", String(err), "error");
+      pushToast(t("contract.toast.cancelFailed"), String(err), "error");
     }
   };
 

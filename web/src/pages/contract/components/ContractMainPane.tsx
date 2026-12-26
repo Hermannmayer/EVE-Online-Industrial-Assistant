@@ -3,6 +3,7 @@
  */
 
 import React, { type Dispatch, type SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { copyToClipboard } from "../../../lib/desktop";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
@@ -50,6 +51,8 @@ export const ContractMainPane: React.FC<ContractMainPaneProps> = ({
   handleAskAiContract,
   pushToast,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <div className="flex-1 min-h-0 px-3 pb-2">
       {tab === "courier" ? (
@@ -61,17 +64,17 @@ export const ContractMainPane: React.FC<ContractMainPaneProps> = ({
             rowHeight={26}
             selectedIndex={selectedIndex}
             getRowId={(r) => String(r.contract_id ?? "")}
-            emptyText="本地尚无匹配的运输合同缓存"
+            emptyText={t("contract.main.courierEmpty")}
             onRowClick={(row, idx) => {
               setSelectedIndex(idx);
               setSelectedContract(row);
             }}
             onRowDoubleClick={(row) => copySelectedIssuer(row)}
             getContextMenu={(row) => [
-              { label: "复制发布者", onClick: () => copySelectedIssuer(row) },
-              { label: "复制合同 ID", onClick: () => void copyToClipboard(String(row.contract_id ?? "")) },
+              { label: t("contract.main.copyIssuer"), onClick: () => copySelectedIssuer(row) },
+              { label: t("contract.main.copyContractId"), onClick: () => void copyToClipboard(String(row.contract_id ?? "")) },
               { separator: true, label: "" },
-              { label: "AI 防骗与利润审计", onClick: () => handleAskAiContract(row) },
+              { label: t("contract.main.aiAudit"), onClick: () => handleAskAiContract(row) },
             ]}
           />
         </div>
@@ -89,30 +92,30 @@ export const ContractMainPane: React.FC<ContractMainPaneProps> = ({
                 rowHeight={26}
                 selectedIndex={selectedIndex}
                 getRowId={(r) => String(r.contract_id ?? "")}
-                emptyText="本地尚无匹配条件的合同缓存"
+                emptyText={t("contract.main.empty")}
                 onRowClick={(row, idx) => void loadDetail(row, idx)}
                 onRowDoubleClick={(row) => copySelectedIssuer(row)}
                 getContextMenu={(row) => [
-                  { label: "查看物品明细", onClick: () => void loadDetail(row, items.indexOf(row)) },
-                  { label: "复制发布者", onClick: () => copySelectedIssuer(row) },
-                  { label: "复制合同 ID", onClick: () => void copyToClipboard(String(row.contract_id ?? "")) },
+                  { label: t("contract.main.viewItems"), onClick: () => void loadDetail(row, items.indexOf(row)) },
+                  { label: t("contract.main.copyIssuer"), onClick: () => copySelectedIssuer(row) },
+                  { label: t("contract.main.copyContractId"), onClick: () => void copyToClipboard(String(row.contract_id ?? "")) },
                   {
-                    label: "复制物品列表",
+                    label: t("contract.main.copyItemList"),
                     onClick: () => {
                       if (!detailItems.length || Number(selectedContract?.contract_id ?? 0) !== Number(row.contract_id ?? 0)) {
-                        pushToast("提示", "请先点击合同加载物品明细", "info");
+                        pushToast(t("contract.toast.notice"), t("contract.toast.selectForItems"), "info");
                         return;
                       }
                       const txt = detailItems
                         .map((d) => `${d.zh_name || d.en_name || d.type_id}\tx${d.quantity ?? 1}${d.unit_price ? `\t${Number(d.unit_price).toLocaleString("zh-CN")}` : ""}`)
                         .join("\n");
                       void copyToClipboard(txt);
-                      pushToast("已复制物品列表", `共 ${detailItems.length} 项`, "success");
+                      pushToast(t("contract.toast.itemListCopied"), t("contract.toast.itemListCopiedMessage", { count: detailItems.length }), "success");
                     },
                   },
                   { separator: true, label: "" },
-                  { label: "整单物品加入关注列表", onClick: () => void addContractWholeToWatchlist(row) },
-                  { label: "AI 防骗与利润审计", onClick: () => handleAskAiContract(row) },
+                  { label: t("contract.main.addWholeToWatchlist"), onClick: () => void addContractWholeToWatchlist(row) },
+                  { label: t("contract.main.aiAudit"), onClick: () => handleAskAiContract(row) },
                 ]}
               />
             </div>

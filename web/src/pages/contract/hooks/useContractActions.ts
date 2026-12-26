@@ -3,6 +3,7 @@
  */
 
 import { useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -18,6 +19,7 @@ export interface ContractActions {
 }
 
 export function useContractActions(data: ContractData): ContractActions {
+  const { t } = useTranslation();
   const {
     selectedContract,
     regionId,
@@ -44,7 +46,7 @@ export function useContractActions(data: ContractData): ContractActions {
     async (typeIds: number[], contractId?: number) => {
       const unique = Array.from(new Set(typeIds.filter((t) => t > 0)));
       if (unique.length === 0) {
-        pushToast("无可关注物品", "请先选中合同或勾选物品", "warning");
+        pushToast(t("contract.toast.noWatchItemsTitle"), t("contract.toast.noWatchItemsMessage"), "warning");
         return;
       }
       try {
@@ -57,12 +59,16 @@ export function useContractActions(data: ContractData): ContractActions {
             contract_id: contractId ?? (selectedContract ? Number(selectedContract.contract_id ?? 0) : undefined),
           }
         );
-        pushToast("已批量加入关注", `成功添加 ${res.added ?? unique.length} 个物品到关注列表`, "success");
+        pushToast(
+          t("contract.toast.watchAddedTitle"),
+          t("contract.toast.watchAddedMessage", { count: res.added ?? unique.length }),
+          "success"
+        );
       } catch (err) {
-        pushToast("批量加入关注失败", String(err), "error");
+        pushToast(t("contract.toast.watchAddFailed"), String(err), "error");
       }
     },
-    [selectedContract, regionId, pushToast]
+    [selectedContract, regionId, pushToast, t]
   );
 
   const addContractWholeToWatchlist = useCallback(
@@ -84,20 +90,20 @@ export function useContractActions(data: ContractData): ContractActions {
         const ids = (res.items ?? []).map((d) => Number(d.type_id ?? 0));
         await batchAddWatchlist(ids, cid);
       } catch (err) {
-        pushToast("读取合同物品失败", String(err), "error");
+        pushToast(t("contract.toast.loadContractItemsFailed"), String(err), "error");
       }
     },
-    [selectedContract, detailItems, regionId, priceType, batchAddWatchlist, pushToast]
+    [selectedContract, detailItems, regionId, priceType, batchAddWatchlist, pushToast, t]
   );
 
   const copySelectedIssuer = (row: Record<string, unknown>) => {
     const name = String(row.issuer_name ?? "");
     if (!name) {
-      setStatusText("发布者名字还没解析出来，稍后再试（可点击「补齐全部物品」）");
+      setStatusText(t("contract.status.issuerNotResolved"));
       return;
     }
     void copyToClipboard(name);
-    pushToast("已复制发布者", name, "success");
+    pushToast(t("contract.toast.issuerCopied"), name, "success");
   };
 
   const handleAskAiContract = (row: Record<string, unknown>) => {
@@ -106,7 +112,7 @@ export function useContractActions(data: ContractData): ContractActions {
     const price = Number(row.price ?? row.buyout ?? row.start_bid ?? 0);
     addAiContextPill({
       id: `contract:${cid}`,
-      label: `合同 #${cid}`,
+      label: t("contract.ai.pillLabel", { id: cid }),
       type: "contract",
       data: {
         contract_id: cid,
@@ -122,7 +128,13 @@ export function useContractActions(data: ContractData): ContractActions {
       },
     });
     askAi(
-      `请调用 contract.inspect 核验合同 #${cid}${title ? `「${title}」` : ""}（类型 ${tab}，星域 ${regionLabel}，报价 ${fmtIskInt(price)} ISK）的物品明细、市场估值偏差与常见骗局风险，并给出是否值得接单/竞拍的审计结论。`
+      t("contract.ai.auditPrompt", {
+        id: cid,
+        title: title ? t("contract.ai.titleSuffix", { title }) : "",
+        type: tab,
+        region: regionLabel,
+        price: fmtIskInt(price),
+      })
     );
   };
 

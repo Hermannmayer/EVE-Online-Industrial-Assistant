@@ -3,11 +3,12 @@
  */
 
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import { fmtNum } from "../../../lib/api";
 import { ContractItemCell } from "./ContractItemCell";
 import {
   DASH,
-  JUMP_STATUS_TEXT,
+  JUMP_STATUS_KEYS,
   contentCellText,
   fmtIskInt,
   fmtIskSigned,
@@ -18,28 +19,28 @@ import {
   type ContractTabKey,
 } from "../types";
 
-const AUCTION_COLUMNS: ColumnDef<Record<string, unknown>, unknown>[] = [
+const buildAuctionColumns = (t: TFunction): ColumnDef<Record<string, unknown>, unknown>[] => [
   {
-    header: "物品",
+    header: t("contract.columns.item"),
     id: "content",
     accessorFn: (r) => contentCellText(r),
     size: 230,
     meta: { align: "left", stretch: true },
     cell: (c) => <ContractItemCell row={c.row.original} />,
   },
-  { header: "标题", accessorKey: "title", size: 150, cell: (c) => String(c.getValue() || DASH) },
-  { header: "发布者", accessorKey: "issuer_name", size: 140, cell: (c) => String(c.getValue() || DASH) },
-  { header: "一口价", accessorKey: "buyout", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
-  { header: "当前出价", accessorKey: "current_bid", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
+  { header: t("contract.columns.title"), accessorKey: "title", size: 150, cell: (c) => String(c.getValue() || DASH) },
+  { header: t("contract.columns.issuer"), accessorKey: "issuer_name", size: 140, cell: (c) => String(c.getValue() || DASH) },
+  { header: t("contract.columns.buyout"), accessorKey: "buyout", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
+  { header: t("contract.columns.currentBid"), accessorKey: "current_bid", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
   {
-    header: "内容物市价",
+    header: t("contract.columns.marketValue"),
     accessorKey: "market_value",
     size: 130,
     meta: { numeric: true },
     cell: (c) => (isValued(c.row.original) ? fmtIskInt(c.getValue()) : DASH),
   },
   {
-    header: "价差",
+    header: t("contract.columns.priceDiff"),
     accessorKey: "price_diff",
     size: 125,
     meta: { numeric: true },
@@ -52,7 +53,7 @@ const AUCTION_COLUMNS: ColumnDef<Record<string, unknown>, unknown>[] = [
     },
   },
   {
-    header: "价差%",
+    header: t("contract.columns.priceDiffPct"),
     accessorKey: "diff_pct",
     size: 82,
     meta: { numeric: true },
@@ -64,37 +65,37 @@ const AUCTION_COLUMNS: ColumnDef<Record<string, unknown>, unknown>[] = [
       return <span className={diff > 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>{fmtPctSigned(c.getValue())}</span>;
     },
   },
-  { header: "剩余", accessorKey: "remaining_seconds", size: 92, cell: (c) => fmtRemaining(c.getValue()) },
+  { header: t("contract.columns.remaining"), accessorKey: "remaining_seconds", size: 92, cell: (c) => fmtRemaining(c.getValue(), t) },
   {
-    header: "地点",
+    header: t("contract.columns.location"),
     id: "place",
-    accessorFn: (r) => fmtPlace(r.start_station, r.start_system, r.start_security),
+    accessorFn: (r) => fmtPlace(r.start_station, r.start_system, r.start_security, t),
     size: 230,
-    cell: (c) => String(c.getValue() || "未知地点"),
+    cell: (c) => String(c.getValue() || t("contract.place.unknown")),
   },
 ];
 
-const ITEM_EXCHANGE_COLUMNS: ColumnDef<Record<string, unknown>, unknown>[] = [
+const buildItemExchangeColumns = (t: TFunction): ColumnDef<Record<string, unknown>, unknown>[] => [
   {
-    header: "物品",
+    header: t("contract.columns.item"),
     id: "content",
     accessorFn: (r) => contentCellText(r),
     size: 230,
     meta: { align: "left", stretch: true },
     cell: (c) => <ContractItemCell row={c.row.original} />,
   },
-  { header: "标题", accessorKey: "title", size: 150, cell: (c) => String(c.getValue() || DASH) },
-  { header: "发布者", accessorKey: "issuer_name", size: 140, cell: (c) => String(c.getValue() || DASH) },
-  { header: "合同价", accessorKey: "entry_cost", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
+  { header: t("contract.columns.title"), accessorKey: "title", size: 150, cell: (c) => String(c.getValue() || DASH) },
+  { header: t("contract.columns.issuer"), accessorKey: "issuer_name", size: 140, cell: (c) => String(c.getValue() || DASH) },
+  { header: t("contract.columns.contractPrice"), accessorKey: "entry_cost", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
   {
-    header: "内容物市价",
+    header: t("contract.columns.marketValue"),
     accessorKey: "market_value",
     size: 130,
     meta: { numeric: true },
     cell: (c) => (isValued(c.row.original) ? fmtIskInt(c.getValue()) : DASH),
   },
   {
-    header: "价差",
+    header: t("contract.columns.priceDiff"),
     accessorKey: "price_diff",
     size: 125,
     meta: { numeric: true },
@@ -107,7 +108,7 @@ const ITEM_EXCHANGE_COLUMNS: ColumnDef<Record<string, unknown>, unknown>[] = [
     },
   },
   {
-    header: "价差%",
+    header: t("contract.columns.priceDiffPct"),
     accessorKey: "diff_pct",
     size: 82,
     meta: { numeric: true },
@@ -120,56 +121,56 @@ const ITEM_EXCHANGE_COLUMNS: ColumnDef<Record<string, unknown>, unknown>[] = [
     },
   },
   {
-    header: "蓝图",
+    header: t("contract.columns.blueprint"),
     accessorKey: "has_blueprint",
     size: 52,
     meta: { align: "center" },
-    cell: (c) => (c.getValue() ? "是" : ""),
+    cell: (c) => (c.getValue() ? t("contract.common.yes") : ""),
   },
   {
-    header: "蓝图市价",
+    header: t("contract.columns.blueprintValue"),
     accessorKey: "blueprint_value",
     size: 120,
     meta: { numeric: true },
     cell: (c) => (c.row.original.has_blueprint && isValued(c.row.original) ? fmtIskInt(c.getValue()) : DASH),
   },
   {
-    header: "制造利润",
+    header: t("contract.columns.manufacturingProfit"),
     accessorKey: "manufacturing_profit",
     size: 120,
     meta: { numeric: true },
     cell: (c) => (c.row.original.has_blueprint && isValued(c.row.original) ? fmtIskInt(c.getValue()) : DASH),
   },
-  { header: "剩余", accessorKey: "remaining_seconds", size: 92, cell: (c) => fmtRemaining(c.getValue()) },
+  { header: t("contract.columns.remaining"), accessorKey: "remaining_seconds", size: 92, cell: (c) => fmtRemaining(c.getValue(), t) },
   {
-    header: "地点",
+    header: t("contract.columns.location"),
     id: "place",
-    accessorFn: (r) => fmtPlace(r.start_station, r.start_system, r.start_security),
+    accessorFn: (r) => fmtPlace(r.start_station, r.start_system, r.start_security, t),
     size: 230,
-    cell: (c) => String(c.getValue() || "未知地点"),
+    cell: (c) => String(c.getValue() || t("contract.place.unknown")),
   },
 ];
 
-const COURIER_COLUMNS: ColumnDef<Record<string, unknown>, unknown>[] = [
-  { header: "发布者", accessorKey: "issuer_name", size: 140, cell: (c) => String(c.getValue() || DASH) },
+const buildCourierColumns = (t: TFunction): ColumnDef<Record<string, unknown>, unknown>[] => [
+  { header: t("contract.columns.issuer"), accessorKey: "issuer_name", size: 140, cell: (c) => String(c.getValue() || DASH) },
   {
-    header: "起点",
+    header: t("contract.columns.origin"),
     id: "start_place",
-    accessorFn: (r) => fmtPlace(r.start_station, r.start_system, r.start_security),
+    accessorFn: (r) => fmtPlace(r.start_station, r.start_system, r.start_security, t),
     size: 190,
     meta: { stretch: true },
-    cell: (c) => String(c.getValue() || "未知地点"),
+    cell: (c) => String(c.getValue() || t("contract.place.unknown")),
   },
   {
-    header: "终点",
+    header: t("contract.columns.destination"),
     id: "end_place",
-    accessorFn: (r) => fmtPlace(r.end_station, r.end_system, r.end_security),
+    accessorFn: (r) => fmtPlace(r.end_station, r.end_system, r.end_security, t),
     size: 190,
     meta: { stretch: true },
-    cell: (c) => String(c.getValue() || "未知地点"),
+    cell: (c) => String(c.getValue() || t("contract.place.unknown")),
   },
   {
-    header: "跳数",
+    header: t("contract.columns.jumps"),
     accessorKey: "jumps",
     size: 86,
     meta: { numeric: true },
@@ -177,11 +178,16 @@ const COURIER_COLUMNS: ColumnDef<Record<string, unknown>, unknown>[] = [
       const j = c.getValue();
       if (j !== null && j !== undefined) return String(j);
       const status = String(c.row.original.jumps_status ?? "");
-      return <span className="text-[var(--text-secondary)]">{JUMP_STATUS_TEXT[status] ?? DASH}</span>;
+      const key = JUMP_STATUS_KEYS[status];
+      return (
+        <span className="text-[var(--text-secondary)]">
+          {key === undefined ? DASH : key ? t(key) : ""}
+        </span>
+      );
     },
   },
   {
-    header: "方数",
+    header: t("contract.columns.volume"),
     accessorKey: "volume_m3",
     size: 92,
     meta: { numeric: true },
@@ -190,15 +196,17 @@ const COURIER_COLUMNS: ColumnDef<Record<string, unknown>, unknown>[] = [
       return v ? fmtNum(v, 1) : DASH;
     },
   },
-  { header: "报酬", accessorKey: "reward", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
-  { header: "抵押", accessorKey: "collateral", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
-  { header: "每跳 ISK", accessorKey: "isk_per_jump", size: 112, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
-  { header: "每方每跳 ISK", accessorKey: "isk_per_jump_m3", size: 120, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
-  { header: "剩余", accessorKey: "remaining_seconds", size: 92, cell: (c) => fmtRemaining(c.getValue()) },
+  { header: t("contract.columns.reward"), accessorKey: "reward", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
+  { header: t("contract.columns.collateral"), accessorKey: "collateral", size: 125, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
+  { header: t("contract.columns.iskPerJump"), accessorKey: "isk_per_jump", size: 112, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
+  { header: t("contract.columns.iskPerJumpM3"), accessorKey: "isk_per_jump_m3", size: 120, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
+  { header: t("contract.columns.remaining"), accessorKey: "remaining_seconds", size: 92, cell: (c) => fmtRemaining(c.getValue(), t) },
 ];
 
-export const MAIN_COLUMNS: Record<ContractTabKey, ColumnDef<Record<string, unknown>, unknown>[]> = {
-  auction: AUCTION_COLUMNS,
-  item_exchange: ITEM_EXCHANGE_COLUMNS,
-  courier: COURIER_COLUMNS,
-};
+export function buildMainColumns(t: TFunction): Record<ContractTabKey, ColumnDef<Record<string, unknown>, unknown>[]> {
+  return {
+    auction: buildAuctionColumns(t),
+    item_exchange: buildItemExchangeColumns(t),
+    courier: buildCourierColumns(t),
+  };
+}

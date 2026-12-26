@@ -2,6 +2,8 @@
  * 合同市场页共享类型、常量与纯格式化函数。
  */
 
+import type { TFunction } from "i18next";
+
 export type ContractTabKey = "auction" | "item_exchange" | "courier";
 
 export interface RegionSuggestItem {
@@ -39,25 +41,25 @@ export const DASH = "—";
 export const UNVALUED_STATUSES = new Set(["no_items", "no_price"]);
 
 export const JUMP_MODE_OPTIONS = [
-  { value: "none", label: "不计算" },
-  { value: "shortest", label: "最短路线" },
-  { value: "highsec", label: "避开低安" },
-  { value: "custom", label: "自定义安全下限" },
+  { value: "none", labelKey: "contract.jumpMode.none" },
+  { value: "shortest", labelKey: "contract.jumpMode.shortest" },
+  { value: "highsec", labelKey: "contract.jumpMode.highsec" },
+  { value: "custom", labelKey: "contract.jumpMode.custom" },
 ] as const;
 
 export type JumpMode = (typeof JUMP_MODE_OPTIONS)[number]["value"];
 
-export const JUMP_STATUS_TEXT: Record<string, string> = {
-  not_computed: "未计算",
-  unknown_endpoint: "未知地点",
-  unroutable: "需穿低安",
+export const JUMP_STATUS_KEYS: Record<string, string | undefined> = {
+  not_computed: "contract.jumpStatus.notComputed",
+  unknown_endpoint: "contract.jumpStatus.unknownEndpoint",
+  unroutable: "contract.jumpStatus.unroutable",
   ok: "",
 };
 
-export const TAB_DEFS: { key: ContractTabKey; label: string }[] = [
-  { key: "auction", label: "拍卖" },
-  { key: "item_exchange", label: "物品交换" },
-  { key: "courier", label: "运输" },
+export const TAB_DEFS: { key: ContractTabKey; labelKey: string }[] = [
+  { key: "auction", labelKey: "contract.tabs.auction" },
+  { key: "item_exchange", labelKey: "contract.tabs.itemExchange" },
+  { key: "courier", labelKey: "contract.tabs.courier" },
 ];
 
 export function isValued(row: Record<string, unknown>): boolean {
@@ -84,21 +86,21 @@ export function fmtPctSigned(val: unknown): string {
   return `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 }
 
-export function fmtRemaining(seconds: unknown): string {
+export function fmtRemaining(seconds: unknown, t: TFunction): string {
   if (seconds === null || seconds === undefined || seconds === "") return DASH;
   const secs = Math.floor(Number(seconds));
   if (Number.isNaN(secs)) return DASH;
-  if (secs <= 0) return "已过期";
+  if (secs <= 0) return t("contract.remaining.expired");
   const days = Math.floor(secs / 86400);
   const rest = secs % 86400;
   const hours = Math.floor(rest / 3600);
-  if (days > 0) return `${days}天${hours}小时`;
+  if (days > 0) return t("contract.remaining.daysHours", { days, hours });
   const minutes = Math.floor((rest % 3600) / 60);
-  return `${hours}小时${minutes}分`;
+  return t("contract.remaining.hoursMinutes", { hours, minutes });
 }
 
-export function fmtPlace(station: unknown, system: unknown, security: unknown): string {
-  if (!station) return "未知地点";
+export function fmtPlace(station: unknown, system: unknown, security: unknown, t: TFunction): string {
+  if (!station) return t("contract.place.unknown");
   const sec = security !== null && security !== undefined && !Number.isNaN(Number(security))
     ? ` ${Number(security).toFixed(1)}`
     : "";

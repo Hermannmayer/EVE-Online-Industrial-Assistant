@@ -3,6 +3,7 @@
  */
 
 import React, { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
 import { ContractFilters } from "./components/ContractFilters";
 import { ContractMainPane } from "./components/ContractMainPane";
@@ -10,18 +11,20 @@ import { ContractStatusBar } from "./components/ContractStatusBar";
 import { ContractTabsBar } from "./components/ContractTabsBar";
 import { ContractToolbar } from "./components/ContractToolbar";
 import { buildDetailColumns } from "./components/detailColumns";
-import { MAIN_COLUMNS } from "./components/mainColumns";
+import { buildMainColumns } from "./components/mainColumns";
 import { useContractActions } from "./hooks/useContractActions";
 import { useContractData } from "./hooks/useContractData";
 
 export const ContractPage: React.FC = () => {
+  const { t } = useTranslation();
   const data = useContractData();
   const actions = useContractActions(data);
   const pushToast = useShellStore((s) => s.pushToast);
 
+  const mainColumns = useMemo(() => buildMainColumns(t), [t]);
   const detailColumns = useMemo(
-    () => buildDetailColumns(data.checkedDetailIds, data.selectedContract, data.setCheckedDetailIds),
-    [data.checkedDetailIds, data.selectedContract, data.setCheckedDetailIds]
+    () => buildDetailColumns(data.checkedDetailIds, data.selectedContract, data.setCheckedDetailIds, t),
+    [data.checkedDetailIds, data.selectedContract, data.setCheckedDetailIds, t]
   );
 
   return (
@@ -86,7 +89,7 @@ export const ContractPage: React.FC = () => {
       <ContractMainPane
         tab={data.tab}
         items={data.items}
-        mainColumns={MAIN_COLUMNS[data.tab]}
+        mainColumns={mainColumns[data.tab]}
         detailColumns={detailColumns}
         selectedIndex={data.selectedIndex}
         selectedContract={data.selectedContract}

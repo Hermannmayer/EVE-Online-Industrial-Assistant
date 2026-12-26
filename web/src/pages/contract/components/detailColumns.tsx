@@ -4,6 +4,7 @@
 
 import type { Dispatch, SetStateAction } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import { fmtNum } from "../../../lib/api";
 import { DASH, fmtIskInt, fmtIskSigned, isValued } from "../types";
 
@@ -13,15 +14,17 @@ import { DASH, fmtIskInt, fmtIskSigned, isValued } from "../types";
  * @param checkedDetailIds 已勾选的物品 type_id 集合，决定复选框状态。
  * @param selectedContract 当前选中的合同，用于明细缺价时回退合同字段。
  * @param setCheckedDetailIds 复选框切换时更新勾选集合。
+ * @param t i18next 翻译函数，用于列名与是否文案。
  */
 export function buildDetailColumns(
   checkedDetailIds: Set<number>,
   selectedContract: Record<string, unknown> | null,
-  setCheckedDetailIds: Dispatch<SetStateAction<Set<number>>>
+  setCheckedDetailIds: Dispatch<SetStateAction<Set<number>>>,
+  t: TFunction
 ): ColumnDef<Record<string, unknown>, unknown>[] {
   return [
     {
-      header: "中文名",
+      header: t("contract.columns.zhName"),
       id: "zh_name",
       accessorFn: (r) => String(r.zh_name || r.name || DASH),
       size: 185,
@@ -67,10 +70,10 @@ export function buildDetailColumns(
         );
       },
     },
-    { header: "英文名", accessorKey: "en_name", size: 150, cell: (c) => String(c.getValue() || DASH) },
-    { header: "数量", accessorKey: "quantity", size: 70, meta: { numeric: true }, cell: (c) => String(Number(c.getValue() ?? 0)) },
-    { header: "蓝图复制品", accessorKey: "is_blueprint_copy", size: 80, meta: { align: "center" }, cell: (c) => (c.getValue() ? "是" : "否") },
-    { header: "包含", accessorKey: "is_included", size: 60, meta: { align: "center" }, cell: (c) => (c.getValue() === 0 || c.getValue() === false ? "否" : "是") },
+    { header: t("contract.columns.enName"), accessorKey: "en_name", size: 150, cell: (c) => String(c.getValue() || DASH) },
+    { header: t("contract.columns.quantity"), accessorKey: "quantity", size: 70, meta: { numeric: true }, cell: (c) => String(Number(c.getValue() ?? 0)) },
+    { header: t("contract.columns.blueprintCopy"), accessorKey: "is_blueprint_copy", size: 80, meta: { align: "center" }, cell: (c) => (c.getValue() ? t("contract.common.yes") : t("contract.common.no")) },
+    { header: t("contract.columns.included"), accessorKey: "is_included", size: 60, meta: { align: "center" }, cell: (c) => (c.getValue() === 0 || c.getValue() === false ? t("contract.common.no") : t("contract.common.yes")) },
     {
       header: "ME",
       accessorKey: "material_efficiency",
@@ -86,15 +89,15 @@ export function buildDetailColumns(
       cell: (c) => (c.getValue() ? String(c.getValue()) : DASH),
     },
     {
-      header: "剩余流程数",
+      header: t("contract.columns.remainingRuns"),
       accessorKey: "runs",
       size: 88,
       meta: { numeric: true },
       cell: (c) => (c.row.original.is_blueprint_copy && c.getValue() ? fmtNum(Number(c.getValue()), 0) : DASH),
     },
-    { header: "单价", accessorKey: "unit_price", size: 110, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
+    { header: t("contract.columns.unitPrice"), accessorKey: "unit_price", size: 110, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
     {
-      header: "小计",
+      header: t("contract.columns.subtotal"),
       id: "subtotal",
       accessorFn: (r) => r.subtotal ?? r.total_value ?? null,
       size: 118,
@@ -102,14 +105,14 @@ export function buildDetailColumns(
       cell: (c) => fmtIskInt(c.getValue()),
     },
     {
-      header: "合同价",
+      header: t("contract.columns.contractPrice"),
       accessorKey: "entry_cost",
       size: 122,
       meta: { numeric: true },
       cell: (c) => fmtIskInt(c.getValue() ?? selectedContract?.entry_cost),
     },
     {
-      header: "内容物市价",
+      header: t("contract.columns.marketValue"),
       accessorKey: "market_value",
       size: 126,
       meta: { numeric: true },
@@ -119,7 +122,7 @@ export function buildDetailColumns(
       },
     },
     {
-      header: "价差",
+      header: t("contract.columns.priceDiff"),
       accessorKey: "price_diff",
       size: 122,
       meta: { numeric: true },

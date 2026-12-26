@@ -3,9 +3,18 @@
  */
 
 import React, { type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { HUB_REGION_IDS, type RegionSuggestItem } from "../types";
+
+const HUB_LABEL_KEYS: Record<(typeof TRADE_HUBS)[number]["name"], string> = {
+  Jita: "contract.hub.jita",
+  Amarr: "contract.hub.amarr",
+  Dodixie: "contract.hub.dodixie",
+  Rens: "contract.hub.rens",
+  Hek: "contract.hub.hek",
+};
 
 export interface ContractToolbarProps {
   currentHubName: string;
@@ -48,17 +57,19 @@ export const ContractToolbar: React.FC<ContractToolbarProps> = ({
   handleFillItems,
   handleCancelTask,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <div className="flex items-center gap-2 px-3 pt-2 pb-1 shrink-0 flex-wrap text-[12px]">
-      <span>星域:</span>
+      <span>{t("contract.toolbar.regionLabel")}</span>
       <select
-        aria-label="常用星域"
+        aria-label={t("contract.toolbar.commonRegions")}
         value={currentHubName}
         onChange={(e) => {
           const hub = e.target.value;
           if (!hub) {
             setRegionId(0);
-            setRegionLabel("全部星域");
+            setRegionLabel(t("contract.region.all"));
             return;
           }
           const id = HUB_REGION_IDS[hub];
@@ -69,10 +80,10 @@ export const ContractToolbar: React.FC<ContractToolbarProps> = ({
         }}
         className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] w-[140px]"
       >
-        <option value="">全部星域</option>
+        <option value="">{t("contract.region.all")}</option>
         {TRADE_HUBS.map((h) => (
           <option key={h.name} value={h.name}>
-            {h.label}
+            {t(HUB_LABEL_KEYS[h.name])}
           </option>
         ))}
       </select>
@@ -85,7 +96,7 @@ export const ContractToolbar: React.FC<ContractToolbarProps> = ({
             setRegionQuery(v);
             if (!v.trim()) setSuggestOpen(false);
           }}
-          placeholder="或输入星域名（如 静谧谷 / Domain）"
+          placeholder={t("contract.toolbar.regionPlaceholder")}
           className="w-full"
         />
         {suggestOpen && regionSuggests.length > 0 && (
@@ -110,28 +121,30 @@ export const ContractToolbar: React.FC<ContractToolbarProps> = ({
         )}
       </div>
 
-      <span className="text-[var(--text-secondary)]">当前: {regionLabel}</span>
+      <span className="text-[var(--text-secondary)]">
+        {t("contract.toolbar.currentRegion", { region: regionLabel })}
+      </span>
 
-      <span className="ml-1">发布者:</span>
+      <span className="ml-1">{t("contract.toolbar.issuer")}</span>
       <RhineSearchField
         value={issuer}
         onChange={setIssuer}
         onSubmit={() => void loadContracts()}
-        placeholder="发布者名字，回车查询"
+        placeholder={t("contract.toolbar.issuerPlaceholder")}
         className="w-[168px]"
       />
 
       <div className="flex-1" />
 
       <RhineButton variant="primary" disabled={busy} onClick={() => void handleFetchContracts()}>
-        拉取合同
+        {t("contract.toolbar.fetch")}
       </RhineButton>
       <RhineButton disabled={busy} onClick={() => void handleFillItems()}>
-        补齐全部物品
+        {t("contract.toolbar.fillItems")}
       </RhineButton>
       {busy && (
         <RhineButton variant="danger" onClick={() => void handleCancelTask()}>
-          停止
+          {t("contract.toolbar.stop")}
         </RhineButton>
       )}
     </div>

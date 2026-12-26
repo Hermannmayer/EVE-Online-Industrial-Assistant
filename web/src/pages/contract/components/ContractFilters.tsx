@@ -3,6 +3,7 @@
  */
 
 import React, { type Dispatch, type SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton, RhineInput } from "../../../components/ui/RhineControls";
 import { JUMP_MODE_OPTIONS, type ContractTabKey, type JumpMode } from "../types";
 
@@ -45,16 +46,18 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
   loadContracts,
   resetFilters,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <div className="flex items-center gap-2 px-3 py-2 shrink-0 flex-wrap text-[12px]">
       {tab !== "courier" && (
         <>
-          <span>价格:</span>
+          <span>{t("contract.filters.price")}</span>
           <RhineInput
             type="number"
             value={priceMin}
             onChange={(e) => setPriceMin(e.target.value)}
-            placeholder="最低 ISK"
+            placeholder={t("contract.filters.minIsk")}
             className="w-28"
           />
           <span className="text-[var(--text-secondary)]">~</span>
@@ -62,7 +65,7 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
             type="number"
             value={priceMax}
             onChange={(e) => setPriceMax(e.target.value)}
-            placeholder="最高 ISK"
+            placeholder={t("contract.filters.maxIsk")}
             className="w-28"
           />
         </>
@@ -76,11 +79,11 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
             onChange={(e) => setBlueprintOnly(e.target.checked)}
             className="accent-[var(--primary)]"
           />
-          <span>只看蓝图合同</span>
+          <span>{t("contract.filters.blueprintOnly")}</span>
         </label>
       )}
 
-      <span>剩余至少:</span>
+      <span>{t("contract.filters.minRemaining")}</span>
       <RhineInput
         type="number"
         min={0}
@@ -90,7 +93,7 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
         placeholder="0"
         className="w-16"
       />
-      <span className="text-[var(--text-secondary)]">小时</span>
+      <span className="text-[var(--text-secondary)]">{t("contract.filters.hours")}</span>
 
       <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
         <input
@@ -99,14 +102,14 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
           onChange={(e) => setHideExpired(e.target.checked)}
           className="accent-[var(--primary)]"
         />
-        <span>隐藏已过期</span>
+        <span>{t("contract.filters.hideExpired")}</span>
       </label>
 
       {tab === "courier" && (
         <>
-          <span>跳数口径:</span>
+          <span>{t("contract.filters.jumpMode")}</span>
           <select
-            aria-label="跳数口径"
+            aria-label={t("contract.filters.jumpMode")}
             value={jumpMode}
             onChange={(e) => {
               const next = e.target.value as JumpMode;
@@ -117,13 +120,13 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
           >
             {JUMP_MODE_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
-                {o.label}
+                {t(o.labelKey)}
               </option>
             ))}
           </select>
           {jumpMode === "custom" && (
             <RhineInput
-              label="最低安全"
+              label={t("contract.filters.minSecurity")}
               type="number"
               step="0.05"
               min={-1}
@@ -143,10 +146,10 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
       <div className="flex-1" />
 
       <RhineButton size="compact" onClick={resetFilters}>
-        重置
+        {t("contract.filters.reset")}
       </RhineButton>
       <RhineButton variant="primary" size="compact" onClick={() => void loadContracts()}>
-        应用筛选
+        {t("contract.filters.apply")}
       </RhineButton>
     </div>
   );
