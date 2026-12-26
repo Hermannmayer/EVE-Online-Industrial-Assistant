@@ -723,6 +723,8 @@ def aggregate_procurement(
 
     完整说明见 docs/dev/module-notes.md 的 services/plan_aggregator.py :: aggregate_procurement 一节。
     """
+    from services.infra.ui_text import text as t
+
     mult = float(price_mult or 1.0)
     if mult <= 0:
         mult = 1.0
@@ -957,7 +959,7 @@ def aggregate_procurement(
                 "liquidity_reason": liquidity_reason,
                 "sell_volume": sell_vol,
                 "sell_short": sell_short,
-                "tier_label": str(meta.get("tier_label") or "非标/组件"),
+                "tier_label": str(meta.get("tier_label") or t("非标/组件", "Non-standard/components")),
                 "total": subtotal,
                 "volume": vol,
                 "spread": _spread(pm, to_buy),

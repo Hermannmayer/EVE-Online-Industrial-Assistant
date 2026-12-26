@@ -17,7 +17,7 @@ from domain.blueprint_sync import normalize_clipboard_attr, plan_group_sync, tar
 from services.industry.plan_aggregator import aggregate_procurement
 from services.industry.plan_job_kinds import ACTIVITY_MANUFACTURING, ACTIVITY_REACTION
 from services.infra.item_kind import is_material_name
-from services.infra.name_resolver import resolve_item_name, resolve_system_name
+from services.infra.name_resolver import pick_item_name, resolve_item_name, resolve_system_name
 from services.infra.terminology import term
 from services.storage import inventory_manager
 
@@ -175,7 +175,7 @@ def search_solar_systems(query: str, db=None) -> list[tuple[int, str, float]]:
 
 
 def get_item_names_batch(type_ids: list[int], db=None) -> dict[int, str]:
-    """批量查询 item 名称，返回 {type_id: zh_name or en_name or str(type_id)}。"""
+    """批量查询 item 名称，按当前显示语言返回 {type_id: 显示名 or str(type_id)}。"""
     ids = list(dict.fromkeys(type_ids))
     if not ids:
         return {}
@@ -185,7 +185,7 @@ def get_item_names_batch(type_ids: list[int], db=None) -> dict[int, str]:
             f"SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})",
             tuple(ids),
         ).fetchall()
-    return {int(tid): zh or en or str(tid) for tid, zh, en in rows}
+    return {int(tid): pick_item_name(zh, en) or str(tid) for tid, zh, en in rows}
 
 
 def resolve_plan_blueprint_name(plan: dict, db=None) -> str:

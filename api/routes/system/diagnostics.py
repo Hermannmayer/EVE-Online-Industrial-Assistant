@@ -17,6 +17,7 @@ from core.logger import log
 from core.paths import USR_DB_PATH
 from services.infra import db_backup, user_settings
 
+from .._i18n_text import text as t
 from .common import _remove_temp_file
 
 router = APIRouter()
@@ -50,7 +51,7 @@ def create_backup() -> dict[str, Any]:
     keep = user_settings.get_backup_keep()
     path = db_backup.backup_user_db(keep=keep)
     if not path:
-        raise HTTPException(status_code=500, detail="创建 user.db 备份失败")
+        raise HTTPException(status_code=500, detail=t("创建 user.db 备份失败", "Failed to create a user.db backup"))
     return {"ok": True, "path": str(path), "keep": keep}
 
 
@@ -59,7 +60,7 @@ def restore_backup(payload: dict[str, Any]) -> dict[str, Any]:
     """还原指定的备份文件到 user.db。"""
     target = str(payload.get("path") or "").strip()
     if not target:
-        raise HTTPException(status_code=400, detail="缺少备份文件路径")
+        raise HTTPException(status_code=400, detail=t("缺少备份文件路径", "Backup file path is required"))
     db_backup.restore_user_db(target)
     return {"ok": True, "restored": target}
 
@@ -68,13 +69,13 @@ def restore_backup(payload: dict[str, Any]) -> dict[str, Any]:
 def export_backup() -> FileResponse:
     """导出剥离 esi_tokens 后的干净 user.db 副本并在下载完成后清理临时文件。"""
     if not Path(USR_DB_PATH).exists():
-        raise HTTPException(status_code=404, detail="user.db 不存在")
+        raise HTTPException(status_code=404, detail=t("user.db 不存在", "user.db does not exist"))
     fd, temp_path = tempfile.mkstemp(prefix="user-export-", suffix=".db")
     os.close(fd)
     exported = db_backup.export_user_db(temp_path)
     if not exported:
         _remove_temp_file(temp_path)
-        raise HTTPException(status_code=500, detail="导出 user.db 失败")
+        raise HTTPException(status_code=500, detail=t("导出 user.db 失败", "Failed to export user.db"))
     return FileResponse(
         path=exported,
         filename="user.db",

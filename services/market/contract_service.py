@@ -429,6 +429,8 @@ def list_regions(query: str = "", limit: int = 30) -> list[dict]:
 
     `region.zh_name` 是后加的列，老库没有 —— 缺列时退回只用英文名，不能因此报错。
     """
+    from services.infra.ui_text import is_english
+
     keyword = f"%{query.strip()}%" if query.strip() else "%"
     with get_container().db.connect("ref") as conn:
         try:
@@ -442,6 +444,8 @@ def list_regions(query: str = "", limit: int = 30) -> list[dict]:
                 "SELECT region_id, region_name, NULL FROM region WHERE region_name LIKE ? ORDER BY region_name LIMIT ?",
                 (keyword, limit),
             ).fetchall()
+    if is_english():
+        return [{"region_id": int(r[0]), "en_name": r[1] or "", "name": r[1] or r[2] or str(r[0])} for r in rows]
     return [{"region_id": int(r[0]), "en_name": r[1] or "", "name": r[2] or r[1] or str(r[0])} for r in rows]
 
 
@@ -451,6 +455,9 @@ def region_name(region_id: int) -> str:
     `zh_name` 是后加的列，老库没有 —— 缺列时的回退查询只选**一列**，
     所以下面按列数取，不能一律写 `row[1]`。
     """
+    from services.infra.ui_text import is_english
+    from services.infra.ui_text import text as t
+
     with get_container().db.connect("ref") as conn:
         row = None
         try:
@@ -463,12 +470,14 @@ def region_name(region_id: int) -> str:
             except sqlite3.OperationalError:
                 row = None
     if not row:
-        return f"星域 {region_id}"
+        return t(f"星域 {region_id}", f"Region {region_id}")
     # 主查询给 (region_name, zh_name) —— 中文优先；回退查询只有 (region_name,)。
     # 按**位置**取，不能「遍历取第一个非空」：那样英文列会先命中，中文永远显示不出来。
     values = list(row)
     en_name = values[0]
     zh_name = values[1] if len(values) > 1 else None
+    if is_english():
+        return str(en_name or zh_name or t(f"星域 {region_id}", f"Region {region_id}"))
     return str(zh_name or en_name or f"星域 {region_id}")
 
 

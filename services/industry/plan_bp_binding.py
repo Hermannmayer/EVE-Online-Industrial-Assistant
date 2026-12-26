@@ -66,6 +66,7 @@ def _blueprint_kind_violation(conn, activity: str, bound_ids: list[int]) -> str:
     规则表见 `services.industry.plan_job_kinds.INPUT_BLUEPRINT_RULE`。
     """
     from services.industry.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
+    from services.infra.ui_text import text as t
 
     rule = input_blueprint_rule(activity)
     if rule not in (RULE_BPO_ONLY, RULE_BPC_RUNS):
@@ -77,9 +78,15 @@ def _blueprint_kind_violation(conn, activity: str, bound_ids: list[int]) -> str:
             continue
         is_bpo = bool(row[0])
         if want_bpo and not is_bpo:
-            return "选的是蓝图拷贝（BPC）：拷贝不能再拷贝、也不能再研究，请改用蓝图原本（BPO）"
+            return t(
+                "选的是蓝图拷贝（BPC）：拷贝不能再拷贝、也不能再研究，请改用蓝图原本（BPO）",
+                "A blueprint copy (BPC) is selected: copies cannot be copied or researched; use a blueprint original (BPO)",
+            )
         if not want_bpo and is_bpo:
-            return "选的是蓝图原本（BPO）：发明只能用蓝图拷贝（BPC），请先拷贝出 BPC"
+            return t(
+                "选的是蓝图原本（BPO）：发明只能用蓝图拷贝（BPC），请先拷贝出 BPC",
+                "A blueprint original (BPO) is selected: invention only uses blueprint copies (BPC); make a BPC first",
+            )
     return ""
 
 
@@ -388,6 +395,8 @@ def _binding_hangar_mismatch(conn, bound_ids: list[int], mat_hangar_id: int | No
     """
     if not mat_hangar_id or not bound_ids:
         return None
+    from services.infra.ui_text import text as t
+
     placeholders = ",".join("?" for _ in bound_ids)
     rows = conn.execute(
         f"SELECT ub.hangar_id, h.name FROM user_blueprints ub "
@@ -398,16 +407,22 @@ def _binding_hangar_mismatch(conn, bound_ids: list[int], mat_hangar_id: int | No
     for hid, name in rows:
         if int(hid or 0) == int(mat_hangar_id):
             continue
-        label = str(name or "") or f"机库 #{hid if hid else '?'}"
+        label = str(name or "") or t(f"机库 #{hid if hid else '?'}", f"Hangar #{hid if hid else '?'}")
         if label not in elsewhere:
             elsewhere.append(label)
     if not elsewhere:
         return None
     row = conn.execute("SELECT name FROM hangars WHERE id=?", (int(mat_hangar_id),)).fetchone()
-    target = str(row[0]) if row and row[0] else f"机库 #{mat_hangar_id}"
-    return (
-        f"绑定蓝图不在材料机库「{target}」（现在「{'、'.join(elsewhere)}」）—— "
-        "作业要用的蓝图得跟材料在同一个机库，先把它挪过去"
+    target = str(row[0]) if row and row[0] else t(f"机库 #{mat_hangar_id}", f"Hangar #{mat_hangar_id}")
+    return t(
+        (
+            f"绑定蓝图不在材料机库「{target}」（现在「{'、'.join(elsewhere)}」）—— "
+            "作业要用的蓝图得跟材料在同一个机库，先把它挪过去"
+        ),
+        (
+            f'Bound blueprint is not in the material hangar "{target}" (currently in "{", ".join(elsewhere)}") — '
+            "the job's blueprint must be in the same hangar as its materials; move it there first"
+        ),
     )
 
 
@@ -435,6 +450,8 @@ def _binding_shortfall(
     不该拦住记账。
     """
     mismatch = _binding_hangar_mismatch(conn, bound_ids, mat_hangar_id)
+    from services.infra.ui_text import text as t
+
     if mismatch:
         return mismatch
     need = binding_line_need(activity, parallels)
@@ -442,7 +459,10 @@ def _binding_shortfall(
     for bid in bound_ids:
         capacity += min(_binding_line_capacity(conn, bid), need)
     if capacity < need:
-        return f"绑定蓝图可覆盖 {capacity} 条产线，不足 {need} 条（还差 {need - capacity} 张）"
+        return t(
+            f"绑定蓝图可覆盖 {capacity} 条产线，不足 {need} 条（还差 {need - capacity} 张）",
+            f"Bound blueprints cover {capacity} lines, short of {need} (need {need - capacity} more)",
+        )
     total_runs_needed = max(1, parallels * runs)
     total_avail = 0
     has_bpo = False
@@ -453,12 +473,19 @@ def _binding_shortfall(
             break
         total_avail += min(int(avail_r), total_runs_needed)
     if not has_bpo and total_avail < total_runs_needed:
-        return f"绑定蓝图总流程不足（已凑 {total_avail}/{total_runs_needed} 流程，还缺 {total_runs_needed - total_avail} 流程）"
+        return t(
+            f"绑定蓝图总流程不足（已凑 {total_avail}/{total_runs_needed} 流程，还缺 {total_runs_needed - total_avail} 流程）",
+            f"Bound blueprints have too few total runs ({total_avail}/{total_runs_needed} runs, "
+            f"missing {total_runs_needed - total_avail} runs)",
+        )
     if not has_bpo:
         for i, bid in enumerate(bound_ids, 1):
             need_r = max(1, int(runs_map[bid])) if (runs_map and bid in runs_map) else runs
             if _bp_per_copy_runs(conn, bid) < need_r:
-                return f"第 {i} 张绑定蓝图流程不足（每份需 ≥ {need_r} 流程，当前产线分配了 {need_r} 轮）"
+                return t(
+                    f"第 {i} 张绑定蓝图流程不足（每份需 ≥ {need_r} 流程，当前产线分配了 {need_r} 轮）",
+                    f"Bound blueprint #{i} has too few runs (each copy needs ≥ {need_r} runs; this line is assigned {need_r} runs)",
+                )
     return None
 
 
@@ -470,6 +497,8 @@ def misplaced_bound_blueprints(plan_ids: list[int], mat_hangar_id: int | None) -
 
     与 `_binding_hangar_mismatch` 同一口径：那个出提示文案，这个出「能直接挪」的行。
     """
+    from services.infra.ui_text import text as t
+
     if not plan_ids or not mat_hangar_id:
         return []
     from services.infra.name_resolver import resolve_item_names_batch
@@ -494,7 +523,7 @@ def misplaced_bound_blueprints(plan_ids: list[int], mat_hangar_id: int | None) -
                 "blueprint_type_id": int(r[1] or 0),
                 "name": names.get(int(r[1] or 0), str(r[1] or "")),
                 "hangar_id": int(r[2] or 0),
-                "hangar_name": str(r[3] or "") or f"机库 #{r[2] or '?'}",
+                "hangar_name": str(r[3] or "") or t(f"机库 #{r[2] or '?'}", f"Hangar #{r[2] or '?'}"),
             }
             for r in rows
         ]

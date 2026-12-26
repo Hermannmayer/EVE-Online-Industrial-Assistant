@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from api.routes._i18n_text import text as t
 from core.logger import log
 from services.esi.char_capacity import active_lines_by_category, line_label, max_lines_for_category
 from services.esi.char_config_resolver import load_all_data
 from services.industry import plan_execution
 from services.industry.plan_category import CATEGORY_MANUFACTURING
 from services.industry.plan_service import group_and_sort_plans
+from services.infra.ui_text import text as t
 
 
 def fmt_hms(seconds) -> str:

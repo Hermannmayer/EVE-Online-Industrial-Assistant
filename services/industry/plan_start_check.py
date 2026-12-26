@@ -7,9 +7,9 @@
 
 from __future__ import annotations
 
-from api.routes._i18n_text import is_english
-from api.routes._i18n_text import text as t
 from core.constants import PLAN_RUNNING_STATUSES, PLAN_STATUS_PENDING, PLAN_UNFINISHED_STATUSES
+from services.infra.ui_text import is_english
+from services.infra.ui_text import text as t
 
 # 非待生产状态 → (类别码, 原因文案)。码供 UI 选短标签，文案供 tooltip，
 # 同一处定义保证两者永不漂移。
@@ -22,9 +22,9 @@ _STATUS_BLOCK = {
 }
 
 _STATUS_BLOCK_EN = {
-    "in_progress": ("status_running", "In progress"),
-    "running": ("status_running", "In progress"),
-    "ready": ("status_ready", "Ready to complete"),
+    "in_progress": ("status_running", "In production"),
+    "running": ("status_running", "In production"),
+    "ready": ("status_ready", "Ready to deliver"),
     "completed": ("status_done", "Completed"),
     "done": ("status_done", "Completed"),
 }

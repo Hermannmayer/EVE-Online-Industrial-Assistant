@@ -19,9 +19,20 @@ from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_HANGAR_CONFIG_CHANGED, get_event_bus
 from services.storage import inventory_manager
 
+from .._i18n_text import is_english
+from .._i18n_text import text as t
 from .common import _DEFAULT_HANGAR_KEY_MAP
 
 router = APIRouter()
+
+_FACILITY_LABELS_EN = {
+    "npc": "NPC station",
+    "raitaru": "Raitaru (Medium)",
+    "azbel": "Azbel (Large)",
+    "sotiyo": "Sotiyo (XL)",
+    "athanor": "Athanor (Refinery/Medium)",
+    "tatara": "Tatara (Refinery/Large)",
+}
 
 
 @router.get("/hangars/rig-catalog")
@@ -29,11 +40,11 @@ def get_hangar_rig_catalog(facility_type: str = "raitaru") -> dict[str, Any]:
     """返回设施本体加成说明及指定设施类型可装配的结构改装件分类目录。"""
     ft = (facility_type or "npc").strip()
     if ft not in STRUCTURE_BASE:
-        raise HTTPException(status_code=400, detail=f"未知设施类型: {ft}")
+        raise HTTPException(status_code=400, detail=t(f"未知设施类型: {ft}", f"Unknown facility type: {ft}"))
     facilities = [
         {
             "key": k,
-            "label": FACILITY_TYPE_LABELS.get(k, k),
+            "label": _FACILITY_LABELS_EN.get(k, k) if is_english() else FACILITY_TYPE_LABELS.get(k, k),
             "mat": float(v["mat"]),
             "cost": float(v["cost"]),
             "time": float(v["time"]),
@@ -93,13 +104,16 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
     """新增机库（可选持久化 facility_tax / facility_type / rigs）并发布机库变更事件。"""
     name = str(payload.get("name") or "").strip()
     if not name:
-        raise HTTPException(status_code=400, detail="机库名称不能为空")
+        raise HTTPException(status_code=400, detail=t("机库名称不能为空", "Hangar name cannot be empty"))
     hangar_id = inventory_manager.create_hangar(
         name,
         solar_system_id=payload.get("system_id") if "system_id" in payload else payload.get("solar_system_id"),
     )
     if hangar_id <= 0:
-        raise HTTPException(status_code=400, detail="创建机库失败（名称可能已存在）")
+        raise HTTPException(
+            status_code=400,
+            detail=t("创建机库失败（名称可能已存在）", "Failed to create hangar (the name may already exist)"),
+        )
     has_config = any(k in payload for k in ("facility_tax", "facility_type", "rigs"))
     if has_config:
         raw_tax = payload.get("facility_tax")
@@ -108,7 +122,9 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
             try:
                 tax_val = float(raw_tax)
             except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="facility_tax 必须为数值") from exc
+                raise HTTPException(
+                    status_code=400, detail=t("facility_tax 必须为数值", "facility_tax must be a number")
+                ) from exc
         facility_type = str(payload["facility_type"]).strip() if payload.get("facility_type") else "npc"
         raw_rigs = payload.get("rigs")
         rigs = [int(r) for r in raw_rigs] if isinstance(raw_rigs, list) else []
@@ -126,16 +142,19 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     hangars = inventory_manager.get_hangars()
     current = next((h for h in hangars if int(h["id"]) == hangar_id), None)
     if current is None:
-        raise HTTPException(status_code=404, detail=f"机库不存在: {hangar_id}")
+        raise HTTPException(status_code=404, detail=t(f"机库不存在: {hangar_id}", f"Hangar not found: {hangar_id}"))
 
     if "name" in payload:
         new_name = str(payload.get("name") or "").strip()
         if not new_name:
-            raise HTTPException(status_code=400, detail="机库名称不能为空")
+            raise HTTPException(status_code=400, detail=t("机库名称不能为空", "Hangar name cannot be empty"))
         try:
             inventory_manager.rename_hangar(hangar_id, new_name)
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"重命名失败（名称可能已存在）: {exc}") from exc
+            raise HTTPException(
+                status_code=400,
+                detail=t(f"重命名失败（名称可能已存在）: {exc}", f"Rename failed (the name may already exist): {exc}"),
+            ) from exc
 
     next_system_id = current.get("solar_system_id")
     if "solar_system_id" in payload or "system_id" in payload:
@@ -146,7 +165,10 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
             try:
                 next_system_id = int(raw_sys)
             except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="solar_system_id 必须为整数或 null") from exc
+                raise HTTPException(
+                    status_code=400,
+                    detail=t("solar_system_id 必须为整数或 null", "solar_system_id must be an integer or null"),
+                ) from exc
         inventory_manager.update_hangar_system(hangar_id, next_system_id)
 
     next_ft = str(current.get("facility_type") or "npc")
@@ -154,7 +176,10 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         raw_ft = payload.get("facility_type")
         next_ft = str(raw_ft).strip() if raw_ft else "npc"
         if next_ft not in STRUCTURE_BASE:
-            raise HTTPException(status_code=400, detail=f"未知设施类型: {next_ft}")
+            raise HTTPException(
+                status_code=400,
+                detail=t(f"未知设施类型: {next_ft}", f"Unknown facility type: {next_ft}"),
+            )
 
     next_tax = current.get("facility_tax")
     if "facility_tax" in payload:
@@ -165,7 +190,10 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
             try:
                 next_tax = float(raw_tax)
             except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="facility_tax 必须为数值或 null") from exc
+                raise HTTPException(
+                    status_code=400,
+                    detail=t("facility_tax 必须为数值或 null", "facility_tax must be a number or null"),
+                ) from exc
 
     next_rigs = parse_rigs(current.get("rigs"))
     if "rigs" in payload:
@@ -176,9 +204,11 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
             try:
                 next_rigs = [int(r) for r in raw_rigs]
             except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="rigs 必须为整数数组") from exc
+                raise HTTPException(
+                    status_code=400, detail=t("rigs 必须为整数数组", "rigs must be an array of integers")
+                ) from exc
         else:
-            raise HTTPException(status_code=400, detail="rigs 必须为整数数组")
+            raise HTTPException(status_code=400, detail=t("rigs 必须为整数数组", "rigs must be an array of integers"))
 
     if any(k in payload for k in ("facility_type", "facility_tax", "rigs")):
         problems = validate_rig_set(next_rigs, next_ft)
@@ -202,7 +232,7 @@ def get_hangar_references(hangar_id: int) -> dict[str, Any]:
     """查询指定机库被哪些默认配置、生产计划、库存与蓝图引用。"""
     hangars = inventory_manager.get_hangars()
     if not any(int(h["id"]) == hangar_id for h in hangars):
-        raise HTTPException(status_code=404, detail=f"机库不存在: {hangar_id}")
+        raise HTTPException(status_code=404, detail=t(f"机库不存在: {hangar_id}", f"Hangar not found: {hangar_id}"))
 
     refs = inventory_manager.hangar_references(hangar_id)
     settings = user_settings.load_settings()
@@ -245,10 +275,16 @@ def delete_hangar(hangar_id: int, repoint_to: int | None = None) -> dict[str, An
     """删除指定机库；传 repoint_to 时先将引用改指到目标机库再删除并发布变更事件。"""
     if repoint_to is not None:
         if repoint_to == hangar_id:
-            raise HTTPException(status_code=400, detail="repoint_to 不能指向待删除机库自身")
+            raise HTTPException(
+                status_code=400,
+                detail=t("repoint_to 不能指向待删除机库自身", "repoint_to cannot point to the hangar being deleted"),
+            )
         hangars = inventory_manager.get_hangars()
         if not any(int(h["id"]) == repoint_to for h in hangars):
-            raise HTTPException(status_code=400, detail=f"目标机库不存在: {repoint_to}")
+            raise HTTPException(
+                status_code=400,
+                detail=t(f"目标机库不存在: {repoint_to}", f"Target hangar not found: {repoint_to}"),
+            )
     inventory_manager.delete_hangar(hangar_id, repoint_to=repoint_to)
     get_event_bus().publish(
         EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id, "deleted": True, "repoint_to": repoint_to}

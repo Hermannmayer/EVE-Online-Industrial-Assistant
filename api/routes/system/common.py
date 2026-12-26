@@ -38,9 +38,9 @@ _IMPLANT_SLOT_TITLES: dict[str, str] = {
 }
 
 _IMPLANT_SLOT_TITLES_EN: dict[str, str] = {
-    "A": "Slot A — Manufacturing & Research",
-    "B": "Slot B — Refining & Mining",
-    "C": "Slot C — General",
+    "A": "Slot A — production & research",
+    "B": "Slot B — refining & mining",
+    "C": "Slot C — general",
 }
 
 _DEFAULT_HANGAR_KEY_MAP = {

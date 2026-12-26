@@ -130,6 +130,8 @@ def get_item_industrial_anchors(
     3. 「进料预警」 (`kind="buy_alert"`): 来自 `watchlist_items.price_threshold_buy`
     4. 「止盈预警」 (`kind="sell_alert"`): 来自 `watchlist_items.price_threshold_sell`
     """
+    from services.infra.ui_text import text as t
+
     tid = int(type_id)
     rid = int(region_id)
     if tid <= 0:
@@ -160,7 +162,7 @@ def get_item_industrial_anchors(
                     anchors.append(
                         {
                             "value": round(float(row[0]), 2),
-                            "label": "持仓均价",
+                            "label": t("持仓均价", "Average holding cost"),
                             "color": "#8be9fd",
                             "kind": "holding",
                         }
@@ -181,7 +183,7 @@ def get_item_industrial_anchors(
                         anchors.append(
                             {
                                 "value": round(buy_th, 2),
-                                "label": "进料预警",
+                                "label": t("进料预警", "Buy alert"),
                                 "color": "#50fa7b",
                                 "kind": "buy_alert",
                             }
@@ -190,7 +192,7 @@ def get_item_industrial_anchors(
                         anchors.append(
                             {
                                 "value": round(sell_th, 2),
-                                "label": "止盈预警",
+                                "label": t("止盈预警", "Sell alert"),
                                 "color": "#ff5555",
                                 "kind": "sell_alert",
                             }
@@ -207,7 +209,7 @@ def get_item_industrial_anchors(
             anchors.append(
                 {
                     "value": round(float(bom["total_unit_cost"]), 2),
-                    "label": "BOM 造价",
+                    "label": t("BOM 造价", "BOM cost"),
                     "color": "#ffb86c",
                     "kind": "bom",
                 }

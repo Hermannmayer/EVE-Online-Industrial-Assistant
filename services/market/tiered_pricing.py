@@ -8,6 +8,7 @@ from typing import Any
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from core.sql_utils import in_placeholders
+from services.infra.name_resolver import pick_item_name
 
 BULK_BUY_CATEGORIES = frozenset({43})
 BULK_BUY_GROUPS = frozenset({18, 422, 423, 427, 428, 429, 712, 754, 966, 967, 974, 1136, 4096})
@@ -23,9 +24,11 @@ def classify_default_order_type(category_id: int | None, group_id: int | None) -
     """
     cid = int(category_id or 0)
     gid = int(group_id or 0)
+    from services.infra.ui_text import text as t
+
     if cid in BULK_BUY_CATEGORIES or gid in BULK_BUY_GROUPS:
-        return "buy", "大宗原料"
-    return "sell", "非标/组件"
+        return "buy", t("大宗原料", "Bulk materials")
+    return "sell", t("非标/组件", "Non-standard/components")
 
 
 def evaluate_sell_dominant(
@@ -40,15 +43,23 @@ def evaluate_sell_dominant(
     Returns:
         `(is_sell_dominant, reason)`。
     """
+    from services.infra.ui_text import text as t
+
     if buy_price <= 0 or sell_price <= buy_price:
         return False, ""
     spread_pct = (sell_price - buy_price) / sell_price
     if spread_pct >= 0.05 and sell_dominance is not None and sell_dominance >= 0.78:
-        return True, f"卖单成交占比 {sell_dominance * 100:.0f}%"
+        return True, t(
+            f"卖单成交占比 {sell_dominance * 100:.0f}%",
+            f"Sell orders account for {sell_dominance * 100:.0f}% of trades",
+        )
     if spread_pct >= 0.08 and avg_price is not None:
         pos = (avg_price - buy_price) / (sell_price - buy_price)
         if pos >= 0.80:
-            return True, f"7日均价 {avg_price:,.0f} 贴近卖单"
+            return True, t(
+                f"7日均价 {avg_price:,.0f} 贴近卖单",
+                f"7-day average {avg_price:,.0f} is close to the sell price",
+            )
     return False, ""
 
 
@@ -106,6 +117,8 @@ def load_item_tiers(db: Any, type_ids: Iterable[int]) -> dict[int, dict[str, Any
     ids = sorted({int(t) for t in type_ids if t})
     if not ids:
         return {}
+    from services.infra.ui_text import text as t
+
     out: dict[int, dict[str, Any]] = {}
     with db.connect("ref") as conn:
         cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(item)").fetchall()}
@@ -133,7 +146,7 @@ def load_item_tiers(db: Any, type_ids: Iterable[int]) -> dict[int, dict[str, Any
                 order_type, tier_label = classify_default_order_type(cid, gid)
                 out[int(tid)] = {
                     "type_id": int(tid),
-                    "name": str(zh_name or en_name or tid),
+                    "name": pick_item_name(zh_name, en_name) or str(tid),
                     "category_id": int(cid or 0),
                     "group_id": int(gid or 0),
                     "group_name": str(zh_group or ""),
@@ -151,7 +164,7 @@ def load_item_tiers(db: Any, type_ids: Iterable[int]) -> dict[int, dict[str, Any
                 "group_name": "",
                 "volume": 0.0,
                 "default_order_type": "sell",
-                "tier_label": "非标/组件",
+                "tier_label": t("非标/组件", "Non-standard/components"),
             }
     return out
 

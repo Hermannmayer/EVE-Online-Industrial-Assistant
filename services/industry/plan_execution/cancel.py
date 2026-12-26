@@ -24,11 +24,13 @@ def cancel_plan(plan: dict) -> dict:
     Returns: {"ok": bool, "message": str, "returned": int, "returned_list": list[dict]}
     """
     from services.industry import plan_execution
+    from services.infra.ui_text import is_english
+    from services.infra.ui_text import text as t
     from services.storage import inventory_manager
 
     plan_id = plan.get("id")
     if not plan_id:
-        return {"ok": False, "message": "计划无 id", "returned": 0, "returned_list": []}
+        return {"ok": False, "message": t("计划无 id", "Plan has no id"), "returned": 0, "returned_list": []}
 
     returned_list: list[dict] = []
     cost_map: dict[int, float] = {}
@@ -39,10 +41,15 @@ def cancel_plan(plan: dict) -> dict:
             (plan_id,),
         ).fetchone()
         if row is None:
-            return {"ok": False, "message": "计划不存在", "returned": 0, "returned_list": []}
+            return {"ok": False, "message": t("计划不存在", "Plan not found"), "returned": 0, "returned_list": []}
         db_status, mat_hangar_id, material_short, deducted_materials, cost_snap = row
         if db_status not in PLAN_LOCKED_STATUSES:
-            return {"ok": False, "message": "仅生产中或待下线计划可撤销", "returned": 0, "returned_list": []}
+            return {
+                "ok": False,
+                "message": t("仅生产中或待下线计划可撤销", "Only in-progress or ready plans can be undone"),
+                "returned": 0,
+                "returned_list": [],
+            }
 
         if mat_hangar_id:
             snap_unit = parse_cost_snapshot(cost_snap).get("unit") or {}
@@ -95,18 +102,30 @@ def cancel_plan(plan: dict) -> dict:
             (plan_id, *PLAN_LOCKED_STATUSES),
         )
         if cur.rowcount == 0:
-            return {"ok": False, "message": "仅生产中或待下线计划可撤销", "returned": 0, "returned_list": []}
+            return {
+                "ok": False,
+                "message": t("仅生产中或待下线计划可撤销", "Only in-progress or ready plans can be undone"),
+                "returned": 0,
+                "returned_list": [],
+            }
 
         for r in returned_list:
             inventory_manager.add_item(mat_hangar_id, r["type_id"], r["qty"], cost_map.get(r["type_id"], 0), conn=conn)
         _clear_plan_bindings(conn, plan_id)
 
     returned_total = sum(r["qty"] for r in returned_list)
-    msg = "已撤销启动"
-    if returned_total:
-        msg += f"，返还 {returned_total} 件材料"
-    elif not mat_hangar_id:
-        msg += "（未设置材料机库，无材料返还）"
+    if is_english():
+        msg = "Start undone"
+        if returned_total:
+            msg += f"; returned {returned_total} materials"
+        elif not mat_hangar_id:
+            msg += " (no material hangar set; nothing returned)"
+    else:
+        msg = "已撤销启动"
+        if returned_total:
+            msg += f"，返还 {returned_total} 件材料"
+        elif not mat_hangar_id:
+            msg += "（未设置材料机库，无材料返还）"
     return {"ok": True, "message": msg, "returned": returned_total, "returned_list": returned_list}
 
 
@@ -124,14 +143,19 @@ def reset_plan_for_reuse(plan_id: int) -> dict:
 
     Returns: {"ok": bool, "message": str}
     """
+    from services.infra.ui_text import text as t
+
     if not plan_id:
-        return {"ok": False, "message": "计划无 id"}
+        return {"ok": False, "message": t("计划无 id", "Plan has no id")}
     with _container().db.connect("user") as conn:
         row = conn.execute("SELECT status FROM production_plans WHERE id=?", (plan_id,)).fetchone()
         if row is None:
-            return {"ok": False, "message": "计划不存在"}
+            return {"ok": False, "message": t("计划不存在", "Plan not found")}
         if row[0] not in PLAN_TERMINAL_STATUSES:
-            return {"ok": False, "message": "仅已完成计划可设为待生产"}
+            return {
+                "ok": False,
+                "message": t("仅已完成计划可设为待生产", "Only completed plans can be reset to pending"),
+            }
         conn.execute(
             "UPDATE production_plans SET status='pending', started_at=NULL, completed_at=NULL, "
             "deposited=0, material_short='', deducted_materials='', material_cost_snapshot='', "
@@ -140,4 +164,4 @@ def reset_plan_for_reuse(plan_id: int) -> dict:
             (plan_id,),
         )
         _clear_plan_bindings(conn, plan_id)
-    return {"ok": True, "message": "已重置为待生产"}
+    return {"ok": True, "message": t("已重置为待生产", "Reset to pending")}

@@ -19,7 +19,6 @@
 
 from __future__ import annotations
 
-from api.routes._i18n_text import text as t
 from domain.research import (
     ACTIVITY_COPYING,
     ACTIVITY_INVENTION,
@@ -27,6 +26,7 @@ from domain.research import (
     ACTIVITY_RESEARCH_TE,
     SCIENCE_ACTIVITIES,
 )
+from services.infra.ui_text import text as t
 
 ACTIVITY_MANUFACTURING = "manufacturing"
 ACTIVITY_REACTION = "reaction"

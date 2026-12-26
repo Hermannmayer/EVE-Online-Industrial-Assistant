@@ -28,6 +28,28 @@ from services.industry.plan_start_gate import (
     check_materials,
 )
 
+_STATUS_REJECTION_EN = {
+    "already_started": "Plan is already in production",
+    "already_ready": "Plan is ready to deliver and cannot start again (complete it or undo the start first)",
+    "already_completed": "Plan is completed; reset it to in production first",
+    "no_id": "Plan not found",
+}
+
+_MATERIAL_HANGAR_MISSING_EN = (
+    "No material hangar is set, so materials cannot be deducted to start. "
+    "Set the material hangar in Edit plan (right-click → Edit plan) and try again: "
+    "materials are deducted from that hangar and returned to the same hangar when you undo the start."
+)
+
+
+def _status_rejection(status: str) -> tuple[str, str]:
+    from services.infra.ui_text import is_english
+
+    code, message = _START_STATUS_REJECTIONS.get(status, ("no_id", "计划不存在"))
+    if is_english():
+        message = _STATUS_REJECTION_EN.get(code, message)
+    return code, message
+
 
 def start_plan(
     plan: dict,
@@ -52,22 +74,30 @@ def start_plan(
               blueprint_missing / blueprint_kind / blueprint_short / requirement_failed /
               snapshot_exists / ok
     """
+    from services.infra.ui_text import is_english
+    from services.infra.ui_text import text as t
     from services.storage import inventory_manager
 
     plan_id = plan.get("id")
     if not plan_id:
-        return {"ok": False, "code": "no_id", "message": "计划无 id", "shortfalls": [], "plan_id": None}
+        return {
+            "ok": False,
+            "code": "no_id",
+            "message": t("计划无 id", "Plan has no id"),
+            "shortfalls": [],
+            "plan_id": None,
+        }
 
     status = _plan_status(plan_id)
     if status != PLAN_STATUS_PENDING:
-        code, message = _START_STATUS_REJECTIONS.get(status, ("no_id", "计划不存在"))
+        code, message = _status_rejection(status)
         return {"ok": False, "code": code, "message": message, "shortfalls": [], "plan_id": plan_id}
 
     if not mat_hangar_id or int(mat_hangar_id) <= 0:
         return {
             "ok": False,
             "code": "material_hangar_missing",
-            "message": _MATERIAL_HANGAR_MISSING,
+            "message": t(_MATERIAL_HANGAR_MISSING, _MATERIAL_HANGAR_MISSING_EN),
             "shortfalls": [],
             "plan_id": plan_id,
         }
@@ -78,7 +108,10 @@ def start_plan(
                 return {
                     "ok": False,
                     "code": "children_pending",
-                    "message": "该计划还有未完成的下级子项产线，请先完成下级子项后再启动",
+                    "message": t(
+                        "该计划还有未完成的下级子项产线，请先完成下级子项后再启动",
+                        "This plan still has unfinished child plan lines; complete the child plans before starting",
+                    ),
                     "shortfalls": [],
                     "plan_id": plan_id,
                 }
@@ -92,7 +125,10 @@ def start_plan(
         return {
             "ok": False,
             "code": "requirement_failed",
-            "message": "材料需求计算失败，已阻止启动（详见日志）",
+            "message": t(
+                "材料需求计算失败，已阻止启动（详见日志）",
+                "Failed to calculate material requirements; start blocked (see logs)",
+            ),
             "shortfalls": [],
             "plan_id": plan_id,
         }
@@ -101,7 +137,7 @@ def start_plan(
         return {
             "ok": False,
             "code": "material_short",
-            "message": f"材料不足 {len(shortfalls)} 种",
+            "message": t(f"材料不足 {len(shortfalls)} 种", f"Insufficient materials ({len(shortfalls)} types)"),
             "shortfalls": shortfalls,
             "plan_id": plan_id,
         }
@@ -131,9 +167,17 @@ def start_plan(
             return {
                 "ok": False,
                 "code": "blueprint_missing",
-                "message": "未绑定输入蓝图：拷贝/研究必须指定一张蓝图原本（BPO）"
-                if unbound_rule == RULE_BPO_ONLY
-                else "未绑定输入蓝图：发明必须指定一张流程足够的蓝图拷贝（BPC）",
+                "message": (
+                    t(
+                        "未绑定输入蓝图：拷贝/研究必须指定一张蓝图原本（BPO）",
+                        "No input blueprint bound: copying/research requires a blueprint original (BPO)",
+                    )
+                    if unbound_rule == RULE_BPO_ONLY
+                    else t(
+                        "未绑定输入蓝图：发明必须指定一张流程足够的蓝图拷贝（BPC）",
+                        "No input blueprint bound: invention requires a blueprint copy (BPC) with enough runs",
+                    )
+                ),
                 "shortfalls": [],
                 "plan_id": plan_id,
             }
@@ -168,14 +212,20 @@ def start_plan(
                 "plan_id": plan_id,
             }
         if short:
-            bp_short_warn = f"⚠ 蓝图流程不足（{short}），已强制启动；账面流程数请用全量剪贴板导入矫正"
+            bp_short_warn = t(
+                f"⚠ 蓝图流程不足（{short}），已强制启动；账面流程数请用全量剪贴板导入矫正",
+                f"⚠ Blueprint runs insufficient ({short}); forced start. Fix the recorded run counts with a full clipboard import",
+            )
             log.warning("强制启动计划 %s：%s", plan_id, short)
         assigned_bp = bound_ids[0]
     elif plan_parallels > 1 and not allow_bp_short:
         return {
             "ok": False,
             "code": "blueprint_short",
-            "message": f"请先在蓝图列绑定 {plan_parallels} 张蓝图（并行 {plan_parallels} 条产线各需一张）",
+            "message": t(
+                f"请先在蓝图列绑定 {plan_parallels} 张蓝图（并行 {plan_parallels} 条产线各需一张）",
+                f"Bind {plan_parallels} blueprints in the Blueprint column first (each of the {plan_parallels} parallel lines needs one)",
+            ),
             "shortfalls": [],
             "plan_id": plan_id,
         }
@@ -198,18 +248,27 @@ def start_plan(
                 "SELECT status, deducted_materials FROM production_plans WHERE id=?", (plan_id,)
             ).fetchone()
             if row is None:
-                return {"ok": False, "code": "no_id", "message": "计划不存在", "shortfalls": [], "plan_id": plan_id}
+                return {
+                    "ok": False,
+                    "code": "no_id",
+                    "message": t("计划不存在", "Plan not found"),
+                    "shortfalls": [],
+                    "plan_id": plan_id,
+                }
             status = str(row[0] or "").lower()
             if status == PLAN_STATUS_PENDING:
                 log.warning("计划 %s 残留启动扣料快照，拒绝再次启动（防覆盖快照）", plan_id)
                 return {
                     "ok": False,
                     "code": "snapshot_exists",
-                    "message": "计划残留上次启动的扣料快照，请先撤销启动或重置计划后再试",
+                    "message": t(
+                        "计划残留上次启动的扣料快照，请先撤销启动或重置计划后再试",
+                        "Plan still holds a material-deduction snapshot from a previous start; undo the start or reset the plan first",
+                    ),
                     "shortfalls": [],
                     "plan_id": plan_id,
                 }
-            code, message = _START_STATUS_REJECTIONS.get(status, ("no_id", "计划不存在"))
+            code, message = _status_rejection(status)
             return {"ok": False, "code": code, "message": message, "shortfalls": [], "plan_id": plan_id}
 
         if mat_hangar_id:
@@ -233,11 +292,18 @@ def start_plan(
                 (deducted_json, cost_snapshot_json, plan_id),
             )
 
-    message = "计划已启动"
-    if shortfalls:
-        message += f"，材料缺口 {len(shortfalls)} 种已标记待补"
-    if auto_bound:
-        message += "，已自动绑定蓝图"
+    if is_english():
+        message = "Plan started"
+        if shortfalls:
+            message += f"; {len(shortfalls)} material types short (marked for restock)"
+        if auto_bound:
+            message += "; blueprints auto-bound"
+    else:
+        message = "计划已启动"
+        if shortfalls:
+            message += f"，材料缺口 {len(shortfalls)} 种已标记待补"
+        if auto_bound:
+            message += "，已自动绑定蓝图"
     if bp_short_warn:
         message += f"\n{bp_short_warn}"
     return {"ok": True, "code": "ok", "message": message, "shortfalls": shortfalls, "plan_id": plan_id}
@@ -291,19 +357,32 @@ def start_plan_partial(
     Returns: {"ok", "code", "message", "started_lines", "remainder_plan_id", ...}
     """
     repo = _container().plan_repo
+    from services.infra.ui_text import is_english
+    from services.infra.ui_text import text as t
+
     src = repo.get_by_id(plan_id)
     if not src:
-        return {"ok": False, "code": "no_id", "message": "计划不存在", "started_lines": 0}
+        return {"ok": False, "code": "no_id", "message": t("计划不存在", "Plan not found"), "started_lines": 0}
     total = max(int(src.get("parallels") or 1), 1)
     status = str(src.get("status") or "").lower()
     if status != "pending":
-        return {"ok": False, "code": "not_pending", "message": "只有待生产计划可以部分启动", "started_lines": 0}
+        return {
+            "ok": False,
+            "code": "not_pending",
+            "message": t("只有待生产计划可以部分启动", "Only pending plans can be partially started"),
+            "started_lines": 0,
+        }
     try:
         lines = int(lines)
     except (TypeError, ValueError):
         lines = 0
     if not 1 <= lines < total:
-        return {"ok": False, "code": "bad_lines", "message": f"启动条数需在 1..{total - 1} 之间", "started_lines": 0}
+        return {
+            "ok": False,
+            "code": "bad_lines",
+            "message": t(f"启动条数需在 1..{total - 1} 之间", f"Lines to start must be between 1 and {total - 1}"),
+            "started_lines": 0,
+        }
 
     gate = _container().db.direct_connect("user")
     try:
@@ -311,7 +390,10 @@ def start_plan_partial(
             return {
                 "ok": False,
                 "code": "children_pending",
-                "message": "该计划还有未完成的下级子项产线，请先完成下级子项后再启动",
+                "message": t(
+                    "该计划还有未完成的下级子项产线，请先完成下级子项后再启动",
+                    "This plan still has unfinished child plan lines; complete the child plans before starting",
+                ),
                 "started_lines": 0,
             }
     finally:
@@ -321,7 +403,7 @@ def start_plan_partial(
         return {
             "ok": False,
             "code": "material_hangar_missing",
-            "message": _MATERIAL_HANGAR_MISSING,
+            "message": t(_MATERIAL_HANGAR_MISSING, _MATERIAL_HANGAR_MISSING_EN),
             "started_lines": 0,
         }
 
@@ -351,7 +433,12 @@ def start_plan_partial(
         except Exception:
             conn.rollback()
             log.exception("部分启动拆分失败 plan_id=%s", plan_id)
-            return {"ok": False, "code": "split_failed", "message": "拆分计划失败，见日志", "started_lines": 0}
+            return {
+                "ok": False,
+                "code": "split_failed",
+                "message": t("拆分计划失败，见日志", "Failed to split the plan; see logs"),
+                "started_lines": 0,
+            }
     finally:
         conn.close()
 
@@ -360,7 +447,12 @@ def start_plan_partial(
     fresh = plan_service.load_plan(plan_id)
     if not fresh:
         _rollback_split(plan_id, rem_id, total, src, moved)
-        return {"ok": False, "code": "no_id", "message": "拆分后计划丢失", "started_lines": 0}
+        return {
+            "ok": False,
+            "code": "no_id",
+            "message": t("拆分后计划丢失", "Plan is missing after splitting"),
+            "started_lines": 0,
+        }
 
     try:
         res = start_plan(
@@ -374,20 +466,25 @@ def start_plan_partial(
         )
     except Exception:
         log.exception("部分启动失败 plan_id=%s", plan_id)
-        res = {"ok": False, "code": "error", "message": "启动失败，见日志"}
+        res = {"ok": False, "code": "error", "message": t("启动失败，见日志", "Start failed; see logs")}
 
     if not res.get("ok"):
         _rollback_split(plan_id, rem_id, total, src, moved)
         out = dict(res)
         out["started_lines"] = 0
-        out.setdefault("message", "启动失败")
+        out.setdefault("message", t("启动失败", "Start failed"))
         return out
 
     out = dict(res)
     out["started_lines"] = lines
     out["remainder_plan_id"] = rem_id
     detail = str(res.get("message") or "").strip("；")
-    out["message"] = f"已启动 {lines} 条，剩余 {remainder_lines} 条待生产" + (f"；{detail}" if detail else "")
+    if is_english():
+        out["message"] = f"Started {lines} line(s); {remainder_lines} remaining pending" + (
+            f"; {detail}" if detail else ""
+        )
+    else:
+        out["message"] = f"已启动 {lines} 条，剩余 {remainder_lines} 条待生产" + (f"；{detail}" if detail else "")
     return out
 
 

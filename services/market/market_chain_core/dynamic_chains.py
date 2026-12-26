@@ -109,6 +109,8 @@ def refresh_chain_daily(region_id: int = JITA_RID, days: int = 180, _db=None) ->
 
 def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> list[dict[str, Any]]:
     """优先从 `market_chain_daily` 物化表快读；表不存在/空时内存实时计算（不写库）。"""
+    from services.infra.ui_text import text as t
+
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref", "bp") as conn:
         if _table_exists(conn, "market_chain_daily") and _table_exists(conn, "market_chain_members"):
@@ -210,8 +212,8 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                     out.append(
                         {
                             "key": ck,
-                            "name": chain_def["name"],
-                            "subtitle": chain_def["subtitle"],
+                            "name": t(chain_def["name"], chain_def.get("name_en") or chain_def["name"]),
+                            "subtitle": t(chain_def["subtitle"], chain_def.get("subtitle_en") or chain_def["subtitle"]),
                             "product_chg_7d": p7,
                             "cost_chg_7d": c7,
                             "spread_7d": s7,
@@ -225,7 +227,10 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                             "daily_chg_series": _daily_chg_series(p_series),
                             "top_movers": top_movers,
                             "components": components,
-                            "caliber": "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
+                            "caliber": t(
+                                "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
+                                "Jita 30-day turnover dynamic basket (25% weight cap, base = 100)",
+                            ),
                         }
                     )
                 return out

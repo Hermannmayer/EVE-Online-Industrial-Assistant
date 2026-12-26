@@ -11,6 +11,7 @@ from typing import Any
 
 from core.logger import log
 from services.infra.database_manager import get_db
+from services.infra.name_resolver import pick_item_name
 from services.market.market_chain_core import (
     JITA_RID,
     PLEX_REGION_ID,
@@ -93,12 +94,15 @@ def get_economic_barometer(
 ) -> dict[str, Any]:
     """宏观晴雨表：PLEX、技能提取器、技能注入器、Omega 月卡与真实 EVE 技能点经济学模型。"""
     from core.eve_formulas import SALES_TAX_BASE
+    from services.infra.ui_text import text as t
 
     tax_pct = float(SALES_TAX_BASE) if sales_tax_pct is None else max(0.0, float(sales_tax_pct))
     tax_rate = tax_pct / 100.0
     m_plex = max(50.0, min(1000.0, float(monthly_plex)))
-    price_basis_text = (
-        f"脑抽/脑浆按吉他历史均价（无历史时回退实时卖价）· 销售税 {tax_pct:.2f}% · 基准 {int(m_plex)} PLEX/月"
+    price_basis_text = t(
+        f"脑抽/脑浆按吉他历史均价（无历史时回退实时卖价）· 销售税 {tax_pct:.2f}% · 基准 {int(m_plex)} PLEX/月",
+        f"Extractors/injectors use Jita historical averages (falling back to live sell prices) · "
+        f"sales tax {tax_pct:.2f}% · baseline {int(m_plex)} PLEX/month",
     )
     conn_mgr = _db or get_db()
 
@@ -279,48 +283,61 @@ def get_economic_barometer(
             else None
         )
 
-        remap_label = "优化洗点 27/21" if remap_key == "optimal" else "均衡属性 20/20"
-        omega_time_1m = f"约 {1_000_000.0 / sp_per_hour / 24.0:.1f} 天"
+        remap_label = (
+            t("优化洗点 27/21", "Optimized remap 27/21")
+            if remap_key == "optimal"
+            else t("均衡属性 20/20", "Balanced attributes 20/20")
+        )
+        omega_time_1m = t(
+            f"约 {1_000_000.0 / sp_per_hour / 24.0:.1f} 天",
+            f"About {1_000_000.0 / sp_per_hour / 24.0:.1f} days",
+        )
         sp_cost_table: list[dict[str, Any]] = [
             _sp_cost_row(
-                f"{int(m_plex)} PLEX 月卡自然训练（+{imp}脑插 · {remap_label}）",
+                t(
+                    f"{int(m_plex)} PLEX 月卡自然训练（+{imp}脑插 · {remap_label}）",
+                    f"{int(m_plex)} PLEX monthly natural training (+{imp} implant · {remap_label})",
+                ),
                 monthly_sp,
                 omega_monthly_isk,
-                f"约 {monthly_extractions:.2f} 管/月 · {sp_per_hour:.0f} SP/h",
+                t(
+                    f"约 {monthly_extractions:.2f} 管/月 · {sp_per_hour:.0f} SP/h",
+                    f"About {monthly_extractions:.2f} extractors/month · {sp_per_hour:.0f} SP/h",
+                ),
                 is_user_tier=True,
                 time_1m_sp=omega_time_1m,
             ),
             _sp_cost_row(
-                "大型技能注入器（50万SP 档，<500万SP）",
+                t("大型技能注入器（50万SP 档，<500万SP）", "Large Skill Injector (500k SP tier, <5M SP)"),
                 500_000,
                 inj_p,
-                "新号无衰减",
+                t("新号无衰减", "No decay on new characters"),
                 is_user_tier=(tier_key == "under_5m"),
-                time_1m_sp="瞬间完成",
+                time_1m_sp=t("瞬间完成", "Instant"),
             ),
             _sp_cost_row(
-                "大型技能注入器（40万SP 档，500万~5000万SP）",
+                t("大型技能注入器（40万SP 档，500万~5000万SP）", "Large Skill Injector (400k SP tier, 5M–50M SP)"),
                 400_000,
                 inj_p,
-                "常规主力号",
+                t("常规主力号", "Regular main character"),
                 is_user_tier=(tier_key == "5m_50m"),
-                time_1m_sp="瞬间完成",
+                time_1m_sp=t("瞬间完成", "Instant"),
             ),
             _sp_cost_row(
-                "大型技能注入器（30万SP 档，5000万~8000万SP）",
+                t("大型技能注入器（30万SP 档，5000万~8000万SP）", "Large Skill Injector (300k SP tier, 50M–80M SP)"),
                 300_000,
                 inj_p,
-                "进阶老号",
+                t("进阶老号", "Advanced older character"),
                 is_user_tier=(tier_key == "50m_80m"),
-                time_1m_sp="瞬间完成",
+                time_1m_sp=t("瞬间完成", "Instant"),
             ),
             _sp_cost_row(
-                "大型技能注入器（15万SP 档，>8000万SP）",
+                t("大型技能注入器（15万SP 档，>8000万SP）", "Large Skill Injector (150k SP tier, >80M SP)"),
                 150_000,
                 inj_p,
-                "老号重衰减",
+                t("老号重衰减", "Heavy decay on old characters"),
                 is_user_tier=(tier_key == "over_80m"),
-                time_1m_sp="瞬间完成",
+                time_1m_sp=t("瞬间完成", "Instant"),
             ),
         ]
         if small_inj_p is not None and small_inj_p > 0:
@@ -332,12 +349,15 @@ def get_economic_barometer(
             }[tier_key]
             sp_cost_table.append(
                 _sp_cost_row(
-                    f"小型技能注入器（{tier_small_sp // 10_000}万SP 档）",
+                    t(
+                        f"小型技能注入器（{tier_small_sp // 10_000}万SP 档）",
+                        f"Small Skill Injector ({tier_small_sp // 1_000}k SP tier)",
+                    ),
                     tier_small_sp,
                     small_inj_p,
-                    "等价 1/5 大脑浆",
+                    t("等价 1/5 大脑浆", "Equivalent to 1/5 of a large injector"),
                     is_user_tier=True,
-                    time_1m_sp="瞬间完成",
+                    time_1m_sp=t("瞬间完成", "Instant"),
                 )
             )
 
@@ -360,29 +380,39 @@ def get_economic_barometer(
                 scored_accel: list[tuple[int, float, dict[str, Any], dict[str, Any]]] = []
                 for _atid, aname, aen, asell in accel_rows:
                     specs = _estimate_accelerator_specs(str(aname)) or _estimate_accelerator_specs(str(aen))
+                    disp_name = pick_item_name(aname, aen) or str(aname)
                     accel_time_1m = "—"
                     isk_per_10k_sp: float | None = None
                     if specs is not None:
                         bonus, hours = specs
                         sp_gain = int(round(90.0 * bonus * hours * (1.0 + 0.2 * bio)))
-                        note = f"+{bonus}属性 · {int(hours)}h × 生物学Lv{bio}"
+                        note = t(
+                            f"+{bonus}属性 · {int(hours)}h × 生物学Lv{bio}",
+                            f"+{bonus} attribute · {int(hours)}h × Biology Lv{bio}",
+                        )
                         if sp_gain > 0:
                             isk_per_10k_sp = float(asell) / (sp_gain / 10_000.0)
                             accel_days = 1_000_000.0 / sp_gain * hours * (1.0 + 0.2 * bio) / 24.0
                             accel_cnt = math.ceil(1_000_000.0 / sp_gain)
-                            accel_time_1m = f"约 {accel_days:.1f} 天（需 {accel_cnt} 颗）"
+                            accel_time_1m = t(
+                                f"约 {accel_days:.1f} 天（需 {accel_cnt} 颗）",
+                                f"About {accel_days:.1f} days ({accel_cnt} needed)",
+                            )
                     else:
                         sp_gain = None
-                        note = "当前吉他卖价（收益取决于生物技能）"
+                        note = t(
+                            "当前吉他卖价（收益取决于生物技能）",
+                            "Current Jita sell price (returns depend on Biology skill)",
+                        )
                     raw_item = {
                         "type_id": int(_atid),
-                        "name": str(aname),
+                        "name": disp_name,
                         "en_name": str(aen),
                         "sell_price": float(asell),
                         "isk_per_10k_sp": round(isk_per_10k_sp, 2) if isk_per_10k_sp is not None else None,
                     }
                     sp_row = _sp_cost_row(
-                        str(aname),
+                        disp_name,
                         sp_gain,
                         float(asell),
                         note,
@@ -488,6 +518,8 @@ def recompute_economic_barometer_in_memory(
 
     若 `base` 缺少缓存原始序列或请求天数超过已缓存窗口，返回 None 由调用方回退查库。
     """
+    from services.infra.ui_text import text as t
+
     if not isinstance(base, dict) or not base:
         return None
     raw_series = base.get("_raw_series")
@@ -503,8 +535,10 @@ def recompute_economic_barometer_in_memory(
     tax_pct = float(SALES_TAX_BASE) if sales_tax_pct is None else max(0.0, float(sales_tax_pct))
     tax_rate = tax_pct / 100.0
     m_plex = max(50.0, min(1000.0, float(monthly_plex)))
-    price_basis_text = (
-        f"脑抽/脑浆按吉他历史均价（无历史时回退实时卖价）· 销售税 {tax_pct:.2f}% · 基准 {int(m_plex)} PLEX/月"
+    price_basis_text = t(
+        f"脑抽/脑浆按吉他历史均价（无历史时回退实时卖价）· 销售税 {tax_pct:.2f}% · 基准 {int(m_plex)} PLEX/月",
+        f"Extractors/injectors use Jita historical averages (falling back to live sell prices) · "
+        f"sales tax {tax_pct:.2f}% · baseline {int(m_plex)} PLEX/month",
     )
 
     remap_raw = str(remap_mode or "").strip().lower()
@@ -580,48 +614,62 @@ def recompute_economic_barometer_in_memory(
             "recommended": False,
         }
 
-    remap_label = "优化洗点 27/21" if remap_key == "optimal" else "均衡属性 20/20"
-    omega_time_1m = f"约 {1_000_000.0 / sp_per_hour / 24.0:.1f} 天"
-    sp_cost_table: list[dict[str, Any]] = [
-        _sp_row(
+    remap_label = (
+        t("优化洗点 27/21", "Optimized remap 27/21")
+        if remap_key == "optimal"
+        else t("均衡属性 20/20", "Balanced attributes 20/20")
+    )
+    omega_time_1m = t(
+        f"约 {1_000_000.0 / sp_per_hour / 24.0:.1f} 天",
+        f"About {1_000_000.0 / sp_per_hour / 24.0:.1f} days",
+    )
+    omega_row = _sp_row(
+        t(
             f"{int(m_plex)} PLEX 月卡自然训练（+{imp}脑插 · {remap_label}）",
-            monthly_sp,
-            omega_monthly_isk,
-            f"约 {monthly_extractions:.2f} 管/月 · {sp_per_hour:.0f} SP/h",
-            is_user_tier=True,
-            time_1m_sp=omega_time_1m,
+            f"{int(m_plex)} PLEX monthly natural training (+{imp} implant · {remap_label})",
         ),
+        monthly_sp,
+        omega_monthly_isk,
+        t(
+            f"约 {monthly_extractions:.2f} 管/月 · {sp_per_hour:.0f} SP/h",
+            f"About {monthly_extractions:.2f} extractors/month · {sp_per_hour:.0f} SP/h",
+        ),
+        is_user_tier=True,
+        time_1m_sp=omega_time_1m,
+    )
+    sp_cost_table: list[dict[str, Any]] = [
+        omega_row,
         _sp_row(
-            "大型技能注入器（50万SP 档，<500万SP）",
+            t("大型技能注入器（50万SP 档，<500万SP）", "Large Skill Injector (500k SP tier, <5M SP)"),
             500_000,
             inj_p,
-            "新号无衰减",
+            t("新号无衰减", "No decay on new characters"),
             is_user_tier=(tier_key == "under_5m"),
-            time_1m_sp="瞬间完成",
+            time_1m_sp=t("瞬间完成", "Instant"),
         ),
         _sp_row(
-            "大型技能注入器（40万SP 档，500万~5000万SP）",
+            t("大型技能注入器（40万SP 档，500万~5000万SP）", "Large Skill Injector (400k SP tier, 5M–50M SP)"),
             400_000,
             inj_p,
-            "常规主力号",
+            t("常规主力号", "Regular main character"),
             is_user_tier=(tier_key == "5m_50m"),
-            time_1m_sp="瞬间完成",
+            time_1m_sp=t("瞬间完成", "Instant"),
         ),
         _sp_row(
-            "大型技能注入器（30万SP 档，5000万~8000万SP）",
+            t("大型技能注入器（30万SP 档，5000万~8000万SP）", "Large Skill Injector (300k SP tier, 50M–80M SP)"),
             300_000,
             inj_p,
-            "进阶老号",
+            t("进阶老号", "Advanced older character"),
             is_user_tier=(tier_key == "50m_80m"),
-            time_1m_sp="瞬间完成",
+            time_1m_sp=t("瞬间完成", "Instant"),
         ),
         _sp_row(
-            "大型技能注入器（15万SP 档，>8000万SP）",
+            t("大型技能注入器（15万SP 档，>8000万SP）", "Large Skill Injector (150k SP tier, >80M SP)"),
             150_000,
             inj_p,
-            "老号重衰减",
+            t("老号重衰减", "Heavy decay on old characters"),
             is_user_tier=(tier_key == "over_80m"),
-            time_1m_sp="瞬间完成",
+            time_1m_sp=t("瞬间完成", "Instant"),
         ),
     ]
     if small_inj_p is not None and float(small_inj_p) > 0:
@@ -633,12 +681,15 @@ def recompute_economic_barometer_in_memory(
         }[tier_key]
         sp_cost_table.append(
             _sp_row(
-                f"小型技能注入器（{tier_small_sp // 10_000}万SP 档）",
+                t(
+                    f"小型技能注入器（{tier_small_sp // 10_000}万SP 档）",
+                    f"Small Skill Injector ({tier_small_sp // 1_000}k SP tier)",
+                ),
                 tier_small_sp,
                 float(small_inj_p),
-                "等价 1/5 大脑浆",
+                t("等价 1/5 大脑浆", "Equivalent to 1/5 of a large injector"),
                 is_user_tier=True,
-                time_1m_sp="瞬间完成",
+                time_1m_sp=t("瞬间完成", "Instant"),
             )
         )
 
@@ -649,19 +700,29 @@ def recompute_economic_barometer_in_memory(
         if asell <= 0:
             continue
         specs = _estimate_accelerator_specs(aname) or _estimate_accelerator_specs(aen)
+        disp_name = pick_item_name(aname, aen) or aname
         accel_time_1m = "—"
         if specs is not None:
             bonus, hours = specs
             sp_gain = int(round(90.0 * bonus * hours * (1.0 + 0.2 * bio)))
-            note = f"+{bonus}属性 · {int(hours)}h × 生物学Lv{bio}"
+            note = t(
+                f"+{bonus}属性 · {int(hours)}h × 生物学Lv{bio}",
+                f"+{bonus} attribute · {int(hours)}h × Biology Lv{bio}",
+            )
             if sp_gain > 0:
                 accel_days = 1_000_000.0 / sp_gain * hours * (1.0 + 0.2 * bio) / 24.0
                 accel_cnt = math.ceil(1_000_000.0 / sp_gain)
-                accel_time_1m = f"约 {accel_days:.1f} 天（需 {accel_cnt} 颗）"
+                accel_time_1m = t(
+                    f"约 {accel_days:.1f} 天（需 {accel_cnt} 颗）",
+                    f"About {accel_days:.1f} days ({accel_cnt} needed)",
+                )
         else:
             sp_gain = None
-            note = "当前吉他卖价（收益取决于生物技能）"
-        sp_cost_table.append(_sp_row(aname, sp_gain, asell, note, time_1m_sp=accel_time_1m))
+            note = t(
+                "当前吉他卖价（收益取决于生物技能）",
+                "Current Jita sell price (returns depend on Biology skill)",
+            )
+        sp_cost_table.append(_sp_row(disp_name, sp_gain, asell, note, time_1m_sp=accel_time_1m))
 
     sp_cost_table.sort(
         key=lambda r: (
@@ -717,14 +778,7 @@ def recompute_economic_barometer_in_memory(
             brain_margin_series.append(0.0)
 
     # 计算每行相比月卡自然训练的溢价百分比 + 折合 ISK/万SP
-    omega_100k = next(
-        (
-            float(r["isk_per_100k_sp"])
-            for r in sp_cost_table
-            if "月卡自然训练" in str(r.get("method", "")) and r.get("isk_per_100k_sp")
-        ),
-        None,
-    )
+    omega_100k = float(omega_row["isk_per_100k_sp"]) if omega_row.get("isk_per_100k_sp") else None
     for row in sp_cost_table:
         v100k = row.get("isk_per_100k_sp")
         row["isk_per_10k_sp"] = round(float(v100k) / 10.0, 2) if v100k is not None else None

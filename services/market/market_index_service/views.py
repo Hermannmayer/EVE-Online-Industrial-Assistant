@@ -13,6 +13,7 @@ from .constants import (
     CHG_WINDOWS,
     INDEX_KEYS,
     INDEX_LABELS,
+    INDEX_LABELS_EN,
     JITA_RID,
     LOAD_WINDOW_DAYS,
     MEMBER_SOURCES,
@@ -44,12 +45,14 @@ def _value_before(points: Sequence[dict], days: int) -> float | None:
 
 def _cards_from_points(points_map: Mapping[str, Sequence[dict]]) -> list[dict]:
     """点位表 → 五张指数卡（`get_index_cards` / `get_dashboard` 共用这一份口径）。"""
+    from services.infra.ui_text import text as t
+
     cards: list[dict] = []
     for key in INDEX_KEYS:
         points = points_map.get(key) or []
         card: dict = {
             "key": key,
-            "label": INDEX_LABELS[key],
+            "label": t(INDEX_LABELS[key], INDEX_LABELS_EN.get(key, INDEX_LABELS[key])),
             "value": None,
             "chg1": None,
             "chg7": None,
@@ -82,6 +85,8 @@ def _series_from_points(
     成员字段与口径见 :func:`get_index_series` 的 docstring；`member_sets` 由调用方传入，
     于是成分集只算一遍。
     """
+    from services.infra.ui_text import text as t
+
     anchors: dict[str, date] = {}
     for key in keys:
         points = points_map.get(key) or []
@@ -115,7 +120,7 @@ def _series_from_points(
         out.append(
             {
                 "key": key,
-                "label": INDEX_LABELS[key],
+                "label": t(INDEX_LABELS[key], INDEX_LABELS_EN.get(key, INDEX_LABELS[key])),
                 "points": [{"date": str(p["date"]), "value": float(p["value"])} for p in (points_map.get(key) or [])],
                 "members": members_out,
             }
@@ -129,13 +134,15 @@ def get_index_cards(region_id: int = JITA_RID, _db=None) -> list[dict]:
     涨跌是百分比（`float`）；数据不足的窗口给 `None`（不用 0 冒充）。
     走进程内 TTL 缓存（`_db` 显式注入时不缓存，见模块 docstring「进程内缓存」）。
     """
+    from services.infra.ui_text import language
+
     conn_mgr = _db or _pkg.get_db()
     region_anchor, plex_anchor = (
         _pkg._cached_anchors(conn_mgr, region_id) if _db is None else _pkg._split_anchors(conn_mgr, region_id)
     )
     key: tuple[Any, ...] | None = None
     if _db is None:
-        key = ("cards", region_id, _pkg._anchor_key(region_anchor), _pkg._anchor_key(plex_anchor))
+        key = ("cards", region_id, _pkg._anchor_key(region_anchor), _pkg._anchor_key(plex_anchor), language())
         cached = _pkg._memo_lookup(key)
         if cached is not _MEMO_MISS:
             return cast("list[dict[Any, Any]]", cached)
@@ -163,6 +170,8 @@ def get_index_series(keys: Sequence[str] | None = None, region_id: int = JITA_RI
     （不满足准入的权重 0），其余篮子只列当日有正权重的成员。未知 key 直接忽略。
     走进程内 TTL 缓存（`_db` 显式注入时不缓存，见模块 docstring「进程内缓存」）。
     """
+    from services.infra.ui_text import language
+
     conn_mgr = _db or _pkg.get_db()
     wanted = [key for key in (keys if keys is not None else INDEX_KEYS) if key in INDEX_LABELS]
     if not wanted:
@@ -173,7 +182,14 @@ def get_index_series(keys: Sequence[str] | None = None, region_id: int = JITA_RI
     overall_end = max((d for d in (region_anchor, plex_anchor) if d is not None), default=None)
     key: tuple[Any, ...] | None = None
     if _db is None:
-        key = ("series", region_id, tuple(wanted), _pkg._anchor_key(region_anchor), _pkg._anchor_key(plex_anchor))
+        key = (
+            "series",
+            region_id,
+            tuple(wanted),
+            _pkg._anchor_key(region_anchor),
+            _pkg._anchor_key(plex_anchor),
+            language(),
+        )
         cached = _pkg._memo_lookup(key)
         if cached is not _MEMO_MISS:
             return cast("list[dict[Any, Any]]", cached)
@@ -217,6 +233,8 @@ def get_dashboard(region_id: int = JITA_RID, _db=None) -> dict:
     （真实库实测合计约 13s，虽在后台线程不卡 UI，但没必要）。
     结果进进程内 TTL 缓存（切页/重开大盘命中 ~ms；`refresh_index_daily` 成功后清空）。
     """
+    from services.infra.ui_text import language
+
     conn_mgr = _db or _pkg.get_db()
     region_anchor, plex_anchor = (
         _pkg._cached_anchors(conn_mgr, region_id) if _db is None else _pkg._split_anchors(conn_mgr, region_id)
@@ -224,7 +242,13 @@ def get_dashboard(region_id: int = JITA_RID, _db=None) -> dict:
     overall_end = max((d for d in (region_anchor, plex_anchor) if d is not None), default=None)
     key: tuple[Any, ...] | None = None
     if _db is None:
-        key = ("dashboard", region_id, _pkg._anchor_key(region_anchor), _pkg._anchor_key(plex_anchor))
+        key = (
+            "dashboard",
+            region_id,
+            _pkg._anchor_key(region_anchor),
+            _pkg._anchor_key(plex_anchor),
+            language(),
+        )
         cached = _pkg._memo_lookup(key)
         if cached is not _MEMO_MISS:
             return cast("dict[Any, Any]", cached)

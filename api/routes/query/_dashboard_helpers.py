@@ -217,8 +217,8 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]]) -> dict[str, Any]:
 
     active_total = sum(per_line.get(line, (0, 0))[0] for _char, per_line in per_char for line in LINE_TYPES)
     max_total = sum(per_line.get(line, (0, 0))[1] for _char, per_line in per_char for line in LINE_TYPES)
-    pilots = f"{len(per_char)} pilot" + ("" if len(per_char) == 1 else "s")
-    summary = text(summary, f"{pilots} · {active_total}/{max_total} lines in use")
+    characters = f"{len(per_char)} character" + ("" if len(per_char) == 1 else "s")
+    summary = text(summary, f"{characters} · {active_total}/{max_total} lines in use")
 
     ready = _ready_counts_by_char_line(plans)
     by_char: list[dict[str, Any]] = []
@@ -241,14 +241,14 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]]) -> dict[str, Any]:
                     "max": int(maximum),
                     "cap": cap,
                     "readyN": ready_n,
-                    "readyText": text(f"待下线 {ready_n}", f"Ready to undock {ready_n}") if ready_n else "",
+                    "readyText": text(f"待下线 {ready_n}", f"Ready to deliver {ready_n}") if ready_n else "",
                     "freeN": free_n,
                     "detailText": text(
                         f"{line_label(line)} 已占 {int(active)} / 上限 {int(maximum)}"
                         + (f" · 待下线 {ready_n}" if ready_n else "")
                         + f" · 空闲 {free_n}",
                         f"{line_label(line)} {int(active)} / max {int(maximum)}"
-                        + (f" · Ready to undock {ready_n}" if ready_n else "")
+                        + (f" · Ready to deliver {ready_n}" if ready_n else "")
                         + f" · {free_n} free",
                     ),
                     "slots": _build_line_slots(int(active), int(maximum), cap, ready_n),

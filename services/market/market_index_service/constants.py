@@ -22,6 +22,14 @@ INDEX_LABELS: dict[str, str] = {
     "plex": "PLEX (全服统一价)",
 }
 
+INDEX_LABELS_EN: dict[str, str] = {
+    "mpi": "Minerals Index (MPI)",
+    "pppi": "Primary inputs (PPPI)",
+    "sppi": "Secondary inputs (SPPI)",
+    "cpi": "Consumer goods (CPI)",
+    "plex": "PLEX (global unified price)",
+}
+
 #: 物化表里「指数本身」用的保留 `type_id`。真实 EVE type_id 恒为正数，这里用负数区分合成行。
 INDEX_TYPE_IDS: dict[str, int] = {"mpi": -1, "pppi": -2, "sppi": -3, "cpi": -4, "plex": -5}
 

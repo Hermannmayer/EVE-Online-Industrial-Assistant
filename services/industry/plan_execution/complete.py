@@ -39,9 +39,12 @@ def complete_plan(
 
     完整说明见 docs/dev/module-notes.md 的 services/plan_execution.py :: complete_plan 一节。
     """
+    from services.infra.ui_text import is_english
+    from services.infra.ui_text import text as t
+
     plan_id = plan.get("id")
     if not plan_id:
-        return {"ok": False, "message": "计划无 id", "deposited": 0}
+        return {"ok": False, "message": t("计划无 id", "Plan has no id"), "deposited": 0}
     from services.industry import plan_execution
     from services.industry.plan_job_kinds import OUTPUT_BPC, OUTPUT_IMPROVED_BPO, is_science, output_kind
     from services.storage import inventory_manager
@@ -68,7 +71,9 @@ def complete_plan(
             (plan_id,),
         ).fetchone()
         if row is None:
-            return _reject({"ok": False, "message": "计划不存在或已完成", "deposited": 0})
+            return _reject(
+                {"ok": False, "message": t("计划不存在或已完成", "Plan not found or already completed"), "deposited": 0}
+            )
         (
             db_status,
             product_type_id,
@@ -86,13 +91,16 @@ def complete_plan(
             target_level,
         ) = row
         if db_status in PLAN_TERMINAL_STATUSES:
-            return _reject({"ok": True, "message": "计划已完成", "deposited": 0})
+            return _reject({"ok": True, "message": t("计划已完成", "Plan already completed"), "deposited": 0})
         if db_status not in PLAN_LOCKED_STATUSES:
             return _reject(
                 {
                     "ok": False,
                     "code": "not_started",
-                    "message": "计划尚未启动（材料未扣减），请先启动再下线",
+                    "message": t(
+                        "计划尚未启动（材料未扣减），请先启动再下线",
+                        "Plan has not been started (materials not deducted); start it before completing",
+                    ),
                     "deposited": 0,
                 }
             )
@@ -104,7 +112,10 @@ def complete_plan(
                 {
                     "ok": False,
                     "code": "need_outcome",
-                    "message": "发明作业需要先填写实际产出流程数（成功）或标记发明失败",
+                    "message": t(
+                        "发明作业需要先填写实际产出流程数（成功）或标记发明失败",
+                        "Invention jobs require the actual output runs (on success) or marking the invention as failed first",
+                    ),
                     "deposited": 0,
                 }
             )
@@ -121,19 +132,30 @@ def complete_plan(
                 return _reject(
                     {
                         "ok": False,
-                        "message": f"蓝图绑定不满足完成条件：{short}。请先在蓝图列补绑蓝图后重试。",
+                        "message": t(
+                            f"蓝图绑定不满足完成条件：{short}。请先在蓝图列补绑蓝图后重试。",
+                            f"Blueprint binding does not satisfy completion: {short}. Bind more blueprints in the Blueprint column and retry.",
+                        ),
                         "deposited": 0,
                     }
                 )
             if short:
-                messages.append(f"⚠ 蓝图流程不足（{short}），已强制下线；请用全量剪贴板导入矫正账面")
+                messages.append(
+                    t(
+                        f"⚠ 蓝图流程不足（{short}），已强制下线；请用全量剪贴板导入矫正账面",
+                        f"⚠ Blueprint runs insufficient ({short}); forced completion. Fix the recorded counts with a full clipboard import",
+                    )
+                )
                 log.warning("强制完成计划 %s：%s", plan_id, short)
         elif is_science(activity):
             return _reject(
                 {
                     "ok": False,
                     "code": "need_blueprint",
-                    "message": "科研作业需要先绑定输入蓝图才能完成",
+                    "message": t(
+                        "科研作业需要先绑定输入蓝图才能完成",
+                        "Research jobs require a bound input blueprint before completion",
+                    ),
                     "deposited": 0,
                 }
             )
@@ -148,17 +170,27 @@ def complete_plan(
                         {
                             "ok": False,
                             "code": "blueprint_short",
-                            "message": (
-                                f"声明 {need_attempts} 次尝试，绑定 BPC 仅 {available_attempts} 流程；"
-                                "请补绑流程足够的 T1 蓝图拷贝，或显式强制完成（会记录流程缺口）"
+                            "message": t(
+                                (
+                                    f"声明 {need_attempts} 次尝试，绑定 BPC 仅 {available_attempts} 流程；"
+                                    "请补绑流程足够的 T1 蓝图拷贝，或显式强制完成（会记录流程缺口）"
+                                ),
+                                (
+                                    f"Declared {need_attempts} attempts but bound BPCs have only {available_attempts} runs; "
+                                    "bind T1 blueprint copies with enough runs, or force completion explicitly (the run gap is recorded)"
+                                ),
                             ),
                             "deposited": 0,
                         }
                     )
                 bp_attempt_short = need_attempts - available_attempts
                 messages.append(
-                    f"⚠ 发明流程不足：声明 {need_attempts} 次尝试，绑定 BPC 仅 {available_attempts} 流程；"
-                    f"缺口 {bp_attempt_short} 已记入审计列"
+                    t(
+                        f"⚠ 发明流程不足：声明 {need_attempts} 次尝试，绑定 BPC 仅 {available_attempts} 流程；"
+                        f"缺口 {bp_attempt_short} 已记入审计列",
+                        f"⚠ Invention runs insufficient: declared {need_attempts} attempts but bound BPCs have only "
+                        f"{available_attempts} runs; gap {bp_attempt_short} recorded in the audit column",
+                    )
                 )
                 log.warning("强制完成发明计划 %s：尝试缺口 %s", plan_id, bp_attempt_short)
 
@@ -176,7 +208,7 @@ def complete_plan(
             (now, plan_id, *PLAN_LOCKED_STATUSES),
         )
         if cur.rowcount == 0:
-            return _reject({"ok": True, "message": "计划已完成", "deposited": 0})
+            return _reject({"ok": True, "message": t("计划已完成", "Plan already completed"), "deposited": 0})
 
         kind = output_kind(activity)
 
@@ -234,12 +266,17 @@ def complete_plan(
             cost_price = cost_basis / max(total_qty, 1)
             inventory_manager.add_item(deposit_hangar_id, product_type_id, total_qty, round(cost_price, 2), conn=conn)
             deposited = 1
-            messages.append(f"成品 {total_qty} 件已入库")
+            messages.append(t(f"成品 {total_qty} 件已入库", f"{total_qty} units deposited into stock"))
             if not cost_basis:
-                source = "启动快照" if snap_total is not None else "material_cost"
-                messages.append(f"⚠ {source} 成本为 0（可能未成功估值），入库成本价为 0")
+                source = t("启动快照", "startup snapshot") if snap_total is not None else "material_cost"
+                messages.append(
+                    t(
+                        f"⚠ {source} 成本为 0（可能未成功估值），入库成本价为 0",
+                        f"⚠ {source} cost is 0 (valuation may have failed); deposited unit cost is 0",
+                    )
+                )
         else:
-            messages.append("未设置产出机库，跳过入库")
+            messages.append(t("未设置产出机库，跳过入库", "No output hangar set; skipped depositing"))
 
         if kind == OUTPUT_BPC and activity == "invention":
             need_left = plan_runs * plan_parallels
@@ -252,12 +289,21 @@ def complete_plan(
                 if res.get("skipped"):
                     continue
                 if res.get("deleted"):
-                    messages.append("输入蓝图已耗尽并移除")
+                    messages.append(t("输入蓝图已耗尽并移除", "Input blueprint exhausted and removed"))
                 else:
-                    messages.append(f"输入蓝图剩余 {res.get('new_quantity')}×{res.get('new_runs')} 流程")
+                    messages.append(
+                        t(
+                            f"输入蓝图剩余 {res.get('new_quantity')}×{res.get('new_runs')} 流程",
+                            f"Input blueprint remaining: {res.get('new_quantity')}×{res.get('new_runs')} runs",
+                        )
+                    )
             if need_left > 0:
                 messages.append(
-                    f"⚠ 输入流程仅够 {plan_runs * plan_parallels - need_left} 次尝试，缺口 {need_left} 已记审计列"
+                    t(
+                        f"⚠ 输入流程仅够 {plan_runs * plan_parallels - need_left} 次尝试，缺口 {need_left} 已记审计列",
+                        f"⚠ Input runs cover only {plan_runs * plan_parallels - need_left} attempts; "
+                        f"gap {need_left} recorded in the audit column",
+                    )
                 )
         elif not is_science(activity):
             lines_left = plan_parallels
@@ -269,7 +315,7 @@ def complete_plan(
                     continue
                 if brow[0]:
                     lines_left -= blueprint_line_capacity(brow[1])
-                    messages.append("BPO 可无限次使用，跳过消耗")
+                    messages.append(t("BPO 可无限次使用，跳过消耗", "BPO is reusable; skipping consumption"))
                     continue
                 cover = min(lines_left, blueprint_line_capacity(brow[1]))
                 if cover <= 0:
@@ -283,11 +329,16 @@ def complete_plan(
                 if res.get("skipped"):
                     continue
                 if res.get("deleted"):
-                    messages.append("绑定蓝图已耗尽并移除")
+                    messages.append(t("绑定蓝图已耗尽并移除", "Bound blueprint exhausted and removed"))
                 else:
-                    messages.append(f"绑定蓝图剩余 {res.get('new_quantity')}×{res.get('new_runs')} 流程")
+                    messages.append(
+                        t(
+                            f"绑定蓝图剩余 {res.get('new_quantity')}×{res.get('new_runs')} 流程",
+                            f"Bound blueprint remaining: {res.get('new_quantity')}×{res.get('new_runs')} runs",
+                        )
+                    )
         else:
-            messages.append("科研作业不消耗输入蓝图流程")
+            messages.append(t("科研作业不消耗输入蓝图流程", "Research jobs do not consume input blueprint runs"))
 
         _clear_plan_bindings(conn, plan_id)
 
@@ -301,7 +352,12 @@ def complete_plan(
         ):
             removed = remove_completed_children(int(group_number), conn=conn)
             if removed:
-                messages.append(f"已清理 {removed} 条已完成的子项产线")
+                messages.append(
+                    t(
+                        f"已清理 {removed} 条已完成的子项产线",
+                        f"Removed {removed} completed child plan lines",
+                    )
+                )
 
         if bp_attempt_short is not None:
             conn.execute(
@@ -321,7 +377,12 @@ def complete_plan(
             log.exception("完成计划 %s 回滚 SAVEPOINT 失败", plan_id)
         if own_conn:
             conn.rollback()
-        return {"ok": False, "code": "complete_failed", "message": "完成失败，已回滚（详见日志）", "deposited": 0}
+        return {
+            "ok": False,
+            "code": "complete_failed",
+            "message": t("完成失败，已回滚（详见日志）", "Completion failed and was rolled back (see logs)"),
+            "deposited": 0,
+        }
     finally:
         if own_conn:
             conn.close()
@@ -331,4 +392,9 @@ def complete_plan(
         if child_row is not None:
             snapshot_subitem_costs([child_row])
 
-    return {"ok": True, "message": "；".join(messages), "deposited": deposited, "removed": removed}
+    return {
+        "ok": True,
+        "message": ("; " if is_english() else "；").join(messages),
+        "deposited": deposited,
+        "removed": removed,
+    }

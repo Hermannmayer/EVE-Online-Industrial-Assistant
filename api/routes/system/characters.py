@@ -20,6 +20,7 @@ from services.esi import char_config_resolver
 from services.esi.implant_loader import load_implants
 from services.infra.event_bus import EVENT_CHAR_CONFIG_CHANGED, get_event_bus
 
+from .._i18n_text import text as t
 from .common import _REFINING_BASE_SKILLS, _implant_slot_titles
 
 router = APIRouter()
@@ -132,12 +133,16 @@ def save_characters(payload: dict[str, Any]) -> dict[str, Any]:
     """保存全量角色配置（禁止删空最后一个角色，完整保留中文技能字典/增效体/市场声望）。"""
     data = payload.get("data")
     if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="data 必须为角色配置对象")
+        raise HTTPException(
+            status_code=400, detail=t("data 必须为角色配置对象", "data must be a character configuration object")
+        )
     characters = data.get("characters")
     if isinstance(characters, dict) and len(characters) == 0:
-        raise HTTPException(status_code=400, detail="至少需要保留 1 个角色")
+        raise HTTPException(status_code=400, detail=t("至少需要保留 1 个角色", "At least 1 character must be kept"))
     if characters is not None and not isinstance(characters, dict):
-        raise HTTPException(status_code=400, detail="data.characters 必须为对象")
+        raise HTTPException(
+            status_code=400, detail=t("data.characters 必须为对象", "data.characters must be an object")
+        )
     char_config_resolver.save_all_data(data)
     get_event_bus().publish(EVENT_CHAR_CONFIG_CHANGED, {"source": "api"})
     return {"ok": True, "names": char_config_resolver.get_character_list()}

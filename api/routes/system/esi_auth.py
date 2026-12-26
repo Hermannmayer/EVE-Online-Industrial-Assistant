@@ -15,6 +15,8 @@ from services.esi import char_config_resolver, esi_oauth_service
 from services.esi.implant_loader import load_implants
 from services.infra.event_bus import EVENT_CHAR_CONFIG_CHANGED, get_event_bus
 
+from .._i18n_text import text as t
+
 router = APIRouter()
 
 
@@ -54,11 +56,13 @@ def import_character_from_esi(payload: dict[str, Any] | None = None) -> dict[str
         )
     except Exception as exc:
         log.warning("ESI 角色导入失败 target=%s force_browser=%s: %s", target_name, force_browser, exc)
-        raise HTTPException(status_code=502, detail=str(exc) or "从 ESI 导入失败") from exc
+        raise HTTPException(status_code=502, detail=str(exc) or t("从 ESI 导入失败", "Import from ESI failed")) from exc
 
     char_name = str(esi_payload.get("character_name") or "").strip()
     if not char_name:
-        raise HTTPException(status_code=502, detail="ESI 未返回有效角色名称")
+        raise HTTPException(
+            status_code=502, detail=t("ESI 未返回有效角色名称", "ESI did not return a valid character name")
+        )
 
     esi_skills = {str(k): int(v or 0) for k, v in dict(esi_payload.get("skills") or {}).items()}
     all_data = dict(char_config_resolver.load_all_data() or {})
@@ -70,21 +74,31 @@ def import_character_from_esi(payload: dict[str, Any] | None = None) -> dict[str
         merged = merge_esi_skill_levels(old_skills, esi_skills, ALL_SKILLS)
         entry["skills"] = merged
         matched = sum(1 for name in merged if name in esi_skills)
-        note = f"已更新「{char_name}」：{matched}/{len(merged)} 个技能拿到等级"
+        note = t(
+            f"已更新「{char_name}」：{matched}/{len(merged)} 个技能拿到等级",
+            f'Updated "{char_name}": levels received for {matched}/{len(merged)} skills',
+        )
     else:
         entry = _new_character_dict()
         skills_map = union_skill_levels(characters, esi_skills, ALL_SKILLS)
         entry["skills"] = skills_map
         matched = sum(1 for name in skills_map if name in esi_skills)
-        note = f"已添加角色「{char_name}」：{matched}/{len(skills_map)} 个技能拿到等级"
+        note = t(
+            f"已添加角色「{char_name}」：{matched}/{len(skills_map)} 个技能拿到等级",
+            f'Added character "{char_name}": levels received for {matched}/{len(skills_map)} skills',
+        )
 
     raw_implants = [int(t) for t in (esi_payload.get("implants") or [])]
     slots, unknown = _implants_to_three_slots(raw_implants)
     if any(slot is not None for slot in slots):
         entry["implants"] = slots
-    note += f"；{sum(1 for slot in slots if slot is not None)} 个增效体"
+    implant_count = sum(1 for slot in slots if slot is not None)
+    note += t(f"；{implant_count} 个增效体", f"; {implant_count} implants")
     if unknown:
-        note += f"（{len(unknown)} 个不属于本应用可选的工业增效体，已忽略）"
+        note += t(
+            f"（{len(unknown)} 个不属于本应用可选的工业增效体，已忽略）",
+            f" ({len(unknown)} industrial implants not offered by this app were ignored)",
+        )
 
     characters[char_name] = entry
     all_data["characters"] = characters

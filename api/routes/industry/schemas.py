@@ -60,8 +60,8 @@ _ACTIVITY_LABELS_EN: dict[str, str] = {
     "reaction": "Reaction",
     "copying": "Copying",
     "invention": "Invention",
-    "researching_material_efficiency": "ME Research",
-    "researching_time_efficiency": "TE Research",
+    "researching_material_efficiency": "ME research",
+    "researching_time_efficiency": "TE research",
 }
 
 
@@ -107,9 +107,9 @@ _LAUNCHER_STATUS_LABELS: dict[str, str] = {
 
 _LAUNCHER_STATUS_LABELS_EN: dict[str, str] = {
     "pending": "Pending",
-    "in_progress": "In progress",
-    "running": "In progress",
-    "ready": "Ready to complete",
+    "in_progress": "In production",
+    "running": "In production",
+    "ready": "Ready to deliver",
     "completed": "Completed",
     "done": "Completed",
 }
@@ -128,7 +128,7 @@ _LAUNCHER_BLOCK_SHORT_LABELS: dict[str, str] = {
 }
 
 _LAUNCHER_BLOCK_SHORT_LABELS_EN: dict[str, str] = {
-    "status_running": "In progress",
+    "status_running": "In production",
     "status_done": "Completed",
     "status_other": "Cannot start",
     "no_mat_hangar": "No material hangar",

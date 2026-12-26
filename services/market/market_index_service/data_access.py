@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 from datetime import date, timedelta
 from typing import Any
 
+from services.infra.name_resolver import pick_item_name
 from services.market import market_index_service as _pkg
 
 from .constants import (
@@ -277,7 +278,7 @@ def _load_names(conn_mgr, type_ids: Iterable[int]) -> dict[int, str]:
                 f"SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})", chunk
             ).fetchall()
             for tid, zh, en in rows:
-                out[int(tid)] = str(zh or en or f"#{int(tid)}")
+                out[int(tid)] = pick_item_name(zh, en) or f"#{int(tid)}"
     return out
 
 

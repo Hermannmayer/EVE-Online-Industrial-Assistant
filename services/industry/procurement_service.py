@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from api.routes._i18n_text import is_english
-from api.routes._i18n_text import text as t
 from core.constants import TRADE_HUB_IDS
 from core.container import get_container
 from core.logger import log
+from services.infra.ui_text import is_english
+from services.infra.ui_text import text as t
 
 __all__ = [
     "SORT_FIELDS",

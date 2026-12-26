@@ -683,6 +683,7 @@ def group_and_sort_plans(plans: list[dict]) -> list[dict]:
     合成「共享组件」根节点（group_id=-1）下；独立计划（无组）按原顺序殿后。纯函数（无 DB）。
     """
     from services.industry.plan_start_check import pending_children_count
+    from services.infra.ui_text import text as t
 
     grouped: dict[int, list[dict]] = {}
     standalone: list[dict] = []
@@ -716,7 +717,7 @@ def group_and_sort_plans(plans: list[dict]) -> list[dict]:
                 "child_level": 0,
                 "sub_level": 0,
                 "_synthetic": True,
-                "product_name": "共享组件",
+                "product_name": t("共享组件", "Shared components"),
                 "id": None,
             }
         )

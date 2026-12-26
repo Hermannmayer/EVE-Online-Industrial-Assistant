@@ -18,6 +18,8 @@ from services.infra import init_check, init_service, user_settings
 from services.infra.event_bus import EVENT_PRICES_UPDATED, get_event_bus
 from services.storage import history_parquet_store
 
+from .._i18n_text import is_english
+from .._i18n_text import text as t
 from .common import (
     _ESI_PROBE_CACHE,
     _format_init_step_detail,
@@ -27,6 +29,25 @@ from .common import (
 )
 
 router = APIRouter()
+
+_INIT_STEP_NAMES_EN = {
+    "schema": "Database schema",
+    "items": "Item data",
+    "price_baseline": "Price baseline",
+    "industry": "Industry data",
+    "implants": "Implant data",
+    "rigs": "Structure rig data",
+    "blueprints": "Blueprint data",
+    "sde_core": "SDE extended data (systems/facilities)",
+    "icons": "Item icons",
+    "sde_data": "SDE extended data (categories)",
+}
+
+
+def _step_name(key: str, name: str) -> str:
+    """初始化步骤显示名；en-US 用英文步骤名。"""
+    return _INIT_STEP_NAMES_EN.get(key, name) if is_english() else name
+
 
 _INIT_STATE_LOCK = threading.RLock()
 
@@ -78,13 +99,13 @@ def get_startup_checks() -> dict[str, Any]:
     price_count = init_check.check_prices() if mkt_ok else 0
     pq_ready = history_parquet_store.has_parquet_history()
     cfg_ok = True
-    cfg_detail = "已加载"
+    cfg_detail = t("已加载", "Loaded")
     try:
         user_settings.load_settings()
     except Exception as exc:
         log.warning("启动自检读取用户配置失败", exc_info=True)
         cfg_ok = False
-        cfg_detail = f"读取失败：{exc}"
+        cfg_detail = t(f"读取失败：{exc}", f"Failed to read: {exc}")
 
     steps = [
         {
@@ -94,7 +115,7 @@ def get_startup_checks() -> dict[str, Any]:
             "ok": ref_ok,
             "ready": ref_ok,
             "state": "ready" if ref_ok else "missing",
-            "detail": f"{_size_mb(REF_DB_PATH)} MB" if ref_ok else "文件缺失",
+            "detail": f"{_size_mb(REF_DB_PATH)} MB" if ref_ok else t("文件缺失", "File missing"),
         },
         {
             "key": "db_mkt",
@@ -103,7 +124,7 @@ def get_startup_checks() -> dict[str, Any]:
             "ok": mkt_ok,
             "ready": mkt_ok,
             "state": "ready" if mkt_ok else "missing",
-            "detail": f"{_size_mb(MKT_DB_PATH)} MB" if mkt_ok else "文件缺失",
+            "detail": f"{_size_mb(MKT_DB_PATH)} MB" if mkt_ok else t("文件缺失", "File missing"),
         },
         {
             "key": "db_bp",
@@ -112,7 +133,7 @@ def get_startup_checks() -> dict[str, Any]:
             "ok": bp_ok,
             "ready": bp_ok,
             "state": "ready" if bp_ok else "missing",
-            "detail": f"{_size_mb(BP_DB_PATH)} MB" if bp_ok else "文件缺失",
+            "detail": f"{_size_mb(BP_DB_PATH)} MB" if bp_ok else t("文件缺失", "File missing"),
         },
         {
             "key": "db_user",
@@ -121,39 +142,39 @@ def get_startup_checks() -> dict[str, Any]:
             "ok": usr_ok,
             "ready": usr_ok,
             "state": "ready" if usr_ok else "missing",
-            "detail": f"{_size_mb(USR_DB_PATH)} MB" if usr_ok else "文件缺失",
+            "detail": f"{_size_mb(USR_DB_PATH)} MB" if usr_ok else t("文件缺失", "File missing"),
         },
         {
             "key": "sde_items",
-            "label": "SDE 物品表",
-            "name": "SDE 物品表",
+            "label": t("SDE 物品表", "SDE item table"),
+            "name": t("SDE 物品表", "SDE item table"),
             "ok": item_count > 0,
             "ready": item_count > 0,
             "state": "ready" if item_count > 0 else "missing",
-            "detail": f"{item_count} 条记录",
+            "detail": t(f"{item_count} 条记录", f"{item_count} records"),
         },
         {
             "key": "market_prices",
-            "label": "行情缓存",
-            "name": "行情缓存",
+            "label": t("行情缓存", "Price cache"),
+            "name": t("行情缓存", "Price cache"),
             "ok": price_count > 0,
             "ready": price_count > 0,
             "state": "ready" if price_count > 0 else "missing",
-            "detail": f"{price_count} 条价格",
+            "detail": t(f"{price_count} 条价格", f"{price_count} prices"),
         },
         {
             "key": "parquet",
-            "label": "Parquet 历史引擎",
-            "name": "Parquet 历史引擎",
+            "label": t("Parquet 历史引擎", "Parquet history engine"),
+            "name": t("Parquet 历史引擎", "Parquet history engine"),
             "ok": pq_ready,
             "ready": pq_ready,
             "state": "ready" if pq_ready else "missing",
-            "detail": "已就绪" if pq_ready else "未生成（可选）",
+            "detail": t("已就绪", "Ready") if pq_ready else t("未生成（可选）", "Not generated (optional)"),
         },
         {
             "key": "user_settings",
-            "label": "用户配置",
-            "name": "用户配置",
+            "label": t("用户配置", "User settings"),
+            "name": t("用户配置", "User settings"),
             "ok": cfg_ok,
             "ready": cfg_ok,
             "state": "ready" if cfg_ok else "missing",
@@ -194,8 +215,8 @@ def get_init_status(probe_esi: bool = True) -> dict[str, Any]:
         steps.append(
             {
                 "key": step.key,
-                "name": step.name,
-                "label": step.name,
+                "name": _step_name(step.key, step.name),
+                "label": _step_name(step.key, step.name),
                 "critical": bool(step.critical),
                 "needs_network": bool(step.needs_network),
                 "depends_on": list(step.depends_on),
@@ -207,7 +228,7 @@ def get_init_status(probe_esi: bool = True) -> dict[str, Any]:
                 "detail": detail,
             }
         )
-    esi_ok, esi_detail = _cached_probe_esi(3.0) if probe_esi else (False, "已跳过探测")
+    esi_ok, esi_detail = _cached_probe_esi(3.0) if probe_esi else (False, t("已跳过探测", "Probe skipped"))
     all_done = all(s["done"] for s in steps)
     critical_done = all(s["done"] for s in steps if s["critical"])
     elapsed_sec = int(max(0.0, time.monotonic() - started_at)) if running and started_at else 0
@@ -250,7 +271,11 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             _INIT_STATE["eta_sec"] = None
             for k, v in list(_INIT_STATE["step_states"].items()):
                 if v.get("status") == "running":
-                    _INIT_STATE["step_states"][k] = {**v, "status": "cancelled", "detail": "已取消"}
+                    _INIT_STATE["step_states"][k] = {
+                        **v,
+                        "status": "cancelled",
+                        "detail": t("已取消", "Cancelled"),
+                    }
         if cur_job_id:
             get_job_manager().cancel(str(cur_job_id))
         _emit_init_snapshot(force=True)
@@ -263,7 +288,7 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
                 _INIT_STATE["step_states"][single_step] = {
                     "status": "skipped",
                     "progress": 0,
-                    "detail": "用户已跳过",
+                    "detail": t("用户已跳过", "Skipped by user"),
                 }
         _emit_init_snapshot(force=True)
         return {"ok": True, "action": "skip", "step": single_step}
@@ -277,16 +302,27 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
                 if k in valid_keys and str(v.get("status") or "").lower() in ("failed", "error", "cancelled")
             ]
         if not failed_keys:
-            return {"ok": True, "action": "retry_failed", "targets": [], "summary": "没有需要重试的步骤"}
+            return {
+                "ok": True,
+                "action": "retry_failed",
+                "targets": [],
+                "summary": t("没有需要重试的步骤", "No steps to retry"),
+            }
         selected_keys = failed_keys
     elif action == "retry" and single_step:
         if single_step not in valid_keys:
-            raise HTTPException(status_code=400, detail=f"无效的初始化步骤 key: {single_step}")
+            raise HTTPException(
+                status_code=400,
+                detail=t(f"无效的初始化步骤 key: {single_step}", f"Invalid initialization step key: {single_step}"),
+            )
         selected_keys = [single_step]
     elif isinstance(raw_keys, list) and raw_keys:
         selected_keys = [str(k).strip() for k in raw_keys if str(k).strip() in valid_keys]
         if not selected_keys:
-            raise HTTPException(status_code=400, detail="没有有效的初始化步骤 key")
+            raise HTTPException(
+                status_code=400,
+                detail=t("没有有效的初始化步骤 key", "No valid initialization step keys"),
+            )
 
     def _run(token: Any, report: Any) -> dict[str, Any]:
         status_map = init_check.check_all()
@@ -306,8 +342,13 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             with _INIT_STATE_LOCK:
                 _INIT_STATE["running"] = False
                 _INIT_STATE["eta_sec"] = None
-            report(1, 1, "所有初始化步骤均已就绪")
-            return {"ok": True, "targets": [], "results": {}, "summary": "所有步骤已就绪"}
+            report(1, 1, t("所有初始化步骤均已就绪", "All initialization steps are ready"))
+            return {
+                "ok": True,
+                "targets": [],
+                "results": {},
+                "summary": t("所有步骤已就绪", "All steps ready"),
+            }
 
         total = len(targets)
         done_count = 0
@@ -319,7 +360,11 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             _INIT_STATE["started_at"] = start_ts
             _INIT_STATE["eta_sec"] = None
             for k in targets:
-                _INIT_STATE["step_states"][k] = {"status": "pending", "progress": 0, "detail": "等待执行"}
+                _INIT_STATE["step_states"][k] = {
+                    "status": "pending",
+                    "progress": 0,
+                    "detail": t("等待执行", "Waiting to run"),
+                }
 
         svc = init_service.InitService()
 
@@ -332,14 +377,22 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             eta = int((elapsed / completed) * (total - completed))
             with _INIT_STATE_LOCK:
                 _INIT_STATE["eta_sec"] = eta
-            return f"（预计剩余 {eta}s）"
+            return t(f"（预计剩余 {eta}s）", f" (about {eta}s remaining)")
 
         def _on_started(key: str, name: str) -> None:
             with lock:
                 cur_done = done_count
             with _INIT_STATE_LOCK:
-                _INIT_STATE["step_states"][key] = {"status": "running", "progress": 0, "detail": "正在执行..."}
-            report(cur_done, total, f"正在执行：{name}{_update_eta(cur_done)}")
+                _INIT_STATE["step_states"][key] = {
+                    "status": "running",
+                    "progress": 0,
+                    "detail": t("正在执行...", "Running..."),
+                }
+            report(
+                cur_done,
+                total,
+                t(f"正在执行：{name}", f"Running: {name}") + _update_eta(cur_done),
+            )
             _emit_init_snapshot(force=True)
 
         def _on_progress(_key: str, pct: int, msg: str) -> None:
@@ -352,7 +405,7 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
                     "detail": str(msg or ""),
                 }
             step_label = init_service.STEP_MAP.get(_key)
-            prefix = step_label.name if step_label else _key
+            prefix = _step_name(_key, step_label.name) if step_label else _key
             report(cur_done, total, f"{prefix} {pct}% {msg}{_update_eta(cur_done)}".strip())
             _emit_init_snapshot(force=False)
 
@@ -369,8 +422,8 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
                     "detail": str(msg or ("完成" if ok else "失败")),
                 }
             step_label = init_service.STEP_MAP.get(key)
-            prefix = step_label.name if step_label else key
-            state_txt = "完成" if ok else f"失败：{msg}"
+            prefix = _step_name(key, step_label.name) if step_label else key
+            state_txt = t("完成", "Done") if ok else t(f"失败：{msg}", f"Failed: {msg}")
             report(cur_done, total, f"{prefix} {state_txt}{_update_eta(cur_done)}")
             _emit_init_snapshot(force=True)
 
@@ -418,10 +471,14 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             "targets": targets,
             "results": results,
             "errors": svc.get_errors(),
-            "summary": "初始化完成" if all_ok else "部分步骤未完成",
+            "summary": t("初始化完成", "Initialization complete")
+            if all_ok
+            else t("部分步骤未完成", "Some steps incomplete"),
         }
 
-    job = get_job_manager().submit("init", "数据初始化向导", _run, dedup_key="init_wizard")
+    job = get_job_manager().submit(
+        "init", t("数据初始化向导", "Data initialization wizard"), _run, dedup_key="init_wizard"
+    )
     with _INIT_STATE_LOCK:
         _INIT_STATE["job_id"] = job.id
         _INIT_STATE["running"] = True

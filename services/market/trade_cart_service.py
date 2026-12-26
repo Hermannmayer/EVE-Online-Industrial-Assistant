@@ -6,11 +6,11 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from api.routes._i18n_text import text
 from core.logger import log
 from core.paths import trade_cart_file
 from services.infra.json_store import read_json, write_json
 from services.infra.name_resolver import pick_item_name
+from services.infra.ui_text import text
 
 __all__ = [
     "CART_VERSION",

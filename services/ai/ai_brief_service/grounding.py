@@ -110,6 +110,8 @@ def _ground_brief_cards(
     """对研判卡片执行严格后置校验、默认预警线填充与 diffBadge 计算。"""
     import math
 
+    from services.infra.ui_text import text as t
+
     cand_by_id = _build_cand_lookup(snapshot)
     has_snap_cands = bool(cand_by_id)
     prev_by_tid: dict[int, str] = {}
@@ -129,7 +131,7 @@ def _ground_brief_cards(
         if not isinstance(raw, dict):
             continue
         card = dict(raw)
-        category = str(card.get("category") or "研判")
+        category = str(card.get("category") or t("研判", "Analysis"))
         direction = _normalize_brief_direction(card.get("direction"), category)
         try:
             tid = int(card.get("typeId") or 0)
@@ -205,11 +207,11 @@ def _ground_brief_cards(
         if prev_cards is not None and tid > 0:
             prev_dir = prev_by_tid.get(tid)
             if prev_dir is None:
-                diff_badge = "新增"
+                diff_badge = t("新增", "New")
             elif prev_dir == direction:
-                diff_badge = "维持"
+                diff_badge = t("维持", "Maintained")
             else:
-                diff_badge = "方向反转"
+                diff_badge = t("方向反转", "Direction reversed")
 
         grounded.append(
             {

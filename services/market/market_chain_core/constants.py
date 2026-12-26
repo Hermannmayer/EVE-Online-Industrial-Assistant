@@ -57,27 +57,37 @@ _CHAIN_DEFS: tuple[dict[str, str], ...] = (
     {
         "key": "t1_ships",
         "name": "T1 常规舰船链",
+        "name_en": "T1 regular ship chain",
         "subtitle": "常规 T1 帝国舰船（不含旗舰/特殊/势力）· 30日成交额 Top 15",
+        "subtitle_en": "Regular T1 empire ships (excluding capitals/special/faction) · top 15 by 30-day turnover",
     },
     {
         "key": "t2_ships_gear",
         "name": "T2 舰船与装备链",
+        "name_en": "T2 ship and equipment chain",
         "subtitle": "T2 舰船与核心装备（不含特殊/T3）· 30日成交额 Top 15",
+        "subtitle_en": "T2 ships and core equipment (excluding special/T3) · top 15 by 30-day turnover",
     },
     {
         "key": "faction_ships_gear",
         "name": "势力舰船与装备链",
+        "name_en": "Faction ship and equipment chain",
         "subtitle": "海军/海盗/三神裔/EDENCOM/死亡无畏 · 30日成交额 Top 15",
+        "subtitle_en": "Navy/pirate/Triglavian/EDENCOM/deathless dreadnoughts · top 15 by 30-day turnover",
     },
     {
         "key": "capital_ships",
         "name": "旗舰级舰船链",
+        "name_en": "Capital ship chain",
         "subtitle": "泰坦/无畏/航母/超航/力辅/货舰/工业指挥 · 30日成交额 Top 15",
+        "subtitle_en": "Titans/dreadnoughts/carriers/supercarriers/force auxiliaries/freighters/industrial command ships · top 15 by 30-day turnover",
     },
     {
         "key": "special_ships",
         "name": "特殊舰船链",
+        "name_en": "Special ship chain",
         "subtitle": "实践/元帅/SoCT/AT 等特殊限定舰船 · 30日成交额 Top 15",
+        "subtitle_en": "Practice/Marshal/SoCT/AT and other limited-edition ships · top 15 by 30-day turnover",
     },
 )
 

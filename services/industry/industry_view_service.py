@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from api.routes._i18n_text import text as t
 from core.logger import log
+from services.infra.ui_text import text as t
 
 
 def status_match(

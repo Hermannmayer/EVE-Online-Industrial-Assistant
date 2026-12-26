@@ -56,21 +56,28 @@ def _deposit_research_output(
     """
     from domain.research import get_decryptor, invention_output_me_te
     from services.industry import plan_execution
+    from services.infra.ui_text import text as t
     from services.storage import inventory_manager
 
     if not product_type_id:
-        messages.append("计划无产物 type_id，跳过产出蓝图入库")
+        messages.append(
+            t("计划无产物 type_id，跳过产出蓝图入库", "Plan has no product type_id; skipping blueprint output deposit")
+        )
         return 0
     if not deposit_hangar_id or deposit_hangar_id <= 0:
-        messages.append("未设置产出机库，跳过产出蓝图入库")
+        messages.append(
+            t("未设置产出机库，跳过产出蓝图入库", "No output hangar set; skipping blueprint output deposit")
+        )
         return 0
 
     if activity == "invention":
         if actual_output_runs is None:
-            messages.append("发明未回填实际产出，跳过入库")
+            messages.append(
+                t("发明未回填实际产出，跳过入库", "Invention actual output not filled in; skipping deposit")
+            )
             return 0
         if actual_output_runs <= 0:
-            messages.append("发明失败，无产出蓝图入库")
+            messages.append(t("发明失败，无产出蓝图入库", "Invention failed; no blueprint output to deposit"))
             return 0
         out_qty = max(1, int(actual_bpc_count or 1))
         out_runs = max(1, int(actual_output_runs) // out_qty)
@@ -88,7 +95,10 @@ def _deposit_research_output(
         "AND runs=? AND COALESCE(notes,'')='' LIMIT 1",
         (deposit_hangar_id, product_type_id, me, te, out_runs),
     ).fetchone()
-    specs = f"{out_qty} 份 × {out_runs} 流程，ME{me}/TE{te}"
+    specs = t(
+        f"{out_qty} 份 × {out_runs} 流程，ME{me}/TE{te}",
+        f"{out_qty} copies × {out_runs} runs, ME{me}/TE{te}",
+    )
     if existing:
         old_id = int(existing[0])
         old_qty = int(existing[1] or 0)
@@ -101,7 +111,12 @@ def _deposit_research_output(
                 else cost_per_run
             )
             conn.execute("UPDATE user_blueprints SET cost_per_run = ? WHERE id=?", (merged_cost, old_id))
-        messages.append(f"产出蓝图已并入库存同规格 BPC（{specs}）")
+        messages.append(
+            t(
+                f"产出蓝图已并入库存同规格 BPC（{specs}）",
+                f"Output blueprint merged into an existing matching BPC in stock ({specs})",
+            )
+        )
     else:
         inventory_manager.add_blueprint(
             deposit_hangar_id,
@@ -114,7 +129,7 @@ def _deposit_research_output(
             cost_per_run=cost_per_run,
             conn=conn,
         )
-        messages.append(f"产出蓝图已入库（{specs}）")
+        messages.append(t(f"产出蓝图已入库（{specs}）", f"Output blueprint deposited into stock ({specs})"))
     return 1
 
 
@@ -133,6 +148,7 @@ def _improve_bound_bpo_level(
     上限 ME 10 / TE 20（`create_research_plan` 侧已夹紧）。
     """
     from services.industry.plan_job_kinds import ACTIVITY_RESEARCH_ME, ACTIVITY_RESEARCH_TE
+    from services.infra.ui_text import text as t
 
     sql = {
         ACTIVITY_RESEARCH_ME: (
@@ -152,25 +168,45 @@ def _improve_bound_bpo_level(
 
     bound = get_plan_blueprints(plan_id, conn=conn)
     if not bound:
-        messages.append("研究计划未绑定蓝图原本，跳过等级提升")
+        messages.append(
+            t(
+                "研究计划未绑定蓝图原本，跳过等级提升",
+                "Research plan has no bound blueprint original; skipping level upgrade",
+            )
+        )
         return 0
     target = max(0, int(target_level or 0))
     if target <= 0:
-        messages.append("研究计划没记目标等级，跳过等级提升（可在编辑计划里补上）")
+        messages.append(
+            t(
+                "研究计划没记目标等级，跳过等级提升（可在编辑计划里补上）",
+                "Research plan has no target level; skipping level upgrade (add it in Edit plan)",
+            )
+        )
         return 0
 
     changed = 0
     for blueprint_id in bound:
         row = conn.execute(select_sql, (blueprint_id,)).fetchone()
         if row is None or not bool(row[0]):
-            messages.append("绑定的不是蓝图原本，等级不生效（游戏规则：拷贝不能再研究）")
+            messages.append(
+                t(
+                    "绑定的不是蓝图原本，等级不生效（游戏规则：拷贝不能再研究）",
+                    "The bound blueprint is not an original, so the level does not apply (game rule: copies cannot be researched)",
+                )
+            )
             continue
         current = int(row[1] or 0)
         if current >= target:
-            messages.append(f"蓝图原本 {label} 已是 {current} 级，无需提升（目标 {target}）")
+            messages.append(
+                t(
+                    f"蓝图原本 {label} 已是 {current} 级，无需提升（目标 {target}）",
+                    f"Blueprint original {label} is already level {current}; no upgrade needed (target {target})",
+                )
+            )
             continue
         conn.execute(update_sql, (target, blueprint_id))
-        messages.append(f"蓝图原本 {label} {current} → {target}")
+        messages.append(t(f"蓝图原本 {label} {current} → {target}", f"Blueprint original {label} {current} → {target}"))
         changed = 1
     return changed
 

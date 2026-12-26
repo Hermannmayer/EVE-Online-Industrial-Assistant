@@ -31,6 +31,8 @@ def _compute_chain_data(
     eligible_ids: set[int] | None = None,
 ) -> tuple[dict[str, Any], list[tuple[Any, ...]]]:
     """计算单条动态产业链的时间序列与成分贡献。"""
+    from services.infra.ui_text import text as t
+
     chain_key = chain_def["key"]
     basket = _select_basket(
         conn,
@@ -43,8 +45,8 @@ def _compute_chain_data(
     if not basket:
         empty: dict[str, Any] = {
             "key": chain_key,
-            "name": chain_def["name"],
-            "subtitle": chain_def["subtitle"],
+            "name": t(chain_def["name"], chain_def.get("name_en") or chain_def["name"]),
+            "subtitle": t(chain_def["subtitle"], chain_def.get("subtitle_en") or chain_def["subtitle"]),
             "product_chg_7d": None,
             "cost_chg_7d": None,
             "spread_7d": None,
@@ -58,7 +60,10 @@ def _compute_chain_data(
             "daily_chg_series": [],
             "top_movers": [],
             "components": [],
-            "caliber": "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
+            "caliber": t(
+                "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
+                "Jita 30-day turnover dynamic basket (25% weight cap, base = 100)",
+            ),
         }
         return empty, []
 
@@ -308,8 +313,8 @@ def _compute_chain_data(
     components = _build_components(conn, raw_members_for_comp, region_id, anchor_date, limit=60, conn_mgr=conn_mgr)
     payload = {
         "key": chain_key,
-        "name": chain_def["name"],
-        "subtitle": chain_def["subtitle"],
+        "name": t(chain_def["name"], chain_def.get("name_en") or chain_def["name"]),
+        "subtitle": t(chain_def["subtitle"], chain_def.get("subtitle_en") or chain_def["subtitle"]),
         "product_chg_7d": prod_chg_7,
         "cost_chg_7d": cost_chg_7,
         "spread_7d": spread_7,
@@ -323,6 +328,9 @@ def _compute_chain_data(
         "daily_chg_series": _daily_chg_series(product_series),
         "top_movers": top_movers,
         "components": components,
-        "caliber": "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
+        "caliber": t(
+            "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
+            "Jita 30-day turnover dynamic basket (25% weight cap, base = 100)",
+        ),
     }
     return payload, member_rows

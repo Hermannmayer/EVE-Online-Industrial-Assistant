@@ -13,6 +13,7 @@ from services.industry import (
 )
 from services.infra import name_resolver, user_settings
 
+from .._i18n_text import is_english
 from .._i18n_text import text as t
 from .schemas import _RESEARCH_ACTIVITY_MAP
 
@@ -224,6 +225,7 @@ def preview_research_plan(
         eff_parallels = max(1, int(parallels))
         dec_list: list[Any] = [None, *DECRYPTORS.values()]
         comparison: list[dict[str, Any]] = []
+        downstream_name_updates: list[tuple[int, int]] = []
         for dec in dec_list:
             m = calculate_research_metrics(
                 {
@@ -281,6 +283,17 @@ def preview_research_plan(
                     "recommended": False,
                 }
             )
+            downstream_tid = int(bd.get("downstream_product_type_id") or 0)
+            if downstream_tid > 0:
+                downstream_name_updates.append((len(comparison) - 1, downstream_tid))
+        if is_english() and downstream_name_updates:
+            with c.db.connect("ref") as ref_conn:
+                resolved_names = name_resolver.resolve_item_names_batch(
+                    ref_conn, [tid for _idx, tid in downstream_name_updates]
+                )
+            for idx, tid in downstream_name_updates:
+                if resolved_names.get(tid):
+                    comparison[idx]["downstream_product_name"] = resolved_names[tid]
         avail_rows = [r for r in comparison if r["downstream_available"]]
         if avail_rows:
             best = max(avail_rows, key=lambda r: r["expected_margin_pct"])

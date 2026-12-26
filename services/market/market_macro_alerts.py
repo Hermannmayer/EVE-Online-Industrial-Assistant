@@ -14,6 +14,7 @@ from typing import Any
 
 from core.logger import log
 from services.infra.database_manager import get_db
+from services.infra.name_resolver import pick_item_name
 from services.market.market_barometer_service import (
     _get_cached_accelerator_types,
     clear_accel_type_cache,
@@ -44,6 +45,7 @@ def get_affected_plan_alerts(
 ) -> list[dict[str, Any]]:
     """交叉检查活跃生产计划材料与机库库存，返回近 `days` 天涨跌 |chg| >= 3% 的影响告警。"""
     from core.constants import PLAN_ACTIVE_STATUSES
+    from services.infra.ui_text import text as t
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("user", "mkt", "ref", "bp") as conn:
@@ -160,22 +162,22 @@ def get_affected_plan_alerts(
                 dom_qty = plan_qty
                 if chg > 0:
                     impact_direction = "adverse"
-                    impact_label = "补料承压"
+                    impact_label = t("补料承压", "Restock cost pressure")
                 else:
                     impact_direction = "favorable"
-                    impact_label = "补料降本"
+                    impact_label = t("补料降本", "Restock cost relief")
                 source_str = "plan"
-                source_label = "制造计划"
+                source_label = t("制造计划", "Manufacturing plans")
             else:
                 dom_qty = inv_qty
                 if chg > 0:
                     impact_direction = "favorable"
-                    impact_label = "库存增值"
+                    impact_label = t("库存增值", "Inventory value up")
                 else:
                     impact_direction = "adverse"
-                    impact_label = "库存缩水"
+                    impact_label = t("库存缩水", "Inventory value down")
                 source_str = "inventory"
-                source_label = "机库库存"
+                source_label = t("机库库存", "Hangar stock")
             impact_isk = round(latest_price * dom_qty * (chg / 100.0), 2)
             alerts.append(
                 {
@@ -205,21 +207,46 @@ def get_affected_plan_alerts(
 
 #: 宏观行业矩阵 6 大板块定义（每类默认展示 6-8 个核心代表，并支持展开查看全部成分）
 _MACRO_SECTOR_DEFS: tuple[dict[str, Any], ...] = (
-    {"key": "minerals", "name": "基础矿物", "group_ids": (18,), "benchmark_limit": 8},
-    {"key": "moon_reactions", "name": "月矿与反应材", "group_ids": (427, 428, 429, 712, 974), "benchmark_limit": 8},
-    {"key": "pi", "name": "行星产物 PI", "category_id": 43, "benchmark_limit": 8},
-    {"key": "ice_fuel", "name": "冰矿与燃料块", "group_ids": (423, 1136), "benchmark_limit": 8},
+    {
+        "key": "minerals",
+        "name": "基础矿物",
+        "name_en": "Base minerals",
+        "group_ids": (18,),
+        "benchmark_limit": 8,
+    },
+    {
+        "key": "moon_reactions",
+        "name": "月矿与反应材",
+        "name_en": "Moon ore and reaction materials",
+        "group_ids": (427, 428, 429, 712, 974),
+        "benchmark_limit": 8,
+    },
+    {"key": "pi", "name": "行星产物 PI", "name_en": "Planetary products (PI)", "category_id": 43, "benchmark_limit": 8},
+    {
+        "key": "ice_fuel",
+        "name": "冰矿与燃料块",
+        "name_en": "Ice and fuel blocks",
+        "group_ids": (423, 1136),
+        "benchmark_limit": 8,
+    },
     {
         "key": "plex_sp",
         "name": "PLEX 与技能生态",
+        "name_en": "PLEX and skill ecosystem",
         "type_ids": (44992, 40519, 40520, 45635),
         "include_accelerators": True,
         "benchmark_limit": 6,
     },
-    {"key": "consumables", "name": "弹药与消耗品", "category_id": 8, "benchmark_limit": 8},
+    {
+        "key": "consumables",
+        "name": "弹药与消耗品",
+        "name_en": "Ammunition and consumables",
+        "category_id": 8,
+        "benchmark_limit": 8,
+    },
 )
 
-_MACRO_MATRIX_CACHE: OrderedDict[tuple[int, str], tuple[float, dict[str, Any]]] = OrderedDict()
+_MACRO_MATRIX_CACHE: OrderedDict[tuple[int, str, str], tuple[float, dict[str, Any]]] = OrderedDict()
 _MACRO_MATRIX_TTL_SEC = 600.0
 _MACRO_MATRIX_MAX_SIZE = 16
 
@@ -232,6 +259,8 @@ def clear_market_chain_caches() -> None:
 
 def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, Any]:
     """计算 6 大宏观板块的成交额加权 1d / 7d / 30d / 90d 涨跌矩阵与基准标的（带锚点日期缓存）。"""
+    from services.infra.ui_text import is_english, language
+
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref") as conn:
         has_hist = _table_exists(conn, "price_history")
@@ -243,7 +272,7 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
         if anchor is None:
             return {"region_id": region_id, "updated_date": None, "sectors": []}
 
-        cache_key = (int(region_id), anchor.isoformat())
+        cache_key = (int(region_id), anchor.isoformat(), language())
         if _db is None and cache_key in _MACRO_MATRIX_CACHE:
             cached_ts, cached_val = _MACRO_MATRIX_CACHE[cache_key]
             if (time.monotonic() - cached_ts) < _MACRO_MATRIX_TTL_SEC:
@@ -261,11 +290,14 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
         sector_names: dict[int, str] = {}
         all_tids: set[int] = set()
 
-        name_expr = (
-            "COALESCE(NULLIF(zh_name, ''), NULLIF(en_name, ''), CAST(type_id AS TEXT))"
-            if (has_zh and has_en)
-            else ("COALESCE(NULLIF(zh_name, ''), CAST(type_id AS TEXT))" if has_zh else "CAST(type_id AS TEXT)")
-        )
+        if has_zh and has_en:
+            name_expr = (
+                "COALESCE(NULLIF(en_name, ''), NULLIF(zh_name, ''), CAST(type_id AS TEXT))"
+                if is_english()
+                else "COALESCE(NULLIF(zh_name, ''), NULLIF(en_name, ''), CAST(type_id AS TEXT))"
+            )
+        else:
+            name_expr = "COALESCE(NULLIF(zh_name, ''), CAST(type_id AS TEXT))" if has_zh else "CAST(type_id AS TEXT)"
 
         for sec in _MACRO_SECTOR_DEFS:
             skey = str(sec["key"])
@@ -293,10 +325,10 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
                     sector_names[tid_i] = str(nm_raw or tid_i)
                     all_tids.add(tid_i)
             if sec.get("include_accelerators"):
-                for tid_i, nm_raw, _en in _get_cached_accelerator_types(conn)[:12]:
+                for tid_i, nm_raw, en_raw in _get_cached_accelerator_types(conn)[:12]:
                     if tid_i not in tids_for_sec:
                         tids_for_sec.append(tid_i)
-                        sector_names[tid_i] = str(nm_raw or tid_i)
+                        sector_names[tid_i] = pick_item_name(nm_raw, en_raw) or str(tid_i)
                         all_tids.add(tid_i)
             sector_items[skey] = tids_for_sec
 
@@ -386,7 +418,7 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
             sectors_out.append(
                 {
                     "key": skey,
-                    "name": str(sec["name"]),
+                    "name": str(sec.get("name_en") or sec["name"]) if is_english() else str(sec["name"]),
                     "item_count": len(item_stats),
                     "daily_isk_30d": round(total_daily_isk, 2),
                     "chg_1d": round(w_num[1] / w_den[1], 2) if w_den[1] > 0 else None,
@@ -432,6 +464,7 @@ def get_filtered_movers(
     - `net_spread_ops`: 高流动性物品扣税净价差 `spread_pct - (sales_tax + 2*broker_fee) >= 4.0%`
     """
     from core.eve_formulas import BROKER_FEE_BASE, SALES_TAX_BASE
+    from services.infra.ui_text import text as t
 
     tax_pct = float(SALES_TAX_BASE) if sales_tax_pct is None else max(0.0, float(sales_tax_pct))
     broker_pct = float(BROKER_FEE_BASE) if broker_fee_pct is None else max(0.0, float(broker_fee_pct))
@@ -584,7 +617,12 @@ def get_filtered_movers(
         pullback_materials = [
             _clone(
                 r,
-                "近7日回调，接近30日低位" if r["near_30d_low"] else f"近7日回调 {float(r['chg_7d']):.1f}%",
+                t("近7日回调，接近30日低位", "Pulled back 7d, near 30d low")
+                if r["near_30d_low"]
+                else t(
+                    f"近7日回调 {float(r['chg_7d']):.1f}%",
+                    f"Pulled back {float(r['chg_7d']):.1f}% in 7d",
+                ),
             )
             for r in sorted(
                 (r for r in qualified if r["is_material"] and r["chg_7d"] is not None and r["chg_7d"] <= -2.0),
@@ -592,14 +630,26 @@ def get_filtered_movers(
             )[:top]
         ]
         volume_spikes = [
-            _clone(r, f"放量 {float(r['volume_ratio']):.1f}x")
+            _clone(
+                r,
+                t(
+                    f"放量 {float(r['volume_ratio']):.1f}x",
+                    f"Volume spike {float(r['volume_ratio']):.1f}x",
+                ),
+            )
             for r in sorted(
                 (r for r in qualified if r["volume_ratio"] is not None and r["volume_ratio"] >= 2.0),
                 key=lambda r: (-float(r["volume_ratio"]), -float(r["daily_isk"]), int(r["type_id"])),
             )[:top]
         ]
         net_spread_ops = [
-            _clone(r, f"扣税净价差 +{float(r['net_spread_pct']):.1f}%")
+            _clone(
+                r,
+                t(
+                    f"扣税净价差 +{float(r['net_spread_pct']):.1f}%",
+                    f"After-tax net spread +{float(r['net_spread_pct']):.1f}%",
+                ),
+            )
             for r in sorted(
                 (r for r in qualified if r["net_spread_pct"] is not None and r["net_spread_pct"] >= 4.0),
                 key=lambda r: (-float(r["net_spread_pct"]), -float(r["daily_isk"]), int(r["type_id"])),
@@ -891,6 +941,8 @@ def compute_ai_alert_triggers(
 
     返回 `{"count": int, "triggers": list[dict], "summary": str}`（`triggers` 最多 8 条）。
     """
+    from services.infra.ui_text import text as t
+
     rid = int(region_id)
     _ = hangar_id
     conn_mgr = _db or get_db()
@@ -903,7 +955,7 @@ def compute_ai_alert_triggers(
             if _table_exists_in(conn, "main", "watchlist_items") and _table_exists(conn, "market_prices", schema="mkt"):
                 rows = conn.execute(
                     """SELECT wi.type_id, wi.price_threshold_buy, wi.price_threshold_sell,
-                              mp.buy_price, mp.sell_price, i.zh_name
+                              mp.buy_price, mp.sell_price, i.zh_name, i.en_name
                        FROM watchlist_items wi
                        LEFT JOIN mkt.market_prices mp
                          ON mp.type_id = wi.type_id
@@ -917,8 +969,8 @@ def compute_ai_alert_triggers(
                        WHERE wi.region_id = ?""",
                     (rid,),
                 ).fetchall()
-                for tid_raw, buy_th_raw, sell_th_raw, buy_p_raw, sell_p_raw, zh_raw in rows:
-                    name = str(zh_raw or tid_raw)
+                for tid_raw, buy_th_raw, sell_th_raw, buy_p_raw, sell_p_raw, zh_raw, en_raw in rows:
+                    name = pick_item_name(zh_raw, en_raw) or str(tid_raw)
                     buy_p = float(buy_p_raw or 0.0)
                     sell_p = float(sell_p_raw or 0.0)
                     buy_th = float(buy_th_raw or 0.0)
@@ -929,8 +981,11 @@ def compute_ai_alert_triggers(
                                 "kind": "watchlist_buy",
                                 "severity": "info",
                                 "type_id": int(tid_raw),
-                                "title": f"{name} 触及进料预警",
-                                "detail": f"买价 {buy_p:,.2f} ≤ 阈值 {buy_th:,.2f}",
+                                "title": t(f"{name} 触及进料预警", f"{name} hit the buy alert"),
+                                "detail": t(
+                                    f"买价 {buy_p:,.2f} ≤ 阈值 {buy_th:,.2f}",
+                                    f"Buy price {buy_p:,.2f} ≤ threshold {buy_th:,.2f}",
+                                ),
                             }
                         )
                     if sell_th > 0 and sell_p > 0 and sell_p >= sell_th:
@@ -939,8 +994,11 @@ def compute_ai_alert_triggers(
                                 "kind": "watchlist_sell",
                                 "severity": "warn",
                                 "type_id": int(tid_raw),
-                                "title": f"{name} 触及止盈预警",
-                                "detail": f"卖价 {sell_p:,.2f} ≥ 阈值 {sell_th:,.2f}",
+                                "title": t(f"{name} 触及止盈预警", f"{name} hit the sell alert"),
+                                "detail": t(
+                                    f"卖价 {sell_p:,.2f} ≥ 阈值 {sell_th:,.2f}",
+                                    f"Sell price {sell_p:,.2f} ≥ threshold {sell_th:,.2f}",
+                                ),
                             }
                         )
     except Exception:
@@ -952,15 +1010,23 @@ def compute_ai_alert_triggers(
         for imp in impacts:
             chg = imp.get("top_driver_chg_7d")
             if chg is not None and float(chg) >= 5.0:
-                driver_name = str(imp.get("top_driver_name") or imp.get("top_driver_type_id") or "主料")
+                driver_name = str(
+                    imp.get("top_driver_name") or imp.get("top_driver_type_id") or t("主料", "Main material")
+                )
                 plan_name = str(imp.get("product_name") or imp.get("plan_name") or "")
                 triggers.append(
                     {
                         "kind": "plan_material_surge",
                         "severity": "warn",
                         "type_id": int(imp.get("top_driver_type_id") or 0),
-                        "title": f"计划「{plan_name}」主料 {driver_name} +{float(chg):.1f}%",
-                        "detail": f"BOM 成本变动 {float(imp.get('bom_delta_isk') or 0.0):+,.0f} ISK",
+                        "title": t(
+                            f"计划「{plan_name}」主料 {driver_name} +{float(chg):.1f}%",
+                            f'Plan "{plan_name}" main material {driver_name} +{float(chg):.1f}%',
+                        ),
+                        "detail": t(
+                            f"BOM 成本变动 {float(imp.get('bom_delta_isk') or 0.0):+,.0f} ISK",
+                            f"BOM cost change {float(imp.get('bom_delta_isk') or 0.0):+,.0f} ISK",
+                        ),
                     }
                 )
     except Exception:
@@ -976,14 +1042,24 @@ def compute_ai_alert_triggers(
             prev_sign = _LAST_SP_SIGN.get(rid)
             _LAST_SP_SIGN[rid] = cur_sign
             if prev_sign is not None and prev_sign != cur_sign:
-                direction = "转正盈利" if cur_sign > 0 else ("转负亏损" if cur_sign < 0 else "归零")
+                direction = (
+                    t("转正盈利", "turned profitable")
+                    if cur_sign > 0
+                    else (t("转负亏损", "turned to a loss") if cur_sign < 0 else t("归零", "back to zero"))
+                )
                 triggers.append(
                     {
                         "kind": "sp_farm_sign_flip",
                         "severity": "warn" if cur_sign < 0 else "info",
                         "type_id": SKILL_INJECTOR_TYPE_ID,
-                        "title": f"脑浆农场月净利{direction}",
-                        "detail": f"当前 {sp_val / 1e6:+,.1f}M ISK/月",
+                        "title": t(
+                            f"脑浆农场月净利{direction}",
+                            f"SP farm monthly net profit {direction}",
+                        ),
+                        "detail": t(
+                            f"当前 {sp_val / 1e6:+,.1f}M ISK/月",
+                            f"Currently {sp_val / 1e6:+,.1f}M ISK/month",
+                        ),
                     }
                 )
             elif abs(sp_val) <= 50_000_000.0:
@@ -998,8 +1074,11 @@ def compute_ai_alert_triggers(
                             "kind": "sp_farm_breakeven",
                             "severity": "info",
                             "type_id": SKILL_INJECTOR_TYPE_ID,
-                            "title": "脑浆农场逼近盈亏平衡线",
-                            "detail": f"当前 {sp_val / 1e6:+,.1f}M ISK/月",
+                            "title": t("脑浆农场逼近盈亏平衡线", "SP farm approaching break-even"),
+                            "detail": t(
+                                f"当前 {sp_val / 1e6:+,.1f}M ISK/月",
+                                f"Currently {sp_val / 1e6:+,.1f}M ISK/month",
+                            ),
                         }
                     )
     except Exception:
@@ -1025,8 +1104,14 @@ def compute_ai_alert_triggers(
                             "kind": "chain_spread_cross",
                             "severity": "info" if s_val > 0 else "warn",
                             "type_id": 0,
-                            "title": f"{cname} 7日剪刀差 {s_val:+.2f}pp",
-                            "detail": "成品与原料走势显著分化（≥ ±3pp）",
+                            "title": t(
+                                f"{cname} 7日剪刀差 {s_val:+.2f}pp",
+                                f"{cname} 7-day scissors spread {s_val:+.2f}pp",
+                            ),
+                            "detail": t(
+                                "成品与原料走势显著分化（≥ ±3pp）",
+                                "Finished-goods and material trends diverged significantly (≥ ±3pp)",
+                            ),
                         }
                     )
     except Exception:
