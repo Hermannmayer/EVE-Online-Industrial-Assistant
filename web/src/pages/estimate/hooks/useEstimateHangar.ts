@@ -1,6 +1,7 @@
 /** 管理估价页的目标机库列表、入库弹窗状态与入库提交。 */
 
 import { useCallback, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { EstimateRow, HangarOption, PriceBasis } from "../types";
@@ -11,6 +12,7 @@ import type { EstimateRow, HangarOption, PriceBasis } from "../types";
  * @param discount 当前折扣；计入入库请求字段。
  */
 export function useEstimateHangar(rows: EstimateRow[], discount: number) {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const [hangars, setHangars] = useState<HangarOption[]>([]);
   const [targetHangarId, setTargetHangarId] = useState<number>(0);
@@ -30,12 +32,12 @@ export function useEstimateHangar(rows: EstimateRow[], discount: number) {
 
   const handleConfirmAddToHangar = async () => {
     if (!targetHangarId) {
-      pushToast("未选择机库", "请先选择目标机库", "warning");
+      pushToast(t("estimate.toasts.hangarEmptyTargetTitle"), t("estimate.toasts.hangarEmptyTargetMsg"), "warning");
       return;
     }
     const eligible = rows.filter((r) => r.matched && r.selected);
     if (eligible.length === 0) {
-      pushToast("无可入库物品", "请至少勾选一条已匹配的物品行", "warning");
+      pushToast(t("estimate.toasts.hangarNoEligibleTitle"), t("estimate.toasts.hangarNoEligibleMsg"), "warning");
       return;
     }
     setAddingToHangar(true);
@@ -51,15 +53,21 @@ export function useEstimateHangar(rows: EstimateRow[], discount: number) {
         }
       );
       const hName = hangars.find((h) => h.id === targetHangarId)?.name ?? String(targetHangarId);
-      const basisLabel = priceBasis === "buy" ? "买价" : priceBasis === "sell" ? "卖价" : "均价";
+      const basisLabel =
+        priceBasis === "buy"
+          ? t("estimate.priceBasis.buy")
+          : priceBasis === "sell"
+          ? t("estimate.priceBasis.sell")
+          : t("estimate.priceBasis.avg");
       pushToast(
-        "入库成功",
-        `按${basisLabel}写入 ${res.added} 项至「${hName}」` + (res.skipped > 0 ? `（跳过 ${res.skipped} 项）` : ""),
+        t("estimate.toasts.hangarSuccessTitle"),
+        t("estimate.toasts.hangarSuccessMsg", { basis: basisLabel, added: res.added, hangar: hName }) +
+          (res.skipped > 0 ? t("estimate.toasts.hangarSkipped", { skipped: res.skipped }) : ""),
         "success"
       );
       setHangarModalOpen(false);
     } catch (err) {
-      pushToast("入库失败", String(err), "error");
+      pushToast(t("estimate.toasts.hangarFailedTitle"), String(err), "error");
     } finally {
       setAddingToHangar(false);
     }

@@ -1,5 +1,6 @@
 /** 组装估价页的 AI 上下文并触发 estimate.analyze 处置建议提问。 */
 
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { EstimateRow, EstimateTotals } from "../types";
 
@@ -13,6 +14,7 @@ export interface EstimateAiInput {
 }
 
 export function useEstimateAi({ rows, hub, discount, charName, isPlayerFacility, displayTotals }: EstimateAiInput) {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const askAi = useShellStore((s) => s.askAi);
@@ -22,7 +24,7 @@ export function useEstimateAi({ rows, hub, discount, charName, isPlayerFacility,
     const checkedMatched = matchedRows.filter((r) => r.selected);
     const targetRows = checkedMatched.length > 0 ? checkedMatched : matchedRows;
     if (targetRows.length === 0) {
-      pushToast("提示", "当前没有已匹配的估价条目", "info");
+      pushToast(t("estimate.ai.noMatchedTitle"), t("estimate.ai.noMatchedMsg"), "info");
       return;
     }
     const itemsSummary = targetRows.slice(0, 25).map((r) => ({
@@ -37,10 +39,10 @@ export function useEstimateAi({ rows, hub, discount, charName, isPlayerFacility,
     const previewNames = targetRows
       .slice(0, 5)
       .map((r) => `${r.name}×${r.qty}`)
-      .join("、");
+      .join(t("estimate.ai.listSeparator"));
     addAiContextPill({
       id: `estimate:${hub}:${targetRows.length}`,
-      label: `估价：${targetRows.length} 项 (${hub})`,
+      label: t("estimate.ai.pillLabel", { count: targetRows.length, hub }),
       type: "estimate",
       data: {
         hub,
@@ -54,10 +56,19 @@ export function useEstimateAi({ rows, hub, discount, charName, isPlayerFacility,
         items: itemsSummary,
       },
     });
+    const previewSuffix = previewNames
+      ? t("estimate.ai.promptPreview", {
+          names: previewNames,
+          more: targetRows.length > 5 ? t("estimate.ai.promptMore") : "",
+        })
+      : "";
     askAi(
-      `请调用 estimate.analyze 分析当前估价列表（价格中心 ${hub}，折扣 ${discount}，共 ${targetRows.length} 项${
-        previewNames ? `：${previewNames}${targetRows.length > 5 ? " 等" : ""}` : ""
-      }），按直卖/化矿/自制/跨区运卖给出分流处置建议，并在合适时生成 plan_create_custom 或 trade_cart_apply 提案。`
+      t("estimate.ai.prompt", {
+        hub,
+        discount,
+        count: targetRows.length,
+        preview: previewSuffix,
+      })
     );
   };
 

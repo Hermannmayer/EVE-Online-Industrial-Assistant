@@ -1,6 +1,7 @@
 /** 估价表格的图标单元格：展示物品图标，并在已匹配行提供勾选框。 */
 
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 
 export interface EstimateIconCellProps {
   typeId: number | null;
@@ -10,6 +11,7 @@ export interface EstimateIconCellProps {
 }
 
 export function EstimateIconCell({ typeId, matched, selected, onToggleSelect }: EstimateIconCellProps) {
+  const { t } = useTranslation();
   const [broken, setBroken] = useState(false);
 
   return (
@@ -38,7 +40,7 @@ export function EstimateIconCell({ typeId, matched, selected, onToggleSelect }: 
           checked={selected}
           onChange={onToggleSelect}
           onClick={(e) => e.stopPropagation()}
-          title={selected ? "取消勾选（不入库/不计入已选汇总）" : "勾选此行"}
+          title={selected ? t("estimate.icon.deselectTitle") : t("estimate.icon.selectTitle")}
           className={`absolute left-0.5 top-0.5 w-3 h-3 accent-[var(--primary)] cursor-pointer transition-opacity ${
             selected ? "opacity-0 group-hover:opacity-100" : "opacity-100"
           }`}

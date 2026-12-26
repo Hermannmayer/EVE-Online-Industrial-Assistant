@@ -3,8 +3,8 @@
 import type { EstimateTotals } from "./types";
 
 export const REFINE_MODES = [
-  { label: "空间站", isPlayer: false },
-  { label: "玩家设施", isPlayer: true },
+  { key: "station", isPlayer: false },
+  { key: "player", isPlayer: true },
 ] as const;
 
 export const EMPTY_TOTALS: EstimateTotals = {

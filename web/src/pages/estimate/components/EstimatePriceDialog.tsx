@@ -1,6 +1,7 @@
 /** 估价页的自定义单价编辑弹窗。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import { fmtExact } from "../format";
@@ -25,32 +26,36 @@ export function EstimatePriceDialog({
   onRestore,
   onConfirm,
 }: EstimatePriceDialogProps) {
+  const { t } = useTranslation();
   return (
     <RhineDialog
       open={row !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={row ? `自定义单价 — ${row.name}` : "自定义单价"}
+      title={row ? t("estimate.dialogs.price.titleWithName", { name: row.name }) : t("estimate.dialogs.price.title")}
       width={340}
       footer={
         <>
           {row?.custom_price !== null && (
             <RhineButton onClick={onRestore}>
-              恢复市价
+              {t("estimate.dialogs.price.restore")}
             </RhineButton>
           )}
-          <RhineButton onClick={onClose}>取消</RhineButton>
+          <RhineButton onClick={onClose}>{t("estimate.dialogs.common.cancel")}</RhineButton>
           <RhineButton variant="primary" onClick={onConfirm}>
-            确定
+            {t("estimate.dialogs.common.confirm")}
           </RhineButton>
         </>
       }
     >
       <div className="space-y-2 text-[12px]">
         <p className="text-[var(--text-secondary)]">
-          留空并确定可恢复为 {hub} 市场单价（当前卖价：{fmtExact(row?.sell_unit)}，买价：
-          {fmtExact(row?.buy_unit)}）。
+          {t("estimate.dialogs.price.hint", {
+            hub,
+            sell: fmtExact(row?.sell_unit),
+            buy: fmtExact(row?.buy_unit),
+          })}
         </p>
         <input
           type="number"

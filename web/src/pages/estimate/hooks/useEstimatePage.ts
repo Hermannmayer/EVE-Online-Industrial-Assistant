@@ -1,6 +1,7 @@
 /** 管理估价页的工作区状态、接口请求、事件刷新、行编辑与表格列定义。 */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiSend } from "../../../lib/api";
 import { copyToClipboard, readFromClipboard } from "../../../lib/desktop";
@@ -13,6 +14,7 @@ import { useEstimateConfig } from "./useEstimateConfig";
 import { useEstimateHangar } from "./useEstimateHangar";
 
 export function useEstimatePage() {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const setNav = useShellStore((s) => s.setNav);
   const cfgEventTick = useShellStore(
@@ -129,17 +131,25 @@ export function useEstimatePage() {
         });
         applyResponse(res);
         if (!overrides?.quiet) {
+          const modeLabel = res.is_player_facility
+            ? t("estimate.refineMode.player")
+            : t("estimate.refineMode.station");
           setStatusMsg(
-            `已按 ${res.hub} · 折扣 ${res.discount.toFixed(2)} · ${res.refine_mode} 重算 ${res.totals.row_count} 行`
+            t("estimate.status.recalculated", {
+              hub: res.hub,
+              discount: res.discount.toFixed(2),
+              mode: modeLabel,
+              rows: res.totals.row_count,
+            })
           );
         }
       } catch (err) {
-        pushToast("重算失败", String(err), "error");
+        pushToast(t("estimate.toasts.recalcFailed"), String(err), "error");
       } finally {
         setLoading(false);
       }
     },
-    [applyResponse, pushToast]
+    [applyResponse, pushToast, t]
   );
 
   useEffect(() => {
@@ -153,7 +163,7 @@ export function useEstimatePage() {
     const trimmed = text.trim();
     if (!trimmed) {
       setPasteOpen(true);
-      pushToast("剪贴板为空", "请在展开的粘贴框中输入游戏物品清单", "warning");
+      pushToast(t("estimate.toasts.clipboardEmptyTitle"), t("estimate.toasts.clipboardEmptyMsg"), "warning");
       return;
     }
     setLoading(true);
@@ -167,14 +177,24 @@ export function useEstimatePage() {
       });
       applyResponse(res);
       setPasteOpen(false);
-      setStatusMsg(
-        `已识别 ${res.totals.matched_count} 项` +
-          (res.unmatched.length > 0 ? `，未匹配 ${res.unmatched.length} 项` : "") +
-          (res.refine_failed > 0 ? `，精炼计算失败 ${res.refine_failed} 项` : "")
+      const statusParts = [t("estimate.status.parsed", { count: res.totals.matched_count })];
+      if (res.unmatched.length > 0) {
+        statusParts.push(t("estimate.status.unmatched", { count: res.unmatched.length }));
+      }
+      if (res.refine_failed > 0) {
+        statusParts.push(t("estimate.status.refineFailed", { count: res.refine_failed }));
+      }
+      setStatusMsg(statusParts.join(t("estimate.status.separator")));
+      pushToast(
+        t("estimate.toasts.appraisalDoneTitle"),
+        t("estimate.toasts.appraisalDoneMsg", {
+          rows: res.items.length,
+          matched: res.totals.matched_count,
+        }),
+        "success"
       );
-      pushToast("估价完成", `共 ${res.items.length} 行（已匹配 ${res.totals.matched_count} 行）`, "success");
     } catch (err) {
-      pushToast("估价失败", String(err), "error");
+      pushToast(t("estimate.toasts.appraisalFailed"), String(err), "error");
     } finally {
       setLoading(false);
     }
@@ -189,7 +209,11 @@ export function useEstimatePage() {
       await runParse(rawText);
     } else {
       setPasteOpen(true);
-      pushToast("无法读取剪贴板", "请在展开的粘贴框中按 Ctrl+V 手动粘贴", "info");
+      pushToast(
+        t("estimate.toasts.clipboardUnreadableTitle"),
+        t("estimate.toasts.clipboardUnreadableMsg"),
+        "info"
+      );
     }
   };
 
@@ -241,11 +265,11 @@ export function useEstimatePage() {
       await apiSend("POST", "/api/pulse/watchlist", {
         type_id: row.type_id,
         region: hub,
-        note: "来自估价页",
+        note: t("estimate.watchlistNote"),
       });
-      pushToast("已加入关注", `${row.name} (${hub})`, "success");
+      pushToast(t("estimate.toasts.watchAdded"), `${row.name} (${hub})`, "success");
     } catch (err) {
-      pushToast("加入关注失败", String(err), "error");
+      pushToast(t("estimate.toasts.watchAddFailed"), String(err), "error");
     }
   };
 
@@ -266,6 +290,7 @@ export function useEstimatePage() {
   const columns = useMemo<ColumnDef<EstimateRow, unknown>[]>(
     () =>
       buildEstimateColumns({
+        t,
         editingRowIndex,
         editingQty,
         onChangeEditingQty: setEditingQty,
@@ -273,14 +298,19 @@ export function useEstimatePage() {
         onCommitQtyEdit: commitQtyEdit,
         onUpdateRow: updateRowAndRecalc,
       }),
-    [editingRowIndex, editingQty, recalcRows]
+    [editingRowIndex, editingQty, recalcRows, t]
   );
 
   const copyTotalValue = (mode: "sell" | "buy") => {
     const val = mode === "sell" ? displayTotals.sell : displayTotals.buy;
     const text = fmtExact(val);
     void copyToClipboard(text);
-    pushToast("已复制合计", `${mode === "sell" ? "卖价合计" : "买价合计"}：${text} ISK`, "success");
+    const kind = mode === "sell" ? t("estimate.totals.sellTotal") : t("estimate.totals.buyTotal");
+    pushToast(
+      t("estimate.toasts.copiedTotal"),
+      t("estimate.toasts.copiedTotalMsg", { kind, value: text }),
+      "success"
+    );
   };
 
   const { handleAskAiEstimate } = useEstimateAi({ rows, hub, discount, charName, isPlayerFacility, displayTotals });
@@ -368,7 +398,7 @@ export function useEstimatePage() {
       const trimmed = customPriceInput.replace(/,/g, "").trim();
       const val = trimmed === "" ? null : Number(trimmed);
       if (val !== null && (!Number.isFinite(val) || val < 0)) {
-        pushToast("无效单价", "请输入大于等于 0 的数字", "warning");
+        pushToast(t("estimate.toasts.invalidPriceTitle"), t("estimate.toasts.invalidPriceMsg"), "warning");
         return;
       }
       updateRowAndRecalc(priceDialogRow.row_index, (r) => ({ ...r, custom_price: val }), false);
@@ -381,9 +411,15 @@ export function useEstimatePage() {
   const handleCopyTypeId = (typeId: number) => void copyToClipboard(String(typeId));
 
   const handleCopyRowDetail = (row: EstimateRow) => {
-    const line = `${row.name}\t${row.qty}\t卖:${fmtExact(row.sell_total)}\t买:${fmtExact(row.buy_total)}\t精炼:${row.refine_value !== null ? fmtExact(row.refine_value) : "—"}`;
+    const line = t("estimate.copy.rowDetail", {
+      name: row.name,
+      qty: row.qty,
+      sell: fmtExact(row.sell_total),
+      buy: fmtExact(row.buy_total),
+      refine: row.refine_value !== null ? fmtExact(row.refine_value) : "—",
+    });
     void copyToClipboard(line);
-    pushToast("已复制单行", row.name, "success");
+    pushToast(t("estimate.toasts.rowCopied"), row.name, "success");
   };
 
   return {

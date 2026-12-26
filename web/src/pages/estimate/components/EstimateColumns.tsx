@@ -1,11 +1,13 @@
 /** 生成估价表格的 8 列定义。 */
 
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import { fmtExact, fmtInt } from "../format";
 import type { EstimateRow } from "../types";
 import { EstimateIconCell } from "./EstimateIconCell";
 
 export interface EstimateColumnDeps {
+  t: TFunction;
   editingRowIndex: number | null;
   editingQty: string;
   onChangeEditingQty: (value: string) => void;
@@ -20,6 +22,7 @@ export interface EstimateColumnDeps {
  * @returns 图标、名字、数量、单价、卖价合计、买价合计、体积、精炼价值 8 列。
  */
 export function buildEstimateColumns({
+  t,
   editingRowIndex,
   editingQty,
   onChangeEditingQty,
@@ -30,7 +33,7 @@ export function buildEstimateColumns({
   return [
     {
       id: "icon",
-      header: "图标",
+      header: t("estimate.columns.icon"),
       size: 50,
       enableSorting: false,
       meta: { align: "center" },
@@ -48,18 +51,20 @@ export function buildEstimateColumns({
     },
     {
       id: "name",
-      header: "名字",
+      header: t("estimate.columns.name"),
       accessorKey: "name",
       size: 160,
       meta: {
         stretch: true,
         tooltip: (row) => {
-          if (!row.matched) return `未匹配原始文本：${row.raw_name}`;
+          if (!row.matched) return t("estimate.columns.tooltipUnmatchedRaw", { name: row.raw_name });
           const parts = [row.name];
           if (row.en_name && row.en_name !== row.name) parts.push(row.en_name);
           if (row.type_id) parts.push(`#${row.type_id}`);
           if (row.me || row.te) parts.push(`ME${row.me}/TE${row.te}`);
-          if (row.custom_price !== null) parts.push(`自定义单价 ${fmtExact(row.custom_price)}`);
+          if (row.custom_price !== null) {
+            parts.push(t("estimate.columns.tooltipCustomPrice", { price: fmtExact(row.custom_price) }));
+          }
           return parts.join(" · ");
         },
       },
@@ -80,7 +85,7 @@ export function buildEstimateColumns({
             </span>
             {!row.matched && (
               <span className="shrink-0 px-1 py-0 text-[10px] rounded-[2px] border border-[var(--accent-yellow)]/60 text-[var(--accent-yellow)] bg-[var(--accent-yellow)]/10">
-                未匹配
+                {t("estimate.columns.labelUnmatched")}
               </span>
             )}
             {(row.me > 0 || row.te > 0) && (
@@ -90,7 +95,7 @@ export function buildEstimateColumns({
             )}
             {row.custom_price !== null && (
               <span className="shrink-0 px-1 py-0 text-[10px] rounded-[2px] border border-[var(--primary)]/60 text-[var(--primary)] bg-[var(--primary)]/10">
-                改价
+                {t("estimate.columns.labelCustomPrice")}
               </span>
             )}
           </div>
@@ -99,7 +104,7 @@ export function buildEstimateColumns({
     },
     {
       id: "qty",
-      header: "数量",
+      header: t("estimate.columns.qty"),
       accessorKey: "qty",
       size: 70,
       meta: { align: "right", numeric: true },
@@ -131,7 +136,7 @@ export function buildEstimateColumns({
               onChangeEditingRow(row.row_index);
               onChangeEditingQty(String(row.qty));
             }}
-            title="双击编辑数量"
+            title={t("estimate.columns.tooltipEditQty")}
           >
             {fmtInt(row.qty)}
           </span>
@@ -140,7 +145,7 @@ export function buildEstimateColumns({
     },
     {
       id: "unit_price",
-      header: "单价",
+      header: t("estimate.columns.unitPrice"),
       accessorKey: "unit_price",
       size: 110,
       meta: {
@@ -148,10 +153,16 @@ export function buildEstimateColumns({
         numeric: true,
         tooltip: (row) =>
           !row.matched
-            ? "未匹配物品无报价"
+            ? t("estimate.columns.tooltipUnmatchedNoQuote")
             : row.custom_price !== null
-            ? `自定义单价：${fmtExact(row.custom_price)}（原卖单价 ${fmtExact(row.sell_unit)}）`
-            : `卖单价：${fmtExact(row.sell_unit)} / 买单价：${fmtExact(row.buy_unit)}`,
+            ? t("estimate.columns.tooltipCustomUnitPrice", {
+                price: fmtExact(row.custom_price),
+                sell: fmtExact(row.sell_unit),
+              })
+            : t("estimate.columns.tooltipMarketUnitPrice", {
+                sell: fmtExact(row.sell_unit),
+                buy: fmtExact(row.buy_unit),
+              }),
       },
       cell: (c) => {
         const row = c.row.original;
@@ -165,7 +176,7 @@ export function buildEstimateColumns({
     },
     {
       id: "sell_total",
-      header: "卖价合计",
+      header: t("estimate.totals.sellTotal"),
       accessorKey: "sell_total",
       size: 120,
       meta: { align: "right", numeric: true },
@@ -177,7 +188,7 @@ export function buildEstimateColumns({
     },
     {
       id: "buy_total",
-      header: "买价合计",
+      header: t("estimate.totals.buyTotal"),
       accessorKey: "buy_total",
       size: 120,
       meta: { align: "right", numeric: true },
@@ -189,29 +200,40 @@ export function buildEstimateColumns({
     },
     {
       id: "volume",
-      header: "体积 m³",
+      header: t("estimate.columns.volume"),
       accessorKey: "volume",
       size: 80,
       meta: {
         align: "right",
         numeric: true,
-        tooltip: (row) => `单件体积 ${fmtExact(row.unit_volume)} m³`,
+        tooltip: (row) => t("estimate.columns.tooltipUnitVolume", { volume: fmtExact(row.unit_volume) }),
       },
       cell: (c) => <span className="tabular-nums">{fmtExact(c.getValue() as number)}</span>,
     },
     {
       id: "refine_value",
-      header: "精炼价值",
+      header: t("estimate.columns.refineValue"),
       accessorKey: "refine_value",
       size: 120,
       meta: {
         align: "right",
         numeric: true,
         tooltip: (row) => {
-          if (!row.matched || row.refine_value === null) return "该物品不可精炼";
-          const bits = [`精炼批次 ${fmtInt(row.refine_batches)} (每批 ${fmtInt(row.portion_size)})`];
-          if (row.refine_yield !== null) bits.push(`产率 ${(row.refine_yield * 100).toFixed(2)}%`);
-          if (row.is_ore && row.ore_skill_name) bits.push(`矿石技能：${row.ore_skill_name}`);
+          if (!row.matched || row.refine_value === null) return t("estimate.columns.tooltipNotReprocessable");
+          const bits = [
+            t("estimate.columns.tooltipRefineBatches", {
+              batches: fmtInt(row.refine_batches),
+              portion: fmtInt(row.portion_size),
+            }),
+          ];
+          if (row.refine_yield !== null) {
+            bits.push(
+              t("estimate.columns.tooltipRefineYield", { yield: (row.refine_yield * 100).toFixed(2) })
+            );
+          }
+          if (row.is_ore && row.ore_skill_name) {
+            bits.push(t("estimate.columns.tooltipOreSkill", { skill: row.ore_skill_name }));
+          }
           return bits.join(" · ");
         },
       },

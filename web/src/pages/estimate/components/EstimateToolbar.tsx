@@ -1,6 +1,7 @@
 /** 估价页工具栏与折叠粘贴区：价格/人物/精炼口径切换、行勾选快捷状态与清单粘贴。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineBadge, RhineButton, RhineInput } from "../../../components/ui/RhineControls";
 import { REFINE_MODES } from "../format";
@@ -66,6 +67,8 @@ export function EstimateToolbar({
   onFacilityChange,
   onToggleSelectAll,
 }: EstimateToolbarProps) {
+  const { t } = useTranslation();
+
   return (
     <>
       {/* ── 段 1：工具栏（两行三组，1:1 对齐 EstimatePage.qml）── */}
@@ -79,26 +82,26 @@ export function EstimateToolbar({
               disabled={loading}
               onClick={() => void onPasteFromClipboard()}
             >
-              {loading ? "计算中..." : "粘贴剪贴板"}
+              {loading ? t("estimate.toolbar.calcInProgress") : t("estimate.toolbar.pasteFromClipboard")}
             </RhineButton>
             <RhineButton
               disabled={rowsCount === 0}
               onClick={onClearAll}
             >
-              清空
+              {t("estimate.toolbar.clear")}
             </RhineButton>
             <RhineButton
               size="compact"
               variant={pasteOpen ? "primary" : "ghost"}
               onClick={onTogglePaste}
             >
-              {pasteOpen ? "收起粘贴框" : "手动粘贴"}
+              {pasteOpen ? t("estimate.toolbar.collapsePaste") : t("estimate.toolbar.manualPaste")}
             </RhineButton>
             <span
               className="text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-help select-none"
-              title={"从游戏内复制物品列表（Ctrl+C）\n然后点击「粘贴剪贴板」即可自动估价\n「精炼价值」列按下方人物与场地的技能/设施计算"}
+              title={t("estimate.toolbar.helpTitle")}
             >
-              怎么用
+              {t("estimate.toolbar.helpLink")}
             </span>
           </div>
 
@@ -106,7 +109,7 @@ export function EstimateToolbar({
 
           <div className="flex items-center gap-4 flex-wrap">
             <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
-              <span>价格中心</span>
+              <span>{t("estimate.toolbar.priceHub")}</span>
               <select
                 value={hub}
                 onChange={(e) => onHubChange(e.target.value)}
@@ -114,14 +117,14 @@ export function EstimateToolbar({
               >
                 {TRADE_HUBS.map((h) => (
                   <option key={h.name} value={h.name}>
-                    {h.label}
+                    {t(`estimate.hubs.${h.name}`)}
                   </option>
                 ))}
               </select>
             </label>
 
             <RhineInput
-              label="折扣"
+              label={t("estimate.toolbar.discount")}
               type="number"
               step={0.01}
               min={0.01}
@@ -139,14 +142,14 @@ export function EstimateToolbar({
               disabled={loading || rowsCount === 0}
               onClick={() => void onRefreshPrices()}
             >
-              更新价格
+              {t("estimate.toolbar.refreshPrices")}
             </RhineButton>
             <RhineButton
               icon="star"
               disabled={rowsCount === 0}
               onClick={onAskAi}
             >
-              AI 处置建议
+              {t("estimate.toolbar.aiAdvice")}
             </RhineButton>
           </div>
         </div>
@@ -154,14 +157,14 @@ export function EstimateToolbar({
         {/* 行 2：精炼口径 + 行勾选快捷状态 */}
         <div className="flex items-center gap-4 flex-wrap text-[12px]">
           <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
-            <span>人物</span>
+            <span>{t("estimate.toolbar.character")}</span>
             <select
               value={charName}
               onChange={(e) => onCharNameChange(e.target.value)}
               className="w-[140px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
             >
               {characters.length === 0 ? (
-                <option value="">默认（技能 0 级）</option>
+                <option value="">{t("estimate.toolbar.defaultSkills")}</option>
               ) : (
                 characters.map((name) => (
                   <option key={name} value={name}>
@@ -173,15 +176,15 @@ export function EstimateToolbar({
           </label>
 
           <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
-            <span>精炼场地</span>
+            <span>{t("estimate.toolbar.refineFacility")}</span>
             <select
               value={isPlayerFacility ? "player" : "station"}
               onChange={(e) => onFacilityChange(e.target.value === "player")}
               className="w-[104px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
             >
               {REFINE_MODES.map((m) => (
-                <option key={m.label} value={m.isPlayer ? "player" : "station"}>
-                  {m.label}
+                <option key={m.key} value={m.isPlayer ? "player" : "station"}>
+                  {t(`estimate.refineMode.${m.key}`)}
                 </option>
               ))}
             </select>
@@ -193,12 +196,16 @@ export function EstimateToolbar({
               onClick={onToggleSelectAll}
               className="px-1.5 py-0.5 text-[11px] rounded-[2px] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--primary)]/50 cursor-pointer"
             >
-              {selectedCount === matchedCount ? "取消全选" : "全选已匹配"} ({selectedCount}/{matchedCount})
+              {selectedCount === matchedCount ? t("estimate.toolbar.deselectAll") : t("estimate.toolbar.selectAllMatched")} ({selectedCount}/{matchedCount})
             </button>
           )}
 
-          {unmatchedCount > 0 && <RhineBadge tone="yellow">未匹配 {unmatchedCount} 行</RhineBadge>}
-          {refineFailed > 0 && <RhineBadge tone="red">精炼计算异常 {refineFailed} 行</RhineBadge>}
+          {unmatchedCount > 0 && (
+            <RhineBadge tone="yellow">{t("estimate.toolbar.unmatchedBadge", { count: unmatchedCount })}</RhineBadge>
+          )}
+          {refineFailed > 0 && (
+            <RhineBadge tone="red">{t("estimate.toolbar.refineFailedBadge", { count: refineFailed })}</RhineBadge>
+          )}
 
           <div className="flex-1" />
           {statusMsg && <span className="text-[11px] text-[var(--text-secondary)] truncate">{statusMsg}</span>}
@@ -217,15 +224,15 @@ export function EstimateToolbar({
                 void onRunParse(rawText);
               }
             }}
-            placeholder="在此粘贴 EVE 游戏物品清单（支持 Tab / 多空格 / 数量×名称，Ctrl+Enter 立即估价）..."
+            placeholder={t("estimate.toolbar.pastePlaceholder")}
             className="h-20 w-full bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] p-2 text-[12px] outline-none focus:border-[var(--primary)] selectable resize-none"
           />
           <div className="flex items-center justify-end gap-2">
             <RhineButton size="compact" onClick={onClosePaste}>
-              取消
+              {t("estimate.dialogs.common.cancel")}
             </RhineButton>
             <RhineButton size="compact" variant="primary" disabled={loading || !rawText.trim()} onClick={() => void onRunParse(rawText)}>
-              解析估价
+              {t("estimate.toolbar.parseAndAppraise")}
             </RhineButton>
           </div>
         </div>
