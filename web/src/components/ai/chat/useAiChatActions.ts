@@ -2,6 +2,7 @@
  * AI 助手停靠栏的会话操作、Markdown 导出、上下文压缩、图片校验与提案应用/撤销/复制动作。
  */
 import { useCallback, type ChangeEvent, type ClipboardEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { copyToClipboard } from "../../../lib/desktop";
 import { apiFetch, apiGet, apiSend } from "../../../lib/api";
 import type { useShellStore } from "../../../stores/useShellStore";
@@ -19,6 +20,7 @@ interface UseAiChatActionsParams {
 }
 
 export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActionsParams) {
+  const { t } = useTranslation();
   const {
     running,
     activeSessionId,
@@ -45,15 +47,16 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
   const handleNewSession = async () => {
     if (running) stopStream();
     try {
-      const res = await apiSend<{ session: SessionSummary; items: SessionSummary[] }>("POST", "/api/ai/sessions", {
-        title: "新对话",
-      });
+      const res = await apiSend<{ session: SessionSummary; items: SessionSummary[] }>(
+        "POST",
+        "/api/ai/sessions"
+      );
       setSessions(res.items || []);
       setActiveSessionId(res.session.id);
       setMessages([]);
       clearAllProposals();
       setBannerDismissed(false);
-      setStatusText("已创建新会话");
+      setStatusText(t("common.ai.session.createdStatus"));
       void loadUsage(res.session.id);
     } catch {
       // ignore
@@ -74,7 +77,7 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
       setBannerDismissed(false);
       void loadSessions(false);
       void loadUsage(activeSessionId);
-      pushToast("AI 助手", "已清空当前会话", "info");
+      pushToast(t("shell.ai"), t("common.ai.session.clearedMessage"), "info");
     } catch {
       // ignore
     }
@@ -137,22 +140,25 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     }
     if (!md) {
       md = messages
-        .map((m) => `### ${m.role === "user" ? "用户" : "AI 助手"}\n\n${m.content}\n`)
+        .map(
+          (m) =>
+            `### ${m.role === "user" ? t("common.ai.session.exportUserRole") : t("shell.ai")}\n\n${m.content}\n`
+        )
         .join("\n");
     }
     if (!md.trim()) {
-      pushToast("导出对话", "当前会话暂无内容可导出", "info");
+      pushToast(t("common.ai.session.exportTitle"), t("common.ai.session.exportEmpty"), "info");
       return;
     }
     downloadTextFile(`ai-chat-${activeSessionId || "session"}.md`, md);
     await copyToClipboard(md).catch(() => {});
-    pushToast("导出对话", "已下载 Markdown 文件并复制到剪贴板", "success");
+    pushToast(t("common.ai.session.exportTitle"), t("common.ai.session.exportDone"), "success");
   };
 
   const handleCompactSession = async () => {
     if (!activeSessionId || compacting || running) return;
     setCompacting(true);
-    setStatusText("正在压缩上下文…");
+    setStatusText(t("common.ai.compaction.running"));
     try {
       const res = await apiSend<{ ok?: boolean; summary?: string; messages?: Record<string, unknown>[] }>(
         "POST",
@@ -162,12 +168,16 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
         setMessages(res.messages.map(normalizeMsg));
       }
       setBannerDismissed(false);
-      setStatusText(res.summary || "上下文已压缩");
-      pushToast("上下文压缩", res.summary || "已完成会话上下文摘要压缩", "success");
+      setStatusText(res.summary || t("common.ai.compaction.done"));
+      pushToast(
+        t("common.ai.compaction.title"),
+        res.summary || t("common.ai.compaction.doneMessage"),
+        "success"
+      );
       void loadUsage(activeSessionId);
     } catch (err) {
-      setStatusText(`压缩失败: ${String(err)}`);
-      pushToast("上下文压缩失败", String(err), "error");
+      setStatusText(t("common.ai.compaction.failedStatus", { error: String(err) }));
+      pushToast(t("common.ai.compaction.failedTitle"), String(err), "error");
     } finally {
       setCompacting(false);
     }
@@ -175,11 +185,15 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
 
   const validateAndReadImage = (file: File) => {
     if (!supportsImage) {
-      pushToast("暂不支持图片", "当前模型未开启多模态图片输入，请在设置 → AI 中勾选或更换模型", "warning");
+      pushToast(
+        t("common.ai.image.unsupportedTitle"),
+        t("common.ai.image.unsupportedMessage"),
+        "warning"
+      );
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      pushToast("图片过大", "图片大小不能超过 10 MB", "warning");
+      pushToast(t("common.ai.image.tooLargeTitle"), t("common.ai.image.tooLargeMessage"), "warning");
       return;
     }
     const reader = new FileReader();
@@ -257,11 +271,11 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
         }
       });
       if (indices.length === 0) {
-        pushToast("提案应用", "请至少勾选一条项目", "warning");
+        pushToast(t("common.ai.apply.title"), t("common.ai.apply.selectOne"), "warning");
         return;
       }
     } else if (proposal.kind !== "composite") {
-      pushToast("提案应用", "该提案暂无可执行项目", "warning");
+      pushToast(t("common.ai.apply.title"), t("common.ai.apply.noItems"), "warning");
       return;
     }
 
@@ -285,19 +299,28 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
         overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
       });
       if (res.ok === false) {
-        pushToast("应用提案失败", res.note || res.message || "后端拒绝执行", "error");
+        pushToast(
+          t("common.ai.apply.failedTitle"),
+          res.note || res.message || t("common.ai.apply.rejected"),
+          "error"
+        );
         return;
       }
-      const note = res.note || res.message || (items.length > 0 ? `已应用 ${indices.length} 条提案` : "已应用复合提案");
+      const note =
+        res.note ||
+        res.message ||
+        (items.length > 0
+          ? t("common.ai.apply.appliedItems", { count: indices.length })
+          : t("common.ai.apply.appliedComposite"));
       const targetNav = res.target_nav || proposal.target_nav || proposalDefaultNav(res.kind || proposal.kind);
       const undoToken = res.undo_token || (res.can_undo ? res.pid || pid : undefined);
       setAppliedUndoMap((prev) => ({
         ...prev,
         [pid]: { undoToken, targetNav, note },
       }));
-      pushToast("提案已应用", note, "success");
+      pushToast(t("common.ai.apply.appliedTitle"), note, "success");
     } catch (err) {
-      pushToast("应用提案失败", String(err), "error");
+      pushToast(t("common.ai.apply.failedTitle"), String(err), "error");
     } finally {
       updateProposalDraft(pid, (cur) => ({ ...cur, busy: false }));
     }
@@ -312,18 +335,21 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
       const res = await apiSend<{ ok?: boolean; note?: string; message?: string }>("POST", "/api/ai/proposals/undo", {
         undo_token: undoState?.undoToken || undefined,
       });
-      const msg = res.message || res.note || (res.ok === false ? "撤销失败" : "已撤销");
+      const msg =
+        res.message ||
+        res.note ||
+        (res.ok === false ? t("common.ai.undo.failed") : t("common.ai.undo.done"));
       if (res.ok === false) {
-        pushToast("撤销失败", msg, "error");
+        pushToast(t("common.ai.undo.failed"), msg, "error");
         return;
       }
       setAppliedUndoMap((prev) => ({
         ...prev,
         [pid]: { ...prev[pid], undoToken: undefined, note: msg },
       }));
-      pushToast("已撤销", msg, "info");
+      pushToast(t("common.ai.undo.done"), msg, "info");
     } catch (err) {
-      pushToast("撤销失败", String(err), "error");
+      pushToast(t("common.ai.undo.failed"), String(err), "error");
     } finally {
       updateProposalDraft(pid, (cur) => ({ ...cur, busy: false }));
     }
@@ -353,7 +379,11 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     }
     if (!text) return;
     await copyToClipboard(text);
-    pushToast("复制 Multibuy", `已复制 ${indices.length} 条采购清单`, "success");
+    pushToast(
+      t("common.ai.multibuy.copyTitle"),
+      t("common.ai.multibuy.copiedMessage", { count: indices.length }),
+      "success"
+    );
   };
 
   return {

@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
 import { getDesktopApi, type WindowResizeEdge } from "../../lib/desktop";
 import { apiGet, apiSend } from "../../lib/api";
@@ -24,6 +25,7 @@ interface AppShellProps {
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
+  const { t } = useTranslation();
   const initialized = useShellStore((s) => s.initialized);
   const themeId = useShellStore((s) => s.themeId);
   const rhine = useShellStore((s) => s.rhine);
@@ -99,9 +101,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     if (!activeSyncJob?.id) return;
     try {
       await apiSend("POST", `/api/system/jobs/${activeSyncJob.id}/cancel`);
-      pushToast("数据同步", "已发送停止请求", "info");
+      pushToast(t("common.shell.dataSync"), t("common.shell.stopRequested"), "info");
     } catch (err) {
-      pushToast("停止失败", String(err), "error");
+      pushToast(t("common.shell.stopFailed"), String(err), "error");
     }
   };
   const isDesktop = useIsDesktop();
@@ -216,7 +218,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     const api = getDesktopApi();
     if (api?.window_set_on_top) {
       await api.window_set_on_top(next);
-      pushToast("窗口置顶", next ? "主窗口已启用 OS 级始终置顶" : "已取消始终置顶", "info");
+      pushToast(
+        t("common.shell.alwaysOnTop"),
+        next ? t("common.shell.pinOn") : t("common.shell.pinOff"),
+        "info"
+      );
     }
   };
 
@@ -244,9 +250,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     setSyncMenuOpen(false);
     try {
       await apiSend("POST", `/api/system/data-sync/${domain}?force=${force ? "true" : "false"}`);
-      pushToast("数据同步", `已启动同步任务：${domain}`, "info");
+      pushToast(t("common.shell.dataSync"), t("common.shell.syncStarted", { domain }), "info");
     } catch (err) {
-      pushToast("同步失败", String(err), "error");
+      pushToast(t("common.shell.syncFailed"), String(err), "error");
     }
   };
 
@@ -260,7 +266,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       : "var(--accent-red)";
 
   const autoUpdateText =
-    autoUpdateEnabled && autoUpdateInterval > 0 ? `每 ${autoUpdateInterval} 分钟` : "自动更新: 关";
+    autoUpdateEnabled && autoUpdateInterval > 0
+      ? t("common.shell.autoUpdateEvery", { count: autoUpdateInterval })
+      : t("common.shell.autoUpdateOff");
 
   const logoSrc = themeId === "rhine-lab-light" ? "/assets/logo_light.png" : "/assets/logo_dark.png";
   const isPlate = rhine.logo_style === "plate";

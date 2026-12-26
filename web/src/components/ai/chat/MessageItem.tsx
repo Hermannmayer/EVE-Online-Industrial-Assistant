@@ -1,5 +1,6 @@
 /** AI 助手停靠栏的单条消息：图片、工具步骤、思考过程、Markdown 正文与证据芯片。 */
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { copyToClipboard } from "../../../lib/desktop";
 import { RhineButton } from "../../ui/RhineControls";
 import { routeForTool } from "./helpers";
@@ -29,7 +30,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   sendPrompt,
   pushToast,
   setNav,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div
     className={`group relative rounded-[2px] border p-2.5 space-y-1.5 ${
       isUser
@@ -50,7 +53,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     {/* 消息头 */}
     <div className="flex items-center justify-between gap-2" style={{ fontSize: "var(--fs-xs)" }}>
       <div className="flex items-center gap-2 min-w-0 text-[var(--text-secondary)]">
-        <span>{isUser ? "你" : "AI"}</span>
+        <span>{isUser ? t("common.ai.message.user") : "AI"}</span>
         {msg.meta && <span className="truncate opacity-80">{msg.meta}</span>}
       </div>
       {!isUser && !isPending && (
@@ -60,7 +63,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               size="compact"
               onClick={() => void sendPrompt(prevUser.content, prevUser.image || null, { regenerate: true })}
             >
-              重试
+              {t("common.actions.retry")}
             </RhineButton>
           )}
           {msg.content && (
@@ -68,10 +71,10 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               size="compact"
               onClick={async () => {
                 await copyToClipboard(msg.content);
-                pushToast("已复制", "消息内容已复制到剪贴板", "info");
+                pushToast(t("common.ai.message.copiedTitle"), t("common.ai.message.copiedMessage"), "info");
               }}
             >
-              复制
+              {t("common.actions.copy")}
             </RhineButton>
           )}
         </div>
@@ -81,7 +84,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     {msg.image && (
       <img
         src={msg.image}
-        alt="附件预览"
+        alt={t("common.ai.message.imageAlt")}
         className="max-h-36 rounded-[2px] border border-[var(--border)] object-contain"
       />
     )}
@@ -97,7 +100,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               key={`${step.name}-${stepIdx}`}
               type="button"
               disabled={!clickable}
-              title={step.summary || (clickable ? `点击前往 ${targetNav}` : step.name)}
+              title={step.summary || (clickable ? t("common.ai.message.goTo", { nav: targetNav }) : step.name)}
               onClick={() => clickable && targetNav && setNav(targetNav)}
               className={`relative overflow-hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border text-left transition-colors ${
                 step.status === "error"
@@ -135,7 +138,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         className="text-[var(--text-secondary)] border border-[var(--border)]/60 rounded-[2px] px-2 py-1"
         style={{ fontSize: "var(--fs-sm)" }}
       >
-        <summary className="cursor-pointer select-none">思考过程（{msg.reasoning.length} 字）</summary>
+        <summary className="cursor-pointer select-none">
+          {t("common.ai.message.reasoning", { count: msg.reasoning.length })}
+        </summary>
         <div className="mt-1 whitespace-pre-wrap break-words selectable leading-relaxed">
           {msg.reasoning}
         </div>
@@ -146,7 +151,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     {msg.content ? (
       <SafeMarkdown text={msg.content} />
     ) : (
-      <div className="text-[var(--text-secondary)]">{isPending ? "思考与检索中…" : ""}</div>
+      <div className="text-[var(--text-secondary)]">{isPending ? t("common.ai.message.thinking") : ""}</div>
     )}
 
     {/* 证据芯片（无 toolSteps 时展示） */}
@@ -166,4 +171,5 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       </div>
     )}
   </div>
-);
+  );
+};

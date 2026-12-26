@@ -6,24 +6,48 @@ import type { NavKey } from "../../../theme/tokens";
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 export const QUICK_PROMPTS_BY_PAGE: Record<string, string[]> = {
-  storage: ["当前机库总价值多少？", "哪些物料值得保留或出售？", "当前库存能造什么？"],
-  industry: ["检查所有计划的开工就绪状态", "汇总当前计划的待采购清单", "当前机库能造什么？"],
+  storage: [
+    "common.ai.quickPrompts.hangarValue",
+    "common.ai.quickPrompts.whatToKeep",
+    "common.ai.quickPrompts.canBuild",
+  ],
+  industry: [
+    "common.ai.quickPrompts.planReadiness",
+    "common.ai.quickPrompts.procurement",
+    "common.ai.quickPrompts.canBuild",
+  ],
   watchlist: [
-    "现在哪条热门船产业链毛利剪刀差在扩大？",
-    "当前脑浆利差和主流 LP 汇率怎么样？",
-    "我待开工产线里哪些原料近期涨太猛？",
+    "common.ai.quickPrompts.shipSpread",
+    "common.ai.quickPrompts.injectorSpread",
+    "common.ai.quickPrompts.inputPrices",
   ],
   trade: [
-    "现在哪条热门船产业链毛利剪刀差在扩大？",
-    "当前脑浆利差和主流 LP 汇率怎么样？",
-    "检查 PLEX 跨区套利价差",
+    "common.ai.quickPrompts.shipSpread",
+    "common.ai.quickPrompts.injectorSpread",
+    "common.ai.quickPrompts.plexArbitrage",
   ],
-  contract: ["查看吉他近期公开交换合同", "检查快递合同有没有高收益路线", "对比当前挂单与市场行情"],
-  query: ["分析当前活跃挂单状态", "当前角色产线槽位还剩多少？", "盘点当前机库资产"],
-  estimate: ["给我今日工业投资机会简报", "查看近期价格异动榜", "盘点当前机库资产"],
+  contract: [
+    "common.ai.quickPrompts.jitaContracts",
+    "common.ai.quickPrompts.courierContracts",
+    "common.ai.quickPrompts.ordersVsMarket",
+  ],
+  query: [
+    "common.ai.quickPrompts.activeOrders",
+    "common.ai.quickPrompts.characterSlots",
+    "common.ai.quickPrompts.hangarAudit",
+  ],
+  estimate: [
+    "common.ai.quickPrompts.investmentBrief",
+    "common.ai.quickPrompts.priceMovers",
+    "common.ai.quickPrompts.hangarAudit",
+  ],
 };
 
-export const DEFAULT_QUICK_PROMPTS = ["当前机库能造什么？", "盘点当前机库资产", "检查生产计划开工状态"];
+export const DEFAULT_QUICK_PROMPTS = [
+  "common.ai.quickPrompts.canBuild",
+  "common.ai.quickPrompts.hangarAudit",
+  "common.ai.quickPrompts.planStatus",
+];
 
 export const TOOL_PAGE_MAP: Record<string, NavKey> = {
   "inventory.": "storage",
@@ -46,13 +70,13 @@ export const TOOL_PAGE_MAP: Record<string, NavKey> = {
   "analytics.blueprints": "industry",
 };
 
-export const PROPOSAL_KIND_LABELS: Record<string, string> = {
-  build: "生产排产",
-  watchlist: "新增关注",
-  purchase: "采购清单",
-  plan_create_custom: "新建自定义计划",
-  plan_update: "更新生产计划",
-  watchlist_update: "更新关注阈值",
-  trade_cart_apply: "应用贸易购物车",
-  composite: "复合提案",
+export const PROPOSAL_KIND_KEYS: Record<string, string> = {
+  build: "common.ai.proposalKind.build",
+  watchlist: "common.ai.proposalKind.watchlist",
+  purchase: "common.ai.proposalKind.purchase",
+  plan_create_custom: "common.ai.proposalKind.planCreateCustom",
+  plan_update: "common.ai.proposalKind.planUpdate",
+  watchlist_update: "common.ai.proposalKind.watchlistUpdate",
+  trade_cart_apply: "common.ai.proposalKind.tradeCartApply",
+  composite: "common.ai.proposalKind.composite",
 };

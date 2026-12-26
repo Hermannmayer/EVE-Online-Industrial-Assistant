@@ -1,5 +1,6 @@
 /** AI 提案卡片中的单个可勾选项目行：排产次数、并发、缺口与阈值编辑。 */
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton } from "../../ui/RhineControls";
 import { isRunEditableKind, isThresholdKind, proposalKindLabel } from "./helpers";
 import type { AiChatController } from "./useAiChat";
@@ -26,6 +27,7 @@ export const ProposalItemRow: React.FC<ProposalItemRowProps> = ({
   isComposite,
   updateProposalDraft,
 }) => {
+  const { t } = useTranslation();
   const curRuns = draft.runOverrides[idx] ?? item.runs ?? item.quantity ?? 1;
   const showRunCtrl = isRunEditableKind(proposal.kind) && !applied?.note;
   const showRunsText =
@@ -58,7 +60,7 @@ export const ProposalItemRow: React.FC<ProposalItemRowProps> = ({
         />
         {isComposite && subKind && (
           <RhineBadge tone="neutral">
-            <span style={{ fontSize: "var(--fs-xs)" }}>{proposalKindLabel(subKind)}</span>
+            <span style={{ fontSize: "var(--fs-xs)" }}>{proposalKindLabel(subKind, t)}</span>
           </RhineBadge>
         )}
         <span className="flex-1 truncate text-[var(--text-primary)]">
@@ -70,7 +72,7 @@ export const ProposalItemRow: React.FC<ProposalItemRowProps> = ({
             className="shrink-0 px-1 py-0.2 rounded-[2px] border border-[var(--accent-cyan)]/50 text-[var(--accent-cyan)] tabular-nums"
             style={{ fontSize: "var(--fs-xs)" }}
           >
-            并发 ×{item.parallels}
+            {t("common.ai.proposal.parallels", { count: item.parallels })}
           </span>
         )}
         {showRunCtrl && (
@@ -111,10 +113,10 @@ export const ProposalItemRow: React.FC<ProposalItemRowProps> = ({
           {item.note || item.summary
             ? item.note || item.summary
             : (item.missing_count ?? 0) > 0
-            ? `缺 ${item.missing_count}`
+            ? t("common.ai.proposal.missing", { count: item.missing_count })
             : showThresholds
             ? ""
-            : "齐"}
+            : t("common.ai.proposal.complete")}
         </span>
       </div>
 
@@ -124,7 +126,7 @@ export const ProposalItemRow: React.FC<ProposalItemRowProps> = ({
           style={{ fontSize: "var(--fs-xs)" }}
         >
           <label className="inline-flex items-center gap-1">
-            <span>买阈</span>
+            <span>{t("common.ai.proposal.buyThreshold")}</span>
             <input
               type="number"
               step="any"
@@ -145,7 +147,7 @@ export const ProposalItemRow: React.FC<ProposalItemRowProps> = ({
             />
           </label>
           <label className="inline-flex items-center gap-1">
-            <span>卖阈</span>
+            <span>{t("common.ai.proposal.sellThreshold")}</span>
             <input
               type="number"
               step="any"

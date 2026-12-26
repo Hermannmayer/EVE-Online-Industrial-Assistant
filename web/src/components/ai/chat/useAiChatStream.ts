@@ -2,6 +2,7 @@
  * AI 助手的流式问答：发送、SSE 事件处理、中止与待处理提示消费。
  */
 import { useCallback, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { apiFetch, apiSend } from "../../../lib/api";
 import type { NavKey } from "../../../theme/tokens";
 import { normalizeNav, routeForTool } from "./helpers";
@@ -25,6 +26,7 @@ export function useAiChatStream({
   pendingPrompt,
   consumePendingAiPrompt,
 }: UseAiChatStreamParams) {
+  const { t } = useTranslation();
   const {
     activeSessionId,
     setActiveSessionId,
@@ -49,7 +51,7 @@ export function useAiChatStream({
     abortRef.current = null;
     activeReqIdRef.current = "";
     setRunning(false);
-    setStatusText("已中止生成");
+    setStatusText(t("common.ai.stream.stopped"));
     if (reqId) {
       void apiSend("POST", "/api/ai/chat/cancel", { request_id: reqId }).catch(() => {});
     }
@@ -68,7 +70,9 @@ export function useAiChatStream({
         setPastedImage(null);
       }
       setRunning(true);
-      setStatusText(regenerate ? "正在重新生成…" : "正在思考与检索…");
+      setStatusText(
+        regenerate ? t("common.ai.stream.regenerating") : t("common.ai.stream.thinking")
+      );
       autoFollowRef.current = true;
 
       const controller = new AbortController();
@@ -208,7 +212,7 @@ export function useAiChatStream({
             } else if (evType === "usage") {
               setUsage((prev) => ({ ...(prev || {}), ...(ev as UsageResp) }));
             } else if (evType === "error") {
-              const errMsg = String(ev.message || ev.error || "请求异常");
+              const errMsg = String(ev.message || ev.error || t("common.ai.stream.requestError"));
               setMessages((prev) => {
                 const next = [...prev];
                 const last = next[next.length - 1];
@@ -216,7 +220,7 @@ export function useAiChatStream({
                 next[next.length - 1] = {
                   ...last,
                   failed: true,
-                  content: last.content || `调用失败：${errMsg}`,
+                  content: last.content || t("common.ai.stream.callFailed", { error: errMsg }),
                 };
                 return next;
               });
@@ -242,12 +246,15 @@ export function useAiChatStream({
             const next = [...prev];
             const last = next[next.length - 1];
             if (last && last.role === "assistant") {
-              next[next.length - 1] = { ...last, content: (last.content || "") + "\n\n*[已中止生成]*" };
+              next[next.length - 1] = {
+                ...last,
+                content: (last.content || "") + "\n\n" + t("common.ai.stream.abortedMarkdown"),
+              };
             }
             return next;
           });
         } else {
-          setStatusText("请求失败");
+          setStatusText(t("common.ai.stream.requestFailed"));
           setMessages((prev) => {
             const next = [...prev];
             const last = next[next.length - 1];
@@ -255,7 +262,7 @@ export function useAiChatStream({
               next[next.length - 1] = {
                 ...last,
                 failed: true,
-                content: last.content || `流式请求失败：${String(err)}`,
+                content: last.content || t("common.ai.stream.streamFailed", { error: String(err) }),
               };
             }
             return next;
@@ -267,7 +274,17 @@ export function useAiChatStream({
         setRunning(false);
       }
     },
-    [activeNav, activeSessionId, clearContextPills, contextPills, loadSessions, loadUsage, running, upsertProposal]
+    [
+      activeNav,
+      activeSessionId,
+      clearContextPills,
+      contextPills,
+      loadSessions,
+      loadUsage,
+      running,
+      upsertProposal,
+      t,
+    ]
   );
 
   useEffect(() => {

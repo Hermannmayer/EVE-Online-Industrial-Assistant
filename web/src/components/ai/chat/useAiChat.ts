@@ -2,6 +2,7 @@
  * AI 助手停靠栏的状态与动作编排，并派生上下文用量与提案视图数据。
  */
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import type { useShellStore } from "../../../stores/useShellStore";
 import type { NavKey } from "../../../theme/tokens";
 import { DEFAULT_QUICK_PROMPTS, QUICK_PROMPTS_BY_PAGE } from "./constants";
@@ -42,6 +43,7 @@ export function useAiChat({
   setAiOpen,
   pushToast,
 }: UseAiChatParams) {
+  const { t } = useTranslation();
   const state = useAiChatState({ aiOpen, settingsChangedVer });
   const { stopStream, sendPrompt } = useAiChatStream({
     state,
@@ -54,8 +56,8 @@ export function useAiChat({
   const actions = useAiChatActions({ state, stopStream, pushToast });
 
   const quickPrompts = useMemo(
-    () => QUICK_PROMPTS_BY_PAGE[activeNav] || DEFAULT_QUICK_PROMPTS,
-    [activeNav]
+    () => (QUICK_PROMPTS_BY_PAGE[activeNav] || DEFAULT_QUICK_PROMPTS).map((key) => t(key)),
+    [activeNav, t]
   );
 
   const contextRatio = Math.min(1, Math.max(0, Number(state.usage?.context_usage_ratio ?? state.usage?.usage_ratio ?? 0)));
@@ -73,9 +75,9 @@ export function useAiChat({
   const contextBannerText =
     state.usage?.context_banner_text ||
     (contextCompacted
-      ? "上下文已压缩，如需更清晰推理建议新开会话。"
-      : `当前上下文占用已达 ${Math.round(contextRatio * 100)}%，建议压缩或新开会话。`);
-  const usageText = formatUsageText(state.usage);
+      ? t("common.ai.context.compactedBanner")
+      : t("common.ai.context.usageBanner", { percent: Math.round(contextRatio * 100) }));
+  const usageText = formatUsageText(state.usage, t);
   const proposalEntries = Object.entries(state.proposals).filter(
     ([, p]) =>
       Boolean(p) &&

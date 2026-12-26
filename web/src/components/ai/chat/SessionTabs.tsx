@@ -1,5 +1,6 @@
 /** AI 助手停靠栏的多会话横向标签栏，支持切换、关闭删除与新建。 */
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { SessionSummary } from "./types";
 
 interface SessionTabsProps {
@@ -16,7 +17,9 @@ export const SessionTabs: React.FC<SessionTabsProps> = ({
   onSwitchSession,
   onDeleteSession,
   onNewSession,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div className="shrink-0 h-[30px] px-2 flex items-center gap-1 border-b border-[var(--border)] bg-[var(--bg-surface)] overflow-x-auto">
     {sessions.map((s) => {
       const isActive = s.id === activeSessionId;
@@ -31,10 +34,10 @@ export const SessionTabs: React.FC<SessionTabsProps> = ({
           }`}
           style={{ fontSize: "var(--fs-xs)" }}
         >
-          <span className="truncate">{s.title || "新对话"}</span>
+          <span className="truncate">{s.title || t("common.ai.session.newTitle")}</span>
           <button
             type="button"
-            title="关闭并删除此会话"
+            title={t("common.ai.session.deleteTitle")}
             onClick={(e) => {
               e.stopPropagation();
               onDeleteSession(s.id);
@@ -52,7 +55,8 @@ export const SessionTabs: React.FC<SessionTabsProps> = ({
       className="px-1.5 h-[22px] rounded-[2px] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)] cursor-pointer shrink-0"
       style={{ fontSize: "var(--fs-xs)" }}
     >
-      + 新建
+      {t("common.ai.session.newButton")}
     </button>
   </div>
-);
+  );
+};

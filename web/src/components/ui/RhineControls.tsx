@@ -133,11 +133,12 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
   onChange,
   onDebouncedChange,
   onSubmit,
-  placeholder = "搜索...",
+  placeholder,
   debounceMs = 200,
   className = "",
   inputRef,
 }) => {
+  const { t } = useTranslation();
   const timerRef = useRef<number | null>(null);
   const onDebouncedRef = useRef(onDebouncedChange);
   const mountedRef = useRef(false);
@@ -174,7 +175,7 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
         ref={inputRef}
         type="text"
         value={value}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t("common.search.placeholder")}
         style={{ fontSize: "var(--fs-base)" }}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
@@ -192,7 +193,7 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
           type="button"
           onClick={() => onChange("")}
           className="mr-1.5 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
-          aria-label="清空"
+          aria-label={t("common.actions.clear")}
         >
           <RhineIcon name="x" size={12} />
         </button>
@@ -282,6 +283,7 @@ export const RhineSplitView: React.FC<RhineSplitViewProps> = ({
   second,
   className = "",
 }) => {
+  const { t } = useTranslation();
   const getUiLayout = useShellStore((s) => s.getUiLayout);
   const setUiLayout = useShellStore((s) => s.setUiLayout);
   const layoutKey = persistKey ? `split.${persistKey}` : "";
@@ -383,7 +385,7 @@ export const RhineSplitView: React.FC<RhineSplitViewProps> = ({
           setRatio(initialRatio);
           persistRatio(initialRatio);
         }}
-        title="拖拽调整比例，双击恢复默认比例"
+        title={t("common.controls.splitResizeHint")}
         className={`shrink-0 flex items-center justify-center group ${
           isRow ? "w-1.5 cursor-col-resize" : "h-1.5 cursor-row-resize"
         }`}

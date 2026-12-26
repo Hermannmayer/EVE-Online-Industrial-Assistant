@@ -1,8 +1,9 @@
 /**
  * AI 助手停靠栏的纯函数：工具路由、消息归一化、用量文案与文本下载。
  */
+import type { TFunction } from "i18next";
 import type { NavKey } from "../../../theme/tokens";
-import { PROPOSAL_KIND_LABELS, TOOL_PAGE_MAP } from "./constants";
+import { PROPOSAL_KIND_KEYS, TOOL_PAGE_MAP } from "./constants";
 import type { AiProposal, ChatMsg, ProposalItem, ToolStep, UsageResp } from "./types";
 
 export function routeForTool(toolName: string): NavKey | null {
@@ -26,8 +27,8 @@ export function normalizeNav(raw: unknown): NavKey {
   return "watchlist";
 }
 
-export function proposalKindLabel(kind: string): string {
-  return PROPOSAL_KIND_LABELS[kind] || "AI 提案";
+export function proposalKindLabel(kind: string, t: TFunction): string {
+  return t(PROPOSAL_KIND_KEYS[kind] || "common.ai.proposalKind.fallback");
 }
 
 export function proposalDefaultNav(kind: string): NavKey {
@@ -109,15 +110,15 @@ export function normalizeMsg(raw: Record<string, unknown>): ChatMsg {
   };
 }
 
-export function formatUsageText(u: UsageResp | null): string {
+export function formatUsageText(u: UsageResp | null, t: TFunction): string {
   if (!u) return "";
   if (u.usage_text) return u.usage_text;
   const calls = Number(u.today_calls ?? 0);
   const tokens = Number(u.today_tokens ?? (Number(u.input_tokens ?? 0) + Number(u.output_tokens ?? 0)));
   const cost = Number(u.today_cost ?? 0);
-  if (!calls && !tokens && !cost) return "今日暂无用量";
+  if (!calls && !tokens && !cost) return t("common.ai.usage.empty");
   const tokStr = tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}K` : String(tokens);
-  return `今日 ${calls} 次 · ${tokStr} tok · ¥${cost.toFixed(3)}`;
+  return t("common.ai.usage.line", { calls, tokens: tokStr, cost: cost.toFixed(3) });
 }
 
 export function downloadTextFile(filename: string, content: string): void {

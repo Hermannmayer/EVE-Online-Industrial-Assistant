@@ -15,17 +15,22 @@ const HUB_NAMES = new Set<string>(TRADE_HUBS.map((h) => h.name));
 
 function formatRegionLabel(regions: string[], t: TFunction): string {
   const valid = regions.filter((r) => HUB_NAMES.has(r));
-  if (valid.length === HUB_NAMES.size && HUB_NAMES.size > 0) return t("shell.regionAll");
-  if (valid.length === 0) return t("shell.regionNone");
-  const value = valid.length <= 2 ? valid.join(", ") : `${valid.slice(0, 2).join(", ")} +${valid.length - 2}`;
-  return t("shell.region", { value });
+  if (valid.length === HUB_NAMES.size && HUB_NAMES.size > 0) return t("common.regions.all");
+  if (valid.length === 0) return t("common.regions.none");
+  return valid.length <= 2 ? valid.join(", ") : `${valid.slice(0, 2).join(", ")} +${valid.length - 2}`;
 }
 
-function formatPriceAgeLabel(label: string, t: TFunction): string {
-  const trimmed = (label || "").trim();
-  if (!trimmed) return t("shell.priceNone");
-  const value = trimmed.replace(/^(价格|Prices)[:：]\s*/, "");
-  return t("shell.price", { value });
+function formatPriceAgeLabel(freshness: PriceFreshness, t: TFunction): string {
+  if (freshness.level === "none") return t("shell.priceNone");
+  if (typeof freshness.minutes_ago === "number") {
+    return t("shell.price", {
+      value: t("common.shell.priceAge", {
+        minutes: freshness.minutes_ago,
+        time: freshness.bj_time,
+      }),
+    });
+  }
+  return t("shell.price", { value: t("common.shell.checking") });
 }
 
 interface AppShellToolbarProps {
@@ -124,7 +129,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
         <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
           {isSyncBusy
             ? t("shell.syncing", { message: activeSyncJob?.message || activeSyncJob?.title || t("shell.processing") })
-            : `${formatPriceAgeLabel(priceFreshness.label, t)} · ${formatRegionLabel(updateRegions, t).replace(/^(区域:|Regions:)\s*/, "")}`}
+            : `${formatPriceAgeLabel(priceFreshness, t)} · ${formatRegionLabel(updateRegions, t)}`}
         </span>
         <RhineIcon name="caret-down" size={11} />
       </button>

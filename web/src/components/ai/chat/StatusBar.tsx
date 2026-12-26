@@ -1,5 +1,6 @@
 /** AI 助手停靠栏底栏：运行状态、模型名、上下文 Tokens 与今日用量。 */
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { AiChatController } from "./useAiChat";
 
 type StatusBarProps = Pick<
@@ -23,13 +24,18 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   contextCompacted,
   usageText,
   messages,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div
     className="shrink-0 h-[24px] px-3 border-t border-[var(--border)] bg-[var(--bg-surface)] flex items-center justify-between gap-2 text-[var(--text-secondary)]"
     style={{ fontSize: "var(--fs-xs)" }}
   >
     <span className="truncate flex-1">
-      {statusText || `模型：${aiConfigured ? aiModelName || "已配置" : "本地只读工具模式"}`}
+      {statusText ||
+        t("common.ai.status.model", {
+          model: aiConfigured ? aiModelName || t("common.ai.status.configured") : t("common.ai.status.localReadonly"),
+        })}
     </span>
     {contextTokensText && (
       <span
@@ -44,6 +50,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         {contextTokensText}
       </span>
     )}
-    <span className="shrink-0 tabular-nums">{usageText || `${messages.length} 条`}</span>
+    <span className="shrink-0 tabular-nums">
+      {usageText || t("common.ai.status.count", { count: messages.length })}
+    </span>
   </div>
-);
+  );
+};

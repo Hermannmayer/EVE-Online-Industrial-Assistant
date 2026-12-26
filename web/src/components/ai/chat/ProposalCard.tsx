@@ -1,5 +1,6 @@
 /** AI 提案卡片：类型徽标、复合子提案、项目列表、应用/撤销/复制操作。 */
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton } from "../../ui/RhineControls";
 import { normalizeNav, proposalDefaultNav, proposalKindLabel } from "./helpers";
 import { ProposalItemRow } from "./ProposalItemRow";
@@ -33,11 +34,12 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
   handleUndoProposal,
   handleCopyMultibuy,
 }) => {
+  const { t } = useTranslation();
   const items = Array.isArray(proposal.items) ? proposal.items : [];
   const subProposals = proposal.sub_proposals || proposal.steps || [];
   const isComposite = proposal.kind === "composite";
   const impactText = proposal.impact_summary || proposal.summary;
-  const kindLabel = proposalKindLabel(proposal.kind);
+  const kindLabel = proposalKindLabel(proposal.kind, t);
   const targetNav = normalizeNav(applied?.targetNav || proposal.target_nav || proposalDefaultNav(proposal.kind));
 
   return (
@@ -62,7 +64,7 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
           )}
         </div>
         <RhineButton size="compact" onClick={() => removeProposal(pid)}>
-          关闭
+          {t("shell.close")}
         </RhineButton>
       </div>
 
@@ -77,13 +79,15 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
             >
               <div className="flex items-center gap-1.5">
                 <RhineBadge tone="neutral">
-                  <span>{proposalKindLabel(sub.kind)}</span>
+                  <span>{proposalKindLabel(sub.kind, t)}</span>
                 </RhineBadge>
                 <span className="font-semibold text-[var(--text-primary)] truncate">
-                  {sub.title || proposalKindLabel(sub.kind)}
+                  {sub.title || proposalKindLabel(sub.kind, t)}
                 </span>
                 <span className="ml-auto text-[var(--text-secondary)] tabular-nums shrink-0">
-                  {Array.isArray(sub.items) ? `${sub.items.length} 项` : ""}
+                  {Array.isArray(sub.items)
+                    ? t("common.ai.proposal.itemsCount", { count: sub.items.length })
+                    : ""}
                 </span>
               </div>
               {(sub.impact_summary || sub.summary) && (
@@ -125,17 +129,17 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
             disabled={draft.busy}
             onClick={() => void handleUndoProposal(pid)}
           >
-            一键撤销
+            {t("common.ai.proposal.undo")}
           </RhineButton>
         )}
         {applied?.note && (
           <RhineButton size="compact" onClick={() => setNav(targetNav)}>
-            前往查看
+            {t("common.ai.proposal.view")}
           </RhineButton>
         )}
         {proposal.kind === "purchase" ? (
           <RhineButton size="compact" variant="primary" onClick={() => void handleCopyMultibuy(pid)}>
-            复制 Multibuy
+            {t("common.ai.multibuy.copyTitle")}
           </RhineButton>
         ) : (
           <RhineButton
@@ -144,7 +148,7 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
             disabled={running || draft.busy || Boolean(applied?.note)}
             onClick={() => void handleApplyProposal(pid)}
           >
-            应用
+            {t("common.actions.apply")}
           </RhineButton>
         )}
       </div>

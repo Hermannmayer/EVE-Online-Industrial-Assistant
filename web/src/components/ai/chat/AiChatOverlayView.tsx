@@ -1,5 +1,6 @@
 /** AI 助手停靠栏视图：根容器、扫描线样式与各纯展示子组件编排。 */
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMessageList } from "./ChatMessageList";
 import { Composer } from "./Composer";
@@ -12,6 +13,7 @@ import { StatusBar } from "./StatusBar";
 import type { AiChatController } from "./useAiChat";
 
 export const AiChatOverlayView: React.FC<AiChatController> = (chat) => {
+  const { t } = useTranslation();
   const {
     scanTick,
     aiConfigured,
@@ -74,14 +76,14 @@ export const AiChatOverlayView: React.FC<AiChatController> = (chat) => {
           className="shrink-0 px-2.5 py-1.5 bg-[var(--accent-yellow)]/10 border-b border-[var(--accent-yellow)]/30 flex items-center justify-between gap-2"
           style={{ fontSize: "var(--fs-sm)" }}
         >
-          <span className="text-[var(--accent-yellow)] truncate">未配置在线模型（当前仅本地只读工具模式）</span>
+          <span className="text-[var(--accent-yellow)] truncate">{t("common.ai.unconfiguredBanner")}</span>
           <button
             type="button"
             onClick={() => chat.openDialog("settings", 2)}
             className="shrink-0 px-2 py-0.5 bg-[var(--primary)] text-[var(--text-on-primary)] rounded-[2px] cursor-pointer"
             style={{ fontSize: "var(--fs-xs)" }}
           >
-            去配置
+            {t("common.ai.goConfigure")}
           </button>
         </div>
       )}
@@ -117,7 +119,7 @@ export const AiChatOverlayView: React.FC<AiChatController> = (chat) => {
           className="absolute right-4 bottom-36 z-20 px-2.5 py-1 rounded-full bg-[var(--bg-surface-light)] border border-[var(--accent-cyan)] text-[var(--accent-cyan)] shadow-lg cursor-pointer hover:brightness-110"
           style={{ fontSize: "var(--fs-xs)" }}
         >
-          ↓ 回到底部
+          {t("common.ai.scrollToBottom")}
         </button>
       )}
 

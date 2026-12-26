@@ -6,6 +6,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   type ColumnDef,
   type ColumnFiltersState,
@@ -170,19 +171,20 @@ export function RhineDataTable<T>({
   columns,
   persistKey,
   rowHeight = 28,
-  emptyText = "暂无数据",
+  emptyText,
   className = "",
   selectedIndex,
   getRowId,
   globalFilter: controlledFilter,
   onGlobalFilterChange,
   showSearchBar = false,
-  searchPlaceholder = "筛选当前表格...",
+  searchPlaceholder,
   initialSorting = [],
   onRowClick,
   onRowDoubleClick,
   getContextMenu,
 }: RhineDataTableProps<T>) {
+  const { t } = useTranslation();
   const getUiLayout = useShellStore((s) => s.getUiLayout);
   const setUiLayout = useShellStore((s) => s.setUiLayout);
   const pushToast = useShellStore((s) => s.pushToast);
@@ -327,9 +329,13 @@ export function RhineDataTable<T>({
       );
       const tsv = [headerLine, ...bodyLines].join("\n");
       void copyToClipboard(tsv);
-      pushToast("已复制表格数据", `已复制 ${targetRowModels.length} 行 (TSV 格式)`, "success");
+      pushToast(
+        t("common.table.copiedTitle"),
+        t("common.table.copiedMessage", { count: targetRowModels.length }),
+        "success"
+      );
     },
-    [table, pushToast]
+    [table, pushToast, t]
   );
 
   const copyRowsAsMultibuy = useCallback(
@@ -337,16 +343,20 @@ export function RhineDataTable<T>({
       const lines = targetItems.map(formatMultibuyLine).filter(Boolean);
       if (lines.length === 0) return;
       void copyToClipboard(lines.join("\n"));
-      pushToast("已批量复制名称", `共 ${lines.length} 项已写入剪贴板（支持游戏内 Multibuy）`, "success");
+      pushToast(
+        t("common.table.copiedMultibuyTitle"),
+        t("common.table.copiedMultibuyMessage", { count: lines.length }),
+        "success"
+      );
     },
-    [pushToast]
+    [pushToast, t]
   );
 
   const resetAllColumnWidths = useCallback(() => {
     setColumnSizing({});
     if (persistKey) setUiLayout(`${persistKey}.cols`, {});
-    pushToast("已重置列宽", "已恢复默认栏目宽度", "info");
-  }, [persistKey, setUiLayout, pushToast]);
+    pushToast(t("common.table.resetWidthsTitle"), t("common.table.resetWidthsMessage"), "info");
+  }, [persistKey, setUiLayout, pushToast, t]);
 
   const resetColumnVisibilityAndWidths = useCallback(() => {
     setColumnVisibility({});
@@ -355,8 +365,8 @@ export function RhineDataTable<T>({
       setUiLayout(`${persistKey}.vis`, {});
       setUiLayout(`${persistKey}.cols`, {});
     }
-    pushToast("已重置列配置", "已恢复全部列显示与默认宽度", "info");
-  }, [persistKey, setUiLayout, pushToast]);
+    pushToast(t("common.table.resetColumnsTitle"), t("common.table.resetColumnsMessage"), "info");
+  }, [persistKey, setUiLayout, pushToast, t]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (isEditableTarget(document.activeElement)) return;
@@ -416,10 +426,12 @@ export function RhineDataTable<T>({
 
     if (primary) {
       builtin.push({
-        label: `复制名称「${primary.length > 16 ? `${primary.slice(0, 16)}…` : primary}」`,
+        label: t("common.table.copyName", {
+          name: primary.length > 16 ? `${primary.slice(0, 16)}…` : primary,
+        }),
         onClick: () => {
           void copyToClipboard(primary);
-          pushToast("已复制名称", primary, "success");
+          pushToast(t("common.table.nameCopiedTitle"), primary, "success");
         },
       });
     }
@@ -427,14 +439,14 @@ export function RhineDataTable<T>({
     const multibuyCount = activeItems.map(extractPrimaryName).filter(Boolean).length;
     if (multibuyCount > 1 || (multibuyCount === 1 && !primary)) {
       builtin.push({
-        label: `批量复制名称 / Multibuy (${multibuyCount} 项)`,
+        label: t("common.table.copyMultibuy", { count: multibuyCount }),
         onClick: () => copyRowsAsMultibuy(activeItems),
       });
     }
 
     if (activeModels.length > 0) {
       builtin.push({
-        label: `复制选中行 (${activeModels.length} 行 TSV · Ctrl+C)`,
+        label: t("common.table.copySelectedRows", { count: activeModels.length }),
         onClick: () => copyRowsAsTsv(activeModels),
       });
     }
@@ -442,7 +454,7 @@ export function RhineDataTable<T>({
     if (persistKey && Object.keys(columnSizing).length > 0) {
       builtin.push({ label: "", separator: true });
       builtin.push({
-        label: "重置全部默认列宽",
+        label: t("common.table.resetAllWidths"),
         onClick: resetAllColumnWidths,
       });
     }
@@ -463,6 +475,7 @@ export function RhineDataTable<T>({
     copyRowsAsMultibuy,
     copyRowsAsTsv,
     resetAllColumnWidths,
+    t,
   ]);
 
   const allLeafColumns = table.getAllLeafColumns();
@@ -509,18 +522,18 @@ export function RhineDataTable<T>({
       };
     });
     return [
-      { key: "hdr-title", label: "显示列配置", disabled: true },
+      { key: "hdr-title", label: t("common.table.columnConfig"), disabled: true },
       { key: "hdr-div-1", divider: true },
       ...colItems,
       { key: "hdr-div-2", divider: true },
       {
         key: "hdr-reset",
-        label: "重置列显示与列宽",
+        label: t("common.table.resetColumns"),
         icon: "arrows-clockwise",
         onClick: resetColumnVisibilityAndWidths,
       },
     ];
-  }, [headerMenuPos, allLeafColumns, visibleLeafCount, resetColumnVisibilityAndWidths]);
+  }, [headerMenuPos, allLeafColumns, visibleLeafCount, resetColumnVisibilityAndWidths, t]);
 
   return (
     <div
@@ -540,7 +553,7 @@ export function RhineDataTable<T>({
           <input
             value={activeGlobalFilter}
             onChange={(e) => setActiveGlobalFilter(e.target.value)}
-            placeholder={searchPlaceholder}
+            placeholder={searchPlaceholder ?? t("common.table.searchPlaceholder")}
             className="w-56 px-2 py-0.5 bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
             style={{ fontSize: "var(--fs-sm)" }}
           />
@@ -550,7 +563,7 @@ export function RhineDataTable<T>({
               onClick={() => setActiveGlobalFilter("")}
               className="px-1.5 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
             >
-              清空
+              {t("common.actions.clear")}
             </button>
           )}
           <span className="ml-auto text-[var(--text-secondary)] tabular-nums">
@@ -595,7 +608,7 @@ export function RhineDataTable<T>({
                     {isSorted === "desc" && <span className="text-[var(--primary)] shrink-0">▼</span>}
                     {header.column.getCanResize() && (
                       <div
-                        title="拖拽调整列宽，双击重置该列默认宽度"
+                        title={t("common.table.resizeHint")}
                         onClick={(e) => e.stopPropagation()}
                         onDoubleClick={(e) => {
                           e.stopPropagation();
@@ -630,7 +643,7 @@ export function RhineDataTable<T>({
               className="py-12 text-center text-[var(--text-secondary)]"
               style={{ fontSize: "var(--fs-base)" }}
             >
-              {emptyText}
+              {emptyText ?? t("common.table.empty")}
             </div>
           ) : (
             <div style={{ height: totalSize, position: "relative" }}>
@@ -688,7 +701,7 @@ export function RhineDataTable<T>({
                         const primary = extractPrimaryName(row.original);
                         if (primary) {
                           void copyToClipboard(primary);
-                          pushToast("已复制名称", primary, "success");
+                          pushToast(t("common.table.nameCopiedTitle"), primary, "success");
                         }
                       }
                     }}

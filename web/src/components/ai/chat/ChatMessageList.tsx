@@ -1,5 +1,6 @@
 /** AI 助手停靠栏的消息流：空会话提示与逐条消息渲染。 */
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineIcon } from "../../ui/RhineIcon";
 import { MessageItem } from "./MessageItem";
 import type { AiChatController } from "./useAiChat";
@@ -18,16 +19,18 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   setNav,
   scrollRef,
   handleScroll,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-auto p-3 space-y-2.5">
     {isEmptySession && (
       <div className="h-full flex flex-col items-center justify-center text-center px-4 text-[var(--text-secondary)] space-y-2">
         <RhineIcon name="spiral" size={26} className="text-[var(--accent-cyan)]/70" />
         <div style={{ fontSize: "var(--fs-base)" }}>
-          查询库存、蓝图、排产、化矿或行情；写入操作需手动确认。
+          {t("common.ai.empty.hint")}
         </div>
         <div style={{ fontSize: "var(--fs-xs)" }} className="opacity-75">
-          Ctrl+/ 开关 · Esc 关闭
+          {t("common.ai.empty.shortcuts")}
         </div>
       </div>
     )}
@@ -53,4 +56,5 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       );
     })}
   </div>
-);
+  );
+};
