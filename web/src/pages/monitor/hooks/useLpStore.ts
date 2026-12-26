@@ -1,6 +1,7 @@
 /** LP 商店兑换率面板的状态、数据加载与事件回调。 */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { TableContextItem } from "../../../components/table/RhineDataTable";
 import { apiGet } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
@@ -37,6 +38,7 @@ function saveFavCorps(corps: string[]): void {
 }
 
 export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }: LpStorePaneProps) {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
   const [faction, setFaction] = useState<string>("");
@@ -68,13 +70,13 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
     void apiGet<{ hangars?: HangarOption[]; items?: HangarOption[] }>("/api/system/hangars")
       .then((res) => {
         const list = res.hangars ?? res.items ?? [];
-        setHangars(list.map((h) => ({ id: Number(h.id), name: String(h.name || `机库 #${h.id}`) })));
+        setHangars(list.map((h) => ({ id: Number(h.id), name: String(h.name || "") })));
       })
       .catch(() => {
         void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
           .then((res) => {
             const list = res.items ?? [];
-            setHangars(list.map((h) => ({ id: Number(h.id), name: String(h.name || `机库 #${h.id}`) })));
+            setHangars(list.map((h) => ({ id: Number(h.id), name: String(h.name || "") })));
           })
           .catch(() => {});
       });
@@ -88,11 +90,17 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
         const exists = prev.includes(clean);
         const next = exists ? prev.filter((x) => x !== clean) : [...prev, clean];
         saveFavCorps(next);
-        pushToast("常用军团", exists ? `已取消收藏「${clean}」` : `已收藏「${clean}」`, "info");
+        pushToast(
+          t("monitor.lp.favCorpsToastTitle"),
+          exists
+            ? t("monitor.lp.unfavoritedCorp", { name: clean })
+            : t("monitor.lp.favoritedCorp", { name: clean }),
+          "info"
+        );
         return next;
       });
     },
-    [pushToast]
+    [pushToast, t]
   );
 
   const loadLp = useCallback(async () => {
@@ -129,7 +137,7 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
               total: 0,
               factions: [],
               corps: [],
-              hint: `加载 LP 商店数据失败：${String(err)}`,
+              hint: t("monitor.lp.loadFailedHint", { error: String(err) }),
             }
       );
     } finally {
@@ -149,6 +157,7 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
     favoriteCorps,
     accountingLevel,
     brokerLevel,
+    t,
   ]);
 
   useEffect(() => {
@@ -172,12 +181,12 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
         });
       } catch (err) {
         setBpcGaps(null);
-        pushToast("BPC 缺口拆解", `加载失败：${String(err)}`, "error");
+        pushToast(t("monitor.lp.bpcGapsToastTitle"), t("monitor.common.loadFailed", { error: String(err) }), "error");
       } finally {
         setBpcLoading(false);
       }
     },
-    [regionId, bpcHangarId, bpcRuns, bpcMe, pushToast]
+    [regionId, bpcHangarId, bpcRuns, bpcMe, pushToast, t]
   );
 
   const openBpcPanel = useCallback(
@@ -226,29 +235,37 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
       const cleanName = row.name.replace(/\*+$/, "").trim();
       const txt = `${cleanName} ${Math.max(1, row.quantity || 1)}`;
       void copyToClipboard(txt);
-      pushToast("已复制 Multibuy", txt, "success");
+      pushToast(t("monitor.common.copiedMultibuy"), txt, "success");
     },
-    [pushToast]
+    [pushToast, t]
   );
 
   const getContextMenu = useCallback(
     (row: LpRow): TableContextItem<LpRow>[] =>
-      buildLpContextMenu(row, {
-        favoriteCorps,
-        onSelectItem,
-        onOpenBpcPanel: openBpcPanel,
-        onToggleFavCorp: toggleFavCorp,
-        onAskAi,
-        onCopyMultibuy: copyMultibuy,
-      }),
-    [favoriteCorps, onSelectItem, openBpcPanel, toggleFavCorp, onAskAi, copyMultibuy]
+      buildLpContextMenu(
+        row,
+        {
+          favoriteCorps,
+          onSelectItem,
+          onOpenBpcPanel: openBpcPanel,
+          onToggleFavCorp: toggleFavCorp,
+          onAskAi,
+          onCopyMultibuy: copyMultibuy,
+        },
+        t
+      ),
+    [favoriteCorps, onSelectItem, openBpcPanel, toggleFavCorp, onAskAi, copyMultibuy, t]
   );
 
   const copyBpcMultibuy = useCallback(() => {
     if (!cleanMultibuy) return;
     void copyToClipboard(cleanMultibuy);
-    pushToast("已复制缺口 Multibuy", `共 ${cleanMultibuy.split("\n").length} 项（无尾部 *）`, "success");
-  }, [cleanMultibuy, pushToast]);
+    pushToast(
+      t("monitor.lp.copiedMissingMultibuy"),
+      t("monitor.lp.copiedMissingMultibuyDetail", { n: cleanMultibuy.split("\n").length }),
+      "success"
+    );
+  }, [cleanMultibuy, pushToast, t]);
 
   const closeBpcPanel = useCallback(() => {
     setSelectedOffer(null);

@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { HoldingsDraft, HoldingsView, PlexResponse } from "../types/plexSp";
 
 export function usePlexSpData(regionId: number, refreshToken: number) {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
   const [days, setDays] = useState<number>(365);
@@ -62,7 +64,7 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
       setData(res);
       syncDraftFromHoldings(res.holdings);
     } catch (err) {
-      pushToast("PLEX/SP 晴雨表", `加载失败：${String(err)}`, "error");
+      pushToast(t("monitor.plex.barometerTitle"), t("monitor.common.loadFailed", { error: String(err) }), "error");
     } finally {
       setLoading(false);
     }
@@ -79,6 +81,7 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
     useAccountingTax,
     syncDraftFromHoldings,
     pushToast,
+    t,
   ]);
 
   useEffect(() => {
@@ -98,29 +101,29 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
           injQty: Math.max(0, parseInt(d.injQty, 10) || 0),
           injCost: Math.max(0, parseFloat(d.injCost) || 0),
         });
-        pushToast("持仓成本", "已保存 PLEX / SP 持仓与均价", "success");
+        pushToast(t("monitor.plex.holdingsCostTitle"), t("monitor.plex.holdingsSaved"), "success");
         await loadPlex();
       } catch (err) {
-        pushToast("持仓成本", `保存失败：${String(err)}`, "error");
+        pushToast(t("monitor.plex.holdingsCostTitle"), t("monitor.common.saveFailed", { error: String(err) }), "error");
       } finally {
         setSavingHoldings(false);
       }
     },
-    [draft, loadPlex, pushToast]
+    [draft, loadPlex, pushToast, t]
   );
 
   const syncFromAssets = useCallback(async () => {
     setSavingHoldings(true);
     try {
       await apiSend("POST", "/api/pulse/plex/holdings", { sync_from_assets: true });
-      pushToast("机库持仓同步", "已从机库同步 PLEX / 提取器 / 注入器数量", "success");
+      pushToast(t("monitor.plex.assetSyncTitle"), t("monitor.plex.holdingsSyncSuccess"), "success");
       await loadPlex();
     } catch (err) {
-      pushToast("机库持仓同步", `同步失败：${String(err)}`, "error");
+      pushToast(t("monitor.plex.assetSyncTitle"), t("monitor.plex.syncFailed", { error: String(err) }), "error");
     } finally {
       setSavingHoldings(false);
     }
-  }, [loadPlex, pushToast]);
+  }, [loadPlex, pushToast, t]);
 
   const updateDraftField = (field: keyof HoldingsDraft, value: string) => {
     setDraft((prev) => ({ ...prev, [field]: value }));

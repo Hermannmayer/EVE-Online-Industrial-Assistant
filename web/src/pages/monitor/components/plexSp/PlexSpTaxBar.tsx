@@ -2,6 +2,7 @@
 
 import React from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 import { fmtIsk } from "../../../../lib/api";
 import { RhineBadge, RhineButton } from "../../../../components/ui/RhineControls";
 import type { PlexResponse } from "../../types/plexSp";
@@ -25,6 +26,7 @@ export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
   brokerLevel,
   setBrokerLevel,
 }) => {
+  const { t } = useTranslation();
   return (
     <div
       className="shrink-0 flex items-center flex-wrap gap-2 px-2.5 py-1.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
@@ -37,11 +39,11 @@ export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
           onChange={(e) => setUseAccountingTax(e.target.checked)}
           className="accent-[var(--primary)]"
         />
-        <span>应用会计学税率</span>
+        <span>{t("monitor.plex.applyAccountingTax")}</span>
       </label>
 
       <div className="flex items-center gap-1">
-        <span className="text-[var(--text-secondary)]">会计学：</span>
+        <span className="text-[var(--text-secondary)]">{t("monitor.plex.accountingLabel")}</span>
         {[0, 4, 5].map((lv) => (
           <RhineButton
             key={lv}
@@ -69,7 +71,7 @@ export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
       </div>
 
       <div className="flex items-center gap-1">
-        <span className="text-[var(--text-secondary)]">中介费：</span>
+        <span className="text-[var(--text-secondary)]">{t("monitor.plex.brokerFeeLabel")}</span>
         <select
           value={brokerLevel}
           onChange={(e) => setBrokerLevel(Number(e.target.value))}
@@ -85,11 +87,12 @@ export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
       </div>
 
       <RhineBadge tone={useAccountingTax ? "green" : "yellow"}>
-        销售税 {data ? `${data.sales_tax_pct.toFixed(2)}%` : "—"} · 中介费 {data ? `${data.broker_fee_pct.toFixed(2)}%` : "—"}
+        {t("monitor.common.salesTax")} {data ? `${data.sales_tax_pct.toFixed(2)}%` : "—"}{" "}
+        {t("monitor.common.brokerFeeDot")} {data ? `${data.broker_fee_pct.toFixed(2)}%` : "—"}
       </RhineBadge>
 
       <div className="ml-auto text-[var(--text-secondary)] tabular-nums">
-        500 PLEX 基准平衡价：{fmtIsk(data?.breakeven_plex_500, 2)} ISK/PLEX
+        {t("monitor.plex.breakeven500", { price: fmtIsk(data?.breakeven_plex_500, 2) })}
       </div>
     </div>
   );

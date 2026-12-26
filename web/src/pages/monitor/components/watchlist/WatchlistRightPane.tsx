@@ -1,6 +1,7 @@
 /** 关注列表面板右侧详情栏：空态与各详情卡片的组合。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import type * as echarts from "echarts";
 import { RhineCard } from "../../../../components/ui/RhineControls";
@@ -54,12 +55,14 @@ export const WatchlistRightPane: React.FC<WatchlistRightPaneProps> = ({
   onKlineDaysChange,
   onShowMaterialsChange,
   onFullscreenChange,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div className="h-full flex flex-col gap-2 overflow-auto pr-0.5 min-w-0 min-h-0">
     {!activeItem ? (
       <RhineCard className="h-full flex items-center justify-center">
         <div className="p-8 text-center text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-base)" }}>
-          在左侧选择一项关注，这里显示它的价格对比、K 线参考线与制造材料走势
+          {t("monitor.watchlist.selectHint")}
         </div>
       </RhineCard>
     ) : (
@@ -102,4 +105,5 @@ export const WatchlistRightPane: React.FC<WatchlistRightPaneProps> = ({
       </>
     )}
   </div>
-);
+  );
+};

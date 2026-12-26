@@ -1,6 +1,7 @@
 /** 市场脉搏商贸机会信号卡片。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { RhineCard } from "../../../../components/ui/RhineControls";
 import { RhineDataTable, type TableContextItem } from "../../../../components/table/RhineDataTable";
@@ -40,9 +41,12 @@ export const PulseSignalCard: React.FC<{
   onSelectSignalTab,
   onMoverRowClick,
   getMoverContextMenu,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  const minDailyAmount = Math.round(minDailyIsk / 100_000_000);
+  return (
   <RhineCard
-    title={`商贸机会信号（日均额 ≥ ${Math.round(minDailyIsk / 100_000_000)} 亿 ISK）`}
+    title={t("monitor.pulse.signalCardTitle", { amount: minDailyAmount })}
     className="xl:col-span-3 h-full min-h-[330px]"
     extra={
       <PulseMoverToolbar
@@ -68,11 +72,12 @@ export const PulseSignalCard: React.FC<{
           data={activeSignalRows}
           columns={moverColumns}
           persistKey={`pulse_movers_${signalTab}`}
-          emptyText={loading ? "扫描交易信号中..." : "暂无符合条件的高流动性信号"}
+          emptyText={loading ? t("monitor.pulse.scanningSignals") : t("monitor.pulse.noSignals")}
           onRowClick={onMoverRowClick}
           getContextMenu={getMoverContextMenu}
         />
       </div>
     </div>
   </RhineCard>
-);
+  );
+};

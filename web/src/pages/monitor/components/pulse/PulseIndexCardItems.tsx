@@ -1,6 +1,7 @@
 /** 市场脉搏产业链卡片与指数卡片的纯展示项。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { fmtIsk, fmtNum } from "../../../../lib/api";
 import { RhineBadge, RhineButton } from "../../../../components/ui/RhineControls";
 import { CHAIN_COLORS, fmtPct, numOrNull, pctTone, strOr } from "./pulseFormat";
@@ -21,6 +22,7 @@ export const PulseChainCard: React.FC<{
     chg1d: number | null
   ) => void;
 }> = ({ card, idx, cardKey, selectedKey, onSelect, onAskAi }) => {
+  const { t } = useTranslation();
   const key = cardKey;
   const name = strOr(card.name || card.label, key);
   const active = selectedKey ? selectedKey === key : idx === 0;
@@ -43,15 +45,21 @@ export const PulseChainCard: React.FC<{
   const badgeTone: "green" | "red" | "neutral" =
     spread7 === null ? "neutral" : spread7 > 0 ? "green" : spread7 < 0 ? "red" : "neutral";
   const badgeText =
-    spread7 === null ? "待同步" : spread7 > 0 ? "毛利扩张" : spread7 < 0 ? "毛利收窄" : "持平";
+    spread7 === null
+      ? t("monitor.pulse.pendingSync")
+      : spread7 > 0
+      ? t("monitor.pulse.marginExpanding")
+      : spread7 < 0
+      ? t("monitor.pulse.marginContracting")
+      : t("monitor.common.flat");
   const summaryText =
     spread7 === null
-      ? "7日数据待同步"
+      ? t("monitor.pulse.summaryPending")
       : spread7 > 0
-      ? "7日成品强于原料"
+      ? t("monitor.pulse.summaryProductStronger")
       : spread7 < 0
-      ? "7日原料强于成品"
-      : "7日成品与原料基本同步";
+      ? t("monitor.pulse.summaryMaterialStronger")
+      : t("monitor.pulse.summaryInSync");
 
   const handleCardAskAi = (e: React.MouseEvent) => {
     onAskAi(e, key, name, prod7, cost7, spread7, chg1d);
@@ -87,7 +95,7 @@ export const PulseChainCard: React.FC<{
           </span>
         </div>
         <RhineButton size="compact" onClick={handleCardAskAi} className="shrink-0">
-          问 AI
+          {t("monitor.common.askAi")}
         </RhineButton>
       </div>
       {card.subtitle && (
@@ -104,20 +112,20 @@ export const PulseChainCard: React.FC<{
       <div className="mt-0.5 flex items-center justify-between gap-2 tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
         <span className={`font-medium truncate ${pctTone(spread7)}`}>{summaryText}</span>
         <span className="shrink-0 text-[var(--text-secondary)]">
-          今日 <span className={`font-semibold ${pctTone(chg1d)}`}>{fmtPct(chg1d)}</span>
+          {t("monitor.pulse.today")} <span className={`font-semibold ${pctTone(chg1d)}`}>{fmtPct(chg1d)}</span>
         </span>
       </div>
       <div className="mt-1 flex items-center justify-between gap-2 text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
         <span className="truncate">
-          成品 {fmtPct(prod7)} · 原料 {fmtPct(cost7)}
+          {t("monitor.pulse.product")} {fmtPct(prod7)} · {t("monitor.pulse.material")} {fmtPct(cost7)}
         </span>
         {dailyIsk !== null && dailyIsk > 0 && (
-          <span className="shrink-0">日均 {fmtIsk(dailyIsk)}</span>
+          <span className="shrink-0">{t("monitor.pulse.dailyAverage", { value: fmtIsk(dailyIsk) })}</span>
         )}
       </div>
       {memberCount === 0 && (
         <div className="mt-0.5 text-[var(--accent-yellow)]" style={{ fontSize: "var(--fs-xs)" }}>
-          暂无历史数据，请先同步
+          {t("monitor.pulse.noHistorySyncFirst")}
         </div>
       )}
     </div>
@@ -131,15 +139,16 @@ export const PulseIndexCard: React.FC<{
   selectedKey?: string;
   onSelect?: (key: string) => void;
 }> = ({ card, idx, cardKey, selectedKey, onSelect }) => {
+  const { t } = useTranslation();
   const key = cardKey;
   const active = selectedKey ? selectedKey === key : idx === 0;
   const val = numOrNull(card.value);
-  const windows: Array<{ label: string; value: number | null }> = [
-    { label: "1日", value: numOrNull(card.chg1) },
-    { label: "7日", value: numOrNull(card.chg7) },
-    { label: "30日", value: numOrNull(card.chg30) },
-    { label: "90日", value: numOrNull(card.chg90) },
-    { label: "180日", value: numOrNull(card.chg180) },
+  const windows: Array<{ labelKey: string; value: number | null }> = [
+    { labelKey: "monitor.pulse.chg1d", value: numOrNull(card.chg1) },
+    { labelKey: "monitor.common.chg7d", value: numOrNull(card.chg7) },
+    { labelKey: "monitor.common.chg30d", value: numOrNull(card.chg30) },
+    { labelKey: "monitor.pulse.chg90d", value: numOrNull(card.chg90) },
+    { labelKey: "monitor.pulse.chg180d", value: numOrNull(card.chg180) },
   ];
   return (
     <button
@@ -160,13 +169,13 @@ export const PulseIndexCard: React.FC<{
       </div>
       <div className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
         {card.base_date ? `${strOr(card.base_date)} · ` : ""}
-        {card.days !== undefined ? `${String(card.days)} 天` : ""}
+              {card.days !== undefined ? t("monitor.common.days", { days: String(card.days) }) : ""}
       </div>
       <div className="mt-1.5 grid grid-cols-5 gap-1 tabular-nums">
         {windows.map((w) => (
-          <div key={w.label} className="text-right min-w-0">
+          <div key={w.labelKey} className="text-right min-w-0">
             <div className="text-[var(--text-secondary)]" style={{ fontSize: "calc(9px * var(--font-scale, 1))" }}>
-              {w.label}
+              {t(w.labelKey)}
             </div>
             <div className={`font-semibold truncate ${pctTone(w.value)}`} style={{ fontSize: "calc(9px * var(--font-scale, 1))" }}>
               {w.value !== null ? `${w.value > 0 ? "+" : ""}${w.value.toFixed(1)}%` : "—"}

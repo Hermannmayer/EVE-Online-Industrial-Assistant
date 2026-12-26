@@ -1,6 +1,7 @@
 /** 市场脉搏板块走势/单品 K 线图表舞台展示组件。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type * as echarts from "echarts";
 import { fmtIsk } from "../../../../lib/api";
 import { RhineButton } from "../../../../components/ui/RhineControls";
@@ -66,14 +67,16 @@ export const PulseChartStage: React.FC<{
   onClearSelection,
   onRangeSelect,
   onExpandDetail,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <RhineChartStage
     title={
       chartMode === "kline"
-        ? `单品 K 线 · ${focusItem?.name || "未选择"}`
-        : `板块走势（利润趋势）· ${activeChainName}`
+        ? t("monitor.pulse.stageKlineTitle", { name: focusItem?.name || t("monitor.pulse.notSelected") })
+        : t("monitor.pulse.stageTrendTitle", { chain: activeChainName })
     }
-    note="Shift+拖拽框选可问 AI"
+    note={t("monitor.pulse.stageNote")}
     initialHeight={380}
     minHeight={280}
     persistKey="pulse_main_chart"
@@ -107,19 +110,22 @@ export const PulseChartStage: React.FC<{
       ) : (
         <div className="shrink-0 mx-2 mt-1 px-2 py-1 rounded-[2px] border border-[var(--primary)]/70 bg-[var(--bg-surface-light)] flex flex-wrap items-center gap-2" style={{ fontSize: "var(--fs-sm)" }}>
           <span className="font-semibold text-[var(--text-bright)]">
-            {focusItem?.name || "请选择物品"}
+            {focusItem?.name || t("monitor.pulse.selectItem")}
           </span>
           <span className="text-[var(--text-secondary)] tabular-nums">
-            卖 {fmtIsk(klinePayload?.latest_sell_price, 2)} · 买 {fmtIsk(klinePayload?.latest_buy_price, 2)}
+            {t("monitor.pulse.sellBuyPrices", {
+              sell: fmtIsk(klinePayload?.latest_sell_price, 2),
+              buy: fmtIsk(klinePayload?.latest_buy_price, 2),
+            })}
           </span>
           <div className="flex-1" />
           {focusItem && (
             <RhineButton size="compact" onClick={onExpandDetail}>
-              展开全量详情
+              {t("monitor.pulse.expandFullDetails")}
             </RhineButton>
           )}
           <RhineButton size="compact" onClick={onBackToTrend}>
-            返回板块走势
+            {t("monitor.pulse.backToTrend")}
           </RhineButton>
         </div>
       )}
@@ -130,14 +136,17 @@ export const PulseChartStage: React.FC<{
           style={{ fontSize: "var(--fs-sm)" }}
         >
           <span className="text-[var(--accent-cyan)] font-medium">
-            已选区间：{selectionRange.fromLabel} ~ {selectionRange.toLabel}
+            {t("monitor.pulse.selectedRange", {
+              from: selectionRange.fromLabel,
+              to: selectionRange.toLabel,
+            })}
           </span>
           <div className="flex-1" />
           <RhineButton size="compact" variant="primary" onClick={onAskSelectedRange}>
-            带区间问 AI
+            {t("monitor.pulse.askAiWithRange")}
           </RhineButton>
           <RhineButton size="compact" onClick={onClearSelection}>
-            清除选区
+            {t("monitor.pulse.clearSelection")}
           </RhineButton>
         </div>
       )}
@@ -145,7 +154,7 @@ export const PulseChartStage: React.FC<{
       <div className="flex-1 min-h-0">
         {chartMode === "kline" && klineLoading ? (
           <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
-            加载单品 K 线中...
+            {t("monitor.pulse.loadingItemKline")}
           </div>
         ) : (
           <RhineEChart
@@ -157,4 +166,5 @@ export const PulseChartStage: React.FC<{
       </div>
     </div>
   </RhineChartStage>
-);
+  );
+};

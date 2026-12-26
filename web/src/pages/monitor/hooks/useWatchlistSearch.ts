@@ -1,6 +1,7 @@
 /** 关注列表面板的搜索建议防抖与添加关注 Hook。 */
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { Dispatch, SetStateAction } from "react";
 import { apiGet, apiSend } from "../../../lib/api";
 import type { PickedItem, PushToast, SuggestItem } from "../types/watchlist";
@@ -12,6 +13,7 @@ export interface UseWatchlistSearchArgs {
 }
 
 export function useWatchlistSearch({ loadList, setSelectedId, pushToast }: UseWatchlistSearchArgs) {
+  const { t } = useTranslation();
   const [searchText, setSearchText] = useState("");
   const [suggests, setSuggests] = useState<SuggestItem[]>([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -72,7 +74,7 @@ export function useWatchlistSearch({ loadList, setSelectedId, pushToast }: UseWa
     const tid =
       pickedItem?.type_id || (/^\d+$/.test(searchText.trim()) ? Number(searchText.trim()) : 0);
     if (!tid || tid <= 0) {
-      setAddHint("请先搜索并选择一个物品（或输入 Type ID）");
+      setAddHint(t("monitor.watchlist.search.needItem"));
       return;
     }
     setAddHint("");
@@ -89,9 +91,13 @@ export function useWatchlistSearch({ loadList, setSelectedId, pushToast }: UseWa
       setSuggestOpen(false);
       await loadList(false);
       if (res.id) setSelectedId(res.id);
-      pushToast("关注列表", `已添加关注物品 #${tid}`, "success");
+      pushToast(
+        t("monitor.common.watchlist"),
+        t("monitor.watchlist.search.added", { id: tid }),
+        "success"
+      );
     } catch (err) {
-      setAddHint(`添加失败：${String(err)}`);
+      setAddHint(t("monitor.watchlist.search.addFailed", { error: String(err) }));
     } finally {
       setAdding(false);
     }

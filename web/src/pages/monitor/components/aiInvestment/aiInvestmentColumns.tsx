@@ -1,17 +1,19 @@
 /** AI 投资简报历史复盘表的列定义与行右键菜单构建函数。 */
 
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import type { TableContextItem } from "../../../../components/table/RhineDataTable";
 import { RhineBadge } from "../../../../components/ui/RhineControls";
 import type { BriefHistoryRow } from "../../types/aiInvestment";
 import { categoryTone, historyRowTid } from "./aiInvestmentUtils";
 
 export function buildHistoryColumns(
+  t: TFunction,
   onSelectItem?: (typeId: number, name: string) => void
 ): ColumnDef<BriefHistoryRow, unknown>[] {
   return [
     {
-      header: "时间",
+      header: t("monitor.ai.colTime"),
       accessorKey: "createdAtText",
       size: 135,
       cell: (c) => (
@@ -21,7 +23,7 @@ export function buildHistoryColumns(
       ),
     },
     {
-      header: "方向 / 分类",
+      header: t("monitor.ai.colDirectionCategory"),
       id: "directionText",
       size: 110,
       cell: (c) => {
@@ -30,7 +32,7 @@ export function buildHistoryColumns(
       },
     },
     {
-      header: "物品",
+      header: t("monitor.common.item"),
       accessorKey: "itemName",
       size: 200,
       meta: { stretch: true },
@@ -56,7 +58,7 @@ export function buildHistoryColumns(
       },
     },
     {
-      header: "推荐价 → 现价",
+      header: t("monitor.ai.colPriceCompare"),
       id: "price_compare",
       size: 170,
       meta: { align: "right" },
@@ -67,7 +69,7 @@ export function buildHistoryColumns(
       ),
     },
     {
-      header: "实际涨跌",
+      header: t("monitor.ai.colActualChange"),
       accessorKey: "actualChangeText",
       size: 95,
       meta: { align: "right" },
@@ -84,7 +86,7 @@ export function buildHistoryColumns(
       },
     },
     {
-      header: "复盘结果",
+      header: t("monitor.ai.colOutcome"),
       accessorKey: "outcomeText",
       size: 92,
       meta: { align: "right" },
@@ -99,6 +101,7 @@ export function buildHistoryColumns(
 }
 
 export function buildHistoryContextMenu(
+  t: TFunction,
   row: BriefHistoryRow,
   onSelectItem: ((typeId: number, name: string) => void) | undefined,
   onCopyMultibuy: (name: string) => void
@@ -106,7 +109,7 @@ export function buildHistoryContextMenu(
   const tid = historyRowTid(row);
   const nm = String(row.itemName || row.name || "");
   return [
-    { label: "看 K 线 / 详情", disabled: tid <= 0, onClick: () => onSelectItem?.(tid, nm) },
-    { label: "复制 Multibuy", disabled: !nm, onClick: () => onCopyMultibuy(nm) },
+    { label: t("monitor.common.viewKlineDetail"), disabled: tid <= 0, onClick: () => onSelectItem?.(tid, nm) },
+    { label: t("monitor.common.copyMultibuy"), disabled: !nm, onClick: () => onCopyMultibuy(nm) },
   ];
 }

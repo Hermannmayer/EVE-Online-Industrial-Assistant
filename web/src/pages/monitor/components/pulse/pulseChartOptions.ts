@@ -1,13 +1,15 @@
 /** 市场脉搏趋势、K 线与单品详情图表的 ECharts option 构建函数。 */
 
 import type * as echarts from "echarts";
+import type { TFunction } from "i18next";
 import { fmtIsk } from "../../../../lib/api";
 import type { AnchorLine, ItemDetailPayload } from "../../types/pulse";
 
 /** 构建板块走势/剪刀差与成交额图表的 option。 */
 export function buildPulseTrendOption(
   activeChain: Record<string, unknown> | null,
-  showScissors: boolean
+  showScissors: boolean,
+  t: TFunction
 ): echarts.EChartsOption {
   const dates = Array.isArray(activeChain?.dates) ? (activeChain.dates as string[]) : [];
   const prod = Array.isArray(activeChain?.product_series)
@@ -27,7 +29,7 @@ export function buildPulseTrendOption(
   if (showScissors && (prod.length > 0 || cost.length > 0)) {
     series.push(
       {
-        name: "成品指数",
+        name: t("monitor.pulse.seriesProductIndex"),
         type: "line",
         showSymbol: false,
         smooth: true,
@@ -36,7 +38,7 @@ export function buildPulseTrendOption(
         itemStyle: { color: "#ff6b2b" },
       },
       {
-        name: "原料成本指数",
+        name: t("monitor.pulse.seriesMaterialCostIndex"),
         type: "line",
         showSymbol: false,
         smooth: true,
@@ -47,7 +49,7 @@ export function buildPulseTrendOption(
     );
   } else {
     series.push({
-      name: "日涨跌%",
+      name: t("monitor.pulse.seriesDailyChangePct"),
       type: "bar",
       data: dailyChg.map((v) => ({
         value: v ?? 0,
@@ -58,7 +60,7 @@ export function buildPulseTrendOption(
 
   if (turnover.length > 0) {
     series.push({
-      name: "成交额",
+      name: t("monitor.pulse.turnover"),
       type: "bar",
       xAxisIndex: 1,
       yAxisIndex: 1,
@@ -99,8 +101,11 @@ export function buildPulseKlineOption(
   klinePayload: ItemDetailPayload | null,
   showMa5: boolean,
   showMa10: boolean,
-  showMa20: boolean
+  showMa20: boolean,
+  t: TFunction
 ): echarts.EChartsOption {
+  const klineLabel = t("monitor.common.kline");
+  const volumeLabel = t("monitor.common.volume");
   const candles = klinePayload?.candles || [];
   const dates = candles.map((c) => c.date);
   const ohlc = candles.map((c) => [c.open, c.close, c.low, c.high]);
@@ -125,7 +130,7 @@ export function buildPulseKlineOption(
 
   const series: echarts.SeriesOption[] = [
     {
-      name: "K线",
+      name: klineLabel,
       type: "candlestick",
       data: ohlc,
       itemStyle: {
@@ -146,7 +151,7 @@ export function buildPulseKlineOption(
   if (showMa20) {
     series.push({ name: "MA20", type: "line", data: candles.map((c) => c.ma20), showSymbol: false, smooth: true, lineStyle: { width: 1.2, color: "#a78bfa" } });
   }
-  series.push({ name: "成交量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols });
+  series.push({ name: volumeLabel, type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols });
 
   return {
     animation: false,
@@ -174,8 +179,11 @@ export function buildPulseKlineOption(
 export function buildPulseDetailOption(
   data: ItemDetailPayload | null,
   chartType: "band" | "candle",
-  effectiveRefs: AnchorLine[]
+  effectiveRefs: AnchorLine[],
+  t: TFunction
 ): echarts.EChartsOption {
+  const klineLabel = t("monitor.common.kline");
+  const volumeLabel = t("monitor.common.volume");
   const candles = data?.candles || [];
   const band = data?.price_band || [];
   const dates = candles.length ? candles.map((c) => c.date) : band.map((b) => b.date);
@@ -196,7 +204,7 @@ export function buildPulseDetailOption(
     chartType === "candle"
       ? [
           {
-            name: "K线",
+            name: klineLabel,
             type: "candlestick",
             data: candles.map((c) => [c.open, c.close, c.low, c.high]),
             itemStyle: {
@@ -226,7 +234,7 @@ export function buildPulseDetailOption(
         ]
       : [
           {
-            name: "最低价",
+            name: t("monitor.pulse.seriesLowestPrice"),
             type: "line",
             stack: "band",
             data: band.map((b) => b.low),
@@ -235,7 +243,7 @@ export function buildPulseDetailOption(
             areaStyle: { opacity: 0 },
           },
           {
-            name: "高低价带",
+            name: t("monitor.pulse.seriesPriceBand"),
             type: "line",
             stack: "band",
             data: band.map((b) => Math.max(0, b.high - b.low)),
@@ -244,7 +252,7 @@ export function buildPulseDetailOption(
             areaStyle: { color: "rgba(34, 211, 238, 0.16)" },
           },
           {
-            name: "成交均价",
+            name: t("monitor.pulse.seriesAveragePrice"),
             type: "line",
             data: band.map((b) => b.average),
             showSymbol: false,
@@ -256,7 +264,7 @@ export function buildPulseDetailOption(
         ];
 
   mainSeries.push({
-    name: "成交量",
+    name: volumeLabel,
     type: "bar",
     xAxisIndex: 1,
     yAxisIndex: 1,
@@ -266,7 +274,15 @@ export function buildPulseDetailOption(
 
   return {
     animation: false,
-    legend: { top: 2, left: 8, textStyle: { fontSize: 10 }, data: chartType === "candle" ? ["K线", "MA5", "MA20"] : ["成交均价"] },
+    legend: {
+      top: 2,
+      left: 8,
+      textStyle: { fontSize: 10 },
+      data:
+        chartType === "candle"
+          ? [klineLabel, "MA5", "MA20"]
+          : [t("monitor.pulse.seriesAveragePrice")],
+    },
     tooltip: { trigger: "axis", axisPointer: { type: "cross" } },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     grid: [

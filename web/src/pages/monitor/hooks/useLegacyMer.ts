@@ -1,6 +1,7 @@
 /** 经典 MER 面板的状态、数据加载、派生数据与交互逻辑。 */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import type * as echarts from "echarts";
 import { apiGet } from "../../../lib/api";
@@ -25,6 +26,7 @@ export function useLegacyMer(
   refreshToken: number,
   onSelectItem?: (typeId: number, name: string) => void
 ) {
+  const { t, i18n } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
   const [days, setDays] = useState<number>(180);
@@ -50,7 +52,11 @@ export function useLegacyMer(
       setPinnedDateIdx(null);
       setRangeSel(null);
     } catch (err) {
-      pushToast("经典 MER 指标", `加载失败：${String(err)}`, "error");
+      pushToast(
+        i18n.t("monitor.mer.toastTitle"),
+        i18n.t("monitor.common.loadFailed", { error: String(err) }),
+        "error"
+      );
     } finally {
       setLoading(false);
     }
@@ -103,19 +109,19 @@ export function useLegacyMer(
       const clean = cleanItemName(name);
       if (!clean) return;
       void copyToClipboard(clean);
-      pushToast("已复制 Multibuy", clean, "success");
+      pushToast(t("monitor.common.copiedMultibuy"), clean, "success");
     },
-    [pushToast]
+    [pushToast, t]
   );
 
   const memberColumns = useMemo<ColumnDef<MerMemberRow, unknown>[]>(
-    () => buildLegacyMerMemberColumns(onSelectItem),
-    [onSelectItem]
+    () => buildLegacyMerMemberColumns(t, onSelectItem),
+    [onSelectItem, t]
   );
 
   const moverColumns = useMemo<ColumnDef<MerMoverRow, unknown>[]>(
-    () => buildLegacyMerMoverColumns(onSelectItem),
-    [onSelectItem]
+    () => buildLegacyMerMoverColumns(t, onSelectItem),
+    [onSelectItem, t]
   );
 
   const memberContextMenu = useCallback(
@@ -123,11 +129,11 @@ export function useLegacyMer(
       const tid = rowTid(row);
       const nm = String(row.name || tid);
       return [
-        { label: "看 K 线 / 详情", disabled: tid <= 0, onClick: () => onSelectItem?.(tid, nm) },
-        { label: "复制 Multibuy", onClick: () => copyMultibuy(nm) },
+        { label: t("monitor.common.viewKlineDetail"), disabled: tid <= 0, onClick: () => onSelectItem?.(tid, nm) },
+        { label: t("monitor.common.copyMultibuy"), onClick: () => copyMultibuy(nm) },
       ];
     },
-    [onSelectItem, copyMultibuy]
+    [onSelectItem, copyMultibuy, t]
   );
 
   const moverContextMenu = useCallback(
@@ -135,11 +141,11 @@ export function useLegacyMer(
       const tid = rowTid(row);
       const nm = String(row.name || tid);
       return [
-        { label: "看 K 线 / 详情", disabled: tid <= 0, onClick: () => onSelectItem?.(tid, nm) },
-        { label: "复制 Multibuy", onClick: () => copyMultibuy(nm) },
+        { label: t("monitor.common.viewKlineDetail"), disabled: tid <= 0, onClick: () => onSelectItem?.(tid, nm) },
+        { label: t("monitor.common.copyMultibuy"), onClick: () => copyMultibuy(nm) },
       ];
     },
-    [onSelectItem, copyMultibuy]
+    [onSelectItem, copyMultibuy, t]
   );
 
   const clearSelection = useCallback(() => {

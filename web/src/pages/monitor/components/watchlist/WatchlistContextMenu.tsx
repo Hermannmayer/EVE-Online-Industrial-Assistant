@@ -1,6 +1,7 @@
 /** 关注列表面板的列表项右键菜单。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineContextMenu, type RhineMenuItem } from "../../../../components/ui/RhineContextMenu";
 import type { ContextMenuState, WatchItem } from "../../types/watchlist";
 
@@ -20,7 +21,9 @@ export const WatchlistContextMenu: React.FC<WatchlistContextMenuProps> = ({
   onCopyMultibuy,
   onOpenItemDetail,
   onRequestDelete,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <RhineContextMenu
     open={Boolean(ctxMenu)}
     x={ctxMenu?.x ?? 0}
@@ -31,19 +34,19 @@ export const WatchlistContextMenu: React.FC<WatchlistContextMenuProps> = ({
         ? ([
             {
               key: "buy-th",
-              label: "设置买价阈值",
+              label: t("monitor.watchlist.threshold.setBuy"),
               icon: "bell",
               onClick: () => onOpenThreshold(ctxMenu.item, "buy"),
             },
             {
               key: "sell-th",
-              label: "设置卖价阈值",
+              label: t("monitor.watchlist.threshold.setSell"),
               icon: "bell",
               onClick: () => onOpenThreshold(ctxMenu.item, "sell"),
             },
             {
               key: "copy-mb",
-              label: "复制 Multibuy",
+              label: t("monitor.common.copyMultibuy"),
               icon: "copy",
               onClick: () => void onCopyMultibuy(ctxMenu.item, 1),
             },
@@ -51,7 +54,7 @@ export const WatchlistContextMenu: React.FC<WatchlistContextMenuProps> = ({
               ? [
                   {
                     key: "detail",
-                    label: "打开详情抽屉",
+                    label: t("monitor.common.openDetailDrawer"),
                     icon: "chart-line",
                     onClick: () =>
                       onOpenItemDetail(ctxMenu.item.type_id, ctxMenu.item.name, ctxMenu.item.region_id),
@@ -61,7 +64,7 @@ export const WatchlistContextMenu: React.FC<WatchlistContextMenuProps> = ({
             { key: "div-1", divider: true },
             {
               key: "delete",
-              label: "删除",
+              label: t("monitor.watchlist.delete"),
               icon: "trash",
               danger: true,
               onClick: () => onRequestDelete(ctxMenu.item),
@@ -70,4 +73,5 @@ export const WatchlistContextMenu: React.FC<WatchlistContextMenuProps> = ({
         : []
     }
   />
-);
+  );
+};

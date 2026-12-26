@@ -1,6 +1,7 @@
 /** 关注列表面板的阈值设置与删除确认对话框。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../../components/ui/RhineDialog";
 import type { ThresholdDialogState, WatchItem } from "../../types/watchlist";
@@ -29,26 +30,32 @@ export const WatchlistDialogs: React.FC<WatchlistDialogsProps> = ({
   onDeleteOpenChange,
   onDeleteCancel,
   onConfirmDelete,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <>
     <RhineDialog
       open={thresholdDlg.open}
       onOpenChange={onThresholdOpenChange}
-      title={thresholdDlg.kind === "buy" ? "设置买价阈值" : "设置卖价阈值"}
+      title={
+        thresholdDlg.kind === "buy"
+          ? t("monitor.watchlist.threshold.setBuy")
+          : t("monitor.watchlist.threshold.setSell")
+      }
       subtitle={thresholdDlg.item?.name}
       width={380}
       error={thresholdDlg.error}
       footer={
         <>
           <RhineButton onClick={onThresholdCancel}>
-            取消
+            {t("monitor.watchlist.cancel")}
           </RhineButton>
           <RhineButton
             variant="primary"
             disabled={thresholdDlg.saving}
             onClick={() => void onSubmitThreshold()}
           >
-            {thresholdDlg.saving ? "保存中..." : "确定"}
+            {thresholdDlg.saving ? t("monitor.common.saving") : t("monitor.watchlist.confirm")}
           </RhineButton>
         </>
       }
@@ -56,8 +63,8 @@ export const WatchlistDialogs: React.FC<WatchlistDialogsProps> = ({
       <div className="flex flex-col gap-2" style={{ fontSize: "var(--fs-base)" }}>
         <p className="text-[var(--text-secondary)]">
           {thresholdDlg.kind === "buy"
-            ? "当买价 ≤ 此值时触发进料预警（填 0 或留空则清除阈值）。"
-            : "当卖价 ≥ 此值时触发止盈预警（填 0 或留空则清除阈值）。"}
+            ? t("monitor.watchlist.threshold.buyHelp")
+            : t("monitor.watchlist.threshold.sellHelp")}
         </p>
         <input
           type="number"
@@ -68,7 +75,7 @@ export const WatchlistDialogs: React.FC<WatchlistDialogsProps> = ({
           onKeyDown={(e) => {
             if (e.key === "Enter") void onSubmitThreshold();
           }}
-          placeholder="例如：1250000"
+          placeholder={t("monitor.watchlist.threshold.placeholder")}
           className="w-full bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2.5 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)] tabular-nums"
         />
       </div>
@@ -77,23 +84,24 @@ export const WatchlistDialogs: React.FC<WatchlistDialogsProps> = ({
     <RhineDialog
       open={deleteTarget !== null}
       onOpenChange={onDeleteOpenChange}
-      title="确认删除关注"
+      title={t("monitor.watchlist.deleteConfirmTitle")}
       width={360}
       defaultReject
       footer={
         <>
           <RhineButton data-rhine-cancel="" onClick={onDeleteCancel}>
-            取消
+            {t("monitor.watchlist.cancel")}
           </RhineButton>
           <RhineButton variant="danger" disabled={deleting} onClick={() => void onConfirmDelete()}>
-            {deleting ? "删除中..." : "删除"}
+            {deleting ? t("monitor.watchlist.deleting") : t("monitor.watchlist.delete")}
           </RhineButton>
         </>
       }
     >
       <p className="text-[var(--text-primary)]" style={{ fontSize: "var(--fs-base)" }}>
-        确定要从关注列表移除「{deleteTarget?.name}」吗？
+        {t("monitor.watchlist.deleteConfirmBody", { name: deleteTarget?.name ?? "" })}
       </p>
     </RhineDialog>
   </>
-);
+  );
+};

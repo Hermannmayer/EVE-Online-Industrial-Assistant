@@ -1,6 +1,7 @@
 /** 经典 MER 面板成分表与异动表的列定义构建。 */
 
 import React from "react";
+import type { TFunction } from "i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { fmtIsk, fmtNum } from "../../../../lib/api";
 import { RhineBadge } from "../../../../components/ui/RhineControls";
@@ -8,11 +9,12 @@ import type { MerMemberRow, MerMoverRow } from "../../types/legacyMer";
 import { fmtPct, pctToneClass, rowTid } from "./legacyMerFormat";
 
 export function buildLegacyMerMemberColumns(
+  t: TFunction,
   onSelectItem?: (typeId: number, name: string) => void
 ): ColumnDef<MerMemberRow, unknown>[] {
   return [
     {
-      header: "成分物品",
+      header: t("monitor.mer.colConstituentItem"),
       accessorKey: "name",
       size: 230,
       meta: { stretch: true },
@@ -35,7 +37,7 @@ export function buildLegacyMerMemberColumns(
       },
     },
     {
-      header: "权重",
+      header: t("monitor.common.weight"),
       accessorKey: "weight",
       size: 80,
       meta: { numeric: true, align: "right" },
@@ -45,14 +47,14 @@ export function buildLegacyMerMemberColumns(
       },
     },
     {
-      header: "现价",
+      header: t("monitor.common.priceNow"),
       accessorKey: "price",
       size: 110,
       meta: { numeric: true, align: "right" },
       cell: (c) => fmtIsk(c.getValue() as number | null, 2),
     },
     {
-      header: "30日涨跌",
+      header: t("monitor.mer.colChg30d"),
       accessorKey: "chg30",
       size: 95,
       meta: { numeric: true, align: "right" },
@@ -62,14 +64,14 @@ export function buildLegacyMerMemberColumns(
       },
     },
     {
-      header: "触顶",
+      header: t("monitor.mer.colCapped"),
       accessorKey: "capped",
       size: 72,
       meta: { align: "center" },
-      cell: (c) => (c.getValue() ? <RhineBadge tone="yellow">已触顶</RhineBadge> : "—"),
+      cell: (c) => (c.getValue() ? <RhineBadge tone="yellow">{t("monitor.mer.cappedBadge")}</RhineBadge> : "—"),
     },
     {
-      header: "来源",
+      header: t("monitor.common.source"),
       accessorKey: "source",
       size: 110,
       meta: { align: "right" },
@@ -79,11 +81,12 @@ export function buildLegacyMerMemberColumns(
 }
 
 export function buildLegacyMerMoverColumns(
+  t: TFunction,
   onSelectItem?: (typeId: number, name: string) => void
 ): ColumnDef<MerMoverRow, unknown>[] {
   return [
     {
-      header: "物品",
+      header: t("monitor.common.item"),
       accessorKey: "name",
       size: 220,
       meta: { stretch: true },
@@ -106,14 +109,14 @@ export function buildLegacyMerMoverColumns(
       },
     },
     {
-      header: "现价",
+      header: t("monitor.common.priceNow"),
       accessorKey: "price",
       size: 105,
       meta: { numeric: true, align: "right" },
       cell: (c) => fmtIsk(c.getValue() as number | null, 2),
     },
     {
-      header: "涨跌",
+      header: t("monitor.common.change"),
       accessorKey: "chg",
       size: 90,
       meta: { numeric: true, align: "right" },
@@ -123,14 +126,14 @@ export function buildLegacyMerMoverColumns(
       },
     },
     {
-      header: "日成交量",
+      header: t("monitor.mer.colDailyVolume"),
       accessorKey: "volume",
       size: 100,
       meta: { numeric: true, align: "right" },
       cell: (c) => <span className="text-[var(--text-secondary)]">{fmtNum(c.getValue() as number | null, 0)}</span>,
     },
     {
-      header: "量比",
+      header: t("monitor.common.volumeRatio"),
       accessorKey: "volume_ratio",
       size: 74,
       meta: { numeric: true, align: "right" },
@@ -140,19 +143,19 @@ export function buildLegacyMerMoverColumns(
       },
     },
     {
-      header: "流动性",
+      header: t("monitor.mer.colLiquidity"),
       id: "liquidity",
       size: 72,
       meta: { align: "center" },
       cell: (c) => {
         const r = c.row.original;
-        if (r.thin) return <RhineBadge tone="yellow">薄</RhineBadge>;
-        if (r.extreme) return <RhineBadge tone="red">极端</RhineBadge>;
+        if (r.thin) return <RhineBadge tone="yellow">{t("monitor.mer.thinBadge")}</RhineBadge>;
+        if (r.extreme) return <RhineBadge tone="red">{t("monitor.mer.extremeBadge")}</RhineBadge>;
         return "—";
       },
     },
     {
-      header: "命中指数",
+      header: t("monitor.mer.colIndexHit"),
       id: "index_keys",
       size: 120,
       meta: { align: "right" },

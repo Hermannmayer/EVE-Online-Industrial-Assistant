@@ -1,6 +1,7 @@
 /** 市场脉搏板块全量行情表侧栏。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { RhineButton, RhineCard, RhineSearchField } from "../../../../components/ui/RhineControls";
 import { RhineDataTable, type TableContextItem } from "../../../../components/table/RhineDataTable";
@@ -28,14 +29,16 @@ export const PulseCatalogPanel: React.FC<{
   onRoleSwitch,
   onRowClick,
   getContextMenu,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div className="w-full xl:w-[596px] shrink-0 h-[380px] xl:h-auto xl:relative min-h-0">
     <RhineCard
-      title="板块全量行情表"
+      title={t("monitor.pulse.catalogTitle")}
       className="h-full xl:absolute xl:inset-0"
       extra={
         <span className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
-          {catalogRows.length} 条
+          {t("monitor.pulse.rowCount", { count: catalogRows.length })}
         </span>
       }
     >
@@ -46,20 +49,20 @@ export const PulseCatalogPanel: React.FC<{
             variant={roleFilter === "product" ? "primary" : "default"}
             onClick={() => onRoleSwitch("product")}
           >
-            成品
+            {t("monitor.pulse.product")}
           </RhineButton>
           <RhineButton
             size="compact"
             variant={roleFilter === "material" ? "primary" : "default"}
             onClick={() => onRoleSwitch("material")}
           >
-            上游原料
+            {t("monitor.pulse.upstreamMaterials")}
           </RhineButton>
           <RhineSearchField
             value={catalogQuery}
             onChange={onCatalogQueryChange}
             onDebouncedChange={onDebouncedSearch}
-            placeholder="搜舰船/装备/原料名称…"
+            placeholder={t("monitor.pulse.catalogSearchPlaceholder")}
             debounceMs={180}
             className="flex-1 min-w-0"
           />
@@ -70,7 +73,9 @@ export const PulseCatalogPanel: React.FC<{
             data={catalogRows}
             columns={catalogColumns}
             persistKey={`pulse_catalog_${roleFilter}`}
-            emptyText={catalogLoading ? "加载目录中..." : "未找到匹配的物品"}
+            emptyText={
+              catalogLoading ? t("monitor.pulse.loadingCatalog") : t("monitor.pulse.noMatchingItems")
+            }
             onRowClick={onRowClick}
             getContextMenu={getContextMenu}
           />
@@ -78,4 +83,5 @@ export const PulseCatalogPanel: React.FC<{
       </div>
     </RhineCard>
   </div>
-);
+  );
+};

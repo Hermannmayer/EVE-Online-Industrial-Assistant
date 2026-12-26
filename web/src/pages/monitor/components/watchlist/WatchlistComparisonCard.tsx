@@ -1,6 +1,7 @@
 /** 关注列表面板右侧的多周期价格对比表卡片。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineCard } from "../../../../components/ui/RhineControls";
 import { fmtIsk } from "../../../../lib/api";
 import type { WatchDetailPayload } from "../../types/watchlist";
@@ -11,17 +12,19 @@ export interface WatchlistComparisonCardProps {
   detailLoading: boolean;
 }
 
-export const WatchlistComparisonCard: React.FC<WatchlistComparisonCardProps> = ({ detail, detailLoading }) => (
-  <RhineCard title="价格对比（当前 / 加入锚点 / 1d / 7d / 14d / 30d / 90d）" className="shrink-0">
+export const WatchlistComparisonCard: React.FC<WatchlistComparisonCardProps> = ({ detail, detailLoading }) => {
+  const { t } = useTranslation();
+  return (
+  <RhineCard title={t("monitor.watchlist.comparison.title")} className="shrink-0">
     <div className="overflow-x-auto">
       <table className="w-full border-collapse tabular-nums" style={{ fontSize: "var(--fs-base)" }}>
         <thead>
           <tr className="border-b border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface-light)]/60" style={{ fontSize: "var(--fs-sm)" }}>
-            <th className="text-left px-3 py-1.5 font-medium">档位</th>
-            <th className="text-left px-3 py-1.5 font-medium">口径</th>
-            <th className="text-right px-3 py-1.5 font-medium">价格 (ISK)</th>
-            <th className="text-right px-3 py-1.5 font-medium">涨跌</th>
-            <th className="text-right px-3 py-1.5 font-medium">涨跌%</th>
+            <th className="text-left px-3 py-1.5 font-medium">{t("monitor.watchlist.comparison.tier")}</th>
+            <th className="text-left px-3 py-1.5 font-medium">{t("monitor.common.basis")}</th>
+            <th className="text-right px-3 py-1.5 font-medium">{t("monitor.watchlist.priceIsk")}</th>
+            <th className="text-right px-3 py-1.5 font-medium">{t("monitor.common.change")}</th>
+            <th className="text-right px-3 py-1.5 font-medium">{t("monitor.watchlist.changePct")}</th>
           </tr>
         </thead>
         <tbody>
@@ -44,7 +47,9 @@ export const WatchlistComparisonCard: React.FC<WatchlistComparisonCardProps> = (
           {(!detail || detail.comparisons.length === 0) && (
             <tr>
               <td colSpan={5} className="px-3 py-4 text-center text-[var(--text-secondary)]">
-                {detailLoading ? "加载价格对比中..." : "暂无对比数据"}
+                {detailLoading
+                  ? t("monitor.watchlist.comparison.loading")
+                  : t("monitor.watchlist.comparison.empty")}
               </td>
             </tr>
           )}
@@ -52,4 +57,5 @@ export const WatchlistComparisonCard: React.FC<WatchlistComparisonCardProps> = (
       </table>
     </div>
   </RhineCard>
-);
+  );
+};

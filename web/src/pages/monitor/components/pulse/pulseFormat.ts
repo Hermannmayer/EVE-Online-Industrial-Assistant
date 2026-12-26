@@ -1,5 +1,7 @@
 /** 市场脉搏子面板共用的纯格式化与取值函数。 */
 
+import type { TFunction } from "i18next";
+
 export function formatMultibuyClean(name: string, qty = 1): string {
   const cleanName = String(name || "").replace(/\*+$/g, "").trim();
   if (!cleanName) return "";
@@ -30,18 +32,24 @@ export function strOr(raw: unknown, fallback = ""): string {
   return String(raw);
 }
 
-export function verdictMeta(verdict?: string): { label: string; tone: string } {
+export function verdictMeta(
+  verdict: string | undefined,
+  t: TFunction
+): { label: string; tone: string } {
   switch (verdict) {
     case "two_sided":
-      return { label: "双边挂单（1-Tick 套利）", tone: "text-[var(--accent-green)]" };
+      return { label: t("monitor.pulse.verdictTwoSided"), tone: "text-[var(--accent-green)]" };
     case "take_orders":
-      return { label: "直接吃单成交更划算", tone: "text-[var(--accent-cyan)]" };
+      return { label: t("monitor.pulse.verdictTakeOrders"), tone: "text-[var(--accent-cyan)]" };
     case "thin_market":
-      return { label: "流动性偏薄，谨慎挂单", tone: "text-[var(--accent-yellow)]" };
+      return { label: t("monitor.pulse.verdictThinMarket"), tone: "text-[var(--accent-yellow)]" };
     case "no_data":
-      return { label: "行情数据不足", tone: "text-[var(--text-secondary)]" };
+      return { label: t("monitor.pulse.verdictNoData"), tone: "text-[var(--text-secondary)]" };
     default:
-      return { label: verdict || "市场挂单参考", tone: "text-[var(--text-bright)]" };
+      return {
+        label: verdict || t("monitor.pulse.verdictDefault"),
+        tone: "text-[var(--text-bright)]",
+      };
   }
 }
 

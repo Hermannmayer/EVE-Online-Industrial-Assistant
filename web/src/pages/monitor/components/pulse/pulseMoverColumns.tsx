@@ -1,6 +1,7 @@
 /** 市场脉搏交易信号、计划成本影响与物料预警表的列定义工厂。 */
 
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import { fmtIsk, fmtNum } from "../../../../lib/api";
 import { RhineButton } from "../../../../components/ui/RhineControls";
 import type { AffectedAlertRow, MoverRow, PlanImpactRow } from "../../types/pulse";
@@ -13,17 +14,19 @@ export function buildMoverColumns({
   onToggleWatch,
   onSelectItem,
   onAskAi,
+  t,
 }: {
   signalTab: "pullback" | "volume" | "spread";
   watchedIds: Set<number>;
   onToggleWatch: (typeId: number, name: string) => Promise<void>;
   onSelectItem: (typeId: number, name: string) => void;
   onAskAi: (prompt: string) => void;
+  t: TFunction;
 }): ColumnDef<MoverRow, unknown>[] {
   return [
     {
       accessorKey: "name",
-      header: "物品 / 信号",
+      header: t("monitor.pulse.itemSignal"),
       size: 180,
       meta: { stretch: true },
       cell: ({ row }) => (
@@ -42,14 +45,17 @@ export function buildMoverColumns({
     },
     {
       accessorKey: "price",
-      header: "现价",
+      header: t("monitor.common.priceNow"),
       size: 80,
       meta: { numeric: true },
       cell: ({ getValue }) => fmtIsk(getValue() as number | null),
     },
     {
       id: "metric",
-      header: signalTab === "spread" ? "扣税净价差" : "7日涨跌",
+      header:
+        signalTab === "spread"
+          ? t("monitor.pulse.netSpreadAfterTax")
+          : t("monitor.pulse.chg7dFull"),
       size: 84,
       meta: { numeric: true },
       accessorFn: (row) => (signalTab === "spread" ? row.net_spread_pct : row.chg_7d ?? row.chg_pct),
@@ -60,7 +66,7 @@ export function buildMoverColumns({
     },
     {
       id: "vol_ratio",
-      header: "量比",
+      header: t("monitor.common.volumeRatio"),
       size: 62,
       meta: { numeric: true },
       accessorFn: (row) => row.volume_ratio ?? row.vol_ratio,
@@ -71,7 +77,7 @@ export function buildMoverColumns({
     },
     {
       accessorKey: "daily_isk",
-      header: "日均额",
+      header: t("monitor.pulse.dailyAverageIsk"),
       size: 78,
       meta: { numeric: true },
       cell: ({ getValue }) => (
@@ -80,7 +86,7 @@ export function buildMoverColumns({
     },
     {
       id: "actions",
-      header: "操作",
+      header: t("monitor.common.actions"),
       size: 152,
       enableSorting: false,
       cell: ({ row }) => {
@@ -92,16 +98,21 @@ export function buildMoverColumns({
               variant={watched ? "primary" : "default"}
               onClick={() => void onToggleWatch(row.original.type_id, row.original.name)}
             >
-              {watched ? "✓" : "+关注"}
+              {watched ? "✓" : t("monitor.common.follow")}
             </RhineButton>
             <RhineButton size="compact" onClick={() => onSelectItem(row.original.type_id, row.original.name)}>
-              详情
+              {t("monitor.pulse.details")}
             </RhineButton>
             <RhineButton
               size="compact"
               onClick={() =>
                 onAskAi(
-                  `请分析交易信号物品「${row.original.name}」(type_id=${row.original.type_id})：${row.original.signal_note || ""}，当前价 ${fmtIsk(row.original.price, 2)}。`
+                  t("monitor.pulse.aiPromptSignal", {
+                    name: row.original.name,
+                    typeId: row.original.type_id,
+                    note: row.original.signal_note || "",
+                    price: fmtIsk(row.original.price, 2),
+                  })
                 )
               }
             >
@@ -117,27 +128,32 @@ export function buildMoverColumns({
 /** 构建排产计划成本影响表的列定义。 */
 export function buildPlanColumns({
   onSelectItem,
+  t,
 }: {
   onSelectItem: (typeId: number, name: string) => void;
+  t: TFunction;
 }): ColumnDef<PlanImpactRow, unknown>[] {
   return [
     {
       accessorKey: "plan_name",
-      header: "排产计划",
+      header: t("monitor.pulse.planName"),
       size: 130,
       meta: { stretch: true },
       cell: ({ row }) => (
         <div className="min-w-0 leading-tight">
           <div className="truncate font-semibold text-[var(--text-primary)]">{row.original.plan_name}</div>
           <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-            {row.original.runs} 轮 · 产出 {fmtNum(row.original.out_qty)}
+            {t("monitor.pulse.planRunsOutput", {
+              runs: row.original.runs,
+              output: fmtNum(row.original.out_qty),
+            })}
           </div>
         </div>
       ),
     },
     {
       accessorKey: "bom_delta_isk",
-      header: "7日原料变动",
+      header: t("monitor.pulse.materialChange7d"),
       size: 96,
       meta: { numeric: true },
       cell: ({ row }) => {
@@ -152,7 +168,7 @@ export function buildPlanColumns({
     },
     {
       accessorKey: "net_impact_isk",
-      header: "毛利影响",
+      header: t("monitor.pulse.marginImpact"),
       size: 90,
       meta: { numeric: true },
       cell: ({ getValue }) => {
@@ -166,7 +182,7 @@ export function buildPlanColumns({
     },
     {
       accessorKey: "top_driver_name",
-      header: "主因材料",
+      header: t("monitor.pulse.topDriver"),
       size: 132,
       cell: ({ row }) =>
         row.original.top_driver_type_id && row.original.top_driver_name ? (
@@ -187,22 +203,22 @@ export function buildPlanColumns({
 }
 
 /** 构建机库与排产物料预警表的列定义。 */
-export function buildAlertColumns(): ColumnDef<AffectedAlertRow, unknown>[] {
+export function buildAlertColumns(t: TFunction): ColumnDef<AffectedAlertRow, unknown>[] {
   return [
-    { accessorKey: "name", header: "物料", size: 140, meta: { stretch: true } },
+    { accessorKey: "name", header: t("monitor.pulse.materialName"), size: 140, meta: { stretch: true } },
     {
       accessorKey: "source_label",
-      header: "来源",
+      header: t("monitor.common.source"),
       size: 76,
       cell: ({ row }) => (
         <span className="text-[var(--text-secondary)]">
-          {row.original.source_label || row.original.source || "产线/机库"}
+          {row.original.source_label || row.original.source || t("monitor.pulse.productionLineHangar")}
         </span>
       ),
     },
     {
       accessorKey: "chg_7d",
-      header: "7日涨跌",
+      header: t("monitor.pulse.chg7dFull"),
       size: 74,
       meta: { numeric: true },
       cell: ({ getValue }) => {
@@ -212,7 +228,7 @@ export function buildAlertColumns(): ColumnDef<AffectedAlertRow, unknown>[] {
     },
     {
       accessorKey: "impact_isk",
-      header: "估算影响",
+      header: t("monitor.pulse.estimatedImpact"),
       size: 86,
       meta: { numeric: true },
       cell: ({ getValue }) => fmtIsk(getValue() as number | null),

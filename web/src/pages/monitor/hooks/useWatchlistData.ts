@@ -1,6 +1,7 @@
 /** 关注列表面板的数据加载、选择状态与预警轮询 Hook。 */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import type { AlertPayload, HubOption, PushToast, WatchDetailPayload, WatchItem } from "../types/watchlist";
 import { ALERT_POLL_MS, DEFAULT_HUBS } from "../components/watchlist/watchlistFormat";
@@ -11,6 +12,7 @@ export interface UseWatchlistDataArgs {
 }
 
 export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs) {
+  const { i18n } = useTranslation();
   const [items, setItems] = useState<WatchItem[]>([]);
   const [hubs, setHubs] = useState<HubOption[]>(DEFAULT_HUBS);
   const [loading, setLoading] = useState(false);
@@ -48,7 +50,11 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
           return nextItems.length > 0 ? nextItems[0].id : null;
         });
       } catch (err) {
-        pushToast("关注列表", `加载失败：${String(err)}`, "error");
+        pushToast(
+          i18n.t("monitor.common.watchlist"),
+          i18n.t("monitor.common.loadFailed", { error: String(err) }),
+          "error"
+        );
       } finally {
         setLoading(false);
       }
@@ -63,16 +69,26 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
         const res = await apiGet<AlertPayload>("/api/pulse/watchlist/alerts?cooldown_minutes=0");
         setAlertState(res);
         if (manual) {
+          const hit = res.threshold_count > 0 || res.count > 0;
           pushToast(
-            "预警检测完成",
-            res.threshold_count > 0 || res.count > 0
-              ? res.summary || `触发 ${res.threshold_count || res.count} 条预警`
-              : "当前没有触发新的价格/放量预警",
-            res.threshold_count > 0 || res.count > 0 ? "warning" : "info"
+            i18n.t("monitor.watchlist.alerts.done"),
+            hit
+              ? res.summary ||
+                  i18n.t("monitor.watchlist.alerts.triggered", {
+                    count: res.threshold_count || res.count,
+                  })
+              : i18n.t("monitor.watchlist.alerts.none"),
+            hit ? "warning" : "info"
           );
         }
       } catch {
-        if (manual) pushToast("预警检测", "检测请求失败", "error");
+        if (manual) {
+          pushToast(
+            i18n.t("monitor.watchlist.alerts.title"),
+            i18n.t("monitor.watchlist.alerts.requestFailed"),
+            "error"
+          );
+        }
       } finally {
         if (manual) setCheckingAlerts(false);
       }
@@ -94,7 +110,11 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
         setDetail(res);
       } catch (err) {
         setDetail(null);
-        pushToast("关注详情", `读取详情失败：${String(err)}`, "error");
+        pushToast(
+          i18n.t("monitor.watchlist.detail.title"),
+          i18n.t("monitor.watchlist.detail.loadFailed", { error: String(err) }),
+          "error"
+        );
       } finally {
         setDetailLoading(false);
       }

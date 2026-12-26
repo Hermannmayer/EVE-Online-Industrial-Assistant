@@ -1,6 +1,7 @@
 /** 关注列表面板顶部搜索与添加关注工具条。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { RefObject } from "react";
 import { RhineBadge, RhineButton, RhineInput, RhineSearchField } from "../../../../components/ui/RhineControls";
 import type { HubOption, PickedItem, SuggestItem } from "../../types/watchlist";
@@ -39,14 +40,16 @@ export const WatchlistToolbar: React.FC<WatchlistToolbarProps> = ({
   onAddRegionChange,
   onAddNoteChange,
   onAdd,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div className="shrink-0 flex flex-wrap items-center gap-2 px-2.5 py-2 bg-[var(--bg-surface)]/92 border border-[var(--border)] rounded-[2px]">
     <div ref={searchWrapRef} className="relative">
       <RhineSearchField
         value={searchText}
         onChange={onSearchChange}
         onSubmit={() => void onAdd()}
-        placeholder="输入物品名称或 Type ID..."
+        placeholder={t("monitor.watchlist.searchPlaceholder")}
         debounceMs={150}
         className="w-64"
       />
@@ -75,12 +78,12 @@ export const WatchlistToolbar: React.FC<WatchlistToolbarProps> = ({
 
     {pickedItem && (
       <RhineBadge tone="primary">
-        已选：{pickedItem.name}
+        {t("monitor.watchlist.picked", { name: pickedItem.name })}
       </RhineBadge>
     )}
 
     <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-base)" }}>
-      <span>区域:</span>
+      <span>{t("monitor.watchlist.regionLabel")}</span>
       <select
         value={addRegion}
         onChange={(e) => onAddRegionChange(e.target.value)}
@@ -96,10 +99,10 @@ export const WatchlistToolbar: React.FC<WatchlistToolbarProps> = ({
     </label>
 
     <RhineInput
-      label="备注"
+      label={t("monitor.watchlist.note")}
       value={addNote}
       onChange={(e) => onAddNoteChange(e.target.value)}
-      placeholder="可选"
+      placeholder={t("monitor.watchlist.optional")}
       className="w-36"
       onKeyDown={(e) => {
         if (e.key === "Enter") void onAdd();
@@ -107,7 +110,7 @@ export const WatchlistToolbar: React.FC<WatchlistToolbarProps> = ({
     />
 
     <RhineButton variant="primary" disabled={adding} onClick={() => void onAdd()}>
-      {adding ? "添加中..." : "添加关注"}
+      {adding ? t("monitor.watchlist.adding") : t("monitor.watchlist.add")}
     </RhineButton>
 
     {addHint && (
@@ -116,4 +119,5 @@ export const WatchlistToolbar: React.FC<WatchlistToolbarProps> = ({
       </span>
     )}
   </div>
-);
+  );
+};

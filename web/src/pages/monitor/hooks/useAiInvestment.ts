@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
@@ -9,7 +10,7 @@ import type { TableContextItem } from "../../../components/table/RhineDataTable"
 import { useShellStore } from "../../../stores/useShellStore";
 import { buildHistoryColumns, buildHistoryContextMenu } from "../components/aiInvestment/aiInvestmentColumns";
 import {
-  QUICK_PROMPTS,
+  QUICK_PROMPT_KEYS,
   SCOPE_OPTIONS,
   cardItemName,
   cardTypeId,
@@ -77,6 +78,7 @@ export function useAiInvestment({
   onSelectItem,
   onAskAi,
 }: AiInvestmentPaneProps): AiInvestmentPaneModel {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
   const [scope, setScope] = useState<BriefScope>("market");
@@ -189,14 +191,14 @@ export function useAiInvestment({
       setSavingProfile(true);
       try {
         await apiSend("PATCH", "/api/pulse/ai-brief/profile", next);
-        pushToast("交易画像", "已保存资金与风险偏好", "success");
+        pushToast(t("monitor.ai.toastProfile"), t("monitor.ai.profileSaved"), "success");
       } catch (err) {
-        pushToast("交易画像", `保存失败：${String(err)}`, "error");
+        pushToast(t("monitor.ai.toastProfile"), t("monitor.common.saveFailed", { error: String(err) }), "error");
       } finally {
         setSavingProfile(false);
       }
     },
-    [profile, pushToast]
+    [profile, pushToast, t]
   );
 
   const handleGenerate = useCallback(async () => {
@@ -208,18 +210,18 @@ export function useAiInvestment({
       if (res.error) setErrorBanner(res.error);
       void loadHistory();
       pushToast(
-        "AI 市场研判",
-        res.degraded ? "已生成本地规则研判（降级模式）" : "已生成结构化 AI 市场简报",
+        t("monitor.ai.toastAiMarket"),
+        res.degraded ? t("monitor.ai.generatedDegraded") : t("monitor.ai.generatedBrief"),
         res.degraded ? "info" : "success"
       );
     } catch (err) {
       const msg = String(err);
       setErrorBanner(msg);
-      pushToast("AI 市场研判", `生成失败：${msg}`, "error");
+      pushToast(t("monitor.ai.toastAiMarket"), t("monitor.ai.generateFailed", { error: msg }), "error");
     } finally {
       setGenerating(false);
     }
-  }, [scope, loadHistory, pushToast]);
+  }, [scope, loadHistory, pushToast, t]);
 
   const handleAddWatchlist = useCallback(
     async (card: BriefCard) => {
@@ -234,15 +236,15 @@ export function useAiInvestment({
           region_id: regionId || 10000002,
           ...(buyTh !== null ? { price_threshold_buy: buyTh } : {}),
           ...(sellTh !== null ? { price_threshold_sell: sellTh } : {}),
-          note: `AI 简报预警 · ${card.category || "线索"}`,
+          note: t("monitor.ai.watchlistNote", { category: card.category || t("monitor.ai.categoryFallback") }),
         });
         setWatchedIds((prev) => new Set(prev).add(tid));
-        pushToast("关注预警", `已将「${name}」加入关注并写入阈值`, "success");
+        pushToast(t("monitor.ai.toastWatchAlert"), t("monitor.ai.watchlistAdded", { name }), "success");
       } catch (err) {
-        pushToast("关注预警", `写入失败：${String(err)}`, "error");
+        pushToast(t("monitor.ai.toastWatchAlert"), t("monitor.ai.watchlistAddFailed", { error: String(err) }), "error");
       }
     },
-    [regionId, pushToast]
+    [regionId, pushToast, t]
   );
 
   const handleCopyMultibuy = useCallback(
@@ -250,20 +252,20 @@ export function useAiInvestment({
       const clean = cleanItemName(name);
       if (!clean) return;
       void copyToClipboard(clean);
-      pushToast("已复制 Multibuy", clean, "success");
+      pushToast(t("monitor.common.copiedMultibuy"), clean, "success");
     },
-    [pushToast]
+    [pushToast, t]
   );
 
   const handleAskCard = useCallback(
     (card: BriefCard) => {
       const tid = cardTypeId(card);
       const name = cardItemName(card);
-      const prompt = `请深入分析「${name}」的当前机会与风险：${card.reason || card.title || ""}`;
+      const prompt = t("monitor.ai.askCardPrompt", { name, reason: card.reason || card.title || "" });
       const pills = tid > 0 ? [{ id: String(tid), label: name, type: "item" }] : undefined;
       onAskAi?.(prompt, pills);
     },
-    [onAskAi]
+    [onAskAi, t]
   );
 
   const handleCreatePlanDraft = useCallback(
@@ -278,12 +280,12 @@ export function useAiInvestment({
           runs: 1,
           parallels: 1,
         });
-        pushToast("生成制造草案", `已为「${name}」创建制造计划草案`, "success");
+        pushToast(t("monitor.ai.createPlanDraft"), t("monitor.ai.planDraftCreated", { name }), "success");
       } catch (err) {
-        pushToast("生成制造草案", `创建失败：${String(err)}`, "error");
+        pushToast(t("monitor.ai.createPlanDraft"), t("monitor.ai.planDraftFailed", { error: String(err) }), "error");
       }
     },
-    [pushToast]
+    [pushToast, t]
   );
 
   const filteredHistory = useMemo(() => {
@@ -291,24 +293,24 @@ export function useAiInvestment({
     return historyItems.filter((row) => {
       const txt = String(row.outcomeText || "");
       const tok = String(row.outcomeToken || "");
-      if (historyFilter === "hit") return tok === "ACCENT_GREEN" || txt.includes("命中");
-      if (historyFilter === "miss") return tok === "ACCENT_RED" || txt.includes("未命中");
-      return tok !== "ACCENT_GREEN" && tok !== "ACCENT_RED" && !txt.includes("命中") && !txt.includes("未命中");
+      if (historyFilter === "hit") return tok ? tok === "ACCENT_GREEN" : txt === "命中";
+      if (historyFilter === "miss") return tok ? tok === "ACCENT_RED" : txt === "未命中";
+      return tok ? tok !== "ACCENT_GREEN" && tok !== "ACCENT_RED" : txt !== "命中" && txt !== "未命中";
     });
   }, [historyItems, historyFilter]);
 
   const historyColumns = useMemo<ColumnDef<BriefHistoryRow, unknown>[]>(
-    () => buildHistoryColumns(onSelectItem),
-    [onSelectItem]
+    () => buildHistoryColumns(t, onSelectItem),
+    [t, onSelectItem]
   );
 
   const getHistoryContextMenu = useCallback(
     (row: BriefHistoryRow): TableContextItem<BriefHistoryRow>[] =>
-      buildHistoryContextMenu(row, onSelectItem, handleCopyMultibuy),
-    [onSelectItem, handleCopyMultibuy]
+      buildHistoryContextMenu(t, row, onSelectItem, handleCopyMultibuy),
+    [t, onSelectItem, handleCopyMultibuy]
   );
 
-  const scopeLabel = SCOPE_OPTIONS.find((s) => s.key === scope)?.label ?? "综合大盘";
+  const scopeLabel = t(SCOPE_OPTIONS.find((s) => s.key === scope)?.labelKey ?? "monitor.ai.scopeMarket");
   const summaryLines = brief?.summary ?? [];
   const cards = brief?.cards ?? [];
 
@@ -349,6 +351,6 @@ export function useAiInvestment({
     scopeLabel,
     summaryLines,
     cards,
-    quickPrompts: QUICK_PROMPTS[scope],
+    quickPrompts: QUICK_PROMPT_KEYS[scope].map((key) => t(key)),
   };
 }

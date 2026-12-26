@@ -1,6 +1,7 @@
 /** 市场脉搏单品详情抽屉的上游 BOM 传导链表格。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../../lib/api";
 import { RhineCard } from "../../../../components/ui/RhineControls";
 import type { ItemDetailPayload } from "../../types/pulse";
@@ -10,19 +11,21 @@ export const PulseTransmissionTable: React.FC<{
   data: ItemDetailPayload | null;
   loading: boolean;
   onSelectItem?: (typeId: number, name: string) => void;
-}> = ({ data, loading, onSelectItem }) => (
-  <RhineCard title="上游 BOM 传导链（7 列）">
+}> = ({ data, loading, onSelectItem }) => {
+  const { t } = useTranslation();
+  return (
+  <RhineCard title={t("monitor.pulse.transmissionTitle")}>
     <div className="overflow-x-auto">
       <table className="w-full border-collapse tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
         <thead>
           <tr className="border-b border-[var(--border)] bg-[var(--bg-surface-light)]/60 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-            <th className="text-left px-2.5 py-1.5 font-medium">传导层级（上游材料）</th>
-            <th className="text-right px-2 py-1.5 font-medium">用量</th>
-            <th className="text-right px-2 py-1.5 font-medium">成本占比</th>
-            <th className="text-right px-2 py-1.5 font-medium">30日</th>
-            <th className="text-right px-2 py-1.5 font-medium">90日</th>
-            <th className="text-right px-2 py-1.5 font-medium">180日</th>
-            <th className="text-right px-2.5 py-1.5 font-medium">口径</th>
+            <th className="text-left px-2.5 py-1.5 font-medium">{t("monitor.pulse.transmissionLevel")}</th>
+            <th className="text-right px-2 py-1.5 font-medium">{t("monitor.pulse.quantity")}</th>
+            <th className="text-right px-2 py-1.5 font-medium">{t("monitor.pulse.costShare")}</th>
+            <th className="text-right px-2 py-1.5 font-medium">{t("monitor.common.chg30d")}</th>
+            <th className="text-right px-2 py-1.5 font-medium">{t("monitor.pulse.chg90d")}</th>
+            <th className="text-right px-2 py-1.5 font-medium">{t("monitor.pulse.chg180d")}</th>
+            <th className="text-right px-2.5 py-1.5 font-medium">{t("monitor.common.basis")}</th>
           </tr>
         </thead>
         <tbody>
@@ -66,7 +69,7 @@ export const PulseTransmissionTable: React.FC<{
           {(!data || data.transmission_chain.length === 0) && (
             <tr>
               <td colSpan={7} className="px-3 py-4 text-center text-[var(--text-secondary)]">
-                {loading ? "展开上游传导链中..." : "（没有可展开的制造链）"}
+                {loading ? t("monitor.pulse.loadingTransmission") : t("monitor.pulse.noTransmissionChain")}
               </td>
             </tr>
           )}
@@ -74,4 +77,5 @@ export const PulseTransmissionTable: React.FC<{
       </table>
     </div>
   </RhineCard>
-);
+  );
+};

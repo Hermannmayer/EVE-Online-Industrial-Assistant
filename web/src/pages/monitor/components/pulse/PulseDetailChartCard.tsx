@@ -1,6 +1,7 @@
 /** 市场脉搏单品详情抽屉的价格走势卡片。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type * as echarts from "echarts";
 import { fmtIsk } from "../../../../lib/api";
 import { RhineButton, RhineCard } from "../../../../components/ui/RhineControls";
@@ -27,9 +28,11 @@ export const PulseDetailChartCard: React.FC<{
   effectiveRefs,
   onSelectChartType,
   onSelectDays,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <RhineCard
-    title="价格走势（高低价带 / 成交量 / 工业锚点参考线）"
+    title={t("monitor.pulse.priceTrendTitle")}
     extra={
       <div className="flex items-center gap-1">
         <RhineButton
@@ -37,14 +40,14 @@ export const PulseDetailChartCard: React.FC<{
           variant={chartType === "band" ? "primary" : "default"}
           onClick={() => onSelectChartType("band")}
         >
-          价格带
+          {t("monitor.pulse.priceBand")}
         </RhineButton>
         <RhineButton
           size="compact"
           variant={chartType === "candle" ? "primary" : "default"}
           onClick={() => onSelectChartType("candle")}
         >
-          K线
+          {t("monitor.common.kline")}
         </RhineButton>
         {([30, 90, 180] as const).map((d) => (
           <RhineButton
@@ -53,7 +56,7 @@ export const PulseDetailChartCard: React.FC<{
             variant={days === d ? "primary" : "default"}
             onClick={() => onSelectDays(d)}
           >
-            {d}天
+              {t("monitor.common.daysShort", { days: d })}
           </RhineButton>
         ))}
       </div>
@@ -63,11 +66,11 @@ export const PulseDetailChartCard: React.FC<{
       <div style={{ height: fullscreen ? 420 : 240 }}>
         {loading && !data ? (
           <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
-            加载行情走势中...
+            {t("monitor.pulse.loadingPriceTrend")}
           </div>
         ) : (data?.price_band?.length || 0) === 0 ? (
           <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
-            本地暂无成交历史
+            {t("monitor.pulse.noTradeHistory")}
           </div>
         ) : (
           <RhineEChart option={chartOption} height="100%" />
@@ -94,4 +97,5 @@ export const PulseDetailChartCard: React.FC<{
       )}
     </div>
   </RhineCard>
-);
+  );
+};

@@ -1,15 +1,16 @@
 /** 制造材料（BOM）表格的列定义构建。 */
 
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import { fmtIsk, fmtNum } from "../../../../lib/api";
 import type { BomRow } from "../../types/watchlist";
 import { fmtPct, pctClass } from "./watchlistFormat";
 
-export function buildBomColumns(): ColumnDef<BomRow, unknown>[] {
+export function buildBomColumns(t: TFunction): ColumnDef<BomRow, unknown>[] {
   return [
     {
       accessorKey: "name",
-      header: "材料",
+      header: t("monitor.watchlist.bom.material"),
       size: 190,
       meta: { stretch: true },
       cell: ({ row }) => (
@@ -21,35 +22,35 @@ export function buildBomColumns(): ColumnDef<BomRow, unknown>[] {
     },
     {
       accessorKey: "level",
-      header: "层级",
+      header: t("monitor.watchlist.bom.level"),
       size: 54,
       meta: { numeric: true },
       cell: ({ getValue }) => <span className="text-[var(--text-secondary)]">L{Number(getValue() ?? 0)}</span>,
     },
     {
       accessorKey: "qty",
-      header: "数量",
+      header: t("monitor.watchlist.bom.qty"),
       size: 76,
       meta: { numeric: true },
       cell: ({ getValue }) => fmtNum(Number(getValue() ?? 0), 2),
     },
     {
       accessorKey: "price",
-      header: "挂单价",
+      header: t("monitor.watchlist.bom.askPrice"),
       size: 96,
       meta: { numeric: true },
       cell: ({ getValue }) => fmtIsk(getValue() as number | null, 2),
     },
     {
       accessorKey: "price_30d_ago",
-      header: "30天前",
+      header: t("monitor.watchlist.bom.price30dAgo"),
       size: 96,
       meta: { numeric: true },
       cell: ({ getValue }) => fmtIsk(getValue() as number | null, 2),
     },
     {
       accessorKey: "chg_30d_pct",
-      header: "涨跌%",
+      header: t("monitor.watchlist.changePct"),
       size: 78,
       meta: { numeric: true },
       cell: ({ getValue }) => {

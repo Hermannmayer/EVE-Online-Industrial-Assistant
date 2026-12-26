@@ -1,6 +1,7 @@
 /** 市场脉搏单品详情抽屉的头部信息与操作栏。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { fmtIsk } from "../../../../lib/api";
 import { RhineButton } from "../../../../components/ui/RhineControls";
 import { RhineIcon } from "../../../../components/ui/RhineIcon";
@@ -15,7 +16,9 @@ export const PulseDetailHeader: React.FC<{
   onAskAi: () => void;
   onToggleFullscreen: () => void;
   onClose: () => void;
-}> = ({ typeId, displayName, data, fullscreen, onCopyMultibuy, onAskAi, onToggleFullscreen, onClose }) => (
+}> = ({ typeId, displayName, data, fullscreen, onCopyMultibuy, onAskAi, onToggleFullscreen, onClose }) => {
+  const { t } = useTranslation();
+  return (
   <div className="shrink-0 flex items-center gap-2 px-3 py-2 bg-[var(--bg-surface)] border-b border-[var(--border)]">
     <img
       src={data?.icon_url || `/api/icons/${typeId}.png`}
@@ -35,29 +38,33 @@ export const PulseDetailHeader: React.FC<{
         </span>
       </div>
       <div className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
-        卖一 {fmtIsk(data?.latest_sell_price, 2)} · 买一 {fmtIsk(data?.latest_buy_price, 2)}
+        {t("monitor.pulse.bestSellBuy", {
+          sell: fmtIsk(data?.latest_sell_price, 2),
+          buy: fmtIsk(data?.latest_buy_price, 2),
+        })}
         {data?.source ? ` · ${data.source}` : ""}
       </div>
     </div>
 
     <div className="flex items-center gap-1 shrink-0">
       <RhineButton size="compact" onClick={() => void onCopyMultibuy()}>
-        复制 Multibuy
+        {t("monitor.common.copyMultibuy")}
       </RhineButton>
       <RhineButton size="compact" variant="primary" onClick={onAskAi}>
-        问 AI
+        {t("monitor.common.askAi")}
       </RhineButton>
       <RhineButton size="compact" onClick={onToggleFullscreen}>
-        {fullscreen ? "还原" : "全屏"}
+        {fullscreen ? t("monitor.pulse.restore") : t("monitor.pulse.fullscreen")}
       </RhineButton>
       <button
         type="button"
         onClick={onClose}
         className="p-1 text-[var(--text-secondary)] hover:text-[var(--accent-red)] hover:bg-[var(--bg-hover)] rounded-[2px] cursor-pointer"
-        aria-label="关闭"
+        aria-label={t("monitor.common.close")}
       >
         <RhineIcon name="x" size={14} />
       </button>
     </div>
   </div>
-);
+  );
+};

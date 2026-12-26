@@ -1,6 +1,7 @@
 /** 关注列表面板的组合 Hook：聚合数据、编辑、搜索与窗口事件。 */
 
 import { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../../stores/useShellStore";
 import { buildBomColumns } from "../components/watchlist/bomColumns";
 import { buildBomOption, buildKlineOption } from "../components/watchlist/watchlistCharts";
@@ -15,6 +16,7 @@ export interface UseWatchlistArgs {
 }
 
 export function useWatchlist({ onAskAi, sseVersion }: UseWatchlistArgs) {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const storeAskAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
@@ -63,9 +65,9 @@ export function useWatchlist({ onAskAi, sseVersion }: UseWatchlistArgs) {
     setFullscreenChart: edit.setFullscreenChart,
   });
 
-  const klineOption = useMemo(() => buildKlineOption(data.detail), [data.detail]);
+  const klineOption = useMemo(() => buildKlineOption(data.detail, t), [data.detail, t]);
   const bomChartOption = useMemo(() => buildBomOption(data.detail), [data.detail]);
-  const bomColumns = useMemo(buildBomColumns, []);
+  const bomColumns = useMemo(() => buildBomColumns(t), [t]);
 
   return { data, edit, search, klineOption, bomChartOption, bomColumns };
 }

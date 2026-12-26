@@ -1,5 +1,6 @@
 /** LP 商店兑换率表与 BPC 原料缺口表的列定义纯函数。 */
 
+import type { TFunction } from "i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { fmtIsk, fmtNum } from "../../../../lib/api";
 import { RhineBadge, RhineButton } from "../../../../components/ui/RhineControls";
@@ -14,6 +15,7 @@ export interface LpColumnsOptions {
   onOpenBpcPanel: (row: LpRow) => void;
   onSelectItem?: LpStorePaneProps["onSelectItem"];
   onAskAi?: LpStorePaneProps["onAskAi"];
+  t: TFunction;
 }
 
 export function buildLpColumns({
@@ -24,6 +26,7 @@ export function buildLpColumns({
   onOpenBpcPanel,
   onSelectItem,
   onAskAi,
+  t,
 }: LpColumnsOptions): ColumnDef<LpRow, unknown>[] {
   return [
     {
@@ -38,7 +41,11 @@ export function buildLpColumns({
         return (
           <button
             type="button"
-            title={isFav ? `取消收藏 ${row.corp_name}` : `收藏军团 ${row.corp_name}`}
+            title={
+              isFav
+                ? t("monitor.lp.unfavoriteCorpPlain", { name: row.corp_name })
+                : t("monitor.lp.favoriteCorpPlain", { name: row.corp_name })
+            }
             onClick={(e) => {
               e.stopPropagation();
               onToggleFavCorp(row.corp_name);
@@ -54,12 +61,17 @@ export function buildLpColumns({
     },
     {
       id: "name",
-      header: "兑换物品",
+      header: t("monitor.lp.colItem"),
       accessorKey: "name",
       size: 220,
       meta: {
         stretch: true,
-        tooltip: (row) => `${row.name}${row.offer_type === "bpc" ? " (BPC 蓝图造船)" : ""} · ${row.corp_name}`,
+        tooltip: (row) =>
+          t("monitor.lp.nameTooltip", {
+            name: row.name,
+            bpcSuffix: row.offer_type === "bpc" ? t("monitor.lp.bpcNameSuffix") : "",
+            corp: row.corp_name,
+          }),
       },
       cell: (c) => {
         const row = c.row.original;
@@ -106,7 +118,7 @@ export function buildLpColumns({
     },
     {
       id: "corp_name",
-      header: "军团 / 势力",
+      header: t("monitor.lp.colCorpFaction"),
       accessorKey: "corp_name",
       size: 145,
       meta: {
@@ -124,7 +136,7 @@ export function buildLpColumns({
     },
     {
       id: "lp_cost",
-      header: "LP消耗",
+      header: t("monitor.lp.colLpCost"),
       accessorKey: "lp_cost",
       size: 80,
       meta: { numeric: true, align: "right" },
@@ -132,7 +144,7 @@ export function buildLpColumns({
     },
     {
       id: "isk_cost",
-      header: "现金ISK",
+      header: t("monitor.lp.colCashIsk"),
       accessorKey: "isk_cost",
       size: 86,
       meta: { numeric: true, align: "right" },
@@ -140,14 +152,18 @@ export function buildLpColumns({
     },
     {
       id: "bpc_cost",
-      header: "材料/BPC费",
+      header: t("monitor.lp.colMaterialBpcFee"),
       accessorFn: (row) => Number(row.req_cost ?? 0) + Number(row.build_cost ?? 0),
       size: 98,
       meta: {
         numeric: true,
         align: "right",
         tooltip: (row) =>
-          `附加材料：${fmtIsk(row.req_cost ?? 0)} ISK\nBPC制造BOM：${fmtIsk(row.build_cost ?? 0)} ISK\n安装费：${fmtIsk(row.install_fee ?? 0)} ISK`,
+          t("monitor.lp.bpcCostTooltip", {
+            req: fmtIsk(row.req_cost ?? 0),
+            build: fmtIsk(row.build_cost ?? 0),
+            install: fmtIsk(row.install_fee ?? 0),
+          }),
       },
       cell: (c) => {
         const row = c.row.original;
@@ -162,7 +178,7 @@ export function buildLpColumns({
     },
     {
       id: "market_price",
-      header: priceBasis === "buy" ? "买价(成品)" : "卖价(成品)",
+      header: priceBasis === "buy" ? t("monitor.lp.colBuyPriceProduct") : t("monitor.lp.colSellPriceProduct"),
       accessorFn: (row) => (priceBasis === "buy" ? row.buy_price : row.sell_price),
       size: 95,
       meta: { numeric: true, align: "right" },
@@ -170,14 +186,18 @@ export function buildLpColumns({
     },
     {
       id: "isk_per_lp",
-      header: "挂单ISK/LP",
+      header: t("monitor.lp.colOrderIskPerLp"),
       accessorFn: (row) => row.order_isk_per_lp ?? row.isk_per_lp,
       size: 96,
       meta: {
         numeric: true,
         align: "right",
         tooltip: (row) =>
-          `主汇率 ISK/LP：${fmtNum(row.isk_per_lp, 0)}\n挂单 ISK/LP：${fmtNum(row.order_isk_per_lp, 0)}\n即时 ISK/LP：${fmtNum(row.instant_isk_per_lp, 0)}`,
+          t("monitor.lp.iskPerLpTooltip", {
+            base: fmtNum(row.isk_per_lp, 0),
+            order: fmtNum(row.order_isk_per_lp, 0),
+            instant: fmtNum(row.instant_isk_per_lp, 0),
+          }),
       },
       cell: (c) => {
         const v = Number(c.getValue() ?? 0);
@@ -186,7 +206,7 @@ export function buildLpColumns({
     },
     {
       id: "instant_isk_per_lp",
-      header: "即时ISK/LP",
+      header: t("monitor.lp.colInstantIskPerLp"),
       accessorKey: "instant_isk_per_lp",
       size: 92,
       meta: { numeric: true, align: "right" },
@@ -198,7 +218,7 @@ export function buildLpColumns({
     },
     {
       id: "net_profit",
-      header: "净利",
+      header: t("monitor.lp.colNetProfit"),
       accessorKey: "net_profit",
       size: 96,
       meta: { numeric: true, align: "right" },
@@ -209,7 +229,7 @@ export function buildLpColumns({
     },
     {
       id: "daily_isk_30d",
-      header: "日成交(30d)",
+      header: t("monitor.lp.colDailyIsk30d"),
       accessorFn: (row) => row.daily_isk_30d ?? row.daily_isk ?? 0,
       size: 94,
       meta: { numeric: true, align: "right" },
@@ -217,7 +237,7 @@ export function buildLpColumns({
     },
     {
       id: "liquidity_score",
-      header: "流动性/可靠",
+      header: t("monitor.lp.colLiquidityReliability"),
       accessorKey: "liquidity_score",
       size: 98,
       meta: { numeric: true, align: "right" },
@@ -229,11 +249,11 @@ export function buildLpColumns({
             <span className="text-[var(--text-secondary)] tabular-nums">{Math.round(score)}</span>
             {row.reliable === false ? (
               <RhineBadge tone="red" className="py-0 px-1 text-[10px]">
-                低
+                {t("monitor.common.low")}
               </RhineBadge>
             ) : (
               <RhineBadge tone="green" className="py-0 px-1 text-[10px]">
-                稳
+                {t("monitor.lp.reliableStable")}
               </RhineBadge>
             )}
           </div>
@@ -242,7 +262,7 @@ export function buildLpColumns({
     },
     {
       id: "actions",
-      header: "操作",
+      header: t("monitor.common.actions"),
       size: 168,
       enableSorting: false,
       meta: { align: "right" },
@@ -260,7 +280,7 @@ export function buildLpColumns({
                   onOpenBpcPanel(row);
                 }}
               >
-                拆料
+                {t("monitor.lp.breakdown")}
               </RhineButton>
             )}
             <RhineButton
@@ -270,7 +290,7 @@ export function buildLpColumns({
                 onSelectItem?.(row.type_id, row.name);
               }}
             >
-              K线
+              {t("monitor.common.kline")}
             </RhineButton>
             {onAskAi && (
               <RhineButton
@@ -278,12 +298,20 @@ export function buildLpColumns({
                 onClick={(e) => {
                   e.stopPropagation();
                   onAskAi(
-                    `请评估 LP 商店兑品「${row.name}」（军团 ${row.corp_name}，${row.lp_cost} LP，挂单 ${fmtNum(row.order_isk_per_lp, 0)} ISK/LP，即时 ${fmtNum(row.instant_isk_per_lp, 0)} ISK/LP，净利 ${fmtSignedIsk(row.net_profit)}，日成交 ${fmtIsk(row.daily_isk_30d ?? row.daily_isk)}）的兑换价值与流动性风险。`,
+                    t("monitor.lp.aiPromptRow", {
+                      name: row.name,
+                      corp: row.corp_name,
+                      lpCost: row.lp_cost,
+                      orderIskPerLp: fmtNum(row.order_isk_per_lp, 0),
+                      instantIskPerLp: fmtNum(row.instant_isk_per_lp, 0),
+                      netProfit: fmtSignedIsk(row.net_profit),
+                      dailyIsk: fmtIsk(row.daily_isk_30d ?? row.daily_isk),
+                    }),
                     [{ id: String(row.type_id), label: row.name, type: "item" }]
                   );
                 }}
               >
-                问AI
+                {t("monitor.lp.askAiCompact")}
               </RhineButton>
             )}
           </div>
@@ -293,25 +321,25 @@ export function buildLpColumns({
   ];
 }
 
-export function buildBpcMaterialColumns(): ColumnDef<BpcMaterialRow, unknown>[] {
+export function buildBpcMaterialColumns(t: TFunction): ColumnDef<BpcMaterialRow, unknown>[] {
   return [
-    { header: "材料名称", accessorKey: "name", size: 220, meta: { stretch: true } },
+    { header: t("monitor.lp.colMaterialName"), accessorKey: "name", size: 220, meta: { stretch: true } },
     {
-      header: "需求量",
+      header: t("monitor.lp.colRequiredQty"),
       accessorKey: "required_qty",
       size: 95,
       meta: { numeric: true, align: "right" },
       cell: (c) => fmtNum(c.getValue() as number),
     },
     {
-      header: "机库库存",
+      header: t("monitor.lp.colHangarQty"),
       accessorKey: "in_hangar_qty",
       size: 95,
       meta: { numeric: true, align: "right" },
       cell: (c) => <span className="text-[var(--text-secondary)]">{fmtNum(c.getValue() as number)}</span>,
     },
     {
-      header: "缺口数量",
+      header: t("monitor.lp.colMissingQty"),
       accessorKey: "missing_qty",
       size: 95,
       meta: { numeric: true, align: "right" },
@@ -325,14 +353,14 @@ export function buildBpcMaterialColumns(): ColumnDef<BpcMaterialRow, unknown>[] 
       },
     },
     {
-      header: "单价",
+      header: t("monitor.lp.colUnitPrice"),
       accessorKey: "unit_price",
       size: 100,
       meta: { numeric: true, align: "right" },
       cell: (c) => <span className="text-[var(--text-secondary)]">{fmtIsk(c.getValue() as number, 2)}</span>,
     },
     {
-      header: "缺口成本",
+      header: t("monitor.lp.colMissingCost"),
       accessorKey: "missing_cost",
       size: 110,
       meta: { numeric: true, align: "right" },

@@ -1,6 +1,7 @@
 /** 关注列表面板右侧的标的头部信息、备注编辑与操作按钮。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton, RhineInput } from "../../../../components/ui/RhineControls";
 import { fmtIsk } from "../../../../lib/api";
 import type { WatchDetailPayload, WatchItem } from "../../types/watchlist";
@@ -30,7 +31,9 @@ export const WatchlistDetailHeader: React.FC<WatchlistDetailHeaderProps> = ({
   onCopyMultibuy,
   onOpenItemDetail,
   onAskWithRefLines,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div className="bg-[var(--bg-surface)]/92 border border-[var(--border)] rounded-[2px] px-3 py-2 flex flex-wrap items-center gap-2 shrink-0">
     <img
       src={activeItem.icon_url || `/api/icons/${activeItem.type_id}.png`}
@@ -51,10 +54,10 @@ export const WatchlistDetailHeader: React.FC<WatchlistDetailHeaderProps> = ({
         </span>
       </div>
       <div className="flex items-center gap-3 text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
-        <span>卖 {fmtIsk(detail?.latest_sell_price ?? activeItem.last_sell_price, 2)}</span>
-        <span>买 {fmtIsk(detail?.latest_buy_price ?? activeItem.last_buy_price, 2)}</span>
+        <span>{t("monitor.common.sell")} {fmtIsk(detail?.latest_sell_price ?? activeItem.last_sell_price, 2)}</span>
+        <span>{t("monitor.common.buy")} {fmtIsk(detail?.latest_buy_price ?? activeItem.last_buy_price, 2)}</span>
         <span className={`font-semibold ${pctClass(activeItem.added_chg_pct)}`}>
-          较加入 {fmtPct(activeItem.added_chg_pct)}
+          {t("monitor.watchlist.vsAdded")} {fmtPct(activeItem.added_chg_pct)}
         </span>
       </div>
     </div>
@@ -63,7 +66,7 @@ export const WatchlistDetailHeader: React.FC<WatchlistDetailHeaderProps> = ({
 
     <div className="flex items-center gap-1.5">
       <RhineInput
-        label="备注"
+        label={t("monitor.watchlist.note")}
         value={noteDraft}
         onChange={(e) => onNoteDraftChange(e.target.value)}
         onBlur={() => void onSaveNote()}
@@ -72,30 +75,31 @@ export const WatchlistDetailHeader: React.FC<WatchlistDetailHeaderProps> = ({
             e.currentTarget.blur();
           }
         }}
-        placeholder="回车/失焦保存"
+        placeholder={t("monitor.watchlist.notePlaceholder")}
         className="w-40"
         disabled={savingNote}
       />
       <RhineButton size="compact" onClick={() => onOpenThreshold(activeItem, "buy")}>
-        设进料线
+        {t("monitor.watchlist.setFeedLine")}
       </RhineButton>
       <RhineButton size="compact" onClick={() => onOpenThreshold(activeItem, "sell")}>
-        设出货线
+        {t("monitor.watchlist.setSellLine")}
       </RhineButton>
       <RhineButton size="compact" onClick={() => void onCopyMultibuy(activeItem, 1)}>
-        复制 Multibuy
+        {t("monitor.common.copyMultibuy")}
       </RhineButton>
       {onOpenItemDetail && (
         <RhineButton
           size="compact"
           onClick={() => onOpenItemDetail(activeItem.type_id, activeItem.name, activeItem.region_id)}
         >
-          详情抽屉
+          {t("monitor.watchlist.detailDrawer")}
         </RhineButton>
       )}
       <RhineButton size="compact" variant="primary" onClick={onAskWithRefLines}>
-        带划线问 AI
+        {t("monitor.watchlist.askAiWithLines")}
       </RhineButton>
     </div>
   </div>
-);
+  );
+};

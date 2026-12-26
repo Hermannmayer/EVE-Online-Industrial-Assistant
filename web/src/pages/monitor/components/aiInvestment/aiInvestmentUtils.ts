@@ -2,50 +2,50 @@
 
 import type { BriefCard, BriefHistoryRow, BriefScope } from "../../types/aiInvestment";
 
-export const SCOPE_OPTIONS: Array<{ key: BriefScope; label: string }> = [
-  { key: "market", label: "综合大盘" },
-  { key: "watchlist", label: "我的关注" },
-  { key: "inventory", label: "我的机库与产线" },
+export const SCOPE_OPTIONS: Array<{ key: BriefScope; labelKey: string }> = [
+  { key: "market", labelKey: "monitor.ai.scopeMarket" },
+  { key: "watchlist", labelKey: "monitor.ai.scopeWatchlist" },
+  { key: "inventory", labelKey: "monitor.ai.scopeInventory" },
 ];
 
 export const CAPITAL_OPTIONS = [
-  { key: "lt10b", label: "<10亿" },
-  { key: "10-50b", label: "10–50亿" },
-  { key: "50-200b", label: "50–200亿" },
-  { key: "gt200b", label: ">200亿" },
+  { key: "lt10b", labelKey: "monitor.ai.capitalLt10b" },
+  { key: "10-50b", labelKey: "monitor.ai.capital10to50b" },
+  { key: "50-200b", labelKey: "monitor.ai.capital50to200b" },
+  { key: "gt200b", labelKey: "monitor.ai.capitalGt200b" },
 ] as const;
 
 export const FOCUS_OPTIONS = [
-  { key: "manufacturing", label: "T1/T2 制造" },
-  { key: "faction_lp", label: "势力与LP" },
-  { key: "materials", label: "原料囤货" },
-  { key: "hauling", label: "跨区搬砖" },
+  { key: "manufacturing", labelKey: "monitor.ai.focusManufacturing" },
+  { key: "faction_lp", labelKey: "monitor.ai.focusFactionLp" },
+  { key: "materials", labelKey: "monitor.ai.focusMaterials" },
+  { key: "hauling", labelKey: "monitor.ai.focusHauling" },
 ] as const;
 
 export const RISK_OPTIONS = [
-  { key: "conservative", label: "稳健" },
-  { key: "balanced", label: "均衡" },
-  { key: "aggressive", label: "激进" },
+  { key: "conservative", labelKey: "monitor.ai.riskConservative" },
+  { key: "balanced", labelKey: "monitor.ai.riskBalanced" },
+  { key: "aggressive", labelKey: "monitor.ai.riskAggressive" },
 ] as const;
 
-export const QUICK_PROMPTS: Record<BriefScope, string[]> = {
+export const QUICK_PROMPT_KEYS: Record<BriefScope, string[]> = {
   market: [
-    "本周适合囤什么原料？",
-    "当前大盘哪个产业链毛利扩张最明显？",
-    "当前拔脑农场盈亏分析",
-    "帮我挑高流动性 LP 变现品",
+    "monitor.ai.promptMarketStock",
+    "monitor.ai.promptMarketMargin",
+    "monitor.ai.promptMarketSkillFarm",
+    "monitor.ai.promptMarketLp",
   ],
   watchlist: [
-    "我关注的物品哪些接近买点？",
-    "关注清单里哪些风险偏高需警惕？",
-    "对比我关注标的的近期流动性与价差",
-    "帮我规划关注物品的分批建仓/止盈",
+    "monitor.ai.promptWatchBuyPoint",
+    "monitor.ai.promptWatchRisk",
+    "monitor.ai.promptWatchLiquidity",
+    "monitor.ai.promptWatchPlan",
   ],
   inventory: [
-    "诊断我机库哪些货该优先清仓",
-    "我的活跃制造计划原料成本有何变动？",
-    "当前库存有哪些物料急需低位补料？",
-    "机库现有材料最适合转产什么成品？",
+    "monitor.ai.promptInvClear",
+    "monitor.ai.promptInvMaterialCost",
+    "monitor.ai.promptInvRestock",
+    "monitor.ai.promptInvConvert",
   ],
 };
 
@@ -66,16 +66,27 @@ export function numOpt(v: unknown): number | null {
   return v !== null && v !== undefined && Number.isFinite(n) && n > 0 ? n : null;
 }
 
-export function directionBadge(dir: string | undefined): { label: string; tone: "green" | "red" | "purple" | "neutral" } | null {
+export function directionBadge(dir: string | undefined): { labelKey: string; tone: "green" | "red" | "purple" | "neutral" } | null {
   const d = String(dir || "").toLowerCase();
-  if (d === "long") return { label: "做多", tone: "green" };
-  if (d === "short") return { label: "看空", tone: "red" };
-  if (d === "arb") return { label: "套利", tone: "purple" };
-  if (d === "neutral") return { label: "观望", tone: "neutral" };
+  if (d === "long") return { labelKey: "monitor.ai.directionLong", tone: "green" };
+  if (d === "short") return { labelKey: "monitor.ai.directionShort", tone: "red" };
+  if (d === "arb") return { labelKey: "monitor.ai.directionArbitrage", tone: "purple" };
+  if (d === "neutral") return { labelKey: "monitor.ai.directionNeutral", tone: "neutral" };
   return null;
 }
 
-export function categoryTone(cat: string | undefined): "cyan" | "yellow" | "green" | "purple" | "red" | "primary" {
+type CategoryTone = "cyan" | "yellow" | "green" | "purple" | "red" | "primary";
+
+const CATEGORY_TOKEN_TONES: Record<string, CategoryTone> = {
+  ACCENT_CYAN: "cyan",
+  ACCENT_ORANGE: "yellow",
+  ACCENT_YELLOW: "yellow",
+  ACCENT_GREEN: "green",
+  ACCENT_PURPLE: "purple",
+  ACCENT_RED: "red",
+};
+
+export function categoryTone(cat: string | undefined): CategoryTone {
   const s = String(cat || "");
   if (s.includes("产线") || s.includes("制造")) return "cyan";
   if (s.includes("止盈") || s.includes("清仓") || s.includes("库存")) return "yellow";
@@ -83,6 +94,11 @@ export function categoryTone(cat: string | undefined): "cyan" | "yellow" | "gree
   if (s.includes("套利") || s.includes("周期") || s.includes("LP")) return "purple";
   if (s.includes("风险")) return "red";
   return "primary";
+}
+
+export function cardCategoryTone(card: BriefCard): CategoryTone {
+  const token = String((card as BriefCard & { categoryToken?: string }).categoryToken || "").trim().toUpperCase();
+  return CATEGORY_TOKEN_TONES[token] ?? categoryTone(card.category);
 }
 
 export function riskTone(risk: string | undefined): "red" | "yellow" | "green" | "neutral" {

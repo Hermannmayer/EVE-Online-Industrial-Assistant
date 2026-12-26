@@ -1,6 +1,7 @@
 /** 市场脉搏交易信号表与生产计划成本影响表的状态和数据行为。 */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
@@ -25,6 +26,7 @@ export const usePulseMoverTables = ({
   refreshToken,
   onSelectItem,
 }: Required<Pick<PulseMoverTablesProps, "regionId" | "refreshToken" | "onSelectItem">>) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const storeAskAi = useShellStore((s) => s.askAi);
 
@@ -74,20 +76,24 @@ export const usePulseMoverTables = ({
             next.delete(typeId);
             return next;
           });
-          pushToast("关注列表", `已取消关注「${name}」`, "info");
+          pushToast(t("monitor.common.watchlist"), t("monitor.common.unfollowed", { name }), "info");
         } else {
           await apiSend("POST", "/api/pulse/watchlist", {
             type_id: typeId,
             region_id: regionId,
           });
           setWatchedIds((prev) => new Set(prev).add(typeId));
-          pushToast("关注列表", `已加入关注「${name}」`, "success");
+          pushToast(t("monitor.common.watchlist"), t("monitor.common.followed", { name }), "success");
         }
       } catch (err) {
-        pushToast("关注列表", `操作失败：${String(err)}`, "error");
+        pushToast(
+          t("monitor.common.watchlist"),
+          t("monitor.common.actionFailed", { error: String(err) }),
+          "error"
+        );
       }
     },
-    [watchedIds, regionId, pushToast]
+    [watchedIds, regionId, pushToast, t]
   );
 
   useEffect(() => {
@@ -142,10 +148,10 @@ export const usePulseMoverTables = ({
 
   const signalExplain =
     signalTab === "pullback"
-      ? "近 7 日明显回调且流动性充足的常用原料，适合分批挂买单抄底备料"
+      ? t("monitor.pulse.signalExplainPullback")
       : signalTab === "volume"
-      ? "近 3 日成交显著放量且价格异动的高流动商品，留意补货或出货窗口"
-      : "当前买一卖一扣税后仍具可观净价差的活跃商品，适合挂单做市套利";
+      ? t("monitor.pulse.signalExplainVolume")
+      : t("monitor.pulse.signalExplainSpread");
 
   const moverColumns = useMemo<ColumnDef<MoverRow, unknown>[]>(
     () =>
@@ -155,16 +161,20 @@ export const usePulseMoverTables = ({
         onToggleWatch: handleToggleWatch,
         onSelectItem,
         onAskAi: storeAskAi,
+        t,
       }),
-    [signalTab, watchedIds, handleToggleWatch, onSelectItem, storeAskAi]
+    [signalTab, watchedIds, handleToggleWatch, onSelectItem, storeAskAi, t]
   );
 
   const planColumns = useMemo<ColumnDef<PlanImpactRow, unknown>[]>(
-    () => buildPlanColumns({ onSelectItem }),
-    [onSelectItem]
+    () => buildPlanColumns({ onSelectItem, t }),
+    [onSelectItem, t]
   );
 
-  const alertColumns = useMemo<ColumnDef<AffectedAlertRow, unknown>[]>(() => buildAlertColumns(), []);
+  const alertColumns = useMemo<ColumnDef<AffectedAlertRow, unknown>[]>(
+    () => buildAlertColumns(t),
+    [t]
+  );
 
   const handleMoverRowClick = (row: MoverRow) => onSelectItem(row.type_id, row.name);
   const handlePlanRowClick = (row: PlanImpactRow) => onSelectItem(row.product_type_id, row.plan_name);
@@ -177,29 +187,29 @@ export const usePulseMoverTables = ({
       runs: 1,
       parallels: 1,
     })
-      .then(() => pushToast("已加入制造列表", row.name, "success"))
-      .catch((err) => pushToast("加入制造列表失败", String(err), "error"));
+      .then(() => pushToast(t("monitor.common.addedToIndustryList"), row.name, "success"))
+      .catch((err) => pushToast(t("monitor.common.addToIndustryListFailed"), String(err), "error"));
   };
 
   const handleCopyMultibuy = (row: MoverRow) => {
     const line = formatMultibuyClean(row.name, 1);
     if (line) {
       void copyToClipboard(line);
-      pushToast("已复制 Multibuy", line, "success");
+      pushToast(t("monitor.common.copiedMultibuy"), line, "success");
     }
   };
 
   const getMoverContextMenu = (row: MoverRow): TableContextItem<MoverRow>[] => [
     {
-      label: "打开详情抽屉",
+      label: t("monitor.common.openDetailDrawer"),
       onClick: () => onSelectItem(row.type_id, row.name),
     },
     {
-      label: "加入制造列表",
+      label: t("monitor.common.addToIndustryList"),
       onClick: () => handleAddToPlan(row),
     },
     {
-      label: "复制 Multibuy",
+      label: t("monitor.common.copyMultibuy"),
       onClick: () => handleCopyMultibuy(row),
     },
   ];

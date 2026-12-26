@@ -1,6 +1,7 @@
 /** 关注列表面板的备注、阈值、删除、右键菜单与全屏状态 Hook。 */
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type {
   Dispatch,
   KeyboardEvent as ReactKeyboardEvent,
@@ -53,6 +54,7 @@ export function useWatchlistEdit({
   pushToast,
   dispatchAi,
 }: UseWatchlistEditArgs) {
+  const { t } = useTranslation();
   const [noteDraft, setNoteDraft] = useState<string>("");
   const [savingNote, setSavingNote] = useState(false);
   const [fullscreenChart, setFullscreenChart] = useState<null | "kline" | "bom">(null);
@@ -89,9 +91,9 @@ export function useWatchlistEdit({
           ? { ...prev, note: noteDraft, item: { ...prev.item, note: noteDraft } }
           : prev
       );
-      pushToast("备注已保存", activeItem.name, "success");
+      pushToast(t("monitor.watchlist.noteSaved"), activeItem.name, "success");
     } catch (err) {
-      pushToast("保存备注失败", String(err), "error");
+      pushToast(t("monitor.watchlist.noteSaveFailed"), String(err), "error");
     } finally {
       setSavingNote(false);
     }
@@ -129,7 +131,7 @@ export function useWatchlistEdit({
     if (raw !== "") {
       const n = Number(raw);
       if (!Number.isFinite(n) || n < 0) {
-        setThresholdDlg((d) => ({ ...d, error: "请输入非负数字（留空清除阈值）" }));
+        setThresholdDlg((d) => ({ ...d, error: t("monitor.watchlist.threshold.invalid") }));
         return;
       }
       parsed = n === 0 ? null : n;
@@ -148,8 +150,14 @@ export function useWatchlistEdit({
       }
       void checkAlerts(false);
       pushToast(
-        thresholdDlg.kind === "buy" ? "买价阈值已更新" : "卖价阈值已更新",
-        `${target.name} → ${parsed === null ? "已清除" : `${fmtNum(parsed, 2)} ISK`}`,
+        thresholdDlg.kind === "buy"
+          ? t("monitor.watchlist.threshold.buyUpdated")
+          : t("monitor.watchlist.threshold.sellUpdated"),
+        `${target.name} → ${
+          parsed === null
+            ? t("monitor.watchlist.threshold.cleared")
+            : `${fmtNum(parsed, 2)} ISK`
+        }`,
         "success"
       );
     } catch (err) {
@@ -182,9 +190,9 @@ export function useWatchlistEdit({
       setDeleteTarget(null);
       await loadList(true);
       if (selectedId === removedId) setDetail(null);
-      pushToast("已取消关注", deleteTarget.name, "info");
+      pushToast(t("monitor.watchlist.unfollowed"), deleteTarget.name, "info");
     } catch (err) {
-      pushToast("删除失败", String(err), "error");
+      pushToast(t("monitor.watchlist.deleteFailed"), String(err), "error");
     } finally {
       setDeleting(false);
     }
@@ -194,18 +202,28 @@ export function useWatchlistEdit({
     const line = formatMultibuyClean(item.name, qty);
     if (!line) return;
     await copyToClipboard(line);
-    pushToast("已复制 Multibuy", line, "success");
+    pushToast(t("monitor.common.copiedMultibuy"), line, "success");
   };
 
   const handleAskWithRefLines = () => {
     if (!activeItem) return;
     const refs = (detail?.ref_lines || [])
       .map((r) => `${r.label} ${fmtIsk(r.value, 2)} ISK`)
-      .join("、");
+      .join(t("monitor.watchlist.aiPrompt.refSeparator"));
     const prompt = [
-      `请分析关注物品「${activeItem.name}」（type_id=${activeItem.type_id}，枢纽 ${activeItem.region}）。`,
-      `当前卖价 ${fmtIsk(detail?.latest_sell_price ?? activeItem.last_sell_price, 2)} ISK，买价 ${fmtIsk(detail?.latest_buy_price ?? activeItem.last_buy_price, 2)} ISK，较加入 ${fmtPct(activeItem.added_chg_pct)}。`,
-      refs ? `参考线：${refs}。` : "暂未设置参考线，请结合近 90 日区间给出进料与止盈建议。",
+      t("monitor.watchlist.aiPrompt.intro", {
+        name: activeItem.name,
+        typeId: activeItem.type_id,
+        region: activeItem.region,
+      }),
+      t("monitor.watchlist.aiPrompt.prices", {
+        sell: fmtIsk(detail?.latest_sell_price ?? activeItem.last_sell_price, 2),
+        buy: fmtIsk(detail?.latest_buy_price ?? activeItem.last_buy_price, 2),
+        change: fmtPct(activeItem.added_chg_pct),
+      }),
+      refs
+        ? t("monitor.watchlist.aiPrompt.refLines", { refs })
+        : t("monitor.watchlist.aiPrompt.noRefLines"),
     ].join(" ");
     dispatchAi(prompt, [
       { id: `item:${activeItem.type_id}`, label: activeItem.name, type: "item" },

@@ -2,6 +2,7 @@
 
 import React from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 import type * as echarts from "echarts";
 import { RhineButton } from "../../../../components/ui/RhineControls";
 import { RhineChartStage, RhineEChart } from "../../../../components/chart/RhineEChart";
@@ -10,9 +11,9 @@ import type { PlexSpBrainMode, PlexSpChartMode } from "../../types/plexSp";
 const ACCOUNT_COUNTS = [1, 3, 5, 10] as const;
 
 const DAY_OPTIONS = [
-  { days: 90, label: "近 90 天" },
-  { days: 180, label: "近 180 天" },
-  { days: 365, label: "近 1 年 (365天)" },
+  { days: 90, labelKey: "monitor.common.last90Days" },
+  { days: 180, labelKey: "monitor.common.last180Days" },
+  { days: 365, labelKey: "monitor.plex.last1Year" },
 ] as const;
 
 interface PlexSpChartPanelProps {
@@ -42,9 +43,10 @@ export const PlexSpChartPanel: React.FC<PlexSpChartPanelProps> = ({
   plexChartOption,
   brainChartOption,
 }) => {
+  const { t } = useTranslation();
   return (
     <RhineChartStage
-      title={chartMode === "plex" ? "PLEX 日K线与 90d / 365d 分位参考线" : "SP 农场收益曲线（1 / 3 / 5 / 10 账号）"}
+      title={chartMode === "plex" ? t("monitor.plex.plexChartTitle") : t("monitor.plex.brainChartTitle")}
       note={note}
       initialHeight={360}
       minHeight={280}
@@ -58,14 +60,14 @@ export const PlexSpChartPanel: React.FC<PlexSpChartPanelProps> = ({
             variant={chartMode === "plex" ? "primary" : "default"}
             onClick={() => setChartMode("plex")}
           >
-            PLEX 日K线
+            {t("monitor.plex.plexDailyKline")}
           </RhineButton>
           <RhineButton
             size="compact"
             variant={chartMode === "brain" ? "primary" : "default"}
             onClick={() => setChartMode("brain")}
           >
-            SP 农场收益曲线
+            {t("monitor.plex.spFarmCurve")}
           </RhineButton>
 
           {chartMode === "brain" && (
@@ -73,9 +75,9 @@ export const PlexSpChartPanel: React.FC<PlexSpChartPanelProps> = ({
               <span className="h-4 w-[1px] bg-[var(--border)] mx-0.5" />
               {(
                 [
-                  { key: "tube", label: "单管净利" },
-                  { key: "monthly_gross", label: "月毛利" },
-                  { key: "monthly_net", label: "月净利(含月卡)" },
+                  { key: "tube", labelKey: "monitor.plex.singleTubeNet" },
+                  { key: "monthly_gross", labelKey: "monitor.plex.monthlyGross" },
+                  { key: "monthly_net", labelKey: "monitor.plex.monthlyNet" },
                 ] as const
               ).map((m) => (
                 <RhineButton
@@ -84,7 +86,7 @@ export const PlexSpChartPanel: React.FC<PlexSpChartPanelProps> = ({
                   variant={brainMode === m.key ? "primary" : "default"}
                   onClick={() => setBrainMode(m.key)}
                 >
-                  {m.label}
+                  {t(m.labelKey)}
                 </RhineButton>
               ))}
               {brainMode !== "tube" && (
@@ -97,7 +99,7 @@ export const PlexSpChartPanel: React.FC<PlexSpChartPanelProps> = ({
                       variant={selectedAccounts.includes(n) ? "primary" : "default"}
                       onClick={() => toggleAccountSeries(n)}
                     >
-                      {n}号
+                      {t("monitor.plex.accountButton", { n })}
                     </RhineButton>
                   ))}
                 </>
@@ -113,7 +115,7 @@ export const PlexSpChartPanel: React.FC<PlexSpChartPanelProps> = ({
                 variant={days === opt.days ? "primary" : "default"}
                 onClick={() => setDays(opt.days)}
               >
-                {opt.label}
+                {t(opt.labelKey)}
               </RhineButton>
             ))}
           </div>

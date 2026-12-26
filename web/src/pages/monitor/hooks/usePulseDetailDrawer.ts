@@ -1,6 +1,7 @@
 /** 市场脉搏单品详情抽屉的状态、请求与图表行为。 */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type * as echarts from "echarts";
 import { apiGet, fmtIsk } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
@@ -18,6 +19,7 @@ export const usePulseDetailDrawer = ({
   onClose,
   onAskAi,
 }: Pick<PulseDetailDrawerProps, "open" | "typeId" | "name" | "regionId" | "onClose" | "onAskAi">) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const storeAskAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
@@ -42,7 +44,7 @@ export const usePulseDetailDrawer = ({
       .catch((err) => {
         if (!cancelled) {
           setData(null);
-          pushToast("读取单品详情失败", String(err), "error");
+          pushToast(t("monitor.pulse.loadItemDetailFailed"), String(err), "error");
         }
       })
       .finally(() => {
@@ -51,7 +53,7 @@ export const usePulseDetailDrawer = ({
     return () => {
       cancelled = true;
     };
-  }, [open, typeId, regionId, days, pushToast]);
+  }, [open, typeId, regionId, days, pushToast, t]);
 
   useEffect(() => {
     if (!open) {
@@ -75,13 +77,13 @@ export const usePulseDetailDrawer = ({
   }, [data]);
 
   const chartOption = useMemo<echarts.EChartsOption>(
-    () => buildPulseDetailOption(data, chartType, effectiveRefs),
-    [data, chartType, effectiveRefs]
+    () => buildPulseDetailOption(data, chartType, effectiveRefs, t),
+    [data, chartType, effectiveRefs, t]
   );
 
   const displayName = data?.name || name || `Type #${typeId}`;
   const advice = data?.advice;
-  const vMeta = verdictMeta(advice?.verdict);
+  const vMeta = verdictMeta(advice?.verdict, t);
 
   const handleCopyMultibuy = async () => {
     const raw = data?.multibuy_text || `${displayName} 1`;
@@ -98,11 +100,18 @@ export const usePulseDetailDrawer = ({
       .join("\n");
     if (!cleaned) return;
     await copyToClipboard(cleaned);
-    pushToast("已复制 Multibuy", cleaned, "success");
+    pushToast(t("monitor.common.copiedMultibuy"), cleaned, "success");
   };
 
   const handleAskAi = () => {
-    const prompt = `请深入分析物品「${displayName}」(type_id=${typeId}) 当前卖价 ${fmtIsk(data?.latest_sell_price, 2)} / 买价 ${fmtIsk(data?.latest_buy_price, 2)}，1-Tick 建议：${advice?.buyAdvice || "—"} / ${advice?.sellAdvice || "—"}。`;
+    const prompt = t("monitor.pulse.aiPromptDeepItem", {
+      name: displayName,
+      typeId,
+      sell: fmtIsk(data?.latest_sell_price, 2),
+      buy: fmtIsk(data?.latest_buy_price, 2),
+      buyAdvice: advice?.buyAdvice || "—",
+      sellAdvice: advice?.sellAdvice || "—",
+    });
     const pills = [{ id: `item:${typeId}`, label: displayName, type: "item" }];
     if (onAskAi) {
       onAskAi(prompt, pills);

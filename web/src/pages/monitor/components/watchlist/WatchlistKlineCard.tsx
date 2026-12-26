@@ -1,6 +1,7 @@
 /** 关注列表面板右侧的单品 K 线图表容器。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type * as echarts from "echarts";
 import { RhineButton } from "../../../../components/ui/RhineControls";
 import { RhineChartStage, RhineEChart } from "../../../../components/chart/RhineEChart";
@@ -25,10 +26,12 @@ export const WatchlistKlineCard: React.FC<WatchlistKlineCardProps> = ({
   klineOption,
   onKlineDaysChange,
   onFullscreenChange,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <RhineChartStage
-    title="单品 K 线与价格参考线"
-    note={detail?.source ? `数据源：${detail.source}` : ""}
+    title={t("monitor.watchlist.kline.title")}
+    note={detail?.source ? t("monitor.watchlist.kline.source", { source: detail.source }) : ""}
     initialHeight={260}
     minHeight={180}
     persistKey="watchlist_kline"
@@ -43,7 +46,7 @@ export const WatchlistKlineCard: React.FC<WatchlistKlineCardProps> = ({
             variant={klineDays === d ? "primary" : "default"}
             onClick={() => onKlineDaysChange(d)}
           >
-            {d}天
+              {t("monitor.common.daysShort", { days: d })}
           </RhineButton>
         ))}
       </div>
@@ -71,11 +74,11 @@ export const WatchlistKlineCard: React.FC<WatchlistKlineCardProps> = ({
       <div className="flex-1 min-h-0">
         {detailLoading && !detail ? (
           <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
-            加载 K 线中...
+            {t("monitor.watchlist.kline.loading")}
           </div>
         ) : (detail?.candles?.length || 0) === 0 ? (
           <div className="h-full flex items-center justify-center text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-base)" }}>
-            本地暂无成交历史（请先在顶部「数据同步」同步行情历史）
+            {t("monitor.watchlist.kline.empty")}
           </div>
         ) : (
           <RhineEChart option={klineOption} height="100%" />
@@ -83,4 +86,5 @@ export const WatchlistKlineCard: React.FC<WatchlistKlineCardProps> = ({
       </div>
     </div>
   </RhineChartStage>
-);
+  );
+};

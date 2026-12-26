@@ -1,10 +1,13 @@
 /** 关注列表面板的 K 线与制造材料 ECharts 配置构建纯函数。 */
 
 import type * as echarts from "echarts";
+import type { TFunction } from "i18next";
 import { fmtIsk } from "../../../../lib/api";
 import type { WatchDetailPayload } from "../../types/watchlist";
 
-export function buildKlineOption(detail: WatchDetailPayload | null): echarts.EChartsOption {
+export function buildKlineOption(detail: WatchDetailPayload | null, t: TFunction): echarts.EChartsOption {
+  const klineLabel = t("monitor.common.kline");
+  const volumeLabel = t("monitor.common.volume");
   const candles = detail?.candles || [];
   const dates = candles.map((c) => c.date);
   const ohlc = candles.map((c) => [c.open, c.close, c.low, c.high]);
@@ -35,7 +38,7 @@ export function buildKlineOption(detail: WatchDetailPayload | null): echarts.ECh
       top: 2,
       left: 8,
       textStyle: { fontSize: 10 },
-      data: ["K线", "MA5", "MA10", "MA20"],
+      data: [klineLabel, "MA5", "MA10", "MA20"],
     },
     tooltip: { trigger: "axis", axisPointer: { type: "cross" } },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
@@ -60,7 +63,7 @@ export function buildKlineOption(detail: WatchDetailPayload | null): echarts.ECh
     ],
     series: [
       {
-        name: "K线",
+        name: klineLabel,
         type: "candlestick",
         data: ohlc,
         itemStyle: {
@@ -74,7 +77,7 @@ export function buildKlineOption(detail: WatchDetailPayload | null): echarts.ECh
       { name: "MA5", type: "line", data: ma5, smooth: true, showSymbol: false, lineStyle: { width: 1.2, color: "#f5b82e" } },
       { name: "MA10", type: "line", data: ma10, smooth: true, showSymbol: false, lineStyle: { width: 1.2, color: "#22d3ee" } },
       { name: "MA20", type: "line", data: ma20, smooth: true, showSymbol: false, lineStyle: { width: 1.2, color: "#a78bfa" } },
-      { name: "成交量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols },
+      { name: volumeLabel, type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols },
     ],
   };
 }

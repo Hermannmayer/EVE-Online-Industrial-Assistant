@@ -2,18 +2,19 @@
 
 import React from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../../lib/api";
 import { RhineButton, RhineCard, RhineInput } from "../../../../components/ui/RhineControls";
 import type { TrainingProfile } from "../../types/plexSp";
 import { fmtSignedIsk, valueToneClass } from "./plexSpFormat";
 
 const REMAP_OPTIONS = [
-  { key: "mapped", label: "专精 27/21" },
-  { key: "balanced", label: "均衡 20/20" },
+  { key: "mapped", labelKey: "monitor.plex.remapSpecialized" },
+  { key: "balanced", labelKey: "monitor.plex.remapBalanced" },
 ] as const;
 
 const IMPLANT_OPTIONS = [
-  { val: 0, label: "无" },
+  { val: 0, labelKey: "monitor.plex.none" },
   { val: 3, label: "+3" },
   { val: 4, label: "+4" },
   { val: 5, label: "+5" },
@@ -27,9 +28,9 @@ const TIER_OPTIONS = [
 ] as const;
 
 const MONTHLY_PLEX_PRESETS = [
-  { val: 500, label: "500 PLEX (原价)" },
-  { val: 325, label: "325 PLEX (年卡折合)" },
-  { val: 200, label: "200 PLEX (MCT折合)" },
+  { val: 500, labelKey: "monitor.plex.plexPresetBase" },
+  { val: 325, labelKey: "monitor.plex.plexPresetYearly" },
+  { val: 200, labelKey: "monitor.plex.plexPresetMct" },
 ] as const;
 
 interface PlexSpTrainingCardProps {
@@ -63,12 +64,13 @@ export const PlexSpTrainingCard: React.FC<PlexSpTrainingCardProps> = ({
   profile,
   skillFarmMonthlyNet,
 }) => {
+  const { t } = useTranslation();
   return (
-    <RhineCard title="角色 SP 训练档案与订阅参数" className="shrink-0">
+    <RhineCard title={t("monitor.plex.trainingCardTitle")} className="shrink-0">
       <div className="p-2.5 flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2" style={{ fontSize: "var(--fs-sm)" }}>
           <div className="flex items-center gap-1">
-            <span className="text-[var(--text-secondary)]">属性分配：</span>
+            <span className="text-[var(--text-secondary)]">{t("monitor.plex.attributeAllocation")}</span>
             {REMAP_OPTIONS.map((opt) => (
               <RhineButton
                 key={opt.key}
@@ -76,13 +78,13 @@ export const PlexSpTrainingCard: React.FC<PlexSpTrainingCardProps> = ({
                 variant={remapMode === opt.key ? "primary" : "default"}
                 onClick={() => setRemapMode(opt.key)}
               >
-                {opt.label}
+                {t(opt.labelKey)}
               </RhineButton>
             ))}
           </div>
 
           <div className="flex items-center gap-1">
-            <span className="text-[var(--text-secondary)]">脑插：</span>
+            <span className="text-[var(--text-secondary)]">{t("monitor.plex.implantsLabel")}</span>
             {IMPLANT_OPTIONS.map((opt) => (
               <RhineButton
                 key={opt.val}
@@ -90,13 +92,13 @@ export const PlexSpTrainingCard: React.FC<PlexSpTrainingCardProps> = ({
                 variant={implantBonus === opt.val ? "primary" : "default"}
                 onClick={() => setImplantBonus(opt.val)}
               >
-                {opt.label}
+                {"labelKey" in opt ? t(opt.labelKey) : opt.label}
               </RhineButton>
             ))}
           </div>
 
           <div className="flex items-center gap-1">
-            <span className="text-[var(--text-secondary)]">生物学：</span>
+            <span className="text-[var(--text-secondary)]">{t("monitor.plex.biologyLabel")}</span>
             {[0, 1, 2, 3, 4, 5].map((lv) => (
               <RhineButton
                 key={lv}
@@ -110,7 +112,7 @@ export const PlexSpTrainingCard: React.FC<PlexSpTrainingCardProps> = ({
           </div>
 
           <div className="flex items-center gap-1">
-            <span className="text-[var(--text-secondary)]">角色 SP：</span>
+            <span className="text-[var(--text-secondary)]">{t("monitor.plex.characterSpLabel")}</span>
             {TIER_OPTIONS.map((opt) => (
               <RhineButton
                 key={opt.key}
@@ -125,7 +127,7 @@ export const PlexSpTrainingCard: React.FC<PlexSpTrainingCardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2" style={{ fontSize: "var(--fs-sm)" }}>
-          <span className="text-[var(--text-secondary)]">单月订阅成本：</span>
+          <span className="text-[var(--text-secondary)]">{t("monitor.plex.monthlySubscriptionCost")}</span>
           {MONTHLY_PLEX_PRESETS.map((opt) => (
             <RhineButton
               key={opt.val}
@@ -133,11 +135,11 @@ export const PlexSpTrainingCard: React.FC<PlexSpTrainingCardProps> = ({
               variant={monthlyPlex === opt.val ? "primary" : "default"}
               onClick={() => setMonthlyPlex(opt.val)}
             >
-              {opt.label}
+              {t(opt.labelKey)}
             </RhineButton>
           ))}
           <RhineInput
-            label="自定义"
+            label={t("monitor.plex.custom")}
             type="number"
             min={50}
             max={1000}
@@ -149,25 +151,27 @@ export const PlexSpTrainingCard: React.FC<PlexSpTrainingCardProps> = ({
 
         <div className="flex flex-wrap items-center gap-5 pt-1 border-t border-[var(--border)]/60" style={{ fontSize: "var(--fs-sm)" }}>
           <span>
-            <span className="text-[var(--text-secondary)]">训练速度：</span>
+            <span className="text-[var(--text-secondary)]">{t("monitor.plex.trainingSpeed")}</span>
             <strong className="text-[var(--text-primary)] tabular-nums">
               {profile?.sp_per_hour != null ? `${fmtNum(profile.sp_per_hour, 0)} SP/h` : "—"}
             </strong>
           </span>
           <span>
-            <span className="text-[var(--text-secondary)]">月产 SP：</span>
+            <span className="text-[var(--text-secondary)]">{t("monitor.plex.monthlySpProduced")}</span>
             <strong className="text-[var(--text-primary)] tabular-nums">
               {profile?.monthly_sp != null ? `${fmtNum(profile.monthly_sp, 0)} SP` : "—"}
             </strong>
           </span>
           <span>
-            <span className="text-[var(--text-secondary)]">月可提取：</span>
+            <span className="text-[var(--text-secondary)]">{t("monitor.plex.monthlyExtractable")}</span>
             <strong className="text-[var(--accent-green)] tabular-nums">
-              {profile?.monthly_extractions != null ? `${profile.monthly_extractions.toFixed(2)} 管/月` : "—"}
+              {profile?.monthly_extractions != null
+                ? t("monitor.plex.extractionsPerMonth", { value: profile.monthly_extractions.toFixed(2) })
+                : "—"}
             </strong>
           </span>
           <span>
-            <span className="text-[var(--text-secondary)]">单号月净盈亏：</span>
+            <span className="text-[var(--text-secondary)]">{t("monitor.plex.monthlyNetPerAccount")}</span>
             <strong className={`tabular-nums ${valueToneClass(skillFarmMonthlyNet)}`}>
               {fmtSignedIsk(skillFarmMonthlyNet, 0)}
             </strong>

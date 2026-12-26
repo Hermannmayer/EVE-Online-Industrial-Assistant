@@ -1,6 +1,7 @@
 /** 关注列表面板右侧的制造材料走势与 BOM 成本表卡片。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import type * as echarts from "echarts";
 import { RhineCard } from "../../../../components/ui/RhineControls";
@@ -34,9 +35,11 @@ export const WatchlistMaterialsCard: React.FC<WatchlistMaterialsCardProps> = ({
   onFullscreenChange,
   onCopyMultibuy,
   onOpenItemDetail,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <RhineCard
-    title="制造材料（2 级 BOM 归一化基期=100）"
+    title={t("monitor.watchlist.materials.cardTitle")}
     extra={
       <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] cursor-pointer select-none" style={{ fontSize: "var(--fs-sm)" }}>
         <input
@@ -45,7 +48,7 @@ export const WatchlistMaterialsCard: React.FC<WatchlistMaterialsCardProps> = ({
           onChange={(e) => onShowMaterialsChange(e.target.checked)}
           className="accent-[var(--primary)]"
         />
-        显示制造材料
+        {t("monitor.watchlist.materials.show")}
       </label>
     }
   >
@@ -59,7 +62,7 @@ export const WatchlistMaterialsCard: React.FC<WatchlistMaterialsCardProps> = ({
 
         {(detail?.bom_series?.length || 0) > 0 && (
           <RhineChartStage
-            title="材料走势（基期=100）"
+            title={t("monitor.watchlist.materials.shortTitle")}
             initialHeight={220}
             minHeight={160}
             persistKey="watchlist_bom"
@@ -75,18 +78,22 @@ export const WatchlistMaterialsCard: React.FC<WatchlistMaterialsCardProps> = ({
             data={detail?.bom_rows || []}
             columns={bomColumns}
             persistKey="watchlist_bom_table"
-            emptyText={detailLoading ? "展开 BOM 中..." : "该物品暂无可展开的 2 级制造材料"}
+            emptyText={
+              detailLoading
+                ? t("monitor.watchlist.materials.loading")
+                : t("monitor.watchlist.materials.empty")
+            }
             onRowDoubleClick={(row) =>
               onOpenItemDetail?.(row.type_id, row.name, regionId)
             }
             getContextMenu={(row) => [
               {
-                label: "查看详情抽屉",
+                label: t("monitor.watchlist.materials.viewDetail"),
                 onClick: () =>
                   onOpenItemDetail?.(row.type_id, row.name, regionId),
               },
               {
-                label: "复制 Multibuy",
+                label: t("monitor.common.copyMultibuy"),
                 onClick: () => void onCopyMultibuy(row, Math.ceil(row.qty || 1)),
               },
             ]}
@@ -95,4 +102,5 @@ export const WatchlistMaterialsCard: React.FC<WatchlistMaterialsCardProps> = ({
       </div>
     )}
   </RhineCard>
-);
+  );
+};

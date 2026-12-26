@@ -1,6 +1,7 @@
 /** 市场脉搏板块全量行情表的列定义工厂。 */
 
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import { fmtIsk } from "../../../../lib/api";
 import { RhineButton } from "../../../../components/ui/RhineControls";
 import type { CatalogRow } from "../../types/pulse";
@@ -11,15 +12,17 @@ export function buildCatalogColumns({
   roleFilter,
   loadKlineForItem,
   onSelectItem,
+  t,
 }: {
   roleFilter: "product" | "material";
   loadKlineForItem: (typeId: number, name: string) => Promise<void>;
   onSelectItem: (typeId: number, name: string) => void;
+  t: TFunction;
 }): ColumnDef<CatalogRow, unknown>[] {
   const cols: ColumnDef<CatalogRow, unknown>[] = [
     {
       accessorKey: "name",
-      header: "名称",
+      header: t("monitor.pulse.catalogName"),
       size: 130,
       meta: { stretch: true },
       cell: ({ row }) => (
@@ -28,14 +31,14 @@ export function buildCatalogColumns({
     },
     {
       accessorKey: "price",
-      header: "现价",
+      header: t("monitor.common.priceNow"),
       size: 74,
       meta: { numeric: true },
       cell: ({ getValue }) => fmtIsk(getValue() as number | null),
     },
     {
       accessorKey: "chg_1d",
-      header: "日%",
+      header: t("monitor.pulse.chg1dPct"),
       size: 62,
       meta: { numeric: true },
       cell: ({ getValue }) => {
@@ -45,7 +48,7 @@ export function buildCatalogColumns({
     },
     {
       accessorKey: "chg_7d",
-      header: "7日%",
+      header: t("monitor.common.chg7dPct"),
       size: 64,
       meta: { numeric: true },
       cell: ({ getValue }) => {
@@ -58,7 +61,7 @@ export function buildCatalogColumns({
   if (roleFilter === "product") {
     cols.push({
       accessorKey: "margin_pct",
-      header: "制造毛利",
+      header: t("monitor.pulse.manufacturingMargin"),
       size: 72,
       meta: { numeric: true },
       cell: ({ getValue }) => {
@@ -71,7 +74,7 @@ export function buildCatalogColumns({
   cols.push(
     {
       accessorKey: "daily_isk",
-      header: "成交额",
+      header: t("monitor.pulse.turnover"),
       size: 72,
       meta: { numeric: true },
       cell: ({ getValue }) => (
@@ -80,7 +83,7 @@ export function buildCatalogColumns({
     },
     {
       id: "actions",
-      header: "操作",
+      header: t("monitor.common.actions"),
       size: 102,
       enableSorting: false,
       cell: ({ row }) => {
@@ -90,16 +93,16 @@ export function buildCatalogColumns({
             <RhineButton
               size="compact"
               onClick={() => void loadKlineForItem(r.type_id, r.name)}
-              title="切换到单品 K 线"
+              title={t("monitor.pulse.switchToItemKline")}
             >
-              K线
+              {t("monitor.common.kline")}
             </RhineButton>
             <RhineButton
               size="compact"
               onClick={() => onSelectItem(r.type_id, r.name)}
-              title="打开详情抽屉"
+              title={t("monitor.common.openDetailDrawer")}
             >
-              详情
+              {t("monitor.pulse.details")}
             </RhineButton>
           </div>
         );

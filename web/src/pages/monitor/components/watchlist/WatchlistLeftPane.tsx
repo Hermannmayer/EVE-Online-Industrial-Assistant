@@ -1,6 +1,7 @@
 /** 关注列表面板左侧的枢纽筛选、排序、列表与底部操作栏。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
@@ -47,12 +48,14 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
   onListKeyDown,
   onRefresh,
   onDeleteActive,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div className="h-full flex flex-col bg-[var(--bg-surface)]/92 border border-[var(--border)] rounded-[2px] min-h-0">
     <div className="p-2 border-b border-[var(--border)]/70 flex flex-col gap-1.5 shrink-0">
       <div className="flex items-center gap-1.5">
         <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
-          枢纽:
+          {t("monitor.watchlist.hub")}
         </span>
         <select
           value={filterRegion}
@@ -60,7 +63,7 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
           className="flex-1 min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
           style={{ fontSize: "var(--fs-sm)" }}
         >
-          <option value="all">全部枢纽</option>
+          <option value="all">{t("monitor.watchlist.allHubs")}</option>
           {hubs.map((h) => (
             <option key={h.region_id} value={h.name}>
               {h.name}
@@ -70,7 +73,7 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
       </div>
       <div className="flex items-center gap-1.5">
         <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
-          排序:
+          {t("monitor.watchlist.sortLabel")}
         </span>
         <select
           value={sortKey}
@@ -80,7 +83,7 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
         >
           {SORT_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
-              {opt.label}
+              {t(opt.labelKey)}
             </option>
           ))}
         </select>
@@ -95,17 +98,17 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
     >
       {loading && items.length === 0 ? (
         <div className="py-10 text-center text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-base)" }}>
-          加载中...
+          {t("monitor.common.loading")}
         </div>
       ) : items.length === 0 ? (
         <div className="py-10 px-3 text-center text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-base)" }}>
-          暂无关注物品，请在上方搜索添加
+          {t("monitor.watchlist.emptyList")}
         </div>
       ) : (
         items.map((it) => {
           const isSel = it.id === selectedId;
-          const buyBadge = fmtDistBadge("buy", it.buy_dist_pct, it.alert_side === "buy" || it.alert_side === "both");
-          const sellBadge = fmtDistBadge("sell", it.sell_dist_pct, it.alert_side === "sell" || it.alert_side === "both");
+          const buyBadge = fmtDistBadge(t, "buy", it.buy_dist_pct, it.alert_side === "buy" || it.alert_side === "both");
+          const sellBadge = fmtDistBadge(t, "sell", it.sell_dist_pct, it.alert_side === "sell" || it.alert_side === "both");
           return (
             <div
               key={it.id}
@@ -165,7 +168,10 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
                   style={{ fontSize: "var(--fs-sm)" }}
                 >
                   <span className="truncate">
-                    买 {fmtIsk(it.last_buy_price)} · 卖 {fmtIsk(it.last_sell_price)}
+                    {t("monitor.watchlist.pricesBuySell", {
+                      buy: fmtIsk(it.last_buy_price),
+                      sell: fmtIsk(it.last_sell_price),
+                    })}
                   </span>
                   <span className={`shrink-0 font-semibold ${pctClass(it.added_chg_pct)}`}>
                     {fmtPct(it.added_chg_pct)}
@@ -182,10 +188,10 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
       className="shrink-0 px-2 py-1 border-t border-[var(--border)]/70 flex items-center justify-between text-[var(--text-secondary)]"
       style={{ fontSize: "var(--fs-sm)" }}
     >
-      <span>共 {items.length} 项</span>
+      <span>{t("monitor.watchlist.totalItems", { count: items.length })}</span>
       <div className="flex items-center gap-1">
-        <RhineButton size="compact" onClick={onRefresh} title="刷新列表">
-          刷新
+        <RhineButton size="compact" onClick={onRefresh} title={t("monitor.watchlist.refreshList")}>
+          {t("monitor.common.refresh")}
         </RhineButton>
         <RhineButton
           size="compact"
@@ -193,9 +199,10 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
           disabled={!activeItem}
           onClick={onDeleteActive}
         >
-          删除
+          {t("monitor.watchlist.delete")}
         </RhineButton>
       </div>
     </div>
   </div>
-);
+  );
+};

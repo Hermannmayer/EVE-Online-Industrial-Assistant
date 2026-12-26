@@ -1,6 +1,7 @@
 /** LP 商店兑换率分析面板的组装入口。 */
 
 import React, { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { BpcMaterialRow, LpRow, LpStorePaneProps } from "./types/lpStore";
 import { useLpStore } from "./hooks/useLpStore";
@@ -11,6 +12,7 @@ import { LpRankingCard } from "./components/lpStore/LpRankingCard";
 import { LpBpcPanel } from "./components/lpStore/LpBpcPanel";
 
 export const LpStorePane: React.FC<LpStorePaneProps> = ({ regionId, refreshToken = 0, onSelectItem, onAskAi }) => {
+  const { t } = useTranslation();
   const {
     faction,
     changeFaction,
@@ -70,11 +72,12 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({ regionId, refreshToken
         onOpenBpcPanel: openBpcPanel,
         onSelectItem,
         onAskAi,
+        t,
       }),
-    [favoriteCorps, toggleFavCorp, priceBasis, selectedOffer?.offer_id, openBpcPanel, onSelectItem, onAskAi]
+    [favoriteCorps, toggleFavCorp, priceBasis, selectedOffer?.offer_id, openBpcPanel, onSelectItem, onAskAi, t]
   );
 
-  const bpcColumns = useMemo<ColumnDef<BpcMaterialRow, unknown>[]>(() => buildBpcMaterialColumns(), []);
+  const bpcColumns = useMemo<ColumnDef<BpcMaterialRow, unknown>[]>(() => buildBpcMaterialColumns(t), [t]);
 
   return (
     <div className="flex flex-col gap-2 h-full min-h-0 overflow-hidden">
@@ -114,7 +117,10 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({ regionId, refreshToken
       <LpRankingCard
         rows={rows}
         columns={columns}
-        emptyText={data?.hint || (data?.synced ? "无匹配的 LP 兑换项。" : "暂无 LP 商店数据，请先通过「数据同步」更新。")}
+        emptyText={
+          data?.hint ||
+          (data?.synced ? t("monitor.lp.emptyNoMatch") : t("monitor.lp.emptyNoData"))
+        }
         onRowClick={(row) => {
           if (String(row.offer_type || "").toLowerCase() === "bpc") {
             openBpcPanel(row);

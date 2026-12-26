@@ -1,6 +1,7 @@
 /** PLEX 与 SP 图表的纯函数 option 构建器。 */
 
 import type * as echarts from "echarts";
+import type { TFunction } from "i18next";
 import { fmtIsk } from "../../../../lib/api";
 import type { PlexResponse, PlexSpBrainMode } from "../../types/plexSp";
 import { fmtSignedIsk } from "./plexSpFormat";
@@ -16,7 +17,7 @@ function computeMa(closes: number[], win: number): Array<number | null> {
   return out;
 }
 
-export function buildPlexChartOption(data: PlexResponse | null): echarts.EChartsOption {
+export function buildPlexChartOption(data: PlexResponse | null, t: TFunction): echarts.EChartsOption {
   const candles = data?.plex_candles ?? [];
   const dates = candles.length ? candles.map((c) => c.date) : data?.dates ?? [];
   const closes = candles.length
@@ -33,14 +34,14 @@ export function buildPlexChartOption(data: PlexResponse | null): echarts.ECharts
   const curPlex = data?.plex_price;
   if (low365 && low365 > 0) {
     refPrices.push({
-      name: `年低 ${fmtIsk(low365, 2)}`,
+      name: t("monitor.plex.chartYearLow", { price: fmtIsk(low365, 2) }),
       yAxis: low365,
       lineStyle: { color: "#34d399", type: "dashed", width: 1 },
     });
   }
   if (high365 && high365 > 0) {
     refPrices.push({
-      name: `年高 ${fmtIsk(high365, 2)}`,
+      name: t("monitor.plex.chartYearHigh", { price: fmtIsk(high365, 2) }),
       yAxis: high365,
       lineStyle: { color: "#ff4d5a", type: "dashed", width: 1 },
     });
@@ -48,9 +49,9 @@ export function buildPlexChartOption(data: PlexResponse | null): echarts.ECharts
   if (curPlex && curPlex > 0) {
     const p90 = data?.percentiles?.pct_90d;
     const p365 = data?.percentiles?.pct_365d;
-    const labelParts = [`现价 ${fmtIsk(curPlex, 2)}`];
+    const labelParts = [`${t("monitor.common.priceNow")} ${fmtIsk(curPlex, 2)}`];
     if (p90 !== null && p90 !== undefined) labelParts.push(`90d:${p90.toFixed(0)}%`);
-    if (p365 !== null && p365 !== undefined) labelParts.push(`年:${p365.toFixed(0)}%`);
+    if (p365 !== null && p365 !== undefined) labelParts.push(t("monitor.plex.chartYearPct", { pct: p365.toFixed(0) }));
     refPrices.push({
       name: labelParts.join(" · "),
       yAxis: curPlex,
@@ -76,7 +77,7 @@ export function buildPlexChartOption(data: PlexResponse | null): echarts.ECharts
       yAxis: { type: "value", scale: true },
       series: [
         {
-          name: "PLEX 均价",
+          name: t("monitor.plex.plexAvg"),
           type: "line",
           data: data?.plex_series ?? [],
           smooth: true,
@@ -122,7 +123,7 @@ export function buildPlexChartOption(data: PlexResponse | null): echarts.ECharts
     ],
     series: [
       {
-        name: "PLEX 日K线",
+        name: t("monitor.plex.plexDailyKline"),
         type: "candlestick",
         data: candles.map((c) => [c.open, c.close, c.low, c.high]),
         itemStyle: {
@@ -166,7 +167,7 @@ export function buildPlexChartOption(data: PlexResponse | null): echarts.ECharts
         yAxisIndex: 0,
       },
       {
-        name: "成交量",
+        name: t("monitor.common.volume"),
         type: "bar",
         data: volumes,
         itemStyle: { color: "rgba(255,107,43,0.42)" },
@@ -180,7 +181,8 @@ export function buildPlexChartOption(data: PlexResponse | null): echarts.ECharts
 export function buildBrainChartOption(
   data: PlexResponse | null,
   brainMode: PlexSpBrainMode,
-  selectedAccounts: number[]
+  selectedAccounts: number[],
+  t: TFunction
 ): echarts.EChartsOption {
   const dates = data?.dates ?? [];
   const palette: Record<number, string> = {
@@ -193,7 +195,7 @@ export function buildBrainChartOption(
   const series: echarts.SeriesOption[] = [];
   if (brainMode === "tube") {
     series.push({
-      name: "单管扣税净利",
+      name: t("monitor.plex.singleTubeNetAfterTax"),
       type: "line",
       data: data?.brain_tube_series ?? [],
       smooth: true,
@@ -213,7 +215,10 @@ export function buildBrainChartOption(
       if (!entry) continue;
       const arr = brainMode === "monthly_gross" ? entry.monthly_gross : entry.monthly_net;
       series.push({
-        name: `${n} 号${brainMode === "monthly_gross" ? "月毛利" : "月净利(含月卡)"}`,
+        name: t(
+          brainMode === "monthly_gross" ? "monitor.plex.accountMonthlyGross" : "monitor.plex.accountMonthlyNet",
+          { n }
+        ),
         type: "line",
         data: arr,
         smooth: true,

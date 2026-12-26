@@ -2,6 +2,7 @@
 
 import React from "react";
 import type { KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { fmtIsk } from "../../../../lib/api";
 import { RhineButton, RhineCard, RhineInput } from "../../../../components/ui/RhineControls";
 import type { HoldingRow, HoldingsDraft } from "../../types/plexSp";
@@ -28,23 +29,24 @@ export const PlexSpHoldingsCard: React.FC<PlexSpHoldingsCardProps> = ({
   commitHoldings,
   syncFromAssets,
 }) => {
+  const { t } = useTranslation();
   return (
     <RhineCard
-      title="我的持仓成本 vs 市场现价"
+      title={t("monitor.plex.holdingsTitle")}
       className="shrink-0"
       extra={
         <div className="flex items-center gap-2">
           <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-            合计扣税浮盈/亏：
+            {t("monitor.plex.totalPnlAfterTax")}
             <strong className={`ml-1 tabular-nums ${valueToneClass(totalPnl)}`}>
               {fmtSignedIsk(totalPnl, 0)}
             </strong>
           </span>
           <RhineButton size="compact" disabled={savingHoldings} onClick={() => void commitHoldings()}>
-            保存持仓
+            {t("monitor.plex.saveHoldings")}
           </RhineButton>
           <RhineButton size="compact" variant="primary" disabled={savingHoldings} onClick={() => void syncFromAssets()}>
-            从机库同步持仓
+            {t("monitor.plex.syncHoldingsFromHangar")}
           </RhineButton>
         </div>
       }
@@ -53,8 +55,8 @@ export const PlexSpHoldingsCard: React.FC<PlexSpHoldingsCardProps> = ({
         {(
           [
             { key: "plex", title: "PLEX", qtyField: "plexQty", costField: "plexCost", row: holdingsRows[0] },
-            { key: "ext", title: "技能提取器", qtyField: "extQty", costField: "extCost", row: holdingsRows[1] },
-            { key: "inj", title: "大型技能注入器", qtyField: "injQty", costField: "injCost", row: holdingsRows[2] },
+            { key: "ext", title: t("monitor.plex.skillExtractor"), qtyField: "extQty", costField: "extCost", row: holdingsRows[1] },
+            { key: "inj", title: t("monitor.plex.largeSkillInjector"), qtyField: "injQty", costField: "injCost", row: holdingsRows[2] },
           ] as const
         ).map((item) => {
           const r = item.row;
@@ -70,12 +72,12 @@ export const PlexSpHoldingsCard: React.FC<PlexSpHoldingsCardProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-2 text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
-                <span>现价：{fmtIsk(r?.market_price, 0)}</span>
-                <span>单件浮盈：{fmtSignedIsk(r?.pnl_unit, 0)}</span>
+                <span>{t("monitor.plex.holdingsPriceNow", { price: fmtIsk(r?.market_price, 0) })}</span>
+                <span>{t("monitor.plex.unitPnlLabel")}{fmtSignedIsk(r?.pnl_unit, 0)}</span>
               </div>
               <div className="flex items-center gap-2">
                 <RhineInput
-                  label="量"
+                  label={t("monitor.plex.qtyLabel")}
                   type="number"
                   min={0}
                   value={draft[item.qtyField]}
@@ -85,7 +87,7 @@ export const PlexSpHoldingsCard: React.FC<PlexSpHoldingsCardProps> = ({
                   className="w-20 py-0.5 tabular-nums"
                 />
                 <RhineInput
-                  label="均价"
+                  label={t("monitor.plex.avgPriceLabel")}
                   type="number"
                   min={0}
                   placeholder="ISK"

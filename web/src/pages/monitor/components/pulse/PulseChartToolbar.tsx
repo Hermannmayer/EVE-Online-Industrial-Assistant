@@ -1,6 +1,7 @@
 /** 市场脉搏图表舞台的工具栏。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../../../components/ui/RhineControls";
 
 export const PulseChartToolbar: React.FC<{
@@ -29,14 +30,16 @@ export const PulseChartToolbar: React.FC<{
   onShowMa5Change,
   onShowMa10Change,
   onShowMa20Change,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div className="flex flex-wrap items-center gap-1">
     <RhineButton
       size="compact"
       variant={chartMode === "trend" ? "primary" : "default"}
       onClick={onShowTrend}
     >
-      板块走势
+      {t("monitor.pulse.sectorTrend")}
     </RhineButton>
     <RhineButton
       size="compact"
@@ -44,7 +47,7 @@ export const PulseChartToolbar: React.FC<{
       disabled={!canShowKline}
       onClick={onShowKline}
     >
-      单品 K 线
+      {t("monitor.pulse.itemKline")}
     </RhineButton>
     {chartMode === "trend" ? (
       <RhineButton
@@ -52,7 +55,7 @@ export const PulseChartToolbar: React.FC<{
         variant={showScissors ? "primary" : "default"}
         onClick={onToggleScissors}
       >
-        成品/原料对比
+        {t("monitor.pulse.productMaterialCompare")}
       </RhineButton>
     ) : (
       <>
@@ -71,4 +74,5 @@ export const PulseChartToolbar: React.FC<{
       </>
     )}
   </div>
-);
+  );
+};
