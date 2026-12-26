@@ -1,0 +1,142 @@
+{
+  "trade": {
+    "hubs": {
+      "jita": "吉他 (Jita)",
+      "amarr": "艾玛 (Amarr)",
+      "dodixie": "多迪谢 (Dodixie)",
+      "rens": "伦斯 (Rens)",
+      "hek": "赫克 (Hek)"
+    },
+    "side": {
+      "sell": "卖单",
+      "buy": "买单"
+    },
+    "liquidity": {
+      "unlimited": "不限",
+      "bothSides1": "两侧 ≥ 1",
+      "bothSides10": "两侧 ≥ 10",
+      "bothSides100": "两侧 ≥ 100"
+    },
+    "categories": {
+      "all": "全部品类"
+    },
+    "direction": {
+      "from": "从",
+      "to": "到",
+      "originHubAria": "起点贸易中心",
+      "originSideAria": "起点买卖方向",
+      "destinationHubAria": "终点贸易中心",
+      "destinationSideAria": "终点买卖方向",
+      "swapTitle": "同时交换星域与买卖方向",
+      "swap": "⇄ 切换方向",
+      "aiBuild": "AI 智能配载选品",
+      "calculating": "计算中…",
+      "calculate": "开始计算"
+    },
+    "filter": {
+      "prefix": "筛选项：",
+      "topCategoryAria": "顶级市场品类",
+      "profitableOnly": "只看赚钱的",
+      "liquidityAria": "对手盘挂单量下限",
+      "minProfit": "最小价差",
+      "minMarginPct": "最小毛利%",
+      "changeDays": "变化天数",
+      "any": "不限",
+      "searchPlaceholder": "搜索物品...",
+      "counterpartyNote": "（对手盘：两侧在所选价位的挂单量）"
+    },
+    "tree": {
+      "title": "市场分类",
+      "all": "全部",
+      "empty": "无分类节点"
+    },
+    "columns": {
+      "chineseName": "中文名称",
+      "englishName": "英文名称",
+      "originPrice": "起点价格",
+      "destinationPrice": "终点价格",
+      "spread": "价差",
+      "volumePerUnit": "每单位体积",
+      "profitPerM3": "每方利润",
+      "orderChange": "B侧挂单变化",
+      "originDailyVolume": "起点日成交量",
+      "destinationDailyVolume": "终点日成交量",
+      "addToCart": "加入购物车",
+      "tooltipOrigin": "起点({{region}} {{side}}) 挂单量: {{qty}}",
+      "tooltipDestination": "终点({{region}} {{side}}) 挂单量: {{qty}}",
+      "tooltipSpread": "价差: {{spread}} ISK · 毛利率: {{margin}}%",
+      "tooltipOrderChange": "基于近 {{days}} 天挂单快照变化",
+      "tooltipNoOrderHistory": "暂无挂单历史变化"
+    },
+    "table": {
+      "addToTradeCart": "加入贸易购物车",
+      "addToWatchlist": "加入关注列表",
+      "orderAdvice": "挂单建议 (1-tick)",
+      "copyItemName": "复制物品名称",
+      "copyEnglishName": "复制英文名称",
+      "copyTypeId": "复制 Type ID"
+    },
+    "cart": {
+      "empty": "购物车为空",
+      "summary": "购物车 {{items}} 项 · 金额 {{amount}} · 体积 {{volume}} m³"
+    },
+    "footer": {
+      "cart": "购物车"
+    },
+    "status": {
+      "calculating": "正在计算排行...",
+      "ready": "选好两个贸易中心，点「开始计算」",
+      "rowsFiltered": "{{rows}} / {{total}} 行（已筛选）",
+      "rows": "{{rows}} 行",
+      "rankFailed": "排行失败: {{error}}"
+    },
+    "hint": {
+      "pricesUpdated": "行情已更新，点「开始计算」重新计算最新价差",
+      "paramsChanged": "参数已改，点「开始计算」重新算",
+      "rankRetry": "请稍后重试；若正在更新价格，请等待更新完成",
+      "selectCategory": "已选分类「{{name}}」，点「开始计算」查看排行",
+      "relaxedProfitable": "已放宽「只看赚钱的」，点「开始计算」可获取更多条目",
+      "relaxedLiquidity": "已放宽对手盘门槛，点「开始计算」可获取更多条目",
+      "changeDays": "变化天数已改，点「开始计算」重新算",
+      "addedToCart": "已加入购物车：{{name}}"
+    },
+    "empty": {
+      "noData": "还没有数据 — 选好两个贸易中心，点「开始计算」",
+      "categoryNoMatch": "「{{name}}」下没有符合条件的物品 — 换分类或放宽「筛选项」",
+      "filterNoMatch": "当前筛选下没有符合条件的物品 — 放宽「筛选项」，或点「开始计算」重算"
+    },
+    "toast": {
+      "loadCategoriesFailed": "读取市场分类失败",
+      "rankFailed": "计算价差失败",
+      "addedToCart": "已加入购物车",
+      "notAddedToCart": "未加入购物车",
+      "addToCartFailed": "加入购物车失败",
+      "addedToWatchlist": "已加入关注列表",
+      "addToWatchlistFailed": "加入关注失败"
+    },
+    "window": {
+      "adviceTitle": "挂单建议 — {{name}}",
+      "selectItem": "选择物品",
+      "cartTitle": "贸易购物车 (置顶)"
+    },
+    "watchlist": {
+      "note": "贸易套利 {{srcRegion}}→{{dstRegion}}"
+    },
+    "ai": {
+      "routePill": "航线：{{srcRegion}}→{{dstRegion}}",
+      "buildPrompt": "请调用 trade.batch_plan 为航线 {{srcRegion}}（{{fromSide}}）→ {{dstRegion}}（{{toSide}}）做智能配载选品（筛选条件：最低流动性 {{minLiquidity}}{{minProfit}}{{minMargin}}，隐藏亏损={{hideUnprofitable}}），兼顾资金周转与货舱体积并输出 trade_cart_apply 提案。",
+      "promptMinProfit": "，最低利润 {{value}}",
+      "promptMinMargin": "，最低利润率 {{value}}%"
+    },
+    "age": {
+      "noPrice": "无价格",
+      "justNow": "刚刚",
+      "minutesAgo": "{{minutes}} 分钟前",
+      "hoursAgo": "{{hours}} 小时前",
+      "daysAgo": "{{days}} 天前"
+    },
+    "helpers": {
+      "perDay": "{{arrow}}{{value}}/天"
+    }
+  }
+}

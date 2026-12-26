@@ -1,0 +1,173 @@
+{
+  "estimate": {
+    "hubs": {
+      "Jita": "吉他 (Jita)",
+      "Amarr": "艾玛 (Amarr)",
+      "Dodixie": "多迪谢 (Dodixie)",
+      "Rens": "伦斯 (Rens)",
+      "Hek": "赫克 (Hek)"
+    },
+    "refineMode": {
+      "station": "空间站",
+      "player": "玩家设施"
+    },
+    "toolbar": {
+      "calcInProgress": "计算中...",
+      "pasteFromClipboard": "粘贴剪贴板",
+      "clear": "清空",
+      "collapsePaste": "收起粘贴框",
+      "manualPaste": "手动粘贴",
+      "helpTitle": "从游戏内复制物品列表（Ctrl+C）\n然后点击「粘贴剪贴板」即可自动估价\n「精炼价值」列按下方人物与场地的技能/设施计算",
+      "helpLink": "怎么用",
+      "priceHub": "价格中心",
+      "discount": "折扣",
+      "refreshPrices": "更新价格",
+      "aiAdvice": "AI 处置建议",
+      "character": "人物",
+      "defaultSkills": "默认（技能 0 级）",
+      "refineFacility": "精炼场地",
+      "selectAllMatched": "全选已匹配",
+      "deselectAll": "取消全选",
+      "unmatchedBadge": "未匹配 {{count}} 行",
+      "refineFailedBadge": "精炼计算异常 {{count}} 行",
+      "pastePlaceholder": "在此粘贴 EVE 游戏物品清单（支持 Tab / 多空格 / 数量×名称，Ctrl+Enter 立即估价）...",
+      "parseAndAppraise": "解析估价"
+    },
+    "columns": {
+      "icon": "图标",
+      "name": "名字",
+      "qty": "数量",
+      "unitPrice": "单价",
+      "volume": "体积 m³",
+      "refineValue": "精炼价值",
+      "tooltipUnmatchedRaw": "未匹配原始文本：{{name}}",
+      "tooltipCustomPrice": "自定义单价 {{price}}",
+      "labelUnmatched": "未匹配",
+      "labelCustomPrice": "改价",
+      "tooltipEditQty": "双击编辑数量",
+      "tooltipUnmatchedNoQuote": "未匹配物品无报价",
+      "tooltipCustomUnitPrice": "自定义单价：{{price}}（原卖单价 {{sell}}）",
+      "tooltipMarketUnitPrice": "卖单价：{{sell}} / 买单价：{{buy}}",
+      "tooltipUnitVolume": "单件体积 {{volume}} m³",
+      "tooltipNotReprocessable": "该物品不可精炼",
+      "tooltipRefineBatches": "精炼批次 {{batches}} (每批 {{portion}})",
+      "tooltipRefineYield": "产率 {{yield}}%",
+      "tooltipOreSkill": "矿石技能：{{skill}}"
+    },
+    "contextMenu": {
+      "viewDetail": "查看物品详情",
+      "addWatchlist": "加入市场关注",
+      "editQty": "修改数量",
+      "doubleQty": "数量翻倍 (×2)",
+      "editBlueprint": "修改蓝图 (ME/TE)",
+      "editCustomPrice": "修改自定义单价",
+      "setCustomPrice": "设置自定义单价",
+      "restoreMarketPrice": "恢复市场单价",
+      "deselectRow": "取消勾选（不入库）",
+      "selectRow": "勾选此行（纳入入库）",
+      "copyName": "复制名称",
+      "copyTypeId": "复制 Type ID",
+      "copyRowDetail": "复制单行明细",
+      "deleteRow": "删除条目",
+      "clearTable": "清空表格"
+    },
+    "empty": {
+      "table": "从游戏内复制物品列表后点击「粘贴剪贴板」，或点击「手动粘贴」输入"
+    },
+    "totals": {
+      "volumeBeforeRefine": "体积（精炼前）",
+      "selected": "已选 {{selected}}/{{matched}}",
+      "refineTotal": "精炼合计：",
+      "sellTotal": "卖价合计",
+      "buyTotal": "买价合计",
+      "avg": "买卖均价",
+      "copySell": "卖价到剪贴板",
+      "copyBuy": "买价到剪贴板",
+      "hangar": "机库",
+      "addToHangar": "添加到机库"
+    },
+    "dialogs": {
+      "common": {
+        "cancel": "取消",
+        "confirm": "确定"
+      },
+      "blueprint": {
+        "title": "蓝图属性",
+        "titleWithName": "蓝图属性 — {{name}}",
+        "me": "材料效率 (ME 0–10)",
+        "te": "时间效率 (TE 0–20)"
+      },
+      "price": {
+        "title": "自定义单价",
+        "titleWithName": "自定义单价 — {{name}}",
+        "restore": "恢复市价",
+        "hint": "留空并确定可恢复为 {{hub}} 市场单价（当前卖价：{{sell}}，买价：{{buy}}）。"
+      },
+      "hangar": {
+        "subtitle": "已勾选 {{selected}} 项，将自动跳过 {{skipped}} 项未匹配/未勾选行",
+        "adding": "入库中...",
+        "confirm": "确认入库",
+        "targetHangar": "目标机库",
+        "basisLabel": "记账单价基准（对齐 QML 默认买价）",
+        "basisBuy": "买价 × 折扣（默认）",
+        "basisSell": "卖价 × 折扣",
+        "basisAvg": "均价 × 折扣",
+        "estimateLabel": "预计入库估值："
+      }
+    },
+    "priceBasis": {
+      "buy": "买价",
+      "sell": "卖价",
+      "avg": "均价"
+    },
+    "toasts": {
+      "recalcFailed": "重算失败",
+      "clipboardEmptyTitle": "剪贴板为空",
+      "clipboardEmptyMsg": "请在展开的粘贴框中输入游戏物品清单",
+      "appraisalDoneTitle": "估价完成",
+      "appraisalDoneMsg": "共 {{rows}} 行（已匹配 {{matched}} 行）",
+      "appraisalFailed": "估价失败",
+      "clipboardUnreadableTitle": "无法读取剪贴板",
+      "clipboardUnreadableMsg": "请在展开的粘贴框中按 Ctrl+V 手动粘贴",
+      "watchAdded": "已加入关注",
+      "watchAddFailed": "加入关注失败",
+      "copiedTotal": "已复制合计",
+      "copiedTotalMsg": "{{kind}}：{{value}} ISK",
+      "invalidPriceTitle": "无效单价",
+      "invalidPriceMsg": "请输入大于等于 0 的数字",
+      "rowCopied": "已复制单行",
+      "hangarEmptyTargetTitle": "未选择机库",
+      "hangarEmptyTargetMsg": "请先选择目标机库",
+      "hangarNoEligibleTitle": "无可入库物品",
+      "hangarNoEligibleMsg": "请至少勾选一条已匹配的物品行",
+      "hangarSuccessTitle": "入库成功",
+      "hangarSuccessMsg": "按{{basis}}写入 {{added}} 项至「{{hangar}}」",
+      "hangarSkipped": "（跳过 {{skipped}} 项）",
+      "hangarFailedTitle": "入库失败"
+    },
+    "status": {
+      "recalculated": "已按 {{hub}} · 折扣 {{discount}} · {{mode}} 重算 {{rows}} 行",
+      "parsed": "已识别 {{count}} 项",
+      "unmatched": "未匹配 {{count}} 项",
+      "refineFailed": "精炼计算失败 {{count}} 项",
+      "separator": "，"
+    },
+    "copy": {
+      "rowDetail": "{{name}}\t{{qty}}\t卖:{{sell}}\t买:{{buy}}\t精炼:{{refine}}"
+    },
+    "ai": {
+      "noMatchedTitle": "提示",
+      "noMatchedMsg": "当前没有已匹配的估价条目",
+      "pillLabel": "估价：{{count}} 项 ({{hub}})",
+      "listSeparator": "、",
+      "promptPreview": "：{{names}}{{more}}",
+      "promptMore": " 等",
+      "prompt": "请调用 estimate.analyze 分析当前估价列表（价格中心 {{hub}}，折扣 {{discount}}，共 {{count}} 项{{preview}}），按直卖/化矿/自制/跨区运卖给出分流处置建议，并在合适时生成 plan_create_custom 或 trade_cart_apply 提案。"
+    },
+    "icon": {
+      "deselectTitle": "取消勾选（不入库/不计入已选汇总）",
+      "selectTitle": "勾选此行"
+    },
+    "watchlistNote": "来自估价页"
+  }
+}

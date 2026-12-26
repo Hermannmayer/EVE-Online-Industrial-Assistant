@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { JobSnapshot } from "../../stores/useShellStore";
 
 interface AppShellStatusBarProps {
@@ -10,7 +11,9 @@ interface AppShellStatusBarProps {
   statusText: string;
 }
 
-export const AppShellStatusBar: React.FC<AppShellStatusBarProps> = ({ activeJob, statusText }) => (
+export const AppShellStatusBar: React.FC<AppShellStatusBarProps> = ({ activeJob, statusText }) => {
+  const { t } = useTranslation();
+  return (
   <footer
     style={{
       height: "max(24px, calc(var(--fs-sm) + 13px))",
@@ -22,7 +25,12 @@ export const AppShellStatusBar: React.FC<AppShellStatusBarProps> = ({ activeJob,
     <div className="flex items-center gap-1.5 min-w-0">
       <span className="inline-block w-[5px] h-[5px] bg-[var(--primary)] shrink-0" />
       <span className="truncate">
-        {activeJob ? `${activeJob.title}：${activeJob.message || activeJob.status}` : statusText}
+        {activeJob
+          ? t("common.shell.jobStatus", {
+              title: activeJob.title,
+              status: activeJob.message || activeJob.status,
+            })
+          : statusText || t("store.statusReady")}
       </span>
     </div>
     {activeJob && (
@@ -40,4 +48,5 @@ export const AppShellStatusBar: React.FC<AppShellStatusBarProps> = ({ activeJob,
       </div>
     )}
   </footer>
-);
+  );
+};

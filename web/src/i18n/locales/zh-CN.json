@@ -39,6 +39,23 @@
     "unavailable": "启动检查暂不可用，正在进入主界面...",
     "checkLater": "可稍后在系统设置中查看数据状态"
   },
+  "chart": {
+    "pinned": "已钉住",
+    "pinnedWith": "已钉住 · {{label}}",
+    "expand": "放大",
+    "restore": "还原",
+    "resizeTitle": "拖拽调整图表高度"
+  },
+  "store": {
+    "confirmTitle": "请确认",
+    "confirmOk": "确定",
+    "confirmCancel": "取消",
+    "statusReady": "就绪",
+    "autoUpdateTitle": "自动更新",
+    "autoUpdateOn": "已开启自动更新（每 {{minutes}} 分钟）",
+    "autoUpdateOff": "已关闭自动更新",
+    "settingsInitFailed": "初始化读取设置失败: {{error}}"
+  },
   "shell": {
     "language": "语言",
     "switchLanguage": "EN",

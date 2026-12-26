@@ -28,10 +28,14 @@ def flatten(data: dict[str, Any], prefix: str = "") -> dict[str, str]:
 
 def main() -> int:
     """执行资源 key 对齐与源码引用检查，存在问题返回 1。"""
-    zh_path = LOCALES / "zh-CN.json"
-    en_path = LOCALES / "en-US.json"
-    zh = flatten(json.loads(zh_path.read_text(encoding="utf-8")))
-    en = flatten(json.loads(en_path.read_text(encoding="utf-8")))
+    zh: dict[str, str] = {}
+    en: dict[str, str] = {}
+    for path in sorted(LOCALES.glob("*-zh-CN.json")):
+        zh.update(flatten(json.loads(path.read_text(encoding="utf-8"))))
+    for path in sorted(LOCALES.glob("*-en-US.json")):
+        en.update(flatten(json.loads(path.read_text(encoding="utf-8"))))
+    zh.update(flatten(json.loads((LOCALES / "zh-CN.json").read_text(encoding="utf-8"))))
+    en.update(flatten(json.loads((LOCALES / "en-US.json").read_text(encoding="utf-8"))))
     errors: list[str] = []
     for key in sorted(set(zh) - set(en)):
         errors.append(f"en-US 缺少 key: {key}")

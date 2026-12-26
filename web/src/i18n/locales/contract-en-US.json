@@ -1,0 +1,162 @@
+{
+  "contract": {
+    "common": {
+      "yes": "Yes",
+      "no": "No"
+    },
+    "place": {
+      "unknown": "Unknown location"
+    },
+    "region": {
+      "defaultLabel": "The Forge (Jita)",
+      "all": "All regions"
+    },
+    "hub": {
+      "jita": "Jita",
+      "amarr": "Amarr",
+      "dodixie": "Dodixie",
+      "rens": "Rens",
+      "hek": "Hek"
+    },
+    "tabs": {
+      "auction": "Auction",
+      "itemExchange": "Item exchange",
+      "courier": "Courier"
+    },
+    "jumpMode": {
+      "none": "None",
+      "shortest": "Shortest route",
+      "highsec": "Avoid low-sec",
+      "custom": "Custom minimum security"
+    },
+    "jumpStatus": {
+      "notComputed": "Not calculated",
+      "unknownEndpoint": "Unknown location",
+      "unroutable": "Crosses low-sec"
+    },
+    "remaining": {
+      "expired": "Expired",
+      "daysHours": "{{days}}d {{hours}}h",
+      "hoursMinutes": "{{hours}}h {{minutes}}m"
+    },
+    "columns": {
+      "zhName": "Chinese name",
+      "enName": "English name",
+      "item": "Item",
+      "title": "Title",
+      "issuer": "Issuer",
+      "buyout": "Buyout",
+      "currentBid": "Current bid",
+      "contractPrice": "Contract price",
+      "marketValue": "Contents market value",
+      "priceDiff": "Price difference",
+      "priceDiffPct": "Price diff %",
+      "blueprint": "Blueprint",
+      "blueprintValue": "Blueprint market value",
+      "manufacturingProfit": "Manufacturing profit",
+      "remaining": "Remaining",
+      "location": "Location",
+      "origin": "Origin",
+      "destination": "Destination",
+      "jumps": "Jumps",
+      "volume": "Volume (m³)",
+      "reward": "Reward",
+      "collateral": "Collateral",
+      "iskPerJump": "ISK per jump",
+      "iskPerJumpM3": "ISK per m³ per jump",
+      "quantity": "Quantity",
+      "blueprintCopy": "Blueprint copy",
+      "included": "Included",
+      "remainingRuns": "Remaining runs",
+      "unitPrice": "Unit price",
+      "subtotal": "Subtotal"
+    },
+    "toolbar": {
+      "regionLabel": "Region:",
+      "commonRegions": "Common regions",
+      "regionPlaceholder": "Or enter a region name (e.g. The Forge / Domain)",
+      "currentRegion": "Current: {{region}}",
+      "issuer": "Issuer:",
+      "issuerPlaceholder": "Issuer name, press Enter to search",
+      "fetch": "Fetch contracts",
+      "fillItems": "Fill all item details",
+      "stop": "Stop"
+    },
+    "tabsBar": {
+      "priceBasis": "Price basis for valuation",
+      "priceSell": "Valuation: lowest sell order",
+      "priceBuy": "Valuation: highest buy order",
+      "searchPlaceholder": "Search title / contract ID..."
+    },
+    "filters": {
+      "price": "Price:",
+      "minIsk": "Min ISK",
+      "maxIsk": "Max ISK",
+      "blueprintOnly": "Blueprint contracts only",
+      "minRemaining": "Min remaining:",
+      "hours": "hours",
+      "hideExpired": "Hide expired",
+      "jumpMode": "Jump mode:",
+      "minSecurity": "Minimum security",
+      "reset": "Reset",
+      "apply": "Apply filters"
+    },
+    "detail": {
+      "titleSelected": "Contract items · #{{id}} (unit prices use the contract's region; missing prices fall back to Jita)",
+      "titleUnselected": "Contract items (select a contract above to view; unit prices use that region's market, falling back to Jita when missing)",
+      "watchChecked": "Add selected to watchlist ({{count}})",
+      "watchWhole": "Add whole contract to watchlist ({{count}})",
+      "loading": "Loading item details...",
+      "empty": "No cached item details for this contract",
+      "selectPrompt": "Select a contract to view its item details",
+      "copyItemName": "Copy item name",
+      "copyTypeId": "Copy Type ID",
+      "batchAddToWatchlist": "Add to watchlist ({{count}} items)",
+      "addToWatchlist": "Add to watchlist"
+    },
+    "main": {
+      "courierEmpty": "No cached courier contracts match the current filters",
+      "empty": "No cached contracts match the current filters",
+      "copyIssuer": "Copy issuer",
+      "copyContractId": "Copy contract ID",
+      "aiAudit": "AI scam and profit audit",
+      "viewItems": "View item details",
+      "copyItemList": "Copy item list",
+      "addWholeToWatchlist": "Add all items to watchlist"
+    },
+    "status": {
+      "notFetched": "Contracts not fetched yet",
+      "count": "{{tab}}: {{count}}",
+      "dbQueryFailed": "Database query failed: {{error}}",
+      "issuerNotResolved": "Issuer name is not resolved yet; try again later (you can click \"Fill all item details\")",
+      "fetching": "Fetching contract list...",
+      "filling": "Filling item details...",
+      "courierNoItems": "Courier contracts have no item details; nothing to fill",
+      "stopping": "Stopping..."
+    },
+    "toast": {
+      "notice": "Notice",
+      "noWatchItemsTitle": "No items to watch",
+      "noWatchItemsMessage": "Select a contract or check items first",
+      "watchAddedTitle": "Added to watchlist",
+      "watchAddedMessage": "Added {{count}} items to the watchlist",
+      "watchAddFailed": "Failed to add items to watchlist",
+      "loadContractItemsFailed": "Failed to load contract items",
+      "issuerCopied": "Issuer copied",
+      "loadContractsFailed": "Failed to load contracts",
+      "loadDetailFailed": "Failed to load contract details",
+      "startFetchFailed": "Failed to start contract fetch",
+      "fillNotStarted": "Item fill task was not started",
+      "startFillFailed": "Failed to start item fill",
+      "cancelFailed": "Failed to cancel task",
+      "selectForItems": "Select a contract to load its item details first",
+      "itemListCopied": "Item list copied",
+      "itemListCopiedMessage": "{{count}} items"
+    },
+    "ai": {
+      "pillLabel": "Contract #{{id}}",
+      "titleSuffix": " \"{{title}}\"",
+      "auditPrompt": "Call contract.inspect to verify contract #{{id}}{{title}} (type {{type}}, region {{region}}, quoted at {{price}} ISK): inspect its item details, deviations from market valuation, and common scam risks, then conclude whether it is worth accepting or bidding on."
+    }
+  }
+}

@@ -39,6 +39,23 @@
     "unavailable": "Startup checks are unavailable. Entering workspace...",
     "checkLater": "You can inspect data status later in System Settings"
   },
+  "chart": {
+    "pinned": "Pinned",
+    "pinnedWith": "Pinned · {{label}}",
+    "expand": "Expand",
+    "restore": "Restore",
+    "resizeTitle": "Drag to resize chart height"
+  },
+  "store": {
+    "confirmTitle": "Please confirm",
+    "confirmOk": "OK",
+    "confirmCancel": "Cancel",
+    "statusReady": "Ready",
+    "autoUpdateTitle": "Auto update",
+    "autoUpdateOn": "Auto update enabled (every {{minutes}} min)",
+    "autoUpdateOff": "Auto update disabled",
+    "settingsInitFailed": "Failed to load initial settings: {{error}}"
+  },
   "shell": {
     "language": "Language",
     "switchLanguage": "中文",

@@ -1,6 +1,20 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
+import commonEn from "./locales/common-en-US.json";
+import commonZh from "./locales/common-zh-CN.json";
+import contractEn from "./locales/contract-en-US.json";
+import contractZh from "./locales/contract-zh-CN.json";
+import dialogsEn from "./locales/dialogs-en-US.json";
+import dialogsZh from "./locales/dialogs-zh-CN.json";
 import enUS from "./locales/en-US.json";
+import estimateEn from "./locales/estimate-en-US.json";
+import estimateZh from "./locales/estimate-zh-CN.json";
+import monitorEn from "./locales/monitor-en-US.json";
+import monitorZh from "./locales/monitor-zh-CN.json";
+import tradeEn from "./locales/trade-en-US.json";
+import tradeZh from "./locales/trade-zh-CN.json";
+import windowsEn from "./locales/windows-en-US.json";
+import windowsZh from "./locales/windows-zh-CN.json";
 import zhCN from "./locales/zh-CN.json";
 
 export type AppLanguage = "zh-CN" | "en-US";
@@ -23,8 +37,8 @@ export const initialLanguage = typeof window === "undefined" ? "zh-CN" : cachedL
 
 void i18n.use(initReactI18next).init({
   resources: {
-    "zh-CN": { translation: zhCN },
-    "en-US": { translation: enUS },
+    "zh-CN": { translation: { ...zhCN, ...monitorZh, ...contractZh, ...tradeZh, ...estimateZh, ...dialogsZh, ...windowsZh, ...commonZh } },
+    "en-US": { translation: { ...enUS, ...monitorEn, ...contractEn, ...tradeEn, ...estimateEn, ...dialogsEn, ...windowsEn, ...commonEn } },
   },
   lng: initialLanguage,
   fallbackLng: "zh-CN",

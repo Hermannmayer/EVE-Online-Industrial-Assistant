@@ -5,6 +5,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
 
 export interface ChartRangeSelection {
@@ -80,6 +81,7 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
   const themeId = useShellStore((s) => s.themeId);
   const accentId = useShellStore((s) => s.rhine.accent);
   const fontSize = useShellStore((s) => s.fontSize);
+  const { t } = useTranslation();
 
   const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
   const [pinnedX, setPinnedX] = useState<number | null>(null);
@@ -347,7 +349,7 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
               fontSize: "var(--fs-xs)",
             }}
           >
-            {pinnedLabel ? `已钉住 · ${pinnedLabel}` : "已钉住"}
+            {pinnedLabel ? t("chart.pinnedWith", { label: pinnedLabel }) : t("chart.pinned")}
           </div>
         </>
       )}
@@ -388,6 +390,7 @@ export const RhineChartStage: React.FC<RhineChartStageProps> = ({
 }) => {
   const getUiLayout = useShellStore((s) => s.getUiLayout);
   const setUiLayout = useShellStore((s) => s.setUiLayout);
+  const { t } = useTranslation();
 
   const [internalExpanded, setInternalExpanded] = useState(false);
   const expanded = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
@@ -500,7 +503,7 @@ export const RhineChartStage: React.FC<RhineChartStageProps> = ({
             className="shrink-0 px-1.5 py-0.5 rounded-[2px] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
             style={{ fontSize: "var(--fs-base)" }}
           >
-            {expanded ? "还原" : "放大"}
+            {expanded ? t("chart.restore") : t("chart.expand")}
           </button>
         </div>
       )}
@@ -514,7 +517,7 @@ export const RhineChartStage: React.FC<RhineChartStageProps> = ({
       {resizable && !expanded && (
         <div
           onMouseDown={onDragStart}
-          title="拖拽调整图表高度"
+          title={t("chart.resizeTitle")}
           className="shrink-0 flex items-center cursor-ns-resize group"
           style={{ height: "calc(8px * var(--font-scale, 1))" }}
         >

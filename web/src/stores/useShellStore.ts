@@ -3,6 +3,7 @@
  */
 
 import { create } from "zustand";
+import i18n from "../i18n";
 import { applyAppLanguage } from "../i18n";
 import { apiGet, apiSend } from "../lib/api";
 import {
@@ -236,10 +237,10 @@ export const useShellStore = create<ShellState>((set, get) => ({
       set({
         confirmDialog: {
           open: true,
-          title: opts.title ?? "请确认",
+          title: opts.title ?? i18n.t("store.confirmTitle"),
           message: opts.message,
-          confirmText: opts.confirmText ?? "确定",
-          cancelText: opts.cancelText ?? "取消",
+          confirmText: opts.confirmText ?? i18n.t("store.confirmOk"),
+          cancelText: opts.cancelText ?? i18n.t("store.confirmCancel"),
           danger: Boolean(opts.danger),
           resolve,
         },
@@ -271,7 +272,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
     bj_time: "",
   },
   syncDomains: [],
-  statusText: "就绪",
+  statusText: "",
   activeJobs: {},
   activeJob: null,
   toasts: [],
@@ -344,7 +345,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
         settingsRaw: settings,
       });
     } catch (err) {
-      set({ initialized: true, statusText: `初始化读取设置失败: ${String(err)}` });
+      set({ initialized: true, statusText: i18n.t("store.settingsInitFailed", { error: String(err) }) });
     }
   },
 
@@ -432,8 +433,8 @@ export const useShellStore = create<ShellState>((set, get) => ({
     set({ autoUpdateEnabled: next });
     void apiSend("PATCH", "/api/system/settings", { auto_update_enabled: next });
     get().pushToast(
-      "自动更新",
-      next && interval > 0 ? `已开启自动更新（每 ${interval} 分钟）` : "已关闭自动更新",
+      i18n.t("store.autoUpdateTitle"),
+      next && interval > 0 ? i18n.t("store.autoUpdateOn", { minutes: interval }) : i18n.t("store.autoUpdateOff"),
       "info"
     );
   },

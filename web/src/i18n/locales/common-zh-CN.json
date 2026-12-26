@@ -1,0 +1,220 @@
+{
+  "common": {
+    "actions": {
+      "cancel": "取消",
+      "confirm": "确定",
+      "clear": "清空",
+      "copy": "复制",
+      "send": "发送",
+      "retry": "重试",
+      "apply": "应用"
+    },
+    "search": {
+      "placeholder": "搜索..."
+    },
+    "regions": {
+      "all": "全部",
+      "none": "无"
+    },
+    "controls": {
+      "splitResizeHint": "拖拽调整比例，双击恢复默认比例"
+    },
+    "faiDrawer": {
+      "recalcTitle": "重新计算盘点结论",
+      "recalculating": "计算中",
+      "collapseTitle": "收起盘点结论",
+      "expandTitle": "展开盘点结论",
+      "collapse": "收起 −",
+      "expand": "展开 +"
+    },
+    "dialog": {
+      "confirmTitle": "请确认",
+      "restoreSize": "还原大小",
+      "resizeHint": "拖拽调整窗口大小"
+    },
+    "table": {
+      "empty": "暂无数据",
+      "searchPlaceholder": "筛选当前表格...",
+      "copiedTitle": "已复制表格数据",
+      "copiedMessage": "已复制 {{count}} 行 (TSV 格式)",
+      "copiedMultibuyTitle": "已批量复制名称",
+      "copiedMultibuyMessage": "共 {{count}} 项已写入剪贴板（支持游戏内 Multibuy）",
+      "resetWidthsTitle": "已重置列宽",
+      "resetWidthsMessage": "已恢复默认栏目宽度",
+      "resetColumnsTitle": "已重置列配置",
+      "resetColumnsMessage": "已恢复全部列显示与默认宽度",
+      "copyName": "复制名称「{{name}}」",
+      "nameCopiedTitle": "已复制名称",
+      "copyMultibuy": "批量复制名称 / Multibuy ({{count}} 项)",
+      "copySelectedRows": "复制选中行 ({{count}} 行 TSV · Ctrl+C)",
+      "resetAllWidths": "重置全部默认列宽",
+      "columnConfig": "显示列配置",
+      "resetColumns": "重置列显示与列宽",
+      "resizeHint": "拖拽调整列宽，双击重置该列默认宽度"
+    },
+    "shell": {
+      "dataSync": "数据同步",
+      "stopRequested": "已发送停止请求",
+      "stopFailed": "停止失败",
+      "alwaysOnTop": "窗口置顶",
+      "pinOn": "主窗口已启用 OS 级始终置顶",
+      "pinOff": "已取消始终置顶",
+      "syncStarted": "已启动同步任务：{{domain}}",
+      "syncFailed": "同步失败",
+      "autoUpdateEvery": "每 {{count}} 分钟",
+      "autoUpdateOff": "自动更新: 关",
+      "priceAge": "{{minutes}} 分钟前 ({{time}})",
+      "checking": "检测中...",
+      "jobStatus": "{{title}}：{{status}}"
+    },
+    "ai": {
+      "localReadonlyConfirm": "本地只读 · 写入需确认",
+      "unconfiguredBanner": "未配置在线模型（当前仅本地只读工具模式）",
+      "goConfigure": "去配置",
+      "scrollToBottom": "↓ 回到底部",
+      "header": {
+        "newSession": "新建会话",
+        "exportMarkdown": "导出 Markdown",
+        "clearSession": "清空当前会话",
+        "settings": "AI 设置",
+        "closeEsc": "关闭（Esc）"
+      },
+      "empty": {
+        "hint": "查询库存、蓝图、排产、化矿或行情；写入操作需手动确认。",
+        "shortcuts": "Ctrl+/ 开关 · Esc 关闭"
+      },
+      "composer": {
+        "pendingImageAlt": "待发送图片",
+        "removeImage": "移除图片",
+        "attachTooltip": "附带截图或图片（≤10 MB）",
+        "imageUnsupportedTooltip": "当前模型未开启图片输入：请在系统设置 → AI 中勾选「支持图片输入」",
+        "attach": "附图",
+        "replace": "换图",
+        "placeholderIdle": "问点什么…（Enter 发送，Ctrl+V 贴图）",
+        "placeholderRunning": "正在查询…"
+      },
+      "context": {
+        "compacting": "压缩中…",
+        "compact": "压缩",
+        "newSession": "新开会话",
+        "dismiss": "关闭提示",
+        "removePill": "点击移除上下文",
+        "compactedBanner": "上下文已压缩，如需更清晰推理建议新开会话。",
+        "usageBanner": "当前上下文占用已达 {{percent}}%，建议压缩或新开会话。"
+      },
+      "message": {
+        "user": "你",
+        "copiedTitle": "已复制",
+        "copiedMessage": "消息内容已复制到剪贴板",
+        "imageAlt": "附件预览",
+        "goTo": "点击前往 {{nav}}",
+        "reasoning": "思考过程（{{count}} 字）",
+        "thinking": "思考与检索中…"
+      },
+      "proposal": {
+        "itemsCount": "{{count}} 项",
+        "undo": "一键撤销",
+        "view": "前往查看",
+        "parallels": "并发 ×{{count}}",
+        "missing": "缺 {{count}}",
+        "complete": "齐",
+        "buyThreshold": "买阈",
+        "sellThreshold": "卖阈"
+      },
+      "proposalKind": {
+        "build": "生产排产",
+        "watchlist": "新增关注",
+        "purchase": "采购清单",
+        "planCreateCustom": "新建自定义计划",
+        "planUpdate": "更新生产计划",
+        "watchlistUpdate": "更新关注阈值",
+        "tradeCartApply": "应用贸易购物车",
+        "composite": "复合提案",
+        "fallback": "AI 提案"
+      },
+      "quickPrompts": {
+        "hangarValue": "当前机库总价值多少？",
+        "whatToKeep": "哪些物料值得保留或出售？",
+        "canBuild": "当前机库能造什么？",
+        "planReadiness": "检查所有计划的开工就绪状态",
+        "procurement": "汇总当前计划的待采购清单",
+        "shipSpread": "现在哪条热门船产业链毛利剪刀差在扩大？",
+        "injectorSpread": "当前脑浆利差和主流 LP 汇率怎么样？",
+        "inputPrices": "我待开工产线里哪些原料近期涨太猛？",
+        "plexArbitrage": "检查 PLEX 跨区套利价差",
+        "jitaContracts": "查看吉他近期公开交换合同",
+        "courierContracts": "检查快递合同有没有高收益路线",
+        "ordersVsMarket": "对比当前挂单与市场行情",
+        "activeOrders": "分析当前活跃挂单状态",
+        "characterSlots": "当前角色产线槽位还剩多少？",
+        "hangarAudit": "盘点当前机库资产",
+        "investmentBrief": "给我今日工业投资机会简报",
+        "priceMovers": "查看近期价格异动榜",
+        "planStatus": "检查生产计划开工状态"
+      },
+      "session": {
+        "newTitle": "新对话",
+        "deleteTitle": "关闭并删除此会话",
+        "newButton": "+ 新建",
+        "createdStatus": "已创建新会话",
+        "clearedMessage": "已清空当前会话",
+        "exportTitle": "导出对话",
+        "exportEmpty": "当前会话暂无内容可导出",
+        "exportDone": "已下载 Markdown 文件并复制到剪贴板",
+        "exportUserRole": "用户"
+      },
+      "status": {
+        "model": "模型：{{model}}",
+        "configured": "已配置",
+        "localReadonly": "本地只读工具模式",
+        "count": "{{count}} 条"
+      },
+      "usage": {
+        "empty": "今日暂无用量",
+        "line": "今日 {{calls}} 次 · {{tokens}} tok · ¥{{cost}}"
+      },
+      "compaction": {
+        "title": "上下文压缩",
+        "running": "正在压缩上下文…",
+        "done": "上下文已压缩",
+        "doneMessage": "已完成会话上下文摘要压缩",
+        "failedStatus": "压缩失败: {{error}}",
+        "failedTitle": "上下文压缩失败"
+      },
+      "image": {
+        "unsupportedTitle": "暂不支持图片",
+        "unsupportedMessage": "当前模型未开启多模态图片输入，请在设置 → AI 中勾选或更换模型",
+        "tooLargeTitle": "图片过大",
+        "tooLargeMessage": "图片大小不能超过 10 MB"
+      },
+      "apply": {
+        "title": "提案应用",
+        "selectOne": "请至少勾选一条项目",
+        "noItems": "该提案暂无可执行项目",
+        "failedTitle": "应用提案失败",
+        "rejected": "后端拒绝执行",
+        "appliedItems": "已应用 {{count}} 条提案",
+        "appliedComposite": "已应用复合提案",
+        "appliedTitle": "提案已应用"
+      },
+      "undo": {
+        "failed": "撤销失败",
+        "done": "已撤销"
+      },
+      "multibuy": {
+        "copyTitle": "复制 Multibuy",
+        "copiedMessage": "已复制 {{count}} 条采购清单"
+      },
+      "stream": {
+        "stopped": "已中止生成",
+        "regenerating": "正在重新生成…",
+        "thinking": "正在思考与检索…",
+        "requestError": "请求异常",
+        "callFailed": "调用失败：{{error}}",
+        "abortedMarkdown": "*[已中止生成]*",
+        "requestFailed": "请求失败",
+        "streamFailed": "流式请求失败：{{error}}"
+      }
+    }
+  }
+}
