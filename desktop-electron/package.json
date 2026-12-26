@@ -1,0 +1,22 @@
+{
+  "name": "eve-industrial-assistant-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EVE Online 工业助手零业务 Electron 桌面壳",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "start": "npm run build && electron .",
+    "dev": "node scripts/dev.cjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.7.3"
+  }
+}
