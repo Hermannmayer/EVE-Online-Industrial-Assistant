@@ -1,4 +1,4 @@
-"""`services/ai_tools.py` 的**安全边界**用例。
+"""`services/ai/tools/` 的**安全边界**用例。
 
 这个文件是「模型能看到什么」的唯一收口，属于高风险安全边界，因此保留为测试：
 
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from services import ai_tools
+from services.ai import tools as ai_tools
 
 pytestmark = pytest.mark.fast
 
@@ -49,14 +49,11 @@ def _docstring_ids(tree: ast.AST) -> set[int]:
 
 
 def _ai_tools_py_files() -> list[Path]:
-    pkg = REPO_ROOT / "services" / "ai_tools"
-    if pkg.is_dir():
-        return sorted(pkg.glob("*.py"))
-    return [REPO_ROOT / "services" / "ai_tools.py"]
+    return sorted((REPO_ROOT / "services" / "ai" / "tools").glob("*.py"))
 
 
 def test_handlers_are_readonly() -> None:
-    """闸门 3：`services/ai_tools/` 所有模块里不得出现任何写 SQL。"""
+    """闸门 3：`services/ai/tools/` 所有模块里不得出现任何写 SQL。"""
     offenders: list[str] = []
     for path in _ai_tools_py_files():
         source = path.read_text(encoding="utf-8")
@@ -77,9 +74,9 @@ def test_no_third_party_http_imports() -> None:
     """AI 链路只用标准库：不得 import `httpx` / `requests`。"""
     targets = [
         *_ai_tools_py_files(),
-        REPO_ROOT / "services" / "ai_client.py",
-        REPO_ROOT / "services" / "ai_chat_store.py",
-        REPO_ROOT / "services" / "ai_settings.py",
+        *(REPO_ROOT / "services" / "ai" / "ai_client").glob("*.py"),
+        REPO_ROOT / "services" / "ai" / "ai_chat_store.py",
+        REPO_ROOT / "services" / "ai" / "ai_settings.py",
     ]
     for path in targets:
         source = path.read_text(encoding="utf-8")
@@ -101,8 +98,7 @@ def test_no_esi_endpoint_in_ai_chain() -> None:
     """
     targets = [
         *_ai_tools_py_files(),
-        REPO_ROOT / "services" / "ai_client.py",
-        REPO_ROOT / "ui_qml" / "bridge" / "ai_bridge.py",
+        *(REPO_ROOT / "services" / "ai" / "ai_client").glob("*.py"),
     ]
     for path in targets:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -119,8 +115,8 @@ def test_no_esi_endpoint_in_ai_chain() -> None:
 
 
 def test_tool_registry_matches_documented_count() -> None:
-    """精简后对外暴露的工具总数断言（37 个历史工具合并为 28 个）。"""
-    assert len(ai_tools.TOOLS) == 28
+    """对外暴露的工具总数断言（历史 37 个合并为 28 个后，现为 38 个）。"""
+    assert len(ai_tools.TOOLS) == 38
 
 
 def test_tool_names_are_unique_and_namespaced() -> None:

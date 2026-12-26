@@ -10,7 +10,7 @@ import sqlite3
 import pytest
 
 import scripts.migrate_split_db as msd
-from Main import _migrate_blueprint_db, _migrate_split_db
+from scripts.migrate_split_db import _migrate_blueprint_db, _migrate_split_db
 
 
 @pytest.fixture
@@ -26,13 +26,7 @@ def db_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(msd, "REF_DB_PATH", str(ref_db))
     monkeypatch.setattr(msd, "MKT_DB_PATH", str(mkt_db))
     monkeypatch.setattr(msd, "USR_DB_PATH", str(usr_db))
-
-    import Main as main_mod
-
-    monkeypatch.setattr(main_mod, "DB_PATH", str(old_db))
-    monkeypatch.setattr(main_mod, "REF_DB_PATH", str(ref_db))
-    monkeypatch.setattr(main_mod, "USR_DB_PATH", str(usr_db))
-    monkeypatch.setattr(main_mod, "BP_DB_PATH", str(bp_db))
+    monkeypatch.setattr(msd, "BP_DB_PATH", str(bp_db))
 
     return {"old": old_db, "ref": ref_db, "mkt": mkt_db, "usr": usr_db, "bp": bp_db}
 
@@ -137,10 +131,8 @@ def test_blueprint_migration_atomic(tmp_path, monkeypatch):
     ref.commit()
     ref.close()
 
-    import Main as main_mod
-
-    monkeypatch.setattr(main_mod, "REF_DB_PATH", str(ref_db))
-    monkeypatch.setattr(main_mod, "BP_DB_PATH", str(bp_db))
+    monkeypatch.setattr(msd, "REF_DB_PATH", str(ref_db))
+    monkeypatch.setattr(msd, "BP_DB_PATH", str(bp_db))
 
     _migrate_blueprint_db()
 
@@ -184,10 +176,8 @@ def test_blueprint_migration_tmp_residue_recovers(tmp_path, monkeypatch):
     t.commit()
     t.close()
 
-    import Main as main_mod
-
-    monkeypatch.setattr(main_mod, "REF_DB_PATH", str(ref_db))
-    monkeypatch.setattr(main_mod, "BP_DB_PATH", str(bp_db))
+    monkeypatch.setattr(msd, "REF_DB_PATH", str(ref_db))
+    monkeypatch.setattr(msd, "BP_DB_PATH", str(bp_db))
 
     _migrate_blueprint_db()
 

@@ -1,12 +1,7 @@
 name: Release
 
-# push main 时默认自动发版：semantic-release version → build_release → 上传安装包
-# 不想发版时，在触发本次 push 的**最后一个提交**信息里写 [skip release]；本 job 会整体跳过
-# （docs / ci 等其他 workflow 照常跑；GitHub 原生的 [skip ci] 则会跳过全部 workflow，不要用）。
-# 关键：semantic-release 用 GITHUB_TOKEN push 不会再次触发本 workflow（防止死循环）
-# 另外：PSR 判定「无需发版」（只有 docs/chore/test 之类提交、或**手改了版本号**的小版本）时，
-# 也要照常打包并挂到 core/version.py 那个版本的 Release 上 —— 否则小版本永远没有安装包。
-
+# push main 默认自动发版：semantic-release → Electron + 嵌入式 Python Sidecar → GitHub Release。
+# 不想发版时，在触发本次 push 的最后一个提交信息写 [skip release]。
 on:
   push:
     branches: [main]
@@ -16,31 +11,38 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write    # 创建 tag + commit + push + Release
+  contents: write
 
 jobs:
   release:
-    # 发版是默认行为；只有显式写了 [skip release] 才跳过。
-    # 注意 GitHub 只看本次 push 的 head_commit（最后一个提交），中间提交写了标记不生效。
     if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
-    runs-on: windows-latest   # build_release.py (PyInstaller) 需要 Windows
+    runs-on: windows-latest
     steps:
     - uses: actions/checkout@v4
       with:
-        fetch-depth: 0           # semantic-release 需要完整 git 历史
+        fetch-depth: 0
         persist-credentials: true
 
-    - name: Set up Python 3.14
+    - name: Set up Python 3.12
       uses: actions/setup-python@v5
       with:
-        python-version: "3.14"
+        python-version: "3.12"
+
+    - name: Set up Node 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: "npm"
+        cache-dependency-path: |
+          web/package-lock.json
+          desktop-electron/package-lock.json
 
     - name: Install uv
       run: |
         python -m pip install --upgrade pip
         python -m pip install uv
 
-    - name: Install dependencies
+    - name: Install Python dependencies
       run: uv sync --dev
 
     - name: Python Semantic Release
@@ -50,19 +52,10 @@ jobs:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         PYTHONUTF8: "1"
 
-    # ── 版本与 tag ──
-    # PSR 判定「有发版提交」→ 用它刚发布的 tag；否则退回 core/version.py 的 __version__
-    # （手改版本号的小版本走这条）。原先下面三步都写成 `released == 'true'`，
-    # 于是「没被 PSR 升版」的版本永远打不出安装包 —— 小版本用户拿不到包。
     - name: Resolve release tag
       id: rel
       shell: bash
       run: |
-        # ⚠️ PSR 输出的 tag **不等于**「Release 已经建好」：HEAD 已打 tag 时它会打印
-        # `0.27.1` + `No release will be made, ... already been released`，却**仍把 tag
-        # 输出成 vX.Y.Z**（2026-11-12 v0.27.1 实测）。若据此认定「说明由 PSR 写好」，
-        # body_path 就会留空 → `action-gh-release` 建出无正文的空 Release。
-        # 判定一律回到事实：这个 tag 的 Release 在不在、安装包在不在。
         TAG="${{ steps.semver.outputs.tag }}"
         if [ -n "$TAG" ]; then
           VER="${TAG#v}"
@@ -71,12 +64,10 @@ jobs:
           TAG="v$VER"
         fi
         BODY=""
-        if gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -q '^EVE.*\.zip$'; then
-          NEEDED=false                     # 该版本 Release 已带安装包 → 不重复打包（省 CI，也避免同名资产冲突）
+        if gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -q '^EVE-Industrial-Assistant-.*-x64\.exe$'; then
+          NEEDED=false
         else
           NEEDED=true
-          # 只要 Release 由本 action 建/补，就必须显式给说明：没有 body 时它会把
-          # **提交信息**当说明（2026-10-06 实测：v0.26.0 页面被贴上整段提交正文）。
           uv run python scripts/release_notes.py "$VER" release_notes.md
           BODY=release_notes.md
         fi
@@ -88,43 +79,47 @@ jobs:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         PYTHONUTF8: "1"
 
-    # 模板库（reference.db/blueprint.db）不入版本控制，打包前无头生成；否则发行包缺静态数据，
-    # 每个用户首启都要重跑 SDE 下载与解析 —— README 向用户承诺的是「内置、走本地快路径」。
-    # 按导入器与 schema 源码哈希缓存模板库，避免每次发版都重复下载解析全部 SDE。
-    - name: Cache SDE template databases
-      id: sde-cache
-      if: steps.rel.outputs.needed == 'true'
-      uses: actions/cache@v4
-      with:
-        path: |
-          database/reference.db
-          database/blueprint.db
-        key: sde-templates-${{ runner.os }}-${{ hashFiles('services/importers/getitems.py', 'services/importers/getblueprints.py', 'services/importers/getindustry.py', 'services/importers/sde_cache.py', 'services/schema_migrations.py') }}
-        restore-keys: |
-          sde-templates-${{ runner.os }}-
+    - name: Sync desktop shell version
+      run: uv run python scripts/sync_desktop_version.py
 
-    - name: Pre-generate template databases
-      if: steps.rel.outputs.needed == 'true' && steps.sde-cache.outputs.cache-hit != 'true'
-      run: uv run python Main.py --init-only
+    - name: Build frontend
+      if: steps.rel.outputs.needed == 'true'
+      working-directory: web
+      run: |
+        npm ci
+        npm run build
+
+    - name: Install Electron dependencies and build shell
+      if: steps.rel.outputs.needed == 'true'
+      working-directory: desktop-electron
+      run: |
+        npm ci
+        npm run build
+
+    - name: Bundle embedded Python Sidecar
+      if: steps.rel.outputs.needed == 'true'
+      run: uv run python scripts/bundle_python_sidecar.py
       env:
         PYTHONUTF8: "1"
 
-    - name: Build release package
+    - name: Build NSIS installer, MSIX and update metadata
       if: steps.rel.outputs.needed == 'true'
-      run: uv run python build_release.py
+      working-directory: desktop-electron
+      run: npx electron-builder --win --config electron-builder.yml --publish never
       env:
-        PYTHONUTF8: "1"
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
-    # tag 不存在时 action-gh-release 会按当前分支创建它 —— 这正是「手改版本号的小版本也能
-    # 出安装包 + Release」的关键；PSR 已发版时则往它建好的 Release 上补资产。
-    # `body_path` 只在回退分支（PSR 没发版）有值：那时 Release 由本 action 创建，
-    # 不给说明它就拿提交信息顶上；PSR 那条路径留空 → 保留 PSR 写好的说明。
-    - name: Upload zip to GitHub Release
+    - name: Upload installers and update metadata to GitHub Release
       if: steps.rel.outputs.needed == 'true'
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ steps.rel.outputs.tag }}
         body_path: ${{ steps.rel.outputs.body_path }}
-        files: dist/EVE商人助手_v*.zip
+        files: |
+          desktop-electron/release/EVE-Industrial-Assistant-*-x64.exe
+          desktop-electron/release/*.appx
+          desktop-electron/release/latest.yml
+          desktop-electron/release/*.blockmap
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

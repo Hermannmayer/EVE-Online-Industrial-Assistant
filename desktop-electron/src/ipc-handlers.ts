@@ -1,0 +1,88 @@
+import { app, clipboard, ipcMain, shell } from "electron";
+import fs from "node:fs";
+import path from "node:path";
+import type { WindowManager } from "./window-manager";
+
+export function registerIpcHandlers(manager: WindowManager, quit: () => void): void {
+  ipcMain.handle("is_desktop", () => true);
+  ipcMain.handle("window_minimize", () => {
+    manager.minimizeMain();
+    return { ok: true };
+  });
+  ipcMain.handle("window_toggle_maximize", () => manager.toggleMaximize());
+  ipcMain.handle("window_get_state", () => manager.mainState());
+  ipcMain.handle("window_set_on_top", (_event, onTop: boolean) => manager.setMainOnTop(Boolean(onTop)));
+  ipcMain.handle("window_hide_to_tray", () => {
+    manager.hideMain();
+    return { ok: true };
+  });
+  ipcMain.handle("window_close", () => {
+    quit();
+    return { ok: true };
+  });
+  ipcMain.handle("window_begin_move", () => ({ ok: true, native: true }));
+  ipcMain.handle("window_begin_resize", () => ({ ok: true, native: true }));
+  ipcMain.handle(
+    "open_tool_window",
+    (_event, key: string, targetPath: string, title: string, width?: number, height?: number, onTop?: boolean) =>
+      manager.openToolWindow(String(key || ""), String(targetPath || "/"), String(title || "工具窗口"), width, height, onTop)
+  );
+  ipcMain.handle("set_tool_on_top", (_event, key: string, onTop: boolean) =>
+    manager.setToolOnTop(String(key || ""), Boolean(onTop))
+  );
+  ipcMain.handle("get_tool_on_top", (_event, key: string) => manager.getToolOnTop(String(key || "")));
+  ipcMain.handle("close_tool_window", (_event, key: string) => manager.closeToolWindow(String(key || "")));
+  ipcMain.handle("open_external_url", async (_event, rawUrl: string) => {
+    try {
+      const url = new URL(String(rawUrl || ""));
+      if (url.protocol !== "https:" && url.protocol !== "http:") return { ok: false, error: "仅允许 https/http 外部链接" };
+      await shell.openExternal(url.toString());
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "无效链接" };
+    }
+  });
+  ipcMain.handle("open_path_in_explorer", async (_event, rawPath: string) => {
+    try {
+      const target = path.resolve(String(rawPath || ""));
+      if (!fs.existsSync(target)) return { ok: false, error: "路径不存在" };
+      const failure = await shell.openPath(target);
+      return failure ? { ok: false, error: failure } : { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "无法打开路径" };
+    }
+  });
+  ipcMain.handle("read_clipboard", () => ({ ok: true, text: clipboard.readText() }));
+  ipcMain.handle("write_clipboard", (_event, text: string) => {
+    clipboard.writeText(String(text ?? ""));
+    return { ok: true };
+  });
+}
+
+export function unregisterIpcHandlers(): void {
+  for (const name of [
+    "is_desktop",
+    "window_minimize",
+    "window_toggle_maximize",
+    "window_get_state",
+    "window_set_on_top",
+    "window_hide_to_tray",
+    "window_close",
+    "window_begin_move",
+    "window_begin_resize",
+    "open_tool_window",
+    "set_tool_on_top",
+    "get_tool_on_top",
+    "close_tool_window",
+    "open_external_url",
+    "open_path_in_explorer",
+    "read_clipboard",
+    "write_clipboard",
+  ]) {
+    ipcMain.removeHandler(name);
+  }
+}
+
+export function quitApplication(): void {
+  app.quit();
+}

@@ -24,8 +24,8 @@ DOCS = ROOT / "docs"
 
 try:
     sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
-except Exception:
-    pass
+except (AttributeError, OSError, ValueError) as exc:
+    print(f"警告: 无法配置标准输出编码: {exc}", file=sys.stderr)
 
 # 提取 markdown 链接 [text](target) 和 vitepress link: 'target'
 _MD_LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")

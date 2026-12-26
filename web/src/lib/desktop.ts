@@ -1,5 +1,5 @@
 /**
- * pywebview (WebView2) 原生桌面能力桥接封装。
+ * 桌面原生能力桥接封装，兼容 Electron 与旧 pywebview 壳。
  * 浏览器模式下自动平滑降级为 window.open 与应用内提示。
  */
 
@@ -13,7 +13,7 @@ export type WindowResizeEdge =
   | "bottom-left"
   | "bottom-right";
 
-interface PyWebViewApi {
+export interface DesktopBridgeApi {
   is_desktop?: () => Promise<boolean>;
   window_minimize?: () => Promise<{ ok: boolean }>;
   window_toggle_maximize?: () => Promise<{ ok: boolean; maximized: boolean }>;
@@ -38,22 +38,43 @@ interface PyWebViewApi {
   open_path_in_explorer?: (path: string) => Promise<{ ok: boolean }>;
   read_clipboard?: () => Promise<{ ok: boolean; text: string }>;
   write_clipboard?: (text: string) => Promise<{ ok: boolean }>;
+  /** preload 注入的动态本地 API 基址（Electron 专用，可为空）。 */
+  readonly apiBaseUrl?: string;
+  /** preload 注入的 Sidecar 鉴权令牌（Electron 专用，可为空）。 */
+  readonly apiToken?: string;
+}
+
+export interface ElectronPreloadEnv {
+  apiBaseUrl?: string;
+  apiToken?: string;
 }
 
 declare global {
   interface Window {
     pywebview?: {
-      api?: PyWebViewApi;
+      api?: DesktopBridgeApi;
     };
+    electronDesktop?: DesktopBridgeApi;
+    electronEnv?: ElectronPreloadEnv;
   }
 }
 
-export function getDesktopApi(): PyWebViewApi | null {
-  return window.pywebview?.api ?? null;
+export function getDesktopApi(): DesktopBridgeApi | null {
+  return window.electronDesktop ?? window.pywebview?.api ?? null;
 }
 
 export function isDesktopEnv(): boolean {
-  return Boolean(window.pywebview?.api);
+  return Boolean(window.electronDesktop || window.pywebview?.api);
+}
+
+export function getApiBaseUrl(): string {
+  const raw = window.electronDesktop?.apiBaseUrl ?? window.electronEnv?.apiBaseUrl ?? "";
+  return String(raw || "").trim().replace(/\/+$/, "");
+}
+
+export function getApiToken(): string {
+  const raw = window.electronDesktop?.apiToken ?? window.electronEnv?.apiToken ?? "";
+  return String(raw || "");
 }
 
 export function subscribeDesktopReady(cb: () => void): () => void {

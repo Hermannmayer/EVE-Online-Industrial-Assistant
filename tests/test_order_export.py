@@ -7,7 +7,7 @@
 
 import os
 
-from services.order_export import find_latest_export, parse_order_export
+from services.market.order_export import find_latest_export, parse_order_export
 
 _ORDER_KEYS = {
     "order_id",
@@ -282,7 +282,7 @@ def test_find_latest_export_matches_chinese_filenames(tmp_path):
 
 
 def test_read_export_text_handles_bom_and_utf16(tmp_path):
-    from services.order_export import read_export_text
+    from services.market.order_export import read_export_text
 
     utf8_bom = tmp_path / "a.txt"
     utf8_bom.write_bytes(b"\xef\xbb\xbf" + "订单ID,价格\n1,2".encode())

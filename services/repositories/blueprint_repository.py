@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from services.blueprint_reader import get_blueprint_products
+from services.storage.blueprint_reader import get_blueprint_products
 
 #: `IN (...)` 分批上限（SQLite 变量上限 999，留余量）
 _BATCH_SIZE = 900

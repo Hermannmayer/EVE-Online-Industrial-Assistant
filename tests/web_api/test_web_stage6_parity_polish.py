@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from services import esi_oauth_service
+from services.esi import esi_oauth_service
 
 pytestmark = pytest.mark.web_api
 

@@ -4,6 +4,8 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { copyToClipboard } from "../../lib/desktop";
@@ -86,20 +88,20 @@ function heatBgStyle(val: number | null | undefined): React.CSSProperties {
   };
 }
 
-function sectorSignal(row: MacroSectorRow): { label: string; tone: "green" | "red" | "yellow" | "neutral" } {
+function sectorSignal(row: MacroSectorRow, t: TFunction): { label: string; tone: "green" | "red" | "yellow" | "neutral" } {
   const c7 = row.chg_7d;
   const c30 = row.chg_30d;
   if (c7 === null || c7 === undefined || !Number.isFinite(c7)) {
-    return { label: "待采样", tone: "neutral" };
+    return { label: t("monitor.macro.signalPending"), tone: "neutral" };
   }
-  if (c7 >= 5) return { label: "强势走高", tone: "green" };
-  if (c7 <= -5) return { label: "显著回调", tone: "red" };
+  if (c7 >= 5) return { label: t("monitor.macro.signalStrongUp"), tone: "green" };
+  if (c7 <= -5) return { label: t("monitor.macro.signalPullback"), tone: "red" };
   if (c30 !== null && c30 !== undefined && Number.isFinite(c30)) {
-    if (c7 > 1 && c30 > 0) return { label: "温和上涨", tone: "green" };
-    if (c7 < -1 && c30 < 0) return { label: "震荡走弱", tone: "red" };
-    if (c7 * c30 < -2) return { label: "周期拐点", tone: "yellow" };
+    if (c7 > 1 && c30 > 0) return { label: t("monitor.macro.signalMildUp"), tone: "green" };
+    if (c7 < -1 && c30 < 0) return { label: t("monitor.macro.signalWeakening"), tone: "red" };
+    if (c7 * c30 < -2) return { label: t("monitor.macro.signalTurningPoint"), tone: "yellow" };
   }
-  return { label: "横盘整理", tone: "neutral" };
+  return { label: t("monitor.macro.signalSideways"), tone: "neutral" };
 }
 
 function itemTypeId(item: MacroBenchmarkItem): number {
@@ -112,6 +114,7 @@ export const MacroMatrixPane: React.FC<{
   onSelectItem?: (typeId: number, name: string) => void;
   onJumpToChain?: (chainKey: string) => void;
 }> = ({ regionId, refreshToken = 0, onSelectItem, onJumpToChain }) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const askAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
@@ -128,7 +131,8 @@ export const MacroMatrixPane: React.FC<{
     cards: Array<{ key?: string; label?: string; value?: number | null; chg_7d?: number | null; chg_30d?: number | null }>;
     advancers?: number | null;
     decliners?: number | null;
-    verdict?: string;
+    verdictTitle?: string;
+    verdictText?: string;
   } | null>(null);
 
   const loadWatchlist = useCallback(async () => {
@@ -162,11 +166,11 @@ export const MacroMatrixPane: React.FC<{
         return res.sectors?.[0]?.key ?? "";
       });
     } catch (err) {
-      pushToast("宏观风向", `加载失败：${String(err)}`, "error");
+      pushToast(t("monitor.page.tabMacro"), t("monitor.common.loadFailed", { error: String(err) }), "error");
     } finally {
       setLoading(false);
     }
-  }, [regionId, includeComponents, sortBy, sortDesc, pushToast]);
+  }, [regionId, includeComponents, sortBy, sortDesc, pushToast, t]);
 
   useEffect(() => {
     void loadMacro();
@@ -185,14 +189,13 @@ export const MacroMatrixPane: React.FC<{
     }>(`/api/pulse/mer?region_id=${regionId || 10000002}&days=90`)
       .then((res) => {
         if (cancelled) return;
-        const diag = Array.isArray(res.diagnosis) && res.diagnosis[0]
-          ? `${res.diagnosis[0].title ?? ""}：${res.diagnosis[0].text ?? ""}`.replace(/^：/, "")
-          : "";
+        const diagnosis = Array.isArray(res.diagnosis) && res.diagnosis[0] ? res.diagnosis[0] : null;
         setMerSummary({
           cards: Array.isArray(res.cards) ? res.cards : [],
           advancers: res.breadth?.advancers ?? null,
           decliners: res.breadth?.decliners ?? null,
-          verdict: diag,
+          verdictTitle: diagnosis?.title ?? "",
+          verdictText: diagnosis?.text ?? "",
         });
       })
       .catch(() => {
@@ -244,20 +247,20 @@ export const MacroMatrixPane: React.FC<{
             next.delete(tid);
             return next;
           });
-          pushToast("关注列表", `已取消关注「${name}」`, "info");
+          pushToast(t("monitor.common.watchlist"), t("monitor.common.unfollowed", { name }), "info");
         } else {
           await apiSend("POST", "/api/pulse/watchlist", {
             type_id: tid,
             region_id: regionId || 10000002,
           });
           setWatchedIds((prev) => new Set(prev).add(tid));
-          pushToast("关注列表", `已加入关注「${name}」`, "success");
+          pushToast(t("monitor.common.watchlist"), t("monitor.common.followed", { name }), "success");
         }
       } catch (err) {
-        pushToast("关注列表", `操作失败：${String(err)}`, "error");
+        pushToast(t("monitor.common.watchlist"), t("monitor.common.actionFailed", { error: String(err) }), "error");
       }
     },
-    [watchedIds, regionId, pushToast]
+    [watchedIds, regionId, pushToast, t]
   );
 
   const copyMultibuy = useCallback(
@@ -265,9 +268,9 @@ export const MacroMatrixPane: React.FC<{
       const clean = cleanItemName(name);
       if (!clean) return;
       void copyToClipboard(clean);
-      pushToast("已复制 Multibuy", clean, "success");
+      pushToast(t("monitor.common.copiedMultibuy"), clean, "success");
     },
-    [pushToast]
+    [pushToast, t]
   );
 
   const addToPlan = useCallback(
@@ -280,12 +283,12 @@ export const MacroMatrixPane: React.FC<{
           runs: 1,
           parallels: 1,
         });
-        pushToast("已加入制造列表", name, "success");
+        pushToast(t("monitor.common.addedToIndustryList"), name, "success");
       } catch (err) {
-        pushToast("加入制造列表失败", String(err), "error");
+        pushToast(t("monitor.common.addToIndustryListFailed"), String(err), "error");
       }
     },
-    [pushToast]
+    [pushToast, t]
   );
 
   const askAiForItem = useCallback(
@@ -296,16 +299,23 @@ export const MacroMatrixPane: React.FC<{
         addAiContextPill({ id: `item:${tid}`, label: nm, type: "item" });
       }
       askAi(
-        `请分析宏观板块成分物品「${nm}」(type_id=${tid}) 当前价 ${fmtIsk(row.price, 2)}，1日 ${fmtPct(row.chg_1d)}、7日 ${fmtPct(row.chg_7d)}、30日 ${fmtPct(row.chg_30d)}。`
+        t("monitor.macro.aiPrompt", {
+          name: nm,
+          typeId: tid,
+          price: fmtIsk(row.price, 2),
+          chg1d: fmtPct(row.chg_1d),
+          chg7d: fmtPct(row.chg_7d),
+          chg30d: fmtPct(row.chg_30d),
+        })
       );
     },
-    [addAiContextPill, askAi]
+    [addAiContextPill, askAi, t]
   );
 
   const itemColumns = useMemo<ColumnDef<MacroBenchmarkItem, unknown>[]>(
     () => [
       {
-        header: "物品名称",
+        header: t("monitor.macro.colItemName"),
         accessorKey: "name",
         size: 240,
         meta: { stretch: true },
@@ -329,14 +339,14 @@ export const MacroMatrixPane: React.FC<{
         },
       },
       {
-        header: "现价",
+        header: t("monitor.common.priceNow"),
         accessorKey: "price",
         size: 110,
         meta: { numeric: true, align: "right" },
         cell: (c) => fmtIsk(c.getValue() as number | null, 2),
       },
       {
-        header: "1日%",
+        header: t("monitor.macro.colChg1dPct"),
         accessorKey: "chg_1d",
         size: 86,
         meta: { numeric: true, align: "right" },
@@ -346,7 +356,7 @@ export const MacroMatrixPane: React.FC<{
         },
       },
       {
-        header: "7日%",
+        header: t("monitor.common.chg7dPct"),
         accessorKey: "chg_7d",
         size: 86,
         meta: { numeric: true, align: "right" },
@@ -356,7 +366,7 @@ export const MacroMatrixPane: React.FC<{
         },
       },
       {
-        header: "30日%",
+        header: t("monitor.macro.colChg30dPct"),
         accessorKey: "chg_30d",
         size: 86,
         meta: { numeric: true, align: "right" },
@@ -366,14 +376,14 @@ export const MacroMatrixPane: React.FC<{
         },
       },
       {
-        header: "日均成交额",
+        header: t("monitor.macro.colAvgDailyValue"),
         accessorKey: "daily_isk",
         size: 115,
         meta: { numeric: true, align: "right" },
         cell: (c) => <span className="text-[var(--text-secondary)]">{fmtIsk(c.getValue() as number | null, 1)}</span>,
       },
       {
-        header: "权重",
+        header: t("monitor.common.weight"),
         accessorKey: "weight_pct",
         size: 76,
         meta: { numeric: true, align: "right" },
@@ -384,7 +394,7 @@ export const MacroMatrixPane: React.FC<{
       },
       {
         id: "actions",
-        header: "操作",
+        header: t("monitor.common.actions"),
         size: 285,
         enableSorting: false,
         meta: { align: "right" },
@@ -401,20 +411,20 @@ export const MacroMatrixPane: React.FC<{
                   if (tid > 0) onSelectItem?.(tid, nm);
                 }}
               >
-                K线
+                {t("monitor.common.kline")}
               </RhineButton>
               <RhineButton
                 size="compact"
                 variant={watched ? "primary" : "default"}
                 onClick={() => void toggleWatch(tid, nm)}
               >
-                {watched ? "✓" : "+关注"}
+                {watched ? "✓" : t("monitor.common.follow")}
               </RhineButton>
               <RhineButton size="compact" onClick={() => void addToPlan(tid, nm)}>
-                +计划
+                {t("monitor.macro.addPlan")}
               </RhineButton>
               <RhineButton size="compact" onClick={() => askAiForItem(row)}>
-                问 AI
+                {t("monitor.common.askAi")}
               </RhineButton>
               <RhineButton size="compact" onClick={() => copyMultibuy(nm)}>
                 Multibuy
@@ -424,7 +434,7 @@ export const MacroMatrixPane: React.FC<{
         },
       },
     ],
-    [watchedIds, onSelectItem, toggleWatch, addToPlan, askAiForItem, copyMultibuy]
+    [watchedIds, onSelectItem, toggleWatch, addToPlan, askAiForItem, copyMultibuy, t]
   );
 
   const getItemContextMenu = useCallback(
@@ -434,32 +444,38 @@ export const MacroMatrixPane: React.FC<{
       const watched = tid > 0 && watchedIds.has(tid);
       return [
         {
-          label: "看 K 线 / 详情",
+          label: t("monitor.common.viewKlineDetail"),
           disabled: tid <= 0,
           onClick: () => onSelectItem?.(tid, nm),
         },
         {
-          label: watched ? "取消关注" : "加入关注",
+          label: watched ? t("monitor.macro.unwatch") : t("monitor.macro.watch"),
           disabled: tid <= 0,
           onClick: () => void toggleWatch(tid, nm),
         },
         {
-          label: "加入制造列表",
+          label: t("monitor.common.addToIndustryList"),
           disabled: tid <= 0,
           onClick: () => void addToPlan(tid, nm),
         },
         {
-          label: "问 AI",
+          label: t("monitor.common.askAi"),
           onClick: () => askAiForItem(row),
         },
         {
-          label: "复制 Multibuy",
+          label: t("monitor.common.copyMultibuy"),
           onClick: () => copyMultibuy(nm),
         },
       ];
     },
-    [watchedIds, onSelectItem, toggleWatch, addToPlan, askAiForItem, copyMultibuy]
+    [watchedIds, onSelectItem, toggleWatch, addToPlan, askAiForItem, copyMultibuy, t]
   );
+
+  const verdict = merSummary
+    ? `${merSummary.verdictTitle ?? ""}${
+        merSummary.verdictTitle ? t("monitor.macro.diagnosisSeparator") : ""
+      }${merSummary.verdictText ?? ""}`
+    : "";
 
   return (
     <div className="flex flex-col gap-2.5 h-full min-h-0 overflow-hidden">
@@ -467,13 +483,15 @@ export const MacroMatrixPane: React.FC<{
       {merSummary && merSummary.cards.length > 0 && (
         <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2">
           {([
-            ["mpi", "矿产原料 (MPI)", "反映基础造船/装备原料成本"],
-            ["sppi", "制造与舰船 (SPPI)", "反映下游成品价格景气度"],
-            ["plex", "伊甸币 (PLEX)", "反映全服通胀与月卡成本"],
-          ] as const).map(([key, label, desc]) => {
+            ["mpi", "monitor.macro.cardMpiLabel", "monitor.macro.cardMpiDesc"],
+            ["sppi", "monitor.macro.cardSppiLabel", "monitor.macro.cardSppiDesc"],
+            ["plex", "monitor.macro.cardPlexLabel", "monitor.macro.cardPlexDesc"],
+          ] as const).map(([key, labelKey, descKey]) => {
             const c = merSummary.cards.find((x) => String(x.key || "").toLowerCase() === key);
             const chg7 = c?.chg_7d;
             const chg30 = c?.chg_30d;
+            const label = t(labelKey);
+            const desc = t(descKey);
             return (
               <div
                 key={key}
@@ -482,7 +500,7 @@ export const MacroMatrixPane: React.FC<{
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[11px] font-semibold text-[var(--text-bright)]">{label}</span>
-                  <span className="text-[10px] text-[var(--text-secondary)]">7日</span>
+                  <span className="text-[10px] text-[var(--text-secondary)]">{t("monitor.common.chg7d")}</span>
                 </div>
                 <div className="mt-1 flex items-baseline gap-2 font-mono">
                   <span
@@ -494,7 +512,7 @@ export const MacroMatrixPane: React.FC<{
                   </span>
                   {chg30 != null && (
                     <span className="text-[10px] text-[var(--text-secondary)]">
-                      30日 {chg30 >= 0 ? "+" : ""}{chg30.toFixed(1)}%
+                      {t("monitor.common.chg30d")} {chg30 >= 0 ? "+" : ""}{chg30.toFixed(1)}%
                     </span>
                   )}
                 </div>
@@ -503,14 +521,14 @@ export const MacroMatrixPane: React.FC<{
             );
           })}
           <div className="p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
-            <div className="text-[11px] font-semibold text-[var(--text-bright)]">市场宽度（涨 / 跌）</div>
+            <div className="text-[11px] font-semibold text-[var(--text-bright)]">{t("monitor.macro.marketBreadth")}</div>
             <div className="mt-1 flex items-baseline gap-2 font-mono text-[15px] font-semibold">
               <span className="text-[var(--accent-green)]">{merSummary.advancers ?? "—"}</span>
               <span className="text-[var(--text-secondary)] text-[11px]">/</span>
               <span className="text-[var(--accent-red)]">{merSummary.decliners ?? "—"}</span>
             </div>
-            <div className="text-[10px] text-[var(--text-secondary)] mt-0.5 truncate" title={merSummary.verdict}>
-              {merSummary.verdict || "观察涨跌家数判断情绪冷暖"}
+            <div className="text-[10px] text-[var(--text-secondary)] mt-0.5 truncate" title={verdict}>
+              {verdict || t("monitor.macro.breadthHint")}
             </div>
           </div>
         </div>
@@ -523,12 +541,12 @@ export const MacroMatrixPane: React.FC<{
       >
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[var(--text-secondary)]">
-            已合并大盘物价与 6 大经济板块轮动：上方看原料/成品/PLEX 大势，下表点击板块联动查看代表物品。
+            {t("monitor.macro.overviewGuide")}
           </span>
-          {updatedDate && <RhineBadge tone="neutral">快照 {updatedDate}</RhineBadge>}
-          <RhineBadge tone="cyan">{sectors.length} 板块</RhineBadge>
+          {updatedDate && <RhineBadge tone="neutral">{t("monitor.macro.snapshot", { date: updatedDate })}</RhineBadge>}
+          <RhineBadge tone="cyan">{t("monitor.macro.sectorCount", { count: sectors.length })}</RhineBadge>
           {totalTurnover > 0 && (
-            <RhineBadge tone="primary">合计日均 {fmtIsk(totalTurnover, 1)} ISK</RhineBadge>
+            <RhineBadge tone="primary">{t("monitor.macro.totalTurnover", { value: fmtIsk(totalTurnover, 1) })}</RhineBadge>
           )}
         </div>
 
@@ -540,20 +558,20 @@ export const MacroMatrixPane: React.FC<{
               onChange={(e) => setIncludeComponents(e.target.checked)}
               className="accent-[var(--primary)]"
             />
-            <span>显示全部成分股</span>
+            <span>{t("monitor.macro.showAllComponents")}</span>
           </label>
           <RhineButton size="compact" disabled={loading} onClick={() => void loadMacro()}>
-            {loading ? "加载中..." : "刷新"}
+            {loading ? t("monitor.common.loading") : t("monitor.common.refresh")}
           </RhineButton>
         </div>
       </div>
 
       {/* 上半部：8 列可排序宏观板块收益矩阵 */}
       <RhineCard
-        title="经济板块收益矩阵"
+        title={t("monitor.macro.matrixTitle")}
         extra={
           <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-            点击表头排序 · 点击板块切换下方明细
+            {t("monitor.macro.matrixHint")}
           </span>
         }
         className="shrink-0"
@@ -571,7 +589,7 @@ export const MacroMatrixPane: React.FC<{
                   }`}
                   onClick={() => toggleSort("name")}
                 >
-                  经济大类{sortArrow("name")}
+                  {t("monitor.macro.colSector")}{sortArrow("name")}
                 </th>
                 <th
                   className={`text-right px-2 py-1.5 w-[76px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
@@ -579,7 +597,7 @@ export const MacroMatrixPane: React.FC<{
                   }`}
                   onClick={() => toggleSort("item_count")}
                 >
-                  成员数{sortArrow("item_count")}
+                  {t("monitor.macro.colMembers")}{sortArrow("item_count")}
                 </th>
                 <th
                   className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
@@ -587,7 +605,7 @@ export const MacroMatrixPane: React.FC<{
                   }`}
                   onClick={() => toggleSort("chg_1d")}
                 >
-                  1日%{sortArrow("chg_1d")}
+                  {t("monitor.macro.colChg1dPct")}{sortArrow("chg_1d")}
                 </th>
                 <th
                   className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
@@ -595,7 +613,7 @@ export const MacroMatrixPane: React.FC<{
                   }`}
                   onClick={() => toggleSort("chg_7d")}
                 >
-                  7日%{sortArrow("chg_7d")}
+                  {t("monitor.common.chg7dPct")}{sortArrow("chg_7d")}
                 </th>
                 <th
                   className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
@@ -603,7 +621,7 @@ export const MacroMatrixPane: React.FC<{
                   }`}
                   onClick={() => toggleSort("chg_30d")}
                 >
-                  30日%{sortArrow("chg_30d")}
+                  {t("monitor.macro.colChg30dPct")}{sortArrow("chg_30d")}
                 </th>
                 <th
                   className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
@@ -611,7 +629,7 @@ export const MacroMatrixPane: React.FC<{
                   }`}
                   onClick={() => toggleSort("chg_90d")}
                 >
-                  90日%{sortArrow("chg_90d")}
+                  {t("monitor.macro.colChg90dPct")}{sortArrow("chg_90d")}
                 </th>
                 <th
                   className={`text-right px-3 py-1.5 w-[138px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
@@ -619,22 +637,22 @@ export const MacroMatrixPane: React.FC<{
                   }`}
                   onClick={() => toggleSort("daily_isk_30d")}
                 >
-                  30日日均成交额{sortArrow("daily_isk_30d")}
+                  {t("monitor.macro.colAvgDaily30d")}{sortArrow("daily_isk_30d")}
                 </th>
-                <th className="text-center px-2 py-1.5 w-[96px]">状态 / 信号</th>
+                <th className="text-center px-2 py-1.5 w-[96px]">{t("monitor.macro.colStatusSignal")}</th>
               </tr>
             </thead>
             <tbody>
               {sectors.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-[var(--text-secondary)]">
-                    暂无宏观板块数据，请先通过「数据同步」更新。
+                    {t("monitor.macro.empty")}
                   </td>
                 </tr>
               ) : (
                 sectors.map((sec, idx) => {
                   const isSelected = activeSector?.key === sec.key;
-                  const sig = sectorSignal(sec);
+                  const sig = sectorSignal(sec, t);
                   return (
                     <tr
                       key={sec.key}
@@ -692,7 +710,11 @@ export const MacroMatrixPane: React.FC<{
 
       {/* 下半部：选中板块代表物品 / 全部成分展开 */}
       <RhineCard
-        title={activeSector ? `板块代表物品 · ${activeSector.name}` : "板块代表物品"}
+        title={
+          activeSector
+            ? t("monitor.macro.sectorBenchmarksTitle", { name: activeSector.name })
+            : t("monitor.macro.sectorBenchmarks")
+        }
         extra={
           <div className="flex items-center gap-1.5">
             <RhineButton
@@ -700,24 +722,24 @@ export const MacroMatrixPane: React.FC<{
               variant={!includeComponents ? "primary" : "default"}
               onClick={() => setIncludeComponents(false)}
             >
-              核心代表篮子 ({activeSector?.benchmarks?.length ?? 0})
+              {t("monitor.macro.coreBenchmarkBasket", { count: activeSector?.benchmarks?.length ?? 0 })}
             </RhineButton>
             <RhineButton
               size="compact"
               variant={includeComponents ? "primary" : "default"}
               onClick={() => setIncludeComponents(true)}
             >
-              全部成分展开 ({activeSector?.all_items?.length ?? 0})
+              {t("monitor.macro.allComponentsExpanded", { count: activeSector?.all_items?.length ?? 0 })}
             </RhineButton>
             {activeSector && (
               <>
                 {onJumpToChain && (
                   <RhineButton size="compact" onClick={() => onJumpToChain(activeSector.key)}>
-                    查看产业链
+                    {t("monitor.macro.viewChain")}
                   </RhineButton>
                 )}
                 <span className="text-[var(--text-secondary)] ml-1" style={{ fontSize: "var(--fs-xs)" }}>
-                  板块总计 {activeSector.item_count} 种有成交物品
+                  {t("monitor.macro.sectorTotal", { count: activeSector.item_count })}
                 </span>
               </>
             )}
@@ -730,10 +752,10 @@ export const MacroMatrixPane: React.FC<{
           columns={itemColumns}
           persistKey="pulse.macro.benchmarks"
           showSearchBar
-          searchPlaceholder="筛选当前板块物品..."
+          searchPlaceholder={t("monitor.macro.searchPlaceholder")}
           initialSorting={[{ id: "daily_isk", desc: true }]}
           getRowId={(r, i) => String(itemTypeId(r) || i)}
-          emptyText="该板块暂无基准物品数据"
+          emptyText={t("monitor.macro.emptySector")}
           onRowDoubleClick={(row) => {
             const tid = itemTypeId(row);
             if (tid > 0) onSelectItem?.(tid, String(row.name || tid));

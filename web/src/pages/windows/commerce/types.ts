@@ -1,0 +1,137 @@
+/**
+ * 商贸工具窗口共享数据类型：贸易购物车行/分组与可制造物品查询响应。
+ */
+
+export interface CartRow {
+  group_index: number;
+  row_index: number;
+  type_id: number;
+  icon_url?: string;
+  name: string;
+  en_name: string;
+  from_hub: string;
+  from_mode: string;
+  to_hub: string;
+  to_mode: string;
+  price_a: number;
+  price_b: number;
+  spread: number;
+  spread_text?: string;
+  volume: number;
+  qty: number;
+  amount?: number;
+  amount_text?: string;
+  purchased: boolean;
+}
+
+export interface CartGroup {
+  key: string;
+  label: string;
+  summary: string;
+  rows: CartRow[];
+}
+
+export interface CartSummary {
+  count: number;
+  amount: number;
+  volume: number;
+  profit: number;
+}
+
+export interface MfgTreeNode {
+  id: number;
+  parent?: number | null;
+  p?: number | null;
+  name?: string;
+  n?: string;
+  depth: number;
+  hasChildren?: boolean;
+  counts?: Record<string, number>;
+}
+
+export interface MfgCategoryOption {
+  key: string;
+  label?: string;
+  labelKey?: string;
+}
+
+export interface MfgFilterOption {
+  key: string;
+  label?: string;
+  labelKey?: string;
+}
+
+export interface MfgRow {
+  type_id: number;
+  icon_url: string;
+  zh_name: string;
+  en_name: string;
+  buy_price: number | null;
+  sell_price: number | null;
+  cost_per_unit: number | null;
+  revenue_per_unit: number | null;
+  profit_per_unit: number | null;
+  profit_per_run: number;
+  runs_per_day: number;
+  daily_order_count: number | null;
+  daily_volume: number | null;
+  status: string;
+  status_text: string;
+  margin_pct: number | null;
+  isk_per_hour: number | null;
+  score: number | null;
+  breakdown?: Record<string, number>;
+  blueprint_name?: string;
+}
+
+export interface MfgResp {
+  hub: string;
+  items: MfgRow[];
+  count: number;
+  total_matched: number;
+  has_any_prices: boolean;
+  history_missing: boolean;
+  history_stale: boolean;
+  categories?: MfgCategoryOption[];
+  stock_filters?: MfgFilterOption[];
+  sales_filters?: { key: string; label: string; threshold?: number }[];
+}
+
+export interface MaterialRow {
+  type_id: number;
+  name: string;
+  quantity: number;
+  sell_price: number;
+  buy_price: number;
+  sell_total: number;
+  buy_total: number;
+}
+
+export interface MfgAdviceTarget {
+  typeId: number;
+  name: string;
+}
+
+export interface MfgMaterialsTarget {
+  row: MfgRow;
+  loading: boolean;
+  mats: MaterialRow[];
+}
+
+export interface MfgAddPlanTarget {
+  row: MfgRow;
+  runs: number;
+  parallels: number;
+  me: number;
+  te: number;
+}
+
+export interface MfgTreeRow {
+  id: number;
+  name: string;
+  depth: number;
+  hasChildren: boolean;
+  expanded: boolean;
+  empty: boolean;
+  count: number;
+}

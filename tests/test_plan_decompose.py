@@ -2,8 +2,8 @@
 
 from types import SimpleNamespace
 
-import services.plan_decompose as pd
-from services import inventory_manager
+import services.industry.plan_decompose as pd
+from services.storage import inventory_manager
 
 
 def _build_dbs(db_manager):
@@ -113,7 +113,7 @@ class TestPreviewMatchesRebuild:
     """
 
     def test_preview_matches_landed_runs_and_parallels(self, db_manager, monkeypatch):
-        from services import plan_rebuild
+        from services.industry import plan_rebuild
         from services.repositories.plan_repository import PlanRepository
 
         _build_dbs(db_manager)

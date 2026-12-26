@@ -1,4 +1,4 @@
-"""Web/FastAPI 专属测试共享夹具（独立于 QML 测试，零 PySide6 控件依赖）。"""
+"""Web/FastAPI 专属测试共享夹具（独立于桌面 UI 测试，不依赖桌面 UI 控件）。"""
 
 from __future__ import annotations
 
@@ -13,17 +13,12 @@ from fastapi.testclient import TestClient
 
 from api import app as api_app
 from api import events as api_events
-from services import (
-    ai_settings,
-    char_config_resolver,
-    database_manager,
-    db_backup,
-    schema_migrations,
-    trade_cart_service,
-    user_settings,
-)
-from services.event_bus import get_event_bus
-from services.schema_migrations import DB_SCHEMA_VERSIONS, ensure_schema
+from services.ai import ai_settings
+from services.esi import char_config_resolver
+from services.infra import database_manager, db_backup, schema_migrations, user_settings
+from services.infra.event_bus import get_event_bus
+from services.infra.schema_migrations import DB_SCHEMA_VERSIONS, ensure_schema
+from services.market import trade_cart_service
 
 # 最小 1x1 合法 PNG 字节
 TINY_PNG = (
@@ -307,7 +302,7 @@ def isolated_web_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generat
             monkeypatch.setattr(mod, "publish_event", _capture_sse)
 
     bus = get_event_bus()
-    from services.event_bus import (
+    from services.infra.event_bus import (
         EVENT_CHAR_CONFIG_CHANGED,
         EVENT_HANGAR_CONFIG_CHANGED,
         EVENT_INVENTORY_CHANGED,

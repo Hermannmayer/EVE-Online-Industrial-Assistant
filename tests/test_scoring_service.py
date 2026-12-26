@@ -15,17 +15,16 @@ from unittest.mock import patch
 
 import pytest
 
-import services.scoring_service as ss
+import services.market.scoring_service as ss
 from core.cache import TtlLRUCache
 from core.eve_formulas import calc_broker_rate, calc_relist_discount, calc_relist_fee, calc_sales_tax_rate
 from core.skill_keys import BROKER_RELATIONS
 from domain.formulas import calc_job_cost_fees
 from domain.research import ACTIVITY_RESEARCH_TE, research_level_time_seconds
 from domain.scoring import BlueprintRecipe, Material, calc_manufacturing_score, calc_reaction_score, calc_trade_score
-from services import market_index_service as mis
-from services.scoring_facade import _research_costs_fingerprint
-from services.scoring_service import ScoringService
-from ui_qml.workers.score_worker import ScoreW
+from services.market import market_index_service as mis
+from services.market.scoring_facade import _research_costs_fingerprint
+from services.market.scoring_service import ScoringService
 
 DEFAULT_SKILLS = {"工业理论": 5, "高级工业理论": 5, "经纪人关系学": 5, "高级经纪人关系学": 5, "会计学": 5}
 DEFAULT_CHAR = {"skills": DEFAULT_SKILLS}
@@ -404,12 +403,12 @@ class TestPlanMetricsSystemCostIndex:
 
     def test_research_cost_cache_keyed_by_system(self, temp_db):
         """研究成本缓存 key 必须含 solar_system_id：不同星系研究成本不串缓存"""
-        from services import scoring_service as ss
+        from services.market import scoring_service as ss
 
         ss._research_cost_cache.invalidate()
         try:
             calls: list[int | None] = []
-            with patch("services.research_calculator.research_cost_for_item") as mock_r:
+            with patch("services.industry.research_calculator.research_cost_for_item") as mock_r:
 
                 def fake_rf(conn, type_id, *, solar_system_id=None):
                     calls.append(solar_system_id)
@@ -599,7 +598,7 @@ class TestCalcManufacturingScore:
         """成品无市场价格时返回 status=no_price"""
         svc = ScoringService(temp_db, TtlLRUCache(max_size=10))
         # Mock get_price 以模拟无价格场景（避免连接缓存导致的可见性问题）
-        with patch("services.scoring_service.get_price", return_value=None):
+        with patch("services.market.scoring_service.get_price", return_value=None):
             result = svc.calc_manufacturing_score(type_id=2001, char_config=DEFAULT_CHAR)
         assert result["status"] == "no_price"
         assert result["score"] == 0.0
@@ -629,14 +628,14 @@ class TestManufacturingScore:
             conn.execute("UPDATE market_prices SET adjusted_price = 6.0 WHERE type_id = 1001")
 
         preloaded = self._score(temp_db)
-        with patch("services.scoring_facade._preload_material_prices", return_value={}):
+        with patch("services.market.scoring_facade._preload_material_prices", return_value={}):
             per_material = self._score(temp_db)
 
         assert per_material == preloaded
 
     def test_precomputed_research_costs_match_inline(self, temp_db):
         """整批预取的研究成本 == 逐件现算（批量路径不得改变评分）"""
-        from services.research_calculator import research_costs_batch
+        from services.industry.research_calculator import research_costs_batch
 
         ref = self._score(temp_db)
         with temp_db.connect("bp") as conn:
@@ -1299,6 +1298,7 @@ class TestTotalMetricsWholeBatchMaterialCost:
 
 # ── Merged from test_phase0_market_scoring.py ──
 
+
 class _StubPrices:
     def __init__(self, prices: dict[tuple[int, str], float], volume: int = 0, sci: float = 0.05):
         self._prices = prices
@@ -1414,23 +1414,11 @@ def test_4_p0_2_reaction_uses_positive_structure_mult_job_fees_and_mat_mult():
     assert res["make_cost_per_unit"] == pytest.approx(round((15000.0 + expected_fees["total_fee"]) / 10, 2))
 
 
-def test_4_p0_3_research_costs_fingerprint_o1_and_score_worker_fallback_none():
+def test_4_p0_3_research_costs_fingerprint_o1():
     big_costs = {tid: float(tid) * 1.5 for tid in range(1, 200)}
     fp = _research_costs_fingerprint(big_costs, 42)
     assert fp == "63.0"
     assert _research_costs_fingerprint(None, 42) == ""
-
-    worker = ScoreW([{"id": 34}], is_mfg=True, cfg={"hub": "Jita", "char": "", "tax": 0.0})
-    with (
-        patch("ui_qml.workers.score_worker.get_container") as mock_gc,
-        patch("services.inventory_manager.get_default_mat_hangar_system_id", return_value=None),
-        patch("services.research_calculator.research_costs_batch", side_effect=RuntimeError("boom")),
-    ):
-        mock_gc.return_value.market_repo.get_batch_market_snapshot.return_value = {}
-        mock_gc.return_value.db.connect.side_effect = RuntimeError("db boom")
-        worker._calc_item = lambda row: row  # type: ignore[method-assign]
-        worker.run()
-    assert worker._research_costs is None
 
 
 def test_4_p0_4_market_index_splits_region_and_plex_anchors():
@@ -1578,7 +1566,7 @@ def test_3_p0_2_te_research_converts_pct_to_0_10_levels():
     with (
         patch("core.container.get_container", return_value=_FakeContainer()),
         patch(
-            "services.hangar_industry_config.resolve_hangar_industry_config",
+            "services.industry.hangar_industry_config.resolve_hangar_industry_config",
             return_value={
                 "structure_cost_mult": 1.0,
                 "structure_time_mod": 1.0,
@@ -1586,8 +1574,8 @@ def test_3_p0_2_te_research_converts_pct_to_0_10_levels():
                 "facility_tax": 0.0,
             },
         ),
-        patch("services.scoring_service.get_system_cost_index", return_value=0.05),
-        patch("services.scoring_service.get_price", return_value=0.0),
+        patch("services.market.scoring_service.get_system_cost_index", return_value=0.05),
+        patch("services.market.scoring_service.get_price", return_value=0.0),
     ):
         metrics = ScoringService.calculate_plan_metrics(
             {

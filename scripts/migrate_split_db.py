@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.logger import log
-from core.paths import MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH, database_path
+from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH, database_path
 
 # ── Schema 定义 ──
 
@@ -301,6 +301,140 @@ def run_migration():
     log.info(f"  user.db:      {os.path.getsize(USR_DB_PATH) / 1024 / 1024:.1f} MB")
     log.info("=" * 50)
     return True
+
+
+def _migrate_split_db():
+    """数据库拆分迁移：将旧 items.db 拆分为 reference.db / market.db / user.db
+
+    只在旧 DB 存在且拆分未完成（无 _split_migration_complete 标记）时执行。
+    半途中断后重跑：CREATE IF NOT EXISTS + INSERT OR IGNORE 幂等，可续传。
+    迁移完成后 items.db 保留不动（作为备份），所有新代码读写三个新库。
+    """
+    import sqlite3
+
+    old_db = database_path()
+    if not os.path.exists(old_db):
+        return
+    # 以完成标记为准，而非「三个库文件都存在」（半迁移的库文件已存在但数据不完整）
+    if os.path.exists(USR_DB_PATH):
+        conn = None
+        try:
+            conn = sqlite3.connect(USR_DB_PATH)
+            row = conn.execute("SELECT 1 FROM _split_migration_complete WHERE id = 1").fetchone()
+            if row:
+                return
+        except sqlite3.Error:
+            pass  # 标记表不存在（旧库/半迁移）→ 继续迁移
+        finally:
+            if conn is not None:
+                conn.close()
+
+    log.info("检测到旧版 items.db，正在迁移到拆分数据库...")
+    try:
+        run_migration()
+    except Exception:
+        log.exception("数据库拆分迁移失败")
+        # 不阻止启动，后续仍可手动运行迁移脚本
+
+
+def _migrate_blueprint_db():
+    """将蓝图表从 reference.db 分离到 blueprint.db。
+
+    原子性：按完整 DDL 建表复制（保留主键/约束/索引）→ wal_checkpoint(TRUNCATE) →
+    DETACH → os.replace 替换正式文件 → 单独事务删旧表 + VACUUM。
+    """
+    import re
+    import sqlite3
+
+    if not os.path.exists(REF_DB_PATH):
+        return
+    if os.path.exists(BP_DB_PATH):
+        return
+
+    bp_tables = ["blueprint_activities", "blueprint_materials", "blueprint_products", "blueprint_skills"]
+
+    conn = sqlite3.connect(REF_DB_PATH)
+    try:
+        c = conn.cursor()
+        placeholders = ",".join("?" * len(bp_tables))
+        c.execute(
+            f"SELECT name FROM sqlite_master WHERE type='table' AND name IN ({placeholders})",
+            bp_tables,
+        )
+        existing = {r[0] for r in c.fetchall()}
+
+        if not existing:
+            return
+
+        tmp_path = f"{BP_DB_PATH}.tmp"
+        for stale in (tmp_path, f"{tmp_path}-wal", f"{tmp_path}-shm"):
+            if os.path.exists(stale):
+                os.remove(stale)
+
+        log.info("正在将蓝图表迁移到 blueprint.db...")
+        safe_tmp = tmp_path.replace("\\", "/").replace("'", "''")
+        conn.execute(f"ATTACH DATABASE '{safe_tmp}' AS bp_db")
+        attached = True
+        try:
+            conn.execute("PRAGMA bp_db.journal_mode=WAL")
+
+            for table in bp_tables:
+                if table not in existing:
+                    continue
+                ddl_row = conn.execute(
+                    "SELECT sql FROM main.sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone()
+                if ddl_row and ddl_row[0]:
+                    bp_ddl = re.sub(
+                        r"^(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)",
+                        r"\1bp_db.",
+                        ddl_row[0].strip(),
+                        count=1,
+                        flags=re.IGNORECASE,
+                    )
+                    conn.execute(bp_ddl)
+                    conn.execute(f"INSERT INTO bp_db.{table} SELECT * FROM main.{table}")
+                else:
+                    conn.execute(f"CREATE TABLE bp_db.{table} AS SELECT * FROM main.{table}")
+
+                idx_rows = conn.execute(
+                    "SELECT sql FROM main.sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+                    (table,),
+                ).fetchall()
+                for (idx_sql,) in idx_rows:
+                    bp_idx = re.sub(
+                        r"^(CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?)",
+                        r"\1bp_db.",
+                        idx_sql.strip(),
+                        count=1,
+                        flags=re.IGNORECASE,
+                    )
+                    conn.execute(bp_idx)
+                log.info("  已迁移: %s", table)
+
+            conn.commit()
+            conn.execute("PRAGMA bp_db.wal_checkpoint(TRUNCATE)")
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            if attached:
+                if conn.in_transaction:
+                    conn.rollback()
+                conn.execute("DETACH DATABASE bp_db")
+
+        os.replace(tmp_path, BP_DB_PATH)
+
+        for table in bp_tables:
+            if table in existing:
+                conn.execute(f"DROP TABLE main.{table}")
+        conn.commit()
+        conn.execute("VACUUM")
+        log.info("蓝图数据库迁移完成")
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
-"""交易建议口径测试 — `services.market_advice_service.get_trade_advice`。
+"""交易建议口径测试 — `services.market.market_advice_service.get_trade_advice`。
 
 库全用 `conftest.db_manager`（临时 ref/mkt 空库，**不碰真实库**）：这里自己建
 `market_prices` / `market_volume_snapshots` / `item` 三张表，`price_history` 走
-`services.price_history.PRICE_HISTORY_DDL`（建表语句的单一来源）。
+`services.market.price_history.PRICE_HISTORY_DDL`（建表语句的单一来源）。
 日期一律相对 `date.today()`，用例不会随时间腐烂。
 """
 
@@ -11,8 +11,8 @@ from datetime import date, timedelta
 import pytest
 
 from core.eve_formulas import BROKER_FEE_BASE, SALES_TAX_BASE
-from services.market_advice_service import CALIBER, NO_DATA_ADVICE, get_trade_advice
-from services.price_history import PRICE_HISTORY_DDL
+from services.market.market_advice_service import CALIBER, NO_DATA_ADVICE, get_trade_advice
+from services.market.price_history import PRICE_HISTORY_DDL
 
 # 纯函数 `get_trade_advice`（临时库、无 Qt）：归 fast 档
 pytestmark = pytest.mark.fast

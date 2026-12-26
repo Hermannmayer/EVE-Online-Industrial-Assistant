@@ -23,7 +23,7 @@ import aiosqlite
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from core.paths import market_db_path
-from services.client import GLOBAL_ESI_LIMITER, APIClient
+from services.esi.client import GLOBAL_ESI_LIMITER, APIClient
 
 DATABASE_PATH = market_db_path()
 _INITIAL_DATABASE_PATH = DATABASE_PATH
@@ -139,7 +139,7 @@ async def _contract_tables_are_stale(db: aiosqlite.Connection) -> bool:
 async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[dict], bool]:
     """拉取一个区域的全部公开合同（分页）。
 
-    兼容 aiohttp.ClientSession 与 services.client.APIClient。
+    兼容 aiohttp.ClientSession 与 services.esi.client.APIClient。
     Returns:
         (contracts, complete)：complete=False 表示列表拉取不完整。
     """
@@ -226,7 +226,7 @@ async def fetch_contract_pages(session: aiohttp.ClientSession, region_id: int) -
 async def _fetch_contract_items_detailed(session, contract_ids: list[int]) -> tuple[dict[int, list[dict]], set[int]]:
     """并发拉取多个合同的物品列表。
 
-    兼容 aiohttp.ClientSession 与 services.client.APIClient。
+    兼容 aiohttp.ClientSession 与 services.esi.client.APIClient。
     Returns:
         (items, failed_ids)：failed_ids 为拉取失败的 contract_id。
     """
@@ -545,9 +545,9 @@ def list_contracts_needing_items(
 
 
 #: 回写批大小 —— **它同时是停止延迟**：`should_stop` 只在每批之间检查一次，
-#: 一批要跑完才会看下一眼。批 50 时一批约 5 秒，而关窗收尾只等 3 秒
-#: （`ui_qml/bridge/contract_bridge.shutdown`），等不到就把线程留在了页面销毁之后。
-#: 降到 10：一批约 1 秒，停得下来；请求总数不变（内层本来就是 10 并发）。
+#: 一批要跑完才会看下一眼。批 50 时一批约 5 秒，而正常收尾只等 3 秒；
+#: 等不到就会让工作线程继续留在后台。降到 10：一批约 1 秒，停得下来；
+#: 请求总数不变（内层本来就是 10 并发）。
 _ITEMS_WRITE_BATCH = 10
 
 

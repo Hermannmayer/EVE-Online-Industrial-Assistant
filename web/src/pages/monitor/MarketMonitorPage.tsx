@@ -2,6 +2,7 @@
  * 市场监测页（MarketMonitorPage）：统一整合关注列表（WatchlistPane）与市场脉搏全部 9 个子面板。
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../lib/api";
 import { useShellStore } from "../../stores/useShellStore";
 import { RhineButton } from "../../components/ui/RhineControls";
@@ -20,22 +21,23 @@ import { MacroMatrixPane } from "./MacroMatrixPane";
 type MonitorTab = "chains" | "watchlist" | "plex" | "lp" | "macro";
 
 const HUB_OPTIONS = [
-  { value: 10000002, label: "Jita · 吉他 (The Forge)" },
-  { value: 10000043, label: "Amarr · 艾玛 (Domain)" },
-  { value: 10000032, label: "Dodixie · 多迪谢 (Sinq Laison)" },
-  { value: 10000030, label: "Rens · 伦斯 (Heimatar)" },
-  { value: 10000042, label: "Hek · 赫克" },
+  { value: 10000002, labelKey: "monitor.page.hubJita" },
+  { value: 10000043, labelKey: "monitor.page.hubAmarr" },
+  { value: 10000032, labelKey: "monitor.page.hubDodixie" },
+  { value: 10000030, labelKey: "monitor.page.hubRens" },
+  { value: 10000042, labelKey: "monitor.page.hubHek" },
 ];
 
-const MONITOR_TABS: Array<{ key: MonitorTab; label: string }> = [
-  { key: "chains", label: "产业链大盘" },
-  { key: "watchlist", label: "关注物品" },
-  { key: "plex", label: "PLEX 与 SP" },
-  { key: "lp", label: "LP 商店" },
-  { key: "macro", label: "宏观风向" },
+const MONITOR_TABS: Array<{ key: MonitorTab; labelKey: string }> = [
+  { key: "chains", labelKey: "monitor.page.tabChains" },
+  { key: "watchlist", labelKey: "monitor.page.tabWatchlist" },
+  { key: "plex", labelKey: "monitor.page.tabPlex" },
+  { key: "lp", labelKey: "monitor.page.tabLp" },
+  { key: "macro", labelKey: "monitor.page.tabMacro" },
 ];
 
 export const MarketMonitorPage: React.FC = () => {
+  const { t } = useTranslation();
   const askAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const eventVersion = useShellStore((s) => s.eventVersion);
@@ -280,15 +282,15 @@ export const MarketMonitorPage: React.FC = () => {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-          {MONITOR_TABS.map((t) => (
+          {MONITOR_TABS.map((tab) => (
             <RhineButton
-              key={t.key}
+              key={tab.key}
               size="compact"
-              variant={activeTab === t.key ? "primary" : "ghost"}
-              onClick={() => setActiveTab(t.key)}
+              variant={activeTab === tab.key ? "primary" : "ghost"}
+              onClick={() => setActiveTab(tab.key)}
             >
-              <span>{t.label}</span>
-              {t.key === "chains" && aiAlertBadge > 0 && (
+              <span>{t(tab.labelKey)}</span>
+              {tab.key === "chains" && aiAlertBadge > 0 && (
                 <span
                   className="ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--accent-red)] text-white font-bold tabular-nums"
                   style={{ fontSize: "calc(10px * var(--font-scale, 1))", lineHeight: 1 }}
@@ -319,7 +321,7 @@ export const MarketMonitorPage: React.FC = () => {
               >
                 {HUB_OPTIONS.map((h) => (
                   <option key={h.value} value={h.value}>
-                    {h.label}
+                    {t(h.labelKey)}
                   </option>
                 ))}
               </select>
@@ -337,10 +339,10 @@ export const MarketMonitorPage: React.FC = () => {
                     fontSize: "var(--fs-sm)",
                   }}
                 >
-                  <option value={30}>近 30 天</option>
-                  <option value={90}>近 90 天</option>
-                  <option value={180}>近 180 天</option>
-                  <option value={365}>近 365 天</option>
+                  <option value={30}>{t("monitor.common.last30Days")}</option>
+                  <option value={90}>{t("monitor.common.last90Days")}</option>
+                  <option value={180}>{t("monitor.common.last180Days")}</option>
+                  <option value={365}>{t("monitor.common.last365Days")}</option>
                 </select>
               )}
               <RhineButton
@@ -348,7 +350,7 @@ export const MarketMonitorPage: React.FC = () => {
                 onClick={() => setRefreshTick((n) => n + 1)}
                 disabled={overviewLoading}
               >
-                刷新
+                {t("monitor.common.refresh")}
               </RhineButton>
             </>
           )}
@@ -379,14 +381,14 @@ export const MarketMonitorPage: React.FC = () => {
               >
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                   <span style={{ fontWeight: 700, fontSize: "var(--fs-base)", color: "var(--text-bright)" }}>
-                    这一页怎么用
+                    {t("monitor.page.howToUse")}
                   </span>
                   <RhineButton size="compact" onClick={dismissGuide}>
-                    知道了
+                    {t("monitor.page.gotIt")}
                   </RhineButton>
                 </div>
                 <div style={{ fontSize: "var(--fs-sm)", color: "var(--text-secondary)", lineHeight: 1.4 }}>
-                  上方卡片展示各动态产业链近期的利润与成交额脉搏，点击切换板块；中间左侧支持查看板块走势与单品 K 线（Shift+拖拽框选可直接问 AI），右侧可筛选成品或上游原料；下方异动表右键支持「加入制造列表」与复制 Multibuy。行情与历史由顶部「数据同步中心」统一更新。
+                  {t("monitor.page.guideBody")}
                 </div>
               </div>
             ) : (
@@ -406,37 +408,39 @@ export const MarketMonitorPage: React.FC = () => {
                   }}
                 >
                   <span style={{ color: alertSummary.count > 0 ? "var(--accent-yellow)" : "var(--accent-green)", fontWeight: 600 }}>
-                    {alertSummary.count > 0 ? `异动雷达 · ${alertSummary.count} 条` : "异动雷达 · 平稳"}
+                    {alertSummary.count > 0
+                      ? t("monitor.page.moversRadarCount", { count: alertSummary.count })
+                      : t("monitor.page.moversRadarCalm")}
                   </span>
                   <span style={{ color: "var(--text-secondary)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {alertSummary.summary || "点击右侧按钮可携带当前星域上下文直接唤起 AI 助手深度诊断"}
+                    {alertSummary.summary || t("monitor.page.radarHint")}
                   </span>
                   <RhineButton
                     size="compact"
                     variant="primary"
                     onClick={() =>
                       handleAskAi(
-                        `请分析当前星域（region_id=${regionId}）的大盘产业链毛利扩张机会、异动原料与风险提示，并给出可执行建议。`,
-                        [{ id: `region:${regionId}`, label: `星域 #${regionId}`, type: "region" }]
+                        t("monitor.page.aiMarketPrompt", { regionId }),
+                        [{ id: `region:${regionId}`, label: t("monitor.page.regionPill", { regionId }), type: "region" }]
                       )
                     }
                   >
-                    AI 诊断大盘
+                    {t("monitor.page.aiMarketButton")}
                   </RhineButton>
                   <RhineButton
                     size="compact"
                     onClick={() =>
                       handleAskAi(
-                        `请结合我的机库库存、活跃生产计划与当前星域（region_id=${regionId}）行情，诊断哪些物料需要补料或哪些成品建议优先出货。`,
-                        [{ id: `region:${regionId}`, label: `星域 #${regionId}`, type: "region" }]
+                        t("monitor.page.aiHangarPrompt", { regionId }),
+                        [{ id: `region:${regionId}`, label: t("monitor.page.regionPill", { regionId }), type: "region" }]
                       )
                     }
                   >
-                    AI 诊断机库与产线
+                    {t("monitor.page.aiHangarButton")}
                   </RhineButton>
                 </div>
                 <RhineButton size="compact" variant="ghost" onClick={reopenGuide}>
-                  这一页怎么用
+                  {t("monitor.page.howToUse")}
                 </RhineButton>
               </div>
             )}

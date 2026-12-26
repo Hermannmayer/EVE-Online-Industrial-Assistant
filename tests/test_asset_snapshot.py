@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from services import asset_snapshot_service as svc
-from services import inventory_manager as im
-from services.inventory_manager import SCHEMA as INV_SCHEMA
+from services.storage import asset_snapshot_service as svc
+from services.storage import inventory_manager as im
+from services.storage.inventory_manager import SCHEMA as INV_SCHEMA
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def snapshot_env(monkeypatch):
     照抄 tests/test_plan_execution.py 的 user_env 做法：建临时库、patch DB_PATH_MAP、
     造一个 DatabaseManager 再替换模块级 ``_default_db``。
     """
-    from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager, get_db
     from tests.conftest import _create_temp_databases
 
     tmpdir = tempfile.mkdtemp(prefix="eve_snap_")
@@ -37,7 +37,7 @@ def snapshot_env(monkeypatch):
         conn.executescript(INV_SCHEMA)  # hangars / inventory_items / user_blueprints
         conn.executescript(svc.SCHEMA)  # asset_snapshots / open_orders / order_events
     # `_line_value()` 会读制造计划与蓝图/价格库；这些用例只关心「没有制造中产线时为 0」
-    monkeypatch.setattr("services.plan_service.load_plans_for_wizard", lambda: [])
+    monkeypatch.setattr("services.industry.plan_service.load_plans_for_wizard", lambda: [])
 
     monkeypatch.setattr(svc, "_default_db", lambda: db)
     monkeypatch.setattr(im, "_default_db", lambda: db)
@@ -117,8 +117,8 @@ def test_line_value_uses_manufacturing_plans_and_sell_price(monkeypatch, snapsho
         called.append(int(plan["id"]))
         return list(needs.get(int(plan["id"]), []))
 
-    monkeypatch.setattr("services.plan_service.load_plans_for_wizard", lambda: [dict(p) for p in plans])
-    monkeypatch.setattr("services.plan_execution.material_requirements", _fake_needs)
+    monkeypatch.setattr("services.industry.plan_service.load_plans_for_wizard", lambda: [dict(p) for p in plans])
+    monkeypatch.setattr("services.industry.plan_execution.material_requirements", _fake_needs)
     # 1001 卖价 5.0、1002 无价（按 0 计）
     monkeypatch.setattr(svc, "_sell_prices", lambda ids: {1001: 5.0} if 1001 in ids else {})
 
@@ -138,8 +138,8 @@ def test_line_value_survives_one_broken_plan(monkeypatch, snapshot_env):
             raise RuntimeError("boom")
         return [{"type_id": 1001, "need": 4}]
 
-    monkeypatch.setattr("services.plan_service.load_plans_for_wizard", lambda: [dict(p) for p in plans])
-    monkeypatch.setattr("services.plan_execution.material_requirements", _fake_needs)
+    monkeypatch.setattr("services.industry.plan_service.load_plans_for_wizard", lambda: [dict(p) for p in plans])
+    monkeypatch.setattr("services.industry.plan_execution.material_requirements", _fake_needs)
     monkeypatch.setattr(svc, "_sell_prices", lambda ids: {1001: 5.0})
 
     assert svc._line_value() == 20.0
@@ -184,7 +184,7 @@ def test_adjust_wallet_balance_delta(delta, expected):
 
 def test_service_bootstraps_missing_tables(monkeypatch, tmp_path):
     """未经迁移的裸 user.db：入口函数自动补建基线表，load_series 返回 []。"""
-    from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager, get_db
 
     user_path = tmp_path / "user.db"
     sqlite3.connect(str(user_path)).close()  # 空库，无任何表
@@ -193,7 +193,7 @@ def test_service_bootstraps_missing_tables(monkeypatch, tmp_path):
     DB_PATH_MAP["user"] = str(user_path)
     db = DatabaseManager()
     monkeypatch.setattr(svc, "_default_db", lambda: db)
-    monkeypatch.setattr("services.plan_service.load_plans_for_wizard", lambda: [])
+    monkeypatch.setattr("services.industry.plan_service.load_plans_for_wizard", lambda: [])
     try:
         assert svc.load_series() == []
         with db.connect("user") as conn:

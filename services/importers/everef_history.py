@@ -17,7 +17,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 EVEREF_HISTORY_URL = "https://data.everef.net/market-history/{year}/market-history-{date_str}.csv.bz2"
 EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0 (history-archive-sync)"
@@ -34,7 +34,7 @@ HISTORY_ARCHIVE_META_DDL = """
 
 
 def _ensure_tables(conn) -> None:
-    from services.price_history import PRICE_HISTORY_DDL, PRICE_HISTORY_INDEX_DDL
+    from services.market.price_history import PRICE_HISTORY_DDL, PRICE_HISTORY_INDEX_DDL
 
     conn.execute(PRICE_HISTORY_DDL)
     conn.execute(PRICE_HISTORY_INDEX_DDL)

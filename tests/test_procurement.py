@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from services.database_manager import DB_PATH_MAP, DatabaseManager
+from services.infra.database_manager import DB_PATH_MAP, DatabaseManager
 
 PROCUREMENT_SCHEMA = """CREATE TABLE IF NOT EXISTS procurement_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

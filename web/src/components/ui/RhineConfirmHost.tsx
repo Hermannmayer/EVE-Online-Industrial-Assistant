@@ -3,11 +3,13 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
 import { RhineButton } from "./RhineControls";
 import { RhineDialog } from "./RhineDialog";
 
 export const RhineConfirmHost: React.FC = () => {
+  const { t } = useTranslation();
   const dlg = useShellStore((s) => s.confirmDialog);
   const resolveConfirm = useShellStore((s) => s.resolveConfirm);
 
@@ -17,17 +19,17 @@ export const RhineConfirmHost: React.FC = () => {
       onOpenChange={(open) => {
         if (!open) resolveConfirm(false);
       }}
-      title={dlg.title || "请确认"}
+      title={dlg.title || t("common.dialog.confirmTitle")}
       width={440}
       footer={
         <>
-          <RhineButton onClick={() => resolveConfirm(false)}>{dlg.cancelText || "取消"}</RhineButton>
+          <RhineButton onClick={() => resolveConfirm(false)}>{dlg.cancelText || t("common.actions.cancel")}</RhineButton>
           <RhineButton
             variant={dlg.danger ? "danger" : "primary"}
             onClick={() => resolveConfirm(true)}
             autoFocus
           >
-            {dlg.confirmText || "确定"}
+            {dlg.confirmText || t("common.actions.confirm")}
           </RhineButton>
         </>
       }

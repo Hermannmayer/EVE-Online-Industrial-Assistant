@@ -1,11 +1,9 @@
-"""Milestone 1: 三层依赖边界与 QML 静态编译（pyside6-qmllint）自动化门禁。"""
+"""后端分层依赖边界与 Web 源码隔离门禁。"""
 
 from __future__ import annotations
 
 import ast
-import shutil
-import subprocess
-import sys
+import re
 from pathlib import Path
 
 import pytest
@@ -32,24 +30,65 @@ def _scan_forbidden_imports(root_dir: Path, forbidden_prefixes: tuple[str, ...])
 
 
 def test_domain_layer_purity() -> None:
-    """domain/ 必须为纯业务计算层，禁止依赖 PySide6 / services / ui_qml / sqlite3。"""
+    """domain/ 必须为纯业务计算层，禁止依赖服务/接口层、桌面层与 sqlite3。"""
     domain_dir = REPO_ROOT / "domain"
     if not domain_dir.exists():
         pytest.skip("domain/ directory not present")
-    violations = _scan_forbidden_imports(domain_dir, ("PySide6", "services", "ui_qml", "sqlite3"))
+    violations = _scan_forbidden_imports(domain_dir, ("services", "sqlite3", "api", "desktop"))
     assert violations == [], "domain/ 出现跨层依赖：\n" + "\n".join(violations)
 
 
-def test_core_layer_must_not_depend_on_ui_or_services() -> None:
-    """core/ 基础设施层禁止反向依赖 ui_qml/ 或 services/。"""
-    violations = _scan_forbidden_imports(REPO_ROOT / "core", ("ui_qml", "services"))
+def test_core_layer_must_not_depend_on_services_or_entrypoints() -> None:
+    """core/ 基础设施层禁止反向依赖 services/、api/ 或 desktop/。"""
+    violations = _scan_forbidden_imports(REPO_ROOT / "core", ("services", "api", "desktop"))
     assert violations == [], "core/ 出现跨层依赖：\n" + "\n".join(violations)
 
 
-def test_services_layer_must_not_depend_on_ui_qml() -> None:
-    """services/ 服务层禁止反向依赖 ui_qml/ 或 PySide6。"""
-    violations = _scan_forbidden_imports(REPO_ROOT / "services", ("ui_qml", "PySide6"))
+def test_services_layer_must_not_depend_on_desktop_or_web() -> None:
+    """services/ 服务层禁止反向依赖 desktop/ 或 web/。"""
+    violations = _scan_forbidden_imports(REPO_ROOT / "services", ("desktop", "web"))
     assert violations == [], "services/ 出现跨层依赖：\n" + "\n".join(violations)
+
+
+def test_api_routes_must_not_depend_on_desktop_or_test_assets() -> None:
+    """api/routes/ 请求处理层禁止依赖桌面外壳、测试或脚本资产。"""
+    routes_dir = REPO_ROOT / "api" / "routes"
+    if not routes_dir.exists():
+        pytest.skip("api/routes directory not present")
+    violations = _scan_forbidden_imports(routes_dir, ("desktop", "desktop_electron", "scripts", "tests"))
+    assert violations == [], "api/routes/ 出现跨层依赖：\n" + "\n".join(violations)
+
+
+def test_services_top_level_must_stay_package_only() -> None:
+    """services/ 顶层禁止直接新增 .py，服务必须归入既有域子包。"""
+    offenders = sorted(path.name for path in (REPO_ROOT / "services").glob("*.py") if path.name != "__init__.py")
+    assert offenders == [], "services/ 顶层出现未分组模块：\n" + "\n".join(offenders)
+
+
+def test_web_source_must_not_import_python_backend() -> None:
+    """web/src 只能依赖浏览器侧模块，禁止直接引用任何 Python 后端包。"""
+    web_src = REPO_ROOT / "web" / "src"
+    if not web_src.exists():
+        pytest.skip("web/src directory not present")
+    backend_roots = ("api", "bootstrap", "core", "database", "desktop", "domain", "services", "scripts", "tests")
+    import_spec = re.compile(r"""(?:from\s+|require\(\s*|import\(\s*)['"]([^'"]+)['"]""")
+    file_suffixes = {".ts", ".tsx", ".js", ".jsx"}
+    offenders: list[str] = []
+    for path in sorted(web_src.rglob("*")):
+        if path.suffix not in file_suffixes:
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for spec in import_spec.findall(text):
+            target = spec
+            if spec.startswith("."):
+                resolved = (path.parent / spec).resolve()
+                try:
+                    target = resolved.relative_to(REPO_ROOT).as_posix()
+                except ValueError:
+                    continue
+            if target.split("/", 1)[0] in backend_roots:
+                offenders.append(f"{path.relative_to(REPO_ROOT).as_posix()} imports {spec}")
+    assert offenders == [], "web/src 直接引用 Python 后端：\n" + "\n".join(offenders)
 
 
 def test_modular_monolith_domain_isolation() -> None:
@@ -63,15 +102,15 @@ def test_modular_monolith_domain_isolation() -> None:
         "inventory": ("inventory_", "hangar_", "blueprint_inventory"),
     }
     allowed_cross_edges: set[tuple[str, str, str]] = {
-        ("industry", "ai", "services.ai_tools.common"),
-        ("industry", "ai", "services.ai_tools.inventory_tools"),
-        ("industry", "ai", "services.ai_tools.market_tools"),
-        ("industry", "ai", "services.ai_tools.proposal_tools"),
-        ("industry", "inventory", "services.hangar_industry_config"),
-        ("industry", "inventory", "services.inventory_manager"),
-        ("inventory", "ai", "services.ai_tools.common"),
-        ("inventory", "industry", "services.plan_category"),
-        ("inventory", "industry", "services.plan_job_kinds"),
+        ("industry", "ai", "services.ai.tools.common"),
+        ("industry", "ai", "services.ai.tools.inventory_tools"),
+        ("industry", "ai", "services.ai.tools.market_tools"),
+        ("industry", "ai", "services.ai.tools.proposal_tools"),
+        ("industry", "inventory", "services.industry.hangar_industry_config"),
+        ("industry", "inventory", "services.storage.inventory_manager"),
+        ("inventory", "ai", "services.ai.tools.common"),
+        ("inventory", "industry", "services.industry.plan_category"),
+        ("inventory", "industry", "services.industry.plan_job_kinds"),
     }
 
     def _classify(stem: str) -> str | None:
@@ -104,30 +143,3 @@ def test_modular_monolith_domain_isolation() -> None:
                     lineno = getattr(node, "lineno", 0)
                     violations.append(f"{rel}:{lineno} [{src_domain} -> {dst_domain}] imports {mod}")
     assert violations == [], "检测到未授权的业务域交叉依赖：\n" + "\n".join(violations)
-
-
-def test_qmllint_zero_errors() -> None:
-    """全仓 QML 文件必须通过 pyside6-qmllint 零 Error 检查。"""
-    qmllint = Path(sys.executable).parent / "pyside6-qmllint"
-    if not qmllint.exists():
-        found = shutil.which("pyside6-qmllint")
-        if found is None:
-            pytest.skip("pyside6-qmllint not installed in current environment")
-        assert found is not None
-        qmllint = Path(found)
-
-    qml_files = sorted((REPO_ROOT / "ui_qml" / "qml").rglob("*.qml"))
-    assert qml_files, "未发现任何 QML 文件"
-
-    proc = subprocess.run(
-        [str(qmllint), "-I", str(REPO_ROOT / "ui_qml" / "qml"), *(str(p) for p in qml_files)],
-        cwd=str(REPO_ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    combined = (proc.stdout + "\n" + proc.stderr).strip()
-    errors = [line for line in combined.splitlines() if line.startswith("Error:")]
-    assert proc.returncode == 0 and not errors, "pyside6-qmllint 检测到错误：\n" + "\n".join(errors[:30])

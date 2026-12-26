@@ -10,10 +10,11 @@ from fastapi import APIRouter, HTTPException
 from core.constants import HUB_NAMES, TRADE_HUB_IDS
 from core.container import get_container
 from core.logger import log
-from services import inventory_manager
-from services.char_config_resolver import load_all_data, resolve_char_config
-from services.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
-from services.ui_data_service import search_item_by_name
+from services.esi.char_config_resolver import load_all_data, resolve_char_config
+from services.infra import name_resolver
+from services.infra.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
+from services.infra.ui_data_service import search_item_by_name
+from services.storage import inventory_manager
 
 router = APIRouter()
 
@@ -64,10 +65,9 @@ def _parse_opt_nonneg_float(value: Any) -> float | None:
 
 
 def _parse_clipboard(text: str) -> list[tuple[str, int, float]]:
-    """按 QML 剪贴板口径解析文本，返回 `[(物品名, 数量, 剪贴板体积), ...]`。
+    """按桌面端剪贴板口径解析文本，返回 `[(物品名, 数量, 剪贴板体积), ...]`。
 
-    因 `ui_qml/workers/estimate_workers.py` 顶部导入 PySide6，此处按其原文逻辑移植并补充单行
-    `数量×名称` / `名称×数量` / `名称 数量` 兜底，避免 Web API 引入 Qt 依赖。
+    复用既有文本解析逻辑，并补充单行 `数量×名称` / `名称×数量` / `名称 数量` 兜底。
     """
     results: list[tuple[str, int, float]] = []
     for raw_line in text.strip().splitlines():
@@ -534,7 +534,7 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
 
         tid = int(item["type_id"])
         sell_p, buy_p = price_cache.get(tid, (0.0, 0.0))
-        display_name = str(item.get("zh_name") or item.get("en_name") or raw_name)
+        display_name = name_resolver.pick_item_name(item.get("zh_name"), item.get("en_name")) or raw_name
         en_name = str(item.get("en_name") or "")
         unit_vol = float(item.get("volume") or 0.0)
         portion_size = portion_map.get(tid, 1)

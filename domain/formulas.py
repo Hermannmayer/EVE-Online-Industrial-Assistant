@@ -34,7 +34,7 @@ FACILITY_TAX_NPC = 0.0025  # NPC 空间站设施税率 0.25%
 #: Alpha 克隆额外税（Omega=0）；`domain/scoring` 的制造安装费与这里共用同一常量。
 ALPHA_TAX = 0.0025
 
-#: 结构/改装件的材料与时间倍率唯一来源是 `services.hangar_industry_config.STRUCTURE_BASE`
+#: 结构/改装件的材料与时间倍率唯一来源是 `services.industry.hangar_industry_config.STRUCTURE_BASE`
 #: （值来自 SDE 属性 2600/2601/2602）。这里不再保留 Athanor/Tatara 等历史死常量：
 #: 它们零引用，且 Athanor/Tatara 在 SDE 里没有 `strEngTimeBonus` 属性（属精炼结构）。
 # 制造技能/TE 系数常量统一在 core.eve_formulas 定义并在此 re-export。
@@ -156,8 +156,7 @@ def material_total_for_runs(
     """单条材料明细 → 整批（`total_runs` 次作业）需求量（明细形态的薄封装）。
 
     `services/scoring_service.py` 的两处缩放、`services/plan_execution.material_requirements`
-    与 `ui_qml/bridge/cost_breakdown_bridge._build_material_rows` 走它；
-    取整与豁免口径的单一定义处在 `calc_material_for_runs`（本函数只做字段提取）。
+    与成本明细行构造走它；取整与豁免口径的单一定义处在 `calc_material_for_runs`（本函数只做字段提取）。
 
     口径（EVE）：对**整批**取一次整 —— `ceil(基础量 × 作业数 × (100-ME)/100 × 结构减免)`。
     逐轮取整后再乘作业数（`ceil(基础量 × …) × 作业数`）会**系统性地多要货**：

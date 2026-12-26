@@ -1,0 +1,173 @@
+{
+  "estimate": {
+    "hubs": {
+      "Jita": "Jita",
+      "Amarr": "Amarr",
+      "Dodixie": "Dodixie",
+      "Rens": "Rens",
+      "Hek": "Hek"
+    },
+    "refineMode": {
+      "station": "NPC station",
+      "player": "Player structure"
+    },
+    "toolbar": {
+      "calcInProgress": "Calculating...",
+      "pasteFromClipboard": "Paste from clipboard",
+      "clear": "Clear",
+      "collapsePaste": "Hide paste box",
+      "manualPaste": "Paste manually",
+      "helpTitle": "Copy the item list from the game (Ctrl+C)\nThen click “Paste from clipboard” to appraise it automatically\nThe “Reprocessing value” column is calculated from the character and facility selected below",
+      "helpLink": "How to use",
+      "priceHub": "Pricing hub",
+      "discount": "Discount",
+      "refreshPrices": "Refresh prices",
+      "aiAdvice": "AI advice",
+      "character": "Character",
+      "defaultSkills": "Default (level 0 skills)",
+      "refineFacility": "Reprocessing facility",
+      "selectAllMatched": "Select all matched",
+      "deselectAll": "Deselect all",
+      "unmatchedBadge": "Unmatched rows: {{count}}",
+      "refineFailedBadge": "Reprocessing failed for {{count}} row(s)",
+      "pastePlaceholder": "Paste your EVE item list here (Tab, multiple spaces, or Quantity×Name supported; Ctrl+Enter to appraise now)...",
+      "parseAndAppraise": "Parse & appraise"
+    },
+    "columns": {
+      "icon": "Icon",
+      "name": "Name",
+      "qty": "Quantity",
+      "unitPrice": "Unit price",
+      "volume": "Volume m³",
+      "refineValue": "Reprocessing value",
+      "tooltipUnmatchedRaw": "Unmatched raw text: {{name}}",
+      "tooltipCustomPrice": "Custom unit price {{price}}",
+      "labelUnmatched": "Unmatched",
+      "labelCustomPrice": "Custom price",
+      "tooltipEditQty": "Double-click to edit quantity",
+      "tooltipUnmatchedNoQuote": "No market quote for unmatched items",
+      "tooltipCustomUnitPrice": "Custom unit price: {{price}} (original sell price {{sell}})",
+      "tooltipMarketUnitPrice": "Sell price: {{sell}} / Buy price: {{buy}}",
+      "tooltipUnitVolume": "Unit volume {{volume}} m³",
+      "tooltipNotReprocessable": "This item cannot be reprocessed",
+      "tooltipRefineBatches": "Reprocessing batches: {{batches}} ({{portion}} per batch)",
+      "tooltipRefineYield": "Yield {{yield}}%",
+      "tooltipOreSkill": "Ore skill: {{skill}}"
+    },
+    "contextMenu": {
+      "viewDetail": "View item details",
+      "addWatchlist": "Add to market watchlist",
+      "editQty": "Edit quantity",
+      "doubleQty": "Double quantity (×2)",
+      "editBlueprint": "Edit blueprint (ME/TE)",
+      "editCustomPrice": "Edit custom unit price",
+      "setCustomPrice": "Set custom unit price",
+      "restoreMarketPrice": "Restore market price",
+      "deselectRow": "Deselect row (excluded from hangar)",
+      "selectRow": "Select row (include in hangar)",
+      "copyName": "Copy name",
+      "copyTypeId": "Copy Type ID",
+      "copyRowDetail": "Copy row details",
+      "deleteRow": "Delete row",
+      "clearTable": "Clear table"
+    },
+    "empty": {
+      "table": "Copy an item list from the game, then click “Paste from clipboard”, or click “Paste manually” to enter it"
+    },
+    "totals": {
+      "volumeBeforeRefine": "Volume (before reprocessing)",
+      "selected": "Selected {{selected}}/{{matched}}",
+      "refineTotal": "Reprocessing total: ",
+      "sellTotal": "Sell total",
+      "buyTotal": "Buy total",
+      "avg": "Buy/sell average",
+      "copySell": "Copy sell total",
+      "copyBuy": "Copy buy total",
+      "hangar": "Hangar",
+      "addToHangar": "Add to hangar"
+    },
+    "dialogs": {
+      "common": {
+        "cancel": "Cancel",
+        "confirm": "Confirm"
+      },
+      "blueprint": {
+        "title": "Blueprint attributes",
+        "titleWithName": "Blueprint attributes — {{name}}",
+        "me": "Material efficiency (ME 0–10)",
+        "te": "Time efficiency (TE 0–20)"
+      },
+      "price": {
+        "title": "Custom unit price",
+        "titleWithName": "Custom unit price — {{name}}",
+        "restore": "Restore market price",
+        "hint": "Leave empty and confirm to restore the {{hub}} market unit price (current sell price: {{sell}}, buy price: {{buy}})."
+      },
+      "hangar": {
+        "subtitle": "Rows selected: {{selected}}; skipped automatically (unmatched or unselected): {{skipped}}",
+        "adding": "Adding...",
+        "confirm": "Confirm add",
+        "targetHangar": "Target hangar",
+        "basisLabel": "Valuation price basis (matches QML default: buy price)",
+        "basisBuy": "Buy price × discount (default)",
+        "basisSell": "Sell price × discount",
+        "basisAvg": "Average price × discount",
+        "estimateLabel": "Estimated hangar value: "
+      }
+    },
+    "priceBasis": {
+      "buy": "buy price",
+      "sell": "sell price",
+      "avg": "average price"
+    },
+    "toasts": {
+      "recalcFailed": "Recalculation failed",
+      "clipboardEmptyTitle": "Clipboard is empty",
+      "clipboardEmptyMsg": "Enter the EVE item list in the expanded paste box",
+      "appraisalDoneTitle": "Appraisal complete",
+      "appraisalDoneMsg": "Total rows: {{rows}} (matched: {{matched}})",
+      "appraisalFailed": "Appraisal failed",
+      "clipboardUnreadableTitle": "Cannot read clipboard",
+      "clipboardUnreadableMsg": "Press Ctrl+V in the expanded paste box to paste manually",
+      "watchAdded": "Added to watchlist",
+      "watchAddFailed": "Failed to add to watchlist",
+      "copiedTotal": "Total copied",
+      "copiedTotalMsg": "{{kind}}: {{value}} ISK",
+      "invalidPriceTitle": "Invalid unit price",
+      "invalidPriceMsg": "Enter a number greater than or equal to 0",
+      "rowCopied": "Row copied",
+      "hangarEmptyTargetTitle": "No hangar selected",
+      "hangarEmptyTargetMsg": "Select a target hangar first",
+      "hangarNoEligibleTitle": "No eligible items",
+      "hangarNoEligibleMsg": "Select at least one matched item row",
+      "hangarSuccessTitle": "Added to hangar",
+      "hangarSuccessMsg": "Added {{added}} item(s) to “{{hangar}}” using {{basis}}",
+      "hangarSkipped": " ({{skipped}} skipped)",
+      "hangarFailedTitle": "Failed to add to hangar"
+    },
+    "status": {
+      "recalculated": "Rows recalculated: {{rows}} at {{hub}} · discount {{discount}} · {{mode}}",
+      "parsed": "Recognized items: {{count}}",
+      "unmatched": "Unmatched items: {{count}}",
+      "refineFailed": "Reprocessing calculation failures: {{count}}",
+      "separator": "; "
+    },
+    "copy": {
+      "rowDetail": "{{name}}\t{{qty}}\tsell:{{sell}}\tbuy:{{buy}}\treprocess:{{refine}}"
+    },
+    "ai": {
+      "noMatchedTitle": "Notice",
+      "noMatchedMsg": "There are no matched appraisal rows",
+      "pillLabel": "Appraisal: {{count}} item(s) ({{hub}})",
+      "listSeparator": ", ",
+      "promptPreview": ": {{names}}{{more}}",
+      "promptMore": " and others",
+      "prompt": "Call estimate.analyze to analyze the current appraisal list (pricing hub {{hub}}, discount {{discount}}, {{count}} item(s) in total{{preview}}). Recommend how to route items across direct selling, reprocessing, manufacturing, and cross-region resale, and generate plan_create_custom or trade_cart_apply proposals where appropriate."
+    },
+    "icon": {
+      "deselectTitle": "Deselect row (not added to hangar, excluded from selected totals)",
+      "selectTitle": "Select this row"
+    },
+    "watchlistNote": "From the appraisal page"
+  }
+}

@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from services import market_browser_service as mbs
+from services.market import market_browser_service as mbs
 
 JITA = 10000002
 AMARR = 10000043

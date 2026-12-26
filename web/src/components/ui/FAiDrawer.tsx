@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton } from "./RhineControls";
 
 export interface FAiDrawerMetric {
@@ -56,6 +57,7 @@ export const FAiDrawer: React.FC<FAiDrawerProps> = ({
   children,
   className = "",
 }) => {
+  const { t } = useTranslation();
   const accentHeight = 2;
   const headerHeight = Math.max(0, collapsedHeight - accentHeight);
   const targetHeight = expanded ? expandedHeight : collapsedHeight;
@@ -97,18 +99,18 @@ export const FAiDrawer: React.FC<FAiDrawerProps> = ({
         <RhineButton
           size="compact"
           disabled={busy}
-          title="重新计算盘点结论"
+          title={t("common.faiDrawer.recalcTitle")}
           onClick={onRefresh}
         >
-          {busy ? "计算中" : "刷新"}
+          {busy ? t("common.faiDrawer.recalculating") : t("shell.refresh")}
         </RhineButton>
 
         <RhineButton
           size="compact"
-          title={expanded ? "收起盘点结论" : "展开盘点结论"}
+          title={expanded ? t("common.faiDrawer.collapseTitle") : t("common.faiDrawer.expandTitle")}
           onClick={onToggle}
         >
-          {expanded ? "收起 −" : "展开 +"}
+          {expanded ? t("common.faiDrawer.collapse") : t("common.faiDrawer.expand")}
         </RhineButton>
 
         {busy && (

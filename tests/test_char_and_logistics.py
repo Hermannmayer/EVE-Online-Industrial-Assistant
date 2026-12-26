@@ -11,8 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import services.char_capacity as cc
-import services.logistics as logistics
+import services.esi.char_capacity as cc
+import services.market.logistics as logistics
 from core.char_settings_common import (
     apply_skill_queue_finished,
     merge_esi_skill_levels,
@@ -20,13 +20,13 @@ from core.char_settings_common import (
 )
 from core.constants import TRADE_HUB_SYSTEM_IDS
 from core.paths import reference_db_path
-from services.char_config_validator import (
+from services.esi.char_config_validator import (
     DEFAULT_CHAR_CONFIG,
     load_char_config,
     migrate_char_config,
     validate_char_config,
 )
-from services.logistics import (
+from services.market.logistics import (
     TRADE_HUB_DISTANCES,
     compute_jumps,
     get_distance_jumps,

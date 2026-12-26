@@ -1,0 +1,237 @@
+/** 工业制造页顶部指挥带：标题/视图切换、核心入口、清单入口与排程 / 一键最优动作。 */
+
+import React from "react";
+import { useTranslation } from "react-i18next";
+import { openToolWindow } from "../../../lib/desktop";
+import { RhineButton } from "../../../components/ui/RhineControls";
+import type { BpAuditSummary, BpReuseStrategy, IndustryView, SlotSummary } from "../types";
+
+export interface IndustryPageHeaderProps {
+  view: IndustryView;
+  onViewChange: (view: IndustryView) => void;
+  plansLength: number;
+  totalPlans: number;
+  bpAuditSummary: BpAuditSummary;
+  slotSummary: SlotSummary;
+  onOpenBlueprintList: () => void;
+  onOpenBpAuditAll: () => void;
+  onOpenMaterialsSummary: () => void;
+  onOpenCoverage: () => void;
+  onOpenOutputsSummary: () => void;
+  onOpenCharUsage: () => void;
+  openStrategyDialog: () => void;
+  minBuyNetPct: number;
+  minBuyNetIsk: number;
+  minMakeSavePct: number;
+  minMakeSaveIsk: number;
+  targetChildHours: number;
+  bpReuseStrategy: BpReuseStrategy;
+  onOpenMassParallel: () => void;
+  optimizingAll: boolean;
+  onOptimizeAll: () => void;
+}
+
+export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
+  view,
+  onViewChange,
+  plansLength,
+  totalPlans,
+  bpAuditSummary,
+  slotSummary,
+  onOpenBlueprintList,
+  onOpenBpAuditAll,
+  onOpenMaterialsSummary,
+  onOpenCoverage,
+  onOpenOutputsSummary,
+  onOpenCharUsage,
+  openStrategyDialog,
+  minBuyNetPct,
+  minBuyNetIsk,
+  minMakeSavePct,
+  minMakeSaveIsk,
+  targetChildHours,
+  bpReuseStrategy,
+  onOpenMassParallel,
+  optimizingAll,
+  onOptimizeAll,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      {/* L1 标题与核心动作带（只留 3 个醒目主动作） */}
+      <div className="flex items-center justify-between px-3 h-11 shrink-0 gap-3 border-b border-[var(--border)]/60">
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-[16px] font-bold text-[var(--text-bright)] shrink-0">{t("industry.header.title")}</h1>
+          <span className="text-[11px] text-[var(--text-secondary)] shrink-0 tabular-nums">
+            {plansLength === totalPlans
+              ? t("industry.header.planCount", { count: totalPlans })
+              : `${plansLength}/${totalPlans}`}
+          </span>
+          <div className="flex items-center gap-1 ml-1">
+            <RhineButton
+              size="compact"
+              variant={view === "data" ? "primary" : "default"}
+              onClick={() => onViewChange("data")}
+              title={t("industry.header.viewData")}
+            >
+              {t("industry.header.viewData")}
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              variant={view === "gantt" ? "primary" : "default"}
+              onClick={() => onViewChange("gantt")}
+              title={t("industry.header.viewGantt")}
+            >
+              {t("industry.header.viewGantt")}
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              variant={view === "startable" ? "primary" : "default"}
+              onClick={() => onViewChange("startable")}
+              title={t("industry.header.viewStartable")}
+            >
+              {t("industry.header.viewStartable")}
+            </RhineButton>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <RhineButton onClick={openStrategyDialog} title={t("industry.header.strategyTip")}>
+            {t("industry.header.strategy")}
+          </RhineButton>
+          <RhineButton
+            icon="clipboard-text"
+            onClick={() =>
+              void openToolWindow("procurement", "/window/procurement", t("industry.header.procurementWindowTitle"), 720, 820, true)
+            }
+            title={t("industry.header.procurement")}
+          >
+            {t("industry.header.procurement")}
+          </RhineButton>
+          <RhineButton
+            variant="primary"
+            icon="play"
+            onClick={() =>
+              void openToolWindow("launcher", "/window/launcher", t("industry.header.launcherWindowTitle"), 680, 760, true)
+            }
+            title={t("industry.header.launcher")}
+          >
+            {t("industry.header.launcher")}
+          </RhineButton>
+        </div>
+      </div>
+
+      {/* L2 盘点核对 & 一键排程带（左盘点 / 右排程） */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-1.5 shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border)]/70">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="inline-flex items-center">
+            <RhineButton
+              size="compact"
+              onClick={onOpenBlueprintList}
+              title={t("industry.header.blueprintListTip")}
+              className={
+                bpAuditSummary.short_count > 0 ? "rounded-r-none border-r-0" : ""
+              }
+            >
+              {t("industry.header.blueprintList")}
+            </RhineButton>
+            {bpAuditSummary.short_count > 0 && (
+              <RhineButton
+                size="compact"
+                onClick={onOpenBpAuditAll}
+                title={t("industry.header.bpAuditTip")}
+                className="rounded-l-none border-[var(--accent-red)]/60 text-[var(--accent-red)] bg-[var(--accent-red)]/10 hover:bg-[var(--accent-red)]/20"
+              >
+                {t("industry.header.bpAuditShort", { count: bpAuditSummary.short_count })}
+              </RhineButton>
+            )}
+          </div>
+          <RhineButton
+            size="compact"
+            onClick={onOpenMaterialsSummary}
+            title={t("industry.header.materialsSummary")}
+          >
+            {t("industry.header.materialsSummary")}
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            onClick={onOpenCoverage}
+            title={t("industry.header.coverage")}
+          >
+            {t("industry.header.coverage")}
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            onClick={onOpenOutputsSummary}
+            title={t("industry.header.outputsSummary")}
+          >
+            {t("industry.header.outputsSummary")}
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            onClick={onOpenCharUsage}
+            title={t("industry.header.charUsageTip")}
+            className={
+              slotSummary.overloaded > 0
+                ? "border-[var(--accent-red)]/60 text-[var(--accent-red)] bg-[var(--accent-red)]/10"
+                : ""
+            }
+          >
+            {slotSummary.overloaded > 0
+              ? t("industry.header.slotsOverloaded", {
+                  planned: slotSummary.planned,
+                  total: slotSummary.total,
+                  overloaded: slotSummary.overloaded,
+                })
+              : t("industry.header.slots", { planned: slotSummary.planned, total: slotSummary.total })}
+          </RhineButton>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={openStrategyDialog}
+            title={t("industry.header.thresholdTip")}
+            className="h-7 px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)]/60 text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)] cursor-pointer tabular-nums"
+          >
+            {[
+              t("industry.header.thresholdBuy", {
+                pct: minBuyNetPct,
+                isk: Math.round((minBuyNetIsk / 1_000_000) * 10) / 10,
+              }),
+              t("industry.header.thresholdMake", {
+                pct: minMakeSavePct,
+                isk: Math.round((minMakeSaveIsk / 1_000_000) * 10) / 10,
+              }),
+              targetChildHours > 0
+                ? targetChildHours >= 24
+                  ? t("industry.header.targetDays", { days: targetChildHours / 24 })
+                  : t("industry.header.targetHours", { hours: targetChildHours })
+                : t("industry.header.noSplit"),
+              bpReuseStrategy === "slot_saver"
+                ? t("industry.header.bpReuseShort.slotSaver")
+                : bpReuseStrategy === "speed"
+                ? t("industry.header.bpReuseShort.speed")
+                : t("industry.header.bpReuseShort.clearScraps"),
+            ].join(" · ")}
+          </button>
+          <RhineButton
+            size="compact"
+            title={t("industry.header.massParallelTip")}
+            onClick={onOpenMassParallel}
+          >
+            {t("industry.header.massParallel")}
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            variant="primary"
+            disabled={optimizingAll}
+            title={t("industry.header.optimizeAllTip")}
+            onClick={onOptimizeAll}
+          >
+            {optimizingAll ? t("industry.header.optimizing") : t("industry.header.optimizeAll")}
+          </RhineButton>
+        </div>
+      </div>
+    </>
+  );
+};

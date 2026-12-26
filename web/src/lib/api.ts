@@ -2,8 +2,35 @@
  * 统一本地 FastAPI 请求封装。
  */
 
+import { getApiBaseUrl, getApiToken } from "./desktop";
+
+export function apiUrl(path: string): string {
+  const base = getApiBaseUrl();
+  if (!base || /^https?:\/\//i.test(path)) return path;
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+function withAuthHeaders(headers?: HeadersInit): Headers {
+  const merged = new Headers(headers);
+  const token = getApiToken();
+  if (token) merged.set("X-App-Token", token);
+  return merged;
+}
+
+export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(apiUrl(path), { ...init, headers: withAuthHeaders(init?.headers) });
+}
+
+/** EventSource 无法自定义请求头，将一次性令牌附在事件流 URL 上供本地 Sidecar 校验。 */
+export function apiEventSourceUrl(path: string): string {
+  const url = apiUrl(path);
+  const token = getApiToken();
+  if (!token) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
-  const resp = await fetch(path, { headers: { Accept: "application/json" } });
+  const resp = await apiFetch(path, { headers: { Accept: "application/json" } });
   if (!resp.ok) {
     const text = await resp.text().catch(() => "");
     throw new Error(text || `GET ${path} failed: ${resp.status}`);
@@ -16,7 +43,7 @@ export async function apiSend<T>(
   path: string,
   body?: unknown
 ): Promise<T> {
-  const resp = await fetch(path, {
+  const resp = await apiFetch(path, {
     method,
     headers: {
       Accept: "application/json",

@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
 
-from services import database_manager as db_mod
-from services.database_manager import DatabaseManager
+from services.infra import database_manager as db_mod
+from services.infra.database_manager import DatabaseManager
 
 
 @pytest.fixture()
-def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DatabaseManager:
+def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[DatabaseManager]:
     """隔离到 tmp_path 的 DatabaseManager 实例，避免污染仓库数据库。"""
     path_map = {
         "ref": str(tmp_path / "reference.db"),

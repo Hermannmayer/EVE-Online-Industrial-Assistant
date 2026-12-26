@@ -14,27 +14,27 @@ import pytest
 from core import skill_keys
 from core.skill_keys import ALL_SKILL_KEYS
 from domain.formulas import DEFAULT_WASTEFACTOR
-from services import name_resolver
-from services.blueprint_reader import (
-    get_blueprint_materials,
-    get_blueprint_products,
-    get_blueprint_type_for_product,
-)
-from services.char_config_validator import _LEGACY_SKILL_KEYS, _migrate_legacy_skill_keys
-from services.database_manager import DB_PATH_MAP
-from services.implant_loader import _implant_slot, _parse_implant_bonus
-from services.inventory_clipboard_service import parse_clipboard_rows
-from services.item_kind import (
+from services.esi.char_config_validator import _LEGACY_SKILL_KEYS, _migrate_legacy_skill_keys
+from services.esi.implant_loader import _implant_slot, _parse_implant_bonus
+from services.infra import name_resolver
+from services.infra.database_manager import DB_PATH_MAP
+from services.infra.item_kind import (
     blueprint_type_ids,
     ensure_item_name_indexes,
     is_material_name,
     looks_like_blueprint_name,
 )
-from services.name_resolver import search_item_type_id, search_item_type_ids_batch
+from services.infra.name_resolver import search_item_type_id, search_item_type_ids_batch
+from services.infra.terminology import term
+from services.infra.ui_data_service import resolve_plan_blueprint_name
 from services.repositories.blueprint_repository import BlueprintRepository
 from services.repositories.item_repository import ItemRepository
-from services.terminology import term
-from services.ui_data_service import resolve_plan_blueprint_name
+from services.storage.blueprint_reader import (
+    get_blueprint_materials,
+    get_blueprint_products,
+    get_blueprint_type_for_product,
+)
+from services.storage.inventory_clipboard_service import parse_clipboard_rows
 
 pytestmark = pytest.mark.fast
 
@@ -238,7 +238,7 @@ class TestResolveSystemNamesBatch:
             assert name_resolver.resolve_system_names_batch(conn, []) == {}
 
 
-# ── services.item_kind 与剪贴板蓝图过滤 ──────────────────────────
+# ── services.infra.item_kind 与剪贴板蓝图过滤 ──────────────────────────
 
 _ITEM_DDL = """
 CREATE TABLE item (
@@ -412,7 +412,7 @@ def test_market_tree_queries(item_repo):
     assert item_repo.count() == 5
 
 
-# ── services.implant_loader ──────────────────────────────────────
+# ── services.esi.implant_loader ──────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -441,7 +441,7 @@ def test_implant_slot(attrs, expected):
     assert _implant_slot(attrs) == expected
 
 
-# ── services.blueprint_reader ────────────────────────────────────
+# ── services.storage.blueprint_reader ────────────────────────────────────
 
 
 def _bp_conn() -> sqlite3.Connection:

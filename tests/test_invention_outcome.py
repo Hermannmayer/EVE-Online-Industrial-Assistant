@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from services import plan_execution
+from services.industry import plan_execution
 from services.repositories.plan_repository import PlanRepository
 
 T1_BP = 821  # 被发明的 T1 蓝图（输入）
@@ -20,7 +20,7 @@ DATACORE = 20424
 def research_env(db_manager, monkeypatch):
     """最小科研环境：蓝图 + 库存（1 张 T1 BPC）+ 计划行，容器指向临时库。"""
     from core.cache import TtlLRUCache
-    from services.scoring_service import ScoringService
+    from services.market.scoring_service import ScoringService
 
     with db_manager.connect("user") as conn:
         conn.executescript(PlanRepository.SCHEMA)
@@ -262,7 +262,7 @@ class TestBreakdownActualFlag:
     @staticmethod
     def test_actual_runs_switches_cost_basis():
         """回填后 bpc_unit_cost 按实际产出算（纯函数层，见 plan_metrics）。"""
-        from services.plan_metrics import invention_plan_cost
+        from services.industry.plan_metrics import invention_plan_cost
 
         common = {
             "base_probability": 0.34,
@@ -377,7 +377,7 @@ class TestT3InventionBpcCost:
 class TestResearchMetricsNonNegativeHundred:
     def test_copying_is_cost_only_and_invention_has_unit_cost(self, t3_research_env):
         """科研指标回归：拷贝标记 is_cost_only 且不返回 -100%，发明给出单流程发明费与时长。"""
-        from services.research_scoring import calculate_research_metrics
+        from services.industry.research_scoring import calculate_research_metrics
 
         copy_m = calculate_research_metrics(
             {"product_type_id": T1_BP, "blueprint_type_id": T1_BP, "activity": "copying"},

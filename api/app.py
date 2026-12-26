@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from api import events
 from api.routes import ai, contract_trade, estimate, industry, inventory, market, pulse, query, system
 from api.scheduler import get_scheduler
 from core.paths import ICON_DIR
-from services.user_settings import load_settings
+from services.infra.user_settings import load_settings
 
 _VALID_ACCENTS = {"orange", "green", "blue", "crimson"}
 
@@ -65,8 +66,12 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         events.get_broadcaster().shutdown()
 
 
-def create_app(*, web_dist: str | Path | None = None) -> FastAPI:
-    """创建并配置 EVE Online 工业助手 FastAPI 应用实例。"""
+def create_app(
+    *,
+    web_dist: str | Path | None = None,
+    app_token: str | None = None,
+) -> FastAPI:
+    """创建并配置应用；传入 app_token 时保护本地 API，健康检查、图标与静态前端无需令牌。"""
     app = FastAPI(
         title="EVE Online 工业助手 API",
         version="2.0.0",
@@ -80,6 +85,18 @@ def create_app(*, web_dist: str | Path | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    if app_token:
+
+        @app.middleware("http")
+        async def _require_app_token(request: Request, call_next: Any) -> Any:
+            path = request.url.path
+            if path.startswith("/api/") and path not in {"/api/health"} and not path.startswith("/api/icons/"):
+                supplied = request.headers.get("X-App-Token")
+                if not supplied and path == "/api/events/stream":
+                    supplied = request.query_params.get("token")
+                if not supplied or not secrets.compare_digest(supplied, app_token):
+                    return JSONResponse(status_code=403, content={"detail": "无效或缺少 X-App-Token"})
+            return await call_next(request)
 
     app.include_router(events.router, prefix="/api/events", tags=["events"])
     app.include_router(system.router, prefix="/api/system", tags=["system"])

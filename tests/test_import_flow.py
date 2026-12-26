@@ -8,7 +8,7 @@
 
 import pytest
 
-from services.inventory_import import (
+from services.storage.inventory_import import (
     compute_import_diff,
     compute_missing_in_hangar,
     compute_row_delta,

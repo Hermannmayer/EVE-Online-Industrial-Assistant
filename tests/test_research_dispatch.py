@@ -11,7 +11,7 @@ import sqlite3
 import pytest
 
 from core.cache import TtlLRUCache
-from services.scoring_service import ScoringService
+from services.market.scoring_service import ScoringService
 
 JITA = 30000142
 MECH_DATACORE = 20424
@@ -29,7 +29,7 @@ def research_db(db_manager, monkeypatch):
     注意 ATTACH 语义：`db.connect("bp", "ref")` 时主库是 **bp**，`ref` 是附随库。
     因此蓝图四表必须建在 bp 库里、item/SCI 建在 ref 库里，查询才用 `bp.` / `ref.` 前缀。
     """
-    from services.database_manager import DB_PATH_MAP
+    from services.infra.database_manager import DB_PATH_MAP
 
     ref_path, bp_path, mkt_path = DB_PATH_MAP["ref"], DB_PATH_MAP["bp"], DB_PATH_MAP["mkt"]
     with sqlite3.connect(bp_path) as conn:
@@ -231,37 +231,6 @@ class TestInventionDispatch:
         assert r["status"] == "no_blueprint"
 
 
-class TestInventionOutcomeDefaults:
-    """发明结果回填框的「每次成功产出流程数」。
-
-    回归（2026-10-11 用户报的 bug）：表格行没跑过评分时 `plan["breakdown"]` 为空，
-    旧实现只从 breakdown 取 `runs_per_bpc`（得到 0），那条退化路径又要求
-    `expected_runs > 0`（同样是 0）→ 框里显示「每张 0 流程、共 0 流程」，
-    用户填多少条成功产线都会被换算成 0 流程入库。
-    现在缺 breakdown 就回 SDE 取：基础流程 + 解码器修正。
-    """
-
-    def test_runs_per_bpc_comes_from_sde_when_breakdown_missing(self, research_db):
-        from domain.research import get_decryptor, invention_output_runs
-        from ui_qml.views.industry.complete_plans_dialog import _invention_defaults_from_sde
-
-        plan = {"blueprint_type_id": T2_BP, "decryptor_type_id": DECRYPTOR_AMPLIFIED}
-        base_runs, probability = _invention_defaults_from_sde(plan)
-
-        # fixture：blueprint_products(821, invention, 2890, quantity=10, probability=0.34)
-        assert base_runs == 10
-        assert probability == pytest.approx(0.34)
-        # 放大装置解码器 runs_mod = +9 → 每次成功产 19 流程（旧实现给 0）
-        assert invention_output_runs(base_runs, get_decryptor(DECRYPTOR_AMPLIFIED)) == 19
-
-    def test_unknown_blueprint_returns_zero_defaults(self, research_db):
-        """不是发明产物 / 查不到 → (0, 0.0)，让调用方走兜底而不是抛异常。"""
-        from ui_qml.views.industry.complete_plans_dialog import _invention_defaults_from_sde
-
-        assert _invention_defaults_from_sde({"blueprint_type_id": 999999}) == (0, 0.0)
-        assert _invention_defaults_from_sde({}) == (0, 0.0)
-
-
 class TestCopyingDispatch:
     def test_materials_scale_with_copies_not_runs(self, research_db):
         """01-6：拷贝材料只随**份数**放大（官方：材料随拷贝生产数量变化，不受每份授权流程数影响）。"""
@@ -326,7 +295,7 @@ class TestProcurementIncludesScienceMaterials:
 
     def test_invention_materials_reach_procurement(self, research_db):
         """总尝试 2 次 → 数据核心各 2 个 + 解码器 2 个，且都按卖价进了待采购金额。"""
-        from services.plan_aggregator import aggregate_procurement
+        from services.industry.plan_aggregator import aggregate_procurement
 
         plan = _plan("invention", decryptor_type_id=DECRYPTOR_AMPLIFIED, runs=2)
         with research_db.connect("user", "ref", "bp", "mkt") as conn:
@@ -351,7 +320,7 @@ class TestMaterialsSummaryIncludesScienceMaterials:
     """
 
     def test_invention_materials_reach_materials_summary(self, research_db):
-        from services.industry_dialog_queries import get_materials_summary
+        from services.industry.industry_dialog_queries import get_materials_summary
 
         with research_db.connect("user") as conn:
             conn.executescript(

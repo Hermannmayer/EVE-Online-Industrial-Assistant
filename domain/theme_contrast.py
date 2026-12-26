@@ -1,12 +1,6 @@
-"""配色对比度 —— WCAG 计算与校正，**纯 hex、不碰 Qt**。
+"""配色对比度 —— WCAG 计算与校正，只处理纯 hex 与整数元组，不创建任何 UI 对象。
 
-原先住在 `ui_qml/views/industry/production_launcher.py` 里，用的是 `QColor`。
-搬到 `domain/` 就不能再构造 Qt 对象（铁律：domain 无 DB/Qt/缓存），
-所以这里一律走 `#rrggbb` 字符串与整数元组；要画的时候由调用方自己包 `QColor`。
-
-顺带解决另一件事：对比度契约（`CONTRAST_CONTRACT`）是一份**纯数据的领域不变量**，
-与「谁来画」无关。原先它挂在 1900 行的窗口模块上，测试为了断言配色要 import
-整个启动器；现在测试只依赖这个模块。
+对比度契约（`CONTRAST_CONTRACT`）是纯数据的领域不变量，与绘制方式无关。
 """
 
 from __future__ import annotations

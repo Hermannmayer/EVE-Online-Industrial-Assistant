@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from services.database_manager import DB_PATH_MAP, get_db
+from services.infra.database_manager import DB_PATH_MAP, get_db
 
 # ── 最小数据集 ──
 
@@ -92,7 +92,7 @@ class TestWatchlistCRUD:
 
     def test_add_to_watchlist(self, temp_watchlist_db):
         """添加物品到关注列表"""
-        from services.watchlist_manager import add_to_watchlist, get_watchlist, init_db
+        from services.market.watchlist_manager import add_to_watchlist, get_watchlist, init_db
 
         init_db()
         item_id = add_to_watchlist(1001, note="常用材料", buy_threshold=3.5)
@@ -104,7 +104,7 @@ class TestWatchlistCRUD:
 
     def test_add_duplicate_returns_existing_id(self, temp_watchlist_db):
         """重复添加同一物品应返回已有 id 而不创建重复记录"""
-        from services.watchlist_manager import add_to_watchlist, get_watchlist, init_db
+        from services.market.watchlist_manager import add_to_watchlist, get_watchlist, init_db
 
         init_db()
         id1 = add_to_watchlist(1001)
@@ -117,7 +117,7 @@ class TestWatchlistCRUD:
 
     def test_remove_from_watchlist(self, temp_watchlist_db):
         """删除关注物品"""
-        from services.watchlist_manager import add_to_watchlist, get_watchlist, init_db, remove_from_watchlist
+        from services.market.watchlist_manager import add_to_watchlist, get_watchlist, init_db, remove_from_watchlist
 
         init_db()
         item_id = add_to_watchlist(1001)
@@ -129,7 +129,7 @@ class TestWatchlistCRUD:
 
     def test_remove_nonexistent_returns_false(self, temp_watchlist_db):
         """删除不存在的 id 返回 False"""
-        from services.watchlist_manager import init_db, remove_from_watchlist
+        from services.market.watchlist_manager import init_db, remove_from_watchlist
 
         init_db()
         result = remove_from_watchlist(99999)
@@ -137,7 +137,7 @@ class TestWatchlistCRUD:
 
     def test_get_watchlist_returns_items_with_names(self, temp_watchlist_db):
         """获取关注列表，应 JOIN item 表包含中文名和英文名"""
-        from services.watchlist_manager import add_to_watchlist, get_watchlist, init_db
+        from services.market.watchlist_manager import add_to_watchlist, get_watchlist, init_db
 
         init_db()
         add_to_watchlist(1001, note="材料")
@@ -153,7 +153,7 @@ class TestWatchlistCRUD:
 
     def test_empty_watchlist(self, temp_watchlist_db):
         """空关注列表返回空列表"""
-        from services.watchlist_manager import get_watchlist, init_db
+        from services.market.watchlist_manager import get_watchlist, init_db
 
         init_db()
         items = get_watchlist()
@@ -173,7 +173,7 @@ class TestWatchlistAddedPrice:
         ids=["有Jita卖价", "无价格记录", "卖价为0"],
     )
     def test_add_records_jita_sell_price(self, temp_watchlist_db, type_id, expected):
-        from services.watchlist_manager import add_to_watchlist, get_watchlist, init_db
+        from services.market.watchlist_manager import add_to_watchlist, get_watchlist, init_db
 
         init_db()
         add_to_watchlist(type_id)
@@ -186,7 +186,7 @@ class TestWatchlistUpdate:
     """更新备注和阈值"""
 
     def test_update_note(self, temp_watchlist_db):
-        from services.watchlist_manager import add_to_watchlist, get_watchlist, init_db, update_watchlist_item
+        from services.market.watchlist_manager import add_to_watchlist, get_watchlist, init_db, update_watchlist_item
 
         init_db()
         item_id = add_to_watchlist(1001, note="旧备注")
@@ -197,7 +197,7 @@ class TestWatchlistUpdate:
         assert item["note"] == "新备注"
 
     def test_update_thresholds(self, temp_watchlist_db):
-        from services.watchlist_manager import add_to_watchlist, get_watchlist, init_db, update_watchlist_item
+        from services.market.watchlist_manager import add_to_watchlist, get_watchlist, init_db, update_watchlist_item
 
         init_db()
         item_id = add_to_watchlist(1001)
@@ -209,7 +209,7 @@ class TestWatchlistUpdate:
         assert item["sell_threshold"] == 5.5
 
     def test_update_no_changes_returns_false(self, temp_watchlist_db):
-        from services.watchlist_manager import init_db, update_watchlist_item
+        from services.market.watchlist_manager import init_db, update_watchlist_item
 
         init_db()
         result = update_watchlist_item(1)
@@ -221,7 +221,7 @@ class TestPriceChanges:
 
     def test_check_price_changes_seeds_last_prices(self, temp_watchlist_db):
         """首次调用时 last_buy_price/last_sell_price 从 market_prices 填充"""
-        from services.watchlist_manager import add_to_watchlist, check_price_changes, init_db
+        from services.market.watchlist_manager import add_to_watchlist, check_price_changes, init_db
 
         init_db()
         add_to_watchlist(1001, note="材料")
@@ -242,7 +242,7 @@ class TestPriceChanges:
 
     def test_check_price_changes_detects_change(self, temp_watchlist_db):
         """市场价格变动后应检测到变化"""
-        from services.watchlist_manager import add_to_watchlist, check_price_changes, init_db
+        from services.market.watchlist_manager import add_to_watchlist, check_price_changes, init_db
 
         init_db()
         add_to_watchlist(1001, note="材料")
@@ -268,7 +268,7 @@ class TestPriceChanges:
 
     def test_check_price_changes_no_change(self, temp_watchlist_db):
         """价格未变化时返回空列表"""
-        from services.watchlist_manager import (
+        from services.market.watchlist_manager import (
             add_to_watchlist,
             check_price_changes,
             init_db,
@@ -286,7 +286,7 @@ class TestPriceChanges:
 
     def test_check_price_changes_updates_last_price(self, temp_watchlist_db):
         """check_price_changes 应更新 last_buy_price / last_sell_price"""
-        from services.watchlist_manager import (
+        from services.market.watchlist_manager import (
             add_to_watchlist,
             check_price_changes,
             init_db,
@@ -313,7 +313,7 @@ class TestWatchlistUpdateNotePreservesOtherFields:
 
     def test_update_note_preserves_thresholds(self, temp_watchlist_db):
         """只更新备注，buy_threshold / sell_threshold 应保持不变"""
-        from services.watchlist_manager import (
+        from services.market.watchlist_manager import (
             add_to_watchlist,
             get_watchlist,
             init_db,
@@ -334,7 +334,7 @@ class TestWatchlistUpdateNotePreservesOtherFields:
 
     def test_update_note_preserves_type_id_and_region(self, temp_watchlist_db):
         """只更新备注，type_id / region_id 应保持不变"""
-        from services.watchlist_manager import (
+        from services.market.watchlist_manager import (
             add_to_watchlist,
             get_watchlist,
             init_db,
@@ -355,7 +355,7 @@ class TestWatchlistUpdateNotePreservesOtherFields:
 
     def test_update_note_without_prior_thresholds(self, temp_watchlist_db):
         """未设阈值时更新备注，其他字段应保持 NULL"""
-        from services.watchlist_manager import (
+        from services.market.watchlist_manager import (
             add_to_watchlist,
             get_watchlist,
             init_db,
@@ -375,7 +375,7 @@ class TestWatchlistUpdateNotePreservesOtherFields:
 
     def test_consecutive_note_updates(self, temp_watchlist_db):
         """连续两次更新备注，阈值始终不变"""
-        from services.watchlist_manager import (
+        from services.market.watchlist_manager import (
             add_to_watchlist,
             get_watchlist,
             init_db,
@@ -428,7 +428,7 @@ def test_user_v21_to_v22_adds_added_price_keeping_rows_null(tmp_path, monkeypatc
     老行加入时的价格过去没记过、编不出来；给 0 会让读端以为「那时卖 0 ISK」。
     迁移跑一半会毁用户数据，所以盯：列真加上、老行原样在、版本号推到最新、可重入。
     """
-    from services import schema_migrations as sm
+    from services.infra import schema_migrations as sm
 
     db_path = tmp_path / "user.db"
     monkeypatch.setitem(sm._DB_PATH_MAP, "user", str(db_path))

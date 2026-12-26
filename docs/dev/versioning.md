@@ -37,6 +37,7 @@
 |------|------|--------|
 | `core/version.py` | 唯一版本源 `__version__ = "0.7.0"` | python-semantic-release 自动改写 |
 | `pyproject.toml` `[project].version` | 包元数据版本 | python-semantic-release 自动改写 |
+| `desktop-electron/package.json` / `package-lock.json` | Electron 壳与安装包文件名版本 | `scripts/sync_desktop_version.py` 在发版工作流中从 `core/version.py` 同步 |
 | `uv.lock` 本项目条目 | 锁文件里的项目版本（`package = false`，仅记录） | `uv lock` / `uv sync` 同步 |
 | `CHANGELOG.md` | 更新日志（Keep-a-Changelog 格式） | python-semantic-release 自动插入 |
 | git tag `v{version}` | 发版标记 | python-semantic-release 自动创建 |

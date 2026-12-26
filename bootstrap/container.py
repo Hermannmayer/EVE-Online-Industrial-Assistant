@@ -11,7 +11,7 @@ from core.cache import TtlLRUCache
 from core.logger import log
 
 if TYPE_CHECKING:
-    from services.database_manager import DatabaseManager
+    from services.infra.database_manager import DatabaseManager
 
 
 class AppContainer:
@@ -32,7 +32,7 @@ class AppContainer:
 
     @property
     def event_bus(self):
-        from services.event_bus import get_event_bus
+        from services.infra.event_bus import get_event_bus
 
         return get_event_bus()
 
@@ -41,7 +41,7 @@ class AppContainer:
         if self._db is None:
             with self._lock:
                 if self._db is None:
-                    from services.database_manager import get_db
+                    from services.infra.database_manager import get_db
 
                     self._db = get_db()
         return self._db
@@ -99,7 +99,7 @@ class AppContainer:
         if self._pricing_service is None:
             with self._lock:
                 if self._pricing_service is None:
-                    from services.pricing_service import PricingService
+                    from services.market.pricing_service import PricingService
 
                     self._pricing_service = PricingService(self.db)
         return self._pricing_service
@@ -108,7 +108,7 @@ class AppContainer:
         if self._scoring_service is None:
             with self._lock:
                 if self._scoring_service is None:
-                    from services.scoring_service import ScoringService
+                    from services.market.scoring_service import ScoringService
 
                     self._scoring_service = ScoringService(self.db, self.scoring_cache)
         return self._scoring_service
@@ -118,12 +118,12 @@ class AppContainer:
         if self._char_config_resolver is None:
             with self._lock:
                 if self._char_config_resolver is None:
-                    from services.char_config_resolver import CharConfigResolver
+                    from services.esi.char_config_resolver import CharConfigResolver
 
                     def _char_data_provider(char_name: str) -> dict | None:
                         # 只依赖 services 层（不 import UI，消除反向依赖）
-                        from services.char_config_resolver import char_config_path, get_character
-                        from services.char_config_validator import load_char_config
+                        from services.esi.char_config_resolver import char_config_path, get_character
+                        from services.esi.char_config_validator import load_char_config
 
                         try:
                             return get_character(char_name)
@@ -152,7 +152,7 @@ class AppContainer:
         if self._refining_service is None:
             with self._lock:
                 if self._refining_service is None:
-                    from services.refining_service import RefiningService
+                    from services.industry.refining_service import RefiningService
 
                     self._refining_service = RefiningService(self.db, self.pricing_service)
         return self._refining_service

@@ -1,0 +1,162 @@
+{
+  "contract": {
+    "common": {
+      "yes": "是",
+      "no": "否"
+    },
+    "place": {
+      "unknown": "未知地点"
+    },
+    "region": {
+      "defaultLabel": "伏尔戈 (Jita)",
+      "all": "全部星域"
+    },
+    "hub": {
+      "jita": "吉他 (Jita)",
+      "amarr": "艾玛 (Amarr)",
+      "dodixie": "多迪谢 (Dodixie)",
+      "rens": "伦斯 (Rens)",
+      "hek": "赫克 (Hek)"
+    },
+    "tabs": {
+      "auction": "拍卖",
+      "itemExchange": "物品交换",
+      "courier": "运输"
+    },
+    "jumpMode": {
+      "none": "不计算",
+      "shortest": "最短路线",
+      "highsec": "避开低安",
+      "custom": "自定义安全下限"
+    },
+    "jumpStatus": {
+      "notComputed": "未计算",
+      "unknownEndpoint": "未知地点",
+      "unroutable": "需穿低安"
+    },
+    "remaining": {
+      "expired": "已过期",
+      "daysHours": "{{days}}天{{hours}}小时",
+      "hoursMinutes": "{{hours}}小时{{minutes}}分"
+    },
+    "columns": {
+      "zhName": "中文名",
+      "enName": "英文名",
+      "item": "物品",
+      "title": "标题",
+      "issuer": "发布者",
+      "buyout": "一口价",
+      "currentBid": "当前出价",
+      "contractPrice": "合同价",
+      "marketValue": "内容物市价",
+      "priceDiff": "价差",
+      "priceDiffPct": "价差%",
+      "blueprint": "蓝图",
+      "blueprintValue": "蓝图市价",
+      "manufacturingProfit": "制造利润",
+      "remaining": "剩余",
+      "location": "地点",
+      "origin": "起点",
+      "destination": "终点",
+      "jumps": "跳数",
+      "volume": "方数",
+      "reward": "报酬",
+      "collateral": "抵押",
+      "iskPerJump": "每跳 ISK",
+      "iskPerJumpM3": "每方每跳 ISK",
+      "quantity": "数量",
+      "blueprintCopy": "蓝图复制品",
+      "included": "包含",
+      "remainingRuns": "剩余流程数",
+      "unitPrice": "单价",
+      "subtotal": "小计"
+    },
+    "toolbar": {
+      "regionLabel": "星域:",
+      "commonRegions": "常用星域",
+      "regionPlaceholder": "或输入星域名（如 静谧谷 / Domain）",
+      "currentRegion": "当前: {{region}}",
+      "issuer": "发布者:",
+      "issuerPlaceholder": "发布者名字，回车查询",
+      "fetch": "拉取合同",
+      "fillItems": "补齐全部物品",
+      "stop": "停止"
+    },
+    "tabsBar": {
+      "priceBasis": "估值价格口径",
+      "priceSell": "估值：卖单最低价",
+      "priceBuy": "估值：买单最高价",
+      "searchPlaceholder": "搜索标题 / 合同ID..."
+    },
+    "filters": {
+      "price": "价格:",
+      "minIsk": "最低 ISK",
+      "maxIsk": "最高 ISK",
+      "blueprintOnly": "只看蓝图合同",
+      "minRemaining": "剩余至少:",
+      "hours": "小时",
+      "hideExpired": "隐藏已过期",
+      "jumpMode": "跳数口径:",
+      "minSecurity": "最低安全",
+      "reset": "重置",
+      "apply": "应用筛选"
+    },
+    "detail": {
+      "titleSelected": "合同物品 · #{{id}}（单价按合同星域计价，缺价回落 Jita）",
+      "titleUnselected": "合同物品（选中上方合同查看；单价按该星域市价，缺价回落 Jita）",
+      "watchChecked": "关注已勾 ({{count}})",
+      "watchWhole": "整单关注 ({{count}})",
+      "loading": "正在读取物品明细...",
+      "empty": "该合同暂无缓存物品明细",
+      "selectPrompt": "请选择一份合同以查看物品明细",
+      "copyItemName": "复制物品名",
+      "copyTypeId": "复制 Type ID",
+      "batchAddToWatchlist": "批量加入关注列表 ({{count}} 项)",
+      "addToWatchlist": "加入关注列表"
+    },
+    "main": {
+      "courierEmpty": "本地尚无匹配的运输合同缓存",
+      "empty": "本地尚无匹配条件的合同缓存",
+      "copyIssuer": "复制发布者",
+      "copyContractId": "复制合同 ID",
+      "aiAudit": "AI 防骗与利润审计",
+      "viewItems": "查看物品明细",
+      "copyItemList": "复制物品列表",
+      "addWholeToWatchlist": "整单物品加入关注列表"
+    },
+    "status": {
+      "notFetched": "尚未拉取合同",
+      "count": "{{tab}}: {{count}} 条",
+      "dbQueryFailed": "数据库查询失败: {{error}}",
+      "issuerNotResolved": "发布者名字还没解析出来，稍后再试（可点击「补齐全部物品」）",
+      "fetching": "正在拉取合同列表…",
+      "filling": "正在补齐物品明细…",
+      "courierNoItems": "运输合同没有物品详情，不需要补齐",
+      "stopping": "正在停止…"
+    },
+    "toast": {
+      "notice": "提示",
+      "noWatchItemsTitle": "无可关注物品",
+      "noWatchItemsMessage": "请先选中合同或勾选物品",
+      "watchAddedTitle": "已批量加入关注",
+      "watchAddedMessage": "成功添加 {{count}} 个物品到关注列表",
+      "watchAddFailed": "批量加入关注失败",
+      "loadContractItemsFailed": "读取合同物品失败",
+      "issuerCopied": "已复制发布者",
+      "loadContractsFailed": "加载合同失败",
+      "loadDetailFailed": "读取合同明细失败",
+      "startFetchFailed": "启动合同抓取失败",
+      "fillNotStarted": "未启动补齐任务",
+      "startFillFailed": "启动物品补齐失败",
+      "cancelFailed": "取消任务失败",
+      "selectForItems": "请先点击合同加载物品明细",
+      "itemListCopied": "已复制物品列表",
+      "itemListCopiedMessage": "共 {{count}} 项"
+    },
+    "ai": {
+      "pillLabel": "合同 #{{id}}",
+      "titleSuffix": "「{{title}}」",
+      "auditPrompt": "请调用 contract.inspect 核验合同 #{{id}}{{title}}（类型 {{type}}，星域 {{region}}，报价 {{price}} ISK）的物品明细、市场估值偏差与常见骗局风险，并给出是否值得接单/竞拍的审计结论。"
+    }
+  }
+}

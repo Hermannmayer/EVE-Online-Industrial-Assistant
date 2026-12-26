@@ -1263,7 +1263,7 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
 
     # PyYAML C loader 的构造阶段持有 GIL，线程并行无效（8 线程 ≈ 单线程 ~168s），
     # 多进程真并行是唯一出路。文件量小（<200）时进程池启动开销不划算，直接线程池。
-    # 冻结（PyInstaller）环境下 ProcessPoolExecutor 的 spawn 会重入主模块：
+    # 冻结环境下 ProcessPoolExecutor 的 spawn 会重入主模块：
     # 无 freeze_support 时子进程挂起且不抛异常，回退兜底救不了 → 一律走线程池。
     if len(all_paths) < 200 or is_frozen():
         results = await asyncio.gather(

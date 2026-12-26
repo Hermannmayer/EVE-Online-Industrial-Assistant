@@ -1,0 +1,337 @@
+/**
+ * 机库设置对话框的状态、数据加载、草稿编辑、删除与保存逻辑。
+ */
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useShellStore } from "../../../stores/useShellStore";
+import { apiGet, apiSend } from "../../../lib/api";
+import {
+  FACILITY_OPTIONS,
+  parseRigIds,
+  type HangarDraft,
+  type HangarRow,
+  type RigCatalogItem,
+} from "./hangarSchema";
+
+export function useHangarSettings() {
+  const { t, i18n } = useTranslation();
+
+  const open = useShellStore((s) => s.activeDialog === "hangar-settings");
+  const closeDialog = useShellStore((s) => s.closeDialog);
+  const pushToast = useShellStore((s) => s.pushToast);
+
+  const [tab, setTab] = useState<0 | 1>(0);
+  const [hangars, setHangars] = useState<HangarRow[]>([]);
+  const [drafts, setDrafts] = useState<Record<number, HangarDraft>>({});
+  const [dirtyIds, setDirtyIds] = useState<Set<number>>(new Set());
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [defaults, setDefaults] = useState<Record<"research" | "mat" | "output" | "trade", number | "">>({
+    research: "",
+    mat: "",
+    output: "",
+    trade: "",
+  });
+  const [defaultsDirty, setDefaultsDirty] = useState(false);
+
+  // Add / rename inline mode
+  const [inlineMode, setInlineMode] = useState<null | "new" | "rename">(null);
+  const [inlineName, setInlineName] = useState("");
+
+  // System picker
+  const [sysPickerOpen, setSysPickerOpen] = useState(false);
+
+  // Rig catalog cache by facility_type
+  const [rigCatalogs, setRigCatalogs] = useState<Record<string, RigCatalogItem[]>>({});
+
+  // Two-step delete confirmation
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: number;
+    name: string;
+    references: string[];
+    repointTo: number | "";
+  } | null>(null);
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadHangars = useCallback(async (keepSelectedId?: number | null) => {
+    try {
+      const res = await apiGet<{
+        hangars: HangarRow[];
+        defaults?: { research?: number | null; mat?: number | null; output?: number | null; trade?: number | null };
+      }>("/api/system/hangars");
+      const list = res.hangars || [];
+      setHangars(list);
+      const nextDrafts: Record<number, HangarDraft> = {};
+      for (const h of list) {
+        const sysId = h.system_id ?? h.solar_system_id ?? null;
+        const taxRaw = h.facility_tax;
+        nextDrafts[h.id] = {
+          name: h.name,
+          system_id: sysId ? Number(sysId) : null,
+          system_name: h.system_name || "",
+          facility_type: h.facility_type || "npc",
+          tax_follow_default: taxRaw === null || taxRaw === undefined,
+          tax_value: taxRaw === null || taxRaw === undefined ? 0.25 : Number(taxRaw),
+          rigs: parseRigIds(h.rigs),
+        };
+      }
+      setDrafts(nextDrafts);
+      setDirtyIds(new Set());
+      setDefaults({
+        research: res.defaults?.research ?? "",
+        mat: res.defaults?.mat ?? "",
+        output: res.defaults?.output ?? "",
+        trade: res.defaults?.trade ?? "",
+      });
+      setDefaultsDirty(false);
+      if (keepSelectedId && list.some((h) => h.id === keepSelectedId)) {
+        setSelectedId(keepSelectedId);
+      } else {
+        setSelectedId((prev) => (prev && list.some((h) => h.id === prev) ? prev : list[0]?.id ?? null));
+      }
+    } catch (err) {
+      setError(i18n.t("dialogs.config.useHangarSettings.loadError", { error: String(err) }));
+    }
+  }, [i18n]);
+
+  useEffect(() => {
+    if (!open) return;
+    setTab(0);
+    setInlineMode(null);
+    setDeleteTarget(null);
+    setError("");
+    void loadHangars();
+  }, [open, loadHangars]);
+
+  const currentDraft = selectedId !== null ? drafts[selectedId] || null : null;
+
+  // 拉取当前设施类型的结构改装件目录
+  useEffect(() => {
+    if (!open || !currentDraft) return;
+    const ftype = currentDraft.facility_type || "npc";
+    if (ftype === "npc" || rigCatalogs[ftype]) return;
+    void apiGet<RigCatalogItem[] | { items?: RigCatalogItem[] }>(
+      `/api/system/hangars/rig-catalog?facility_type=${encodeURIComponent(ftype)}`
+    )
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res.items || [];
+        setRigCatalogs((prev) => ({ ...prev, [ftype]: list }));
+      })
+      .catch(() => {
+        setRigCatalogs((prev) => ({ ...prev, [ftype]: [] }));
+      });
+  }, [open, currentDraft?.facility_type, rigCatalogs]);
+
+  const patchDraft = (id: number, partial: Partial<HangarDraft>) => {
+    setDrafts((prev) => {
+      const cur = prev[id];
+      if (!cur) return prev;
+      return { ...prev, [id]: { ...cur, ...partial } };
+    });
+    setDirtyIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  };
+
+  const toggleRig = (hangarId: number, item: RigCatalogItem, checked: boolean, catalog: RigCatalogItem[]) => {
+    const cur = drafts[hangarId];
+    if (!cur) return;
+    const sameCatIds = new Set(
+      catalog.filter((c) => c.category_key === item.category_key).map((c) => c.type_id)
+    );
+    const nextRigs = cur.rigs.filter((rid) => !sameCatIds.has(rid));
+    if (checked) nextRigs.push(item.type_id);
+    patchDraft(hangarId, { rigs: nextRigs });
+  };
+
+  const rigGroups = useMemo(() => {
+    if (!currentDraft || currentDraft.facility_type === "npc") return [];
+    const catalog = rigCatalogs[currentDraft.facility_type] || [];
+    const grouped = new Map<string, { label: string; items: RigCatalogItem[] }>();
+    for (const item of catalog) {
+      if (!grouped.has(item.category_key)) {
+        grouped.set(item.category_key, { label: item.category_label || item.category_key, items: [] });
+      }
+      grouped.get(item.category_key)!.items.push(item);
+    }
+    return Array.from(grouped.entries()).map(([key, val]) => ({ key, ...val }));
+  }, [currentDraft, rigCatalogs]);
+
+  const summaryText = useMemo(() => {
+    if (!currentDraft) return "";
+    const base = FACILITY_OPTIONS.find((f) => f.value === currentDraft.facility_type) || FACILITY_OPTIONS[0];
+    const catalog = rigCatalogs[currentDraft.facility_type] || [];
+    let matMult = base.mat;
+    let timeMult = base.time;
+    const costMult = base.cost;
+    for (const rid of currentDraft.rigs) {
+      const rig = catalog.find((c) => c.type_id === rid);
+      if (rig) {
+        if (rig.mat_bonus) matMult *= 1 + rig.mat_bonus / 100;
+        if (rig.time_bonus) timeMult *= 1 + rig.time_bonus / 100;
+      }
+    }
+    const taxStr = currentDraft.tax_follow_default
+      ? i18n.t("dialogs.config.useHangarSettings.summaryTaxFollowDefault")
+      : `${currentDraft.tax_value.toFixed(3)}%`;
+    return i18n.t("dialogs.config.useHangarSettings.summary", {
+      mat: matMult.toFixed(4),
+      time: timeMult.toFixed(4),
+      cost: costMult.toFixed(4),
+      tax: taxStr,
+    });
+  }, [currentDraft, rigCatalogs, i18n.language]);
+
+  const handleInlineSubmit = async () => {
+    const name = inlineName.trim();
+    if (!name) return;
+    setError("");
+    try {
+      if (inlineMode === "new") {
+        const res = await apiSend<{ id: number }>("POST", "/api/system/hangars", { name });
+        setInlineMode(null);
+        setInlineName("");
+        pushToast(
+          t("dialogs.config.useHangarSettings.toastTitle"),
+          t("dialogs.config.useHangarSettings.createSuccess", { name }),
+          "success"
+        );
+        await loadHangars(res.id);
+      } else if (inlineMode === "rename" && selectedId !== null) {
+        await apiSend("PATCH", `/api/system/hangars/${selectedId}`, { name });
+        setInlineMode(null);
+        setInlineName("");
+        pushToast(
+          t("dialogs.config.useHangarSettings.toastTitle"),
+          t("dialogs.config.useHangarSettings.renameSuccess", { name }),
+          "success"
+        );
+        await loadHangars(selectedId);
+      }
+    } catch (err) {
+      setError(t("dialogs.config.useHangarSettings.operationFailed", { error: String(err) }));
+    }
+  };
+
+  const requestDelete = async () => {
+    if (selectedId === null) return;
+    const draft = drafts[selectedId];
+    if (!draft) return;
+    setError("");
+    let refs: string[] = [];
+    try {
+      const res = await apiGet<{ references?: string[]; items?: string[] } | string[]>(
+        `/api/system/hangars/${selectedId}/references`
+      );
+      refs = Array.isArray(res) ? res : res.references || res.items || [];
+    } catch {
+      refs = [];
+    }
+    setDeleteTarget({
+      id: selectedId,
+      name: draft.name,
+      references: refs,
+      repointTo: "",
+    });
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setError("");
+    try {
+      const query =
+        deleteTarget.references.length > 0 && deleteTarget.repointTo !== ""
+          ? `?repoint_to=${encodeURIComponent(String(deleteTarget.repointTo))}`
+          : "";
+      await apiSend("DELETE", `/api/system/hangars/${deleteTarget.id}${query}`);
+      pushToast(
+        t("dialogs.config.useHangarSettings.toastTitle"),
+        t("dialogs.config.useHangarSettings.deleteSuccess", { name: deleteTarget.name }),
+        "info"
+      );
+      setDeleteTarget(null);
+      await loadHangars();
+    } catch (err) {
+      setError(t("dialogs.config.useHangarSettings.deleteError", { error: String(err) }));
+    }
+  };
+
+  const saveAll = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      for (const hid of dirtyIds) {
+        const d = drafts[hid];
+        if (!d) continue;
+        await apiSend("PATCH", `/api/system/hangars/${hid}`, {
+          name: d.name,
+          system_id: d.system_id,
+          facility_type: d.facility_type,
+          facility_tax: d.tax_follow_default ? null : d.tax_value,
+          rigs: d.facility_type === "npc" ? [] : d.rigs,
+        });
+      }
+      if (defaultsDirty) {
+        await apiSend("PUT", "/api/system/hangars/defaults", {
+          research: defaults.research === "" ? null : Number(defaults.research),
+          mat: defaults.mat === "" ? null : Number(defaults.mat),
+          output: defaults.output === "" ? null : Number(defaults.output),
+          trade: defaults.trade === "" ? null : Number(defaults.trade),
+        });
+      }
+      pushToast(
+        t("dialogs.config.useHangarSettings.toastTitle"),
+        t("dialogs.config.useHangarSettings.saveSuccess"),
+        "success"
+      );
+      closeDialog();
+    } catch (err) {
+      setError(t("dialogs.config.useHangarSettings.saveError", { error: String(err) }));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const otherHangars = deleteTarget ? hangars.filter((h) => h.id !== deleteTarget.id) : [];
+
+  return {
+    open,
+    closeDialog,
+    tab,
+    setTab,
+    hangars,
+    drafts,
+    dirtyIds,
+    selectedId,
+    setSelectedId,
+    defaults,
+    setDefaults,
+    defaultsDirty,
+    setDefaultsDirty,
+    inlineMode,
+    setInlineMode,
+    inlineName,
+    setInlineName,
+    sysPickerOpen,
+    setSysPickerOpen,
+    rigCatalogs,
+    deleteTarget,
+    setDeleteTarget,
+    saving,
+    error,
+    currentDraft,
+    rigGroups,
+    summaryText,
+    patchDraft,
+    toggleRig,
+    handleInlineSubmit,
+    requestDelete,
+    confirmDelete,
+    saveAll,
+    otherHangars,
+  };
+}

@@ -19,9 +19,9 @@ from tqdm import tqdm
 from core.logger import log
 from core.paths import reference_db_path
 from core.sql_utils import chunked, in_placeholders
-from services.db_locks import get_db_write_lock
 from services.importers.sde_cache import ensure_sde_cache, load_yaml_async, warn_if_sde_stale
-from services.init_check import ITEMS_NAMED_READY
+from services.infra.db_locks import get_db_write_lock
+from services.infra.init_check import ITEMS_NAMED_READY
 
 DATABASE_PATH = reference_db_path()
 _INITIAL_DATABASE_PATH = DATABASE_PATH
@@ -75,7 +75,7 @@ async def initialize_database():
         """)
         # 名称索引：item 表此前只有主键，剪贴板导入的名称解析只能全表扫 5 万行。
         # 老库由下次初始化补齐（这里先到先建，sde_loader 侧同样会建，IF NOT EXISTS 幂等）。
-        from services.item_kind import item_name_index_sql
+        from services.infra.item_kind import item_name_index_sql
 
         for idx_sql in item_name_index_sql():
             await db.execute(idx_sql)
@@ -354,10 +354,10 @@ async def fill_missing_blueprint_names():
         log.info(f"补拉完成，共修复 {len(missing)} 个蓝图名称")
         return
 
-    # 降级到官方 ESI 类型接口（并发 + 全局限流，复用 services.client 的 APIClient）。
+    # 降级到官方 ESI 类型接口（并发 + 全局限流，复用 services.esi.client 的 APIClient）。
     # 旧实现打的是第三方 `sde.jita.space`（已不可达，且按旧 SDE 的 {en,zh} dict 解析
     # `name`）—— 现行 ESI 的 `name` 是**字符串**，必须按 language 分别请求（02-12）。
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     log.info("本地缓存不可用，降级到 ESI 类型接口补拉...")
     BATCH = 50
@@ -427,7 +427,7 @@ async def fill_missing_item_names_from_esi(progress_cb: Callable[[int, str], Non
         return
 
     log.info(f"发现 {len(missing)} 个物品缺少名称，从 ESI 并发补拉...")
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     BATCH = 100
     fixed = 0

@@ -1,17 +1,16 @@
-"""市场浏览器筛选、大盘区间统计、价格刷新落库与候选搜索测试。"""
+"""市场浏览器筛选、价格刷新落库与候选搜索测试。"""
 
 from __future__ import annotations
 
 import sqlite3
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 
 from domain.eve_tick import next_undercut_price, round_eve_price, undercut_net_margin
-from services import market_browser_service as mbs
-from services import price_refresh_service as prs
-from services.ui_data_service import query_suggest_items
+from services.infra.ui_data_service import query_suggest_items
+from services.market import market_browser_service as mbs
+from services.market import price_refresh_service as prs
 
 JITA = 10000002
 GROUP_ID = 19
@@ -41,44 +40,6 @@ def _seed_market_browser(db) -> set[int]:
         conn.execute("INSERT INTO blueprint_products VALUES (5002, 'manufacturing', 9002, 1)")
         conn.execute("INSERT INTO blueprint_products VALUES (5003, 'reaction', 9003, 1)")
         return {r[0] for r in conn.execute("SELECT DISTINCT product_type_id FROM blueprint_products")}
-
-
-def _raw_series() -> list[dict]:
-    dates = ("2026-03-04", "2026-03-05", "2026-03-06", "2026-03-09", "2026-03-10")
-
-    def line(key: str, label: str, values: tuple[float, ...]) -> dict:
-        return {
-            "key": key,
-            "label": label,
-            "points": [{"date": day, "value": value} for day, value in zip(dates, values, strict=True)],
-        }
-
-    return [
-        line("mpi", "矿物指数 (MPI)", (100.0, 110.0, 120.0, 90.0, 105.0)),
-        line("pppi", "初级投入品 (PPPI)", (100.0, 110.0, 120.0, 130.0, 140.0)),
-        {
-            "key": "sppi",
-            "label": "次级投入品 (SPPI)",
-            "points": [{"date": dates[0], "value": 7.0}],
-        },
-        line("cpi", "消费品 (CPI)", (0.0, 100.0, 110.0, 120.0, 130.0)),
-    ]
-
-
-def _new_bridge(monkeypatch):
-    import ui_qml.bridge.market_pulse_bridge as mpb
-
-    monkeypatch.setattr(mpb, "_index_service", lambda: SimpleNamespace(JITA_RID=JITA))
-    monkeypatch.setattr(mpb, "_load_cached_payload", lambda region_id: {})
-    monkeypatch.setattr(mpb, "_read_settings", lambda: {})
-    return mpb.MarketPulseBridge(None)
-
-
-@pytest.fixture
-def bridge(monkeypatch):
-    pulse = _new_bridge(monkeypatch)
-    pulse._apply_indices([], _raw_series())
-    return pulse
 
 
 def _make_price_db(tmp_path, monkeypatch) -> str:
@@ -163,72 +124,6 @@ def test_manufacturable_only_does_not_let_limit_drop_products(svc, monkeypatch):
 
 
 # ════════════════════════════════════════════════════════════════
-#  2. 市场大盘区间统计（MarketPulseBridge.rangeStats）
-# ════════════════════════════════════════════════════════════════
-
-
-def test_range_stats_normal_window(bridge):
-    stats = bridge.rangeStats(1, 3)
-
-    assert stats["ok"] is True
-    assert (stats["fromDate"], stats["toDate"], stats["days"]) == ("2026-03-05", "2026-03-09", 3)
-    assert [row["key"] for row in stats["rows"]] == ["mpi", "pppi", "sppi", "cpi"]
-
-    mpi = stats["rows"][0]
-    assert (mpi["label"], mpi["token"]) == ("矿物指数 (MPI)", "PRIMARY")
-    assert (mpi["chgText"], mpi["chgToken"]) == ("-18.18%", "ACCENT_RED")
-    assert (mpi["highText"], mpi["lowText"], mpi["rangeText"]) == ("120.00", "90.00", "33.33%")
-
-    pppi = stats["rows"][1]
-    assert (pppi["chgText"], pppi["chgToken"]) == ("+18.18%", "ACCENT_GREEN")
-    assert (pppi["highText"], pppi["lowText"], pppi["rangeText"]) == ("130.00", "110.00", "18.18%")
-
-    sppi = stats["rows"][2]
-    assert (sppi["chgText"], sppi["chgToken"]) == ("—", "TEXT_SECONDARY")
-    assert (sppi["highText"], sppi["lowText"], sppi["rangeText"]) == ("—", "—", "—")
-
-
-def test_range_stats_single_point_and_zero_base_windows(bridge):
-    single = bridge.rangeStats(2, 2)
-    assert single["ok"] is True and single["days"] == 1
-    assert (single["fromDate"], single["toDate"]) == ("2026-03-06", "2026-03-06")
-    mpi = single["rows"][0]
-    assert (mpi["chgText"], mpi["chgToken"]) == ("—", "TEXT_SECONDARY")
-    assert (mpi["highText"], mpi["lowText"], mpi["rangeText"]) == ("120.00", "120.00", "0.00%")
-
-    zero_base = bridge.rangeStats(0, 1)["rows"][3]
-    assert (zero_base["chgText"], zero_base["chgToken"]) == ("—", "TEXT_SECONDARY")
-    assert (zero_base["highText"], zero_base["lowText"], zero_base["rangeText"]) == ("100.00", "0.00", "—")
-
-
-@pytest.mark.parametrize(
-    ("from_index", "to_index", "expected_dates", "expected_days"),
-    [
-        (4, 1, ("2026-03-05", "2026-03-10"), 4),
-        (99, -5, ("2026-03-04", "2026-03-10"), 5),
-        (0, 99, ("2026-03-04", "2026-03-10"), 5),
-        (-9, -3, ("2026-03-04", "2026-03-04"), 1),
-    ],
-)
-def test_range_stats_clamps_out_of_range_indices(bridge, from_index, to_index, expected_dates, expected_days):
-    stats = bridge.rangeStats(from_index, to_index)
-
-    assert stats["ok"] is True
-    assert (stats["fromDate"], stats["toDate"]) == expected_dates
-    assert stats["days"] == expected_days
-
-
-def test_range_stats_without_series_is_not_ok(monkeypatch):
-    assert _new_bridge(monkeypatch).rangeStats(0, 3) == {"ok": False, "rows": []}
-
-
-def test_range_stats_uses_raw_points_not_ma7(bridge):
-    raw = bridge.rangeStats(1, 3)
-    bridge.setShowMa7(True)
-    assert bridge.rangeStats(1, 3) == raw
-
-
-# ════════════════════════════════════════════════════════════════
 #  3. 价格刷新与落库（services/price_refresh_service.py）
 # ════════════════════════════════════════════════════════════════
 
@@ -308,6 +203,7 @@ class TestQuerySuggestItems:
 
 
 # ── Merged from test_phase3_features.py (EVE tick & undercut) ──
+
 
 def test_round_eve_price() -> None:
     assert round_eve_price(0.0) == 0.0

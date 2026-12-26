@@ -13,8 +13,8 @@ import sqlite3
 import zipfile
 from pathlib import Path
 
-from services import db_backup
-from services.diagnostic_bundle import export_diagnostic_bundle
+from services.infra import db_backup
+from services.infra.diagnostic_bundle import export_diagnostic_bundle
 
 
 def _seed(db_manager) -> str:
@@ -137,6 +137,7 @@ def test_restore_refuses_a_missing_or_broken_file(tmp_path, db_manager):
 
 # ── Merged from test_phase3_features.py (diagnostic bundle) ──
 
+
 def test_export_diagnostic_bundle_sanitizes_secrets_and_excludes_sensitive_files(
     tmp_path: Path,
 ) -> None:
@@ -198,12 +199,14 @@ def test_export_diagnostic_bundle_sanitizes_secrets_and_excludes_sensitive_files
         assert "api_key_enc" not in exported_settings["ai"]
         assert "esi_tokens" not in exported_settings
         assert "temp_token_123" not in exported_settings["ai"]["note"]
+
+
 def test_db_maintenance_prunes_old_history_cleans_junk_and_throttles(tmp_path) -> None:
     """db_maintenance 裁剪 180 天前行情、清理旧市场备份与废弃表，并按 24h 节流且不碰 user.db 备份。"""
     import sqlite3
     from datetime import UTC, datetime, timedelta
 
-    from services.db_maintenance import maybe_run_daily_maintenance, run_daily_maintenance
+    from services.infra.db_maintenance import maybe_run_daily_maintenance, run_daily_maintenance
 
     db_dir = tmp_path / "database"
     backups_dir = db_dir / "backups"

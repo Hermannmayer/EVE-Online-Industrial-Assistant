@@ -1,0 +1,206 @@
+/** 工业计划 20 列树形表：表头排序/右键列显隐/列宽拖拽与行级选择事件编排。 */
+
+import React from "react";
+import { useTranslation } from "react-i18next";
+import { COMPACT_COL_WIDTHS, CATEGORY_ICON_META } from "../constants";
+import { getBlueprintCellInfo, getStatusDisplay } from "../helpers";
+import type {
+  ChildCounts,
+  EditingCell,
+  ExtendedPlanRow,
+  PlanColumnDef,
+  TableMode,
+} from "../types";
+import { PlanTableCell, type PlanTableRowMeta } from "./PlanTableCell";
+
+export interface PlanTableProps {
+  visibleRows: ExtendedPlanRow[];
+  visibleColumns: PlanColumnDef[];
+  tableMode: TableMode;
+  colWidths: Record<number, number>;
+  sortCol: number;
+  sortAsc: boolean;
+  selectedIds: Set<number>;
+  expandedGroups: Set<number>;
+  childCounts: ChildCounts;
+  editingCell: EditingCell | null;
+  effectiveTableMinWidth: number;
+  onHeaderMenu: (e: React.MouseEvent) => void;
+  onToggleSort: (col: PlanColumnDef) => void;
+  onStartResize: (col: PlanColumnDef, e: React.MouseEvent, width: number) => void;
+  onRowSelect: (e: React.MouseEvent, row: ExtendedPlanRow) => void;
+  onRowContextMenu: (e: React.MouseEvent, row: ExtendedPlanRow) => void;
+  onToggleGroup: (gid: number) => void;
+  onToggleMaterialsReady: (p: ExtendedPlanRow) => void;
+  onStartEdit: (planId: number, col: number, value: string) => void;
+  onEditChange: (value: string) => void;
+  onEditCommit: () => void;
+  onEditCancel: () => void;
+  onComplete: (p: ExtendedPlanRow) => void;
+  onOpenBlueprintInline: (id: number) => void;
+  onOpenBpAudit: (p: ExtendedPlanRow) => void;
+  onOpenWorkbench: (id: number) => void;
+}
+
+export const PlanTable: React.FC<PlanTableProps> = ({
+  visibleRows,
+  visibleColumns,
+  tableMode,
+  colWidths,
+  sortCol,
+  sortAsc,
+  selectedIds,
+  expandedGroups,
+  childCounts,
+  editingCell,
+  effectiveTableMinWidth,
+  onHeaderMenu,
+  onToggleSort,
+  onStartResize,
+  onRowSelect,
+  onRowContextMenu,
+  onToggleGroup,
+  onToggleMaterialsReady,
+  onStartEdit,
+  onEditChange,
+  onEditCommit,
+  onEditCancel,
+  onComplete,
+  onOpenBlueprintInline,
+  onOpenBpAudit,
+  onOpenWorkbench,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div className="flex-1 w-full h-full min-h-0 overflow-auto relative bg-[var(--bg-surface)]">
+      <table className="w-full border-collapse table-fixed text-[12px]" style={{ minWidth: effectiveTableMinWidth }}>
+        <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] shadow-[0_1px_0_var(--border)]">
+          <tr>
+            {visibleColumns.map((col) => {
+              const width =
+                tableMode === "compact"
+                  ? (COMPACT_COL_WIDTHS[col.index] ?? col.defaultWidth)
+                  : (colWidths[col.index] ?? col.defaultWidth);
+              const isSorted = sortCol === col.index;
+              const headerTitle =
+                tableMode === "compact" && col.index === 17
+                  ? t("industry.columns.profitMarginCompact")
+                  : t(col.title);
+              return (
+                <th
+                  key={col.index}
+                  style={{
+                    width,
+                    minWidth: col.minWidth,
+                  }}
+                  onContextMenu={onHeaderMenu}
+                  onClick={() => onToggleSort(col)}
+                  className={`relative h-7 px-1.5 font-normal text-[11px] text-[var(--text-primary)] border-r border-b border-[var(--border)] select-none ${
+                    col.sortable ? "cursor-pointer hover:bg-[var(--bg-hover)]" : ""
+                  } ${isSorted ? "border-b-2 border-b-[var(--primary)]" : ""}`}
+                  title={t("industry.table.headerTip")}
+                >
+                  <div className="flex items-center justify-center gap-1 truncate">
+                    <span className="truncate" title={headerTitle}>{headerTitle}</span>
+                    {isSorted && (
+                      <span className="text-[var(--primary)] text-[9px] shrink-0">{sortAsc ? "▲" : "▼"}</span>
+                    )}
+                  </div>
+                  {tableMode === "full" && (
+                    <span
+                      onMouseDown={(e) => onStartResize(col, e, width)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-[var(--primary)]/50"
+                    />
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {visibleRows.length === 0 ? (
+            <tr>
+              <td colSpan={visibleColumns.length} className="py-16 text-center text-[var(--text-secondary)]">
+                {t("industry.table.empty")}
+              </td>
+            </tr>
+          ) : (
+            visibleRows.map((p, rowIdx) => {
+              const isSyn = Boolean(p._synthetic);
+              const isSelected = !isSyn && selectedIds.has(p.id);
+              const st = (p.status || "pending").toLowerCase();
+              const catKey = String(p.category || "manufacturing");
+              const catMeta = CATEGORY_ICON_META[catKey] || CATEGORY_ICON_META.manufacturing;
+              const gid = Number(p.group_id ?? p.group_number ?? 0);
+              const indent = Number(p.indent ?? p.child_level ?? p.sub_level ?? 0);
+              const canFold = Boolean(p.has_children) || isSyn;
+              const isCollapsed = gid !== 0 && !expandedGroups.has(gid);
+              const bpInfo = getBlueprintCellInfo(p);
+              const stInfo = getStatusDisplay(p);
+              const rowBg = isSelected
+                ? "var(--row-selected-bg)"
+                : catMeta.tint
+                ? catMeta.tint
+                : rowIdx % 2 === 1
+                ? "var(--bg-surface)"
+                : "var(--bg-dark)";
+              const rowMeta: PlanTableRowMeta = {
+                isSyn,
+                isSelected,
+                st,
+                catKey,
+                catMeta,
+                gid,
+                indent,
+                canFold,
+                isCollapsed,
+                bpInfo,
+                stInfo,
+              };
+
+              return (
+                <tr
+                  key={isSyn ? `syn_${gid}` : p.id}
+                  style={{ backgroundColor: rowBg, height: 32 }}
+                  onClick={(e) => onRowSelect(e, p)}
+                  onContextMenu={(e) => onRowContextMenu(e, p)}
+                  onDoubleClick={() => {
+                    if (isSyn) {
+                      onToggleGroup(gid);
+                      return;
+                    }
+                    onOpenWorkbench(p.id);
+                  }}
+                  className="hover:brightness-110 transition-[filter] border-b border-[var(--border)]/70"
+                >
+                  {visibleColumns.map((col) => (
+                    <PlanTableCell
+                      key={col.index}
+                      p={p}
+                      col={col}
+                      tableMode={tableMode}
+                      rowMeta={rowMeta}
+                      childCounts={childCounts}
+                      editingCell={editingCell}
+                      onToggleGroup={onToggleGroup}
+                      onToggleMaterialsReady={onToggleMaterialsReady}
+                      onStartEdit={onStartEdit}
+                      onEditChange={onEditChange}
+                      onEditCommit={onEditCommit}
+                      onEditCancel={onEditCancel}
+                      onComplete={onComplete}
+                      onOpenBlueprintInline={onOpenBlueprintInline}
+                      onOpenBpAudit={onOpenBpAudit}
+                      onOpenWorkbench={onOpenWorkbench}
+                    />
+                  ))}
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+};

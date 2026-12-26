@@ -421,7 +421,7 @@ class PlanRepository:
         if not ids:
             return
         try:
-            from services.plan_execution import snapshot_subitem_costs
+            from services.industry.plan_execution import snapshot_subitem_costs
 
             children = []
             with self._db.connect("user") as conn:

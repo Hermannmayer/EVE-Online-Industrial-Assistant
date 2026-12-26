@@ -1,0 +1,142 @@
+{
+  "trade": {
+    "hubs": {
+      "jita": "Jita",
+      "amarr": "Amarr",
+      "dodixie": "Dodixie",
+      "rens": "Rens",
+      "hek": "Hek"
+    },
+    "side": {
+      "sell": "Sell order",
+      "buy": "Buy order"
+    },
+    "liquidity": {
+      "unlimited": "Any",
+      "bothSides1": "Both sides ≥ 1",
+      "bothSides10": "Both sides ≥ 10",
+      "bothSides100": "Both sides ≥ 100"
+    },
+    "categories": {
+      "all": "All categories"
+    },
+    "direction": {
+      "from": "From",
+      "to": "To",
+      "originHubAria": "Origin trade hub",
+      "originSideAria": "Origin order side",
+      "destinationHubAria": "Destination trade hub",
+      "destinationSideAria": "Destination order side",
+      "swapTitle": "Swap regions and order sides",
+      "swap": "⇄ Swap direction",
+      "aiBuild": "AI cargo planner",
+      "calculating": "Calculating…",
+      "calculate": "Calculate"
+    },
+    "filter": {
+      "prefix": "Filters:",
+      "topCategoryAria": "Top-level market category",
+      "profitableOnly": "Profitable only",
+      "liquidityAria": "Minimum counterparty order book quantity",
+      "minProfit": "Min spread",
+      "minMarginPct": "Min margin %",
+      "changeDays": "Change days",
+      "any": "Any",
+      "searchPlaceholder": "Search items...",
+      "counterpartyNote": "(Counterparty: order book quantity at the selected price on both sides)"
+    },
+    "tree": {
+      "title": "Market categories",
+      "all": "All",
+      "empty": "No categories"
+    },
+    "columns": {
+      "chineseName": "Chinese name",
+      "englishName": "English name",
+      "originPrice": "Origin price",
+      "destinationPrice": "Destination price",
+      "spread": "Spread",
+      "volumePerUnit": "Volume per unit",
+      "profitPerM3": "Profit per m³",
+      "orderChange": "B-side order change",
+      "originDailyVolume": "Origin daily volume",
+      "destinationDailyVolume": "Destination daily volume",
+      "addToCart": "Add to cart",
+      "tooltipOrigin": "Origin ({{region}}, {{side}}) order book qty: {{qty}}",
+      "tooltipDestination": "Destination ({{region}}, {{side}}) order book qty: {{qty}}",
+      "tooltipSpread": "Spread: {{spread}} ISK · Margin: {{margin}}%",
+      "tooltipOrderChange": "Based on order book snapshots over the last {{days}} day(s)",
+      "tooltipNoOrderHistory": "No historical order book changes"
+    },
+    "table": {
+      "addToTradeCart": "Add to trade cart",
+      "addToWatchlist": "Add to watchlist",
+      "orderAdvice": "1-tick market advice",
+      "copyItemName": "Copy item name",
+      "copyEnglishName": "Copy English name",
+      "copyTypeId": "Copy Type ID"
+    },
+    "cart": {
+      "empty": "Cart is empty",
+      "summary": "Cart: {{items}} item(s) · Amount {{amount}} · Volume {{volume}} m³"
+    },
+    "footer": {
+      "cart": "Cart"
+    },
+    "status": {
+      "calculating": "Calculating ranking...",
+      "ready": "Select two trade hubs, then click “Calculate”",
+      "rowsFiltered": "{{rows}} / {{total}} row(s) (filtered)",
+      "rows": "{{rows}} row(s)",
+      "rankFailed": "Ranking failed: {{error}}"
+    },
+    "hint": {
+      "pricesUpdated": "Prices updated; click “Calculate” to recompute the latest spread",
+      "paramsChanged": "Parameters changed; click “Calculate” to recalculate",
+      "rankRetry": "Please try again later; if prices are being updated, wait for the update to finish",
+      "selectCategory": "Selected category “{{name}}”; click “Calculate” to view the ranking",
+      "relaxedProfitable": "Relaxed the “Profitable only” filter; click “Calculate” to fetch more items",
+      "relaxedLiquidity": "Relaxed the counterparty order book threshold; click “Calculate” to fetch more items",
+      "changeDays": "Change window updated; click “Calculate” to recalculate",
+      "addedToCart": "Added to cart: {{name}}"
+    },
+    "empty": {
+      "noData": "No data yet — select two trade hubs and click “Calculate”",
+      "categoryNoMatch": "No matching items in “{{name}}” — choose another category or relax the “Filters”",
+      "filterNoMatch": "No items match the current filters — relax the “Filters” or click “Calculate” to rerun"
+    },
+    "toast": {
+      "loadCategoriesFailed": "Failed to load market categories",
+      "rankFailed": "Failed to calculate spread",
+      "addedToCart": "Added to cart",
+      "notAddedToCart": "Not added to cart",
+      "addToCartFailed": "Failed to add to cart",
+      "addedToWatchlist": "Added to watchlist",
+      "addToWatchlistFailed": "Failed to add to watchlist"
+    },
+    "window": {
+      "adviceTitle": "Market advice — {{name}}",
+      "selectItem": "Select an item",
+      "cartTitle": "Trade cart (pinned)"
+    },
+    "watchlist": {
+      "note": "Trade arbitrage {{srcRegion}}→{{dstRegion}}"
+    },
+    "ai": {
+      "routePill": "Route: {{srcRegion}}→{{dstRegion}}",
+      "buildPrompt": "Call trade.batch_plan for smart cargo-load selection on the route {{srcRegion}} ({{fromSide}}) → {{dstRegion}} ({{toSide}}) (filters: minimum liquidity {{minLiquidity}}{{minProfit}}{{minMargin}}, hide unprofitable={{hideUnprofitable}}). Balance capital turnover and cargo volume, and output a trade_cart_apply proposal.",
+      "promptMinProfit": ", minimum profit {{value}}",
+      "promptMinMargin": ", minimum margin {{value}}%"
+    },
+    "age": {
+      "noPrice": "No price",
+      "justNow": "just now",
+      "minutesAgo": "{{minutes}} min ago",
+      "hoursAgo": "{{hours}} hr ago",
+      "daysAgo": "{{days}} d ago"
+    },
+    "helpers": {
+      "perDay": "{{arrow}}{{value}}/day"
+    }
+  }
+}

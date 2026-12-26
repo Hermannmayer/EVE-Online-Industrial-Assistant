@@ -1,235 +1,114 @@
 # 架构说明
 
-## 分层架构
+## 总览
 
-项目采用分层架构，职责单向依赖（上层依赖下层，下层不反向依赖）：
+项目是本地优先的桌面工作台，桌面壳与业务后端解耦：
 
 ```mermaid
 graph TB
-    subgraph UI["UI 层 — ui_qml/"]
-        SHELL[shell_window.py + qml/shell/ — 外壳]
-        PAGES[qml/ — 页面/对话框/组件]
-        BRIDGE[bridge/ — Python↔QML 桥]
-        VIEWS[views/ — 残留 Widgets 控制器]
-        MODELS[models/ — 数据模型]
-        WORKERS[workers/ — QThread 异步 Worker]
-        THEME[theme/registry.py — 双主题 token]
+    subgraph SHELL["桌面壳 — desktop-electron/src"]
+        MAIN[main.ts — 单实例/Tray/生命周期]
+        PRELOAD[preload.ts — contextBridge]
+        WM[window-manager.ts — 主窗/工具窗/状态]
+        IPC[ipc-handlers.ts — 本地原生能力]
+        SIDE[sidecar.ts — 拉起/就绪/重启/关闭]
     end
-
-    subgraph SVC["业务层 — services/"]
-        SCORING[scoring_service.py]
-        FACADE[scoring_facade.py — 门面编排]
-        PRICING[pricing_service.py]
-        BOM[bom_expander.py]
-        LOGISTICS[logistics.py]
-        REFINING[refining_service.py]
-        INVENTORY[inventory_manager.py]
-        REPOS[repositories/ — 数据仓库]
-        DB_MGR[database_manager.py]
-        MIGRATIONS[schema_migrations.py]
+    subgraph WEB["前端 — web/src"]
+        REACT[React 19 + TypeScript]
+        BRIDGE[lib/desktop.ts + lib/api.ts]
     end
-
-    subgraph DOM["领域层 — domain/"]
-        FORMULAS[formulas.py — 制造公式纯函数]
-        SCORING_DOM[scoring.py — 评分纯算法]
-        BOM_DOM[bom.py]
-        PORTS[ports.py — 抽象接口]
+    subgraph API["接口层 — api/"]
+        FASTAPI[FastAPI + SSE]
+        ROUTES[按域分包路由：ai/query/pulse/inventory/industry/market/commerce/system]
     end
-
-    subgraph CORE["工具层 — core/"]
-        PATHS[paths.py]
-        LOGGER[logger.py]
-        CONSTANTS[constants.py]
-        FORMULAS_CORE[eve_formulas.py — 贸易/经纪人费常量]
-        CACHE[cache.py — TtlLRUCache]
+    subgraph SVC["业务服务 — services/"]
+        AI[ai]
+        IND[industry]
+        MKT[market]
+        STO[storage]
+        ESI[esi]
+        INF[infra]
+        REP[repositories]
+        IMP[importers]
     end
+    DOM[领域纯公式 — domain/]
+    DATA[(SQLite: ref/bp/mkt/user + DuckDB/Parquet)]
 
-    subgraph BOOT["组合根 — bootstrap/"]
-        CONTAINER[container.py — IOC 容器]
-    end
-
-    subgraph DB["数据库层 — database/"]
-        REF[(reference.db)]
-        MKT[(market.db)]
-        BP[(blueprint.db)]
-        USR[(user.db)]
-        BACKUPS[(backups/ — 迁移前快照)]
-    end
-
-    SHELL --> PAGES
-    PAGES --> BRIDGE
-    BRIDGE --> VIEWS
-    BRIDGE --> WORKERS
-    BRIDGE --> MODELS
-    VIEWS --> WORKERS
-    VIEWS --> MODELS
-    WORKERS --> SCORING
-    WORKERS --> PRICING
-    BRIDGE --> CONTAINER
-    VIEWS --> CONTAINER
-    CONTAINER --> SCORING
-    CONTAINER --> PRICING
-    SCORING --> FACADE
-    FACADE --> SCORING_DOM
-    SCORING_DOM --> FORMULAS
-    BOM_DOM --> FORMULAS
-    SCORING --> DB_MGR
-    PRICING --> DB_MGR
-    BOM --> DB_MGR
-    LOGISTICS --> PRICING
-    REFINING --> PRICING
-    INVENTORY --> DB_MGR
-    MIGRATIONS --> DB_MGR
-    DB_MGR --> REF
-    DB_MGR --> MKT
-    DB_MGR --> BP
-    DB_MGR --> USR
-    MIGRATIONS -. 迁移前备份 .-> BACKUPS
+    PRELOAD --> BRIDGE
+    REACT --> BRIDGE
+    BRIDGE --> MAIN
+    MAIN --> WM
+    MAIN --> SIDE
+    SIDE --> FASTAPI
+    REACT -->|HTTP/SSE + X-App-Token| FASTAPI
+    FASTAPI --> ROUTES
+    ROUTES --> SVC
+    SVC --> DOM
+    SVC --> DATA
+    INF --> DATA
+    REP --> DATA
 ```
 
-### 组合根（bootstrap/）
+## 分层与职责
 
-| 模块 | 职责 |
-|------|------|
-| `container.py` | IOC 容器（`AppContainer`）— 统一管理 DB 连接与 15+ 服务生命周期，延迟初始化、线程安全 |
+### Electron 桌面壳
 
-### 工具层（core/）
+- `main.ts`：单实例锁、Tray、Sidecar 编排、重启后重建窗口、退出清理。
+- `sidecar.ts`：开发态使用仓库 `.venv`，打包态使用 `resources/backend/python`；解析 stdout 单行就绪 JSON，失败弹窗/重启，`stop()` 结束子进程。
+- `window-manager.ts`：主窗与独立置顶工具窗（Map 管理），`window-state.json` 持久化；工具窗关闭必须 `destroy()` 并从 Map 移除。
+- `ipc-handlers.ts` / `preload.ts`：`contextIsolation: true`、`nodeIntegration: false`；暴露桌面能力，不包含业务计算或数据库访问。
+- `updater.ts`：通过 `electron-updater` 对接 GitHub Releases。
 
-纯工具模块，无业务依赖，无状态：
+桌面壳源码总行数必须保持 ≤1,000 行。任何 EVE 计算、市场规则或 SQL 都应放在 Python 服务中。
 
-| 模块 | 职责 |
-|------|------|
-| `paths.py` | 所有路径集中管理（4库路径 + data 目录） |
-| `logger.py` | 日志配置（文件 + 控制台） |
-| `constants.py` | 全局常量（贸易中心 ID 等） |
-| `container.py` | **兼容转发** — 实际实现已迁移到 `bootstrap.container`，新代码优先从 `bootstrap.container` 导入 |
-| `eve_formulas.py` | 贸易费/经纪人费公式常量（制造公式在 `domain.formulas`） |
-| `cache.py` | `TtlLRUCache` 线程安全 LRU + TTL 缓存 |
-| `version.py` | 单一版本源（python-semantic-release 自动改写） |
-| `single_instance.py` | 单实例锁（防止多开），支持自定义锁路径（instance.lock / dev.lock） |
-| `hot_reload.py` | 热重载 trigger/state 文件 I/O，经 --hot-reload 启用优雅退出 |
+### 前端
 
-### 领域层（domain/）
+- `web/src/pages/<domain>/`：页面入口 + `components/` + `hooks/` + `types`；大页面已拆分为纯展示组件与自定义 Hook。
+- `web/src/lib/desktop.ts`：`DesktopBridgeApi` 兼容 Electron（优先）与旧壳；`getApiBaseUrl()` / `getApiToken()` 读取 preload 注入值。
+- `web/src/lib/api.ts`：`apiFetch` 统一构造动态基址与 `X-App-Token`；`apiEventSourceUrl` 为 EventSource 追加本地 token 查询参数。
+- 浏览器开发态返回相对 URL 且不附带 token；不得绕过统一请求封装。
 
-纯函数、无 DB/Qt/缓存依赖，可直接用 pytest 测试：
+### API 层
 
-| 模块 | 职责 |
-|------|------|
-| `formulas.py` | 制造相关公式唯一存放地（材料/安装费/生产时长，纯函数无状态） |
-| `scoring.py` | 制造/贸易/反应评分纯算法（`PriceProvider` 抽象端口注入价格） |
-| `bom.py` | BOM 遍历纯逻辑 |
-| `ports.py` | 领域层依赖倒置的抽象接口（如 `PriceProvider`） |
+- `api/app.py`：应用工厂、token 中间件、静态前端与 SPA fallback；健康检查、图标与静态资源免鉴权。
+- `api/server.py`：纯 Sidecar 入口，负责动态端口握手、数据库迁移、看门狗与清理。
+- `api/routes/<domain>/`：同名包聚合 `router`，保持原有 URL/operationId；大型路由按域拆为子模块。
+- API 不包含业务公式，只做请求校验、服务编排与响应转换。
 
-### 业务层（services/）
+### 服务层
 
-核心业务逻辑，通过 IOC 容器注入依赖：
+`services/` 顶层只保留 `__init__.py`，业务按域分包：
 
-| 模块 | 职责 |
-|------|------|
-| `scoring_service.py` | 制造/贸易/精炼评分（薄委托，纯算法在 domain.scoring） |
-| `scoring_facade.py` | 评分门面编排 — 读 DB/缓存、组合纯算法 |
-| `pricing_service.py` | 统一定价 + 成交量 + 系统成本指数 |
-| `bom_expander.py` | BOM 递归展开（T2/T3 产业链） |
-| `logistics.py` | 物流运费估算与利润计算 |
-| `refining_service.py` | 精炼价值计算 |
-| `inventory_manager.py` | 库存 CRUD + 加权平均成本 |
-| `manufacturing_calculator.py` | **向后兼容 shim** — 制造公式已下沉到 `domain.formulas`，新代码优先从后者导入 |
-| `plan_aggregator.py` | 计划数据聚合（汇总多计划信息） |
-| `database_manager.py` | 多库连接管理（ATTACH DATABASE） |
-| `repositories/` | 4 个数据仓库（Item/Market/Blueprint/Plan） |
-| `workers/` | 异步数据拉取（SDE/ESI/蓝图/图标） |
-| `schema_migrations.py` | 数据库 Schema 版本迁移 + 迁移前自动备份 |
-| `user_settings.py` | settings.json 集中读写 + 结构版本迁移 |
-| `terminology.py` | EVE 术语查询（terminology.json） |
+| 子包 | 职责 |
+| --- | --- |
+| `ai/` | 多协议客户端、会话、工具注册、研判、提案、MCP |
+| `industry/` | BOM、计划、排产、执行、采购、精炼、科研 |
+| `market/` | 行情、指数、脉搏、定价、合同、贸易购物车、关注列表 |
+| `storage/` | 资产快照、库存、机库、蓝图、钱包导入、Parquet 存储 |
+| `esi/` | ESI 客户端、OAuth、角色配置与同步 |
+| `infra/` | 数据库、迁移、事件总线、设置、命名、诊断 |
+| `repositories/` | 参数化 SQL 数据访问 |
+| `importers/` | SDE/市场/合同等数据导入 |
 
-### UI 层（ui_qml/）
+服务包可在入口保留对原内部符号的重导出与动态转发，以确保测试 monkeypatch 语义；新代码应直接依赖具体子模块，不新增兼容壳文件。
 
-QML 界面（**主 UI**），**禁止直接访问数据库**，通过容器获取服务：
+### 领域层与数据
 
-| 模块 | 职责 |
-|------|------|
-| `shell_window.py` | 主窗口（`QQuickView`）+ 页面装载 |
-| `qml/shell/` | 窗口外壳（标题栏 / 导航栏 / 状态栏） |
-| `qml/pages/` | 七个页面（估价/查询/工业/贸易/仓库/合同/关注列表） |
-| `qml/dialogs/`、`qml/components/` | 对话框与通用控件 |
-| `bridge/` | Python ↔ QML 桥（页面/对话框的数据与动作） |
-| `host.py` / `dialog_host.py` | 对话框用的 `QQuickWidget` 宿主 |
-| `registry.py` | 页面登记与 `PageSpec` |
-| `models/` | Qt 数据模型（表格/树形数据，QML 页面与残留 Widgets 控制器共用） |
-| `workers/` | QThread 异步取数线程（UI 线程安全） |
-| `views/` | **残留的 Widgets 业务控制器**（工业页控制器 `industry_view.py`、采购页 `procurement_tab.py`、`views/industry/` 的计划表/产线启动器/下线编排） |
-| `theme/registry.py` | 主题 token 源（颜色/字号，QML 绑定 `Theme` 单例） |
+- `domain/` 只包含纯函数/常量，不访问数据库、网络或 UI。
+- SQLite：`reference.db`（公共 SDE 派生）、`blueprint.db`（蓝图缓存）、`market.db`（行情缓存）、`user.db`（用户数据/版本化迁移）。
+- DuckDB + Parquet：历史行情冷热分离分析；共享连接限制线程数与内存并支持空闲释放。
+- 用户数据库与 token 不入版本控制；打包过滤用户运行数据。
 
-> `ui_pyside6/` 曾在迁移期与 `ui_qml/` 并存，其 Widgets 外壳、七个页面、对话框与
-> `theme`/`models`/`workers` 已分批迁入 `ui_qml/`；批次 7.5 把该包整个删除，只剩
-> 上表 `views/` 那条工业页业务控制器链。
+## 并发与退出
 
-## 依赖注入（IOC 容器）
+- FastAPI 应用托管调度器、全局事件广播与 SSE；Sidecar 退出时关闭调度器、释放 SQLite 连接与 DuckDB 只读连接。
+- 父进程看门狗默认每 3 秒检测一次 PID；Electron 退出时调用 `Sidecar.stop()`，Python 端也会在父进程消失后优雅退出。
+- 前端所有异步请求经统一封装，页面拆分后的 Hook 保持原 effect 顺序与取消/刷新语义。
 
-`bootstrap/container.py` 的 `AppContainer` 管理服务生命周期（`core/container.py` 为兼容转发）：
+## 架构守卫
 
-```python
-class AppContainer:
-    """IOC 容器 — 延迟初始化，线程安全"""
+- `tests/test_layer_boundary.py`：domain/core/services/api routes/web 源码边界，以及 services 顶层禁止新增 `.py`。
+- `tests/test_architecture_gates.py`：禁止核心流水线静默吞 `Exception`，services 顶层只允许 `__init__.py`。
+- `desktop-electron/src/` 总行数 ≤1,000 由 T19 验收约束；继续开发时不得突破。
 
-    @property
-    def db(self) -> DatabaseManager: ...
-    @property
-    def scoring_service(self) -> ScoringService: ...
-    @property
-    def pricing_service(self) -> PricingService: ...
-    @property
-    def manufacturing_calculator(self): ...
-
-    # ... 15+ 服务
-```
-
-UI 层通过容器获取服务，而非模块级直接引用：
-
-```python
-# ✅ 正确：通过容器
-from bootstrap.container import get_container
-
-pricing = get_container().pricing_service
-
-# ❌ 错误：模块级直接引用
-from services.pricing_service import PricingService  # 禁止
-```
-
-## 数据库管理
-
-`services/database_manager.py` 使用 SQLite `ATTACH DATABASE` 机制：
-
-```python
-class DatabaseManager:
-    """多库连接管理 — 按别名连接 4 个 SQLite 文件"""
-
-    def connect(self, alias: str = "ref"):
-        """获取指定库的连接"""
-        # alias: ref / mkt / bp / usr
-```
-
-跨库联合查询示例：
-```sql
-SELECT i.zh_name, mp.sell_price
-FROM ref.item i
-JOIN mkt.market_prices mp ON i.type_id = mp.type_id
-```
-
-### Schema 迁移与备份
-
-`services/schema_migrations.py` 用 `PRAGMA user_version` 做版本追踪，所有表结构变更必须在迁移函数中注册。
-每次检测到需要迁移的库，先 `VACUUM INTO` 快照到 `database/backups/`（保留最近 5 份），迁移出错可手动恢复。
-加列用 `_add_columns`；大变动（改列类型/拆表/合并）用 `_rebuild_table`。规范见 [schema-migration.md](schema-migration.md)。
-
-## 异步架构
-
-UI 异步采用 **QThread + Signal** 模式：
-
-1. Worker 继承 `QThread`，在子线程执行耗时操作（网络请求、数据库查询）
-2. 通过 `Signal` 发送结果回主线程
-3. 主线程槽函数更新 UI
-
-```
-用户操作 → UI 线程创建 Worker → Worker 子线程执行 → Signal 发射 → UI 线程更新
-```
+历史决策与缺陷背景见 [decisions.md](decisions.md)、[backlog.md](backlog.md)。开发环境与命令见 [setup.md](setup.md)。

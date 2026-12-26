@@ -1,0 +1,95 @@
+import { app, dialog, Menu, nativeImage, Tray } from "electron";
+import fs from "node:fs";
+import path from "node:path";
+import { registerIpcHandlers, unregisterIpcHandlers } from "./ipc-handlers";
+import { Sidecar, type SidecarInfo } from "./sidecar";
+import { setupAutoUpdater } from "./updater";
+import { WindowManager } from "./window-manager";
+
+const hasLock = app.requestSingleInstanceLock();
+const isDev = process.argv.includes("--dev");
+const DEV_WEB_URL = "http://127.0.0.1:5173";
+
+if (!hasLock) {
+  app.quit();
+} else {
+  let manager: WindowManager | null = null;
+  let sidecar: Sidecar | null = null;
+  let tray: Tray | null = null;
+
+  const preloadPath = (): string => path.join(__dirname, "preload.js");
+  const stateFile = (): string => path.join(app.getPath("userData"), "window-state.json");
+
+  const buildManager = (info: SidecarInfo): WindowManager => {
+    const baseUrl = isDev ? DEV_WEB_URL : info.url;
+    return new WindowManager({ baseUrl, token: info.token, preload: preloadPath(), stateFile: stateFile() });
+  };
+
+  const trayIconPath = (): string => {
+    const candidates = app.isPackaged
+      ? [path.join(process.resourcesPath, "icon.ico"), path.join(process.resourcesPath, "backend", "app", "web", "public", "assets", "app.ico")]
+      : [path.resolve(__dirname, "..", "..", "web", "public", "assets", "app.ico")];
+    return candidates.find((candidate) => fs.existsSync(candidate)) ?? "";
+  };
+
+  const createTray = (): void => {
+    const iconPath = trayIconPath();
+    if (!iconPath) return;
+    const image = nativeImage.createFromPath(iconPath);
+    const icon = process.platform === "win32" ? image.resize({ width: 16, height: 16 }) : image;
+    tray = new Tray(icon);
+    tray.setToolTip("EVE Online 工业助手");
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: "打开主窗口", click: () => manager?.showMain() },
+        { type: "separator" },
+        { label: "退出", click: () => app.quit() },
+      ])
+    );
+    tray.on("double-click", () => manager?.showMain());
+  };
+
+  const boot = async (): Promise<void> => {
+    await app.whenReady();
+    sidecar = new Sidecar({
+      onRestart: (info) => {
+        console.log(`[sidecar] 已重启，本地 API 端口 ${info.port}`);
+        unregisterIpcHandlers();
+        manager?.destroyAll();
+        manager = buildManager(info);
+        registerIpcHandlers(manager, () => app.quit());
+        manager.createMain();
+      },
+      onFatal: () => app.quit(),
+    });
+    let info: SidecarInfo;
+    try {
+      info = await sidecar.start();
+    } catch (error) {
+      dialog.showErrorBox("启动失败", error instanceof Error ? error.message : String(error));
+      app.quit();
+      return;
+    }
+    manager = buildManager(info);
+    registerIpcHandlers(manager, () => app.quit());
+    createTray();
+    manager.createMain();
+    if (app.isPackaged) setupAutoUpdater();
+  };
+
+  app.on("second-instance", () => manager?.showMain());
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+  app.on("will-quit", () => {
+    unregisterIpcHandlers();
+    sidecar?.stop();
+    manager?.destroyAll();
+    tray?.destroy();
+    tray = null;
+  });
+  void boot().catch((error: unknown) => {
+    dialog.showErrorBox("Electron 桌面壳启动失败", error instanceof Error ? error.message : String(error));
+    app.quit();
+  });
+}

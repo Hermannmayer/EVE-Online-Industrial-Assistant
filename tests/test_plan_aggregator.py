@@ -2,7 +2,7 @@
 
 import pytest
 
-from services.plan_aggregator import aggregate_procurement, collect_direct_materials
+from services.industry.plan_aggregator import aggregate_procurement, collect_direct_materials
 
 
 def _inventory(db_manager, hangar_id, type_id, qty):
@@ -257,7 +257,7 @@ class TestSelfMadeComponents:
             conn.execute("INSERT INTO blueprint_products VALUES (3003,'manufacturing',2003,1)")
 
     def test_self_made_ids_cover_unfinished_sublines_only(self):
-        from services.plan_aggregator import self_made_type_ids
+        from services.industry.plan_aggregator import self_made_type_ids
 
         plans = [
             {"product_type_id": 2001, "sub_level": 0, "status": "pending"},  # 母项不算
@@ -275,7 +275,7 @@ class TestSelfMadeComponents:
         mother = {"product_type_id": 2001, "runs": 1, "parallels": 1, "me_level": 0}
         running_sublines = [{"product_type_id": 2003, "sub_level": 1, "status": "in_progress"}]
 
-        from services.plan_aggregator import self_made_type_ids
+        from services.industry.plan_aggregator import self_made_type_ids
 
         with temp_db.connect("user", "ref", "bp", "mkt") as conn:
             # 不传排除集 = 旧行为（从筛过的 plans 现算）→ 2003 被算成待采购
@@ -308,7 +308,7 @@ class TestSelfMadeComponents:
             conn.execute("DELETE FROM blueprint_products WHERE blueprint_type_id=3003")
             conn.execute("INSERT INTO blueprint_products VALUES (3003,'manufacturing',2003,4)")
 
-        from services.plan_aggregator import calculate_output_with_overflow
+        from services.industry.plan_aggregator import calculate_output_with_overflow
 
         mother = {
             "product_type_id": 2001,
@@ -338,7 +338,7 @@ class TestSelfMadeComponents:
 # 前置蓝图一个都不显示。根因两处：调用方 SELECT 没取 `activity`（`is_science(None)`
 # 归一到制造），科研行于是被当成「制造产物」去反查制造蓝图 —— 而科研行的
 # `product_type_id` 是**蓝图**，查不到就静默丢弃。修法是按活动给出该作业真正
-# 消耗的那张蓝图（真源 `services.plan_job_kinds`）。
+# 消耗的那张蓝图（真源 `services.industry.plan_job_kinds`）。
 # 同一类静默丢失还有**反应行**：反应产物的蓝图挂在 `activity='reaction'` 行上，
 # 只反查 manufacturing 一样查不到（见 `test_..._covers_reaction_rows`）。
 
@@ -508,7 +508,7 @@ def test_expand_blueprint_requirements_covers_science_rows(db_manager):
     **同一产物同时挂测试蓝图与真实蓝图时必须取真实蓝图**（产物 6001 两张都挂，
     旧 SQL 没有 ORDER BY，取到哪张全看 rowid 运气 → 流程数会差 10 倍量级）。
     """
-    from services.plan_aggregator import expand_blueprint_requirements
+    from services.industry.plan_aggregator import expand_blueprint_requirements
 
     _seed_science_plans(db_manager)
     with db_manager.connect("user", "ref", "bp") as conn:
@@ -523,7 +523,7 @@ def test_expand_blueprint_requirements_covers_science_rows(db_manager):
     assert needed[4012]["needed_runs"] == 4, "runs*parallels=2×2=4 流程，不再错除 per_run"
 
     # 同一判据的另一个入口（「要绑哪张蓝图」弹窗），用的是同一个统一入口
-    from services.plan_aggregator import plan_input_blueprint_type_id
+    from services.industry.plan_aggregator import plan_input_blueprint_type_id
 
     with db_manager.connect("user", "ref", "bp") as conn:
         assert plan_input_blueprint_type_id(conn, _SCIENCE_PLANS[8]) == 4012
@@ -535,7 +535,7 @@ def test_expand_blueprint_requirements_covers_reaction_rows(db_manager):
     连带钉死单轮产出必须同取 `activity='reaction'` 那一行：拿 manufacturing 拿不到
     会兜成 1，「所需流程数」从 5 虚高到 20。
     """
-    from services.plan_aggregator import expand_blueprint_requirements
+    from services.industry.plan_aggregator import expand_blueprint_requirements
 
     _seed_science_plans(db_manager)
     reaction_plans = [p for p in _SCIENCE_PLANS if p["activity"] == "reaction"]
@@ -554,7 +554,7 @@ def test_get_blueprint_requirements_includes_science_rows(db_manager):
     断言表里真出现发明输入 / 反应蓝图，并且 `bp_inv` 覆盖到全部
     （桥按 `needed`/`bp_inv` 两半拼表）。
     """
-    from services.industry_dialog_queries import get_blueprint_requirements
+    from services.industry.industry_dialog_queries import get_blueprint_requirements
 
     _seed_science_plans(db_manager)
     result = get_blueprint_requirements(db_manager)
@@ -576,7 +576,7 @@ def test_plan_input_blueprint_type_id_resolves_per_activity(db_manager):
     制造品，必然查不到；发明的输入更是要由产物那张 T2 **反查 T1**（发明作业跑在 T1 上）。
     同一份取数也供 `plan_execution._available_blueprint_options` 用，两处不会各说一套。
     """
-    from services.plan_aggregator import plan_input_blueprint_type_id
+    from services.industry.plan_aggregator import plan_input_blueprint_type_id
 
     _seed_science_plans(db_manager)
     with db_manager.connect("user", "ref", "bp") as conn:

@@ -32,12 +32,6 @@ def collect_env_info() -> dict[str, str]:
         "user_db": paths.USR_DB_PATH,
         "blueprint_db": paths.BP_DB_PATH,
     }
-    try:
-        import PySide6
-
-        info["pyside6_version"] = PySide6.__version__
-    except ImportError:
-        info["pyside6_version"] = "N/A"
     return info
 
 
@@ -90,10 +84,9 @@ def _thread_excepthook(args: threading.ExceptHookArgs) -> None:
 def install_background_hooks() -> None:
     """安装后台诊断钩子：threading.excepthook + faulthandler。
 
-    PySide6 的 QThread.run() 逃逸异常实际上会走 sys.excepthook（由 Main.py 持有），
-    threading.excepthook 是防御性兜底（raw threading.Thread 与未来代码）。
-    faulthandler 捕获 Qt/C++ 原生段错误，windowed 下 stderr 是 NullWriter 不可用，
-    必须写真实文件句柄。
+    Python 线程逃逸异常由 sys.excepthook 处理（由应用入口安装），threading.excepthook
+    是 raw threading.Thread 与未捕获后台异常的防御性兜底。faulthandler 捕获原生段错误；
+    windowed 下 stderr 是 NullWriter 不可用，必须写真实文件句柄。
     """
     threading.excepthook = _thread_excepthook
 

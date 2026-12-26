@@ -1,0 +1,263 @@
+"""打包 Electron 嵌入式 Python Sidecar：解释器、生产依赖、后端源码与前端产物。"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import tomllib
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_OUTPUT = ROOT / "desktop-electron" / "resources" / "backend"
+RELEASE_API = "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest"
+APP_DIRS = ("api", "bootstrap", "core", "database", "domain", "services", "data")
+SKIP_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "backups", "logs"}
+SKIP_FILES = {
+    "settings.json",
+    "char_config.json",
+    "score_settings.json",
+    "ai_chat_history.json",
+    "sp_holdings_cost.json",
+    "search_history.json",
+    "trade_cart.json",
+    "window_geometry.json",
+    "update_progress.json",
+    "sde.zip",
+}
+SKIP_SUFFIXES = (".pyc", ".pyo", ".pkl", ".log", ".tmp", "-wal", "-shm")
+
+
+def _python_asset(version: str, system: str, machine: str) -> tuple[str, str]:
+    """从 Astral python-build-standalone 最新发行资产中筛选匹配平台的三元组与下载地址。
+
+    `version` 可为完整版本（如 3.12.16）或主次版本（如 3.12）；主次版本时取该系列最高补丁版。
+    """
+    triple = {
+        "win32": "pc-windows-msvc",
+        "linux": "unknown-linux-gnu",
+        "darwin": "apple-darwin",
+    }.get(system)
+    if triple is None:
+        raise SystemExit(f"不支持的系统: {system}")
+    arch = {"AMD64": "x86_64", "x86_64": "x86_64", "ARM64": "aarch64", "arm64": "aarch64"}.get(machine)
+    if arch is None:
+        raise SystemExit(f"不支持的架构: {machine}")
+    request = urllib.request.Request(
+        RELEASE_API, headers={"User-Agent": "eve-sidecar-bundler", "Accept": "application/vnd.github+json"}
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        release: dict[str, Any] = json.load(response)
+    needle = f"cpython-{version}"
+    candidates: list[dict[str, Any]] = []
+    for asset in release.get("assets", []):
+        name = str(asset.get("name") or "")
+        if (
+            (name.startswith(f"{needle}+") or name.startswith(f"{needle}."))
+            and f"-{arch}-{triple}-" in name
+            and "install_only" in name
+            and name.endswith(".tar.gz")
+            and "freethreaded" not in name
+        ):
+            candidates.append(asset)
+    if not candidates:
+        raise SystemExit(f"未找到 python-build-standalone {version} / {arch}-{triple} 资产")
+    chosen = max(
+        candidates,
+        key=lambda item: (_asset_version(str(item["name"])), "stripped" not in str(item["name"])),
+    )
+    return str(chosen["name"]), str(chosen["browser_download_url"])
+
+
+def _asset_version(name: str) -> tuple[int, ...]:
+    """从资产文件名解析 cpython 版本号，供候选排序。"""
+    match = re.match(r"cpython-(\d+(?:\.\d+)+)\+", name)
+    return tuple(int(part) for part in match.group(1).split(".")) if match else ()
+
+
+def _download(url: str, target: Path) -> None:
+    """流式下载构建资产到目标路径。"""
+    request = urllib.request.Request(url, headers={"User-Agent": "eve-sidecar-bundler"})
+    print(f"[bundle] 下载 {url}")
+    with urllib.request.urlopen(request, timeout=120) as response, target.open("wb") as handle:
+        while chunk := response.read(1024 * 1024):
+            handle.write(chunk)
+
+
+def _find_python_executable(root: Path) -> Path:
+    """在解压后的 standalone 目录中定位解释器可执行文件。"""
+    candidates = [
+        root / "python" / "python.exe",
+        root / "python" / "bin" / "python3",
+        root / "python.exe",
+        root / "bin" / "python3",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    found = next((path for path in root.rglob("python.exe") if path.is_file()), None) or next(
+        (path for path in root.rglob("python3") if path.is_file()), None
+    )
+    if found is None:
+        raise RuntimeError(f"找不到 python-build-standalone 解释器: {root}")
+    return found
+
+
+def _install_dependencies(python_exe: Path, site_packages: Path) -> None:
+    """用 uv pip install 将 pyproject 生产依赖安装到 Sidecar 私有 site-packages。"""
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        dependencies = list(tomllib.load(handle)["project"]["dependencies"])
+    uv = shutil.which("uv")
+    if not uv:
+        raise RuntimeError("找不到 uv，请先安装 uv 再打包 Sidecar")
+    site_packages.mkdir(parents=True, exist_ok=True)
+    command = [uv, "pip", "install", "--target", str(site_packages), "--python", str(python_exe), *dependencies]
+    print(f"[bundle] 安装 {len(dependencies)} 项生产依赖到 {site_packages}")
+    subprocess.run(command, check=True, env={**os.environ, "UV_LINK_MODE": "copy"})
+
+
+def _ignore_for(source_root: Path, *, is_database: bool, is_data: bool) -> Any:
+    """返回 copytree ignore：排除缓存、测试、运行期用户配置与数据库。"""
+
+    def _ignore(directory: str, names: list[str]) -> set[str]:
+        ignored: set[str] = set()
+        for name in names:
+            lower = name.lower()
+            path = Path(directory) / name
+            if (
+                name in SKIP_DIRS
+                or name.endswith(SKIP_SUFFIXES)
+                or fnmatch.fnmatch(lower, "test_*.py")
+                or fnmatch.fnmatch(lower, "*_test.py")
+            ):
+                ignored.add(name)
+            elif is_database and (lower.startswith(("user.db", "market.db", "items.db")) or lower == "backups"):
+                ignored.add(name)
+            elif is_data and (
+                name in SKIP_FILES
+                or lower.endswith((".yaml", ".yml", ".pkl", ".zip"))
+                or lower.startswith("market_monitor_cache")
+            ):
+                ignored.add(name)
+            elif source_root.name == "data" and path.is_dir() and name in {"caches", "logs", "tmp"}:
+                ignored.add(name)
+        return ignored
+
+    return _ignore
+
+
+def _copy_sources(app_dir: Path) -> int:
+    """复制后端包与前端构建产物，返回复制文件数。"""
+    copied = 0
+    for name in APP_DIRS:
+        source = ROOT / name
+        if not source.is_dir():
+            if name == "database":
+                continue
+            raise RuntimeError(f"缺少源码目录: {source}")
+        ignore = _ignore_for(source, is_database=name == "database", is_data=name == "data")
+        destination = app_dir / name
+        shutil.copytree(source, destination, ignore=ignore, dirs_exist_ok=True)
+        copied += sum(1 for path in destination.rglob("*") if path.is_file())
+    dist = ROOT / "web" / "dist"
+    if not (dist / "index.html").is_file():
+        raise RuntimeError("web/dist 尚未构建，请先在 web/ 执行 npm ci && npm run build")
+    shutil.copytree(dist, app_dir / "web" / "dist", dirs_exist_ok=True)
+    copied += sum(1 for path in (app_dir / "web" / "dist").rglob("*") if path.is_file())
+    for cache in list(app_dir.rglob("__pycache__")):
+        shutil.rmtree(cache, ignore_errors=True)
+    return copied
+
+
+def bundle(
+    *,
+    output: Path,
+    python_version: str,
+    system: str,
+    machine: str,
+    python_dir: Path | None = None,
+    archive: Path | None = None,
+    skip_deps: bool = False,
+) -> None:
+    """构建完整 backend 目录：python/、site-packages/、app/。"""
+    output = output.resolve()
+    if output == ROOT or ROOT in output.parents and output == ROOT:
+        raise SystemExit("拒绝写入仓库根目录")
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(prefix="eve-sidecar-bundle-") as temp_name:
+        temp = Path(temp_name)
+        if python_dir is not None:
+            source_python_dir = python_dir.resolve()
+        else:
+            if archive is None:
+                asset_name, url = _python_asset(python_version, system, machine)
+                archive = temp / asset_name
+                _download(url, archive)
+            extracted = temp / "extracted"
+            extracted.mkdir()
+            with tarfile.open(archive, "r:gz") as tar:
+                tar.extractall(extracted, filter="data")
+            source_python_dir = _find_python_executable(extracted).parent
+            if source_python_dir.name == "bin":
+                source_python_dir = source_python_dir.parent
+        python_exe_in_source = source_python_dir / ("python.exe" if system == "win32" else "bin/python3")
+        if not python_exe_in_source.exists():
+            raise SystemExit(f"Python 目录无效（未找到 {python_exe_in_source}）: {source_python_dir}")
+        shutil.copytree(source_python_dir, output / "python")
+        python_exe = output / "python" / python_exe_in_source.relative_to(source_python_dir)
+        if not skip_deps:
+            _install_dependencies(python_exe, output / "site-packages")
+        copied = _copy_sources(output / "app")
+    total_files = sum(1 for path in output.rglob("*") if path.is_file())
+    total_bytes = sum(path.stat().st_size for path in output.rglob("*") if path.is_file())
+    print(
+        f"[bundle] 完成：{copied} 个应用文件，总计 {total_files} 个文件 / {total_bytes / 1024 / 1024:.1f} MB -> {output}"
+    )
+
+
+def main() -> int:
+    """解析参数并构建 Sidecar。"""
+    parser = argparse.ArgumentParser(description="打包嵌入式 Python Sidecar")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="输出 backend 目录")
+    parser.add_argument(
+        "--python-version",
+        default="3.12",
+        help="python-build-standalone 版本，可用主次版本取该系列最新补丁（默认 3.12）",
+    )
+    parser.add_argument(
+        "--platform",
+        choices=("win32", "linux", "darwin"),
+        default="win32" if os.name == "nt" else ("darwin" if platform.system() == "Darwin" else "linux"),
+    )
+    parser.add_argument("--arch", default=platform.machine(), help="目标架构（默认本机 machine）")
+    parser.add_argument(
+        "--python-dir", type=Path, default=None, help="复用已解压的 python-build-standalone 目录（跳过下载）"
+    )
+    parser.add_argument("--archive", type=Path, default=None, help="复用已下载的 .tar.gz 资产")
+    parser.add_argument("--skip-deps", action="store_true", help="仅复制解释器、源码与前端，不安装第三方依赖")
+    args = parser.parse_args()
+    bundle(
+        output=args.output,
+        python_version=args.python_version,
+        system=args.platform,
+        machine=args.arch,
+        python_dir=args.python_dir,
+        archive=args.archive,
+        skip_deps=args.skip_deps,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

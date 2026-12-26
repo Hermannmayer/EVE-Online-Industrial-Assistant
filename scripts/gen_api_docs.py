@@ -20,8 +20,6 @@ sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
 SRC_DIRS: tuple[Path, ...] = (
     ROOT / "core",
     ROOT / "services",
-    ROOT / "ui_qml" / "models",
-    ROOT / "ui_qml" / "workers",
 )
 OUT_DIR = ROOT / "docs" / "api"
 

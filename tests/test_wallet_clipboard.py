@@ -9,7 +9,7 @@
 
 import pytest
 
-from services.wallet_import import latest_balance, parse_purchase_records, parse_wallet_journal
+from services.storage.wallet_import import latest_balance, parse_purchase_records, parse_wallet_journal
 
 pytestmark = pytest.mark.fast
 

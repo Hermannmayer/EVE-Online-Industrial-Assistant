@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from core.logger import log
 from core.paths import reference_db_path
-from services.db_locks import get_db_write_lock
+from services.infra.db_locks import get_db_write_lock
 
 DB_PATH = reference_db_path()
 
@@ -99,7 +99,7 @@ RIG_GROUP_IDS = [
 def init_db(db_path: str):
     """建表 / 给旧缓存库补 `cost_bonus` 列（列不存在则 ALTER，幂等）。
 
-    `database/reference.db` 是可重建缓存，不走 `services.schema_migrations` 的
+    `database/reference.db` 是可重建缓存，不走 `services.infra.schema_migrations` 的
     user.db 迁移；旧库补列后该列保持 NULL（= 尚未拉取），由 `main()` 重新拉取。
     """
     conn = sqlite3.connect(db_path, timeout=30)
@@ -197,7 +197,7 @@ async def main(progress_cb=None):
             progress_cb(100, "改件数据已最新")
         return
 
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     if progress_cb:
         progress_cb(20, f"从 ESI 拉取 {len(to_fetch)} 个改装件加成")

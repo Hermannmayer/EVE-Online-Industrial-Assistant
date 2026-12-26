@@ -6,8 +6,9 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
-from services import history_parquet_store, item_valuation_service
-from services.trade_cart_service import TradeCartService
+from services.market import item_valuation_service
+from services.market.trade_cart_service import TradeCartService
+from services.storage import history_parquet_store
 
 router = APIRouter()
 
@@ -34,7 +35,7 @@ def get_item_history(
         rows = history_parquet_store.query_item_history(type_id, region_id, days=days)
         source = "duckdb_parquet"
     else:
-        from services.price_history import read_history
+        from services.market.price_history import read_history
 
         raw = read_history(type_id, region_id)
         if days is not None:

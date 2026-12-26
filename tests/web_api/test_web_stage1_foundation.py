@@ -1,4 +1,4 @@
-"""阶段 1 止血与地基回归测试（Web/FastAPI 专属，零 PySide6 依赖）。"""
+"""阶段 1 止血与地基回归测试（Web/FastAPI 专属，不依赖桌面 UI 框架）。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,9 @@ from typing import Any
 import pytest
 
 from api import scheduler
-from services import ai_providers, data_sync_service, user_settings
+from services.ai import ai_providers
+from services.esi import data_sync_service
+from services.infra import user_settings
 
 pytestmark = pytest.mark.web_api
 
@@ -441,7 +443,7 @@ def test_cost_breakdown_uses_price_settings_and_returns_raw_penetration(isolated
 
 
 def test_tiered_pricing_override_decision_tree_and_procurement_split(isolated_web_env: dict[str, Any]) -> None:
-    from services import tiered_pricing
+    from services.market import tiered_pricing
 
     client = isolated_web_env["client"]
     assert tiered_pricing.classify_default_order_type(4, 18) == ("buy", "大宗原料")
@@ -654,7 +656,7 @@ def test_blueprint_audit_schedule_lines_reclaim_and_makespan(isolated_web_env: d
 
 def test_bp_flow_planner_heterogeneous_runs_max_limit_and_slots(isolated_web_env: dict[str, Any]) -> None:
     """回归：方案 A 异构 runs_used、max_production_limit 硬约束、极小残图过滤、首页透出与槽位汇总。"""
-    from services import bp_flow_planner
+    from services.industry import bp_flow_planner
 
     client = isolated_web_env["client"]
     db = isolated_web_env["db"]
@@ -919,7 +921,7 @@ def test_blueprint_total_runs_shortfall_not_bypassed(isolated_web_env: dict[str,
 
 def test_heterogeneous_blueprint_binding_does_not_inflate_total_runs(isolated_web_env: dict[str, Any]) -> None:
     """回归：异构 BPC 绑定（14,90,90,100）时总需求保持 200 不得膨胀为 4×86=344，且启动预检放行合法异构绑定。"""
-    from services import plan_bp_binding
+    from services.industry import plan_bp_binding
 
     client = isolated_web_env["client"]
     db = isolated_web_env["db"]

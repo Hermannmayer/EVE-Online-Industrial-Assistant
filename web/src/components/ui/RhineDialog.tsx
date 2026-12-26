@@ -5,6 +5,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { useTranslation } from "react-i18next";
 import { RhineIcon } from "./RhineIcon";
 
 const DIALOG_SIZES_KEY = "rhine_dialog_sizes";
@@ -87,6 +88,7 @@ export const RhineDialog: React.FC<RhineDialogProps> = ({
   footer,
   children,
 }) => {
+  const { t } = useTranslation();
   const contentRef = useRef<HTMLDivElement>(null);
   const [maximized, setMaximized] = useState(false);
   const [customSize, setCustomSize] = useState<{ width: number; height: number } | null>(null);
@@ -135,12 +137,7 @@ export const RhineDialog: React.FC<RhineDialogProps> = ({
 
   const handleOpenAutoFocus = (event: Event) => {
     if (!defaultReject || !contentRef.current) return;
-    const cancelBtn =
-      contentRef.current.querySelector<HTMLButtonElement>("[data-rhine-cancel]") ??
-      Array.from(contentRef.current.querySelectorAll<HTMLButtonElement>("button")).find((btn) => {
-        const text = (btn.textContent ?? "").trim();
-        return text === "取消" || text.includes("取消") || btn.getAttribute("aria-label") === "关闭";
-      });
+    const cancelBtn = contentRef.current.querySelector<HTMLButtonElement>("[data-rhine-cancel]");
     if (cancelBtn) {
       event.preventDefault();
       cancelBtn.focus();
@@ -191,8 +188,8 @@ export const RhineDialog: React.FC<RhineDialogProps> = ({
                   type="button"
                   onClick={() => setMaximized((m) => !m)}
                   className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)] rounded-[2px] cursor-pointer"
-                  aria-label={maximized ? "还原大小" : "最大化"}
-                  title={maximized ? "还原大小" : "最大化"}
+                  aria-label={maximized ? t("common.dialog.restoreSize") : t("shell.maximize")}
+                  title={maximized ? t("common.dialog.restoreSize") : t("shell.maximize")}
                 >
                   {maximized ? (
                     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -211,7 +208,7 @@ export const RhineDialog: React.FC<RhineDialogProps> = ({
                   type="button"
                   data-rhine-dialog-close=""
                   className="p-1 text-[var(--text-secondary)] hover:text-[var(--accent-red)] hover:bg-[var(--bg-hover)] rounded-[2px] cursor-pointer"
-                  aria-label="关闭"
+                  aria-label={t("shell.close")}
                 >
                   <RhineIcon name="x" size={14} />
                 </button>
@@ -247,7 +244,7 @@ export const RhineDialog: React.FC<RhineDialogProps> = ({
               />
               <div
                 onPointerDown={(e) => startResize("se", e)}
-                title="拖拽调整窗口大小"
+                title={t("common.dialog.resizeHint")}
                 className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize flex items-end justify-end p-0.5 text-[var(--text-secondary)]/70 hover:text-[var(--primary)]"
                 aria-hidden="true"
               >

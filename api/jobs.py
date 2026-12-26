@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.logger import log
-from services.database_manager import get_db
+from services.infra.database_manager import get_db
 
 
 class CancelToken:

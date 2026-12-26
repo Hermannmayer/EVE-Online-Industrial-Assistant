@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import aiohttp
 import pytest
 
-from services.client import GLOBAL_ESI_LIMITER, MARKET_ORDER_LIMITER, APIClient
+from services.esi.client import GLOBAL_ESI_LIMITER, MARKET_ORDER_LIMITER, APIClient
 
 pytestmark = pytest.mark.fast
 
@@ -73,7 +73,7 @@ class TestAPIClient:
         async def _no_sleep(_sec):
             return None
 
-        monkeypatch.setattr("services.client.asyncio.sleep", _no_sleep)
+        monkeypatch.setattr("services.esi.client.asyncio.sleep", _no_sleep)
 
         async def run():
             client = APIClient(retries=2)
@@ -131,7 +131,7 @@ class TestRateLimiter:
         import asyncio
         import time
 
-        from services.client import RateLimiter
+        from services.esi.client import RateLimiter
 
         limiter = RateLimiter(rate=100.0, burst=50)
 
@@ -149,7 +149,7 @@ class TestRateLimiter:
         import asyncio
         import time
 
-        from services.client import RateLimiter
+        from services.esi.client import RateLimiter
 
         limiter = RateLimiter(rate=500.0, burst=5)
 
@@ -167,7 +167,7 @@ class TestRateLimiter:
         """并发 acquire 不超额发放（burst=10 时 20 个并发任务中 10 个立即通过）"""
         import asyncio
 
-        from services.client import RateLimiter
+        from services.esi.client import RateLimiter
 
         limiter = RateLimiter(rate=1000.0, burst=10)
         passed = []
@@ -210,7 +210,7 @@ class TestRateLimitGroups:
 
         resp = Mock()
         resp.headers = {"Retry-After": "900"}
-        with patch("services.client.asyncio.sleep", _fake_sleep):
+        with patch("services.esi.client.asyncio.sleep", _fake_sleep):
             with pytest.raises(aiohttp.ClientError):
                 asyncio.run(APIClient._handle_rate_limit(resp))
         assert not sleeps or max(sleeps) <= 300, f"不该阻塞等待 900s：{sleeps}"
@@ -226,7 +226,7 @@ class TestRateLimitGroups:
 
         resp = Mock()
         resp.headers = {"Retry-After": "30"}
-        with patch("services.client.asyncio.sleep", _fake_sleep):
+        with patch("services.esi.client.asyncio.sleep", _fake_sleep):
             asyncio.run(APIClient._handle_rate_limit(resp))
         assert sleeps == [30]
 
@@ -261,6 +261,7 @@ class TestFetchState:
 
 
 # ── Merged from test_phase1_client_importers.py (TestClientPhase1) ──
+
 
 def _make_mock_resp(status: int = 200, text: str = "{}", headers: dict | None = None):
     mock = AsyncMock()
@@ -317,7 +318,7 @@ class TestClientPhase1:
                     headers={"X-ESI-Error-Limit-Remain": "3", "X-ESI-Error-Limit-Reset": "7"},
                 )
                 client.session.get = Mock(side_effect=[r_420, r_low])
-                with patch("services.client.asyncio.sleep", _fake_sleep):
+                with patch("services.esi.client.asyncio.sleep", _fake_sleep):
                     res = await client.fetch("https://esi.example.com/x")
                 assert res == {"ok": True}
 

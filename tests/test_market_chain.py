@@ -1,4 +1,4 @@
-"""传导链测试 — `services.market_chain_service.get_transmission_chain`。
+"""传导链测试 — `services.market.market_chain_service.get_transmission_chain`。
 
 蓝图结构（900 是产物，其余是材料）：
 
@@ -16,8 +16,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from services.market_chain_service import get_transmission_chain
-from services.price_history import PRICE_HISTORY_DDL
+from services.market.market_chain_service import get_transmission_chain
+from services.market.price_history import PRICE_HISTORY_DDL
 
 REGION = 10000002
 ROOT = 900
@@ -51,8 +51,8 @@ def _day(offset: int) -> str:
 @pytest.fixture
 def chain_db(temp_db, monkeypatch):
     """BOM 展开走 `expand_bom`（它自己从容器取库），所以这里同时 patch 它的两个默认依赖。"""
-    monkeypatch.setattr("services.bom_expander._default_db", lambda: temp_db)
-    monkeypatch.setattr("services.bom_expander._default_pricing", lambda: _NoPricing())
+    monkeypatch.setattr("services.industry.bom_expander._default_db", lambda: temp_db)
+    monkeypatch.setattr("services.industry.bom_expander._default_pricing", lambda: _NoPricing())
 
     with temp_db.connect("mkt", "ref", "bp") as conn:
         for type_id in (900, 100, 200, 300, 400, 700, 800):

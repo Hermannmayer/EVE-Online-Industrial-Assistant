@@ -9,8 +9,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from services import inventory_manager, plan_execution
-from services.plan_execution import (
+from services.industry import plan_execution
+from services.industry.plan_execution import (
     _auto_bind_blueprints,
     _binding_shortfall,
     _split_bpc_consumption,
@@ -42,6 +42,7 @@ from services.plan_execution import (
 # （历史上手工维护的副本漏过列，导致迁移/新列在测试里静默不存在；
 #   本次合并也踩过同一坑：material_cost_snapshot 差点只在手写副本里缺失）
 from services.repositories.plan_repository import PlanRepository
+from services.storage import inventory_manager
 
 _PLAN_SCHEMA = PlanRepository.SCHEMA
 
@@ -61,7 +62,7 @@ def _module_user_db():
     import shutil
     import tempfile
 
-    from services.database_manager import DB_PATH_MAP, DatabaseManager, get_db
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager, get_db
     from tests.conftest import _create_temp_databases
 
     tmpdir = tempfile.mkdtemp(prefix="eve_planexec_")
@@ -108,7 +109,7 @@ def user_env(_module_user_db, monkeypatch):
     container = SimpleNamespace(db=db, scoring_service=lambda: scoring, plan_repo=PlanRepository(db))
     monkeypatch.setattr(plan_execution, "_container", lambda: container)
     # 部分启动会经 plan_service.load_plan 重新取数（enrich 管线），必须一并指向同一临时库
-    from services import plan_service
+    from services.industry import plan_service
 
     monkeypatch.setattr(plan_service, "get_container", lambda: container)
     return SimpleNamespace(db=db, scoring=scoring)
@@ -318,7 +319,7 @@ class TestCheckMaterials:
         采购侧本来也不买它（`plan_aggregator.self_made_type_ids`），报缺料会把用户
         指去采购一个买不到的东西。
         """
-        from services.plan_execution import _pending_children_output_by_type
+        from services.industry.plan_execution import _pending_children_output_by_type
 
         _insert_item(user_env.db, 1, 2001, 30)
         user_env.scoring.calculate_plan_metrics.return_value = {
@@ -339,7 +340,7 @@ class TestCheckMaterials:
 
     def test_child_output_is_not_double_counted_when_finished(self, user_env):
         """已完工的子项不再算「将产出」——它的产出早已入库，再算一次就是重复计。"""
-        from services.plan_execution import _pending_children_output_by_type
+        from services.industry.plan_execution import _pending_children_output_by_type
 
         rows = [
             {"id": 11, "sub_level": 1, "status": "completed", "product_type_id": 2001, "runs": 4, "parallels": 2},
@@ -351,7 +352,7 @@ class TestCheckMaterials:
 
     def test_child_output_counts_towards_availability(self, user_env):
         """直接钉「子线产出计入可用量」：同样的机库存量，传 all_plans 后 missing 变小/归零。"""
-        from services.plan_execution import _pending_children_output_by_type
+        from services.industry.plan_execution import _pending_children_output_by_type
 
         _insert_item(user_env.db, 1, 2001, 30)
         user_env.scoring.calculate_plan_metrics.return_value = {
@@ -1153,7 +1154,7 @@ class TestCompletePlan:
         def boom(conn, bp_id, runs_used):
             raise RuntimeError("simulated consume failure")
 
-        monkeypatch.setattr("services.plan_execution.consume_bpc_runs", boom)
+        monkeypatch.setattr("services.industry.plan_execution.consume_bpc_runs", boom)
         res = complete_plan(plan)
         assert not res["ok"]
         assert 2001 not in inventory_manager.get_hangar_stock(1)  # 未入库
@@ -1196,55 +1197,6 @@ class TestOutputPerRun:
 
     def test_unknown_type_returns_1(self, user_env):
         assert plan_execution.output_per_run(999999) == 1
-
-
-class TestCompletePlansCoordinator:
-    """下线协调函数 complete_plans（更新产出机库后逐条完成）"""
-
-    @staticmethod
-    def _patch_container(user_env, monkeypatch):
-        from types import SimpleNamespace
-
-        container = SimpleNamespace(db=user_env.db, scoring_service=lambda: user_env.scoring)
-        monkeypatch.setattr("ui_qml.views.industry.complete_plans_dialog.get_container", lambda: container)
-        return container
-
-    def test_complete_to_hangar(self, user_env, monkeypatch):
-        """下线到指定机库：更新 deposit_hangar_id 并入库"""
-        from ui_qml.views.industry.complete_plans_dialog import complete_plans
-
-        self._patch_container(user_env, monkeypatch)
-        pid = _insert_plan(user_env.db, status="ready", runs=2, parallels=1, deposit_hangar_id=None)
-        plan = _get_plan(user_env.db, pid)
-        result = complete_plans([plan], 1)
-        assert result["completed"] == 1
-        assert result["deposited"] == 1
-        assert result["removed"] == 0
-        assert result["failed"] == []
-        assert result["skipped"] == []
-        assert result["failed_reasons"] == []
-        # 06-3 同族：成功消息不再丢弃（入库提示随结果回传，单行入口据此弹窗）
-        assert result["shortfalls"] == []
-        assert any("入库" in note for note in result["notices"]), result["notices"]
-        db_plan = _get_plan(user_env.db, pid)
-        assert db_plan["status"] == "completed"
-        assert db_plan["deposit_hangar_id"] == 1
-        assert inventory_manager.get_hangar_stock(1)[2001] == 2  # runs×parallels×per_run
-
-    def test_no_auto_deposit(self, user_env, monkeypatch):
-        """hangar_id=-1（不自动入库）→ deposit 置 NULL，仍完成但不入库"""
-        from ui_qml.views.industry.complete_plans_dialog import complete_plans
-
-        self._patch_container(user_env, monkeypatch)
-        pid = _insert_plan(user_env.db, status="ready", runs=2, parallels=1, deposit_hangar_id=1)
-        plan = _get_plan(user_env.db, pid)
-        result = complete_plans([plan], -1)
-        assert result["completed"] == 1
-        assert result["deposited"] == 0
-        db_plan = _get_plan(user_env.db, pid)
-        assert db_plan["status"] == "completed"
-        assert db_plan["deposit_hangar_id"] is None
-        assert 2001 not in inventory_manager.get_hangar_stock(1)
 
 
 class TestMaterialCostSnapshot:
@@ -2357,7 +2309,7 @@ class TestMaterialRequirementFailureGuard:
 class TestSubitemCostSnapshotAfterChildRemoval:
     """问题 B / 审计 03-11 回归：子项行删除后，母项的「该子项成本」不得回退买入市价。
 
-    根因：母项成本依赖同组子项计划行（`services.plan_metrics.mother_subitem_cost_map`）；
+    根因：母项成本依赖同组子项计划行（`services.industry.plan_metrics.mother_subitem_cost_map`）；
     子项行被自动清理 / 手动删除后拿不到自制价 → 回退**买入市价**，成本偏高、利润被吃掉。
     修复：删除/完成前把子项「单件自制成本 + 覆盖数量」固化进母项 `subitem_cost_snapshot`，
     读端现算优先、缺失类型从 snapshot 回退 → 母项成本/利润与删除前逐值一致。
@@ -2391,14 +2343,14 @@ class TestSubitemCostSnapshotAfterChildRemoval:
     @staticmethod
     def _expected_map(child: int) -> dict:
         """删除前读端口径：现算子项行 → 单件 600 / 覆盖 2 件。"""
-        from services.plan_metrics import SubitemCost
+        from services.industry.plan_metrics import SubitemCost
 
         return {TestSubitemCostSnapshotAfterChildRemoval._CHILD_TYPE: SubitemCost(unit_cost=600.0, covered_qty=2.0)}
 
     @classmethod
     def _adjusted(cls, sub_cost_map: dict) -> tuple[float, float, float]:
         """母项个人口径成本/利润/利润率（材料表里子项 10 件、其余按市价 900）。"""
-        from services.plan_metrics import adjust_mother_metrics
+        from services.industry.plan_metrics import adjust_mother_metrics
 
         metrics = {
             "revenue": 10000.0,
@@ -2438,7 +2390,7 @@ class TestSubitemCostSnapshotAfterChildRemoval:
         assert _row_exists(db, child) is False
 
         # ③ 子项行没了，母项读端必须仍用 snapshot 的自制价（而不是 900 市价）
-        from services.plan_metrics import mother_subitem_cost_map
+        from services.industry.plan_metrics import mother_subitem_cost_map
 
         after_map = mother_subitem_cost_map({}, _get_plan(db, mother))
         assert after_map[self._CHILD_TYPE].unit_cost == pytest.approx(600.0)
@@ -2462,7 +2414,7 @@ class TestSubitemCostSnapshotAfterChildRemoval:
         snapshot = _json.loads(mother_row["subitem_cost_snapshot"])
         assert snapshot[str(self._CHILD_TYPE)]["unit_cost"] == pytest.approx(600.0)
 
-        from services.plan_metrics import mother_subitem_cost_map
+        from services.industry.plan_metrics import mother_subitem_cost_map
 
         after_map = mother_subitem_cost_map({}, mother_row)
         assert self._adjusted(after_map) == pytest.approx(before), "手动删行后母项成本不得回退市价"

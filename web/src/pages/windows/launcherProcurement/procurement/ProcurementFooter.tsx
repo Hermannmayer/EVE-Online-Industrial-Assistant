@@ -1,0 +1,40 @@
+/**
+ * ProcurementWindow 的底部汇总条与 5 秒复制提示。
+ */
+
+import React from "react";
+import { useTranslation } from "react-i18next";
+import { fmtIsk } from "../../../../lib/api";
+import { fmtExact } from "./helpers";
+
+export interface ProcurementFooterProps {
+  buyOrderTotal: number;
+  sellOrderTotal: number;
+  allNeedBuyTotal: number;
+  summary?: string;
+  copyHint: string;
+}
+
+export const ProcurementFooter: React.FC<ProcurementFooterProps> = ({
+  buyOrderTotal,
+  sellOrderTotal,
+  allNeedBuyTotal,
+  summary,
+  copyHint,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center gap-2 px-2 py-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[11px] shrink-0">
+      <span className="text-[var(--text-primary)] tabular-nums shrink-0">
+        {t("windows.procurement.footer.buy")} <b>{fmtIsk(buyOrderTotal, 2)}</b> ·{" "}
+        {t("windows.procurement.footer.sell")} <b>{fmtIsk(sellOrderTotal, 2)}</b> ·{" "}
+        {t("windows.procurement.footer.total")}{" "}
+        <b className="text-[var(--primary)]">{fmtExact(allNeedBuyTotal, 2)}</b> ISK
+      </span>
+      <span className="flex-1 text-[var(--text-secondary)] truncate">
+        {summary || t("windows.procurement.footer.summaryFallback")}
+      </span>
+      {copyHint && <span className="text-[var(--accent-green)] shrink-0">{copyHint}</span>}
+    </div>
+  );
+};

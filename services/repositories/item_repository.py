@@ -13,7 +13,7 @@ class ItemRepository:
 
     def get_name(self, type_id: int, conn: Connection | None = None) -> str:
         """获取物品名称：矿物映射优先 → zh_name → en_name → str(type_id)"""
-        from services.name_resolver import resolve_item_name
+        from services.infra.name_resolver import resolve_item_name
 
         if conn is not None:
             return resolve_item_name(conn, type_id)

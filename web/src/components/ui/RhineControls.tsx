@@ -3,11 +3,12 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
 import { isDesktopEnv, subscribeDesktopReady } from "../../lib/desktop";
 import { RhineIcon } from "./RhineIcon";
 
-/** 响应式检测当前是否运行在 pywebview 桌面壳环境中。 */
+/** 响应式检测当前是否运行在桌面壳环境中。 */
 export function useIsDesktop(): boolean {
   const [desktop, setDesktop] = useState<boolean>(() => isDesktopEnv());
   useEffect(() => {
@@ -36,7 +37,8 @@ export const WindowPinButton: React.FC<WindowPinButtonProps> = ({
   title,
   className = "",
 }) => {
-  const resolvedTitle = title ?? (pinned ? "取消窗口置顶" : "窗口置顶");
+  const { t } = useTranslation();
+  const resolvedTitle = title ?? (pinned ? t("controls.unpin") : t("controls.pin"));
   const stateCls = pinned
     ? "bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/60 font-semibold"
     : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border border-[var(--border)] hover:text-[var(--text-bright)] hover:border-[var(--primary)]/40";
@@ -51,7 +53,7 @@ export const WindowPinButton: React.FC<WindowPinButtonProps> = ({
     >
       <RhineIcon name="push-pin" size={compact ? 11 : 12} />
       <span className={compact ? "font-mono tracking-wide" : ""}>
-        {compact ? "PIN" : pinned ? "已置顶" : "置顶"}
+        {compact ? "PIN" : pinned ? t("controls.pinned") : t("controls.pinShort")}
       </span>
     </button>
   );
@@ -131,11 +133,12 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
   onChange,
   onDebouncedChange,
   onSubmit,
-  placeholder = "搜索...",
+  placeholder,
   debounceMs = 200,
   className = "",
   inputRef,
 }) => {
+  const { t } = useTranslation();
   const timerRef = useRef<number | null>(null);
   const onDebouncedRef = useRef(onDebouncedChange);
   const mountedRef = useRef(false);
@@ -172,7 +175,7 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
         ref={inputRef}
         type="text"
         value={value}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t("common.search.placeholder")}
         style={{ fontSize: "var(--fs-base)" }}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
@@ -190,7 +193,7 @@ export const RhineSearchField: React.FC<RhineSearchFieldProps> = ({
           type="button"
           onClick={() => onChange("")}
           className="mr-1.5 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
-          aria-label="清空"
+          aria-label={t("common.actions.clear")}
         >
           <RhineIcon name="x" size={12} />
         </button>
@@ -280,6 +283,7 @@ export const RhineSplitView: React.FC<RhineSplitViewProps> = ({
   second,
   className = "",
 }) => {
+  const { t } = useTranslation();
   const getUiLayout = useShellStore((s) => s.getUiLayout);
   const setUiLayout = useShellStore((s) => s.setUiLayout);
   const layoutKey = persistKey ? `split.${persistKey}` : "";
@@ -381,7 +385,7 @@ export const RhineSplitView: React.FC<RhineSplitViewProps> = ({
           setRatio(initialRatio);
           persistRatio(initialRatio);
         }}
-        title="拖拽调整比例，双击恢复默认比例"
+        title={t("common.controls.splitResizeHint")}
         className={`shrink-0 flex items-center justify-center group ${
           isRow ? "w-1.5 cursor-col-resize" : "h-1.5 cursor-row-resize"
         }`}

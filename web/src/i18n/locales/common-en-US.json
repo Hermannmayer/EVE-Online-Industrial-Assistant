@@ -1,0 +1,220 @@
+{
+  "common": {
+    "actions": {
+      "cancel": "Cancel",
+      "confirm": "OK",
+      "clear": "Clear",
+      "copy": "Copy",
+      "send": "Send",
+      "retry": "Retry",
+      "apply": "Apply"
+    },
+    "search": {
+      "placeholder": "Search..."
+    },
+    "regions": {
+      "all": "All",
+      "none": "None"
+    },
+    "controls": {
+      "splitResizeHint": "Drag to resize; double-click to restore the default ratio"
+    },
+    "faiDrawer": {
+      "recalcTitle": "Recalculate inventory summary",
+      "recalculating": "Calculating",
+      "collapseTitle": "Collapse inventory summary",
+      "expandTitle": "Expand inventory summary",
+      "collapse": "Collapse −",
+      "expand": "Expand +"
+    },
+    "dialog": {
+      "confirmTitle": "Please confirm",
+      "restoreSize": "Restore size",
+      "resizeHint": "Drag to resize window"
+    },
+    "table": {
+      "empty": "No data",
+      "searchPlaceholder": "Filter this table...",
+      "copiedTitle": "Table data copied",
+      "copiedMessage": "Copied {{count}} row(s) (TSV)",
+      "copiedMultibuyTitle": "Names copied for Multibuy",
+      "copiedMultibuyMessage": "{{count}} item(s) written to clipboard (works with in-game Multibuy)",
+      "resetWidthsTitle": "Column widths reset",
+      "resetWidthsMessage": "Default column widths restored",
+      "resetColumnsTitle": "Column layout reset",
+      "resetColumnsMessage": "All columns restored with default widths",
+      "copyName": "Copy name “{{name}}”",
+      "nameCopiedTitle": "Name copied",
+      "copyMultibuy": "Copy names / Multibuy ({{count}} item(s))",
+      "copySelectedRows": "Copy selected rows ({{count}} row(s), TSV · Ctrl+C)",
+      "resetAllWidths": "Reset all column widths",
+      "columnConfig": "Column visibility",
+      "resetColumns": "Reset columns and widths",
+      "resizeHint": "Drag to resize; double-click to reset this column's default width"
+    },
+    "shell": {
+      "dataSync": "Data sync",
+      "stopRequested": "Stop request sent",
+      "stopFailed": "Stop failed",
+      "alwaysOnTop": "Always on top",
+      "pinOn": "Main window is now always on top at the OS level",
+      "pinOff": "Always-on-top disabled",
+      "syncStarted": "Sync task started: {{domain}}",
+      "syncFailed": "Sync failed",
+      "autoUpdateEvery": "Every {{count}} min",
+      "autoUpdateOff": "Auto update: off",
+      "priceAge": "{{minutes}} min ago ({{time}})",
+      "checking": "Checking...",
+      "jobStatus": "{{title}}: {{status}}"
+    },
+    "ai": {
+      "localReadonlyConfirm": "Local read-only · writes need confirmation",
+      "unconfiguredBanner": "No online model configured (local read-only tool mode only)",
+      "goConfigure": "Configure",
+      "scrollToBottom": "↓ Back to bottom",
+      "header": {
+        "newSession": "New chat",
+        "exportMarkdown": "Export Markdown",
+        "clearSession": "Clear current chat",
+        "settings": "AI settings",
+        "closeEsc": "Close (Esc)"
+      },
+      "empty": {
+        "hint": "Ask about inventory, blueprints, production, reprocessing, or market data; write actions require manual confirmation.",
+        "shortcuts": "Ctrl+/ toggles · Esc closes"
+      },
+      "composer": {
+        "pendingImageAlt": "Image to send",
+        "removeImage": "Remove image",
+        "attachTooltip": "Attach a screenshot or image (≤10 MB)",
+        "imageUnsupportedTooltip": "Image input is disabled for this model: enable “Image input” in System Settings → AI",
+        "attach": "Attach",
+        "replace": "Replace",
+        "placeholderIdle": "Ask something… (Enter to send, Ctrl+V to paste an image)",
+        "placeholderRunning": "Querying…"
+      },
+      "context": {
+        "compacting": "Compacting…",
+        "compact": "Compact",
+        "newSession": "New chat",
+        "dismiss": "Dismiss notice",
+        "removePill": "Click to remove context",
+        "compactedBanner": "Context has been compacted. Start a new chat for clearer reasoning.",
+        "usageBanner": "Context usage is at {{percent}}%. Compact it or start a new chat."
+      },
+      "message": {
+        "user": "You",
+        "copiedTitle": "Copied",
+        "copiedMessage": "Message copied to clipboard",
+        "imageAlt": "Attachment preview",
+        "goTo": "Open {{nav}}",
+        "reasoning": "Reasoning ({{count}} character(s))",
+        "thinking": "Thinking and searching…"
+      },
+      "proposal": {
+        "itemsCount": "{{count}} item(s)",
+        "undo": "Undo",
+        "view": "View",
+        "parallels": "Parallel ×{{count}}",
+        "missing": "Missing {{count}}",
+        "complete": "Ready",
+        "buyThreshold": "Buy threshold",
+        "sellThreshold": "Sell threshold"
+      },
+      "proposalKind": {
+        "build": "Production schedule",
+        "watchlist": "Add to watchlist",
+        "purchase": "Shopping list",
+        "planCreateCustom": "New custom plan",
+        "planUpdate": "Update production plan",
+        "watchlistUpdate": "Update watchlist thresholds",
+        "tradeCartApply": "Apply trade cart",
+        "composite": "Composite proposal",
+        "fallback": "AI proposal"
+      },
+      "quickPrompts": {
+        "hangarValue": "What is the total value of my hangar?",
+        "whatToKeep": "Which materials should I keep or sell?",
+        "canBuild": "What can I build from my current hangar?",
+        "planReadiness": "Check whether all production plans are ready to start",
+        "procurement": "Summarize the shopping list for my current plans",
+        "shipSpread": "Which popular ship supply chain has a widening margin spread right now?",
+        "injectorSpread": "How are the skill injector spread and major LP exchange rates right now?",
+        "inputPrices": "Which inputs for my upcoming production lines have risen sharply recently?",
+        "plexArbitrage": "Check PLEX inter-region arbitrage spreads",
+        "jitaContracts": "Review recent public item exchange contracts in Jita",
+        "courierContracts": "Check courier contracts for high-profit routes",
+        "ordersVsMarket": "Compare my current orders with market data",
+        "activeOrders": "Analyze my active orders",
+        "characterSlots": "How many production slots does my character have left?",
+        "hangarAudit": "Audit my current hangar assets",
+        "investmentBrief": "Give me a briefing on today's industry investment opportunities",
+        "priceMovers": "Review recent price movers",
+        "planStatus": "Check production plan readiness"
+      },
+      "session": {
+        "newTitle": "New chat",
+        "deleteTitle": "Close and delete this session",
+        "newButton": "+ New",
+        "createdStatus": "New session created",
+        "clearedMessage": "Current session cleared",
+        "exportTitle": "Export chat",
+        "exportEmpty": "Nothing in this session to export",
+        "exportDone": "Markdown file downloaded and copied to clipboard",
+        "exportUserRole": "User"
+      },
+      "status": {
+        "model": "Model: {{model}}",
+        "configured": "Configured",
+        "localReadonly": "Local read-only tool mode",
+        "count": "{{count}} messages"
+      },
+      "usage": {
+        "empty": "No usage today",
+        "line": "Today: {{calls}} calls · {{tokens}} tok · ¥{{cost}}"
+      },
+      "compaction": {
+        "title": "Context compaction",
+        "running": "Compacting context…",
+        "done": "Context compacted",
+        "doneMessage": "Session context summary compacted",
+        "failedStatus": "Compaction failed: {{error}}",
+        "failedTitle": "Context compaction failed"
+      },
+      "image": {
+        "unsupportedTitle": "Images not supported",
+        "unsupportedMessage": "This model does not support image input. Enable it or switch models in Settings → AI",
+        "tooLargeTitle": "Image too large",
+        "tooLargeMessage": "Images must be 10 MB or smaller"
+      },
+      "apply": {
+        "title": "Apply proposal",
+        "selectOne": "Select at least one item",
+        "noItems": "This proposal has no executable items",
+        "failedTitle": "Failed to apply proposal",
+        "rejected": "Rejected by the backend",
+        "appliedItems": "Applied {{count}} proposal items",
+        "appliedComposite": "Composite proposal applied",
+        "appliedTitle": "Proposal applied"
+      },
+      "undo": {
+        "failed": "Undo failed",
+        "done": "Undone"
+      },
+      "multibuy": {
+        "copyTitle": "Copy Multibuy",
+        "copiedMessage": "Copied {{count}} shopping list items"
+      },
+      "stream": {
+        "stopped": "Generation stopped",
+        "regenerating": "Regenerating…",
+        "thinking": "Thinking and searching…",
+        "requestError": "Request error",
+        "callFailed": "Request failed: {{error}}",
+        "abortedMarkdown": "*[Generation stopped]*",
+        "requestFailed": "Request failed",
+        "streamFailed": "Streaming request failed: {{error}}"
+      }
+    }
+  }
+}

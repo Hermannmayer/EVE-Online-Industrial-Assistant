@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from core.logger import log
 from core.paths import reference_db_path
-from services.db_locks import get_db_write_lock
+from services.infra.db_locks import get_db_write_lock
 
 DB_PATH = reference_db_path()
 
@@ -131,7 +131,7 @@ async def main(progress_cb=None):
         return
 
     # 从 ESI 并发拉取 dogma（APIClient 自带 20 req/s 全局限流 + 429 重试）
-    from services.client import APIClient
+    from services.esi.client import APIClient
 
     if progress_cb:
         progress_cb(20, f"从 ESI 拉取 {len(to_fetch)} 个植入体 dogma")

@@ -21,14 +21,14 @@ import aiohttp
 
 from core.logger import log
 from domain.market_depth import sell_price_reliable
-from services.bom_cost_engine import (
+from services.esi.client import GLOBAL_ESI_LIMITER
+from services.industry.bom_cost_engine import (
     _calc_effective_qty,
     _resolve_system_cost_index,
     batch_load_blueprint_materials,
 )
-from services.client import GLOBAL_ESI_LIMITER
-from services.database_manager import get_db
-from services.name_resolver import resolve_item_names_batch
+from services.infra.database_manager import get_db
+from services.infra.name_resolver import resolve_item_names_batch
 
 ESI_LP_OFFERS_URL = "https://esi.evetech.net/latest/loyalty/stores/{corp_id}/offers/"
 
@@ -95,6 +95,27 @@ CORP_FACTION_MAP: dict[int, str] = {
     1000162: "海盗势力",
     1000132: "海盗势力",
 }
+
+_FACTION_LABELS_EN: dict[str, str] = {
+    "加达里合众国": "Caldari State",
+    "艾玛帝国": "Amarr Empire",
+    "盖伦特联邦": "Gallente Federation",
+    "米玛塔尔共和国": "Minmatar Republic",
+    "姐妹会与中立": "Sisters of EVE and neutral",
+    "海盗势力": "Pirate factions",
+    "其他势力": "Other factions",
+}
+
+
+def _faction_label(corp_id: int) -> str:
+    """军团所属阵营的显示名；en-US 返回英文阵营名。"""
+    from services.infra.ui_text import is_english
+
+    faction = CORP_FACTION_MAP.get(corp_id, "其他势力")
+    if is_english():
+        return _FACTION_LABELS_EN.get(faction, faction)
+    return faction
+
 
 #: 默认销售税率（卖单成交扣减）
 DEFAULT_SALES_TAX_RATE = 0.036
@@ -333,10 +354,11 @@ _LP_CACHE: dict[tuple, tuple[float, list[dict[str, Any]], list[dict[str, Any]], 
 
 def _lp_cache_generation() -> int:
     try:
-        from services.data_sync_service import get_cache_generation
+        from services.esi.data_sync_service import get_cache_generation
 
         return int(get_cache_generation())
     except Exception:
+        log.debug("读取 LP 缓存代次失败，回退到 0", exc_info=True)
         return 0
 
 
@@ -403,6 +425,8 @@ def get_lp_exchange_rates(
     broker_rate = DEFAULT_BROKER_FEE_RATE if broker_fee_pct is None else max(0.0, float(broker_fee_pct)) / 100.0
 
     conn_mgr = _db or get_db()
+    from services.infra.ui_text import language
+
     with conn_mgr.connect("mkt", "ref") as conn:
         if not _table_exists(conn, "lp_store_offers"):
             return {"synced": False, "updated_at": None, "rows": [], "factions": []}
@@ -421,6 +445,7 @@ def get_lp_exchange_rates(
             int(solar_system_id) if solar_system_id else 0,
             updated_at,
             cache_gen,
+            language(),
         )
         cached_base = _lp_cache_get(base_cache_key)
         if cached_base is not None:
@@ -597,7 +622,7 @@ def get_lp_exchange_rates(
             liquidity_score = max(0.0, order_isk_per_lp) * math.log10(max(1.0, daily_isk)) if daily_isk > 0 else 0.0
 
             reliable = sell_price_reliable(price_row)
-            fac = CORP_FACTION_MAP.get(cid, "其他势力")
+            fac = _faction_label(cid)
 
             f_entry = faction_agg.setdefault(fac, {"faction": fac, "offer_count": 0, "best_isk_per_lp": isk_per_lp})
             f_entry["offer_count"] += 1

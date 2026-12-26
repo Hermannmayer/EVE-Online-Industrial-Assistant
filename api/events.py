@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse
 
 from api.jobs import get_job_manager
 from core.logger import log
-from services.event_bus import (
+from services.infra.event_bus import (
     EVENT_CHAR_CONFIG_CHANGED,
     EVENT_HANGAR_CONFIG_CHANGED,
     EVENT_INVENTORY_CHANGED,

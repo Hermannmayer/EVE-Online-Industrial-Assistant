@@ -128,3 +128,9 @@ audit/
 # Web 前端依赖与构建产物
 web/node_modules/
 web/dist/
+
+# Electron 桌面壳依赖与构建产物
+desktop-electron/node_modules/
+desktop-electron/dist/
+desktop-electron/resources/backend/
+desktop-electron/release/

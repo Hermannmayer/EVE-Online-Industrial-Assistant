@@ -1,0 +1,35 @@
+import { contextBridge, ipcRenderer } from "electron";
+
+function argValue(name: string): string {
+  const prefix = `--${name}=`;
+  const found = process.argv.find((argument) => argument.startsWith(prefix));
+  return found ? found.slice(prefix.length) : "";
+}
+
+const apiBaseUrl = argValue("eve-api-base");
+const apiToken = argValue("eve-api-token");
+
+const bridge = {
+  apiBaseUrl,
+  apiToken,
+  is_desktop: () => ipcRenderer.invoke("is_desktop"),
+  window_minimize: () => ipcRenderer.invoke("window_minimize"),
+  window_toggle_maximize: () => ipcRenderer.invoke("window_toggle_maximize"),
+  window_begin_move: () => ipcRenderer.invoke("window_begin_move"),
+  window_begin_resize: (edge: string) => ipcRenderer.invoke("window_begin_resize", edge),
+  window_get_state: () => ipcRenderer.invoke("window_get_state"),
+  window_set_on_top: (onTop: boolean) => ipcRenderer.invoke("window_set_on_top", onTop),
+  window_hide_to_tray: () => ipcRenderer.invoke("window_hide_to_tray"),
+  window_close: () => ipcRenderer.invoke("window_close"),
+  open_tool_window: (key: string, targetPath: string, title: string, width?: number, height?: number, onTop?: boolean) =>
+    ipcRenderer.invoke("open_tool_window", key, targetPath, title, width, height, onTop),
+  set_tool_on_top: (key: string, onTop: boolean) => ipcRenderer.invoke("set_tool_on_top", key, onTop),
+  get_tool_on_top: (key: string) => ipcRenderer.invoke("get_tool_on_top", key),
+  close_tool_window: (key: string) => ipcRenderer.invoke("close_tool_window", key),
+  open_external_url: (url: string) => ipcRenderer.invoke("open_external_url", url),
+  open_path_in_explorer: (targetPath: string) => ipcRenderer.invoke("open_path_in_explorer", targetPath),
+  read_clipboard: () => ipcRenderer.invoke("read_clipboard"),
+  write_clipboard: (text: string) => ipcRenderer.invoke("write_clipboard", text),
+};
+
+contextBridge.exposeInMainWorld("electronDesktop", bridge);
