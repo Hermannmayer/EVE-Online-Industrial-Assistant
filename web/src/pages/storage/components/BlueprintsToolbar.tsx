@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
 import {
   BP_TECH_FILTERS,
@@ -58,29 +59,35 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
   onOpenClear,
   onAutoFill,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <>
       <div className="shrink-0 flex items-center gap-2 flex-wrap">
         <RhineButton variant="primary" onClick={onOpenImport}>
-          粘贴导入蓝图
+          {t("storage.blueprintsToolbar.import")}
         </RhineButton>
         <RhineButton onClick={onRefresh} disabled={bpsLoading}>
-          {bpsLoading ? "计算中..." : "刷新计算"}
+          {bpsLoading
+            ? t("storage.blueprintsToolbar.refreshing")
+            : t("storage.blueprintsToolbar.refresh")}
         </RhineButton>
         <RhineButton
           variant="danger"
           disabled={hangarId === null || bpSummary.total === 0}
           onClick={onOpenClear}
         >
-          清空当前机库蓝图
+          {t("storage.blueprintsToolbar.clear")}
         </RhineButton>
         <div className="flex-1" />
         <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
-          <RhineBadge tone="neutral">总计 {bpSummary.total}</RhineBadge>
+          <RhineBadge tone="neutral">
+            {t("storage.blueprintsToolbar.total", { count: bpSummary.total })}
+          </RhineBadge>
           <RhineBadge tone="primary">BPO {bpSummary.bpo}</RhineBadge>
           <RhineBadge tone="cyan">BPC {bpSummary.bpc}</RhineBadge>
           <RhineBadge tone={bpSummary.unused > 0 ? "yellow" : "green"}>
-            未使用 {bpSummary.unused}
+            {t("storage.blueprintsToolbar.unused", { count: bpSummary.unused })}
           </RhineBadge>
         </div>
       </div>
@@ -88,7 +95,7 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
       {/* 双行价格来源工具条（共享 settings.json.price_settings） */}
       <div className="shrink-0 flex items-center gap-3 flex-wrap px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
         <PriceSourceRow
-          label="材料"
+          label={t("storage.price.material")}
           hub={priceSettings.mat_hub}
           priceType={priceSettings.mat_price_type}
           mult={priceSettings.mat_mult}
@@ -99,7 +106,7 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
         />
         <div className="w-[1px] h-6 bg-[var(--border)] hidden sm:block" aria-hidden="true" />
         <PriceSourceRow
-          label="成品"
+          label={t("storage.price.product")}
           hub={priceSettings.prod_hub}
           priceType={priceSettings.prod_price_type}
           mult={priceSettings.prod_mult}
@@ -113,7 +120,9 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
       {/* 4 筛选器 + 搜索 + 自动填充 T2/T3 */}
       <div className="shrink-0 flex items-center gap-2 flex-wrap">
         <label className="inline-flex items-center gap-1" style={{ fontSize: "var(--fs-base)" }}>
-          <span className="text-[var(--text-primary)] whitespace-nowrap">类型:</span>
+          <span className="text-[var(--text-primary)] whitespace-nowrap">
+            {t("storage.blueprintsToolbar.type")}
+          </span>
           <select
             value={bpTypeFilter}
             onChange={(e) => onTypeFilterChange(e.target.value)}
@@ -121,14 +130,16 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
           >
             {BP_TYPE_FILTERS.map((f) => (
               <option key={f.value} value={f.value}>
-                {f.label}
+                {t(f.labelKey)}
               </option>
             ))}
           </select>
         </label>
 
         <label className="inline-flex items-center gap-1" style={{ fontSize: "var(--fs-base)" }}>
-          <span className="text-[var(--text-primary)] whitespace-nowrap">科技等级:</span>
+          <span className="text-[var(--text-primary)] whitespace-nowrap">
+            {t("storage.blueprintsToolbar.techLevel")}
+          </span>
           <select
             value={bpTechFilter}
             onChange={(e) => onTechFilterChange(e.target.value)}
@@ -136,7 +147,7 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
           >
             {BP_TECH_FILTERS.map((f) => (
               <option key={f.value} value={f.value}>
-                {f.label}
+                {t(f.labelKey)}
               </option>
             ))}
           </select>
@@ -146,13 +157,15 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
           className="inline-flex items-center gap-1 flex-1 min-w-[160px] max-w-[260px]"
           style={{ fontSize: "var(--fs-base)" }}
         >
-          <span className="text-[var(--text-primary)] whitespace-nowrap">市场分类:</span>
+          <span className="text-[var(--text-primary)] whitespace-nowrap">
+            {t("storage.blueprintsToolbar.marketGroup")}
+          </span>
           <select
             value={bpMarketGroupId ?? ""}
             onChange={(e) => onMarketGroupChange(e.target.value ? Number(e.target.value) : null)}
             className="h-7 flex-1 min-w-0 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
           >
-            <option value="">全部</option>
+            <option value="">{t("storage.blueprintType.all")}</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -171,21 +184,23 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
             onChange={(e) => onOnlyUnusedChange(e.target.checked)}
             className="accent-[var(--primary)]"
           />
-          <span className="text-[var(--text-primary)] whitespace-nowrap">仅看未使用</span>
+          <span className="text-[var(--text-primary)] whitespace-nowrap">
+            {t("storage.blueprintsToolbar.onlyUnused")}
+          </span>
         </label>
 
         <RhineSearchField
           value={bpSearchInput}
           onChange={onSearchInputChange}
-          placeholder="输入蓝图/产物名称..."
+          placeholder={t("storage.blueprintsToolbar.searchPlaceholder")}
           className="w-52"
         />
 
         <RhineButton
           onClick={onAutoFill}
-          title="对当前筛选列表中的 T2/T3 蓝图拷贝按发明期望成本批量填写「蓝图成本」列（多选后右键也可仅填充选中项）"
+          title={t("storage.blueprintsToolbar.autoFillTip")}
         >
-          批量填充 T2/T3 蓝图成本
+          {t("storage.blueprintsToolbar.autoFill")}
         </RhineButton>
       </div>
     </>

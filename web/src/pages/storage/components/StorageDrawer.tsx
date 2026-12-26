@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { FAiDrawer, type FAiDrawerMetric } from "../../../components/ui/FAiDrawer";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import type { StorageTab } from "../types";
@@ -28,9 +29,15 @@ export const StorageDrawer: React.FC<StorageDrawerProps> = ({
   onRefresh,
   onPushToAi,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <FAiDrawer
-      title={activeTab === "items" ? "AI 盘点" : "蓝图组合"}
+      title={
+        activeTab === "items"
+          ? t("storage.drawer.titleItems")
+          : t("storage.drawer.titleBlueprints")
+      }
       summary={summary}
       expanded={expanded}
       busy={busy}
@@ -41,10 +48,10 @@ export const StorageDrawer: React.FC<StorageDrawerProps> = ({
         <RhineButton
           size="compact"
           variant="primary"
-          title="将当前机库/蓝图摘要推入 AI 助手上下文并打开对话抽屉"
+          title={t("storage.drawer.pushTip")}
           onClick={onPushToAi}
         >
-          推入 AI 分析
+          {t("storage.drawer.push")}
         </RhineButton>
       }
     />

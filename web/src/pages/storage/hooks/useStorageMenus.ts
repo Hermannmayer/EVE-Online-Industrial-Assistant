@@ -2,6 +2,7 @@
  * 仓库管理页右键菜单回调 Hook：复制内容、物品详情跳转与 AI 上下文推送。
  */
 
+import { useTranslation } from "react-i18next";
 import { copyToClipboard, formatBlueprintGameName } from "../../../lib/desktop";
 import { fmtNum } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -23,6 +24,7 @@ export interface StorageMenuHandlers {
 }
 
 export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
+  const { t } = useTranslation();
   const askAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const pushToast = useShellStore((s) => s.pushToast);
@@ -44,7 +46,14 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
   const handleViewItemDetails = (row: InventoryItemRow) => {
     void copyToClipboard(String(row.type_id));
     setNav("query");
-    pushToast("已复制 Type ID", `请在物品查询页查看 ${itemDisplayName(row)} (${row.type_id})`, "info");
+    pushToast(
+      t("storage.toasts.copiedTypeId"),
+      t("storage.toasts.viewDetailsMsg", {
+        name: itemDisplayName(row),
+        id: row.type_id,
+      }),
+      "info"
+    );
   };
 
   const handleAskAiAboutItem = (row: InventoryItemRow) => {
@@ -56,10 +65,12 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
       data: { type_id: row.type_id, quantity: row.quantity, cost_price: row.cost_price },
     });
     askAi(
-      `请帮我分析 ${name} (type_id=${row.type_id}) 的当前库存成本（${fmtNum(
-        row.cost_price,
-        2
-      )} ISK，共 ${fmtNum(row.quantity)} 个）、近期市场行情与处理建议（留用、制造还是出售）。`
+      t("storage.ai.itemPrompt", {
+        name,
+        id: row.type_id,
+        cost: fmtNum(row.cost_price, 2),
+        quantity: fmtNum(row.quantity),
+      })
     );
   };
 
@@ -67,8 +78,10 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
     const text = rows.map((r) => formatBlueprintGameName(bpDisplayName(r))).join("\n");
     void copyToClipboard(text);
     pushToast(
-      "已复制蓝图名称",
-      rows.length === 1 ? text : `已复制 ${rows.length} 个蓝图名称`,
+      t("storage.toasts.copiedBlueprintNames"),
+      rows.length === 1
+        ? text
+        : t("storage.toasts.copiedBlueprintNamesMsg", { count: rows.length }),
       "success"
     );
   };

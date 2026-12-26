@@ -3,13 +3,10 @@
  */
 
 import React from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { fmtNum } from "../../../lib/api";
-import {
-  PRICE_UNRELIABLE_TIP,
-  type ImportMode,
-  type InventoryTotals,
-} from "../types";
+import type { ImportMode, InventoryTotals } from "../types";
 
 export interface ItemsToolbarProps {
   itemsLoading: boolean;
@@ -26,30 +23,34 @@ export const ItemsToolbar: React.FC<ItemsToolbarProps> = ({
   onOpenWalletImport,
   onOpenCoverage,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <>
       <div className="shrink-0 flex items-center gap-2 flex-wrap">
         <RhineButton variant="primary" onClick={() => onOpenImport("full")}>
-          库存修正
+          {t("storage.itemsToolbar.import")}
         </RhineButton>
         <RhineButton
           onClick={() => onOpenImport("incremental")}
-          title="读取剪贴板（游戏内复制物品 Ctrl+C），按增量累加的方式加入当前机库（只增不减）"
+          title={t("storage.itemsToolbar.incrementalTip")}
         >
-          增量粘贴
+          {t("storage.itemsToolbar.incremental")}
         </RhineButton>
         <RhineButton
           onClick={onOpenWalletImport}
-          title="在游戏「钱包 → 交易记录」里 Ctrl+A/C 复制后点这里：把负 ISK 的买入行按单价（成本）入到指定机库"
+          title={t("storage.itemsToolbar.walletTip")}
         >
-          从钱包交易记录粘贴
+          {t("storage.itemsToolbar.wallet")}
         </RhineButton>
         <RhineButton onClick={onOpenCoverage}>
-          查看规划缺失材料
+          {t("storage.itemsToolbar.coverage")}
         </RhineButton>
         <div className="flex-1" />
         <span style={{ fontSize: "var(--fs-base)" }} className="text-[var(--text-secondary)] tabular-nums">
-          {itemsLoading ? "加载中..." : `共 ${itemTotals.item_count} 项`}
+          {itemsLoading
+            ? t("storage.itemsToolbar.loading")
+            : t("storage.itemsToolbar.count", { count: itemTotals.item_count })}
         </span>
       </div>
 
@@ -60,18 +61,27 @@ export const ItemsToolbar: React.FC<ItemsToolbarProps> = ({
             style={{ fontSize: "var(--fs-md)" }}
             className="font-bold text-[var(--primary)] tabular-nums"
           >
-            按卖单价格: {fmtNum(itemTotals.sell_total_value, 0)} ISK
+            {t("storage.itemsToolbar.sellValue", {
+              value: fmtNum(itemTotals.sell_total_value, 0),
+            })}
           </span>
           {itemTotals.unreliable_count > 0 && (
             <RhineBadge tone="yellow" className="tabular-nums">
-              <span title={PRICE_UNRELIABLE_TIP}>
-                ⚠ {itemTotals.unreliable_count} 项市价不可信，{fmtNum(itemTotals.unreliable_value, 0)} ISK 未计入
+              <span title={t("storage.price.unreliableTip")}>
+                {t("storage.itemsToolbar.unreliable", {
+                  count: itemTotals.unreliable_count,
+                  value: fmtNum(itemTotals.unreliable_value, 0),
+                })}
               </span>
             </RhineBadge>
           )}
         </div>
         <span style={{ fontSize: "var(--fs-base)" }} className="text-[var(--text-secondary)] tabular-nums">
-          账面总成本：<b className="text-[var(--text-bright)]">{fmtNum(itemTotals.book_total_cost, 0)} ISK</b>
+          <Trans
+            i18nKey="storage.itemsToolbar.bookCost"
+            values={{ value: fmtNum(itemTotals.book_total_cost, 0) }}
+            components={{ bold: <b className="text-[var(--text-bright)]" /> }}
+          />
         </span>
       </div>
     </>

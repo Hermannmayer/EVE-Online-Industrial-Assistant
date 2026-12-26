@@ -3,14 +3,15 @@
  */
 
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import { fmtNum } from "../../../lib/api";
 import { bpDisplayName, formatMfgTime, type BlueprintRow } from "../types";
 import { EveIconCell } from "./EveIconCell";
 
-export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
+export const buildBlueprintColumns = (t: TFunction): ColumnDef<BlueprintRow, unknown>[] => [
   {
     id: "icon",
-    header: "图标",
+    header: t("storage.columns.icon"),
     accessorFn: (r) => r.product_type_id ?? 0,
     size: 36,
     meta: { align: "center" },
@@ -18,7 +19,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "name",
-    header: "名称",
+    header: t("storage.columns.name"),
     accessorFn: (r) => bpDisplayName(r),
     size: 185,
     meta: { align: "left", stretch: true },
@@ -26,14 +27,15 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "bp_type",
-    header: "类型",
-    accessorFn: (r) => (r.is_bpo ? "蓝图原图" : "蓝图拷贝"),
+    header: t("storage.columns.type"),
+    accessorFn: (r) =>
+      r.is_bpo ? t("storage.blueprintType.bpo") : t("storage.blueprintType.bpc"),
     size: 112,
     meta: { align: "left" },
     cell: (c) => {
       const r = c.row.original;
-      const base = r.is_bpo ? "蓝图原图" : "蓝图拷贝";
-      const txt = r.occupied ? `${base}（占用中）` : base;
+      const base = r.is_bpo ? t("storage.blueprintType.bpo") : t("storage.blueprintType.bpc");
+      const txt = r.occupied ? t("storage.blueprintType.occupied", { type: base }) : base;
       return (
         <span className={r.occupied ? "text-[var(--accent-orange)] font-medium" : ""}>{txt}</span>
       );
@@ -41,7 +43,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "me_level",
-    header: "材料等级",
+    header: t("storage.columns.meLevel"),
     accessorKey: "me_level",
     size: 70,
     meta: { align: "right", numeric: true },
@@ -49,7 +51,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "te_level",
-    header: "时间等级",
+    header: t("storage.columns.teLevel"),
     accessorKey: "te_level",
     size: 70,
     meta: { align: "right", numeric: true },
@@ -57,7 +59,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "product_name",
-    header: "产物名称",
+    header: t("storage.columns.productName"),
     accessorKey: "product_name",
     size: 140,
     meta: { align: "left" },
@@ -65,7 +67,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "base_time",
-    header: "制造时间",
+    header: t("storage.columns.manufacturingTime"),
     accessorKey: "base_time",
     size: 92,
     meta: { align: "right", numeric: true },
@@ -76,18 +78,22 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "runs",
-    header: "流程数量",
+    header: t("storage.columns.runs"),
     accessorFn: (r) => (r.is_bpo ? Number.POSITIVE_INFINITY : Number(r.runs || 0)),
     size: 76,
     meta: { align: "right", numeric: true },
     cell: (c) => {
       const r = c.row.original;
-      return <span className="tabular-nums">{r.is_bpo ? "无限" : fmtNum(r.runs)}</span>;
+      return (
+        <span className="tabular-nums">
+          {r.is_bpo ? t("storage.columns.unlimited") : fmtNum(r.runs)}
+        </span>
+      );
     },
   },
   {
     id: "material_cost",
-    header: "材料成本",
+    header: t("storage.columns.materialCost"),
     accessorFn: (r) => r.material_cost ?? -1,
     size: 108,
     meta: { align: "right", numeric: true },
@@ -102,7 +108,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "revenue",
-    header: "销售收入",
+    header: t("storage.columns.salesRevenue"),
     accessorFn: (r) => r.revenue ?? -1,
     size: 108,
     meta: { align: "right", numeric: true },
@@ -117,7 +123,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "profit_per_run",
-    header: "每流程利润",
+    header: t("storage.columns.profitPerRun"),
     accessorFn: (r) => r.profit_per_run ?? Number.NEGATIVE_INFINITY,
     size: 116,
     meta: { align: "right", numeric: true },
@@ -139,7 +145,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "margin_pct",
-    header: "利润率",
+    header: t("storage.columns.margin"),
     accessorFn: (r) => r.margin_pct ?? Number.NEGATIVE_INFINITY,
     size: 84,
     meta: { align: "right", numeric: true },
@@ -161,7 +167,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "status_text",
-    header: "状态",
+    header: t("storage.columns.status"),
     accessorFn: (r) => r.status_text || r.status || "-",
     size: 136,
     meta: { align: "left" },
@@ -169,7 +175,7 @@ export const BLUEPRINT_COLUMNS: ColumnDef<BlueprintRow, unknown>[] = [
   },
   {
     id: "cost_per_run",
-    header: "蓝图成本",
+    header: t("storage.columns.blueprintCost"),
     accessorKey: "cost_per_run",
     size: 112,
     meta: { align: "right", numeric: true },

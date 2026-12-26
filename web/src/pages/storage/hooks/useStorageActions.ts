@@ -3,6 +3,7 @@
  */
 
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import {
   getHangarDisplayLabel,
@@ -23,6 +24,7 @@ import {
 import type { StorageData } from "./useStorageData";
 
 export function useStorageActions(data: StorageData) {
+  const { t } = useTranslation();
   const {
     activeTab,
     hangarId,
@@ -73,7 +75,11 @@ export function useStorageActions(data: StorageData) {
 
   const handleOpenImport = (mode: ImportMode) => {
     if (hangars.length === 0) {
-      pushToast("暂无可用机库", "请先点击「管理机库」新建机库", "warning");
+      pushToast(
+        t("storage.toasts.noHangarTitle"),
+        t("storage.toasts.noHangarMsg"),
+        "warning"
+      );
       return;
     }
     setImportMode(mode);
@@ -89,11 +95,18 @@ export function useStorageActions(data: StorageData) {
     const qty = Math.max(0, Math.round(editQtyVal));
     try {
       await apiSend("PATCH", `/api/inventory/items/${editQtyRow.id}`, { quantity: qty });
-      pushToast("已修改数量", `${itemDisplayName(editQtyRow)} → ${fmtNum(qty)}`, "success");
+      pushToast(
+        t("storage.toasts.qtyUpdated"),
+        t("storage.toasts.qtyUpdatedMsg", {
+          name: itemDisplayName(editQtyRow),
+          qty: fmtNum(qty),
+        }),
+        "success"
+      );
       setEditQtyRow(null);
       await loadItems(hangarId);
     } catch (err) {
-      pushToast("修改数量失败", String(err), "error");
+      pushToast(t("storage.toasts.qtyUpdateFailed"), String(err), "error");
     }
   };
 
@@ -106,10 +119,16 @@ export function useStorageActions(data: StorageData) {
       } else {
         await apiSend("POST", "/api/inventory/items/batch-delete", { item_ids: ids });
       }
-      pushToast("已删除库存", ids.length === 1 ? itemDisplayName(rows[0]) : `已删除 ${ids.length} 项`, "success");
+      pushToast(
+        t("storage.toasts.itemsDeleted"),
+        ids.length === 1
+          ? itemDisplayName(rows[0])
+          : t("storage.toasts.itemsDeletedMsg", { count: ids.length }),
+        "success"
+      );
       await loadItems(hangarId);
     } catch (err) {
-      pushToast("删除失败", String(err), "error");
+      pushToast(t("storage.toasts.deleteFailed"), String(err), "error");
     }
   };
 
@@ -123,13 +142,16 @@ export function useStorageActions(data: StorageData) {
         target_hangar_id: targetHangarId,
       });
       pushToast(
-        "已移动机库",
-        `已移动 ${ids.length} 项 → ${target ? getHangarDisplayLabel(target) : targetHangarId}`,
+        t("storage.toasts.movedTitle"),
+        t("storage.toasts.movedMsg", {
+          count: ids.length,
+          hangar: target ? getHangarDisplayLabel(target) : targetHangarId,
+        }),
         "success"
       );
       await loadItems(hangarId);
     } catch (err) {
-      pushToast("移动失败", String(err), "error");
+      pushToast(t("storage.toasts.moveFailed"), String(err), "error");
     }
   };
 
@@ -141,11 +163,18 @@ export function useStorageActions(data: StorageData) {
         item_ids: picked.map((p) => p.id),
         target_hangar_id: destId,
       });
-      pushToast("已从其他机库移入", `已移入 ${picked.length} 项到 ${currentHangarLabel}`, "success");
+      pushToast(
+        t("storage.toasts.pickedTitle"),
+        t("storage.toasts.pickedMsg", {
+          count: picked.length,
+          hangar: currentHangarLabel,
+        }),
+        "success"
+      );
       setPickSourceHangar(null);
       await loadItems(hangarId);
     } catch (err) {
-      pushToast("移入失败", String(err), "error");
+      pushToast(t("storage.toasts.pickFailed"), String(err), "error");
     }
   };
 
@@ -154,11 +183,15 @@ export function useStorageActions(data: StorageData) {
       await apiSend("POST", "/api/pulse/watchlist", {
         type_id: row.type_id,
         region: priceSettings.prod_hub || "Jita",
-        note: `源自机库：${row.hangar_name || currentHangarLabel}`,
+        note: t("storage.watchlistNote", { hangar: row.hangar_name || currentHangarLabel }),
       });
-      pushToast("已加入关注", `${itemDisplayName(row)} (${priceSettings.prod_hub || "Jita"})`, "success");
+      pushToast(
+        t("storage.toasts.watchAdded"),
+        `${itemDisplayName(row)} (${priceSettings.prod_hub || "Jita"})`,
+        "success"
+      );
     } catch (err) {
-      pushToast("加入关注失败", String(err), "error");
+      pushToast(t("storage.toasts.watchAddFailed"), String(err), "error");
     }
   };
 
@@ -172,7 +205,11 @@ export function useStorageActions(data: StorageData) {
       }))
       .filter((x) => x.id > 0);
     if (!list.length) {
-      pushToast("无有效记录", "请先选择至少一条库存记录", "warning");
+      pushToast(
+        t("storage.toasts.noRecordsTitle"),
+        t("storage.toasts.noRecordsMsg"),
+        "warning"
+      );
       return;
     }
     setBatchCostItems(list);
@@ -188,10 +225,16 @@ export function useStorageActions(data: StorageData) {
       } else {
         await apiSend("POST", "/api/inventory/blueprints/batch-delete", { blueprint_ids: ids });
       }
-      pushToast("已删除蓝图", ids.length === 1 ? bpDisplayName(rows[0]) : `已删除 ${ids.length} 张蓝图`, "success");
+      pushToast(
+        t("storage.toasts.blueprintsDeleted"),
+        ids.length === 1
+          ? bpDisplayName(rows[0])
+          : t("storage.toasts.blueprintsDeletedMsg", { count: ids.length }),
+        "success"
+      );
       await loadBlueprints(hangarId);
     } catch (err) {
-      pushToast("删除蓝图失败", String(err), "error");
+      pushToast(t("storage.toasts.blueprintDeleteFailed"), String(err), "error");
     }
   };
 
@@ -202,18 +245,28 @@ export function useStorageActions(data: StorageData) {
       const res = await apiGet<{ items?: BlueprintRow[] }>(`/api/inventory/blueprints?hangar_id=${hangarId}`);
       const ids = (Array.isArray(res.items) ? res.items : []).map((r) => r.id).filter((id) => id > 0);
       if (ids.length === 0) {
-        pushToast("当前机库无蓝图", `${currentHangarLabel} 已经是空的`, "info");
+        pushToast(
+          t("storage.toasts.noBlueprintsTitle"),
+          t("storage.toasts.noBlueprintsMsg", { hangar: currentHangarLabel }),
+          "info"
+        );
         setClearBpOpen(false);
         return;
       }
       const delRes = await apiSend<{ deleted?: number }>("POST", "/api/inventory/blueprints/batch-delete", {
         blueprint_ids: ids,
       });
-      pushToast("已清空机库蓝图", `共删除 ${Number(delRes.deleted ?? ids.length)} 张蓝图`, "success");
+      pushToast(
+        t("storage.toasts.blueprintsCleared"),
+        t("storage.toasts.blueprintsClearedMsg", {
+          count: Number(delRes.deleted ?? ids.length),
+        }),
+        "success"
+      );
       setClearBpOpen(false);
       await loadBlueprints(hangarId);
     } catch (err) {
-      pushToast("清空机库蓝图失败", String(err), "error");
+      pushToast(t("storage.toasts.blueprintClearFailed"), String(err), "error");
     } finally {
       setClearingBps(false);
     }
@@ -222,7 +275,11 @@ export function useStorageActions(data: StorageData) {
   const handleAutoFillCost = async (rows: BlueprintRow[]) => {
     const candidates = rows.filter((r) => !r.is_bpo && (r.tech_level_num === 2 || r.tech_level_num === 3));
     if (!candidates.length) {
-      pushToast("无可填充蓝图", "未找到 T2/T3 蓝图拷贝（BPC）；原图与 T1 不支持发明期望成本填充", "warning");
+      pushToast(
+        t("storage.toasts.noFillableTitle"),
+        t("storage.toasts.noFillableMsg"),
+        "warning"
+      );
       return;
     }
     try {
@@ -232,13 +289,18 @@ export function useStorageActions(data: StorageData) {
         { blueprint_ids: candidates.map((c) => c.id) }
       );
       pushToast(
-        "自动填充完成",
-        `已更新 ${res.updated ?? 0} 张 T2/T3 BPC 蓝图成本${res.skipped ? `，跳过 ${res.skipped} 张` : ""}`,
+        t("storage.toasts.autoFillDone"),
+        t("storage.toasts.autoFillDoneMsg", {
+          updated: res.updated ?? 0,
+          skipped: res.skipped
+            ? t("storage.toasts.skippedSuffix", { count: res.skipped })
+            : "",
+        }),
         "success"
       );
       await loadBlueprints(hangarId);
     } catch (err) {
-      pushToast("自动填充失败", String(err), "error");
+      pushToast(t("storage.toasts.autoFillFailed"), String(err), "error");
     }
   };
 
@@ -252,13 +314,19 @@ export function useStorageActions(data: StorageData) {
         { blueprint_ids: ids }
       );
       pushToast(
-        "已加入制造规划",
-        `合并为 ${res.groups ?? 0} 条计划（${res.blueprint_count ?? ids.length} 张蓝图）${res.skipped ? `，跳过 ${res.skipped} 张` : ""}`,
+        t("storage.toasts.addedToPlan"),
+        t("storage.toasts.addedToPlanMsg", {
+          groups: res.groups ?? 0,
+          blueprints: res.blueprint_count ?? ids.length,
+          skipped: res.skipped
+            ? t("storage.toasts.skippedSuffix", { count: res.skipped })
+            : "",
+        }),
         "success"
       );
       await loadBlueprints(hangarId);
     } catch (err) {
-      pushToast("加入制造规划失败", String(err), "error");
+      pushToast(t("storage.toasts.addToPlanFailed"), String(err), "error");
     }
   };
 
@@ -285,11 +353,19 @@ export function useStorageActions(data: StorageData) {
 
     if ((editBpMode === "full" || editBpMode === "runs") && editBpTargets.length === 1) {
       if (hasBpo && bpRuns < 0) {
-        pushToast("参数无效", "原图（BPO）流程数不能为负数", "warning");
+        pushToast(
+          t("storage.toasts.invalidParams"),
+          t("storage.toasts.bpoRunsNegative"),
+          "warning"
+        );
         return;
       }
       if (hasBpc && bpRuns < 1) {
-        pushToast("参数无效", "拷贝图（BPC）流程数必须大于等于 1", "warning");
+        pushToast(
+          t("storage.toasts.invalidParams"),
+          t("storage.toasts.bpcRunsMinimum"),
+          "warning"
+        );
         return;
       }
     }
@@ -337,12 +413,18 @@ export function useStorageActions(data: StorageData) {
           });
         }
       }
-      pushToast("蓝图已更新", ids.length === 1 ? bpDisplayName(editBpTargets[0]) : `已更新 ${ids.length} 张蓝图`, "success");
+      pushToast(
+        t("storage.toasts.blueprintUpdated"),
+        ids.length === 1
+          ? bpDisplayName(editBpTargets[0])
+          : t("storage.toasts.blueprintsUpdatedMsg", { count: ids.length }),
+        "success"
+      );
       setEditBpMode(null);
       setEditBpTargets([]);
       await loadBlueprints(hangarId);
     } catch (err) {
-      pushToast("更新蓝图失败", String(err), "error");
+      pushToast(t("storage.toasts.blueprintUpdateFailed"), String(err), "error");
     }
   };
 
@@ -377,12 +459,16 @@ export function useStorageActions(data: StorageData) {
   };
 
   const handleBlueprintImportApplied = (count: number) => {
-    pushToast("蓝图导入完成", `已变动 ${count} 张蓝图`, "success");
+    pushToast(
+      t("storage.toasts.blueprintImportDone"),
+      t("storage.toasts.blueprintImportDoneMsg", { count }),
+      "success"
+    );
     void loadBlueprints(hangarId);
   };
 
   const handleBlueprintImportError = (message: string) => {
-    pushToast("蓝图导入失败", message, "error");
+    pushToast(t("storage.toasts.blueprintImportFailed"), message, "error");
   };
 
   const handlePlanCreated = () => {

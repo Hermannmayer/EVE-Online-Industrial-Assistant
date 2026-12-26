@@ -2,11 +2,12 @@
  * 蓝图管理 Tab：工具栏、筛选后的蓝图表格、右键菜单接线与底部统计。
  */
 
-import React from "react";
+import React, { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import { buildBlueprintContextMenu, type BlueprintContextMenuHandlers } from "./contextMenus";
 import { BlueprintsToolbar } from "./BlueprintsToolbar";
-import { BLUEPRINT_COLUMNS } from "./blueprintColumns";
+import { buildBlueprintColumns } from "./blueprintColumns";
 import type {
   BlueprintRow,
   BlueprintSummary,
@@ -63,6 +64,9 @@ export const BlueprintsTab: React.FC<BlueprintsTabProps> = ({
   onAutoFill,
   menuHandlers,
 }) => {
+  const { t } = useTranslation();
+  const columns = useMemo(() => buildBlueprintColumns(t), [t]);
+
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2">
       <BlueprintsToolbar
@@ -91,12 +95,14 @@ export const BlueprintsTab: React.FC<BlueprintsTabProps> = ({
       <div className="flex-1 min-h-0 flex flex-col">
         <RhineDataTable<BlueprintRow>
           data={filteredBlueprints}
-          columns={BLUEPRINT_COLUMNS}
+          columns={columns}
           persistKey="storage_blueprints_v2"
           getRowId={(r) => String(r.id)}
-          emptyText={bpsLoading ? "加载蓝图数据中..." : "暂无蓝图记录"}
+          emptyText={
+            bpsLoading ? t("storage.blueprintsTable.loading") : t("storage.blueprintsTable.empty")
+          }
           getContextMenu={(row, selected) =>
-            buildBlueprintContextMenu(row, selected, menuHandlers)
+            buildBlueprintContextMenu(row, selected, menuHandlers, t)
           }
         />
       </div>
@@ -106,10 +112,15 @@ export const BlueprintsTab: React.FC<BlueprintsTabProps> = ({
         className="shrink-0 flex items-center justify-between px-1 text-[var(--text-secondary)] tabular-nums"
       >
         <span>
-          当前显示 {filteredBlueprints.length} / {bpSummary.total} 张（BPO {bpSummary.bpo} · BPC {bpSummary.bpc} ·
-          从未使用 {bpSummary.unused}）
+          {t("storage.blueprintsTable.stats", {
+            shown: filteredBlueprints.length,
+            total: bpSummary.total,
+            bpo: bpSummary.bpo,
+            bpc: bpSummary.bpc,
+            unused: bpSummary.unused,
+          })}
         </span>
-        <span>右键蓝图可批量修改参数、移动机库、自动填充成本或加入规划</span>
+        <span>{t("storage.blueprintsTable.hint")}</span>
       </div>
     </div>
   );

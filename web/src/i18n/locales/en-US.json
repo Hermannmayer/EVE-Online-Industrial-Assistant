@@ -912,5 +912,306 @@
       "compare": "Batch compare",
       "selectItem": "Select an item"
     }
+  },
+  "storage": {
+    "common": {
+      "cancel": "Cancel",
+      "close": "Close",
+      "save": "Save"
+    },
+    "header": {
+      "hangar": "Hangar:",
+      "noHangars": "No hangars",
+      "manageHangars": "Manage hangars",
+      "refresh": "Refresh",
+      "tabItems": "Hangar inventory",
+      "tabBlueprints": "Blueprints",
+      "unconfiguredHangar": "No hangar configured"
+    },
+    "columns": {
+      "icon": "Icon",
+      "name": "Name",
+      "type": "Type",
+      "meLevel": "ME level",
+      "teLevel": "TE level",
+      "productName": "Product name",
+      "manufacturingTime": "Manufacturing time",
+      "runs": "Runs",
+      "unlimited": "Unlimited",
+      "materialCost": "Material cost",
+      "salesRevenue": "Sales revenue",
+      "profitPerRun": "Profit per run",
+      "margin": "Margin",
+      "status": "Status",
+      "blueprintCost": "Blueprint cost"
+    },
+    "blueprintType": {
+      "all": "All",
+      "bpo": "BPO",
+      "bpc": "BPC",
+      "reaction": "Reaction formula",
+      "occupied": "{{type}} (occupied)"
+    },
+    "tech": {
+      "all": "All",
+      "t1": "T1",
+      "t2": "T2",
+      "t3": "T3",
+      "faction": "Faction"
+    },
+    "priceType": {
+      "sell": "Sell price",
+      "buy": "Buy price",
+      "sellSweep": "Sell price (sweep)",
+      "tiered": "Smart tiered",
+      "avg": "Average price"
+    },
+    "price": {
+      "material": "Materials",
+      "product": "Product",
+      "multiplierTip": "Price adjustment multiplier (0.10 ~ 10.00)",
+      "unreliableTip": "This item's market depth cannot support the price: sell-side order volume is tiny (or there are no buyers at all), so the “best sell price” is not a price you can actually achieve; this row's sell-price valuation is excluded from the total."
+    },
+    "hubs": {
+      "Jita": "Jita",
+      "Amarr": "Amarr",
+      "Dodixie": "Dodixie",
+      "Rens": "Rens",
+      "Hek": "Hek"
+    },
+    "itemColumns": {
+      "quantity": "Quantity in stock",
+      "unitCost": "Unit cost (recorded)",
+      "planUsage": "Plan usage",
+      "planUsageTip": "Reserved for pending plans",
+      "planRemain": "Plan remainder",
+      "shortage": "Shortage",
+      "shortageValue": "Short {{qty}}",
+      "tiedCapital": "Capital tied up",
+      "sellTotal": "Total sell value",
+      "valuation": "Valuation reliable",
+      "credible": "Yes",
+      "unreliable": "⚠ Unreliable market price"
+    },
+    "itemsToolbar": {
+      "import": "Inventory correction",
+      "incremental": "Incremental paste",
+      "incrementalTip": "Reads the clipboard (copy items in-game with Ctrl+C) and adds them to the current hangar incrementally (adds only, never removes)",
+      "wallet": "Paste from wallet transactions",
+      "walletTip": "Copy the in-game Wallet → Transactions list with Ctrl+A/C, then click here: buy rows with negative ISK are recorded into the selected hangar at their unit price (cost)",
+      "coverage": "View planned material shortages",
+      "loading": "Loading...",
+      "count": "{{count}} items",
+      "sellValue": "At sell-order price: {{value}} ISK",
+      "unreliable": "⚠ {{count}} items have unreliable market prices; {{value}} ISK excluded",
+      "bookCost": "Total book cost: <bold>{{value}} ISK</bold>"
+    },
+    "itemsTable": {
+      "searchPlaceholder": "Search item name or Type ID...",
+      "loading": "Loading hangar data...",
+      "empty": "No hangar inventory records"
+    },
+    "blueprintsToolbar": {
+      "import": "Paste-import blueprints",
+      "refreshing": "Calculating...",
+      "refresh": "Recalculate",
+      "clear": "Clear current hangar blueprints",
+      "total": "Total {{count}}",
+      "unused": "Unused {{count}}",
+      "type": "Type:",
+      "techLevel": "Tech level:",
+      "marketGroup": "Market group:",
+      "onlyUnused": "Unused only",
+      "searchPlaceholder": "Enter blueprint/product name...",
+      "autoFill": "Bulk-fill T2/T3 blueprint costs",
+      "autoFillTip": "Bulk-fill the “Blueprint cost” column for T2/T3 blueprint copies in the current filtered list using expected invention cost (after multi-selecting, right-click to fill only the selected rows)"
+    },
+    "blueprintsTable": {
+      "loading": "Loading blueprint data...",
+      "empty": "No blueprint records",
+      "stats": "Showing {{shown}} / {{total}} (BPO {{bpo}} · BPC {{bpc}} · never used {{unused}})",
+      "hint": "Right-click blueprints to edit parameters in bulk, move hangars, auto-fill costs, or add to plans"
+    },
+    "menus": {
+      "copyTypeId": "Copy Type ID",
+      "item": {
+        "moveTo": "Move to ({{count}} items)",
+        "moveToSingle": "Move to",
+        "editQty": "Edit quantity",
+        "editCost": "Edit cost price ({{count}} items)",
+        "editCostSingle": "Edit cost price",
+        "delete": "Delete ({{count}})",
+        "deleteSingle": "Delete",
+        "pickFromOther": "Move in from another hangar…",
+        "copyName": "Copy name",
+        "viewDetails": "View item details",
+        "addWatchlist": "Add to watchlist",
+        "askAi": "Ask AI about this item"
+      },
+      "blueprint": {
+        "research": "Research analysis",
+        "copyName": "Copy blueprint name",
+        "deleteRow": "Delete rows ({{count}})",
+        "deleteRowSingle": "Delete row",
+        "editHangar": "Change blueprint hangar",
+        "editCost": "Edit blueprint cost per run",
+        "autoFillCost": "Auto-fill cost per run (T2/T3 invention)",
+        "addToManufacturing": "Add to manufacturing plan",
+        "addToManufacturingMulti": "Add to manufacturing plans in bulk ({{count}})",
+        "addToCopy": "Add to copying plan",
+        "addToInvention": "Add to invention plan",
+        "addToResearch": "Add to material efficiency research plan",
+        "editLevels": "Edit blueprint levels (ME/TE)",
+        "editRuns": "Edit runs",
+        "editAll": "Edit all blueprint parameters…"
+      }
+    },
+    "dialogs": {
+      "clear": {
+        "title": "Clear current hangar blueprints",
+        "subtitle": "Target hangar: {{hangar}} ({{count}} blueprints)",
+        "clearing": "Clearing...",
+        "confirm": "Clear hangar",
+        "body": "This will delete all <bold>{{count}}</bold> blueprints in “{{hangar}}” (regardless of current filters) and automatically unbind related plans from them. This action cannot be undone."
+      },
+      "pickSource": {
+        "title": "Select source hangar",
+        "subtitle": "Choose which hangar to pick items from to move into the current hangar"
+      },
+      "coverage": {
+        "title": "Planned material shortages",
+        "subtitle": "{{hangar}} · {{count}} items short",
+        "copyMultibuy": "Copy Multibuy",
+        "askAi": "Ask AI for restock advice",
+        "colName": "Item name",
+        "colStock": "In stock",
+        "colUsage": "Plan usage",
+        "colShortage": "Shortage",
+        "empty": "All materials reserved by plans are sufficiently stocked in this hangar"
+      },
+      "editQty": {
+        "title": "Edit quantity",
+        "label": "New quantity (0 clears the stack)"
+      },
+      "editBp": {
+        "titleHangar": "Change blueprint hangar",
+        "titleCost": "Edit blueprint cost per run",
+        "titleLevels": "Edit blueprint levels (ME/TE)",
+        "titleRuns": "Edit runs",
+        "title": "Edit blueprint parameters",
+        "subtitleMulti": "{{count}} blueprints selected",
+        "save": "Save changes",
+        "runsBpo": "Runs (BPO fixed at 0/unlimited)",
+        "runs": "Runs",
+        "cost": "Blueprint cost per run (ISK)",
+        "targetHangar": "Target hangar"
+      },
+      "research": {
+        "title": "Blueprint research and economic analysis",
+        "askAi": "Hand off to AI for in-depth evaluation",
+        "product": "Product name",
+        "typeTech": "Type / Tech level",
+        "bpo": "Blueprint original (BPO)",
+        "bpc": "Blueprint copy ({{runs}} runs)",
+        "materialCost": "Material cost per run",
+        "profit": "Profit / margin per run",
+        "blueprintCost": "Blueprint cost per run"
+      }
+    },
+    "drawer": {
+      "titleItems": "AI stocktake",
+      "titleBlueprints": "Blueprint portfolio",
+      "push": "Send to AI for analysis",
+      "pushTip": "Push the current hangar/blueprint summary into the AI assistant context and open the chat drawer",
+      "metrics": {
+        "blueprintTotal": "Total blueprints",
+        "blueprintFiltered": "Filtered: {{count}}",
+        "originals": "Originals (BPO)",
+        "copies": "Copies (BPC)",
+        "neverUsed": "Never used",
+        "unusedPriority": "Prioritize for production or sale",
+        "allUsed": "All used",
+        "inventoryItems": "Inventory items",
+        "sellValue": "Total sell valuation",
+        "bookCost": "Total book cost",
+        "plannedShortages": "Planned shortages",
+        "unreliablePrices": "Unreliable market prices",
+        "excluded": "{{value}} excluded",
+        "valuationNormal": "Valuation normal",
+        "estimatedPl": "Estimated book P/L"
+      },
+      "summaryBlueprints": "{{total}} blueprints · {{bpo}} BPO · {{bpc}} BPC · {{unused}} never used",
+      "summaryItems": "{{items}} items · sell-order value {{sellValue}} · book cost {{bookCost}} · {{shortage}} items short",
+      "summaryUnreliable": "{{base}} · ⚠ {{count}} items with unreliable market prices"
+    },
+    "toasts": {
+      "noHangarTitle": "No hangars available",
+      "noHangarMsg": "Click “Manage hangars” to create a hangar first",
+      "qtyUpdated": "Quantity updated",
+      "qtyUpdatedMsg": "{{name}} → {{qty}}",
+      "qtyUpdateFailed": "Failed to update quantity",
+      "itemsDeleted": "Inventory deleted",
+      "itemsDeletedMsg": "{{count}} items deleted",
+      "deleteFailed": "Delete failed",
+      "movedTitle": "Moved to hangar",
+      "movedMsg": "{{count}} items moved → {{hangar}}",
+      "moveFailed": "Move failed",
+      "pickedTitle": "Moved in from another hangar",
+      "pickedMsg": "{{count}} items moved into {{hangar}}",
+      "pickFailed": "Move-in failed",
+      "watchAdded": "Added to watchlist",
+      "watchAddFailed": "Failed to add to watchlist",
+      "noRecordsTitle": "No valid records",
+      "noRecordsMsg": "Select at least one inventory record first",
+      "blueprintsDeleted": "Blueprints deleted",
+      "blueprintsDeletedMsg": "{{count}} blueprints deleted",
+      "blueprintDeleteFailed": "Failed to delete blueprints",
+      "noBlueprintsTitle": "No blueprints in this hangar",
+      "noBlueprintsMsg": "{{hangar}} is already empty",
+      "blueprintsCleared": "Hangar blueprints cleared",
+      "blueprintsClearedMsg": "{{count}} blueprints deleted",
+      "blueprintClearFailed": "Failed to clear hangar blueprints",
+      "noFillableTitle": "No blueprints eligible for auto-fill",
+      "noFillableMsg": "No T2/T3 blueprint copies (BPC) found; BPO originals and T1 blueprints do not support filling expected invention cost",
+      "autoFillDone": "Auto-fill complete",
+      "autoFillDoneMsg": "Updated costs for {{updated}} T2/T3 BPC blueprints{{skipped}}",
+      "skippedSuffix": ", skipped {{count}}",
+      "autoFillFailed": "Auto-fill failed",
+      "addedToPlan": "Added to manufacturing plan",
+      "addedToPlanMsg": "Merged into {{groups}} plans ({{blueprints}} blueprints){{skipped}}",
+      "addToPlanFailed": "Failed to add to manufacturing plan",
+      "invalidParams": "Invalid parameters",
+      "bpoRunsNegative": "BPO runs cannot be negative",
+      "bpcRunsMinimum": "BPC runs must be at least 1",
+      "blueprintUpdated": "Blueprint updated",
+      "blueprintsUpdatedMsg": "{{count}} blueprints updated",
+      "blueprintUpdateFailed": "Failed to update blueprint",
+      "blueprintImportDone": "Blueprint import complete",
+      "blueprintImportDoneMsg": "{{count}} blueprints changed",
+      "blueprintImportFailed": "Blueprint import failed",
+      "copiedTypeId": "Copied Type ID",
+      "viewDetailsMsg": "View {{name}} ({{id}}) on the Item Query page",
+      "copiedBlueprintNames": "Copied blueprint names",
+      "copiedBlueprintNamesMsg": "Copied {{count}} blueprint names",
+      "copiedMultibuy": "Copied Multibuy",
+      "copiedMultibuyMsg": "{{count}} materials short",
+      "loadHangarsFailed": "Failed to load hangar list",
+      "loadItemsFailed": "Failed to load hangar inventory",
+      "loadBlueprintsFailed": "Failed to load blueprints",
+      "priceSettingsFailed": "Failed to update price source settings"
+    },
+    "ai": {
+      "hangarPill": "Hangar: {{hangar}}",
+      "blueprintPill": "Blueprints: {{hangar}}",
+      "inventoryPrompt": "Review the current inventory in the “{{hangar}}” hangar ({{items}} items, total sell-order valuation {{sellValue}} ISK, total book cost {{bookCost}} ISK, {{shortage}} items short). Recommend restocking, liquidation, and high-margin consumption options.",
+      "blueprintPrompt": "Analyze the blueprint portfolio in the “{{hangar}}” hangar ({{total}} total, {{bpo}} BPO, {{bpc}} BPC, {{unused}} never used). Using the current price sources (materials {{matHub}}/{{matType}} ×{{matMult}}, products {{prodHub}}/{{prodType}} ×{{prodMult}}), recommend which blueprints to build or research first.",
+      "shortageItem": "{{name}}: {{qty}} short",
+      "shortageSeparator": ", ",
+      "shortagePrompt": "The following planned materials are short in the current hangar “{{hangar}}”: {{summary}}. Recommend purchase priorities and build-instead alternatives.",
+      "bpcRuns": "BPC {{runs}} runs",
+      "researchPrompt": "Analyze the cost-effectiveness of manufacturing, copying, invention, and efficiency research for the blueprint “{{name}}” (ID={{id}}, {{kind}}, ME{{me}}/TE{{te}}).",
+      "itemPrompt": "Analyze {{name}} (type_id={{id}}) for me: current inventory cost ({{cost}} ISK each, {{quantity}} units in total), recent market conditions, and handling advice (keep, manufacture, or sell)."
+    },
+    "watchlistNote": "From hangar: {{hangar}}"
   }
 }

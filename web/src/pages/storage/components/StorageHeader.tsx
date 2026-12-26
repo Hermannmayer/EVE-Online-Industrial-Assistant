@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { getHangarDisplayLabel, type HangarOption } from "../../../components/dialogs/StorageDialogs";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import type { StorageTab } from "../types";
@@ -26,13 +27,15 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
   onRefresh,
   onTabChange,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <>
       {/* 共享机库选择器 */}
       <div className="shrink-0 flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <span style={{ fontSize: "var(--fs-base)" }} className="text-[var(--text-primary)]">
-            机库:
+            {t("storage.header.hangar")}
           </span>
           <select
             value={hangarId ?? ""}
@@ -42,7 +45,7 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
             style={{ fontSize: "var(--fs-base)" }}
             className="h-7 min-w-[240px] max-w-[360px] px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
           >
-            {hangars.length === 0 && <option value="">暂无机库</option>}
+            {hangars.length === 0 && <option value="">{t("storage.header.noHangars")}</option>}
             {hangars.map((h) => (
               <option key={h.id} value={h.id}>
                 {getHangarDisplayLabel(h)}
@@ -50,13 +53,13 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
             ))}
           </select>
           <RhineButton size="compact" onClick={onOpenHangarSettings}>
-            管理机库
+            {t("storage.header.manageHangars")}
           </RhineButton>
         </div>
 
         <div className="flex items-center gap-1.5">
           <RhineButton size="compact" icon="arrows-clockwise" onClick={onRefresh}>
-            刷新
+            {t("storage.header.refresh")}
           </RhineButton>
         </div>
       </div>
@@ -73,7 +76,7 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
               : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
-          机库管理
+          {t("storage.header.tabItems")}
         </button>
         <button
           type="button"
@@ -85,7 +88,7 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
               : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
-          蓝图管理
+          {t("storage.header.tabBlueprints")}
         </button>
       </div>
     </>

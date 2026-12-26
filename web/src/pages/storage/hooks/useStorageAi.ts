@@ -2,6 +2,7 @@
  * 仓库管理页 AI 推送 Hook：机库/蓝图摘要、规划缺口与蓝图研究分析的上下文与提示词。
  */
 
+import { useTranslation } from "react-i18next";
 import { fmtIsk } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -14,6 +15,7 @@ import {
 import type { StorageData } from "./useStorageData";
 
 export function useStorageAi(data: StorageData): StorageAiActions {
+  const { t } = useTranslation();
   const {
     activeTab,
     hangarId,
@@ -31,7 +33,7 @@ export function useStorageAi(data: StorageData): StorageAiActions {
     if (activeTab === "items") {
       addAiContextPill({
         id: `storage:hangar:${hangarId ?? "all"}`,
-        label: `机库：${currentHangarLabel}`,
+        label: t("storage.ai.hangarPill", { hangar: currentHangarLabel }),
         type: "hangar",
         data: {
           hangar_id: hangarId,
@@ -45,17 +47,20 @@ export function useStorageAi(data: StorageData): StorageAiActions {
         },
       });
       askAi(
-        `请盘点「${currentHangarLabel}」机库当前库存（共 ${itemTotals.item_count} 项，按卖单总估值 ${fmtIsk(
-          itemTotals.sell_total_value,
-          0
-        )} ISK，账面总成本 ${fmtIsk(itemTotals.book_total_cost, 0)} ISK，缺口物品 ${shortageItems.length} 项），给出补货、变现与高毛利消耗建议。`
+        t("storage.ai.inventoryPrompt", {
+          hangar: currentHangarLabel,
+          items: itemTotals.item_count,
+          sellValue: fmtIsk(itemTotals.sell_total_value, 0),
+          bookCost: fmtIsk(itemTotals.book_total_cost, 0),
+          shortage: shortageItems.length,
+        })
       );
       return;
     }
 
     addAiContextPill({
       id: `storage:blueprints:${hangarId ?? "all"}`,
-      label: `蓝图：${currentHangarLabel}`,
+      label: t("storage.ai.blueprintPill", { hangar: currentHangarLabel }),
       type: "blueprint_summary",
       data: {
         hangar_id: hangarId,
@@ -65,26 +70,43 @@ export function useStorageAi(data: StorageData): StorageAiActions {
       },
     });
     askAi(
-      `请分析「${currentHangarLabel}」蓝图组合（总计 ${bpSummary.total} 张，BPO ${bpSummary.bpo} 张，BPC ${bpSummary.bpc} 张，从未使用 ${bpSummary.unused} 张），结合当前价源（材料 ${priceSettings.mat_hub}/${priceSettings.mat_price_type} ×${priceSettings.mat_mult.toFixed(
-        2
-      )}，成品 ${priceSettings.prod_hub}/${priceSettings.prod_price_type} ×${priceSettings.prod_mult.toFixed(
-        2
-      )}）推荐优先开工或研究的蓝图。`
+      t("storage.ai.blueprintPrompt", {
+        hangar: currentHangarLabel,
+        total: bpSummary.total,
+        bpo: bpSummary.bpo,
+        bpc: bpSummary.bpc,
+        unused: bpSummary.unused,
+        matHub: priceSettings.mat_hub,
+        matType: priceSettings.mat_price_type,
+        matMult: priceSettings.mat_mult.toFixed(2),
+        prodHub: priceSettings.prod_hub,
+        prodType: priceSettings.prod_price_type,
+        prodMult: priceSettings.prod_mult.toFixed(2),
+      })
     );
   };
 
   const handleCopyShortageMultibuy = () => {
     const text = shortageItems.map((r) => `${itemDisplayName(r)}\t${r.shortage}`).join("\n");
     void copyToClipboard(text);
-    pushToast("已复制 Multibuy", `共 ${shortageItems.length} 项缺口材料`, "success");
+    pushToast(
+      t("storage.toasts.copiedMultibuy"),
+      t("storage.toasts.copiedMultibuyMsg", { count: shortageItems.length }),
+      "success"
+    );
   };
 
   const handleAskAiForShortage = (onDone: () => void) => {
     const summary = shortageItems
       .slice(0, 12)
-      .map((r) => `${itemDisplayName(r)} 缺 ${r.shortage}`)
-      .join("，");
-    askAi(`当前机库「${currentHangarLabel}」存在以下规划缺口材料：${summary}。请给出采购优先级与自制替代建议。`);
+      .map((r) => t("storage.ai.shortageItem", { name: itemDisplayName(r), qty: r.shortage }))
+      .join(t("storage.ai.shortageSeparator"));
+    askAi(
+      t("storage.ai.shortagePrompt", {
+        hangar: currentHangarLabel,
+        summary,
+      })
+    );
     onDone();
   };
 
@@ -106,9 +128,15 @@ export function useStorageAi(data: StorageData): StorageAiActions {
       },
     });
     askAi(
-      `请分析蓝图「${name}」(ID=${target.blueprint_type_id}, ${
-        target.is_bpo ? "BPO" : `BPC ${target.runs}流程`
-      }, ME${target.me_level}/TE${target.te_level}) 的制造、拷贝、发明与效率研究性价比。`
+      t("storage.ai.researchPrompt", {
+        name,
+        id: target.blueprint_type_id,
+        kind: target.is_bpo
+          ? "BPO"
+          : t("storage.ai.bpcRuns", { runs: target.runs }),
+        me: target.me_level,
+        te: target.te_level,
+      })
     );
     onDone();
   };

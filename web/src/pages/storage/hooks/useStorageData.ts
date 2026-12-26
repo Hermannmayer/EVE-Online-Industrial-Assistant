@@ -11,6 +11,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import { getHangarDisplayLabel, type HangarOption } from "../../../components/dialogs/StorageDialogs";
@@ -65,6 +66,7 @@ export interface StorageData {
 }
 
 export function useStorageData(): StorageData {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
   const inventoryTick = useShellStore(
@@ -125,11 +127,11 @@ export function useStorageData(): StorageData {
         return list[0]?.id ?? null;
       });
     } catch (err) {
-      pushToast("加载机库列表失败", String(err), "error");
+      pushToast(t("storage.toasts.loadHangarsFailed"), String(err), "error");
     } finally {
       setHangarsLoaded(true);
     }
-  }, [pushToast]);
+  }, [pushToast, t]);
 
   const loadItems = useCallback(
     async (activeHangar: number | null = hangarId) => {
@@ -164,12 +166,12 @@ export function useStorageData(): StorageData {
           book_total_cost: Number(res.book_total_cost ?? 0),
         });
       } catch (err) {
-        pushToast("加载机库物品失败", String(err), "error");
+        pushToast(t("storage.toasts.loadItemsFailed"), String(err), "error");
       } finally {
         setItemsLoading(false);
       }
     },
-    [hangarId, pushToast]
+    [hangarId, pushToast, t]
   );
 
   const loadBlueprints = useCallback(
@@ -201,12 +203,12 @@ export function useStorageData(): StorageData {
         if (Array.isArray(res.categories)) setCategories(res.categories);
         if (res.price_settings) setPriceSettings(normalizePriceSettings(res.price_settings));
       } catch (err) {
-        pushToast("加载蓝图库失败", String(err), "error");
+        pushToast(t("storage.toasts.loadBlueprintsFailed"), String(err), "error");
       } finally {
         setBpsLoading(false);
       }
     },
-    [hangarId, bpTypeFilter, bpTechFilter, bpMarketGroupId, bpSearchQuery, pushToast]
+    [hangarId, bpTypeFilter, bpTechFilter, bpMarketGroupId, bpSearchQuery, pushToast, t]
   );
 
   useEffect(() => {
@@ -248,14 +250,15 @@ export function useStorageData(): StorageData {
     [hangars, hangarId]
   );
 
-  const currentHangarLabel = currentHangar ? getHangarDisplayLabel(currentHangar) : "未配置机库";
+  const currentHangarLabel = currentHangar
+    ? getHangarDisplayLabel(currentHangar)
+    : t("storage.header.unconfiguredHangar");
 
   const filteredBlueprints = useMemo(() => {
     return blueprints.filter((bp) => {
       if (bpOnlyUnused && bp.occupied) return false;
       if (bpTechFilter === "faction") {
-        const tl = String(bp.tech_level || "");
-        if (bp.tech_level_num < 4 && !tl.includes("势力") && !tl.toLowerCase().includes("faction")) {
+        if (bp.tech_level_num < 4) {
           return false;
         }
       }
@@ -276,67 +279,115 @@ export function useStorageData(): StorageData {
         await apiSend("PATCH", "/api/system/settings", { price_settings: next });
         await loadBlueprints(hangarId);
       } catch (err) {
-        pushToast("更新价格源设置失败", String(err), "error");
+        pushToast(t("storage.toasts.priceSettingsFailed"), String(err), "error");
         setPriceSettings(priceSettings);
       }
     },
-    [priceSettings, hangarId, loadBlueprints, pushToast]
+    [priceSettings, hangarId, loadBlueprints, pushToast, t]
   );
 
   const drawerMetrics = useMemo<FAiDrawerMetric[]>(() => {
     if (activeTab === "blueprints") {
       return [
-        { label: "蓝图总数", value: fmtNum(bpSummary.total), sub: `当前筛出 ${filteredBlueprints.length}` },
-        { label: "原图 (BPO)", value: fmtNum(bpSummary.bpo), tone: "cyan" },
-        { label: "拷贝 (BPC)", value: fmtNum(bpSummary.bpc), tone: "default" },
         {
-          label: "从未使用",
+          label: t("storage.drawer.metrics.blueprintTotal"),
+          value: fmtNum(bpSummary.total),
+          sub: t("storage.drawer.metrics.blueprintFiltered", {
+            count: filteredBlueprints.length,
+          }),
+        },
+        {
+          label: t("storage.drawer.metrics.originals"),
+          value: fmtNum(bpSummary.bpo),
+          tone: "cyan",
+        },
+        {
+          label: t("storage.drawer.metrics.copies"),
+          value: fmtNum(bpSummary.bpc),
+          tone: "default",
+        },
+        {
+          label: t("storage.drawer.metrics.neverUsed"),
           value: fmtNum(bpSummary.unused),
           tone: bpSummary.unused > 0 ? "warn" : "good",
-          sub: bpSummary.unused > 0 ? "可优先排产或出售" : "全部已使用",
+          sub:
+            bpSummary.unused > 0
+              ? t("storage.drawer.metrics.unusedPriority")
+              : t("storage.drawer.metrics.allUsed"),
         },
       ];
     }
     return [
-      { label: "库存项数", value: fmtNum(itemTotals.item_count), sub: currentHangarLabel },
-      { label: "售卖总估值", value: `${fmtIsk(itemTotals.sell_total_value, 1)}`, tone: "cyan" },
-      { label: "账面总成本", value: `${fmtIsk(itemTotals.book_total_cost, 1)}` },
       {
-        label: "规划缺口项",
+        label: t("storage.drawer.metrics.inventoryItems"),
+        value: fmtNum(itemTotals.item_count),
+        sub: currentHangarLabel,
+      },
+      {
+        label: t("storage.drawer.metrics.sellValue"),
+        value: `${fmtIsk(itemTotals.sell_total_value, 1)}`,
+        tone: "cyan",
+      },
+      {
+        label: t("storage.drawer.metrics.bookCost"),
+        value: `${fmtIsk(itemTotals.book_total_cost, 1)}`,
+      },
+      {
+        label: t("storage.drawer.metrics.plannedShortages"),
         value: fmtNum(shortageItems.length),
         tone: shortageItems.length > 0 ? "bad" : "good",
       },
       {
-        label: "不可信市价项",
+        label: t("storage.drawer.metrics.unreliablePrices"),
         value: fmtNum(itemTotals.unreliable_count),
         tone: itemTotals.unreliable_count > 0 ? "warn" : "good",
         sub:
           itemTotals.unreliable_count > 0
-            ? `${fmtIsk(itemTotals.unreliable_value, 0)} 未计入`
-            : "估值口径正常",
+            ? t("storage.drawer.metrics.excluded", {
+                value: fmtIsk(itemTotals.unreliable_value, 0),
+              })
+            : t("storage.drawer.metrics.valuationNormal"),
       },
       {
-        label: "账面盈亏估测",
+        label: t("storage.drawer.metrics.estimatedPl"),
         value: fmtIsk(itemTotals.sell_total_value - itemTotals.book_total_cost, 1),
         tone:
           itemTotals.sell_total_value - itemTotals.book_total_cost >= 0 ? "good" : "bad",
       },
     ];
-  }, [activeTab, bpSummary, filteredBlueprints.length, itemTotals, currentHangarLabel, shortageItems.length]);
+  }, [
+    activeTab,
+    bpSummary,
+    filteredBlueprints.length,
+    itemTotals,
+    currentHangarLabel,
+    shortageItems.length,
+    t,
+  ]);
 
   const drawerSummary = useMemo(() => {
     if (activeTab === "blueprints") {
-      return `蓝图 ${bpSummary.total} 张 · 原图 ${bpSummary.bpo} · 拷贝 ${bpSummary.bpc} · 从未使用 ${bpSummary.unused}`;
+      return t("storage.drawer.summaryBlueprints", {
+        total: bpSummary.total,
+        bpo: bpSummary.bpo,
+        bpc: bpSummary.bpc,
+        unused: bpSummary.unused,
+      });
     }
-    const base = `项数 ${itemTotals.item_count} · 卖单估值 ${fmtIsk(itemTotals.sell_total_value, 1)} · 账面成本 ${fmtIsk(
-      itemTotals.book_total_cost,
-      1
-    )} · 缺口 ${shortageItems.length} 项`;
+    const base = t("storage.drawer.summaryItems", {
+      items: itemTotals.item_count,
+      sellValue: fmtIsk(itemTotals.sell_total_value, 1),
+      bookCost: fmtIsk(itemTotals.book_total_cost, 1),
+      shortage: shortageItems.length,
+    });
     if (itemTotals.unreliable_count > 0) {
-      return `${base} · ⚠ ${itemTotals.unreliable_count} 项市价不可信`;
+      return t("storage.drawer.summaryUnreliable", {
+        base,
+        count: itemTotals.unreliable_count,
+      });
     }
     return base;
-  }, [activeTab, bpSummary, itemTotals, shortageItems.length]);
+  }, [activeTab, bpSummary, itemTotals, shortageItems.length, t]);
 
   const otherHangarsForPick = useMemo(
     () => hangars.filter((h) => h.id !== hangarId),

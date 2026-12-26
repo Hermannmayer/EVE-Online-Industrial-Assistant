@@ -2,6 +2,7 @@
  * 仓库管理页表格右键菜单构造：只接收数据与回调，不直接访问状态或副作用。
  */
 
+import type { TFunction } from "i18next";
 import type { TableContextItem } from "../../../components/table/RhineDataTable";
 import {
   getHangarDisplayLabel,
@@ -40,7 +41,8 @@ export function buildItemContextMenu(
   selected: InventoryItemRow[],
   hangars: HangarOption[],
   hasOtherHangars: boolean,
-  handlers: ItemContextMenuHandlers
+  handlers: ItemContextMenuHandlers,
+  t: TFunction
 ): TableContextItem<InventoryItemRow>[] {
   const targetRows = selected.length > 0 ? selected : [row];
   const single = targetRows.length === 1;
@@ -49,7 +51,10 @@ export function buildItemContextMenu(
     moveTargets.length > 0
       ? [
           {
-            label: targetRows.length > 1 ? `移动到 (${targetRows.length} 项)` : "移动到",
+            label:
+              targetRows.length > 1
+                ? t("storage.menus.item.moveTo", { count: targetRows.length })
+                : t("storage.menus.item.moveToSingle"),
             icon: "warehouse",
             children: moveTargets.map((h) => ({
               label: getHangarDisplayLabel(h),
@@ -62,19 +67,25 @@ export function buildItemContextMenu(
     ...(single
       ? [
           {
-            label: "编辑数量",
+            label: t("storage.menus.item.editQty"),
             icon: "wrench",
             onClick: () => handlers.onEditQty(row),
           },
         ]
       : []),
     {
-      label: targetRows.length > 1 ? `编辑成本价 (${targetRows.length} 项)` : "编辑成本价",
+      label:
+        targetRows.length > 1
+          ? t("storage.menus.item.editCost", { count: targetRows.length })
+          : t("storage.menus.item.editCostSingle"),
       icon: "coins",
       onClick: () => handlers.onBatchCost(targetRows),
     },
     {
-      label: targetRows.length > 1 ? `删除 (${targetRows.length})` : "删除",
+      label:
+        targetRows.length > 1
+          ? t("storage.menus.item.delete", { count: targetRows.length })
+          : t("storage.menus.item.deleteSingle"),
       icon: "trash",
       danger: true,
       onClick: () => handlers.onDelete(targetRows),
@@ -83,7 +94,7 @@ export function buildItemContextMenu(
     ...(hasOtherHangars
       ? [
           {
-            label: "从其他机库移入…",
+            label: t("storage.menus.item.pickFromOther"),
             icon: "package",
             onClick: () => handlers.onPickFromOther(),
           },
@@ -91,12 +102,12 @@ export function buildItemContextMenu(
       : []),
     { separator: true, label: "" },
     {
-      label: "复制名称",
+      label: t("storage.menus.item.copyName"),
       icon: "copy",
       onClick: () => handlers.onCopyNames(targetRows),
     },
     {
-      label: "复制 Type ID",
+      label: t("storage.menus.copyTypeId"),
       icon: "copy",
       onClick: () => handlers.onCopyTypeIds(targetRows),
     },
@@ -104,17 +115,17 @@ export function buildItemContextMenu(
       ? [
           { separator: true, label: "" },
           {
-            label: "查看物品详情",
+            label: t("storage.menus.item.viewDetails"),
             icon: "magnifying-glass",
             onClick: () => handlers.onViewDetails(row),
           },
           {
-            label: "加入关注",
+            label: t("storage.menus.item.addWatchlist"),
             icon: "star",
             onClick: () => handlers.onAddWatchlist(row),
           },
           {
-            label: "问 AI 分析此物品",
+            label: t("storage.menus.item.askAi"),
             icon: "lightbulb",
             onClick: () => handlers.onAskAi(row),
           },
@@ -127,73 +138,79 @@ export function buildItemContextMenu(
 export function buildBlueprintContextMenu(
   row: BlueprintRow,
   selected: BlueprintRow[],
-  handlers: BlueprintContextMenuHandlers
+  handlers: BlueprintContextMenuHandlers,
+  t: TFunction
 ): TableContextItem<BlueprintRow>[] {
   const targetRows = selected.length > 0 ? selected : [row];
   const single = targetRows.length === 1;
   return [
     {
-      label: "研究分析",
+      label: t("storage.menus.blueprint.research"),
       onClick: () => handlers.onResearch(row),
     },
     {
-      label: "复制蓝图名称",
+      label: t("storage.menus.blueprint.copyName"),
       onClick: () => handlers.onCopyNames(targetRows),
     },
     {
-      label: "复制 Type ID",
+      label: t("storage.menus.copyTypeId"),
       onClick: () => handlers.onCopyTypeIds(targetRows),
     },
     { separator: true, label: "" },
     {
-      label: targetRows.length > 1 ? `删除行 (${targetRows.length})` : "删除行",
+      label:
+        targetRows.length > 1
+          ? t("storage.menus.blueprint.deleteRow", { count: targetRows.length })
+          : t("storage.menus.blueprint.deleteRowSingle"),
       danger: true,
       onClick: () => handlers.onDelete(targetRows),
     },
     { separator: true, label: "" },
     {
-      label: "修改蓝图所在机库",
+      label: t("storage.menus.blueprint.editHangar"),
       onClick: () => handlers.onEdit(targetRows, "hangar"),
     },
     {
-      label: "修改蓝图每流程成本",
+      label: t("storage.menus.blueprint.editCost"),
       onClick: () => handlers.onEdit(targetRows, "cost"),
     },
     {
-      label: "自动填写每流程成本(T2/T3发明)",
+      label: t("storage.menus.blueprint.autoFillCost"),
       onClick: () => handlers.onAutoFillCost(targetRows),
     },
     { separator: true, label: "" },
     {
-      label: single ? "加入制造业规划" : `批量加入制造业规划 (${targetRows.length})`,
+      label: single
+        ? t("storage.menus.blueprint.addToManufacturing")
+        : t("storage.menus.blueprint.addToManufacturingMulti", { count: targetRows.length }),
       onClick: () =>
         single
           ? handlers.onAddToPlan(row, "manufacturing")
           : handlers.onBatchAddToManufacturingPlan(targetRows),
     },
     {
-      label: "加入拷贝规划",
+      label: t("storage.menus.blueprint.addToCopy"),
       onClick: () => handlers.onAddToPlan(row, "copying"),
     },
     {
-      label: "加入发明规划",
+      label: t("storage.menus.blueprint.addToInvention"),
       onClick: () => handlers.onAddToPlan(row, "invention"),
     },
     {
-      label: "加入效率研究规划",
+      label: t("storage.menus.blueprint.addToResearch"),
       onClick: () => handlers.onAddToPlan(row, "research_material"),
     },
     { separator: true, label: "" },
     {
-      label: "修改蓝图等级 (ME/TE)",
+      label: t("storage.menus.blueprint.editLevels"),
       onClick: () => handlers.onEdit(targetRows, "levels"),
     },
     {
-      label: "修改流程数",
+      label: t("storage.menus.blueprint.editRuns"),
       onClick: () => handlers.onEdit(targetRows, "runs"),
     },
     {
-      label: "编辑全部蓝图参数…",
+      label: t("storage.menus.blueprint.editAll"),
       onClick: () => handlers.onEdit(targetRows, "full"),
     },
   ];

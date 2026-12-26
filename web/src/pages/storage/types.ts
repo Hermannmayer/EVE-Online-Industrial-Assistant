@@ -124,29 +124,25 @@ export const DEFAULT_PRICE_SETTINGS: PriceSettings = {
   prod_mult: 1.0,
 };
 
-export const PRICE_TYPE_OPTIONS: Array<{ value: "sell" | "buy"; label: string }> = [
-  { value: "sell", label: "卖价" },
-  { value: "buy", label: "买价" },
+export const PRICE_TYPE_OPTIONS: Array<{ value: "sell" | "buy"; labelKey: string }> = [
+  { value: "sell", labelKey: "storage.priceType.sell" },
+  { value: "buy", labelKey: "storage.priceType.buy" },
 ];
 
-export const BP_TYPE_FILTERS: Array<{ value: string; label: string }> = [
-  { value: "all", label: "全部" },
-  { value: "bpo", label: "蓝图原图" },
-  { value: "bpc", label: "蓝图拷贝" },
-  { value: "reaction", label: "反应公式" },
+export const BP_TYPE_FILTERS: Array<{ value: string; labelKey: string }> = [
+  { value: "all", labelKey: "storage.blueprintType.all" },
+  { value: "bpo", labelKey: "storage.blueprintType.bpo" },
+  { value: "bpc", labelKey: "storage.blueprintType.bpc" },
+  { value: "reaction", labelKey: "storage.blueprintType.reaction" },
 ];
 
-export const BP_TECH_FILTERS: Array<{ value: string; label: string }> = [
-  { value: "all", label: "全部" },
-  { value: "T1", label: "T1" },
-  { value: "T2", label: "T2" },
-  { value: "T3", label: "T3" },
-  { value: "faction", label: "势力" },
+export const BP_TECH_FILTERS: Array<{ value: string; labelKey: string }> = [
+  { value: "all", labelKey: "storage.tech.all" },
+  { value: "T1", labelKey: "storage.tech.t1" },
+  { value: "T2", labelKey: "storage.tech.t2" },
+  { value: "T3", labelKey: "storage.tech.t3" },
+  { value: "faction", labelKey: "storage.tech.faction" },
 ];
-
-export const PRICE_UNRELIABLE_TIP =
-  "该物品的市场深度立不住价：卖侧挂单量极小（或根本没有买盘），" +
-  "「最低卖单价」不代表能卖到的价；本行按卖单价的估值已不计入总额。";
 
 export function formatMfgTime(secs: number): string {
   if (!Number.isFinite(secs) || secs <= 0) return "-";

@@ -3,14 +3,15 @@
  */
 
 import type { ColumnDef } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import { fmtNum } from "../../../lib/api";
-import { itemDisplayName, PRICE_UNRELIABLE_TIP, type InventoryItemRow } from "../types";
+import { itemDisplayName, type InventoryItemRow } from "../types";
 import { EveIconCell } from "./EveIconCell";
 
-export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
+export const buildItemColumns = (t: TFunction): ColumnDef<InventoryItemRow, unknown>[] => [
   {
     id: "icon",
-    header: "图标",
+    header: t("storage.columns.icon"),
     enableSorting: false,
     size: 40,
     meta: { align: "center" },
@@ -18,7 +19,7 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
   },
   {
     id: "name",
-    header: "名称",
+    header: t("storage.columns.name"),
     accessorFn: (r) => itemDisplayName(r),
     size: 240,
     meta: { align: "left", stretch: true },
@@ -26,7 +27,7 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
   },
   {
     id: "quantity",
-    header: "库存数量",
+    header: t("storage.itemColumns.quantity"),
     accessorKey: "quantity",
     size: 92,
     meta: { align: "right", numeric: true },
@@ -34,7 +35,7 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
   },
   {
     id: "cost_price",
-    header: "单个成本记录",
+    header: t("storage.itemColumns.unitCost"),
     accessorKey: "cost_price",
     size: 112,
     meta: { align: "right", numeric: true },
@@ -45,10 +46,10 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
   },
   {
     id: "plan_usage",
-    header: "规划占用",
+    header: t("storage.itemColumns.planUsage"),
     accessorKey: "plan_usage",
     size: 84,
-    meta: { align: "right", numeric: true, tooltip: () => "待启动计划预留" },
+    meta: { align: "right", numeric: true, tooltip: () => t("storage.itemColumns.planUsageTip") },
     cell: (c) => {
       const v = Number(c.getValue() ?? 0);
       return <span className="tabular-nums">{v > 0 ? fmtNum(v) : "0"}</span>;
@@ -56,7 +57,7 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
   },
   {
     id: "plan_remain",
-    header: "规划剩余",
+    header: t("storage.itemColumns.planRemain"),
     accessorFn: (r) => r.plan_remain ?? r.quantity,
     size: 84,
     meta: { align: "right", numeric: true },
@@ -64,14 +65,16 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
   },
   {
     id: "gap",
-    header: "缺口",
+    header: t("storage.itemColumns.shortage"),
     accessorFn: (r) => Math.max(0, Number(r.plan_usage || 0) - Number(r.quantity || 0)),
     size: 84,
     meta: { align: "right", numeric: true },
     cell: (c) => {
       const gap = Number(c.getValue() ?? 0);
       return gap > 0 ? (
-        <span className="tabular-nums font-medium text-[var(--accent-red)]">缺 {fmtNum(gap)}</span>
+        <span className="tabular-nums font-medium text-[var(--accent-red)]">
+          {t("storage.itemColumns.shortageValue", { qty: fmtNum(gap) })}
+        </span>
       ) : (
         <span className="text-[var(--text-secondary)]">-</span>
       );
@@ -79,7 +82,7 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
   },
   {
     id: "locked_isk",
-    header: "占用资金",
+    header: t("storage.itemColumns.tiedCapital"),
     accessorFn: (r) => Number(r.cost_price || 0) * Number(r.quantity || 0),
     size: 112,
     meta: { align: "right", numeric: true },
@@ -90,13 +93,13 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
   },
   {
     id: "sell_total",
-    header: "按卖单总价值",
+    header: t("storage.itemColumns.sellTotal"),
     accessorFn: (r) => (r.sell_price !== null ? Number(r.quantity || 0) * Number(r.sell_price || 0) : 0),
     size: 122,
     meta: {
       align: "right",
       numeric: true,
-      tooltip: (r) => (r.price_credible === false ? r.price_tip || PRICE_UNRELIABLE_TIP : ""),
+      tooltip: (r) => (r.price_credible === false ? t("storage.price.unreliableTip") : ""),
     },
     cell: (c) => {
       const row = c.row.original;
@@ -108,7 +111,7 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
       return (
         <span
           className={`tabular-nums ${unreliable ? "text-[var(--accent-orange)] font-medium" : ""}`}
-          title={unreliable ? row.price_tip || PRICE_UNRELIABLE_TIP : undefined}
+          title={unreliable ? t("storage.price.unreliableTip") : undefined}
         >
           {fmtNum(total, 0)}
         </span>
@@ -117,25 +120,25 @@ export const ITEM_COLUMNS: ColumnDef<InventoryItemRow, unknown>[] = [
   },
   {
     id: "price_credible",
-    header: "估值可信",
+    header: t("storage.itemColumns.valuation"),
     accessorFn: (r) => (r.price_credible === true ? 2 : r.price_credible === false ? 0 : 1),
     size: 102,
     meta: {
       align: "left",
-      tooltip: (r) => (r.price_credible === false ? r.price_tip || PRICE_UNRELIABLE_TIP : ""),
+      tooltip: (r) => (r.price_credible === false ? t("storage.price.unreliableTip") : ""),
     },
     cell: (c) => {
       const credible = c.row.original.price_credible;
       if (credible === null || credible === undefined) {
         return <span className="text-[var(--text-secondary)]">-</span>;
       }
-      if (credible) return <span className="text-[var(--text-primary)]">可</span>;
+      if (credible) return <span className="text-[var(--text-primary)]">{t("storage.itemColumns.credible")}</span>;
       return (
         <span
           className="text-[var(--accent-orange)] font-medium"
-          title={c.row.original.price_tip || PRICE_UNRELIABLE_TIP}
+          title={t("storage.price.unreliableTip")}
         >
-          ⚠ 市价不可信
+          {t("storage.itemColumns.unreliable")}
         </span>
       );
     },

@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { RhineButton, RhineInput } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import {
@@ -30,6 +31,7 @@ export interface StorageDialogsProps {
 }
 
 export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, ai }) => {
+  const { t } = useTranslation();
   const {
     importOpen,
     importMode,
@@ -129,26 +131,35 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
       <RhineDialog
         open={clearBpOpen}
         onOpenChange={setClearBpOpen}
-        title="清空当前机库蓝图"
-        subtitle={`目标机库：${currentHangarLabel}（共 ${bpSummary.total} 张）`}
+        title={t("storage.dialogs.clear.title")}
+        subtitle={t("storage.dialogs.clear.subtitle", {
+          hangar: currentHangarLabel,
+          count: bpSummary.total,
+        })}
         width={420}
         footer={
           <div className="flex items-center justify-end gap-2 w-full">
             <RhineButton onClick={() => setClearBpOpen(false)} disabled={clearingBps}>
-              取消
+              {t("storage.common.cancel")}
             </RhineButton>
             <RhineButton
               variant="danger"
               disabled={clearingBps}
               onClick={() => void handleClearHangarBlueprints()}
             >
-              {clearingBps ? "清空中..." : "确认清空"}
+              {clearingBps
+                ? t("storage.dialogs.clear.clearing")
+                : t("storage.dialogs.clear.confirm")}
             </RhineButton>
           </div>
         }
       >
         <p className="text-[12px] text-[var(--text-primary)] leading-relaxed">
-          将删除「{currentHangarLabel}」下的全部 <b>{bpSummary.total}</b> 张蓝图（不受当前筛选条件影响），并自动解除相关计划对这些蓝图的绑定。此操作不可撤销。
+          <Trans
+            i18nKey="storage.dialogs.clear.body"
+            values={{ hangar: currentHangarLabel, count: bpSummary.total }}
+            components={{ bold: <b /> }}
+          />
         </p>
       </RhineDialog>
 
@@ -166,12 +177,14 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
       <RhineDialog
         open={pickSourceSelectOpen}
         onOpenChange={setPickSourceSelectOpen}
-        title="选择源机库"
-        subtitle="选择要从哪个机库挑选物品移入当前机库"
+        title={t("storage.dialogs.pickSource.title")}
+        subtitle={t("storage.dialogs.pickSource.subtitle")}
         width={420}
         height={220}
         footer={
-          <RhineButton onClick={() => setPickSourceSelectOpen(false)}>取消</RhineButton>
+          <RhineButton onClick={() => setPickSourceSelectOpen(false)}>
+            {t("storage.common.cancel")}
+          </RhineButton>
         }
       >
         <div className="flex flex-col gap-1.5">
@@ -198,8 +211,11 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
       <RhineDialog
         open={coverageOpen}
         onOpenChange={setCoverageOpen}
-        title="规划缺失材料"
-        subtitle={`${currentHangarLabel} · 共 ${shortageItems.length} 项存在缺口`}
+        title={t("storage.dialogs.coverage.title")}
+        subtitle={t("storage.dialogs.coverage.subtitle", {
+          hangar: currentHangarLabel,
+          count: shortageItems.length,
+        })}
         width={680}
         height={460}
         footer={
@@ -208,16 +224,16 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
               disabled={shortageItems.length === 0}
               onClick={ai.handleCopyShortageMultibuy}
             >
-              复制 Multibuy
+              {t("storage.dialogs.coverage.copyMultibuy")}
             </RhineButton>
             <RhineButton
               disabled={shortageItems.length === 0}
               onClick={() => ai.handleAskAiForShortage(() => setCoverageOpen(false))}
             >
-              问 AI 补货建议
+              {t("storage.dialogs.coverage.askAi")}
             </RhineButton>
             <RhineButton variant="primary" onClick={() => setCoverageOpen(false)}>
-              关闭
+              {t("storage.common.close")}
             </RhineButton>
           </>
         }
@@ -226,17 +242,25 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
           <table className="w-full border-collapse" style={{ fontSize: "var(--fs-base)" }}>
             <thead className="sticky top-0 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]">
               <tr>
-                <th className="px-2.5 py-1.5 text-left font-medium">物品名称</th>
-                <th className="px-2.5 py-1.5 text-right font-medium w-24">库存</th>
-                <th className="px-2.5 py-1.5 text-right font-medium w-24">规划占用</th>
-                <th className="px-2.5 py-1.5 text-right font-medium w-24">缺口</th>
+                <th className="px-2.5 py-1.5 text-left font-medium">
+                  {t("storage.dialogs.coverage.colName")}
+                </th>
+                <th className="px-2.5 py-1.5 text-right font-medium w-24">
+                  {t("storage.dialogs.coverage.colStock")}
+                </th>
+                <th className="px-2.5 py-1.5 text-right font-medium w-24">
+                  {t("storage.dialogs.coverage.colUsage")}
+                </th>
+                <th className="px-2.5 py-1.5 text-right font-medium w-24">
+                  {t("storage.dialogs.coverage.colShortage")}
+                </th>
               </tr>
             </thead>
             <tbody>
               {shortageItems.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="p-8 text-center text-[var(--text-secondary)]">
-                    当前机库所有规划预留材料库存充足
+                    {t("storage.dialogs.coverage.empty")}
                   </td>
                 </tr>
               ) : (
@@ -249,7 +273,7 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
                     <td className="px-2.5 py-1.5 text-right tabular-nums">{fmtNum(r.quantity)}</td>
                     <td className="px-2.5 py-1.5 text-right tabular-nums">{fmtNum(r.plan_usage)}</td>
                     <td className="px-2.5 py-1.5 text-right tabular-nums text-[var(--accent-red)] font-medium">
-                      缺 {fmtNum(r.shortage)}
+                      {t("storage.itemColumns.shortageValue", { qty: fmtNum(r.shortage) })}
                     </td>
                   </tr>
                 ))
@@ -263,21 +287,23 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
       <RhineDialog
         open={Boolean(editQtyRow)}
         onOpenChange={(o) => !o && setEditQtyRow(null)}
-        title="编辑数量"
+        title={t("storage.dialogs.editQty.title")}
         subtitle={editQtyRow ? itemDisplayName(editQtyRow) : ""}
         width={380}
         height={220}
         footer={
           <>
-            <RhineButton onClick={() => setEditQtyRow(null)}>取消</RhineButton>
+            <RhineButton onClick={() => setEditQtyRow(null)}>
+              {t("storage.common.cancel")}
+            </RhineButton>
             <RhineButton variant="primary" onClick={() => void handleSaveQty()}>
-              保存
+              {t("storage.common.save")}
             </RhineButton>
           </>
         }
       >
         <RhineInput
-          label="新数量（设为 0 将清空）"
+          label={t("storage.dialogs.editQty.label")}
           type="number"
           min={0}
           value={editQtyVal}
@@ -296,19 +322,19 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
         }}
         title={
           editBpMode === "hangar"
-            ? "修改蓝图所在机库"
+            ? t("storage.dialogs.editBp.titleHangar")
             : editBpMode === "cost"
-            ? "修改蓝图每流程成本"
+            ? t("storage.dialogs.editBp.titleCost")
             : editBpMode === "levels"
-            ? "修改蓝图等级 (ME/TE)"
+            ? t("storage.dialogs.editBp.titleLevels")
             : editBpMode === "runs"
-            ? "修改流程数"
-            : "修改蓝图参数"
+            ? t("storage.dialogs.editBp.titleRuns")
+            : t("storage.dialogs.editBp.title")
         }
         subtitle={
           editBpTargets.length === 1
             ? bpDisplayName(editBpTargets[0])
-            : `已选择 ${editBpTargets.length} 张蓝图`
+            : t("storage.dialogs.editBp.subtitleMulti", { count: editBpTargets.length })
         }
         width={440}
         height={editBpMode === "full" ? 360 : 250}
@@ -320,10 +346,10 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
                 setEditBpTargets([]);
               }}
             >
-              取消
+              {t("storage.common.cancel")}
             </RhineButton>
             <RhineButton variant="primary" onClick={() => void handleSaveBpEdit()}>
-              保存修改
+              {t("storage.dialogs.editBp.save")}
             </RhineButton>
           </>
         }
@@ -352,7 +378,11 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
 
           {(editBpMode === "full" || editBpMode === "runs") && (
             <RhineInput
-              label={editBpTargets.length === 1 && editBpTargets[0].is_bpo ? "流程（原图固定为 0/无限）" : "流程数"}
+              label={
+                editBpTargets.length === 1 && editBpTargets[0].is_bpo
+                  ? t("storage.dialogs.editBp.runsBpo")
+                  : t("storage.dialogs.editBp.runs")
+              }
               type="number"
               min={editBpTargets.some((r) => !r.is_bpo) ? 1 : 0}
               disabled={editBpTargets.length === 1 && editBpTargets[0].is_bpo}
@@ -363,7 +393,7 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
 
           {(editBpMode === "full" || editBpMode === "cost") && (
             <RhineInput
-              label="每流程蓝图成本 (ISK)"
+              label={t("storage.dialogs.editBp.cost")}
               type="number"
               min={0}
               value={bpCostRun}
@@ -373,7 +403,9 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
 
           {(editBpMode === "full" || editBpMode === "hangar") && (
             <label className="flex flex-col gap-1">
-              <span className="text-[var(--text-secondary)]">目标机库</span>
+              <span className="text-[var(--text-secondary)]">
+                {t("storage.dialogs.editBp.targetHangar")}
+              </span>
               <select
                 value={bpTargetHangar}
                 onChange={(e) => setBpTargetHangar(Number(e.target.value))}
@@ -394,7 +426,7 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
       <RhineDialog
         open={Boolean(researchTarget)}
         onOpenChange={(o) => !o && setResearchTarget(null)}
-        title="蓝图研究与经济分析"
+        title={t("storage.dialogs.research.title")}
         subtitle={researchTarget ? bpDisplayName(researchTarget) : ""}
         width={480}
         height={320}
@@ -406,10 +438,10 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
                 ai.handleAskAiResearch(researchTarget, () => setResearchTarget(null));
               }}
             >
-              交由 AI 深度评估
+              {t("storage.dialogs.research.askAi")}
             </RhineButton>
             <RhineButton variant="primary" onClick={() => setResearchTarget(null)}>
-              关闭
+              {t("storage.common.close")}
             </RhineButton>
           </>
         }
@@ -417,13 +449,21 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
         {researchTarget && (
           <div className="grid grid-cols-2 gap-2.5 text-[12px]">
             <div className="p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-              <div className="text-[var(--text-secondary)]">产物名称</div>
+              <div className="text-[var(--text-secondary)]">
+                {t("storage.dialogs.research.product")}
+              </div>
               <div className="font-semibold text-[var(--text-bright)] mt-0.5">{researchTarget.product_name}</div>
             </div>
             <div className="p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-              <div className="text-[var(--text-secondary)]">类型 / 科技等级</div>
+              <div className="text-[var(--text-secondary)]">
+                {t("storage.dialogs.research.typeTech")}
+              </div>
               <div className="font-semibold mt-0.5">
-                {researchTarget.is_bpo ? "蓝图原图 (BPO)" : `蓝图拷贝 (${researchTarget.runs} 流程)`} · {researchTarget.tech_level}
+                {researchTarget.is_bpo
+                  ? t("storage.dialogs.research.bpo")
+                  : t("storage.dialogs.research.bpc", { runs: researchTarget.runs })}
+                {" · "}
+                {researchTarget.tech_level}
               </div>
             </div>
             <div className="p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
@@ -433,13 +473,17 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
               </div>
             </div>
             <div className="p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-              <div className="text-[var(--text-secondary)]">单流程材料成本</div>
+              <div className="text-[var(--text-secondary)]">
+                {t("storage.dialogs.research.materialCost")}
+              </div>
               <div className="font-semibold tabular-nums mt-0.5">
                 {researchTarget.material_cost != null ? `${fmtNum(researchTarget.material_cost, 0)} ISK` : "-"}
               </div>
             </div>
             <div className="p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-              <div className="text-[var(--text-secondary)]">每流程利润 / 利润率</div>
+              <div className="text-[var(--text-secondary)]">
+                {t("storage.dialogs.research.profit")}
+              </div>
               <div
                 className={`font-semibold tabular-nums mt-0.5 ${
                   (researchTarget.profit_per_run ?? 0) >= 0
@@ -453,7 +497,9 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
               </div>
             </div>
             <div className="p-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]">
-              <div className="text-[var(--text-secondary)]">单流程蓝图成本</div>
+              <div className="text-[var(--text-secondary)]">
+                {t("storage.dialogs.research.blueprintCost")}
+              </div>
               <div className="font-semibold tabular-nums mt-0.5">{researchTarget.cost_per_run_text || "—"}</div>
             </div>
           </div>

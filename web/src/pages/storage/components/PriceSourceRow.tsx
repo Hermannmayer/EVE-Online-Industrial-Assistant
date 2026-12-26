@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { PRICE_TYPE_OPTIONS, type PriceSettings } from "../types";
 
@@ -27,6 +28,7 @@ export const PriceSourceRow: React.FC<PriceSourceRowProps> = ({
   typeKey,
   multKey,
 }) => {
+  const { t } = useTranslation();
   const [multText, setMultText] = useState(() => mult.toFixed(2));
   useEffect(() => {
     setMultText(mult.toFixed(2));
@@ -61,7 +63,7 @@ export const PriceSourceRow: React.FC<PriceSourceRowProps> = ({
       >
         {TRADE_HUBS.map((h) => (
           <option key={h.name} value={h.name}>
-            {h.label}
+            {t(`storage.hubs.${h.name}`, { defaultValue: h.label })}
           </option>
         ))}
       </select>
@@ -71,13 +73,17 @@ export const PriceSourceRow: React.FC<PriceSourceRowProps> = ({
         style={{ fontSize: "var(--fs-base)" }}
         className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
       >
-        {typeKey === "mat_price_type" && <option value="tiered">智能分级</option>}
+        {typeKey === "mat_price_type" && (
+          <option value="tiered">{t("storage.priceType.tiered")}</option>
+        )}
         {PRICE_TYPE_OPTIONS.map((pt) => (
           <option key={pt.value} value={pt.value}>
-            {typeKey === "mat_price_type" && pt.value === "sell" ? "卖价(扫货)" : pt.label}
+            {typeKey === "mat_price_type" && pt.value === "sell"
+              ? t("storage.priceType.sellSweep")
+              : t(pt.labelKey)}
           </option>
         ))}
-        {priceType === "avg" && <option value="avg">均价</option>}
+        {priceType === "avg" && <option value="avg">{t("storage.priceType.avg")}</option>}
       </select>
       <input
         type="number"
@@ -92,7 +98,7 @@ export const PriceSourceRow: React.FC<PriceSourceRowProps> = ({
             e.currentTarget.blur();
           }
         }}
-        title="价格调整倍率（0.10 ~ 10.00）"
+        title={t("storage.price.multiplierTip")}
         style={{ fontSize: "var(--fs-base)" }}
         className="w-20 h-7 px-2 text-right tabular-nums bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
       />
