@@ -2,7 +2,7 @@
 name = "eve-industrial-assistant"
 version = "0.28.3"
 description = "EVE Online 工业制造与市场决策桌面工作台"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 dependencies = [
     "aiohttp~=3.13.0",
     "aiosqlite~=0.22.0",
@@ -35,7 +35,7 @@ package = false
 
 [tool.ruff]
 line-length = 120
-target-version = "py313"
+target-version = "py312"
 extend-exclude = ["research"]
 
 [tool.ruff.lint]
@@ -64,7 +64,7 @@ known-first-party = ["core", "services", "tools"]
 quote-style = "double"
 
 [tool.mypy]
-python_version = "3.14"
+python_version = "3.12"
 # 目标平台：Windows 桌面应用（打包/运行均在 Windows）。
 # 默认按 sys.platform（Linux CI 上为 linux）检查会使 ctypes.windll 等
 # Windows 专用代码在 CI 报错，这里固定为 win32。

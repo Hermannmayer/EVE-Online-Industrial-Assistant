@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.14"]
+        python-version: ["3.12", "3.13", "3.14"]
 
     steps:
     - uses: actions/checkout@v4
@@ -74,10 +74,10 @@ jobs:
       with:
         fetch-depth: 0   # 需要完整历史 + tag 才能校验发版态
 
-    - name: Set up Python 3.14
+    - name: Set up Python 3.12
       uses: actions/setup-python@v5
       with:
-        python-version: "3.14"
+        python-version: "3.12"
 
     - name: 版本一致性校验
       run: python scripts/check_version.py

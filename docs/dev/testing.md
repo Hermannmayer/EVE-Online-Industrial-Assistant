@@ -215,7 +215,7 @@ ruff format --check .       # 检查格式
 mypy .
 ```
 
-配置要点：`python_version = "3.14"`、`warn_unused_configs` / `warn_redundant_casts` 开启，
+配置要点：`python_version = "3.12"`、`warn_unused_configs` / `warn_redundant_casts` 开启，
 第三方库走 `ignore_missing_imports`。
 
 ## 提交前检查清单
@@ -235,7 +235,7 @@ pre-commit 钩子（`.pre-commit-config.yaml`，`git commit` 时自动跑）：r
 
 `.github/workflows/ci.yml`，在 push `main`/`develop` 与 PR 到 `main` 时运行两个 job：
 
-**`test`**（Python 3.14 + `uv sync --dev`，Linux runner）：
+**`test`**（Python 3.12–3.14 matrix + `uv sync --dev`，Linux runner）：
 
 1. **ruff** — `ruff check .`
    （**不跑** `ruff format --check .`：仓库存在历史未格式化文件，跑则 CI 恒红，整改应单独立项）
