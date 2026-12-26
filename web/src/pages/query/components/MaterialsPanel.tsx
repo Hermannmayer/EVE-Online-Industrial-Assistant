@@ -1,6 +1,7 @@
 /** 详情页右下区域，展示制造数量、ME、价格中心与平铺材料表。 */
 
-import React from "react";
+import React, { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { RhineCard } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import { TRADE_HUBS } from "../../../theme/tokens";
@@ -26,12 +27,15 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
   onMatMeChange,
   onMatHubChange,
 }) => {
+  const { t } = useTranslation();
+  const columns = useMemo(() => matCols(t), [t]);
+
   return (
-    <RhineCard title="制造所需的材料" className="h-full ml-1 mt-1">
+    <RhineCard title={t("query.materials.title")} className="h-full ml-1 mt-1">
       <div className="flex flex-col h-full p-2 gap-1.5 min-h-0">
         <div className="flex items-center gap-2 text-[11px] shrink-0 flex-wrap">
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-            制造数量
+            {t("query.materials.qty")}
             <input
               type="number"
               min={1}
@@ -53,7 +57,7 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
             />
           </label>
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-            价格中心
+            {t("query.materials.priceHub")}
             <select
               value={matHub}
               onChange={(e) => onMatHubChange(e.target.value)}
@@ -71,10 +75,10 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
         <div className="flex-1 min-h-0">
           <RhineDataTable
             data={matData?.materials ?? []}
-            columns={matCols}
+            columns={columns}
             rowHeight={26}
             getRowId={(r) => String(r.type_id)}
-            emptyText="该物品没有制造配方"
+            emptyText={t("query.materials.empty")}
           />
         </div>
 

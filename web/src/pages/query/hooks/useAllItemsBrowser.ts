@@ -1,6 +1,7 @@
 /** 管理全物品浏览器的区域状态、数据加载、市场树展开与窗口置顶。 */
 
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { copyToClipboard, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -14,6 +15,7 @@ export function useAllItemsBrowser({
   onSelectItem,
   onStatusChange,
 }: AllItemsBrowserProps) {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const [innerRegion, setInnerRegion] = useState(regionProp || "Jita");
   const region = regionProp ?? innerRegion;
@@ -62,8 +64,8 @@ export function useAllItemsBrowser({
   }, []);
 
   useEffect(() => {
-    const t = window.setTimeout(() => setAllSearchDebounced(allSearch), 200);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setAllSearchDebounced(allSearch), 200);
+    return () => window.clearTimeout(timer);
   }, [allSearch]);
 
   useEffect(() => {
@@ -82,17 +84,17 @@ export function useAllItemsBrowser({
         if (Array.isArray(res.production_categories) && res.production_categories.length > 0) {
           setProdCategories(res.production_categories);
         }
-        onStatusChange?.(`共 ${list.length} 条物品 · ${region}`);
+        onStatusChange?.(t("query.allItems.status", { count: list.length, region }));
       })
       .catch(() => {})
       .finally(() => setBusy(false));
-  }, [allSearchDebounced, selectedCategory, selectedGroupId, region, onStatusChange]);
+  }, [allSearchDebounced, selectedCategory, selectedGroupId, region, onStatusChange, t]);
 
   const toggleTop = async () => {
     const next = !onTop;
     setOnTop(next);
     const ok = await setToolOnTop("all-items", next);
-    if (!ok) pushToast("置顶切换", "当前浏览器模式不支持 OS 级置顶", "info");
+    if (!ok) pushToast(t("query.toasts.pinTitle"), t("query.toasts.pinUnsupported"), "info");
   };
 
   const handleRowClick = (row: AllItemRow) => {
@@ -101,7 +103,7 @@ export function useAllItemsBrowser({
     } else {
       const name = row.zh_name || row.en_name || `#${row.type_id}`;
       void copyToClipboard(name);
-      pushToast("已复制物品名称", name, "success");
+      pushToast(t("query.toasts.itemNameCopied"), name, "success");
     }
   };
 

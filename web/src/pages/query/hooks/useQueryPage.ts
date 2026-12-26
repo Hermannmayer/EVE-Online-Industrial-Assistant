@@ -1,6 +1,7 @@
 /** 管理查询页的工作区状态、数据请求、事件刷新与用户操作。 */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { copyToClipboard, isDesktopEnv, openToolWindow } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -18,6 +19,7 @@ import { useQueryCharts } from "./useQueryCharts";
 import { useQueryOrderActions } from "./useQueryOrderActions";
 
 export function useQueryPage() {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const askAi = useShellStore((s) => s.askAi);
@@ -93,10 +95,10 @@ export function useQueryPage() {
         setDashboard(res);
         setWalletInput(res.wallet_balance ? formatWalletDisplay(res.wallet_balance) : "");
       } catch (err) {
-        setStatusText(`仪表盘加载失败：${String(err)}`);
+        setStatusText(t("query.status.dashboardLoadFailed", { error: String(err) }));
       }
     },
-    [rangeKey]
+    [rangeKey, t]
   );
 
   const loadItemDetail = useCallback(
@@ -107,13 +109,13 @@ export function useQueryPage() {
         setDetail(res);
         setStatusText(`${res.item.zh_name || res.item.en_name || tid} · ${hub}`);
       } catch (err) {
-        pushToast("查询失败", String(err), "error");
-        setStatusText(`查询失败：${String(err)}`);
+        pushToast(t("query.toasts.queryFailed"), String(err), "error");
+        setStatusText(t("query.status.queryFailed", { error: String(err) }));
       } finally {
         setBusy(false);
       }
     },
-    [pushToast]
+    [pushToast, t]
   );
 
   const loadLiveOrders = useCallback(async (tid: number, hub: string, force = false) => {
@@ -130,7 +132,7 @@ export function useQueryPage() {
         region: hub,
         source: "error",
         cached: false,
-        status: `获取订单失败（已降级）：${String(err)}`,
+        status: t("query.status.ordersDegraded", { error: String(err) }),
         error: String(err),
         fetched_at: "",
         best_buy: 0,
@@ -141,7 +143,7 @@ export function useQueryPage() {
     } finally {
       setLiveOrdersBusy(false);
     }
-  }, []);
+  }, [t]);
 
   const loadRefine = useCallback(
     async (tid: number, hub: string, charName: string, qty: number, facility: boolean, effText: string) => {
@@ -291,7 +293,7 @@ export function useQueryPage() {
 
   const handleAllItems = () => {
     if (isDesktopEnv()) {
-      void openToolWindow("all-items", "/window/all-items", "全物品浏览器", 1180, 720, true);
+      void openToolWindow("all-items", "/window/all-items", t("query.allItems.title"), 1180, 720, true);
       return;
     }
     setShowAllItems((v) => !v);
@@ -318,7 +320,7 @@ export function useQueryPage() {
       void openToolWindow(
         "compare",
         `/window/compare?items=${selectedId || ""}&mode=manufacturing&hub=${encodeURIComponent(region)}`,
-        "批量对比",
+        t("query.windows.compare"),
         1000,
         620,
         false
@@ -334,7 +336,9 @@ export function useQueryPage() {
       void openToolWindow(
         `market-advice:${selectedId || "search"}`,
         `/window/market-advice?typeId=${selectedId || ""}&itemName=${encodeURIComponent(itemName)}&region=${encodeURIComponent(region)}`,
-        `挂单建议 — ${itemName || "选择物品"}`,
+        t("query.windows.adviceTitle", {
+          name: itemName || t("query.windows.selectItem"),
+        }),
         560,
         460,
         false
@@ -358,7 +362,13 @@ export function useQueryPage() {
         },
       });
     }
-    askAi(`请分析物品 ${itemName} (type_id=${selectedId}) 在 ${region} 的买卖价差、历史趋势与制造机会`);
+    askAi(
+      t("query.ai.analyzeItem", {
+        name: itemName,
+        id: selectedId,
+        region,
+      })
+    );
   };
 
   const handleRegionChange = (value: string) => {
@@ -377,10 +387,10 @@ export function useQueryPage() {
 
   const handleOrderChangeApplied = (summary: string) => {
     setOrderStatusMsg(summary);
-    pushToast("挂单核对已应用", summary, "success");
+    pushToast(t("query.toasts.orderCheckApplied"), summary, "success");
     void loadDashboard(rangeKey);
   };
-  const handleOrderChangeError = (msg: string) => pushToast("挂单核对失败", msg, "error");
+  const handleOrderChangeError = (msg: string) => pushToast(t("query.toasts.orderCheckFailed"), msg, "error");
 
   const handleToggleHistoryChart = () => setShowHistoryChart((v) => !v);
   const handleBackToBoard = () => {
@@ -394,12 +404,12 @@ export function useQueryPage() {
   const handleCopyBestSell = () => {
     if (!liveOrders?.best_sell) return;
     void copyToClipboard(String(liveOrders.best_sell));
-    pushToast("已复制卖单价", fmtExact(liveOrders.best_sell), "info");
+    pushToast(t("query.toasts.copiedBestSell"), fmtExact(liveOrders.best_sell), "info");
   };
   const handleCopyBestBuy = () => {
     if (!liveOrders?.best_buy) return;
     void copyToClipboard(String(liveOrders.best_buy));
-    pushToast("已复制买单价", fmtExact(liveOrders.best_buy), "info");
+    pushToast(t("query.toasts.copiedBestBuy"), fmtExact(liveOrders.best_buy), "info");
   };
   const handleRefreshDashboard = () => {
     void loadDashboard(rangeKey);

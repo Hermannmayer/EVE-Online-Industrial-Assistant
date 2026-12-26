@@ -703,5 +703,214 @@
       "tabProcurement": "Procurement",
       "title": "Decision workbench"
     }
+  },
+  "query": {
+    "ai": {
+      "analyzeItem": "Analyze item {{name}} (type_id={{id}}) in {{region}} for buy/sell spread, historical trend, and manufacturing opportunities."
+    },
+    "allItems": {
+      "all": "All",
+      "allGroups": "All market categories",
+      "category": "Category:",
+      "clearGroup": "Clear node filter",
+      "count": "{{count}} items",
+      "empty": "No data",
+      "loading": "Loading...",
+      "search": "Search:",
+      "searchPlaceholder": "Name/ID...",
+      "status": "{{count}} items · {{region}}",
+      "title": "All items browser"
+    },
+    "asset": {
+      "baseline": " · Baseline {{date}}",
+      "empty": "No asset snapshots yet. Sync character assets or record a wallet balance to draw 5 trend curves automatically.",
+      "range": "Time range",
+      "range7d": "Last 7 days",
+      "rangeAll": "All",
+      "rangeMonth": "This month",
+      "rangeYear": "This year",
+      "tableLabel": "Assets (table view)",
+      "title": "Asset trend chart"
+    },
+    "charts": {
+      "avgPrice": "Average price",
+      "inventory": "Inventory materials",
+      "lineValue": "Production line value",
+      "orders": "Order value",
+      "total": "Total assets",
+      "volume": "Volume",
+      "wallet": "Wallet balance"
+    },
+    "columns": {
+      "avgPrice": "Average price",
+      "buyPrice": "Buy price",
+      "buyUnitPrice": "Buy unit price",
+      "character": "Character",
+      "icon": "Icon",
+      "item": "Item",
+      "location": "Location",
+      "material": "Material",
+      "position": "Position",
+      "positionTooltip": "{{detail}} (Market best {{price}})",
+      "price": "Price",
+      "qty": "Quantity",
+      "refineOutputs": "Output materials",
+      "remainingTotal": "Remaining/Total",
+      "sellPrice": "Sell price",
+      "sellUnitPrice": "Sell unit price",
+      "station": "Station",
+      "totalSell": "Total (sell price)",
+      "valueIsk": "Value (ISK)",
+      "volume": "Volume",
+      "yield": "Yield",
+      "zhName": "Chinese name"
+    },
+    "common": {
+      "refresh": "Refresh",
+      "refreshMarket": "Refresh market data",
+      "region": "Region:"
+    },
+    "detail": {
+      "backToDashboard": "Back to dashboard",
+      "hideHistory": "Hide 90-day trend",
+      "historyTitle": "90-day price history ({{engine}})",
+      "showHistory": "90-day trend chart",
+      "volume": "Volume {{value}} m³"
+    },
+    "hub": {
+      "buy": "Buy ↓",
+      "hub": "Hub",
+      "sell": "Sell ↑",
+      "title": "Prices at the 5 default trade hubs",
+      "tooltip": "{{hub}} · {{empire}} · Sell volume {{sellVolume}} / Buy volume {{buyVolume}}",
+      "tooltipWithUpdated": "{{hub}} · {{empire}} · Sell volume {{sellVolume}} / Buy volume {{buyVolume}} · Updated {{time}}"
+    },
+    "liveOrders": {
+      "buyCount": "Buy orders · {{count}}",
+      "buyPrice": "Copy best buy {{price}}",
+      "emptyBuy": "No buy orders",
+      "emptySell": "No sell orders",
+      "fetching": "Fetching…",
+      "offlineBuy": "Offline/degraded — live buy orders unavailable",
+      "offlineSell": "Offline/degraded — live sell orders unavailable",
+      "ready": "Ready",
+      "sellCount": "Sell orders · {{count}}",
+      "sellPrice": "Copy best sell {{price}}",
+      "title": "Orders"
+    },
+    "materials": {
+      "empty": "This item has no manufacturing recipe",
+      "priceHub": "Price hub",
+      "qty": "Manufacturing quantity",
+      "title": "Manufacturing materials"
+    },
+    "occupancy": {
+      "empty": "No production line capacity data available",
+      "loading": "Loading...",
+      "readyToDeliver": "Ready to deliver: {{count}}",
+      "title": "Production lines"
+    },
+    "openOrders": {
+      "buyCount": "Buy orders · {{count}}",
+      "clipboardWallet": "Balance from clipboard",
+      "diagnoseAi": "AI order diagnosis",
+      "emptyBuy": "No buy order records",
+      "emptySell": "No sell order records",
+      "includeCorpWallet": "Include corp wallet in balance",
+      "lastSync": "Last ESI sync: {{time}}",
+      "readOrders": "Read orders",
+      "record": "Record",
+      "refreshing": "Refreshing…",
+      "sellCount": "Sell orders · {{count}}",
+      "sync": "Sync from ESI",
+      "syncAt": "ESI sync: {{time}}",
+      "syncTooltip": "Sync character orders and wallet balance from ESI",
+      "syncing": "Syncing…",
+      "title": "Orders",
+      "wallet": "Wallet",
+      "walletPlaceholder": "Current wallet ISK"
+    },
+    "orderActions": {
+      "aiOrderPill": "Orders: {{count}}",
+      "clipboardEmptyMessage": "Open Wallet → Transactions in game, press Ctrl+A/C, then try again",
+      "clipboardEmptyTitle": "Clipboard is empty",
+      "clipboardWalletStatus": "Latest balance from clipboard: {{amount}} ISK ({{time}})",
+      "clipboardWalletUpdated": "Clipboard balance updated",
+      "corpWalletOff": "Corp wallet tracking disabled",
+      "corpWalletOn": "Corp wallet tracking enabled (takes effect on next sync)",
+      "corpWalletToggleFailed": "Toggle failed",
+      "diagnosePrompt": "Diagnose my current open orders (total {{total}}: {{sell}} sell orders, {{buy}} buy orders). Focus on undercutting risk and capital utilization efficiency, and recommend repricing and alert settings.",
+      "esiSyncFailedStatus": "ESI sync failed: {{error}}",
+      "esiSyncFailedTitle": "ESI sync failed",
+      "esiSyncStartedStatus": "ESI order and wallet sync started",
+      "esiSyncStartedToast": "Order and wallet sync started",
+      "esiSyncTitle": "ESI sync",
+      "importFailed": "Import failed",
+      "invalidAmount": "Invalid amount format",
+      "parseFailedMessage": "Could not parse the clipboard transaction log",
+      "parseFailedTitle": "Recognition failed",
+      "priceRefreshFailedStatus": "Market refresh failed: {{error}}",
+      "priceRefreshFailedTitle": "Market refresh failed",
+      "priceRefreshStartedStatus": "Market-wide price refresh started",
+      "priceRefreshStartedToast": "Price refresh started",
+      "recordFailed": "Record failed",
+      "walletRecordedStatus": "Wallet balance recorded: {{amount}} ISK",
+      "walletRecordedTitle": "Wallet recorded",
+      "watchAddedTitle": "Added to watchlist",
+      "watchAddFailed": "Failed to add to watchlist",
+      "watchlistNote": "From the item query page"
+    },
+    "refine": {
+      "auto": "Auto",
+      "character": "Character",
+      "default": "Default",
+      "empty": "This item cannot be reprocessed",
+      "facility": "Facility",
+      "input": "Input",
+      "margin": "Margin",
+      "npcStation": "NPC station",
+      "output": "Output",
+      "playerStructure": "Player structure",
+      "profit": "Profit",
+      "qty": "Quantity",
+      "title": "Reprocessing outputs and prices",
+      "yield": "Yield {{value}}%",
+      "yieldPct": "Yield %"
+    },
+    "search": {
+      "title": "Quick item search"
+    },
+    "status": {
+      "dashboardLoadFailed": "Failed to load dashboard: {{error}}",
+      "ordersDegraded": "Failed to load orders (degraded): {{error}}",
+      "queryFailed": "Query failed: {{error}}"
+    },
+    "toasts": {
+      "copiedBestBuy": "Best buy price copied",
+      "copiedBestSell": "Best sell price copied",
+      "itemNameCopied": "Item name copied",
+      "orderCheckApplied": "Order check applied",
+      "orderCheckFailed": "Order check failed",
+      "pinTitle": "Window pin",
+      "pinUnsupported": "OS-level pinning is not supported in browser mode",
+      "queryFailed": "Query failed"
+    },
+    "toolbar": {
+      "advice": "1-tick market advice",
+      "allItems": "All items",
+      "askAi": "Ask AI",
+      "back": "Back",
+      "clear": "Clear",
+      "compare": "Add to compare",
+      "quickSearch": "Quick search",
+      "recent": "Recent searches",
+      "searchPlaceholder": "Enter item name or ID...",
+      "watch": "Watch"
+    },
+    "windows": {
+      "adviceTitle": "Market advice — {{name}}",
+      "compare": "Batch compare",
+      "selectItem": "Select an item"
+    }
   }
 }

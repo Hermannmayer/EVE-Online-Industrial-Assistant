@@ -703,5 +703,214 @@
       "tabProcurement": "缺料采购",
       "title": "决策工作台"
     }
+  },
+  "query": {
+    "ai": {
+      "analyzeItem": "请分析物品 {{name}} (type_id={{id}}) 在 {{region}} 的买卖价差、历史趋势与制造机会"
+    },
+    "allItems": {
+      "all": "全部",
+      "allGroups": "全部市场分类",
+      "category": "类别:",
+      "clearGroup": "清除节点筛选",
+      "count": "共 {{count}} 条",
+      "empty": "没有数据",
+      "loading": "加载中...",
+      "search": "搜索:",
+      "searchPlaceholder": "名称/ID...",
+      "status": "共 {{count}} 条物品 · {{region}}",
+      "title": "全物品浏览器"
+    },
+    "asset": {
+      "baseline": " · 基准 {{date}}",
+      "empty": "暂无资产快照记录，同步角色资产或记录钱包后将自动绘制 5 条走势曲线",
+      "range": "时间跨度",
+      "range7d": "近7天",
+      "rangeAll": "总",
+      "rangeMonth": "本月",
+      "rangeYear": "本年",
+      "tableLabel": "资产（表格显示）",
+      "title": "资产折线图"
+    },
+    "charts": {
+      "avgPrice": "均价",
+      "inventory": "库存材料",
+      "lineValue": "产线价值",
+      "orders": "挂单金额",
+      "total": "总计资产",
+      "volume": "成交量",
+      "wallet": "钱包余额"
+    },
+    "columns": {
+      "avgPrice": "均价",
+      "buyPrice": "买价",
+      "buyUnitPrice": "买单价",
+      "character": "角色",
+      "icon": "图标",
+      "item": "物品",
+      "location": "位置",
+      "material": "材料",
+      "position": "位次",
+      "positionTooltip": "{{detail}}（市场最优 {{price}}）",
+      "price": "价格",
+      "qty": "数量",
+      "refineOutputs": "产出材料",
+      "remainingTotal": "剩余/总量",
+      "sellPrice": "卖价",
+      "sellUnitPrice": "卖单价",
+      "station": "空间站",
+      "totalSell": "合计 (卖价)",
+      "valueIsk": "价值 (ISK)",
+      "volume": "体积",
+      "yield": "产率",
+      "zhName": "中文名"
+    },
+    "common": {
+      "refresh": "刷新",
+      "refreshMarket": "刷新行情",
+      "region": "区域:"
+    },
+    "detail": {
+      "backToDashboard": "回到看板",
+      "hideHistory": "隐藏90日趋势",
+      "historyTitle": "90 日历史行情（{{engine}}）",
+      "showHistory": "90日趋势图",
+      "volume": "体积 {{value}} m³"
+    },
+    "hub": {
+      "buy": "买单 ↓",
+      "hub": "中心",
+      "sell": "卖单 ↑",
+      "title": "5 个默认贸易中心的价格",
+      "tooltip": "{{hub}} · {{empire}} · 卖量 {{sellVolume}} / 买量 {{buyVolume}}",
+      "tooltipWithUpdated": "{{hub}} · {{empire}} · 卖量 {{sellVolume}} / 买量 {{buyVolume}} · 更新 {{time}}"
+    },
+    "liveOrders": {
+      "buyCount": "买单 · {{count}} 条",
+      "buyPrice": "复制买单价 {{price}}",
+      "emptyBuy": "暂无买单",
+      "emptySell": "暂无卖单",
+      "fetching": "正在获取…",
+      "offlineBuy": "离线/降级，暂无法获取实时买单",
+      "offlineSell": "离线/降级，暂无法获取实时卖单",
+      "ready": "准备就绪",
+      "sellCount": "卖单 · {{count}} 条",
+      "sellPrice": "复制卖单价 {{price}}",
+      "title": "订单列表"
+    },
+    "materials": {
+      "empty": "该物品没有制造配方",
+      "priceHub": "价格中心",
+      "qty": "制造数量",
+      "title": "制造所需的材料"
+    },
+    "occupancy": {
+      "empty": "没有可用的产线容量数据",
+      "loading": "读取中...",
+      "readyToDeliver": "待下线 {{count}}",
+      "title": "产线详情"
+    },
+    "openOrders": {
+      "buyCount": "买单 · {{count}} 笔",
+      "clipboardWallet": "剪贴板余额",
+      "diagnoseAi": "AI 诊断挂单",
+      "emptyBuy": "暂无买单记录",
+      "emptySell": "暂无卖单记录",
+      "includeCorpWallet": "钱包余额含军团钱包",
+      "lastSync": "上次 ESI 同步：{{time}}",
+      "readOrders": "读取订单",
+      "record": "记录",
+      "refreshing": "刷新中…",
+      "sellCount": "卖单 · {{count}} 笔",
+      "sync": "从 ESI 同步",
+      "syncAt": "ESI 同步：{{time}}",
+      "syncTooltip": "从 ESI 同步角色挂单与钱包余额",
+      "syncing": "同步中…",
+      "title": "挂单列表",
+      "wallet": "钱包",
+      "walletPlaceholder": "当前钱包 ISK"
+    },
+    "orderActions": {
+      "aiOrderPill": "挂单：{{count}} 笔",
+      "clipboardEmptyMessage": "请在游戏「钱包 → 交易记录」Ctrl+A/C 后重试",
+      "clipboardEmptyTitle": "剪贴板为空",
+      "clipboardWalletStatus": "剪贴板识别最新余额 {{amount}} ISK ({{time}})",
+      "clipboardWalletUpdated": "剪贴板余额已更新",
+      "corpWalletOff": "已关闭军团钱包统计",
+      "corpWalletOn": "已开启军团钱包统计（下次同步生效）",
+      "corpWalletToggleFailed": "切换失败",
+      "diagnosePrompt": "请诊断我当前的挂单列表（总计 {{total}} 笔：卖单 {{sell}} 笔、买单 {{buy}} 笔），重点排查被压单风险、资金占用效率，并给出改价与预警设置建议。",
+      "esiSyncFailedStatus": "ESI 同步失败：{{error}}",
+      "esiSyncFailedTitle": "ESI 同步失败",
+      "esiSyncStartedStatus": "已启动 ESI 挂单与钱包同步任务",
+      "esiSyncStartedToast": "已启动挂单与钱包同步任务",
+      "esiSyncTitle": "ESI 同步",
+      "importFailed": "导入失败",
+      "invalidAmount": "金额格式无效",
+      "parseFailedMessage": "未能解析剪贴板交易记录",
+      "parseFailedTitle": "识别失败",
+      "priceRefreshFailedStatus": "刷新行情失败：{{error}}",
+      "priceRefreshFailedTitle": "刷新行情失败",
+      "priceRefreshStartedStatus": "已启动全市场行情刷新任务",
+      "priceRefreshStartedToast": "已启动行情刷新任务",
+      "recordFailed": "记录失败",
+      "walletRecordedStatus": "已记录钱包余额 {{amount}} ISK",
+      "walletRecordedTitle": "已记录钱包",
+      "watchAddedTitle": "已加入关注",
+      "watchAddFailed": "加入关注失败",
+      "watchlistNote": "来自物品查询页"
+    },
+    "refine": {
+      "auto": "自动",
+      "character": "人物",
+      "default": "默认",
+      "empty": "该物品不可精炼",
+      "facility": "站点",
+      "input": "投入",
+      "margin": "利润率",
+      "npcStation": "NPC 空间站",
+      "output": "产出",
+      "playerStructure": "玩家设施",
+      "profit": "利润",
+      "qty": "数量",
+      "title": "精炼产物、价格",
+      "yield": "产率 {{value}}%",
+      "yieldPct": "产率%"
+    },
+    "search": {
+      "title": "快速搜索物品"
+    },
+    "status": {
+      "dashboardLoadFailed": "仪表盘加载失败：{{error}}",
+      "ordersDegraded": "获取订单失败（已降级）：{{error}}",
+      "queryFailed": "查询失败：{{error}}"
+    },
+    "toasts": {
+      "copiedBestBuy": "已复制买单价",
+      "copiedBestSell": "已复制卖单价",
+      "itemNameCopied": "已复制物品名称",
+      "orderCheckApplied": "挂单核对已应用",
+      "orderCheckFailed": "挂单核对失败",
+      "pinTitle": "置顶切换",
+      "pinUnsupported": "当前浏览器模式不支持 OS 级置顶",
+      "queryFailed": "查询失败"
+    },
+    "toolbar": {
+      "advice": "1-tick 市场建议",
+      "allItems": "全物品",
+      "askAi": "问 AI",
+      "back": "返回",
+      "clear": "清空",
+      "compare": "加入对比",
+      "quickSearch": "快速搜索",
+      "recent": "最近查询",
+      "searchPlaceholder": "输入物品名称或 ID...",
+      "watch": "关注"
+    },
+    "windows": {
+      "adviceTitle": "挂单建议 — {{name}}",
+      "compare": "批量对比",
+      "selectItem": "选择物品"
+    }
   }
 }

@@ -1,6 +1,7 @@
 /** 看板中栏，展示资产汇总、资产折线图、图例筛选与时间跨度。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { EChartsOption } from "echarts";
 import { RhineButton, RhineCard } from "../../../components/ui/RhineControls";
 import { RhineEChart } from "../../../components/chart/RhineEChart";
@@ -26,19 +27,22 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
   onRangeChange,
   onToggleSeries,
 }) => {
+  const { t } = useTranslation();
   const summaryRows = dashboard?.asset_summary ?? [];
   const seriesMeta = dashboard?.asset_series_meta ?? [];
 
   return (
-    <RhineCard title="资产折线图" className="h-full mx-1">
+    <RhineCard title={t("query.asset.title")} className="h-full mx-1">
       <div className="flex flex-col h-full p-2 gap-1.5 min-h-0">
         <div className="flex items-center justify-between gap-2 shrink-0">
           <span className="text-[11px] text-[var(--text-secondary)]">
-            资产（表格显示）
-            {dashboard?.asset_baseline_date ? ` · 基准 ${dashboard.asset_baseline_date}` : ""}
+            {t("query.asset.tableLabel")}
+            {dashboard?.asset_baseline_date
+              ? t("query.asset.baseline", { date: dashboard.asset_baseline_date })
+              : ""}
           </span>
           <RhineButton size="compact" onClick={onRefresh}>
-            刷新
+            {t("query.common.refresh")}
           </RhineButton>
         </div>
 
@@ -76,7 +80,7 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
         <div className="flex-1 min-h-[100px]">
           {(dashboard?.asset_history?.length ?? 0) === 0 ? (
             <div className="h-full flex items-center justify-center text-[11px] text-[var(--text-secondary)] text-center px-3">
-              暂无资产快照记录，同步角色资产或记录钱包后将自动绘制 5 条走势曲线
+              {t("query.asset.empty")}
             </div>
           ) : (
             <RhineEChart option={assetChartOption} height="100%" />
@@ -106,13 +110,13 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <span className="text-[11px] text-[var(--text-secondary)] shrink-0 mr-1">时间跨度</span>
+          <span className="text-[11px] text-[var(--text-secondary)] shrink-0 mr-1">{t("query.asset.range")}</span>
           {(
             [
-              ["7d", "近7天"],
-              ["month", "本月"],
-              ["year", "本年"],
-              ["all", "总"],
+              ["7d", t("query.asset.range7d")],
+              ["month", t("query.asset.rangeMonth")],
+              ["year", t("query.asset.rangeYear")],
+              ["all", t("query.asset.rangeAll")],
             ] as const
           ).map(([k, lbl]) => (
             <button

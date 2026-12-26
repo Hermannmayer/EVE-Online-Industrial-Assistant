@@ -1,6 +1,7 @@
 /** 看板左栏，展示产线容量汇总、按角色区分的产线槽位与状态。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineCard } from "../../../components/ui/RhineControls";
 import { tokenToCssColor } from "../format";
 import type { DashboardResp } from "../types";
@@ -10,14 +11,15 @@ export interface OccupancyPanelProps {
 }
 
 export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard }) => {
+  const { t } = useTranslation();
   const occBlocks = dashboard?.occupancy?.by_char ?? [];
 
   return (
-    <RhineCard title="产线详情" className="h-full mr-1" rhineFrame>
+    <RhineCard title={t("query.occupancy.title")} className="h-full mr-1" rhineFrame>
       <div className="flex flex-col h-full p-2 gap-1.5 min-h-0">
         <div className="flex items-center justify-between gap-1.5 shrink-0">
           <span className="text-[11px] text-[var(--text-secondary)] truncate">
-            {dashboard?.occupancy?.summary || "读取中..."}
+            {dashboard?.occupancy?.summary || t("query.occupancy.loading")}
           </span>
           <RhineBadge tone={dashboard?.parquet_ready ? "green" : "yellow"}>
             {dashboard?.parquet_ready ? "Parquet" : "SQLite"}
@@ -27,7 +29,7 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard }) => 
         <div className="flex-1 min-h-0 overflow-auto space-y-2 pr-0.5">
           {occBlocks.length === 0 ? (
             <div className="py-6 text-center text-[11px] text-[var(--text-secondary)]">
-              没有可用的产线容量数据
+              {t("query.occupancy.empty")}
             </div>
           ) : (
             occBlocks.map((block) => (
@@ -81,7 +83,9 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard }) => 
                         {line.active}/{line.max}
                       </span>
                       <span className="text-right text-[10px] text-[var(--accent-orange)] tabular-nums truncate">
-                        {line.readyN > 0 ? `待下线 ${line.readyN}` : ""}
+                        {line.readyN > 0
+                          ? t("query.occupancy.readyToDeliver", { count: line.readyN })
+                          : ""}
                       </span>
                     </div>
                   );

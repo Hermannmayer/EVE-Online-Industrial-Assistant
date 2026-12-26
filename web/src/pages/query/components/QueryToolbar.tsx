@@ -1,6 +1,7 @@
 /** 查询页工具栏，展示物品搜索、全物品入口、快捷操作与区域选择。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
 import { TRADE_HUBS } from "../../../theme/tokens";
@@ -53,10 +54,12 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
   region,
   onRegionChange,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <div className="flex items-center gap-2 shrink-0 flex-wrap">
       <RhineButton variant={showAllItems ? "primary" : "default"} onClick={onAllItems}>
-        {showAllItems ? "返回" : "全物品"}
+        {showAllItems ? t("query.toolbar.back") : t("query.toolbar.allItems")}
       </RhineButton>
 
       {!showAllItems && (
@@ -69,7 +72,7 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
               debounceMs={120}
               onDebouncedChange={onDebouncedQueryChange}
               onSubmit={onSubmitSearch}
-              placeholder="输入物品名称或 ID..."
+              placeholder={t("query.toolbar.searchPlaceholder")}
               className="w-full"
             />
           </div>
@@ -78,7 +81,7 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
             <div className="absolute left-0 top-full mt-1 z-40 w-full min-w-[280px] max-h-72 overflow-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl">
               {suggestions.length === 0 && (
                 <div className="px-2.5 py-1 text-[10px] text-[var(--text-secondary)] border-b border-[var(--border)]">
-                  最近查询
+                  {t("query.toolbar.recent")}
                 </div>
               )}
               {dropdownList.map((s) => (
@@ -100,35 +103,35 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
       )}
 
       <RhineButton size="compact" onClick={onClear}>
-        清空
+        {t("query.toolbar.clear")}
       </RhineButton>
 
       <RhineButton size="compact" onClick={onOpenSearchDialog}>
-        快速搜索
+        {t("query.toolbar.quickSearch")}
       </RhineButton>
 
       <div className="flex-1" />
 
       <RhineButton size="compact" onClick={onCompare}>
-        加入对比
+        {t("query.toolbar.compare")}
       </RhineButton>
 
       {selectedId && !showAllItems && (
         <>
           <RhineButton size="compact" onClick={onAdvice}>
-            1-tick 市场建议
+            {t("query.toolbar.advice")}
           </RhineButton>
           <RhineButton size="compact" onClick={() => void onAddToWatchlist()}>
-            关注
+            {t("query.toolbar.watch")}
           </RhineButton>
           <RhineButton size="compact" icon="star" onClick={onAskAi}>
-            问 AI
+            {t("query.toolbar.askAi")}
           </RhineButton>
         </>
       )}
 
       <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-primary)]">
-        <span>区域:</span>
+        <span>{t("query.common.region")}</span>
         <select
           value={region}
           onChange={(e) => onRegionChange(e.target.value)}

@@ -1,6 +1,7 @@
 /** 生成查询页资产折线图与 90 日历史行情图的 ECharts 配置。 */
 
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import type { EChartsOption } from "echarts";
 import { formatAxisMoney, tokenToHex } from "../format";
 import type { DashboardResp, ItemDetailResp } from "../types";
@@ -10,17 +11,18 @@ export function useQueryCharts(
   hiddenSeries: Record<string, boolean>,
   detail: ItemDetailResp | null
 ) {
+  const { t } = useTranslation();
   const assetChartOption = useMemo<EChartsOption>(() => {
     const rows = dashboard?.asset_history ?? [];
     const dates = rows.map((r) => String(r.date ?? r.snap_date ?? ""));
     const meta = dashboard?.asset_series_meta?.length
       ? dashboard.asset_series_meta
       : [
-          { key: "total", label: "总计资产", color_token: "PRIMARY" },
-          { key: "orders", label: "挂单金额", color_token: "ACCENT_GREEN" },
-          { key: "inventory", label: "库存材料", color_token: "ACCENT_CYAN" },
-          { key: "line_value", label: "产线价值", color_token: "ACCENT_PURPLE" },
-          { key: "wallet", label: "钱包余额", color_token: "ACCENT_YELLOW" },
+          { key: "total", label: t("query.charts.total"), color_token: "PRIMARY" },
+          { key: "orders", label: t("query.charts.orders"), color_token: "ACCENT_GREEN" },
+          { key: "inventory", label: t("query.charts.inventory"), color_token: "ACCENT_CYAN" },
+          { key: "line_value", label: t("query.charts.lineValue"), color_token: "ACCENT_PURPLE" },
+          { key: "wallet", label: t("query.charts.wallet"), color_token: "ACCENT_YELLOW" },
         ];
     const activeSeries = meta.filter((m) => !hiddenSeries[m.key]);
     return {
@@ -43,7 +45,7 @@ export function useQueryCharts(
         itemStyle: { color: tokenToHex(m.color_token) },
       })),
     };
-  }, [dashboard, hiddenSeries]);
+  }, [dashboard, hiddenSeries, t]);
 
   const historyChartOption = useMemo<EChartsOption>(() => {
     const rows = detail?.history ?? [];
@@ -63,7 +65,7 @@ export function useQueryCharts(
       ],
       series: [
         {
-          name: "均价",
+          name: t("query.charts.avgPrice"),
           type: "line" as const,
           data: rows.map((r) => r.average),
           smooth: true,
@@ -73,7 +75,7 @@ export function useQueryCharts(
           yAxisIndex: 0,
         },
         {
-          name: "成交量",
+          name: t("query.charts.volume"),
           type: "bar" as const,
           data: rows.map((r) => r.volume),
           itemStyle: { color: "rgba(34, 211, 238, 0.45)" },
@@ -82,7 +84,7 @@ export function useQueryCharts(
         },
       ],
     };
-  }, [detail]);
+  }, [detail, t]);
 
   return { assetChartOption, historyChartOption };
 }

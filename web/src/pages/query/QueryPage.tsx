@@ -1,6 +1,7 @@
 /** 查询页入口：组装工具栏、全物品浏览器、详情视图与看板视图。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { CompareItemsDialog } from "../../components/dialogs/AdvancedDialogs";
 import { MarketAdviceDialog } from "../../components/dialogs/ExtendedDialogs";
 import { ItemSearchDialog, OrderChangeDialog } from "../../components/dialogs/QueryDialogs";
@@ -13,6 +14,7 @@ import { useQueryPage } from "./hooks/useQueryPage";
 export { AllItemsBrowser };
 
 export const QueryPage: React.FC = () => {
+  const { t } = useTranslation();
   const query = useQueryPage();
   const { showAllItems, selectedId, detail, statusText, busy } = query;
 
@@ -132,7 +134,7 @@ export const QueryPage: React.FC = () => {
         open={query.searchDialogOpen}
         onOpenChange={query.setSearchDialogOpen}
         onSelect={query.handleSelectSearchResult}
-        title="快速搜索物品"
+        title={t("query.search.title")}
       />
       <OrderChangeDialog
         open={query.orderChangeOpen}

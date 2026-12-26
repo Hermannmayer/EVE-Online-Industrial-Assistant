@@ -1,6 +1,7 @@
 /** 物品详情视图，组合详情头部、90 日趋势与四个详情面板。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import type { EChartsOption } from "echarts";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { RhineBadge, RhineButton, RhineCard, RhineSplitView } from "../../../components/ui/RhineControls";
@@ -37,6 +38,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
   liveOrders: liveOrdersPanel,
   materials,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <div className="flex flex-col h-full gap-1.5 min-h-0">
       <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex-wrap">
@@ -47,7 +50,9 @@ export const DetailView: React.FC<DetailViewProps> = ({
           </span>
           <span className="text-[11px] font-mono text-[var(--text-secondary)]">#{selectedId}</span>
           {detail?.item.volume !== undefined && (
-            <RhineBadge tone="cyan">体积 {fmtExact(detail.item.volume)} m³</RhineBadge>
+            <RhineBadge tone="cyan">
+              {t("query.detail.volume", { value: fmtExact(detail.item.volume) })}
+            </RhineBadge>
           )}
           {detail?.hub_summary && (
             <span className="text-[11px] text-[var(--text-secondary)] truncate hidden md:inline">
@@ -61,17 +66,19 @@ export const DetailView: React.FC<DetailViewProps> = ({
             variant={showHistoryChart ? "primary" : "default"}
             onClick={onToggleHistoryChart}
           >
-            {showHistoryChart ? "隐藏90日趋势" : "90日趋势图"}
+            {showHistoryChart ? t("query.detail.hideHistory") : t("query.detail.showHistory")}
           </RhineButton>
           <RhineButton size="compact" onClick={onBackToBoard}>
-            回到看板
+            {t("query.detail.backToDashboard")}
           </RhineButton>
         </div>
       </div>
 
       {showHistoryChart && (
         <RhineCard
-          title={`90 日历史行情（${dashboard?.parquet_ready ? "DuckDB Parquet" : "SQLite"}）`}
+          title={t("query.detail.historyTitle", {
+            engine: dashboard?.parquet_ready ? "DuckDB Parquet" : "SQLite",
+          })}
           className="h-[190px] shrink-0"
         >
           <RhineEChart option={historyChartOption} height="100%" />

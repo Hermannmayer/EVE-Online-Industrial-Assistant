@@ -1,6 +1,7 @@
 /** 管理查询页钱包输入、关注、军团钱包、ESI 同步、行情刷新与挂单 AI 诊断操作。 */
 
 import type { Dispatch, SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 import { apiSend } from "../../../lib/api";
 import { readFromClipboard } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -36,6 +37,7 @@ export function useQueryOrderActions({
   setEsiSyncBusy,
   loadDashboard,
 }: UseQueryOrderActionsOptions) {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const askAi = useShellStore((s) => s.askAi);
@@ -43,10 +45,12 @@ export function useQueryOrderActions({
   const handleToggleCorpWallet = async (checked: boolean) => {
     try {
       await apiSend("POST", `/api/query/dashboard/corp-wallet?enabled=${checked ? "true" : "false"}`);
-      setOrderStatusMsg(checked ? "已开启军团钱包统计（下次同步生效）" : "已关闭军团钱包统计");
+      setOrderStatusMsg(
+        checked ? t("query.orderActions.corpWalletOn") : t("query.orderActions.corpWalletOff")
+      );
       await loadDashboard(rangeKey);
     } catch (err) {
-      pushToast("切换失败", String(err), "error");
+      pushToast(t("query.orderActions.corpWalletToggleFailed"), String(err), "error");
     }
   };
 
@@ -59,22 +63,30 @@ export function useQueryOrderActions({
         { amount_text: walletInput.trim(), apply: true }
       );
       if (!res.ok) {
-        pushToast("记录失败", res.error || "金额格式无效", "warning");
+        pushToast(
+          t("query.orderActions.recordFailed"),
+          res.error || t("query.orderActions.invalidAmount"),
+          "warning"
+        );
         return;
       }
-      setOrderStatusMsg(`已记录钱包余额 ${res.wallet_text} ISK`);
+      setOrderStatusMsg(t("query.orderActions.walletRecordedStatus", { amount: res.wallet_text }));
       setWalletInput(formatWalletDisplay(res.wallet_text ?? walletInput));
-      pushToast("已记录钱包", `${res.wallet_text} ISK`, "success");
+      pushToast(t("query.orderActions.walletRecordedTitle"), `${res.wallet_text} ISK`, "success");
       await loadDashboard(rangeKey);
     } catch (err) {
-      pushToast("记录失败", String(err), "error");
+      pushToast(t("query.orderActions.recordFailed"), String(err), "error");
     }
   };
 
   const handlePasteWalletJournal = async () => {
     const raw = await readFromClipboard();
     if (!raw.trim()) {
-      pushToast("剪贴板为空", "请在游戏「钱包 → 交易记录」Ctrl+A/C 后重试", "warning");
+      pushToast(
+        t("query.orderActions.clipboardEmptyTitle"),
+        t("query.orderActions.clipboardEmptyMessage"),
+        "warning"
+      );
       return;
     }
     try {
@@ -84,14 +96,27 @@ export function useQueryOrderActions({
         { raw_text: raw, apply: true }
       );
       if (!res.ok) {
-        pushToast("识别失败", res.error || "未能解析剪贴板交易记录", "warning");
+        pushToast(
+          t("query.orderActions.parseFailedTitle"),
+          res.error || t("query.orderActions.parseFailedMessage"),
+          "warning"
+        );
         return;
       }
-      setOrderStatusMsg(`剪贴板识别最新余额 ${res.wallet_text} ISK (${res.latest_time || ""})`);
-      pushToast("剪贴板余额已更新", `${res.wallet_text} ISK`, "success");
+      setOrderStatusMsg(
+        t("query.orderActions.clipboardWalletStatus", {
+          amount: res.wallet_text,
+          time: res.latest_time || "",
+        })
+      );
+      pushToast(
+        t("query.orderActions.clipboardWalletUpdated"),
+        `${res.wallet_text} ISK`,
+        "success"
+      );
       await loadDashboard(rangeKey);
     } catch (err) {
-      pushToast("导入失败", String(err), "error");
+      pushToast(t("query.orderActions.importFailed"), String(err), "error");
     }
   };
 
@@ -101,11 +126,15 @@ export function useQueryOrderActions({
       await apiSend("POST", "/api/pulse/watchlist", {
         type_id: selectedId,
         region,
-        note: "来自物品查询页",
+        note: t("query.orderActions.watchlistNote"),
       });
-      pushToast("已加入关注", `${detail?.item.zh_name || selectedId} (${region})`, "success");
+      pushToast(
+        t("query.orderActions.watchAddedTitle"),
+        `${detail?.item.zh_name || selectedId} (${region})`,
+        "success"
+      );
     } catch (err) {
-      pushToast("加入关注失败", String(err), "error");
+      pushToast(t("query.orderActions.watchAddFailed"), String(err), "error");
     }
   };
 
@@ -119,11 +148,15 @@ export function useQueryOrderActions({
       await apiSend("POST", "/api/query/orders/esi-sync", {
         include_corp: Boolean(dashboard?.corp_wallet_setting),
       });
-      setOrderStatusMsg("已启动 ESI 挂单与钱包同步任务");
-      pushToast("ESI 同步", "已启动挂单与钱包同步任务", "info");
+      setOrderStatusMsg(t("query.orderActions.esiSyncStartedStatus"));
+      pushToast(
+        t("query.orderActions.esiSyncTitle"),
+        t("query.orderActions.esiSyncStartedToast"),
+        "info"
+      );
     } catch (err) {
-      setOrderStatusMsg(`ESI 同步失败：${String(err)}`);
-      pushToast("ESI 同步失败", String(err), "error");
+      setOrderStatusMsg(t("query.orderActions.esiSyncFailedStatus", { error: String(err) }));
+      pushToast(t("query.orderActions.esiSyncFailedTitle"), String(err), "error");
     } finally {
       setEsiSyncBusy(false);
     }
@@ -133,11 +166,11 @@ export function useQueryOrderActions({
     if (isSyncBusy) return;
     try {
       await apiSend("POST", "/api/system/data-sync/prices?force=true");
-      setOrderStatusMsg("已启动全市场行情刷新任务");
-      pushToast("刷新行情", "已启动行情刷新任务", "info");
+      setOrderStatusMsg(t("query.orderActions.priceRefreshStartedStatus"));
+      pushToast(t("query.common.refreshMarket"), t("query.orderActions.priceRefreshStartedToast"), "info");
     } catch (err) {
-      setOrderStatusMsg(`刷新行情失败：${String(err)}`);
-      pushToast("刷新行情失败", String(err), "error");
+      setOrderStatusMsg(t("query.orderActions.priceRefreshFailedStatus", { error: String(err) }));
+      pushToast(t("query.orderActions.priceRefreshFailedTitle"), String(err), "error");
     }
   };
 
@@ -147,7 +180,9 @@ export function useQueryOrderActions({
     const buyOrders = dashboard?.buy_orders ?? [];
     addAiContextPill({
       id: "orders:overview",
-      label: `挂单：${orderSummary?.total_count ?? sellOrders.length + buyOrders.length} 笔`,
+      label: t("query.orderActions.aiOrderPill", {
+        count: orderSummary?.total_count ?? sellOrders.length + buyOrders.length,
+      }),
       type: "open_orders",
       data: {
         total_count: orderSummary?.total_count ?? sellOrders.length + buyOrders.length,
@@ -161,9 +196,11 @@ export function useQueryOrderActions({
       },
     });
     askAi(
-      `请诊断我当前的挂单列表（总计 ${orderSummary?.total_count ?? sellOrders.length + buyOrders.length} 笔：卖单 ${
-        orderSummary?.sell_count ?? sellOrders.length
-      } 笔、买单 ${orderSummary?.buy_count ?? buyOrders.length} 笔），重点排查被压单风险、资金占用效率，并给出改价与预警设置建议。`
+      t("query.orderActions.diagnosePrompt", {
+        total: orderSummary?.total_count ?? sellOrders.length + buyOrders.length,
+        sell: orderSummary?.sell_count ?? sellOrders.length,
+        buy: orderSummary?.buy_count ?? buyOrders.length,
+      })
     );
   };
 
