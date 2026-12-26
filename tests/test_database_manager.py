@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-import Main
 from core import paths, single_instance
+from scripts import migrate_split_db as legacy_migrations
 from services import database_manager as dm
 from services import db_backup, db_locks, init_check, user_settings
 from services import schema_migrations as sm
@@ -305,6 +305,7 @@ def test_parallel_write_no_locked_error(tmp_path):
 
 # ── Merged from test_phase0_persistence.py ──
 
+
 def test_p0_1_nested_connect_uses_savepoint_and_preserves_outer_tx(tmp_path, monkeypatch):
     """验证嵌套 DatabaseManager.connect 使用 SAVEPOINT，内层回滚不破坏外层事务。"""
     user_db = tmp_path / "user.db"
@@ -395,8 +396,8 @@ def test_p0_3_migrate_blueprint_db_preserves_ddl_and_indexes(tmp_path, monkeypat
     """验证 _migrate_blueprint_db 保留主键/约束/索引并先原子替换正式文件再删旧表。"""
     ref_db = tmp_path / "reference.db"
     bp_db = tmp_path / "blueprint.db"
-    monkeypatch.setattr(Main, "REF_DB_PATH", str(ref_db))
-    monkeypatch.setattr(Main, "BP_DB_PATH", str(bp_db))
+    monkeypatch.setattr(legacy_migrations, "REF_DB_PATH", str(ref_db))
+    monkeypatch.setattr(legacy_migrations, "BP_DB_PATH", str(bp_db))
 
     conn = sqlite3.connect(str(ref_db))
     conn.execute("CREATE TABLE item (type_id INTEGER PRIMARY KEY, zh_name TEXT)")
@@ -413,7 +414,7 @@ def test_p0_3_migrate_blueprint_db_preserves_ddl_and_indexes(tmp_path, monkeypat
     conn.commit()
     conn.close()
 
-    Main._migrate_blueprint_db()
+    legacy_migrations._migrate_blueprint_db()
 
     assert bp_db.exists()
     assert not Path(f"{bp_db}.tmp").exists()
@@ -523,6 +524,7 @@ def test_p0_5_schema_migration_rollback_and_v20_detach_safety(tmp_path, monkeypa
 
 
 # ── Merged from test_phase1_persistence_base.py ──
+
 
 def test_paths_db_path_dynamic_and_aliases(tmp_path, monkeypatch):
     monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(tmp_path))
@@ -765,6 +767,7 @@ def test_blueprint_repository_materials_region_filter(tmp_path, monkeypatch):
 
 
 # ── Merged from test_adversarial_audit_fixes.py (db barrier & locks) ──
+
 
 def test_a2_database_manager_maintenance_barrier():
     from services.database_manager import DatabaseManager

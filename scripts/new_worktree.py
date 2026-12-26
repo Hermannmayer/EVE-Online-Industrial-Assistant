@@ -42,7 +42,7 @@ def path_exists(p: Path) -> bool:
 
 
 def _long(p: str | Path) -> str:
-    """带 \\\\?\\ 前缀的绝对路径 —— .venv 里 PySide6 的路径会超 MAX_PATH，裸路径访问报 WinError 145/206。"""
+    """带 \\\\?\\ 前缀的绝对路径 —— 深层虚拟环境依赖路径可能超 MAX_PATH，裸路径访问报 WinError 145/206。"""
     s = os.path.abspath(str(p))
     return s if s.startswith("\\\\?\\") else "\\\\?\\" + s
 
@@ -85,8 +85,8 @@ def _unlink_long(s: str) -> None:
 def purge_tree(p: Path) -> int:
     """删掉 p 整棵子树（含 p 自身），返回没删掉的条目数。
 
-    `git worktree remove` 删不动 .venv —— PySide6 的 qml 路径超 MAX_PATH，报 WinError 145
-    「目录不是空的」，结果是注册项注销了、800MB 文件留在原地。这里兜底。
+    `git worktree remove` 可能删不动 .venv —— 深层依赖路径超 MAX_PATH 会报 WinError 145
+    「目录不是空的」，结果是注册项注销了、大量文件留在原地。这里兜底。
 
     必须自己走而不能直接 rmtree：**junction 会被 `os.path.islink()` 当成普通目录**
     （它看的是 reparse tag 不是 symlink tag），而 `DirEntry.is_dir(follow_symlinks=False)`

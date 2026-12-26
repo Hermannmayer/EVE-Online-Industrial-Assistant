@@ -1,4 +1,4 @@
-"""基础工具与构建启动测试：日志、路径、格式化、热重载、崩溃转储、环境守卫、发布打包与 dev 启动器。"""
+"""基础工具与构建测试：日志、路径、格式化、热重载、崩溃转储、环境守卫与发布打包。"""
 
 from __future__ import annotations
 
@@ -10,13 +10,10 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 
 import build_release as br
-import dev
 from core import hot_reload, paths
 from core.diagnostics import _thread_excepthook, install_background_hooks, write_crash_dump
 from core.formatting import fmt_isk_exact, fmt_tag
@@ -100,9 +97,9 @@ class TestHotReload:
 
 
 class TestAppRoot:
-    def test_app_root_contains_main_py(self):
+    def test_app_root_contains_project_metadata(self):
         root = app_root()
-        assert os.path.isfile(os.path.join(root, "Main.py"))
+        assert os.path.isfile(os.path.join(root, "pyproject.toml"))
 
     def test_app_root_is_absolute(self):
         assert os.path.isabs(app_root())
@@ -418,255 +415,3 @@ def test_organize_release_checkpoints_wal_before_copy(tmp_path, monkeypatch):
             copied.close()
     finally:
         conn.close()
-
-
-# ── dev launcher ─────────────────────────────────────────────────
-
-
-def test_build_args_includes_hot_reload():
-    args = dev.build_args(debug=False)
-    assert str(dev.ROOT / "Main.py") in args
-    assert "--hot-reload" in args
-    assert "--debug" not in args
-
-
-def test_build_args_debug_combo():
-    args = dev.build_args(debug=True)
-    assert "--hot-reload" in args
-    assert "--debug" in args
-
-
-def test_start_app_passes_args_to_popen(monkeypatch):
-    captured = {}
-
-    def fake_popen(args, **kw):
-        captured["args"] = args
-        captured["kw"] = kw
-        return MagicMock()
-
-    monkeypatch.setattr(dev.subprocess, "Popen", fake_popen)
-    dev.start_app(debug=True)
-    assert captured["kw"]["cwd"] == dev.ROOT
-    assert "--hot-reload" in captured["args"]
-    assert "--debug" in captured["args"]
-
-
-def test_main_acquires_and_releases_dev_lock(monkeypatch, tmp_path):
-    monkeypatch.setattr(dev, "DEV_LOCK", tmp_path / "dev.lock")
-    monkeypatch.setattr(dev, "_run", MagicMock())
-    calls = []
-    monkeypatch.setattr(dev, "try_lock", lambda **kw: calls.append(("try", kw)) or True)
-    monkeypatch.setattr(dev, "unlock", lambda **kw: calls.append(("unlock", kw)))
-    dev.main()
-    assert calls == [
-        ("try", {"lock_file": tmp_path / "dev.lock"}),
-        ("unlock", {"lock_file": tmp_path / "dev.lock"}),
-    ]
-    dev._run.assert_called_once_with()
-
-
-def test_main_exits_1_when_lock_failed(monkeypatch, tmp_path):
-    monkeypatch.setattr(dev, "DEV_LOCK", tmp_path / "dev.lock")
-    monkeypatch.setattr(dev, "try_lock", lambda **kw: False)
-    monkeypatch.setattr(dev, "_run", MagicMock())
-    with pytest.raises(SystemExit) as e:
-        dev.main()
-    assert e.value.code == 1
-
-
-def test_mtime_changed_ignores_unchanged(tmp_path):
-    f = tmp_path / "x.py"
-    f.write_text("a", encoding="utf-8")
-    base = {os.path.normcase(str(f.resolve())): f.stat().st_mtime}
-    assert dev._mtime_changed(base, f) is False
-    assert base[os.path.normcase(str(f.resolve()))] == f.stat().st_mtime
-
-
-def test_mtime_changed_detects_real_edit(tmp_path):
-    f = tmp_path / "x.py"
-    f.write_text("a", encoding="utf-8")
-    st = f.stat()
-    base = {os.path.normcase(str(f.resolve())): st.st_mtime}
-    os.utime(f, (st.st_atime, st.st_mtime + 10))
-    assert dev._mtime_changed(base, f) is True
-    assert base[os.path.normcase(str(f.resolve()))] == pytest.approx(f.stat().st_mtime)
-
-
-def test_mtime_changed_new_file_is_change(tmp_path):
-    f = tmp_path / "new.py"
-    f.write_text("x", encoding="utf-8")
-    assert dev._mtime_changed({}, f) is True
-
-
-def test_wait_and_cleanup_settles_after_force_kill(monkeypatch):
-    proc = MagicMock()
-    proc.poll.return_value = None
-    sleeps: list[float] = []
-    calls = {"n": 0}
-
-    def _wait(_timeout):
-        calls["n"] += 1
-        if calls["n"] in (1, 2):
-            raise dev.subprocess.TimeoutExpired(dev.build_args(), 5)
-        return 0
-
-    proc.wait.side_effect = _wait
-    monkeypatch.setattr(dev, "write_trigger", MagicMock())
-    monkeypatch.setattr(dev, "time", SimpleNamespace(sleep=sleeps.append))
-
-    dev._wait_and_cleanup(proc)
-
-    assert sleeps == [dev.FORCE_KILL_SETTLE]
-    proc.terminate.assert_called_once_with()
-    proc.kill.assert_called_once_with()
-
-
-def test_restart_state_continuous_changes_push_debounce():
-    s = dev.RestartState(debounce=12.0, cooldown=15.0)
-    s.on_change(0)
-    s.on_change(4)
-    s.on_change(8)
-    assert s.should_restart(9) is False
-    assert s.should_restart(19) is False
-    assert s.should_restart(20) is True
-
-
-def test_restart_state_batch_fires_once_then_cooldown():
-    s = dev.RestartState(debounce=12.0, cooldown=15.0)
-    s.on_change(0)
-    assert s.should_restart(12) is True
-    s.mark_restarted(12)
-    assert s.should_restart(20) is False
-    assert s.should_restart(30) is False
-    s.on_change(30)
-    assert s.should_restart(41) is False
-    assert s.should_restart(42) is True
-
-
-def test_restart_state_change_during_cooldown_still_counts():
-    s = dev.RestartState(debounce=12.0, cooldown=15.0)
-    s.on_change(0)
-    s.mark_restarted(12)
-    s.on_change(13)
-    assert s.should_restart(20) is False
-    assert s.should_restart(26) is False
-    assert s.should_restart(27) is True
-
-
-def test_restart_state_no_change_no_restart():
-    s = dev.RestartState(debounce=12.0, cooldown=15.0)
-    assert s.should_restart(1000) is False
-
-
-def test_ignore_dirs_excludes_background_agent_files():
-    for d in (".claude", "tests", "scripts", "tools", "data", "database", "docs", "build"):
-        assert d in dev.IGNORE_DIRS, f"缺少 IGNORE_DIRS 条目: {d}"
-
-
-def test_is_watched_path_filters_background_vs_source(tmp_path):
-    wat = dev._is_watched_path
-    root = tmp_path
-    assert wat(root / "core" / "logger.py") is True
-    assert wat(root / "services" / "plan_decompose.py") is True
-    assert wat(root / "Main.py") is True
-    assert wat(root / ".claude" / "worktrees" / "z" / "dev.py") is False
-    assert wat(root / "tests" / "test_dev.py") is False
-    assert wat(root / "scripts" / "migrate_split_db.py") is False
-    assert wat(root / "tools" / "some_script.py") is False
-    assert wat(root / "data" / "settings.json") is False
-    assert wat(root / "database" / "user.db") is False
-    assert wat(root / "docs" / "x.md") is False
-
-
-def test_agent_edit_sequence_restarts_once_after_quiet(tmp_path):
-    root = tmp_path
-    core = root / "core"
-    core.mkdir()
-    tests_dir = root / "tests"
-    tests_dir.mkdir()
-    wt = root / ".claude" / "worktrees" / "z"
-    wt.mkdir(parents=True)
-
-    src = core / "logger.py"
-    tst = tests_dir / "test_x.py"
-    work = wt / "dev.py"
-    for p in (src, tst, work):
-        p.write_text("a", encoding="utf-8")
-
-    state = dev.RestartState(debounce=12.0, cooldown=15.0)
-    known = {os.path.normcase(str(p)): p.stat().st_mtime for p in (src, tst, work)}
-
-    def _agent_edit(path: Path) -> bool:
-        st = path.stat()
-        os.utime(path, (st.st_atime, st.st_mtime + 1))
-        if not dev._is_watched_path(path):
-            return False
-        if not dev._mtime_changed(known, path):
-            return False
-        state.on_change(1.0)
-        return True
-
-    assert _agent_edit(tst) is False
-    assert _agent_edit(work) is False
-    assert state.restart_scheduled is False
-
-    assert _agent_edit(src) is True
-    assert state.restart_scheduled is True
-    assert state.should_restart(1.0) is False
-    assert state.should_restart(12.0) is False
-    assert state.should_restart(13.0) is True
-
-    state.mark_restarted(13.0)
-    assert state.should_restart(20.0) is False
-
-
-def _fake_proc():
-    class _FakeProc:
-        def wait(self) -> int:
-            return 0
-
-    return _FakeProc()
-
-
-def _spawn_fresh(monkeypatch, tmp_path, keep: bool, seed_existing: bool = False):
-    env_dir = tmp_path / "fresh_env"
-    if seed_existing:
-        env_dir.mkdir(parents=True, exist_ok=True)
-        (env_dir / "database").mkdir(exist_ok=True)
-        marker = env_dir / "database" / "reference.db"
-        marker.write_text("old-data", encoding="utf-8")
-        assert marker.exists()
-    monkeypatch.setattr(dev, "FRESH_ENV_DIR", env_dir)
-
-    spawned: dict = {}
-
-    def fake_popen(cmd, cwd, env):
-        spawned["cmd"] = cmd
-        spawned["cwd"] = cwd
-        spawned["env"] = env
-        return _fake_proc()
-
-    monkeypatch.setattr(dev.subprocess, "Popen", fake_popen)
-    dev.start_fresh(keep=keep)
-    return spawned, env_dir
-
-
-class TestStartFresh:
-    def test_reset_cleans_old_data(self, monkeypatch, tmp_path):
-        spawned, env_dir = _spawn_fresh(monkeypatch, tmp_path, keep=False, seed_existing=True)
-        marker = env_dir / "database" / "reference.db"
-        assert not marker.exists(), "重置模式应清空旧数据"
-        assert env_dir.is_dir(), "隔离目录应已重建"
-        assert spawned["cmd"] == [sys.executable, str(dev.ROOT / "Main.py"), "--force"]
-        assert spawned["env"][dev.FRESH_ENV_VAR] == str(env_dir)
-        assert "--hot-reload" not in spawned["cmd"]
-
-    def test_keep_preserves_data(self, monkeypatch, tmp_path):
-        spawned, env_dir = _spawn_fresh(monkeypatch, tmp_path, keep=True, seed_existing=True)
-        marker = env_dir / "database" / "reference.db"
-        assert marker.exists(), "keep 模式应保留旧数据"
-        assert marker.read_text(encoding="utf-8") == "old-data"
-        assert spawned["env"][dev.FRESH_ENV_VAR] == str(env_dir)
-
-    def test_fresh_env_under_project_root(self):
-        assert dev.FRESH_ENV_DIR == dev.ROOT / "fresh_env"
