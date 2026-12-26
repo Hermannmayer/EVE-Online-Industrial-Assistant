@@ -74,7 +74,7 @@ def test_no_third_party_http_imports() -> None:
     """AI 链路只用标准库：不得 import `httpx` / `requests`。"""
     targets = [
         *_ai_tools_py_files(),
-        REPO_ROOT / "services" / "ai" / "ai_client.py",
+        *(REPO_ROOT / "services" / "ai" / "ai_client").glob("*.py"),
         REPO_ROOT / "services" / "ai" / "ai_chat_store.py",
         REPO_ROOT / "services" / "ai" / "ai_settings.py",
     ]
@@ -98,7 +98,7 @@ def test_no_esi_endpoint_in_ai_chain() -> None:
     """
     targets = [
         *_ai_tools_py_files(),
-        REPO_ROOT / "services" / "ai" / "ai_client.py",
+        *(REPO_ROOT / "services" / "ai" / "ai_client").glob("*.py"),
     ]
     for path in targets:
         tree = ast.parse(path.read_text(encoding="utf-8"))
