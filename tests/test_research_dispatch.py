@@ -295,7 +295,7 @@ class TestProcurementIncludesScienceMaterials:
 
     def test_invention_materials_reach_procurement(self, research_db):
         """总尝试 2 次 → 数据核心各 2 个 + 解码器 2 个，且都按卖价进了待采购金额。"""
-        from services.plan_aggregator import aggregate_procurement
+        from services.industry.plan_aggregator import aggregate_procurement
 
         plan = _plan("invention", decryptor_type_id=DECRYPTOR_AMPLIFIED, runs=2)
         with research_db.connect("user", "ref", "bp", "mkt") as conn:
@@ -320,7 +320,7 @@ class TestMaterialsSummaryIncludesScienceMaterials:
     """
 
     def test_invention_materials_reach_materials_summary(self, research_db):
-        from services.industry_dialog_queries import get_materials_summary
+        from services.industry.industry_dialog_queries import get_materials_summary
 
         with research_db.connect("user") as conn:
             conn.executescript(

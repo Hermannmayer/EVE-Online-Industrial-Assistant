@@ -6,7 +6,7 @@ from core.constants import TRADE_HUB_SYSTEM_IDS
 from core.logger import log
 from domain.formulas import FACILITY_TAX_NPC, material_total_for_runs
 from domain.research import SCIENCE_ACTIVITIES
-from services.research_scoring import _empty_plan_metrics, calculate_research_metrics
+from services.industry.research_scoring import _empty_plan_metrics, calculate_research_metrics
 
 
 def _hub_to_system_id(hub: str) -> int | None:
@@ -250,7 +250,7 @@ def calculate_plan_metrics(
     resolved_system_id = system_id if system_id is not None else plan_data.get("solar_system_id")
 
     from core.container import get_container
-    from services.hangar_industry_config import resolve_hangar_industry_config
+    from services.industry.hangar_industry_config import resolve_hangar_industry_config
     from services.inventory_manager import get_hangar_system_id
 
     svc = get_container().scoring_service()
@@ -547,7 +547,7 @@ def manufacturing_unit_costs(
 
     structure_cost_mult, structure_bonus, structure_time_mod, structure_mat_saving = 1.0, 0.0, 1.0, 1.0
     if hangar_id:
-        from services.hangar_industry_config import resolve_hangar_industry_config
+        from services.industry.hangar_industry_config import resolve_hangar_industry_config
         from services.inventory_manager import get_hangar_system_id
 
         cfg = resolve_hangar_industry_config(hangar_id, _db=svc._db)

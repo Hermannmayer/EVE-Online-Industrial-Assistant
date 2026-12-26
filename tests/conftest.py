@@ -583,7 +583,7 @@ def mock_db():
     with (
         patch("services.database_manager.get_db", return_value=mock_mgr),
         patch("core.container.get_container") as mock_cont,
-        patch("services.plan_service.get_container") as mock_plan_cont,
+        patch("services.industry.plan_service.get_container") as mock_plan_cont,
     ):
         cont = mock_cont.return_value
         cont.db = mock_mgr

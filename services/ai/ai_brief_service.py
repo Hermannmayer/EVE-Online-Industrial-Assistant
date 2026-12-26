@@ -444,8 +444,8 @@ def _collect_market_brief_snapshot(scope: str = "all") -> dict[str, Any]:
 
         # 批量检查是否有制造蓝图
         try:
-            from services import bom_cost_engine
             from services.database_manager import get_db
+            from services.industry import bom_cost_engine
 
             with get_db().connect("bp", "ref") as conn:
                 bp_map = bom_cost_engine.batch_load_blueprint_products(conn, cand_tids)

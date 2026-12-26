@@ -2,7 +2,7 @@
 
 import pytest
 
-from services.plan_start_check import (
+from services.industry.plan_start_check import (
     can_force_start,
     children_running,
     is_parent,

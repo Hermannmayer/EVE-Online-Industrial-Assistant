@@ -51,8 +51,8 @@ def _day(offset: int) -> str:
 @pytest.fixture
 def chain_db(temp_db, monkeypatch):
     """BOM 展开走 `expand_bom`（它自己从容器取库），所以这里同时 patch 它的两个默认依赖。"""
-    monkeypatch.setattr("services.bom_expander._default_db", lambda: temp_db)
-    monkeypatch.setattr("services.bom_expander._default_pricing", lambda: _NoPricing())
+    monkeypatch.setattr("services.industry.bom_expander._default_db", lambda: temp_db)
+    monkeypatch.setattr("services.industry.bom_expander._default_pricing", lambda: _NoPricing())
 
     with temp_db.connect("mkt", "ref", "bp") as conn:
         for type_id in (900, 100, 200, 300, 400, 700, 800):

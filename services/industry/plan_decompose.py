@@ -15,7 +15,7 @@ from sqlite3 import Connection
 from core.container import get_container
 from domain.formulas import calc_material_for_runs
 from services import inventory_manager
-from services.bom_expander import _find_blueprint_for_product, _get_materials
+from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
 
 
 def best_inventory_blueprint(conn: Connection, blueprint_type_id: int) -> dict | None:
@@ -58,7 +58,7 @@ def _existing_parallels(conn: Connection) -> dict[int, int]:
 def decompose_plan(plan: dict, *, mat_hangar_id: int | None = None) -> list[dict]:
     """递归拆解母项 → 子项产线行列表（不含母项自身）。
 
-    **直接复用落库那条路径**（`services.plan_rebuild.compute_child_forest` + `_finalize_runs`）：
+    **直接复用落库那条路径**（`services.industry.plan_rebuild.compute_child_forest` + `_finalize_runs`）：
     对话框预览和确认后写进表里的必须是同一组 runs/parallels，两处各维护一套折算公式就必然
     出现「预览说 1360、落库是 2040」的剪刀差（旧实现：ceil 且 parallels 恒为 1、自己再扣一次
     库存、库存覆盖到 0 就整行不建）。这里只传**这一个母项**，所以需求传播退化成单母项展开；
@@ -75,9 +75,9 @@ def decompose_plan(plan: dict, *, mat_hangar_id: int | None = None) -> list[dict
     预览 1 轮 / 落库 2 轮）。要消掉它得把全库活跃母项都传进来 —— 那会让预览显示的是别的
     母项的需求，与「这条母项的拆解预览」不符，故不做。
     """
-    # 函数内导入：`services.plan_rebuild` 反向依赖本模块的 `best_inventory_blueprint`，
+    # 函数内导入：`services.industry.plan_rebuild` 反向依赖本模块的 `best_inventory_blueprint`，
     # 模块级导入会成环。
-    from services.plan_rebuild import compute_child_forest
+    from services.industry.plan_rebuild import compute_child_forest
 
     stock = inventory_manager.get_hangar_stock(mat_hangar_id) if mat_hangar_id else {}
     stocks = {int(plan.get("id") or 0): stock}

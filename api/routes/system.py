@@ -54,7 +54,8 @@ from services.event_bus import (
     EVENT_PRICES_UPDATED,
     get_event_bus,
 )
-from services.hangar_industry_config import (
+from services.implant_loader import load_implants
+from services.industry.hangar_industry_config import (
     FACILITY_TYPE_LABELS,
     STRUCTURE_BASE,
     get_rig_catalog,
@@ -62,7 +63,6 @@ from services.hangar_industry_config import (
     resolve_hangar_industry_config,
     validate_rig_set,
 )
-from services.implant_loader import load_implants
 
 router = APIRouter()
 

@@ -4,7 +4,7 @@
 SCI 按设施星系查 reference.db（跟随机库所在星系，不再硬编码 Jita）。
 """
 
-import services.research_calculator as rc
+import services.industry.research_calculator as rc
 
 
 def _clear_singleton_cache():

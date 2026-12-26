@@ -27,16 +27,13 @@ from services import (
     history_parquet_store,
     inventory_manager,
     item_valuation_service,
-    launcher_service,
     market_advice_service,
     market_browser_service,
     order_export,
-    plan_service,
     query_dashboard_service,
     user_settings,
     wallet_import,
 )
-from services.bom_expander import get_flat_materials
 from services.char_capacity import (
     CAPACITY_LINE_MANUFACTURING,
     CAPACITY_LINE_REACTION,
@@ -47,6 +44,9 @@ from services.char_capacity import (
     line_label,
 )
 from services.database_manager import get_db
+from services.industry import launcher_service, plan_service
+from services.industry.bom_expander import get_flat_materials
+from services.industry.research_calculator import research_costs_batch
 from services.inventory_manager import (
     STATE_BPC_INVENTABLE,
     STATE_BPO,
@@ -57,7 +57,6 @@ from services.inventory_manager import (
 )
 from services.name_resolver import resolve_stations_by_ids
 from services.price_history import get_history_summary
-from services.research_calculator import research_costs_batch
 from services.terminology import term
 from services.ui_data_service import _JUNK_CATEGORY_IDS, _NOT_JUNK, query_suggest_items
 

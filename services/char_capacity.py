@@ -8,7 +8,7 @@
   科研 = 1 + 实验室运作理论 + 高级实验室运作理论
   反应 = 1 + 大规模反应理论 + 高级大规模反应理论
 满级（技能各 5）→ 1+5+5 = 11 条。
-计划按 `category`（services.plan_category 推导）归类到三类线型。
+计划按 `category`（services.industry.plan_category 推导）归类到三类线型。
 """
 
 from __future__ import annotations

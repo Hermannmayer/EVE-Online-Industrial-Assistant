@@ -19,22 +19,22 @@ from services.blueprint_reader import (
 )
 from services.char_config_resolver import DEFAULT_SKILLS, resolve_char_config  # noqa: F401
 from services.database_manager import DatabaseManager
-from services.name_resolver import resolve_item_name  # noqa: F401
-from services.plan_scoring import (  # noqa: F401
+from services.industry.plan_scoring import (  # noqa: F401
     _batch_materials,
     _hub_to_system_id,
     _sum_materials,
     _unit_cost_with_overrides,
 )
-from services.repositories.market_repository import MarketRepository
-from services.research_scoring import (  # noqa: F401
+from services.industry.research_scoring import (  # noqa: F401
     _empty_plan_metrics,
     _resolve_blueprint_for_product,
     materials_with_names,
 )
+from services.name_resolver import resolve_item_name  # noqa: F401
+from services.repositories.market_repository import MarketRepository
 
 if TYPE_CHECKING:
-    from services.plan_metrics import SubitemCost
+    from services.industry.plan_metrics import SubitemCost
 
 
 def _default_db() -> DatabaseManager:
@@ -101,7 +101,7 @@ def _research_cost_cached(_db: DatabaseManager, type_id: int, *, solar_system_id
     if cached is not None:
         return 0.0 if cached is _RESEARCH_MISS else float(cached)
     try:
-        from services.research_calculator import research_cost_for_item
+        from services.industry.research_calculator import research_cost_for_item
 
         with _db.connect("bp") as conn:
             cost = research_cost_for_item(conn, type_id, solar_system_id=solar_system_id)
@@ -153,21 +153,21 @@ class ScoringService:
         parallels: int = 1,
     ) -> dict:
         """将 per-run 评分结果按 runs/parallels 缩放到计划总数值。"""
-        from services.plan_scoring import calculate_total_metrics as _impl
+        from services.industry.plan_scoring import calculate_total_metrics as _impl
 
         return _impl(per_run, runs, parallels)
 
     @staticmethod
     def combine_per_line(per_line: list[dict], runs: int = 1) -> tuple[dict, dict]:
         """逐线结果汇总为计划级 (per_run, total)。"""
-        from services.plan_scoring import combine_per_line as _impl
+        from services.industry.plan_scoring import combine_per_line as _impl
 
         return _impl(per_line, runs)
 
     @staticmethod
     def _bound_bpc_costs(db, plan_id: int | None) -> list[float]:
         """查询计划绑定 BPC 的每流程成本列表。"""
-        from services.plan_scoring import bound_bpc_costs as _impl
+        from services.industry.plan_scoring import bound_bpc_costs as _impl
 
         return _impl(db, plan_id)
 
@@ -185,7 +185,7 @@ class ScoringService:
         prod_mult: float = 1.0,
     ) -> dict:
         """从一条生产计划数据计算所有派生指标。"""
-        from services.plan_scoring import calculate_plan_metrics as _impl
+        from services.industry.plan_scoring import calculate_plan_metrics as _impl
 
         return _impl(
             plan_data,
@@ -202,7 +202,7 @@ class ScoringService:
     @staticmethod
     def _research_skill_levels(conn, blueprint_type_id: int, activity: str, skills: dict) -> tuple[int, int, int, str]:
         """从 blueprint_skills 解析活动技能要求并读取角色等级。"""
-        from services.research_scoring import research_skill_levels as _impl
+        from services.industry.research_scoring import research_skill_levels as _impl
 
         return _impl(conn, blueprint_type_id, activity, skills)
 
@@ -225,7 +225,7 @@ class ScoringService:
         parallels: int,
     ) -> dict:
         """拷贝/发明/研究作业的指标编排。"""
-        from services.research_scoring import calculate_research_metrics as _impl
+        from services.industry.research_scoring import calculate_research_metrics as _impl
 
         return _impl(
             plan_data,
@@ -252,15 +252,15 @@ class ScoringService:
         parallels: int = 1,
         cost_overrides: dict[int, SubitemCost] | None = None,
     ) -> float:
-        """计算考虑库存成本的个人利润率（%）。实现见 services.plan_metrics。"""
-        from services.plan_metrics import calculate_personal_margin as _f
+        """计算考虑库存成本的个人利润率（%）。实现见 services.industry.plan_metrics。"""
+        from services.industry.plan_metrics import calculate_personal_margin as _f
 
         return _f(result, inv_map, runs, parallels, cost_overrides)
 
     @staticmethod
     def child_manufacturing_cost(plan: dict, metrics: dict) -> float:
-        """一条子项产线的总制造价 = 材料成本 + 制造作业费。实现见 services.plan_metrics。"""
-        from services.plan_metrics import child_manufacturing_cost as _f
+        """一条子项产线的总制造价 = 材料成本 + 制造作业费。实现见 services.industry.plan_metrics。"""
+        from services.industry.plan_metrics import child_manufacturing_cost as _f
 
         return _f(plan, metrics)
 
@@ -270,8 +270,8 @@ class ScoringService:
         sub_cost_map: dict[int, SubitemCost],
         total_mult: int,
     ) -> tuple[float, float, float, dict[int, SubitemCost]]:
-        """把拆解母项的自制子项按其制造价计入成本。实现见 services.plan_metrics。"""
-        from services.plan_metrics import adjust_mother_metrics as _f
+        """把拆解母项的自制子项按其制造价计入成本。实现见 services.industry.plan_metrics。"""
+        from services.industry.plan_metrics import adjust_mother_metrics as _f
 
         return _f(metrics, sub_cost_map, total_mult)
 
@@ -334,7 +334,7 @@ class ScoringService:
         cost_overrides: dict[int, float] | None = None,
     ) -> dict[int, float]:
         """批量计算物品的单件自制成本（覆盖制造与反应）。"""
-        from services.plan_scoring import manufacturing_unit_costs as _impl
+        from services.industry.plan_scoring import manufacturing_unit_costs as _impl
 
         return _impl(
             self,
@@ -351,13 +351,13 @@ class ScoringService:
 
     def _reaction_product_ids(self, type_ids: list[int]) -> set[int]:
         """查询给定 type_ids 中属于反应产物的集合。"""
-        from services.plan_scoring import reaction_product_ids as _impl
+        from services.industry.plan_scoring import reaction_product_ids as _impl
 
         return _impl(self._db, type_ids)
 
     def _best_blueprint_levels(self, type_ids: list[int]) -> dict[int, tuple[int, int]]:
         """查询用户库存中各制造产物对应最佳蓝图的 (ME, TE) 等级。"""
-        from services.plan_scoring import best_blueprint_levels as _impl
+        from services.industry.plan_scoring import best_blueprint_levels as _impl
 
         return _impl(self._db, type_ids)
 

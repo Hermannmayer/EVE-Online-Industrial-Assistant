@@ -141,7 +141,7 @@ def insert_plan(
         rowid = cur.lastrowid
         plan_id = int(rowid) if rowid is not None else -1
     if plan_id > 0:
-        from services.plan_execution import ensure_plan_auto_bind
+        from services.industry.plan_execution import ensure_plan_auto_bind
 
         try:
             ensure_plan_auto_bind(plan_id)
@@ -237,7 +237,7 @@ def insert_plans_batch(rows: list[dict], *, auto_bind: bool = True) -> list[int]
             rowid = cur.lastrowid
             ids.append(int(rowid) if rowid is not None else -1)
     if auto_bind:
-        from services.plan_execution import ensure_plan_auto_bind
+        from services.industry.plan_execution import ensure_plan_auto_bind
 
         for pid in ids:
             if pid <= 0:
@@ -297,7 +297,7 @@ def _load_enrich_data(conn):
         need_map[int(pid)] = max(int(par), 1)
     # 各蓝图能覆盖几条并行产线 = 该行**份数**（一张蓝图只能进一个作业）—— 与
     # plan_execution.blueprint_line_capacity 同一规则，界面「蓝图」列的 ✔/差N 按它比。
-    from services.plan_execution import blueprint_line_capacity
+    from services.industry.plan_execution import blueprint_line_capacity
 
     cap_map: dict[int, int] = {
         int(bid): blueprint_line_capacity(quantity)
@@ -349,7 +349,7 @@ def _enrich_rows(rows: list[dict], enrich: dict) -> list[dict]:
     need_map = enrich["need_map"]
     bp_level = enrich["bp_level"]
     cap_map = enrich["cap_map"]
-    from services.plan_job_kinds import product_is_blueprint
+    from services.industry.plan_job_kinds import product_is_blueprint
 
     for row in rows:
         ptid = row.get("product_type_id")
@@ -385,7 +385,7 @@ def _enrich_rows(rows: list[dict], enrich: dict) -> list[dict]:
 
     # 类别：优先按行存的 activity（同一张蓝图可能既有制造计划又有拷贝计划，
     # 蓝图反查无法区分）；activity 缺失/未知的历史行才回退蓝图反查。
-    from services.plan_category import category_for_activity, load_category_map
+    from services.industry.plan_category import category_for_activity, load_category_map
 
     rows_needing_lookup = [r for r in rows if not str(r.get("activity") or "").strip() and r.get("blueprint_type_id")]
     cat_map: dict[int, str] = {}
@@ -542,7 +542,7 @@ def _attach_group_make_costs(rows: list[dict], service, *, price_type: str, mat_
         # 子项行被删除后（母项下线自动清理 / 手动删行），live 子行取不到自制价 ——
         # 从母项的 `subitem_cost_snapshot` 回退（审计 03-11）；否则母项「自制成本/件」
         # 会静默回退买入市价、偏高。live 值优先，snapshot 只补缺。
-        from services.plan_metrics import parse_subitem_snapshot
+        from services.industry.plan_metrics import parse_subitem_snapshot
 
         for snap_tid, snap_cost in parse_subitem_snapshot(row.get("subitem_cost_snapshot")).items():
             overrides.setdefault(int(snap_tid), snap_cost.unit_cost)
@@ -679,7 +679,7 @@ def group_and_sort_plans(plans: list[dict]) -> list[dict]:
     子项按 sub_level 升序依次在下；跨多母项引用的共享子行提升到独立的
     合成「共享组件」根节点（group_id=-1）下；独立计划（无组）按原顺序殿后。纯函数（无 DB）。
     """
-    from services.plan_start_check import pending_children_count
+    from services.industry.plan_start_check import pending_children_count
 
     grouped: dict[int, list[dict]] = {}
     standalone: list[dict] = []

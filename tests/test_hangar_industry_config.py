@@ -8,8 +8,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from domain.rigs import rig_category_applies, rig_category_for_product
-from services import hangar_industry_config as hic
 from services.importers import getrigdata
+from services.industry import hangar_industry_config as hic
 
 
 @pytest.fixture
@@ -439,8 +439,9 @@ def test_rig_category_for_product(category_id, group_id, expected, broad_rigs):
 
 # ── Merged from test_adversarial_audit_fixes.py (rig security multipliers) ──
 
+
 def test_f4_rig_security_multipliers():
-    from services.hangar_industry_config import rig_security_multiplier
+    from services.industry.hangar_industry_config import rig_security_multiplier
 
     assert rig_security_multiplier(0.9) == pytest.approx(1.0)
     assert rig_security_multiplier(0.45) == pytest.approx(1.0)

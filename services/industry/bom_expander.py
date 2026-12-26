@@ -5,7 +5,7 @@ BOM 递归展开 — 支持 T2/T3 产业链的完整材料树
 构建完整的制造材料树。叶子节点为可直接购买的原材料。
 
 用法:
-    from services.bom_expander import expand_bom
+    from services.industry.bom_expander import expand_bom
 
     result = expand_bom(type_id=30013, quantity=10, bp_me=10)
     print(result["full_cost"])          # 总材料成本

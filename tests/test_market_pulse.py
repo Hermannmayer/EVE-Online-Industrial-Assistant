@@ -295,7 +295,7 @@ def test_barometer_v8_sp_table_and_monthly_series() -> None:
 
 def test_bom_cost_engine_me_formula() -> None:
     """Shared BOM cost engine applies EVE ceil ME formula accurately."""
-    from services.bom_cost_engine import _calc_effective_qty
+    from services.industry.bom_cost_engine import _calc_effective_qty
 
     assert _calc_effective_qty(100, me=10, runs=1) == 90
     assert _calc_effective_qty(1, me=10, runs=1) == 1

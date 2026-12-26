@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from domain.research import DECRYPTORS
-from services.plan_metrics import (
+from services.industry.plan_metrics import (
     copying_plan_cost,
     invention_plan_cost,
     job_batch_materials,

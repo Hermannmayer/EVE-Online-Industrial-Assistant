@@ -11,8 +11,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from services import inventory_manager, plan_execution
-from services.plan_execution import aggregate_material_requirements, get_plans_for_mat_hangar
+from services import inventory_manager
+from services.industry import plan_execution
+from services.industry.plan_execution import aggregate_material_requirements, get_plans_for_mat_hangar
 
 _PLAN_SCHEMA = """
 CREATE TABLE IF NOT EXISTS production_plans (

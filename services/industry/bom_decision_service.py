@@ -8,16 +8,16 @@ from typing import Any
 from core.container import get_container
 from domain.formulas import FACILITY_TAX_NPC, calc_material_for_runs
 from services import item_valuation_service, tiered_pricing, user_settings
-from services.bom_expander import _find_blueprint_for_product, _get_materials
 from services.char_config_resolver import resolve_char_config
-from services.plan_decompose import best_inventory_blueprint
+from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
+from services.industry.plan_decompose import best_inventory_blueprint
 
 _MAX_DEPTH = 6
 
 
 def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, dict[str, Any]]:
     """收集母项关联的活跃专属子项与共享子项（按 `source_mother_ids` 多母项引用识别共享）。"""
-    from services import plan_execution
+    from services.industry import plan_execution
 
     plan_id = int(plan.get("id") or 0)
     gid = int(plan.get("group_number") or plan.get("group_id") or 0)
@@ -610,7 +610,7 @@ def build_plan_decision_tree(
     root_missing_runs = root_total_runs
     root_bp_ready = False
     if root_plan_id > 0:
-        from services import plan_execution
+        from services.industry import plan_execution
 
         try:
             st = plan_execution.get_plan_binding_state(root_plan_id)

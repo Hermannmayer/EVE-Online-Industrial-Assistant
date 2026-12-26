@@ -6,11 +6,16 @@ import math
 
 from core.constants import PLAN_TERMINAL_STATUSES, PLAN_UNFINISHED_STATUSES
 from core.logger import log
-from services.plan_bp_binding import _binding_shortfall, _placeholders, existing_blueprint_ids, get_plan_runs_map
+from services.industry.plan_bp_binding import (
+    _binding_shortfall,
+    _placeholders,
+    existing_blueprint_ids,
+    get_plan_runs_map,
+)
 
 
 def _container():
-    from services import plan_execution
+    from services.industry import plan_execution
 
     return plan_execution._container()
 
@@ -44,7 +49,7 @@ _START_STATUS_REJECTIONS: dict[str, tuple[str, str]] = {
 def material_requirements(plan: dict, *, strict: bool = False) -> list[dict]:
     """计算计划总材料需求 [{type_id, name, need}]。
 
-    口径按活动分派（见 services.plan_job_kinds）：
+    口径按活动分派（见 services.industry.plan_job_kinds）：
       - 制造/反应：每轮量 × runs × parallels（现状不变）；
       - 科研作业：**直接用评分返回的量**——科研分支的 materials 已经按作业次数
         （发明=尝试次数、拷贝=总授权流程、研究=目标等级）算好了总量，
@@ -55,7 +60,7 @@ def material_requirements(plan: dict, *, strict: bool = False) -> list[dict]:
     strict=True：抛 `MaterialRequirementError`（启动闸门，禁止按零需求放行）。
     """
     from services.char_config_resolver import resolve_char_config
-    from services.plan_job_kinds import is_science
+    from services.industry.plan_job_kinds import is_science
 
     char_name = (plan.get("char_name") or "").strip()
     try:
@@ -133,7 +138,7 @@ def _pending_children_output_by_type(all_plans: list[dict]) -> dict[int, int]:
     如果同组子线已经排产去造它，就不该再算成「该去买的缺料」（用户报的
     「采购小助手说不用买、产线却提示子项材料不足」）。
     """
-    from services.bom_expander import _find_blueprint_for_product
+    from services.industry.bom_expander import _find_blueprint_for_product
 
     done = ("completed", "done")
     out: dict[int, int] = {}
@@ -337,7 +342,7 @@ def preview_partial_start(plan_id: int, lines: int, mat_hangar_id: int | None) -
     **必须按 N 条口径算**：直接用计划字典会按整条线数报缺口，用户看到虚高的缺料，
     或在确认框里被不存在的阻塞拦下。这里把 `parallels` 与 `line_levels` 一起截到 N 条。
     """
-    from services import plan_service
+    from services.industry import plan_service
 
     fresh = plan_service.load_plan(plan_id)
     if not fresh:

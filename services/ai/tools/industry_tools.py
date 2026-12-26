@@ -24,7 +24,7 @@ from services.database_manager import get_db
 
 
 def _h_plan_list(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import plan_service
+    from services.industry import plan_service
 
     status = str(args.get("status") or "").strip()
     rows = plan_service.load_plans_for_wizard()
@@ -50,7 +50,7 @@ def _h_plan_list(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _h_plan_metrics(args: dict[str, Any]) -> list[dict[str, Any]]:
     plan_id = int(args["plan_id"])
-    from services import plan_service
+    from services.industry import plan_service
 
     for row in plan_service.load_plans_for_wizard():
         if int(row.get("id") or 0) == plan_id:
@@ -60,7 +60,7 @@ def _h_plan_metrics(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _h_plan_readiness(args: dict[str, Any]) -> list[dict[str, Any]]:
     """逐计划检查开工就绪状态（材料缺口、子计划依赖、阻塞原因）。"""
-    from services import plan_service, plan_start_check, plan_start_gate
+    from services.industry import plan_service, plan_start_check, plan_start_gate
 
     target_id = args.get("plan_id")
     plans = plan_service.load_plans_for_wizard()
@@ -110,7 +110,7 @@ def _h_plan_readiness(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _h_plan_gantt(args: dict[str, Any]) -> dict[str, Any]:
     """生成生产排期甘特图摘要（各计划起止时间、瓶颈时长与角色产线分布）。"""
-    from services import plan_gantt, plan_service
+    from services.industry import plan_gantt, plan_service
 
     plans = plan_service.load_plans_for_wizard()
     active = [p for p in plans if str(p.get("status") or "") in PLAN_ACTIVE_STATUSES]
@@ -125,7 +125,7 @@ def _h_plan_gantt(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_procurement_aggregate(args: dict[str, Any]) -> dict[str, Any]:
     """汇总全部活跃生产计划的待采购清单（已扣减机库现有库存）。"""
-    from services import plan_aggregator, plan_service
+    from services.industry import plan_aggregator, plan_service
 
     hangar_id = args.get("hangar_id")
     region_id = int(args.get("region_id") or JITA_RID)
@@ -151,7 +151,7 @@ def _h_procurement_aggregate(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_refining_eval(args: dict[str, Any]) -> dict[str, Any]:
     """化矿/精炼评估：比较「直接卖原矿/装备」与「化矿后卖矿物」的收益差。"""
-    from services.refining_service import RefiningService
+    from services.industry.refining_service import RefiningService
 
     type_id = int(args["type_id"])
     quantity = max(1, int(args.get("quantity") or 1))
@@ -184,7 +184,7 @@ def _h_contract_list(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_research_cost(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services.research_calculator import research_cost_for_item
+    from services.industry.research_calculator import research_cost_for_item
 
     type_id = int(args["type_id"])
     with get_db().connect("bp") as conn:
@@ -194,7 +194,7 @@ def _h_research_cost(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _h_research_roi(args: dict[str, Any]) -> dict[str, Any]:
     """评估某张蓝图的科研/发明单次成本与数据核心构成。"""
-    from services import research_plans
+    from services.industry import research_plans
 
     bp_id = int(args["blueprint_type_id"])
     info = research_plans.research_cost_per_run(get_db(), bp_id)
@@ -268,7 +268,7 @@ def _h_plan_list_unified(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _h_plan_simulate(args: dict[str, Any]) -> dict[str, Any]:
     """不落库试算一条生产计划的成本、利润、利润率、ISK/h 与耗时。"""
-    from services import plan_service
+    from services.industry import plan_service
 
     type_id = int(args["type_id"])
     runs = max(1, min(10000, int(args.get("runs") or 1)))

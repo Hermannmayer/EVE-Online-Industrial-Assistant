@@ -11,8 +11,8 @@ from datetime import date, timedelta
 from typing import Any
 
 from core.logger import log
-from services.bom_expander import expand_bom
 from services.database_manager import get_db
+from services.industry.bom_expander import expand_bom
 from services.name_resolver import resolve_item_names_batch
 
 #: 吉他（The Forge）—— 与 `services.price_history.REGION_ID` 同值
@@ -131,7 +131,7 @@ def get_transmission_chain(
     - `not_caught_up`：父项 30 天涨幅 − Σ(子项 `cost_share` × 子项 30 天涨幅)；算不出给 `None`
 
     说明：BOM 展开由 `expand_bom` 完成（它自己从容器取 ref/mkt/bp 库与定价服务），
-    `_db` 只影响本模块自己的 SQL —— 测试里要同时 patch `services.bom_expander._default_db`。
+    `_db` 只影响本模块自己的 SQL —— 测试里要同时 patch `services.industry.bom_expander._default_db`。
     """
     levels = max(1, int(depth))
     root_id = int(type_id)
@@ -1069,7 +1069,7 @@ def _compute_chain_data(
     # 收集蓝图直接材料（manufacturing 优先，否则 reaction —— 批量预加载消除 N+1）
     mat_weights_raw: dict[int, float] = {}
     if _table_exists_in(conn, "bp", "blueprint_products") and _table_exists_in(conn, "bp", "blueprint_materials"):
-        from services.bom_cost_engine import batch_load_product_materials
+        from services.industry.bom_cost_engine import batch_load_product_materials
 
         pm_map = batch_load_product_materials(
             conn, prod_ids, activities=("manufacturing", "reaction"), bp_schema="bp", ref_schema="ref"
@@ -1456,7 +1456,9 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                     members_by_chain.setdefault(ck_r, []).append(row[1:])
                     all_member_tids.append(int(row[1]))
 
-                all_names = _resolve_names_ref(conn_mgr, list(dict.fromkeys(all_member_tids))) if all_member_tids else {}
+                all_names = (
+                    _resolve_names_ref(conn_mgr, list(dict.fromkeys(all_member_tids))) if all_member_tids else {}
+                )
 
                 def _idx_chg(series: list[float | None], step: int) -> float | None:
                     valid = [v for v in series if v is not None]
@@ -1652,7 +1654,6 @@ def get_item_kline(
     }
 
 
-
 def search_chain_catalog(
     chain_key: str,
     region_id: int = JITA_RID,
@@ -1707,7 +1708,7 @@ def search_chain_catalog(
                 and _table_exists_in(conn, "bp", "blueprint_products")
                 and _table_exists_in(conn, "bp", "blueprint_materials")
             ):
-                from services.bom_cost_engine import batch_load_product_materials
+                from services.industry.bom_cost_engine import batch_load_product_materials
 
                 basket = _select_basket(conn, chain_key, region_id, anchor)
                 pm_map = batch_load_product_materials(
@@ -1850,7 +1851,6 @@ def search_chain_catalog(
         return result
 
 
-
 def get_item_industrial_anchors(
     type_id: int,
     region_id: int = JITA_RID,
@@ -1936,7 +1936,7 @@ def get_item_industrial_anchors(
 
     # 2) BOM 造价
     try:
-        from services.bom_cost_engine import get_item_bom_cost
+        from services.industry.bom_cost_engine import get_item_bom_cost
 
         bom = get_item_bom_cost(tid, region_id=rid, _db=conn_mgr)
         if bom and float(bom.get("total_unit_cost") or 0.0) > 0:

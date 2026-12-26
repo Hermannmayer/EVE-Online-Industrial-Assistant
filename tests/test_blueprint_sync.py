@@ -263,7 +263,7 @@ def test_decryptor_bpc_runs_exceeding_max_production_limit_not_truncated(monkeyp
     import sqlite3
     from contextlib import contextmanager
 
-    from services import bp_flow_planner, industry_dialog_queries, plan_execution
+    from services.industry import bp_flow_planner, industry_dialog_queries, plan_execution
 
     bp_ids = list(range(1, 8))
     user_conn = sqlite3.connect(":memory:")
@@ -332,7 +332,8 @@ def test_normalize_blueprint_zh_name_game_searchable():
 def test_procurement_buy_order_net_save_threshold(monkeypatch):
     """智能分级下扣中介费净省不足率或金额的买单自动转拖卖单，达标的保留为挂买单。"""
     from api.routes import industry as industry_route
-    from services import industry_dialog_queries, procurement_service, user_settings
+    from services import user_settings
+    from services.industry import industry_dialog_queries, procurement_service
 
     monkeypatch.setattr(user_settings, "get_buy_order_broker_pct", lambda hub="Jita": 2.0)
     monkeypatch.setattr(user_settings, "get_min_buy_net_save_pct", lambda: 2.0)

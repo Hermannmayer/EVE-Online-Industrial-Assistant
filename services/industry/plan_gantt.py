@@ -47,8 +47,8 @@ def build_rows(plans: list[dict], *, now: datetime | None = None) -> list[dict]:
 
     于是随着时间推进，整体跨度单调收窄，而不是每刷新一次就整张图右滑一遍。
     """
-    from services.plan_execution import remaining_seconds
-    from services.plan_service import group_and_sort_plans
+    from services.industry.plan_execution import remaining_seconds
+    from services.industry.plan_service import group_and_sort_plans
 
     now_utc = now or datetime.now(UTC)
     ordered = [p for p in group_and_sort_plans(list(plans)) if p.get("id") is not None]
@@ -170,7 +170,7 @@ def end_time_text(plan: dict, end_hours: float, now: datetime | None = None) -> 
       库里 `started_at` 存的是 naive UTC，直接显示会差一个时区。
     - 其余按「现在开工」推算：本地当前时间 + 排期结束偏移。
     """
-    from services.plan_execution import remaining_seconds
+    from services.industry.plan_execution import remaining_seconds
 
     now_utc = now or datetime.now(UTC)
     if str(plan.get("status") or "").lower() in ("in_progress", "running"):

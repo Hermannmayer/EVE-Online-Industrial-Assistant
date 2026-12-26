@@ -3,7 +3,7 @@
 UI（蓝图库右键、全物品页右键）与「研究分析」对话框都调这里，
 SQL 不散落到各处。
 
-关键概念（语义契约见 services.plan_job_kinds）：
+关键概念（语义契约见 services.industry.plan_job_kinds）：
     product_type_id    本计划的产物。科研行恒为**蓝图 type_id**
                        （发明 = 产出的 T2 蓝图；拷贝/研究 = 被操作的蓝图）。
     blueprint_type_id  同 product_type_id（科研行的输入蓝图与产物是同一张）。
@@ -105,7 +105,7 @@ def research_cost_per_run(
     返回 {kind, cost_per_run, outcomes: [{blueprint_type_id, name, cost_per_run, success_rate}]}；
     无拷贝/发明路径 → None。
     """
-    from services.plan_metrics import copying_plan_cost, invention_plan_cost
+    from services.industry.plan_metrics import copying_plan_cost, invention_plan_cost
     from services.scoring_service import get_system_cost_index
 
     skills = (char_config or {}).get("skills", {}) or {}
@@ -183,7 +183,7 @@ def research_cost_per_run(
 
 def _materials(conn, blueprint_type_id: int, activity: str) -> list[tuple[int, int]]:
     """蓝图某活动的材料清单 [(type_id, qty)]。"""
-    from services.plan_job_kinds import material_activity
+    from services.industry.plan_job_kinds import material_activity
 
     mat_act = material_activity(activity)
     return [
@@ -274,7 +274,7 @@ def create_research_plan(
         clamp_research_target,
         research_level_cap,
     )
-    from services.plan_service import calculate_plan_metrics, datetime_now_str
+    from services.industry.plan_service import calculate_plan_metrics, datetime_now_str
 
     # ME/TE 研究的 `runs` 就是目标等级（标签见 `plan_edit_bridge._RUNS_LABELS`）。
     # 夹到游戏上限（ME 10 / TE 20），避免建出「ME 50」这种游戏里做不到的计划；
@@ -353,7 +353,7 @@ def create_research_plan(
             )
             plan_id = int(cur.lastrowid or -1)
         if plan_id > 0:
-            from services.plan_execution import ensure_plan_auto_bind
+            from services.industry.plan_execution import ensure_plan_auto_bind
 
             try:
                 ensure_plan_auto_bind(plan_id)

@@ -19,7 +19,7 @@ from core.constants import (
 )
 from core.logger import log
 from services.blueprint_reader import get_blueprint_products
-from services.plan_bp_binding import (
+from services.industry.plan_bp_binding import (
     _auto_bind_blueprints,
     _available_blueprint_options,  # noqa: F401
     _binding_hangar_mismatch,  # noqa: F401
@@ -56,7 +56,7 @@ from services.plan_bp_binding import (
     release_blueprint,  # noqa: F401
     resync_plan_bindings,  # noqa: F401
 )
-from services.plan_start_gate import (
+from services.industry.plan_start_gate import (
     _MATERIAL_HANGAR_MISSING,
     _START_STATUS_REJECTIONS,
     MaterialRequirementError,
@@ -267,7 +267,7 @@ def start_plan(
     assigned_bp = None
     bp_short_warn = ""
     if not bound_ids:
-        from services.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
+        from services.industry.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
 
         with _container().db.connect("user") as conn:
             unbound_activity = _plan_activity(conn, plan_id, str(plan.get("activity") or ""))
@@ -419,7 +419,7 @@ def _no_other_active_mother(conn, plan_id: int, group_number: int) -> bool:
 
     部分启动会把一条母项拆成「已启动 / 未启动」两半（同组两条 `sub_level=0`）。
     只清一次会让仍在跑的那半失去「子项制造价」的成本口径（见
-    `services.plan_metrics.mother_subitem_cost_map`），故必须等两半都结束。
+    `services.industry.plan_metrics.mother_subitem_cost_map`），故必须等两半都结束。
     """
     row = conn.execute(
         "SELECT COUNT(*) FROM production_plans WHERE group_number=? AND sub_level=0 "
@@ -465,8 +465,8 @@ def _subitem_snapshot_entries(children: list[dict]) -> dict[int, dict]:
     """
     from services.blueprint_reader import plan_output_qty
     from services.char_config_resolver import resolve_char_config
-    from services.plan_job_kinds import normalize as normalize_activity
-    from services.plan_metrics import child_manufacturing_cost
+    from services.industry.plan_job_kinds import normalize as normalize_activity
+    from services.industry.plan_metrics import child_manufacturing_cost
 
     totals: dict[int, float] = {}
     covered: dict[int, float | None] = {}
@@ -519,7 +519,7 @@ def snapshot_subitem_costs(child_plans: list[dict], *, conn=None) -> int:
         entries = _subitem_snapshot_entries(children)
         if not entries:
             return 0
-        from services.plan_metrics import merge_subitem_snapshot
+        from services.industry.plan_metrics import merge_subitem_snapshot
 
         def _write(c) -> int:
             mother_ids: set[int] = set()
@@ -696,7 +696,7 @@ def start_plan_partial(
     finally:
         conn.close()
 
-    from services import plan_service
+    from services.industry import plan_service
 
     fresh = plan_service.load_plan(plan_id)
     if not fresh:
@@ -758,10 +758,10 @@ def start_plan_batch(
 def _expected_bpc_cost_per_run(product_type_id: int) -> float:
     """T2 发明产出的**期望单流程成本**（ISK/流程）；算不出 → 0（不写库）。
 
-    复用 `services.research_plans.research_cost_per_run`（与机库「自动填写每流程成本」
+    复用 `services.industry.research_plans.research_cost_per_run`（与机库「自动填写每流程成本」
     同一口径）：取**命中该产物蓝图**的 outcome，而不是「最便宜的产物」。
     """
-    from services.research_plans import research_cost_per_run
+    from services.industry.research_plans import research_cost_per_run
 
     try:
         info = research_cost_per_run(_container().db, int(product_type_id))
@@ -878,7 +878,7 @@ def _improve_bound_bpo_level(
     研究只能作用于蓝图原本（BPO）—— 基于蓝图拷贝不能再研究；作用对象是原本本身，
     上限 ME 10 / TE 20（`create_research_plan` 侧已夹紧）。
     """
-    from services.plan_job_kinds import ACTIVITY_RESEARCH_ME, ACTIVITY_RESEARCH_TE
+    from services.industry.plan_job_kinds import ACTIVITY_RESEARCH_ME, ACTIVITY_RESEARCH_TE
 
     sql = {
         ACTIVITY_RESEARCH_ME: (
@@ -941,7 +941,7 @@ def output_per_run(product_type_id: int, activity: str = "manufacturing") -> int
     （碳化钨 16672 的测试蓝图是 20/轮，真实配方是 10000/轮）。连接必须带 `ref`，
     否则没有 `item` 表可用来排除测试蓝图。
     """
-    from services.plan_job_kinds import normalize as normalize_activity
+    from services.industry.plan_job_kinds import normalize as normalize_activity
 
     act = normalize_activity(activity)
     try:
@@ -969,7 +969,7 @@ def complete_plan(
     if not plan_id:
         return {"ok": False, "message": "计划无 id", "deposited": 0}
     from services import inventory_manager
-    from services.plan_job_kinds import OUTPUT_BPC, OUTPUT_IMPROVED_BPO, is_science, output_kind
+    from services.industry.plan_job_kinds import OUTPUT_BPC, OUTPUT_IMPROVED_BPO, is_science, output_kind
 
     own_conn = conn is None
     if own_conn:

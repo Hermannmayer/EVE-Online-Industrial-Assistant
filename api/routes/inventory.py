@@ -16,14 +16,12 @@ from services import (
     inventory_clipboard_service,
     inventory_manager,
     name_resolver,
-    plan_execution,
-    plan_service,
-    research_plans,
     ui_data_service,
     user_settings,
 )
 from services.database_manager import get_db
 from services.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
+from services.industry import plan_execution, plan_service, research_plans
 from services.inventory_import import (
     compute_import_diff,
     compute_missing_in_hangar,

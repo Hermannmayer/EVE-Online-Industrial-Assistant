@@ -15,10 +15,10 @@ from core.container import get_container
 from core.logger import log
 from domain.blueprint_sync import normalize_clipboard_attr, plan_group_sync, target_units
 from services import inventory_manager
+from services.industry.plan_aggregator import aggregate_procurement
+from services.industry.plan_job_kinds import ACTIVITY_MANUFACTURING, ACTIVITY_REACTION
 from services.item_kind import is_material_name
 from services.name_resolver import resolve_item_name, resolve_system_name
-from services.plan_aggregator import aggregate_procurement
-from services.plan_job_kinds import ACTIVITY_MANUFACTURING, ACTIVITY_REACTION
 from services.terminology import term
 
 
@@ -200,7 +200,7 @@ def resolve_plan_blueprint_name(plan: dict, db=None) -> str:
     """
     db = _resolve_db(db)
     with db.connect("user", "bp", "ref") as conn:
-        from services.plan_aggregator import plan_input_blueprint_type_id
+        from services.industry.plan_aggregator import plan_input_blueprint_type_id
 
         bpid = plan_input_blueprint_type_id(conn, plan)
         if not bpid:
@@ -400,7 +400,7 @@ def apply_blueprint_diff(
               "incremental" 增量累加（目标 = 现有张数 + 剪贴板张数，只增不减）
         blocked: 因被运行中产线占用而跳过删除的张数
     """
-    from services import plan_execution
+    from services.industry import plan_execution
 
     added = 0
     removed = 0

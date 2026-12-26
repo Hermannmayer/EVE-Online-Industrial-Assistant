@@ -7,7 +7,7 @@ from core.logger import log
 
 
 def _container():
-    from services import plan_execution
+    from services.industry import plan_execution
 
     return plan_execution._container()
 
@@ -63,9 +63,9 @@ def _blueprint_kind_violation(conn, activity: str, bound_ids: list[int]) -> str:
     游戏规则（`docs/eve_wiki_knowledge_base.md`「拷贝」）：
       - 拷贝 / 研究 → 必须绑**蓝图原本（BPO）**：基于蓝图拷贝不能再拷贝、也不能再研究；
       - 发明       → 必须绑**蓝图拷贝（BPC）**：发明只吃拷贝（BPO 不可用于发明）。
-    规则表见 `services.plan_job_kinds.INPUT_BLUEPRINT_RULE`。
+    规则表见 `services.industry.plan_job_kinds.INPUT_BLUEPRINT_RULE`。
     """
-    from services.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
+    from services.industry.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
 
     rule = input_blueprint_rule(activity)
     if rule not in (RULE_BPO_ONLY, RULE_BPC_RUNS):
@@ -86,14 +86,14 @@ def _blueprint_kind_violation(conn, activity: str, bound_ids: list[int]) -> str:
 def plan_blueprint_ready(plan: dict) -> bool:
     """该计划的输入蓝图是否已就绪（按活动规则判定，取代旧的 has_image 口径）。
 
-    规则见 services.plan_job_kinds：
+    规则见 services.industry.plan_job_kinds：
       - 制造/反应：BPO，或流程够本计划跑的 BPC（现状语义，绑定过即算就绪）；
       - 拷贝/研究：必须是 BPO；
       - 发明：必须是 BPC，且剩余流程 ≥ 本计划要跑的流程。
 
     绑定集合优先取关联表（get_plan_blueprints），回退单值列。
     """
-    from services.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
+    from services.industry.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
 
     rule = input_blueprint_rule(plan.get("activity"))
     plan_id = plan.get("id")
@@ -326,7 +326,7 @@ def binding_line_need(activity: str | None, parallels: int) -> int:
     拷贝/研究的输入是「一个作业」：`parallels` 对它们是产出份数（拷贝）或恒 1（研究），
     不是并行产线数 → 只要 1 张 BPO。制造/反应/发明按覆盖条数凑够 `parallels` 条线。
     """
-    from services.plan_job_kinds import RULE_BPO_ONLY, input_blueprint_rule
+    from services.industry.plan_job_kinds import RULE_BPO_ONLY, input_blueprint_rule
 
     if input_blueprint_rule(activity) == RULE_BPO_ONLY:
         return 1
@@ -816,7 +816,7 @@ def _available_blueprint_options(plan: dict) -> list[dict]:
     （`resync_plan_bindings`）必须连**本计划自己绑的那张**也看得见 —— 那种行也带
     `occupied`，滤掉就会把现有绑定当成「不可用」而误判成需要重挑。
     """
-    from services.plan_aggregator import plan_input_blueprint_type_id
+    from services.industry.plan_aggregator import plan_input_blueprint_type_id
 
     with _container().db.connect("user", "bp", "ref") as conn:
         target_bp = plan_input_blueprint_type_id(conn, plan)
@@ -826,8 +826,8 @@ def _available_blueprint_options(plan: dict) -> list[dict]:
 
 
 def _blueprint_capable(option: dict, rule: str, runs: int) -> bool:
-    """这张蓝图是否满足活动的类型规则与流程要求（规则见 services.plan_job_kinds）。"""
-    from services.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY
+    """这张蓝图是否满足活动的类型规则与流程要求（规则见 services.industry.plan_job_kinds）。"""
+    from services.industry.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY
 
     if rule == RULE_BPO_ONLY:
         return bool(option.get("is_bpo"))
@@ -840,7 +840,7 @@ def _blueprint_capable(option: dict, rule: str, runs: int) -> bool:
 def _auto_bind_blueprints(plan: dict) -> list[int]:
     """自动选最优库存蓝图。返回应绑定的库存蓝图 id 清单（按活动规则）。
 
-    活动规则（services.plan_job_kinds）：
+    活动规则（services.industry.plan_job_kinds）：
       - 制造/反应：BPO 优先，其次 ME 最高的够用 BPC；并行几条线绑几张，每张流程 ≥ runs。
       - 拷贝/研究：**只挑 BPO**（BPC 不可再拷贝或研究）。
       - 发明：**只挑 BPC**（且流程 ≥ runs），BPO 不能用于发明。
@@ -848,7 +848,7 @@ def _auto_bind_blueprints(plan: dict) -> list[int]:
     只选未被其他活跃计划占用的蓝图；库存不足时返回已凑到的张数，
     由调用方经 _binding_shortfall / plan_blueprint_ready 提示补绑。
     """
-    from services.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
+    from services.industry.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
 
     product_type_id = plan.get("product_type_id")
     blueprint_type_id = plan.get("blueprint_type_id")
@@ -944,7 +944,7 @@ def resync_plan_bindings(plan_id: int) -> bool:
     现有绑定仍然合规且够用 → 一根不动（不打扰用户的手工选择，也避免来回抢图）；
     不够或多余 → 以「够用的现有绑定优先」重挑，补位沿用 `_auto_bind_blueprints` 的规则。
     """
-    from services.plan_job_kinds import input_blueprint_rule
+    from services.industry.plan_job_kinds import input_blueprint_rule
 
     if not plan_id or plan_id <= 0:
         return False

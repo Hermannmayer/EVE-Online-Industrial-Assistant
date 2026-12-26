@@ -7,22 +7,23 @@ from types import SimpleNamespace
 
 import pytest
 
-import services.research_calculator as rc
+import services.industry.research_calculator as rc
 from domain.research import te_percent_to_level
-from services import inventory_manager, plan_execution, plan_service
-from services.hangar_industry_config import resolve_rig_multipliers
-from services.multibuy_helper import estimate_hauling, format_multibuy
-from services.plan_aggregator import (
+from services import inventory_manager
+from services.industry import plan_execution, plan_service
+from services.industry.hangar_industry_config import resolve_rig_multipliers
+from services.industry.plan_aggregator import (
     aggregate_procurement,
     calculate_output_with_overflow,
     check_inventory,
     collect_direct_materials,
     get_market_prices,
 )
-from services.plan_execution import cancel_plan
-from services.plan_rebuild import compute_child_forest
+from services.industry.plan_execution import cancel_plan
+from services.industry.plan_rebuild import compute_child_forest
+from services.industry.research_calculator import research_costs_batch
+from services.multibuy_helper import estimate_hauling, format_multibuy
 from services.repositories.plan_repository import PlanRepository
-from services.research_calculator import research_costs_batch
 
 
 def _build_user(db_manager):
@@ -337,29 +338,29 @@ class TestLineLevels:
     """逐线 ME/TE 列表 —— 并行产线各按绑定蓝图结算。"""
 
     def test_all_bound(self):
-        from services.plan_service import _line_levels
+        from services.industry.plan_service import _line_levels
 
         assert _line_levels([10, 11], 2, {10: (5, 10), 11: (8, 20)}) == [(5, 10), (8, 20)]
 
     def test_unbound_lines_take_worst_bound(self):
         """未绑的线取已绑里最差那张：ME 与 TE **分别**取最小值（各自保守界）。"""
-        from services.plan_service import _line_levels
+        from services.industry.plan_service import _line_levels
 
         assert _line_levels([10, 11], 3, {10: (5, 20), 11: (8, 10)}) == [(5, 20), (8, 10), (5, 10)]
 
     def test_no_binding_returns_empty(self):
         """一张没绑 → 空列表，由 calculate_plan_metrics 回退计划级。"""
-        from services.plan_service import _line_levels
+        from services.industry.plan_service import _line_levels
 
         assert _line_levels([], 2, {10: (5, 10)}) == []
 
     def test_unknown_blueprint_ids_ignored(self):
-        from services.plan_service import _line_levels
+        from services.industry.plan_service import _line_levels
 
         assert _line_levels([999], 1, {10: (5, 10)}) == []
 
     def test_more_bound_than_need_truncates(self):
-        from services.plan_service import _line_levels
+        from services.industry.plan_service import _line_levels
 
         assert _line_levels([10, 11, 12], 2, {10: (5, 10), 11: (6, 11), 12: (7, 12)}) == [(5, 10), (6, 11)]
 
@@ -490,6 +491,7 @@ def test_attach_make_costs_uses_snapshot_after_child_removed(temp_db, monkeypatc
 
 
 # ── Merged from test_phase0_industry.py ──
+
 
 def _clear_singleton_cache() -> None:
     from services.database_manager import get_db
@@ -667,6 +669,7 @@ def test_p0_6_ensure_plan_auto_bind_loads_activity_and_blueprint_type_id(industr
 
 # ── Merged from test_phase1_industry_p1.py ──
 
+
 def test_calculate_output_with_overflow_multiplies_per_run(temp_db):
     with temp_db.connect("bp") as conn:
         conn.execute("DELETE FROM blueprint_products WHERE blueprint_type_id=3001")
@@ -827,6 +830,7 @@ def test_chunked_in_queries_handle_over_999_ids(temp_db):
 
 # ── Merged from test_phase3_features.py (multibuy/hauling) ──
 
+
 def test_format_multibuy_basic_and_filtering() -> None:
     text = format_multibuy(
         [
@@ -886,11 +890,12 @@ def test_estimate_hauling_with_real_sqlite(tmp_path: Path) -> None:
 
 # ── Merged from test_adversarial_audit_fixes.py (wave3c BPC split & gantt) ──
 
+
 def test_wave3c_bpc_split_preserves_full_and_partial_rows(tmp_path):
     """W2: 多张 BPC 部分消耗时拆分为满流程副本 + 1 张剩余流程副本，不坍缩超上限。"""
     import sqlite3
 
-    from services.plan_bp_binding import consume_bpc_runs
+    from services.industry.plan_bp_binding import consume_bpc_runs
 
     conn = sqlite3.connect(":memory:")
     conn.execute(
@@ -916,7 +921,7 @@ def test_wave3c_bpc_split_preserves_full_and_partial_rows(tmp_path):
 
 def test_wave3c_gantt_shared_source_mother_dependency():
     """W16: 跨组共享子项（source_mother_ids）推进所有引用母项的开始时间。"""
-    from services.plan_gantt import _apply_dependencies
+    from services.industry.plan_gantt import _apply_dependencies
 
     rows = [
         {"plan": {"id": 10, "group_number": 1, "sub_level": 0, "product_type_id": 100}, "start": 0.0, "duration": 2.0},

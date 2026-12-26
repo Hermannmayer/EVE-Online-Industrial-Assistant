@@ -813,7 +813,7 @@ def watchlist_item_detail(
     bom_hint = ""
     if include_materials and tid > 0:
         try:
-            from services.bom_expander import expand_bom
+            from services.industry.bom_expander import expand_bom
 
             hub_name = _REGION_NAME_BY_ID.get(rid, "Jita")
             expanded = expand_bom(
@@ -1770,7 +1770,7 @@ def pulse_lp_bpc_gaps(
             log.debug("从 lp_store_offers 反查 offer_id=%s 的 type_id 失败", offer_id, exc_info=True)
 
     try:
-        from services.bom_cost_engine import get_bpc_material_gaps
+        from services.industry.bom_cost_engine import get_bpc_material_gaps
 
         gaps = get_bpc_material_gaps(
             bpc_type_id,

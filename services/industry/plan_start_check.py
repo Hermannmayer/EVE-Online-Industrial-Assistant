@@ -123,7 +123,7 @@ def plan_start_block(
     if ready is None:
         ready = bool(plan.get("has_image") or plan.get("assigned_blueprint_id"))
     if not ready:
-        from services.plan_job_kinds import input_blueprint_hint
+        from services.industry.plan_job_kinds import input_blueprint_hint
 
         return "blueprint_missing", input_blueprint_hint(plan.get("activity"))
     if bp_short and not allow_short:
@@ -149,7 +149,7 @@ def plan_start_block_reason(
     """返回阻止启动的原因文本；None = 可启动（`plan_start_block` 的文案投影）。
 
     `bp_short`: 蓝图流程不足的原因文本（由调用方用
-    `services.plan_execution.binding_shortfall(plan_id)` 预检后注入 ——
+    `services.industry.plan_execution.binding_shortfall(plan_id)` 预检后注入 ——
     本函数是纯逻辑、不碰 DB）。
     `allow_short`: 打开后跳过**可强制**的两个软阻塞（缺料、蓝图流程不足）；
     其余阻塞（机库未设置 / 无蓝图 / 等子项）不受影响。

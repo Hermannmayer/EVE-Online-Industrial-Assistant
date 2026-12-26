@@ -655,7 +655,7 @@ def test_blueprint_audit_schedule_lines_reclaim_and_makespan(isolated_web_env: d
 
 def test_bp_flow_planner_heterogeneous_runs_max_limit_and_slots(isolated_web_env: dict[str, Any]) -> None:
     """回归：方案 A 异构 runs_used、max_production_limit 硬约束、极小残图过滤、首页透出与槽位汇总。"""
-    from services import bp_flow_planner
+    from services.industry import bp_flow_planner
 
     client = isolated_web_env["client"]
     db = isolated_web_env["db"]
@@ -920,7 +920,7 @@ def test_blueprint_total_runs_shortfall_not_bypassed(isolated_web_env: dict[str,
 
 def test_heterogeneous_blueprint_binding_does_not_inflate_total_runs(isolated_web_env: dict[str, Any]) -> None:
     """回归：异构 BPC 绑定（14,90,90,100）时总需求保持 200 不得膨胀为 4×86=344，且启动预检放行合法异构绑定。"""
-    from services import plan_bp_binding
+    from services.industry import plan_bp_binding
 
     client = isolated_web_env["client"]
     db = isolated_web_env["db"]

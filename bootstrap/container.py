@@ -152,7 +152,7 @@ class AppContainer:
         if self._refining_service is None:
             with self._lock:
                 if self._refining_service is None:
-                    from services.refining_service import RefiningService
+                    from services.industry.refining_service import RefiningService
 
                     self._refining_service = RefiningService(self.db, self.pricing_service)
         return self._refining_service

@@ -8,13 +8,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from domain.research_value import best_target, me_saving, research_steps
-from services import plan_job_kinds as pk
 from services.char_capacity import (
     CAPACITY_LINE_MANUFACTURING,
     CAPACITY_LINE_RESEARCH,
     capacity_line_for_category,
 )
-from services.plan_category import (
+from services.industry import plan_job_kinds as pk
+from services.industry.plan_category import (
     CATEGORY_COPYING,
     CATEGORY_INVENTION,
     CATEGORY_MANUFACTURING,
@@ -23,15 +23,15 @@ from services.plan_category import (
     category_symbol,
     load_category_map,
 )
-from services.plan_gantt import (
+from services.industry.plan_gantt import (
     AXIS_GRANULARITY,
     axis_start_ms,
     build_rows,
     end_time_text,
     max_hours,
 )
-from services.refining_service import RefiningService
-from services.research_plans import invention_base_runs, resolve_invention_source
+from services.industry.refining_service import RefiningService
+from services.industry.research_plans import invention_base_runs, resolve_invention_source
 
 _KNOWN_ACTIVITIES = (
     "manufacturing",

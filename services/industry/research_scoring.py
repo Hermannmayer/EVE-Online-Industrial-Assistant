@@ -23,13 +23,13 @@ from domain.research import (
     te_percent_to_level,
 )
 from services.blueprint_reader import get_blueprint_type_for_product
-from services.name_resolver import resolve_item_names_batch
-from services.plan_metrics import (
+from services.industry.plan_metrics import (
     copying_plan_cost,
     invention_plan_cost,
     research_plan_cost,
 )
-from services.research_plans import invention_base_runs
+from services.industry.research_plans import invention_base_runs
+from services.name_resolver import resolve_item_names_batch
 
 
 def _empty_plan_metrics() -> dict:
@@ -246,7 +246,7 @@ def calculate_research_metrics(
     runs: int,
     parallels: int,
 ) -> dict:
-    """计算拷贝/发明/研究作业的计划指标（查蓝图/SDE 后调用 services.plan_metrics 纯函数）。
+    """计算拷贝/发明/研究作业的计划指标（查蓝图/SDE 后调用 services.industry.plan_metrics 纯函数）。
 
     契约:
         - product_type_id 恒为产物蓝图 type_id；blueprint_type_id 为输入蓝图

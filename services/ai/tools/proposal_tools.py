@@ -11,7 +11,7 @@ def _h_purchase_propose(args: dict[str, Any]) -> dict[str, Any]:
     """按 BOM 缺口生成采购清单提案（**不可应用**：采购由计划派生，见 ai_proposals 说明）。"""
     from services import inventory_manager
     from services.ai.ai_proposals import build_purchase_proposal
-    from services.bom_expander import expand_bom
+    from services.industry.bom_expander import expand_bom
 
     type_id = int(args["type_id"])
     runs = max(1, int(args.get("runs") or 1))
@@ -44,7 +44,7 @@ def _h_plan_propose_build(args: dict[str, Any]) -> dict[str, Any]:
     """把「能造什么」包装成可应用的计划提案（**不写库**，写库只由用户点应用触发）。"""
     from services import inventory_manager
     from services.ai.ai_proposals import build_proposal
-    from services.bom_expander import reverse_lookup
+    from services.industry.bom_expander import reverse_lookup
 
     hangar_id = int(args["hangar_id"])
     limit = max(1, min(20, int(args.get("limit") or 5)))

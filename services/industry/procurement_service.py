@@ -24,7 +24,7 @@ SORT_FIELDS = ("name", "needed", "in_stock", "to_buy", "price", "make_cost", "to
 def load_procurement_context() -> tuple[list[dict], int | None, str]:
     """加载活跃计划、默认材料机库 ID 及窗口标题。"""
     from services import inventory_manager
-    from services.plan_service import load_active_plans_for_procurement
+    from services.industry.plan_service import load_active_plans_for_procurement
 
     active_plans = load_active_plans_for_procurement()
     default_hid = inventory_manager.get_default_mat_hangar_and_system()[0]
@@ -102,7 +102,7 @@ def compute_procurement_state(
     container: Any = None,
 ) -> tuple[list[dict], str]:
     """聚合待采购材料并应用过滤、手改覆盖与自制成本，返回 `(rows, complete_all_text)`。"""
-    from services.plan_aggregator import aggregate_procurement, self_made_type_ids
+    from services.industry.plan_aggregator import aggregate_procurement, self_made_type_ids
 
     c = container if container is not None else get_container()
     proc_plans = [

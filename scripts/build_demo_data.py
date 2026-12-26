@@ -1690,7 +1690,9 @@ def run_self_check(market: dict, stats_meta: dict) -> int:
     """逐项验证「每个页面所需的数据都在」。"""
     import sqlite3 as _sq
 
-    from services import asset_snapshot_service, inventory_manager, plan_service, watchlist_manager
+    from services import asset_snapshot_service, inventory_manager, watchlist_manager
+    from services.industry import plan_service
+    from services.industry.plan_execution import check_materials
     from services.init_check import (
         check_blueprint_names,
         check_blueprints,
@@ -1711,7 +1713,6 @@ def run_self_check(market: dict, stats_meta: dict) -> int:
     from services.market_browser_service import fetch_cross_region_spread
     from services.market_index_service import INDEX_KEYS, get_index_cards
     from services.market_movers_service import get_movers
-    from services.plan_execution import check_materials
     from services.schema_migrations import DB_SCHEMA_VERSIONS, get_db_version
 
     c = Checker()

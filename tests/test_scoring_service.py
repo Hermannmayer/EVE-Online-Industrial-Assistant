@@ -408,7 +408,7 @@ class TestPlanMetricsSystemCostIndex:
         ss._research_cost_cache.invalidate()
         try:
             calls: list[int | None] = []
-            with patch("services.research_calculator.research_cost_for_item") as mock_r:
+            with patch("services.industry.research_calculator.research_cost_for_item") as mock_r:
 
                 def fake_rf(conn, type_id, *, solar_system_id=None):
                     calls.append(solar_system_id)
@@ -635,7 +635,7 @@ class TestManufacturingScore:
 
     def test_precomputed_research_costs_match_inline(self, temp_db):
         """整批预取的研究成本 == 逐件现算（批量路径不得改变评分）"""
-        from services.research_calculator import research_costs_batch
+        from services.industry.research_calculator import research_costs_batch
 
         ref = self._score(temp_db)
         with temp_db.connect("bp") as conn:
@@ -1566,7 +1566,7 @@ def test_3_p0_2_te_research_converts_pct_to_0_10_levels():
     with (
         patch("core.container.get_container", return_value=_FakeContainer()),
         patch(
-            "services.hangar_industry_config.resolve_hangar_industry_config",
+            "services.industry.hangar_industry_config.resolve_hangar_industry_config",
             return_value={
                 "structure_cost_mult": 1.0,
                 "structure_time_mod": 1.0,

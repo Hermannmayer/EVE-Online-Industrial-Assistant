@@ -7,9 +7,9 @@ from datetime import date, timedelta
 from typing import Any
 
 from services.blueprint_reader import get_blueprint_products
-from services.plan_job_kinds import material_activity
-from services.plan_metrics import copying_plan_cost, invention_plan_cost
-from services.research_plans import invention_base_runs, resolve_invention_source
+from services.industry.plan_job_kinds import material_activity
+from services.industry.plan_metrics import copying_plan_cost, invention_plan_cost
+from services.industry.research_plans import invention_base_runs, resolve_invention_source
 from services.scoring_service import get_system_cost_index
 
 __all__ = [
@@ -75,9 +75,7 @@ def get_items_by_market_group(db: Any) -> dict[int, set[int]]:
     """查询 ref 库中 `market_group_id -> {type_id}` 的映射。"""
     items_by_group: dict[int, set[int]] = {}
     with db.connect("ref") as conn:
-        for gid, tid in conn.execute(
-            "SELECT market_group_id, type_id FROM item WHERE market_group_id IS NOT NULL"
-        ):
+        for gid, tid in conn.execute("SELECT market_group_id, type_id FROM item WHERE market_group_id IS NOT NULL"):
             items_by_group.setdefault(int(gid), set()).add(int(tid))
     return items_by_group
 
@@ -135,9 +133,7 @@ def get_research_dialog_context(
     bp_id = int(type_id)
     with db.connect("bp", "ref") as conn:
         is_bp_item = bool(
-            conn.execute(
-                "SELECT 1 FROM blueprint_activities WHERE blueprint_type_id = ? LIMIT 1", (bp_id,)
-            ).fetchone()
+            conn.execute("SELECT 1 FROM blueprint_activities WHERE blueprint_type_id = ? LIMIT 1", (bp_id,)).fetchone()
         )
         if not is_bp_item:
             row = get_blueprint_products(conn, bp_id, "manufacturing")
@@ -211,16 +207,13 @@ def _fetch_blueprint_materials(conn: Any, bp_id: int, activity: str) -> list[tup
     return [
         (int(r[0]), int(r[1] or 0))
         for r in conn.execute(
-            "SELECT material_type_id, quantity FROM blueprint_materials "
-            "WHERE blueprint_type_id = ? AND activity = ?",
+            "SELECT material_type_id, quantity FROM blueprint_materials WHERE blueprint_type_id = ? AND activity = ?",
             (bp_id, material_activity(activity)),
         ).fetchall()
     ]
 
 
-def _format_material_lines(
-    conn: Any, mats: list[tuple[int, int]], prices: dict[int, float], n: int
-) -> str:
+def _format_material_lines(conn: Any, mats: list[tuple[int, int]], prices: dict[int, float], n: int) -> str:
     if not mats:
         return "（无材料）"
     lines = []

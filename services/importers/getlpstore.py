@@ -21,13 +21,13 @@ import aiohttp
 
 from core.logger import log
 from domain.market_depth import sell_price_reliable
-from services.bom_cost_engine import (
+from services.client import GLOBAL_ESI_LIMITER
+from services.database_manager import get_db
+from services.industry.bom_cost_engine import (
     _calc_effective_qty,
     _resolve_system_cost_index,
     batch_load_blueprint_materials,
 )
-from services.client import GLOBAL_ESI_LIMITER
-from services.database_manager import get_db
 from services.name_resolver import resolve_item_names_batch
 
 ESI_LP_OFFERS_URL = "https://esi.evetech.net/latest/loyalty/stores/{corp_id}/offers/"

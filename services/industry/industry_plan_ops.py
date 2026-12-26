@@ -18,7 +18,7 @@ def plan_level(plan: dict) -> int:
 
 def rebuild_subitems_safe() -> None:
     """幂等联动重放子项；异常时记录日志不抛出。"""
-    from services.plan_rebuild import rebuild_children
+    from services.industry.plan_rebuild import rebuild_children
 
     try:
         rebuild_children()
@@ -36,7 +36,7 @@ def cascade_children(
     removed_types = {int(p["product_type_id"]) for p in deleted_rows if plan_level(p) > 0 and p.get("product_type_id")}
     if not removed_types:
         return [], []
-    from services.plan_decompose import collect_removed_child_ids
+    from services.industry.plan_decompose import collect_removed_child_ids
 
     c = container if container is not None else get_container()
     all_children = c.plan_repo.get_all_sub_plans()
@@ -85,8 +85,8 @@ def delete_plans_with_cascade(
     container: Any = None,
 ) -> None:
     """释放蓝图绑定、删除计划行并按母项/子项规则重放子项。"""
-    from services import plan_execution
-    from services.plan_rebuild import rebuild_children
+    from services.industry import plan_execution
+    from services.industry.plan_rebuild import rebuild_children
 
     c = container if container is not None else get_container()
     for pid in target_ids:

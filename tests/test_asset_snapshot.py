@@ -37,7 +37,7 @@ def snapshot_env(monkeypatch):
         conn.executescript(INV_SCHEMA)  # hangars / inventory_items / user_blueprints
         conn.executescript(svc.SCHEMA)  # asset_snapshots / open_orders / order_events
     # `_line_value()` 会读制造计划与蓝图/价格库；这些用例只关心「没有制造中产线时为 0」
-    monkeypatch.setattr("services.plan_service.load_plans_for_wizard", lambda: [])
+    monkeypatch.setattr("services.industry.plan_service.load_plans_for_wizard", lambda: [])
 
     monkeypatch.setattr(svc, "_default_db", lambda: db)
     monkeypatch.setattr(im, "_default_db", lambda: db)
@@ -117,8 +117,8 @@ def test_line_value_uses_manufacturing_plans_and_sell_price(monkeypatch, snapsho
         called.append(int(plan["id"]))
         return list(needs.get(int(plan["id"]), []))
 
-    monkeypatch.setattr("services.plan_service.load_plans_for_wizard", lambda: [dict(p) for p in plans])
-    monkeypatch.setattr("services.plan_execution.material_requirements", _fake_needs)
+    monkeypatch.setattr("services.industry.plan_service.load_plans_for_wizard", lambda: [dict(p) for p in plans])
+    monkeypatch.setattr("services.industry.plan_execution.material_requirements", _fake_needs)
     # 1001 卖价 5.0、1002 无价（按 0 计）
     monkeypatch.setattr(svc, "_sell_prices", lambda ids: {1001: 5.0} if 1001 in ids else {})
 
@@ -138,8 +138,8 @@ def test_line_value_survives_one_broken_plan(monkeypatch, snapshot_env):
             raise RuntimeError("boom")
         return [{"type_id": 1001, "need": 4}]
 
-    monkeypatch.setattr("services.plan_service.load_plans_for_wizard", lambda: [dict(p) for p in plans])
-    monkeypatch.setattr("services.plan_execution.material_requirements", _fake_needs)
+    monkeypatch.setattr("services.industry.plan_service.load_plans_for_wizard", lambda: [dict(p) for p in plans])
+    monkeypatch.setattr("services.industry.plan_execution.material_requirements", _fake_needs)
     monkeypatch.setattr(svc, "_sell_prices", lambda ids: {1001: 5.0})
 
     assert svc._line_value() == 20.0
@@ -193,7 +193,7 @@ def test_service_bootstraps_missing_tables(monkeypatch, tmp_path):
     DB_PATH_MAP["user"] = str(user_path)
     db = DatabaseManager()
     monkeypatch.setattr(svc, "_default_db", lambda: db)
-    monkeypatch.setattr("services.plan_service.load_plans_for_wizard", lambda: [])
+    monkeypatch.setattr("services.industry.plan_service.load_plans_for_wizard", lambda: [])
     try:
         assert svc.load_series() == []
         with db.connect("user") as conn:

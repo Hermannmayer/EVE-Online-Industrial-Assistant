@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 #: 舰船（category 6）group_id → rig 制造类别 key。
-#: key 与 `services.hangar_industry_config.RIG_GROUP_MAP` 的 category_key 一一对应。
+#: key 与 `services.industry.hangar_industry_config.RIG_GROUP_MAP` 的 category_key 一一对应。
 SHIP_RIG_CATEGORY_BY_GROUP: dict[int, str] = {
     # ── 基础小型（Frigates / Destroyers / Shuttles）──
     25: "basic_small_ship",  # Frigate

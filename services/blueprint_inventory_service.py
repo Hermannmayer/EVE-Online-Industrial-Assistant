@@ -9,13 +9,13 @@ from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from services.database_manager import DatabaseManager
-from services.plan_category import (
+from services.industry.plan_category import (
     CATEGORY_COPYING,
     CATEGORY_INVENTION,
     CATEGORY_MANUFACTURING,
     category_for_activity,
 )
-from services.plan_job_kinds import is_science
+from services.industry.plan_job_kinds import is_science
 
 
 def _default_db() -> DatabaseManager:
@@ -108,9 +108,7 @@ def get_blueprints(hangar_id: int | None = None, *, _db: DatabaseManager | None 
         ]
 
 
-def update_blueprint(
-    bp_id: int, *, conn=None, _db: DatabaseManager | None = None, **kwargs
-) -> bool:
+def update_blueprint(bp_id: int, *, conn=None, _db: DatabaseManager | None = None, **kwargs) -> bool:
     """更新蓝图属性，kwargs 可含 is_bpo, me_level, te_level, runs, quantity, notes, hangar_id。
 
     conn 传入时在同一连接执行且不提交（由调用方统一事务）——蓝图剪贴板同步
@@ -245,9 +243,7 @@ def get_blueprint_product_info(blueprint_type_id: int, *, _db: DatabaseManager |
         }
 
 
-def get_blueprint_product_info_batch(
-    bp_ids: list[int], *, _db: DatabaseManager | None = None
-) -> dict[int, dict]:
+def get_blueprint_product_info_batch(bp_ids: list[int], *, _db: DatabaseManager | None = None) -> dict[int, dict]:
     """批量获取蓝图产物信息，返回 {blueprint_type_id: {product_type_id, product_name, product_quantity, base_time}}。"""
     from services.name_resolver import resolve_item_name
 
@@ -520,9 +516,7 @@ def get_production_state_flags(type_ids: Iterable[int], db: DatabaseManager | No
     return {tid: frozenset(hit) for tid, hit in flags.items() if hit}
 
 
-def get_blueprint_status_map(
-    rows: Iterable[dict[str, Any]], *, _db: DatabaseManager | None = None
-) -> dict[int, str]:
+def get_blueprint_status_map(rows: Iterable[dict[str, Any]], *, _db: DatabaseManager | None = None) -> dict[int, str]:
     """批量取蓝图「状态」列显示串，返回 `{user_blueprints.id: 显示串}`。
 
     完整说明见 docs/dev/module-notes.md 的 services/inventory_manager.py :: get_blueprint_status_map 一节。
@@ -583,7 +577,7 @@ def get_blueprint_status_map(
                 _add(int(ub_id), text)
 
         if blank_activity_ids:
-            from services.plan_category import load_category_map
+            from services.industry.plan_category import load_category_map
 
             bp_types = sorted({bp_type_by_row.get(row_id, 0) for row_id in blank_activity_ids} - {0})
             if bp_types:

@@ -18,8 +18,8 @@ from core.container import get_container
 from core.logger import log
 from domain.formulas import calc_material_for_runs
 from services import inventory_manager
-from services.bom_expander import _find_blueprint_for_product, _get_materials
-from services.plan_decompose import best_inventory_blueprint
+from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
+from services.industry.plan_decompose import best_inventory_blueprint
 
 # 迭代收敛上限：跨层共享的组件需求在 2-3 轮内稳定，留足余量。
 _MAX_ROUNDS = 10
@@ -269,7 +269,7 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
         rows = [dict(r) for r in conn.execute("SELECT * FROM production_plans").fetchall()]
 
     # 子项层级绑定联动：新建→自动配蓝图，删除→先释放绑定避免孤儿残留。
-    from services.plan_execution import ensure_plan_auto_bind, release_blueprint
+    from services.industry.plan_execution import ensure_plan_auto_bind, release_blueprint
 
     mothers = _collect_mothers(rows)
     active_mothers = [m for m in mothers if _is_active(m) and _mother_key(m)]
@@ -404,7 +404,7 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
             updated += 1
             if not _is_locked(row) and ("runs" in changed_fields or "parallels" in changed_fields):
                 try:
-                    from services.plan_bp_binding import resync_plan_bindings
+                    from services.industry.plan_bp_binding import resync_plan_bindings
 
                     resync_plan_bindings(int(row["id"]))
                 except Exception:
@@ -452,7 +452,7 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
 
 
 def _resolve_name(type_id: int) -> str:
-    from services.industry_dialog_queries import get_item_name
+    from services.industry.industry_dialog_queries import get_item_name
 
     return get_item_name(get_container().db, type_id)
 

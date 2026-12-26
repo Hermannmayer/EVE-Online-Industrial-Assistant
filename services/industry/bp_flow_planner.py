@@ -7,7 +7,8 @@ from typing import Any
 
 from core.constants import PLAN_STATUS_PENDING
 from core.logger import log
-from services import char_capacity, industry_dialog_queries, plan_execution, plan_job_kinds, user_settings
+from services import char_capacity, user_settings
+from services.industry import industry_dialog_queries, plan_execution, plan_job_kinds
 
 
 def get_blueprint_max_limit(
@@ -485,7 +486,7 @@ def auto_assign_characters(
     only_unassigned: bool = True,
 ) -> dict[str, Any]:
     """按长周期优先贪心分配空闲角色执行待产计划，返回已分配数与超载溢出数。"""
-    from services import plan_service
+    from services.industry import plan_service
 
     all_plans = plan_service.load_plans("全部")
     summary = compute_slot_summary(all_plans)

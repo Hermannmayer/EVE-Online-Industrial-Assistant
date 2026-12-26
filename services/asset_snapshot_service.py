@@ -155,8 +155,8 @@ def _line_value() -> float:
     单条计划解析失败只跳过并记日志，整体不抛 —— 一条脏计划不该让整张折线断掉。
     缺价的物料按 0 计（合并成一条 warning，避免刷屏）。
     """
-    from services.plan_execution import material_requirements
-    from services.plan_service import load_plans_for_wizard
+    from services.industry.plan_execution import material_requirements
+    from services.industry.plan_service import load_plans_for_wizard
 
     try:
         plans = [

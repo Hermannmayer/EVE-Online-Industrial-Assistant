@@ -21,16 +21,25 @@ from core.constants import (
 from core.container import get_container
 from core.logger import log
 from services import (
+    inventory_clipboard_service,
+    inventory_manager,
+    item_valuation_service,
+    name_resolver,
+    user_settings,
+)
+from services.event_bus import (
+    EVENT_INVENTORY_CHANGED,
+    EVENT_PLANS_CHANGED,
+    EVENT_PRICES_UPDATED,
+    get_event_bus,
+)
+from services.industry import (
     bom_decision_service,
     bp_flow_planner,
     industry_dialog_queries,
     industry_plan_ops,
     industry_view_service,
-    inventory_clipboard_service,
-    inventory_manager,
-    item_valuation_service,
     launcher_service,
-    name_resolver,
     plan_aggregator,
     plan_completion_service,
     plan_decompose,
@@ -41,13 +50,6 @@ from services import (
     plan_service,
     procurement_service,
     research_plans,
-    user_settings,
-)
-from services.event_bus import (
-    EVENT_INVENTORY_CHANGED,
-    EVENT_PLANS_CHANGED,
-    EVENT_PRICES_UPDATED,
-    get_event_bus,
 )
 
 router = APIRouter()
@@ -469,7 +471,7 @@ def _compute_subitem_costs(
     need_by_type: dict[int, float] | None = None,
 ) -> dict[int, Any]:
     from services.blueprint_reader import plan_output_qty
-    from services.plan_metrics import (
+    from services.industry.plan_metrics import (
         SubitemCost,
         adjust_mother_metrics,
         child_manufacturing_cost,
@@ -896,7 +898,7 @@ def _build_raw_penetration(
     if prod_tid <= 0:
         return None
     try:
-        from services import bom_expander
+        from services.industry import bom_expander
 
         c = get_container()
         act = plan_job_kinds.normalize(plan.get("activity"))
@@ -1208,7 +1210,7 @@ def get_launcher(
     """返回产线启动小助手所需的占用快照及五态计划列表（排除已完成、默认材料库回退、树形排序）。"""
     from services.char_capacity import capacity_line_for_category, line_label, max_lines_for_category
     from services.char_config_resolver import get_character_list
-    from services.plan_start_check import can_force_start, plan_start_block
+    from services.industry.plan_start_check import can_force_start, plan_start_block
 
     c = get_container()
     try:
@@ -1683,7 +1685,7 @@ def _compute_parallel_by_duration(
 
 def _enrich_plan_list_rows(ordered: list[dict[str, Any]], db: Any) -> list[dict[str, Any]]:
     """为树形排序后的计划列表补齐 QML 20 列及前端扩展字段。"""
-    from services.plan_category import category_symbol
+    from services.industry.plan_category import category_symbol
 
     bp_ids: set[int] = set()
     for p in ordered:
@@ -2288,7 +2290,7 @@ def get_startable(
     only_startable: bool = Query(default=True),
 ) -> dict[str, Any]:
     """按材料机库库存反查可开工蓝图/制品（复用 `services/bom_expander.reverse_lookup`）。"""
-    from services.bom_expander import reverse_lookup
+    from services.industry.bom_expander import reverse_lookup
 
     default_hid, default_sys = inventory_manager.get_default_mat_hangar_and_system()
     eff_hid = int(hangar_id) if hangar_id is not None else default_hid
@@ -4150,7 +4152,7 @@ def preview_research_plan(
         SCIENCE_TIME_SKILL,
     )
     from services.char_config_resolver import resolve_char_config
-    from services.research_scoring import calculate_research_metrics, research_skill_levels
+    from services.industry.research_scoring import calculate_research_metrics, research_skill_levels
 
     norm_act = _RESEARCH_ACTIVITY_MAP.get(activity.strip().lower(), activity.strip().lower())
     if norm_act not in (ACTIVITY_INVENTION, ACTIVITY_COPYING, ACTIVITY_RESEARCH_ME, ACTIVITY_RESEARCH_TE):

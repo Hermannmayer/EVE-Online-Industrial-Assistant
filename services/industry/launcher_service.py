@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from core.logger import log
-from services import plan_execution
 from services.char_capacity import active_lines_by_category, line_label, max_lines_for_category
 from services.char_config_resolver import load_all_data
-from services.plan_category import CATEGORY_MANUFACTURING
-from services.plan_service import group_and_sort_plans
+from services.industry import plan_execution
+from services.industry.plan_category import CATEGORY_MANUFACTURING
+from services.industry.plan_service import group_and_sort_plans
 
 
 def fmt_hms(seconds) -> str:

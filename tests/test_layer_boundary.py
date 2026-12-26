@@ -100,11 +100,11 @@ def test_modular_monolith_domain_isolation() -> None:
         ("industry", "ai", "services.ai.tools.inventory_tools"),
         ("industry", "ai", "services.ai.tools.market_tools"),
         ("industry", "ai", "services.ai.tools.proposal_tools"),
-        ("industry", "inventory", "services.hangar_industry_config"),
+        ("industry", "inventory", "services.industry.hangar_industry_config"),
         ("industry", "inventory", "services.inventory_manager"),
         ("inventory", "ai", "services.ai.tools.common"),
-        ("inventory", "industry", "services.plan_category"),
-        ("inventory", "industry", "services.plan_job_kinds"),
+        ("inventory", "industry", "services.industry.plan_category"),
+        ("inventory", "industry", "services.industry.plan_job_kinds"),
     }
 
     def _classify(stem: str) -> str | None:

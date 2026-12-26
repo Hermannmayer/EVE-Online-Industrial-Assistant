@@ -192,7 +192,7 @@ def _h_blueprint_materials(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_bom_expand(args: dict[str, Any]) -> dict[str, Any]:
-    from services.bom_expander import expand_bom
+    from services.industry.bom_expander import expand_bom
 
     hangar_id = args.get("hangar_id")
     stock: dict[int, int] = {}
@@ -260,7 +260,7 @@ def _h_analytics_appraise(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_analytics_startable(args: dict[str, Any]) -> list[dict[str, Any]]:
     from services import inventory_manager
-    from services.bom_expander import reverse_lookup
+    from services.industry.bom_expander import reverse_lookup
 
     hangar_id = int(args["hangar_id"])
     limit = max(1, min(200, int(args.get("limit") or 60)))
@@ -352,7 +352,8 @@ def _h_inventory_hangars(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_character_capacity(args: dict[str, Any]) -> list[dict[str, Any]]:
-    from services import char_capacity, plan_service
+    from services import char_capacity
+    from services.industry import plan_service
 
     include_pending = True if args.get("include_pending") is None else bool(args["include_pending"])
     statuses = char_capacity.PLANNED_STATUSES if include_pending else char_capacity.RUNNING_STATUSES
@@ -398,7 +399,8 @@ def _h_orders_open(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _h_analytics_blueprints(args: dict[str, Any]) -> dict[str, Any]:
-    from services import inventory_manager, plan_service
+    from services import inventory_manager
+    from services.industry import plan_service
 
     hangar_id = args.get("hangar_id")
     rows = inventory_manager.get_blueprints(int(hangar_id) if hangar_id is not None else None)

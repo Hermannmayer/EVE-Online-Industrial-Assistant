@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from core.cache import TtlLRUCache
-from services.plan_metrics import SubitemCost, mother_subitem_cost_map
+from services.industry.plan_metrics import SubitemCost, mother_subitem_cost_map
 from services.scoring_service import ScoringService
 
 # ════════════════════════════════════════════════════════════════

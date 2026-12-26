@@ -7,8 +7,8 @@ from typing import Any
 
 from core.container import get_container
 from core.logger import log
-from services import plan_execution
-from services.industry_dialog_queries import set_plan_deposit_hangar
+from services.industry import plan_execution
+from services.industry.industry_dialog_queries import set_plan_deposit_hangar
 
 OutcomeProvider = Callable[[list[dict]], dict[int, tuple[int, int]] | None]
 
@@ -31,14 +31,14 @@ def bp_attempt_short(plan_id: int | None, *, container: Any = None) -> int:
 
 def is_pending_invention(plan: dict) -> bool:
     """判断是否为尚未回填实际产出的发明计划。"""
-    from services.plan_job_kinds import normalize
+    from services.industry.plan_job_kinds import normalize
 
     return normalize(plan.get("activity")) == "invention" and plan.get("actual_output_runs") is None
 
 
 def invention_defaults_from_sde(plan: dict, *, container: Any = None) -> tuple[int, float]:
     """从 SDE 读取发明计划的 `(基础流程数, 基础成功率)`；查不到返回 `(0, 0.0)`。"""
-    from services.research_plans import invention_base_runs, resolve_invention_source
+    from services.industry.research_plans import invention_base_runs, resolve_invention_source
 
     t2_bp = int(plan.get("blueprint_type_id") or plan.get("product_type_id") or 0)
     if not t2_bp:

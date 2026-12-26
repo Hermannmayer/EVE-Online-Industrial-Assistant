@@ -74,8 +74,8 @@ def annotate_material_status(
     stock_by_hangar: dict[int, dict[int, int]] | None = None,
 ) -> None:
     """为待生产计划就地标注 `material_status` / `material_waiting` 等派生字段。"""
-    from services.plan_execution import _pending_children_output_by_type, check_materials
-    from services.plan_start_check import pending_children_count
+    from services.industry.plan_execution import _pending_children_output_by_type, check_materials
+    from services.industry.plan_start_check import pending_children_count
 
     pending = [r for r in rows if (r.get("status") or "") == "pending"]
     if not pending:

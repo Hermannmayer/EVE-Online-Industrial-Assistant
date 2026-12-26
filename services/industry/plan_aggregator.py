@@ -5,7 +5,7 @@
 蓝图库存、材料库存、产出溢出计算提取到这里。
 
 用法:
-    from services.plan_aggregator import (
+    from services.industry.plan_aggregator import (
         expand_blueprint_requirements,
         check_user_blueprints,
         check_inventory,
@@ -34,14 +34,14 @@ from domain.research import (
     ACTIVITY_RESEARCH_TE,
 )
 from services.blueprint_reader import SqliteBlueprintReader, get_blueprint_products
-from services.item_kind import blueprint_type_ids
-from services.name_resolver import resolve_item_name
-from services.plan_job_kinds import (
+from services.industry.plan_job_kinds import (
     ACTIVITY_MANUFACTURING,
     ACTIVITY_REACTION,
     is_science,
     normalize,
 )
+from services.item_kind import blueprint_type_ids
+from services.name_resolver import resolve_item_name
 from services.terminology import term
 
 # ════════════════════════════════════════════════════════════════
@@ -160,7 +160,7 @@ def plan_input_blueprint_type_id(conn, plan: dict) -> int | None:
 def _science_input_blueprint(conn, plan: dict, pid: int) -> int | None:
     """科研行真正要消耗的那张蓝图 type_id（反查不到 → None，不编造）。
 
-    语义真源见 `services.plan_job_kinds`：
+    语义真源见 `services.industry.plan_job_kinds`：
     - copying       → 计划绑定的那张 BPO（`_bound_blueprint_type`，与蓝图库状态列同一口径）；
                       未绑定（老行 / 自动绑定失败）时回退 `product_type_id` —— 拷贝行的
                       `product_type_id` 就是「产出的 BPC 代表的蓝图」，即被拷贝的那张
@@ -171,7 +171,7 @@ def _science_input_blueprint(conn, plan: dict, pid: int) -> int | None:
     """
     act = normalize(plan.get("activity"))
     if act == ACTIVITY_INVENTION:
-        from services.research_plans import resolve_invention_source
+        from services.industry.research_plans import resolve_invention_source
 
         src = resolve_invention_source(conn, pid)
         return int(src["t1_blueprint_type_id"]) if src else None
@@ -676,7 +676,7 @@ def _science_material_requirements(plan: dict) -> list[dict]:
     以前采购聚合对科研行整行跳过，于是「计划表报材料不足（缺数据核心/解码器），
     采购小助手却一份都不要」（用户 2026-10-06 报）。
     """
-    from services.plan_execution import material_requirements
+    from services.industry.plan_execution import material_requirements
 
     return material_requirements(plan)
 

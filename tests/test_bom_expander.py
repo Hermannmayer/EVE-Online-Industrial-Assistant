@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from services.bom_expander import (
+from services.industry.bom_expander import (
     BomNode,
     _find_blueprint_for_product,
     _get_materials,
@@ -92,7 +92,7 @@ class TestGetMaterials:
 class TestExpand:
     """内部 _expand 递归展开"""
 
-    @patch("services.bom_expander._default_pricing")
+    @patch("services.industry.bom_expander._default_pricing")
     def test_leaf_node_no_blueprint(self, mock_pricing):
         """无蓝图的物品 → 叶子节点"""
         mock_pricing.return_value.get_price.return_value = 5.0
@@ -106,7 +106,7 @@ class TestExpand:
             None,  # _find_blueprint_for_product → no bp
         ]
 
-        from services.bom_expander import _expand
+        from services.industry.bom_expander import _expand
 
         node = _expand(
             conn=conn,
@@ -128,7 +128,7 @@ class TestExpand:
         assert node.unit_price == 5.0
         assert node.subtotal == 500.0
 
-    @patch("services.bom_expander._default_pricing")
+    @patch("services.industry.bom_expander._default_pricing")
     def test_intermediate_node_with_materials(self, mock_pricing):
         """有蓝图的物品 → 中间产品 + 子节点"""
         mock_pricing.return_value.get_price.return_value = 50_000_000.0
@@ -153,7 +153,7 @@ class TestExpand:
 
         conn.execute.side_effect = execute_side_effect
 
-        from services.bom_expander import _expand
+        from services.industry.bom_expander import _expand
 
         node = _expand(
             conn=conn,
@@ -174,13 +174,13 @@ class TestExpand:
         assert len(node.children) == 1
         assert node.children[0].is_intermediate is False
 
-    @patch("services.bom_expander._default_pricing")
+    @patch("services.industry.bom_expander._default_pricing")
     def test_depth_limit(self, mock_pricing):
         mock_pricing.return_value.get_price.return_value = 10.0
         conn = MagicMock()
         conn.execute.return_value.fetchone.side_effect = [("Deep", None), None]
 
-        from services.bom_expander import _expand
+        from services.industry.bom_expander import _expand
 
         node = _expand(
             conn=conn,
@@ -197,13 +197,13 @@ class TestExpand:
         assert node.is_intermediate is False
         assert node.quantity == 5.0
 
-    @patch("services.bom_expander._default_pricing")
+    @patch("services.industry.bom_expander._default_pricing")
     def test_cycle_detection(self, mock_pricing):
         mock_pricing.return_value.get_price.return_value = 99.0
         conn = MagicMock()
         conn.execute.return_value.fetchone.side_effect = [("Loop", None), None]
 
-        from services.bom_expander import _expand
+        from services.industry.bom_expander import _expand
 
         node = _expand(
             conn=conn,
@@ -220,7 +220,7 @@ class TestExpand:
         assert node.is_intermediate is False
         assert node.type_id == 2001
 
-    @patch("services.bom_expander._default_pricing")
+    @patch("services.industry.bom_expander._default_pricing")
     def test_empty_materials_list(self, mock_pricing):
         """蓝图无材料记录时降级为叶子"""
         mock_pricing.return_value.get_price.return_value = 5000.0
@@ -241,7 +241,7 @@ class TestExpand:
 
         conn.execute.side_effect = execute_side_effect
 
-        from services.bom_expander import _expand
+        from services.industry.bom_expander import _expand
 
         node = _expand(
             conn=conn,
@@ -262,8 +262,8 @@ class TestExpand:
 class TestExpandBom:
     """公开 API expand_bom"""
 
-    @patch("services.bom_expander._default_db")
-    @patch("services.bom_expander._default_pricing")
+    @patch("services.industry.bom_expander._default_db")
+    @patch("services.industry.bom_expander._default_pricing")
     def test_expand_simple_item(self, mock_pricing, mock_db):
         """展开一个无蓝图的简单物品"""
         mock_pricing.return_value.get_price.return_value = 5.0
@@ -289,8 +289,8 @@ class TestExpandBom:
         assert len(result["raw_materials"]) == 1
         assert result["raw_materials"][0]["name"] == "Simple"
 
-    @patch("services.bom_expander._default_db")
-    @patch("services.bom_expander._default_pricing")
+    @patch("services.industry.bom_expander._default_db")
+    @patch("services.industry.bom_expander._default_pricing")
     def test_expand_with_blueprint(self, mock_pricing, mock_db):
         """展开一个含蓝图的物品"""
         mock_pricing.return_value.get_price.return_value = 1000.0
@@ -331,8 +331,8 @@ class TestExpandBom:
         assert "raw_materials" in result
         assert "intermediates" in result
 
-    @patch("services.bom_expander._default_db")
-    @patch("services.bom_expander._default_pricing")
+    @patch("services.industry.bom_expander._default_db")
+    @patch("services.industry.bom_expander._default_pricing")
     def test_get_material_tree_convenience(self, mock_pricing, mock_db):
         """get_material_tree 返回树根节点"""
         mock_pricing.return_value.get_price.return_value = 5.0
@@ -347,8 +347,8 @@ class TestExpandBom:
         assert isinstance(tree, BomNode)
         assert tree.type_id == 9999
 
-    @patch("services.bom_expander._default_db")
-    @patch("services.bom_expander._default_pricing")
+    @patch("services.industry.bom_expander._default_db")
+    @patch("services.industry.bom_expander._default_pricing")
     def test_get_flat_materials_convenience(self, mock_pricing, mock_db):
         """get_flat_materials 返回扁平材料列表"""
         mock_pricing.return_value.get_price.return_value = 5.0

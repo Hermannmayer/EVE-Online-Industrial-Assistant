@@ -13,7 +13,7 @@ from typing import Any
 
 from core.constants import PLAN_ACTIVE_STATUSES
 from services.blueprint_reader import get_blueprint_products
-from services.plan_aggregator import (
+from services.industry.plan_aggregator import (
     calculate_output_with_overflow,
     check_inventory,
     check_user_blueprints,
@@ -21,8 +21,8 @@ from services.plan_aggregator import (
     expand_blueprint_requirements,
     get_market_prices,
 )
-from services.plan_decompose import parent_needs
-from services.plan_execution import find_available_blueprints
+from services.industry.plan_decompose import parent_needs
+from services.industry.plan_execution import find_available_blueprints
 
 __all__ = [
     "get_blueprint_picker_data",
@@ -128,8 +128,8 @@ def get_blueprint_picker_data(db, plan: dict) -> dict[str, Any]:
          "is_blueprint": bool,    # False = 解析出的输入不是蓝图（T3 发明的输入是古遗物）
          "options": list[dict]}   # 库存可选蓝图，结构见 `plan_execution.find_available_blueprints`
     """
+    from services.industry.plan_aggregator import _resolve_bp_name, plan_input_blueprint_type_id
     from services.item_kind import blueprint_type_ids
-    from services.plan_aggregator import _resolve_bp_name, plan_input_blueprint_type_id
 
     with db.connect("user", "bp", "ref") as conn:
         bp_tid = plan_input_blueprint_type_id(conn, plan)
