@@ -2,7 +2,7 @@
  * AI 助手的流式问答：发送、SSE 事件处理、中止与待处理提示消费。
  */
 import { useCallback, useEffect } from "react";
-import { apiSend } from "../../../lib/api";
+import { apiFetch, apiSend } from "../../../lib/api";
 import type { NavKey } from "../../../theme/tokens";
 import { normalizeNav, routeForTool } from "./helpers";
 import type { AiChatState } from "./useAiChatState";
@@ -94,7 +94,7 @@ export function useAiChatStream({
       }
 
       try {
-        const resp = await fetch("/api/ai/chat/stream", {
+        const resp = await apiFetch("/api/ai/chat/stream", {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
           signal: controller.signal,

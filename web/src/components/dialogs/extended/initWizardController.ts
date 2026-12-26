@@ -1,7 +1,7 @@
 /** 首次启动初始化向导的步骤归一化、状态快照与 SSE 控制逻辑。 */
 
 import React, { useEffect, useState } from "react";
-import { apiGet, apiSend } from "../../../lib/api";
+import { apiEventSourceUrl, apiGet, apiSend } from "../../../lib/api";
 
 /* ============================================================================
  * 6. 首次启动初始化向导弹窗 (InitWizardDialog) — 对接 /api/system/init/status & /run
@@ -173,7 +173,7 @@ export function useInitWizardController(opts: {
       }
     });
 
-    const es = new EventSource("/api/events/stream");
+    const es = new EventSource(apiEventSourceUrl("/api/events/stream"));
     const onProgress = (ev: MessageEvent) => {
       try {
         const payload = JSON.parse(ev.data) as InitStatusResp;

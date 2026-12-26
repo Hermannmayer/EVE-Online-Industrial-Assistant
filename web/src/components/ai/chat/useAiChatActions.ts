@@ -3,7 +3,7 @@
  */
 import { useCallback, type ChangeEvent, type ClipboardEvent } from "react";
 import { copyToClipboard } from "../../../lib/desktop";
-import { apiGet, apiSend } from "../../../lib/api";
+import { apiFetch, apiGet, apiSend } from "../../../lib/api";
 import type { useShellStore } from "../../../stores/useShellStore";
 import { MAX_IMAGE_BYTES } from "./constants";
 import { downloadTextFile, normalizeMsg, proposalDefaultNav } from "./helpers";
@@ -121,7 +121,7 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     let md = "";
     if (activeSessionId) {
       try {
-        const resp = await fetch(`/api/ai/sessions/${encodeURIComponent(activeSessionId)}/export`);
+        const resp = await apiFetch(`/api/ai/sessions/${encodeURIComponent(activeSessionId)}/export`);
         if (resp.ok) {
           const ct = resp.headers.get("content-type") || "";
           if (ct.includes("application/json")) {

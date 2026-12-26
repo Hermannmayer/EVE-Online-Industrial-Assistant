@@ -187,11 +187,15 @@ textarea,
   user-select: text;
 }
 
-/* pywebview 无边框标题栏拖动区 */
+/* 桌面壳无边框标题栏拖动区 */
 .pywebview-drag-region {
   -webkit-app-region: drag;
 }
 
+.pywebview-drag-region button,
+.pywebview-drag-region input,
+.pywebview-drag-region a,
+.pywebview-drag-region select,
 .no-drag {
   -webkit-app-region: no-drag;
 }

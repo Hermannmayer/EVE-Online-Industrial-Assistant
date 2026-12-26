@@ -5,7 +5,7 @@
 
 import React, { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { apiGet } from "./lib/api";
+import { apiEventSourceUrl, apiGet } from "./lib/api";
 import { useShellStore, type JobSnapshot, type PriceFreshness } from "./stores/useShellStore";
 import { AppShell } from "./components/shell/AppShell";
 import { RhineToastOverlay } from "./components/shell/RhineOverlays";
@@ -188,7 +188,7 @@ export default function App() {
       pollTimer = window.setInterval(syncJobs, 5000);
     };
 
-    const es = new EventSource("/api/events/stream");
+    const es = new EventSource(apiEventSourceUrl("/api/events/stream"));
     es.onopen = () => {
       stopPoll();
       syncJobs();

@@ -6,6 +6,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useShellStore } from "../../stores/useShellStore";
 import { isDesktopEnv, openToolWindow } from "../../lib/desktop";
+import { apiFetch } from "../../lib/api";
 import { RhineIcon } from "../ui/RhineIcon";
 
 interface RawStartupStep {
@@ -165,11 +166,11 @@ export const SplashScreen: React.FC = () => {
 
       try {
         const [resp, initResp] = await Promise.all([
-          fetch("/api/system/startup-checks", {
+          apiFetch("/api/system/startup-checks", {
             headers: { Accept: "application/json" },
             signal: controller.signal,
           }),
-          fetch("/api/system/init/status?probe_esi=false", {
+          apiFetch("/api/system/init/status?probe_esi=false", {
             headers: { Accept: "application/json" },
             signal: controller.signal,
           }).catch(() => null),
