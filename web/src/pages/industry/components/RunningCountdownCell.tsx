@@ -4,7 +4,10 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fmtDhms } from "../helpers";
 
-export const RunningCountdownCell: React.FC<{ initialSec: number }> = ({ initialSec }) => {
+export const RunningCountdownCell: React.FC<{ initialSec: number; extraTip?: string }> = ({
+  initialSec,
+  extraTip,
+}) => {
   const { t } = useTranslation();
   const [rem, setRem] = useState(initialSec);
   useEffect(() => {
@@ -16,10 +19,24 @@ export const RunningCountdownCell: React.FC<{ initialSec: number }> = ({ initial
     }, 1000);
     return () => window.clearInterval(timer);
   }, [initialSec]);
-  if (rem <= 0) return <span className="text-[var(--accent-red)] font-medium">{t("industry.countdown.overdue")}</span>;
+  if (rem <= 0) {
+    const overdueText = t("industry.countdown.overdue");
+    return (
+      <span
+        className="text-[var(--accent-red)] font-medium"
+        title={extraTip ? `${overdueText} · ${extraTip}` : overdueText}
+      >
+        {overdueText}
+      </span>
+    );
+  }
+  const remainingText = t("industry.countdown.remaining", { time: fmtDhms(rem) });
   return (
-    <span className="text-[var(--accent-cyan)] tabular-nums">
-      {t("industry.countdown.remaining", { time: fmtDhms(rem) })}
+    <span
+      className="text-[var(--accent-cyan)] tabular-nums"
+      title={extraTip ? `${remainingText} · ${extraTip}` : remainingText}
+    >
+      {remainingText}
     </span>
   );
 };

@@ -86,6 +86,7 @@ export const RefinePanel: React.FC<RefinePanelProps> = ({
             placeholder={t("query.refine.auto")}
             value={refineEffInput}
             onChange={(e) => onRefineEffInputChange(e.target.value)}
+            title={refineEffInput || t("query.refine.auto")}
             className="bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[11px] tabular-nums"
           />
         </div>

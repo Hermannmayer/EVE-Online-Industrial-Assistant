@@ -119,6 +119,7 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
               if (e.key === "Enter") void onRecordWallet();
             }}
             placeholder={t("query.openOrders.walletPlaceholder")}
+            title={walletInput || t("query.openOrders.walletPlaceholder")}
             className="flex-1 min-w-0 bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px] tabular-nums outline-none focus:border-[var(--primary)]"
           />
           <RhineButton

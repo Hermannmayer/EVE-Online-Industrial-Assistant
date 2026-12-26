@@ -68,7 +68,11 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
 
       {!showAllItems && (
         <div className="relative flex-1 min-w-[220px] max-w-[520px]">
-          <div onFocus={onSearchFocus} onBlur={onSearchBlur}>
+          <div
+            onFocus={onSearchFocus}
+            onBlur={onSearchBlur}
+            title={queryText || t("query.toolbar.searchPlaceholder")}
+          >
             <RhineSearchField
               inputRef={searchInputRef}
               value={queryText}

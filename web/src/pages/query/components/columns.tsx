@@ -132,6 +132,7 @@ export const openOrderCols = (t: TFunction): ColumnDef<OpenOrderRow, unknown>[] 
               ? "text-[var(--text-secondary)]"
               : "text-[var(--text-primary)]"
           }
+          title={r.position_text}
         >
           {r.position_text}
         </span>
@@ -144,11 +145,17 @@ export const openOrderCols = (t: TFunction): ColumnDef<OpenOrderRow, unknown>[] 
     accessorKey: "price",
     size: 96,
     meta: { align: "right", numeric: true },
-    cell: (c) => (
-      <span className={`tabular-nums ${c.row.original.is_not_first ? "text-[var(--accent-red)]" : ""}`}>
-        {fmtExact(c.getValue() as number)}
-      </span>
-    ),
+    cell: (c) => {
+      const priceLabel = fmtExact(c.getValue() as number);
+      return (
+        <span
+          className={`tabular-nums ${c.row.original.is_not_first ? "text-[var(--accent-red)]" : ""}`}
+          title={priceLabel}
+        >
+          {priceLabel}
+        </span>
+      );
+    },
   },
   {
     id: "vol",
@@ -157,9 +164,13 @@ export const openOrderCols = (t: TFunction): ColumnDef<OpenOrderRow, unknown>[] 
     meta: { align: "right" },
     cell: (c) => {
       const r = c.row.original;
+      const volLabel = `${fmtInt(r.volume_remain)}/${fmtInt(r.volume_total)}`;
       return (
-        <span className={`tabular-nums ${r.is_not_first ? "text-[var(--accent-red)]" : ""}`}>
-          {fmtInt(r.volume_remain)}/{fmtInt(r.volume_total)}
+        <span
+          className={`tabular-nums ${r.is_not_first ? "text-[var(--accent-red)]" : ""}`}
+          title={volLabel}
+        >
+          {volLabel}
         </span>
       );
     },
@@ -203,7 +214,10 @@ export const liveOrderCols = (t: TFunction): ColumnDef<LiveOrderRow, unknown>[] 
     accessorKey: "price",
     size: 108,
     meta: { align: "right", numeric: true },
-    cell: (c) => <span className="tabular-nums">{fmtExact(c.getValue() as number)}</span>,
+    cell: (c) => {
+      const priceLabel = fmtExact(c.getValue() as number);
+      return <span className="tabular-nums" title={priceLabel}>{priceLabel}</span>;
+    },
   },
   {
     id: "volume_remain",
@@ -211,7 +225,10 @@ export const liveOrderCols = (t: TFunction): ColumnDef<LiveOrderRow, unknown>[] 
     accessorKey: "volume_remain",
     size: 74,
     meta: { align: "right", numeric: true },
-    cell: (c) => <span className="tabular-nums">{fmtInt(c.getValue() as number)}</span>,
+    cell: (c) => {
+      const qtyLabel = fmtInt(c.getValue() as number);
+      return <span className="tabular-nums" title={qtyLabel}>{qtyLabel}</span>;
+    },
   },
   {
     id: "location_name",

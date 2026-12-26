@@ -152,6 +152,7 @@ export const ItemSearchDialog: React.FC<{
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={t("dialogs.query.itemSearch.placeholder")}
+            title={query || t("dialogs.query.itemSearch.placeholder")}
             style={{ fontSize: "var(--fs-base)" }}
             className="w-full bg-transparent px-3 py-1.5 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]/70"
           />

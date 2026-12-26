@@ -361,23 +361,28 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
         </span>
       );
       break;
-    case 9: // 流程 / 排布（点击打开工作台调整并行线数与单线流程）
-      content = isSyn ? (
-        ""
-      ) : (
+    case 9: { // 流程 / 排布（点击打开工作台调整并行线数与单线流程）
+      if (isSyn) {
+        content = "";
+        break;
+      }
+      const runsLabel = t("industry.common.linesRuns", { lines: p.parallels ?? 1, runs: p.runs ?? 0 });
+      cellTitle = runsLabel;
+      content = (
         <button
           type="button"
-          title={t("industry.cell.scheduleTip")}
+          title={`${runsLabel} · ${t("industry.cell.scheduleTip")}`}
           onClick={(e) => {
             e.stopPropagation();
             onOpenWorkbench(p.id);
           }}
           className="tabular-nums whitespace-nowrap hover:text-[var(--primary)] hover:underline cursor-pointer"
         >
-          {t("industry.common.linesRuns", { lines: p.parallels ?? 1, runs: p.runs ?? 0 })}
+          {runsLabel}
         </button>
       );
       break;
+    }
     case 10: // 蓝图（点击展开内联蓝图托盘）
       if (!isSyn) {
         const missRuns = Number(p.bp_missing_runs ?? 0);
@@ -442,18 +447,38 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
         }
         cellTitle = tipParts.join(" · ");
       }
+      let durationLabel: string;
       if (isRunningStatus(st)) {
         if (p.remaining_sec !== null && p.remaining_sec !== undefined) {
-          content = <RunningCountdownCell initialSec={Number(p.remaining_sec)} />;
+          durationLabel = t("industry.countdown.remaining", { time: fmtDhms(Number(p.remaining_sec)) });
+          content = (
+            <RunningCountdownCell
+              initialSec={Number(p.remaining_sec)}
+              extraTip={isSciRow ? cellTitle : undefined}
+            />
+          );
         } else {
-          content = fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0));
+          durationLabel = fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0));
+          content = durationLabel;
         }
       } else if (isReadyStatus(st)) {
-        content = <span className="text-[var(--accent-orange)]">{t("industry.status.ready")}</span>;
+        durationLabel = t("industry.status.ready");
+        content = <span className="text-[var(--accent-orange)]">{durationLabel}</span>;
       } else if (isDoneStatus(st)) {
-        content = <span className="text-[var(--text-secondary)]">{t("industry.status.completed")}</span>;
+        durationLabel = t("industry.status.completed");
+        content = <span className="text-[var(--text-secondary)]">{durationLabel}</span>;
       } else {
-        content = <span className="tabular-nums">{fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0))}</span>;
+        durationLabel = fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0));
+        content = <span className="tabular-nums">{durationLabel}</span>;
+      }
+      if (isSciRow) {
+        cellTitle = cellTitle?.includes(durationLabel)
+          ? cellTitle
+          : cellTitle
+          ? `${durationLabel} · ${cellTitle}`
+          : durationLabel;
+      } else {
+        cellTitle = durationLabel;
       }
       break;
     }

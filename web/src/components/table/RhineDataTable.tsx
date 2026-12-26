@@ -590,9 +590,12 @@ export function RhineDataTable<T>({
                 const meta = header.column.columnDef.meta;
                 const align = meta?.align ?? (meta?.numeric ? "right" : "left");
                 const isSorted = header.column.getIsSorted();
+                const headerDef = header.column.columnDef.header;
+                const headerTitle = typeof headerDef === "string" ? headerDef : undefined;
                 return (
                   <div
                     key={header.id}
+                    title={headerTitle}
                     style={colFlexStyle(header.getSize(), meta?.stretch)}
                     className={`relative px-2 py-1.5 select-none flex items-center gap-1 border-r border-[var(--border)]/40 last:border-r-0 truncate ${alignClass(
                       align
