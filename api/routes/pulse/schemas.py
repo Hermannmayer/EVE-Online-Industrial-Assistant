@@ -11,6 +11,7 @@ from core.constants import TRADE_HUB_IDS
 from core.eve_formulas import calc_broker_rate, calc_sales_tax_rate
 from core.logger import log
 from core.skill_keys import ACCOUNTING, BROKER_RELATIONS
+from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.storage import history_parquet_store
 
@@ -59,9 +60,9 @@ _SERIES_COLORS: tuple[str, ...] = (
 )
 
 
-_ALERT_SOURCE_LABELS: dict[str, str] = {
-    "inventory": "机库库存",
-    "plan": "制造计划",
+_ALERT_SOURCE_LABELS: dict[str, tuple[str, str]] = {
+    "inventory": ("机库库存", "Hangar stock"),
+    "plan": ("制造计划", "Manufacturing plans"),
 }
 
 
@@ -184,9 +185,8 @@ def _resolve_type_names(type_ids: list[int]) -> dict[int, str]:
                 tuple(clean),
             )
             return {
-                int(dict(r)["type_id"]): str(
-                    dict(r).get("zh_name") or dict(r).get("en_name") or f"Type #{dict(r)['type_id']}"
-                )
+                int(dict(r)["type_id"]): name_resolver.pick_item_name(dict(r).get("zh_name"), dict(r).get("en_name"))
+                or f"Type #{dict(r)['type_id']}"
                 for r in rows
             }
         except Exception:
@@ -219,7 +219,7 @@ def _resolve_corp_names(corp_ids: list[int]) -> dict[int, str]:
             )
             if rows:
                 return {
-                    int(dict(r)["cid"]): str(dict(r).get("zh_name") or dict(r).get("en_name") or "")
+                    int(dict(r)["cid"]): name_resolver.pick_item_name(dict(r).get("zh_name"), dict(r).get("en_name"))
                     for r in rows
                     if dict(r).get("zh_name") or dict(r).get("en_name")
                 }

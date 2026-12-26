@@ -11,6 +11,7 @@ from core.logger import log
 from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
 
+from .._i18n_text import text
 from ._watchlist_helpers import (
     _enrich_watchlist_row,
     _find_watchlist_row,
@@ -134,11 +135,14 @@ def watchlist_item_detail(
     """关注物品详情：5 周期价格对比(1d/7d/14d/30d/90d)、参考线、笔记、2 级 BOM 归一化曲线 + 6 列 BOM 成本表。"""
     table = _watchlist_table_name()
     if not table:
-        raise HTTPException(status_code=404, detail="关注列表表不存在")
+        raise HTTPException(status_code=404, detail=text("关注列表表不存在", "Watchlist table does not exist"))
     db = get_db()
     cur = _find_watchlist_row(db, table, item_id)
     if cur is None:
-        raise HTTPException(status_code=404, detail=f"关注列表中未找到 id/type_id={item_id}")
+        raise HTTPException(
+            status_code=404,
+            detail=text(f"关注列表中未找到 id/type_id={item_id}", f"Watchlist entry not found: id/type_id={item_id}"),
+        )
 
     tid = int(cur.get("type_id") or 0)
     rid = int(cur.get("region_id") or _resolve_region_id(cur.get("region"), None) or _DEFAULT_REGION_ID)
@@ -175,23 +179,47 @@ def watchlist_item_detail(
         }
 
     comparisons = [
-        _cmp_row("当前", "挂单卖价", cur_sell, "current"),
-        _cmp_row("加入时", "加入锚点", added_price, "added"),
+        _cmp_row(text("当前", "Current"), text("挂单卖价", "Listed sell price"), cur_sell, "current"),
+        _cmp_row(text("加入时", "When added"), text("加入锚点", "Added anchor"), added_price, "added"),
     ]
     for offset in _DETAIL_OFFSETS:
-        comparisons.append(_cmp_row(f"{offset}天前", "成交均价", _nearest_price(pairs, offset, anchor), f"{offset}d"))
+        comparisons.append(
+            _cmp_row(
+                text(f"{offset}天前", f"{offset} days ago"),
+                text("成交均价", "Average trade price"),
+                _nearest_price(pairs, offset, anchor),
+                f"{offset}d",
+            )
+        )
 
     ref_lines: list[dict[str, Any]] = []
     if item_info.get("price_threshold_buy"):
         ref_lines.append(
-            {"value": item_info["price_threshold_buy"], "label": "进料预警", "color": "#50fa7b", "kind": "buy_alert"}
+            {
+                "value": item_info["price_threshold_buy"],
+                "label": text("进料预警", "Buy alert"),
+                "color": "#50fa7b",
+                "kind": "buy_alert",
+            }
         )
     if item_info.get("price_threshold_sell"):
         ref_lines.append(
-            {"value": item_info["price_threshold_sell"], "label": "止盈预警", "color": "#ff5555", "kind": "sell_alert"}
+            {
+                "value": item_info["price_threshold_sell"],
+                "label": text("止盈预警", "Sell alert"),
+                "color": "#ff5555",
+                "kind": "sell_alert",
+            }
         )
     if added_price:
-        ref_lines.append({"value": added_price, "label": "加入锚点", "color": "#8be9fd", "kind": "added"})
+        ref_lines.append(
+            {
+                "value": added_price,
+                "label": text("加入锚点", "Added anchor"),
+                "color": "#8be9fd",
+                "kind": "added",
+            }
+        )
 
     candles = _build_candles_with_ma(hist_rows[-int(days) :])
     bom_rows: list[dict[str, Any]] = []
@@ -235,7 +263,7 @@ def watchlist_item_detail(
                     "price": round(latest_p, 2) if latest_p is not None else None,
                     "price_30d_ago": round(ago_30, 2) if ago_30 is not None else None,
                     "chg_30d_pct": chg_30,
-                    "caliber": "挂单卖价",
+                    "caliber": text("挂单卖价", "Listed sell price"),
                 }
                 bom_rows.append(row_data)
                 if pts:
@@ -256,14 +284,23 @@ def watchlist_item_detail(
                         ],
                     }
                 )
-            bom_hint = (
-                f"已展开 {len(bom_rows)} 个 2 级 BOM 节点，叠加 {len(bom_series)} 条归一化曲线（基期=100）。"
-                if bom_rows
-                else "该物品暂无可展开的蓝图制造链。"
+            bom_hint = text(
+                (
+                    f"已展开 {len(bom_rows)} 个 2 级 BOM 节点，叠加 {len(bom_series)} 条归一化曲线（基期=100）。"
+                    if bom_rows
+                    else "该物品暂无可展开的蓝图制造链。"
+                ),
+                (
+                    f"Expanded {len(bom_rows)} level-2 BOM nodes with {len(bom_series)} normalized curves (base=100)."
+                    if bom_rows
+                    else "No expandable blueprint manufacturing chain for this item yet."
+                ),
             )
         except Exception:
             log.debug("展开关注物品 2 级 BOM 失败 type_id=%s", tid, exc_info=True)
-            bom_hint = "展开制造材料失败，请稍后重试。"
+            bom_hint = text(
+                "展开制造材料失败，请稍后重试。", "Failed to expand manufacturing materials, please try again later."
+            )
 
     return {
         "item": item_info,
@@ -287,7 +324,7 @@ def add_watchlist_item(payload: dict[str, Any]) -> dict[str, Any]:
     db = get_db()
     tid = int(payload.get("type_id") or 0)
     if tid <= 0:
-        raise HTTPException(status_code=400, detail="type_id 必须为正整数")
+        raise HTTPException(status_code=400, detail=text("type_id 必须为正整数", "type_id must be a positive integer"))
     rid = _resolve_region_id(payload.get("region"), payload.get("region_id"))
     note = str(payload.get("note") if "note" in payload else (payload.get("notes") or ""))
     buy_th = _parse_pos_float_opt(payload.get("price_threshold_buy", payload.get("buy_threshold")))
@@ -347,11 +384,14 @@ def update_watchlist_item(item_id: int, payload: dict[str, Any]) -> dict[str, An
     """更新关注物品的买卖价阈值与备注（优先按主键 id 精确操作，兼容按 type_id 兜底）。"""
     table = _watchlist_table_name()
     if not table:
-        raise HTTPException(status_code=404, detail="关注列表表不存在")
+        raise HTTPException(status_code=404, detail=text("关注列表表不存在", "Watchlist table does not exist"))
     db = get_db()
     cur = _find_watchlist_row(db, table, item_id)
     if cur is None:
-        raise HTTPException(status_code=404, detail=f"关注列表中未找到 id/type_id={item_id}")
+        raise HTTPException(
+            status_code=404,
+            detail=text(f"关注列表中未找到 id/type_id={item_id}", f"Watchlist entry not found: id/type_id={item_id}"),
+        )
     row_id = int(cur["id"])
     has_note = "note" in payload or "notes" in payload
     raw_note = payload.get("note") if "note" in payload else payload.get("notes")

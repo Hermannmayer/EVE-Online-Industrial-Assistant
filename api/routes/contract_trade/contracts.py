@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from typing import Any
@@ -18,6 +19,8 @@ from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
 from services.market import contract_service, watchlist_manager
 
+from .._i18n_text import is_english
+from .._i18n_text import text as t
 from ._events import publish_event
 from .contract_queries import (
     _attach_icon_fields,
@@ -48,7 +51,26 @@ def _normalize_contract_type(contract_type: str) -> str:
     key = contract_type.strip().lower()
     if key in _CONTRACT_TYPE_ALIASES:
         return _CONTRACT_TYPE_ALIASES[key]
-    raise HTTPException(status_code=400, detail=f"不支持的合同类型: {contract_type}")
+    raise HTTPException(
+        status_code=400,
+        detail=t(f"不支持的合同类型: {contract_type}", f"Unsupported contract type: {contract_type}"),
+    )
+
+
+def _region_label(region_id: int | None) -> str:
+    """星域标签：未指定 → 全部星域；en-US 用英文星域名，查不到保留中文名。"""
+    if region_id is None:
+        return t("全部星域", "All regions")
+    name = contract_service.region_name(region_id)
+    if not is_english():
+        return name
+    try:
+        row = get_db().query_one("ref", "SELECT region_name FROM region WHERE region_id = ?", (region_id,))
+    except sqlite3.OperationalError:
+        row = None
+    if row is not None and row["region_name"]:
+        return str(row["region_name"])
+    return name
 
 
 class _ContractTaskTracker:
@@ -98,7 +120,13 @@ class _ContractTaskTracker:
     ) -> dict[str, Any]:
         with self._lock:
             if self._state.get("busy"):
-                raise HTTPException(status_code=409, detail="已有合同后台任务正在运行，请先等待完成或取消")
+                raise HTTPException(
+                    status_code=409,
+                    detail=t(
+                        "已有合同后台任务正在运行，请先等待完成或取消",
+                        "A contract background task is already running; wait for it to finish or cancel it first",
+                    ),
+                )
             started = time.time()
             self._state = {
                 "busy": True,
@@ -150,7 +178,11 @@ class _ContractTaskTracker:
                             "busy": False,
                             "status": "cancelled" if cancelled else "failed",
                             "error": str(exc),
-                            "message": f"任务失败: {exc}" if not cancelled else "任务已取消",
+                            "message": (
+                                t(f"任务失败: {exc}", f"Task failed: {exc}")
+                                if not cancelled
+                                else t("任务已取消", "Task cancelled")
+                            ),
                             "cancelled": cancelled,
                             "finished_at": time.time(),
                         }
@@ -170,12 +202,15 @@ class _ContractTaskTracker:
                         "busy": False,
                         "status": "failed",
                         "error": str(exc),
-                        "message": f"提交任务失败: {exc}",
+                        "message": t(f"提交任务失败: {exc}", f"Failed to submit task: {exc}"),
                         "finished_at": time.time(),
                     }
                 )
             log.warning("提交合同后台任务失败: kind=%s", kind, exc_info=True)
-            raise HTTPException(status_code=500, detail=f"提交任务失败: {exc}") from exc
+            raise HTTPException(
+                status_code=500,
+                detail=t(f"提交任务失败: {exc}", f"Failed to submit task: {exc}"),
+            ) from exc
 
         with self._lock:
             self._active_job_id = rec.id
@@ -187,18 +222,18 @@ class _ContractTaskTracker:
     def cancel(self) -> tuple[bool, str, dict[str, Any]]:
         with self._lock:
             if not self._state.get("busy"):
-                return False, "当前没有运行中的合同任务", dict(self._state)
+                return False, t("当前没有运行中的合同任务", "No running contract task"), dict(self._state)
             token = self._active_token
             job_id = self._active_job_id
             self._state["cancelled"] = True
-            self._state["message"] = "正在取消合同任务..."
+            self._state["message"] = t("正在取消合同任务...", "Cancelling contract task...")
             snap = dict(self._state)
         if token is not None:
             token.cancel()
         if job_id:
             get_job_manager().cancel(job_id)
         publish_event("contracts_task_progress", snap)
-        return True, "已发送取消请求", snap
+        return True, t("已发送取消请求", "Cancellation request sent"), snap
 
 
 _task_tracker = _ContractTaskTracker()
@@ -233,7 +268,10 @@ def start_contracts_fetch(payload: dict[str, Any] | None = None) -> dict[str, An
         region_ids = [int(rid) for rid in TRADE_HUB_IDS.values()]
 
     if not region_ids:
-        raise HTTPException(status_code=400, detail="请至少提供一个有效的 region_id")
+        raise HTTPException(
+            status_code=400,
+            detail=t("请至少提供一个有效的 region_id", "Provide at least one valid region_id"),
+        )
 
     single_rid = region_ids[0] if len(region_ids) == 1 else None
 
@@ -243,21 +281,42 @@ def start_contracts_fetch(payload: dict[str, Any] | None = None) -> dict[str, An
         per_region: dict[str, int] = {}
         for idx, rid in enumerate(region_ids):
             if token.cancelled:
-                update_state(current=idx, total=total_regions, message=f"已取消（已完成 {idx}/{total_regions} 个星域）")
+                update_state(
+                    current=idx,
+                    total=total_regions,
+                    message=t(
+                        f"已取消（已完成 {idx}/{total_regions} 个星域）",
+                        f"Cancelled (completed {idx}/{total_regions} regions)",
+                    ),
+                )
                 break
-            msg = f"正在拉取星域 {rid} 的合同列表 ({idx + 1}/{total_regions})..."
+            msg = t(
+                f"正在拉取星域 {rid} 的合同列表 ({idx + 1}/{total_regions})...",
+                f"Fetching contract list for region {rid} ({idx + 1}/{total_regions})...",
+            )
             update_state(current=idx, total=total_regions, message=msg)
             report(idx, total_regions, msg)
             counts = getcontracts.run_contract_update([rid])
             cnt = int(sum(counts.values()))
             per_region[str(rid)] = cnt
             total_fetched += cnt
-            done_msg = f"星域 {rid} 落库 {cnt:,} 条合同 ({idx + 1}/{total_regions})"
+            done_msg = t(
+                f"星域 {rid} 落库 {cnt:,} 条合同 ({idx + 1}/{total_regions})",
+                f"Region {rid}: stored {cnt:,} contracts ({idx + 1}/{total_regions})",
+            )
             update_state(current=idx + 1, total=total_regions, fetched_count=total_fetched, message=done_msg)
             report(idx + 1, total_regions, done_msg)
 
         final_msg = (
-            f"已取消，共落库 {total_fetched:,} 条合同" if token.cancelled else f"已拉取并落库 {total_fetched:,} 条合同"
+            t(
+                f"已取消，共落库 {total_fetched:,} 条合同",
+                f"Cancelled; stored {total_fetched:,} contracts in total",
+            )
+            if token.cancelled
+            else t(
+                f"已拉取并落库 {total_fetched:,} 条合同",
+                f"Fetched and stored {total_fetched:,} contracts",
+            )
         )
         return {
             "current": len(per_region),
@@ -269,7 +328,10 @@ def start_contracts_fetch(payload: dict[str, Any] | None = None) -> dict[str, An
 
     state = _task_tracker.start(
         kind="fetch",
-        title=f"拉取 {len(region_ids)} 个星域公开合同",
+        title=t(
+            f"拉取 {len(region_ids)} 个星域公开合同",
+            f"Fetching public contracts for {len(region_ids)} regions",
+        ),
         region_id=single_rid,
         contract_type="",
         fn=_run,
@@ -298,7 +360,10 @@ def start_contracts_fill_items(payload: dict[str, Any]) -> dict[str, Any]:
     if contract_type == "courier" and not issuer_ids:
         return {
             "ok": False,
-            "message": "运输合同没有物品详情，不需要补齐",
+            "message": t(
+                "运输合同没有物品详情，不需要补齐",
+                "Courier contracts have no item details; nothing to fill",
+            ),
             **_task_tracker.snapshot(),
         }
 
@@ -306,15 +371,22 @@ def start_contracts_fill_items(payload: dict[str, Any]) -> dict[str, Any]:
         stopped = lambda: token.cancelled  # noqa: E731
         names_written = 0
         if issuer_ids:
-            update_state(message=f"正在解析 {len(issuer_ids):,} 个发布者名字...")
-            report(0, 1, f"正在解析 {len(issuer_ids):,} 个发布者名字...")
+            resolving_msg = t(
+                f"正在解析 {len(issuer_ids):,} 个发布者名字...",
+                f"Resolving {len(issuer_ids):,} issuer names...",
+            )
+            update_state(message=resolving_msg)
+            report(0, 1, resolving_msg)
             names_written = int(getcontracts.run_issuer_name_fill(issuer_ids, should_stop=stopped))
 
         if token.cancelled:
             return {
                 "written": 0,
                 "names_written": names_written,
-                "message": f"已取消（已解析 {names_written} 个发布者名字）",
+                "message": t(
+                    f"已取消（已解析 {names_written} 个发布者名字）",
+                    f"Cancelled ({names_written} issuer names resolved)",
+                ),
             }
 
         if contract_type == "courier":
@@ -323,7 +395,10 @@ def start_contracts_fill_items(payload: dict[str, Any]) -> dict[str, Any]:
                 "names_written": names_written,
                 "current": 1,
                 "total": 1,
-                "message": f"已解析 {names_written} 个发布者名字",
+                "message": t(
+                    f"已解析 {names_written} 个发布者名字",
+                    f"Resolved {names_written} issuer names",
+                ),
             }
 
         ids = (
@@ -332,32 +407,46 @@ def start_contracts_fill_items(payload: dict[str, Any]) -> dict[str, Any]:
             else getcontracts.list_contracts_needing_items(region_id, contract_type, limit=limit)
         )
         if not ids:
-            msg = f"已解析 {names_written} 个发布者名字" if names_written else "没有待补齐的合同"
+            msg = (
+                t(f"已解析 {names_written} 个发布者名字", f"Resolved {names_written} issuer names")
+                if names_written
+                else t("没有待补齐的合同", "No contracts need filling")
+            )
             return {"written": 0, "names_written": names_written, "current": 0, "total": 0, "message": msg}
 
         total = len(ids)
-        update_state(current=0, total=total, message=f"正在补齐 {total:,} 份合同物品...")
-        report(0, total, f"正在补齐 {total:,} 份合同物品...")
+        filling_msg = t(
+            f"正在补齐 {total:,} 份合同物品...",
+            f"Filling items for {total:,} contracts...",
+        )
+        update_state(current=0, total=total, message=filling_msg)
+        report(0, total, filling_msg)
 
         def _on_progress(done: int, tot: int) -> None:
-            msg = f"物品补齐中... {done:,} / {tot:,}"
+            msg = t(f"物品补齐中... {done:,} / {tot:,}", f"Filling items... {done:,} / {tot:,}")
             update_state(current=done, total=tot, message=msg)
             report(done, tot, msg)
 
         written = int(getcontracts.run_items_fill(ids, progress_cb=_on_progress, should_stop=stopped))
-        parts = ["已取消" if token.cancelled else "补齐完成", f"写入 {written:,} 条物品"]
+        parts = [
+            t("已取消", "Cancelled") if token.cancelled else t("补齐完成", "Fill complete"),
+            t(f"写入 {written:,} 条物品", f"wrote {written:,} items"),
+        ]
         if names_written:
-            parts.append(f"解析 {names_written:,} 个发布者名字")
+            parts.append(t(f"解析 {names_written:,} 个发布者名字", f"resolved {names_written:,} issuer names"))
         return {
             "written": written,
             "names_written": names_written,
             "total": total,
-            "message": "，".join(parts),
+            "message": t("，", ", ").join(parts),
         }
 
     state = _task_tracker.start(
         kind="fill_items",
-        title=f"补齐星域 {region_id} 合同物品 ({contract_type})",
+        title=t(
+            f"补齐星域 {region_id} 合同物品 ({contract_type})",
+            f"Fill contract items for region {region_id} ({contract_type})",
+        ),
         region_id=region_id,
         contract_type=contract_type,
         fn=_run,
@@ -378,7 +467,9 @@ def batch_add_contract_items_to_watchlist(payload: dict[str, Any]) -> dict[str, 
     raw_region = payload.get("region_id")
     region_id = int(raw_region) if raw_region is not None and int(raw_region) > 0 else int(TRADE_HUB_IDS["Jita"])
     contract_id = payload.get("contract_id")
-    default_note = str(payload.get("note") or (f"来自合同 #{contract_id}" if contract_id else ""))
+    default_note = str(
+        payload.get("note") or (t(f"来自合同 #{contract_id}", f"From contract #{contract_id}") if contract_id else "")
+    )
 
     raw_ids = payload.get("type_ids")
     type_ids: list[int] = []
@@ -394,7 +485,10 @@ def batch_add_contract_items_to_watchlist(payload: dict[str, Any]) -> dict[str, 
 
     unique_ids = list(dict.fromkeys(type_ids))
     if not unique_ids:
-        raise HTTPException(status_code=400, detail="请至少提供一个有效的 type_id")
+        raise HTTPException(
+            status_code=400,
+            detail=t("请至少提供一个有效的 type_id", "Provide at least one valid type_id"),
+        )
 
     watchlist_ids: list[int] = []
     for tid in unique_ids:
@@ -436,7 +530,10 @@ def list_contracts(
     norm_price_type = _validate_side(price_type, "price_type")
     norm_jump_mode = jump_mode.strip().lower()
     if norm_jump_mode not in _VALID_JUMP_MODES:
-        raise HTTPException(status_code=400, detail=f"不支持的 jump_mode: {jump_mode}")
+        raise HTTPException(
+            status_code=400,
+            detail=t(f"不支持的 jump_mode: {jump_mode}", f"Unsupported jump_mode: {jump_mode}"),
+        )
 
     if not _table_exists("mkt", "public_contracts"):
         return {
@@ -475,7 +572,7 @@ def list_contracts(
                 "blueprint_only": blueprint_only if tab_type == "item_exchange" else False,
             }
             counts[tab_type] = contract_service.count_tab(rid, tab_type, tab_filters)
-        region_label = contract_service.region_name(rid)
+        region_label = _region_label(rid)
     else:
         clause, params = _build_contract_where(
             region_id=single_rid,
@@ -510,7 +607,7 @@ def list_contracts(
                 hide_expired=hide_expired,
             )
             counts[tab_type] = _count_contracts_sql(c_clause, c_params)
-        region_label = contract_service.region_name(single_rid) if single_rid is not None else "全部星域"
+        region_label = _region_label(single_rid)
 
     return {
         "items": rows,

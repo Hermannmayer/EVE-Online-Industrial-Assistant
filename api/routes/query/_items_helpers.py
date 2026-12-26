@@ -26,32 +26,63 @@ from services.storage.inventory_manager import (
     get_stock_and_order_flags,
 )
 
+from .._i18n_text import text
 from ._common import _JITA_RID, _icon_url
 from .schemas import ManufacturableRequest
 
-_MFG_STATUS_TEXT: dict[str, str] = {
-    "no_blueprint": "无蓝图",
-    "no_price": "无价格",
-    "no_materials": "无材料",
-    "no_depth": "市场无买单",
+_MFG_STATUS_TEXT: dict[str, tuple[str, str]] = {
+    "no_blueprint": ("无蓝图", "No blueprint"),
+    "no_price": ("无价格", "No price"),
+    "no_materials": ("无材料", "No materials"),
+    "no_depth": ("市场无买单", "No market buy orders"),
 }
 
-_ALL_CATEGORIES: tuple[tuple[str, str], ...] = (
-    ("all", term.market_category("all")),
-    ("unmanufacturable", term.market_category("unmanufacturable")),
-    ("t1_mfg", term.market_category("t1_mfg")),
-    ("t2_invention", term.market_category("t2_invention")),
-    ("faction", term.market_category("faction")),
-    ("reaction", term.market_category("reaction")),
-    ("planetary", term.market_category("planetary")),
+_CATEGORY_LABELS: dict[str, tuple[str, str]] = {
+    "all": (term.market_category("all"), "All categories"),
+    "unmanufacturable": (term.market_category("unmanufacturable"), "Not manufacturable"),
+    "t1_mfg": (term.market_category("t1_mfg"), "Blueprint manufacturing (T1)"),
+    "t2_invention": (term.market_category("t2_invention"), "Invention manufacturing (T2)"),
+    "faction": (term.market_category("faction"), "Faction blueprint manufacturing"),
+    "reaction": (term.market_category("reaction"), "Reaction"),
+    "planetary": (term.market_category("planetary"), "Planetary industry"),
+    "all_manufacturable": (term.market_category("all_manufacturable"), "All manufacturable"),
+}
+
+_ALL_CATEGORIES: tuple[tuple[str, tuple[str, str]], ...] = (
+    ("all", _CATEGORY_LABELS["all"]),
+    ("unmanufacturable", _CATEGORY_LABELS["unmanufacturable"]),
+    ("t1_mfg", _CATEGORY_LABELS["t1_mfg"]),
+    ("t2_invention", _CATEGORY_LABELS["t2_invention"]),
+    ("faction", _CATEGORY_LABELS["faction"]),
+    ("reaction", _CATEGORY_LABELS["reaction"]),
+    ("planetary", _CATEGORY_LABELS["planetary"]),
 )
 
-_MFG_CATEGORIES: tuple[tuple[str, str], ...] = (
-    ("all", term.market_category("all_manufacturable")),
-    ("t1", term.market_category("t1_mfg")),
-    ("t2", term.market_category("t2_invention")),
-    ("faction", term.market_category("faction")),
-    ("reaction", term.market_category("reaction")),
+_MFG_CATEGORIES: tuple[tuple[str, tuple[str, str]], ...] = (
+    ("all", _CATEGORY_LABELS["all_manufacturable"]),
+    ("t1", _CATEGORY_LABELS["t1_mfg"]),
+    ("t2", _CATEGORY_LABELS["t2_invention"]),
+    ("faction", _CATEGORY_LABELS["faction"]),
+    ("reaction", _CATEGORY_LABELS["reaction"]),
+)
+
+_STOCK_FILTER_LABELS: tuple[tuple[str, tuple[str, str]], ...] = (
+    ("all", ("全部", "All")),
+    ("in_stock", ("库中有", "In stock")),
+    ("has_orders", ("有挂单", "Listed")),
+    ("both", ("库中有且有挂单", "In stock and listed")),
+    ("no_blueprint", ("无蓝图", "No blueprint")),
+    ("has_bpo", ("有原图待拷贝", "BPO ready to copy")),
+    ("has_bpc_inventable", ("有拷贝待发明", "BPC ready to invent")),
+    ("in_plan", ("正在制造", "In production")),
+)
+
+_SALES_FILTER_LABELS: tuple[tuple[str, tuple[str, str], int], ...] = (
+    ("all", ("全部", "All"), 0),
+    ("1", ("≥1", "≥1"), 1),
+    ("10", ("≥10", "≥10"), 10),
+    ("100", ("≥100", "≥100"), 100),
+    ("1000", ("≥1000", "≥1000"), 1000),
 )
 
 _STOCK_FILTER_STATE: dict[str, str] = {
@@ -163,8 +194,8 @@ def _resolve_prod_cat_key(category: str, category_index: int | None) -> str:
         if 0 <= idx < len(_ALL_CATEGORIES):
             return _ALL_CATEGORIES[idx][0]
     lowered = raw.lower()
-    for key, label in _ALL_CATEGORIES:
-        if lowered == key or raw == label:
+    for key, labels in _ALL_CATEGORIES:
+        if lowered == key or raw in labels:
             return key
     aliases = {
         "t1": "t1_mfg",
@@ -183,8 +214,8 @@ def _resolve_mfg_cat_key(category: str | int | None) -> str:
         if 0 <= idx < len(_MFG_CATEGORIES):
             return _MFG_CATEGORIES[idx][0]
     lowered = raw.lower()
-    for key, label in _MFG_CATEGORIES:
-        if lowered == key or raw == label:
+    for key, labels in _MFG_CATEGORIES:
+        if lowered == key or raw in labels:
             return key
     aliases = {"t1_mfg": "t1", "t2_invention": "t2", "all_manufacturable": "all"}
     return aliases.get(lowered, "all")
@@ -342,7 +373,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
                 _score_cache.set(cache_key, score_res)
             except Exception as exc:
                 log.debug("计算制造评分失败 type_id=%s", tid, exc_info=True)
-                score_res = {"status": f"错误: {exc}"}
+                score_res = {"status": text(f"错误: {exc}", f"Error: {exc}")}
 
         if use_tiered and isinstance(score_res, dict) and score_res.get("materials"):
             from services.infra import user_settings
@@ -418,7 +449,11 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
                     "daily_order_count": r.get("oc"),
                     "daily_volume": r.get("ocv"),
                     "status": status_code,
-                    "status_text": _MFG_STATUS_TEXT.get(status_code, status_code) if status_code else "",
+                    "status_text": (
+                        text(*_MFG_STATUS_TEXT[status_code]) if status_code in _MFG_STATUS_TEXT else status_code
+                    )
+                    if status_code
+                    else "",
                     "margin_pct": margin_pct,
                     "isk_per_hour": score_res.get("isk_per_hour"),
                     "daily_profit": round(daily_profit, 2),
@@ -452,22 +487,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
         "has_any_prices": has_any_prices,
         "history_missing": history_missing,
         "history_stale": history_stale,
-        "categories": [{"key": k, "label": lbl} for k, lbl in _MFG_CATEGORIES],
-        "stock_filters": [
-            {"key": "all", "label": "全部"},
-            {"key": "in_stock", "label": "库中有"},
-            {"key": "has_orders", "label": "有挂单"},
-            {"key": "both", "label": "库中有且有挂单"},
-            {"key": "no_blueprint", "label": "无蓝图"},
-            {"key": "has_bpo", "label": "有原图待拷贝"},
-            {"key": "has_bpc_inventable", "label": "有拷贝待发明"},
-            {"key": "in_plan", "label": "正在制造"},
-        ],
-        "sales_filters": [
-            {"key": "all", "label": "全部", "threshold": 0},
-            {"key": "1", "label": "≥1", "threshold": 1},
-            {"key": "10", "label": "≥10", "threshold": 10},
-            {"key": "100", "label": "≥100", "threshold": 100},
-            {"key": "1000", "label": "≥1000", "threshold": 1000},
-        ],
+        "categories": [{"key": k, "label": text(*lbl)} for k, lbl in _MFG_CATEGORIES],
+        "stock_filters": [{"key": k, "label": text(*lbl)} for k, lbl in _STOCK_FILTER_LABELS],
+        "sales_filters": [{"key": k, "label": text(*lbl), "threshold": th} for k, lbl, th in _SALES_FILTER_LABELS],
     }

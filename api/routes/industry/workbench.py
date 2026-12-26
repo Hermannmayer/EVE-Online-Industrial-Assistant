@@ -24,6 +24,7 @@ from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
 from services.storage import inventory_clipboard_service, inventory_manager
 
+from .._i18n_text import text as t
 from .parallel import apply_decompose_plan
 from .schemas import (
     DecisionApplyRequest,
@@ -74,8 +75,10 @@ def get_procurement(
             if net_save <= 0 or net_save_pct < min_net_pct or net_save < min_net_isk:
                 r["order_type"] = "sell"
                 r["auto_promoted_sell"] = True
-                r["liquidity_reason"] = (
-                    f"扣中介费({broker_pct:g}%)净省 {net_save:,.0f} ISK ({net_save_pct:.1f}%) 未达门槛"
+                r["liquidity_reason"] = t(
+                    f"扣中介费({broker_pct:g}%)净省 {net_save:,.0f} ISK ({net_save_pct:.1f}%) 未达门槛",
+                    f"After the broker fee ({broker_pct:g}%), the net saving of {net_save:,.0f} ISK "
+                    f"({net_save_pct:.1f}%) is below the threshold",
                 )
                 r["price"] = sell_p
                 r["total"] = sell_total
@@ -183,7 +186,7 @@ def get_industry_summary(
                     "best_me": int(inv.get("best_me") or 0),
                     "best_te": int(inv.get("best_te") or 0),
                     "available_runs": None if is_inf else float(avail_raw or total_runs),
-                    "available_runs_text": "无限" if is_inf else str(total_runs),
+                    "available_runs_text": t("无限", "Unlimited") if is_inf else str(total_runs),
                     "raw_info": info,
                     "raw_inv": {
                         **inv,
@@ -292,7 +295,13 @@ def apply_plan_decision(plan_id: int, body: DecisionApplyRequest) -> dict[str, A
     """按选中的自制组件集合一键应用母项 BOM 拆解并移除未选中的外购子项。"""
     plan = _load_plan_or_404(plan_id)
     if int(plan.get("sub_level") or plan.get("child_level") or 0) != 0:
-        raise HTTPException(status_code=400, detail="仅母项（sub_level=0）可执行拆解决策")
+        raise HTTPException(
+            status_code=400,
+            detail=t(
+                "仅母项（sub_level=0）可执行拆解决策",
+                "Only parent plans (sub_level=0) can apply decomposition decisions",
+            ),
+        )
     dt = bom_decision_service.build_plan_decision_tree(plan, price_mode=None)
     all_makeable = {int(t) for t in dt.get("all_makeable_ids") or [] if t}
     keep_make = {int(t) for t in body.make_type_ids if int(t) > 0}
@@ -396,7 +405,13 @@ def import_procurement_wallet(body: ProcurementWalletImportRequest) -> dict[str,
     default_hid = inventory_manager.get_default_mat_hangar_and_system()[0]
     hangar_id = int(body.hangar_id or default_hid or 0)
     if hangar_id <= 0:
-        raise HTTPException(status_code=400, detail="请指定有效的 hangar_id 或配置默认材料机库")
+        raise HTTPException(
+            status_code=400,
+            detail=t(
+                "请指定有效的 hangar_id 或配置默认材料机库",
+                "Specify a valid hangar_id or configure a default material hangar",
+            ),
+        )
 
     stats: dict[str, Any] = {}
     parsed_preview: list[dict[str, Any]] = []
@@ -431,7 +446,7 @@ def import_procurement_wallet(body: ProcurementWalletImportRequest) -> dict[str,
             )
             raw_items.append({"type_id": tid, "qty": qty, "unit_price": up, "selected": matched})
     else:
-        raise HTTPException(status_code=400, detail="请提供 text 或 items")
+        raise HTTPException(status_code=400, detail=t("请提供 text 或 items", "Provide text or items"))
 
     before, names_before = _snapshot_hangar_items(hangar_id)
     data: list[tuple[int, int, float, int | None]] = []

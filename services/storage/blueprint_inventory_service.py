@@ -15,6 +15,7 @@ from services.industry.plan_category import (
     category_for_activity,
 )
 from services.industry.plan_job_kinds import is_science
+from services.infra import user_settings
 from services.infra.database_manager import DatabaseManager
 
 
@@ -368,6 +369,14 @@ BLUEPRINT_STATUSES: tuple[str, ...] = (
     BLUEPRINT_STATUS_MANUFACTURING,
 )
 
+_STATUS_LABELS_EN: dict[str, str] = {
+    BLUEPRINT_STATUS_STOCKED: "In stock",
+    BLUEPRINT_STATUS_ORDERED: "Listed",
+    BLUEPRINT_STATUS_INVENTION: "Inventing",
+    BLUEPRINT_STATUS_COPYING: "Copying",
+    BLUEPRINT_STATUS_MANUFACTURING: "Manufacturing",
+}
+
 _RUNNING_PLAN_STATUSES: tuple[str, ...] = PLAN_RUNNING_STATUSES
 
 _CATEGORY_STATUS: dict[str, str] = {
@@ -383,7 +392,8 @@ def format_blueprint_status(statuses: Iterable[str]) -> str:
     纯函数（无 DB）。显示串同时是「状态」列的排序键，所以顺序必须稳定。
     """
     hit = set(statuses)
-    return " · ".join(s for s in BLUEPRINT_STATUSES if s in hit) or "-"
+    english = user_settings.get_language() == "en-US"
+    return " · ".join((_STATUS_LABELS_EN.get(s, s) if english else s) for s in BLUEPRINT_STATUSES if s in hit) or "-"
 
 
 _IN_BATCH_SIZE = 900

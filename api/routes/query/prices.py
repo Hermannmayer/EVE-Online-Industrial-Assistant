@@ -18,6 +18,7 @@ from services.infra.database_manager import get_db
 from services.market import item_valuation_service, market_advice_service
 from services.storage import history_parquet_store
 
+from .._i18n_text import pick, text
 from ._common import _JITA_RID, _icon_url, _table_exists
 from ._prices_helpers import (
     _ORDER_CACHE_TTL_S,
@@ -29,11 +30,11 @@ from ._prices_helpers import (
 
 router = APIRouter()
 
-_ADVICE_TITLES: dict[str, str] = {
-    "two_sided": "两侧挂单划算",
-    "take_orders": "直接吃单更划算",
-    "avoid_thin": "薄市场：别挂大单",
-    "no_data": "本地没有这只物品的挂单/成交数据",
+_ADVICE_TITLES: dict[str, tuple[str, str]] = {
+    "two_sided": ("两侧挂单划算", "Posting both sides is worthwhile"),
+    "take_orders": ("直接吃单更划算", "Taking existing orders is better"),
+    "avoid_thin": ("薄市场：别挂大单", "Thin market: avoid large orders"),
+    "no_data": ("本地没有这只物品的挂单/成交数据", "No local order or trade data for this item"),
 }
 
 _ADVICE_TOKENS: dict[str, str] = {
@@ -50,7 +51,9 @@ def get_item_detail(type_id: int, region: str = "Jita") -> dict[str, Any]:
     db = get_db()
     item = db.query_one("ref", "SELECT * FROM item WHERE type_id = ?", (type_id,))
     if not item:
-        raise HTTPException(status_code=404, detail=f"未找到物品 type_id={type_id}")
+        raise HTTPException(
+            status_code=404, detail=text(f"未找到物品 type_id={type_id}", f"Item not found: type_id={type_id}")
+        )
 
     hub_prices, hub_summary = _build_hub_prices(type_id)
     target_rid = int(item_valuation_service.TRADE_HUB_IDS.get(region, _JITA_RID))
@@ -202,7 +205,7 @@ async def get_item_live_orders(type_id: int, region: str = "Jita", force: bool =
                 "region_id": region_id,
                 "source": "cache",
                 "cached": True,
-                "status": "订单数据已加载（5 分钟缓存）",
+                "status": text("订单数据已加载（5 分钟缓存）", "Order data loaded (5-minute cache)"),
                 "error": "",
                 "fetched_at": datetime.fromtimestamp(fetched_ts).strftime("%Y-%m-%d %H:%M:%S"),
                 "best_buy": best_buy,
@@ -222,7 +225,7 @@ async def get_item_live_orders(type_id: int, region: str = "Jita", force: bool =
             "region_id": region_id,
             "source": "esi_error",
             "cached": False,
-            "status": f"获取订单失败（已降级）：{exc}",
+            "status": text(f"获取订单失败（已降级）：{exc}", f"Failed to fetch orders (degraded): {exc}"),
             "error": str(exc),
             "fetched_at": "",
             "best_buy": 0.0,
@@ -244,7 +247,11 @@ async def get_item_live_orders(type_id: int, region: str = "Jita", force: bool =
         "region_id": region_id,
         "source": "esi",
         "cached": False,
-        "status": "实时订单数据已加载" if has_orders else "该物品当前无挂单",
+        "status": (
+            text("实时订单数据已加载", "Live order data loaded")
+            if has_orders
+            else text("该物品当前无挂单", "No orders currently listed for this item")
+        ),
         "error": "",
         "fetched_at": datetime.fromtimestamp(now).strftime("%Y-%m-%d %H:%M:%S"),
         "best_buy": best_buy,
@@ -308,13 +315,22 @@ def get_item_refine(
     ]
 
     if not ore_is_ore:
-        ore_note = "矿石专精：非矿石物品，不适用"
+        ore_note = text("矿石专精：非矿石物品，不适用", "Ore specialization: not an ore item, not applicable")
     elif not ore_skill_name:
-        ore_note = "矿石专精：该矿种未映射到处理技术（按 0 级计）"
+        ore_note = text(
+            "矿石专精：该矿种未映射到处理技术（按 0 级计）",
+            "Ore specialization: this ore has no mapped processing skill (treated as level 0)",
+        )
     elif not ore_skill_level:
-        ore_note = f"矿石专精：{ore_skill_name} 未填（按 0 级计）"
+        ore_note = text(
+            f"矿石专精：{ore_skill_name} 未填（按 0 级计）",
+            f"Ore specialization: {ore_skill_name} not set (treated as level 0)",
+        )
     else:
-        ore_note = f"矿石专精：{ore_skill_name} {ore_skill_level} 级"
+        ore_note = text(
+            f"矿石专精：{ore_skill_name} {ore_skill_level} 级",
+            f"Ore specialization: {ore_skill_name} level {ore_skill_level}",
+        )
 
     refinable = bool(outputs)
     return {
@@ -337,12 +353,21 @@ def get_item_refine(
         "ore_skill_level": ore_skill_level,
         "ore_note": ore_note if refinable else "",
         "outputs": outputs,
-        "summary": (
-            f"总计：产出 {float(result.get('total_value') or 0.0):,.2f} ISK / "
-            f"投入 {float(result.get('input_value') or 0.0):,.2f} ISK / "
-            f"利润 {float(result.get('profit') or 0.0):+,.2f} ISK"
-            if refinable
-            else "该物品不可精炼"
+        "summary": text(
+            (
+                f"总计：产出 {float(result.get('total_value') or 0.0):,.2f} ISK / "
+                f"投入 {float(result.get('input_value') or 0.0):,.2f} ISK / "
+                f"利润 {float(result.get('profit') or 0.0):+,.2f} ISK"
+                if refinable
+                else "该物品不可精炼"
+            ),
+            (
+                f"Total: output {float(result.get('total_value') or 0.0):,.2f} ISK / "
+                f"input {float(result.get('input_value') or 0.0):,.2f} ISK / "
+                f"profit {float(result.get('profit') or 0.0):+,.2f} ISK"
+                if refinable
+                else "This item cannot be refined"
+            ),
         ),
     }
 
@@ -370,7 +395,7 @@ def get_item_materials(
             "materials": [],
             "sell_total": 0.0,
             "buy_total": 0.0,
-            "summary": "该物品没有制造配方",
+            "summary": text("该物品没有制造配方", "This item has no manufacturing recipe"),
         }
 
     if sell_mats and all(int(m.get("type_id") or 0) == int(type_id) for m in sell_mats):
@@ -383,7 +408,10 @@ def get_item_materials(
             "materials": [],
             "sell_total": 0.0,
             "buy_total": 0.0,
-            "summary": "该物品没有制造配方（基础材料 / 无蓝图）",
+            "summary": text(
+                "该物品没有制造配方（基础材料 / 无蓝图）",
+                "This item has no manufacturing recipe (base material / no blueprint)",
+            ),
         }
 
     buy_by_id = {int(m.get("type_id") or 0): m for m in buy_mats}
@@ -415,10 +443,17 @@ def get_item_materials(
         "materials": materials,
         "sell_total": sell_total,
         "buy_total": buy_total,
-        "summary": (
-            f"共 {len(materials)} 种材料 · 合计（卖价）{sell_total:,.2f} ISK / 合计（买价）{buy_total:,.2f} ISK"
-            if materials
-            else "该物品没有制造配方（基础材料 / 无蓝图）"
+        "summary": text(
+            (
+                f"共 {len(materials)} 种材料 · 合计（卖价）{sell_total:,.2f} ISK / 合计（买价）{buy_total:,.2f} ISK"
+                if materials
+                else "该物品没有制造配方（基础材料 / 无蓝图）"
+            ),
+            (
+                f"{len(materials)} materials · total (sell) {sell_total:,.2f} ISK / total (buy) {buy_total:,.2f} ISK"
+                if materials
+                else "This item has no manufacturing recipe (base material / no blueprint)"
+            ),
         ),
     }
 
@@ -451,8 +486,11 @@ def get_item_market_advice(
 
     queue_text = "—"
     if order_vol is not None:
-        queue_text = (
-            f"{int(order_vol):,} 件" if turn_days is None else f"{int(order_vol):,} 件 ≈ {float(turn_days):,.1f} 天"
+        queue_text = text(
+            f"{int(order_vol):,} 件" if turn_days is None else f"{int(order_vol):,} 件 ≈ {float(turn_days):,.1f} 天",
+            f"{int(order_vol):,} units"
+            if turn_days is None
+            else f"{int(order_vol):,} units ≈ {float(turn_days):,.1f} days",
         )
     day_vol_text = "—"
     if day_vol is not None:
@@ -463,12 +501,18 @@ def get_item_market_advice(
         **raw,
         "region": region,
         "region_id": region_id,
-        "title": _ADVICE_TITLES.get(verdict, "—"),
+        "title": pick(_ADVICE_TITLES, verdict, "—"),
         "token": _ADVICE_TOKENS.get(verdict, "TEXT_SECONDARY"),
         "metrics": [
-            {"label": "价差（卖−买）", "value": "—" if spread_pct is None else f"{float(spread_pct):,.2f}%"},
-            {"label": "来回费用（买+卖+税）", "value": "—" if fee_pct is None else f"{float(fee_pct):,.2f}%"},
-            {"label": "近 7 天日均成交", "value": day_vol_text},
-            {"label": "卖单队列", "value": queue_text},
+            {
+                "label": text("价差（卖−买）", "Spread (sell−buy)"),
+                "value": "—" if spread_pct is None else f"{float(spread_pct):,.2f}%",
+            },
+            {
+                "label": text("来回费用（买+卖+税）", "Round-trip cost (buy+sell+tax)"),
+                "value": "—" if fee_pct is None else f"{float(fee_pct):,.2f}%",
+            },
+            {"label": text("近 7 天日均成交", "Avg daily volume (7d)"), "value": day_vol_text},
+            {"label": text("卖单队列", "Sell order queue"), "value": queue_text},
         ],
     }

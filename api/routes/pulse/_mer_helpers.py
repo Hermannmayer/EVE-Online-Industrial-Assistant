@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .._i18n_text import text
+
 
 def _range_stats_from_points(points: list[dict[str, Any]]) -> dict[str, Any]:
     """计算归一化序列区间统计（起止值、涨跌幅、最大回撤、样本点数）。"""
@@ -43,29 +45,56 @@ def _mer_diagnosis(cards: list[dict[str, Any]], breadth: dict[str, Any]) -> list
         if v >= 3.0:
             out.append(
                 {
-                    "text": f"CPI 近 30 日 {v:+.2f}%：消费品物价整体走强，库存成品可适当逢高分批挂卖。",
+                    "text": text(
+                        f"CPI 近 30 日 {v:+.2f}%：消费品物价整体走强，库存成品可适当逢高分批挂卖。",
+                        f"CPI over 30 days {v:+.2f}%: consumer goods prices are broadly firm; stocked finished goods "
+                        "can be listed in batches into strength.",
+                    ),
                     "tone": "positive",
                 }
             )
         elif v <= -3.0:
             out.append(
-                {"text": f"CPI 近 30 日 {v:+.2f}%：物价承压回调，成品挂单避免长时间高位排队。", "tone": "negative"}
+                {
+                    "text": text(
+                        f"CPI 近 30 日 {v:+.2f}%：物价承压回调，成品挂单避免长时间高位排队。",
+                        f"CPI over 30 days {v:+.2f}%: prices are under pressure; avoid leaving finished-goods orders "
+                        "queued at high prices for long.",
+                    ),
+                    "tone": "negative",
+                }
             )
         else:
-            out.append({"text": f"CPI 近 30 日 {v:+.2f}%：消费品价格区间震荡，整体通胀温和。", "tone": "neutral"})
+            out.append(
+                {
+                    "text": text(
+                        f"CPI 近 30 日 {v:+.2f}%：消费品价格区间震荡，整体通胀温和。",
+                        f"CPI over 30 days {v:+.2f}%: consumer prices are range-bound and overall inflation is mild.",
+                    ),
+                    "tone": "neutral",
+                }
+            )
     if mpi and cpi and mpi.get("chg30") is not None and cpi.get("chg30") is not None:
         diff = float(mpi["chg30"]) - float(cpi["chg30"])
         if diff >= 3.0:
             out.append(
                 {
-                    "text": f"矿价（MPI）较消费品（CPI）强 {diff:+.2f}pp：上游原料涨幅快于成品，制造毛利承压。",
+                    "text": text(
+                        f"矿价（MPI）较消费品（CPI）强 {diff:+.2f}pp：上游原料涨幅快于成品，制造毛利承压。",
+                        f"Ore prices (MPI) are {diff:+.2f}pp stronger than consumer goods (CPI): input costs are "
+                        "rising faster than finished goods, squeezing manufacturing margins.",
+                    ),
                     "tone": "warning",
                 }
             )
         elif diff <= -3.0:
             out.append(
                 {
-                    "text": f"矿价（MPI）较消费品（CPI）弱 {diff:+.2f}pp：原料成本相对走低，利好常规制造。",
+                    "text": text(
+                        f"矿价（MPI）较消费品（CPI）弱 {diff:+.2f}pp：原料成本相对走低，利好常规制造。",
+                        f"Ore prices (MPI) are {diff:+.2f}pp weaker than consumer goods (CPI): input costs are easing, "
+                        "a tailwind for routine manufacturing.",
+                    ),
                     "tone": "positive",
                 }
             )
@@ -73,7 +102,11 @@ def _mer_diagnosis(cards: list[dict[str, Any]], breadth: dict[str, Any]) -> list
         pv = float(pri["chg30"])
         out.append(
             {
-                "text": f"产成品指数（PRI）近 30 日 {pv:+.2f}%：反映主要工业制成品景气度。",
+                "text": text(
+                    f"产成品指数（PRI）近 30 日 {pv:+.2f}%：反映主要工业制成品景气度。",
+                    f"Finished-goods index (PRI) over 30 days {pv:+.2f}%: reflects the health of major industrial "
+                    "finished goods.",
+                ),
                 "tone": "positive" if pv > 0 else ("negative" if pv < 0 else "neutral"),
             }
         )
@@ -85,7 +118,11 @@ def _mer_diagnosis(cards: list[dict[str, Any]], breadth: dict[str, Any]) -> list
         tone = "positive" if ratio >= 55 else ("negative" if ratio <= 45 else "neutral")
         out.append(
             {
-                "text": f"市场宽度：涨 {int(adv)} / 跌 {int(dec)} / 平 {int(breadth.get('unchanged') or 0)}（上涨占比 {ratio:.1f}%）。",
+                "text": text(
+                    f"市场宽度：涨 {int(adv)} / 跌 {int(dec)} / 平 {int(breadth.get('unchanged') or 0)}（上涨占比 {ratio:.1f}%）。",
+                    f"Market breadth: {int(adv)} up / {int(dec)} down / {int(breadth.get('unchanged') or 0)} flat "
+                    f"({ratio:.1f}% advancing).",
+                ),
                 "tone": tone,
             }
         )

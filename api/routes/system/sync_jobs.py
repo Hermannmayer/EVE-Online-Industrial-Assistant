@@ -12,6 +12,7 @@ from api.scheduler import get_price_freshness
 from services.esi import data_sync_service
 from services.infra.event_bus import EVENT_PRICES_UPDATED, get_event_bus
 
+from .._i18n_text import text as t
 from .common import _format_sync_domain, _invalidate_scoring_caches
 
 router = APIRouter()
@@ -31,7 +32,7 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
     dedup_key = f"data_sync:{dedup_domain}"
 
     def _run(token: Any, report: Any) -> dict[str, Any]:
-        report(0, 1, f"正在同步数据域: {domain}")
+        report(0, 1, t(f"正在同步数据域: {domain}", f"Syncing data domain: {domain}"))
 
         def should_stop() -> bool:
             return bool(token.cancelled)
@@ -58,12 +59,12 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
         outcomes = res.get("outcomes") if isinstance(res, dict) else None
         if isinstance(outcomes, dict):
             err_items = [
-                f"{k}: {v.get('error') or v.get('summary') or '同步失败'}"
+                f"{k}: {v.get('error') or v.get('summary') or t('同步失败', 'sync failed')}"
                 for k, v in outcomes.items()
                 if isinstance(v, dict) and v.get("status") == "error"
             ]
             if err_items:
-                raise RuntimeError("；".join(err_items))
+                raise RuntimeError(t("；", "; ").join(err_items))
 
         prices_outcome = outcomes.get("prices") if isinstance(outcomes, dict) else None
         prices_ok = isinstance(prices_outcome, dict) and prices_outcome.get("status") == "ok"
@@ -71,10 +72,15 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
             _invalidate_scoring_caches()
             get_event_bus().publish(EVENT_PRICES_UPDATED, {"domain": domain, "force": force})
             publish_event("price_freshness", get_price_freshness())
-        report(1, 1, f"数据同步完成: {domain}")
+        report(1, 1, t(f"数据同步完成: {domain}", f"Data sync complete: {domain}"))
         return {"ok": True, "domain": domain, "result": res}
 
-    job = get_job_manager().submit("data_sync", f"同步数据: {domain}", _run, dedup_key=dedup_key)
+    job = get_job_manager().submit(
+        "data_sync",
+        t(f"同步数据: {domain}", f"Sync data: {domain}"),
+        _run,
+        dedup_key=dedup_key,
+    )
     return job.to_dict()
 
 
@@ -89,7 +95,10 @@ def get_job(job_id: str) -> dict[str, Any]:
     """查询单个后台任务状态。"""
     job = get_job_manager().get(job_id)
     if job is None:
-        raise HTTPException(status_code=404, detail=f"未找到任务: {job_id}")
+        raise HTTPException(
+            status_code=404,
+            detail=t(f"未找到任务: {job_id}", f"Task not found: {job_id}"),
+        )
     return job
 
 
@@ -98,5 +107,8 @@ def cancel_job(job_id: str) -> dict[str, Any]:
     """请求取消指定运行中的后台任务。"""
     ok = get_job_manager().cancel(job_id)
     if not ok:
-        raise HTTPException(status_code=404, detail=f"未找到任务: {job_id}")
+        raise HTTPException(
+            status_code=404,
+            detail=t(f"未找到任务: {job_id}", f"Task not found: {job_id}"),
+        )
     return {"ok": True, "id": job_id}

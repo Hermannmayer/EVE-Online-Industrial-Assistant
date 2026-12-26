@@ -13,6 +13,7 @@ from services.infra import name_resolver, query_dashboard_service, user_settings
 from services.infra.database_manager import get_db
 from services.infra.name_resolver import resolve_stations_by_ids
 
+from .._i18n_text import text
 from ._common import _icon_url, _table_exists
 
 _MARKET_PRICE_MAX_AGE_DAYS = 3
@@ -69,8 +70,8 @@ def _evaluate_order_position(price: float, is_buy: bool, raw_quote: Mapping[str,
     if not raw_quote:
         return {
             "position_status": "unknown",
-            "position_text": "无法判定",
-            "position_detail": "无本地行情",
+            "position_text": text("无法判定", "Unknown"),
+            "position_detail": text("无本地行情", "No local market data"),
             "position_token": "TEXT_SECONDARY",
             "market_best_price": None,
             "market_time": "",
@@ -82,10 +83,12 @@ def _evaluate_order_position(price: float, is_buy: bool, raw_quote: Mapping[str,
         best_price = 0.0
     time_text = str(raw_quote.get("time") or "")
     if best_price <= 0:
-        reason = str(raw_quote.get("reason") or "无本地行情")
+        reason = str(raw_quote.get("reason") or text("无本地行情", "No local market data"))
+        if reason == "无本地行情":
+            reason = text("无本地行情", "No local market data")
         return {
             "position_status": "unknown",
-            "position_text": "无法判定",
+            "position_text": text("无法判定", "Unknown"),
             "position_detail": reason,
             "position_token": "TEXT_SECONDARY",
             "market_best_price": None,
@@ -95,19 +98,22 @@ def _evaluate_order_position(price: float, is_buy: bool, raw_quote: Mapping[str,
     if not _is_fresh_market_time(time_text):
         return {
             "position_status": "unknown",
-            "position_text": "无法判定",
-            "position_detail": "行情过期",
+            "position_text": text("无法判定", "Unknown"),
+            "position_detail": text("行情过期", "Quote is stale"),
             "position_token": "TEXT_SECONDARY",
             "market_best_price": best_price,
             "market_time": _format_market_time(time_text),
             "is_not_first": False,
         }
     when = _format_market_time(time_text)
-    detail = f"最优 {best_price:,.2f}" + (f"，行情 {when}" if when else "")
+    detail = text(
+        f"最优 {best_price:,.2f}" + (f"，行情 {when}" if when else ""),
+        f"Best {best_price:,.2f}" + (f", quoted {when}" if when else ""),
+    )
     if abs(price - best_price) < 1e-6:
         return {
             "position_status": "tied_first",
-            "position_text": "并列最优",
+            "position_text": text("并列最优", "Tied for best"),
             "position_detail": detail,
             "position_token": "TEXT_PRIMARY",
             "market_best_price": best_price,
@@ -118,7 +124,7 @@ def _evaluate_order_position(price: float, is_buy: bool, raw_quote: Mapping[str,
     if better:
         return {
             "position_status": "first",
-            "position_text": "首位",
+            "position_text": text("首位", "Best"),
             "position_detail": detail,
             "position_token": "TEXT_PRIMARY",
             "market_best_price": best_price,
@@ -127,7 +133,7 @@ def _evaluate_order_position(price: float, is_buy: bool, raw_quote: Mapping[str,
         }
     return {
         "position_status": "not_first",
-        "position_text": "不在首位",
+        "position_text": text("不在首位", "Not best"),
         "position_detail": detail,
         "position_token": "ACCENT_RED",
         "market_best_price": best_price,
@@ -178,7 +184,11 @@ def _make_change_row(
         "volume": int(volume),
         "delta": round(int(volume) * price * (-1.0 if is_buy else 1.0), 2),
         "kind": kind,
-        "kind_text": "本次导出里没有了" if kind == "gone" else "数量变少",
+        "kind_text": (
+            text("本次导出里没有了", "No longer in this export")
+            if kind == "gone"
+            else text("数量变少", "Quantity decreased")
+        ),
         "new_remain": new_remain,
         "default_outcome": "filled",
     }
@@ -300,10 +310,18 @@ def _load_open_orders_enriched(
         "last_import_at": last_import_at,
         "esi_orders_synced_at": synced_at,
         "text": (
-            "暂无挂单记录，可导入 Marketlogs 导出文件或同步 ESI 挂单"
+            text(
+                "暂无挂单记录，可导入 Marketlogs 导出文件或同步 ESI 挂单",
+                "No orders recorded yet — import a Marketlogs export or sync ESI orders",
+            )
             if not enriched
-            else f"{len(enriched)} 笔挂单 · 卖单 {len(sell_orders)} · 买单 {len(buy_orders)} · 挂单总额 {total_value:,.2f} ISK"
-            + (f" · 本次导入 {last_import_at}" if last_import_at else "")
+            else text(
+                f"{len(enriched)} 笔挂单 · 卖单 {len(sell_orders)} · 买单 {len(buy_orders)} · 挂单总额 {total_value:,.2f} ISK"
+                + (f" · 本次导入 {last_import_at}" if last_import_at else ""),
+                f"{len(enriched)} orders · {len(sell_orders)} sell · {len(buy_orders)} buy · "
+                f"total order value {total_value:,.2f} ISK"
+                + (f" · last import {last_import_at}" if last_import_at else ""),
+            )
         ),
     }
     return buy_orders, sell_orders, summary

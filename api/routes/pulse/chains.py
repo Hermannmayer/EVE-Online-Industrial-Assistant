@@ -11,6 +11,7 @@ from services.infra.database_manager import get_db
 from services.market.multibuy_helper import format_multibuy
 from services.storage import history_parquet_store
 
+from .._i18n_text import is_english, language, pick, text
 from .schemas import (
     _ALERT_SOURCE_LABELS,
     _BOM_MAX_DEPTH,
@@ -54,7 +55,7 @@ def pulse_overview(
         cache_gen = int(get_cache_generation())
     except Exception:
         log.debug("读取缓存代际失败，退回 0", exc_info=True)
-    cache_key = f"{rid}|{int(days)}|{req_key}|{cat_q}|{cat_role}|{cache_gen}"
+    cache_key = f"{rid}|{int(days)}|{req_key}|{cat_q}|{cat_role}|{cache_gen}|{language()}"
     cached = _overview_cache.get(cache_key)
     if isinstance(cached, dict):
         return cached
@@ -144,10 +145,10 @@ def pulse_single_chain(
     rid = int(region_id)
     req_key = (chain_key or "").strip()
     if not req_key:
-        raise HTTPException(status_code=400, detail="chain_key 不能为空")
+        raise HTTPException(status_code=400, detail=text("chain_key 不能为空", "chain_key cannot be empty"))
     cat_q = (catalog_query or "").strip()
     cat_role = (catalog_role or "product").strip() or "product"
-    cache_key = f"{rid}|{int(days)}|{req_key}|{cat_q}|{cat_role}|{_pulse_cache_gen()}"
+    cache_key = f"{rid}|{int(days)}|{req_key}|{cat_q}|{cat_role}|{_pulse_cache_gen()}|{language()}"
     cached = _PULSE_CHAIN_CACHE.get(cache_key)
     if isinstance(cached, dict):
         return cached
@@ -162,7 +163,7 @@ def pulse_single_chain(
         log.warning("查询单链失败 chain_key=%s", req_key, exc_info=True)
 
     if active_chain is None:
-        raise HTTPException(status_code=404, detail=f"未找到产业链：{req_key}")
+        raise HTTPException(status_code=404, detail=text(f"未找到产业链：{req_key}", f"Chain not found: {req_key}"))
 
     catalog: list[dict[str, Any]] = []
     try:
@@ -205,7 +206,10 @@ def pulse_movers(
                 plan_sig = f"{r[0]}:{r[1]}"
     except Exception:
         log.debug("读取市场异动计划签名失败", exc_info=True)
-    movers_key = f"{rid}|{float(min_daily_isk):.0f}|{int(accounting_level)}|{int(broker_level)}|{int(limit)}|{plan_sig}|{_pulse_cache_gen()}"
+    movers_key = (
+        f"{rid}|{float(min_daily_isk):.0f}|{int(accounting_level)}|{int(broker_level)}|{int(limit)}|"
+        f"{plan_sig}|{_pulse_cache_gen()}|{language()}"
+    )
     cached_movers = _PULSE_MOVERS_CACHE.get(movers_key)
     if isinstance(cached_movers, dict):
         return cached_movers
@@ -252,7 +256,14 @@ def pulse_movers(
             if not isinstance(a, dict):
                 continue
             src = str(a.get("source") or "")
-            affected_alerts.append({**a, "source_label": _ALERT_SOURCE_LABELS.get(src, src or "产线/机库")})
+            affected_alerts.append(
+                {
+                    **a,
+                    "source_label": pick(
+                        _ALERT_SOURCE_LABELS, src, src or text("产线/机库", "Production lines / hangars")
+                    ),
+                }
+            )
     except Exception:
         log.debug("调用 get_affected_plan_alerts 失败", exc_info=True)
 
@@ -314,7 +325,9 @@ def pulse_item_detail(
     volume_bars = [{"date": c["date"], "volume": c["volume"]} for c in candles]
 
     names = _resolve_type_names([tid])
-    item_name = str(kline_raw.get("name") or names.get(tid) or f"Type #{tid}")
+    item_name = str(
+        (names.get(tid) if is_english() else None) or kline_raw.get("name") or names.get(tid) or f"Type #{tid}"
+    )
     if item_name.isdigit():
         item_name = names.get(tid, f"Type #{tid}")
 

@@ -19,16 +19,18 @@ from services.esi.char_capacity import (
 )
 from services.industry import launcher_service
 
+from .._i18n_text import text
+
 _RANGE_ALL_DAYS = 3650
 
 _MIN_LINE_POINTS = 2
 
-_ASSET_SERIES: tuple[tuple[str, str, str], ...] = (
-    ("total", "总资产", "PRIMARY"),
-    ("orders", "挂单金额", "ACCENT_GREEN"),
-    ("inventory", "库存材料", "ACCENT_ORANGE"),
-    ("line_value", "运行中产线价值", "ACCENT_CYAN"),
-    ("wallet", "钱包余额", "ACCENT_YELLOW"),
+_ASSET_SERIES: tuple[tuple[str, tuple[str, str], str], ...] = (
+    ("total", ("总资产", "Total assets"), "PRIMARY"),
+    ("orders", ("挂单金额", "Order value"), "ACCENT_GREEN"),
+    ("inventory", ("库存材料", "Inventory materials"), "ACCENT_ORANGE"),
+    ("line_value", ("运行中产线价值", "Active line value"), "ACCENT_CYAN"),
+    ("wallet", ("钱包余额", "Wallet balance"), "ACCENT_YELLOW"),
 )
 
 _LINE_COLORS: dict[str, str] = {
@@ -130,7 +132,7 @@ def _build_asset_summary(
         effective_base = None
 
     summary: list[dict[str, Any]] = []
-    for key, label, token in _ASSET_SERIES:
+    for key, label_pair, token in _ASSET_SERIES:
         latest = float(latest_row.get(key) or 0.0) if latest_row is not None else None
         base = float(effective_base.get(key) or 0.0) if effective_base is not None else None
         if latest is None or base is None:
@@ -146,7 +148,7 @@ def _build_asset_summary(
         summary.append(
             {
                 "key": key,
-                "label": label,
+                "label": text(*label_pair),
                 "color_token": token,
                 "latest": latest,
                 "value_text": "" if latest is None else f"{latest:,.2f}",
@@ -165,10 +167,10 @@ def _char_status_meta(per_line: Mapping[str, tuple[int, int]]) -> tuple[str, str
     active_total = sum(per_line.get(line, (0, 0))[0] for line in LINE_TYPES)
     max_total = sum(per_line.get(line, (0, 0))[1] for line in LINE_TYPES)
     if active_total > max_total:
-        return f"超员 +{active_total - max_total}", "ACCENT_RED"
+        return text(f"超员 +{active_total - max_total}", f"Over capacity +{active_total - max_total}"), "ACCENT_RED"
     if active_total == 0:
-        return "空闲", "ACCENT_GREEN"
-    return "生产中", "PRIMARY"
+        return text("空闲", "Idle"), "ACCENT_GREEN"
+    return text("生产中", "In production"), "PRIMARY"
 
 
 def _ready_counts_by_char_line(plans: Sequence[Mapping[str, Any]]) -> dict[tuple[str, str], int]:
@@ -213,6 +215,11 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]]) -> dict[str, Any]:
         log.debug("计算查询页产线占用失败", exc_info=True)
         return {"summary": "", "slot_total": 0, "rows": [], "by_char": [], "usage": {}}
 
+    active_total = sum(per_line.get(line, (0, 0))[0] for _char, per_line in per_char for line in LINE_TYPES)
+    max_total = sum(per_line.get(line, (0, 0))[1] for _char, per_line in per_char for line in LINE_TYPES)
+    pilots = f"{len(per_char)} pilot" + ("" if len(per_char) == 1 else "s")
+    summary = text(summary, f"{pilots} · {active_total}/{max_total} lines in use")
+
     ready = _ready_counts_by_char_line(plans)
     by_char: list[dict[str, Any]] = []
     row_by_name: dict[str, dict[str, Any]] = {}
@@ -234,15 +241,20 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]]) -> dict[str, Any]:
                     "max": int(maximum),
                     "cap": cap,
                     "readyN": ready_n,
-                    "readyText": f"待下线 {ready_n}" if ready_n else "",
+                    "readyText": text(f"待下线 {ready_n}", f"Ready to undock {ready_n}") if ready_n else "",
                     "freeN": free_n,
-                    "detailText": f"{line_label(line)} 已占 {int(active)} / 上限 {int(maximum)}"
-                    + (f" · 待下线 {ready_n}" if ready_n else "")
-                    + f" · 空闲 {free_n}",
+                    "detailText": text(
+                        f"{line_label(line)} 已占 {int(active)} / 上限 {int(maximum)}"
+                        + (f" · 待下线 {ready_n}" if ready_n else "")
+                        + f" · 空闲 {free_n}",
+                        f"{line_label(line)} {int(active)} / max {int(maximum)}"
+                        + (f" · Ready to undock {ready_n}" if ready_n else "")
+                        + f" · {free_n} free",
+                    ),
                     "slots": _build_line_slots(int(active), int(maximum), cap, ready_n),
                 }
             )
-        char_display = char or "(未分配)"
+        char_display = char or text("(未分配)", "(Unassigned)")
         block: dict[str, Any] = {
             "name": char_display,
             "statusText": status_text,
@@ -251,7 +263,7 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]]) -> dict[str, Any]:
             "lines": lines_data,
         }
         by_char.append(block)
-        row_by_name[char_display] = block
+        row_by_name[char or "(未分配)"] = block
 
     merged_rows: list[dict[str, Any]] = []
     for row in legacy_rows:

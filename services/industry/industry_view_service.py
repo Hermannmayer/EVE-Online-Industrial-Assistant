@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from api.routes._i18n_text import text as t
 from core.logger import log
 
 
@@ -88,7 +89,14 @@ def annotate_material_status(
         r["material_short_tip"] = ""
         waiting = pending_children_count(r, rows)
         r["material_waiting"] = waiting
-        r["material_waiting_tip"] = f"等待 {waiting} 条子项完成" if waiting else ""
+        r["material_waiting_tip"] = (
+            t(
+                f"等待 {waiting} 条子项完成",
+                f"Waiting for {waiting} child plan{'s' if waiting != 1 else ''} to finish",
+            )
+            if waiting
+            else ""
+        )
         hid = r.get("mat_hangar_id")
         if not hid:
             continue
@@ -101,9 +109,18 @@ def annotate_material_status(
         if not short:
             continue
         r["material_status"] = "short"
-        tip = "\n".join(f"{x.get('name') or x['type_id']}: 缺 {x['missing']:,.0f}" for x in short[:8])
+        tip = "\n".join(
+            t(
+                f"{x.get('name') or x['type_id']}: 缺 {x['missing']:,.0f}",
+                f"{x.get('name') or x['type_id']}: short {x['missing']:,.0f}",
+            )
+            for x in short[:8]
+        )
         if len(short) > 8:
-            tip += f"\n… 等 {len(short)} 种"
+            tip += t(f"\n… 等 {len(short)} 种", f"\n… {len(short)} types in total")
         if waiting:
-            tip = f"{r['material_waiting_tip']}\n子线补不上、仍需采购的部分：\n{tip}"
+            tip = t(
+                f"{r['material_waiting_tip']}\n子线补不上、仍需采购的部分：\n{tip}",
+                f"{r['material_waiting_tip']}\nStill needed after child lines and must be purchased:\n{tip}",
+            )
         r["material_short_tip"] = tip

@@ -14,7 +14,7 @@ from services.esi import char_config_resolver, data_sync_service
 from services.infra import user_settings
 from services.storage import history_parquet_store
 
-from .common import _RHINE_DEFAULTS, _TRADE_HUBS, _format_sync_domain, _size_mb
+from .common import _RHINE_DEFAULTS, _format_sync_domain, _localized_trade_hubs, _size_mb
 
 router = APIRouter()
 
@@ -38,7 +38,7 @@ def get_system_status() -> dict[str, Any]:
         },
         "price_freshness": get_price_freshness(),
         "characters": char_config_resolver.get_character_list(),
-        "trade_hubs": _TRADE_HUBS,
+        "trade_hubs": _localized_trade_hubs(),
         "sync_domains": [_format_sync_domain(item) for item in data_sync_service.get_sync_status()],
     }
 

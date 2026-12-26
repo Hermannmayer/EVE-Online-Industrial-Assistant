@@ -24,6 +24,7 @@ from core.skill_keys import (
     MASS_REACTIONS,
 )
 from services.esi.char_config_resolver import get_character_list, load_all_data, resolve_char_config
+from services.infra import user_settings
 from services.infra.terminology import term
 
 # 三类产线常量
@@ -44,6 +45,12 @@ _LINE_LABELS = {
     CAPACITY_LINE_MANUFACTURING: "制造",
     CAPACITY_LINE_RESEARCH: "科研",
     CAPACITY_LINE_REACTION: "反应",
+}
+
+_LINE_LABELS_EN = {
+    CAPACITY_LINE_MANUFACTURING: "Manufacturing",
+    CAPACITY_LINE_RESEARCH: "Research",
+    CAPACITY_LINE_REACTION: "Reaction",
 }
 
 # 线型 → 容量技能（中文名，与 char_config.json 的 skills key 一致；常量见 core/skill_keys.py）
@@ -67,8 +74,11 @@ def capacity_line_for_category(category: str) -> str:
 
 
 def line_label(line: str) -> str:
-    """线型 → 中文标签（占用区展示）。"""
-    return _LINE_LABELS.get(line, line)
+    """线型 → 展示标签（en-US 返回英文，其余返回中文；未知线型回退原文）。"""
+    label = _LINE_LABELS.get(line, line)
+    if user_settings.get_language() == "en-US":
+        return _LINE_LABELS_EN.get(line, label)
+    return label
 
 
 def _sum_skill_levels(skills: dict, names: tuple[str, ...]) -> int:

@@ -8,6 +8,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date, timedelta
 
+from api.routes._i18n_text import text as t
 from core.eve_formulas import BROKER_FEE_BASE, SALES_TAX_BASE
 from core.logger import log
 from domain.eve_tick import next_undercut_price
@@ -36,9 +37,11 @@ TURN_DAYS_WARN = 14.0
 
 #: 口径说明（`caliber` 字段逐字，UI 直接显示）
 CALIBER = "买卖价=挂单价；成交量=成交历史（近 7 个日历天）"
+CALIBER_EN = "Buy/sell price = order price; volume = trade history (last 7 calendar days)"
 
 #: 拿不到报价时的固定建议（规则 1）
 NO_DATA_ADVICE = "先跑一次「更新价格」（本页数据来自本地缓存）"
+NO_DATA_ADVICE_EN = 'Run "Update Prices" once first (this page uses the local cache)'
 
 
 # ════════════════════════════════════════════════════════════════
@@ -83,7 +86,7 @@ def _isk(value: float | None) -> str:
     否则「买价 0.02 × 1.01」会被四舍五入成 0.02，给不出能用的挂单价。
     """
     if value is None:
-        return "无报价"
+        return t("无报价", "No quote")
     if abs(value) >= 1:
         return f"{value:,.2f}"
     return f"{value:.6f}".rstrip("0").rstrip(".") or "0"
@@ -91,7 +94,7 @@ def _isk(value: float | None) -> str:
 
 def _pct(value: float | None) -> str:
     """百分比文案；`None`（未知）如实写「未知」，不拿 0 冒充。"""
-    return "未知" if value is None else f"{value:,.2f}%"
+    return t("未知", "Unknown") if value is None else f"{value:,.2f}%"
 
 
 # ════════════════════════════════════════════════════════════════
@@ -233,108 +236,227 @@ def get_trade_advice(
     safe_daily_volume = round(day_volume * 0.1, 1) if day_volume is not None else None
     #: 成交量的一句话（缺数据时如实说「没有记录」，不说「0 件」）
     vol_phrase = (
-        f"近 {HISTORY_DAYS} 个日历天没有成交记录"
+        t(
+            f"近 {HISTORY_DAYS} 个日历天没有成交记录",
+            f"No trades recorded in the last {HISTORY_DAYS} calendar days",
+        )
         if day_volume is None
-        else f"近 {HISTORY_DAYS} 个日历天日均成交 {day_volume:,.2f} 件"
+        else t(
+            f"近 {HISTORY_DAYS} 个日历天日均成交 {day_volume:,.2f} 件",
+            f"Average daily volume {day_volume:,.2f} units over the last {HISTORY_DAYS} calendar days",
+        )
     )
-    fee_phrase = (
-        f"来回费用 {fee_pct:,.2f}%（买侧经纪人 {broker:,.2f}% + 卖侧经纪人 {broker:,.2f}% + 销售税 {tax:,.2f}%）"
+    fee_phrase = t(
+        f"来回费用 {fee_pct:,.2f}%（买侧经纪人 {broker:,.2f}% + 卖侧经纪人 {broker:,.2f}% + 销售税 {tax:,.2f}%）",
+        f"Round-trip fees {fee_pct:,.2f}% (buy-side broker {broker:,.2f}% + sell-side broker {broker:,.2f}% "
+        f"+ sales tax {tax:,.2f}%)",
     )
 
     reasons: list[str] = []
     if buy is None or sell is None:
         # ── 规则 1：取不到买卖价 → no_data（任一侧缺价都算，见模块 docstring 收口 1）
-        missing = "买价和卖价" if buy is None and sell is None else ("买价" if buy is None else "卖价")
-        verdict = "no_data"
-        reasons.append(f"取不到{missing}：本地 market_prices 里 region {region_id} 没有该物品挂单行，或价格列为 0")
-        reasons.append(
-            f"{vol_phrase}（有成交记录，但没有可挂的报价）"
-            if day_volume is not None
-            else f"price_history 里也没有它近 {HISTORY_DAYS} 个日历天的成交记录"
+        missing = (
+            t("买价和卖价", "both buy and sell prices")
+            if buy is None and sell is None
+            else (t("买价", "buy price") if buy is None else t("卖价", "sell price"))
         )
-        reasons.append(f"没有买卖价就算不出价差，{fee_phrase}也无从对比 → 先补一次本地报价")
-        buy_advice = sell_advice = NO_DATA_ADVICE
+        verdict = "no_data"
+        reasons.append(
+            t(
+                f"取不到{missing}：本地 market_prices 里 region {region_id} 没有该物品挂单行，或价格列为 0",
+                f"Cannot get {missing}: local market_prices has no order row for this item in region {region_id}, "
+                "or the price column is 0",
+            )
+        )
+        reasons.append(
+            t(
+                f"{vol_phrase}（有成交记录，但没有可挂的报价）",
+                f"{vol_phrase} (trades exist, but there is no quotable price)",
+            )
+            if day_volume is not None
+            else t(
+                f"price_history 里也没有它近 {HISTORY_DAYS} 个日历天的成交记录",
+                f"price_history also has no trades for it in the last {HISTORY_DAYS} calendar days",
+            )
+        )
+        reasons.append(
+            t(
+                f"没有买卖价就算不出价差，{fee_phrase}也无从对比 → 先补一次本地报价",
+                f"Without buy/sell prices the spread cannot be computed, and {fee_phrase} cannot be compared "
+                "→ refresh local quotes first",
+            )
+        )
+        buy_advice = sell_advice = t(NO_DATA_ADVICE, NO_DATA_ADVICE_EN)
     elif day_volume is None or day_volume < min_daily_volume:
         # ── 规则 2：薄市场 → 别挂大单 / 别重仓
         verdict = "avoid_thin"
         reasons.append(
-            f"{vol_phrase}，低于薄市场门槛 {min_daily_volume:g} 件/天"
+            t(
+                f"{vol_phrase}，低于薄市场门槛 {min_daily_volume:g} 件/天",
+                f"{vol_phrase}, below the thin-market threshold of {min_daily_volume:g} units/day",
+            )
             if day_volume is not None
-            else f"{vol_phrase}（不按 0 成交算），达不到薄市场门槛 {min_daily_volume:g} 件/天"
+            else t(
+                f"{vol_phrase}（不按 0 成交算），达不到薄市场门槛 {min_daily_volume:g} 件/天",
+                f"{vol_phrase} (not counted as zero trades), below the thin-market threshold of "
+                f"{min_daily_volume:g} units/day",
+            )
         )
         # 这里只说数字，不评价价差够不够 —— 价差宽也可能因为没人接单而不该挂（薄市场另有理由）
-        reasons.append(f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK，价差 {_pct(spread)}，{fee_phrase}")
         reasons.append(
-            f"卖单挂单量 {order_volume:,.0f} 件，没人接单就换不了手"
-            if order_volume is not None
-            else "market_volume_snapshots 里没有该物品快照，卖单队列未知"
+            t(
+                f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK，价差 {_pct(spread)}，{fee_phrase}",
+                f"Best buy {_isk(buy)} / lowest sell {_isk(sell)} ISK, spread {_pct(spread)}, {fee_phrase}",
+            )
         )
-        buy_advice = f"薄市场，别挂大单：{vol_phrase}，挂上去可能长期不成交"
-        sell_advice = (
-            f"薄市场，别重仓：卖单挂单量 {order_volume:,.0f} 件，按当前成交量要慢慢排"
+        reasons.append(
+            t(
+                f"卖单挂单量 {order_volume:,.0f} 件，没人接单就换不了手",
+                f"Sell order volume {order_volume:,.0f} units; if nobody takes it, it will not move",
+            )
             if order_volume is not None
-            else "薄市场，别重仓：卖单队列未知，别压大单"
+            else t(
+                "market_volume_snapshots 里没有该物品快照，卖单队列未知",
+                "No snapshot for this item in market_volume_snapshots; sell queue unknown",
+            )
+        )
+        buy_advice = t(
+            f"薄市场，别挂大单：{vol_phrase}，挂上去可能长期不成交",
+            f"Thin market, do not place big orders: {vol_phrase}; it may stay unsold for a long time",
+        )
+        sell_advice = (
+            t(
+                f"薄市场，别重仓：卖单挂单量 {order_volume:,.0f} 件，按当前成交量要慢慢排",
+                f"Thin market, do not take a big position: sell order volume {order_volume:,.0f} units; "
+                "at current volume it will take a long time to fill",
+            )
+            if order_volume is not None
+            else t(
+                "薄市场，别重仓：卖单队列未知，别压大单",
+                "Thin market, do not take a big position: sell queue unknown, do not hold a big position",
+            )
         )
     elif spread is not None and spread > fee_pct * SPREAD_FEE_MULT:
         # ── 规则 3 前半：价差盖得住来回费用两倍 → 两侧挂单
         buy_order = buy * BUY_ORDER_MULT
         sell_order = sell * SELL_ORDER_MULT
         reasons.append(
-            f"价差 {_pct(spread)} > {fee_phrase}的 {SPREAD_FEE_MULT:g} 倍（{_pct(fee_pct * SPREAD_FEE_MULT)}），"
-            "两侧都挂才划算"
+            t(
+                f"价差 {_pct(spread)} > {fee_phrase}的 {SPREAD_FEE_MULT:g} 倍（{_pct(fee_pct * SPREAD_FEE_MULT)}），"
+                "两侧都挂才划算",
+                f"Spread {_pct(spread)} > {fee_phrase} × {SPREAD_FEE_MULT:g} ({_pct(fee_pct * SPREAD_FEE_MULT)}); "
+                "quoting both sides is worthwhile",
+            )
         )
-        reasons.append(f"{vol_phrase}，达到门槛 {min_daily_volume:g} 件/天，卖得动")
+        reasons.append(
+            t(
+                f"{vol_phrase}，达到门槛 {min_daily_volume:g} 件/天，卖得动",
+                f"{vol_phrase}, meets the threshold of {min_daily_volume:g} units/day and it sells",
+            )
+        )
         if buy_order >= sell_order:
             # 两侧挂单价撞在一起（买价 × 1.01 ≥ 卖价 × 0.99）→ 没有价差空间，退回吃单
             verdict = "take_orders"
             reasons.append(
-                f"但买价 × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK 已 ≥ 卖价 × {SELL_ORDER_MULT} = "
-                f"{_isk(sell_order)} ISK：两侧挂单撞在一起，没有价差空间"
+                t(
+                    f"但买价 × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK 已 ≥ 卖价 × {SELL_ORDER_MULT} = "
+                    f"{_isk(sell_order)} ISK：两侧挂单撞在一起，没有价差空间",
+                    f"But buy × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK is already ≥ sell × {SELL_ORDER_MULT} = "
+                    f"{_isk(sell_order)} ISK: the two quote sides collide, leaving no spread room",
+                )
             )
-            buy_advice = f"价差太窄，改用吃单：直接吃卖单（{_isk(sell)}）"
-            sell_advice = f"价差太窄，改用吃单：直接卖给最高买单（{_isk(buy)}）"
+            buy_advice = t(
+                f"价差太窄，改用吃单：直接吃卖单（{_isk(sell)}）",
+                f"Spread too narrow, take orders instead: buy from the sell order directly ({_isk(sell)})",
+            )
+            sell_advice = t(
+                f"价差太窄，改用吃单：直接卖给最高买单（{_isk(buy)}）",
+                f"Spread too narrow, take orders instead: sell to the best buy order directly ({_isk(buy)})",
+            )
         else:
             verdict = "two_sided"
             reasons.append(
-                f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK，挂单比吃单各让 1 个点"
-                f"（{_isk(buy_order)} / {_isk(sell_order)}）"
+                t(
+                    f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK，挂单比吃单各让 1 个点"
+                    f"（{_isk(buy_order)} / {_isk(sell_order)}）",
+                    f"Best buy {_isk(buy)} / lowest sell {_isk(sell)} ISK; quoting improves on taking by 1 tick "
+                    f"on each side ({_isk(buy_order)} / {_isk(sell_order)})",
+                )
             )
-            buy_advice = (
-                f"挂买单：买价 × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK（贴着现有最高买价往上 1 个点，别直接吃卖单）"
+            buy_advice = t(
+                f"挂买单：买价 × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK（贴着现有最高买价往上 1 个点，别直接吃卖单）",
+                f"Place buy order: buy price × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK "
+                "(1 tick above the current best buy; do not take the sell order directly)",
             )
-            sell_advice = f"挂卖单：卖价 × {SELL_ORDER_MULT} = {_isk(sell_order)} ISK（压过现有最低卖价）"
+            sell_advice = t(
+                f"挂卖单：卖价 × {SELL_ORDER_MULT} = {_isk(sell_order)} ISK（压过现有最低卖价）",
+                f"Place sell order: sell price × {SELL_ORDER_MULT} = {_isk(sell_order)} ISK "
+                "(undercut the current lowest sell)",
+            )
     else:
         # ── 规则 3 后半：价差盖不住来回费用的两倍门槛 → 直接吃单
         # （不写「覆盖不了来回费用 Y%」：Y% < 价差 ≤ 2Y% 时那句话是错的）
         verdict = "take_orders"
         reasons.append(
-            f"价差 {_pct(spread)} 覆盖不了来回费用 {_pct(fee_pct)} 的 {SPREAD_FEE_MULT:g} 倍"
-            f"（{_pct(fee_pct * SPREAD_FEE_MULT)}），挂单不划算"
+            t(
+                f"价差 {_pct(spread)} 覆盖不了来回费用 {_pct(fee_pct)} 的 {SPREAD_FEE_MULT:g} 倍"
+                f"（{_pct(fee_pct * SPREAD_FEE_MULT)}），挂单不划算",
+                f"Spread {_pct(spread)} cannot cover {SPREAD_FEE_MULT:g}× the round-trip fees {_pct(fee_pct)} "
+                f"({_pct(fee_pct * SPREAD_FEE_MULT)}); quoting is not worthwhile",
+            )
         )
-        reasons.append(f"{vol_phrase}，达到门槛 {min_daily_volume:g} 件/天")
-        reasons.append(f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK：吃单立刻成交，挂单要等")
-        buy_advice = f"直接吃卖单（{_isk(sell)}）更划算"
-        sell_advice = f"直接卖给最高买单（{_isk(buy)}）"
+        reasons.append(
+            t(
+                f"{vol_phrase}，达到门槛 {min_daily_volume:g} 件/天",
+                f"{vol_phrase}, meets the threshold of {min_daily_volume:g} units/day",
+            )
+        )
+        reasons.append(
+            t(
+                f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK：吃单立刻成交，挂单要等",
+                f"Best buy {_isk(buy)} / lowest sell {_isk(sell)} ISK: taking fills immediately, quoting has to wait",
+            )
+        )
+        buy_advice = t(
+            f"直接吃卖单（{_isk(sell)}）更划算",
+            f"Taking the sell order directly ({_isk(sell)}) is more worthwhile",
+        )
+        sell_advice = t(
+            f"直接卖给最高买单（{_isk(buy)}）",
+            f"Sell directly to the best buy order ({_isk(buy)})",
+        )
 
     # ── 规则 4：大盘修正（no_data 的固定文案不接大盘话术，见模块 docstring 收口 2）
     if verdict != "no_data" and trend_30d is not None:
         trend = float(trend_30d)
         if trend <= TREND_DOWN_PCT:
-            note = f"大盘近 30 天 {trend:+.1f}%：趋势向下，别挂高价等，尽快出手"
+            note = t(
+                f"大盘近 30 天 {trend:+.1f}%：趋势向下，别挂高价等，尽快出手",
+                f"Market over the last 30 days {trend:+.1f}%: trend is down, do not wait for a high price, "
+                "sell as soon as possible",
+            )
         elif trend >= TREND_UP_PCT:
-            note = f"大盘近 30 天 {trend:+.1f}%：可以挂高一点慢慢卖"
+            note = t(
+                f"大盘近 30 天 {trend:+.1f}%：可以挂高一点慢慢卖",
+                f"Market over the last 30 days {trend:+.1f}%: you can quote a bit higher and sell slowly",
+            )
         else:
             note = ""
         if note:
             reasons.append(note)
-            buy_advice = f"{buy_advice}；{note}"
-            sell_advice = f"{sell_advice}；{note}"
+            buy_advice = f"{buy_advice}{t('；', '; ')}{note}"
+            sell_advice = f"{sell_advice}{t('；', '; ')}{note}"
 
     # ── 规则 5：卖单队列排得太久
     if turn is not None and turn > TURN_DAYS_WARN and order_volume is not None and day_volume:
         reasons.append(
-            f"卖单队列约 {turn:,.1f} 天量（挂单量 {order_volume:,.0f} ÷ 近 {HISTORY_DAYS} 天日均 {day_volume:,.2f}）："
-            "挂单要排队，想快出就贴着买价卖"
+            t(
+                f"卖单队列约 {turn:,.1f} 天量（挂单量 {order_volume:,.0f} ÷ 近 {HISTORY_DAYS} 天日均 "
+                f"{day_volume:,.2f}）：挂单要排队，想快出就贴着买价卖",
+                f"Sell queue is about {turn:,.1f} days of volume (order volume {order_volume:,.0f} ÷ average daily "
+                f"{day_volume:,.2f} over the last {HISTORY_DAYS} days): quoting has to wait; to sell fast, quote near "
+                "the buy price",
+            )
         )
 
     return {
@@ -352,7 +474,7 @@ def get_trade_advice(
         "percentile_90d": percentile_90d,
         "orderVolume": order_volume,
         "turnDays": round(turn, 2) if turn is not None else None,
-        "caliber": CALIBER,
+        "caliber": t(CALIBER, CALIBER_EN),
         "verdict": verdict,
         "buyAdvice": buy_advice,
         "sellAdvice": sell_advice,

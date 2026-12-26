@@ -20,7 +20,7 @@ from services.esi import char_config_resolver
 from services.esi.implant_loader import load_implants
 from services.infra.event_bus import EVENT_CHAR_CONFIG_CHANGED, get_event_bus
 
-from .common import _IMPLANT_SLOT_TITLES, _REFINING_BASE_SKILLS
+from .common import _REFINING_BASE_SKILLS, _implant_slot_titles
 
 router = APIRouter()
 
@@ -55,7 +55,7 @@ def get_characters_schema() -> dict[str, Any]:
         slots.append(
             {
                 "key": slot_key,
-                "title": _IMPLANT_SLOT_TITLES[slot_key],
+                "title": _implant_slot_titles()[slot_key],
                 "items": slot_items,
             }
         )

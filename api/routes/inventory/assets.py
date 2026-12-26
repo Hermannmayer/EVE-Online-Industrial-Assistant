@@ -12,8 +12,10 @@ from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
 from services.storage import inventory_manager
 
+from .._i18n_text import text
 from .schemas import (
     _PRICE_UNRELIABLE_TIP,
+    _PRICE_UNRELIABLE_TIP_EN,
     _ensure_tables,
     _extract_ids,
     _fetch_item_volumes,
@@ -95,7 +97,7 @@ def list_inventory_items(
                 "buy_volume": float(r["buy_volume"]) if r.get("buy_volume") is not None else None,
                 "sell_volume": float(r["sell_volume"]) if r.get("sell_volume") is not None else None,
                 "price_credible": credible,
-                "price_tip": _PRICE_UNRELIABLE_TIP if credible is False else "",
+                "price_tip": text(_PRICE_UNRELIABLE_TIP, _PRICE_UNRELIABLE_TIP_EN) if credible is False else "",
                 "volume": float(volumes.get(tid, 0.0)),
             }
         )
@@ -138,7 +140,7 @@ def upsert_inventory_item(payload: dict[str, Any]) -> dict[str, Any]:
         type_id = int(payload["type_id"])
         quantity = int(payload.get("quantity", 0))
     except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=f"参数无效: {exc}") from exc
+        raise HTTPException(status_code=400, detail=text(f"参数无效: {exc}", f"Invalid parameter: {exc}")) from exc
     cost_price = float(payload.get("cost_price", 0.0) or 0.0)
     mode = str(payload.get("mode") or "add").lower()
     if mode == "set":
@@ -147,7 +149,7 @@ def upsert_inventory_item(payload: dict[str, Any]) -> dict[str, Any]:
         )
     else:
         if quantity <= 0:
-            raise HTTPException(status_code=400, detail="数量必须大于 0")
+            raise HTTPException(status_code=400, detail=text("数量必须大于 0", "Quantity must be greater than 0"))
         item_id = inventory_manager.add_item(hangar_id, type_id, quantity, cost_price)
     get_event_bus().publish(
         EVENT_INVENTORY_CHANGED,
@@ -163,12 +165,12 @@ def patch_inventory_item(item_id: int, payload: dict[str, Any]) -> dict[str, Any
     db = get_db()
     existing = db.query_one("user", "SELECT * FROM inventory_items WHERE id = ?", (item_id,))
     if not existing:
-        raise HTTPException(status_code=404, detail="库存条目不存在")
+        raise HTTPException(status_code=404, detail=text("库存条目不存在", "Inventory entry does not exist"))
     updated = False
     if "quantity" in payload and payload["quantity"] is not None:
         qty = int(payload["quantity"])
         if qty < 0:
-            raise HTTPException(status_code=400, detail="数量不能为负数")
+            raise HTTPException(status_code=400, detail=text("数量不能为负数", "Quantity cannot be negative"))
         updated = inventory_manager.update_quantity(item_id, qty) or updated
     if "cost_price" in payload and payload["cost_price"] is not None:
         cost = float(payload["cost_price"])
@@ -190,7 +192,7 @@ def delete_inventory_item(item_id: int) -> dict[str, Any]:
     _ensure_tables()
     ok = inventory_manager.remove_item(item_id)
     if not ok:
-        raise HTTPException(status_code=404, detail="库存条目不存在")
+        raise HTTPException(status_code=404, detail=text("库存条目不存在", "Inventory entry does not exist"))
     get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "delete_item", "item_id": item_id})
     return {"ok": True, "deleted_id": item_id}
 
@@ -201,7 +203,7 @@ def batch_delete_inventory_items(payload: dict[str, Any]) -> dict[str, Any]:
     _ensure_tables()
     ids = _extract_ids(payload, "item_ids", "ids")
     if not ids:
-        raise HTTPException(status_code=400, detail="item_ids 不能为空")
+        raise HTTPException(status_code=400, detail=text("item_ids 不能为空", "item_ids cannot be empty"))
     deleted = 0
     for item_id in ids:
         if inventory_manager.remove_item(item_id):
@@ -219,9 +221,11 @@ def batch_move_inventory_items(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         target_hangar = int(payload["target_hangar_id"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="请指定有效的 target_hangar_id") from exc
+        raise HTTPException(
+            status_code=400, detail=text("请指定有效的 target_hangar_id", "Please specify a valid target_hangar_id")
+        ) from exc
     if not ids:
-        raise HTTPException(status_code=400, detail="item_ids 不能为空")
+        raise HTTPException(status_code=400, detail=text("item_ids 不能为空", "item_ids cannot be empty"))
     db = get_db()
     rows = db.query_by_ids(
         "user",
@@ -249,10 +253,13 @@ def batch_update_cost_price(payload: dict[str, Any]) -> dict[str, Any]:
     if mode == "market":
         ids = _extract_ids(payload, "item_ids", "ids")
         if not ids:
-            raise HTTPException(status_code=400, detail="请提供 item_ids")
+            raise HTTPException(status_code=400, detail=text("请提供 item_ids", "Please provide item_ids"))
         price_type = str(payload.get("price_type") or "sell").strip().lower()
         if price_type not in ("sell", "buy", "avg"):
-            raise HTTPException(status_code=400, detail="price_type 仅支持 sell/buy/avg")
+            raise HTTPException(
+                status_code=400,
+                detail=text("price_type 仅支持 sell/buy/avg", "price_type only supports sell/buy/avg"),
+            )
         ps = user_settings.get_price_settings()
         hub = str(payload.get("hub") or ps.get("mat_hub") or "Jita")
         region_id = _hub_region(hub)
@@ -320,7 +327,9 @@ def batch_update_cost_price(payload: dict[str, Any]) -> dict[str, Any]:
     else:
         ids = _extract_ids(payload, "item_ids", "ids")
         if not ids:
-            raise HTTPException(status_code=400, detail="请提供 item_ids 或 items")
+            raise HTTPException(
+                status_code=400, detail=text("请提供 item_ids 或 items", "Please provide item_ids or items")
+            )
         cost = max(0.0, float(payload.get("cost_price", 0.0) or 0.0))
         for item_id in ids:
             if inventory_manager.update_cost_price(item_id, cost):

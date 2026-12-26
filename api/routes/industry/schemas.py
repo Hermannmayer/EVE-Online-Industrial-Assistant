@@ -25,6 +25,9 @@ from services.industry import (
 from services.infra import name_resolver, user_settings
 from services.storage import inventory_manager
 
+from .._i18n_text import is_english
+from .._i18n_text import text as t
+
 _STATUS_FILTERS: dict[str, frozenset[str]] = {
     "待排": frozenset({PLAN_STATUS_PENDING}),
     "运行中": frozenset(PLAN_RUNNING_STATUSES),
@@ -52,10 +55,24 @@ _ACTIVITY_LABELS: dict[str, str] = {
     "researching_time_efficiency": "TE研究",
 }
 
+_ACTIVITY_LABELS_EN: dict[str, str] = {
+    "manufacturing": "Manufacturing",
+    "reaction": "Reaction",
+    "copying": "Copying",
+    "invention": "Invention",
+    "researching_material_efficiency": "ME Research",
+    "researching_time_efficiency": "TE Research",
+}
+
 
 _PRICE_TYPES: tuple[dict[str, str], ...] = (
     {"value": "sell", "label": "卖单"},
     {"value": "buy", "label": "买单"},
+)
+
+_PRICE_TYPES_EN: tuple[dict[str, str], ...] = (
+    {"value": "sell", "label": "Sell order"},
+    {"value": "buy", "label": "Buy order"},
 )
 
 
@@ -88,6 +105,15 @@ _LAUNCHER_STATUS_LABELS: dict[str, str] = {
     "done": "已完成",
 }
 
+_LAUNCHER_STATUS_LABELS_EN: dict[str, str] = {
+    "pending": "Pending",
+    "in_progress": "In progress",
+    "running": "In progress",
+    "ready": "Ready to complete",
+    "completed": "Completed",
+    "done": "Completed",
+}
+
 
 _LAUNCHER_BLOCK_SHORT_LABELS: dict[str, str] = {
     "status_running": "生产中",
@@ -101,10 +127,27 @@ _LAUNCHER_BLOCK_SHORT_LABELS: dict[str, str] = {
     "waiting_children": "等子项",
 }
 
+_LAUNCHER_BLOCK_SHORT_LABELS_EN: dict[str, str] = {
+    "status_running": "In progress",
+    "status_done": "Completed",
+    "status_other": "Cannot start",
+    "no_mat_hangar": "No material hangar",
+    "material_short": "Not enough materials",
+    "blueprint_missing": "Missing blueprint",
+    "blueprint_short": "Missing blueprint",
+    "children_running": "Child plans running",
+    "waiting_children": "Waiting for children",
+}
+
 
 _BP_NEED_KIND_TEXT: dict[str, str] = {
     plan_job_kinds.RULE_BPC_RUNS: "蓝图拷贝",
     plan_job_kinds.RULE_BPO_ONLY: "蓝图原本",
+}
+
+_BP_NEED_KIND_TEXT_EN: dict[str, str] = {
+    plan_job_kinds.RULE_BPC_RUNS: "Blueprint copy",
+    plan_job_kinds.RULE_BPO_ONLY: "Blueprint original",
 }
 
 
@@ -112,6 +155,46 @@ _BP_EMPTY_KIND_TEXT: dict[str, str] = {
     plan_job_kinds.RULE_BPC_RUNS: "（BPC 拷贝）",
     plan_job_kinds.RULE_BPO_ONLY: "（BPO 原本）",
 }
+
+_BP_EMPTY_KIND_TEXT_EN: dict[str, str] = {
+    plan_job_kinds.RULE_BPC_RUNS: " (BPC copy)",
+    plan_job_kinds.RULE_BPO_ONLY: " (BPO original)",
+}
+
+
+def _activity_label(activity: str) -> str:
+    """作业类型显示名（按当前语言）。"""
+    labels = _ACTIVITY_LABELS_EN if is_english() else _ACTIVITY_LABELS
+    return labels.get(activity, activity)
+
+
+def _price_types() -> tuple[dict[str, str], ...]:
+    """价格类型选项（按当前语言）。"""
+    return _PRICE_TYPES_EN if is_english() else _PRICE_TYPES
+
+
+def _launcher_status_label(status: str) -> str:
+    """启动器状态短标签（按当前语言）。"""
+    labels = _LAUNCHER_STATUS_LABELS_EN if is_english() else _LAUNCHER_STATUS_LABELS
+    return labels.get(status, "")
+
+
+def _launcher_block_short_label(code: str | None) -> str:
+    """启动器阻塞原因短标签（按当前语言）。"""
+    labels = _LAUNCHER_BLOCK_SHORT_LABELS_EN if is_english() else _LAUNCHER_BLOCK_SHORT_LABELS
+    return labels.get(code or "", "")
+
+
+def _bp_need_kind_text(rule: str) -> str:
+    """蓝图缺口所需类型文案（按当前语言）。"""
+    labels = _BP_NEED_KIND_TEXT_EN if is_english() else _BP_NEED_KIND_TEXT
+    return labels.get(rule, t("蓝图", "Blueprint"))
+
+
+def _bp_empty_kind_text(rule: str) -> str:
+    """蓝图库为空时的类型后缀（按当前语言）。"""
+    labels = _BP_EMPTY_KIND_TEXT_EN if is_english() else _BP_EMPTY_KIND_TEXT
+    return labels.get(rule, "")
 
 
 _BIG_INFINITY = 10**15
@@ -320,7 +403,10 @@ def _display_procurement_name(row: dict[str, Any]) -> str:
 def _load_plan_or_404(plan_id: int) -> dict[str, Any]:
     plan = get_container().plan_repo.get_by_id(plan_id)
     if not plan:
-        raise HTTPException(status_code=404, detail=f"计划 #{plan_id} 不存在")
+        raise HTTPException(
+            status_code=404,
+            detail=t(f"计划 #{plan_id} 不存在", f"Plan #{plan_id} not found"),
+        )
     row = dict(plan)
     with get_container().db.connect("ref") as ref_conn:
         name_resolver.localize_stored_item_names(ref_conn, [row], id_key="product_type_id", name_key="product_name")
@@ -388,13 +474,13 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]], *, planned: bool = F
                     }
                 )
             if char_over > 0:
-                status_text = f"超员 +{char_over}"
+                status_text = t(f"超员 +{char_over}", f"Over capacity +{char_over}")
                 status_token = "ACCENT_RED"
             elif char_active == 0:
-                status_text = "空闲"
+                status_text = t("空闲", "Idle")
                 status_token = "ACCENT_GREEN"
             else:
-                status_text = "已规划"
+                status_text = t("已规划", "Planned")
                 status_token = "PRIMARY"
             rows.append(
                 {
@@ -409,9 +495,12 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]], *, planned: bool = F
             )
         for row in rows:
             row["cap"] = max_cap
-        summary = f"{len(per_char)} 人物 · 已规划 {active_total}/{max_total}"
+        summary = t(
+            f"{len(per_char)} 人物 · 已规划 {active_total}/{max_total}",
+            f"{len(per_char)} characters · planned {active_total}/{max_total}",
+        )
         if ready_total:
-            summary += f" · 待下线 {ready_total}"
+            summary += t(f" · 待下线 {ready_total}", f" · ready to complete {ready_total}")
         return {
             "summary": summary,
             "slot_total": max_total,

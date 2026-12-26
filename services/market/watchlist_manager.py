@@ -4,7 +4,13 @@
 
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
+from services.infra import name_resolver, user_settings
 from services.infra.database_manager import DatabaseManager
+
+
+def _message(zh: str, en: str) -> str:
+    """按界面语言选择告警文案：en-US 返回 en，其余返回 zh。"""
+    return en if user_settings.get_language() == "en-US" else zh
 
 
 def _db() -> DatabaseManager:
@@ -389,7 +395,7 @@ def check_price_changes(
                    wi.price_threshold_buy, wi.price_threshold_sell,
                    wi.volume_ratio_threshold, wi.min_net_spread_pct,
                    wi.last_alert_at,
-                   mp.buy_price, mp.sell_price, i.zh_name
+                   mp.buy_price, mp.sell_price, i.zh_name, i.en_name
             FROM watchlist_items wi
             LEFT JOIN mkt.market_prices mp ON mp.type_id = wi.type_id
                 AND mp.region_id = wi.region_id
@@ -414,6 +420,7 @@ def check_price_changes(
                 new_buy,
                 new_sell,
                 name,
+                en_name,
             ) = row
             tid_i = int(type_id)
             rid_i = int(region_id)
@@ -421,7 +428,7 @@ def check_price_changes(
             new_sell = float(new_sell or 0.0)
             old_buy = float(old_buy or 0.0)
             old_sell = float(old_sell or 0.0)
-            item_name = name or str(type_id)
+            item_name = name_resolver.pick_item_name(name, en_name) or str(type_id)
 
             price_changed = bool(
                 (old_buy and new_buy and abs(new_buy - old_buy) > 0.01)
@@ -445,7 +452,10 @@ def check_price_changes(
                         "type_id": type_id,
                         "name": item_name,
                         "alert_type": "buy_below",
-                        "message": f"{item_name} 买价降至 {new_buy:,.2f}（≤ 阈值 {float(buy_th):,.2f}）",
+                        "message": _message(
+                            f"{item_name} 买价降至 {new_buy:,.2f}（≤ 阈值 {float(buy_th):,.2f}）",
+                            f"{item_name} buy price fell to {new_buy:,.2f} (≤ threshold {float(buy_th):,.2f})",
+                        ),
                         "current_price": new_buy,
                         "threshold": float(buy_th),
                         "old_buy": old_buy,
@@ -464,7 +474,10 @@ def check_price_changes(
                         "type_id": type_id,
                         "name": item_name,
                         "alert_type": "sell_above",
-                        "message": f"{item_name} 卖价升至 {new_sell:,.2f}（≥ 阈值 {float(sell_th):,.2f}）",
+                        "message": _message(
+                            f"{item_name} 卖价升至 {new_sell:,.2f}（≥ 阈值 {float(sell_th):,.2f}）",
+                            f"{item_name} sell price rose to {new_sell:,.2f} (≥ threshold {float(sell_th):,.2f})",
+                        ),
                         "current_price": new_sell,
                         "threshold": float(sell_th),
                         "old_buy": old_buy,
@@ -485,7 +498,11 @@ def check_price_changes(
                             "type_id": type_id,
                             "name": item_name,
                             "alert_type": "volume_spike",
-                            "message": f"{item_name} 成交放量 {vol_ratio:.2f}x（≥ 阈值 {float(vol_th):.2f}x）",
+                            "message": _message(
+                                f"{item_name} 成交放量 {vol_ratio:.2f}x（≥ 阈值 {float(vol_th):.2f}x）",
+                                f"{item_name} trading volume spiked to {vol_ratio:.2f}x "
+                                f"(≥ threshold {float(vol_th):.2f}x)",
+                            ),
                             "current_price": new_sell or new_buy,
                             "threshold": float(vol_th),
                             "old_buy": old_buy,
@@ -506,8 +523,10 @@ def check_price_changes(
                             "type_id": type_id,
                             "name": item_name,
                             "alert_type": "net_spread",
-                            "message": (
-                                f"{item_name} 净价差达到 {net_spread_pct:.2f}%（≥ 阈值 {float(spread_th):.2f}%）"
+                            "message": _message(
+                                f"{item_name} 净价差达到 {net_spread_pct:.2f}%（≥ 阈值 {float(spread_th):.2f}%）",
+                                f"{item_name} net spread reached {net_spread_pct:.2f}% "
+                                f"(≥ threshold {float(spread_th):.2f}%)",
                             ),
                             "current_price": round(net_spread_pct, 2),
                             "threshold": float(spread_th),
@@ -527,9 +546,11 @@ def check_price_changes(
                         "type_id": type_id,
                         "name": item_name,
                         "alert_type": "price_change",
-                        "message": (
+                        "message": _message(
                             f"{item_name} 价格变动：买 {old_buy:,.2f}→{new_buy:,.2f}，"
-                            f"卖 {old_sell:,.2f}→{new_sell:,.2f}"
+                            f"卖 {old_sell:,.2f}→{new_sell:,.2f}",
+                            f"{item_name} price change: buy {old_buy:,.2f}→{new_buy:,.2f}, "
+                            f"sell {old_sell:,.2f}→{new_sell:,.2f}",
                         ),
                         "current_price": new_sell or new_buy,
                         "threshold": None,

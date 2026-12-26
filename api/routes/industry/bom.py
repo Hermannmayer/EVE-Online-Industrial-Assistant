@@ -19,6 +19,7 @@ from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_PLANS_CHANGED, get_event_bus
 from services.market import item_valuation_service
 
+from .._i18n_text import text as t
 from .schemas import (
     BpStrategyPatchRequest,
     MinSavePctRequest,
@@ -225,7 +226,10 @@ def get_plan_cost_breakdown(
             dto = base_dto
     except Exception as exc:
         log.warning("计算计划成本明细失败 plan_id=%s", plan_id, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"成本核算失败: {exc}") from exc
+        raise HTTPException(
+            status_code=500,
+            detail=t(f"成本核算失败: {exc}", f"Cost calculation failed: {exc}"),
+        ) from exc
 
     raw_materials = metrics.get("materials") or []
     structure_mat_saving = float(metrics.get("structure_mat_saving", 1.0) or 1.0)
@@ -270,9 +274,12 @@ def get_plan_cost_breakdown(
             subtotal = covered * float(sub.unit_cost) + gap * float(mat.get("unit_price") or 0.0)
             unit_price = subtotal / total_qty_f if total_qty_f > 0 else 0.0
             display_name = (
-                f"{raw_name}（自制 {covered:,.0f}/{total_qty_f:,.0f}）"
+                t(
+                    f"{raw_name}（自制 {covered:,.0f}/{total_qty_f:,.0f}）",
+                    f"{raw_name} (made in-house {covered:,.0f}/{total_qty_f:,.0f})",
+                )
                 if sub.covered_qty is not None
-                else f"{raw_name}（自制）"
+                else t(f"{raw_name}（自制）", f"{raw_name} (made in-house)")
             )
         else:
             unit_price = float(mat.get("unit_price") or 0.0)
@@ -402,7 +409,7 @@ def patch_bp_strategy_route(body: BpStrategyPatchRequest) -> dict[str, Any]:
 def set_pricing_override(body: PricingOverrideRequest) -> dict[str, Any]:
     """设置或清除单品采购定价方向覆写（buy/sell，传空/auto 恢复分级默认）。"""
     if int(body.type_id) <= 0:
-        raise HTTPException(status_code=400, detail="无效的 type_id")
+        raise HTTPException(status_code=400, detail=t("无效的 type_id", "Invalid type_id"))
     overrides = user_settings.set_material_price_override(int(body.type_id), body.order_type)
     get_event_bus().publish(
         EVENT_PLANS_CHANGED,

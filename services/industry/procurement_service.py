@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from api.routes._i18n_text import is_english
+from api.routes._i18n_text import text as t
 from core.constants import TRADE_HUB_IDS
 from core.container import get_container
 from core.logger import log
@@ -33,13 +35,17 @@ def load_procurement_context() -> tuple[list[dict], int | None, str]:
     if not mat_hids and default_hid is not None:
         mat_hids = {default_hid}
     if not mat_hids:
-        label = "未配置材料机库"
+        label = t("未配置材料机库", "No material hangar configured")
     elif len(mat_hids) == 1:
         hid = next(iter(mat_hids))
-        label = inventory_manager.get_hangar_name(hid) or f"机库 #{hid}"
+        label = inventory_manager.get_hangar_name(hid) or t(f"机库 #{hid}", f"Hangar #{hid}")
     else:
-        label = f"{len(mat_hids)} 个材料机库"
-    return active_plans, default_hid, f"待采购 - 材料需求 ({label})"
+        label = t(f"{len(mat_hids)} 个材料机库", f"{len(mat_hids)} material hangars")
+    return (
+        active_plans,
+        default_hid,
+        t(f"待采购 - 材料需求 ({label})", f"Procurement - Material requirements ({label})"),
+    )
 
 
 def apply_deleted_filter(rows: list[dict], deleted_ids: set[int]) -> list[dict]:
@@ -128,7 +134,9 @@ def compute_procurement_state(
         container=c,
     )
     ready_plans = [p for p in active_plans if p.get("status") == "ready"]
-    complete_all_text = f"完成所有 ({len(ready_plans)} 项)" if ready_plans else ""
+    complete_all_text = (
+        t(f"完成所有 ({len(ready_plans)} 项)", f"Complete all ({len(ready_plans)} items)") if ready_plans else ""
+    )
     return rows, complete_all_text
 
 
@@ -154,9 +162,14 @@ def format_summary_text(all_rows: list[dict], *, hub_text: str, price_type: str)
     """格式化待采购窗口底部统计文案。"""
     total_cost = sum(r.get("total", 0) for r in all_rows)
     total_volume = sum(r.get("volume", 0) for r in all_rows)
-    return (
+    price_type_text = (
+        {"sell": "Sell", "buy": "Buy", "tiered": "Tiered"}.get(price_type, price_type) if is_english() else price_type
+    )
+    return t(
         f"共 {len(all_rows)} 种材料 | 需采购总金额: {total_cost:,.0f} ISK | 总体积: {total_volume:,.2f} m³"
-        f" | 来源: {hub_text} ({price_type})"
+        f" | 来源: {hub_text} ({price_type})",
+        f"{len(all_rows)} materials | Total purchase cost: {total_cost:,.0f} ISK | Total volume: "
+        f"{total_volume:,.2f} m³ | Source: {hub_text} ({price_type_text})",
     )
 
 

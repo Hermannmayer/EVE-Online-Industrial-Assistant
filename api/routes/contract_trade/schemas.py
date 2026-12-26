@@ -9,6 +9,8 @@ from fastapi import HTTPException
 from core.constants import TRADE_HUB_IDS
 from services.infra.database_manager import get_db
 
+from .._i18n_text import text as t
+
 _VALID_SIDES = frozenset({"sell", "buy"})
 
 
@@ -31,7 +33,10 @@ def _resolve_hub_region_id(region: str | int | None) -> int:
 def _validate_side(side: str, param_name: str) -> str:
     val = side.strip().lower()
     if val not in _VALID_SIDES:
-        raise HTTPException(status_code=400, detail=f"{param_name} 仅支持 sell 或 buy")
+        raise HTTPException(
+            status_code=400,
+            detail=t(f"{param_name} 仅支持 sell 或 buy", f"{param_name} only supports sell or buy"),
+        )
     return val
 
 

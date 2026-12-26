@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+from api.routes._i18n_text import text as t
 from domain.research import (
     ACTIVITY_COPYING,
     ACTIVITY_INVENTION,
@@ -120,10 +121,18 @@ def input_blueprint_hint(activity: str | None) -> str:
     """
     rule = input_blueprint_rule(activity)
     if rule == RULE_BPO_ONLY:
-        return "拷贝/研究只能基于蓝图原本(BPO)，蓝图拷贝(BPC)不可再拷贝或研究"
+        return t(
+            "拷贝/研究只能基于蓝图原本(BPO)，蓝图拷贝(BPC)不可再拷贝或研究",
+            "Copying/research can only use a blueprint original (BPO); blueprint copies (BPC) cannot be copied or "
+            "researched",
+        )
     if rule == RULE_BPC_RUNS:
-        return "发明需要绑定 T1 蓝图拷贝(BPC)，张数不少于并行作业数、每张流程数不少于每线尝试次数"
-    return "无可用蓝图"
+        return t(
+            "发明需要绑定 T1 蓝图拷贝(BPC)，张数不少于并行作业数、每张流程数不少于每线尝试次数",
+            "Invention requires T1 blueprint copies (BPC): at least as many copies as parallel jobs, each with at "
+            "least as many runs as attempts per line",
+        )
+    return t("无可用蓝图", "No available blueprint")
 
 
 def material_activity(activity: str | None) -> str:

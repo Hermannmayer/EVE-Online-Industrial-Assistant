@@ -15,6 +15,7 @@ from services.infra.database_manager import get_db
 from services.market import order_export
 from services.storage import asset_snapshot_service, history_parquet_store, wallet_import
 
+from .._i18n_text import text
 from ._common import _table_exists
 from ._dashboard_helpers import (
     _ASSET_SERIES,
@@ -74,7 +75,7 @@ def get_dashboard(range_key: str = "month", corp_wallet: bool | None = None) -> 
         "open_order_summary": open_order_summary,
         "asset_history": asset_history,
         "asset_baseline_date": str(baseline_row.get("date") or "") if baseline_row else "",
-        "asset_series_meta": [{"key": k, "label": lbl, "color_token": tok} for k, lbl, tok in _ASSET_SERIES],
+        "asset_series_meta": [{"key": k, "label": text(*lbl), "color_token": tok} for k, lbl, tok in _ASSET_SERIES],
         "asset_summary": asset_summary,
         "parquet_ready": history_parquet_store.has_parquet_history(),
     }
@@ -97,7 +98,10 @@ def marketlogs_diff(req: MarketLogsDiffRequest) -> dict[str, Any]:
         if not path:
             return {
                 "ok": False,
-                "error": "没找到订单导出文件（默认目录 Documents\\EVE\\logs\\Marketlogs）",
+                "error": text(
+                    "没找到订单导出文件（默认目录 Documents\\EVE\\logs\\Marketlogs）",
+                    "No order export file found (default directory Documents\\EVE\\logs\\Marketlogs)",
+                ),
                 "changes": [],
             }
         source_name = Path(str(path)).name
@@ -110,17 +114,31 @@ def marketlogs_diff(req: MarketLogsDiffRequest) -> dict[str, Any]:
             if file_ts and file_ts < synced_at:
                 return {
                     "ok": False,
-                    "error": f"已跳过「{source_name}」：导出时间 {file_ts} 早于上次 ESI 同步 {synced_at}",
+                    "error": text(
+                        f"已跳过「{source_name}」：导出时间 {file_ts} 早于上次 ESI 同步 {synced_at}",
+                        f'Skipped "{source_name}": export time {file_ts} is earlier than the last ESI sync {synced_at}',
+                    ),
                     "changes": [],
                 }
         try:
             raw_text = order_export.read_export_text(path)
         except OSError as exc:
             log.warning("读取订单导出文件失败 path=%s", path, exc_info=True)
-            return {"ok": False, "error": f"读取订单导出文件失败：{exc}", "changes": []}
+            return {
+                "ok": False,
+                "error": text(f"读取订单导出文件失败：{exc}", f"Failed to read order export file: {exc}"),
+                "changes": [],
+            }
 
     if not raw_text.strip():
-        return {"ok": False, "error": "未提供订单导出文本，也未启用 use_latest_export", "changes": []}
+        return {
+            "ok": False,
+            "error": text(
+                "未提供订单导出文本，也未启用 use_latest_export",
+                "No order export text provided and use_latest_export is not enabled",
+            ),
+            "changes": [],
+        }
 
     parsed, unparsed = order_export.parse_order_export(raw_text)
     records = [query_dashboard_service.normalize_order(r) for r in parsed if isinstance(r, Mapping)]
@@ -128,7 +146,10 @@ def marketlogs_diff(req: MarketLogsDiffRequest) -> dict[str, Any]:
     if not records:
         return {
             "ok": False,
-            "error": f"未解析出有效挂单（跳过 {int(unparsed)} 行）",
+            "error": text(
+                f"未解析出有效挂单（跳过 {int(unparsed)} 行）",
+                f"No valid orders parsed (skipped {int(unparsed)} lines)",
+            ),
             "changes": [],
             "unparsed": int(unparsed),
         }
@@ -216,7 +237,13 @@ def wallet_paste(req: WalletPasteRequest) -> dict[str, Any]:
     if req.amount_text is not None and req.amount_text.strip():
         value = _parse_amount_text(req.amount_text)
         if value is None:
-            return {"ok": False, "error": f"钱包余额「{req.amount_text}」不是有效金额"}
+            return {
+                "ok": False,
+                "error": text(
+                    f"钱包余额「{req.amount_text}」不是有效金额",
+                    f'Wallet balance "{req.amount_text}" is not a valid amount',
+                ),
+            }
     else:
         source = "journal"
         parsed = wallet_import.parse_wallet_journal(req.raw_text)
@@ -224,7 +251,10 @@ def wallet_paste(req: WalletPasteRequest) -> dict[str, Any]:
         if latest is None:
             return {
                 "ok": False,
-                "error": "未识别到有效的交易记录（请在游戏「钱包 → 交易记录」Ctrl+A/C 后粘贴）",
+                "error": text(
+                    "未识别到有效的交易记录（请在游戏「钱包 → 交易记录」Ctrl+A/C 后粘贴）",
+                    "No valid journal entries recognised (copy from Wallet → Journal in game with Ctrl+A/C and paste)",
+                ),
             }
         value, latest_time = latest
         rows_count = len(parsed)
@@ -260,7 +290,7 @@ def sync_orders_from_esi(req: EsiOrdersSyncRequest | None = None) -> dict[str, A
     body = req or EsiOrdersSyncRequest()
 
     def _job(token: Any, report: Any) -> dict[str, Any]:
-        report(0, 1, "正在从 ESI 同步角色钱包与挂单…")
+        report(0, 1, text("正在从 ESI 同步角色钱包与挂单…", "Syncing character wallets and orders from ESI…"))
         res = sync_all_characters_wallet_and_orders(
             include_corp=body.include_corp,
             progress_cb=report,
@@ -272,7 +302,7 @@ def sync_orders_from_esi(req: EsiOrdersSyncRequest | None = None) -> dict[str, A
 
     job = get_job_manager().submit(
         "esi_orders_sync",
-        "ESI 同步钱包与挂单",
+        text("ESI 同步钱包与挂单", "ESI wallet and order sync"),
         _job,
         dedup_key="esi_orders_sync",
     )

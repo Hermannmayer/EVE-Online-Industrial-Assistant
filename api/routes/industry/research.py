@@ -13,6 +13,7 @@ from services.industry import (
 )
 from services.infra import name_resolver, user_settings
 
+from .._i18n_text import text as t
 from .schemas import _RESEARCH_ACTIVITY_MAP
 
 router = APIRouter()
@@ -211,7 +212,10 @@ def preview_research_plan(
             return {
                 "ok": False,
                 "activity": norm_act,
-                "message": "该物品/蓝图没有对应的 T2 发明路径",
+                "message": t(
+                    "该物品/蓝图没有对应的 T2 发明路径",
+                    "This item/blueprint has no matching T2 invention path",
+                ),
                 "resolved_blueprint_type_id": resolved_bp_id,
                 "outcomes": [],
                 "decryptor_comparison": [],
@@ -246,7 +250,7 @@ def preview_research_plan(
             comparison.append(
                 {
                     "decryptor_type_id": dec.type_id if dec else None,
-                    "decryptor_name": dec.name if dec else "不使用解码器",
+                    "decryptor_name": dec.name if dec else t("不使用解码器", "No decryptor"),
                     "prob_mult": float(dec.prob_mult) if dec else 1.0,
                     "runs_mod": int(dec.runs_mod) if dec else 0,
                     "me_mod": int(dec.me_mod) if dec else 0,
@@ -435,7 +439,13 @@ def get_blueprint_research_cost(
             activities[act_s] = entry
 
     if cost is None and not activities:
-        raise HTTPException(status_code=404, detail=f"未找到蓝图 #{bp_id} 的研究/拷贝数据")
+        raise HTTPException(
+            status_code=404,
+            detail=t(
+                f"未找到蓝图 #{bp_id} 的研究/拷贝数据",
+                f"No research/copy data found for blueprint #{bp_id}",
+            ),
+        )
 
     return {
         "blueprint_type_id": bp_id,

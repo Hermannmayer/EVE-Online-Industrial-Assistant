@@ -33,8 +33,8 @@ from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
 from services.storage import inventory_manager
 
+from .._i18n_text import text as t
 from .schemas import (
-    _ACTIVITY_LABELS,
     _LOCKED_EDIT_FIELDS,
     _RESEARCH_ACTIVITY_MAP,
     _STATUS_FILTERS,
@@ -43,6 +43,7 @@ from .schemas import (
     PlanCreateRequest,
     PlanPatchRequest,
     PlanStatusRequest,
+    _activity_label,
     _load_plan_or_404,
     _recalculate_plan_metrics_safe,
 )
@@ -110,7 +111,10 @@ def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
             sell_hub=body.sell_hub,
         )
         if plan_id <= 0:
-            raise HTTPException(status_code=500, detail="插入科研计划失败")
+            raise HTTPException(
+                status_code=500,
+                detail=t("插入科研计划失败", "Failed to insert research plan"),
+            )
         if body.notes.strip():
             c.plan_repo.update(plan_id, notes=body.notes.strip())
         created = _load_plan_or_404(plan_id)
@@ -180,7 +184,10 @@ def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
         metrics=metrics,
     )
     if plan_id <= 0:
-        raise HTTPException(status_code=500, detail="插入生产计划失败")
+        raise HTTPException(
+            status_code=500,
+            detail=t("插入生产计划失败", "Failed to insert production plan"),
+        )
 
     if body.notes.strip():
         c.plan_repo.update(plan_id, notes=body.notes.strip())
@@ -210,7 +217,11 @@ def update_plan(plan_id: int, body: PlanPatchRequest) -> dict[str, Any]:
         if changed_locked:
             raise HTTPException(
                 status_code=400,
-                detail=f"生产中计划已锁定快照字段，不可修改: {', '.join(sorted(changed_locked))}",
+                detail=t(
+                    f"生产中计划已锁定快照字段，不可修改: {', '.join(sorted(changed_locked))}",
+                    "Running plans have locked snapshot fields that cannot be modified: "
+                    f"{', '.join(sorted(changed_locked))}",
+                ),
             )
         for k in list(updates.keys()):
             if k in _LOCKED_EDIT_FIELDS:
@@ -310,7 +321,11 @@ def transition_plan_status(plan_id: int, body: PlanStatusRequest) -> dict[str, A
         if lines < 1 or lines >= parallels:
             raise HTTPException(
                 status_code=400,
-                detail=f"部分启动线数必须介于 1 与 {max(parallels - 1, 1)} 之间（当前并行 {parallels}）",
+                detail=t(
+                    f"部分启动线数必须介于 1 与 {max(parallels - 1, 1)} 之间（当前并行 {parallels}）",
+                    f"Partial start line count must be between 1 and {max(parallels - 1, 1)} "
+                    f"(current parallelism {parallels})",
+                ),
             )
         hangar_id = body.mat_hangar_id if body.mat_hangar_id is not None else plan.get("mat_hangar_id")
         res = plan_execution.start_plan_partial(
@@ -366,7 +381,10 @@ def transition_plan_status(plan_id: int, body: PlanStatusRequest) -> dict[str, A
             get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": action, "plan_id": plan_id})
         return {**res, "plan": c.plan_repo.get_by_id(plan_id)}
 
-    raise HTTPException(status_code=400, detail=f"不支持的状态动作: {action}")
+    raise HTTPException(
+        status_code=400,
+        detail=t(f"不支持的状态动作: {action}", f"Unsupported status action: {action}"),
+    )
 
 
 def _enrich_plan_list_rows(ordered: list[dict[str, Any]], db: Any) -> list[dict[str, Any]]:
@@ -477,7 +495,7 @@ def _enrich_plan_list_rows(ordered: list[dict[str, Any]], db: Any) -> list[dict[
         )
         row["activity"] = act
         row["activity_id"] = act
-        row["activity_label"] = _ACTIVITY_LABELS.get(act, act)
+        row["activity_label"] = _activity_label(act)
         row["job_kind"] = plan_job_kinds.output_kind(act)
         row["category_symbol"] = category_symbol(cat)
         row["remaining_sec"] = rem
@@ -617,7 +635,7 @@ def _attach_children_sub_savings(rows: list[dict[str, Any]], db: Any) -> None:
         sell_vol = float(pinfo.get("sell_volume") or 0.0)
         if unit_price <= 0.0 and sell_vol <= 0.0:
             r["sub_sell_short"] = True
-            r["sub_reason"] = "盘口缺货"
+            r["sub_reason"] = t("盘口缺货", "No sell orders")
             continue
         outsource_total = total_qty * unit_price
         savings = outsource_total - cost
@@ -626,11 +644,11 @@ def _attach_children_sub_savings(rows: list[dict[str, Any]], db: Any) -> None:
         r["sub_savings"] = round(savings, 2)
         r["sub_sell_short"] = sell_short
         if sell_short:
-            r["sub_reason"] = "盘口缺货"
+            r["sub_reason"] = t("盘口缺货", "No sell orders")
         elif savings >= 0:
-            r["sub_reason"] = "比外购省"
+            r["sub_reason"] = t("比外购省", "Cheaper than outsourcing")
         else:
-            r["sub_reason"] = "比外购贵"
+            r["sub_reason"] = t("比外购贵", "Costlier than outsourcing")
 
 
 def _attach_children_bp_short_summary(rows: list[dict[str, Any]], db: Any) -> None:
@@ -702,7 +720,10 @@ def _attach_children_bp_short_summary(rows: list[dict[str, Any]], db: Any) -> No
         copies_est = math.ceil(miss_r / max_lim) if (max_lim > 0 and miss_r > 0) else max(1, par - bound_c)
         detail = {
             "child_id": cid,
-            "text": f"{ch.get('product_name') or cid}: 缺 {miss_r} 流程(约{copies_est}张)",
+            "text": t(
+                f"{ch.get('product_name') or cid}: 缺 {miss_r} 流程(约{copies_est}张)",
+                f"{ch.get('product_name') or cid}: short {miss_r} runs (about {copies_est} BPCs)",
+            ),
             "missing_runs": miss_r,
         }
         src_raw = str(ch.get("source_mother_ids") or "")

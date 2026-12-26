@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from core.logger import log
 from services.infra.database_manager import get_db
 
+from .._i18n_text import text
 from .schemas import (
     _DEFAULT_REGION_ID,
     _calc_tax_rates,
@@ -65,7 +66,10 @@ def pulse_lp(
             "factions": [],
             "corps": [],
             "total": 0,
-            "hint": "LP 商店数据计算失败，请确认本地数据表已同步。",
+            "hint": text(
+                "LP 商店数据计算失败，请确认本地数据表已同步。",
+                "Failed to compute LP store data; check that the local data tables have been synced.",
+            ),
         }
 
     if not res.get("synced"):
@@ -76,7 +80,10 @@ def pulse_lp(
             "factions": list(res.get("factions") or []),
             "corps": list(res.get("corps") or []),
             "total": 0,
-            "hint": "本地暂无 lp_store_offers 数据，请先在顶部「数据同步」更新 LP 商店。",
+            "hint": text(
+                "本地暂无 lp_store_offers 数据，请先在顶部「数据同步」更新 LP 商店。",
+                "No local lp_store_offers data yet; update the LP store from Data Sync in the top bar first.",
+            ),
         }
 
     fav_set = {s.strip() for s in (favorite_corps or "").split(",") if s.strip()}
@@ -151,7 +158,9 @@ def pulse_lp_bpc_gaps(
         )
     except Exception as exc:
         log.warning("调用 get_bpc_material_gaps 失败 offer_id=%s bpc_type_id=%s", offer_id, bpc_type_id, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"计算 BPC 缺口失败：{exc}") from exc
+        raise HTTPException(
+            status_code=500, detail=text(f"计算 BPC 缺口失败：{exc}", f"Failed to compute BPC gaps: {exc}")
+        ) from exc
 
     gaps["offer_id"] = int(offer_id)
     gaps["multibuy_text"] = _strip_multibuy_text(str(gaps.get("multibuy_text") or ""))

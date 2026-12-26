@@ -18,6 +18,7 @@ from services.infra.ui_data_service import _JUNK_CATEGORY_IDS, _NOT_JUNK, query_
 from services.market import market_browser_service
 from services.storage import inventory_manager
 
+from .._i18n_text import text
 from ._common import _icon_url
 from ._items_helpers import (
     _ALL_CATEGORIES,
@@ -55,6 +56,22 @@ _COMPARE_COLS_TRADE: list[tuple[str, int, str]] = [
     ("每方利率", 90, "profit_per_m3"),
     ("状态", 90, "status"),
 ]
+
+_COMPARE_COLUMN_EN: dict[str, str] = {
+    "name": "Item",
+    "cost": "Cost",
+    "revenue": "Revenue",
+    "profit": "Profit",
+    "margin": "Margin %",
+    "score": "Score",
+    "isk_per_hour": "ISK/h",
+    "runs_per_day": "Runs/day",
+    "status": "Status",
+    "buy_cost": "Buy",
+    "sell_revenue": "Sell",
+    "gross_profit": "Gross profit",
+    "profit_per_m3": "Profit/m³",
+}
 
 
 @router.get("/suggest")
@@ -137,11 +154,11 @@ def get_market_tree(manufacturable_only: bool = False) -> dict[str, Any]:
         counts = _subtree_category_counts(nodes, prod_groups, cat_sets)
         for node in nodes:
             node["counts"] = counts.get(int(node["id"]), {})
-        categories = [{"key": k, "label": lbl} for k, lbl in _MFG_CATEGORIES]
+        categories = [{"key": k, "label": text(*lbl)} for k, lbl in _MFG_CATEGORIES]
     else:
         raw_tree = market_browser_service.fetch_market_tree()
         nodes = _flatten_market_tree(raw_tree)
-        categories = [{"key": k, "label": lbl} for k, lbl in _ALL_CATEGORIES]
+        categories = [{"key": k, "label": text(*lbl)} for k, lbl in _ALL_CATEGORIES]
 
     return {
         "manufacturable_only": manufacturable_only,
@@ -299,7 +316,7 @@ def list_all_items(
         "count": len(items),
         "region": hub,
         "production_category": prod_cat_key or "all",
-        "production_categories": [{"key": k, "label": lbl} for k, lbl in _ALL_CATEGORIES],
+        "production_categories": [{"key": k, "label": text(*lbl)} for k, lbl in _ALL_CATEGORIES],
         "categories": group_categories,
     }
 
@@ -353,7 +370,10 @@ def compare_items(req: CompareRequest) -> dict[str, Any]:
         mode = "reaction"
         cols = _COMPARE_COLS_MFG
     else:
-        raise HTTPException(status_code=400, detail=f"不支持的对比模式: {req.mode}")
+        raise HTTPException(
+            status_code=400,
+            detail=text(f"不支持的对比模式: {req.mode}", f"Unsupported comparison mode: {req.mode}"),
+        )
 
     hub = req.hub if req.hub in TRADE_HUB_IDS else "Jita"
     buy_hub = req.buy_hub if (req.buy_hub and req.buy_hub in TRADE_HUB_IDS) else hub
@@ -441,7 +461,7 @@ def compare_items(req: CompareRequest) -> dict[str, Any]:
                 )
         except Exception as exc:
             log.warning("对比计算失败 mode=%s type_id=%s", mode, tid, exc_info=True)
-            row["status"] = f"错误: {exc}"
+            row["status"] = text(f"错误: {exc}", f"Error: {exc}")
         rows.append(row)
 
     valid = [r for r in rows if not r.get("status")]
@@ -450,7 +470,7 @@ def compare_items(req: CompareRequest) -> dict[str, Any]:
         metric_key = "gross_profit" if mode == "trade" else "profit"
         best = max(valid, key=lambda x: float(x.get(metric_key) or 0.0))
 
-    csv_headers = [c[0] for c in cols]
+    csv_headers = [text(c[0], _COMPARE_COLUMN_EN.get(c[2], c[0])) for c in cols]
     csv_rows: list[list[str]] = []
     for r in rows:
         line: list[str] = []
@@ -472,7 +492,7 @@ def compare_items(req: CompareRequest) -> dict[str, Any]:
     return {
         "mode": mode,
         "hub": hub,
-        "columns": [{"title": t, "width": w, "key": k} for t, w, k in cols],
+        "columns": [{"title": text(t, _COMPARE_COLUMN_EN.get(k, t)), "width": w, "key": k} for t, w, k in cols],
         "rows": rows,
         "valid_count": len(valid),
         "best": best,

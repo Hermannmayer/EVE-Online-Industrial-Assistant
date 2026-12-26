@@ -13,6 +13,7 @@ from core.logger import log
 from services.infra.database_manager import get_db
 from services.infra.name_resolver import resolve_stations_by_ids
 
+from .._i18n_text import text
 from ._common import _table_exists
 
 _ESI_BASE_URL = "https://esi.evetech.net/latest"
@@ -102,7 +103,7 @@ def _build_hub_prices(type_id: int) -> tuple[list[dict[str, Any]], str]:
                 "region_id": rid,
                 "region_name": hub,
                 "hub": hub,
-                "empire": _EMPIRE_ZH.get(emp, emp),
+                "empire": text(_EMPIRE_ZH.get(emp, emp), emp),
                 "empire_token": _EMPIRE_TOKEN.get(emp, ""),
                 "sell_price": sp,
                 "buy_price": bp,
@@ -126,11 +127,19 @@ def _build_hub_prices(type_id: int) -> tuple[list[dict[str, Any]], str]:
     parts: list[str] = []
     if best_buy_idx >= 0:
         b = hub_prices[best_buy_idx]
-        parts.append(f"买价最高：{b['hub']} {b['buy_price']:,.2f}")
+        parts.append(
+            text(f"买价最高：{b['hub']} {b['buy_price']:,.2f}", f"Highest buy: {b['hub']} {b['buy_price']:,.2f}")
+        )
     if best_sell_idx >= 0:
         s = hub_prices[best_sell_idx]
-        parts.append(f"卖价最低：{s['hub']} {s['sell_price']:,.2f}")
-    summary = " · ".join(parts) if parts else "该物品在 5 个贸易中心均无价格数据"
+        parts.append(
+            text(f"卖价最低：{s['hub']} {s['sell_price']:,.2f}", f"Lowest sell: {s['hub']} {s['sell_price']:,.2f}")
+        )
+    summary = (
+        " · ".join(parts)
+        if parts
+        else text("该物品在 5 个贸易中心均无价格数据", "No price data for this item in any of the 5 trade hubs")
+    )
     return hub_prices, summary
 
 
@@ -196,7 +205,7 @@ async def _fetch_live_orders_async(type_id: int, region_id: int) -> tuple[list[d
             _fetch_esi_order_side(client, url, type_id, "sell"),
         )
         if buy_status is None or sell_status is None:
-            raise RuntimeError("ESI 订单拉取失败（网络/限流）")
+            raise RuntimeError(text("ESI 订单拉取失败（网络/限流）", "ESI order fetch failed (network/rate limit)"))
         buy_top = sorted(buy_raw, key=lambda o: float(o.get("price") or 0.0), reverse=True)[:_ORDER_BOOK_ROWS]
         sell_top = sorted(sell_raw, key=lambda o: float(o.get("price") or 0.0))[:_ORDER_BOOK_ROWS]
         loc_ids = list({int(o.get("location_id") or 0) for o in buy_top + sell_top if o.get("location_id")})

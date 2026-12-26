@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query
 from core.logger import log
 from services.infra.database_manager import get_db
 
+from .._i18n_text import language, text
 from ._mer_helpers import (
     _mer_diagnosis,
     _range_stats_from_points,
@@ -93,7 +94,7 @@ def pulse_macro(
             sectors.append(
                 {
                     "key": f"idx_{tid}",
-                    "name": names.get(tid, f"指数 #{tid}"),
+                    "name": names.get(tid, text(f"指数 #{tid}", f"Index #{tid}")),
                     "item_count": 1,
                     "daily_isk_30d": float(latest.get("price") or 0.0) * float(latest.get("volume") or 0.0),
                     "chg_1d": _pct(pts, 1),
@@ -132,7 +133,7 @@ def pulse_mer(
 ) -> dict[str, Any]:
     """经典 MER 5 指数视图：指数卡、归一化曲线含区间统计、市场宽度/背离、3 张异动/篮子表、5 枢纽状态。"""
     rid = int(region_id)
-    mer_key = f"{rid}|{int(days)}|{(key or 'cpi').strip()}|{bool(show_ma7)}|{_pulse_cache_gen()}"
+    mer_key = f"{rid}|{int(days)}|{(key or 'cpi').strip()}|{bool(show_ma7)}|{_pulse_cache_gen()}|{language()}"
     cached_mer = _PULSE_MER_CACHE.get(mer_key)
     if isinstance(cached_mer, dict):
         return cached_mer
@@ -215,7 +216,10 @@ def pulse_mer(
                 and turnover_chg_pct < _DIVERGENCE_TURNOVER_PCT
             ):
                 divergence_flag = True
-                divergence_msg = f"量价背离：指数 {active_chg:+.2f}% 而成交额环比 {turnover_chg_pct:+.1f}%"
+                divergence_msg = text(
+                    f"量价背离：指数 {active_chg:+.2f}% 而成交额环比 {turnover_chg_pct:+.1f}%",
+                    f"Price-volume divergence: index {active_chg:+.2f}% while turnover is {turnover_chg_pct:+.1f}% MoM",
+                )
 
     qualified_movers: list[dict[str, Any]] = []
     market_movers: list[dict[str, Any]] = []
@@ -293,9 +297,9 @@ def ai_brief_preview(
         items = list(snap.get("watchlist") or [])
         return {
             "scope": sc,
-            "label": "我的关注",
+            "label": text("我的关注", "My watchlist"),
             "watchlist_count": len(items),
-            "summary": f"范围：我的关注（{len(items)} 项）",
+            "summary": text(f"范围：我的关注（{len(items)} 项）", f"Scope: my watchlist ({len(items)} items)"),
             "region_id": rid,
         }
     if sc == "inventory":
@@ -303,20 +307,26 @@ def ai_brief_preview(
         plans = list(snap.get("plan_impacts") or snap.get("plans") or [])
         return {
             "scope": sc,
-            "label": "我的机库与产线",
+            "label": text("我的机库与产线", "My hangars and production lines"),
             "alert_count": len(alerts),
             "plan_count": len(plans),
-            "summary": f"范围：我的机库与产线（预警 {len(alerts)} 条 · 制造计划 {len(plans)} 条）",
+            "summary": text(
+                f"范围：我的机库与产线（预警 {len(alerts)} 条 · 制造计划 {len(plans)} 条）",
+                f"Scope: my hangars and production lines ({len(alerts)} alerts · {len(plans)} manufacturing plans)",
+            ),
             "region_id": rid,
         }
     chains = list(snap.get("chains") or [])
     sectors = list(snap.get("macro_sectors") or [])
     return {
         "scope": sc,
-        "label": "综合大盘",
+        "label": text("综合大盘", "Overall market"),
         "chain_count": len(chains),
         "sector_count": len(sectors),
-        "summary": f"范围：综合大盘（{len(sectors)} 板块 · {len(chains)} 产业链 · PLEX/SP · LP）",
+        "summary": text(
+            f"范围：综合大盘（{len(sectors)} 板块 · {len(chains)} 产业链 · PLEX/SP · LP）",
+            f"Scope: overall market ({len(sectors)} sectors · {len(chains)} chains · PLEX/SP · LP)",
+        ),
         "region_id": rid,
     }
 
@@ -353,7 +363,10 @@ def update_ai_brief_profile(payload: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "profile": {"capital": cap, "focus": foc, "risk": rsk}}
     except Exception as exc:
         log.warning("保存 AI 交易画像失败", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"保存交易画像失败：{exc}") from exc
+        raise HTTPException(
+            status_code=500,
+            detail=text(f"保存交易画像失败：{exc}", f"Failed to save trading profile: {exc}"),
+        ) from exc
 
 
 @router.post("/ai-brief/generate")
@@ -437,10 +450,16 @@ def generate_ai_brief(payload: dict[str, Any] | None = None) -> dict[str, Any]:
                 summary, cards = parsed
                 degraded = False
             else:
-                error_msg = "AI 响应未返回有效 JSON，已自动降级为本地规则研判。"
+                error_msg = text(
+                    "AI 响应未返回有效 JSON，已自动降级为本地规则研判。",
+                    "The AI response did not contain valid JSON; fell back to local rule-based analysis.",
+                )
     except Exception as exc:
         log.warning("调用 AI 模型生成简报失败，已降级为本地规则研判", exc_info=True)
-        error_msg = f"AI 调用失败（{exc}），已降级为本地规则研判。"
+        error_msg = text(
+            f"AI 调用失败（{exc}），已降级为本地规则研判。",
+            f"AI call failed ({exc}); fell back to local rule-based analysis.",
+        )
 
     if not summary and not cards:
         summary, cards = _build_fallback_market_brief(snap, prev_cards=prev_cards)
@@ -452,7 +471,7 @@ def generate_ai_brief(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         "scope": sc,
         "summary": summary,
         "cards": cards,
-        "mode_label": "本地规则研判（降级）" if degraded else mode_label,
+        "mode_label": text("本地规则研判（降级）", "Local rule-based analysis (fallback)") if degraded else mode_label,
         "degraded": degraded,
         "updated_at": updated_at,
         "profile": profile,

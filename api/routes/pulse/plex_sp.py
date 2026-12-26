@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query
 from core.logger import log
 from core.paths import data_dir
 
+from .._i18n_text import language, text
 from .schemas import (
     _DEFAULT_REGION_ID,
     _PLEX_REGION_ID,
@@ -103,7 +104,7 @@ def _build_sp_holdings_view(
         _row(
             "ext",
             _SKILL_EXTRACTOR_TYPE_ID,
-            "技能提取器",
+            text("技能提取器", "Skill Extractor"),
             int(holdings["extQty"]),
             float(holdings["extCost"]),
             ext_price,
@@ -111,7 +112,7 @@ def _build_sp_holdings_view(
         _row(
             "inj",
             _SKILL_INJECTOR_TYPE_ID,
-            "大型技能注入器",
+            text("大型技能注入器", "Large Skill Injector"),
             int(holdings["injQty"]),
             float(holdings["injCost"]),
             inj_price,
@@ -146,7 +147,7 @@ def pulse_plex(
     sales_tax_pct, broker_fee_pct = _calc_tax_rates(eff_acc, broker_level)
     plex_key = (
         f"{rid}|{int(days)}|{remap_mode}|{int(implant_bonus)}|{int(biology_level)}|"
-        f"{sp_tier}|{eff_acc}|{int(broker_level)}|{float(monthly_plex):.0f}|{_pulse_cache_gen()}"
+        f"{sp_tier}|{eff_acc}|{int(broker_level)}|{float(monthly_plex):.0f}|{_pulse_cache_gen()}|{language()}"
     )
     cached_plex = _PULSE_PLEX_CACHE.get(plex_key)
     if isinstance(cached_plex, dict):
@@ -218,7 +219,7 @@ def pulse_plex(
 
     plex_payload = {
         "type_id": _PLEX_TYPE_ID,
-        "name": "伊甸币 (PLEX)",
+        "name": text("伊甸币 (PLEX)", "PLEX"),
         "source": source,
         "days": int(days),
         "use_accounting_tax": bool(use_accounting_tax),
@@ -287,7 +288,10 @@ def save_plex_holdings(payload: dict[str, Any]) -> dict[str, Any]:
             current["injQty"] = counts[_SKILL_INJECTOR_TYPE_ID]
         except Exception as exc:
             log.warning("从机库同步 PLEX/SP 持仓数量失败", exc_info=True)
-            raise HTTPException(status_code=500, detail=f"从机库同步持仓失败：{exc}") from exc
+            raise HTTPException(
+                status_code=500,
+                detail=text(f"从机库同步持仓失败：{exc}", f"Failed to sync holdings from hangars: {exc}"),
+            ) from exc
     else:
         for qty_key in ("plexQty", "extQty", "injQty"):
             if qty_key in payload:
@@ -300,6 +304,9 @@ def save_plex_holdings(payload: dict[str, Any]) -> dict[str, Any]:
         _save_sp_holdings_disk(current)
     except Exception as exc:
         log.warning("保存 sp_holdings_cost.json 失败", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"保存持仓成本失败：{exc}") from exc
+        raise HTTPException(
+            status_code=500,
+            detail=text(f"保存持仓成本失败：{exc}", f"Failed to save holding costs: {exc}"),
+        ) from exc
 
     return {"ok": True, "holdings": current}

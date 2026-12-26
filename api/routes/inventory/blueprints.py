@@ -16,6 +16,7 @@ from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
 from services.storage import blueprint_inventory_service, inventory_manager
 
+from .._i18n_text import text
 from .schemas import (
     _bp_default_checked,
     _bp_runs_differ,
@@ -120,7 +121,12 @@ def create_inventory_blueprint(payload: dict[str, Any]) -> dict[str, Any]:
         hangar_id = int(payload.get("hangar_id") or 1)
         bp_type_id = int(payload["blueprint_type_id"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="请提供有效的 hangar_id 与 blueprint_type_id") from exc
+        raise HTTPException(
+            status_code=400,
+            detail=text(
+                "请提供有效的 hangar_id 与 blueprint_type_id", "Please provide a valid hangar_id and blueprint_type_id"
+            ),
+        ) from exc
 
     is_bpo = bool(payload.get("is_bpo", False))
     me_level = max(0, min(10, int(payload.get("me_level", 0) or 0)))
@@ -155,7 +161,7 @@ def patch_inventory_blueprint(bp_id: int, payload: dict[str, Any]) -> dict[str, 
     db = get_db()
     existing = db.query_one("user", "SELECT * FROM user_blueprints WHERE id = ?", (bp_id,))
     if not existing:
-        raise HTTPException(status_code=404, detail="蓝图记录不存在")
+        raise HTTPException(status_code=404, detail=text("蓝图记录不存在", "Blueprint record does not exist"))
     is_bpo = bool(existing["is_bpo"])
 
     updates: dict[str, Any] = {}
@@ -174,7 +180,9 @@ def patch_inventory_blueprint(bp_id: int, payload: dict[str, Any]) -> dict[str, 
         try:
             val: Any = caster(payload[key])
         except (TypeError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail=f"字段 {key} 格式无效") from exc
+            raise HTTPException(
+                status_code=400, detail=text(f"字段 {key} 格式无效", f"Invalid format for field {key}")
+            ) from exc
         if key == "me_level":
             val = max(0, min(10, int(val)))
         elif key == "te_level":
@@ -182,9 +190,14 @@ def patch_inventory_blueprint(bp_id: int, payload: dict[str, Any]) -> dict[str, 
         elif key == "runs":
             runs_val = int(val)
             if is_bpo and runs_val < 0:
-                raise HTTPException(status_code=400, detail="原图(BPO)不允许将流程数设为负数")
+                raise HTTPException(
+                    status_code=400,
+                    detail=text("原图(BPO)不允许将流程数设为负数", "A BPO cannot have a negative number of runs"),
+                )
             if not is_bpo and runs_val < 1:
-                raise HTTPException(status_code=400, detail="拷贝图(BPC)流程数必须 >= 1")
+                raise HTTPException(
+                    status_code=400, detail=text("拷贝图(BPC)流程数必须 >= 1", "A BPC must have at least 1 run")
+                )
             val = runs_val
         elif key == "quantity":
             val = max(1, int(val))
@@ -209,7 +222,7 @@ def delete_inventory_blueprint(bp_id: int) -> dict[str, Any]:
     _ensure_tables()
     ok = inventory_manager.delete_blueprint(bp_id)
     if not ok:
-        raise HTTPException(status_code=404, detail="蓝图记录不存在")
+        raise HTTPException(status_code=404, detail=text("蓝图记录不存在", "Blueprint record does not exist"))
     get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "delete_blueprint", "blueprint_id": bp_id})
     return {"ok": True, "deleted_id": bp_id}
 
@@ -220,7 +233,7 @@ def batch_delete_blueprints(payload: dict[str, Any]) -> dict[str, Any]:
     _ensure_tables()
     ids = _extract_ids(payload, "blueprint_ids", "ids")
     if not ids:
-        raise HTTPException(status_code=400, detail="blueprint_ids 不能为空")
+        raise HTTPException(status_code=400, detail=text("blueprint_ids 不能为空", "blueprint_ids cannot be empty"))
     deleted = inventory_manager.delete_blueprints_batch(ids)
     if deleted > 0:
         get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "batch_delete_blueprints", "deleted": deleted})
@@ -235,9 +248,11 @@ def batch_move_blueprints(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         target_hangar_id = int(payload["target_hangar_id"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="请指定有效的 target_hangar_id") from exc
+        raise HTTPException(
+            status_code=400, detail=text("请指定有效的 target_hangar_id", "Please specify a valid target_hangar_id")
+        ) from exc
     if not ids:
-        raise HTTPException(status_code=400, detail="blueprint_ids 不能为空")
+        raise HTTPException(status_code=400, detail=text("blueprint_ids 不能为空", "blueprint_ids cannot be empty"))
     moved = inventory_manager.move_blueprints_to_hangar(ids, target_hangar_id)
     if moved > 0:
         get_event_bus().publish(
@@ -253,7 +268,7 @@ def batch_update_blueprints(payload: dict[str, Any]) -> dict[str, Any]:
     _ensure_tables()
     ids = _extract_ids(payload, "blueprint_ids", "ids")
     if not ids:
-        raise HTTPException(status_code=400, detail="blueprint_ids 不能为空")
+        raise HTTPException(status_code=400, detail=text("blueprint_ids 不能为空", "blueprint_ids cannot be empty"))
     updates: dict[str, Any] = {}
     if "me_level" in payload and payload["me_level"] is not None:
         updates["me_level"] = max(0, min(10, int(payload["me_level"])))
@@ -262,12 +277,14 @@ def batch_update_blueprints(payload: dict[str, Any]) -> dict[str, Any]:
     if "runs" in payload and payload["runs"] is not None:
         runs_val = int(payload["runs"])
         if runs_val < 0:
-            raise HTTPException(status_code=400, detail="流程数不能为负数")
+            raise HTTPException(status_code=400, detail=text("流程数不能为负数", "Run count cannot be negative"))
         updates["runs"] = runs_val
     if "cost_per_run" in payload and payload["cost_per_run"] is not None:
         updates["cost_per_run"] = max(0.0, float(payload["cost_per_run"]))
     if not updates:
-        raise HTTPException(status_code=400, detail="请至少提供一个可更新字段")
+        raise HTTPException(
+            status_code=400, detail=text("请至少提供一个可更新字段", "Please provide at least one updatable field")
+        )
 
     updated = inventory_manager.update_blueprints_batch(ids, **updates)
     if updated > 0:
@@ -284,7 +301,7 @@ def auto_fill_blueprint_cost(payload: dict[str, Any]) -> dict[str, Any]:
     _ensure_tables()
     ids = _extract_ids(payload, "blueprint_ids", "ids")
     if not ids:
-        raise HTTPException(status_code=400, detail="blueprint_ids 不能为空")
+        raise HTTPException(status_code=400, detail=text("blueprint_ids 不能为空", "blueprint_ids cannot be empty"))
 
     db = get_db()
     rows = [
@@ -342,7 +359,7 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
     _ensure_tables()
     ids = _extract_ids(payload, "blueprint_ids", "ids")
     if not ids:
-        raise HTTPException(status_code=400, detail="blueprint_ids 不能为空")
+        raise HTTPException(status_code=400, detail=text("blueprint_ids 不能为空", "blueprint_ids cannot be empty"))
 
     db = get_db()
     rows = [
@@ -355,7 +372,7 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
         )
     ]
     if not rows:
-        raise HTTPException(status_code=404, detail="未找到指定蓝图记录")
+        raise HTTPException(status_code=404, detail=text("未找到指定蓝图记录", "No matching blueprint record found"))
 
     unique_bp_ids = list(dict.fromkeys(int(r["blueprint_type_id"]) for r in rows))
     product_info = inventory_manager.get_blueprint_product_info_batch(unique_bp_ids)
@@ -390,7 +407,13 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
         )
 
     if not valid:
-        raise HTTPException(status_code=400, detail="所选蓝图无产物信息，无法加入制造规划")
+        raise HTTPException(
+            status_code=400,
+            detail=text(
+                "所选蓝图无产物信息，无法加入制造规划",
+                "The selected blueprints have no product information and cannot be added to a manufacturing plan",
+            ),
+        )
 
     groups: dict[tuple[int, bool, int, int, int], list[dict[str, Any]]] = {}
     for bp in valid:
@@ -623,7 +646,7 @@ def apply_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
     mode = _normalize_import_mode(payload.get("mode"), default="full")
     raw_items = payload.get("items") or []
     if not isinstance(raw_items, list):
-        raise HTTPException(status_code=400, detail="items 必须为数组")
+        raise HTTPException(status_code=400, detail=text("items 必须为数组", "items must be an array"))
 
     before_map, names_before = _snapshot_blueprints(hangar_id)
     diff_rows: list[dict[str, Any]] = []

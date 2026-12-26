@@ -27,6 +27,7 @@ from services.industry import (
 from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_PLANS_CHANGED, get_event_bus
 
+from .._i18n_text import text as t
 from .blueprints import _count_free_blueprints, _estimate_decompose_line_summary
 from .schemas import (
     DecomposeApplyRequest,
@@ -140,7 +141,10 @@ def preview_decompose_plan(plan_id: int, body: DecomposePreviewRequest | None = 
     """预览母项递归拆解结果（复用 `services/plan_decompose.py`）。"""
     plan = _load_plan_or_404(plan_id)
     if int(plan.get("sub_level") or plan.get("child_level") or 0) != 0:
-        raise HTTPException(status_code=400, detail="仅母项（sub_level=0）可执行拆解")
+        raise HTTPException(
+            status_code=400,
+            detail=t("仅母项（sub_level=0）可执行拆解", "Only parent plans (sub_level=0) can be decomposed"),
+        )
     req = body or DecomposePreviewRequest()
     eff_hid = req.mat_hangar_id if req.mat_hangar_id is not None else plan.get("mat_hangar_id")
     lines = plan_decompose.decompose_plan(plan, mat_hangar_id=int(eff_hid) if eff_hid else None)
@@ -237,7 +241,10 @@ def apply_decompose_plan(plan_id: int, body: DecomposeApplyRequest | None = None
 
     plan = _load_plan_or_404(plan_id)
     if int(plan.get("sub_level") or plan.get("child_level") or 0) != 0:
-        raise HTTPException(status_code=400, detail="仅母项（sub_level=0）可执行拆解")
+        raise HTTPException(
+            status_code=400,
+            detail=t("仅母项（sub_level=0）可执行拆解", "Only parent plans (sub_level=0) can be decomposed"),
+        )
     req = body or DecomposeApplyRequest()
     c = get_container()
     gnum = int(req.group_number or plan.get("group_number") or 0)
@@ -310,7 +317,10 @@ def preview_decompose_plans_batch(body: DecomposeBatchPreviewRequest) -> dict[st
         if (p := plan_service.load_plan(pid)) is not None and int(p.get("sub_level") or p.get("child_level") or 0) == 0
     ]
     if not mothers:
-        raise HTTPException(status_code=400, detail="未选中有效的母项计划（sub_level=0）")
+        raise HTTPException(
+            status_code=400,
+            detail=t("未选中有效的母项计划（sub_level=0）", "No valid parent plans (sub_level=0) selected"),
+        )
 
     merged: dict[int, dict[str, Any]] = {}
     for mother in mothers:
@@ -412,7 +422,10 @@ def apply_decompose_plans_batch(body: DecomposeBatchApplyRequest) -> dict[str, A
         if (p := plan_service.load_plan(pid)) is not None and int(p.get("sub_level") or p.get("child_level") or 0) == 0
     ]
     if not mothers:
-        raise HTTPException(status_code=400, detail="未选中有效的母项计划（sub_level=0）")
+        raise HTTPException(
+            status_code=400,
+            detail=t("未选中有效的母项计划（sub_level=0）", "No valid parent plans (sub_level=0) selected"),
+        )
 
     next_gnum = industry_dialog_queries.get_max_group_number(c.db)
     mother_ids: set[int] = set()
@@ -671,13 +684,20 @@ def _build_mass_parallel_rows(req: MassParallelRequest) -> dict[str, Any]:
         gap = demand - available - output
         any_short = any_short or short
         if locked:
-            check_text = f"在产只读（还差 {gap:,}）" if short else "在产只读"
+            check_text = (
+                t(f"在产只读（还差 {gap:,}）", f"Read-only while running (short {gap:,})")
+                if short
+                else t("在产只读", "Read-only while running")
+            )
             check_token = "ACCENT_RED" if short else "ACCENT_YELLOW"
         elif short:
-            check_text = f"不足（还差 {gap:,}）"
+            check_text = t(f"不足（还差 {gap:,}）", f"Insufficient ({gap:,} short)")
             check_token = "ACCENT_RED"
         elif bp_short:
-            check_text = f"缺 {parallels - bp_avail} 张蓝图"
+            check_text = t(
+                f"缺 {parallels - bp_avail} 张蓝图",
+                f"Missing {parallels - bp_avail} blueprints",
+            )
             check_token = "ACCENT_YELLOW"
         else:
             check_text = "✓"

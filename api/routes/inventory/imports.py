@@ -17,6 +17,7 @@ from services.storage.inventory_import import (
     merge_same_type_rows,
 )
 
+from .._i18n_text import text
 from .schemas import (
     _ensure_tables,
     _hub_region,
@@ -115,7 +116,8 @@ def preview_inventory_import(payload: dict[str, Any]) -> dict[str, Any]:
         preview_items.append(
             {
                 "type_id": tid,
-                "name": str(it.get("zh_name") or it.get("raw_name") or tid),
+                "name": name_resolver.pick_item_name(it.get("zh_name"), it.get("en_name"))
+                or str(it.get("raw_name") or tid),
                 "en_name": str(it.get("en_name") or ""),
                 "import_qty": qty,
                 "old_qty": old_qty,
@@ -180,11 +182,13 @@ def apply_inventory_import(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         hangar_id = int(payload["hangar_id"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="请指定有效的 hangar_id") from exc
+        raise HTTPException(
+            status_code=400, detail=text("请指定有效的 hangar_id", "Please specify a valid hangar_id")
+        ) from exc
     mode = _normalize_import_mode(payload.get("mode"), default="full")
     raw_items = payload.get("items") or []
     if not isinstance(raw_items, list):
-        raise HTTPException(status_code=400, detail="items 必须为数组")
+        raise HTTPException(status_code=400, detail=text("items 必须为数组", "items must be an array"))
 
     before, names_before = _snapshot_hangar(hangar_id)
     data: list[tuple[int, int, float, int | None]] = []
@@ -309,7 +313,9 @@ def apply_wallet_import(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         hangar_id = int(payload["hangar_id"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="请指定有效的 hangar_id") from exc
+        raise HTTPException(
+            status_code=400, detail=text("请指定有效的 hangar_id", "Please specify a valid hangar_id")
+        ) from exc
 
     stats: dict[str, Any] = {}
     unmatched_count = 0
@@ -328,7 +334,7 @@ def apply_wallet_import(payload: dict[str, Any]) -> dict[str, Any]:
         ]
         unmatched_count = sum(1 for r in parsed if r.get("type_id") is None)
     else:
-        raise HTTPException(status_code=400, detail="请提供 items 或 text")
+        raise HTTPException(status_code=400, detail=text("请提供 items 或 text", "Please provide items or text"))
 
     before, names_before = _snapshot_hangar(hangar_id)
     data: list[tuple[int, int, float, int | None]] = []

@@ -27,17 +27,18 @@ from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, EVENT_PRICES_UPDATED, get_event_bus
 from services.storage import inventory_manager
 
+from .._i18n_text import text as t
 from .schemas import (
-    _ACTIVITY_LABELS,
-    _LAUNCHER_BLOCK_SHORT_LABELS,
-    _LAUNCHER_STATUS_LABELS,
-    _PRICE_TYPES,
     CompleteBatchRequest,
     CompletePreflightRequest,
     PriceSettingsPatchRequest,
     RefreshPricesRequest,
     StartableFillRequest,
+    _activity_label,
     _compute_occupancy_payload,
+    _launcher_block_short_label,
+    _launcher_status_label,
+    _price_types,
     _recalculate_active_plans,
 )
 
@@ -101,12 +102,15 @@ def get_launcher(
         total_sec = int(row.get("calculated_time") or 0)
         rem_text = launcher_service.fmt_remaining(row)
         if status in PLAN_RUNNING_STATUSES:
-            duration_text = f"剩 {rem_text}" if rem_text else launcher_service.fmt_hms(total_sec)
-            duration_tip = f"总时长 {launcher_service.fmt_hms(total_sec)}"
+            duration_text = t(f"剩 {rem_text}", f"{rem_text} left") if rem_text else launcher_service.fmt_hms(total_sec)
+            duration_tip = t(
+                f"总时长 {launcher_service.fmt_hms(total_sec)}",
+                f"Total time {launcher_service.fmt_hms(total_sec)}",
+            )
         elif status == "ready":
-            duration_text, duration_tip = "待下线", ""
+            duration_text, duration_tip = t("待下线", "Ready to complete"), ""
         else:
-            duration_text, duration_tip = launcher_service.fmt_hms(total_sec), "预计总时长"
+            duration_text, duration_tip = launcher_service.fmt_hms(total_sec), t("预计总时长", "Estimated total time")
 
         shortfall_count = 0
         if status == PLAN_STATUS_PENDING and eff_hid:
@@ -162,22 +166,25 @@ def get_launcher(
         action_kind, action_text, action_tip = "none", "", ""
         if pid and level == 0 and pending_children > 0:
             action_kind = "toggle"
-            action_text = f"折叠({pending_children})"
+            action_text = t(f"折叠({pending_children})", f"Collapse ({pending_children})")
         elif pid and status == "ready":
             action_kind = "complete"
-            action_text = "可下线"
-            action_tip = "产出已跑完，点击下线（成品入库、消耗绑定流程）"
+            action_text = t("可下线", "Complete")
+            action_tip = t(
+                "产出已跑完，点击下线（成品入库、消耗绑定流程）",
+                "Output is finished; click to complete (deposit products and consume bound runs)",
+            )
         elif pid and block_reason is None and status == PLAN_STATUS_PENDING:
             action_kind = "start"
-            action_text = "启动"
+            action_text = t("启动", "Start")
         elif pid and force_ok and status == PLAN_STATUS_PENDING:
             action_kind = "start"
             action_text = _launcher_short_label(block_code, status)
-            action_tip = f"{block_reason}，点击后需确认"
+            action_tip = t(f"{block_reason}，点击后需确认", f"{block_reason}; confirmation required after clicking")
         elif pid:
             action_kind = "blocked"
             action_text = _launcher_short_label(block_code, status)
-            action_tip = block_reason or _LAUNCHER_STATUS_LABELS.get(status, status) or "不可启动"
+            action_tip = block_reason or _launcher_status_label(status) or status or t("不可启动", "Cannot start")
 
         executor_options: list[dict[str, str]] = []
         if action_kind == "start":
@@ -187,7 +194,15 @@ def get_launcher(
                 row_chars.insert(0, plan_char)
             for cname in row_chars:
                 remaining_slots = max_lines_for_category(cname, cat) - int(usage_map.get(cname or "", {}).get(cat, 0))
-                executor_options.append({"label": f"{cname}（剩 {max(remaining_slots, 0)} 条）", "value": cname})
+                executor_options.append(
+                    {
+                        "label": t(
+                            f"{cname}（剩 {max(remaining_slots, 0)} 条）",
+                            f"{cname} ({max(remaining_slots, 0)} lines left)",
+                        ),
+                        "value": cname,
+                    }
+                )
 
         row["remaining_sec"] = rem
         row["remaining_text"] = rem_text
@@ -219,7 +234,7 @@ def get_launcher(
 
 
 def _launcher_short_label(code: str | None, status: str) -> str:
-    return _LAUNCHER_BLOCK_SHORT_LABELS.get(code or "") or _LAUNCHER_STATUS_LABELS.get(status, "") or "不可启动"
+    return _launcher_block_short_label(code) or _launcher_status_label(status) or t("不可启动", "Cannot start")
 
 
 @router.get("/gantt")
@@ -251,7 +266,7 @@ def get_gantt() -> dict[str, Any]:
                 "indent": int(src.get("child_level") or src.get("sub_level") or 0),
                 "group_id": int(src.get("group_id") or src.get("group_number") or 0),
                 "activity": act,
-                "activity_label": _ACTIVITY_LABELS.get(act, act),
+                "activity_label": _activity_label(act),
                 "category": str(src.get("category") or "manufacturing"),
                 "status": str(src.get("status") or ""),
                 "start_hours": round(start_h, 4),
@@ -402,7 +417,7 @@ def get_price_settings_route() -> dict[str, Any]:
         "bp_reuse_strategy": user_settings.get_bp_reuse_strategy(),
         "ignore_tiny_scraps": user_settings.get_ignore_tiny_scraps(),
         "hubs": list(TRADE_HUBS),
-        "price_types": list(_PRICE_TYPES),
+        "price_types": list(_price_types()),
     }
 
 
@@ -416,7 +431,10 @@ def patch_price_settings_route(body: PriceSettingsPatchRequest) -> dict[str, Any
     for hub_key in ("mat_hub", "prod_hub"):
         if hub_key in patch and patch[hub_key] is not None:
             if patch[hub_key] not in TRADE_HUBS:
-                raise HTTPException(status_code=400, detail=f"不支持的贸易中心: {patch[hub_key]}")
+                raise HTTPException(
+                    status_code=400,
+                    detail=t(f"不支持的贸易中心: {patch[hub_key]}", f"Unsupported trade hub: {patch[hub_key]}"),
+                )
 
     changed = False
     if "buy_order_broker_pct" in body.model_fields_set:
@@ -489,7 +507,7 @@ def refresh_prices(body: RefreshPricesRequest | None = None) -> dict[str, Any]:
         regions = list(req.regions) if req.regions else None
 
         def _job(token: Any, report: Any) -> dict[str, Any]:
-            report(0, 1, "正在远程拉取市场行情…")
+            report(0, 1, t("正在远程拉取市场行情…", "Fetching market prices remotely…"))
             res = run_price_update(
                 regions=regions,
                 progress_cb=lambda _pct, msg: report(0, 1, str(msg)) if msg else None,
@@ -504,10 +522,15 @@ def refresh_prices(body: RefreshPricesRequest | None = None) -> dict[str, Any]:
                 {"action": "industry_refresh", "type_count": len(all_ids), "remote_updated": True},
             )
             bus.publish(EVENT_PLANS_CHANGED, {"action": "refresh_prices", "updated": updated})
-            report(1, 1, "行情更新并重算完成")
+            report(1, 1, t("行情更新并重算完成", "Market prices updated and recalculated"))
             return {"ok": True, "updated": updated, "failed": failed, "type_count": len(all_ids)}
 
-        job = get_job_manager().submit("data_sync", "刷新市场行情（工业）", _job, dedup_key="data_sync:prices")
+        job = get_job_manager().submit(
+            "data_sync",
+            t("刷新市场行情（工业）", "Refresh market prices (industry)"),
+            _job,
+            dedup_key="data_sync:prices",
+        )
         return {
             "ok": True,
             "async": True,
@@ -649,17 +672,22 @@ def complete_batch(body: CompleteBatchRequest) -> dict[str, Any]:
 @router.get("/hangars/{hangar_id}/material-coverage")
 def get_hangar_material_coverage(hangar_id: int) -> dict[str, Any]:
     """返回指定机库内原料对关联活跃计划的覆盖率详情。"""
-    hangar_name = inventory_manager.get_hangar_name(hangar_id) or f"机库 #{hangar_id}"
+    hangar_name = inventory_manager.get_hangar_name(hangar_id) or t(f"机库 #{hangar_id}", f"Hangar #{hangar_id}")
     plans = plan_execution.get_plans_for_mat_hangar(hangar_id)
     with get_container().db.connect("ref") as ref_conn:
         name_resolver.localize_stored_item_names(ref_conn, plans, id_key="product_type_id", name_key="product_name")
-    status_cn = {"pending": "待生产", "in_progress": "生产中", "running": "生产中", "ready": "待完成"}
+    status_cn = {
+        "pending": t("待生产", "Pending"),
+        "in_progress": t("生产中", "In progress"),
+        "running": t("生产中", "In progress"),
+        "ready": t("待完成", "Ready to complete"),
+    }
     if not plans:
         return {
             "hangar_id": hangar_id,
             "hangar_name": hangar_name,
             "plans": [],
-            "plans_summary": "关联计划 0 条",
+            "plans_summary": t("关联计划 0 条", "0 related plans"),
             "items": [],
             "missing_kind": 0,
             "missing_total": 0,
@@ -667,11 +695,20 @@ def get_hangar_material_coverage(hangar_id: int) -> dict[str, Any]:
         }
 
     names = [
-        f"「{p.get('product_name') or p.get('product_type_id', '')}」({status_cn.get(str(p.get('status') or ''), str(p.get('status') or ''))})"
+        t(
+            f"「{p.get('product_name') or p.get('product_type_id', '')}」"
+            f"({status_cn.get(str(p.get('status') or ''), str(p.get('status') or ''))})",
+            f'"{p.get("product_name") or p.get("product_type_id", "")}" '
+            f"({status_cn.get(str(p.get('status') or ''), str(p.get('status') or ''))})",
+        )
         for p in plans
     ]
     head = " | ".join(names[:6])
-    summary = f"{head} 等 {len(plans)} 条计划" if len(plans) > 6 else f"{head} · 共 {len(plans)} 条计划"
+    summary = (
+        t(f"{head} 等 {len(plans)} 条计划", f"{head} and {len(plans)} plans in total")
+        if len(plans) > 6
+        else t(f"{head} · 共 {len(plans)} 条计划", f"{head} · {len(plans)} plans in total")
+    )
 
     rows = plan_execution.aggregate_material_requirements(plans, hangar_id)
     total_need = sum(int(r.get("need") or 0) for r in rows)

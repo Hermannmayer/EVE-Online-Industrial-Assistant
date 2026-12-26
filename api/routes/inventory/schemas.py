@@ -13,9 +13,17 @@ from services.infra import name_resolver, user_settings
 from services.infra.database_manager import get_db
 from services.storage import inventory_manager
 
+from .._i18n_text import is_english, text
+
 _PRICE_UNRELIABLE_TIP = (
     "该物品的市场深度立不住价：卖侧挂单量极小（或根本没有买盘），"
     "「最低卖单价」不代表能卖到的价；本行按卖单价的估值已不计入总额。"
+)
+
+_PRICE_UNRELIABLE_TIP_EN = (
+    "This item's market depth cannot support its price: sell-side volume is tiny (or there are no buyers at all), "
+    "so the lowest sell price is not a price you can actually achieve; this row's sell-price valuation is excluded "
+    "from the total."
 )
 
 
@@ -107,8 +115,9 @@ def _load_hangars_enriched() -> tuple[list[dict[str, Any]], dict[int, str], dict
     """读取全部机库并补全星系名与展示标签；空库时自动创建默认机库。"""
     _ensure_tables()
     raw_hangars = inventory_manager.get_hangars()
+    default_name = text(_DEFAULT_HANGAR_NAME, "Default Hangar")
     if not raw_hangars:
-        created_id = inventory_manager.create_hangar(_DEFAULT_HANGAR_NAME)
+        created_id = inventory_manager.create_hangar(default_name)
         if created_id > 0:
             raw_hangars = inventory_manager.get_hangars()
     system_ids = [int(h["solar_system_id"]) for h in raw_hangars if h.get("solar_system_id")]
@@ -128,7 +137,8 @@ def _load_hangars_enriched() -> tuple[list[dict[str, Any]], dict[int, str], dict
         name = str(h.get("name") or "")
         sid = h.get("solar_system_id")
         sys_name = system_map.get(int(sid), "") if sid is not None else ""
-        display_label = f"{name} ({sys_name})" if sys_name else name
+        display_name = default_name if name == _DEFAULT_HANGAR_NAME else name
+        display_label = f"{display_name} ({sys_name})" if sys_name else display_name
         row = {
             **h,
             "system_name": sys_name,
@@ -189,11 +199,12 @@ def _build_blueprint_changes(
             continue
         b_cnt, b_runs = b or (0, ())
         a_cnt, a_runs = a or (0, ())
-        kind = "原图" if key[1] else "拷贝"
+        kind = text("原图", "BPO") if key[1] else text("拷贝", "BPC")
         attr = f"{kind}  ME{key[2]}  TE{key[3]}"
         values = sorted(set(a_runs or b_runs))
         if not key[1] and values:
-            attr += f"  流程{values[0]}" if len(values) == 1 else f"  流程{values[0]}~{values[-1]}"
+            span = f"{values[0]}" if len(values) == 1 else f"{values[0]}~{values[-1]}"
+            attr += text(f"  流程{span}", f"  Runs {span}")
         name = names.get(int(key[0]), f"ID:{key[0]}")
         if lang != "en-US":
             name = name_resolver.normalize_blueprint_zh_name(name)
@@ -245,11 +256,21 @@ def _get_running_occupied_bp_ids() -> set[int]:
 
 
 def _load_market_categories() -> list[dict[str, Any]]:
-    categories: list[dict[str, Any]] = [{"id": None, "name": "全部"}]
+    categories: list[dict[str, Any]] = [{"id": None, "name": text("全部", "All")}]
     try:
-        for mgid, name in get_container().item_repo.get_root_market_categories():
-            if name:
-                categories.append({"id": int(mgid), "name": str(name)})
+        if is_english():
+            rows = get_db().query_all(
+                "ref",
+                "SELECT market_group_id, COALESCE(NULLIF(en_name, ''), zh_name) AS name "
+                "FROM market_tree WHERE parent_group_id IS NULL ORDER BY name",
+            )
+            for row in rows:
+                if row["name"]:
+                    categories.append({"id": int(row["market_group_id"]), "name": str(row["name"])})
+        else:
+            for mgid, name in get_container().item_repo.get_root_market_categories():
+                if name:
+                    categories.append({"id": int(mgid), "name": str(name)})
     except Exception:
         log.warning("加载市场分类根列表失败", exc_info=True)
     return categories
@@ -337,7 +358,7 @@ def _enrich_blueprints(
                 "me": int(bp.get("me_level") or 0),
                 "te": int(bp.get("te_level") or 0),
                 "runs": runs_val,
-                "runs_text": "无限" if is_bpo else str(runs_val),
+                "runs_text": text("无限", "Infinite") if is_bpo else str(runs_val),
                 "quantity": int(bp.get("quantity") or 1),
                 "notes": str(bp.get("notes") or ""),
                 "tech_level": _tech_label(level_num),

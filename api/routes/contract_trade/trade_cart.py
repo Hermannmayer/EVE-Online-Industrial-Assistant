@@ -10,6 +10,7 @@ from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.market.trade_cart_service import TradeCartService
 
+from .._i18n_text import text as t
 from ._events import publish_event
 from .schemas import _icon_url
 
@@ -141,7 +142,10 @@ def patch_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
     gi = payload.get("group_index")
     ri = payload.get("row_index")
     if gi is None or ri is None:
-        raise HTTPException(status_code=400, detail="请提供 group_index 与 row_index")
+        raise HTTPException(
+            status_code=400,
+            detail=t("请提供 group_index 与 row_index", "Provide group_index and row_index"),
+        )
     gi_int, ri_int = int(gi), int(ri)
     changed = False
     if "qty" in payload and payload["qty"] is not None:
@@ -153,7 +157,7 @@ def patch_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
         if item is not None and bool(item.get("purchased")) != bool(payload["purchased"]):
             changed = _cart.toggle_purchased(gi_int, ri_int) or changed
     if not changed and _cart.locate(gi_int, ri_int) is None:
-        raise HTTPException(status_code=404, detail="购物车条目不存在")
+        raise HTTPException(status_code=404, detail=t("购物车条目不存在", "Cart item not found"))
     if changed:
         publish_event("trade_cart_changed", {"action": "patch", "group_index": gi_int, "row_index": ri_int})
     return {"ok": True, "changed": changed, **_serialize_cart()}
@@ -168,7 +172,7 @@ def delete_trade_cart_item(
     _cart.load()
     removed_name = _cart.remove(group_index, row_index)
     if removed_name is None:
-        raise HTTPException(status_code=404, detail="购物车条目不存在")
+        raise HTTPException(status_code=404, detail=t("购物车条目不存在", "Cart item not found"))
     publish_event("trade_cart_changed", {"action": "delete", "removed": removed_name})
     return {"ok": True, "removed": removed_name, **_serialize_cart()}
 

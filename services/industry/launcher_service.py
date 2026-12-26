@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from api.routes._i18n_text import text as t
 from core.logger import log
 from services.esi.char_capacity import active_lines_by_category, line_label, max_lines_for_category
 from services.esi.char_config_resolver import load_all_data
@@ -24,7 +25,7 @@ def fmt_remaining(plan: dict) -> str:
     if rem is None:
         return ""
     if rem <= 0:
-        return "已超时"
+        return t("已超时", "Overdue")
     return fmt_hms(rem)
 
 
@@ -33,10 +34,10 @@ def char_status(per_line: dict[str, tuple[int, int]], line_types: tuple[str, ...
     active_total = sum(per_line.get(line, (0, 0))[0] for line in line_types)
     max_total = sum(per_line.get(line, (0, 0))[1] for line in line_types)
     if active_total > max_total:
-        return f"超员 +{active_total - max_total}", "ACCENT_RED"
+        return t(f"超员 +{active_total - max_total}", f"Over capacity +{active_total - max_total}"), "ACCENT_RED"
     if active_total == 0:
-        return "空闲", "ACCENT_GREEN"
-    return "生产中", "PRIMARY"
+        return t("空闲", "Idle"), "ACCENT_GREEN"
+    return t("生产中", "Producing"), "PRIMARY"
 
 
 def compute_occupancy_snapshot(
@@ -52,7 +53,12 @@ def compute_occupancy_snapshot(
         if c and c not in chars:
             chars.append(c)
     if not chars:
-        return usage_map, [], "（无人物配置，请在人物设置中添加）", 1
+        return (
+            usage_map,
+            [],
+            t("（无人物配置，请在人物设置中添加）", "(No characters configured; add them in character settings)"),
+            1,
+        )
 
     per_char: list[tuple[str, dict[str, tuple[int, int]]]] = []
     line_caps: dict[str, int] = dict.fromkeys(line_types, 0)
@@ -87,14 +93,17 @@ def compute_occupancy_snapshot(
         ]
         raw_rows.append(
             {
-                "name": char or "(未分配)",
+                "name": char or t("(未分配)", "(Unassigned)"),
                 "lines": lines_data,
                 "statusText": status_text,
                 "statusToken": status_token,
                 "slotTotal": slot_total,
             }
         )
-    summary = f"{len(chars)} 人物 · 占用 {active_total}/{max_total}"
+    summary = t(
+        f"{len(chars)} 人物 · 占用 {active_total}/{max_total}",
+        f"{len(chars)} characters · {active_total}/{max_total} lines in use",
+    )
     return usage_map, raw_rows, summary, slot_total
 
 

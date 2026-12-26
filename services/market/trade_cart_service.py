@@ -6,9 +6,11 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from api.routes._i18n_text import text
 from core.logger import log
 from core.paths import trade_cart_file
 from services.infra.json_store import read_json, write_json
+from services.infra.name_resolver import pick_item_name
 
 __all__ = [
     "CART_VERSION",
@@ -38,9 +40,10 @@ def group_key_of(item: dict) -> str:
 
 def group_label_of(item: dict) -> str:
     """生成贸易方向分组标题，如 `Jita(卖单) → Amarr(买单)`。"""
+    from_modes = {"buy": text("买单", "Buy"), "sell": text("卖单", "Sell")}
     return (
-        f"{_read_text(item.get('from_hub'))}({MODE_LABELS.get(_read_text(item.get('from_mode')), '')})"
-        f" → {_read_text(item.get('to_hub'))}({MODE_LABELS.get(_read_text(item.get('to_mode')), '')})"
+        f"{_read_text(item.get('from_hub'))}({from_modes.get(_read_text(item.get('from_mode')), '')})"
+        f" → {_read_text(item.get('to_hub'))}({from_modes.get(_read_text(item.get('to_mode')), '')})"
     )
 
 
@@ -111,7 +114,7 @@ class TradeCartService:
                     {
                         "item": it,
                         "typeId": type_id,
-                        "name": it.get("zh") or it.get("en") or str(type_id or ""),
+                        "name": pick_item_name(it.get("zh"), it.get("en")) or str(type_id or ""),
                         "en": it.get("en") or "",
                         "iconUrl": resolver(it.get("type_id")) if resolver is not None else "",
                         "spreadText": f"{_read_float(it.get('spread')):,.2f}",
@@ -126,9 +129,11 @@ class TradeCartService:
                     "key": key,
                     "label": group_label_of(items[0]),
                     "rows": rows,
-                    "summary": (
+                    "summary": text(
                         f"{s['count']} 项 · 金额 {s['amount']:,.0f} · "
-                        f"体积 {s['volume']:,.2f} m³ · 预计利润 {s['profit']:,.0f}"
+                        f"体积 {s['volume']:,.2f} m³ · 预计利润 {s['profit']:,.0f}",
+                        f"{s['count']} {'item' if s['count'] == 1 else 'items'} · Value {s['amount']:,.0f} · "
+                        f"Volume {s['volume']:,.2f} m³ · Est. profit {s['profit']:,.0f}",
                     ),
                 }
             )
@@ -167,7 +172,7 @@ class TradeCartService:
         to_mode = _read_text(row.get("to_mode")) or "buy"
         type_id = int(row.get("id") or 0)
         if not type_id or not from_hub or not to_hub:
-            return False, "这一行没有可用的价格数据，未加入"
+            return False, text("这一行没有可用的价格数据，未加入", "No usable price data for this row; not added")
 
         for it in self._items:
             if (
@@ -183,9 +188,12 @@ class TradeCartService:
                 it["spread"] = _read_float(row.get("spread"))
                 self.rebuild()
                 self.save()
-                return True, f"已加量到 {it['qty']}：{it.get('zh') or it.get('en') or type_id}"
+                display_name = pick_item_name(it.get("zh"), it.get("en")) or str(type_id)
+                return True, text(
+                    f"已加量到 {it['qty']}：{display_name}", f"Quantity increased to {it['qty']}: {display_name}"
+                )
 
-        name = _read_text(row.get("z")) or _read_text(row.get("e")) or str(type_id)
+        name = pick_item_name(_read_text(row.get("z")), _read_text(row.get("e"))) or str(type_id)
         self._items.append(
             {
                 "type_id": type_id,
@@ -206,7 +214,7 @@ class TradeCartService:
         )
         self.rebuild()
         self.save()
-        return True, f"已加入购物车：{name}"
+        return True, text(f"已加入购物车：{name}", f"Added to trade cart: {name}")
 
     def set_qty(self, group_index: int, row_index: int, qty: int) -> bool:
         """修改指定条目数量（最小为 1），返回是否变更。"""
@@ -233,7 +241,7 @@ class TradeCartService:
         item = self.locate(group_index, row_index)
         if item is None:
             return None
-        name = str(item.get("zh") or item.get("en") or item.get("type_id"))
+        name = pick_item_name(item.get("zh"), item.get("en")) or str(item.get("type_id"))
         self._items.remove(item)
         self.rebuild()
         self.save()

@@ -26,14 +26,15 @@ from services.industry import (
 from services.infra import name_resolver, user_settings
 from services.infra.event_bus import EVENT_PLANS_CHANGED, get_event_bus
 
+from .._i18n_text import text as t
 from .schemas import (
     _BIG_INFINITY,
-    _BP_EMPTY_KIND_TEXT,
-    _BP_NEED_KIND_TEXT,
     BlueprintBindingRequest,
     ChildParallelApplyRequest,
     ChildParallelPreviewRequest,
     ScheduleLinesRequest,
+    _bp_empty_kind_text,
+    _bp_need_kind_text,
     _collect_group_plans_for_ids,
     _load_plan_or_404,
     _recalculate_active_plans,
@@ -215,8 +216,8 @@ def get_plan_blueprint_options(plan_id: int) -> dict[str, Any]:
     db_runs = max(int(state.get("runs") or runs), 1)
 
     rule = plan_job_kinds.input_blueprint_rule(plan.get("activity"))
-    kind_label = _BP_NEED_KIND_TEXT.get(rule, "蓝图")
-    empty_kind_label = _BP_EMPTY_KIND_TEXT.get(rule, "")
+    kind_label = _bp_need_kind_text(rule)
+    empty_kind_label = _bp_empty_kind_text(rule)
 
     data = industry_dialog_queries.get_blueprint_picker_data(c.db, plan)
     bp_tid = data.get("type_id")
@@ -234,15 +235,27 @@ def get_plan_blueprint_options(plan_id: int) -> dict[str, Any]:
     empty_hint = ""
     if bp_tid is None:
         act = plan.get("activity") or "manufacturing"
-        empty_hint = f"解析不出该计划要绑的输入蓝图（活动：{act}）—— 蓝图库里没有对应的配方行"
+        empty_hint = t(
+            f"解析不出该计划要绑的输入蓝图（活动：{act}）—— 蓝图库里没有对应的配方行",
+            f"Cannot resolve the input blueprint to bind for this plan (activity: {act}) — "
+            "the blueprint database has no matching recipe row",
+        )
     elif not is_blueprint:
-        empty_hint = f"该作业的输入是「{bp_name}」，不是蓝图（T3 发明的输入是古遗物），无法在蓝图库里绑定"
+        empty_hint = t(
+            f"该作业的输入是「{bp_name}」，不是蓝图（T3 发明的输入是古遗物），无法在蓝图库里绑定",
+            f'This job\'s input is "{bp_name}", not a blueprint (T3 invention uses relics as input), '
+            "so it cannot be bound in the blueprint library",
+        )
 
     raw_options = list(data.get("options") or []) if (bp_tid is not None and is_blueprint) else []
     occupied_owners = _get_occupied_blueprint_owners(c.db, exclude_plan_id=plan_id) if raw_options else {}
     occupied_others = set(occupied_owners)
     if bp_tid is not None and is_blueprint and not raw_options:
-        empty_hint = f"库存里没有「{bp_name}」{empty_kind_label}。可在蓝图管理里从游戏粘贴导入。"
+        empty_hint = t(
+            f"库存里没有「{bp_name}」{empty_kind_label}。可在蓝图管理里从游戏粘贴导入。",
+            f'"{bp_name}"{empty_kind_label} is not in the blueprint inventory. '
+            "Import it from the game via paste in Blueprint Management.",
+        )
 
     plan_act = plan_job_kinds.normalize(plan.get("activity"))
     max_limit = (
@@ -279,20 +292,20 @@ def get_plan_blueprint_options(plan_id: int) -> dict[str, Any]:
             has_larger_alt=(max_avail_bpc > avail_int or any(o.get("is_bpo") for o in raw_options)),
         )
         if occupied_other:
-            status_text, status_token = "占用中", "TEXT_SECONDARY"
+            status_text, status_token = t("占用中", "Occupied"), "TEXT_SECONDARY"
         elif runs_short:
-            status_text, status_token = "流程不足", "ACCENT_ORANGE"
+            status_text, status_token = t("流程不足", "Not enough runs"), "ACCENT_ORANGE"
         else:
-            status_text, status_token = "可用", "TEXT_PRIMARY"
+            status_text, status_token = t("可用", "Available"), "TEXT_PRIMARY"
         options.append(
             {
                 "id": oid,
                 "is_bpo": is_bpo,
-                "type_label": "原图" if is_bpo else "拷贝",
+                "type_label": t("原图", "Original") if is_bpo else t("拷贝", "Copy"),
                 "me_level": int(opt.get("me_level") or 0),
                 "te_level": int(opt.get("te_level") or 0),
                 "available_runs": None if is_bpo else avail_int,
-                "available_runs_text": "无限" if is_bpo else f"{avail_int:,}",
+                "available_runs_text": t("无限", "Unlimited") if is_bpo else f"{avail_int:,}",
                 "runs_used": runs_map.get(oid) if is_bound else None,
                 "is_tiny_scrap": is_tiny,
                 "hangar_id": opt.get("hangar_id"),
@@ -421,7 +434,10 @@ def save_plan_blueprint_bindings(plan_id: int, body: BlueprintBindingRequest) ->
                 if str(owner_st or "").lower() in PLAN_RUNNING_STATUSES:
                     raise HTTPException(
                         status_code=409,
-                        detail=f"蓝图正被在产计划 #{owner_pid} 占用，无法抢占",
+                        detail=t(
+                            f"蓝图正被在产计划 #{owner_pid} 占用，无法抢占",
+                            f"Blueprint is in use by running plan #{owner_pid}; cannot reclaim it",
+                        ),
                     )
             victim_pids: set[int] = set()
             for owner_pid, bid, _owner_st, is_bpo in conflicts:
@@ -447,7 +463,10 @@ def save_plan_blueprint_bindings(plan_id: int, body: BlueprintBindingRequest) ->
     if not ok:
         raise HTTPException(
             status_code=409,
-            detail="所选蓝图刚被其他活跃计划占用，请刷新后重新选择",
+            detail=t(
+                "所选蓝图刚被其他活跃计划占用，请刷新后重新选择",
+                "The selected blueprint was just taken by another active plan; refresh and select again",
+            ),
         )
     try:
         _recalculate_active_plans(c.db)
@@ -480,7 +499,10 @@ def schedule_plan_lines(plan_id: int, body: ScheduleLinesRequest) -> dict[str, A
     plan = _load_plan_or_404(plan_id)
     st = str(plan.get("status") or "").lower()
     if st in PLAN_RUNNING_STATUSES:
-        raise HTTPException(status_code=400, detail="在产计划不可调整并行线数")
+        raise HTTPException(
+            status_code=400,
+            detail=t("在产计划不可调整并行线数", "Running plans cannot change their parallelism"),
+        )
     c = get_container()
     cur_runs = max(1, int(plan.get("runs") or 1))
     cur_par = max(1, int(plan.get("parallels") or 1))
@@ -645,12 +667,28 @@ def _build_child_parallel_rows(
         if short and not locked:
             can_accept = False
         gap = demand - available - output
-        ledger = f"库存 {available:,}｜净缺口 {max(0, demand - available):,}"
+        ledger = t(
+            f"库存 {available:,}｜净缺口 {max(0, demand - available):,}",
+            f"Stock {available:,} | Net gap {max(0, demand - available):,}",
+        )
         if short:
-            head = "在产，并行/流程数均只读" if locked else "不足"
-            check_text, check_token = f"{head}（还差 {gap:,}）｜{ledger}", "ACCENT_RED"
+            head = (
+                t("在产，并行/流程数均只读", "In production; parallelism/runs are read-only")
+                if locked
+                else t("不足", "Short")
+            )
+            check_text, check_token = (
+                t(f"{head}（还差 {gap:,}）｜{ledger}", f"{head} (short {gap:,}) | {ledger}"),
+                "ACCENT_RED",
+            )
         elif locked:
-            check_text, check_token = f"在产，并行/流程数均只读｜{ledger}", "ACCENT_GREEN"
+            check_text, check_token = (
+                t(
+                    f"在产，并行/流程数均只读｜{ledger}",
+                    f"In production; parallelism/runs are read-only | {ledger}",
+                ),
+                "ACCENT_GREEN",
+            )
         else:
             check_text, check_token = f"✓ {ledger}", "ACCENT_GREEN"
         rows.append(
@@ -702,7 +740,13 @@ def apply_child_parallel(plan_id: int, body: ChildParallelApplyRequest) -> dict[
     overrides = {int(u.plan_id): int(u.parallels) for u in body.updates}
     rows, can_accept = _build_child_parallel_rows(parents, children, overrides)
     if not can_accept:
-        raise HTTPException(status_code=400, detail="存在可写子项产出不足，无法保存")
+        raise HTTPException(
+            status_code=400,
+            detail=t(
+                "存在可写子项产出不足，无法保存",
+                "Some editable child plans still have insufficient output; cannot save",
+            ),
+        )
     updates: list[tuple[int, dict[str, Any]]] = []
     skipped_locked: list[int] = []
     for row in rows:

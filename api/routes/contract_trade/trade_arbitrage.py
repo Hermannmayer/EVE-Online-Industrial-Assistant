@@ -12,6 +12,8 @@ from services.infra.database_manager import get_db
 from services.market import market_browser_service
 from services.market.price_history import get_history_summary
 
+from .._i18n_text import is_english
+from .._i18n_text import text as t
 from .schemas import _icon_url, _resolve_hub_region_id, _validate_side
 
 router = APIRouter()
@@ -48,10 +50,34 @@ _TRADE_SORT_KEYS = frozenset(
 _SORT_NONE = float("-inf")
 
 
+def _market_tree_nodes() -> list[dict]:
+    """市场分类树节点：zh-CN 沿用中文树，en-US 取 en_name（缺失回退中文）。"""
+    if not is_english():
+        return market_browser_service.fetch_market_tree()
+    rows = get_db().query_all(
+        "ref",
+        "SELECT market_group_id, parent_group_id, en_name, zh_name FROM market_tree "
+        "ORDER BY COALESCE(NULLIF(en_name, ''), zh_name)",
+    )
+    return [
+        {
+            "id": int(r["market_group_id"]),
+            "p": r["parent_group_id"],
+            "n": r["en_name"] or r["zh_name"] or f"G{int(r['market_group_id'])}",
+        }
+        for r in rows
+    ]
+
+
+def _category_column() -> str:
+    """物品分组列：en-US 用 en_group_name，zh-CN 用 zh_group_name。"""
+    return "en_group_name" if is_english() else "zh_group_name"
+
+
 @router.get("/trade/market-tree")
 def get_trade_market_tree() -> dict[str, Any]:
     """返回完整市场分类树节点与顶层分类下拉选项（同源于 `reference.db.market_tree`）。"""
-    nodes = market_browser_service.fetch_market_tree()
+    nodes = _market_tree_nodes()
     items = [
         {
             "id": int(n["id"]),
@@ -60,7 +86,7 @@ def get_trade_market_tree() -> dict[str, Any]:
         }
         for n in nodes
     ]
-    categories = [{"id": 0, "name": "全部品类"}] + [
+    categories = [{"id": 0, "name": t("全部品类", "All categories")}] + [
         {"id": it["id"], "name": it["name"]} for it in items if it["parent_id"] is None
     ]
     return {"items": items, "categories": categories}
@@ -138,14 +164,15 @@ def trade_rank(
         filtered_rows.append(r)
 
     categories_set: set[str] = set()
+    cat_column = _category_column()
     if cat and filtered_rows:
         fids = [int(r["id"]) for r in filtered_rows]
         info_rows = get_db().query_by_ids(
             "ref",
-            "SELECT type_id, zh_group_name FROM item WHERE type_id IN ({placeholders})",
+            f"SELECT type_id, {cat_column} AS group_name FROM item WHERE type_id IN ({{placeholders}})",
             fids,
         )
-        cat_map = {int(i["type_id"]): str(i["zh_group_name"] or "") for i in info_rows}
+        cat_map = {int(i["type_id"]): str(i["group_name"] or "") for i in info_rows}
         next_rows: list[dict[str, Any]] = []
         for r in filtered_rows:
             grp_name = cat_map.get(int(r["id"]), "")
@@ -196,10 +223,10 @@ def trade_rank(
         sids = [int(r["id"]) for r in selected_rows]
         info_rows = get_db().query_by_ids(
             "ref",
-            "SELECT type_id, zh_group_name FROM item WHERE type_id IN ({placeholders})",
+            f"SELECT type_id, {cat_column} AS group_name FROM item WHERE type_id IN ({{placeholders}})",
             sids,
         )
-        cat_map = {int(i["type_id"]): str(i["zh_group_name"] or "") for i in info_rows}
+        cat_map = {int(i["type_id"]): str(i["group_name"] or "") for i in info_rows}
         for r in selected_rows:
             grp_name = cat_map.get(int(r["id"]), "")
             if grp_name:

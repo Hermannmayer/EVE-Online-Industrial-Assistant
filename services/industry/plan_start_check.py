@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from api.routes._i18n_text import is_english
+from api.routes._i18n_text import text as t
 from core.constants import PLAN_RUNNING_STATUSES, PLAN_STATUS_PENDING, PLAN_UNFINISHED_STATUSES
 
 # 非待生产状态 → (类别码, 原因文案)。码供 UI 选短标签，文案供 tooltip，
@@ -17,6 +19,14 @@ _STATUS_BLOCK = {
     "ready": ("status_ready", "待下线"),
     "completed": ("status_done", "已完成"),
     "done": ("status_done", "已完成"),
+}
+
+_STATUS_BLOCK_EN = {
+    "in_progress": ("status_running", "In progress"),
+    "running": ("status_running", "In progress"),
+    "ready": ("status_ready", "Ready to complete"),
+    "completed": ("status_done", "Completed"),
+    "done": ("status_done", "Completed"),
 }
 
 
@@ -114,11 +124,17 @@ def plan_start_block(
     """
     status = (plan.get("status") or "").lower()
     if status != PLAN_STATUS_PENDING:
-        return _STATUS_BLOCK.get(status, ("status_other", f"状态「{status}」不可启动"))
+        block_map = _STATUS_BLOCK_EN if is_english() else _STATUS_BLOCK
+        if status in block_map:
+            return block_map[status]
+        return "status_other", t(f"状态「{status}」不可启动", f'Status "{status}" cannot start')
     if not mat_hangar_id:
-        return "no_mat_hangar", "材料机库未设置"
+        return "no_mat_hangar", t("材料机库未设置", "No material hangar set")
     if shortfall_count > 0 and not allow_short:
-        return "material_short", f"材料不足 {shortfall_count} 种"
+        return "material_short", t(
+            f"材料不足 {shortfall_count} 种",
+            f"Insufficient materials ({shortfall_count} types)",
+        )
     ready = blueprint_ready
     if ready is None:
         ready = bool(plan.get("has_image") or plan.get("assigned_blueprint_id"))
@@ -129,10 +145,13 @@ def plan_start_block(
     if bp_short and not allow_short:
         return "blueprint_short", bp_short
     if children_running(plan, all_plans):
-        return "children_running", "子项产线运行中"
+        return "children_running", t("子项产线运行中", "Child plan lines are running")
     pending = pending_children_count(plan, all_plans)
     if pending:
-        return "waiting_children", f"等待 {pending} 条子项完成"
+        return "waiting_children", t(
+            f"等待 {pending} 条子项完成",
+            f"Waiting for {pending} child plan{'s' if pending != 1 else ''} to finish",
+        )
     return None
 
 
