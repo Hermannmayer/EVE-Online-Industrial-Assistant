@@ -59,7 +59,10 @@ def test_duckdb_shared_connection_has_resource_limits() -> None:
         threads_row = con.execute("SELECT current_setting('threads')").fetchone()
         mem_row = con.execute("SELECT current_setting('memory_limit')").fetchone()
         assert threads_row is not None and int(threads_row[0]) == history_parquet_store._DUCKDB_THREADS
-        assert mem_row is not None and ("512" in str(mem_row[0]) or "488" in str(mem_row[0]))
+        assert history_parquet_store._DUCKDB_MEMORY_LIMIT == "256MB"
+        assert mem_row is not None and "MiB" in str(mem_row[0])
+        limit_mib = float(str(mem_row[0]).split()[0])
+        assert abs(limit_mib - 256 * 1000 * 1000 / (1024 * 1024)) < 1.0
 
 
 def test_event_broadcaster_shutdown_flag() -> None:

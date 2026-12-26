@@ -260,21 +260,23 @@ def test_storage_blueprints_14_cols_validation_and_blocked_import(isolated_web_e
     bind = client.put(f"/api/industry/plans/{plan_id}/blueprints", json={"blueprint_ids": [bpo_id]})
     assert bind.status_code == 200, bind.text
 
-    # full 模式蓝图导入：仅传入材料行（不含已有蓝图）→ 已绑定 BPO 必须进入待删并标记 blocked
+    # full 模式蓝图导入：仅传入材料行（不含已有蓝图）→ 待下线计划占用的 BPO 进入待删并标记 pending_occupied
     imp_prev = client.post(
         "/api/inventory/blueprints/import/preview",
         json={"hangar_id": hid, "mode": "full", "text": "Tritanium\t10\tMineral"},
     )
     assert imp_prev.status_code == 200, imp_prev.text
     prev_items = imp_prev.json()["items"]
-    assert any(it.get("blocked") for it in prev_items), f"占用中蓝图必须标记 blocked: {prev_items}"
+    pending_rows = [it for it in prev_items if it.get("pending_occupied_count", 0) > 0]
+    assert pending_rows, f"待下线计划占用的蓝图必须进入待删并标记 pending_occupied: {prev_items}"
+    assert all(not it.get("blocked") for it in pending_rows), f"待下线占用可被覆盖，不应 blocked: {pending_rows}"
 
     imp_apply = client.post(
         "/api/inventory/blueprints/import/apply",
         json={"hangar_id": hid, "mode": "full", "items": prev_items},
     )
     assert imp_apply.status_code == 200, imp_apply.text
-    assert "changes" in imp_apply.json()
+    assert "changes" in imp_apply.json(), "导入应用应返回蓝图变更字段"
 
 
 def test_industry_plans_gantt_startable_price_settings_and_bindings(isolated_web_env: dict[str, Any]) -> None:

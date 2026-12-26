@@ -115,8 +115,8 @@ def test_no_esi_endpoint_in_ai_chain() -> None:
 
 
 def test_tool_registry_matches_documented_count() -> None:
-    """精简后对外暴露的工具总数断言（37 个历史工具合并为 28 个）。"""
-    assert len(ai_tools.TOOLS) == 28
+    """对外暴露的工具总数断言（历史 37 个合并为 28 个后，现为 38 个）。"""
+    assert len(ai_tools.TOOLS) == 38
 
 
 def test_tool_names_are_unique_and_namespaced() -> None:
