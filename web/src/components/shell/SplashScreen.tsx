@@ -4,6 +4,8 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
 import { isDesktopEnv, openToolWindow } from "../../lib/desktop";
 import { apiFetch } from "../../lib/api";
@@ -36,13 +38,13 @@ const POLL_INTERVAL_MS = 400;
 const MAX_POLL_ATTEMPTS = 8;
 const EXIT_HOLD_MS = 350;
 
-function normalizeStep(raw: RawStartupStep, idx: number): StartupStep {
+function normalizeStep(raw: RawStartupStep, idx: number, t: TFunction): StartupStep {
   let state: StartupStep["state"] = "checking";
   if (raw.state === "ready" || raw.ready === true) state = "ready";
   else if (raw.state === "missing" || raw.ready === false) state = "missing";
   return {
     key: String(raw.key || `step_${idx}`),
-    name: String(raw.name || raw.key || `步骤 ${idx + 1}`),
+    name: String(raw.name || raw.key || t("splash.stepFallback", { index: idx + 1 })),
     state,
     detail: typeof raw.detail === "string" && raw.detail ? raw.detail : undefined,
   };
@@ -57,13 +59,14 @@ function computeProgress(payload: StartupChecksPayload, steps: StartupStep[]): n
   return Math.round((done / steps.length) * 100);
 }
 
-function stepStateText(state: StartupStep["state"]): string {
-  if (state === "ready") return "已就绪";
-  if (state === "missing") return "未就绪";
-  return "检查中";
+function stepStateText(state: StartupStep["state"], t: TFunction): string {
+  if (state === "ready") return t("splash.stateReady");
+  if (state === "missing") return t("splash.stateMissing");
+  return t("splash.stateChecking");
 }
 
 export const SplashScreen: React.FC = () => {
+  const { t } = useTranslation();
   const initialized = useShellStore((s) => s.initialized);
   const splashEnabled = useShellStore((s) => s.rhine.splash_enabled);
   const setSplashVisible = useShellStore((s) => s.setSplashVisible);
@@ -71,7 +74,7 @@ export const SplashScreen: React.FC = () => {
 
   const [dismissed, setDismissed] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [stageText, setStageText] = useState("正在初始化终端内核...");
+  const [stageText, setStageText] = useState(t("splash.initKernel"));
   const [messageText, setMessageText] = useState("");
   const [steps, setSteps] = useState<StartupStep[]>([]);
   const [typeLen, setTypeLen] = useState(0);
@@ -144,7 +147,7 @@ export const SplashScreen: React.FC = () => {
               void openToolWindow(
                 "init-wizard",
                 "/window/init-wizard?auto=1",
-                "数据初始化",
+                t("splash.dataInit"),
                 720,
                 580,
                 true
@@ -199,7 +202,7 @@ export const SplashScreen: React.FC = () => {
         if (closedRef.current) return;
 
         const nextSteps = Array.isArray(data.steps)
-          ? data.steps.map((item, idx) => normalizeStep(item, idx))
+          ? data.steps.map((item, idx) => normalizeStep(item, idx, t))
           : [];
         const hasPending = nextSteps.some((s) => s.state === "checking");
         const pct = computeProgress(data, nextSteps);
@@ -211,10 +214,10 @@ export const SplashScreen: React.FC = () => {
         } else {
           setStageText(
             hasPending
-              ? "正在检查核心数据模块..."
+              ? t("splash.checkingModules")
               : needsWizard
-              ? `检测到 ${missingCount} 项数据待初始化，正在打开向导...`
-              : "启动检查完成"
+              ? t("splash.missingWizard", { count: missingCount })
+              : t("splash.checksDone")
           );
         }
         if (typeof data.message === "string") {
@@ -224,8 +227,8 @@ export const SplashScreen: React.FC = () => {
           const missingStepCount = nextSteps.filter((s) => s.state === "missing").length;
           setMessageText(
             missingStepCount > 0
-              ? `已就绪 ${readyCount} 项，待初始化 ${missingStepCount} 项`
-              : `全部 ${readyCount} 项启动检查已就绪`
+              ? t("splash.readySome", { ready: readyCount, missing: missingStepCount })
+              : t("splash.allReady", { ready: readyCount })
           );
         }
 
@@ -239,8 +242,8 @@ export const SplashScreen: React.FC = () => {
         window.clearTimeout(timeoutId);
         if (closedRef.current) return;
         setProgress(100);
-        setStageText("启动检查暂不可用，正在进入主界面...");
-        setMessageText("可稍后在系统设置中查看数据状态");
+        setStageText(t("splash.unavailable"));
+        setMessageText(t("splash.checkLater"));
         scheduleExit(false);
       } finally {
         if (activeController === controller) activeController = null;
@@ -456,7 +459,7 @@ export const SplashScreen: React.FC = () => {
                   return (
                     <div
                       key={step.key}
-                      title={step.detail || `${step.name}：${stepStateText(step.state)}`}
+                      title={step.detail || `${step.name}: ${stepStateText(step.state, t)}`}
                       className="flex items-center gap-2 min-w-0"
                     >
                       <RhineIcon name={iconName} size={14} color={iconColor} />

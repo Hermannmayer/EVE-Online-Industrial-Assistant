@@ -12,6 +12,33 @@
     "contract": "合同市场",
     "storage": "仓库管理"
   },
+  "events": {
+    "done": "完成",
+    "backgroundDone": "后台任务已完成",
+    "pricesTitle": "行情已更新",
+    "pricesMessage": "本地市场价格快照已刷新"
+  },
+  "controls": {
+    "pin": "窗口置顶",
+    "unpin": "取消窗口置顶",
+    "pinned": "已置顶",
+    "pinShort": "置顶"
+  },
+  "splash": {
+    "stepFallback": "步骤 {{index}}",
+    "stateReady": "已就绪",
+    "stateMissing": "未就绪",
+    "stateChecking": "检查中",
+    "initKernel": "正在初始化终端内核...",
+    "dataInit": "数据初始化",
+    "checkingModules": "正在检查核心数据模块...",
+    "missingWizard": "检测到 {{count}} 项数据待初始化，正在打开向导...",
+    "checksDone": "启动检查完成",
+    "readySome": "已就绪 {{ready}} 项，待初始化 {{missing}} 项",
+    "allReady": "全部 {{ready}} 项启动检查已就绪",
+    "unavailable": "启动检查暂不可用，正在进入主界面...",
+    "checkLater": "可稍后在系统设置中查看数据状态"
+  },
   "shell": {
     "language": "语言",
     "switchLanguage": "EN",

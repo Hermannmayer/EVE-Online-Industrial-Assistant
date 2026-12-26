@@ -5,6 +5,7 @@
 
 import React, { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
+import i18n from "./i18n";
 import { apiEventSourceUrl, apiGet } from "./lib/api";
 import { useShellStore, type JobSnapshot, type PriceFreshness } from "./stores/useShellStore";
 import { AppShell } from "./components/shell/AppShell";
@@ -206,15 +207,15 @@ export default function App() {
         } else if (msg.event === "job_done") {
           const job = msg.data as unknown as JobSnapshot;
           if (job?.id) removeActiveJob(job.id);
-          setStatusText(`${job.title}：${job.status === "completed" ? "完成" : job.message || job.status}`);
+          setStatusText(`${job.title}: ${job.status === "completed" ? i18n.t("events.done") : job.message || job.status}`);
           pushToast(
             job.title,
-            job.status === "completed" ? "后台任务已完成" : job.error || job.message || job.status,
+            job.status === "completed" ? i18n.t("events.backgroundDone") : job.error || job.message || job.status,
             job.status === "completed" ? "success" : job.status === "failed" ? "error" : "info"
           );
         } else if (msg.event === "prices_updated") {
           bumpEvent("prices_updated");
-          pushToast("行情已更新", "本地市场价格快照已刷新", "success");
+          pushToast(i18n.t("events.pricesTitle"), i18n.t("events.pricesMessage"), "success");
         } else if (msg.event === "query_orders_updated") {
           bumpEvent("query_orders_updated");
         } else if (msg.event !== "connected") {

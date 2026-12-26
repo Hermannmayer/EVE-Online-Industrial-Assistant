@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
 import { isDesktopEnv, subscribeDesktopReady } from "../../lib/desktop";
 import { RhineIcon } from "./RhineIcon";
@@ -36,7 +37,8 @@ export const WindowPinButton: React.FC<WindowPinButtonProps> = ({
   title,
   className = "",
 }) => {
-  const resolvedTitle = title ?? (pinned ? "取消窗口置顶" : "窗口置顶");
+  const { t } = useTranslation();
+  const resolvedTitle = title ?? (pinned ? t("controls.unpin") : t("controls.pin"));
   const stateCls = pinned
     ? "bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/60 font-semibold"
     : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border border-[var(--border)] hover:text-[var(--text-bright)] hover:border-[var(--primary)]/40";
@@ -51,7 +53,7 @@ export const WindowPinButton: React.FC<WindowPinButtonProps> = ({
     >
       <RhineIcon name="push-pin" size={compact ? 11 : 12} />
       <span className={compact ? "font-mono tracking-wide" : ""}>
-        {compact ? "PIN" : pinned ? "已置顶" : "置顶"}
+        {compact ? "PIN" : pinned ? t("controls.pinned") : t("controls.pinShort")}
       </span>
     </button>
   );

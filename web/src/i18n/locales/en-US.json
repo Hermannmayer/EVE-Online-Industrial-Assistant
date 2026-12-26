@@ -12,6 +12,33 @@
     "contract": "Contracts",
     "storage": "Storage"
   },
+  "events": {
+    "done": "Completed",
+    "backgroundDone": "Background task completed",
+    "pricesTitle": "Market data updated",
+    "pricesMessage": "Local market snapshots have been refreshed"
+  },
+  "controls": {
+    "pin": "Pin window on top",
+    "unpin": "Unpin window",
+    "pinned": "Pinned",
+    "pinShort": "Pin"
+  },
+  "splash": {
+    "stepFallback": "Step {{index}}",
+    "stateReady": "Ready",
+    "stateMissing": "Not ready",
+    "stateChecking": "Checking",
+    "initKernel": "Initializing terminal kernel...",
+    "dataInit": "Data initialization",
+    "checkingModules": "Checking core data modules...",
+    "missingWizard": "{{count}} data items need initialization. Opening setup wizard...",
+    "checksDone": "Startup checks completed",
+    "readySome": "{{ready}} items ready, {{missing}} items need initialization",
+    "allReady": "All {{ready}} startup checks are ready",
+    "unavailable": "Startup checks are unavailable. Entering workspace...",
+    "checkLater": "You can inspect data status later in System Settings"
+  },
   "shell": {
     "language": "Language",
     "switchLanguage": "中文",
