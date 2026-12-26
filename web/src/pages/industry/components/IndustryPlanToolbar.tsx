@@ -73,6 +73,10 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
   onBatchParallel,
 }) => {
   const { t } = useTranslation();
+  const statusLabel = t(STATUS_OPTION_KEYS[statusFilter] ?? statusFilter);
+  const categoryLabel = t(
+    CATEGORY_OPTIONS.find((o) => o.value === categoryFilter)?.label ?? categoryFilter
+  );
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-1.5 shrink-0 text-[12px]">
       {/* 组 1：新增计划 */}
@@ -97,30 +101,45 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
           />
           {quickHits.length > 0 && (
             <div className="absolute left-0 top-full mt-1 z-40 w-80 max-h-64 overflow-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl">
-              {quickHits.map((h) => (
-                <button
-                  key={h.type_id}
-                  type="button"
-                  onClick={() => void onQuickAdd(h)}
-                  className="w-full text-left px-2.5 py-1.5 text-[12px] hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer border-b border-[var(--border)]/30 last:border-b-0"
-                >
-                  <span className="truncate">
-                    {h.zh_name || h.en_name}
-                    {h.en_name && h.zh_name ? (
-                      <span className="text-[var(--text-secondary)] ml-1">({h.en_name})</span>
-                    ) : null}
-                  </span>
-                  <span className="text-[10px] text-[var(--primary)] ml-2 shrink-0">{t("industry.toolbar.addSuggestion")}</span>
-                </button>
-              ))}
+              {quickHits.map((h) => {
+                const hitLabel =
+                  h.zh_name && h.en_name ? `${h.zh_name} (${h.en_name})` : h.zh_name || h.en_name;
+                return (
+                  <button
+                    key={h.type_id}
+                    type="button"
+                    onClick={() => void onQuickAdd(h)}
+                    title={hitLabel}
+                    className="w-full text-left px-2.5 py-1.5 text-[12px] hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer border-b border-[var(--border)]/30 last:border-b-0"
+                  >
+                    <span className="truncate" title={hitLabel}>
+                      {h.zh_name || h.en_name}
+                      {h.en_name && h.zh_name ? (
+                        <span className="text-[var(--text-secondary)] ml-1">({h.en_name})</span>
+                      ) : null}
+                    </span>
+                    <span className="text-[10px] text-[var(--primary)] ml-2 shrink-0">{t("industry.toolbar.addSuggestion")}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
-        <RhineButton size="compact" variant="primary" onClick={() => void onQuickAdd(quickQuery)}>
+        <RhineButton
+          size="compact"
+          variant="primary"
+          onClick={() => void onQuickAdd(quickQuery)}
+          title={t("industry.toolbar.add")}
+        >
           {t("industry.toolbar.add")}
         </RhineButton>
         <div className="relative">
-          <RhineButton size="compact" icon="plus" onClick={() => setMoreAddOpen((v) => !v)}>
+          <RhineButton
+            size="compact"
+            icon="plus"
+            onClick={() => setMoreAddOpen((v) => !v)}
+            title={t("industry.toolbar.moreAdd")}
+          >
             {t("industry.toolbar.moreAdd")}
           </RhineButton>
           {moreAddOpen && (
@@ -137,6 +156,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                   setMoreAddOpen(false);
                   onOpenAddDialog();
                 }}
+                title={t("industry.toolbar.detailedAdd")}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
                 {t("industry.toolbar.detailedAdd")}
@@ -147,6 +167,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                   setMoreAddOpen(false);
                   onOpenResearch();
                 }}
+                title={t("industry.toolbar.researchAdd")}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
                 {t("industry.toolbar.researchAdd")}
@@ -157,6 +178,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                   setMoreAddOpen(false);
                   void openToolWindow("manufacturable", "/window/manufacturable", t("industry.toolbar.manufacturableWindowTitle"), 1040, 680, true);
                 }}
+                title={t("industry.toolbar.addFromAll")}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
                 {t("industry.toolbar.addFromAll")}
@@ -167,6 +189,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                   setMoreAddOpen(false);
                   onOpenStartableFill();
                 }}
+                title={t("industry.toolbar.fillFromInventory")}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
                 {t("industry.toolbar.fillFromInventory")}
@@ -181,6 +204,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
         <select
           value={statusFilter}
           onChange={(e) => onStatusFilterChange(e.target.value)}
+          title={statusLabel}
           className="h-7 w-22 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
         >
           {STATUS_OPTIONS.map((opt) => (
@@ -192,6 +216,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
         <select
           value={categoryFilter}
           onChange={(e) => onCategoryFilterChange(e.target.value)}
+          title={categoryLabel}
           className="h-7 w-22 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
         >
           {CATEGORY_OPTIONS.map((opt) => (
@@ -220,6 +245,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
           size="compact"
           variant={workbenchOpen ? "primary" : "default"}
           onClick={onToggleWorkbenchOpen}
+          title={workbenchOpen ? t("industry.toolbar.hideWorkbench") : t("industry.toolbar.showWorkbench")}
         >
           {workbenchOpen ? t("industry.toolbar.hideWorkbench") : t("industry.toolbar.showWorkbench")}
         </RhineButton>
@@ -227,11 +253,21 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
 
       {/* 组 3：刷新 + 批量工具 */}
       <div className="flex items-center gap-1.5 flex-wrap">
-        <RhineButton size="compact" icon="arrows-clockwise" disabled={refreshing} onClick={onRefresh}>
+        <RhineButton
+          size="compact"
+          icon="arrows-clockwise"
+          disabled={refreshing}
+          onClick={onRefresh}
+          title={refreshing ? t("industry.toolbar.refreshing") : t("industry.common.refresh")}
+        >
           {refreshing ? t("industry.toolbar.refreshing") : t("industry.common.refresh")}
         </RhineButton>
         <div className="relative">
-          <RhineButton size="compact" onClick={() => setBatchMenuOpen((v) => !v)}>
+          <RhineButton
+            size="compact"
+            onClick={() => setBatchMenuOpen((v) => !v)}
+            title={t("industry.toolbar.batchTools")}
+          >
             {t("industry.toolbar.batchTools")}
           </RhineButton>
           {batchMenuOpen && (
@@ -245,6 +281,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                   setBatchMenuOpen(false);
                   onAutoBindAll();
                 }}
+                title={t("industry.toolbar.autoBindAll")}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] text-[var(--primary)] font-medium"
               >
                 {t("industry.toolbar.autoBindAll")}
@@ -255,6 +292,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                   setBatchMenuOpen(false);
                   onAutoAssignChars();
                 }}
+                title={t("industry.toolbar.autoAssignChars")}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
                 {t("industry.toolbar.autoAssignChars")}
@@ -266,6 +304,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                   setBatchMenuOpen(false);
                   onBatchDecomposeMothers();
                 }}
+                title={t("industry.toolbar.batchDecompose")}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
                 {t("industry.toolbar.batchDecompose")}
@@ -276,6 +315,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                   setBatchMenuOpen(false);
                   onBatchParallel();
                 }}
+                title={t("industry.toolbar.batchParallel")}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
                 {t("industry.toolbar.batchParallel")}

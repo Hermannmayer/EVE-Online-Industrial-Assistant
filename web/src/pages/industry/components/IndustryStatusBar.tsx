@@ -14,6 +14,7 @@ export interface IndustryStatusBarProps {
 
 export const IndustryStatusBar: React.FC<IndustryStatusBarProps> = ({ stats, readyCount, onCompleteReady }) => {
   const { t } = useTranslation();
+  const preparedText = t("industry.statusBar.prepared", { count: stats.prepared_lines });
   return (
     <div className="flex items-center justify-between px-3 h-8 shrink-0 text-[11px] text-[var(--text-secondary)] gap-3 border-t border-[var(--border)]/60 bg-[var(--bg-dark)] tabular-nums">
       <div className="flex items-center gap-2 min-w-0 truncate">
@@ -22,7 +23,7 @@ export const IndustryStatusBar: React.FC<IndustryStatusBarProps> = ({ stats, rea
         <RhineBadge tone={stats.ready > 0 ? "green" : "neutral"}>
           {t("industry.statusBar.ready", { count: stats.ready })}
         </RhineBadge>
-        <span className="truncate">{t("industry.statusBar.prepared", { count: stats.prepared_lines })}</span>
+        <span className="truncate" title={preparedText}>{preparedText}</span>
         {readyCount > 0 && (
           <RhineButton size="compact" variant="primary" onClick={onCompleteReady}>
             {t("industry.statusBar.deliverAll", { count: readyCount })}

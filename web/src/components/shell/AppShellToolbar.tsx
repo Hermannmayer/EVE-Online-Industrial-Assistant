@@ -144,7 +144,10 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
             <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[2px] bg-[var(--accent-cyan)]/10 border border-[var(--accent-cyan)]/40">
               <div className="min-w-0 flex items-center gap-2">
                 <RhineIcon name="arrows-clockwise" size={13} className="animate-spin text-[var(--accent-cyan)] shrink-0" />
-                <span className="text-[12px] text-[var(--text-bright)] truncate">
+                <span
+                  className="text-[12px] text-[var(--text-bright)] truncate"
+                  title={activeSyncJob?.message || activeSyncJob?.title || t("shell.syncingEllipsis")}
+                >
                   {activeSyncJob?.message || activeSyncJob?.title || t("shell.syncingEllipsis")}
                 </span>
               </div>
@@ -195,7 +198,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                     style={{ fontSize: "var(--fs-sm)" }}
                     className="flex items-center justify-between gap-2 px-2 py-1 rounded-[2px] hover:bg-[var(--bg-hover)]/60"
                   >
-                    <span className="truncate text-[var(--text-primary)]">
+                    <span className="truncate text-[var(--text-primary)]" title={d.label}>
                       <span className={isFresh ? "text-[var(--accent-green)] mr-1" : "text-[var(--accent-yellow)] mr-1"}>
                         {isFresh ? "✓" : "•"}
                       </span>

@@ -376,7 +376,12 @@ export const InlineBlueprintTray: React.FC<{
               )}
             </>
           ) : o.hangar_name ? (
-            <span className="text-[10px] text-[var(--text-secondary)] truncate max-w-[80px]">{o.hangar_name}</span>
+            <span
+              className="text-[10px] text-[var(--text-secondary)] truncate max-w-[80px]"
+              title={o.hangar_name}
+            >
+              {o.hangar_name}
+            </span>
           ) : null}
         </div>
       </div>

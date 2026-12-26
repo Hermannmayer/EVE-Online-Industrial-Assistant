@@ -484,7 +484,10 @@ export const RhineChartStage: React.FC<RhineChartStageProps> = ({
           className="shrink-0 flex items-center gap-2 px-2 py-1 border-b border-[var(--border)]/60"
           style={{ fontSize: "var(--fs-base)" }}
         >
-          <span className="truncate font-medium text-[var(--text-secondary)] min-w-0 flex-1">
+          <span
+            className="truncate font-medium text-[var(--text-secondary)] min-w-0 flex-1"
+            title={title}
+          >
             {title}
           </span>
           {note && (

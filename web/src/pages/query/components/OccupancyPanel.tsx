@@ -13,13 +13,14 @@ export interface OccupancyPanelProps {
 export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard }) => {
   const { t } = useTranslation();
   const occBlocks = dashboard?.occupancy?.by_char ?? [];
+  const summaryText = dashboard?.occupancy?.summary || t("query.occupancy.loading");
 
   return (
     <RhineCard title={t("query.occupancy.title")} className="h-full mr-1" rhineFrame>
       <div className="flex flex-col h-full p-2 gap-1.5 min-h-0">
         <div className="flex items-center justify-between gap-1.5 shrink-0">
-          <span className="text-[11px] text-[var(--text-secondary)] truncate">
-            {dashboard?.occupancy?.summary || t("query.occupancy.loading")}
+          <span className="text-[11px] text-[var(--text-secondary)] truncate" title={summaryText}>
+            {summaryText}
           </span>
           <RhineBadge tone={dashboard?.parquet_ready ? "green" : "yellow"}>
             {dashboard?.parquet_ready ? "Parquet" : "SQLite"}
@@ -35,7 +36,10 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard }) => 
             occBlocks.map((block) => (
               <div key={block.name} className="pb-1.5 border-b border-[var(--border)]/60 space-y-1">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[12px] font-semibold text-[var(--text-primary)] truncate">
+                  <span
+                    className="text-[12px] font-semibold text-[var(--text-primary)] truncate"
+                    title={block.name}
+                  >
                     {block.name}
                   </span>
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-surface-light)] text-[10px] text-[var(--text-primary)] shrink-0">
@@ -49,6 +53,10 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard }) => 
 
                 {block.lines.map((line) => {
                   const lineColor = tokenToCssColor(line.color_token);
+                  const readyText =
+                    line.readyN > 0
+                      ? t("query.occupancy.readyToDeliver", { count: line.readyN })
+                      : "";
                   return (
                     <div
                       key={line.key}
@@ -59,7 +67,12 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard }) => 
                         className="w-[7px] h-[7px] rounded-full"
                         style={{ background: lineColor }}
                       />
-                      <span className="text-[var(--text-primary)] truncate">{line.label}</span>
+                      <span
+                        className="text-[var(--text-primary)] truncate"
+                        title={line.detailText || line.label}
+                      >
+                        {line.label}
+                      </span>
                       <div className="h-[9px] bg-[var(--bg-hover)]/55 rounded-[2px] flex overflow-hidden gap-[1px]">
                         {(line.slots || []).map((slot) => {
                           let bg = "transparent";
@@ -82,10 +95,11 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard }) => 
                       >
                         {line.active}/{line.max}
                       </span>
-                      <span className="text-right text-[10px] text-[var(--accent-orange)] tabular-nums truncate">
-                        {line.readyN > 0
-                          ? t("query.occupancy.readyToDeliver", { count: line.readyN })
-                          : ""}
+                      <span
+                        className="text-right text-[10px] text-[var(--accent-orange)] tabular-nums truncate"
+                        title={readyText || undefined}
+                      >
+                        {readyText}
                       </span>
                     </div>
                   );

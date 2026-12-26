@@ -101,7 +101,7 @@ export const PlanTable: React.FC<PlanTableProps> = ({
                   title={t("industry.table.headerTip")}
                 >
                   <div className="flex items-center justify-center gap-1 truncate">
-                    <span className="truncate">{headerTitle}</span>
+                    <span className="truncate" title={headerTitle}>{headerTitle}</span>
                     {isSorted && (
                       <span className="text-[var(--primary)] text-[9px] shrink-0">{sortAsc ? "▲" : "▼"}</span>
                     )}

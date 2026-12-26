@@ -33,13 +33,15 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation();
+  const planTitle =
+    plan.product_name || plan.bp_name || t("industry.workbench.planLabel", { id: plan.id });
   return (
     <div className="px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-dark)] flex items-center justify-between gap-2">
       <div className="flex items-center gap-2 min-w-0">
         <ItemIcon typeId={plan.product_type_id ?? 0} size={22} />
         <div className="min-w-0">
-          <div className="text-[12px] font-medium truncate text-[var(--text-primary)]">
-            {plan.product_name || plan.bp_name || t("industry.workbench.planLabel", { id: plan.id })}
+          <div className="text-[12px] font-medium truncate text-[var(--text-primary)]" title={planTitle}>
+            {planTitle}
           </div>
           <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-secondary)] flex-wrap">
             <span>#{plan.id}</span>
@@ -96,6 +98,7 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
                 size="compact"
                 variant="primary"
                 onClick={onStart}
+                title={t("industry.workbench.start")}
               >
                 {t("industry.workbench.start")}
               </RhineButton>
@@ -104,10 +107,10 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
           if (st === "in_progress" || st === "running") {
             return (
               <>
-                <RhineButton size="compact" onClick={onComplete}>
+                <RhineButton size="compact" onClick={onComplete} title={t("industry.workbench.complete")}>
                   {t("industry.workbench.complete")}
                 </RhineButton>
-                <RhineButton size="compact" onClick={onRevert}>
+                <RhineButton size="compact" onClick={onRevert} title={t("industry.workbench.revert")}>
                   {t("industry.workbench.revert")}
                 </RhineButton>
               </>
@@ -115,7 +118,12 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
           }
           if (st === "ready" || st === "completing") {
             return (
-              <RhineButton size="compact" variant="primary" onClick={onComplete}>
+              <RhineButton
+                size="compact"
+                variant="primary"
+                onClick={onComplete}
+                title={t("industry.workbench.deliver")}
+              >
                 {t("industry.workbench.deliver")}
               </RhineButton>
             );
@@ -125,6 +133,7 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
         <RhineButton
           size="compact"
           onClick={onAskAi}
+          title={t("industry.workbench.askAi")}
         >
           {t("industry.workbench.askAi")}
         </RhineButton>

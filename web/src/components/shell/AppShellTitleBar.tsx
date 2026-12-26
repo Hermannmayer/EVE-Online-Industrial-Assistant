@@ -48,6 +48,7 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
       <span
         className="font-bold tracking-wide text-[var(--text-bright)] truncate"
         style={{ fontSize: "var(--fs-md)" }}
+        title={t("app.title")}
       >
         {t("app.title")}
       </span>

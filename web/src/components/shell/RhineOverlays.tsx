@@ -147,6 +147,7 @@ const ToastCard: React.FC<{
         <span
           className="shrink-0 font-semibold text-[var(--text-bright)] whitespace-nowrap"
           style={{ fontSize: "var(--fs-sm)" }}
+          title={item.title}
         >
           {item.title}
         </span>

@@ -48,7 +48,10 @@ export const QueryPage: React.FC = () => {
         {busy && <div className="h-full w-1/3 bg-[var(--primary)] animate-pulse" />}
       </div>
       {statusText && (
-        <div className="text-[11px] text-[var(--text-secondary)] text-right truncate shrink-0 px-1">
+        <div
+          className="text-[11px] text-[var(--text-secondary)] text-right truncate shrink-0 px-1"
+          title={statusText}
+        >
           {statusText}
         </div>
       )}

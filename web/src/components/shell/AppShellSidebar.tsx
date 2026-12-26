@@ -171,7 +171,11 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
               />
             )}
             <RhineIcon name={item.icon} size={16} color={item.accentVar} />
-            {!navCollapsed && <span className="truncate flex-1 text-left">{t(`nav.${item.key}`)}</span>}
+            {!navCollapsed && (
+              <span className="truncate flex-1 text-left" title={t(`nav.${item.key}`)}>
+                {t(`nav.${item.key}`)}
+              </span>
+            )}
             {!navCollapsed && item.key === "watchlist" && aiAlertBadge > 0 && (
               <span
                 style={{ fontSize: "var(--fs-xs)" }}

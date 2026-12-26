@@ -429,6 +429,7 @@ export const SplashScreen: React.FC = () => {
               <div
                 className="text-[var(--text-secondary)] truncate max-w-full text-center"
                 style={{ fontSize: "var(--fs-sm)" }}
+                title={stageText}
               >
                 {stageText}
               </div>
@@ -466,6 +467,7 @@ export const SplashScreen: React.FC = () => {
                       <span
                         className="text-[var(--text-primary)] truncate"
                         style={{ fontSize: "var(--fs-sm)" }}
+                        title={step.name}
                       >
                         {step.name}
                       </span>

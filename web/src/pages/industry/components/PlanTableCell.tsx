@@ -164,7 +164,10 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
               title={p.activity_label || catKey}
             />
           )}
-          <span className={`truncate ${isSyn ? "font-semibold text-[var(--accent-cyan)]" : indent === 0 ? "font-medium text-[var(--text-primary)]" : ""}`}>
+          <span
+            className={`truncate ${isSyn ? "font-semibold text-[var(--accent-cyan)]" : indent === 0 ? "font-medium text-[var(--text-primary)]" : ""}`}
+            title={cellTitle}
+          >
             {displayName}
           </span>
           {tableMode === "compact" && !isSyn && (
@@ -212,6 +215,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
             onStartEdit(p.id, 4, p.notes || "");
           }}
           className="block truncate cursor-text"
+          title={p.notes || undefined}
         >
           {p.notes || ""}
         </span>
@@ -236,6 +240,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
               onComplete(p);
             }}
             className="px-2 py-0.5 w-full max-w-[74px] text-[11px] rounded-[2px] bg-[var(--accent-orange)] text-[var(--text-on-primary)] font-medium hover:brightness-110 cursor-pointer"
+            title={cellTitle}
           >
             {t("industry.status.ready")}
           </button>
@@ -252,8 +257,17 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
           detail:
             missRuns > 0
               ? t("industry.cell.totalRunsShort", { count: missRuns })
-              : bpInfo.tip || bpInfo.text,
+            : bpInfo.tip || bpInfo.text,
         });
+        const bpShortLabel =
+          t("industry.cell.missingBlueprint") +
+          (bpInfo.shortBy > 0 && missRuns > 0
+            ? ` · ${t("industry.blueprint.shortBy", { count: bpInfo.shortBy })}(${t("industry.blueprint.runsCount", { count: missRuns })})`
+            : bpInfo.shortBy > 0
+            ? ` · ${t("industry.blueprint.shortBy", { count: bpInfo.shortBy })}`
+            : missRuns > 0
+            ? ` · ${t("industry.cell.shortRuns", { count: missRuns })}`
+            : "");
         content = (
           <div className="flex items-center justify-center gap-1 flex-wrap">
             <button
@@ -263,15 +277,9 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
                 onOpenBlueprintInline(p.id);
               }}
               className="truncate text-[var(--accent-red)] font-medium hover:underline cursor-pointer"
+              title={bpShortLabel}
             >
-              {t("industry.cell.missingBlueprint")}
-              {bpInfo.shortBy > 0 && missRuns > 0
-                ? ` · ${t("industry.blueprint.shortBy", { count: bpInfo.shortBy })}(${t("industry.blueprint.runsCount", { count: missRuns })})`
-                : bpInfo.shortBy > 0
-                ? ` · ${t("industry.blueprint.shortBy", { count: bpInfo.shortBy })}`
-                : missRuns > 0
-                ? ` · ${t("industry.cell.shortRuns", { count: missRuns })}`
-                : ""}
+              {bpShortLabel}
             </button>
             {chShort > 0 && (
               <button
@@ -302,7 +310,9 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
         content =
           chShort > 0 ? (
             <div className="flex items-center justify-center gap-1 min-w-0">
-              <span className={`truncate ${tone}`}>{stInfo.text}</span>
+              <span className={`truncate ${tone}`} title={stInfo.tip || stInfo.text}>
+                {stInfo.text}
+              </span>
               <button
                 type="button"
                 title={(p.children_bp_short_details ?? []).join("\n") || t("industry.cell.viewMissingChildrenTip")}
@@ -316,11 +326,14 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
               </button>
             </div>
           ) : (
-            <span className={`truncate block ${tone}`}>{stInfo.text}</span>
+            <span className={`truncate block ${tone}`} title={stInfo.tip || stInfo.text}>
+              {stInfo.text}
+            </span>
           );
       }
       break;
     case 8: // 人物（可双击编辑）
+      cellTitle = isSyn ? undefined : p.char_name || "-";
       content = isEditingThis ? (
         <input
           autoFocus
@@ -342,6 +355,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
             onStartEdit(p.id, 8, p.char_name || "");
           }}
           className="block truncate cursor-text"
+          title={cellTitle}
         >
           {isSyn ? "" : p.char_name || "-"}
         </span>
@@ -390,6 +404,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
                 ? "text-[var(--accent-green)]"
                 : "text-[var(--text-primary)]"
             }`}
+            title={cellTitle || label}
           >
             {label}
           </button>
@@ -468,12 +483,14 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
             onStartEdit(p.id, 13, p.facility || "");
           }}
           className="block truncate cursor-text"
+          title={p.facility || undefined}
         >
           {isSyn ? "" : p.facility || "-"}
         </span>
       );
       break;
     case 14: // 输出
+      cellTitle = isSyn ? undefined : p.output_hangar || "-";
       content = isSyn ? "" : p.output_hangar || "-";
       break;
     case 15: { // 成本（科研行显示总投入）

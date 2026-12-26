@@ -61,6 +61,7 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
             <select
               value={matHub}
               onChange={(e) => onMatHubChange(e.target.value)}
+              title={matHub}
               className="w-[88px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)]"
             >
               {TRADE_HUBS.map((h) => (
@@ -82,7 +83,10 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
           />
         </div>
 
-        <div className="border-t border-[var(--border)] pt-1 text-[11px] text-right text-[var(--text-primary)] tabular-nums shrink-0 truncate">
+        <div
+          className="border-t border-[var(--border)] pt-1 text-[11px] text-right text-[var(--text-primary)] tabular-nums shrink-0 truncate"
+          title={matData?.summary || undefined}
+        >
           {matData?.summary || ""}
         </div>
       </div>

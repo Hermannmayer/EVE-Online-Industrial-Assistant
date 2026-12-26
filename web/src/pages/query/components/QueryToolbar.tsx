@@ -58,7 +58,11 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
 
   return (
     <div className="flex items-center gap-2 shrink-0 flex-wrap">
-      <RhineButton variant={showAllItems ? "primary" : "default"} onClick={onAllItems}>
+      <RhineButton
+        variant={showAllItems ? "primary" : "default"}
+        onClick={onAllItems}
+        title={showAllItems ? t("query.toolbar.back") : t("query.toolbar.allItems")}
+      >
         {showAllItems ? t("query.toolbar.back") : t("query.toolbar.allItems")}
       </RhineButton>
 
@@ -84,47 +88,55 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
                   {t("query.toolbar.recent")}
                 </div>
               )}
-              {dropdownList.map((s) => (
-                <button
-                  key={s.type_id}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onSelectItem(s)}
-                  className="w-full text-left px-2.5 py-1.5 text-[12px] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer border-b border-[var(--border)]/25 last:border-b-0"
-                >
-                  <ItemIcon typeId={s.type_id} url={s.icon_url} size={16} />
-                  <span className="truncate flex-1">{s.zh_name || s.name || s.en_name}</span>
-                  <span className="text-[10px] text-[var(--text-secondary)] font-mono shrink-0">#{s.type_id}</span>
-                </button>
-              ))}
+              {dropdownList.map((s) => {
+                const itemLabel = s.zh_name || s.name || s.en_name;
+                return (
+                  <button
+                    key={s.type_id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onSelectItem(s)}
+                    title={itemLabel}
+                    className="w-full text-left px-2.5 py-1.5 text-[12px] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer border-b border-[var(--border)]/25 last:border-b-0"
+                  >
+                    <ItemIcon typeId={s.type_id} url={s.icon_url} size={16} />
+                    <span className="truncate flex-1" title={itemLabel}>{itemLabel}</span>
+                    <span className="text-[10px] text-[var(--text-secondary)] font-mono shrink-0">#{s.type_id}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
       )}
 
-      <RhineButton size="compact" onClick={onClear}>
+      <RhineButton size="compact" onClick={onClear} title={t("query.toolbar.clear")}>
         {t("query.toolbar.clear")}
       </RhineButton>
 
-      <RhineButton size="compact" onClick={onOpenSearchDialog}>
+      <RhineButton size="compact" onClick={onOpenSearchDialog} title={t("query.toolbar.quickSearch")}>
         {t("query.toolbar.quickSearch")}
       </RhineButton>
 
       <div className="flex-1" />
 
-      <RhineButton size="compact" onClick={onCompare}>
+      <RhineButton size="compact" onClick={onCompare} title={t("query.toolbar.compare")}>
         {t("query.toolbar.compare")}
       </RhineButton>
 
       {selectedId && !showAllItems && (
         <>
-          <RhineButton size="compact" onClick={onAdvice}>
+          <RhineButton size="compact" onClick={onAdvice} title={t("query.toolbar.advice")}>
             {t("query.toolbar.advice")}
           </RhineButton>
-          <RhineButton size="compact" onClick={() => void onAddToWatchlist()}>
+          <RhineButton
+            size="compact"
+            onClick={() => void onAddToWatchlist()}
+            title={t("query.toolbar.watch")}
+          >
             {t("query.toolbar.watch")}
           </RhineButton>
-          <RhineButton size="compact" icon="star" onClick={onAskAi}>
+          <RhineButton size="compact" icon="star" onClick={onAskAi} title={t("query.toolbar.askAi")}>
             {t("query.toolbar.askAi")}
           </RhineButton>
         </>
@@ -135,6 +147,7 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
         <select
           value={region}
           onChange={(e) => onRegionChange(e.target.value)}
+          title={region}
           className="w-[104px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] outline-none focus:border-[var(--primary)]"
         >
           {TRADE_HUBS.map((h) => (

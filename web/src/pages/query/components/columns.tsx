@@ -31,7 +31,10 @@ export const allItemCols = (t: TFunction): ColumnDef<AllItemRow, unknown>[] => [
     accessorKey: "zh_name",
     size: 170,
     meta: { stretch: true, tooltip: (r) => r.zh_name || r.en_name },
-    cell: (c) => <span className="truncate block">{c.row.original.zh_name || c.row.original.en_name}</span>,
+    cell: (c) => {
+      const label = c.row.original.zh_name || c.row.original.en_name;
+      return <span className="truncate block" title={label}>{label}</span>;
+    },
   },
   {
     id: "en_name",
@@ -98,7 +101,7 @@ export const openOrderCols = (t: TFunction): ColumnDef<OpenOrderRow, unknown>[] 
       return (
         <div className={`flex items-center gap-1 min-w-0 ${r.is_not_first ? "text-[var(--accent-red)] font-medium" : ""}`}>
           {r.is_not_first && <span className="inline-block w-1 h-3.5 bg-[var(--accent-red)] shrink-0" />}
-          <span className="truncate">{r.name}</span>
+          <span className="truncate" title={r.name}>{r.name}</span>
         </div>
       );
     },
@@ -168,7 +171,10 @@ export const openOrderCols = (t: TFunction): ColumnDef<OpenOrderRow, unknown>[] 
     size: 100,
     meta: { tooltip: (r) => r.location_name },
     cell: (c) => (
-      <span className={`truncate block ${c.row.original.is_not_first ? "text-[var(--accent-red)]" : ""}`}>
+      <span
+        className={`truncate block ${c.row.original.is_not_first ? "text-[var(--accent-red)]" : ""}`}
+        title={String(c.getValue() ?? "—")}
+      >
         {String(c.getValue() ?? "—")}
       </span>
     ),
@@ -179,7 +185,10 @@ export const openOrderCols = (t: TFunction): ColumnDef<OpenOrderRow, unknown>[] 
     accessorKey: "char_name",
     size: 86,
     cell: (c) => (
-      <span className={`truncate block ${c.row.original.is_not_first ? "text-[var(--accent-red)]" : ""}`}>
+      <span
+        className={`truncate block ${c.row.original.is_not_first ? "text-[var(--accent-red)]" : ""}`}
+        title={String(c.getValue() ?? "—")}
+      >
         {String(c.getValue() ?? "—")}
       </span>
     ),

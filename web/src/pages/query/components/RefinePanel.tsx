@@ -33,6 +33,9 @@ export const RefinePanel: React.FC<RefinePanelProps> = ({
 }) => {
   const { t } = useTranslation();
   const refineCols = useMemo(() => createRefineCols(refineData, t), [refineData, t]);
+  const refineNote =
+    refineData?.ore_note ||
+    (refineData?.refinable ? t("query.refine.yield", { value: refineData.yield_pct.toFixed(2) }) : "");
 
   return (
     <RhineCard title={t("query.refine.title")} className="h-full mr-1 mt-1">
@@ -42,6 +45,7 @@ export const RefinePanel: React.FC<RefinePanelProps> = ({
           <select
             value={refineChar}
             onChange={(e) => onRefineCharChange(e.target.value)}
+            title={refineChar}
             className="min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px]"
           >
             {(refineData?.char_names ?? []).length === 0 ? (
@@ -70,6 +74,7 @@ export const RefinePanel: React.FC<RefinePanelProps> = ({
           <select
             value={refineFacility ? "player" : "npc"}
             onChange={(e) => onRefineFacilityChange(e.target.value)}
+            title={refineFacility ? t("query.refine.playerStructure") : t("query.refine.npcStation")}
             className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px]"
           >
             <option value="npc">{t("query.refine.npcStation")}</option>
@@ -94,11 +99,11 @@ export const RefinePanel: React.FC<RefinePanelProps> = ({
           />
         </div>
 
-        <div className="text-[11px] text-[var(--text-secondary)] truncate shrink-0">
-          {refineData?.ore_note ||
-            (refineData?.refinable
-              ? t("query.refine.yield", { value: refineData.yield_pct.toFixed(2) })
-              : "")}
+        <div
+          className="text-[11px] text-[var(--text-secondary)] truncate shrink-0"
+          title={refineNote || undefined}
+        >
+          {refineNote}
         </div>
 
         <div className="border-t border-[var(--border)] pt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] tabular-nums shrink-0">

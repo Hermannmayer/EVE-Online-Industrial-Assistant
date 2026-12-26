@@ -13,6 +13,12 @@ interface AppShellStatusBarProps {
 
 export const AppShellStatusBar: React.FC<AppShellStatusBarProps> = ({ activeJob, statusText }) => {
   const { t } = useTranslation();
+  const statusLabel = activeJob
+    ? t("common.shell.jobStatus", {
+        title: activeJob.title,
+        status: activeJob.message || activeJob.status,
+      })
+    : statusText || t("store.statusReady");
   return (
   <footer
     style={{
@@ -24,13 +30,8 @@ export const AppShellStatusBar: React.FC<AppShellStatusBarProps> = ({ activeJob,
   >
     <div className="flex items-center gap-1.5 min-w-0">
       <span className="inline-block w-[5px] h-[5px] bg-[var(--primary)] shrink-0" />
-      <span className="truncate">
-        {activeJob
-          ? t("common.shell.jobStatus", {
-              title: activeJob.title,
-              status: activeJob.message || activeJob.status,
-            })
-          : statusText || t("store.statusReady")}
+      <span className="truncate" title={statusLabel}>
+        {statusLabel}
       </span>
     </div>
     {activeJob && (

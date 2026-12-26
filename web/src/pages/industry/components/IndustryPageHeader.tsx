@@ -68,16 +68,27 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
               : `${plansLength}/${totalPlans}`}
           </span>
           <div className="flex items-center gap-1 ml-1">
-            <RhineButton size="compact" variant={view === "data" ? "primary" : "default"} onClick={() => onViewChange("data")}>
+            <RhineButton
+              size="compact"
+              variant={view === "data" ? "primary" : "default"}
+              onClick={() => onViewChange("data")}
+              title={t("industry.header.viewData")}
+            >
               {t("industry.header.viewData")}
             </RhineButton>
-            <RhineButton size="compact" variant={view === "gantt" ? "primary" : "default"} onClick={() => onViewChange("gantt")}>
+            <RhineButton
+              size="compact"
+              variant={view === "gantt" ? "primary" : "default"}
+              onClick={() => onViewChange("gantt")}
+              title={t("industry.header.viewGantt")}
+            >
               {t("industry.header.viewGantt")}
             </RhineButton>
             <RhineButton
               size="compact"
               variant={view === "startable" ? "primary" : "default"}
               onClick={() => onViewChange("startable")}
+              title={t("industry.header.viewStartable")}
             >
               {t("industry.header.viewStartable")}
             </RhineButton>
@@ -92,6 +103,7 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
             onClick={() =>
               void openToolWindow("procurement", "/window/procurement", t("industry.header.procurementWindowTitle"), 720, 820, true)
             }
+            title={t("industry.header.procurement")}
           >
             {t("industry.header.procurement")}
           </RhineButton>
@@ -101,6 +113,7 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
             onClick={() =>
               void openToolWindow("launcher", "/window/launcher", t("industry.header.launcherWindowTitle"), 680, 760, true)
             }
+            title={t("industry.header.launcher")}
           >
             {t("industry.header.launcher")}
           </RhineButton>
@@ -135,18 +148,21 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
           <RhineButton
             size="compact"
             onClick={onOpenMaterialsSummary}
+            title={t("industry.header.materialsSummary")}
           >
             {t("industry.header.materialsSummary")}
           </RhineButton>
           <RhineButton
             size="compact"
             onClick={onOpenCoverage}
+            title={t("industry.header.coverage")}
           >
             {t("industry.header.coverage")}
           </RhineButton>
           <RhineButton
             size="compact"
             onClick={onOpenOutputsSummary}
+            title={t("industry.header.outputsSummary")}
           >
             {t("industry.header.outputsSummary")}
           </RhineButton>

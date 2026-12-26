@@ -182,7 +182,7 @@ export const WorkbenchProcurementTab: React.FC<WorkbenchProcurementTabProps> = (
               <div className="space-y-0.5 text-[var(--text-secondary)]">
                 {data.missing_blueprints.map((bp) => (
                   <div key={bp.type_id} className="flex justify-between">
-                    <span className="truncate">{bp.name}</span>
+                    <span className="truncate" title={bp.name}>{bp.name}</span>
                     <span className="tabular-nums shrink-0">{t("industry.procurement.needsRuns", { count: fmtNum(bp.runs_needed) })}</span>
                   </div>
                 ))}

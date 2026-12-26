@@ -145,7 +145,9 @@ export const BlueprintAuditDialog: React.FC<{
           <RhineBadge tone={item.is_child ? "cyan" : "primary"}>
             {item.is_child ? t("industry.workbench.childBadge") : t("industry.audit.parentBadge")}
           </RhineBadge>
-          <span className="truncate font-medium text-[var(--text-primary)]">{item.product_name}</span>
+          <span className="truncate font-medium text-[var(--text-primary)]" title={item.product_name}>
+            {item.product_name}
+          </span>
           <span className="text-[11px] text-[var(--text-secondary)] tabular-nums shrink-0">
             {t("industry.common.linesRunsWithDuration", {
               lines: item.parallels,
@@ -155,7 +157,7 @@ export const BlueprintAuditDialog: React.FC<{
           </span>
         </div>
         <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[var(--text-secondary)]">
-          <span className="truncate">{item.bp_name}</span>
+          <span className="truncate" title={item.bp_name}>{item.bp_name}</span>
           <span className="tabular-nums shrink-0 text-[var(--accent-red)]">
             {t("industry.audit.boundProgress", { bound: item.bound_count, need: item.need_count })}
             {item.total_runs_needed

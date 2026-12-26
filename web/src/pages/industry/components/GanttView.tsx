@@ -128,7 +128,9 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
                     title={`${r.name} (${r.activity_label})`}
                   >
                     {r.indent > 0 && <span className="text-[var(--text-secondary)] mr-1 text-[10px]">└</span>}
-                    <span className="truncate">{r.product_name || r.name}</span>
+                    <span className="truncate" title={r.product_name || r.name}>
+                      {r.product_name || r.name}
+                    </span>
                   </div>
                   <div className="relative flex-1 h-full">
                     <div

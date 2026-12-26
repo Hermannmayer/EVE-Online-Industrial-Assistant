@@ -39,14 +39,15 @@ export const DetailView: React.FC<DetailViewProps> = ({
   materials,
 }) => {
   const { t } = useTranslation();
+  const itemName = detail?.item.zh_name || detail?.item.en_name || `#${selectedId}`;
 
   return (
     <div className="flex flex-col h-full gap-1.5 min-h-0">
       <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex-wrap">
         <div className="flex items-center gap-2 min-w-0">
           <ItemIcon typeId={selectedId} url={detail?.item.icon_url} size={24} />
-          <span className="font-semibold text-[13px] text-[var(--text-bright)] truncate">
-            {detail?.item.zh_name || detail?.item.en_name || `#${selectedId}`}
+          <span className="font-semibold text-[13px] text-[var(--text-bright)] truncate" title={itemName}>
+            {itemName}
           </span>
           <span className="text-[11px] font-mono text-[var(--text-secondary)]">#{selectedId}</span>
           {detail?.item.volume !== undefined && (
@@ -55,7 +56,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
             </RhineBadge>
           )}
           {detail?.hub_summary && (
-            <span className="text-[11px] text-[var(--text-secondary)] truncate hidden md:inline">
+            <span
+              className="text-[11px] text-[var(--text-secondary)] truncate hidden md:inline"
+              title={detail.hub_summary}
+            >
               {detail.hub_summary}
             </span>
           )}
@@ -65,10 +69,15 @@ export const DetailView: React.FC<DetailViewProps> = ({
             size="compact"
             variant={showHistoryChart ? "primary" : "default"}
             onClick={onToggleHistoryChart}
+            title={showHistoryChart ? t("query.detail.hideHistory") : t("query.detail.showHistory")}
           >
             {showHistoryChart ? t("query.detail.hideHistory") : t("query.detail.showHistory")}
           </RhineButton>
-          <RhineButton size="compact" onClick={onBackToBoard}>
+          <RhineButton
+            size="compact"
+            onClick={onBackToBoard}
+            title={t("query.detail.backToDashboard")}
+          >
             {t("query.detail.backToDashboard")}
           </RhineButton>
         </div>

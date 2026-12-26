@@ -22,25 +22,25 @@ export const HubPricePanel: React.FC<HubPricePanelProps> = ({ detail }) => {
           <span className="text-right">{t("query.hub.buy")}</span>
         </div>
         <div className="flex-1 min-h-0 overflow-auto divide-y divide-[var(--border)]/30">
-          {(detail?.hub_prices ?? []).map((row) => (
+          {(detail?.hub_prices ?? []).map((row) => {
+            const rowTitle = row.fetch_time
+              ? t("query.hub.tooltipWithUpdated", {
+                  hub: row.hub,
+                  empire: row.empire,
+                  sellVolume: fmtInt(row.sell_volume),
+                  buyVolume: fmtInt(row.buy_volume),
+                  time: row.fetch_time,
+                })
+              : t("query.hub.tooltip", {
+                  hub: row.hub,
+                  empire: row.empire,
+                  sellVolume: fmtInt(row.sell_volume),
+                  buyVolume: fmtInt(row.buy_volume),
+                });
+            return (
             <div
               key={row.hub}
-              title={
-                row.fetch_time
-                  ? t("query.hub.tooltipWithUpdated", {
-                      hub: row.hub,
-                      empire: row.empire,
-                      sellVolume: fmtInt(row.sell_volume),
-                      buyVolume: fmtInt(row.buy_volume),
-                      time: row.fetch_time,
-                    })
-                  : t("query.hub.tooltip", {
-                      hub: row.hub,
-                      empire: row.empire,
-                      sellVolume: fmtInt(row.sell_volume),
-                      buyVolume: fmtInt(row.buy_volume),
-                    })
-              }
+              title={rowTitle}
               className="grid grid-cols-[68px_1fr_1fr] px-2 h-11 items-center gap-1"
             >
               <div className="flex items-center gap-1.5 min-w-0">
@@ -56,6 +56,7 @@ export const HubPricePanel: React.FC<HubPricePanelProps> = ({ detail }) => {
                       ? "font-bold text-[var(--text-bright)]"
                       : "text-[var(--text-primary)]"
                   }`}
+                  title={rowTitle}
                 >
                   {row.hub}
                 </span>
@@ -97,7 +98,8 @@ export const HubPricePanel: React.FC<HubPricePanelProps> = ({ detail }) => {
                 </span>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </RhineCard>

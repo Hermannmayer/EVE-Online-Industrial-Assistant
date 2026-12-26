@@ -40,13 +40,21 @@ export const LiveOrdersPanel: React.FC<LiveOrdersPanelProps> = ({
               ? t("query.liveOrders.fetching")
               : liveOrders?.status || t("query.liveOrders.ready")}
           </span>
-          <RhineButton size="compact" disabled={liveOrdersBusy} onClick={onRefresh}>
+          <RhineButton
+            size="compact"
+            disabled={liveOrdersBusy}
+            onClick={onRefresh}
+            title={t("query.common.refresh")}
+          >
             {t("query.common.refresh")}
           </RhineButton>
           <RhineButton
             size="compact"
             disabled={!liveOrders || liveOrders.sell_orders.length === 0}
             onClick={onCopyBestSell}
+            title={t("query.liveOrders.sellPrice", {
+              price: liveOrders?.best_sell ? fmtExact(liveOrders.best_sell) : "—",
+            })}
           >
             {t("query.liveOrders.sellPrice", {
               price: liveOrders?.best_sell ? fmtExact(liveOrders.best_sell) : "—",
@@ -56,6 +64,9 @@ export const LiveOrdersPanel: React.FC<LiveOrdersPanelProps> = ({
             size="compact"
             disabled={!liveOrders || liveOrders.buy_orders.length === 0}
             onClick={onCopyBestBuy}
+            title={t("query.liveOrders.buyPrice", {
+              price: liveOrders?.best_buy ? fmtExact(liveOrders.best_buy) : "—",
+            })}
           >
             {t("query.liveOrders.buyPrice", {
               price: liveOrders?.best_buy ? fmtExact(liveOrders.best_buy) : "—",

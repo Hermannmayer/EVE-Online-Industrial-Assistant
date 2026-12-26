@@ -59,6 +59,17 @@ export function applyAppLanguage(value: unknown): AppLanguage {
   return language;
 }
 
+/** 按当前语言同步浏览器标题与 html lang，供启动与语言切换时调用。 */
+function syncDocumentLanguage(): void {
+  if (typeof document === "undefined") return;
+  document.title = `${i18n.t("app.title")} ${i18n.t("app.subtitle")}`;
+  document.documentElement.lang = normalizeLanguage(i18n.resolvedLanguage);
+}
+
+i18n.on("languageChanged", syncDocumentLanguage);
+
+if (typeof document !== "undefined") syncDocumentLanguage();
+
 if (typeof document !== "undefined") document.documentElement.lang = initialLanguage;
 
 export default i18n;

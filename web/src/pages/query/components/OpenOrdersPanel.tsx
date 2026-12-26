@@ -44,6 +44,11 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
   const columns = useMemo(() => openOrderCols(t), [t]);
   const sellOrders = dashboard?.sell_orders ?? [];
   const buyOrders = dashboard?.buy_orders ?? [];
+  const orderStatusText =
+    orderStatusMsg ||
+    t("query.openOrders.syncAt", {
+      time: dashboard?.open_order_summary?.esi_orders_synced_at,
+    });
 
   return (
     <RhineCard title={t("query.openOrders.title")} className="h-full ml-1">
@@ -68,26 +73,36 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
             size="compact"
             disabled={isSyncBusy}
             onClick={() => void onRefreshPrices()}
+            title={isSyncBusy ? t("query.openOrders.refreshing") : t("query.common.refreshMarket")}
           >
             {isSyncBusy ? t("query.openOrders.refreshing") : t("query.common.refreshMarket")}
           </RhineButton>
-          <RhineButton size="compact" onClick={onReadOrders}>
+          <RhineButton size="compact" onClick={onReadOrders} title={t("query.openOrders.readOrders")}>
             {t("query.openOrders.readOrders")}
           </RhineButton>
-          <RhineButton size="compact" onClick={() => void onPasteWalletJournal()}>
+          <RhineButton
+            size="compact"
+            onClick={() => void onPasteWalletJournal()}
+            title={t("query.openOrders.clipboardWallet")}
+          >
             {t("query.openOrders.clipboardWallet")}
           </RhineButton>
-          <RhineButton size="compact" icon="star" onClick={onDiagnoseOrders}>
+          <RhineButton
+            size="compact"
+            icon="star"
+            onClick={onDiagnoseOrders}
+            title={t("query.openOrders.diagnoseAi")}
+          >
             {t("query.openOrders.diagnoseAi")}
           </RhineButton>
         </div>
 
         {(orderStatusMsg || dashboard?.open_order_summary?.esi_orders_synced_at) && (
-          <div className="text-[10px] text-[var(--text-secondary)] truncate shrink-0">
-            {orderStatusMsg ||
-              t("query.openOrders.syncAt", {
-                time: dashboard?.open_order_summary?.esi_orders_synced_at,
-              })}
+          <div
+            className="text-[10px] text-[var(--text-secondary)] truncate shrink-0"
+            title={orderStatusText}
+          >
+            {orderStatusText}
           </div>
         )}
 
@@ -106,7 +121,11 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
             placeholder={t("query.openOrders.walletPlaceholder")}
             className="flex-1 min-w-0 bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px] tabular-nums outline-none focus:border-[var(--primary)]"
           />
-          <RhineButton size="compact" onClick={() => void onRecordWallet()}>
+          <RhineButton
+            size="compact"
+            onClick={() => void onRecordWallet()}
+            title={t("query.openOrders.record")}
+          >
             {t("query.openOrders.record")}
           </RhineButton>
         </div>

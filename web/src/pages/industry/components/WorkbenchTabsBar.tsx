@@ -22,17 +22,35 @@ export const WorkbenchTabsBar: React.FC<WorkbenchTabsBarProps> = ({
   onPriceModeChange,
 }) => {
   const { t } = useTranslation();
+  const tabDecisionLabel = t("industry.workbench.tabDecision");
+  const tabProcurementLabel = t("industry.workbench.tabProcurement");
+  const tabParamsLabel = t("industry.workbench.tabParams");
   return (
     <div className="px-2 py-1.5 border-b border-[var(--border)] flex items-center justify-between gap-2 bg-[var(--bg-surface)]">
       <div className="flex items-center gap-1">
-        <RhineButton size="compact" variant={tab === "decision" ? "primary" : "default"} onClick={() => onTabChange("decision")}>
-          {t("industry.workbench.tabDecision")}
+        <RhineButton
+          size="compact"
+          variant={tab === "decision" ? "primary" : "default"}
+          onClick={() => onTabChange("decision")}
+          title={tabDecisionLabel}
+        >
+          {tabDecisionLabel}
         </RhineButton>
-        <RhineButton size="compact" variant={tab === "procurement" ? "primary" : "default"} onClick={() => onTabChange("procurement")}>
-          {t("industry.workbench.tabProcurement")}
+        <RhineButton
+          size="compact"
+          variant={tab === "procurement" ? "primary" : "default"}
+          onClick={() => onTabChange("procurement")}
+          title={tabProcurementLabel}
+        >
+          {tabProcurementLabel}
         </RhineButton>
-        <RhineButton size="compact" variant={tab === "params" ? "primary" : "default"} onClick={() => onTabChange("params")}>
-          {t("industry.workbench.tabParams")}
+        <RhineButton
+          size="compact"
+          variant={tab === "params" ? "primary" : "default"}
+          onClick={() => onTabChange("params")}
+          title={tabParamsLabel}
+        >
+          {tabParamsLabel}
         </RhineButton>
       </div>
       <div className="flex items-center gap-1">

@@ -41,7 +41,7 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
               ? t("query.asset.baseline", { date: dashboard.asset_baseline_date })
               : ""}
           </span>
-          <RhineButton size="compact" onClick={onRefresh}>
+          <RhineButton size="compact" onClick={onRefresh} title={t("query.common.refresh")}>
             {t("query.common.refresh")}
           </RhineButton>
         </div>
@@ -56,8 +56,11 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
                 className="w-2 h-2 rounded-full"
                 style={{ background: tokenToCssColor(row.color_token) }}
               />
-              <span className="text-[var(--text-primary)] truncate">{row.label}</span>
-              <span className="text-right text-[var(--text-primary)] truncate">
+              <span className="text-[var(--text-primary)] truncate" title={row.label}>{row.label}</span>
+              <span
+                className="text-right text-[var(--text-primary)] truncate"
+                title={row.value_text || "—"}
+              >
                 {row.value_text || "—"}
               </span>
               <span
@@ -68,6 +71,7 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
                     ? "text-[var(--accent-green)]"
                     : "text-[var(--accent-red)]"
                 }`}
+                title={row.delta_text}
               >
                 {row.delta_text}
               </span>
@@ -95,6 +99,7 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
                 key={m.key}
                 type="button"
                 onClick={() => onToggleSeries(m.key)}
+                title={m.label}
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] cursor-pointer transition-opacity ${
                   hidden ? "opacity-40" : "opacity-100"
                 }`}
@@ -123,6 +128,7 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
               key={k}
               type="button"
               onClick={() => onRangeChange(k)}
+              title={lbl}
               className={`flex-1 py-0.5 text-[11px] rounded-[2px] border cursor-pointer ${
                 rangeKey === k
                   ? "bg-[var(--primary)] text-[var(--text-on-primary)] border-[var(--primary)] font-medium"
