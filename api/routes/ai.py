@@ -18,9 +18,9 @@ from fastapi.responses import StreamingResponse
 
 from core.container import get_container
 from core.logger import log
-from services import ai_chat_store, ai_image, ai_providers
-from services.ai_client import AiClient, AiClientError, AiResponse, AiUsage
-from services.ai_settings import (
+from services.ai import ai_chat_store, ai_image, ai_providers
+from services.ai.ai_client import AiClient, AiClientError, AiResponse, AiUsage
+from services.ai.ai_settings import (
     AiConfig,
     detect_local_providers,
     is_configured,
@@ -28,7 +28,7 @@ from services.ai_settings import (
     mask_key,
     save_ai_config,
 )
-from services.ai_tools import (
+from services.ai.tools import (
     TOOLS,
     build_system_prompt,
     call,
@@ -772,7 +772,7 @@ def _apply_proposal_core(
 ) -> dict[str, Any]:
     """执行单条提案落盘，返回 `{ok, kind, ids, note, target_nav, undo_record}`（不操作撤销栈与幂等表）。"""
     from services import plan_service, watchlist_manager
-    from services.ai_proposals import plan_rows, watchlist_rows
+    from services.ai.ai_proposals import plan_rows, watchlist_rows
     from services.trade_cart_service import TradeCartService
 
     kind = str(proposal.get("kind") or "")
@@ -1204,7 +1204,7 @@ def undo_ai_proposal(payload: dict[str, Any] | None = None) -> dict[str, Any]:
 @router.post("/proposals/multibuy")
 def proposal_multibuy(payload: dict[str, Any]) -> dict[str, Any]:
     """将采购提案条目格式化为 EVE Multibuy 剪贴板文本。"""
-    from services.ai_proposals import format_purchase_multibuy
+    from services.ai.ai_proposals import format_purchase_multibuy
 
     source = payload.get("proposal") or payload.get("items") or payload
     text = format_purchase_multibuy(source)

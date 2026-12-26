@@ -21,7 +21,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from core.logger import log
-from services import ai_providers, user_settings
+from services import user_settings
+from services.ai import ai_providers
 
 __all__ = [
     "DEFAULT_BASE_URL",
@@ -89,7 +90,7 @@ class AiConfig:
     price_in: float = DEFAULT_PRICE_IN
     price_out: float = DEFAULT_PRICE_OUT
     timeout: float = DEFAULT_TIMEOUT
-    #: 供应商预设 id（见 `services.ai_providers`）
+    #: 供应商预设 id（见 `services.ai.ai_providers`）
     provider: str = "custom"
     #: 上次「获取模型」拉到的 id 列表（只是候选，真正用的是 model）
     models: list[str] = field(default_factory=list)

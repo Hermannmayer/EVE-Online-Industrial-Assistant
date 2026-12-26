@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from services.ai_tools.common import JITA_RID, _names
+from services.ai.tools.common import JITA_RID, _names
 
 
 def _h_purchase_propose(args: dict[str, Any]) -> dict[str, Any]:
     """按 BOM 缺口生成采购清单提案（**不可应用**：采购由计划派生，见 ai_proposals 说明）。"""
     from services import inventory_manager
-    from services.ai_proposals import build_purchase_proposal
+    from services.ai.ai_proposals import build_purchase_proposal
     from services.bom_expander import expand_bom
 
     type_id = int(args["type_id"])
@@ -43,7 +43,7 @@ def _h_purchase_propose(args: dict[str, Any]) -> dict[str, Any]:
 def _h_plan_propose_build(args: dict[str, Any]) -> dict[str, Any]:
     """把「能造什么」包装成可应用的计划提案（**不写库**，写库只由用户点应用触发）。"""
     from services import inventory_manager
-    from services.ai_proposals import build_proposal
+    from services.ai.ai_proposals import build_proposal
     from services.bom_expander import reverse_lookup
 
     hangar_id = int(args["hangar_id"])
@@ -55,7 +55,7 @@ def _h_plan_propose_build(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_watchlist_propose(args: dict[str, Any]) -> dict[str, Any]:
     """把推荐关注的物品包装成可勾选的关注提案（不写库，用户点应用才调用 watchlist_manager）。"""
-    from services.ai_proposals import build_watchlist_proposal
+    from services.ai.ai_proposals import build_watchlist_proposal
 
     region_id = int(args.get("region_id") or JITA_RID)
     raw_ids = [int(tid) for tid in (args.get("type_ids") or [])][:20]
@@ -79,7 +79,7 @@ def _h_watchlist_propose(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_plan_propose_custom(args: dict[str, Any]) -> dict[str, Any]:
     """生成自定义生产计划提案（不写库，用户点应用后才落盘）。"""
-    from services.ai_proposals import build_custom_plan_proposal
+    from services.ai.ai_proposals import build_custom_plan_proposal
 
     hangar_id = int(args.get("hangar_id") or 0)
     raw_items = list(args.get("items") or [])[:20]
@@ -104,7 +104,7 @@ def _h_plan_propose_custom(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_plan_propose_update(args: dict[str, Any]) -> dict[str, Any]:
     """生成修改已有生产计划的提案（不写库，用户点应用后才落盘）。"""
-    from services.ai_proposals import build_plan_update_proposal
+    from services.ai.ai_proposals import build_plan_update_proposal
 
     raw_updates = list(args.get("updates") or [])[:20]
     return build_plan_update_proposal(
@@ -115,7 +115,7 @@ def _h_plan_propose_update(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_watchlist_propose_update(args: dict[str, Any]) -> dict[str, Any]:
     """生成修改市场关注阈值/备注的提案（不写库，用户点应用后才落盘）。"""
-    from services.ai_proposals import build_watchlist_update_proposal
+    from services.ai.ai_proposals import build_watchlist_update_proposal
 
     raw_updates = list(args.get("updates") or [])[:20]
     tids = [int(u.get("type_id") or 0) for u in raw_updates if isinstance(u, dict) and int(u.get("type_id") or 0) > 0]
@@ -137,7 +137,7 @@ def _h_watchlist_propose_update(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_trade_propose_cart(args: dict[str, Any]) -> dict[str, Any]:
     """生成加入跨区搬砖购物车的提案（不写库，用户点应用后才落盘）。"""
-    from services.ai_proposals import build_trade_cart_proposal
+    from services.ai.ai_proposals import build_trade_cart_proposal
 
     raw_items = list(args.get("items") or [])[:20]
     tids = [int(it.get("type_id") or it.get("id") or 0) for it in raw_items if isinstance(it, dict)]

@@ -9,8 +9,8 @@ from typing import Any
 
 from core.constants import PLAN_ACTIVE_STATUSES, PLAN_TERMINAL_STATUSES
 from core.logger import log
-from services.ai_tools.common import ToolArgumentError, ToolSpec
-from services.ai_tools.industry_tools import (
+from services.ai.tools.common import ToolArgumentError, ToolSpec
+from services.ai.tools.industry_tools import (
     _h_analytics_startable_or_propose,
     _h_contract_inspect,
     _h_contract_list,
@@ -30,7 +30,7 @@ from services.ai_tools.industry_tools import (
     _h_research_roi,
     _h_trade_batch_plan,
 )
-from services.ai_tools.inventory_tools import (
+from services.ai.tools.inventory_tools import (
     _h_analytics_appraise,
     _h_analytics_blueprints,
     _h_analytics_investment,
@@ -45,7 +45,7 @@ from services.ai_tools.inventory_tools import (
     _h_item_search,
     _h_orders_open,
 )
-from services.ai_tools.market_tools import (
+from services.ai.tools.market_tools import (
     _h_esi_sync_status,
     _h_market_advice,
     _h_market_analyze,
@@ -60,7 +60,7 @@ from services.ai_tools.market_tools import (
     _h_trade_arbitrage,
     _h_watchlist_list,
 )
-from services.ai_tools.proposal_tools import (
+from services.ai.tools.proposal_tools import (
     _h_plan_propose_build,
     _h_plan_propose_custom,
     _h_plan_propose_update,
@@ -847,7 +847,7 @@ def call(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     tool_name = str(name)
     if tool_name.startswith("mcp."):
-        from services.ai_mcp import call_mcp_tool
+        from services.ai.ai_mcp import call_mcp_tool
 
         return call_mcp_tool(tool_name, dict(args or {}))
 
@@ -898,7 +898,7 @@ def tool_schemas(*, include_mcp: bool = False) -> list[dict[str, Any]]:
         for spec in TOOLS.values()
     ]
     if include_mcp:
-        from services.ai_mcp import list_mcp_tools
+        from services.ai.ai_mcp import list_mcp_tools
 
         for mcp_tool in list_mcp_tools():
             schemas.append(

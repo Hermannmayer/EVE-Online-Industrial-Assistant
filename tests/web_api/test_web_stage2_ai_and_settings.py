@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from api.routes import ai as ai_route
-from services import ai_chat_store, ai_client, ai_settings
+from services.ai import ai_chat_store, ai_client, ai_settings
 
 pytestmark = pytest.mark.web_api
 

@@ -27,8 +27,8 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 from core.logger import log
-from services.ai_providers import find_provider
-from services.ai_settings import AiConfig, validate_base_url, verify_resolved_host
+from services.ai.ai_providers import find_provider
+from services.ai.ai_settings import AiConfig, validate_base_url, verify_resolved_host
 
 __all__ = ["AiClient", "AiClientError", "AiResponse", "AiUsage", "is_reasoning_model"]
 

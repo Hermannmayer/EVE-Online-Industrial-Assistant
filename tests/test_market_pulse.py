@@ -18,14 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from services import (
-    ai_brief_service,
-    ai_market,
-    ai_tools,
-    market_advice_service,
-    market_chain_service,
-    market_movers_service,
-)
+from services import market_advice_service, market_chain_service, market_movers_service
+from services.ai import ai_brief_service, ai_market
+from services.ai import tools as ai_tools
 from services.schema_migrations import _migrate_mkt_v5_to_v6
 
 # ── Shared DB fixture helpers ──────────────────────────────────────────────
@@ -638,7 +633,7 @@ def test_ai_tools_market_pulse_envelopes_and_readonly(tool_name: str) -> None:
 
 def test_parse_llm_brief_json_handles_think_tags_prose_and_trailing_commas() -> None:
     """_parse_llm_brief_json 兼容推理模型 <think> 标签、前后说明、代码块、尾逗号与外层包装。"""
-    from services.ai_brief_service import _parse_llm_brief_json
+    from services.ai.ai_brief_service import _parse_llm_brief_json
 
     raw_think = """<think>先检查快照 {fake: 1} 再输出</think>
 以下为研判结果：

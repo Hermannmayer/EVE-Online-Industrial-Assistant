@@ -96,13 +96,13 @@ def test_modular_monolith_domain_isolation() -> None:
         "inventory": ("inventory_", "hangar_", "blueprint_inventory"),
     }
     allowed_cross_edges: set[tuple[str, str, str]] = {
-        ("industry", "ai", "services.ai_tools.common"),
-        ("industry", "ai", "services.ai_tools.inventory_tools"),
-        ("industry", "ai", "services.ai_tools.market_tools"),
-        ("industry", "ai", "services.ai_tools.proposal_tools"),
+        ("industry", "ai", "services.ai.tools.common"),
+        ("industry", "ai", "services.ai.tools.inventory_tools"),
+        ("industry", "ai", "services.ai.tools.market_tools"),
+        ("industry", "ai", "services.ai.tools.proposal_tools"),
         ("industry", "inventory", "services.hangar_industry_config"),
         ("industry", "inventory", "services.inventory_manager"),
-        ("inventory", "ai", "services.ai_tools.common"),
+        ("inventory", "ai", "services.ai.tools.common"),
         ("inventory", "industry", "services.plan_category"),
         ("inventory", "industry", "services.plan_job_kinds"),
     }

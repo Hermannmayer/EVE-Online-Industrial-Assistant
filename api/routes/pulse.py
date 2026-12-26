@@ -2052,7 +2052,7 @@ def ai_brief_preview(
     rid = int(region_id)
 
     try:
-        from services.ai_brief_service import _collect_market_brief_snapshot
+        from services.ai.ai_brief_service import _collect_market_brief_snapshot
 
         snap = _collect_market_brief_snapshot(sc)
     except Exception:
@@ -2095,7 +2095,7 @@ def ai_brief_preview(
 def get_ai_brief_profile() -> dict[str, Any]:
     """读取用户 AI 交易画像（资金规模 / 主攻方向 / 风险偏好）。"""
     try:
-        from services.ai_brief_service import _load_ai_trading_profile
+        from services.ai.ai_brief_service import _load_ai_trading_profile
 
         return dict(_load_ai_trading_profile())
     except Exception:
@@ -2107,7 +2107,7 @@ def get_ai_brief_profile() -> dict[str, Any]:
 def update_ai_brief_profile(payload: dict[str, Any]) -> dict[str, Any]:
     """更新并持久化用户 AI 交易画像。"""
     try:
-        from services.ai_brief_service import (
+        from services.ai.ai_brief_service import (
             _load_ai_trading_profile,
             _normalize_profile_capital,
             _normalize_profile_focus,
@@ -2134,7 +2134,7 @@ def generate_ai_brief(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     if sc not in ("market", "watchlist", "inventory", "all"):
         sc = "market"
 
-    from services.ai_brief_service import (
+    from services.ai.ai_brief_service import (
         _build_fallback_market_brief,
         _collect_market_brief_snapshot,
         _detect_ai_brief_mode_label,
@@ -2162,13 +2162,13 @@ def generate_ai_brief(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     cards: list[dict[str, Any]] = []
 
     try:
-        from services import ai_settings
+        from services.ai import ai_settings
 
         config = ai_settings.load_ai_config()
         if _is_ai_brief_ready(config):
-            from services import ai_chat_store
-            from services.ai_client import AiClient
-            from services.ai_tools import build_system_prompt
+            from services.ai import ai_chat_store
+            from services.ai.ai_client import AiClient
+            from services.ai.tools import build_system_prompt
 
             compact_snap: dict[str, Any] = {}
             for k, v in (snap or {}).items():
@@ -2240,7 +2240,7 @@ def generate_ai_brief(payload: dict[str, Any] | None = None) -> dict[str, Any]:
 def get_ai_brief_history(limit: int = Query(default=30, ge=1, le=200)) -> dict[str, Any]:
     """返回最近 AI 研判卡片的 7 日历史复盘列表与 KPI 胜率统计。"""
     try:
-        from services.ai_brief_service import _compute_ai_brief_history_stats, _load_ai_brief_history
+        from services.ai.ai_brief_service import _compute_ai_brief_history_stats, _load_ai_brief_history
 
         rows = _load_ai_brief_history(limit=int(limit))
         stats = _compute_ai_brief_history_stats(rows)

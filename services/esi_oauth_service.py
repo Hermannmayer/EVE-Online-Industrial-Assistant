@@ -114,7 +114,7 @@ def _ensure_tokens_table() -> None:
 
 
 def _decode_token_field(value: str | None) -> str:
-    from services.ai_settings import decrypt_secret
+    from services.ai.ai_settings import decrypt_secret
 
     text = str(value or "")
     if not text:
@@ -173,7 +173,7 @@ def save_token_row(
     access_expires_at: str,
 ) -> None:
     """加密写入或更新 `esi_tokens` 绑定行。"""
-    from services.ai_settings import encrypt_secret
+    from services.ai.ai_settings import encrypt_secret
 
     _ensure_tokens_table()
     enc_refresh = encrypt_secret(refresh_token)

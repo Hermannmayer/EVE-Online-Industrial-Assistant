@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from services.ai_tools.common import JITA_RID, TRADE_HUBS, _names
+from services.ai.tools.common import JITA_RID, TRADE_HUBS, _names
 from services.database_manager import get_db
 
 
@@ -129,8 +129,8 @@ def _h_trade_arbitrage(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_market_analyze(args: dict[str, Any]) -> dict[str, Any]:
-    """单物品市场画像：趋势 / 波动 / 流动性 / 竞争度（算术在 services.ai_market）。"""
-    from services.ai_market import analyze
+    """单物品市场画像：趋势 / 波动 / 流动性 / 竞争度（算术在 services.ai.ai_market）。"""
+    from services.ai.ai_market import analyze
 
     type_id = int(args["type_id"])
     region_id = int(args.get("region_id") or JITA_RID)

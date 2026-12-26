@@ -9,7 +9,8 @@ import time
 from typing import Any
 
 from core.logger import log
-from services import ai_brief_repo, ai_settings, inventory_manager
+from services import inventory_manager
+from services.ai import ai_brief_repo, ai_settings
 
 _BRIEF_SNAPSHOT_CACHE: dict[tuple[str, int, int], tuple[float, dict[str, Any]]] = {}
 _BRIEF_SNAPSHOT_LOCK = threading.Lock()

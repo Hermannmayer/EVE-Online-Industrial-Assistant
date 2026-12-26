@@ -258,7 +258,7 @@ def isolate_char_config(tmp_path, monkeypatch):
 def isolate_user_settings(tmp_path, monkeypatch):
     """把 settings.json 与聊天历史指向临时文件，测试不写用户真实数据。"""
     monkeypatch.setattr("services.user_settings.SETTINGS_PATH", str(tmp_path / "settings.json"))
-    monkeypatch.setattr("services.ai_chat_store.history_path", lambda: str(tmp_path / "ai_chat_history.json"))
+    monkeypatch.setattr("services.ai.ai_chat_store.history_path", lambda: str(tmp_path / "ai_chat_history.json"))
     yield
 
 

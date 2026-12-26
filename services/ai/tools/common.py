@@ -124,7 +124,7 @@ def ai_tool(
 def _as_of(type_id: int | None = None, region_id: int | None = None) -> str | None:
     """价格快照时间 —— 优先按本次查询的 type_id/region_id 精确取，缺省时回退全局最新时间。"""
     try:
-        from services import ai_tools as _ai_tools_pkg
+        from services.ai import tools as _ai_tools_pkg
 
         with _ai_tools_pkg.get_db().connect("mkt") as conn:
             row = None
@@ -153,7 +153,7 @@ def _names(type_ids: list[int]) -> dict[int, str]:
         return {}
     result: dict[int, str] = {}
     try:
-        from services import ai_tools as _ai_tools_pkg
+        from services.ai import tools as _ai_tools_pkg
 
         db = _ai_tools_pkg.get_db()
         if hasattr(db, "query_by_ids"):

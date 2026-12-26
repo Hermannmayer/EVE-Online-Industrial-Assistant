@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from api import app as api_app
 from api import events as api_events
 from services import (
-    ai_settings,
     char_config_resolver,
     database_manager,
     db_backup,
@@ -22,6 +21,7 @@ from services import (
     trade_cart_service,
     user_settings,
 )
+from services.ai import ai_settings
 from services.event_bus import get_event_bus
 from services.schema_migrations import DB_SCHEMA_VERSIONS, ensure_schema
 

@@ -20,8 +20,10 @@ from unittest.mock import patch
 import pytest
 
 from domain.ai_metrics import VERDICT_BUILD, VERDICT_HOLD, AppraisalRow, appraise, score_investment
-from services import ai_image, ai_proposals, ai_settings, ai_tools, user_settings
-from services.ai_client import AiClient, AiClientError, _http_message, is_reasoning_model
+from services import user_settings
+from services.ai import ai_image, ai_proposals, ai_settings
+from services.ai import tools as ai_tools
+from services.ai.ai_client import AiClient, AiClientError, _http_message, is_reasoning_model
 
 pytestmark = pytest.mark.fast
 
@@ -613,7 +615,7 @@ def test_ssrf_ipv6_mapped_private_and_error_sanitization() -> None:
 
 
 def test_local_provider_zero_key_and_lan_policy() -> None:
-    from services.ai_settings import AiConfig, validate_base_url
+    from services.ai.ai_settings import AiConfig, validate_base_url
 
     ollama_cfg = AiConfig(provider="ollama", base_url="http://127.0.0.1:11434/v1", model="qwen2.5:14b", api_key="")
     assert ollama_cfg.requires_api_key is False
@@ -625,7 +627,7 @@ def test_local_provider_zero_key_and_lan_policy() -> None:
 
 
 def test_think_stream_splitter_across_chunk_boundaries() -> None:
-    from services.ai_client import _ThinkStreamSplitter
+    from services.ai.ai_client import _ThinkStreamSplitter
 
     splitter = _ThinkStreamSplitter()
     events: list[tuple[str, str]] = []
@@ -639,8 +641,8 @@ def test_think_stream_splitter_across_chunk_boundaries() -> None:
 
 
 def test_multi_protocol_payloads_and_sanitization() -> None:
-    from services.ai_client import AiClient, _sanitize_error_detail
-    from services.ai_settings import AiConfig
+    from services.ai.ai_client import AiClient, _sanitize_error_detail
+    from services.ai.ai_settings import AiConfig
 
     # Anthropic omits temperature/top_p/top_k
     anth = AiClient(
@@ -672,7 +674,7 @@ def test_multi_protocol_payloads_and_sanitization() -> None:
 
 def test_chat_store_strips_base64_image_payload(tmp_path, monkeypatch) -> None:
     """会话持久化时剥离内联 base64 图片，只保留可恢复的文本消息。"""
-    from services import ai_chat_store
+    from services.ai import ai_chat_store
 
     monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(tmp_path))
     ai_chat_store.clear()
@@ -683,7 +685,7 @@ def test_chat_store_strips_base64_image_payload(tmp_path, monkeypatch) -> None:
 
 
 def test_chat_store_multi_session_and_persistent_proposals(tmp_path, monkeypatch) -> None:
-    from services import ai_chat_store
+    from services.ai import ai_chat_store
 
     monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(tmp_path))
     ai_chat_store.clear()
@@ -736,7 +738,7 @@ def test_verify_resolved_host_allows_tun_fake_ip_for_https_only(monkeypatch) -> 
 
 
 def test_p3_format_purchase_multibuy_accepts_items_and_proposal_dict():
-    from services.ai_proposals import format_purchase_multibuy
+    from services.ai.ai_proposals import format_purchase_multibuy
 
     items = [{"name": "三钛合金", "runs": 1000}]
     assert "三钛合金" in format_purchase_multibuy(items)

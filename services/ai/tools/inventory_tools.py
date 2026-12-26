@@ -12,7 +12,7 @@ from domain.ai_metrics import (
     competitiveness,
     score_investment,
 )
-from services.ai_tools.common import JITA_RID, _names
+from services.ai.tools.common import JITA_RID, _names
 from services.database_manager import get_db
 
 

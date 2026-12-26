@@ -7,9 +7,9 @@ handler 必须只读（有静态测试扫描写 SQL）；参数先按 JSON Schem
 
 from __future__ import annotations
 
-from services.ai_tools.common import JITA_RID, TRADE_HUBS, ToolArgumentError, ToolSpec, _as_of, _names
-from services.ai_tools.inventory_tools import _appraisal_rows, _merge_appraisal_rows
-from services.ai_tools.registry import (
+from services.ai.tools.common import JITA_RID, TRADE_HUBS, ToolArgumentError, ToolSpec, _as_of, _names
+from services.ai.tools.inventory_tools import _appraisal_rows, _merge_appraisal_rows
+from services.ai.tools.registry import (
     SYSTEM_PROMPT,
     TOOLS,
     _coerce,

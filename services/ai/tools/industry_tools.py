@@ -5,13 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from core.constants import PLAN_ACTIVE_STATUSES
-from services.ai_tools.common import JITA_RID, ToolArgumentError, _names
-from services.ai_tools.inventory_tools import (
+from services.ai.tools.common import JITA_RID, ToolArgumentError, _names
+from services.ai.tools.inventory_tools import (
     _h_analytics_appraise,
     _h_analytics_startable,
     _h_inventory_summary,
 )
-from services.ai_tools.market_tools import (
+from services.ai.tools.market_tools import (
     _h_market_advice,
     _h_market_analyze,
     _h_market_history,
@@ -19,7 +19,7 @@ from services.ai_tools.market_tools import (
     _h_market_price,
     _h_market_pulse_overview,
 )
-from services.ai_tools.proposal_tools import _h_plan_propose_build
+from services.ai.tools.proposal_tools import _h_plan_propose_build
 from services.database_manager import get_db
 
 
@@ -389,7 +389,7 @@ def _h_contract_inspect(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_trade_batch_plan(args: dict[str, Any]) -> dict[str, Any]:
     """批量评估一组物品跨商贸枢纽的搬砖方案（价差、资金占用、总体积、建议跳数）。"""
-    from services.ai_tools.common import TRADE_HUBS
+    from services.ai.tools.common import TRADE_HUBS
 
     raw_ids = [int(tid) for tid in (args.get("type_ids") or []) if int(tid) > 0][:30]
     if not raw_ids:

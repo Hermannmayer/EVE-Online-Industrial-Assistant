@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from core.logger import log
-from services.ai_settings import validate_base_url
+from services.ai.ai_settings import validate_base_url
 
 __all__ = ["McpServerConfig", "McpToolDef", "call_mcp_tool", "list_mcp_tools", "load_mcp_servers"]
 
