@@ -1,0 +1,97 @@
+"""user.db 备份与恢复路由。"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
+
+from core.logger import log
+from core.paths import USR_DB_PATH
+from services.infra import db_backup, user_settings
+
+from .common import _remove_temp_file
+
+router = APIRouter()
+
+
+@router.get("/backups")
+def list_backups() -> dict[str, Any]:
+    """列出 user.db 历史备份文件与备份目录。"""
+    bdir = str(db_backup.backup_dir())
+    items: list[dict[str, Any]] = []
+    for raw_path in db_backup.list_backups():
+        p = Path(raw_path)
+        try:
+            st = p.stat()
+            items.append(
+                {
+                    "filename": p.name,
+                    "path": str(p),
+                    "mtime": st.st_mtime,
+                    "size": st.st_size,
+                }
+            )
+        except OSError:
+            log.debug("读取备份文件元数据失败: %s", raw_path, exc_info=True)
+    return {"backup_dir": bdir, "items": items}
+
+
+@router.post("/backups/create")
+def create_backup() -> dict[str, Any]:
+    """立即执行一次 user.db 备份。"""
+    keep = user_settings.get_backup_keep()
+    path = db_backup.backup_user_db(keep=keep)
+    if not path:
+        raise HTTPException(status_code=500, detail="创建 user.db 备份失败")
+    return {"ok": True, "path": str(path), "keep": keep}
+
+
+@router.post("/backups/restore")
+def restore_backup(payload: dict[str, Any]) -> dict[str, Any]:
+    """还原指定的备份文件到 user.db。"""
+    target = str(payload.get("path") or "").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="缺少备份文件路径")
+    db_backup.restore_user_db(target)
+    return {"ok": True, "restored": target}
+
+
+@router.get("/backups/export")
+def export_backup() -> FileResponse:
+    """导出剥离 esi_tokens 后的干净 user.db 副本并在下载完成后清理临时文件。"""
+    if not Path(USR_DB_PATH).exists():
+        raise HTTPException(status_code=404, detail="user.db 不存在")
+    fd, temp_path = tempfile.mkstemp(prefix="user-export-", suffix=".db")
+    os.close(fd)
+    exported = db_backup.export_user_db(temp_path)
+    if not exported:
+        _remove_temp_file(temp_path)
+        raise HTTPException(status_code=500, detail="导出 user.db 失败")
+    return FileResponse(
+        path=exported,
+        filename="user.db",
+        media_type="application/octet-stream",
+        background=BackgroundTask(_remove_temp_file, exported),
+    )
+
+
+@router.post("/backups/open-dir")
+def open_backup_dir() -> dict[str, Any]:
+    """在系统文件管理器中打开备份目录。"""
+    target = Path(db_backup.backup_dir())
+    target.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        os.startfile(str(target))  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(target)])
+    else:
+        subprocess.Popen(["xdg-open", str(target)])
+    return {"ok": True, "path": str(target)}
