@@ -3,25 +3,29 @@
  */
 
 import React from "react";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { applyAppLanguage } from "../../i18n";
+import { apiSend } from "../../lib/api";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { RhineIcon } from "../ui/RhineIcon";
 import type { JobSnapshot, PriceFreshness, SyncDomain } from "../../stores/useShellStore";
 
 const HUB_NAMES = new Set<string>(TRADE_HUBS.map((h) => h.name));
 
-function formatRegionLabel(regions: string[]): string {
+function formatRegionLabel(regions: string[], t: TFunction): string {
   const valid = regions.filter((r) => HUB_NAMES.has(r));
-  if (valid.length === HUB_NAMES.size && HUB_NAMES.size > 0) return "区域: 全部";
-  if (valid.length === 0) return "区域: 无";
-  if (valid.length <= 2) return `区域: ${valid.join(", ")}`;
-  return `区域: ${valid.slice(0, 2).join(", ")} +${valid.length - 2}`;
+  if (valid.length === HUB_NAMES.size && HUB_NAMES.size > 0) return t("shell.regionAll");
+  if (valid.length === 0) return t("shell.regionNone");
+  const value = valid.length <= 2 ? valid.join(", ") : `${valid.slice(0, 2).join(", ")} +${valid.length - 2}`;
+  return t("shell.region", { value });
 }
 
-function formatPriceAgeLabel(label: string): string {
+function formatPriceAgeLabel(label: string, t: TFunction): string {
   const trimmed = (label || "").trim();
-  if (!trimmed) return "价格: 暂无数据";
-  if (trimmed.startsWith("价格:") || trimmed.startsWith("价格：")) return trimmed;
-  return `价格: ${trimmed}`;
+  if (!trimmed) return t("shell.priceNone");
+  const value = trimmed.replace(/^(价格|Prices)[:：]\s*/, "");
+  return t("shell.price", { value });
 }
 
 interface AppShellToolbarProps {
@@ -64,15 +68,30 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
   onRunSync,
   onToggleRegion,
   onToggleAutoUpdate,
-}) => (
+}) => {
+  const { t, i18n } = useTranslation();
+  const toggleLanguage = () => {
+    const next = i18n.resolvedLanguage?.startsWith("en") ? "zh-CN" : "en-US";
+    applyAppLanguage(next);
+    void apiSend("PATCH", "/api/system/settings", { language: next });
+  };
+  return (
   <div
     style={{ height: "max(36px, calc(var(--fs-base) + 24px))", fontSize: "var(--fs-base)" }}
     className="shrink-0 flex items-center justify-end gap-2 px-3 bg-[var(--bg-surface)]/90 border-b border-[var(--border)]"
   >
     <button
       type="button"
+      onClick={toggleLanguage}
+      title={t("shell.language")}
+      className="mr-auto flex items-center gap-1 px-2 py-1 rounded-[2px] bg-transparent border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+    >
+      <span className="whitespace-nowrap">{t("shell.switchLanguage")}</span>
+    </button>
+    <button
+      type="button"
       onClick={onToggleAi}
-      title={aiConfigured ? "AI 助手 (Ctrl+/)" : "尚未配置 AI，点击前往设置"}
+      title={aiConfigured ? t("shell.aiTitleConfigured") : t("shell.aiTitleUnconfigured")}
       style={{
         fontSize: "var(--fs-base)",
         color: aiOpen ? "var(--primary)" : "var(--text-primary)",
@@ -80,13 +99,13 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
       className="flex items-center gap-1 px-2 py-1 rounded-[2px] bg-transparent border-0 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
     >
       <RhineIcon name="star" size={13} />
-      <span className="whitespace-nowrap">{aiOpen ? "隐藏 AI" : "AI 助手"}</span>
+      <span className="whitespace-nowrap">{aiOpen ? t("shell.hideAi") : t("shell.ai")}</span>
     </button>
 
     <div ref={syncMenuRef} className="relative">
       <button
         type="button"
-        title="数据同步中心（行情 / 历史 / 工业指数 / LP / 区域与自动拉取）"
+        title={t("shell.syncCenter")}
         onClick={onToggleSyncMenu}
         style={{
           fontSize: "var(--fs-base)",
@@ -104,8 +123,8 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
         )}
         <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
           {isSyncBusy
-            ? `同步中 · ${activeSyncJob?.message || activeSyncJob?.title || "处理中"}`
-            : `${formatPriceAgeLabel(priceFreshness.label)} · ${formatRegionLabel(updateRegions).replace(/^区域:\s*/, "")}`}
+            ? t("shell.syncing", { message: activeSyncJob?.message || activeSyncJob?.title || t("shell.processing") })
+            : `${formatPriceAgeLabel(priceFreshness.label, t)} · ${formatRegionLabel(updateRegions, t).replace(/^(区域:|Regions:)\s*/, "")}`}
         </span>
         <RhineIcon name="caret-down" size={11} />
       </button>
@@ -121,7 +140,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
               <div className="min-w-0 flex items-center gap-2">
                 <RhineIcon name="arrows-clockwise" size={13} className="animate-spin text-[var(--accent-cyan)] shrink-0" />
                 <span className="text-[12px] text-[var(--text-bright)] truncate">
-                  {activeSyncJob?.message || activeSyncJob?.title || "正在同步…"}
+                  {activeSyncJob?.message || activeSyncJob?.title || t("shell.syncingEllipsis")}
                 </span>
               </div>
               <button
@@ -129,7 +148,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                 onClick={() => void onCancelSync()}
                 className="shrink-0 px-2 py-0.5 rounded-[2px] text-[11px] bg-[var(--accent-red)]/15 text-[var(--accent-red)] border border-[var(--accent-red)]/50 hover:bg-[var(--accent-red)]/25 cursor-pointer"
               >
-                停止
+                {t("shell.stop")}
               </button>
             </div>
           ) : (
@@ -140,9 +159,9 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
             >
               <span className="flex items-center gap-2 font-semibold text-[var(--text-bright)]">
                 <RhineIcon name="lightning" size={13} className="text-[var(--primary)]" />
-                智能增量同步
+                {t("shell.smartSync")}
               </span>
-              <span className="text-[11px] text-[var(--text-secondary)]">按过期项自动补齐</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{t("shell.smartSyncHint")}</span>
             </button>
           )}
 
@@ -163,7 +182,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                     : typeof raw.last_updated === "string" && raw.last_updated
                     ? raw.last_updated
                     : "";
-                const ageText = rawAge || (isFresh ? "新鲜" : "待更新");
+                const ageText = rawAge || (isFresh ? t("shell.fresh") : t("shell.stale"));
                 const domainKey = String(raw.domain ?? raw.key ?? d.label);
                 return (
                   <div
@@ -187,7 +206,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                         onClick={() => void onRunSync(domainKey, true)}
                         className="px-1.5 py-0.5 rounded-[2px] text-[10px] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                       >
-                        刷新
+                        {t("shell.refresh")}
                       </button>
                     </div>
                   </div>
@@ -199,7 +218,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
           {/* 段 3：内嵌行情拉取区域 & 自动更新配置 */}
           <div className="border-t border-[var(--border)]/70 pt-2 space-y-2">
             <div className="space-y-1">
-              <div className="text-[11px] text-[var(--text-secondary)] px-1">行情拉取区域（勾选要同步的星域）</div>
+              <div className="text-[11px] text-[var(--text-secondary)] px-1">{t("shell.regionsTitle")}</div>
               <div className="flex flex-wrap gap-1 px-1">
                 {TRADE_HUBS.map((hub) => {
                   const active = updateRegions.includes(hub.name);
@@ -222,7 +241,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
               </div>
             </div>
             <div className="flex items-center justify-between px-1 pt-0.5">
-              <span className="text-[11px] text-[var(--text-secondary)]">定时自动拉取实时行情</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{t("shell.autoUpdate")}</span>
               <button
                 type="button"
                 onClick={onToggleAutoUpdate}
@@ -240,4 +259,5 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
       )}
     </div>
   </div>
-);
+  );
+};

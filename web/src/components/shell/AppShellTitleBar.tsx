@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineIcon } from "../ui/RhineIcon";
 import { WindowPinButton } from "../ui/RhineControls";
 
@@ -26,7 +27,9 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
   onClose,
   onMouseDown,
   onDoubleClick,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <header
     onMouseDown={onMouseDown}
     onDoubleClick={onDoubleClick}
@@ -46,7 +49,7 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
         className="font-bold tracking-wide text-[var(--text-bright)] truncate"
         style={{ fontSize: "var(--fs-md)" }}
       >
-        EVE 商人助手
+        {t("app.title")}
       </span>
       {pinnedOnTop && (
         <span
@@ -63,7 +66,7 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
           color: "color-mix(in srgb, var(--primary) 72%, transparent)",
         }}
       >
-        // RHINE LAB TERMINAL
+        {t("app.subtitle")}
       </span>
     </div>
     <div className="no-drag flex items-center h-full shrink-0">
@@ -72,12 +75,12 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
           compact
           pinned={pinnedOnTop}
           onToggle={onTogglePin}
-          title={pinnedOnTop ? "取消窗口置顶" : "窗口置顶（点击切换开/关）"}
+          title={pinnedOnTop ? t("shell.unpin") : t("shell.pin")}
         />
       </div>
       <button
         type="button"
-        title="最小化"
+        title={t("shell.minimize")}
         onClick={onMinimize}
         className="h-full w-10 flex items-center justify-center cursor-default text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
       >
@@ -85,7 +88,7 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
       </button>
       <button
         type="button"
-        title={maximized ? "还原" : "最大化"}
+        title={maximized ? t("shell.restore") : t("shell.maximize")}
         onClick={onMaximize}
         className="h-full w-10 flex items-center justify-center cursor-default text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
       >
@@ -93,7 +96,7 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
       </button>
       <button
         type="button"
-        title="关闭"
+        title={t("shell.close")}
         onClick={onClose}
         className="h-full w-10 flex items-center justify-center cursor-default text-[var(--text-primary)] hover:bg-[var(--accent-red)] hover:text-white transition-colors"
       >
@@ -101,4 +104,5 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
       </button>
     </div>
   </header>
-);
+  );
+};

@@ -4,6 +4,7 @@
 
 import React from "react";
 import { motion } from "motion/react";
+import { useTranslation } from "react-i18next";
 import { NAV_ITEMS, type NavKey } from "../../theme/tokens";
 import { RhineIcon } from "../ui/RhineIcon";
 
@@ -39,7 +40,9 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
   onOpenHangar,
   onOpenChar,
   onOpenSystem,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <motion.aside
     animate={{ width: navWidth }}
     transition={{ duration: 0.15, ease: "easeOut" }}
@@ -51,7 +54,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
       onClick={onToggleLogoStyle}
       onMouseEnter={() => onLogoHoverChange(true)}
       onMouseLeave={() => onLogoHoverChange(false)}
-      title="点击切换 Logo 样式 (Cell / Plate)"
+      title={t("shell.logoStyle")}
       style={{ width: navCollapsed ? 44 : 132, height: navCollapsed ? 38 : 44 }}
       className="relative mx-auto mt-3 mb-3 flex items-center justify-center shrink-0 cursor-pointer bg-transparent border-0 p-0"
     >
@@ -144,7 +147,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
             key={item.key}
             type="button"
             onClick={() => onSelectNav(item.key)}
-            title={navCollapsed ? item.label : undefined}
+            title={navCollapsed ? t(`nav.${item.key}`) : undefined}
             style={{
               height: "max(28px, calc(var(--fs-base) + 16px))",
               fontSize: "var(--fs-base)",
@@ -168,7 +171,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
               />
             )}
             <RhineIcon name={item.icon} size={16} color={item.accentVar} />
-            {!navCollapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
+            {!navCollapsed && <span className="truncate flex-1 text-left">{t(`nav.${item.key}`)}</span>}
             {!navCollapsed && item.key === "watchlist" && aiAlertBadge > 0 && (
               <span
                 style={{ fontSize: "var(--fs-xs)" }}
@@ -187,46 +190,47 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
       <button
         type="button"
         onClick={onToggleNavCollapsed}
-        title={navCollapsed ? "展开导航栏" : "收起导航栏以扩大工作区"}
+        title={navCollapsed ? t("shell.expandTitle") : t("shell.collapseTitle")}
         style={{ fontSize: "var(--fs-sm)", height: "max(24px, calc(var(--fs-sm) + 13px))" }}
         className="w-full mb-1 flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--row-hover-bg)] hover:text-[var(--text-bright)] rounded-[2px] cursor-pointer transition-colors"
       >
-        <span>{navCollapsed ? "»" : "« 收起侧栏"}</span>
+        <span>{navCollapsed ? t("shell.expandSidebar") : t("shell.collapseSidebar")}</span>
       </button>
       {!navCollapsed && (
         <div className="flex items-center justify-center gap-0.5 h-[50px]">
           <button
             type="button"
-            title="机库设置：所在星系 / 设施类型 / 改装件 / 设施税 / 默认机库"
+            title={t("shell.hangarSettings")}
             onClick={onOpenHangar}
             style={{ fontSize: "var(--fs-xs)" }}
             className="w-[46px] h-[46px] flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
           >
             <RhineIcon name="warehouse" size={18} />
-            <span>机库</span>
+            <span>{t("shell.hangarShort")}</span>
           </button>
           <button
             type="button"
-            title="人物设置"
+            title={t("shell.charSettings")}
             onClick={onOpenChar}
             style={{ fontSize: "var(--fs-xs)" }}
             className="w-[46px] h-[46px] flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
           >
             <RhineIcon name="user" size={18} />
-            <span>人物</span>
+            <span>{t("shell.charShort")}</span>
           </button>
           <button
             type="button"
-            title="系统设置"
+            title={t("shell.systemSettings")}
             onClick={onOpenSystem}
             style={{ fontSize: "var(--fs-xs)" }}
             className="w-[46px] h-[46px] flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
           >
             <RhineIcon name="gear-six" size={18} />
-            <span>系统</span>
+            <span>{t("shell.systemShort")}</span>
           </button>
         </div>
       )}
     </div>
   </motion.aside>
-);
+  );
+};

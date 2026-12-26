@@ -3,6 +3,7 @@
  */
 
 import { create } from "zustand";
+import { applyAppLanguage } from "../i18n";
 import { apiGet, apiSend } from "../lib/api";
 import {
   type AccentId,
@@ -322,6 +323,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
           ? status.ai_configured
           : get().aiConfigured;
       applyDomTheme(themeId, rhine.accent, fontSize);
+      applyAppLanguage(settings.language);
       set({
         initialized: true,
         themeId,
