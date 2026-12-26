@@ -229,6 +229,9 @@ export interface ChildCounts {
 export interface BlueprintCellInfo {
   text: string;
   tip: string;
+  boundCount: number;
+  needCount: number;
+  shortBy: number;
 }
 
 export interface StatusDisplay {

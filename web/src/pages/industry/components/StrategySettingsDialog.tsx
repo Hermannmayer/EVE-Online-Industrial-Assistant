@@ -1,6 +1,7 @@
 /** 工业策略配置弹窗：定价口径、挂买单净差价门槛、一键最优与排线策略、价格快照保存。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import type { StrategyDraft } from "../types";
@@ -34,26 +35,32 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
   onSavePrices,
   onSave,
 }) => {
+  const { t } = useTranslation();
+  const priceTypeLabel = (pt: { value: string; label: string }) => {
+    if (pt.value === "sell") return t("industry.priceType.sell");
+    if (pt.value === "buy") return t("industry.priceType.buy");
+    return pt.label;
+  };
   return (
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="工业策略配置"
-      subtitle="持久化到 settings.json，采购小助手、BOM 决策与「一键全部最优」共用"
+      title={t("industry.strategy.title")}
+      subtitle={t("industry.strategy.subtitle")}
       width={520}
       footer={
         <div className="flex items-center justify-between w-full">
           <RhineButton size="compact" onClick={onSavePrices}>
-            保存价格快照
+            {t("industry.strategy.savePrices")}
           </RhineButton>
           <div className="flex items-center gap-2">
-            <RhineButton onClick={() => onOpenChange(false)}>取消</RhineButton>
+            <RhineButton onClick={() => onOpenChange(false)}>{t("industry.common.cancel")}</RhineButton>
             <RhineButton
               variant="primary"
               disabled={strategySaving}
               onClick={onSave}
             >
-              {strategySaving ? "保存中..." : "保存并应用"}
+              {strategySaving ? t("industry.common.saving") : t("industry.common.saveAndApply")}
             </RhineButton>
           </div>
         </div>
@@ -61,9 +68,9 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
     >
       <div className="space-y-4 text-[12px]">
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold text-[var(--text-secondary)]">定价口径</div>
+          <div className="text-[11px] font-semibold text-[var(--text-secondary)]">{t("industry.strategy.pricingBasis")}</div>
           <div className="flex items-center gap-2">
-            <span className="w-10 text-[var(--text-secondary)]">材料</span>
+            <span className="w-10 text-[var(--text-secondary)]">{t("industry.strategy.materials")}</span>
             <select
               value={strategyDraft.mat_hub}
               onChange={(e) => setStrategyDraft((d) => ({ ...d, mat_hub: e.target.value }))}
@@ -78,9 +85,9 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
               onChange={(e) => setStrategyDraft((d) => ({ ...d, mat_price_type: e.target.value as "sell" | "buy" | "tiered" }))}
               className="h-7 w-28 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
             >
-              <option value="tiered">智能分级</option>
+              <option value="tiered">{t("industry.price.modeTiered")}</option>
               {priceTypes.map((pt) => (
-                <option key={pt.value} value={pt.value}>{pt.label}</option>
+                <option key={pt.value} value={pt.value}>{priceTypeLabel(pt)}</option>
               ))}
             </select>
             <input
@@ -91,11 +98,11 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
               value={strategyDraft.mat_mult}
               onChange={(e) => setStrategyDraft((d) => ({ ...d, mat_mult: e.target.value }))}
               className="w-16 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
-              title="材料价格系数"
+              title={t("industry.strategy.materialMultiplierTip")}
             />
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-10 text-[var(--text-secondary)]">成品</span>
+            <span className="w-10 text-[var(--text-secondary)]">{t("industry.strategy.product")}</span>
             <select
               value={strategyDraft.prod_hub}
               onChange={(e) => setStrategyDraft((d) => ({ ...d, prod_hub: e.target.value }))}
@@ -111,7 +118,7 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
               className="h-7 w-28 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
             >
               {priceTypes.map((pt) => (
-                <option key={pt.value} value={pt.value}>{pt.label}</option>
+                <option key={pt.value} value={pt.value}>{priceTypeLabel(pt)}</option>
               ))}
             </select>
             <input
@@ -122,22 +129,24 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
               value={strategyDraft.prod_mult}
               onChange={(e) => setStrategyDraft((d) => ({ ...d, prod_mult: e.target.value }))}
               className="w-16 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
-              title="成品价格系数"
+              title={t("industry.strategy.productMultiplierTip")}
             />
           </div>
         </div>
 
         <div className="space-y-2 pt-3 border-t border-[var(--border)]/60">
           <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
-            挂买单净差价门槛（智能分级下生效，未达标自动归入拖卖单）
+            {t("industry.strategy.buyThresholdHeader")}
           </div>
           <div className="grid grid-cols-3 gap-2">
             <label className="space-y-1">
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] text-[var(--text-secondary)]">
-                  买单中介费 (%)
+                  {t("industry.strategy.buyBrokerPct")}
                   {!buyBrokerIsManual && buyBrokerSource ? (
-                    <span className="ml-1 text-[10px] text-[var(--accent-green)]">自动·{buyBrokerSource}</span>
+                    <span className="ml-1 text-[10px] text-[var(--accent-green)]">
+                      {t("industry.strategy.brokerAuto", { source: buyBrokerSource })}
+                    </span>
                   ) : null}
                 </span>
                 {strategyDraft.buy_order_broker_pct.trim() !== "" && (
@@ -146,7 +155,7 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
                     onClick={() => setStrategyDraft((d) => ({ ...d, buy_order_broker_pct: "" }))}
                     className="text-[10px] text-[var(--primary)] hover:underline cursor-pointer"
                   >
-                    恢复读角色
+                    {t("industry.strategy.resetBroker")}
                   </button>
                 )}
               </div>
@@ -155,14 +164,14 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
                 step="0.05"
                 min="0"
                 max="10"
-                placeholder={`自动 ${buyBrokerPct}%`}
+                placeholder={t("industry.strategy.brokerPlaceholder", { pct: buyBrokerPct })}
                 value={strategyDraft.buy_order_broker_pct}
                 onChange={(e) => setStrategyDraft((d) => ({ ...d, buy_order_broker_pct: e.target.value }))}
                 className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] tabular-nums"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] text-[var(--text-secondary)]">最低净省钱率 (%)</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.strategy.minNetSavePct")}</span>
               <input
                 type="number"
                 step="0.5"
@@ -174,7 +183,7 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] text-[var(--text-secondary)]">最低净省钱额 (M)</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.strategy.minNetSaveAmount")}</span>
               <input
                 type="number"
                 step="0.5"
@@ -188,10 +197,10 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
         </div>
 
         <div className="space-y-2 pt-3 border-t border-[var(--border)]/60">
-          <div className="text-[11px] font-semibold text-[var(--text-secondary)]">一键最优与排线策略</div>
+          <div className="text-[11px] font-semibold text-[var(--text-secondary)]">{t("industry.strategy.optimalHeader")}</div>
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1">
-              <span className="text-[11px] text-[var(--text-secondary)]">自制最低省钱比例 (%)</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.strategy.minMakeSavePct")}</span>
               <input
                 type="number"
                 step="0.5"
@@ -203,7 +212,7 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] text-[var(--text-secondary)]">自制最低省钱额 (M)</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.strategy.minMakeSaveAmount")}</span>
               <input
                 type="number"
                 step="0.5"
@@ -214,24 +223,24 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] text-[var(--text-secondary)]">子项目标工期上限</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.strategy.targetChildDuration")}</span>
               <select
                 value={strategyDraft.target_child_hours}
                 onChange={(e) => setStrategyDraft((d) => ({ ...d, target_child_hours: e.target.value }))}
                 className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
               >
-                <option value="0">不自动拆并行</option>
-                <option value="12">≤ 12 小时</option>
-                <option value="24">≤ 1 天</option>
-                <option value="48">≤ 2 天</option>
-                <option value="72">≤ 3 天</option>
-                <option value="168">≤ 7 天</option>
-                <option value="336">≤ 14 天</option>
-                <option value="720">≤ 30 天</option>
+                <option value="0">{t("industry.strategy.noAutoParallel")}</option>
+                <option value="12">{t("industry.strategy.leHours", { hours: 12 })}</option>
+                <option value="24">{t("industry.strategy.leDays", { days: 1 })}</option>
+                <option value="48">{t("industry.strategy.leDays", { days: 2 })}</option>
+                <option value="72">{t("industry.strategy.leDays", { days: 3 })}</option>
+                <option value="168">{t("industry.strategy.leDays", { days: 7 })}</option>
+                <option value="336">{t("industry.strategy.leDays", { days: 14 })}</option>
+                <option value="720">{t("industry.strategy.leDays", { days: 30 })}</option>
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] text-[var(--text-secondary)]">蓝图复用策略</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.strategy.bpReuse")}</span>
               <select
                 value={strategyDraft.bp_reuse_strategy}
                 onChange={(e) =>
@@ -242,9 +251,9 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
                 }
                 className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
               >
-                <option value="slot_saver">省槽位优先</option>
-                <option value="speed">工期优先</option>
-                <option value="clear_scraps">清仓零碎</option>
+                <option value="slot_saver">{t("industry.strategy.bpReuseOption.slotSaver")}</option>
+                <option value="speed">{t("industry.strategy.bpReuseOption.speed")}</option>
+                <option value="clear_scraps">{t("industry.strategy.bpReuseOption.clearScraps")}</option>
               </select>
             </label>
           </div>

@@ -1,5 +1,6 @@
 /** 工业计划行右键菜单项构造：状态流转、备料、工作台、批量拆解/并行、复制蓝图名与级联删除。 */
 
+import { useTranslation } from "react-i18next";
 import { copyToClipboard, formatBlueprintGameName } from "../../../lib/desktop";
 import type { RhineMenuItem } from "../../../components/ui/RhineContextMenu";
 import { isDoneStatus, isReadyStatus, isRunningStatus, toSimplePlan } from "../helpers";
@@ -16,6 +17,7 @@ interface Params {
 }
 
 export function useIndustryRowMenu({ toggleGroupCollapse, setWorkbenchPlanId, pushToast, actions, dialogs }: Params) {
+  const { t } = useTranslation();
   const { handleStatusAction, handleBatchMaterialsReady, handleDelete } = actions;
   const {
     setPartialTarget,
@@ -28,7 +30,7 @@ export function useIndustryRowMenu({ toggleGroupCollapse, setWorkbenchPlanId, pu
   return (row: ExtendedPlanRow, targets: ExtendedPlanRow[]): RhineMenuItem[] => {
     if (row._synthetic) {
       const gid = Number(row.group_id ?? row.group_number ?? -1);
-      return [{ key: "toggle-group", label: "展开/折叠共享组件", onClick: () => toggleGroupCollapse(gid) }];
+      return [{ key: "toggle-group", label: t("industry.rowMenu.toggleShared"), onClick: () => toggleGroupCollapse(gid) }];
     }
     const st = (row.status || "pending").toLowerCase();
     const simpleTargets = targets.map(toSimplePlan);
@@ -38,33 +40,42 @@ export function useIndustryRowMenu({ toggleGroupCollapse, setWorkbenchPlanId, pu
     if (st === "pending") {
       items.push({
         key: "start-plan",
-        label: targets.length > 1 ? `项目启动 (${targets.length} 项)` : "项目启动",
+        label:
+          targets.length > 1
+            ? t("industry.rowMenu.startWithCount", { count: targets.length })
+            : t("industry.rowMenu.start"),
         onClick: () => void handleStatusAction(targets, "start"),
       });
       if ((row.parallels ?? 1) > 1) {
-        items.push({ key: "partial-start", label: "部分启动...", onClick: () => setPartialTarget(row) });
+        items.push({ key: "partial-start", label: t("industry.rowMenu.partialStart"), onClick: () => setPartialTarget(row) });
       }
     } else if (isRunningStatus(st)) {
       items.push({
         key: "complete-now",
-        label: targets.length > 1 ? `立即完成 (${targets.length} 项)` : "立即完成（不等倒计时）",
+        label:
+          targets.length > 1
+            ? t("industry.rowMenu.completeNowWithCount", { count: targets.length })
+            : t("industry.rowMenu.completeNow"),
         onClick: () => setCompleteTargets(targets),
       });
       items.push({
         key: "revert-plan",
-        label: "撤销启动（返还材料）",
+        label: t("industry.rowMenu.revert"),
         onClick: () => void handleStatusAction(targets, "revert"),
       });
     } else if (isReadyStatus(st)) {
       items.push({
         key: "complete-ready",
-        label: targets.length > 1 ? `批量下线 (${targets.length} 项)` : "下线",
+        label:
+          targets.length > 1
+            ? t("industry.rowMenu.deliverWithCount", { count: targets.length })
+            : t("industry.rowMenu.deliver"),
         onClick: () => setCompleteTargets(targets),
       });
     } else if (isDoneStatus(st)) {
       items.push({
         key: "reuse-plan",
-        label: "设为待生产（复用）",
+        label: t("industry.rowMenu.reuse"),
         onClick: () => void handleStatusAction(targets, "reset_for_reuse"),
       });
     }
@@ -72,23 +83,26 @@ export function useIndustryRowMenu({ toggleGroupCollapse, setWorkbenchPlanId, pu
     const isReadyFlag = Boolean(row.materials_ready);
     items.push({
       key: "toggle-ready",
-      label: isReadyFlag ? "取消勾选备料" : "勾选备料",
+      label: isReadyFlag ? t("industry.rowMenu.materialsReadyOff") : t("industry.rowMenu.materialsReadyOn"),
       onClick: () => void handleBatchMaterialsReady(targets, isReadyFlag ? 0 : 1),
     });
 
     items.push({
       key: "open-workbench",
-      label: "打开决策工作台",
+      label: t("industry.rowMenu.openWorkbench"),
       onClick: () => setWorkbenchPlanId(row.id),
     });
 
     items.push({
       key: "smart-adjust",
-      label: "批量拆解 / 并行调整",
+      label: t("industry.rowMenu.smartAdjust"),
       children: [
         {
           key: "decompose",
-          label: motherTargets.length > 1 ? `母项拆解（${motherTargets.length} 项）` : "母项拆解（BOM 递归）",
+          label:
+            motherTargets.length > 1
+              ? t("industry.rowMenu.decomposeWithCount", { count: motherTargets.length })
+              : t("industry.rowMenu.decompose"),
           onClick: () => {
             const list = motherTargets.length > 0 ? motherTargets : [row];
             setDecomposeTargets(list.map(toSimplePlan));
@@ -96,29 +110,35 @@ export function useIndustryRowMenu({ toggleGroupCollapse, setWorkbenchPlanId, pu
         },
         {
           key: "mass-parallel",
-          label: targets.length > 1 ? `大规模产线排程 (${targets.length} 项)` : "大规模产线排程",
+          label:
+            targets.length > 1
+              ? t("industry.rowMenu.massParallelWithCount", { count: targets.length })
+              : t("industry.rowMenu.massParallel"),
           onClick: () => setParallelTargets(simpleTargets),
         },
         ...(row.category === "invention" || row.activity === "invention"
-          ? [{ key: "invention-outcome", label: "T2 发明结果结算", onClick: () => setInventionOutcomeTarget(toSimplePlan(row)) }]
+          ? [{ key: "invention-outcome", label: t("industry.rowMenu.inventionOutcome"), onClick: () => setInventionOutcomeTarget(toSimplePlan(row)) }]
           : []),
       ],
     });
 
     items.push({
       key: "copy-bp",
-      label: "复制蓝图名称",
+      label: t("industry.rowMenu.copyBlueprintName"),
       onClick: () => {
         const name = formatBlueprintGameName(String(row.bp_name ?? row.product_name ?? ""));
         void copyToClipboard(name);
-        pushToast("已复制蓝图名", name, "success");
+        pushToast(t("industry.rowMenu.copiedBlueprintName"), name, "success");
       },
     });
 
     items.push({ key: "sep-del", divider: true });
     items.push({
       key: "delete-plan",
-      label: targets.length > 1 ? `删除产线 (${targets.length} 项，级联)` : "删除产线（级联）",
+      label:
+        targets.length > 1
+          ? t("industry.rowMenu.deleteWithCount", { count: targets.length })
+          : t("industry.rowMenu.delete"),
       danger: true,
       onClick: () => void handleDelete(targets),
     });

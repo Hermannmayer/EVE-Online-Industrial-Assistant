@@ -1,6 +1,7 @@
 /** 工业制造页的数据变更动作：新增/更新/删除计划、状态流转、批量工具与可开工填充。 */
 
 import { useCallback, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import { toSimplePlan } from "../helpers";
@@ -44,6 +45,7 @@ export function useIndustryActions({
   setEditingCell,
   dialogs,
 }: Params) {
+  const { t } = useTranslation();
   const [quickQuery, setQuickQuery] = useState("");
   const [quickHits, setQuickHits] = useState<SuggestHit[]>([]);
   const [optimizingAll, setOptimizingAll] = useState(false);
@@ -59,7 +61,7 @@ export function useIndustryActions({
         if (!clean) return;
         const hits = await apiGet<SuggestHit[]>(`/api/query/suggest?q=${encodeURIComponent(clean)}&limit=5`);
         if (!hits || hits.length === 0) {
-          pushToast("未找到物品", `未能匹配「${clean}」`, "warning");
+          pushToast(t("industry.actions.notFound"), t("industry.actions.notFoundMsg", { name: clean }), "warning");
           return;
         }
         tid = hits[0].type_id;
@@ -74,10 +76,10 @@ export function useIndustryActions({
         runs: 1,
         parallels: 1,
       });
-      pushToast("快速添加成功", label, "success");
+      pushToast(t("industry.actions.quickAddSuccess"), label, "success");
       loadPlans();
     } catch (err) {
-      pushToast("添加失败", String(err), "error");
+      pushToast(t("industry.actions.addFailed"), String(err), "error");
     }
   };
 
@@ -130,8 +132,10 @@ export function useIndustryActions({
     setQuickQuery("");
     setQuickHits([]);
     pushToast(
-      "剪贴板批量添加完成",
-      `成功添加 ${added} 项${skipped > 0 ? `，未匹配/跳过 ${skipped} 行` : ""}`,
+      t("industry.actions.pasteDone"),
+      `${t("industry.actions.pasteDoneMsg", { count: added })}${
+        skipped > 0 ? t("industry.actions.pasteSkipped", { count: skipped }) : ""
+      }`,
       added > 0 ? "success" : "warning"
     );
     if (added > 0) loadPlans();
@@ -143,7 +147,7 @@ export function useIndustryActions({
       if (toastTitle) pushToast(toastTitle, `#${planId}`, "success");
       loadPlans(true);
     } catch (err) {
-      pushToast("更新计划失败", String(err), "error");
+      pushToast(t("industry.actions.updateFailed"), String(err), "error");
     }
   };
 
@@ -154,10 +158,14 @@ export function useIndustryActions({
       await Promise.all(
         valid.map((r) => apiSend("PATCH", `/api/industry/plans/${r.id}`, { materials_ready: ready }))
       );
-      pushToast(ready ? "已勾选备料" : "已取消备料", `共更新 ${valid.length} 条计划`, "success");
+      pushToast(
+        ready ? t("industry.actions.materialsReadyOn") : t("industry.actions.materialsReadyOff"),
+        t("industry.actions.plansUpdatedMsg", { count: valid.length }),
+        "success"
+      );
       loadPlans(true);
     } catch (err) {
-      pushToast("更新备料状态失败", String(err), "error");
+      pushToast(t("industry.actions.materialsFailed"), String(err), "error");
     }
   };
 
@@ -178,17 +186,30 @@ export function useIndustryActions({
           { action, ...(extra ?? {}) }
         );
         if (res.ok) okCount += 1;
-        else failMsg = res.message || res.reason || "操作被拒绝";
+        else failMsg = res.message || res.reason || t("industry.actions.rejected");
       } catch (err) {
         failMsg = String(err);
       }
     }
-    const label = action === "start" ? "启动产线" : action === "revert" ? "撤销启动" : "重置复用";
+    const label =
+      action === "start"
+        ? t("industry.actions.actionStart")
+        : action === "revert"
+        ? t("industry.actions.actionRevert")
+        : t("industry.actions.actionReset");
     if (okCount > 0) {
-      pushToast(label, `成功 ${okCount}/${valid.length} 条`, okCount === valid.length ? "success" : "warning");
+      pushToast(
+        label,
+        t("industry.actions.statusSuccessMsg", { ok: okCount, total: valid.length }),
+        okCount === valid.length ? "success" : "warning"
+      );
       loadPlans();
     } else {
-      pushToast(`${label}未生效`, failMsg || "状态流转失败", "warning");
+      pushToast(
+        t("industry.actions.actionNotEffective", { label }),
+        failMsg || t("industry.actions.statusFailed"),
+        "warning"
+      );
     }
   };
 
@@ -198,11 +219,11 @@ export function useIndustryActions({
     const desc =
       valid.length === 1
         ? `#${valid[0].id} (${valid[0].product_name ?? valid[0].bp_name ?? ""})`
-        : `${valid.length} 条选中的生产计划`;
+        : t("industry.actions.deleteSelectedDesc", { count: valid.length });
     const ok = await useShellStore.getState().openConfirm({
-      title: "删除生产计划",
-      message: `确定删除 ${desc} 及其连带子项吗？（不会返还已扣库存材料）`,
-      confirmText: "确认删除",
+      title: t("industry.actions.deleteTitle"),
+      message: t("industry.actions.deleteMessage", { desc }),
+      confirmText: t("industry.actions.deleteConfirm"),
       danger: true,
     });
     if (!ok) return;
@@ -212,11 +233,11 @@ export function useIndustryActions({
         const res = await apiSend<{ deleted_ids?: number[] }>("DELETE", `/api/industry/plans/${r.id}`);
         removed += res.deleted_ids?.length ?? 1;
       } catch (err) {
-        pushToast("删除失败", String(err), "error");
+        pushToast(t("industry.actions.deleteFailed"), String(err), "error");
       }
     }
     clearSelection();
-    pushToast("已删除产线", `共移除 ${removed} 条记录`, "success");
+    pushToast(t("industry.actions.deleted"), t("industry.actions.deletedMsg", { count: removed }), "success");
     loadPlans();
   };
 
@@ -244,17 +265,22 @@ export function useIndustryActions({
     }>("POST", "/api/industry/plans/apply-optimal-all")
       .then((res) => {
         pushToast(
-          "一键全部最优完成",
-          `已优化 ${res.applied} 项 · 已最优 ${res.unchanged} 项 · 跳过手调 ${res.skipped_manual} 项${
-            res.split_children ? ` · 并行拆线 ${res.split_children} 条` : ""
-          }`,
+          t("industry.actions.optimizeDone"),
+          t("industry.actions.optimizeDoneMsg", {
+            applied: res.applied,
+            unchanged: res.unchanged,
+            skipped: res.skipped_manual,
+            split: res.split_children
+              ? ` · ${t("industry.actions.optimizeSplit", { count: res.split_children })}`
+              : "",
+          }),
           "success"
         );
         loadPlans(true);
         loadBlueprintAuditSummary();
       })
       .catch((err) => {
-        pushToast("一键最优失败", String(err), "error");
+        pushToast(t("industry.actions.optimizeFailed"), String(err), "error");
       })
       .finally(() => setOptimizingAll(false));
   };
@@ -277,13 +303,17 @@ export function useIndustryActions({
           ],
         });
         const r = res as { created?: number };
-        pushToast("已加入计划", `${it.name} × ${it.runs}（创建 ${r.created ?? 1} 条）`, "success");
+        pushToast(
+          t("industry.dialogs.addedToPlan"),
+          t("industry.actions.addedMsg", { name: it.name, runs: it.runs, count: r.created ?? 1 }),
+          "success"
+        );
         loadPlans(true);
       } catch (err) {
-        pushToast("加入计划失败", String(err), "error");
+        pushToast(t("industry.actions.addToPlanFailed"), String(err), "error");
       }
     },
-    [startableHangarId, pushToast, loadPlans]
+    [startableHangarId, pushToast, loadPlans, t]
   );
 
   const handleAutoBindAll = () => {
@@ -293,13 +323,13 @@ export function useIndustryActions({
     )
       .then((res) => {
         pushToast(
-          "一键自动绑定完成",
-          `已为 ${res.bound_plans} 条计划绑定最佳库存蓝图（共检查 ${res.total_checked} 条）`,
+          t("industry.actions.autoBindDone"),
+          t("industry.actions.autoBindDoneMsg", { bound: res.bound_plans, checked: res.total_checked }),
           "success"
         );
         loadPlans(true);
       })
-      .catch((err) => pushToast("自动绑图失败", String(err), "error"));
+      .catch((err) => pushToast(t("industry.actions.autoBindFailed"), String(err), "error"));
   };
 
   const handleAutoAssignChars = () => {
@@ -310,14 +340,16 @@ export function useIndustryActions({
     )
       .then((res) => {
         pushToast(
-          "自动分配角色完成",
-          `已分配 ${res.assigned} 条待产计划${res.overflow > 0 ? `（${res.overflow} 条超出总槽位待排队）` : ""}`,
+          t("industry.actions.autoAssignDone"),
+          `${t("industry.actions.autoAssignDoneMsg", { assigned: res.assigned })}${
+            res.overflow > 0 ? t("industry.actions.autoAssignOverflow", { count: res.overflow }) : ""
+          }`,
           res.overflow > 0 ? "info" : "success"
         );
         loadPlans(true);
         loadBlueprintAuditSummary();
       })
-      .catch((err) => pushToast("自动分配角色失败", String(err), "error"));
+      .catch((err) => pushToast(t("industry.actions.autoAssignFailed"), String(err), "error"));
   };
 
   const handleBatchDecomposeMothers = () => {
@@ -328,7 +360,7 @@ export function useIndustryActions({
         Number(r.indent ?? r.child_level ?? r.sub_level ?? 0) === 0
     );
     if (mothers.length === 0) {
-      pushToast("提示", "请先选择母项计划", "info");
+      pushToast(t("industry.actions.notice"), t("industry.actions.selectMotherFirst"), "info");
       return;
     }
     dialogs.setDecomposeTargets(mothers.map(toSimplePlan));
@@ -344,7 +376,7 @@ export function useIndustryActions({
     const fallback = plans.filter((r) => !r._synthetic && (r.status || "pending").toLowerCase() === "pending");
     const targets = picked.length > 0 ? picked : fallback;
     if (targets.length === 0) {
-      pushToast("提示", "当前没有可排程的待产计划", "info");
+      pushToast(t("industry.actions.notice"), t("industry.actions.noPendingPlans"), "info");
       return;
     }
     dialogs.setParallelTargets(targets.map(toSimplePlan));

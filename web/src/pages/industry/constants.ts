@@ -11,27 +11,34 @@ export interface CategoryIconMeta {
 
 export const DEFAULT_HUBS = ["Jita", "Amarr", "Dodixie", "Rens", "Hek"];
 export const DEFAULT_PRICE_TYPES = [
-  { value: "sell", label: "卖单" },
-  { value: "buy", label: "买单" },
+  { value: "sell", label: "industry.priceType.sell" },
+  { value: "buy", label: "industry.priceType.buy" },
 ];
 
 export const STATUS_OPTIONS = ["全部", "待排", "运行中", "待下线", "已完成"] as const;
+export const STATUS_OPTION_KEYS: Record<string, string> = {
+  "全部": "industry.statusFilter.all",
+  "待排": "industry.statusFilter.pending",
+  "运行中": "industry.statusFilter.running",
+  "待下线": "industry.statusFilter.ready",
+  "已完成": "industry.statusFilter.completed",
+};
 export const CATEGORY_OPTIONS = [
-  { value: "", label: "全部类别" },
-  { value: "manufacturing", label: "制造" },
-  { value: "copying", label: "拷贝" },
-  { value: "invention", label: "发明" },
-  { value: "reaction", label: "反应" },
-  { value: "research", label: "研究" },
+  { value: "", label: "industry.category.all" },
+  { value: "manufacturing", label: "industry.category.manufacturing" },
+  { value: "copying", label: "industry.category.copying" },
+  { value: "invention", label: "industry.category.invention" },
+  { value: "reaction", label: "industry.category.reaction" },
+  { value: "research", label: "industry.category.research" },
 ] as const;
 
 export const STATUS_LABELS: Record<string, string> = {
-  pending: "待生产",
-  in_progress: "生产中",
-  ready: "待下线",
-  completed: "已完成",
-  running: "生产中",
-  done: "已完成",
+  pending: "industry.status.pending",
+  in_progress: "industry.status.inProgress",
+  ready: "industry.status.ready",
+  completed: "industry.status.completed",
+  running: "industry.status.inProgress",
+  done: "industry.status.completed",
 };
 
 export const CATEGORY_ICON_META: Record<string, CategoryIconMeta> = {
@@ -73,25 +80,25 @@ export const GANTT_BAR_COLORS = [
 
 export const PLAN_COLUMNS: PlanColumnDef[] = [
   { index: 0, title: "☐", defaultWidth: 34, minWidth: 30, align: "center", sortable: true, numeric: true, sortKey: "materials_ready" },
-  { index: 1, title: "类别", defaultWidth: 46, minWidth: 40, align: "center", sortable: true, sortKey: "category" },
-  { index: 2, title: "图标", defaultWidth: 44, minWidth: 40, align: "center", sortable: false },
-  { index: 3, title: "产品", defaultWidth: 230, minWidth: 180, align: "left", sortable: true, sortKey: "product_name" },
-  { index: 4, title: "备注", defaultWidth: 110, minWidth: 56, align: "left", sortable: true, sortKey: "notes" },
-  { index: 5, title: "组号", defaultWidth: 54, minWidth: 44, align: "center", sortable: true, numeric: true, sortKey: "group_id" },
-  { index: 6, title: "子级", defaultWidth: 48, minWidth: 40, align: "center", sortable: true, numeric: true, sortKey: "child_level" },
-  { index: 7, title: "状态", defaultWidth: 96, minWidth: 68, align: "center", sortable: true, sortKey: "status" },
-  { index: 8, title: "人物", defaultWidth: 96, minWidth: 56, align: "left", sortable: true, sortKey: "char_name" },
-  { index: 9, title: "流程", defaultWidth: 70, minWidth: 52, align: "center", sortable: true, numeric: true, sortKey: "runs" },
-  { index: 10, title: "蓝图", defaultWidth: 152, minWidth: 96, align: "left", sortable: true, numeric: true, sortKey: "me_level" },
-  { index: 11, title: "时长", defaultWidth: 96, minWidth: 64, align: "left", sortable: true, numeric: true, sortKey: "calculated_time" },
-  { index: 12, title: "产能", defaultWidth: 88, minWidth: 56, align: "right", sortable: true, numeric: true, sortKey: "daily_output" },
-  { index: 13, title: "设施", defaultWidth: 104, minWidth: 56, align: "right", sortable: true, sortKey: "facility" },
-  { index: 14, title: "输出", defaultWidth: 92, minWidth: 56, align: "right", sortable: true, sortKey: "output_hangar" },
-  { index: 15, title: "成本", defaultWidth: 102, minWidth: 64, align: "right", sortable: true, numeric: true, sortKey: "material_cost" },
-  { index: 16, title: "自制成本/件", defaultWidth: 102, minWidth: 76, align: "right", sortable: true, numeric: true, sortKey: "make_cost" },
-  { index: 17, title: "利润", defaultWidth: 102, minWidth: 64, align: "right", sortable: true, numeric: true, sortKey: "profit" },
-  { index: 18, title: "市场利润率%", defaultWidth: 90, minWidth: 74, align: "right", sortable: true, numeric: true, sortKey: "market_margin" },
-  { index: 19, title: "个人利润率%", defaultWidth: 90, minWidth: 74, align: "right", sortable: true, numeric: true, sortKey: "personal_margin" },
+  { index: 1, title: "industry.columns.category", defaultWidth: 46, minWidth: 40, align: "center", sortable: true, sortKey: "category" },
+  { index: 2, title: "industry.columns.icon", defaultWidth: 44, minWidth: 40, align: "center", sortable: false },
+  { index: 3, title: "industry.columns.product", defaultWidth: 230, minWidth: 180, align: "left", sortable: true, sortKey: "product_name" },
+  { index: 4, title: "industry.columns.notes", defaultWidth: 110, minWidth: 56, align: "left", sortable: true, sortKey: "notes" },
+  { index: 5, title: "industry.columns.group", defaultWidth: 54, minWidth: 44, align: "center", sortable: true, numeric: true, sortKey: "group_id" },
+  { index: 6, title: "industry.columns.childLevel", defaultWidth: 48, minWidth: 40, align: "center", sortable: true, numeric: true, sortKey: "child_level" },
+  { index: 7, title: "industry.columns.status", defaultWidth: 96, minWidth: 68, align: "center", sortable: true, sortKey: "status" },
+  { index: 8, title: "industry.columns.character", defaultWidth: 96, minWidth: 56, align: "left", sortable: true, sortKey: "char_name" },
+  { index: 9, title: "industry.columns.runs", defaultWidth: 70, minWidth: 52, align: "center", sortable: true, numeric: true, sortKey: "runs" },
+  { index: 10, title: "industry.columns.blueprint", defaultWidth: 152, minWidth: 96, align: "left", sortable: true, numeric: true, sortKey: "me_level" },
+  { index: 11, title: "industry.columns.duration", defaultWidth: 96, minWidth: 64, align: "left", sortable: true, numeric: true, sortKey: "calculated_time" },
+  { index: 12, title: "industry.columns.capacity", defaultWidth: 88, minWidth: 56, align: "right", sortable: true, numeric: true, sortKey: "daily_output" },
+  { index: 13, title: "industry.columns.facility", defaultWidth: 104, minWidth: 56, align: "right", sortable: true, sortKey: "facility" },
+  { index: 14, title: "industry.columns.output", defaultWidth: 92, minWidth: 56, align: "right", sortable: true, sortKey: "output_hangar" },
+  { index: 15, title: "industry.columns.cost", defaultWidth: 102, minWidth: 64, align: "right", sortable: true, numeric: true, sortKey: "material_cost" },
+  { index: 16, title: "industry.columns.makeCostPerUnit", defaultWidth: 102, minWidth: 76, align: "right", sortable: true, numeric: true, sortKey: "make_cost" },
+  { index: 17, title: "industry.columns.profit", defaultWidth: 102, minWidth: 64, align: "right", sortable: true, numeric: true, sortKey: "profit" },
+  { index: 18, title: "industry.columns.marketMargin", defaultWidth: 90, minWidth: 74, align: "right", sortable: true, numeric: true, sortKey: "market_margin" },
+  { index: 19, title: "industry.columns.personalMargin", defaultWidth: 90, minWidth: 74, align: "right", sortable: true, numeric: true, sortKey: "personal_margin" },
 ];
 
 export const COMPACT_COL_INDICES = new Set<number>([0, 3, 9, 11, 7, 15, 17]);

@@ -1,6 +1,7 @@
 /** 买单/卖单切换徽章，供决策树节点与缺料采购清单共用。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 
 export interface OrderTypeBadgeProps {
   orderType: "buy" | "sell";
@@ -10,12 +11,13 @@ export interface OrderTypeBadgeProps {
 }
 
 export const OrderTypeBadge: React.FC<OrderTypeBadgeProps> = ({ orderType, isOverride, fallback, onClick }) => {
+  const { t } = useTranslation();
   const isBuy = orderType === "buy";
   return (
     <button
       type="button"
       onClick={onClick}
-      title="点击切换买单/卖单（Alt+点击恢复智能默认）"
+      title={t("industry.order.toggleTip")}
       className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[2px] text-[10px] leading-none border cursor-pointer shrink-0 transition-colors ${
         isBuy
           ? "bg-sky-500/15 text-sky-400 border-sky-500/40 hover:bg-sky-500/25"
@@ -23,7 +25,7 @@ export const OrderTypeBadge: React.FC<OrderTypeBadgeProps> = ({ orderType, isOve
       }`}
     >
       {isOverride && <span className="w-1 h-1 rounded-full bg-current" />}
-      <span>{isBuy ? "买单" : "卖单"}</span>
+      <span>{isBuy ? t("industry.priceType.buy") : t("industry.priceType.sell")}</span>
       {fallback && <span className="opacity-70">*</span>}
     </button>
   );

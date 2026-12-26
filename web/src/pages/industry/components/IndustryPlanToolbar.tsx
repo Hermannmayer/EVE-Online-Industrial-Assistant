@@ -1,9 +1,10 @@
 /** 工业计划表操作条：快速添加/粘贴批量添加、更多新增、筛选、双栏密度、刷新与批量工具。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { openToolWindow } from "../../../lib/desktop";
 import { RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
-import { CATEGORY_OPTIONS, STATUS_OPTIONS } from "../constants";
+import { CATEGORY_OPTIONS, STATUS_OPTIONS, STATUS_OPTION_KEYS } from "../constants";
 import type { SuggestHit, TableMode } from "../types";
 
 export interface IndustryPlanToolbarProps {
@@ -71,6 +72,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
   onBatchDecomposeMothers,
   onBatchParallel,
 }) => {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-1.5 shrink-0 text-[12px]">
       {/* 组 1：新增计划 */}
@@ -90,7 +92,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
             debounceMs={120}
             onDebouncedChange={(q) => void onSuggest(q)}
             onSubmit={(q) => void onQuickAdd(q)}
-            placeholder="搜蓝图名或粘贴剪贴板..."
+            placeholder={t("industry.toolbar.searchPlaceholder")}
             className="w-52"
           />
           {quickHits.length > 0 && (
@@ -108,18 +110,18 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                       <span className="text-[var(--text-secondary)] ml-1">({h.en_name})</span>
                     ) : null}
                   </span>
-                  <span className="text-[10px] text-[var(--primary)] ml-2 shrink-0">+ 添加</span>
+                  <span className="text-[10px] text-[var(--primary)] ml-2 shrink-0">{t("industry.toolbar.addSuggestion")}</span>
                 </button>
               ))}
             </div>
           )}
         </div>
         <RhineButton size="compact" variant="primary" onClick={() => void onQuickAdd(quickQuery)}>
-          添加
+          {t("industry.toolbar.add")}
         </RhineButton>
         <div className="relative">
           <RhineButton size="compact" icon="plus" onClick={() => setMoreAddOpen((v) => !v)}>
-            更多新增 ▾
+            {t("industry.toolbar.moreAdd")}
           </RhineButton>
           {moreAddOpen && (
             <div
@@ -137,7 +139,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                 }}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
-                详细新增计划...
+                {t("industry.toolbar.detailedAdd")}
               </button>
               <button
                 type="button"
@@ -147,17 +149,17 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                 }}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
-                研发 / 发明计划...
+                {t("industry.toolbar.researchAdd")}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setMoreAddOpen(false);
-                  void openToolWindow("manufacturable", "/window/manufacturable", "可制造物品浏览器", 1040, 680, true);
+                  void openToolWindow("manufacturable", "/window/manufacturable", t("industry.toolbar.manufacturableWindowTitle"), 1040, 680, true);
                 }}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
-                从全物品添加...
+                {t("industry.toolbar.addFromAll")}
               </button>
               <button
                 type="button"
@@ -167,7 +169,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                 }}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
-                从库存填充...
+                {t("industry.toolbar.fillFromInventory")}
               </button>
             </div>
           )}
@@ -183,7 +185,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
         >
           {STATUS_OPTIONS.map((opt) => (
             <option key={opt} value={opt}>
-              {opt === "全部" ? "全部状态" : opt}
+              {t(STATUS_OPTION_KEYS[opt] ?? opt)}
             </option>
           ))}
         </select>
@@ -194,24 +196,24 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
         >
           {CATEGORY_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
-              {opt.label}
+              {t(opt.label)}
             </option>
           ))}
         </select>
         <RhineButton
           size="compact"
           onClick={onToggleTableMode}
-          title="切换极简 5 列 / 完整 20 列"
+          title={t("industry.toolbar.toggleTableModeTip")}
         >
-          {tableMode === "compact" ? "标准7列" : "完整20列"}
+          {tableMode === "compact" ? t("industry.toolbar.compactMode") : t("industry.toolbar.fullMode")}
         </RhineButton>
         {allExpandableGroupIdsLength > 0 && (
           <RhineButton
             size="compact"
             onClick={onToggleExpandAll}
-            title="一键展开或收起所有母项子工序与共享组件"
+            title={t("industry.toolbar.toggleExpandAllTip")}
           >
-            {hasExpandedAny ? "收起工序" : "展开工序"}
+            {hasExpandedAny ? t("industry.toolbar.collapseSteps") : t("industry.toolbar.expandSteps")}
           </RhineButton>
         )}
         <RhineButton
@@ -219,18 +221,18 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
           variant={workbenchOpen ? "primary" : "default"}
           onClick={onToggleWorkbenchOpen}
         >
-          {workbenchOpen ? "收起工作台" : "显示工作台"}
+          {workbenchOpen ? t("industry.toolbar.hideWorkbench") : t("industry.toolbar.showWorkbench")}
         </RhineButton>
       </div>
 
       {/* 组 3：刷新 + 批量工具 */}
       <div className="flex items-center gap-1.5 flex-wrap">
         <RhineButton size="compact" icon="arrows-clockwise" disabled={refreshing} onClick={onRefresh}>
-          {refreshing ? "刷新中..." : "刷新"}
+          {refreshing ? t("industry.toolbar.refreshing") : t("industry.common.refresh")}
         </RhineButton>
         <div className="relative">
           <RhineButton size="compact" onClick={() => setBatchMenuOpen((v) => !v)}>
-            批量工具 ▾
+            {t("industry.toolbar.batchTools")}
           </RhineButton>
           {batchMenuOpen && (
             <div className="fixed inset-0 z-30" onClick={() => setBatchMenuOpen(false)} />
@@ -245,7 +247,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                 }}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] text-[var(--primary)] font-medium"
               >
-                一键自动绑定蓝图
+                {t("industry.toolbar.autoBindAll")}
               </button>
               <button
                 type="button"
@@ -255,7 +257,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                 }}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
-                一键自动分配空闲角色
+                {t("industry.toolbar.autoAssignChars")}
               </button>
               <div className="my-1 border-t border-[var(--border)]/50" />
               <button
@@ -266,7 +268,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                 }}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
-                批量母项拆解...
+                {t("industry.toolbar.batchDecompose")}
               </button>
               <button
                 type="button"
@@ -276,7 +278,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
                 }}
                 className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)]"
               >
-                批量产线并行...
+                {t("industry.toolbar.batchParallel")}
               </button>
             </div>
           )}

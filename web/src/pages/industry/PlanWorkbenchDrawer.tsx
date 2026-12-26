@@ -1,6 +1,7 @@
 /** 右侧 5 合 1 单计划决策工作台（三方案对比、分级买/卖单决策树、缺料采购、参数与蓝图快捷编辑）。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { InlineBlueprintTray, InlineScheduleStrip } from "./InlinePlanControls";
 import { WorkbenchDecisionTab } from "./components/WorkbenchDecisionTab";
 import { WorkbenchDecisionTree } from "./components/WorkbenchDecisionTree";
@@ -28,6 +29,7 @@ export const PlanWorkbenchDrawer: React.FC<PlanWorkbenchDrawerProps> = ({
   autoExpandBpSeq,
   onCreatePrereq,
 }) => {
+  const { t } = useTranslation();
   const wb = usePlanWorkbench({
     plan,
     matPriceType,
@@ -42,8 +44,8 @@ export const PlanWorkbenchDrawer: React.FC<PlanWorkbenchDrawerProps> = ({
   if (!plan) {
     return (
       <aside className="w-full h-full bg-[var(--bg-surface)] flex flex-col items-center justify-center p-6 text-center text-[12px] text-[var(--text-secondary)]">
-        <div className="mb-1 text-[var(--text-primary)] font-medium">决策工作台</div>
-        <div>在左侧点击任意生产计划查看决策树、缺料采购与蓝图参数。</div>
+        <div className="mb-1 text-[var(--text-primary)] font-medium">{t("industry.workbench.title")}</div>
+        <div>{t("industry.workbench.empty")}</div>
       </aside>
     );
   }
@@ -72,11 +74,11 @@ export const PlanWorkbenchDrawer: React.FC<PlanWorkbenchDrawerProps> = ({
           currentCalcSec={wb.data?.root_calculated_time ?? 0}
           isMother={!wb.isChild}
           onApplied={(msg) => {
-            wb.pushToast("排线已更新", msg, "success");
+            wb.pushToast(t("industry.workbench.scheduleUpdated"), msg, "success");
             onRefreshPlans();
             void wb.loadTree(true);
           }}
-          onError={(msg) => wb.pushToast("排线调整失败", msg, "error")}
+          onError={(msg) => wb.pushToast(t("industry.tree.scheduleFailed"), msg, "error")}
           onClose={() => wb.setExpandedInline(null)}
         />
       )}
@@ -84,11 +86,11 @@ export const PlanWorkbenchDrawer: React.FC<PlanWorkbenchDrawerProps> = ({
         <InlineBlueprintTray
           planId={plan.id}
           onSaved={(msg) => {
-            wb.pushToast("蓝图绑定已更新", msg, "success");
+            wb.pushToast(t("industry.tree.bpUpdated"), msg, "success");
             onRefreshPlans();
             void wb.loadTree(true);
           }}
-          onError={(msg) => wb.pushToast("蓝图绑定失败", msg, "error")}
+          onError={(msg) => wb.pushToast(t("industry.tree.bpFailed"), msg, "error")}
           onClose={() => wb.setExpandedInline(null)}
           onCreatePrereq={onCreatePrereq}
         />
@@ -105,7 +107,7 @@ export const PlanWorkbenchDrawer: React.FC<PlanWorkbenchDrawerProps> = ({
       {/* 内容区 */}
       <div className="flex-1 min-h-0 overflow-auto relative">
         {wb.loading && !wb.data ? (
-          <div className="py-12 text-center text-[12px] text-[var(--text-secondary)]">正在测算分级成本与 BOM 决策树...</div>
+          <div className="py-12 text-center text-[12px] text-[var(--text-secondary)]">{t("industry.workbench.loading")}</div>
         ) : wb.tab === "decision" ? (
           <WorkbenchDecisionTab
             data={wb.data}

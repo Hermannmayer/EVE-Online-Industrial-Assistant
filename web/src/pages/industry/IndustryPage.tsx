@@ -4,6 +4,7 @@
  */
 
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiSend } from "../../lib/api";
 import { isDesktopEnv, openToolWindow } from "../../lib/desktop";
 import { RhineSplitView } from "../../components/ui/RhineControls";
@@ -32,6 +33,7 @@ import { useIndustryWorkbench } from "./hooks/useIndustryWorkbench";
 import type { IndustryView } from "./types";
 
 export const IndustryPage: React.FC = () => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const askAi = useShellStore((s) => s.askAi);
   const [view, setView] = useState<IndustryView>("data");
@@ -85,11 +87,11 @@ export const IndustryPage: React.FC = () => {
   const openSummary = (kind: "blueprints" | "materials" | "outputs") => {
     if (isDesktopEnv()) {
       if (kind === "blueprints") {
-        void openToolWindow("summary-blueprints", "/window/summary/blueprints", "所需蓝图清单", 900, 520, false);
+        void openToolWindow("summary-blueprints", "/window/summary/blueprints", t("industry.page.summaryBlueprintsTitle"), 900, 520, false);
       } else if (kind === "materials") {
-        void openToolWindow("summary-materials", "/window/summary/materials", "填料总表", 1100, 600, false);
+        void openToolWindow("summary-materials", "/window/summary/materials", t("industry.header.materialsSummary"), 1100, 600, false);
       } else {
-        void openToolWindow("summary-outputs", "/window/summary/outputs", "产出总表", 1000, 560, false);
+        void openToolWindow("summary-outputs", "/window/summary/outputs", t("industry.header.outputsSummary"), 1000, 560, false);
       }
     } else {
       dialogs.setSummaryKind(kind);
@@ -116,7 +118,9 @@ export const IndustryPage: React.FC = () => {
             void openToolWindow(
               `material-coverage:${defaultCoverageHangarId}`,
               `/window/material-coverage?hangarId=${defaultCoverageHangarId}&hangarName=${encodeURIComponent(defaultCoverageHangarName || "")}`,
-              `材料覆盖 — ${defaultCoverageHangarName || "#" + defaultCoverageHangarId}`,
+              t("industry.page.coverageWindowTitle", {
+                name: defaultCoverageHangarName || "#" + defaultCoverageHangarId,
+              }),
               640,
               500,
               false
@@ -128,7 +132,7 @@ export const IndustryPage: React.FC = () => {
         onOpenOutputsSummary={() => openSummary("outputs")}
         onOpenCharUsage={() => {
           if (isDesktopEnv()) {
-            void openToolWindow("char-usage", "/window/char-usage", "人物占用情况", 820, 480, false);
+            void openToolWindow("char-usage", "/window/char-usage", t("industry.page.charUsageTitle"), 820, 480, false);
           } else {
             dialogs.setCharUsageOpen(true);
           }
@@ -265,7 +269,7 @@ export const IndustryPage: React.FC = () => {
                         void openToolWindow(
                           `cost-breakdown:${pid}`,
                           `/window/cost-breakdown?planId=${pid}&name=${encodeURIComponent(name)}`,
-                          `核算 — ${name}`,
+                          t("industry.page.costWindowTitle", { name }),
                           1120,
                           720,
                           false
@@ -279,7 +283,7 @@ export const IndustryPage: React.FC = () => {
                         void openToolWindow(
                           `research-cost:${bpId}`,
                           `/window/research-cost?blueprintTypeId=${bpId}&blueprintName=${encodeURIComponent(bpName)}`,
-                          `研究分析 — ${bpName}`,
+                          t("industry.page.researchWindowTitle", { name: bpName }),
                           680,
                           560,
                           false
@@ -317,7 +321,7 @@ export const IndustryPage: React.FC = () => {
             onOnlyStartableChange={startable.setOnlyStartable}
             onReload={() => startable.loadStartable()}
             onOpenFill={() => dialogs.setStartableFillOpen(true)}
-            onAskAi={() => askAi("请结合我的机库库存与蓝图，列出当前立即可开工且利润率最高的生产方案")}
+            onAskAi={() => askAi(t("industry.page.askAiStartable"))}
             onFillItem={(it) => void actions.handleFillStartable(it)}
           />
         )}
@@ -353,7 +357,11 @@ export const IndustryPage: React.FC = () => {
         }}
         onSave={(list) => {
           void Promise.all(list.map((it) => actions.handlePatchPlan(it.id, { notes: dialogs.noteDraft }))).then(() => {
-            pushToast("备注已保存", `已更新 ${list.length} 项`, "success");
+            pushToast(
+              t("industry.page.notesSaved"),
+              t("industry.page.notesSavedMsg", { count: list.length }),
+              "success"
+            );
             dialogs.setNoteTarget(null);
             dialogs.setNoteTargets([]);
           });

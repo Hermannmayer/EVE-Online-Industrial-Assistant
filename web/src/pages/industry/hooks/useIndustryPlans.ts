@@ -1,6 +1,7 @@
 /** 工业制造页计划列表、状态统计与蓝图/槽位汇总的加载与筛选状态。 */
 
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import type { BlueprintAuditResp } from "../BlueprintAuditDialog";
 import type {
@@ -13,6 +14,7 @@ import type {
 } from "../types";
 
 export function useIndustryPlans(pushToast: ToastFn) {
+  const { t } = useTranslation();
   const [statusFilter, setStatusFilter] = useState<string>("全部");
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [plans, setPlans] = useState<ExtendedPlanRow[]>([]);
@@ -51,10 +53,10 @@ export function useIndustryPlans(pushToast: ToastFn) {
           if (res.stats) setStats(res.stats);
         })
         .catch((err) => {
-          if (!silent) pushToast("读取计划失败", String(err), "error");
+          if (!silent) pushToast(t("industry.actions.loadPlansFailed"), String(err), "error");
         });
     },
-    [statusFilter, categoryFilter, pushToast]
+    [statusFilter, categoryFilter, pushToast, t]
   );
 
   const loadBlueprintAuditSummary = useCallback(() => {

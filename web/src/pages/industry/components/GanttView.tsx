@@ -1,6 +1,7 @@
 /** 真实 BOM 依赖甘特图视图：日期刻度、当前时间线、条形行与时间粒度滑块。 */
 
 import React, { useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import { GANTT_BAR_COLORS, STATUS_LABELS } from "../constants";
 import { fmtMmDd } from "../helpers";
@@ -14,6 +15,7 @@ export interface GanttViewProps {
 }
 
 export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour, onPxPerHourChange, onReload }) => {
+  const { t } = useTranslation();
   const ganttScrollRef = useRef<HTMLDivElement>(null);
   const ganttLabelW = 200;
   const ganttRowH = 32;
@@ -45,7 +47,7 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
       <div ref={ganttScrollRef} className="flex-1 min-h-0 overflow-auto relative bg-[var(--bg-surface)]">
         {ganttData.rows.length === 0 ? (
           <div className="flex items-center justify-center h-full text-[12px] text-[var(--text-secondary)]">
-            暂无排期数据
+            {t("industry.gantt.empty")}
           </div>
         ) : (
           <div
@@ -64,7 +66,7 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
                 className="sticky left-0 z-20 h-full px-2 flex items-center text-[11px] font-medium text-[var(--text-secondary)] bg-[var(--bg-surface)] border-r border-[var(--border)]"
                 style={{ width: ganttLabelW }}
               >
-                产品 / 依赖层级
+                {t("industry.gantt.productDependency")}
               </div>
               <div className="relative flex-1 h-full">
                 {ganttTicks.map((h) => (
@@ -101,7 +103,7 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
                   height: ganttData.rows.length * ganttRowH + 8,
                 }}
                 className="absolute w-0.5 bg-[var(--accent-red)]/80 pointer-events-none z-10"
-                title="当前时刻"
+                title={t("industry.gantt.now")}
               />
             )}
 
@@ -138,7 +140,14 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
                         height: ganttRowH - 8,
                       }}
                       className="absolute rounded-[1px] flex items-center justify-center text-[11px] text-[var(--text-on-primary)] font-medium overflow-hidden whitespace-nowrap"
-                      title={`${r.name} · ${r.activity_label || r.category} · 状态: ${STATUS_LABELS[r.status] || r.status} · 起点 +${startH.toFixed(1)}h · 工期 ${durH.toFixed(1)}h · 预计完成 ${endLabel}`}
+                      title={t("industry.gantt.barTitle", {
+                        name: r.name,
+                        activity: r.activity_label || r.category,
+                        status: STATUS_LABELS[r.status] ? t(STATUS_LABELS[r.status]) : r.status,
+                        start: startH.toFixed(1),
+                        duration: durH.toFixed(1),
+                        end: endLabel,
+                      })}
                     >
                       {barW > 40 ? `${Math.round(durH)}h` : ""}
                     </div>
@@ -157,7 +166,7 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
       </div>
       {/* 底部时间粒度滑块 */}
       <div className="flex items-center gap-3 px-3 h-8 border-t border-[var(--border)] bg-[var(--bg-dark)] shrink-0 text-[11px] text-[var(--text-secondary)]">
-        <span>时间粒度</span>
+        <span>{t("industry.gantt.granularity")}</span>
         <input
           type="range"
           min={4}
@@ -167,12 +176,12 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
           onChange={(e) => onPxPerHourChange(Number(e.target.value))}
           className="flex-1 accent-[var(--primary)]"
         />
-        <span className="w-20 text-right tabular-nums">每小时 {ganttPxPerHour} px</span>
+        <span className="w-20 text-right tabular-nums">{t("industry.gantt.hourScale", { px: ganttPxPerHour })}</span>
         <RhineButton size="compact" onClick={scrollToNow}>
-          定位当前
+          {t("industry.gantt.locateNow")}
         </RhineButton>
         <RhineButton size="compact" icon="arrows-clockwise" onClick={onReload}>
-          刷新排期
+          {t("industry.gantt.refresh")}
         </RhineButton>
       </div>
     </div>

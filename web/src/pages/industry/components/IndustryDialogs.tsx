@@ -1,6 +1,7 @@
 /** 工业制造页业务弹窗集合：新增/编辑/下线/核算/研究/蓝图审计/并行/拆解/发明/材料/填充等。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import {
   AddPlanDialog,
   BlueprintPickerDialog,
@@ -49,6 +50,7 @@ export const IndustryDialogs: React.FC<IndustryDialogsProps> = ({
   defaultCoverageHangarName,
   openPlanBlueprintInline,
 }) => {
+  const { t } = useTranslation();
   const {
     addOpen,
     setAddOpen,
@@ -103,7 +105,7 @@ export const IndustryDialogs: React.FC<IndustryDialogsProps> = ({
         open={addOpen}
         onOpenChange={setAddOpen}
         onCreated={() => {
-          pushToast("已创建计划", "新计划已写入数据库", "success");
+          pushToast(t("industry.dialogs.planCreated"), t("industry.dialogs.planCreatedMsg"), "success");
           loadPlans();
         }}
         onError={(t, d) => pushToast(t, d, "error")}
@@ -119,7 +121,7 @@ export const IndustryDialogs: React.FC<IndustryDialogsProps> = ({
           }
         }}
         onSaved={() => {
-          pushToast("计划已更新", "参数已保存并重算指标", "success");
+          pushToast(t("industry.dialogs.planUpdated"), t("industry.dialogs.planUpdatedMsg"), "success");
           loadPlans();
         }}
         onError={(t, d) => pushToast(t, d, "error")}
@@ -129,7 +131,7 @@ export const IndustryDialogs: React.FC<IndustryDialogsProps> = ({
         plans={completeTargets}
         onOpenChange={(o) => !o && setCompleteTargets([])}
         onCompleted={(msg) => {
-          pushToast("下线处理完成", msg, "success");
+          pushToast(t("industry.dialogs.completed"), msg, "success");
           loadPlans();
         }}
         onError={(t, d) => pushToast(t, d, "error")}
@@ -143,10 +145,10 @@ export const IndustryDialogs: React.FC<IndustryDialogsProps> = ({
         planName={blueprintTarget?.product_name ?? blueprintTarget?.bp_name}
         onOpenChange={(o) => !o && setBlueprintTarget(null)}
         onSaved={() => {
-          pushToast("蓝图绑定已更新", `#${blueprintTarget?.id ?? ""}`, "success");
+          pushToast(t("industry.tree.bpUpdated"), `#${blueprintTarget?.id ?? ""}`, "success");
           loadPlans();
         }}
-        onError={(m) => pushToast("绑定蓝图失败", m, "error")}
+        onError={(m) => pushToast(t("industry.tree.bpFailed"), m, "error")}
         onCreatePrereq={(req) => {
           setResearchPrefill(req);
           setResearchOpen(true);
@@ -164,24 +166,24 @@ export const IndustryDialogs: React.FC<IndustryDialogsProps> = ({
           }
         }}
         onSaved={() => {
-          pushToast("子计划并行已更新", "已重算产线配置", "success");
+          pushToast(t("industry.dialogs.parallelUpdated"), t("industry.dialogs.parallelUpdatedMsg"), "success");
           loadPlans();
         }}
-        onError={(m) => pushToast("更新并行配置失败", m, "error")}
+        onError={(m) => pushToast(t("industry.dialogs.parallelUpdateFailed"), m, "error")}
       />
       <MaterialCoverageDialog
         open={coverageOpen}
         hangarId={defaultCoverageHangarId}
         hangarName={defaultCoverageHangarName}
         onOpenChange={setCoverageOpen}
-        onError={(m) => pushToast("读取物料覆盖失败", m, "error")}
+        onError={(m) => pushToast(t("industry.dialogs.coverageFailed"), m, "error")}
       />
       <ResearchCostDialog
         open={researchCostTarget !== null}
         blueprintTypeId={researchCostTarget?.blueprint_type_id ?? researchCostTarget?.product_type_id ?? null}
         blueprintName={researchCostTarget?.bp_name ?? researchCostTarget?.product_name}
         onOpenChange={(o) => !o && setResearchCostTarget(null)}
-        onError={(m) => pushToast("测算研究费用失败", m, "error")}
+        onError={(m) => pushToast(t("industry.dialogs.researchCostFailed"), m, "error")}
       />
       <ResearchCopyInventionDialog
         open={researchOpen}
@@ -195,10 +197,10 @@ export const IndustryDialogs: React.FC<IndustryDialogsProps> = ({
         initialRuns={researchPrefill?.runs}
         initialParallels={researchPrefill?.parallels}
         onCreated={() => {
-          pushToast("已加入计划", "研究/拷贝/发明计划已创建", "success");
+          pushToast(t("industry.dialogs.addedToPlan"), t("industry.dialogs.researchCreatedMsg"), "success");
           loadPlans();
         }}
-        onError={(m) => pushToast("创建计划失败", m, "error")}
+        onError={(m) => pushToast(t("industry.dialogs.createFailed"), m, "error")}
       />
       <BlueprintAuditDialog
         open={bpAuditOpen}
@@ -213,64 +215,64 @@ export const IndustryDialogs: React.FC<IndustryDialogsProps> = ({
           openPlanBlueprintInline(pid);
         }}
         onChanged={(msg) => {
-          if (msg) pushToast("蓝图齐套", msg, "success");
+          if (msg) pushToast(t("industry.dialogs.bpAuditDone"), msg, "success");
           loadPlans(true);
           loadBlueprintAuditSummary();
         }}
-        onError={(m) => pushToast("蓝图齐套检查失败", m, "error")}
+        onError={(m) => pushToast(t("industry.dialogs.bpAuditFailed"), m, "error")}
       />
       <MassParallelDialog
         open={parallelTargets.length > 0}
         planIds={parallelTargets.map((p) => p.id)}
         onOpenChange={(o) => !o && setParallelTargets([])}
         onApplied={(summary) => {
-          pushToast("并行数已更新", summary || "已批量更新产线并行配置", "success");
+          pushToast(t("industry.dialogs.parallelCountUpdated"), summary || t("industry.dialogs.parallelCountUpdatedMsg"), "success");
           loadPlans();
         }}
-        onError={(m) => pushToast("更新并行失败", m, "error")}
+        onError={(m) => pushToast(t("industry.dialogs.parallelFailed"), m, "error")}
       />
       <DecomposeDialog
         open={decomposeTargets.length > 0}
         plans={decomposeTargets}
         onOpenChange={(o) => !o && setDecomposeTargets([])}
         onApplied={(summary) => {
-          pushToast("BOM 拆解完成", summary || "已批量生成子制造计划", "success");
+          pushToast(t("industry.dialogs.decomposeDone"), summary || t("industry.dialogs.decomposeDoneMsg"), "success");
           loadPlans();
         }}
-        onError={(m) => pushToast("BOM 拆解失败", m, "error")}
+        onError={(m) => pushToast(t("industry.dialogs.decomposeFailed"), m, "error")}
       />
       <InventionOutcomeDialog
         open={inventionOutcomeTarget !== null}
         plan={inventionOutcomeTarget}
         onOpenChange={(o) => !o && setInventionOutcomeTarget(null)}
         onCompleted={() => {
-          pushToast("发明结算完成", "已登记 T2 蓝图产出并更新状态", "success");
+          pushToast(t("industry.dialogs.inventionDone"), t("industry.dialogs.inventionDoneMsg"), "success");
           loadPlans();
         }}
-        onError={(m) => pushToast("发明结算失败", m, "error")}
+        onError={(m) => pushToast(t("industry.dialogs.inventionFailed"), m, "error")}
       />
       <PlanMaterialsDialog
         open={materialsTarget !== null}
         plan={materialsTarget}
         onOpenChange={(o) => !o && setMaterialsTarget(null)}
-        onCopied={() => pushToast("已复制缺料清单", "可直接粘贴至游戏内批量购买", "success")}
+        onCopied={() => pushToast(t("industry.dialogs.materialsCopied"), t("industry.dialogs.materialsCopiedMsg"), "success")}
       />
       <StartableFillDialog
         open={startableFillOpen}
         candidates={startableItems}
         onOpenChange={setStartableFillOpen}
         onCreated={(n) => {
-          pushToast("已批量排产", `成功加入 ${n} 条可开工制造计划`, "success");
+          pushToast(t("industry.dialogs.batchScheduled"), t("industry.dialogs.batchScheduledMsg", { count: n }), "success");
           loadPlans();
         }}
-        onError={(m) => pushToast("批量排产失败", m, "error")}
+        onError={(m) => pushToast(t("industry.dialogs.batchScheduleFailed"), m, "error")}
       />
       <PartialStartDialog
         open={Boolean(partialTarget)}
         plan={partialTarget}
         onOpenChange={(o) => !o && setPartialTarget(null)}
         onStarted={() => {
-          pushToast("部分启动成功", "已拆分并启动指定产线", "success");
+          pushToast(t("industry.dialogs.partialStartDone"), t("industry.dialogs.partialStartDoneMsg"), "success");
           loadPlans();
         }}
         onError={(t, d) => pushToast(t, d, "error")}

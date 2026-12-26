@@ -1,6 +1,7 @@
 /** 工业制造页顶部指挥带：标题/视图切换、核心入口、清单入口与排程 / 一键最优动作。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { openToolWindow } from "../../../lib/desktop";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import type { BpAuditSummary, BpReuseStrategy, IndustryView, SlotSummary } from "../types";
@@ -54,51 +55,54 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
   optimizingAll,
   onOptimizeAll,
 }) => {
+  const { t } = useTranslation();
   return (
     <>
       {/* L1 标题与核心动作带（只留 3 个醒目主动作） */}
       <div className="flex items-center justify-between px-3 h-11 shrink-0 gap-3 border-b border-[var(--border)]/60">
         <div className="flex items-center gap-3 min-w-0">
-          <h1 className="text-[16px] font-bold text-[var(--text-bright)] shrink-0">工业制造</h1>
+          <h1 className="text-[16px] font-bold text-[var(--text-bright)] shrink-0">{t("industry.header.title")}</h1>
           <span className="text-[11px] text-[var(--text-secondary)] shrink-0 tabular-nums">
-            {plansLength === totalPlans ? `${totalPlans} 条` : `${plansLength}/${totalPlans}`}
+            {plansLength === totalPlans
+              ? t("industry.header.planCount", { count: totalPlans })
+              : `${plansLength}/${totalPlans}`}
           </span>
           <div className="flex items-center gap-1 ml-1">
             <RhineButton size="compact" variant={view === "data" ? "primary" : "default"} onClick={() => onViewChange("data")}>
-              计划工作台
+              {t("industry.header.viewData")}
             </RhineButton>
             <RhineButton size="compact" variant={view === "gantt" ? "primary" : "default"} onClick={() => onViewChange("gantt")}>
-              甘特排期
+              {t("industry.header.viewGantt")}
             </RhineButton>
             <RhineButton
               size="compact"
               variant={view === "startable" ? "primary" : "default"}
               onClick={() => onViewChange("startable")}
             >
-              可开工反查
+              {t("industry.header.viewStartable")}
             </RhineButton>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <RhineButton onClick={openStrategyDialog} title="配置定价口径、挂买单净差价门槛与一键最优策略">
-            ⚙ 策略配置
+          <RhineButton onClick={openStrategyDialog} title={t("industry.header.strategyTip")}>
+            {t("industry.header.strategy")}
           </RhineButton>
           <RhineButton
             icon="clipboard-text"
             onClick={() =>
-              void openToolWindow("procurement", "/window/procurement", "采购小助手 (置顶)", 720, 820, true)
+              void openToolWindow("procurement", "/window/procurement", t("industry.header.procurementWindowTitle"), 720, 820, true)
             }
           >
-            采购小助手
+            {t("industry.header.procurement")}
           </RhineButton>
           <RhineButton
             variant="primary"
             icon="play"
             onClick={() =>
-              void openToolWindow("launcher", "/window/launcher", "产线启动小助手 (置顶)", 680, 760, true)
+              void openToolWindow("launcher", "/window/launcher", t("industry.header.launcherWindowTitle"), 680, 760, true)
             }
           >
-            产线启动助手
+            {t("industry.header.launcher")}
           </RhineButton>
         </div>
       </div>
@@ -110,21 +114,21 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
             <RhineButton
               size="compact"
               onClick={onOpenBlueprintList}
-              title="打开所需蓝图清单"
+              title={t("industry.header.blueprintListTip")}
               className={
                 bpAuditSummary.short_count > 0 ? "rounded-r-none border-r-0" : ""
               }
             >
-              蓝图清单
+              {t("industry.header.blueprintList")}
             </RhineButton>
             {bpAuditSummary.short_count > 0 && (
               <RhineButton
                 size="compact"
                 onClick={onOpenBpAuditAll}
-                title="点击打开蓝图齐套审计补图"
+                title={t("industry.header.bpAuditTip")}
                 className="rounded-l-none border-[var(--accent-red)]/60 text-[var(--accent-red)] bg-[var(--accent-red)]/10 hover:bg-[var(--accent-red)]/20"
               >
-                缺 {bpAuditSummary.short_count} 项
+                {t("industry.header.bpAuditShort", { count: bpAuditSummary.short_count })}
               </RhineButton>
             )}
           </div>
@@ -132,24 +136,24 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
             size="compact"
             onClick={onOpenMaterialsSummary}
           >
-            填料总表
+            {t("industry.header.materialsSummary")}
           </RhineButton>
           <RhineButton
             size="compact"
             onClick={onOpenCoverage}
           >
-            物料覆盖
+            {t("industry.header.coverage")}
           </RhineButton>
           <RhineButton
             size="compact"
             onClick={onOpenOutputsSummary}
           >
-            产出总表
+            {t("industry.header.outputsSummary")}
           </RhineButton>
           <RhineButton
             size="compact"
             onClick={onOpenCharUsage}
-            title="查看多角色制造/反应/科研产线槽位占用情况"
+            title={t("industry.header.charUsageTip")}
             className={
               slotSummary.overloaded > 0
                 ? "border-[var(--accent-red)]/60 text-[var(--accent-red)] bg-[var(--accent-red)]/10"
@@ -157,8 +161,12 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
             }
           >
             {slotSummary.overloaded > 0
-              ? `人物槽位 · ${slotSummary.planned}/${slotSummary.total} 超+${slotSummary.overloaded}`
-              : `人物槽位 · ${slotSummary.planned}/${slotSummary.total}`}
+              ? t("industry.header.slotsOverloaded", {
+                  planned: slotSummary.planned,
+                  total: slotSummary.total,
+                  overloaded: slotSummary.overloaded,
+                })
+              : t("industry.header.slots", { planned: slotSummary.planned, total: slotSummary.total })}
           </RhineButton>
         </div>
 
@@ -166,26 +174,45 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
           <button
             type="button"
             onClick={openStrategyDialog}
-            title="点击打开策略配置弹窗修改门槛与排线偏好"
+            title={t("industry.header.thresholdTip")}
             className="h-7 px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)]/60 text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)] cursor-pointer tabular-nums"
           >
-            买单≥{minBuyNetPct}%/{Math.round((minBuyNetIsk / 1_000_000) * 10) / 10}M · 自制≥{minMakeSavePct}%/{Math.round((minMakeSaveIsk / 1_000_000) * 10) / 10}M · {targetChildHours > 0 ? `≤${targetChildHours >= 24 ? `${targetChildHours / 24}天` : `${targetChildHours}h`}` : "不拆"} · {bpReuseStrategy === "slot_saver" ? "省槽位" : bpReuseStrategy === "speed" ? "工期优先" : "清零碎"}
+            {[
+              t("industry.header.thresholdBuy", {
+                pct: minBuyNetPct,
+                isk: Math.round((minBuyNetIsk / 1_000_000) * 10) / 10,
+              }),
+              t("industry.header.thresholdMake", {
+                pct: minMakeSavePct,
+                isk: Math.round((minMakeSaveIsk / 1_000_000) * 10) / 10,
+              }),
+              targetChildHours > 0
+                ? targetChildHours >= 24
+                  ? t("industry.header.targetDays", { days: targetChildHours / 24 })
+                  : t("industry.header.targetHours", { hours: targetChildHours })
+                : t("industry.header.noSplit"),
+              bpReuseStrategy === "slot_saver"
+                ? t("industry.header.bpReuseShort.slotSaver")
+                : bpReuseStrategy === "speed"
+                ? t("industry.header.bpReuseShort.speed")
+                : t("industry.header.bpReuseShort.clearScraps"),
+            ].join(" · ")}
           </button>
           <RhineButton
             size="compact"
-            title="按总产线槽位（最短工期最优）或目标天数对旗舰/大批量产线做统一排程"
+            title={t("industry.header.massParallelTip")}
             onClick={onOpenMassParallel}
           >
-            大规模排程
+            {t("industry.header.massParallel")}
           </RhineButton>
           <RhineButton
             size="compact"
             variant="primary"
             disabled={optimizingAll}
-            title="将所有未手动配置的待产母项按当前分级口径与省钱门槛一键拆解到最优，并自动跳过已手调计划"
+            title={t("industry.header.optimizeAllTip")}
             onClick={onOptimizeAll}
           >
-            {optimizingAll ? "优化中..." : "一键全部最优"}
+            {optimizingAll ? t("industry.header.optimizing") : t("industry.header.optimizeAll")}
           </RhineButton>
         </div>
       </div>

@@ -1,6 +1,7 @@
 /** 工业制造页定价口径、策略门槛与策略配置弹窗的状态和持久化动作。 */
 
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { DEFAULT_HUBS, DEFAULT_PRICE_TYPES } from "../constants";
 import type {
@@ -19,6 +20,7 @@ interface Params {
 }
 
 export function useIndustryPriceSettings({ pushToast, loadPlans, loadGantt, view }: Params) {
+  const { t } = useTranslation();
   const [priceSettings, setPriceSettings] = useState<PriceSettings>({
     mat_hub: "Jita",
     mat_price_type: "sell",
@@ -121,10 +123,14 @@ export function useIndustryPriceSettings({ pushToast, loadPlans, loadGantt, view
         setMatMultDraft(Number(res.settings.mat_mult ?? 1).toFixed(2));
         setProdMultDraft(Number(res.settings.prod_mult ?? 1).toFixed(2));
       }
-      pushToast("价格源已更新", `已重算 ${res.recalculated ?? 0} 条活跃计划`, "success");
+      pushToast(
+        t("industry.pricing.sourceUpdated"),
+        t("industry.pricing.sourceUpdatedMsg", { count: res.recalculated ?? 0 }),
+        "success"
+      );
       loadPlans(true);
     } catch (err) {
-      pushToast("更新价格源失败", String(err), "error");
+      pushToast(t("industry.pricing.sourceUpdateFailed"), String(err), "error");
     }
   };
 
@@ -134,11 +140,15 @@ export function useIndustryPriceSettings({ pushToast, loadPlans, loadGantt, view
       const res = await apiSend<{ updated?: number; type_count?: number }>("POST", "/api/industry/refresh-prices", {
         fetch_remote: false,
       });
-      pushToast("价格与利润已刷新", `覆盖 ${res.type_count ?? 0} 种物品，重算 ${res.updated ?? 0} 条计划`, "success");
+      pushToast(
+        t("industry.pricing.refreshed"),
+        t("industry.pricing.refreshedMsg", { types: res.type_count ?? 0, plans: res.updated ?? 0 }),
+        "success"
+      );
       loadPlans();
       if (view === "gantt") loadGantt();
     } catch (err) {
-      pushToast("刷新失败", String(err), "error");
+      pushToast(t("industry.pricing.refreshFailed"), String(err), "error");
     } finally {
       setRefreshing(false);
     }
@@ -147,9 +157,13 @@ export function useIndustryPriceSettings({ pushToast, loadPlans, loadGantt, view
   const handleSavePrices = async () => {
     try {
       const res = await apiSend<{ count?: number }>("POST", "/api/industry/save-prices");
-      pushToast("价格快照已保存", `已记录 ${res.count ?? 0} 条物品价格快照`, "success");
+      pushToast(
+        t("industry.pricing.snapshotSaved"),
+        t("industry.pricing.snapshotSavedMsg", { count: res.count ?? 0 }),
+        "success"
+      );
     } catch (err) {
-      pushToast("保存价格失败", String(err), "error");
+      pushToast(t("industry.pricing.savePricesFailed"), String(err), "error");
     }
   };
 
@@ -206,9 +220,9 @@ export function useIndustryPriceSettings({ pushToast, loadPlans, loadGantt, view
       loadPriceSettings();
       loadPlans(true);
       setStrategyDialogOpen(false);
-      pushToast("策略配置已保存", "已更新定价口径、挂买单与自制最优门槛", "success");
+      pushToast(t("industry.pricing.strategySaved"), t("industry.pricing.strategySavedMsg"), "success");
     } catch (err) {
-      pushToast("保存策略配置失败", String(err), "error");
+      pushToast(t("industry.pricing.strategySaveFailed"), String(err), "error");
     } finally {
       setStrategySaving(false);
     }

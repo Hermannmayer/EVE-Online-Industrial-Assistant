@@ -1,6 +1,7 @@
 /** 工业计划表行右键菜单与表头列显隐菜单。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineContextMenu, type RhineMenuItem } from "../../../components/ui/RhineContextMenu";
 import { PLAN_COLUMNS } from "../constants";
 import type { HeaderMenuState, RowMenuState } from "../types";
@@ -22,6 +23,7 @@ export const IndustryMenus: React.FC<IndustryMenusProps> = ({
   hiddenCols,
   onToggleHiddenColumn,
 }) => {
+  const { t } = useTranslation();
   return (
     <>
       {/* 行右键菜单（5 组，含「智能调整」二级子菜单） */}
@@ -44,7 +46,7 @@ export const IndustryMenus: React.FC<IndustryMenusProps> = ({
           onMouseDown={(e) => e.stopPropagation()}
         >
           <div className="px-3 py-1 text-[10px] text-[var(--text-secondary)] border-b border-[var(--border)]/50">
-            显示/隐藏列
+            {t("industry.menus.showHideColumns")}
           </div>
           {PLAN_COLUMNS.map((col) => {
             const checked = !hiddenCols.has(col.index);
@@ -60,7 +62,7 @@ export const IndustryMenus: React.FC<IndustryMenusProps> = ({
                   onChange={() => onToggleHiddenColumn(col.index)}
                   className="accent-[var(--primary)]"
                 />
-                <span>{col.title}</span>
+                <span>{t(col.title)}</span>
               </label>
             );
           })}

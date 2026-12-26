@@ -2,6 +2,7 @@
 
 import { fmtIsk } from "../../lib/api";
 import type { SimplePlanRow } from "../../components/dialogs/AdvancedDialogs";
+import i18n from "../../i18n";
 import { PLAN_COLUMNS, STATUS_LABELS, TABLE_PREF_KEY } from "./constants";
 import type {
   BlueprintCellInfo,
@@ -49,7 +50,7 @@ export function fmtMmDd(ms: number): string {
 }
 
 export function fmtShortRem(sec: number | null | undefined): string {
-  if (sec === null || sec === undefined) return "运行中";
+  if (sec === null || sec === undefined) return i18n.t("industry.time.running");
   const s = Math.max(0, Math.floor(sec));
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
@@ -90,19 +91,37 @@ export function getBlueprintCellInfo(p: ExtendedPlanRow): BlueprintCellInfo {
     me = Math.min(...levels.map(([a]) => a));
     te = Math.min(...levels.map(([, b]) => b));
   }
-  const hasImg = p.has_image ? "有图" : "没图";
+  const hasImg = Boolean(p.has_image);
   const need = Number(p.need_blueprints ?? 1);
   const cap = boundLineCapacity(p);
-  const bpMark = cap >= need ? ` ✔${cap}/${need}` : need > 0 ? ` 差${need - cap}张` : "";
+  const shortBy = Math.max(0, need - cap);
+  const bpMark =
+    cap >= need
+      ? ` ✔${cap}/${need}`
+      : need > 0
+      ? ` ${i18n.t("industry.blueprint.shortBy", { count: shortBy })}`
+      : "";
   const tip =
     levels.length > 0
-      ? `各并行线按各自绑定蓝图等级结算：\n${levels.map(([a, b], idx) => `第 ${idx + 1} 条线：ME ${a} / TE ${b}`).join("\n")}\n（列中显示最低值）`
+      ? i18n.t("industry.blueprint.lineLevelsTip", {
+          lines: levels
+            .map(([a, b], idx) =>
+              i18n.t("industry.blueprint.lineLevelLine", { index: idx + 1, me: a, te: b })
+            )
+            .join("\n"),
+        })
       : p.bp_runs === null && cap > 0
-      ? "已绑定原图 (BPO)，可覆盖全部产线。点击管理蓝图绑定。"
+      ? i18n.t("industry.blueprint.bpoTip")
       : p.bp_runs !== undefined && p.bp_runs !== null
-      ? `已绑定蓝图可用流程：${p.bp_runs}。点击管理蓝图绑定。`
-      : "点击绑定库存蓝图";
-  return { text: `${me}-${te}${mixed}[${hasImg}]${bpMark}`, tip };
+      ? i18n.t("industry.blueprint.boundRunsTip", { runs: p.bp_runs })
+      : i18n.t("industry.blueprint.bindHint");
+  return {
+    text: `${me}-${te}${mixed}[${hasImg ? i18n.t("industry.blueprint.hasImage") : i18n.t("industry.blueprint.noImage")}]${bpMark}`,
+    tip,
+    boundCount: cap,
+    needCount: need,
+    shortBy,
+  };
 }
 
 export function getStatusDisplay(p: ExtendedPlanRow): StatusDisplay {
@@ -110,14 +129,24 @@ export function getStatusDisplay(p: ExtendedPlanRow): StatusDisplay {
   if (st === "pending") {
     const waiting = Number(p.material_waiting || 0);
     if (waiting > 0) {
-      return { text: `等待 ${waiting} 条子项`, tip: "前置子项尚未完成或排产", isShort: false, isWaiting: true };
+      return {
+        text: i18n.t("industry.status.waitingSubitems", { count: waiting }),
+        tip: i18n.t("industry.status.waitingTip"),
+        isShort: false,
+        isWaiting: true,
+      };
     }
     if (p.material_status === "short") {
-      return { text: "材料不足", tip: p.material_short_tip || "库存材料不足以启动此计划", isShort: true, isWaiting: false };
+      return {
+        text: i18n.t("industry.status.materialShort"),
+        tip: p.material_short_tip || i18n.t("industry.status.materialShortTip"),
+        isShort: true,
+        isWaiting: false,
+      };
     }
   }
   return {
-    text: STATUS_LABELS[st] || st,
+    text: STATUS_LABELS[st] ? i18n.t(STATUS_LABELS[st]) : st,
     tip: "",
     isShort: false,
     isWaiting: false,

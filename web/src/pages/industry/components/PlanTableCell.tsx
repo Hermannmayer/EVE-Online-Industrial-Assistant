@@ -1,6 +1,7 @@
 /** 工业计划表单个单元格的展示逻辑：按 20 列元数据渲染勾选、状态、编辑态与利润徽章。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
 import { ItemIcon, RhineIcon } from "../../../components/ui/RhineIcon";
 import type { CategoryIconMeta } from "../constants";
@@ -68,6 +69,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
   onOpenBpAudit,
   onOpenWorkbench,
 }) => {
+  const { t } = useTranslation();
   const { isSyn, isSelected, st, catKey, catMeta, gid, indent, canFold, isCollapsed, bpInfo, stInfo } = rowMeta;
   const alignCls =
     col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
@@ -90,7 +92,11 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
               ? "bg-[var(--primary)] text-[var(--text-on-primary)]"
               : "border border-[var(--text-secondary)] hover:border-[var(--primary)]"
           }`}
-          title={p.materials_ready ? "已勾选备料（点击取消）" : "点击勾选备料"}
+          title={
+            p.materials_ready
+              ? t("industry.cell.materialsReadyOn")
+              : t("industry.cell.materialsReadyOff")
+          }
         >
           {p.materials_ready ? <RhineIcon name="check" size={11} /> : null}
         </button>
@@ -117,11 +123,13 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
     }
     case 3: { // 产品（含折叠、类别色点、图标、流程、工序徽章与缩进）
       const displayName = isSyn
-        ? `共享组件 · ${childCounts.shared} 项`
+        ? t("industry.cell.sharedComponent", { count: childCounts.shared })
         : p.product_name || `ID:${p.product_type_id ?? ""}`;
       const iconTid = p.icon_type_id || p.product_type_id;
       const childCnt = !isSyn && gid > 0 && indent === 0 ? (childCounts.byGroup[gid] || 0) : 0;
-      cellTitle = p.notes ? `${displayName}\n备注: ${p.notes}` : displayName;
+      cellTitle = p.notes
+        ? t("industry.cell.notesTooltip", { name: displayName, notes: p.notes })
+        : displayName;
       content = (
         <div
           className="flex items-center gap-1.5 min-w-0"
@@ -166,13 +174,13 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
           )}
           {tableMode === "compact" && childCnt > 0 && (
             <span className="px-1 py-px rounded-[2px] text-[9px] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-secondary)] shrink-0">
-              {childCnt}工序
+              {t("industry.cell.stepCount", { count: childCnt })}
             </span>
           )}
           {tableMode === "compact" && p.notes ? (
             <span
               className="text-[9px] text-[var(--accent-yellow)] shrink-0"
-              title={`备注：${p.notes}`}
+              title={t("industry.cell.notesBadgeTip", { notes: p.notes })}
             >
               ●
             </span>
@@ -210,7 +218,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
       );
       break;
     case 5: // 组号
-      content = isSyn ? "共享" : String(gid);
+      content = isSyn ? t("industry.cell.shared") : String(gid);
       break;
     case 6: // 子级
       content = isSyn ? "" : String(indent);
@@ -229,20 +237,23 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
             }}
             className="px-2 py-0.5 w-full max-w-[74px] text-[11px] rounded-[2px] bg-[var(--accent-orange)] text-[var(--text-on-primary)] font-medium hover:brightness-110 cursor-pointer"
           >
-            待下线
+            {t("industry.status.ready")}
           </button>
         );
       } else if (
         tableMode === "compact" &&
         st === "pending" &&
-        (bpInfo.text.includes("差") || Number(p.bp_missing_runs ?? 0) > 0)
+        (bpInfo.shortBy > 0 || Number(p.bp_missing_runs ?? 0) > 0)
       ) {
-        const missingMatch = bpInfo.text.match(/差\s*\d+\s*张?/);
         const missRuns = Number(p.bp_missing_runs ?? 0);
         const chShort = Number(p.children_bp_short_count ?? 0);
-        cellTitle = `${stInfo.text} · ${
-          missRuns > 0 ? `蓝图总流程缺 ${missRuns}` : bpInfo.tip || bpInfo.text
-        }（点击在工作台绑定蓝图）`;
+        cellTitle = t("industry.cell.bpShortTitle", {
+          status: stInfo.text,
+          detail:
+            missRuns > 0
+              ? t("industry.cell.totalRunsShort", { count: missRuns })
+              : bpInfo.tip || bpInfo.text,
+        });
         content = (
           <div className="flex items-center justify-center gap-1 flex-wrap">
             <button
@@ -253,26 +264,26 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
               }}
               className="truncate text-[var(--accent-red)] font-medium hover:underline cursor-pointer"
             >
-              缺图
-              {missingMatch && missRuns > 0
-                ? ` · ${missingMatch[0]}(${missRuns}流)`
-                : missingMatch
-                ? ` · ${missingMatch[0]}`
+              {t("industry.cell.missingBlueprint")}
+              {bpInfo.shortBy > 0 && missRuns > 0
+                ? ` · ${t("industry.blueprint.shortBy", { count: bpInfo.shortBy })}(${t("industry.blueprint.runsCount", { count: missRuns })})`
+                : bpInfo.shortBy > 0
+                ? ` · ${t("industry.blueprint.shortBy", { count: bpInfo.shortBy })}`
                 : missRuns > 0
-                ? ` · 差${missRuns}流`
+                ? ` · ${t("industry.cell.shortRuns", { count: missRuns })}`
                 : ""}
             </button>
             {chShort > 0 && (
               <button
                 type="button"
-                title={(p.children_bp_short_details ?? []).join("\n") || "点击查看缺图子项"}
+                title={(p.children_bp_short_details ?? []).join("\n") || t("industry.cell.viewMissingChildrenTip")}
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenBpAudit(p);
                 }}
                 className="px-1 py-px text-[10px] rounded-[2px] bg-[var(--accent-red)]/15 text-[var(--accent-red)] border border-[var(--accent-red)]/40 hover:bg-[var(--accent-red)]/25 cursor-pointer shrink-0"
               >
-                子缺{chShort}
+                {t("industry.cell.childrenShort", { count: chShort })}
               </button>
             )}
           </div>
@@ -294,14 +305,14 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
               <span className={`truncate ${tone}`}>{stInfo.text}</span>
               <button
                 type="button"
-                title={(p.children_bp_short_details ?? []).join("\n") || "点击查看缺图子项"}
+                title={(p.children_bp_short_details ?? []).join("\n") || t("industry.cell.viewMissingChildrenTip")}
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenBpAudit(p);
                 }}
                 className="px-1 py-px text-[10px] leading-tight rounded-[2px] bg-[var(--accent-red)]/15 text-[var(--accent-red)] border border-[var(--accent-red)]/40 hover:bg-[var(--accent-red)]/25 cursor-pointer shrink-0"
               >
-                子项缺图{chShort}
+                {t("industry.cell.childrenMissingBp", { count: chShort })}
               </button>
             </div>
           ) : (
@@ -342,26 +353,29 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
       ) : (
         <button
           type="button"
-          title="点击在工作台调整并行线数与单线流程"
+          title={t("industry.cell.scheduleTip")}
           onClick={(e) => {
             e.stopPropagation();
             onOpenWorkbench(p.id);
           }}
           className="tabular-nums whitespace-nowrap hover:text-[var(--primary)] hover:underline cursor-pointer"
         >
-          {p.parallels ?? 1}线×{p.runs ?? 0}
+          {t("industry.common.linesRuns", { lines: p.parallels ?? 1, runs: p.runs ?? 0 })}
         </button>
       );
       break;
     case 10: // 蓝图（点击展开内联蓝图托盘）
       if (!isSyn) {
         const missRuns = Number(p.bp_missing_runs ?? 0);
-        const isShortBp = bpInfo.text.includes("差") || missRuns > 0;
+        const isShortBp = bpInfo.shortBy > 0 || missRuns > 0;
         const label =
-          missRuns > 0 && !bpInfo.text.includes("流程")
-            ? `${bpInfo.text} 缺${missRuns}流程`
+          missRuns > 0
+            ? `${bpInfo.text} ${t("industry.blueprint.missingRunsSuffix", { count: missRuns })}`
             : bpInfo.text;
-        cellTitle = missRuns > 0 ? `${bpInfo.tip || ""} · 总流程缺 ${missRuns}` : bpInfo.tip;
+        cellTitle =
+          missRuns > 0
+            ? t("industry.blueprint.totalRunsShortTip", { tip: bpInfo.tip || "", count: missRuns })
+            : bpInfo.tip;
         content = (
           <button
             type="button"
@@ -372,7 +386,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
             className={`block w-full text-left truncate hover:underline cursor-pointer ${
               isShortBp
                 ? "text-[var(--accent-red)]"
-                : bpInfo.text.includes("✔")
+                : bpInfo.shortBy === 0
                 ? "text-[var(--accent-green)]"
                 : "text-[var(--text-primary)]"
             }`}
@@ -392,12 +406,24 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
         actKey === "researching_time_efficiency";
       if (isSciRow) {
         const tipParts: string[] = [];
-        if (p.time_per_job) tipParts.push(`单次 ${fmtDhms(Number(p.time_per_job))}`);
-        tipParts.push(`并行 ${p.parallels ?? 1} 线`);
-        tipParts.push(`预计总工期 ${fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0))}`);
+        if (p.time_per_job) {
+          tipParts.push(t("industry.cell.timePerJob", { time: fmtDhms(Number(p.time_per_job)) }));
+        }
+        tipParts.push(t("industry.cell.parallelLines", { count: p.parallels ?? 1 }));
+        tipParts.push(
+          t("industry.cell.totalDuration", {
+            duration: fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0)),
+          })
+        );
         if (actKey === "invention" && p.success_rate != null) {
-          tipParts.push(`成功率 ${(Number(p.success_rate) * 100).toFixed(1)}%`);
-          if (p.expected_runs != null) tipParts.push(`期望产出 ${Number(p.expected_runs).toFixed(1)} 流程`);
+          tipParts.push(
+            t("industry.cell.successRate", { rate: (Number(p.success_rate) * 100).toFixed(1) })
+          );
+          if (p.expected_runs != null) {
+            tipParts.push(
+              t("industry.cell.expectedRuns", { runs: Number(p.expected_runs).toFixed(1) })
+            );
+          }
         }
         cellTitle = tipParts.join(" · ");
       }
@@ -408,9 +434,9 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
           content = fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0));
         }
       } else if (isReadyStatus(st)) {
-        content = <span className="text-[var(--accent-orange)]">待下线</span>;
+        content = <span className="text-[var(--accent-orange)]">{t("industry.status.ready")}</span>;
       } else if (isDoneStatus(st)) {
-        content = <span className="text-[var(--text-secondary)]">已完成</span>;
+        content = <span className="text-[var(--text-secondary)]">{t("industry.status.completed")}</span>;
       } else {
         content = <span className="tabular-nums">{fmtDhms(Number(p.calculated_time ?? p.duration_sec ?? 0))}</span>;
       }

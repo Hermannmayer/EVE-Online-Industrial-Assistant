@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type React from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -33,6 +34,7 @@ export function usePlanWorkbench({
   onCompletePlan,
   autoExpandBpSeq,
 }: Params) {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const askAi = useShellStore((s) => s.askAi);
@@ -88,12 +90,12 @@ export function usePlanWorkbench({
         }
         setDraftMakeIds(new Set(res.existing_make_ids || []));
       } catch (err) {
-        if (!silent) pushToast("加载决策树失败", String(err), "error");
+        if (!silent) pushToast(t("industry.workbench.loadFailed"), String(err), "error");
       } finally {
         if (!silent) setLoading(false);
       }
     },
-    [plan, priceMode, pushToast]
+    [plan, priceMode, pushToast, t]
   );
 
   useEffect(() => {
@@ -123,19 +125,31 @@ export function usePlanWorkbench({
       await loadTree(true);
       onRefreshPlans();
       pushToast(
-        resetAuto ? "已恢复默认分级" : `已切换为${nextType === "buy" ? "买单" : "卖单"}`,
-        resetAuto ? `物品 #${typeId} 恢复智能默认` : isOverride ? "已更新单品覆写" : "已保存单品覆写",
+        resetAuto
+          ? t("industry.workbench.orderReset")
+          : t("industry.workbench.orderSwitched", {
+              type: t(nextType === "buy" ? "industry.priceType.buy" : "industry.priceType.sell"),
+            }),
+        resetAuto
+          ? t("industry.workbench.orderResetMsg", { id: typeId })
+          : isOverride
+          ? t("industry.workbench.overrideUpdated")
+          : t("industry.workbench.overrideSaved"),
         "info"
       );
     } catch (err) {
-      pushToast("切换买/卖单失败", String(err), "error");
+      pushToast(t("industry.workbench.orderSwitchFailed"), String(err), "error");
     }
   };
 
   const handleApplyDecision = async (makeIds: number[], isManual: boolean) => {
     if (!data || !plan) return;
     if (isChild) {
-      pushToast("操作提示", "请切换到对应的母项计划后再应用拆解方案", "info");
+      pushToast(
+        t("industry.actions.notice"),
+        t("industry.workbench.switchToMotherFirst"),
+        "info"
+      );
       return;
     }
     setApplying(true);
@@ -145,14 +159,16 @@ export function usePlanWorkbench({
         is_manual: isManual,
       });
       pushToast(
-        isManual ? "已保存手动拆解方案" : "已采纳最优拆解方案",
-        `保留自制 ${makeIds.length} 项组件${isManual ? "（全表一键最优将跳过本计划）" : ""}`,
+        isManual ? t("industry.workbench.manualApplied") : t("industry.workbench.optimalApplied"),
+        `${t("industry.workbench.appliedMsg", { count: makeIds.length })}${
+          isManual ? t("industry.workbench.manualSkip") : ""
+        }`,
         "success"
       );
       await loadTree(true);
       onRefreshPlans();
     } catch (err) {
-      pushToast("应用方案失败", String(err), "error");
+      pushToast(t("industry.workbench.applyFailed"), String(err), "error");
     } finally {
       setApplying(false);
     }
@@ -185,12 +201,16 @@ export function usePlanWorkbench({
   const copyLeafList = async (items: LeafMaterial[], label: string) => {
     const buyable = items.filter((x) => x.to_buy > 0);
     if (buyable.length === 0) {
-      pushToast("无需复制", `${label}当前无缺口`, "info");
+      pushToast(t("industry.workbench.nothingToCopy"), t("industry.workbench.copyNothing", { label }), "info");
       return;
     }
     const text = buyable.map((x) => `${x.name} ${Math.ceil(x.to_buy)}`).join("\n");
     await copyToClipboard(text);
-    pushToast(`已复制${label}`, `共 ${buyable.length} 种缺料`, "success");
+    pushToast(
+      t("industry.workbench.copied", { label }),
+      t("industry.workbench.copiedMsg", { count: buyable.length }),
+      "success"
+    );
   };
 
   const handleSaveParams = async () => {
@@ -226,11 +246,11 @@ export function usePlanWorkbench({
     const planName = String(plan.product_name || plan.bp_name || `#${plan.id}`);
     addAiContextPill({
       id: `plan:${plan.id}`,
-      label: `计划 #${plan.id} ${planName}`,
+      label: t("industry.workbench.aiPillLabel", { id: plan.id, name: planName }),
       type: "plan",
       data: { plan_id: plan.id, product_type_id: plan.product_type_id, name: planName },
     });
-    askAi(`请分析生产计划 #${plan.id}（${planName}）的分级买/卖单成本与最优自制/外购拆解方案。`);
+    askAi(t("industry.workbench.askAiPrompt", { id: plan.id, name: planName }));
   };
 
   const handleChangeMinSavePct = (v: number) => {

@@ -1,10 +1,12 @@
 /** 工业制造页真实 BOM 甘特图数据的加载与缩放状态。 */
 
 import { useCallback, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import type { GanttResponse, ToastFn } from "../types";
 
 export function useIndustryGantt(pushToast: ToastFn) {
+  const { t } = useTranslation();
   const [ganttData, setGanttData] = useState<GanttResponse>({
     rows: [],
     axis_start_ms: Date.now(),
@@ -23,8 +25,8 @@ export function useIndustryGantt(pushToast: ToastFn) {
           max_hours: Number(res.max_hours || res.total_hours || 48),
         });
       })
-      .catch((err) => pushToast("读取甘特图失败", String(err), "error"));
-  }, [pushToast]);
+      .catch((err) => pushToast(t("industry.actions.loadGanttFailed"), String(err), "error"));
+  }, [pushToast, t]);
 
   return {
     ganttData,

@@ -1,6 +1,7 @@
 /** 内联排线条与内联蓝图托盘组件，供右侧工作台母项标题区与子项行内直接展开使用。 */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../lib/api";
 import { RhineBadge, RhineButton } from "../../components/ui/RhineControls";
 
@@ -67,6 +68,7 @@ export const InlineScheduleStrip: React.FC<{
   onError: (msg: string) => void;
   onClose: () => void;
 }> = ({ planId, currentParallels, currentRuns, currentCalcSec, isMother, onApplied, onError, onClose }) => {
+  const { t } = useTranslation();
   const [parDraft, setParDraft] = useState(String(Math.max(1, currentParallels)));
   const [runsDraft, setRunsDraft] = useState(String(Math.max(1, currentRuns)));
   const [busy, setBusy] = useState(false);
@@ -91,7 +93,14 @@ export const InlineScheduleStrip: React.FC<{
         `/api/industry/plans/${planId}/schedule-lines`,
         { ...payload, auto_bind: true }
       );
-      onApplied(`${label}：${res.parallels}线×${res.runs} (${fmtShortDur(res.calculated_time)})`);
+      onApplied(
+        t("industry.inline.scheduleApplied", {
+          label,
+          lines: res.parallels,
+          runs: res.runs,
+          duration: fmtShortDur(res.calculated_time),
+        })
+      );
       onClose();
     } catch (err) {
       onError(String(err));
@@ -102,13 +111,19 @@ export const InlineScheduleStrip: React.FC<{
 
   const applyManual = async () => {
     if (draftTotal === totalRuns) {
-      await apply({ mode: "manual", parallels: draftP, runs: draftR }, "已调整排线");
+      await apply({ mode: "manual", parallels: draftP, runs: draftR }, t("industry.inline.manualAdjusted"));
       return;
     }
     setBusy(true);
     try {
       await apiSend("PATCH", `/api/industry/plans/${planId}`, { parallels: draftP, runs: draftR });
-      onApplied(`已调整排线：${draftP}线×${draftR}${estSec > 0 ? ` (${fmtShortDur(estSec)})` : ""}`);
+      onApplied(
+        t("industry.inline.manualApplied", {
+          lines: draftP,
+          runs: draftR,
+          duration: estSec > 0 ? ` (${fmtShortDur(estSec)})` : "",
+        })
+      );
       onClose();
     } catch (err) {
       onError(String(err));
@@ -121,65 +136,74 @@ export const InlineScheduleStrip: React.FC<{
     <div className="px-2.5 py-2 bg-[var(--bg-dark)] border-b border-[var(--border)] text-[11px] space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[var(--text-secondary)]">
-          总流程 <b className="text-[var(--text-primary)] tabular-nums">{draftTotal}</b>
-          {draftTotal !== totalRuns ? ` (原 ${totalRuns})` : ""} · 预览{" "}
+          {t("industry.inline.totalRuns")} <b className="text-[var(--text-primary)] tabular-nums">{draftTotal}</b>
+          {draftTotal !== totalRuns ? ` ${t("industry.inline.original", { count: totalRuns })}` : ""} · {t("industry.inline.preview")}{" "}
           <b className="text-[var(--primary)] tabular-nums">
-            {draftP}线×{draftR}
+            {t("industry.common.linesRuns", { lines: draftP, runs: draftR })}
           </b>
-          {estSec > 0 ? ` · 约 ${fmtShortDur(estSec)}` : ""}
+          {estSec > 0 ? ` · ${t("industry.inline.approx", { duration: fmtShortDur(estSec) })}` : ""}
         </span>
         <button
           type="button"
           onClick={onClose}
           className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
         >
-          收起
+          {t("industry.common.collapse")}
         </button>
       </div>
       <div className="flex items-center gap-1 flex-wrap">
         <RhineButton
           size="compact"
           disabled={busy}
-          onClick={() => void apply({ mode: "by_blueprints" }, "按库存图拆线")}
+          onClick={() => void apply({ mode: "by_blueprints" }, t("industry.inline.byBlueprints"))}
         >
-          按库存图拆线
+          {t("industry.inline.byBlueprints")}
         </RhineButton>
         {(isMother ? [24, 72, 168, 720] : [12, 24, 72, 168]).map((hrs) => (
           <RhineButton
             key={hrs}
             size="compact"
             disabled={busy}
-            onClick={() => void apply({ mode: "by_hours", target_hours: hrs }, `按≤${hrs >= 24 ? `${hrs / 24}天` : `${hrs}h`}`)}
+            onClick={() =>
+              void apply(
+                { mode: "by_hours", target_hours: hrs },
+                hrs >= 24
+                  ? t("industry.inline.byDays", { days: hrs / 24 })
+                  : t("industry.inline.byHours", { hours: hrs })
+              )
+            }
           >
-            ≤{hrs >= 24 ? `${hrs / 24}天` : `${hrs}h`}
+            {hrs >= 24
+              ? t("industry.inline.leDays", { days: hrs / 24 })
+              : t("industry.inline.leHours", { hours: hrs })}
           </RhineButton>
         ))}
         <div className="flex items-center gap-1 ml-auto">
           <input
             type="number"
             min={1}
-            title="并行线数"
+            title={t("industry.inline.parallelLinesTip")}
             value={parDraft}
             onChange={(e) => setParDraft(e.target.value)}
             className="w-12 h-6 px-1 text-[11px] tabular-nums bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
           />
-          <span className="text-[var(--text-secondary)]">线×</span>
+          <span className="text-[var(--text-secondary)]">{t("industry.inline.linesTimes")}</span>
           <input
             type="number"
             min={1}
-            title="单线流程数"
+            title={t("industry.inline.runsPerLineTip")}
             value={runsDraft}
             onChange={(e) => setRunsDraft(e.target.value)}
             className="w-16 h-6 px-1 text-[11px] tabular-nums bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
           />
-          <span className="text-[var(--text-secondary)]">流</span>
+          <span className="text-[var(--text-secondary)]">{t("industry.inline.runsUnit")}</span>
           <RhineButton
             size="compact"
             variant="primary"
             disabled={busy}
             onClick={() => void applyManual()}
           >
-            {busy ? "..." : "应用"}
+            {busy ? "..." : t("industry.common.apply")}
           </RhineButton>
         </div>
       </div>
@@ -200,6 +224,7 @@ export const InlineBlueprintTray: React.FC<{
     parallels: number;
   }) => void;
 }> = ({ planId, onSaved, onError, onClose, onCreatePrereq }) => {
+  const { t } = useTranslation();
   const [data, setData] = useState<BlueprintOptionsResp | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -299,25 +324,27 @@ export const InlineBlueprintTray: React.FC<{
             disabled={o.occupied && !o.can_reclaim}
             onChange={() => toggle(o.id)}
           />
-          <RhineBadge tone={o.is_bpo ? "green" : "cyan"}>{o.type_label}</RhineBadge>
+          <RhineBadge tone={o.is_bpo ? "green" : "cyan"}>
+            {o.is_bpo ? t("industry.inline.typeOriginal") : t("industry.inline.typeCopy")}
+          </RhineBadge>
           <span className="tabular-nums text-[var(--text-primary)]">
             ME{o.me_level}/TE{o.te_level}
           </span>
           <span className="tabular-nums text-[var(--text-secondary)]">
             {o.is_bpo
-              ? "无限"
+              ? t("industry.inline.unlimited")
               : o.bound && o.runs_used
-              ? `用${o.runs_used}/${o.available_runs_text}`
-              : `剩${o.available_runs_text}`}
+              ? t("industry.inline.usedRuns", { used: o.runs_used, total: o.available_runs_text })
+              : t("industry.inline.remainingRuns", { remaining: o.available_runs_text })}
           </span>
           {o.is_tiny_scrap && !o.bound && (
             <span className="text-[var(--text-secondary)] text-[10px] px-1 rounded-[2px] border border-[var(--border)]">
-              极小残图
+              {t("industry.inline.tinyScrap")}
             </span>
           )}
           {!o.is_bpo && !o.bound && !o.is_tiny_scrap && o.available_runs !== null && o.available_runs < estPerLine && (
             <span className="text-[var(--accent-orange)] text-[10px]">
-              不足{estPerLine}
+              {t("industry.inline.insufficient", { count: estPerLine })}
             </span>
           )}
         </label>
@@ -326,9 +353,13 @@ export const InlineBlueprintTray: React.FC<{
             <>
               <span
                 className="text-[10px] text-[var(--text-secondary)] truncate max-w-[120px]"
-                title={`被 #${o.occupied_by_plan_id} ${o.occupied_by_name} (${o.occupied_by_status}) 占用`}
+                title={t("industry.inline.occupiedTip", {
+                  id: o.occupied_by_plan_id,
+                  name: o.occupied_by_name,
+                  status: o.occupied_by_status,
+                })}
               >
-                #{o.occupied_by_plan_id} 占用
+                {t("industry.inline.occupiedBy", { id: o.occupied_by_plan_id })}
               </span>
               {o.can_reclaim && (
                 <button
@@ -336,12 +367,12 @@ export const InlineBlueprintTray: React.FC<{
                   disabled={saving}
                   onClick={() => {
                     const nextIds = Array.from(new Set([...selected, o.id]));
-                    void saveIds(nextIds, true, `已从 #${o.occupied_by_plan_id} 改绑到当前计划`);
+                    void saveIds(nextIds, true, t("industry.inline.rebound", { id: o.occupied_by_plan_id }));
                   }}
                   className="px-1 py-0.5 text-[10px] rounded-[2px] border border-[var(--accent-orange)]/60 text-[var(--accent-orange)] hover:bg-[var(--accent-orange)]/10 cursor-pointer"
-                >
-                  改绑到此
-                </button>
+                  >
+                  {t("industry.inline.rebindHere")}
+                  </button>
               )}
             </>
           ) : o.hangar_name ? (
@@ -358,26 +389,37 @@ export const InlineBlueprintTray: React.FC<{
         <span className="text-[var(--text-secondary)]">
           {hasRunsShort ? (
             <>
-              已凑 <b className="text-[var(--accent-red)] tabular-nums">{selectedTotalRuns}/{totalNeeded}</b> 流程 ·{" "}
-              <b className="text-[var(--accent-red)] tabular-nums">缺 {selectedMissingRuns} 流程</b>
+              {t("industry.inline.collectedPrefix")}{" "}
+              <b className="text-[var(--accent-red)] tabular-nums">{selectedTotalRuns}/{totalNeeded}</b>{" "}
+              {t("industry.inline.runsSuffix")} ·{" "}
+              <b className="text-[var(--accent-red)] tabular-nums">
+                {t("industry.inline.missingRuns", { count: selectedMissingRuns })}
+              </b>
             </>
           ) : selected.size > 0 && selected.size !== need ? (
             <>
-              已选 <b className="text-[var(--primary)] tabular-nums">{selected.size}</b> 张 → 自动拆{" "}
-              <b className="text-[var(--accent-green)] tabular-nums">{selected.size}线×~{estPerLine}</b>
+              {t("industry.inline.selectedPrefix")}{" "}
+              <b className="text-[var(--primary)] tabular-nums">{selected.size}</b>{" "}
+              {t("industry.inline.blueprintsUnit")} {t("industry.inline.autoSplit")}{" "}
+              <b className="text-[var(--accent-green)] tabular-nums">
+                {t("industry.inline.linesApprox", { lines: selected.size, runs: estPerLine })}
+              </b>
             </>
           ) : (
             <>
-              蓝图 <b className={selected.size >= need && !hasRunsShort ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>{selected.size}/{need}</b>
-              {data?.total_runs_needed ? ` · 需 ${data.total_runs_needed} 流程` : ""}
+              {t("industry.inline.blueprintsLabel")}{" "}
+              <b className={selected.size >= need && !hasRunsShort ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>{selected.size}/{need}</b>
+              {data?.total_runs_needed ? ` · ${t("industry.inline.needsRuns", { count: data.total_runs_needed })}` : ""}
             </>
           )}
-          {data?.max_production_limit && data.max_production_limit > 0 ? ` · 上限 ${data.max_production_limit}` : ""}
+          {data?.max_production_limit && data.max_production_limit > 0
+            ? ` · ${t("industry.inline.maxLimit", { count: data.max_production_limit })}`
+            : ""}
         </span>
         <div className="flex items-center gap-1">
           {freeList.length > 0 && selected.size < need && (
             <RhineButton size="compact" onClick={autoFillFree}>
-              一键补齐
+              {t("industry.inline.autoFill")}
             </RhineButton>
           )}
           <RhineButton
@@ -389,23 +431,23 @@ export const InlineBlueprintTray: React.FC<{
                 Array.from(selected),
                 true,
                 selected.size > 0 && selected.size !== need
-                  ? `已绑定 ${selected.size} 张蓝图并自动拆为 ${selected.size} 线`
-                  : `已更新蓝图绑定 (${selected.size}/${need})`
+                  ? t("industry.inline.boundAndSplit", { count: selected.size })
+                  : t("industry.inline.boundUpdated", { count: selected.size, need })
               )
             }
           >
             {saving
-              ? "保存中..."
+              ? t("industry.common.saving")
               : selected.size > 0 && selected.size !== need
-              ? `保存并按${selected.size}线排产`
-              : "保存绑定"}
+              ? t("industry.inline.saveAndSplit", { count: selected.size })
+              : t("industry.inline.saveBindings")}
           </RhineButton>
           <button
             type="button"
             onClick={onClose}
             className="ml-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
           >
-            收起
+            {t("industry.common.collapse")}
           </button>
         </div>
       </div>
@@ -413,7 +455,10 @@ export const InlineBlueprintTray: React.FC<{
       {hasRunsShort && onCreatePrereq && (data?.can_invent || data?.blueprint_type_id) && (
         <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-[2px] border border-[var(--accent-red)]/40 bg-[var(--accent-red)]/10 text-[10px]">
           <span className="text-[var(--accent-red)]">
-            当前库存不足以凑满 {totalNeeded} 流程，缺 {selectedMissingRuns} 流程
+            {t("industry.inline.notEnoughRuns", {
+              needed: totalNeeded,
+              missing: selectedMissingRuns,
+            })}
           </span>
           <RhineButton
             size="compact"
@@ -437,20 +482,20 @@ export const InlineBlueprintTray: React.FC<{
               }
             }}
           >
-            {data.can_invent ? "去建发明计划..." : "去建拷贝计划..."}
+            {data.can_invent ? t("industry.inline.createInvention") : t("industry.inline.createCopy")}
           </RhineButton>
         </div>
       )}
       {loading && !data ? (
-        <div className="py-2 text-[var(--text-secondary)]">读取库存蓝图...</div>
+        <div className="py-2 text-[var(--text-secondary)]">{t("industry.inline.loadingBlueprints")}</div>
       ) : options.length === 0 ? (
-        <div className="py-1.5 text-[var(--accent-orange)]">{data?.empty_hint || "库存中没有匹配的蓝图"}</div>
+        <div className="py-1.5 text-[var(--accent-orange)]">{data?.empty_hint || t("industry.inline.noBlueprints")}</div>
       ) : (
         <div className="max-h-44 overflow-auto border border-[var(--border)]/60 rounded-[2px] bg-[var(--bg-surface)]">
           {boundList.length > 0 && (
             <div>
               <div className="px-2 py-0.5 text-[10px] bg-[var(--accent-green)]/10 text-[var(--accent-green)]">
-                已绑定 ({boundList.length})
+                {t("industry.inline.groupBound", { count: boundList.length })}
               </div>
               {boundList.map(renderOpt)}
             </div>
@@ -458,7 +503,7 @@ export const InlineBlueprintTray: React.FC<{
           {freeList.length > 0 && (
             <div>
               <div className="px-2 py-0.5 text-[10px] bg-[var(--bg-surface-light)] text-[var(--text-secondary)]">
-                空闲可用 ({freeList.length})
+                {t("industry.inline.groupFree", { count: freeList.length })}
               </div>
               {freeList.map(renderOpt)}
             </div>
@@ -466,7 +511,7 @@ export const InlineBlueprintTray: React.FC<{
           {occList.length > 0 && (
             <div>
               <div className="px-2 py-0.5 text-[10px] bg-[var(--accent-orange)]/10 text-[var(--accent-orange)]">
-                被其他计划占用 ({occList.length})
+                {t("industry.inline.groupOccupied", { count: occList.length })}
               </div>
               {occList.map(renderOpt)}
             </div>

@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { fmtIsk } from "../../../lib/api";
+import i18n from "../../../i18n";
 import { getMarginTierMeta } from "../helpers";
 import type { ExtendedPlanRow, TableMode } from "../types";
 
@@ -21,7 +22,9 @@ export function renderCostCell(p: ExtendedPlanRow, tableMode: TableMode): Financ
     ? Number(p.total_cost ?? p.material_cost ?? 0)
     : Number(p.material_cost ?? 0);
   const cellTitle = isSciRow
-    ? `投入总成本（含材料/解码器与系统安装费）: ${costVal.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} ISK`
+    ? i18n.t("industry.finance.totalCostTip", {
+        value: costVal.toLocaleString("zh-CN", { maximumFractionDigits: 0 }),
+      })
     : `${costVal.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} ISK`;
   const content =
     tableMode === "compact"
@@ -42,17 +45,20 @@ export function renderMakeCostCell(p: ExtendedPlanRow): FinancialCellResult {
     const suffix =
       actKey === "researching_material_efficiency" ||
       actKey === "researching_time_efficiency"
-        ? "/级"
-        : "/流";
+        ? i18n.t("industry.finance.perLevel")
+        : i18n.t("industry.finance.perRun");
     if (unitVal === null || unitVal === undefined || Number(unitVal) <= 0) {
       return { content: <span className="text-[var(--text-secondary)]">—</span> };
     }
     const tip =
       actKey === "invention"
-        ? `单流程发明费（期望产出 ${Number(p.expected_runs ?? 0).toFixed(1)} 流程，成功率 ${(Number(p.success_rate ?? 0) * 100).toFixed(1)}%）`
+        ? i18n.t("industry.finance.inventionFeeTip", {
+            runs: Number(p.expected_runs ?? 0).toFixed(1),
+            rate: (Number(p.success_rate ?? 0) * 100).toFixed(1),
+          })
         : actKey === "copying"
-        ? "单流程拷贝费"
-        : "单级研究费";
+        ? i18n.t("industry.finance.copyFeeTip")
+        : i18n.t("industry.finance.researchFeeTip");
     return {
       cellTitle: tip,
       content: (
@@ -83,31 +89,37 @@ export function renderProfitCell(p: ExtendedPlanRow, tableMode: TableMode, inden
     actKey === "researching_time_efficiency";
   if (isCostOnly) {
     return {
-      cellTitle: "前置/升值成本作业，不直接产生市场销售收入",
+      cellTitle: i18n.t("industry.finance.costOnlyTip"),
       content: <span className="text-[var(--text-secondary)]">—</span>,
     };
   }
   if (actKey === "invention" && !p.downstream_available) {
     return {
-      cellTitle: "未能获取下游 T2 成品市价",
+      cellTitle: i18n.t("industry.finance.noDownstreamPriceTip"),
       content: <span className="text-[var(--text-secondary)]">—</span>,
     };
   }
   let cellTitle: string | undefined;
   if (actKey === "invention") {
-    cellTitle = `含本次发明分摊费的 T2 下游预期总毛利（${p.downstream_product_name || "T2 产物"}，ME${p.output_me ?? 2}/TE${p.output_te ?? 4}）`;
+    cellTitle = i18n.t("industry.finance.inventionProfitTip", {
+      name: p.downstream_product_name || i18n.t("industry.finance.t2Product"),
+      me: p.output_me ?? 2,
+      te: p.output_te ?? 4,
+    });
   }
   if (indent > 0 && (p.sub_sell_short || (p.sub_savings !== undefined && p.sub_savings !== null))) {
     if (p.sub_sell_short) {
       cellTitle =
         p.sub_savings !== null && p.sub_savings !== undefined
-          ? `市场卖单挂量不足以全额购买，需自制（与卖单差价: ${Math.round(Number(p.sub_savings)).toLocaleString("zh-CN")} ISK）`
-          : "市场卖单挂量不足或无挂单，需自制保证供应";
+          ? i18n.t("industry.finance.sellShortTipSavings", {
+              value: Math.round(Number(p.sub_savings)).toLocaleString("zh-CN"),
+            })
+          : i18n.t("industry.finance.sellShortTip");
       return {
         cellTitle,
         content: (
           <span className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] border text-[10px] leading-none bg-[var(--accent-yellow)]/15 text-[var(--accent-yellow)] border-[var(--accent-yellow)]/50">
-            盘口缺货·自制
+            {i18n.t("industry.finance.sellShortBadge")}
           </span>
         ),
       };
@@ -115,20 +127,30 @@ export function renderProfitCell(p: ExtendedPlanRow, tableMode: TableMode, inden
     const sv = Number(p.sub_savings);
     const outStr =
       p.sub_outsource_total != null
-        ? `不扣税外购价 ${fmtIsk(Number(p.sub_outsource_total), 1)} vs 自制成本 ${fmtIsk(Number(p.material_cost ?? 0), 1)}`
-        : "自制省钱口径（不扣销售税）";
-    cellTitle = `${p.sub_reason || (sv >= 0 ? "比外购省" : "比外购贵")}：${outStr}`;
+        ? i18n.t("industry.finance.savingsOutsource", {
+            outsource: fmtIsk(Number(p.sub_outsource_total), 1),
+            make: fmtIsk(Number(p.material_cost ?? 0), 1),
+          })
+        : i18n.t("industry.finance.savingsBasis");
+    cellTitle = i18n.t("industry.finance.savingsTitle", {
+      reason:
+        p.sub_reason ||
+        (sv >= 0
+          ? i18n.t("industry.finance.cheaperThanOutsource")
+          : i18n.t("industry.finance.costlierThanOutsource")),
+      detail: outStr,
+    });
     return {
       cellTitle,
       content: (
         <span className={sv >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>
           {tableMode === "compact"
             ? sv >= 0
-              ? `省 ${fmtIsk(sv, 1)}`
-              : `贵 ${fmtIsk(Math.abs(sv), 1)}`
+              ? i18n.t("industry.finance.save", { value: fmtIsk(sv, 1) })
+              : i18n.t("industry.finance.extra", { value: fmtIsk(Math.abs(sv), 1) })
             : sv >= 0
-            ? `省 ${Math.round(sv).toLocaleString("zh-CN")}`
-            : `贵 ${Math.round(sv).toLocaleString("zh-CN")}`}
+            ? i18n.t("industry.finance.save", { value: Math.round(sv).toLocaleString("zh-CN") })
+            : i18n.t("industry.finance.extra", { value: Math.round(sv).toLocaleString("zh-CN") })}
         </span>
       ),
     };
@@ -167,14 +189,14 @@ export function renderMarketMarginCell(p: ExtendedPlanRow): FinancialCellResult 
   if (isCostOnly || (actKey === "invention" && !p.downstream_available)) {
     return {
       cellTitle: isCostOnly
-        ? "前置/升值成本作业，不直接产生市场销售收入"
-        : "未能获取下游 T2 成品市价",
+        ? i18n.t("industry.finance.costOnlyTip")
+        : i18n.t("industry.finance.noDownstreamPriceTip"),
       content: <span className="text-[var(--text-secondary)]">—</span>,
     };
   }
   let cellTitle: string | undefined;
   if (actKey === "invention") {
-    cellTitle = "含本次发明分摊费的下游 T2 预期每流程利润率%";
+    cellTitle = i18n.t("industry.finance.inventionMarketMarginTip");
   }
   const rawMkt = Number(p.market_margin ?? 0);
   const rawMar = Number(p.margin ?? 0);
@@ -200,14 +222,17 @@ export function renderPersonalMarginCell(p: ExtendedPlanRow): FinancialCellResul
   if (isCostOnly || (actKey === "invention" && !p.downstream_available)) {
     return {
       cellTitle: isCostOnly
-        ? "前置/升值成本作业，不直接产生市场销售收入"
-        : "未能获取下游 T2 成品市价",
+        ? i18n.t("industry.finance.costOnlyTip")
+        : i18n.t("industry.finance.noDownstreamPriceTip"),
       content: <span className="text-[var(--text-secondary)]">—</span>,
     };
   }
   let cellTitle: string | undefined;
   if (actKey === "invention") {
-    cellTitle = `下游预期利润率%（成功率 ${(Number(p.success_rate ?? 0) * 100).toFixed(1)}%，期望 ${Number(p.expected_runs ?? 0).toFixed(1)} 流程）`;
+    cellTitle = i18n.t("industry.finance.personalMarginTip", {
+      rate: (Number(p.success_rate ?? 0) * 100).toFixed(1),
+      runs: Number(p.expected_runs ?? 0).toFixed(1),
+    });
   }
   const pv = Number(p.personal_margin ?? p.market_margin ?? p.margin ?? 0);
   return {

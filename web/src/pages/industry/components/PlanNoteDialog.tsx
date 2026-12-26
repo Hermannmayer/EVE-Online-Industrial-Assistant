@@ -1,6 +1,7 @@
 /** 计划备注编辑弹窗：单条或批量写入备注并在保存后关闭。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { RhineButton, RhineInput } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import type { ExtendedPlanRow } from "../types";
@@ -24,6 +25,7 @@ export const PlanNoteDialog: React.FC<PlanNoteDialogProps> = ({
   onClose,
   onSave,
 }) => {
+  const { t } = useTranslation();
   return (
     <RhineDialog
       open={open}
@@ -32,24 +34,24 @@ export const PlanNoteDialog: React.FC<PlanNoteDialogProps> = ({
       }}
       title={
         noteTargets.length > 1
-          ? `批量编辑备注（共 ${noteTargets.length} 项）`
+          ? t("industry.note.batchTitle", { count: noteTargets.length })
           : noteTarget
-          ? `编辑备注 · #${noteTarget.id}`
-          : "编辑备注"
+          ? t("industry.note.editTitleWithId", { id: noteTarget.id })
+          : t("industry.note.editTitle")
       }
       width={420}
     >
       <div className="space-y-3">
         <div className="text-[12px] text-[var(--text-secondary)]">
           {noteTargets.length > 1
-            ? `将为选中的 ${noteTargets.length} 条计划统一写入备注`
+            ? t("industry.note.batchDesc", { count: noteTargets.length })
             : noteTarget?.product_name ?? noteTarget?.bp_name ?? ""}
         </div>
         <RhineInput
-          label="备注内容"
+          label={t("industry.note.label")}
           value={noteDraft}
           onChange={(e) => onNoteDraftChange(e.target.value)}
-          placeholder="输入计划备注..."
+          placeholder={t("industry.note.placeholder")}
           onKeyDown={(e) => {
             if (e.key === "Enter" && noteTarget) {
               const list = noteTargets.length > 1 ? noteTargets : [noteTarget];
@@ -62,7 +64,7 @@ export const PlanNoteDialog: React.FC<PlanNoteDialogProps> = ({
             size="compact"
             onClick={onClose}
           >
-            取消
+            {t("industry.common.cancel")}
           </RhineButton>
           <RhineButton
             size="compact"
@@ -74,7 +76,7 @@ export const PlanNoteDialog: React.FC<PlanNoteDialogProps> = ({
               }
             }}
           >
-            保存
+            {t("industry.common.save")}
           </RhineButton>
         </div>
       </div>

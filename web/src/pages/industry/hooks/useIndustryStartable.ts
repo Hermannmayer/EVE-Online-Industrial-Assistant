@@ -1,10 +1,12 @@
 /** 工业制造页材料机库与库存可开工反查的加载状态。 */
 
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import type { HangarOption, StartableItem, StartableResponse, ToastFn } from "../types";
 
 export function useIndustryStartable(pushToast: ToastFn) {
+  const { t } = useTranslation();
   const [hangars, setHangars] = useState<HangarOption[]>([]);
   const [startableHangarId, setStartableHangarId] = useState<number>(0);
   const [startableActivity, setStartableActivity] = useState<"manufacturing" | "reaction">("manufacturing");
@@ -26,10 +28,10 @@ export function useIndustryStartable(pushToast: ToastFn) {
           setStartableItems(Array.isArray(res.items) ? res.items : []);
           if (!hid && res.hangar_id) setStartableHangarId(res.hangar_id);
         })
-        .catch((err) => pushToast("库存反查失败", String(err), "error"))
+        .catch((err) => pushToast(t("industry.actions.startableFailed"), String(err), "error"))
         .finally(() => setStartableLoading(false));
     },
-    [startableHangarId, startableActivity, onlyStartable, pushToast]
+    [startableHangarId, startableActivity, onlyStartable, pushToast, t]
   );
 
   useEffect(() => {

@@ -1,6 +1,7 @@
 /** 缺料采购 Tab：挂买单/拖卖单分组清单、缺料数量与买/卖单切换、缺蓝图提示。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { fmtIsk, fmtNum } from "../../../lib/api";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { RhineButton } from "../../../components/ui/RhineControls";
@@ -31,6 +32,7 @@ export const WorkbenchProcurementTab: React.FC<WorkbenchProcurementTabProps> = (
   onCopyLeafList,
   onToggleOrderType,
 }) => {
+  const { t } = useTranslation();
   return (
     <div className="p-2 space-y-2.5">
       {data && (
@@ -44,19 +46,22 @@ export const WorkbenchProcurementTab: React.FC<WorkbenchProcurementTabProps> = (
                 className="text-[11px] font-medium text-sky-400 flex items-center gap-1"
               >
                 <span>{showBuyGroup ? "▾" : "▸"}</span>
-                <span>挂买单（大宗原料）</span>
+                <span>{t("industry.procurement.buyGroup")}</span>
                 <span className="text-[var(--text-secondary)] font-normal">
-                  {data.leaf_materials.buy_orders.length} 项 · {fmtIsk(data.leaf_materials.buy_total)}
+                  {t("industry.procurement.groupSummary", {
+                    count: data.leaf_materials.buy_orders.length,
+                    total: fmtIsk(data.leaf_materials.buy_total),
+                  })}
                 </span>
               </button>
-              <RhineButton size="compact" onClick={() => void onCopyLeafList(data.leaf_materials.buy_orders, "买单清单")}>
-                复制买单
+              <RhineButton size="compact" onClick={() => void onCopyLeafList(data.leaf_materials.buy_orders, t("industry.procurement.buyListLabel"))}>
+                {t("industry.procurement.copyBuy")}
               </RhineButton>
             </div>
             {showBuyGroup && (
               <div className="divide-y divide-[var(--border)]/60">
                 {data.leaf_materials.buy_orders.length === 0 ? (
-                  <div className="px-2 py-3 text-[11px] text-[var(--text-secondary)] text-center">无买单材料</div>
+                  <div className="px-2 py-3 text-[11px] text-[var(--text-secondary)] text-center">{t("industry.procurement.noBuy")}</div>
                 ) : (
                   data.leaf_materials.buy_orders.map((m) => (
                     <div key={m.type_id} className="px-2 py-1 flex items-center justify-between gap-2 text-[11px]">
@@ -66,23 +71,25 @@ export const WorkbenchProcurementTab: React.FC<WorkbenchProcurementTabProps> = (
                         {m.auto_promoted_sell && (
                           <span
                             className="px-1 py-px rounded-[2px] text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/40 shrink-0"
-                            title={`${m.liquidity_reason || "卖单主导"}，已自动改按卖单计价`}
+                            title={t("industry.procurement.autoPromotedTip", {
+                              reason: m.liquidity_reason || t("industry.procurement.sellLed"),
+                            })}
                           >
-                            卖单主导
+                            {t("industry.procurement.sellLedBadge")}
                           </span>
                         )}
                         {m.sell_short && (
                           <span
                             className="px-1 py-px rounded-[2px] text-[9px] bg-red-500/15 text-red-400 border border-red-500/40 shrink-0"
-                            title={`市场卖单挂量仅 ${fmtNum(m.sell_volume || 0)}`}
+                            title={t("industry.procurement.sellVolumeTip", { volume: fmtNum(m.sell_volume || 0) })}
                           >
-                            盘口不足
+                            {t("industry.procurement.bookShort")}
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
                         <span className={m.to_buy > 0 ? "text-[var(--text-primary)]" : "text-[var(--accent-green)]"}>
-                          {m.to_buy > 0 ? fmtNum(Math.ceil(m.to_buy)) : "已足"}
+                          {m.to_buy > 0 ? fmtNum(Math.ceil(m.to_buy)) : t("industry.procurement.sufficient")}
                         </span>
                         <OrderTypeBadge
                           orderType={m.order_type}
@@ -107,19 +114,22 @@ export const WorkbenchProcurementTab: React.FC<WorkbenchProcurementTabProps> = (
                 className="text-[11px] font-medium text-amber-400 flex items-center gap-1"
               >
                 <span>{showSellGroup ? "▾" : "▸"}</span>
-                <span>拖卖单（非标/组件）</span>
+                <span>{t("industry.procurement.sellGroup")}</span>
                 <span className="text-[var(--text-secondary)] font-normal">
-                  {data.leaf_materials.sell_orders.length} 项 · {fmtIsk(data.leaf_materials.sell_total)}
+                  {t("industry.procurement.groupSummary", {
+                    count: data.leaf_materials.sell_orders.length,
+                    total: fmtIsk(data.leaf_materials.sell_total),
+                  })}
                 </span>
               </button>
-              <RhineButton size="compact" onClick={() => void onCopyLeafList(data.leaf_materials.sell_orders, "卖单 Multibuy")}>
-                复制卖单
+              <RhineButton size="compact" onClick={() => void onCopyLeafList(data.leaf_materials.sell_orders, t("industry.procurement.sellListLabel"))}>
+                {t("industry.procurement.copySell")}
               </RhineButton>
             </div>
             {showSellGroup && (
               <div className="divide-y divide-[var(--border)]/60">
                 {data.leaf_materials.sell_orders.length === 0 ? (
-                  <div className="px-2 py-3 text-[11px] text-[var(--text-secondary)] text-center">无卖单材料</div>
+                  <div className="px-2 py-3 text-[11px] text-[var(--text-secondary)] text-center">{t("industry.procurement.noSell")}</div>
                 ) : (
                   data.leaf_materials.sell_orders.map((m) => (
                     <div key={m.type_id} className="px-2 py-1 flex items-center justify-between gap-2 text-[11px]">
@@ -129,23 +139,25 @@ export const WorkbenchProcurementTab: React.FC<WorkbenchProcurementTabProps> = (
                         {m.auto_promoted_sell && (
                           <span
                             className="px-1 py-px rounded-[2px] text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/40 shrink-0"
-                            title={`${m.liquidity_reason || "卖单主导"}，已自动改按卖单计价`}
+                            title={t("industry.procurement.autoPromotedTip", {
+                              reason: m.liquidity_reason || t("industry.procurement.sellLed"),
+                            })}
                           >
-                            卖单主导
+                            {t("industry.procurement.sellLedBadge")}
                           </span>
                         )}
                         {m.sell_short && (
                           <span
                             className="px-1 py-px rounded-[2px] text-[9px] bg-red-500/15 text-red-400 border border-red-500/40 shrink-0"
-                            title={`市场卖单挂量仅 ${fmtNum(m.sell_volume || 0)}`}
+                            title={t("industry.procurement.sellVolumeTip", { volume: fmtNum(m.sell_volume || 0) })}
                           >
-                            盘口不足
+                            {t("industry.procurement.bookShort")}
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
                         <span className={m.to_buy > 0 ? "text-[var(--text-primary)]" : "text-[var(--accent-green)]"}>
-                          {m.to_buy > 0 ? fmtNum(Math.ceil(m.to_buy)) : "已足"}
+                          {m.to_buy > 0 ? fmtNum(Math.ceil(m.to_buy)) : t("industry.procurement.sufficient")}
                         </span>
                         <OrderTypeBadge
                           orderType={m.order_type}
@@ -165,13 +177,13 @@ export const WorkbenchProcurementTab: React.FC<WorkbenchProcurementTabProps> = (
           {data.missing_blueprints.length > 0 && (
             <div className="p-2 border border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/10 rounded-[2px] text-[11px]">
               <div className="font-medium text-[var(--accent-yellow)] mb-1">
-                缺少蓝图（{data.missing_blueprints.length} 项自制组件）
+                {t("industry.procurement.missingBlueprints", { count: data.missing_blueprints.length })}
               </div>
               <div className="space-y-0.5 text-[var(--text-secondary)]">
                 {data.missing_blueprints.map((bp) => (
                   <div key={bp.type_id} className="flex justify-between">
                     <span className="truncate">{bp.name}</span>
-                    <span className="tabular-nums shrink-0">需 {fmtNum(bp.runs_needed)} 流程</span>
+                    <span className="tabular-nums shrink-0">{t("industry.procurement.needsRuns", { count: fmtNum(bp.runs_needed) })}</span>
                   </div>
                 ))}
               </div>

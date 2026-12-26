@@ -1,6 +1,7 @@
 /** 决策树节点行：分级买/卖单徽章、自制勾选、子项排线/蓝图胶囊、内联排线与蓝图托盘。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { fmtIsk, fmtNum } from "../../../lib/api";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { fmtShortRem } from "../helpers";
@@ -54,6 +55,7 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
   onRefreshPlans,
   pushToast,
 }) => {
+  const { t } = useTranslation();
   const renderOrderBadge = (
     typeId: number,
     orderType: "buy" | "sell",
@@ -106,47 +108,58 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
                 {node.is_shared && (
                   <span
                     className="px-1 py-px rounded-[2px] bg-cyan-500/15 text-cyan-400 border border-cyan-500/40"
-                    title="共享组件产线：多个母项共用同一条子线，改外购时若其他母项仍需要则保留"
+                    title={t("industry.tree.sharedTip")}
                   >
-                    共享·{node.shared_mother_count || 2}母项
+                    {t("industry.tree.sharedMothers", { count: node.shared_mother_count || 2 })}
                   </span>
                 )}
                 {node.makeable && (
                   <span className={node.has_blueprint ? "text-[var(--accent-green)]" : "text-[var(--accent-yellow)]"}>
-                    {node.has_blueprint ? `ME${node.bp_me}` : "缺图"}
+                    {node.has_blueprint ? `ME${node.bp_me}` : t("industry.tree.missingBlueprint")}
                   </span>
                 )}
                 {node.auto_promoted_sell && (
                   <span
                     className="px-1 py-px rounded-[2px] bg-amber-500/15 text-amber-400 border border-amber-500/40"
-                    title={`${node.liquidity_reason || "卖单成交主导"}，买单难收到已自动改按卖单计价；点右侧 [卖单] 可手动切回买单`}
+                    title={t("industry.tree.autoPromotedTip", {
+                      reason: node.liquidity_reason || t("industry.tree.sellLed"),
+                    })}
                   >
-                    卖单主导
+                    {t("industry.procurement.sellLedBadge")}
                   </span>
                 )}
                 {node.sell_short && (
                   <span
                     className="px-1 py-px rounded-[2px] bg-red-500/15 text-red-400 border border-red-500/40"
-                    title={`当前市场卖单挂量仅 ${fmtNum(node.sell_volume || 0)}，小于需求量 ${fmtNum(Math.ceil(node.qty))}`}
+                    title={t("industry.tree.sellVolumeTip", {
+                      volume: fmtNum(node.sell_volume || 0),
+                      demand: fmtNum(Math.ceil(node.qty)),
+                    })}
                   >
-                    盘口仅{fmtNum(node.sell_volume || 0)}
+                    {t("industry.tree.bookOnly", { volume: fmtNum(node.sell_volume || 0) })}
                   </span>
                 )}
                 {node.makeable && savings !== null && (
                   node.marginal_savings ? (
                     <span
                       className="text-[var(--accent-yellow)]"
-                      title={`省钱率低于当前门槛（${minSavePct}%），建议直接市场扫货以节省制造槽位`}
+                      title={t("industry.tree.marginalTip", { pct: minSavePct })}
                     >
-                      微省 {(node.make_savings_pct ?? 0).toFixed(1)}% · 建议扫货
+                      {t("industry.tree.marginalLabel", { pct: (node.make_savings_pct ?? 0).toFixed(1) })}
                     </span>
                   ) : savingsPos ? (
                     <span className="text-[var(--accent-green)]">
-                      自制省 {(node.make_savings_pct ?? 0).toFixed(1)}% ({fmtIsk(savings)})
+                      {t("industry.tree.makeSavings", {
+                        pct: (node.make_savings_pct ?? 0).toFixed(1),
+                        isk: fmtIsk(savings),
+                      })}
                     </span>
                   ) : (
                     <span className="text-[var(--accent-red)]">
-                      外购省 {Math.abs(node.make_savings_pct ?? 0).toFixed(1)}% ({fmtIsk(-savings)})
+                      {t("industry.tree.outsourceSavings", {
+                        pct: Math.abs(node.make_savings_pct ?? 0).toFixed(1),
+                        isk: fmtIsk(-savings),
+                      })}
                     </span>
                   )
                 )}
@@ -176,9 +189,12 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
                           ? "border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]"
                           : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       }`}
-                      title="点击调整此子项并行线数与工期"
+                      title={t("industry.tree.scheduleTip")}
                     >
-                      {node.child_parallels ?? 1}线×{node.child_runs ?? node.runs_needed}
+                      {t("industry.common.linesRuns", {
+                        lines: node.child_parallels ?? 1,
+                        runs: node.child_runs ?? node.runs_needed,
+                      })}
                     </button>
                     <button
                       type="button"
@@ -190,13 +206,13 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
                           ? "border-[var(--accent-green)]/50 bg-[var(--accent-green)]/10 text-[var(--accent-green)]"
                           : "border-[var(--accent-red)]/50 bg-[var(--accent-red)]/10 text-[var(--accent-red)]"
                       }`}
-                      title="点击展开内联蓝图托盘（支持一键补齐/抢占改绑）"
+                      title={t("industry.tree.bpTip")}
                     >
                       {bpOk
                         ? `✓${bpBound}/${bpNeed}`
                         : bpBound >= bpNeed && bpMissRuns > 0
-                        ? `缺${bpMissRuns}流程`
-                        : `缺${Math.max(1, bpNeed - bpBound)}图`}
+                        ? t("industry.tree.shortRuns", { count: bpMissRuns })
+                        : t("industry.tree.shortBlueprints", { count: Math.max(1, bpNeed - bpBound) })}
                     </button>
                     {cst === "ready" || cst === "completing" ? (
                       <button
@@ -204,14 +220,14 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
                         onClick={() => onCompletePlan(node.child_plan_id!)}
                         className="px-1.5 py-0.5 rounded-[2px] text-[10px] leading-none bg-[var(--accent-orange)] text-[var(--text-on-primary)] cursor-pointer hover:brightness-110"
                       >
-                        下线
+                        {t("industry.workbench.deliver")}
                       </button>
                     ) : cst === "in_progress" || cst === "running" ? (
                       <button
                         type="button"
                         onClick={() => onCompletePlan(node.child_plan_id!)}
                         className="px-1.5 py-0.5 rounded-[2px] text-[10px] leading-none bg-cyan-500/15 text-cyan-400 border border-cyan-500/40 cursor-pointer tabular-nums"
-                        title="点击立即完成"
+                        title={t("industry.tree.completeNowTip")}
                       >
                         {fmtShortRem(node.child_remaining_sec)}
                       </button>
@@ -222,9 +238,13 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
                           onStartPlan(node.child_plan_id!);
                         }}
                         className="px-1.5 py-0.5 rounded-[2px] text-[10px] leading-none bg-[var(--accent-green)]/20 text-[var(--accent-green)] border border-[var(--accent-green)]/50 cursor-pointer hover:bg-[var(--accent-green)]/30"
-                        title={node.is_shared ? "启动此共享组件产线" : "启动此子项产线"}
+                        title={
+                          node.is_shared
+                            ? t("industry.tree.startSharedTip")
+                            : t("industry.tree.startChildTip")
+                        }
                       >
-                        启动
+                        {t("industry.workbench.start")}
                       </button>
                     )}
                   </>
@@ -242,13 +262,13 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
                 }`}
                 title={
                   node.is_shared && isMake
-                    ? "共享组件：取消勾选后，若其他母项仍使用则会安全保留"
+                    ? t("industry.tree.unmakeSharedTip")
                     : isMake
-                    ? "当前选为自制，点击改外购"
-                    : "当前选为外购，点击改自制"
+                    ? t("industry.tree.makeOnTip")
+                    : t("industry.tree.makeOffTip")
                 }
               >
-                {isMake ? "自制" : "外购"}
+                {isMake ? t("industry.tree.make") : t("industry.tree.buy")}
               </button>
             )}
             {(!node.makeable || !isMake) &&
@@ -270,11 +290,11 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
               currentRuns={node.child_runs ?? Math.max(1, node.runs_needed)}
               currentCalcSec={node.child_calculated_time ?? 0}
               onApplied={(msg) => {
-                pushToast("子项排线已更新", msg, "success");
+                pushToast(t("industry.tree.scheduleUpdated"), msg, "success");
                 onRefreshPlans();
                 void loadTree(true);
               }}
-              onError={(msg) => pushToast("排线调整失败", msg, "error")}
+              onError={(msg) => pushToast(t("industry.tree.scheduleFailed"), msg, "error")}
               onClose={() => onCloseInline()}
             />
           );
@@ -284,11 +304,11 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
               key={`${key}::bp`}
               planId={node.child_plan_id}
               onSaved={(msg) => {
-                pushToast("蓝图绑定已更新", msg, "success");
+                pushToast(t("industry.tree.bpUpdated"), msg, "success");
                 onRefreshPlans();
                 void loadTree(true);
               }}
-              onError={(msg) => pushToast("蓝图绑定失败", msg, "error")}
+              onError={(msg) => pushToast(t("industry.tree.bpFailed"), msg, "error")}
               onClose={() => onCloseInline()}
             />
           );

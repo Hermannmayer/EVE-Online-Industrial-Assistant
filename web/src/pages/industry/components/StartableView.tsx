@@ -1,6 +1,7 @@
 /** 可开工反查视图：机库/活动筛选、刷新、批量填充入口与可开工列表表格列。 */
 
 import React, { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { fmtNum } from "../../../lib/api";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
@@ -39,10 +40,11 @@ export const StartableView: React.FC<StartableViewProps> = ({
   onAskAi,
   onFillItem,
 }) => {
+  const { t } = useTranslation();
   const startableCols = useMemo<ColumnDef<StartableItem, unknown>[]>(
     () => [
       {
-        header: "图标",
+        header: t("industry.startable.colIcon"),
         id: "icon",
         size: 44,
         enableSorting: false,
@@ -50,7 +52,7 @@ export const StartableView: React.FC<StartableViewProps> = ({
           <ItemIcon typeId={c.row.original.product_type_id} size={24} />
         ),
       },
-      { header: "产品", accessorKey: "name", size: 240, meta: { stretch: true } },
+      { header: t("industry.startable.colProduct"), accessorKey: "name", size: 240, meta: { stretch: true } },
       {
         header: "ME/TE",
         id: "mete",
@@ -59,7 +61,7 @@ export const StartableView: React.FC<StartableViewProps> = ({
         cell: (c) => `${c.row.original.me_level}/${c.row.original.te_level}`,
       },
       {
-        header: "可跑",
+        header: t("industry.startable.colRuns"),
         accessorKey: "runs",
         size: 76,
         meta: { align: "right", numeric: true },
@@ -70,7 +72,7 @@ export const StartableView: React.FC<StartableViewProps> = ({
         ),
       },
       {
-        header: "缺口",
+        header: t("industry.startable.colShortage"),
         accessorKey: "missing_count",
         size: 70,
         meta: { align: "right", numeric: true },
@@ -80,13 +82,13 @@ export const StartableView: React.FC<StartableViewProps> = ({
         },
       },
       {
-        header: "材料数",
+        header: t("industry.startable.colMaterials"),
         accessorKey: "material_count",
         size: 76,
         meta: { align: "right", numeric: true },
       },
       {
-        header: "操作",
+        header: t("industry.startable.colActions"),
         id: "act",
         size: 86,
         enableSorting: false,
@@ -97,25 +99,25 @@ export const StartableView: React.FC<StartableViewProps> = ({
             disabled={c.row.original.runs <= 0}
             onClick={() => onFillItem(c.row.original)}
           >
-            排产
+            {t("industry.startable.schedule")}
           </RhineButton>
         ),
       },
     ],
-    [onFillItem]
+    [onFillItem, t]
   );
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-dark)] shrink-0 flex-wrap text-[12px]">
-        <span className="text-[var(--text-secondary)]">材料机库</span>
+        <span className="text-[var(--text-secondary)]">{t("industry.startable.materialHangar")}</span>
         <select
           value={startableHangarId}
           onChange={(e) => onHangarChange(Number(e.target.value))}
           className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 text-[11px]"
         >
           {hangars.length === 0 ? (
-            <option value={0}>默认机库</option>
+            <option value={0}>{t("industry.startable.defaultHangar")}</option>
           ) : (
             hangars.map((h) => (
               <option key={h.id} value={h.id}>
@@ -129,8 +131,8 @@ export const StartableView: React.FC<StartableViewProps> = ({
           onChange={(e) => onActivityChange(e.target.value as "manufacturing" | "reaction")}
           className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 text-[11px]"
         >
-          <option value="manufacturing">制造</option>
-          <option value="reaction">反应</option>
+          <option value="manufacturing">{t("industry.category.manufacturing")}</option>
+          <option value="reaction">{t("industry.category.reaction")}</option>
         </select>
         <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
           <input
@@ -139,13 +141,13 @@ export const StartableView: React.FC<StartableViewProps> = ({
             onChange={(e) => onOnlyStartableChange(e.target.checked)}
             className="accent-[var(--primary)]"
           />
-          仅看立即可开工
+          {t("industry.startable.onlyStartable")}
         </label>
         <RhineButton size="compact" icon="arrows-clockwise" onClick={onReload} disabled={startableLoading}>
-          {startableLoading ? "反查中..." : "刷新反查"}
+          {startableLoading ? t("industry.startable.scanning") : t("industry.startable.refresh")}
         </RhineButton>
         <RhineButton size="compact" variant="primary" onClick={onOpenFill}>
-          批量从库存填充 ({startableItems.filter((i) => i.runs > 0).length})
+          {t("industry.startable.fillBatch", { count: startableItems.filter((i) => i.runs > 0).length })}
         </RhineButton>
         <RhineButton
           size="compact"
@@ -153,7 +155,7 @@ export const StartableView: React.FC<StartableViewProps> = ({
           className="ml-auto"
           onClick={onAskAi}
         >
-          AI 推荐组合
+          {t("industry.startable.aiSuggest")}
         </RhineButton>
       </div>
       <RhineCard className="flex-1 min-h-0 border-0 rounded-none">
@@ -163,8 +165,8 @@ export const StartableView: React.FC<StartableViewProps> = ({
           persistKey="industry_startable_v2"
           getRowId={(r) => `${r.product_type_id}_${r.blueprint_type_id}`}
           showSearchBar
-          searchPlaceholder="筛选可开工产品..."
-          emptyText={startableLoading ? "正在反查库存可开工蓝图..." : "当前机库库存无可开工候选"}
+          searchPlaceholder={t("industry.startable.searchPlaceholder")}
+          emptyText={startableLoading ? t("industry.startable.loading") : t("industry.startable.empty")}
         />
       </RhineCard>
     </div>

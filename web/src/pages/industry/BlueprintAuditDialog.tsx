@@ -1,6 +1,7 @@
 /** 蓝图齐套检查弹窗：集中展示可自动补齐项与真正缺图项，支持一键绑齐、降线与改外购。 */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton } from "../../components/ui/RhineControls";
 import { RhineDialog } from "../../components/ui/RhineDialog";
 import { apiGet, apiSend } from "../../lib/api";
@@ -60,6 +61,7 @@ export const BlueprintAuditDialog: React.FC<{
   onChanged: (msg?: string) => void;
   onError: (msg: string) => void;
 }> = ({ open, motherPlanId, motherPlanName, onClearMotherFilter, onOpenChange, onJumpToPlan, onChanged, onError }) => {
+  const { t } = useTranslation();
   const [data, setData] = useState<BlueprintAuditResp | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -87,7 +89,7 @@ export const BlueprintAuditDialog: React.FC<{
     try {
       const resp = await apiSend<{ ok: boolean; bound_plans: number }>("POST", "/api/industry/plans/auto-bind-all");
       await loadAudit();
-      onChanged(`已自动补齐 ${resp.bound_plans ?? 0} 条计划的蓝图绑定`);
+      onChanged(t("industry.audit.autoBound", { count: resp.bound_plans ?? 0 }));
     } catch (err) {
       onError(String(err));
     } finally {
@@ -104,7 +106,12 @@ export const BlueprintAuditDialog: React.FC<{
         auto_bind: true,
       });
       await loadAudit();
-      onChanged(`已将「${item.product_name}」降为 ${item.suggested_parallels} 线并重新绑图`);
+      onChanged(
+        t("industry.audit.reduced", {
+          name: item.product_name,
+          count: item.suggested_parallels,
+        })
+      );
     } catch (err) {
       onError(String(err));
     } finally {
@@ -117,7 +124,7 @@ export const BlueprintAuditDialog: React.FC<{
     try {
       await apiSend("DELETE", `/api/industry/plans/${item.plan_id}`);
       await loadAudit();
-      onChanged(`已将子项「${item.product_name}」移除改外购`);
+      onChanged(t("industry.audit.outsourced", { name: item.product_name }));
     } catch (err) {
       onError(String(err));
     } finally {
@@ -135,26 +142,43 @@ export const BlueprintAuditDialog: React.FC<{
     >
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 min-w-0">
-          <RhineBadge tone={item.is_child ? "cyan" : "primary"}>{item.is_child ? "子项" : "母项"}</RhineBadge>
+          <RhineBadge tone={item.is_child ? "cyan" : "primary"}>
+            {item.is_child ? t("industry.workbench.childBadge") : t("industry.audit.parentBadge")}
+          </RhineBadge>
           <span className="truncate font-medium text-[var(--text-primary)]">{item.product_name}</span>
           <span className="text-[11px] text-[var(--text-secondary)] tabular-nums shrink-0">
-            {item.parallels}线×{item.runs} · {fmtDur(item.calculated_time)}
+            {t("industry.common.linesRunsWithDuration", {
+              lines: item.parallels,
+              runs: item.runs,
+              duration: fmtDur(item.calculated_time),
+            })}
           </span>
         </div>
         <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[var(--text-secondary)]">
           <span className="truncate">{item.bp_name}</span>
           <span className="tabular-nums shrink-0 text-[var(--accent-red)]">
-            已绑 {item.bound_count}/{item.need_count}
+            {t("industry.audit.boundProgress", { bound: item.bound_count, need: item.need_count })}
             {item.total_runs_needed
-              ? ` · 缺 ${item.missing_runs ?? 0}/${item.total_runs_needed} 流程`
+              ? ` · ${t("industry.audit.missingRuns", {
+                  missing: item.missing_runs ?? 0,
+                  total: item.total_runs_needed,
+                })}`
               : ""}
             {item.max_production_limit && item.max_production_limit > 0
-              ? ` (上限${item.max_production_limit}${item.missing_full_copies ? ` · 约${item.missing_full_copies}张` : ""})`
+              ? ` (${t("industry.audit.limit", { count: item.max_production_limit })}${
+                  item.missing_full_copies
+                    ? ` · ${t("industry.audit.approxCopies", { count: item.missing_full_copies })}`
+                    : ""
+                })`
               : ""}
           </span>
           <span className="tabular-nums shrink-0">
-            空闲 {item.has_bpo ? "原图" : item.avail_free_count}
-            {item.occupied_other_count > 0 ? ` · 占用 ${item.occupied_other_count}` : ""}
+            {t("industry.audit.free", {
+              value: item.has_bpo ? t("industry.audit.originalBp") : item.avail_free_count,
+            })}
+            {item.occupied_other_count > 0
+              ? ` · ${t("industry.audit.occupied", { count: item.occupied_other_count })}`
+              : ""}
           </span>
         </div>
       </div>
@@ -165,7 +189,7 @@ export const BlueprintAuditDialog: React.FC<{
             disabled={busyId === item.plan_id}
             onClick={() => void handleReduceParallels(item)}
           >
-            降为{item.suggested_parallels}线
+            {t("industry.audit.reduceToLines", { count: item.suggested_parallels })}
           </RhineButton>
         )}
         {item.is_child && (
@@ -174,7 +198,7 @@ export const BlueprintAuditDialog: React.FC<{
             disabled={busyId === item.plan_id}
             onClick={() => void handleOutsourceChild(item)}
           >
-            改外购
+            {t("industry.audit.outsource")}
           </RhineButton>
         )}
         <RhineButton
@@ -184,16 +208,16 @@ export const BlueprintAuditDialog: React.FC<{
             onJumpToPlan(item.plan_id);
           }}
         >
-          去选图
+          {t("industry.audit.selectBlueprint")}
         </RhineButton>
         <RhineButton
           size="compact"
           onClick={() => {
             void copyToClipboard(item.bp_name || item.product_name);
-            onChanged(`已复制：${item.bp_name || item.product_name}`);
+            onChanged(t("industry.audit.copied", { name: item.bp_name || item.product_name }));
           }}
         >
-          复制
+          {t("industry.common.copy")}
         </RhineButton>
       </div>
     </div>
@@ -203,16 +227,16 @@ export const BlueprintAuditDialog: React.FC<{
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="蓝图齐套检查"
-      subtitle="统一排查待产计划的蓝图绑定缺口、空闲库存与可降线/改外购选项"
+      title={t("industry.audit.title")}
+      subtitle={t("industry.audit.subtitle")}
       width={780}
       footer={
         <>
           <RhineButton onClick={() => void loadAudit()} disabled={loading}>
-            刷新检查
+            {t("industry.audit.refresh")}
           </RhineButton>
           <RhineButton variant="primary" onClick={() => onOpenChange(false)}>
-            关闭
+            {t("industry.common.close")}
           </RhineButton>
         </>
       }
@@ -221,21 +245,21 @@ export const BlueprintAuditDialog: React.FC<{
         {motherPlanId && motherPlanId > 0 && (
           <div className="flex items-center justify-between px-2.5 py-1.5 rounded-[2px] border border-[var(--primary)]/40 bg-[var(--primary)]/10 text-[11px]">
             <span>
-              当前仅显示母项 <b>{motherPlanName || `#${motherPlanId}`}</b> 及其关联子项的蓝图状态
+              {t("industry.audit.motherFilter", { name: motherPlanName || `#${motherPlanId}` })}
             </span>
             {onClearMotherFilter && (
               <RhineButton size="compact" onClick={onClearMotherFilter}>
-                查看全表
+                {t("industry.audit.viewAll")}
               </RhineButton>
             )}
           </div>
         )}
         <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)]">
           <div className="flex items-center gap-3 tabular-nums">
-            <span>待产 {data?.total_plans ?? 0} 条</span>
-            <span className="text-[var(--accent-green)]">齐套 {data?.ready_count ?? 0}</span>
-            <span className="text-[var(--accent-yellow)]">可自动补齐 {data?.auto_fixable_count ?? 0}</span>
-            <span className="text-[var(--accent-red)]">缺图/不足 {realShortItems.length}</span>
+            <span>{t("industry.audit.pendingCount", { count: data?.total_plans ?? 0 })}</span>
+            <span className="text-[var(--accent-green)]">{t("industry.audit.readyCount", { count: data?.ready_count ?? 0 })}</span>
+            <span className="text-[var(--accent-yellow)]">{t("industry.audit.autoFixable", { count: data?.auto_fixable_count ?? 0 })}</span>
+            <span className="text-[var(--accent-red)]">{t("industry.audit.realShort", { count: realShortItems.length })}</span>
           </div>
           <RhineButton
             variant="primary"
@@ -243,22 +267,26 @@ export const BlueprintAuditDialog: React.FC<{
             disabled={autoBinding || (data?.auto_fixable_count ?? 0) === 0}
             onClick={() => void handleAutoBindAll()}
           >
-            {autoBinding ? "绑定中..." : `一键全部绑齐${autoFixItems.length > 0 ? ` (${autoFixItems.length})` : ""}`}
+            {autoBinding
+              ? t("industry.audit.binding")
+              : autoFixItems.length > 0
+              ? t("industry.audit.bindAllCount", { count: autoFixItems.length })
+              : t("industry.audit.bindAll")}
           </RhineButton>
         </div>
 
         {loading && !data ? (
-          <div className="py-10 text-center text-[var(--text-secondary)]">正在扫描库存蓝图...</div>
+          <div className="py-10 text-center text-[var(--text-secondary)]">{t("industry.audit.scanning")}</div>
         ) : (data?.items.length ?? 0) === 0 ? (
           <div className="py-10 text-center text-[var(--accent-green)] border border-dashed border-[var(--border)] rounded-[2px]">
-            全部待产计划蓝图已齐套，可直接排程启动
+            {t("industry.audit.allReady")}
           </div>
         ) : (
           <div className="max-h-[56vh] overflow-auto space-y-3">
             {autoFixItems.length > 0 && (
               <div className="border border-[var(--accent-yellow)]/40 rounded-[2px] overflow-hidden">
                 <div className="px-2.5 py-1 bg-[var(--accent-yellow)]/10 text-[11px] font-medium text-[var(--accent-yellow)]">
-                  库存有空闲图，可自动补齐（{autoFixItems.length} 项）
+                  {t("industry.audit.autoFixGroup", { count: autoFixItems.length })}
                 </div>
                 {autoFixItems.map(renderRow)}
               </div>
@@ -266,7 +294,7 @@ export const BlueprintAuditDialog: React.FC<{
             {realShortItems.length > 0 && (
               <div className="border border-[var(--accent-red)]/40 rounded-[2px] overflow-hidden">
                 <div className="px-2.5 py-1 bg-[var(--accent-red)]/10 text-[11px] font-medium text-[var(--accent-red)]">
-                  真正缺图或并行数大于库存图数（{realShortItems.length} 项）
+                  {t("industry.audit.realShortGroup", { count: realShortItems.length })}
                 </div>
                 {realShortItems.map(renderRow)}
               </div>

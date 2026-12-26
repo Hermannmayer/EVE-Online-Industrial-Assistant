@@ -1,6 +1,7 @@
 /** 工业计划 20 列树形表：表头排序/右键列显隐/列宽拖拽与行级选择事件编排。 */
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { COMPACT_COL_WIDTHS, CATEGORY_ICON_META } from "../constants";
 import { getBlueprintCellInfo, getStatusDisplay } from "../helpers";
 import type {
@@ -69,6 +70,7 @@ export const PlanTable: React.FC<PlanTableProps> = ({
   onOpenBpAudit,
   onOpenWorkbench,
 }) => {
+  const { t } = useTranslation();
   return (
     <div className="flex-1 w-full h-full min-h-0 overflow-auto relative bg-[var(--bg-surface)]">
       <table className="w-full border-collapse table-fixed text-[12px]" style={{ minWidth: effectiveTableMinWidth }}>
@@ -81,7 +83,9 @@ export const PlanTable: React.FC<PlanTableProps> = ({
                   : (colWidths[col.index] ?? col.defaultWidth);
               const isSorted = sortCol === col.index;
               const headerTitle =
-                tableMode === "compact" && col.index === 17 ? "利润 / 利润率" : col.title;
+                tableMode === "compact" && col.index === 17
+                  ? t("industry.columns.profitMarginCompact")
+                  : t(col.title);
               return (
                 <th
                   key={col.index}
@@ -94,7 +98,7 @@ export const PlanTable: React.FC<PlanTableProps> = ({
                   className={`relative h-7 px-1.5 font-normal text-[11px] text-[var(--text-primary)] border-r border-b border-[var(--border)] select-none ${
                     col.sortable ? "cursor-pointer hover:bg-[var(--bg-hover)]" : ""
                   } ${isSorted ? "border-b-2 border-b-[var(--primary)]" : ""}`}
-                  title="点击排序，右键切换列显隐，拖动右缘调整列宽"
+                  title={t("industry.table.headerTip")}
                 >
                   <div className="flex items-center justify-center gap-1 truncate">
                     <span className="truncate">{headerTitle}</span>
@@ -118,7 +122,7 @@ export const PlanTable: React.FC<PlanTableProps> = ({
           {visibleRows.length === 0 ? (
             <tr>
               <td colSpan={visibleColumns.length} className="py-16 text-center text-[var(--text-secondary)]">
-                暂无生产计划记录，可从上方输入蓝图名快速添加或点击「详细新增」。
+                {t("industry.table.empty")}
               </td>
             </tr>
           ) : (
