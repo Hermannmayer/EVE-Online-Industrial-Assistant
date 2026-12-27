@@ -11,6 +11,7 @@ from core.logger import log
 from services.industry import (
     research_plans,
 )
+from services.industry.hangar_industry_config import resolve_hangar_industry_config
 from services.infra import name_resolver, user_settings
 
 from .._i18n_text import is_english
@@ -18,6 +19,12 @@ from .._i18n_text import text as t
 from .schemas import _RESEARCH_ACTIVITY_MAP
 
 router = APIRouter()
+
+
+def _max_production_limit_column(conn: Any) -> str:
+    """blueprint_activities 的 max_production_limit 取值表达式；旧蓝图缓存库缺该列时回退为 0。"""
+    columns = {str(r[1]) for r in conn.execute("PRAGMA table_info(blueprint_activities)")}
+    return "max_production_limit" if "max_production_limit" in columns else "0"
 
 
 @router.get("/research/preview")
@@ -81,20 +88,14 @@ def preview_research_plan(
             if hrow:
                 solar_system_id = int(hrow[0]) if hrow[0] else None
                 facility_name = str(hrow[1] or "")
-                try:
-                    hcfg = uconn.execute(
-                        "SELECT COALESCE(tax_rate, 0.25), COALESCE(time_bonus, 0), COALESCE(cost_bonus, 0) "
-                        "FROM hangar_industry_config WHERE hangar_id = ? LIMIT 1",
-                        (int(eff_hid),),
-                    ).fetchone()
-                    if hcfg:
-                        fac_tax = float(hcfg[0] or 0.25)
-                        structure_time_mod = max(0.01, 1.0 - float(hcfg[1] or 0.0) / 100.0)
-                        structure_cost_mult = max(0.01, 1.0 - float(hcfg[2] or 0.0) / 100.0)
-                except Exception:
-                    log.debug("读取科研机库配置失败 hangar_id=%s", eff_hid, exc_info=True)
     if not solar_system_id:
         solar_system_id = 30000142
+    if eff_hid:
+        hcfg = resolve_hangar_industry_config(int(eff_hid), activity=norm_act, system_id=solar_system_id)
+        if hcfg.get("facility_tax") is not None:
+            fac_tax = float(hcfg["facility_tax"])
+        structure_time_mod = max(0.01, float(hcfg.get("structure_time_mod") or 1.0))
+        structure_cost_mult = max(0.01, float(hcfg.get("structure_cost_mult") or 1.0))
 
     def _item_name(conn, tid: int) -> str:
         r = conn.execute("SELECT zh_name, en_name FROM item WHERE type_id = ? LIMIT 1", (int(tid),)).fetchone()
@@ -164,7 +165,7 @@ def preview_research_plan(
                 skill_note = ""
         else:
             lim_row = conn.execute(
-                "SELECT max_production_limit FROM blueprint_activities "
+                f"SELECT {_max_production_limit_column(conn)} FROM blueprint_activities "
                 "WHERE blueprint_type_id = ? AND activity = 'copying' LIMIT 1",
                 (resolved_bp_id,),
             ).fetchone()
@@ -406,12 +407,23 @@ def get_blueprint_research_cost(
     from domain.research import (
         ACTIVITY_RESEARCH_ME,
         ACTIVITY_RESEARCH_TE,
+        ADV_INDUSTRY_TIME_SKILL,
+        METALLURGY_TIME_SKILL,
+        RESEARCH_TIME_SKILL,
         research_level_time_seconds,
+        science_job_time,
+        te_percent_to_level,
     )
     from services.esi.char_config_resolver import resolve_char_config
 
     c = get_container()
     char_cfg = resolve_char_config(char_name=char_name.strip()) if char_name.strip() else {}
+    skills_map = (char_cfg or {}).get("skills", {}) or {}
+    adv_industry_skill = int(skills_map.get(ADV_INDUSTRY_TIME_SKILL, 0) or 0)
+    research_skill = int(skills_map.get(RESEARCH_TIME_SKILL, 0) or 0)
+    metallurgy_skill = int(skills_map.get(METALLURGY_TIME_SKILL, 0) or 0)
+    settings_data = user_settings.load_settings()
+    hangar_id = settings_data.get("default_research_hangar_id") or settings_data.get("default_mat_hangar_id")
     cost = research_plans.research_cost_per_run(
         c.db,
         bp_id,
@@ -421,29 +433,42 @@ def get_blueprint_research_cost(
 
     activities: dict[str, dict[str, Any]] = {}
     with c.db.connect("bp") as conn:
+        limit_expr = _max_production_limit_column(conn)
         for act, base_time, max_limit in conn.execute(
-            "SELECT activity, time, max_production_limit FROM blueprint_activities WHERE blueprint_type_id = ?",
+            f"SELECT activity, time, {limit_expr} FROM blueprint_activities WHERE blueprint_type_id = ?",
             (bp_id,),
         ).fetchall():
             act_s = str(act or "")
+            act_norm = _RESEARCH_ACTIVITY_MAP.get(act_s, act_s)
             base_sec = int(base_time or 0)
             entry: dict[str, Any] = {
                 "base_time_sec": base_sec,
                 "max_production_limit": int(max_limit or 0),
             }
-            if act_s == ACTIVITY_RESEARCH_ME:
-                tgt = min(10, max(1, target_level))
-                cur = min(max(0, current_level), tgt - 1)
-                entry["estimated_time_sec"] = round(
-                    research_level_time_seconds(base_sec, target_level=tgt, current_level=cur), 1
+            if act_norm in (ACTIVITY_RESEARCH_ME, ACTIVITY_RESEARCH_TE):
+                if act_norm == ACTIVITY_RESEARCH_TE:
+                    tgt = max(1, te_percent_to_level(target_level))
+                    cur = min(max(0, te_percent_to_level(current_level)), tgt - 1)
+                else:
+                    tgt = min(10, max(1, target_level))
+                    cur = min(max(0, current_level), tgt - 1)
+                hangar_cfg = (
+                    resolve_hangar_industry_config(int(hangar_id), activity=act_norm, system_id=solar_system_id)
+                    if hangar_id
+                    else None
                 )
-                entry["from_level"] = cur
-                entry["to_level"] = tgt
-            elif act_s == ACTIVITY_RESEARCH_TE:
-                tgt = min(20, max(1, target_level))
-                cur = min(max(0, current_level), tgt - 1)
+                structure_time_mod = float(hangar_cfg["structure_time_mod"]) if hangar_cfg else 1.0
                 entry["estimated_time_sec"] = round(
-                    research_level_time_seconds(base_sec, target_level=tgt, current_level=cur), 1
+                    research_level_time_seconds(base_sec, target_level=tgt, current_level=cur)
+                    * science_job_time(
+                        1.0,
+                        activity=act_norm,
+                        research_skill=research_skill,
+                        metallurgy_skill=metallurgy_skill,
+                        adv_industry_skill=adv_industry_skill,
+                        structure_time_mod=structure_time_mod,
+                    ),
+                    1,
                 )
                 entry["from_level"] = cur
                 entry["to_level"] = tgt

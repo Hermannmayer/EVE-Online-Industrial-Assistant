@@ -380,8 +380,10 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
     if unique_bp_ids:
         ph = ",".join("?" for _ in unique_bp_ids)
         with db.connect("bp") as bp_conn:
+            bp_columns = {str(r[1]) for r in bp_conn.execute("PRAGMA table_info(blueprint_activities)")}
+            limit_expr = "max_production_limit" if "max_production_limit" in bp_columns else "0"
             for bpid_r, limit_r in bp_conn.execute(
-                f"SELECT blueprint_type_id, max_production_limit FROM blueprint_activities "
+                f"SELECT blueprint_type_id, {limit_expr} FROM blueprint_activities "
                 f"WHERE activity = 'manufacturing' AND blueprint_type_id IN ({ph})",
                 unique_bp_ids,
             ).fetchall():

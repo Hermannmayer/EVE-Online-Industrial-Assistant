@@ -303,7 +303,10 @@ def get_plan_cost_breakdown(
     raw_bd = metrics.get("breakdown")
     bd: dict[str, Any] = raw_bd if isinstance(raw_bd, dict) else {}
     total_mult_i = max(1, int(dto.get("total_mult") or 1))
-    job_cost = round(float(bd.get("installation_fee") or 0.0) * total_mult_i, 2)
+    job_cost = round(
+        float(bd.get("installation_fee") or bd.get("reaction_install_fee") or 0.0) * total_mult_i,
+        2,
+    )
     broker_fee = round((float(bd.get("broker_init") or 0.0) + float(bd.get("broker_relist") or 0.0)) * total_mult_i, 2)
     sales_tax = round(float(bd.get("sales_tax") or 0.0) * total_mult_i, 2)
     market_fee = round(broker_fee + sales_tax, 2)
