@@ -251,7 +251,7 @@ LLM 层     services/ai_client.py             ← OpenAI 兼容客户端（超�
 |---|---|
 | 位置 | 内容区右下角，距右 / 下各 20px（× `Theme.fontScale`），**不压状态栏** |
 | 尺寸 | 52×52 圆形；图标 20px；右上角未读角标 14px |
-| 样式 | 主色渐变（`PRIMARY` → `ACCENT_CYAN`）+ 阴影；过 `ensure_contrast` |
+| 样式 | 主色渐变（`PRIMARY` → `ACCENT_CYAN`）+ 阴影 |
 | 唤起 | 点击 / `Ctrl+/` / 任意页面右键「问 AI」（带当前物品作上下文） |
 | 收起 | `Esc` / 点浮层外空白 / 再点一次 |
 | 状态 | 有未读结论时角标显示条数；计算中角标转圈 |

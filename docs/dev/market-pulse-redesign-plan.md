@@ -14,7 +14,7 @@
    - `FLineChart.qml` 严禁 `Canvas`，成交额副图与高低价带采用单 `ShapePath` 批绘制，悬停十字准星隔离在独立顶层 `Item`，归一化序列按视口缓存。
 4. **仓库设计规范**：
    - `bootstrap/container.py` 不新增服务属性；AI 层零网络、只读本地 4 库、工具返回 ≤ 200 行。
-   - 图表颜色统一由 Python 侧经 `domain.theme_contrast.ensure_contrast` 计算下发；QML 字号/间距乘 `Theme.fontScale`（不用 `Theme.fs()`）；图表容器用 `FPanel`/`FChartStage`（不用 `FSection`）；表行点击用 `FTableClickArea`。
+   - 图表颜色统一由 Python 侧计算下发；QML 字号/间距乘 `Theme.fontScale`（不用 `Theme.fs()`）；图表容器用 `FPanel`/`FChartStage`（不用 `FSection`）；表行点击用 `FTableClickArea`。
 
 ## 2. 三批并行作用域划分
 

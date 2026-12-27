@@ -570,8 +570,8 @@ def mock_db():
     # 窗口期内若有代码经 `bootstrap.container.get_container`（`core.container` 只是它的
     # 转发）或经**早已绑好的模块级引用**拿到那个**真容器**，真容器的 `_db` 就会被解析成
     # mock 并留在单例里 —— 窗口关掉之后，同进程后续用例继续拿到 mock db。
-    # 实测（2026-10-01，无本地库的 CI 环境）：`test_qt_noise.py` 那条建 QML 外壳的用例
-    # 之后，`test_watchlist_manager.py` 的 CRUD 拿到 MagicMock 游标
+    # 实测（2026-10-01，无本地库的 CI 环境）：建 QML 外壳的用例跑过之后，
+    # `test_watchlist_manager.py` 的 CRUD 拿到 MagicMock 游标
     # （`'>' not supported between 'MagicMock' and 'int'`）、`test_research_calculator.py`
     # 的 SCI 查询退化成默认值（`assert 54.62 > 54.62`）。
     # 因此：把真容器的缓存状态整个存下来，窗口关掉后原样放回。

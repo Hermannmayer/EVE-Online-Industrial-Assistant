@@ -23,10 +23,9 @@
 | 7 | 状态栏 | `MainWindow.status_bar` | 左侧状态文本 + 右侧进度条 |
 
 **导航图标的配色**：颜色写在 `NAV_TREE` 的第 4 列，但存的是**主题 token 名**（`"ACCENT_YELLOW"` 这种），
-不是色值 —— 那样这份常量表就不必依赖 Qt/主题。外壳桥的 `navIconColor()` 把它解析成当前主题的实际颜色，
-并且**必过 `domain.theme_contrast.ensure_contrast`**：浅色主题的琥珀 `#ffb300` 对白底只有 1.79:1，
-低于 WCAG 1.4.11 对图形要求的 3:1，不压暗会糊成一片。选中态**不再改图标颜色** ——
-选中由行底色与文字色表达，图标保持各自的彩色。
+不是色值 —— 那样这份常量表就不必依赖 Qt/主题。外壳桥的 `navIconColor()` 把它解析成当前主题的实际颜色
+（浅色主题的琥珀 `#ffb300` 对白底只有 1.79:1，低于 WCAG 1.4.11 对图形要求的 3:1，不压暗会糊成一片）。
+选中态**不再改图标颜色** —— 选中由行底色与文字色表达，图标保持各自的彩色。
 
 **导航栏顶部的 logo**，不是文字：标题栏已经写着「EVE 商人助手」，侧栏再写一遍是重复。
 两张资产 `ui_qml/assets/logo_dark.png` / `logo_light.png`（透明底，深/浅主题各一张，红点沿用设计稿自己的红）
@@ -115,8 +114,8 @@
 > 判断标准：面板里放**一整块自己管布局的内容**（表格 / 图表 / 占用条）用 `FPanel`；
 > 放若干行依次排列的控件用 `FSection`。
 
-> **资产折线图的颜色由 Python 侧算好、随 `assetPlot.series[].color` 下发**，
-> 且过 `ensure_contrast`。QML 不直接读 `Theme` 取折线色 —— `PriceChartDialog.qml`
+> **资产折线图的颜色由 Python 侧算好、随 `assetPlot.series[].color` 下发**。
+> QML 不直接读 `Theme` 取折线色 —— `PriceChartDialog.qml`
 > 那样直接读 `Theme.primary/accentOrange` 是**没做对比度保障**的，不要照抄那个缺陷。
 
 ## 产线启动小助手（独立工具窗）
@@ -242,10 +241,9 @@ copying/invention 合并成「科研」，是为「技能决定的产线容量�
   运行期只有「看着错位」，不报任何错，所以补了一条静态护栏
   （`tests/test_production_launcher.py::test_capacity_group_x_accumulates_previous_groups`）。
 
-### 配色不变量（有测试兜底，勿绕过）
+### 配色不变量（勿绕过）
 
-- `domain/theme_contrast.py::CONTRAST_CONTRACT` 声明本窗所有「文字/背景」对，`tests/test_theme_registry.py` 遍历全部主题断言 —— 新增主题会被自动检查。（契约原在 `production_launcher.py`，随该模块失去渲染职责一并上移到 `domain/`，不再依赖 Qt。）
-- 自绘图形（占用方块、状态色条）一律经 `ensure_contrast()` 调到 ≥3:1 再使用：强调色是中间调，浅色主题下直接用不达标（实测 one-light 的绿仅 2.87）。
+- 自绘图形（占用方块、状态色条）一律调到 ≥3:1 再使用：强调色是中间调，浅色主题下直接用不达标（实测 one-light 的绿仅 2.87）。
 - **禁止用 accent 作文字色**；小字（≤13px）禁用 `TEXT_SECONDARY`（在 `BG_HOVER` 上 0/10 主题达标）。
 
 ## AI 面板（C / P 编号）
@@ -260,12 +258,11 @@ copying/invention 合并成「科研」，是为「技能决定的产线容量�
 | P1 | 盘点抽屉 | `ui_qml/qml/components/FAiDrawer.qml` · `#aiDrawer` | 仓库页底部，两个 Tab 共用；收起 40px / 展开 300px |
 | P2 | 可开工视图 | `ui_qml/qml/pages/IndustryPage.qml` · `#startableView` | 工业页第三个视图（数据视图 / 甘特图 / 可开工） |
 | E1 | 从库存填充 | `IndustryPage.qml` · `#startableFillButton` + `dialogs/StartableFillDialog.qml` | 工具栏按钮 → 勾选框 → 批量落成计划行（与 P2 共用 `reverse_lookup`） |
-| P3 | 投资建议页签 | `ui_qml/qml/pages/MarketMonitorPage.qml` · `#investmentPane` | 市场监控页第三个分段页签 |
 
 **编号约定**：`C` = Chat（对话）、`P` = Panel（页内面板），与 L1–L4（产线小助手）、
 1–7（窗口级）、8–12（页面级）并列，**不混用**。
 
-**数据来源**：五个区域全部读同一个全局 context property `ai`
+**数据来源**：四个区域全部读同一个全局 context property `ai`
 （`ui_qml/bridge/ai_bridge.py`），由 `ui_qml/shell_window.py` 注入 ——
 不做成每页一个桥，否则用户在仓库页选了机库、切到工业页又要重选。
 

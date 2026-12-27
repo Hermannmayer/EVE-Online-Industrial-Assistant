@@ -116,9 +116,8 @@ scripts/run_tests.sh full       # validate + ui-retest 两阶段
 >
 > **这条现在有硬门**：`tests/conftest.py` 的 `offscreen_is_forbidden()` 在
 > 「Windows + `QT_QPA_PLATFORM=offscreen`」时会**直接拒绝这次跑测**并打印原因（逃生开关
-> `EVE_ALLOW_OFFSCREEN_TESTS=1`）。2026-10-05 又踩了一次同一个坑：`tests/test_qt_noise.py`
-> 真平台 2.36s 通过、offscreen 卡死；`tests/test_qml_dialogs.py` 同样是「offscreen 卡第一个用例、
-> 真平台全绿」。判定表见 `tests/test_test_env_guards.py`。
+> `EVE_ALLOW_OFFSCREEN_TESTS=1`）。2026-10-05 又踩了一次同一个坑：`tests/test_qml_dialogs.py`
+> 同样是「offscreen 卡第一个用例、真平台全绿」。判定表见 `tests/test_test_env_guards.py`。
 
 ## 测试分档与标记
 
@@ -191,9 +190,7 @@ pytestmark = pytest.mark.ui  # 整个文件是 Qt 用例时的常见写法
 - `no_auto_price_download` —— 阻断应用**自动发起**的网络（价格检查/下载、SDE/ESI 初始化、
   工业数据拉取 worker）。
   它挂在「会自己发请求的那几个入口」上，不挂在某一层外壳的私有方法上（那样外壳一换就整片 setup 炸）；
-- `isolate_user_settings` —— 把 `settings.json` 指向临时文件，测试绝不写用户真实数据；
-- `_reset_qt_noise_state` —— 复位 `core.qt_noise` 的进程级退出标记（不复位会让后续用例的
-  `notify()` 静默变空操作）。
+- `isolate_user_settings` —— 把 `settings.json` 指向临时文件，测试绝不写用户真实数据。
 
 ## 代码质量工具
 

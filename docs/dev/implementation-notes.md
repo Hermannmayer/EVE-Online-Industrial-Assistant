@@ -75,7 +75,7 @@
    `services.asset_snapshot_service`（5 条线）。几何全部复用 `ui_qml/bridge/price_chart_bridge.py`
    的纯函数（`nice_range` / `axis_values` / `map_values` / `pick_indices`）：x 按下标均分，
    y 用筛选后可见线的合并最值，下界**不贴 0**（资产不从 0 起，贴 0 会把波动压平）。
-   颜色在 **Python 侧**算好（过 `ensure_contrast`）随 `series[].color` 下发 —— QML 不准自己
+   颜色在 **Python 侧**算好，随 `series[].color` 下发 —— QML 不准自己
    读 `Theme` 取折线色。
 3. **资产表** `assetSummaryRows` —— 5 行「最新值 + 相对区间首点的变化量 / 百分比」。
 4. **挂单列表** `buyOrderRows` / `sellOrderRows` / `readOrders` —— 读游戏导出的本地文件
