@@ -248,9 +248,11 @@ def blueprint_exchange_metrics(
       不能只看「有没有配方」—— `blueprints.db` 里查不到配方时，那份合同会在界面上
       显示成「不含蓝图」，而它明明是蓝图合同。
     - BPC（`is_blueprint_copy` 为真）不取同 type_id 的 BPO 市价：`blueprint_value` 记 0，
-      只按 `runs` 与配方计制造参考利润；查不到配方时按缺价处理
+      只按 `runs` 与配方计制造参考利润并计入 `market_value`；估值不依赖 `price_map` 里
+      该蓝图 type_id 的单价，只有查不到配方时才按缺价处理
     - 缺价物品（单价缺失或 ≤ 0）的制造利润只在 `manufacturing_profit` 里单独报告，
       不混入 `market_value`；`status` 随之标为 partial/no_price、`price_diff` 为 None
+      （BPC 不适用此条：其估值只依赖配方）
 
     返回里 `blueprint_value` / `manufacturing_profit` 分开给，界面要能拆开看 ——
     「蓝图贵」和「造出来赚钱」是两回事，合并成一个数字没法判断贵在哪。
@@ -273,12 +275,6 @@ def blueprint_exchange_metrics(
         recipe = recipes.get(type_id)
         is_bpc = bool(it.get("is_blueprint_copy"))
 
-        if unit is None or unit <= 0:
-            missing += 1
-            if recipe is not None:
-                unpriced_profit += manufacturing_profit(it, recipe, price_map) * quantity
-            continue
-
         if is_bpc:
             if recipe is None:
                 missing += 1
@@ -286,6 +282,12 @@ def blueprint_exchange_metrics(
             priced += 1
             blueprint_count += 1
             blueprint_profit += manufacturing_profit(it, recipe, price_map) * quantity
+            continue
+
+        if unit is None or unit <= 0:
+            missing += 1
+            if recipe is not None:
+                unpriced_profit += manufacturing_profit(it, recipe, price_map) * quantity
             continue
 
         priced += 1

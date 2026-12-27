@@ -302,7 +302,8 @@ def test_contract_analysis_missing_price_and_unpriced_bpc():
         {1000},
     )
     assert bp_out["manufacturing_profit"] == 1800.0
-    assert bp_out["price_diff"] is None
+    assert bp_out["status"] == ca.STATUS_OK
+    assert bp_out["price_diff"] == 1300.0
 
 
 def test_count_tab_handles_missing_contract_issuers(tmp_path, monkeypatch):

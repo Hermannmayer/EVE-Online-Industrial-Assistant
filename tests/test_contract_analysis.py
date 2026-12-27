@@ -294,7 +294,8 @@ class TestBlueprintExchangeMetrics:
         assert out["market_value"] == 850.0 + 21.0
 
     def test_unpriced_blueprint_flagged_not_zero_filled(self):
-        items = [_item(_BP_TYPE, 1, is_blueprint_copy=True, runs=1, material_efficiency=0)]
+        """BPO 缺自身市价时按缺价处理（BPC 有配方时只按配方估值，见 BPC 估值回归测试）。"""
+        items = [_item(_BP_TYPE, 1, is_blueprint_copy=False, runs=1, material_efficiency=0)]
         out = blueprint_exchange_metrics(_contract(price=10.0), items, {}, {_BP_TYPE: _RECIPE}, {_BP_TYPE}, now=_NOW)
         assert out["status"] == STATUS_NO_PRICE
         assert out["blueprint_count"] == 0  # 没价就没算进蓝图数

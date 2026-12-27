@@ -92,14 +92,17 @@ class TestBpcValuation:
 
 
 class TestUnpricedBlueprintProfit:
-    def test_unpriced_bpc_profit_reported_but_not_in_market_value(self):
+    def test_bpc_without_own_price_is_valued_by_recipe(self):
+        """BPC 有配方即按制造利润估值，不需要 price_map 里有该蓝图 type_id。"""
         prices = {_PRODUCT: 1_000.0, _MAT: 1.0}
         items = [_item(_BP, 1, is_blueprint_copy=True, runs=2, material_efficiency=0)]
         out = ca.blueprint_exchange_metrics(_contract(price=500.0), items, prices, {_BP: _RECIPE}, {_BP}, now=_NOW)
-        assert out["market_value"] == 0.0
+        assert out["blueprint_value"] == 0.0
         assert out["manufacturing_profit"] == 1_800.0
-        assert out["status"] == ca.STATUS_NO_PRICE
-        assert out["price_diff"] is None
+        assert out["market_value"] == 1_800.0
+        assert out["unpriced_items"] == 0
+        assert out["status"] == ca.STATUS_OK
+        assert out["price_diff"] == 1_300.0
 
     def test_unpriced_bpo_profit_not_in_market_value(self):
         prices = {_PRODUCT: 1_000.0, _MAT: 1.0}
@@ -111,10 +114,11 @@ class TestUnpricedBlueprintProfit:
         assert out["price_diff"] is None
 
     def test_unpriced_profit_does_not_leak_into_value_with_priced_items(self):
+        """BPO 缺自身市价时，制造利润只单列，不混入 market_value。"""
         prices = {_PRODUCT: 1_000.0, _MAT: 1.0}
         items = [
             _item(_MAT, 10),
-            _item(_BP, 1, is_blueprint_copy=True, runs=1, material_efficiency=0),
+            _item(_BP, 1, is_blueprint_copy=False, runs=1, material_efficiency=0),
         ]
         out = ca.blueprint_exchange_metrics(_contract(price=500.0), items, prices, {_BP: _RECIPE}, {_BP}, now=_NOW)
         assert out["market_value"] == 10.0
@@ -193,3 +197,21 @@ class TestContractItemsRoute:
         assert excluded["is_included"] == 0
         assert excluded["unit_price"] == 1.0
         assert excluded["subtotal"] is None and excluded["total_value"] is None
+
+
+class TestBpcWithoutOwnMarketPrice:
+    """P1-2 回归：T2/势力 BPC 通常没有同 type_id 的 BPO 报价，仍必须按配方估值。"""
+
+    def test_t2_bpc_with_recipe_is_valued_without_blueprint_market_price(self):
+        t2_bp = 12_015
+        recipe = {"product_type_id": _PRODUCT, "output_qty": 1, "materials": [(_MAT, 100)]}
+        prices = {_PRODUCT: 1_000.0, _MAT: 1.0}
+        assert t2_bp not in prices
+        items = [_item(t2_bp, 1, is_blueprint_copy=1, runs=2, material_efficiency=0)]
+        out = ca.blueprint_exchange_metrics(_contract(price=500.0), items, prices, {t2_bp: recipe}, {t2_bp}, now=_NOW)
+
+        assert out["status"] == "ok"
+        assert out["blueprint_value"] == 0.0
+        assert out["manufacturing_profit"] == 1_800.0
+        assert out["market_value"] == out["manufacturing_profit"] > 0
+        assert out["unpriced_items"] == 0
