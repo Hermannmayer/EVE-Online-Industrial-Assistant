@@ -187,6 +187,21 @@ def _finalize_runs(node: dict, stocks: dict[int, dict[int, int]]) -> None:
     node["parallels"], node["runs"], _net_lines = plan_net_runs(demand, per_run, available, parallels)
 
 
+def _ancestor_types(nodes: dict[int, dict], type_id: int) -> set[int]:
+    """沿 parents 回溯收集祖先类型（含自身），供循环 BOM 判定。"""
+    seen: set[int] = set()
+    stack = [type_id]
+    while stack:
+        cur = stack.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        node = nodes.get(cur)
+        if node:
+            stack.extend(int(p) for p in node.get("parents") or () if int(p) not in seen)
+    return seen
+
+
 def compute_child_forest(
     conn, active_mothers: list[dict], stocks: dict[int, dict[int, int]], existing_parallels: dict[int, int]
 ) -> dict[int, dict]:
@@ -214,6 +229,8 @@ def compute_child_forest(
             parent_me = int(m.get("me_level") or 0)
             struct_mat = float(m.get("structure_mat_saving") or 1.0)
             for mat_id, mat_base in _get_materials(conn, bp[0], "manufacturing"):
+                if mat_id == int(m["product_type_id"]):
+                    continue
                 _accumulate(
                     conn,
                     nodes,
@@ -234,7 +251,10 @@ def compute_child_forest(
             changed |= (int(node["runs"]), int(node["parallels"])) != prev.get(tid, (0, 0))
             if node["runs"] <= 0:
                 continue
+            path_types = _ancestor_types(nodes, tid)
             for mat_id, mat_base in _get_materials(conn, int(node["blueprint_type_id"]), "manufacturing"):
+                if mat_id in path_types:
+                    continue
                 _accumulate(
                     conn,
                     nodes,

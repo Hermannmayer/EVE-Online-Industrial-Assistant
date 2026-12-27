@@ -398,6 +398,8 @@ class ScoringService:
         system_id: int | None = None,
         structure_bonus: float = 0.0,
         structure_cost_mult: float | None = None,
+        structure_mat_saving: float = 1.0,
+        structure_time_mod: float = 1.0,
         mat_price_mult: float = 1.0,
     ) -> dict:
         """计算反应利润评分（薄委托至 services.market.scoring_facade）。"""
@@ -415,5 +417,7 @@ class ScoringService:
             system_id=system_id,
             structure_bonus=structure_bonus,
             structure_cost_mult=structure_cost_mult,
+            structure_mat_saving=structure_mat_saving,
+            structure_time_mod=structure_time_mod,
             mat_price_mult=mat_price_mult,
         )

@@ -207,7 +207,9 @@ def preview_decompose_plan(plan_id: int, body: DecomposePreviewRequest | None = 
         est_profit, est_dur = _estimate_decompose_line_summary(plan, line, ps)
         m_price = market_unit_prices.get(tid)
         s_cost = self_unit_costs.get(tid)
-        qty_needed = float(line.get("net_qty") or line.get("quantity") or line.get("required_qty") or 0.0)
+        qty_needed = float(
+            line.get("demand") or line.get("net_qty") or line.get("quantity") or line.get("required_qty") or 0.0
+        )
         if qty_needed <= 0:
             qty_needed = float(int(line.get("runs") or 1) * int(line.get("parallels") or 1))
         save_amount: float | None = None

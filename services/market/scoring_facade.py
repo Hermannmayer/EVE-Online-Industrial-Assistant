@@ -357,6 +357,8 @@ def calc_reaction_score(
     system_id: int | None,
     structure_bonus: float = 0.0,
     structure_cost_mult: float | None = None,
+    structure_mat_saving: float = 1.0,
+    structure_time_mod: float = 1.0,
     mat_price_mult: float = 1.0,
 ) -> dict[str, Any]:
     """反应评分用例：编排 DB 读取 + 领域纯函数（反应无缓存）。"""
@@ -423,6 +425,8 @@ def calc_reaction_score(
             price_type_mat=price_type_mat,
             system_id=system_id,
             structure_cost_mult=resolved_structure_mult,
+            structure_mat_saving=structure_mat_saving,
+            structure_time_mod=structure_time_mod,
             facility_tax_pct=facility_tax_pct,
             mat_price_mult=mat_price_mult,
         )

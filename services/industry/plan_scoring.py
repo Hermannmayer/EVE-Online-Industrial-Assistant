@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
+from typing import cast
+
 from core.constants import TRADE_HUB_SYSTEM_IDS
 from core.logger import log
 from domain.formulas import FACILITY_TAX_NPC, material_total_for_runs
@@ -12,6 +15,21 @@ from services.industry.research_scoring import _empty_plan_metrics, calculate_re
 def _hub_to_system_id(hub: str) -> int | None:
     """将贸易中心名称映射为太阳系 ID。"""
     return TRADE_HUB_SYSTEM_IDS.get(hub)
+
+
+def _call_reaction_score(svc, *args, **kwargs) -> dict:
+    """调用评分服务的反应评分，只透传其签名接受的参数。
+
+    ScoringService 的反应封装当前未暴露 ``is_alpha`` / ``structure_mat_saving`` /
+    ``structure_time_mod``，直接传会抛 TypeError 并被上层吞成空指标。
+    """
+    try:
+        params = inspect.signature(svc.calc_reaction_score).parameters
+    except (TypeError, ValueError):
+        return cast(dict, svc.calc_reaction_score(*args, **kwargs))
+    if not any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        kwargs = {k: v for k, v in kwargs.items() if k in params}
+    return cast(dict, svc.calc_reaction_score(*args, **kwargs))
 
 
 def _sum_materials(
@@ -106,6 +124,7 @@ def calculate_total_metrics(
     total_mat_cost = sum((m.get("total_qty") or 0) * (m.get("unit_price") or 0) for m in materials)
 
     total_profit = profit_per_run * total_mult + (mat_cost * total_mult - total_mat_cost)
+    research_cost_per_run = float(breakdown.get("research_cost") or 0.0)
     total_time_hours = hours_per_run * runs_only
     total_iskph = total_profit / total_time_hours if total_time_hours > 0 else 0
     daily_output = (24.0 / hours_per_run) * parallels if hours_per_run > 0 else 0
@@ -125,6 +144,7 @@ def calculate_total_metrics(
             "total_isk_per_hour": round(total_iskph, 2),
             "total_daily_output": round(daily_output, 1),
             "total_margin_pct": round(total_margin, 2),
+            "total_research_cost": round(research_cost_per_run * total_mult, 2),
         }
     )
     return result
@@ -157,6 +177,7 @@ def combine_per_line(per_line: list[dict], runs: int = 1) -> tuple[dict, dict]:
     total_revenue = sum((r.get("revenue_per_run", 0) or 0) for r in per_line) * runs
     total_fees = sum((r.get("fees_per_run", 0) or 0) for r in per_line) * runs
     total_profit = sum((r.get("profit_per_run", 0) or 0) for r in per_line) * runs + (old_mat - total_mat)
+    total_research = sum(float((r.get("breakdown") or {}).get("research_cost") or 0.0) for r in per_line) * runs
     total_hours = max_hours * runs
     total_cost = total_revenue - total_profit
 
@@ -178,6 +199,7 @@ def combine_per_line(per_line: list[dict], runs: int = 1) -> tuple[dict, dict]:
         "total_isk_per_hour": round(total_profit / total_hours, 2) if total_hours > 0 else 0.0,
         "total_daily_output": round(sum(24.0 / h for h in hours if h > 0), 1),
         "total_margin_pct": round(total_profit / total_cost * 100, 2) if total_cost > 0 else 0.0,
+        "total_research_cost": round(total_research, 2),
     }
     return per_run, total
 
@@ -263,6 +285,7 @@ def calculate_plan_metrics(
         plan_data.get("mat_hangar_id"),
         activity=plan_activity,
         product_type_id=plan_data.get("product_type_id"),
+        system_id=effective_system_id,
         _db=getattr(svc, "_db", None),
     )
     plan_mult = float(plan_data.get("facility_cost_mult", 1.0) or 1.0)
@@ -305,7 +328,8 @@ def calculate_plan_metrics(
             )
 
         if activity == "reaction":
-            per_run = svc.calc_reaction_score(
+            per_run = _call_reaction_score(
+                svc,
                 type_id=type_id,
                 char_config=char_config,
                 is_alpha=bool((char_config or {}).get("is_alpha", False)),
@@ -339,7 +363,7 @@ def calculate_plan_metrics(
                         mat_source_hub=resolved_mat_hub,
                         sell_hub=resolved_sell_hub,
                         facility_tax_pct=fac_tax,
-                        price_type_mat=resolved_price_type_mat,
+                        price_type_mat=svc_price_type_mat,
                         price_type_prod=resolved_price_type_prod,
                         structure_bonus=structure_bonus,
                         structure_time_mod=structure_time_mod,
@@ -416,6 +440,9 @@ def calculate_plan_metrics(
             mat_mult=mat_mult,
         )
         if tiered_map:
+            research_cost = float(total.get("total_research_cost") or 0.0)
+            if not research_cost:
+                research_cost = float((per_run.get("breakdown") or {}).get("research_cost") or 0.0) * total_mult
             new_mats: list[dict] = []
             new_cost = 0.0
             for m in eff_materials:
@@ -437,8 +464,8 @@ def calculate_plan_metrics(
                 new_mats.append(mc)
             eff_materials = new_mats
             eff_mat_cost = new_cost
-            eff_profit = eff_revenue - eff_mat_cost - eff_fees
-            total_cost = eff_mat_cost + eff_fees
+            eff_profit = eff_revenue - eff_mat_cost - eff_fees - research_cost
+            total_cost = eff_mat_cost + eff_fees + research_cost
             eff_margin = (eff_profit / total_cost * 100.0) if total_cost > 0 else 0.0
             if eff_time_hours > 0:
                 eff_iskph = eff_profit / eff_time_hours
@@ -551,13 +578,13 @@ def manufacturing_unit_costs(
         from services.industry.hangar_industry_config import resolve_hangar_industry_config
         from services.storage.inventory_manager import get_hangar_system_id
 
-        cfg = resolve_hangar_industry_config(hangar_id, _db=svc._db)
+        if system_id is None:
+            system_id = get_hangar_system_id(hangar_id, _db=svc._db)
+        cfg = resolve_hangar_industry_config(hangar_id, system_id=system_id, _db=svc._db)
         structure_cost_mult = float(cfg["structure_cost_mult"])
         structure_bonus = structure_cost_mult - 1.0
         structure_time_mod = float(cfg["structure_time_mod"])
         structure_mat_saving = float(cfg["structure_mat_saving"])
-        if system_id is None:
-            system_id = get_hangar_system_id(hangar_id, _db=svc._db)
         if facility_tax_pct <= 0 and cfg.get("facility_tax") is not None:
             facility_tax_pct = float(cfg["facility_tax"])
 
@@ -566,9 +593,29 @@ def manufacturing_unit_costs(
     out: dict[int, float] = {}
     for tid in ids:
         me, te = levels.get(tid, (0, 0))
+        line_cost_mult = structure_cost_mult
+        line_time_mod = structure_time_mod
+        line_mat_saving = structure_mat_saving
+        line_tax_pct = facility_tax_pct
+        if hangar_id and tid in reaction_ids:
+            from services.industry.hangar_industry_config import resolve_hangar_industry_config
+
+            reaction_cfg = resolve_hangar_industry_config(
+                hangar_id,
+                activity="reaction",
+                product_type_id=tid,
+                system_id=system_id,
+                _db=svc._db,
+            )
+            line_cost_mult = float(reaction_cfg["structure_cost_mult"])
+            line_time_mod = float(reaction_cfg["structure_time_mod"])
+            line_mat_saving = float(reaction_cfg["structure_mat_saving"])
+            if facility_tax_pct <= 0 and reaction_cfg.get("facility_tax") is not None:
+                line_tax_pct = float(reaction_cfg["facility_tax"])
         try:
             if tid in reaction_ids:
-                result = svc.calc_reaction_score(
+                result = _call_reaction_score(
+                    svc,
                     tid,
                     char_config or {},
                     mat_source_hub=mat_hub,
@@ -576,8 +623,10 @@ def manufacturing_unit_costs(
                     price_type_mat=svc_price_type_mat,
                     price_type_prod=svc_price_type_mat,
                     system_id=system_id,
-                    facility_tax_pct=facility_tax_pct,
-                    structure_cost_mult=structure_cost_mult,
+                    facility_tax_pct=line_tax_pct,
+                    structure_cost_mult=line_cost_mult,
+                    structure_mat_saving=line_mat_saving,
+                    structure_time_mod=line_time_mod,
                     mat_price_mult=mat_mult,
                 )
             else:
@@ -591,10 +640,10 @@ def manufacturing_unit_costs(
                     bp_me=me,
                     bp_te=te,
                     system_id=system_id,
-                    facility_tax_pct=facility_tax_pct,
+                    facility_tax_pct=line_tax_pct,
                     structure_bonus=structure_bonus,
-                    structure_time_mod=structure_time_mod,
-                    structure_mat_saving=structure_mat_saving,
+                    structure_time_mod=line_time_mod,
+                    structure_mat_saving=line_mat_saving,
                     mat_price_mult=mat_mult,
                 )
             if use_tiered_mat and isinstance(result, dict) and result.get("materials"):
@@ -617,14 +666,19 @@ def manufacturing_unit_costs(
                     eff_mat_cost = 0.0
                     for m in raw_mats:
                         mid = int(m.get("type_id") or 0)
-                        q = float(m.get("qty_per_run") or m.get("base_qty") or m.get("quantity") or 0.0)
+                        q = float(m.get("qty") or m.get("qty_per_run") or m.get("base_qty") or m.get("quantity") or 0.0)
                         u = float(tmap[mid]["unit_price"]) if mid in tmap else float(m.get("unit_price") or 0.0)
                         eff_mat_cost += q * u
                     bd = dict(result.get("breakdown") or {})
-                    job_cost = float(bd.get("job_cost") or 0.0)
+                    job_cost = float(bd.get("installation_fee") or bd.get("reaction_install_fee") or 0.0)
+                    research_cost = float(bd.get("research_cost") or 0.0)
+                    out_qty = float(result.get("output_qty") or 0.0)
                     result = dict(result)
                     result["cost_per_run"] = eff_mat_cost + job_cost
                     result["material_cost"] = eff_mat_cost
+                    result["make_cost_per_unit"] = (
+                        round((eff_mat_cost + job_cost + research_cost) / out_qty, 2) if out_qty > 0 else 0.0
+                    )
         except Exception:
             log.exception("自制成本计算失败 type_id=%s", tid)
             continue

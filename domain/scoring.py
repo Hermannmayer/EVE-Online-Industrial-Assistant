@@ -570,6 +570,8 @@ def calc_reaction_score(
         "sci": round(sci, 4),
         "structure_cost_mult": round(structure_mult, 4),
         "structure_bonus": round(structure_mult - 1.0, 4),
+        "structure_mat_saving": round(structure_mat_saving, 4),
+        "structure_time_mod": round(structure_time_mod, 4),
         "facility_tax_pct": round(facility_tax_pct, 2),
         "broker_rate": round(broker_rate, 3),
         "sales_tax_rate": round(sales_tax_rate_val, 3),
