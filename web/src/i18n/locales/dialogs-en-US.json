@@ -122,6 +122,8 @@
         "backupSuccessMessage": "Created an immediate user.db backup",
         "backupNow": "Back up now",
         "exportData": "Export data...",
+        "exportFailedTitle": "Export failed",
+        "exportFailed": "Failed to export user.db: {{error}}",
         "openBackupDir": "Open backup folder",
         "restoreHeading": "Restore backups ({{n}})",
         "noBackups": "No backup history",

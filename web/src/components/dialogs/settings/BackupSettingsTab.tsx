@@ -5,7 +5,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../ui/RhineControls";
-import { apiGet, apiSend } from "../../../lib/api";
+import { apiFetch, apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import { formatBackupEntry } from "./helpers";
 import type { BackupItem } from "./types";
@@ -84,7 +84,30 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                     >
                       {t("dialogs.settings.backupSettings.backupNow")}
                     </RhineButton>
-                    <RhineButton size="compact" onClick={() => window.open("/api/system/backups/export", "_blank")}>
+                    <RhineButton
+                      size="compact"
+                      onClick={async () => {
+                        try {
+                          const resp = await apiFetch("/api/system/backups/export");
+                          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                          const blob = await resp.blob();
+                          const url = URL.createObjectURL(blob);
+                          const anchor = document.createElement("a");
+                          anchor.href = url;
+                          anchor.download = "user.db";
+                          document.body.appendChild(anchor);
+                          anchor.click();
+                          anchor.remove();
+                          URL.revokeObjectURL(url);
+                        } catch (err) {
+                          pushToast(
+                            t("dialogs.settings.backupSettings.exportFailedTitle"),
+                            t("dialogs.settings.backupSettings.exportFailed", { error: String(err) }),
+                            "error"
+                          );
+                        }
+                      }}
+                    >
                       {t("dialogs.settings.backupSettings.exportData")}
                     </RhineButton>
                     <RhineButton size="compact" onClick={() => void apiSend("POST", "/api/system/backups/open-dir")}>

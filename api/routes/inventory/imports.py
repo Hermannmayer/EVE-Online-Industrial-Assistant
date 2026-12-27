@@ -268,6 +268,7 @@ def preview_wallet_import(payload: dict[str, Any]) -> dict[str, Any]:
     rows, stats = inventory_clipboard_service.parse_purchase_clipboard(text)
 
     items: list[dict[str, Any]] = []
+    unmatched: list[str] = []
     unmatched_count = 0
     total_cost = 0.0
     for r in rows:
@@ -278,6 +279,7 @@ def preview_wallet_import(payload: dict[str, Any]) -> dict[str, Any]:
         matched = tid is not None
         if not matched:
             unmatched_count += 1
+            unmatched.append(str(r.get("raw_name") or r.get("zh_name") or ""))
         else:
             total_cost += line_total
         items.append(
@@ -298,6 +300,7 @@ def preview_wallet_import(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "hangar_id": hangar_id,
         "items": items,
+        "unmatched": unmatched,
         "unmatched_count": unmatched_count,
         "sales_skipped": int(stats.get("sales") or 0),
         "unparsed_lines": int(stats.get("unparsed") or 0),

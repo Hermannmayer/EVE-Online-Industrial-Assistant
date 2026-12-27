@@ -122,6 +122,8 @@
         "backupSuccessMessage": "已完成 user.db 即时备份",
         "backupNow": "立即备份",
         "exportData": "导出数据…",
+        "exportFailedTitle": "导出失败",
+        "exportFailed": "导出 user.db 失败：{{error}}",
         "openBackupDir": "打开备份目录",
         "restoreHeading": "还原备份 ({{n}})",
         "noBackups": "暂无历史备份",

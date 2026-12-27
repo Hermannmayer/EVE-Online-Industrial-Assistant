@@ -66,7 +66,7 @@ export const WalletPurchaseImportDialog: React.FC<{
         rows?: Array<Record<string, unknown>>;
         stats?: { sales?: number; unparsed?: number };
         unmatched?: string[];
-      }>("POST", "/api/inventory/items/wallet-import-preview", {
+      }>("POST", "/api/inventory/import/wallet-preview", {
         hangar_id: hangarId,
         text,
       });
@@ -101,7 +101,7 @@ export const WalletPurchaseImportDialog: React.FC<{
     try {
       const res = await apiSend<{ applied?: number; changes?: ImportChangeItem[] }>(
         "POST",
-        "/api/inventory/items/wallet-import-apply",
+        "/api/inventory/import/wallet-apply",
         {
           hangar_id: hangarId,
           items: selected.map((r) => ({
