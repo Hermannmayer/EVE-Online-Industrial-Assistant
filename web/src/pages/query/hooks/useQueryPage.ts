@@ -316,9 +316,14 @@ export function useQueryPage() {
       return;
     }
     const reqId = ++suggestReqRef.current;
-    const list = await apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(q)}&limit=30`);
-    if (reqId !== suggestReqRef.current) return;
-    setSuggestions(list || []);
+    try {
+      const list = await apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(q)}&limit=30`);
+      if (reqId !== suggestReqRef.current) return;
+      setSuggestions(list || []);
+    } catch {
+      if (reqId !== suggestReqRef.current) return;
+      setSuggestions((prev) => (prev.length === 0 ? prev : []));
+    }
   };
 
   const handleSearchFocus = () => setShowHistoryDropdown(true);
@@ -328,6 +333,7 @@ export function useQueryPage() {
   };
 
   const handleAllItems = () => {
+    suggestReqRef.current += 1;
     if (isDesktopEnv()) {
       void openToolWindow("all-items", "/window/all-items", t("query.allItems.title"), 1180, 720, true);
       return;
@@ -338,11 +344,17 @@ export function useQueryPage() {
   };
 
   const handleClear = () => {
+    detailReqRef.current += 1;
+    liveOrdersReqRef.current += 1;
+    refineReqRef.current += 1;
+    materialsReqRef.current += 1;
+    suggestReqRef.current += 1;
+    setBusy(false);
+    setLiveOrdersBusy(false);
     if (showAllItems) {
       setShowAllItems(false);
     } else {
       setQueryText("");
-      suggestReqRef.current += 1;
       setSuggestions([]);
       setSelectedId(null);
       setDetail(null);
